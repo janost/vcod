@@ -590,90 +590,241 @@ const LOST_THROW_TICKS: u32 = 60;
 const LOST_STILL: f32 = 100.0;
 
 /// A frag throw as CoD2's and CoD4's lob flies it ([`lob`]): from the eye
-/// `from` at `projectileSpeed` along the view plus `projectileSpeedUp` up,
-/// its `fuseTime` in ms, its `explosionRadius`, the thrower's origin it
-/// must go off that far from, and the other live bodies' boxes, grown by
-/// [`LOB_BODY_GROW`].
+/// `from` at `projectileSpeed` along the view, `projectileSpeedUp` up and
+/// CoD4's `projectileSpeedForward` along the view's flat heading; the
+/// thrower's own velocity is left out, as a throw starts at rest. Its
+/// `explosionRadius`, the thrower's origin it must go off that far from,
+/// and the other live bodies' boxes, grown by [`LOB_BODY_GROW`]. It goes
+/// off `fuse_ms` after the release, or as early as `fuse_early_ms` when the
+/// hand burns the fuse (a CoD4 cook), and is flown `aim_ms` (its whole
+/// fuse) for where it lands: a steep lob's cooked frag goes off in the air
+/// over its target. It bounces off a surface of type `t`
+/// by `bounce[t]` (`parallelBounce`, `perpendicularBounce`) and is gone on
+/// one of the `gone` surface flags. A throw that `lands` (a smoke, whose
+/// cloud a bot lays on the line however far it rolls on) is flown only to
+/// where it first meets the world.
 pub(crate) struct Lob {
     pub(crate) from: glam::Vec3,
     pub(crate) thrower: glam::Vec3,
     pub(crate) speed: f32,
     pub(crate) speed_up: f32,
+    pub(crate) speed_forward: f32,
     pub(crate) fuse_ms: i32,
+    pub(crate) fuse_early_ms: i32,
+    pub(crate) aim_ms: i32,
     pub(crate) radius: f32,
     pub(crate) bodies: Vec<(glam::Vec3, glam::Vec3)>,
+    pub(crate) bounce: [(f32, f32); 32],
+    pub(crate) gone: u32,
+    pub(crate) lands: bool,
 }
 
-/// A body met this early in a lob's flight turns it back at the thrower.
-const BODY_ARC_S: f32 = 1.5;
+/// The world a frag's flight meets from one point to the next, as the
+/// engine's missile trace has it without the bodies.
+pub(crate) type FragTrace<'a> =
+    dyn Fn(glam::Vec3, glam::Vec3) -> vcod_common::collision::Trace + 'a;
 
-/// [`BotView::lob`] for `throw` at `target` over `w`: of the throws from
-/// 10 degrees down to 85 up, every 5, the one whose frag comes down
-/// nearest `target`, within [`LOB_MISS`], with the same pitch
-/// [`LOB_SLACK`] either way also clear. A throw is clear when its frag
-/// goes off out of its radius of the thrower and meets no body in its
-/// first [`BODY_ARC_S`]: a CoD2 frag that struck a body 100 units out
-/// came back and killed its thrower. The flight is
-/// `weapon_grenadelauncher_fire`'s under `TR_GRAVITY`'s 800, up to where
-/// it first meets the world: a bounce is not flown. As (pitch, yaw), wire
-/// degrees.
-pub(crate) fn lob(
-    w: &vcod_common::collision::CollisionWorld,
+/// A [`flight`]: where the frag stands after each frame, and where it
+/// first met the world, if it did.
+pub(crate) struct Flight {
+    pub(crate) path: Vec<glam::Vec3>,
+    pub(crate) landed: Option<glam::Vec3>,
+}
+
+/// A body met this early in a lob's flight, before it lands, turns it back
+/// at the thrower.
+const BODY_ARC_S: f32 = 1.5;
+/// A bouncing frag whose step ends in the air or on a floor looks this far
+/// down for the floor and rides this high over it (cod2-combat.md 9.4,
+/// cod4-combat.md 10.2).
+const FLOOR_SNAP: f32 = 1.5;
+
+/// Where a frag thrown from `from` at `velocity` stands after each server
+/// frame of [`Lob::fuse_ms`], and on to [`Lob::aim_ms`] until it lands:
+/// `G_RunMissile`'s step under
+/// `TR_GRAVITY`'s 800 and `G_BounceMissile`'s bounce off the world, as
+/// CoD2's (`Cod2Level::bounce_missile`) and CoD4's (`Cod4Level::bounce_missile`) run
+/// them. Each step that ends in the air or on a floor is set onto a floor
+/// within [`FLOOR_SNAP`] under it. A bounce mirrors the velocity at the
+/// contact in the surface, scales it by the surface's factors mixed by how
+/// squarely it struck, and starts the next step a tenth of the normal off
+/// (never up); under 20 on a floor the frag lies there and the flight ends
+/// early; one that [`Lob::lands`] ends where it first meets the world.
+/// None when it meets a body before it lands, in its first [`BODY_ARC_S`],
+/// goes out on a `gone` surface, or comes within [`Lob::radius`] of the
+/// thrower on a frame of `clear` (a [`lob`]'s window, where that throw is
+/// lost anyway).
+pub(crate) fn flight(
+    trace: &FragTrace<'_>,
     throw: &Lob,
-    target: glam::Vec3,
-) -> Option<[f32; 2]> {
-    const STEP_S: f32 = 0.05;
+    from: glam::Vec3,
+    velocity: glam::Vec3,
+    clear: Option<std::ops::RangeInclusive<usize>>,
+) -> Option<Flight> {
+    use glam::Vec3;
+    const STEP_S: f32 = FRAME_MS as f32 / 1000.0;
+    let frames_of = |ms: i32| (ms.max(0) as u32).div_ceil(FRAME_MS as u32).max(1) as usize;
+    let (fuse, frames) = (
+        frames_of(throw.fuse_ms),
+        frames_of(throw.fuse_ms.max(throw.aim_ms)),
+    );
+    let mut out = Vec::with_capacity(frames);
+    let mut landed = None;
+    let (mut at, mut v) = (from, velocity);
+    let near = |i: usize, at: Vec3| {
+        clear.as_ref().is_some_and(|w| w.contains(&i)) && at.distance(throw.thrower) <= throw.radius
+    };
+    for i in 0..frames {
+        if let Some(&last) = out.last()
+            && near(i - 1, last)
+        {
+            return None;
+        }
+        if i >= fuse && landed.is_some() {
+            break;
+        }
+        let next = at + v * STEP_S - Vec3::Z * 400.0 * STEP_S * STEP_S;
+        let mut tr = trace(at, next);
+        let body = landed.is_none()
+            && (i as f32 * STEP_S) < BODY_ARC_S
+            && (throw.bodies.iter())
+                .filter_map(|&(lo, hi)| crate::game::combat::ray_box(at, next, lo, hi))
+                .any(|f| f < tr.fraction);
+        if body {
+            return None;
+        }
+        let mut stop = at.lerp(next, tr.fraction);
+        if tr.fraction >= 1.0 || tr.normal.z > 0.7 {
+            let below = stop - Vec3::Z * FLOOR_SNAP;
+            let down = trace(stop, below);
+            if down.fraction < 1.0 {
+                stop = stop.lerp(below, down.fraction) + Vec3::Z * FLOOR_SNAP;
+                tr = down;
+            }
+        }
+        if tr.fraction >= 1.0 {
+            v.z -= 800.0 * STEP_S;
+            at = stop;
+            out.push(at);
+            continue;
+        }
+        if tr.surface_flags & throw.gone != 0 {
+            return None;
+        }
+        landed.get_or_insert(stop);
+        if throw.lands {
+            out.push(stop);
+            break;
+        }
+        // The velocity at the contact, read at the frame's time times the
+        // trace's fraction (a floor snap's trace's own).
+        let hit = Vec3::new(v.x, v.y, v.z - 800.0 * STEP_S * tr.fraction);
+        let n = tr.normal;
+        let dot = hit.dot(n);
+        let mut mirrored = hit - n * (2.0 * dot);
+        let speed = hit.length();
+        if speed > 0.0 && dot <= 0.0 {
+            let (along, across) = throw.bounce[((tr.surface_flags >> 20) & 0x1f) as usize];
+            mirrored *= along + (across - along) * (dot / -speed);
+        }
+        if n.z > 0.7 && mirrored.length() < 20.0 {
+            out.push(stop);
+            break;
+        }
+        at = stop + Vec3::new(n.x, n.y, n.z.min(0.0)) * 0.1;
+        v = mirrored;
+        out.push(at);
+    }
+    if let Some(&last) = out.last()
+        && near(out.len() - 1, last)
+    {
+        return None;
+    }
+    Some(Flight { path: out, landed })
+}
+
+/// When a frag of fuse `fuse_ms` goes off after its release, at the mean
+/// and at the earliest ([`Lob::fuse_ms`], [`Lob::fuse_early_ms`]): one that
+/// does not cook runs its whole fuse; one that cooks burns [`COOK_MEAN_MS`]
+/// of it in the hand on the mean and [`COOK_MOST_MS`] at most, and once its
+/// fuse runs in the hand (`left_ms`), what is left, less the longest wait
+/// for the view.
+pub(crate) fn fuse_window(fuse_ms: i32, cooks: bool, left_ms: i32) -> (i32, i32) {
+    match () {
+        _ if !cooks => (fuse_ms, fuse_ms),
+        _ if left_ms > 0 => (left_ms, left_ms - (AWAY_TICKS * FRAME_MS as u32) as i32),
+        _ => (fuse_ms - COOK_MEAN_MS, fuse_ms - COOK_MOST_MS),
+    }
+}
+
+/// [`BotView::lob`] for `throw` at `target` on `trace`: of the throws from
+/// 10 degrees down to 85 up, every 5, the one whose frag first lands
+/// nearest `target` (goes off, if it lands after `aim_ms`), within [`LOB_MISS`],
+/// with the same pitch [`LOB_SLACK`] either way also clear. A throw is
+/// clear when its [`flight`] keeps it out of its radius of the thrower from
+/// `fuse_early_ms` to `fuse_ms`, bounces and all, and it meets no body
+/// before it lands in its first [`BODY_ARC_S`]: a CoD2 frag that struck a
+/// body 100 units out came back and killed its thrower, and CoD4 frags
+/// that struck cover short of their target rolled back onto theirs. As
+/// (pitch, yaw), wire degrees.
+pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Option<[f32; 2]> {
     let to = target - throw.from;
     let yaw = to.y.atan2(to.x).to_degrees();
-    // The whole fuse, however short: a frag that goes off in the air near
-    // the thrower is not thrown.
-    let fuse_s = throw.fuse_ms as f32 / 1000.0;
-    // Where a throw `up` degrees over the flat goes off; None when it is
-    // not clear.
+    let (sy, cy) = yaw.to_radians().sin_cos();
+    // The first and the last frame the frag may go off on, between which
+    // it must be clear.
+    let frame = |ms: i32| (ms.max(0) / FRAME_MS).max(1) as usize - 1;
+    let (early, late) = (
+        frame(throw.fuse_early_ms.min(throw.fuse_ms)),
+        frame(throw.fuse_ms),
+    );
+    // Where a throw `up` degrees over the flat lands; None when it is not
+    // clear.
     let fly = |up: f32| {
         let (sp, cp) = up.to_radians().sin_cos();
-        let (sy, cy) = yaw.to_radians().sin_cos();
-        let mut v = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
-        v.z += throw.speed_up;
-        let mut at = throw.from;
-        let mut t = 0.0;
-        let mut landed = None;
-        while t < fuse_s {
-            let next = at + v * STEP_S - glam::Vec3::Z * 400.0 * STEP_S * STEP_S;
-            v.z -= 800.0 * STEP_S;
-            let tr = w.shot_trace(at, next);
-            let body = t < BODY_ARC_S
-                && (throw.bodies.iter())
-                    .filter_map(|&(lo, hi)| crate::game::combat::ray_box(at, next, lo, hi))
-                    .any(|f| f < tr.fraction);
-            if body {
-                return None;
-            }
-            if tr.fraction < 1.0 {
-                landed = Some(at + (next - at) * tr.fraction);
-                break;
-            }
-            at = next;
-            t += STEP_S;
-        }
-        let burst = landed.unwrap_or(at);
-        (burst.distance(throw.thrower) > throw.radius).then_some(burst)
+        let mut velocity = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
+        velocity.z += throw.speed_up;
+        velocity += glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward;
+        let Flight { path, landed } = flight(
+            trace,
+            throw,
+            throw.from,
+            velocity.trunc(),
+            Some(early..=late),
+        )?;
+        let last = late.min(path.len() - 1);
+        let clear =
+            (early.min(last)..=last).all(|i| path[i].distance(throw.thrower) > throw.radius);
+        clear.then_some(landed.unwrap_or(path[last]))
     };
-    let mut best: Option<([f32; 2], f32)> = None;
-    for up in (-2..=17).map(|i| i as f32 * 5.0) {
-        let Some(burst) = fly(up) else {
-            continue;
-        };
-        let miss = burst.distance(target);
-        if miss < LOB_MISS
-            && best.is_none_or(|(_, m)| miss < m)
-            && fly(up - LOB_SLACK).is_some()
-            && fly(up + LOB_SLACK).is_some()
-        {
-            best = Some(([-up, yaw], miss));
-        }
-    }
-    best.map(|(aim, _)| aim)
+    // The pitches within the miss, nearest first (the lower on a tie); the
+    // first whose neighbours are clear too. Only those are flown.
+    let mut near: Vec<(f32, f32)> = (-2..=17)
+        .map(|i| i as f32 * 5.0)
+        .filter_map(|up| Some((up, fly(up)?.distance(target))))
+        .filter(|&(_, miss)| miss < LOB_MISS)
+        .collect();
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    (near.into_iter())
+        .find(|&(up, _)| fly(up - LOB_SLACK).is_some() && fly(up + LOB_SLACK).is_some())
+        .map(|(up, _)| [-up, yaw])
+}
+
+/// [`lob`], adding the traces it ran to `traces`.
+pub(crate) fn lob_counted(
+    trace: &FragTrace<'_>,
+    throw: &Lob,
+    target: glam::Vec3,
+    traces: &mut u32,
+) -> Option<[f32; 2]> {
+    let n = std::cell::Cell::new(0u32);
+    let counted = |a, b| {
+        n.set(n.get() + 1);
+        trace(a, b)
+    };
+    let lob = lob(&counted, throw, target);
+    *traces += n.get();
+    lob
 }
 
 /// Whether one of `mates` (team, origin) on `mine`'s side stands within
@@ -1506,18 +1657,10 @@ mod tests {
     #[test]
     fn a_lob_flies_the_fuse_it_has() {
         let w = vcod_common::collision::test_world(&[]);
-        let throw = |fuse_ms| Lob {
-            from: glam::Vec3::new(0.0, 0.0, 60.0),
-            thrower: glam::Vec3::ZERO,
-            speed: 600.0,
-            speed_up: 0.0,
-            fuse_ms,
-            radius: 256.0,
-            bodies: Vec::new(),
-        };
+        let throw = |fuse_ms| test_lob(Vec::new(), fuse_ms);
         let target = glam::Vec3::new(500.0, 0.0, 0.0);
-        assert!(lob(&w, &throw(3500), target).is_some());
-        assert_eq!(lob(&w, &throw(300), target), None);
+        assert!(lob(&shot(&w), &throw(3500), target).is_some());
+        assert_eq!(lob(&shot(&w), &throw(300), target), None);
     }
 
     /// A lob that meets a body early in its flight is not thrown: CoD2
@@ -1534,25 +1677,17 @@ mod tests {
                 glam::Vec3::new(x + 15.0, 15.0, h) + g,
             )
         };
-        let throw = |bodies| Lob {
-            from: glam::Vec3::new(0.0, 0.0, 60.0),
-            thrower: glam::Vec3::ZERO,
-            speed: 600.0,
-            speed_up: 0.0,
-            fuse_ms: 3500,
-            radius: 256.0,
-            bodies,
-        };
-        let open = lob(&w, &throw(Vec::new()), target).expect("a lob in the open");
+        let throw = |bodies| test_lob(bodies, 3500);
+        let open = lob(&shot(&w), &throw(Vec::new()), target).expect("a lob in the open");
         // The enemy stands on the spot: the open lob comes down through him,
         // and the one chosen instead clears him.
         let enemy = body(480.0, 70.0);
         assert!(arc_meets(&w, &throw(Vec::new()), -open[0], enemy));
-        let aim = lob(&w, &throw(vec![enemy]), target).expect("a lob over him");
+        let aim = lob(&shot(&w), &throw(vec![enemy]), target).expect("a lob over him");
         assert!(!arc_meets(&w, &throw(Vec::new()), -aim[0], enemy));
         // A wall of bodies the whole way out leaves nothing to throw.
         let crowd = (1..12).map(|i| body(i as f32 * 40.0, 4000.0)).collect();
-        assert_eq!(lob(&w, &throw(crowd), target), None);
+        assert_eq!(lob(&shot(&w), &throw(crowd), target), None);
     }
 
     /// A lob whose pitch [`LOB_SLACK`] up meets a body is not thrown, though
@@ -1561,16 +1696,8 @@ mod tests {
     fn a_lob_with_a_blocked_neighbour_is_not_thrown() {
         let w = vcod_common::collision::test_world(&[]);
         let target = glam::Vec3::new(500.0, 0.0, 0.0);
-        let throw = |bodies| Lob {
-            from: glam::Vec3::new(0.0, 0.0, 60.0),
-            thrower: glam::Vec3::ZERO,
-            speed: 600.0,
-            speed_up: 0.0,
-            fuse_ms: 3500,
-            radius: 256.0,
-            bodies,
-        };
-        let open = lob(&w, &throw(Vec::new()), target).expect("a lob in the open");
+        let throw = |bodies| test_lob(bodies, 3500);
+        let open = lob(&shot(&w), &throw(Vec::new()), target).expect("a lob in the open");
         // A small box on the higher neighbour's arc, half a second out.
         let up = -open[0] + LOB_SLACK;
         let (sp, cp) = up.to_radians().sin_cos();
@@ -1579,7 +1706,119 @@ mod tests {
         let bx = (at - glam::Vec3::splat(2.0), at + glam::Vec3::splat(2.0));
         assert!(!arc_meets(&w, &throw(Vec::new()), -open[0], bx));
         assert!(arc_meets(&w, &throw(Vec::new()), up, bx));
-        assert_ne!(lob(&w, &throw(vec![bx]), target), Some(open));
+        assert_ne!(lob(&shot(&w), &throw(vec![bx]), target), Some(open));
+    }
+
+    /// A frag thrown at a wall 200 off as hard as CoD4's comes back off it
+    /// and lies down well short of it, before its fuse is out.
+    #[test]
+    fn a_frag_thrown_at_a_wall_comes_back_off_it() {
+        use glam::Vec3;
+        let wall = (
+            Vec3::new(200.0, -512.0, 0.0),
+            Vec3::new(216.0, 512.0, 400.0),
+        );
+        let w = vcod_common::collision::test_world(&[wall]);
+        let throw = test_lob(Vec::new(), 3500);
+        let path = (flight(
+            &shot(&w),
+            &throw,
+            throw.from,
+            Vec3::new(940.0, 0.0, 120.0),
+            None,
+        )
+        .unwrap())
+        .path;
+        let reach = path.iter().map(|p| p.x).fold(f32::MIN, f32::max);
+        let burst = *path.last().unwrap();
+        assert!(reach > 195.0, "it met the wall: {reach}");
+        assert!(burst.x < 120.0, "it came back: {burst}");
+        assert!(burst.z < 2.0, "on the floor: {burst}");
+        assert!(path.len() < 70, "at rest before the fuse: {}", path.len());
+        // Flown for a lob's window, it is given up there.
+        let window = Some(path.len() - 1..=69);
+        let v = Vec3::new(940.0, 0.0, 120.0);
+        assert!(flight(&shot(&w), &throw, throw.from, v, window).is_none());
+    }
+
+    /// A target just behind cover too tall to lob over takes no frag: a
+    /// CoD4 throw that strikes the cover near it comes back inside the
+    /// radius, where a probe that took the first contact for the burst
+    /// threw it.
+    #[test]
+    fn a_lob_whose_frag_comes_back_off_cover_is_not_thrown() {
+        use glam::Vec3;
+        let wall = (
+            Vec3::new(300.0, -512.0, 0.0),
+            Vec3::new(316.0, 512.0, 2000.0),
+        );
+        let w = vcod_common::collision::test_world(&[wall]);
+        let throw = Lob {
+            speed: 940.0,
+            speed_up: 120.0,
+            ..test_lob(Vec::new(), 3500)
+        };
+        let target = Vec3::new(330.0, 0.0, 0.0);
+        assert_eq!(lob(&shot(&w), &throw, target), None);
+        // In the open the same target takes one.
+        let open = vcod_common::collision::test_world(&[]);
+        assert!(lob(&shot(&open), &throw, target).is_some());
+    }
+
+    /// A frag that cooks goes off a cook short of its fuse, or what is left
+    /// of it once it runs in the hand; one that does not, at its fuse.
+    #[test]
+    fn a_cooked_frag_goes_off_on_the_fuse_left() {
+        let wait = (AWAY_TICKS * FRAME_MS as u32) as i32;
+        assert_eq!(fuse_window(3500, false, 0), (3500, 3500));
+        assert_eq!(
+            fuse_window(3500, true, 0),
+            (3500 - COOK_MEAN_MS, 3500 - COOK_MOST_MS)
+        );
+        assert_eq!(fuse_window(3500, true, 2000), (2000, 2000 - wait));
+    }
+
+    /// A lob is aimed by where its frag would land on its whole fuse: one
+    /// cooked so short that it goes off in the air on the way still goes.
+    #[test]
+    fn a_cooked_lob_is_aimed_by_where_it_would_land() {
+        let w = vcod_common::collision::test_world(&[]);
+        let target = glam::Vec3::new(880.0, 0.0, 0.0);
+        let mut throw = Lob {
+            speed: 940.0,
+            ..test_lob(Vec::new(), 550)
+        };
+        assert_eq!(lob(&shot(&w), &throw, target), None, "aimed by its burst");
+        throw.aim_ms = 3500;
+        assert!(lob(&shot(&w), &throw, target).is_some());
+    }
+
+    /// `w`'s shot trace, the probe's world in a test.
+    fn shot(
+        w: &vcod_common::collision::CollisionWorld,
+    ) -> impl Fn(glam::Vec3, glam::Vec3) -> vcod_common::collision::Trace + '_ {
+        |a, b| w.shot_trace(a, b)
+    }
+
+    /// A 600-unit throw from 60 over the origin, 256 of radius, `fuse_ms`
+    /// on its fuse from the release, bouncing off every face by half along
+    /// it and a quarter across.
+    fn test_lob(bodies: Vec<(glam::Vec3, glam::Vec3)>, fuse_ms: i32) -> Lob {
+        Lob {
+            from: glam::Vec3::new(0.0, 0.0, 60.0),
+            thrower: glam::Vec3::ZERO,
+            speed: 600.0,
+            speed_up: 0.0,
+            speed_forward: 0.0,
+            fuse_ms,
+            fuse_early_ms: fuse_ms,
+            aim_ms: fuse_ms,
+            radius: 256.0,
+            bodies,
+            bounce: [(0.5, 0.25); 32],
+            gone: vcod_common::clipmap::SURF_SKY,
+            lands: false,
+        }
     }
 
     /// Whether a throw `up` degrees over the flat along +x meets `bx` in

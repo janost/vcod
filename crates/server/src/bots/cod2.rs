@@ -1226,7 +1226,7 @@ impl Cod2Bots {
                     })
         })?;
         let at = smoke_point(view.origin, e.origin);
-        let aim = lob_probe(level, slot, weapon, at, teams)?;
+        let aim = lob_probe(level, slot, weapon, at, teams, &mut 0)?;
         let t = SmokeThrow {
             aim,
             weapon,
@@ -1701,14 +1701,16 @@ fn frag_near(level: &Cod2Level, slot: usize, reach: f32) -> Option<[f32; 3]> {
 }
 
 /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` at
-/// `target`, flown by [`super::lob`]. With friendly fire on, none while a
-/// live teammate stands within the radius of `target`.
+/// `target`, flown by [`super::lob`], its traces added to `traces`. With
+/// friendly fire on, none while a live teammate stands within the radius
+/// of `target`.
 pub(crate) fn lob_probe(
     level: &Cod2Level,
     slot: usize,
     weapon: u8,
     target: [f32; 3],
     teams: &[i32],
+    traces: &mut u32,
 ) -> Option<[f32; 2]> {
     let p = level.players.get(slot)?.as_ref()?;
     let def = level.combat.weapons.get(usize::from(weapon))?.as_ref()?;
@@ -1731,16 +1733,45 @@ pub(crate) fn lob_probe(
             Some((ps.origin + lo - grow, ps.origin + hi + grow))
         })
         .collect();
-    let throw = super::Lob {
-        from: eye(&p.ps),
-        thrower: p.ps.origin,
+    let throw = frag_lob(&p.ps, &p.ws, def, bodies);
+    super::lob_counted(
+        &|a, b| level.combat.missile_world_trace(a, b),
+        &throw,
+        target,
+        traces,
+    )
+}
+
+/// The lob probe's throw ([`super::Lob`]) of grenade `def` (a frag or a
+/// smoke) by the player in `ps` and `ws`, past `bodies`.
+pub(crate) fn frag_lob(
+    ps: &vcod_cod2::pmove::PlayerState,
+    ws: &vcod_cod2::pmove::weapon::WeaponState,
+    def: &vcod_cod2::pmove::weapon::WeaponParams,
+    bodies: Vec<(Vec3, Vec3)>,
+) -> super::Lob {
+    let (fuse_ms, fuse_early_ms) =
+        super::fuse_window(def.fuse_time, def.cook_off_hold, ws.grenade_time_left);
+    super::Lob {
+        from: eye(ps),
+        thrower: ps.origin,
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
-        fuse_ms: def.fuse_time,
-        radius,
+        speed_forward: 0.0,
+        fuse_ms,
+        fuse_early_ms,
+        aim_ms: def.fuse_time,
+        radius: def.explosion_radius as f32,
         bodies,
-    };
-    super::lob(&level.world.collision, &throw, target)
+        // `G_BounceMissile` reads a surface type past the table's last as
+        // its last (cod2-combat.md 9.4); a frag is gone on a no-impact face.
+        bounce: std::array::from_fn(|t| {
+            let t = t.min(22);
+            (def.parallel_bounce[t], def.perpendicular_bounce[t])
+        }),
+        gone: vcod_common::clipmap::SURF_NOIMPACT,
+        lands: def.offhand_class == OFFHAND_SMOKE,
+    }
 }
 
 /// The cmd the brain's asks for, in CoD2's bits, and the frag throw's

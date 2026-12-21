@@ -491,8 +491,9 @@ impl BotWorld for Cod2Server {
         weapon: u8,
         target: [f32; 3],
         teams: &[i32],
+        traces: &mut u32,
     ) -> Option<[f32; 2]> {
-        cod2::lob_probe(self.cod2_level()?, slot, weapon, target, teams)
+        cod2::lob_probe(self.cod2_level()?, slot, weapon, target, teams, traces)
     }
 
     fn bot_command(&mut self, slot: usize, text: String) {

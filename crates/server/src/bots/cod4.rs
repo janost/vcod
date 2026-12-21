@@ -1288,8 +1288,9 @@ impl Cod4Bots {
     }
 
     /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` (the
-    /// brain's number) at `target`, flown by [`super::lob`]. With friendly
-    /// fire on, none onto a playing teammate's `explosionRadius`.
+    /// brain's number) at `target`, flown by [`super::lob`], its traces
+    /// added to `traces`. With friendly fire on, none onto a playing
+    /// teammate's `explosionRadius`.
     pub(crate) fn lob_probe(
         &self,
         level: &Cod4Level,
@@ -1297,6 +1298,7 @@ impl Cod4Bots {
         weapon: u8,
         target: [f32; 3],
         teams: &[i32],
+        traces: &mut u32,
     ) -> Option<[f32; 2]> {
         let ps = self.ps(slot)?;
         let w = self.own.arms.get(&slot)?.weapon(weapon);
@@ -1313,7 +1315,7 @@ impl Cod4Bots {
         {
             return None;
         }
-        let (world, _) = self.own.world.as_ref()?;
+        let (world, clip) = self.own.world.as_ref()?;
         let grow = Vec3::splat(super::LOB_BODY_GROW);
         let bodies = (0..teams.len())
             .filter(|&i| i != slot && self.playing(level, i))
@@ -1323,16 +1325,8 @@ impl Cod4Bots {
                 Some((o.origin + lo - grow, o.origin + hi + grow))
             })
             .collect();
-        let throw = super::Lob {
-            from: eye(ps),
-            thrower: ps.origin,
-            speed: def.projectile_speed as f32,
-            speed_up: def.projectile_speed_up as f32,
-            fuse_ms: def.fuse_time,
-            radius,
-            bodies,
-        };
-        super::lob(&world.collision, &throw, target)
+        let throw = frag_lob(ps, def, bodies);
+        super::lob_counted(&frag_trace(world, clip), &throw, target, traces)
     }
 
     /// The brain's `cmd` in 1.7's bits, its weapon back in CoD4's numbers,
@@ -1688,6 +1682,63 @@ impl Cod4Bots {
                 .collect();
             view.uo = Some(UoView::Dom(DomView { flags, rank, koth }));
         }
+    }
+}
+
+/// A grenade's trace through `world` (the clip and the standing brushes)
+/// and `clip`'s static models under `MASK_GRENADE`, no body: the world
+/// `G_RunMissile`'s trace meets (`Cod4Level::missile_trace`), which the lob
+/// probe flies its frags on.
+pub(crate) fn frag_trace<'a>(
+    world: &'a World,
+    clip: &'a ClipMap,
+) -> impl Fn(Vec3, Vec3) -> vcod_common::collision::Trace + 'a {
+    use crate::game::cod4::missile::MASK_GRENADE;
+    let mask = MASK_GRENADE & !vcod_cod4::pmove::CONTENTS_BODY;
+    move |a, b| {
+        let mut t = world.collision.point_trace(a, b, mask, false);
+        let mut ct = vcod_common::clipmap::ClipTrace::clear();
+        ct.fraction = t.fraction;
+        if clip.trace_static_models(a, b, mask, &mut ct).is_some() && ct.fraction < t.fraction {
+            (t.fraction, t.normal, t.surface_flags) = (ct.fraction, ct.normal, ct.surface_flags);
+            t.startsolid = ct.startsolid;
+        }
+        t
+    }
+}
+
+/// The lob probe's throw ([`super::Lob`]) of frag `def` by the player in
+/// `ps`, past `bodies`.
+pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec3)>) -> super::Lob {
+    // A cooking frag's fuse runs in the hand until it leaves, `fireDelay`
+    // after the release (cod4-combat.md 10.1).
+    let left = match ps.grenade_time_left {
+        t if t > 0 => (t - def.fire_delay).max(1),
+        _ => 0,
+    };
+    let (fuse_ms, fuse_early_ms) = super::fuse_window(def.fuse_time, def.cook_off_hold, left);
+    // `BounceMissile` reads a surface type past the tables as 0
+    // (cod4-combat.md 10.2); a frag is gone on the sky.
+    let factor = |table: &[f32], t: usize| table.get(t).copied().unwrap_or(0.0);
+    super::Lob {
+        from: eye(ps),
+        thrower: ps.origin,
+        speed: def.projectile_speed as f32,
+        speed_up: def.projectile_speed_up as f32,
+        speed_forward: def.projectile_speed_forward as f32,
+        fuse_ms,
+        fuse_early_ms,
+        aim_ms: def.fuse_time,
+        radius: def.explosion_radius as f32,
+        bodies,
+        bounce: std::array::from_fn(|t| {
+            (
+                factor(&def.parallel_bounce, t),
+                factor(&def.perpendicular_bounce, t),
+            )
+        }),
+        gone: vcod_common::clipmap::SURF_SKY,
+        lands: false,
     }
 }
 

@@ -733,6 +733,30 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   go. CoD4's leaves `fireDelay` (113 ms for `frag_grenade_mp`) later,
   along the third cmd's view (cod4-combat.md 10.1): the switch back holds
   the view until `GRENADE_THROW` ends (`BotView::grenade_leaving`).
+- CoD2's and CoD4's lob probe flies its frag as the missile code does
+  (`grenade::flight`): the frame's step, the 1.5 floor snap, the bounce's
+  mirror scaled by the surface's `parallelBounce` and `perpendicularBounce`,
+  the rest under 20 on a floor. A change to either engine's missile step or
+  `bounce_missile` goes into it too; each engine's
+  `a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it` throws a real
+  frag and the probe's at a wall and compares the bursts. A probe that took
+  the first contact for the burst threw frags that struck cover near their
+  target and rolled back onto their throwers. The trace is the missile's
+  (CoD2's `Combat::missile_world_trace`, `bots::cod4::frag_trace`): the bot
+  world's leaves out the static models, and on mp_pipeline a probe threw
+  under a pipe that dropped the frag back at its thrower. The frag must stay
+  out of its radius of the thrower over the whole window it may go off in
+  (`fuse_window`: a CoD4 cook burns an unknown part of the fuse), and the
+  throw is aimed by where the frag first lands on its whole fuse: aimed by
+  the burst, a cooked steep lob that goes off in the air on the way was
+  never thrown, and CoD4 threw a third fewer frags. A smoke's flight ends at
+  its first contact (`Lob::lands`): one flown on rolled into the foe's box.
+  A bouncing probe costs up to twice the old one's traces, so the tick's
+  CoD2 and CoD4 probes share `driver::LOB_TICK_TRACES`, and a bot whose
+  turn comes after it is spent gets no lob that tick. A flight that comes
+  within the thrower's radius in the window is given up there, and only
+  the nearest pitches' neighbours are flown. A change that keeps more
+  flights alive spends that budget faster.
 - A rule for one gametype reads the level's gametype
   (`BotWorld::spawn_gametype`), not the objective views: a level can drop
   them for a while. CoD4 `sd` leaves `BotView::sd` unset while a side has

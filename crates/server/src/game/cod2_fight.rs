@@ -357,6 +357,62 @@ fn a_grenade_at_the_feet_kills_by_its_blast() {
     assert_no_script_errors(&mut f);
 }
 
+/// A frag thrown at a wall a short way off goes off where the bots' lob
+/// probe flies it (`bots::flight`): off the wall and back, not where it
+/// first met the wall.
+#[test]
+fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    let offhand = f.level.rt.host.cod2().clients[0].offhand;
+    let def = f.level.combat.weapons[usize::from(offhand)]
+        .clone()
+        .unwrap();
+    let p = f.level.players[0].as_ref().unwrap();
+    let (ps, ws) = (p.ps.clone(), p.ws.clone());
+    let from = ps.origin + Vec3::Z * 40.0;
+    let trace = |a, b| f.level.combat.missile_world_trace(a, b);
+    // A wall 100 to 250 off, square across the throw.
+    let (dir, wall) = (0..72)
+        .find_map(|k| {
+            let (s, c) = (k as f32 * 5.0).to_radians().sin_cos();
+            let d = Vec3::new(c, s, 0.0);
+            let tr = trace(from, from + d * 250.0);
+            (tr.fraction < 1.0 && tr.fraction > 0.4 && tr.normal.dot(d) < -0.9)
+                .then(|| (d, from + d * 250.0 * tr.fraction))
+        })
+        .expect("a wall near the spawn");
+    let velocity =
+        (dir * def.projectile_speed as f32 + Vec3::Z * def.projectile_speed_up as f32).trunc();
+    let mut throw = crate::bots::cod2::frag_lob(&ps, &ws, &def, Vec::new());
+    throw.fuse_ms = def.fuse_time;
+    let path = crate::bots::flight(&trace, &throw, from, velocity, None)
+        .expect("a flight")
+        .path;
+    let probe = *path.last().unwrap();
+    f.level
+        .fire_grenade(Some(0), offhand, from, velocity, def.fuse_time);
+    let mut burst = None;
+    for _ in 0..def.fuse_time / 50 + 4 {
+        f.frame();
+        let m = f.level.combat.missiles.last().unwrap();
+        if m.exploded_at.is_some() {
+            burst = Some(m.origin);
+            break;
+        }
+    }
+    let burst = burst.expect("the frag went off");
+    assert!(
+        burst.distance(wall) > 48.0,
+        "the frag came back off the wall at {wall}: {burst}"
+    );
+    assert!(
+        probe.distance(burst) < 8.0,
+        "probe {probe}, frag {burst}, wall {wall}"
+    );
+}
+
 /// The level's turrets load their v20 models: `G_SpawnTurret`'s rest
 /// pitch sweep reads the gun's bones (`turret_bones`).
 #[test]

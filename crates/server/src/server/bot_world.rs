@@ -1858,6 +1858,7 @@ impl crate::bots::driver::BotWorld for Server {
         weapon: u8,
         target: [f32; 3],
         teams: &[i32],
+        _traces: &mut u32,
     ) -> Option<[f32; 2]> {
         Server::lob_probe(self, slot, weapon, target, teams, false, None)
     }
@@ -1869,6 +1870,7 @@ impl crate::bots::driver::BotWorld for Server {
         target: [f32; 3],
         teams: &[i32],
         toward: Option<[f32; 3]>,
+        _traces: &mut u32,
     ) -> Option<[f32; 2]> {
         Server::lob_probe(self, slot, weapon, target, teams, true, toward)
     }
