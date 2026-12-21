@@ -200,8 +200,9 @@ impl Bot {
 
     /// Keeps [`Bot::target`] in step with the server's enemy: a new slot is
     /// a new target, one out of sight past its hold ([`lost_hold`], at most
-    /// `forget_ticks`) is dropped. A new target starts with the full reaction delay, stretched by its
-    /// [`EnemyView::slow`], and aim error, less for one the bot let go of
+    /// `forget_ticks`) is dropped. A new target starts with the full
+    /// reaction delay, stretched by its [`EnemyView::slow`], and aim error,
+    /// less for one the bot let go of
     /// within `forget_ticks` (it keeps most of the error it had) or one who
     /// just hit it.
     pub(super) fn track(&mut self, view: &BotView) {
