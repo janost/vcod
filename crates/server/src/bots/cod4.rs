@@ -273,12 +273,6 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// No escort: no "Follow me" reaches the bots (`BotWorld::take_calls`).
-    fn dress(bot: &mut super::Bot) {
-        bot.follow = false;
-        bot.calls_unread = true;
-    }
-
     /// The hits, events heard and weapon numbers of the old level go; the
     /// classes picked, the gun counts and `bot_match`'s `OBJ`, `GUNS` and
     /// `THROWBACK` stay, and on the same map the world, rechecked against

@@ -85,7 +85,7 @@ A change applies within half a second.
 | `vc_bot_names` | 1 | 0 names bots that join from then on `bot<slot>`; bots already in keep their names. |
 | `vc_bot_skill` | 1 | The [skill level](#skill), a decimal from 0 to 3, of every bot `addbot ... skill N` didn't set. |
 | `vc_bot_retreat` | 1 | 0 stops bots breaking off a fight when hurt or dry and walking to health items; a retreat under way ends. |
-| `vc_bot_follow` | 1 | 0 stops bots answering a player's "Follow me" ([Team play](#team-play)). CoD4 bots never answer. |
+| `vc_bot_follow` | 1 | 0 stops bots answering a player's "Follow me" ([Team play](#team-play)). |
 | `vc_bot_vehicles` | 1 | United Offensive: 0 keeps bots out of vehicles: none gets in, and a bot already in one gets out. |
 
 ## Skill
@@ -342,8 +342,8 @@ so the defenders hear no step. The bomb carrier does too. It stands for
 a jump, a mantle, a ladder or a sprint, and the fight ends the crouch.
 How many lives walk in this way depends on the [skill](#skill).
 
-A player who picks "Follow me" from the `V` menu gets a "Yes sir" and
-one escort, two when his side has four or more living bots: the nearest
+A player who picks "Follow me" from the `V` menu (`B` on CoD4) gets one
+escort, two when his side has four or more living bots: the nearest
 free bot teammates within 1500 units. A planter, a defuser or a carrier
 keeps its job. An escort keeps 150 to 350 units behind the way the
 player last walked facing forward, a little to one side, and faces away
@@ -351,8 +351,9 @@ from where he looks. Looking about, strafing or backing off moves no
 escort. It fights an enemy it sees, then falls in again, after its
 respawn too. While it is dead, his next call gives its place to a living
 teammate. It leaves him after 45 to 90 s,
-when he dies, or when he gets more than 2000 units away. On CoD 1.1,
-1.5, UO and CoD2 only.
+when he dies, or when he gets more than 2000 units away. The first
+escort answers "Yes sir", except on CoD4, whose bots send no quick
+message.
 
 ### Yells
 
@@ -451,7 +452,7 @@ Cannot:
 
 Cannot:
 
-- Answer a player's "Follow me".
+- Answer a player's "Follow me" with "Yes sir" (the escort still comes).
 - Stagger an `sd` entry: the first at a site's way in is the bomb
   carrier, who never holds for a teammate.
 - Call in hardpoints (UAV, airstrike, helicopter) or use special

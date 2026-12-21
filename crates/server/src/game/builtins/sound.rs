@@ -112,9 +112,10 @@ pub enum QuickCall {
 
 /// The alias suffixes of the quick messages the bots read, folded: the
 /// nationality's prefix varies. 1.1's, 1.5's and UO's `_teams.gsc`
-/// (`american_follow_me`, `british_`, `russian_`, `german_`) and CoD2's
-/// `_quickmessages.gsc` (`US_mp_cmd_followme`, `UK_`, `RU_`, `GE_`); each
-/// plays its alias through `doQuickMessage`'s `playSound` on the caller.
+/// (`american_follow_me`, `british_`, `russian_`, `german_`), CoD2's
+/// `_quickmessages.gsc` (`US_mp_cmd_followme`, `UK_`, `RU_`, `GE_`) and
+/// CoD4's (`US_mp_cmd_followme`, `UK_`, `RU_`, `AB_`); each plays its alias
+/// through `doQuickMessage`'s `playSound` on the caller.
 pub(crate) const QUICK_ALIASES: &[(&str, QuickCall)] = &[
     ("_follow_me", QuickCall::FollowMe),
     ("_mp_cmd_followme", QuickCall::FollowMe),
