@@ -487,11 +487,6 @@ pub struct Bot {
     /// nearest the side), and the rest play as before
     /// ([`BotView::take_part`]). On by default; a `bot_match` arm.
     pub dom_take: bool,
-    /// In `ctf`, on the attack half, dealt a part by its side's takers'
-    /// deal: two take the other side's flag, at home or lying out, the rest
-    /// hold far posts round it ([`BotView::take_part`]). A `bot_match` arm,
-    /// off by default.
-    pub ctf_take: bool,
     /// In CoD4 `sab`, on the side whose teammate carries the bomb, dealt a
     /// part by its side's takers' deal: one escorts the carrier, one holds
     /// a far post round the site he plants at, and the rest guard its
@@ -915,7 +910,6 @@ impl Bot {
             roam_board: false,
             hq_take: false,
             dom_take: true,
-            ctf_take: false,
             sab_take: false,
             quiet_life: false,
             lives: 0,
