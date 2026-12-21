@@ -1670,6 +1670,7 @@ pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec
         speed_forward: def.projectile_speed_forward as f32,
         fuse_ms,
         fuse_early_ms,
+        aim_ms: def.fuse_time,
         radius: def.explosion_radius as f32,
         bodies,
         bounce: std::array::from_fn(|t| {

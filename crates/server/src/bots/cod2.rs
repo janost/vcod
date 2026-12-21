@@ -1757,6 +1757,7 @@ pub(crate) fn frag_lob(
         speed_forward: 0.0,
         fuse_ms,
         fuse_early_ms,
+        aim_ms: def.fuse_time,
         radius: def.explosion_radius as f32,
         bodies,
         // `G_BounceMissile` reads a surface type past the table's last as
