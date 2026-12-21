@@ -709,7 +709,10 @@ only yardstick.
   captures, ticks the own flag is home, then a `ctf drops` line a team:
   its carries ended short of a capture, those it picked up again before
   the flag went home, and the ticks the flag lay out before each), `sab` (plants, detonations,
-  defuses, carriers killed) and `bas` (bases breached and killed, plants,
+  defuses, carriers killed, then a `sab escort` line a team: its
+  bot-ticks escorting the carrier and those within 500 u of him, its
+  ticks carrying the bomb and those with a teammate within 500 u, and
+  the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants,
   defuses), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` turns on the `tdm` and `war` roam scored by the threat
   board (off unless set). `HQTAKE=` turns on the takers' deal in `hq`
