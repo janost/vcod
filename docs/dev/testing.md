@@ -729,8 +729,9 @@ only yardstick.
   posts round it; a carrier, a bot sent after a carrier, an escort, a
   watcher and the defend half play as before (off unless set).
   `SABTAKE=` turns on the takers' deal in CoD4 `sab`: while a teammate
-  carries the bomb, the bot nearest him escorts him and the rest hold far
-  posts round the site he plants at; the carrier, the bot sent to take
+  carries the bomb, the bot nearest him escorts him, one holds a far
+  post round the site he plants at and the rest guard its stand as
+  before; the carrier, the bot sent to take
   the bomb lying, every bot once it is down, and CoD4 `sd` play as before
   (off unless set). `BASTAKE=` is declared for `bas`'s rule and turns
   nothing on yet; one-sided, it keys the lines as any arm does.

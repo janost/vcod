@@ -507,7 +507,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "SABTAKE",
         "off",
         Kind::Arm,
-        "CoD4 sab: one escort dealt to the bomb carrier, the rest hold the site; off unless set",
+        "CoD4 sab: one escort dealt to the bomb carrier, one far post round the site; off unless set",
     ),
     (
         "BASTAKE",

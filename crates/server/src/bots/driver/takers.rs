@@ -23,6 +23,10 @@ const _: () = assert!(DOM_POST_CAP > 0);
 pub(crate) const CTF_TAKERS: u8 = 2;
 /// Escorts of CoD4 `sab`'s bomb carrier, who plants alone.
 pub(crate) const SAB_ESCORTS: u8 = 1;
+/// The most posts round the `sab` site; the side's bots past the escort
+/// and the posts play as before, on the site's stand.
+pub(crate) const SAB_POST_CAP: u8 = 1;
+const _: () = assert!(SAB_POST_CAP > 0);
 /// The least and most a bot waits after its part changes before it plays
 /// the new one, ms ([`delay`]).
 pub(crate) const TAKE_DELAY_MS: (i32, i32) = (200, 1000);
@@ -152,9 +156,9 @@ pub(crate) fn want_ctf(view: &BotView) -> Option<Want> {
 }
 
 /// CoD4 `sab`, off one bot's view of its side: a teammate carrying the
-/// bomb wants [`SAB_ESCORTS`] at his feet, the post at the site he plants
-/// at (`sab` has one a side). No teammate carrying, or the bomb down,
-/// wants nothing.
+/// bomb wants [`SAB_ESCORTS`] at his feet, [`SAB_POST_CAP`] posts at the
+/// site he plants at (`sab` has one a side). No teammate carrying, or the
+/// bomb down, wants nothing.
 pub(crate) fn want_sab(view: &BotView) -> Option<Want> {
     let sd = (view.sd.as_ref())
         .filter(|sd| sd.sab && sd.role == ObjRole::Attack && sd.bomb.is_none())?;
@@ -163,7 +167,7 @@ pub(crate) fn want_sab(view: &BotView) -> Option<Want> {
         objectives: vec![(0, at, SAB_ESCORTS)],
         posts: vec![sd.sites.first()?.stand],
         urgent: 0,
-        post_cap: None,
+        post_cap: Some(SAB_POST_CAP),
         carried: true,
     })
 }
@@ -1312,22 +1316,21 @@ mod tests {
     const SITE_POST: Option<TakePart> = Some(TakePart::Post(SAB_SITE));
 
     #[test]
-    fn one_bot_escorts_the_carrier_and_the_rest_hold_the_sites_ways_in() {
+    fn one_bot_escorts_the_carrier_one_holds_the_sites_ways_in_and_the_rest_play_as_before() {
         let w = want_sab(&bomb(900.0, [0.0; 3], false, true)).expect("a teammate carries");
         assert_eq!(
             (w.objectives, w.posts, w.post_cap, w.carried),
-            (vec![(0, [0.0; 3], SAB_ESCORTS)], vec![SAB_SITE], None, true)
+            (
+                vec![(0, [0.0; 3], SAB_ESCORTS)],
+                vec![SAB_SITE],
+                Some(SAB_POST_CAP),
+                true
+            )
         );
         let (mut views, teams) = bomb_side(&[0.0, 900.0, 200.0, 600.0, 450.0], true);
         let mut kept = <[Takers; 2]>::default();
         tick(&mut kept, 0, &mut views, &teams);
-        let dealt = vec![
-            (1, None),
-            (2, SITE_POST),
-            (3, TAKE),
-            (4, SITE_POST),
-            (5, SITE_POST),
-        ];
+        let dealt = vec![(1, None), (2, SITE_POST), (3, TAKE), (4, None), (5, None)];
         assert_eq!(tick(&mut kept, LATE, &mut views, &teams), dealt);
         // He walks on past the others: his escort stays his escort.
         carry_to(&mut views, 500.0);
@@ -1335,16 +1338,10 @@ mod tests {
         // His escort falls: the next nearest him takes its place.
         views[2].1.dead = true;
         let after = tick(&mut kept, 3 * LATE, &mut views, &teams);
-        assert_eq!(after[4], (5, SITE_POST), "still waits");
+        assert_eq!(after[4], (5, None), "still waits");
         assert_eq!(
             tick(&mut kept, 4 * LATE, &mut views, &teams),
-            vec![
-                (1, None),
-                (2, SITE_POST),
-                (3, None),
-                (4, SITE_POST),
-                (5, TAKE)
-            ]
+            vec![(1, None), (2, SITE_POST), (3, None), (4, None), (5, TAKE)]
         );
     }
 
