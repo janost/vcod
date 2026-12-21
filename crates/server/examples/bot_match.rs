@@ -188,9 +188,10 @@
 //! deaths D` (`dom`, `hq`, `koth`; then a `zone captures X wait W` line
 //! a team: its captures and the live-zone ticks it waited for them, each
 //! from the zone last not being its own), `ctf carry C of T captures X home H
-//! deaths D` (then a `ctf drops D picked P wait W` line a team: its carries
+//! deaths D` (then a `ctf drops D picked P wait W escorted E` line a team: its carries
 //! ended short of a capture, those picked up again before the flag went
-//! home, and the ticks the flag lay out before each), `sab plants P blown B defuses X carrier-deaths Q deaths D`
+//! home, the ticks the flag lay out before each, and the carry ticks with
+//! a playing teammate within 500 u of the carrier), `sab plants P blown B defuses X carrier-deaths Q deaths D`
 //! (then a `sab escort E near N of T carry C escorted A to-plant W` line a
 //! team: its bot-ticks escorting the carrier, those within 500 u of him, of
 //! its playing bot-ticks, its ticks carrying the bomb, those with a playing
@@ -1974,6 +1975,9 @@ struct LockBot {
     /// The tally key: the bot's arm.
     key: String,
     why: &'static str,
+    /// Dealt a `ctf` carrier's escort: its goal moves with the carrier's
+    /// by design, so its changes are not tallied.
+    escort: bool,
 }
 
 /// The label a change is counted under: a post, a corner peek or a step
@@ -2008,7 +2012,8 @@ struct LockChange {
 /// How often teammates change goal together: a bot's change to a goal
 /// label counts as lockstep when two or more teammates also changed to it
 /// within [`LOCKSTEP_TICKS`]. Changes in a bot's first [`LOCKSTEP_SPAWN`]
-/// ticks are not counted, nor are they partners. One line per key, with the
+/// ticks are not counted, nor are they partners; nor is a bot's while it
+/// escorts a `ctf` carrier. One line per key, with the
 /// mean team size: it sets the share chance alone would give. A second set of
 /// lines tallies the same changes per team (`lockstep-team`), so a run keyed
 /// by arm alone (1.1 and UO, `control` for both teams) still compares team
@@ -2038,7 +2043,7 @@ impl Lockstep {
                 continue;
             };
             self.last.insert(b.slot, (label, born));
-            if was != label && now - born >= LOCKSTEP_SPAWN && is_goal(label) {
+            if was != label && now - born >= LOCKSTEP_SPAWN && is_goal(label) && !b.escort {
                 self.changes.push(LockChange {
                     tick: now,
                     slot: b.slot,
@@ -3937,6 +3942,9 @@ struct ObjHeld {
     /// `ctf`: ticks a team's player carries the other flag, ticks its own
     /// flag is home, its captures; and last tick's carries and scores.
     carry: [u64; 2],
+    /// `ctf`: [`Self::carry`] ticks with a playing teammate within
+    /// [`ESCORTED`] of the carrier.
+    carry_near: [u64; 2],
     home: [u64; 2],
     captures: [u32; 2],
     carried: [bool; 2],
@@ -4025,6 +4033,14 @@ impl ObjHeld {
                     };
                 }
                 self.carry[t] += u64::from(self.carried[t]);
+                if let Some(c) = flag.0.and_then(|c| bots.iter().find(|b| b.slot == c)) {
+                    self.carry_near[t] += u64::from(bots.iter().any(|b| {
+                        b.slot != c.slot
+                            && b.team == c.team
+                            && b.playing
+                            && glam::Vec3::from(b.at).distance(glam::Vec3::from(c.at)) < ESCORTED
+                    }));
+                }
                 self.home[t] += u64::from(p.flags[t].1);
             }
             self.step_bases(&p.bases);
@@ -4274,8 +4290,8 @@ impl Respawn {
             let body = match self.gametype {
                 "zone" => format!("zone captures {} wait {}", o.zone_caps[t], o.zone_wait[t]),
                 "ctf" => format!(
-                    "ctf drops {} picked {} wait {}",
-                    o.drops[t], o.repicks[t], o.repick_wait[t]
+                    "ctf drops {} picked {} wait {} escorted {}",
+                    o.drops[t], o.repicks[t], o.repick_wait[t], o.carry_near[t]
                 ),
                 "sab" => format!(
                     "sab escort {} near {} of {} carry {} escorted {} to-plant {}",
@@ -5566,12 +5582,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
         if lockstep() {
+            let escorts = sv.bot_ctf_escorts();
             let locks: Vec<LockBot> = (samples.iter())
                 .map(|x| LockBot {
                     slot: x.slot,
                     team: x.team.clone(),
                     key: o.arm(arm_side(&x.slot.to_string(), &x.team, m.dm), m.seed),
                     why: x.why,
+                    escort: escorts.contains(&x.slot),
                 })
                 .collect();
             m.lockstep.step(tick, &locks);
@@ -7045,6 +7063,7 @@ mod cod2 {
             });
             // Per bot: its objective's point, the share of its ways in that see it, on
             // a cover spot (`ObjSpread`).
+            let escorts = sv.bots_mut().map(|g| g.ctf_escorts()).unwrap_or_default();
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
                 .map(|g| {
@@ -7098,6 +7117,7 @@ mod cod2 {
                         team: x.team.clone(),
                         key: arms.key(x.slot, &x.team, gametype == "dm", seed),
                         why: x.why,
+                        escort: escorts.contains(&x.slot),
                     })
                     .collect();
                 m.lockstep.step(tick, &locks);
@@ -8422,6 +8442,7 @@ mod cod4 {
             // `K;` lines leave the teams empty, `_globallogic.gsc`).
             // Per bot: its objective's point, the share of its ways in that see it, on
             // a cover spot (`ObjSpread`).
+            let escorts = sv.bots_mut().map(|g| g.ctf_escorts()).unwrap_or_default();
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
                 .map(|g| {
@@ -8535,6 +8556,7 @@ mod cod4 {
                         team: x.team.clone(),
                         key: arms.key(x.slot, &x.team, gametype == "dm", seed),
                         why: x.why,
+                        escort: escorts.contains(&x.slot),
                     })
                     .collect();
                 m.lockstep.step(tick, &locks);
@@ -9517,6 +9539,7 @@ mod tests {
     fn lock_run(
         slots: &[usize],
         late: &[(usize, usize)],
+        escorts: &[usize],
         switch: impl Fn(usize) -> (usize, &'static str, &'static str),
     ) -> super::Lockstep {
         let mut l = super::Lockstep::default();
@@ -9531,6 +9554,7 @@ mod tests {
                         team: "axis".into(),
                         key: "k".into(),
                         why: if t >= at { to } else { from },
+                        escort: escorts.contains(&slot),
                     }
                 })
                 .collect();
@@ -9546,15 +9570,22 @@ mod tests {
             3 => 104,
             _ => 109,
         };
-        let l = lock_run(&[1, 3, 5], &[], |s| (at(s), "roam", "patrol"));
+        let l = lock_run(&[1, 3, 5], &[], &[], |s| (at(s), "roam", "patrol"));
         assert_eq!(l.counts()["k"], [3, 3]);
         let at = |s: usize| match s {
             1 => 100,
             3 => 104,
             _ => 115,
         };
-        let l = lock_run(&[1, 3, 5], &[], |s| (at(s), "roam", "patrol"));
+        let l = lock_run(&[1, 3, 5], &[], &[], |s| (at(s), "roam", "patrol"));
         assert_eq!(l.counts()["k"], [3, 0]);
+    }
+
+    #[test]
+    fn an_escort_neither_changes_in_lockstep_nor_makes_a_partner() {
+        let l = lock_run(&[1, 3, 5], &[], &[5], |s| (100 + s, "roam", "patrol"));
+        assert_eq!(l.counts()["k"], [2, 0]);
+        assert!(l.changes.iter().all(|c| c.slot != 5));
     }
 
     #[test]
@@ -9580,6 +9611,7 @@ mod tests {
                 } else {
                     "roam"
                 },
+                escort: false,
             })
             .collect();
             l.step(t, &bots);
@@ -9591,7 +9623,7 @@ mod tests {
 
     #[test]
     fn a_change_after_spawn_is_not_counted() {
-        let l = lock_run(&[1, 3, 5], &[(5, 80)], |_| (100, "roam", "patrol"));
+        let l = lock_run(&[1, 3, 5], &[(5, 80)], &[], |_| (100, "roam", "patrol"));
         assert_eq!(l.counts()["k"], [2, 0]);
         let born: Vec<usize> = l.changes.iter().map(|c| c.slot).collect();
         assert!(!born.contains(&5));
@@ -9599,7 +9631,7 @@ mod tests {
 
     #[test]
     fn reactions_and_corner_peeks_are_not_changes() {
-        let l = lock_run(&[1, 3, 5], &[], |s| {
+        let l = lock_run(&[1, 3, 5], &[], &[], |s| {
             let (at, to) = (100 + s, if s == 1 { "post a corner" } else { "enemy" });
             (at, if s == 1 { "corner out" } else { "roam" }, to)
         });
@@ -10632,12 +10664,13 @@ mod respawn {
         r.obj.drops = [3, 0];
         r.obj.repicks = [2, 0];
         r.obj.repick_wait = [45, 0];
+        r.obj.carry_near = [22, 4];
         assert_eq!(
             lines(&r)[1..],
             [
                 "mp_x seed 3 allies: ctf carry 10 of 600 captures 0 home 400 deaths 0",
-                "mp_x seed 3 axis: ctf drops 3 picked 2 wait 45",
-                "mp_x seed 3 allies: ctf drops 0 picked 0 wait 0",
+                "mp_x seed 3 axis: ctf drops 3 picked 2 wait 45 escorted 22",
+                "mp_x seed 3 allies: ctf drops 0 picked 0 wait 0 escorted 4",
             ]
         );
         let mut r = Respawn::new("sab").unwrap();
@@ -10727,5 +10760,25 @@ mod respawn {
         h.step(None, Some(sab(None, None)), &[at(1, 0, 0.0)], [0, 0]);
         h.step(None, Some(sab(None, Some(0))), &[at(1, 0, 0.0)], [0, 0]);
         assert_eq!((h.plants, h.to_plant), ([2, 0], [2, 0]));
+    }
+
+    #[test]
+    fn a_ctf_carry_tick_is_escorted_by_a_playing_teammate_near_the_carrier() {
+        let mut h = ObjHeld::default();
+        let at = |slot, team, x| RespawnBot {
+            at: [x, 0.0, 0.0],
+            ..bot(slot, team, true, "roam")
+        };
+        // Axis slot 1 carries the allied flag; axis slot 3 walks off, allied
+        // slot 2 stands beside him.
+        let probe = ObjProbe {
+            flags: [(None, true), (Some(1), false)],
+            ..Default::default()
+        };
+        for far in [300.0, 900.0] {
+            let bots = [at(1, 0, 0.0), at(2, 1, 100.0), at(3, 0, far)];
+            h.step(Some(&probe), None, &bots, [0, 0]);
+        }
+        assert_eq!((h.carry, h.carry_near), ([2, 0], [1, 0]));
     }
 }
