@@ -741,7 +741,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it` throws a real
   frag and the probe's at a wall and compares the bursts. A probe that took
   the first contact for the burst threw frags that struck cover near their
-  target and rolled back onto their throwers.
+  target and rolled back onto their throwers. The trace is the missile's
+  (CoD2's `Combat::missile_world_trace`, `bots::cod4::frag_trace`): the bot
+  world's leaves out the static models, and on mp_pipeline a probe threw
+  under a pipe that dropped the frag back at its thrower. The frag must stay
+  out of its radius of the thrower over the whole window it may go off in
+  (`fuse_window`: a CoD4 cook burns an unknown part of the fuse), and the
+  throw is aimed by where the frag first lands on its whole fuse: aimed by
+  the burst, a cooked steep lob that goes off in the air on the way was
+  never thrown, and CoD4 threw a third fewer frags. A smoke's flight ends at
+  its first contact (`Lob::lands`): one flown on rolled into the foe's box.
 - A rule for one gametype reads the level's gametype
   (`BotWorld::spawn_gametype`), not the objective views: a level can drop
   them for a while. CoD4 `sd` leaves `BotView::sd` unset while a side has
