@@ -188,11 +188,32 @@ impl Bot {
                     };
                     x.blows_in.is_none_or(|s| s > need)
                 };
+                // The takers' deal ([`Bot::bas_take`]) at a charge of ours:
+                // its taker defuses it as any defuser would, and a post
+                // holds its room once past the dry fetch.
+                let part = view.take_part;
+                if let Some(TakePart::Taker(i)) = part
+                    && let Some(x) = b.bases.get(i).filter(|x| x.ours && x.planted)
+                    && let Some(c) = x.charge.filter(|c| fits(x, *c))
+                {
+                    return Some(ObjTarget::Defuse {
+                        bomb: c,
+                        reach: self.press_reach(BAS_REACH),
+                        ticks: BAS_DEFUSE_TICKS,
+                    });
+                }
+                let defuse_post = match part {
+                    Some(TakePart::Post(at)) => (mine.iter())
+                        .any(|x| x.planted && x.charge.is_some_and(|c| c.origin == at))
+                        .then_some(at),
+                    _ => None,
+                };
                 let ticking = mine
                     .iter()
                     .filter(|x| x.planted)
                     .find_map(|x| x.charge.filter(|c| fits(x, *c)));
                 if let Some(c) = ticking
+                    && defuse_post.is_none()
                     && ((defends && self.shoot)
                         || theirs.is_empty()
                         || dist_sq(view.origin, c.origin) < BAS_DEFUSE_NEAR * BAS_DEFUSE_NEAR)
@@ -226,6 +247,9 @@ impl Bot {
                             })
                 {
                     return Some(ObjTarget::Pickup { aim: w, from: w });
+                }
+                if let Some(at) = defuse_post {
+                    return Some(guard(at));
                 }
                 // A defender that shoots keeps its side's bases: the charge
                 // room of a breached one, the one way a plant comes, else
@@ -270,6 +294,34 @@ impl Bot {
                     Some(x) if defends => x,
                     _ => theirs[(pick + self.deaths as usize) % theirs.len()],
                 };
+                // The deal at a bare base of theirs: its taker plants it. A
+                // post holds its room, unless the pick is a charge of ours
+                // (its room, then out of the blast) or a rocket breaches a
+                // standing one.
+                match part {
+                    Some(TakePart::Taker(i)) => {
+                        if let Some(x) =
+                            (b.bases.get(i)).filter(|x| !x.ours && x.breached && !x.planted)
+                            && let Some(c) = x.charge
+                        {
+                            return Some(ObjTarget::Defuse {
+                                bomb: c,
+                                reach: self.press_reach(BAS_REACH),
+                                ticks: BAS_PLANT_TICKS,
+                            });
+                        }
+                    }
+                    Some(TakePart::Post(at))
+                        if !(t.planted && t.charge.is_some())
+                            && (t.breached || view.rocket.is_none())
+                            && theirs.iter().any(|x| {
+                                x.breached && !x.planted && x.charge.is_some_and(|c| c.origin == at)
+                            }) =>
+                    {
+                        return Some(guard(at));
+                    }
+                    _ => {}
+                }
                 Some(match t.charge {
                     // Our charge: hold its room against the defuse, then
                     // clear the blast before it goes.

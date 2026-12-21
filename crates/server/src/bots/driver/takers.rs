@@ -1,10 +1,11 @@
 //! The takers' deal: per side, only so many bots take each objective its
 //! mode wants, nearest first and kept while they live, and the others hold
-//! far posts round it, in `dom` only so many a point
-//! ([`BotView::take_part`]). Each mode's arm says which bots are dealt
-//! (`Bot::hq_take`, `Bot::dom_take`, `Bot::ctf_take`, `Bot::sab_take`);
-//! the rest play as before.
+//! posts round it (far, but in a `bas` charge's room), in `dom` and a `bas`
+//! plant only so many a point ([`BotView::take_part`]). Each mode's arm says
+//! which bots are dealt (`Bot::hq_take`, `Bot::dom_take`, `Bot::ctf_take`,
+//! `Bot::sab_take`, `Bot::bas_take`); the rest play as before.
 
+use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS};
 use super::super::{BotView, ObjRole, TakePart, UoView, dist_sq, posts};
 use super::BotWorld;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
@@ -61,6 +62,8 @@ pub(crate) enum TakeMode {
     Ctf,
     /// CoD4 `sab`'s bomb carrier ([`want_sab`]).
     Sab,
+    /// `bas`'s charges ([`want_bas`]).
+    Bas,
 }
 
 impl TakeMode {
@@ -73,7 +76,7 @@ impl TakeMode {
             UoView::Dom(d) if d.koth => Some(Self::Hq),
             UoView::Dom(_) => Some(Self::Dom),
             UoView::Ctf(_) => Some(Self::Ctf),
-            _ => None,
+            UoView::Bas(_) => Some(Self::Bas),
         }
     }
 }
@@ -172,16 +175,84 @@ pub(crate) fn want_sab(view: &BotView) -> Option<Want> {
     })
 }
 
+/// Takers of a `bas` charge: one plants or defuses it.
+pub(crate) const BAS_TAKERS: u8 = 1;
+/// The most posts round a `bas` charge to plant; the attack half past
+/// the planter and the posts plays as before.
+pub(crate) const BAS_POST_CAP: u8 = 2;
+const _: () = assert!(BAS_POST_CAP > 0);
+
+/// What a `bas` side's deal is for, by base index in the view: a charge
+/// ticking on one of its bases that a defuse can still beat, else each
+/// base of the other side breached with no charge, at their charge spots.
+enum BasCase {
+    Defuse(usize, [f32; 3]),
+    Plant(Vec<(usize, [f32; 3])>),
+}
+
+/// [`BasCase`] off one bot's view of its side. A defuse beats the charge
+/// with its hold and a second to settle left, the run aside
+/// (`Bot::uo_target`'s `fits` adds each bot's).
+fn bas_case(view: &BotView) -> Option<BasCase> {
+    let Some(UoView::Bas(b)) = view.uo.as_ref() else {
+        return None;
+    };
+    let hold = BAS_DEFUSE_TICKS as f32 / 20.0 + 1.0;
+    let ticking = (b.bases.iter().enumerate()).find_map(|(i, x)| {
+        let c = x.charge.filter(|_| x.ours && x.planted)?;
+        x.blows_in.is_none_or(|s| s > hold).then_some((i, c.origin))
+    });
+    if let Some((i, at)) = ticking {
+        return Some(BasCase::Defuse(i, at));
+    }
+    let bare: Vec<(usize, [f32; 3])> = (b.bases.iter().enumerate())
+        .filter(|(_, x)| !x.ours && x.breached && !x.planted)
+        .filter_map(|(i, x)| Some((i, x.charge?.origin)))
+        .collect();
+    (!bare.is_empty()).then_some(BasCase::Plant(bare))
+}
+
+/// `bas`, off one bot's view of its side: a charge ticking on one of its
+/// bases that a defuse can still beat wants [`BAS_TAKERS`], every other
+/// dealt bot posted in its room; else each base of the other side breached
+/// with no charge wants [`BAS_TAKERS`] to plant, [`BAS_POST_CAP`] posts in
+/// each one's room. Neither wants nothing.
+pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
+    let (bases, post_cap) = match bas_case(view)? {
+        BasCase::Defuse(i, at) => (vec![(i, at)], None),
+        BasCase::Plant(bare) => (bare, Some(BAS_POST_CAP)),
+    };
+    Some(Want {
+        objectives: (bases.iter()).map(|&(i, at)| (i, at, BAS_TAKERS)).collect(),
+        posts: bases.iter().map(|b| b.1).collect(),
+        urgent: 0,
+        post_cap,
+        carried: false,
+    })
+}
+
 /// Whether `takers_in` may deal a bot its mode's arm is on for: on `ctf`
 /// only the attack half (even ranks, as `uo_target` deals them), and not
 /// one `ctf::deal_take` gave a watch this tick; on a key bomb neither its
-/// carrier nor the one sent to take it lying.
+/// carrier nor the one sent to take it lying; on `bas` those `uo_target`
+/// sends at the charge: for a defuse the defend half, any bot near it, or
+/// all with none of the other side's bases left, and for a plant the
+/// attack half.
 fn dealable(v: &BotView) -> bool {
     if let Some(k) = v.sd.as_ref().and_then(|sd| sd.key) {
         return !k.mine && k.fetch.is_none();
     }
     match v.uo.as_ref() {
         Some(UoView::Ctf(c)) => c.rank % 2 == 0 && c.watch.is_none(),
+        Some(UoView::Bas(b)) => match bas_case(v) {
+            Some(BasCase::Defuse(_, at)) => {
+                b.rank % 2 == 1
+                    || dist_sq(v.origin, at) < BAS_DEFUSE_NEAR * BAS_DEFUSE_NEAR
+                    || b.bases.iter().all(|x| x.ours)
+            }
+            Some(BasCase::Plant(_)) => b.rank % 2 == 0,
+            None => false,
+        },
         _ => true,
     }
 }
@@ -242,7 +313,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
         .driver()
         .bots
         .values()
-        .any(|b| b.hq_take || b.dom_take || b.ctf_take || b.sab_take)
+        .any(|b| b.hq_take || b.dom_take || b.ctf_take || b.sab_take || b.bas_take)
     {
         if w.driver().takers.iter().any(|k| !k.parts.is_empty()) {
             w.driver_mut().takers = Default::default();
@@ -260,6 +331,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
             TakeMode::Dom => b.dom_take,
             TakeMode::Ctf => b.ctf_take,
             TakeMode::Sab => b.sab_take,
+            TakeMode::Bas => b.bas_take,
         })
     };
     takers_in(&mut kept, now, round, &arm, W::DOM_TAKERS, views, teams);
@@ -300,7 +372,8 @@ fn sent_in(kept: &mut [Takers; 2], views: &[(usize, BotView)], teams: &[i32]) {
 /// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
 /// may deal ([`dealable`]), less those sent off last tick ([`sent_in`]),
 /// are dealt against the want the first one's view reads ([`want_hq`],
-/// [`want_dom`] with `dom_takers` a flag, [`want_ctf`], [`want_sab`]), and each one's
+/// [`want_dom`] with `dom_takers` a flag, [`want_ctf`], [`want_sab`],
+/// [`want_bas`]), and each one's
 /// [`BotView::take_part`] set to the part it plays. A new round, or no
 /// want, clears the side.
 pub(super) fn takers_in(
@@ -338,6 +411,7 @@ pub(super) fn takers_in(
                 TakeMode::Dom => want_dom(v, &feet, dom_takers),
                 TakeMode::Ctf => want_ctf(v),
                 TakeMode::Sab => want_sab(v),
+                TakeMode::Bas => want_bas(v),
             }
         });
         let Some(want) = want else {
@@ -467,8 +541,8 @@ fn deal_side(
 mod tests {
     use super::*;
     use crate::bots::{
-        BombView, CtfFlagView, CtfView, DomFlagView, DomView, GuardPost, HqRadioView, HqView,
-        KeyBomb, SdView, SiteView,
+        BasBaseView, BasView, BombView, CtfFlagView, CtfView, DomFlagView, DomView, GuardPost,
+        HqRadioView, HqView, KeyBomb, SdView, SiteView,
     };
 
     const AXIS: i32 = TEAM_AXIS;
@@ -1397,5 +1471,153 @@ mod tests {
         let parts = tick(&mut kept, 2 * LATE, &mut views, &teams);
         assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
         assert!(kept[0].parts.is_empty(), "the deal is dropped");
+    }
+
+    /// A `bas` charge spot along the x axis: the other side's base at
+    /// 3000, ours at -3000.
+    const THEIR_CHARGE: [f32; 3] = [3000.0, 0.0, -100.0];
+    const OUR_CHARGE: [f32; 3] = [-3000.0, 0.0, -100.0];
+
+    /// A playing `bas` bot at `x` of this `rank`: the other side's base
+    /// breached with no charge (`open`), and ours with a charge ticking
+    /// `blows_in` seconds (`None`: standing).
+    fn bas(x: f32, rank: usize, open: bool, blows_in: Option<f32>) -> BotView {
+        let base = |at: [f32; 3], ours: bool, breached: bool, blows_in: Option<f32>| BasBaseView {
+            at: [at[0], 0.0, 0.0],
+            ours,
+            breached,
+            hit: false,
+            planted: blows_in.is_some(),
+            blows_in,
+            charge: breached.then_some(BombView {
+                origin: at,
+                aim: [at[0], 0.0, -84.0],
+            }),
+            shot: None,
+            stands: Vec::new(),
+            laid: false,
+        };
+        BotView {
+            origin: [x, 0.0, 0.0],
+            playing: true,
+            uo: Some(UoView::Bas(BasView {
+                bases: vec![
+                    base(OUR_CHARGE, true, blows_in.is_some(), blows_in),
+                    base(THEIR_CHARGE, false, open, None),
+                ],
+                launchers: Vec::new(),
+                guns: Vec::new(),
+                rank,
+            })),
+            ..Default::default()
+        }
+    }
+
+    /// Axis `bas` bots in slots 1.., ranked in slot order, at these x.
+    fn bas_side(
+        xs: &[f32],
+        open: bool,
+        blows_in: Option<f32>,
+    ) -> (Vec<(usize, BotView)>, Vec<i32>) {
+        let views = (xs.iter().enumerate())
+            .map(|(i, x)| (i + 1, bas(*x, i, open, blows_in)))
+            .collect();
+        let mut teams = vec![0];
+        teams.extend(xs.iter().map(|_| AXIS));
+        (views, teams)
+    }
+
+    #[test]
+    fn one_bot_plants_a_breached_base_and_the_rest_hold_its_room() {
+        let w = want_bas(&bas(0.0, 0, true, None)).expect("their base bare");
+        assert_eq!(
+            (w.objectives, w.posts, w.post_cap),
+            (
+                vec![(1, THEIR_CHARGE, BAS_TAKERS)],
+                vec![THEIR_CHARGE],
+                Some(BAS_POST_CAP)
+            )
+        );
+        // The attack half (even ranks: slots 1, 3, 5, 7) is dealt; slot 5,
+        // nearest the charge, plants and two more hold its room. The
+        // defend half and the attacker past the cap play as before.
+        let xs = [0.0, 2900.0, 1000.0, 2800.0, 2500.0, 2950.0, 500.0];
+        let (mut views, teams) = bas_side(&xs, true, None);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        let room = Some(TakePart::Post(THEIR_CHARGE));
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![
+                (1, room),
+                (2, None),
+                (3, room),
+                (4, None),
+                (5, taker(1)),
+                (6, None),
+                (7, None)
+            ]
+        );
+        // Planted: nothing is dealt, and today's play holds the room.
+        let (mut views, teams) = bas_side(&xs, false, None);
+        for (_, v) in &mut views {
+            if let Some(UoView::Bas(b)) = v.uo.as_mut() {
+                b.bases[1].breached = true;
+                b.bases[1].planted = true;
+            }
+        }
+        assert!(want_bas(&views[0].1).is_none());
+        let parts = tick(&mut kept, 2 * LATE, &mut views, &teams);
+        assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
+    }
+
+    #[test]
+    fn one_bot_defuses_and_the_rest_hold_the_room() {
+        let w = want_bas(&bas(0.0, 1, true, Some(40.0))).expect("ours ticks");
+        assert_eq!(
+            (w.objectives, w.posts, w.post_cap),
+            (vec![(0, OUR_CHARGE, BAS_TAKERS)], vec![OUR_CHARGE], None)
+        );
+        // The defend half (slots 2, 4, 6) and the attackers near the charge
+        // (slot 3) are dealt: slot 4, nearest, defuses and the rest hold
+        // the room. Slots 1 and 5, attackers far off, play as before.
+        let xs = [2000.0, -500.0, -2000.0, -2900.0, 1500.0, 0.0];
+        let (mut views, teams) = bas_side(&xs, true, Some(40.0));
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        let room = Some(TakePart::Post(OUR_CHARGE));
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![
+                (1, None),
+                (2, room),
+                (3, room),
+                (4, taker(0)),
+                (5, None),
+                (6, room)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_charge_that_cannot_be_beaten_deals_nothing() {
+        // The defuse's 10.5 s and a second to settle do not fit in 11.
+        assert!(want_bas(&bas(-2900.0, 1, false, Some(11.0))).is_none());
+        let xs = [2000.0, -500.0, -2000.0, -2900.0];
+        let (mut views, teams) = bas_side(&xs, false, Some(40.0));
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        tick(&mut kept, LATE, &mut views, &teams);
+        assert!(!kept[0].parts.is_empty());
+        let (mut views, teams) = bas_side(&xs, false, Some(11.0));
+        let parts = tick(&mut kept, 2 * LATE, &mut views, &teams);
+        assert!(parts.iter().all(|p| p.1.is_none()), "{parts:?}");
+        // Their base bare beside it: the attack half is dealt its plant.
+        let (mut views, teams) = bas_side(&xs, true, Some(11.0));
+        let w = want_bas(&views[0].1).expect("the plant");
+        assert_eq!(w.objectives, vec![(1, THEIR_CHARGE, BAS_TAKERS)]);
+        tick(&mut kept, 3 * LATE, &mut views, &teams);
+        let parts = tick(&mut kept, 4 * LATE, &mut views, &teams);
+        assert_eq!(parts[1], (2, None), "the defend half: {parts:?}");
     }
 }
