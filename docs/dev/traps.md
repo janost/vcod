@@ -733,6 +733,15 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   go. CoD4's leaves `fireDelay` (113 ms for `frag_grenade_mp`) later,
   along the third cmd's view (cod4-combat.md 10.1): the switch back holds
   the view until `GRENADE_THROW` ends (`BotView::grenade_leaving`).
+- CoD2's and CoD4's lob probe flies its frag as the missile code does
+  (`grenade::flight`): the frame's step, the 1.5 floor snap, the bounce's
+  mirror scaled by the surface's `parallelBounce` and `perpendicularBounce`,
+  the rest under 20 on a floor. A change to either engine's missile step or
+  `bounce_missile` goes into it too; each engine's
+  `a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it` throws a real
+  frag and the probe's at a wall and compares the bursts. A probe that took
+  the first contact for the burst threw frags that struck cover near their
+  target and rolled back onto their throwers.
 - A rule for one gametype reads the level's gametype
   (`BotWorld::spawn_gametype`), not the objective views: a level can drop
   them for a while. CoD4 `sd` leaves `BotView::sd` unset while a side has
