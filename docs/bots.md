@@ -312,6 +312,14 @@ hold, three on CoD4, the flag nearest the side first. Two more guard
 each flag the side holds, a flag being taken first, and the rest go to
 an open flag as before.
 
+In `tdm` and CoD4 `war`, a bot with nothing else to do heads toward
+where its side last saw or heard the enemy, and toward where enemies
+kept turning up. A spot where teammates already stand draws it less.
+Each bot learns of a fight after its own delay, weighs the spots a
+little differently and searches for a lost enemy for its own while, so
+after a firefight teammates turn up over a while and by different ways,
+not all at once.
+
 In S&D, attackers going into a site enter a few seconds apart: one
 holds at the way in while a teammate goes through (not on CoD4, see
 its Cannot list). On the way in they

@@ -3109,7 +3109,7 @@ mod tests {
     #[test]
     fn a_retake_bot_turns_the_board_on() {
         let mut bot = Bot::new("axis", true, 1);
-        (bot.retake, bot.push, bot.eyes) = (false, false, false);
+        (bot.retake, bot.push, bot.eyes, bot.roam_board) = (false, false, false, false);
         assert!(!bot.reads_board_in(true));
         bot.retake = true;
         assert!(bot.reads_board_in(true));

@@ -406,6 +406,8 @@ pub struct BotView {
     /// ([`Bot::reads_contact`]): the contact on its side's board it would
     /// look toward ([`super::board::Board::best`]).
     pub contact: Option<super::board::Contact>,
+    /// The level roams by its sides' threat boards: `tdm` or `war`.
+    pub board_roams: bool,
     /// The part the takers' deal gave the bot on its side's objective
     /// (`driver::takers`), with its mode's arm on; `None` plays as before.
     pub take_part: Option<TakePart>,
