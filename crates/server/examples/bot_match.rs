@@ -57,10 +57,9 @@
 //! allies'. `ESCORT=` to `NEAROUT=`, `HQTAKE=`, `SABTAKE=` and
 //! `BASTAKE=` turn on rules that are off by default; `POSTS=`,
 //! `DUCK=`, `PATROL=`, `STEPS=`, `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`,
-//! `PLANT=`, `PUSH=`, `DOMTAKE=` and `ROAM=` are on unless set to `none`
-//! (`FOLLOW=` is off on CoD4 unless set). `PUSH=`'s parts
-//! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
-//! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
+//! `PLANT=`, `PUSH=`, `DOMTAKE=` and `ROAM=` are on unless set to `none`.
+//! `PUSH=`'s parts `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or
+//! its pre-aim off alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
 //! alone where given and leave each bot's own where not, with `EYES=` given
 //! or not ([`eyes_parts`]). `BOARD_WRITE=1` writes both sides' threat
@@ -458,7 +457,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "FOLLOW",
         "all",
         Kind::Arm,
-        "bots answer a player's \"Follow me\"; off on CoD4 unless set",
+        "bots answer a player's \"Follow me\"",
     ),
     (
         "RETAKE",
@@ -1298,9 +1297,8 @@ type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
 /// and CoD4. `ESCORT=`, `HQTAKE=`, `SABTAKE=` and `BASTAKE=` are off by
-/// default, `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=` and
-/// `ROAM=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its
-/// test hooks.
+/// default, `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`,
+/// `DOMTAKE=` and `ROAM=` on. CoD1 sets them through its test hooks.
 const OFF_ARMS: [(&str, SetFlag); 12] = [
     ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
