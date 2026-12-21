@@ -170,7 +170,9 @@ pub struct Skill {
     /// `reaction_min + rand(reaction_spread)`.
     pub reaction_min: u32,
     pub reaction_spread: u32,
-    /// Ticks out of sight after which a returning target counts as new.
+    /// Ticks out of sight after which a returning target counts as new,
+    /// and the most a lost target is held (each loss holds it for a share
+    /// of its own, [`Bot::track`]).
     pub forget_ticks: u32,
     /// The most a look turns the view in one tick (`Bot::turn_toward`),
     /// degrees; on a target, a flick's mean a tick, 1.875 times it at its
