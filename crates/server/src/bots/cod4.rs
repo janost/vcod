@@ -3092,12 +3092,11 @@ mod tests {
         assert!(ps.origin.y > 400.0, "it walked: {}", ps.origin.y);
     }
 
-    /// A lying bomb and the same bomb planted by allies at one spot, for
+    /// A lying bomb and the same bomb planted by allies at `at`, for
     /// [`sent_bots`].
-    fn bomb_games() -> [BombGame; 2] {
+    fn bomb_games(at: [f32; 3]) -> [BombGame; 2] {
         use crate::game::cod4::bot_feed::Planted;
         let zone = ([0.0; 3], [100.0; 3]);
-        let at = [1000.0, 0.0, 160.0];
         let lying = BombGame {
             zones: vec![(TEAM_AXIS, zone), (TEAM_ALLIES, zone)],
             lying: Some((at, 0)),
@@ -3111,9 +3110,18 @@ mod tests {
         [lying, planted]
     }
 
-    /// One tick's deal of `g` to two axis bots at `xs` along x: the slots
-    /// sent to the bomb, to take it or to defuse it.
-    fn sent_bots(b: &mut Cod4Bots, g: &BombGame, xs: [f32; 2], dead: [bool; 2]) -> Vec<usize> {
+    /// The bomb's spot in [`bomb_games`].
+    const BOMB_AT: [f32; 3] = [1000.0, 0.0, 160.0];
+
+    /// One tick's deal of `g` in `round` to two axis bots at `xs` along x:
+    /// the slots sent to the bomb, to take it or to defuse it.
+    fn sent_bots(
+        b: &mut Cod4Bots,
+        g: &BombGame,
+        round: u32,
+        xs: [f32; 2],
+        dead: [bool; 2],
+    ) -> Vec<usize> {
         let mut views: Vec<(usize, BotView)> = (0..2)
             .map(|s| {
                 let v = BotView {
@@ -3126,7 +3134,7 @@ mod tests {
             })
             .collect();
         let frame = Cod4Frame(Some(Cod4Objectives::Bomb(g.clone())), false, true);
-        b.deal(frame, &[TEAM_AXIS, TEAM_AXIS], 1, &mut views);
+        b.deal(frame, &[TEAM_AXIS, TEAM_AXIS], round, &mut views);
         let sent = |sd: &SdView| sd.lead || sd.key.is_some_and(|k| k.fetch.is_some());
         (views.iter())
             .filter(|(_, v)| v.sd.as_ref().is_some_and(sent))
@@ -3140,14 +3148,14 @@ mod tests {
     /// takes it over.
     #[test]
     fn the_bomb_s_fetcher_and_defuser_keep_their_part_while_they_live() {
-        for g in bomb_games() {
+        for g in bomb_games(BOMB_AT) {
             let mut b = Cod4Bots::new(false);
             let what = if g.planted.is_some() {
                 "defuse"
             } else {
                 "fetch"
             };
-            let mut sent = |xs, dead| sent_bots(&mut b, &g, xs, dead);
+            let mut sent = |xs, dead| sent_bots(&mut b, &g, 1, xs, dead);
             assert_eq!(sent([900.0, 1150.0], [false; 2]), [0], "{what}");
             let away = sent([800.0, 1100.0], [false; 2]);
             assert_eq!(away, [0], "{what}: his way up leads away");
@@ -3161,9 +3169,9 @@ mod tests {
     /// at that spot while another can go; one that closes in keeps it.
     #[test]
     fn a_bot_sent_to_the_bomb_that_comes_no_nearer_gives_it_up() {
-        for g in bomb_games() {
+        for g in bomb_games(BOMB_AT) {
             let mut b = Cod4Bots::new(false);
-            let mut sent = |xs| sent_bots(&mut b, &g, xs, [false; 2]);
+            let mut sent = |xs| sent_bots(&mut b, &g, 1, xs, [false; 2]);
             assert_eq!(sent([900.0, 1150.0]), [0]);
             for t in 1..FETCH_STALL_TICKS {
                 assert_eq!(sent([900.0, 1150.0]), [0], "tick {t}");
@@ -3177,9 +3185,77 @@ mod tests {
             let mut b = Cod4Bots::new(false);
             for t in 0..2 * FETCH_STALL_TICKS {
                 let x = 500.0 + (t / 100) as f32 * (FETCH_CLOSING + 1.0);
-                let got = sent_bots(&mut b, &g, [x, 1600.0], [false; 2]);
+                let got = sent_bots(&mut b, &g, 1, [x, 1600.0], [false; 2]);
                 assert_eq!(got, [0], "closing in, tick {t}");
             }
+        }
+    }
+
+    /// Deals `g` until slot 0, stuck at 900, is passed over and slot 1
+    /// holds the part ([`sent_bots`]).
+    fn pass_over_slot_0(b: &mut Cod4Bots, g: &BombGame) {
+        for t in 0..FETCH_STALL_TICKS {
+            assert_eq!(
+                sent_bots(b, g, 1, [900.0, 1150.0], [false; 2]),
+                [0],
+                "tick {t}"
+            );
+        }
+        assert_eq!(sent_bots(b, g, 1, [900.0, 1150.0], [false; 2]), [1]);
+    }
+
+    /// The sent part, its stall count and the passed-over list last only
+    /// while the bomb lies or stays down at one spot in one round. A new
+    /// spot, a new round, or the bomb taken, defused or gone starts afresh,
+    /// so the nearest is sent again.
+    #[test]
+    fn the_bomb_s_sent_part_starts_afresh_at_a_new_spot_round_or_bomb() {
+        let moved = bomb_games([1010.0, 0.0, 160.0]);
+        for (i, g) in bomb_games(BOMB_AT).into_iter().enumerate() {
+            let gone = BombGame {
+                lying: None,
+                planted: None,
+                ..g.clone()
+            };
+            let cases: [(&str, Vec<(&BombGame, u32)>); 3] = [
+                ("a new spot", vec![(&moved[i], 1)]),
+                ("a new round", vec![(&g, 2)]),
+                ("the bomb gone, then back", vec![(&gone, 1), (&g, 1)]),
+            ];
+            for (why, then) in cases {
+                let mut b = Cod4Bots::new(false);
+                pass_over_slot_0(&mut b, &g);
+                let got = (then.iter())
+                    .map(|&(g, round)| sent_bots(&mut b, g, round, [900.0, 1150.0], [false; 2]))
+                    .last();
+                assert_eq!(got, Some(vec![0]), "{why}, game {i}");
+            }
+        }
+    }
+
+    /// A slot that leaves takes its part and its pass with it: the bot who
+    /// joins in it starts with neither.
+    #[test]
+    fn a_slot_that_leaves_takes_its_sent_part_and_its_pass_with_it() {
+        for g in bomb_games(BOMB_AT) {
+            let mut b = Cod4Bots::new(false);
+            let sent = |b: &mut Cod4Bots| sent_bots(b, &g, 1, [900.0, 1150.0], [false; 2]);
+            for t in 0..FETCH_STALL_TICKS {
+                assert_eq!(sent(&mut b), [0], "tick {t}");
+            }
+            b.own.forget(0);
+            assert_eq!(
+                sent(&mut b),
+                [0],
+                "the holder left a tick before his give-up"
+            );
+            for t in 1..FETCH_STALL_TICKS {
+                assert_eq!(sent(&mut b), [0], "tick {t}");
+            }
+            assert_eq!(sent(&mut b), [1], "stuck, it passes on");
+            b.own.forget(0);
+            b.own.forget(1);
+            assert_eq!(sent(&mut b), [0], "the passed-over slot left");
         }
     }
 }
