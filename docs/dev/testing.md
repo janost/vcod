@@ -718,8 +718,8 @@ only yardstick.
   that base's charge spot and the ticks with two or more there; the same
   at a charge ticking on its own base; and its bot-ticks dealt a taker's
   part), each with the team's deaths; `Respawn` in the example defines
-  each. `ROAM=` turns on the `tdm` and `war` roam scored by the threat
-  board (off unless set). `HQTAKE=` turns on the takers' deal in `hq`
+  each. `ROAM=` is the `tdm` and `war` roam scored by the threat board
+  (on unless set to `none`). `HQTAKE=` turns on the takers' deal in `hq`
   and CoD4 `koth`: two bots (four on `koth`) take a radio not their
   side's and the rest hold far posts round it (off unless set); the
   `zone` line's `takers` counts the bot-ticks playing a taker's part.

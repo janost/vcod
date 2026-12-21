@@ -797,6 +797,7 @@ impl Bot {
                 self.seen_slot = Some(e.slot);
             }
             let lead = |i: usize| e.origin[i] + e.velocity[i] * MEMORY_LEAD_S;
+            self.search_ticks = self.search_draw(view);
             self.recall = Some(Recall {
                 at: [lead(0), lead(1), e.origin[2]],
                 eye: [lead(0), lead(1), e.eye[2]],

@@ -54,10 +54,10 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `ROAM=`, `HQTAKE=`, `SABTAKE=` and
+//! allies'. `ESCORT=` to `NEAROUT=`, `HQTAKE=`, `SABTAKE=` and
 //! `BASTAKE=` turn on rules that are off by default; `POSTS=`,
 //! `DUCK=`, `PATROL=`, `STEPS=`, `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`,
-//! `PLANT=`, `PUSH=` and `DOMTAKE=` are on unless set to `none`
+//! `PLANT=`, `PUSH=`, `DOMTAKE=` and `ROAM=` are on unless set to `none`
 //! (`FOLLOW=` is off on CoD4 unless set). `PUSH=`'s parts
 //! `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or its pre-aim off
 //! alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
@@ -485,9 +485,9 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
     (
         "ROAM",
-        "off",
+        "all",
         Kind::Arm,
-        "tdm and war: the roam scored by the threat board; off unless set",
+        "tdm and war: the roam scored by the threat board",
     ),
     (
         "HQTAKE",
@@ -1296,9 +1296,9 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ESCORT=`, `ROAM=`, `HQTAKE=`, `SABTAKE=` and `BASTAKE=` are
-/// off by default, `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=` and
-/// `DOMTAKE=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its
+/// and CoD4. `ESCORT=`, `HQTAKE=`, `SABTAKE=` and `BASTAKE=` are off by
+/// default, `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=` and
+/// `ROAM=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its
 /// test hooks.
 const OFF_ARMS: [(&str, SetFlag); 12] = [
     ("ESCORT", |b, on| b.ctf_escort = on),
@@ -4961,7 +4961,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("QUIET") {
                 sv.test_bot_quiet(slot, quiet.on(team, seed));
             }
-            // The roam drawn by the board, off until its flip.
+            // The roam drawn by the board, on unless set.
             if given("ROAM") {
                 sv.test_bot_roam(slot, roam.on(team, seed));
             }
@@ -10553,8 +10553,8 @@ mod respawn {
         assert_eq!(r.deaths, [3, 1]);
     }
 
-    /// The plan's arms parse as any arm; `DOMTAKE=` is on unless set to
-    /// `none`, the rest off unless set.
+    /// The plan's arms parse as any arm; `DOMTAKE=` and `ROAM=` are on
+    /// unless set to `none`, the rest off unless set.
     #[test]
     fn the_new_arms_parse_and_take_their_defaults() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
@@ -10562,7 +10562,11 @@ mod respawn {
         for k in ["ROAM", "HQTAKE", "DOMTAKE", "SABTAKE", "BASTAKE"] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
-            let default = if k == "DOMTAKE" { "all" } else { "off" };
+            let default = if matches!(k, "DOMTAKE" | "ROAM") {
+                "all"
+            } else {
+                "off"
+            };
             assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == default), "{k}");
             for v in ["all", "none", "axis", "allies", "alt", "0", "1"] {
                 assert!(parse(&format!("{k}={v}")).is_ok(), "{k}={v}");
@@ -10575,13 +10579,18 @@ mod respawn {
         assert_eq!(arms.key(1, "allies", false, 1), "control");
         let arms = super::MatchArms::read(|k| (k == "DOMTAKE").then(|| "all".into()));
         assert_eq!(arms.key(1, "axis", false, 1), "axis");
-        // `DOMTAKE=` on unless set; `none` turns it off.
+        // `DOMTAKE=` and `ROAM=` on unless set; `none` turns each off.
         use vcod_server::bots::Bot;
         let mut b = std::collections::BTreeMap::from([(1, Bot::new("axis", true, 1))]);
-        assert!(b[&1].dom_take, "on by default");
+        assert!(b[&1].dom_take && b[&1].roam_board, "on by default");
+        super::MatchArms::read(|_| None).apply(b.iter_mut(), false, 1);
+        assert!(b[&1].roam_board, "on unless set");
         let none = super::MatchArms::read(|k| (k == "DOMTAKE").then(|| "none".into()));
         none.apply(b.iter_mut(), false, 1);
         assert!(!b[&1].dom_take);
+        let none = super::MatchArms::read(|k| (k == "ROAM").then(|| "none".into()));
+        none.apply(b.iter_mut(), false, 1);
+        assert!(!b[&1].roam_board);
     }
 
     #[test]
