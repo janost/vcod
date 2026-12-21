@@ -640,7 +640,8 @@ const BODY_ARC_S: f32 = 1.5;
 const FLOOR_SNAP: f32 = 1.5;
 
 /// Where a frag thrown from `from` at `velocity` stands after each server
-/// frame of [`Lob::fuse_ms`] or [`Lob::aim_ms`], the longer: `G_RunMissile`'s step under
+/// frame of [`Lob::fuse_ms`], and on to [`Lob::aim_ms`] until it lands:
+/// `G_RunMissile`'s step under
 /// `TR_GRAVITY`'s 800 and `G_BounceMissile`'s bounce off the world, as
 /// CoD2's (`Cod2Level::bounce_missile`) and CoD4's (`Cod4Level::bounce_missile`) run
 /// them. Each step that ends in the air or on a floor is set onto a floor
@@ -659,13 +660,18 @@ pub(crate) fn flight(
 ) -> Option<Flight> {
     use glam::Vec3;
     const STEP_S: f32 = FRAME_MS as f32 / 1000.0;
-    let frames = (throw.fuse_ms.max(throw.aim_ms).max(0) as u32)
-        .div_ceil(FRAME_MS as u32)
-        .max(1) as usize;
+    let frames_of = |ms: i32| (ms.max(0) as u32).div_ceil(FRAME_MS as u32).max(1) as usize;
+    let (fuse, frames) = (
+        frames_of(throw.fuse_ms),
+        frames_of(throw.fuse_ms.max(throw.aim_ms)),
+    );
     let mut out = Vec::with_capacity(frames);
     let mut landed = None;
     let (mut at, mut v) = (from, velocity);
     for i in 0..frames {
+        if i >= fuse && landed.is_some() {
+            break;
+        }
         let next = at + v * STEP_S - Vec3::Z * 400.0 * STEP_S * STEP_S;
         let mut tr = trace(at, next);
         let body = landed.is_none()
