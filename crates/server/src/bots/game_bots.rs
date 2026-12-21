@@ -114,6 +114,13 @@ impl<G> GameBots<G> {
         self.driver.still_why(slot)
     }
 
+    /// The bots dealt a `ctf` carrier's escort last tick
+    /// (`Server::bot_ctf_escorts`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn ctf_escorts(&self) -> Vec<usize> {
+        self.driver.test_escorts()
+    }
+
     /// The `enemy_from` the bot in `slot` was dealt last tick.
     #[cfg(any(test, feature = "testing"))]
     pub fn enemy_from(&self, slot: usize) -> Option<[f32; 3]> {

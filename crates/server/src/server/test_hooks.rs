@@ -1603,6 +1603,13 @@ plant(zone, origin)
         self.game.module.driver.still_why(slot)
     }
 
+    /// The bots dealt a `ctf` carrier's escort last tick, for `bot_match`'s
+    /// `lockstep`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn bot_ctf_escorts(&self) -> Vec<usize> {
+        self.game.module.driver.test_escorts()
+    }
+
     /// The `enemy_from` the bot in `slot` was dealt last tick.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_enemy_from(&self, slot: usize) -> Option<[f32; 3]> {

@@ -1975,6 +1975,9 @@ struct LockBot {
     /// The tally key: the bot's arm.
     key: String,
     why: &'static str,
+    /// Dealt a `ctf` carrier's escort: its goal moves with the carrier's
+    /// by design, so its changes are not tallied.
+    escort: bool,
 }
 
 /// The label a change is counted under: a post, a corner peek or a step
@@ -2009,7 +2012,8 @@ struct LockChange {
 /// How often teammates change goal together: a bot's change to a goal
 /// label counts as lockstep when two or more teammates also changed to it
 /// within [`LOCKSTEP_TICKS`]. Changes in a bot's first [`LOCKSTEP_SPAWN`]
-/// ticks are not counted, nor are they partners. One line per key, with the
+/// ticks are not counted, nor are they partners; nor is a bot's while it
+/// escorts a `ctf` carrier. One line per key, with the
 /// mean team size: it sets the share chance alone would give. A second set of
 /// lines tallies the same changes per team (`lockstep-team`), so a run keyed
 /// by arm alone (1.1 and UO, `control` for both teams) still compares team
@@ -2039,7 +2043,7 @@ impl Lockstep {
                 continue;
             };
             self.last.insert(b.slot, (label, born));
-            if was != label && now - born >= LOCKSTEP_SPAWN && is_goal(label) {
+            if was != label && now - born >= LOCKSTEP_SPAWN && is_goal(label) && !b.escort {
                 self.changes.push(LockChange {
                     tick: now,
                     slot: b.slot,
@@ -5578,12 +5582,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .collect();
         ObjSpread::feed(&mut m.obj, &samples, &mut trail);
         if lockstep() {
+            let escorts = sv.bot_ctf_escorts();
             let locks: Vec<LockBot> = (samples.iter())
                 .map(|x| LockBot {
                     slot: x.slot,
                     team: x.team.clone(),
                     key: o.arm(arm_side(&x.slot.to_string(), &x.team, m.dm), m.seed),
                     why: x.why,
+                    escort: escorts.contains(&x.slot),
                 })
                 .collect();
             m.lockstep.step(tick, &locks);
@@ -7057,6 +7063,7 @@ mod cod2 {
             });
             // Per bot: its objective's point, the share of its ways in that see it, on
             // a cover spot (`ObjSpread`).
+            let escorts = sv.bots_mut().map(|g| g.ctf_escorts()).unwrap_or_default();
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
                 .map(|g| {
@@ -7110,6 +7117,7 @@ mod cod2 {
                         team: x.team.clone(),
                         key: arms.key(x.slot, &x.team, gametype == "dm", seed),
                         why: x.why,
+                        escort: escorts.contains(&x.slot),
                     })
                     .collect();
                 m.lockstep.step(tick, &locks);
@@ -8434,6 +8442,7 @@ mod cod4 {
             // `K;` lines leave the teams empty, `_globallogic.gsc`).
             // Per bot: its objective's point, the share of its ways in that see it, on
             // a cover spot (`ObjSpread`).
+            let escorts = sv.bots_mut().map(|g| g.ctf_escorts()).unwrap_or_default();
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
                 .map(|g| {
@@ -8547,6 +8556,7 @@ mod cod4 {
                         team: x.team.clone(),
                         key: arms.key(x.slot, &x.team, gametype == "dm", seed),
                         why: x.why,
+                        escort: escorts.contains(&x.slot),
                     })
                     .collect();
                 m.lockstep.step(tick, &locks);
@@ -9529,6 +9539,7 @@ mod tests {
     fn lock_run(
         slots: &[usize],
         late: &[(usize, usize)],
+        escorts: &[usize],
         switch: impl Fn(usize) -> (usize, &'static str, &'static str),
     ) -> super::Lockstep {
         let mut l = super::Lockstep::default();
@@ -9543,6 +9554,7 @@ mod tests {
                         team: "axis".into(),
                         key: "k".into(),
                         why: if t >= at { to } else { from },
+                        escort: escorts.contains(&slot),
                     }
                 })
                 .collect();
@@ -9558,15 +9570,22 @@ mod tests {
             3 => 104,
             _ => 109,
         };
-        let l = lock_run(&[1, 3, 5], &[], |s| (at(s), "roam", "patrol"));
+        let l = lock_run(&[1, 3, 5], &[], &[], |s| (at(s), "roam", "patrol"));
         assert_eq!(l.counts()["k"], [3, 3]);
         let at = |s: usize| match s {
             1 => 100,
             3 => 104,
             _ => 115,
         };
-        let l = lock_run(&[1, 3, 5], &[], |s| (at(s), "roam", "patrol"));
+        let l = lock_run(&[1, 3, 5], &[], &[], |s| (at(s), "roam", "patrol"));
         assert_eq!(l.counts()["k"], [3, 0]);
+    }
+
+    #[test]
+    fn an_escort_neither_changes_in_lockstep_nor_makes_a_partner() {
+        let l = lock_run(&[1, 3, 5], &[], &[5], |s| (100 + s, "roam", "patrol"));
+        assert_eq!(l.counts()["k"], [2, 0]);
+        assert!(l.changes.iter().all(|c| c.slot != 5));
     }
 
     #[test]
@@ -9592,6 +9611,7 @@ mod tests {
                 } else {
                     "roam"
                 },
+                escort: false,
             })
             .collect();
             l.step(t, &bots);
@@ -9603,7 +9623,7 @@ mod tests {
 
     #[test]
     fn a_change_after_spawn_is_not_counted() {
-        let l = lock_run(&[1, 3, 5], &[(5, 80)], |_| (100, "roam", "patrol"));
+        let l = lock_run(&[1, 3, 5], &[(5, 80)], &[], |_| (100, "roam", "patrol"));
         assert_eq!(l.counts()["k"], [2, 0]);
         let born: Vec<usize> = l.changes.iter().map(|c| c.slot).collect();
         assert!(!born.contains(&5));
@@ -9611,7 +9631,7 @@ mod tests {
 
     #[test]
     fn reactions_and_corner_peeks_are_not_changes() {
-        let l = lock_run(&[1, 3, 5], &[], |s| {
+        let l = lock_run(&[1, 3, 5], &[], &[], |s| {
             let (at, to) = (100 + s, if s == 1 { "post a corner" } else { "enemy" });
             (at, if s == 1 { "corner out" } else { "roam" }, to)
         });

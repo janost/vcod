@@ -177,6 +177,10 @@ pub(crate) struct BotDriver {
     /// The bots playing a taker's part last tick ([`Self::test_takers`]).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) takers_seen: Vec<usize>,
+    /// The bots dealt a `ctf` carrier's escort last tick
+    /// ([`Self::test_escorts`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) escorts_seen: Vec<usize>,
 }
 
 impl BotDriver {
@@ -185,6 +189,13 @@ impl BotDriver {
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn test_bomb_line(&self) -> Option<bool> {
         self.posts.bomb_line.map(|(_, p)| p.is_some())
+    }
+
+    /// The bots dealt a `ctf` carrier's escort last tick
+    /// (`CtfView::lead`).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn test_escorts(&self) -> Vec<usize> {
+        self.escorts_seen.clone()
     }
 
     /// The bots playing a taker's part last tick (`BotView::take_part`).
@@ -378,6 +389,8 @@ impl BotDriver {
                 record_posts: _,
             #[cfg(any(test, feature = "testing"))]
             takers_seen,
+            #[cfg(any(test, feature = "testing"))]
+            escorts_seen,
         } = self;
         for h in re_holders.iter_mut().filter(|h| **h == Some(slot)) {
             *h = None;
@@ -402,6 +415,8 @@ impl BotDriver {
         enemy_from_seen.remove(&slot);
         #[cfg(any(test, feature = "testing"))]
         takers_seen.retain(|s| *s != slot);
+        #[cfg(any(test, feature = "testing"))]
+        escorts_seen.retain(|s| *s != slot);
         #[cfg(any(test, feature = "testing"))]
         post_seen.remove(&slot);
     }
@@ -2188,6 +2203,13 @@ fn pass<W: BotWorld>(w: &mut W) {
         .any(|(_, v)| matches!(v.uo.as_ref(), Some(super::UoView::Ctf(_))))
     {
         ctf::deal_escort(w, &mut views, &teams, &on_side);
+        #[cfg(any(test, feature = "testing"))]
+        {
+            w.driver_mut().escorts_seen = (views.iter())
+                .filter(|(_, v)| matches!(v.uo.as_ref(), Some(super::UoView::Ctf(c)) if c.lead.is_some()))
+                .map(|(s, _)| *s)
+                .collect();
+        }
         let now = w.now();
         let mut seen = std::mem::take(&mut w.driver_mut().ctf_seen);
         ctf::sightings(&mut seen, &views, &teams, now);
