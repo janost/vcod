@@ -36,9 +36,9 @@
 //! run ticks`).
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
-//! [KEY=VALUE...]`. Every knob, its default and what
-//! it does is in [`KNOBS`], the one list: a `KEY=VALUE` argument wins over
-//! the environment, an unknown key or a bad value stops the run with the
+//! [KEY=VALUE...]`. Every knob, its default and what it does is in
+//! [`KNOBS`], the one list: a `KEY=VALUE` argument wins over the
+//! environment, an unknown key or a bad value stops the run with the
 //! table, and the first line of output names every knob given. Seeds
 //! default to 1..=8 (1..=4 on CoD2 and CoD4). A CoD1 map without the
 //! gametype's spawns, whose script aborts the level, is skipped with a line
@@ -54,7 +54,7 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `HQTAKE=`, `CTFTAKE=` and
+//! allies'. `ESCORT=` to `NEAROUT=`, `HQTAKE=` and
 //! `SABTAKE=` turn on rules that are off by default; `BASTAKE=` is
 //! declared for a respawn mode's rule and turns nothing on yet, but keys
 //! the lines as any arm does; `POSTS=`,
@@ -193,6 +193,10 @@
 //! deaths D` (then a `ctf drops D picked P wait W` line a team: its carries
 //! ended short of a capture, those picked up again before the flag went
 //! home, and the ticks the flag lay out before each), `sab plants P blown B defuses X carrier-deaths Q deaths D`
+//! (then a `sab escort E near N of T carry C escorted A to-plant W` line a
+//! team: its bot-ticks escorting the carrier, those within 500 u of him, of
+//! its playing bot-ticks, its ticks carrying the bomb, those with a playing
+//! teammate within 500 u, and the ticks from each plant's pickup to it)
 //! and `bas breached B killed K plants P defuses X deaths D`.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -494,16 +498,10 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "dom: takers dealt to the flags, the rest guard the held ones",
     ),
     (
-        "CTFTAKE",
-        "off",
-        Kind::Arm,
-        "ctf: takers dealt to the other flag; off unless set",
-    ),
-    (
         "SABTAKE",
         "off",
         Kind::Arm,
-        "CoD4 sab: one escort dealt to the bomb carrier, the rest hold the site; off unless set",
+        "CoD4 sab: one escort dealt to the bomb carrier, one far post round the site; off unless set",
     ),
     (
         "BASTAKE",
@@ -831,7 +829,8 @@ impl CtfCarries {
     }
 }
 
-/// A carry tick is escorted with a teammate this near ([`CtfCarries`]).
+/// A carry tick is escorted with a teammate this near ([`CtfCarries`],
+/// the `sab escort` line).
 const ESCORTED: f32 = 500.0;
 
 const WINDOW: usize = 240;
@@ -916,21 +915,21 @@ struct Opts {
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
     /// steps, eyes, follow, retake, plant, push, quiet, roam, hqtake,
-    /// domtake, ctftake, sabtake, bastake.
-    arms: [Arm; 38],
+    /// domtake, sabtake, bastake.
+    arms: [Arm; 37],
 }
 
-const FEATURES: [&str; 38] = [
+const FEATURES: [&str; 37] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
     "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes", "follow", "retake",
-    "plant", "push", "quiet", "roam", "hqtake", "domtake", "ctftake", "sabtake", "bastake",
+    "plant", "push", "quiet", "roam", "hqtake", "domtake", "sabtake", "bastake",
 ];
-const ARMS: [&str; 38] = [
+const ARMS: [&str; 37] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
     "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES", "FOLLOW", "RETAKE",
-    "PLANT", "PUSH", "QUIET", "ROAM", "HQTAKE", "DOMTAKE", "CTFTAKE", "SABTAKE", "BASTAKE",
+    "PLANT", "PUSH", "QUIET", "ROAM", "HQTAKE", "DOMTAKE", "SABTAKE", "BASTAKE",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -1290,10 +1289,11 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `HQTAKE=`, `CTFTAKE=` and `SABTAKE=` are off by default,
+/// and CoD4. `ESCORT=`, `HQTAKE=` and `SABTAKE=` are off by default,
 /// `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=` and `ROAM=`
 /// on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its test hooks.
 const OFF_ARMS: [(&str, SetFlag); 11] = [
+    ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
@@ -1303,7 +1303,6 @@ const OFF_ARMS: [(&str, SetFlag); 11] = [
     ("ROAM", |b, on| b.roam_board = on),
     ("HQTAKE", |b, on| b.hq_take = on),
     ("DOMTAKE", |b, on| b.dom_take = on),
-    ("CTFTAKE", |b, on| b.ctf_take = on),
     ("SABTAKE", |b, on| b.sab_take = on),
 ];
 
@@ -3843,12 +3842,13 @@ fn team_number_index(team: i32) -> Option<usize> {
 }
 
 /// One bot's tick for the respawn tallies: its team ([`team_index`]),
-/// whether it plays, and its brain state (`Bot::why`).
+/// whether it plays, its brain state (`Bot::why`) and where it stands.
 struct RespawnBot {
     slot: usize,
     team: usize,
     playing: bool,
     why: &'static str,
+    at: [f32; 3],
 }
 
 /// `tdm` and `war`, per team: the playing bot-ticks, those whose brain
@@ -3949,6 +3949,15 @@ struct ObjHeld {
     breached: [u32; 2],
     killed: [u32; 2],
     carrier_deaths: [u32; 2],
+    /// `sab`, by the carrier's team: escort bot-ticks (`taker`) with the
+    /// carrier within [`ESCORTED`], ticks it carried the bomb and those
+    /// with a playing teammate within [`ESCORTED`], and the ticks from
+    /// each plant's pickup to it; the pickup tick under way.
+    escort_near: [u64; 2],
+    bomb_carry: [u64; 2],
+    carry_escorted: [u64; 2],
+    to_plant: [u64; 2],
+    picked: [Option<u64>; 2],
     /// Last tick's bomb and bases; a restart clears them.
     sab: Option<SabState>,
     bases: Vec<(i32, bool, bool, bool)>,
@@ -4002,7 +4011,7 @@ impl ObjHeld {
         }
         self.scores = scores;
         if let Some(now) = sab {
-            self.step_sab(now, bots);
+            self.step_sab(now, bots, probe.map_or(&[][..], |p| &p.takers));
         }
     }
 
@@ -4046,12 +4055,36 @@ impl ObjHeld {
         self.bases = now.to_vec();
     }
 
-    fn step_sab(&mut self, now: SabState, bots: &[RespawnBot]) {
+    fn step_sab(&mut self, now: SabState, bots: &[RespawnBot], takers: &[usize]) {
         let Some(was) = self.sab.replace(now) else {
             return;
         };
+        let carrier = now.carrier.and_then(|c| bots.iter().find(|b| b.slot == c));
+        if let Some(c) = carrier {
+            let t = c.team;
+            let near = |b: &RespawnBot| {
+                b.slot != c.slot
+                    && b.team == t
+                    && b.playing
+                    && glam::Vec3::from(b.at).distance(glam::Vec3::from(c.at)) < ESCORTED
+            };
+            if was.carrier != now.carrier {
+                self.picked[t] = Some(self.ticks);
+            }
+            self.bomb_carry[t] += 1;
+            self.carry_escorted[t] += u64::from(bots.iter().any(near));
+            self.escort_near[t] += bots
+                .iter()
+                .filter(|b| near(b) && takers.contains(&b.slot))
+                .count() as u64;
+        }
         match (was.planted_by, now.planted_by) {
-            (None, Some(t)) => self.plants[t] += 1,
+            (None, Some(t)) => {
+                self.plants[t] += 1;
+                if let Some(at) = self.picked[t].take() {
+                    self.to_plant[t] += self.ticks - at;
+                }
+            }
             (Some(t), None) if now.exploded => self.blown[t] += 1,
             (Some(t), None) => self.defuses[1 - t] += 1,
             _ => {}
@@ -4069,6 +4102,7 @@ impl ObjHeld {
     /// spans it.
     fn restart(&mut self) {
         self.sab = None;
+        self.picked = [None; 2];
         self.bases.clear();
         self.carried = [false; 2];
         self.dropped = [None; 2];
@@ -4134,7 +4168,8 @@ impl Respawn {
     }
 
     /// Each team's line, `key` naming its tally key; the zone modes add
-    /// each team's captures after them, `ctf` each team's drops.
+    /// each team's captures after them, `ctf` each team's drops, `sab`
+    /// each team's escort and carry.
     fn lines(&self, map: &str, seed: u64, key: impl Fn(&str) -> String) -> Vec<String> {
         let (r, o) = (&self.roam, &self.obj);
         let mut out: Vec<String> = ["axis", "allies"]
@@ -4172,26 +4207,25 @@ impl Respawn {
                 )
             })
             .collect();
-        if self.gametype == "zone" {
-            for (t, team) in ["axis", "allies"].into_iter().enumerate() {
-                out.push(format!(
-                    "{map} seed {seed} {}: zone captures {} wait {}",
-                    key(team),
-                    o.zone_caps[t],
-                    o.zone_wait[t]
-                ));
-            }
-        }
-        if self.gametype == "ctf" {
-            for (t, team) in ["axis", "allies"].into_iter().enumerate() {
-                out.push(format!(
-                    "{map} seed {seed} {}: ctf drops {} picked {} wait {}",
-                    key(team),
-                    o.drops[t],
-                    o.repicks[t],
-                    o.repick_wait[t]
-                ));
-            }
+        for (t, team) in ["axis", "allies"].into_iter().enumerate() {
+            let body = match self.gametype {
+                "zone" => format!("zone captures {} wait {}", o.zone_caps[t], o.zone_wait[t]),
+                "ctf" => format!(
+                    "ctf drops {} picked {} wait {}",
+                    o.drops[t], o.repicks[t], o.repick_wait[t]
+                ),
+                "sab" => format!(
+                    "sab escort {} near {} of {} carry {} escorted {} to-plant {}",
+                    o.taker[t],
+                    o.escort_near[t],
+                    o.playing[t],
+                    o.bomb_carry[t],
+                    o.carry_escorted[t],
+                    o.to_plant[t]
+                ),
+                _ => continue,
+            };
+            out.push(format!("{map} seed {seed} {}: {body}", key(team)));
         }
         out
     }
@@ -4754,7 +4788,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 roam,
                 hqtake,
                 domtake,
-                ctftake,
                 sabtake,
                 // `bas`'s takers, declared ahead of their rule.
                 _bastake,
@@ -4866,10 +4899,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The takers' deal in `dom`, on unless set.
             if given("DOMTAKE") {
                 sv.test_bot_dom_take(slot, domtake.on(team, seed));
-            }
-            // The takers' deal in `ctf`, off until its flip.
-            if given("CTFTAKE") {
-                sv.test_bot_ctf_take(slot, ctftake.on(team, seed));
             }
             // The takers' deal in CoD4 `sab`, off until its flip.
             if given("SABTAKE") {
@@ -5303,6 +5332,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         team: team_index(team_name(&mut sv, s, m.dm))?,
                         playing: b.playing && !b.dead,
                         why: sv.bot_still_why(s),
+                        at: b.origin,
                     })
                 })
                 .collect();
@@ -6787,7 +6817,7 @@ mod cod2 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=` and `SABTAKE=`, set
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `SABTAKE=`, set
             // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
@@ -7335,6 +7365,7 @@ mod cod2 {
                             team: super::team_index(teams.get(&s)?)?,
                             playing: level.playing(s) && p.ps.pm_type == 0,
                             why: objinfo.get(&s).map_or("none", |i| i.4),
+                            at: p.ps.origin.into(),
                         })
                     })
                     .collect();
@@ -8220,7 +8251,7 @@ mod cod4 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=` and `SABTAKE=`, set
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `SABTAKE=`, set
             // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
@@ -8651,6 +8682,7 @@ mod cod4 {
                                 && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
                                 && !level.rt.client_vitals(s).dead,
                             why: objinfo.get(&s).map_or("none", |i| i.4),
+                            at: ps.origin.into(),
                         })
                     })
                     .collect();
@@ -10160,6 +10192,7 @@ mod respawn {
             team,
             playing,
             why,
+            at: [0.0; 3],
         }
     }
 
@@ -10412,7 +10445,7 @@ mod respawn {
     fn the_new_arms_parse_and_take_their_defaults() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
-        for k in ["ROAM", "HQTAKE", "DOMTAKE", "CTFTAKE", "SABTAKE", "BASTAKE"] {
+        for k in ["ROAM", "HQTAKE", "DOMTAKE", "SABTAKE", "BASTAKE"] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
             let default = if matches!(k, "DOMTAKE" | "ROAM") {
@@ -10511,6 +10544,59 @@ mod respawn {
             lines(&r)[0],
             "mp_x seed 3 axis: bas breached 2 killed 1 plants 2 defuses 0 deaths 0"
         );
+        let mut r = Respawn::new("sab").unwrap();
+        r.obj.taker = [40, 0];
+        r.obj.escort_near = [30, 0];
+        r.obj.playing = [500, 480];
+        r.obj.bomb_carry = [60, 5];
+        r.obj.carry_escorted = [45, 1];
+        r.obj.to_plant = [55, 0];
+        assert_eq!(
+            lines(&r)[2..],
+            [
+                "mp_x seed 3 axis: sab escort 40 near 30 of 500 carry 60 escorted 45 to-plant 55",
+                "mp_x seed 3 allies: sab escort 0 near 0 of 480 carry 5 escorted 1 to-plant 0",
+            ]
+        );
         assert!(Respawn::new("sd").is_none() && Respawn::new("dm").is_none());
+    }
+
+    #[test]
+    fn a_sab_escort_counts_by_the_carrier_and_a_plant_its_wait_from_the_pickup() {
+        let mut h = ObjHeld::default();
+        let sab = |carrier, planted_by| SabState {
+            carrier,
+            planted_by,
+            exploded: false,
+        };
+        let at = |slot, team, x| RespawnBot {
+            at: [x, 0.0, 0.0],
+            ..bot(slot, team, true, "roam")
+        };
+        let escort = ObjProbe {
+            takers: vec![3],
+            ..Default::default()
+        };
+        // Axis slot 1 picks the bomb up on the second tick with slot 3 its
+        // escort beside him, walks on with the escort fallen behind, and
+        // plants on the fourth; allied slot 2 stands by the carrier.
+        for (s, escort_x, probe) in [
+            (sab(None, None), 300.0, None),
+            (sab(Some(1), None), 300.0, Some(&escort)),
+            (sab(Some(1), None), 900.0, Some(&escort)),
+            (sab(None, Some(0)), 300.0, None),
+        ] {
+            let bots = [at(1, 0, 0.0), at(2, 1, 100.0), at(3, 0, escort_x)];
+            h.step(probe, Some(s), &bots, [0, 0]);
+        }
+        assert_eq!((h.taker, h.escort_near), ([2, 0], [1, 0]));
+        assert_eq!((h.bomb_carry, h.carry_escorted), ([2, 0], [1, 0]));
+        assert_eq!((h.plants, h.to_plant), ([1, 0], [2, 0]));
+        // A new level drops the pickup: the next plant waits from its own.
+        h.step(None, Some(sab(Some(1), None)), &[at(1, 0, 0.0)], [0, 0]);
+        h.restart();
+        h.step(None, Some(sab(None, None)), &[at(1, 0, 0.0)], [0, 0]);
+        h.step(None, Some(sab(None, Some(0))), &[at(1, 0, 0.0)], [0, 0]);
+        assert_eq!((h.plants, h.to_plant), ([2, 0], [2, 0]));
     }
 }
