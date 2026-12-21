@@ -1284,10 +1284,11 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ROAM=`, `HQTAKE=` and `SABTAKE=` are off by default,
+/// and CoD4. `ESCORT=`, `ROAM=`, `HQTAKE=` and `SABTAKE=` are off by default,
 /// `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=` and `DOMTAKE=` on,
 /// `FOLLOW=` on but off on CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 10] = [
+const OFF_ARMS: [(&str, SetFlag); 11] = [
+    ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
