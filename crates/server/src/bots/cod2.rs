@@ -1732,7 +1732,11 @@ pub(crate) fn lob_probe(
         })
         .collect();
     let throw = frag_lob(&p.ps, &p.ws, def, bodies);
-    super::lob(&level.world.collision, &throw, target)
+    super::lob(
+        &|a, b| level.combat.missile_world_trace(a, b),
+        &throw,
+        target,
+    )
 }
 
 /// The lob probe's throw ([`super::Lob`]) of grenade `def` (a frag or a

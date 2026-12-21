@@ -1571,15 +1571,16 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
             );
             let ps = level.pm_state(1).unwrap();
             let from = ps.origin + Vec3::Z * 40.0;
-            let w = &world.collision;
+            let clip = zones.clip.clone().unwrap();
+            let trace = crate::bots::cod4::frag_trace(&world, &clip);
             // A wall 100 to 250 off, square across the throw.
             let (dir, wall) = (0..72)
                 .find_map(|k| {
                     let (s, c) = (k as f32 * 5.0).to_radians().sin_cos();
                     let d = Vec3::new(c, s, 0.0);
-                    let tr = w.shot_trace(from, from + d * 250.0);
+                    let tr = trace(from, from + d * 250.0);
                     let up = Vec3::Z * 60.0;
-                    let high = w.shot_trace(from + up, from + up + d * 250.0);
+                    let high = trace(from + up, from + up + d * 250.0);
                     (tr.fraction < 1.0
                         && tr.fraction > 0.4
                         && tr.normal.dot(d) < -0.9
@@ -1596,7 +1597,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
                 .trunc();
             let mut throw = crate::bots::cod4::frag_lob(&ps, &def, Vec::new());
             throw.fuse_ms = def.fuse_time;
-            let path = crate::bots::flight(w, &throw, from, velocity).expect("a flight");
+            let path = crate::bots::flight(&trace, &throw, from, velocity).expect("a flight");
             let id =
                 level.fire_grenade_for_test(1, "frag_grenade_mp", from, velocity, def.fuse_time);
             assert!(id.is_some());

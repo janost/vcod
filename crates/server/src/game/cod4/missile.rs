@@ -45,7 +45,7 @@ pub const TR_GRAVITY: u32 = 5;
 const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
 /// The grenade's clip mask (`G_InitGrenadeEntity`, MP).
-const MASK_GRENADE: u32 = 0x280_6891;
+pub(crate) const MASK_GRENADE: u32 = 0x280_6891;
 /// The flashbang's `CanDamage` mask (the flashbang blast).
 const MASK_FLASH_LOS: u32 = 0x801;
 /// The explode's ground trace's mask.

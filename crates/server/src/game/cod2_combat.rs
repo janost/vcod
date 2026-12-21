@@ -343,6 +343,26 @@ impl Combat {
         })
     }
 
+    /// A grenade's trace from `a` to `b` through the world and the static
+    /// models, as `locational_trace` clips them under `MASK_MISSILE`, with
+    /// no entity and no body: the bots' lob probe flies its frags on it.
+    pub fn missile_world_trace(&self, a: Vec3, b: Vec3) -> vcod_common::collision::Trace {
+        let mut out = vcod_common::collision::Trace::clear(b);
+        let mask = MASK_MISSILE & !CONTENTS_BODY;
+        if let Some(clip) = &self.clip {
+            let t = clip.trace(a, b, Vec3::ZERO, Vec3::ZERO, mask);
+            (out.fraction, out.normal, out.surface_flags) = (t.fraction, t.normal, t.surface_flags);
+            out.startsolid = t.startsolid;
+        }
+        if let Some(statics) = &self.statics {
+            let t = statics.point_trace(a, b, mask, true);
+            if t.fraction < out.fraction {
+                out = t;
+            }
+        }
+        out
+    }
+
     /// The floor a point stands over, by a ray 2000 down under the player
     /// mask.
     pub fn floor_under(&self, p: Vec3) -> Option<Vec3> {

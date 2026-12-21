@@ -616,6 +616,11 @@ pub(crate) struct Lob {
     pub(crate) lands: bool,
 }
 
+/// The world a frag's flight meets from one point to the next, as the
+/// engine's missile trace has it without the bodies.
+pub(crate) type FragTrace<'a> =
+    dyn Fn(glam::Vec3, glam::Vec3) -> vcod_common::collision::Trace + 'a;
+
 /// A body met this early in a lob's flight turns it back at the thrower.
 const BODY_ARC_S: f32 = 1.5;
 /// A bouncing frag whose step ends in the air or on a floor looks this far
@@ -636,7 +641,7 @@ const FLOOR_SNAP: f32 = 1.5;
 /// None when it meets a body in its first [`BODY_ARC_S`] or goes out on a
 /// `gone` surface.
 pub(crate) fn flight(
-    w: &vcod_common::collision::CollisionWorld,
+    trace: &FragTrace<'_>,
     throw: &Lob,
     from: glam::Vec3,
     velocity: glam::Vec3,
@@ -650,7 +655,7 @@ pub(crate) fn flight(
     let (mut at, mut v) = (from, velocity);
     for i in 0..frames {
         let next = at + v * STEP_S - Vec3::Z * 400.0 * STEP_S * STEP_S;
-        let mut tr = w.shot_trace(at, next);
+        let mut tr = trace(at, next);
         let body = (i as f32 * STEP_S) < BODY_ARC_S
             && (throw.bodies.iter())
                 .filter_map(|&(lo, hi)| crate::game::combat::ray_box(at, next, lo, hi))
@@ -661,7 +666,7 @@ pub(crate) fn flight(
         let mut stop = at.lerp(next, tr.fraction);
         if tr.fraction >= 1.0 || tr.normal.z > 0.7 {
             let below = stop - Vec3::Z * FLOOR_SNAP;
-            let down = w.shot_trace(stop, below);
+            let down = trace(stop, below);
             if down.fraction < 1.0 {
                 stop = stop.lerp(below, down.fraction) + Vec3::Z * FLOOR_SNAP;
                 tr = down;
@@ -725,11 +730,7 @@ pub(crate) fn fuse_window(fuse_ms: i32, cooks: bool, left_ms: i32) -> (i32, i32)
 /// struck a body 100 units out came back and killed its thrower, and CoD4
 /// frags that struck a wall short of their target rolled back onto theirs.
 /// As (pitch, yaw), wire degrees.
-pub(crate) fn lob(
-    w: &vcod_common::collision::CollisionWorld,
-    throw: &Lob,
-    target: glam::Vec3,
-) -> Option<[f32; 2]> {
+pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Option<[f32; 2]> {
     let to = target - throw.from;
     let yaw = to.y.atan2(to.x).to_degrees();
     let (sy, cy) = yaw.to_radians().sin_cos();
@@ -742,7 +743,7 @@ pub(crate) fn lob(
         let mut velocity = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
         velocity.z += throw.speed_up;
         velocity += glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward;
-        let path = flight(w, throw, throw.from, velocity.trunc())?;
+        let path = flight(trace, throw, throw.from, velocity.trunc())?;
         let last = path.len() - 1;
         let clear =
             (early.min(last)..=last).all(|i| path[i].distance(throw.thrower) > throw.radius);
@@ -1597,8 +1598,8 @@ mod tests {
         let w = vcod_common::collision::test_world(&[]);
         let throw = |fuse_ms| test_lob(Vec::new(), fuse_ms);
         let target = glam::Vec3::new(500.0, 0.0, 0.0);
-        assert!(lob(&w, &throw(3500), target).is_some());
-        assert_eq!(lob(&w, &throw(300), target), None);
+        assert!(lob(&shot(&w), &throw(3500), target).is_some());
+        assert_eq!(lob(&shot(&w), &throw(300), target), None);
     }
 
     /// A lob that meets a body early in its flight is not thrown: CoD2
@@ -1616,16 +1617,16 @@ mod tests {
             )
         };
         let throw = |bodies| test_lob(bodies, 3500);
-        let open = lob(&w, &throw(Vec::new()), target).expect("a lob in the open");
+        let open = lob(&shot(&w), &throw(Vec::new()), target).expect("a lob in the open");
         // The enemy stands on the spot: the open lob comes down through him,
         // and the one chosen instead clears him.
         let enemy = body(480.0, 70.0);
         assert!(arc_meets(&w, &throw(Vec::new()), -open[0], enemy));
-        let aim = lob(&w, &throw(vec![enemy]), target).expect("a lob over him");
+        let aim = lob(&shot(&w), &throw(vec![enemy]), target).expect("a lob over him");
         assert!(!arc_meets(&w, &throw(Vec::new()), -aim[0], enemy));
         // A wall of bodies the whole way out leaves nothing to throw.
         let crowd = (1..12).map(|i| body(i as f32 * 40.0, 4000.0)).collect();
-        assert_eq!(lob(&w, &throw(crowd), target), None);
+        assert_eq!(lob(&shot(&w), &throw(crowd), target), None);
     }
 
     /// A lob whose pitch [`LOB_SLACK`] up meets a body is not thrown, though
@@ -1635,7 +1636,7 @@ mod tests {
         let w = vcod_common::collision::test_world(&[]);
         let target = glam::Vec3::new(500.0, 0.0, 0.0);
         let throw = |bodies| test_lob(bodies, 3500);
-        let open = lob(&w, &throw(Vec::new()), target).expect("a lob in the open");
+        let open = lob(&shot(&w), &throw(Vec::new()), target).expect("a lob in the open");
         // A small box on the higher neighbour's arc, half a second out.
         let up = -open[0] + LOB_SLACK;
         let (sp, cp) = up.to_radians().sin_cos();
@@ -1644,7 +1645,7 @@ mod tests {
         let bx = (at - glam::Vec3::splat(2.0), at + glam::Vec3::splat(2.0));
         assert!(!arc_meets(&w, &throw(Vec::new()), -open[0], bx));
         assert!(arc_meets(&w, &throw(Vec::new()), up, bx));
-        assert_ne!(lob(&w, &throw(vec![bx]), target), Some(open));
+        assert_ne!(lob(&shot(&w), &throw(vec![bx]), target), Some(open));
     }
 
     /// A frag thrown at a wall 200 off as hard as CoD4's comes back off it
@@ -1658,7 +1659,7 @@ mod tests {
         );
         let w = vcod_common::collision::test_world(&[wall]);
         let throw = test_lob(Vec::new(), 3500);
-        let path = flight(&w, &throw, throw.from, Vec3::new(940.0, 0.0, 120.0)).unwrap();
+        let path = flight(&shot(&w), &throw, throw.from, Vec3::new(940.0, 0.0, 120.0)).unwrap();
         let reach = path.iter().map(|p| p.x).fold(f32::MIN, f32::max);
         let burst = *path.last().unwrap();
         assert!(reach > 195.0, "it met the wall: {reach}");
@@ -1685,10 +1686,10 @@ mod tests {
             ..test_lob(Vec::new(), 3500)
         };
         let target = Vec3::new(330.0, 0.0, 0.0);
-        assert_eq!(lob(&w, &throw, target), None);
+        assert_eq!(lob(&shot(&w), &throw, target), None);
         // In the open the same target takes one.
         let open = vcod_common::collision::test_world(&[]);
-        assert!(lob(&open, &throw, target).is_some());
+        assert!(lob(&shot(&open), &throw, target).is_some());
     }
 
     /// A frag that cooks goes off a cook short of its fuse, or what is left
@@ -1702,6 +1703,13 @@ mod tests {
             (3500 - COOK_MEAN_MS, 3500 - COOK_MOST_MS)
         );
         assert_eq!(fuse_window(3500, true, 2000), (2000, 2000 - wait));
+    }
+
+    /// `w`'s shot trace, the probe's world in a test.
+    fn shot(
+        w: &vcod_common::collision::CollisionWorld,
+    ) -> impl Fn(glam::Vec3, glam::Vec3) -> vcod_common::collision::Trace + '_ {
+        |a, b| w.shot_trace(a, b)
     }
 
     /// A 600-unit throw from 60 over the origin, 256 of radius, `fuse_ms`
