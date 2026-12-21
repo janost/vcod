@@ -728,10 +728,7 @@ only yardstick.
   first; two more hold far posts round each held flag, those shown
   losing first (with none held, round the open flag nearest the side),
   and the rest occupy an open flag by rank as before (on unless set to
-  `none`). `CTFTAKE=` turns on the takers' deal in `ctf` for the attack half (even ranks): two bots take
-  the other side's flag, at home or lying out, and the rest hold far
-  posts round it; a carrier, a bot sent after a carrier, an escort, a
-  watcher and the defend half play as before (off unless set).
+  `none`).
   `SABTAKE=` turns on the takers' deal in CoD4 `sab`: while a teammate
   carries the bomb, the bot nearest him escorts him, one holds a far
   post round the site he plants at and the rest guard its stand as

@@ -2,8 +2,8 @@
 //! mode wants, nearest first and kept while they live, and the others hold
 //! posts round it (far, but in a `bas` charge's room), in `dom` and a `bas`
 //! plant only so many a point ([`BotView::take_part`]). Each mode's arm says
-//! which bots are dealt (`Bot::hq_take`, `Bot::dom_take`, `Bot::ctf_take`,
-//! `Bot::sab_take`, `Bot::bas_take`); the rest play as before.
+//! which bots are dealt (`Bot::hq_take`, `Bot::dom_take`, `Bot::sab_take`,
+//! `Bot::bas_take`); the rest play as before.
 
 use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS};
 use super::super::{BotView, ObjRole, TakePart, UoView, dist_sq, posts};
@@ -20,8 +20,6 @@ pub(crate) const KOTH_TAKERS: u8 = 4;
 /// and the posts occupy as before.
 pub(crate) const DOM_POST_CAP: u8 = 2;
 const _: () = assert!(DOM_POST_CAP > 0);
-/// Takers of the other side's `ctf` flag, at home or lying out.
-pub(crate) const CTF_TAKERS: u8 = 2;
 /// Escorts of CoD4 `sab`'s bomb carrier, who plants alone.
 pub(crate) const SAB_ESCORTS: u8 = 1;
 /// The most posts round the `sab` site; the side's bots past the escort
@@ -58,8 +56,6 @@ pub(crate) enum TakeMode {
     Hq,
     /// `dom`'s flags ([`want_dom`]).
     Dom,
-    /// `ctf`'s other flag ([`want_ctf`]).
-    Ctf,
     /// CoD4 `sab`'s bomb carrier ([`want_sab`]).
     Sab,
     /// `bas`'s charges ([`want_bas`]).
@@ -75,8 +71,8 @@ impl TakeMode {
             UoView::Hq(_) => Some(Self::Hq),
             UoView::Dom(d) if d.koth => Some(Self::Hq),
             UoView::Dom(_) => Some(Self::Dom),
-            UoView::Ctf(_) => Some(Self::Ctf),
             UoView::Bas(_) => Some(Self::Bas),
+            _ => None,
         }
     }
 }
@@ -134,26 +130,6 @@ pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]], takers: u8) -> Option<
         posts,
         urgent,
         post_cap: Some(DOM_POST_CAP),
-        carried: false,
-    })
-}
-
-/// `ctf`, off one bot's view of its side: the other side's flag at home or
-/// lying out, carried by nobody on the side, wants [`CTF_TAKERS`], the post
-/// at the flag. A flag the side carries wants nothing.
-pub(crate) fn want_ctf(view: &BotView) -> Option<Want> {
-    let UoView::Ctf(c) = view.uo.as_ref()? else {
-        return None;
-    };
-    if c.theirs.carried {
-        return None;
-    }
-    let at = c.theirs.home.or(c.theirs.dropped)?.stand;
-    Some(Want {
-        objectives: vec![(0, at, CTF_TAKERS)],
-        posts: vec![at],
-        urgent: 0,
-        post_cap: None,
         carried: false,
     })
 }
@@ -231,19 +207,16 @@ pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
     })
 }
 
-/// Whether `takers_in` may deal a bot its mode's arm is on for: on `ctf`
-/// only the attack half (even ranks, as `uo_target` deals them), and not
-/// one `ctf::deal_take` gave a watch this tick; on a key bomb neither its
-/// carrier nor the one sent to take it lying; on `bas` those `uo_target`
-/// sends at the charge: for a defuse the defend half, any bot near it, or
-/// all with none of the other side's bases left, and for a plant the
-/// attack half.
+/// Whether `takers_in` may deal a bot its mode's arm is on for: on a key
+/// bomb neither its carrier nor the one sent to take it lying; on `bas`
+/// those `uo_target` sends at the charge: for a defuse the defend half, any
+/// bot near it, or all with none of the other side's bases left, and for a
+/// plant the attack half.
 fn dealable(v: &BotView) -> bool {
     if let Some(k) = v.sd.as_ref().and_then(|sd| sd.key) {
         return !k.mine && k.fetch.is_none();
     }
     match v.uo.as_ref() {
-        Some(UoView::Ctf(c)) => c.rank % 2 == 0 && c.watch.is_none(),
         Some(UoView::Bas(b)) => match bas_case(v) {
             Some(BasCase::Defuse(_, at)) => {
                 b.rank % 2 == 1
@@ -279,22 +252,18 @@ impl Dealt {
 }
 
 /// One side's deal: the round (`sv_serverid`) it holds, each wanted
-/// objective's point last tick, each dealt bot's part, and the bots sent
-/// off last tick with a lead (`ctf::deal_escort`) or a hunt (`deal_hunt`),
-/// both dealt after the takers ([`sent_in`]).
+/// objective's point last tick, and each dealt bot's part.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Takers {
     round: i32,
     wanted: Vec<(usize, [f32; 3])>,
     parts: Vec<Dealt>,
-    sent: Vec<usize>,
 }
 
 impl Takers {
     /// Drops `slot`'s part: a bot that joins in its slot starts afresh.
     pub(super) fn forget(&mut self, slot: usize) {
         self.parts.retain(|d| d.slot != slot);
-        self.sent.retain(|s| *s != slot);
     }
 }
 
@@ -313,7 +282,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
         .driver()
         .bots
         .values()
-        .any(|b| b.hq_take || b.dom_take || b.ctf_take || b.sab_take || b.bas_take)
+        .any(|b| b.hq_take || b.dom_take || b.sab_take || b.bas_take)
     {
         if w.driver().takers.iter().any(|k| !k.parts.is_empty()) {
             w.driver_mut().takers = Default::default();
@@ -329,7 +298,6 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
         bots.get(&s).is_some_and(|b| match m {
             TakeMode::Hq => b.hq_take,
             TakeMode::Dom => b.dom_take,
-            TakeMode::Ctf => b.ctf_take,
             TakeMode::Sab => b.sab_take,
             TakeMode::Bas => b.bas_take,
         })
@@ -345,37 +313,12 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
     w.driver_mut().takers = kept;
 }
 
-/// Keeps, per side, the bots given a `ctf` lead or hunt this tick, for the
-/// next tick's deal ([`sent_in`]); while no bot has `Bot::ctf_take` on,
-/// nothing.
-pub(super) fn note_sent<W: BotWorld>(w: &mut W, views: &[(usize, BotView)], teams: &[i32]) {
-    if w.driver().bots.values().any(|b| b.ctf_take) {
-        sent_in(&mut w.driver_mut().takers, views, teams);
-    }
-}
-
-/// [`note_sent`] past its reads of the world.
-fn sent_in(kept: &mut [Takers; 2], views: &[(usize, BotView)], teams: &[i32]) {
-    for (k, team) in kept.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
-        k.sent = (views.iter())
-            .filter(|(s, v)| {
-                teams.get(*s) == Some(&team)
-                    && matches!(v.uo.as_ref(), Some(UoView::Ctf(c))
-                        if c.lead.is_some() || c.hunt.is_some())
-            })
-            .map(|(s, _)| *s)
-            .collect();
-    }
-}
-
 /// [`deal_takers`] past its reads of the world: per side (axis 0, allies
 /// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
-/// may deal ([`dealable`]), less those sent off last tick ([`sent_in`]),
-/// are dealt against the want the first one's view reads ([`want_hq`],
-/// [`want_dom`] with `dom_takers` a flag, [`want_ctf`], [`want_sab`],
-/// [`want_bas`]), and each one's
-/// [`BotView::take_part`] set to the part it plays. A new round, or no
-/// want, clears the side.
+/// may deal ([`dealable`]), are dealt against the want the first one's view
+/// reads ([`want_hq`], [`want_dom`] with `dom_takers` a flag,
+/// [`want_sab`], [`want_bas`]), and each one's [`BotView::take_part`] set
+/// to the part it plays. A new round, or no want, clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
@@ -400,7 +343,6 @@ pub(super) fn takers_in(
                     && !v.dead
                     && TakeMode::of(v).is_some_and(|m| arm(*s, m))
                     && dealable(v)
-                    && !k.sent.contains(s)
             })
             .collect();
         let feet: Vec<[f32; 3]> = dealt.iter().map(|&i| views[i].1.origin).collect();
@@ -409,7 +351,6 @@ pub(super) fn takers_in(
             match TakeMode::of(v)? {
                 TakeMode::Hq => want_hq(v),
                 TakeMode::Dom => want_dom(v, &feet, dom_takers),
-                TakeMode::Ctf => want_ctf(v),
                 TakeMode::Sab => want_sab(v),
                 TakeMode::Bas => want_bas(v),
             }
@@ -541,8 +482,8 @@ fn deal_side(
 mod tests {
     use super::*;
     use crate::bots::{
-        BasBaseView, BasView, BombView, CtfFlagView, CtfView, DomFlagView, DomView, GuardPost,
-        HqRadioView, HqView, KeyBomb, SdView, SiteView,
+        BasBaseView, BasView, BombView, DomFlagView, DomView, HqRadioView, HqView, KeyBomb, SdView,
+        SiteView,
     };
 
     const AXIS: i32 = TEAM_AXIS;
@@ -1136,196 +1077,6 @@ mod tests {
                 (9, taker(3)),
                 (10, taker(3)),
             ]
-        );
-    }
-
-    /// The other side's `ctf` flag's spot, along the x axis.
-    const FLAG: [f32; 3] = [1000.0, 0.0, 0.0];
-
-    /// Where the other side's flag is.
-    #[derive(Clone, Copy)]
-    enum Theirs {
-        Home,
-        Dropped([f32; 3]),
-        Carried,
-    }
-
-    /// A playing `ctf` bot at `x` of this `rank`, the other flag as `theirs`.
-    fn ctf(x: f32, rank: usize, theirs: Theirs) -> BotView {
-        let site = |at: [f32; 3]| SiteView {
-            mins: [at[0] - 50.0, -50.0, 0.0],
-            maxs: [at[0] + 50.0, 50.0, 100.0],
-            stand: at,
-        };
-        let (home, dropped) = match theirs {
-            Theirs::Home => (Some(site(FLAG)), None),
-            Theirs::Dropped(at) => (None, Some(site(at))),
-            Theirs::Carried => (None, None),
-        };
-        let carried = matches!(theirs, Theirs::Carried);
-        BotView {
-            origin: [x, 0.0, 0.0],
-            playing: true,
-            uo: Some(UoView::Ctf(Box::new(CtfView {
-                ours: CtfFlagView {
-                    home: Some(site([-3000.0, 0.0, 0.0])),
-                    dropped: None,
-                    goal: site([-3000.0, 0.0, 0.0]),
-                    carried: false,
-                    carrier: None,
-                },
-                theirs: CtfFlagView {
-                    home,
-                    dropped,
-                    goal: site(FLAG),
-                    carried,
-                    carrier: carried.then_some(1),
-                },
-                carrying: false,
-                escort: None,
-                rank,
-                hunt: None,
-                lead: None,
-                watch: None,
-                alone: false,
-            }))),
-            ..Default::default()
-        }
-    }
-
-    /// Axis bots in slots 1.. at these x, of these ranks, the other flag as
-    /// `theirs`.
-    fn ctf_side(bots: &[(f32, usize)], theirs: Theirs) -> (Vec<(usize, BotView)>, Vec<i32>) {
-        let views = (bots.iter().enumerate())
-            .map(|(i, &(x, rank))| (i + 1, ctf(x, rank, theirs)))
-            .collect();
-        let mut teams = vec![0];
-        teams.extend(bots.iter().map(|_| AXIS));
-        (views, teams)
-    }
-
-    fn ctf_mut(v: &mut BotView) -> &mut CtfView {
-        match v.uo.as_mut() {
-            Some(UoView::Ctf(c)) => c,
-            _ => unreachable!(),
-        }
-    }
-
-    const FLAG_POST: Option<TakePart> = Some(TakePart::Post(FLAG));
-
-    #[test]
-    fn two_attackers_take_the_flag_and_the_rest_hold_its_ways_out() {
-        let w = want_ctf(&ctf(0.0, 0, Theirs::Home)).expect("their flag at home");
-        assert_eq!(
-            (w.objectives, w.posts, w.post_cap),
-            (vec![(0, FLAG, CTF_TAKERS)], vec![FLAG], None)
-        );
-        let bots = [(0.0, 0), (700.0, 2), (200.0, 4), (900.0, 6), (400.0, 8)];
-        let (mut views, teams) = ctf_side(&bots, Theirs::Home);
-        let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
-            vec![
-                (1, FLAG_POST),
-                (2, TAKE),
-                (3, FLAG_POST),
-                (4, TAKE),
-                (5, FLAG_POST)
-            ]
-        );
-    }
-
-    #[test]
-    fn the_defend_half_is_not_dealt() {
-        // Odd ranks keep their own flag: the nearest are passed over.
-        let bots = [(950.0, 1), (100.0, 0), (900.0, 3), (200.0, 2), (300.0, 4)];
-        let (mut views, teams) = ctf_side(&bots, Theirs::Home);
-        let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
-            vec![(1, None), (2, FLAG_POST), (3, None), (4, TAKE), (5, TAKE)]
-        );
-    }
-
-    #[test]
-    fn a_watcher_or_last_ticks_escort_is_not_dealt() {
-        // Slot 1, nearest, holds a watch this tick; slot 2, next, had a
-        // lead last tick, which `deal_escort` deals after the takers.
-        let bots = [(900.0, 0), (800.0, 2), (600.0, 4), (500.0, 6)];
-        let (mut views, teams) = ctf_side(&bots, Theirs::Home);
-        ctf_mut(&mut views[0].1).watch = Some(GuardPost {
-            at: [850.0, 100.0, 0.0],
-            crouch: false,
-            look: FLAG,
-            careful: None,
-            exact: false,
-            patrol: None,
-            approach: None,
-        });
-        let mut kept = <[Takers; 2]>::default();
-        let mut last = Vec::new();
-        for now in [0, LATE, 2 * LATE] {
-            last = tick(&mut kept, now, &mut views, &teams);
-            ctf_mut(&mut views[1].1).lead = Some([0.0; 3]);
-            sent_in(&mut kept, &views, &teams);
-            ctf_mut(&mut views[1].1).lead = None;
-        }
-        assert_eq!(last, vec![(1, None), (2, None), (3, TAKE), (4, TAKE)]);
-    }
-
-    #[test]
-    fn last_ticks_hunter_is_not_dealt() {
-        // Slots 1 and 2, nearest, were sent after their carrier last tick,
-        // which `deal_hunt` deals after the takers.
-        let bots = [(900.0, 0), (800.0, 2), (600.0, 4), (500.0, 6)];
-        let (mut views, teams) = ctf_side(&bots, Theirs::Home);
-        let mut kept = <[Takers; 2]>::default();
-        let mut last = Vec::new();
-        for now in [0, LATE, 2 * LATE] {
-            last = tick(&mut kept, now, &mut views, &teams);
-            for (_, v) in &mut views[..2] {
-                ctf_mut(v).hunt = Some([0.0; 3]);
-            }
-            sent_in(&mut kept, &views, &teams);
-            for (_, v) in &mut views[..2] {
-                ctf_mut(v).hunt = None;
-            }
-        }
-        assert_eq!(last, vec![(1, None), (2, None), (3, TAKE), (4, TAKE)]);
-    }
-
-    #[test]
-    fn a_carried_flag_deals_nothing() {
-        assert!(want_ctf(&ctf(0.0, 0, Theirs::Carried)).is_none());
-        let bots = [(100.0, 0), (200.0, 2), (300.0, 4)];
-        let (mut views, teams) = ctf_side(&bots, Theirs::Home);
-        let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        tick(&mut kept, LATE, &mut views, &teams);
-        let (mut views, teams) = ctf_side(&bots, Theirs::Carried);
-        let carried = tick(&mut kept, 2000, &mut views, &teams);
-        assert!(carried.iter().all(|p| p.1.is_none()), "{carried:?}");
-    }
-
-    #[test]
-    fn a_dropped_flag_is_taken_where_it_lies() {
-        let lies = [3000.0, 500.0, 0.0];
-        let w = want_ctf(&ctf(0.0, 0, Theirs::Dropped(lies))).expect("lying out");
-        assert_eq!(
-            (w.objectives, w.posts),
-            (vec![(0, lies, CTF_TAKERS)], vec![lies])
-        );
-        // The two nearest where it lies, not its home, take it.
-        let bots = [(1000.0, 0), (2900.0, 2), (1100.0, 4), (3100.0, 6)];
-        let (mut views, teams) = ctf_side(&bots, Theirs::Dropped(lies));
-        let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        let post = Some(TakePart::Post(lies));
-        assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
-            vec![(1, post), (2, TAKE), (3, post), (4, TAKE)]
         );
     }
 
