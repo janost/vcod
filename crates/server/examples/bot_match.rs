@@ -188,9 +188,10 @@
 //! deaths D` (`dom`, `hq`, `koth`; then a `zone captures X wait W` line
 //! a team: its captures and the live-zone ticks it waited for them, each
 //! from the zone last not being its own), `ctf carry C of T captures X home H
-//! deaths D` (then a `ctf drops D picked P wait W` line a team: its carries
+//! deaths D` (then a `ctf drops D picked P wait W escorted E` line a team: its carries
 //! ended short of a capture, those picked up again before the flag went
-//! home, and the ticks the flag lay out before each), `sab plants P blown B defuses X carrier-deaths Q deaths D`
+//! home, the ticks the flag lay out before each, and the carry ticks with
+//! a playing teammate within 500 u of the carrier), `sab plants P blown B defuses X carrier-deaths Q deaths D`
 //! (then a `sab escort E near N of T carry C escorted A to-plant W` line a
 //! team: its bot-ticks escorting the carrier, those within 500 u of him, of
 //! its playing bot-ticks, its ticks carrying the bomb, those with a playing
@@ -3937,6 +3938,9 @@ struct ObjHeld {
     /// `ctf`: ticks a team's player carries the other flag, ticks its own
     /// flag is home, its captures; and last tick's carries and scores.
     carry: [u64; 2],
+    /// `ctf`: [`Self::carry`] ticks with a playing teammate within
+    /// [`ESCORTED`] of the carrier.
+    carry_near: [u64; 2],
     home: [u64; 2],
     captures: [u32; 2],
     carried: [bool; 2],
@@ -4025,6 +4029,14 @@ impl ObjHeld {
                     };
                 }
                 self.carry[t] += u64::from(self.carried[t]);
+                if let Some(c) = flag.0.and_then(|c| bots.iter().find(|b| b.slot == c)) {
+                    self.carry_near[t] += u64::from(bots.iter().any(|b| {
+                        b.slot != c.slot
+                            && b.team == c.team
+                            && b.playing
+                            && glam::Vec3::from(b.at).distance(glam::Vec3::from(c.at)) < ESCORTED
+                    }));
+                }
                 self.home[t] += u64::from(p.flags[t].1);
             }
             self.step_bases(&p.bases);
@@ -4274,8 +4286,8 @@ impl Respawn {
             let body = match self.gametype {
                 "zone" => format!("zone captures {} wait {}", o.zone_caps[t], o.zone_wait[t]),
                 "ctf" => format!(
-                    "ctf drops {} picked {} wait {}",
-                    o.drops[t], o.repicks[t], o.repick_wait[t]
+                    "ctf drops {} picked {} wait {} escorted {}",
+                    o.drops[t], o.repicks[t], o.repick_wait[t], o.carry_near[t]
                 ),
                 "sab" => format!(
                     "sab escort {} near {} of {} carry {} escorted {} to-plant {}",
@@ -10632,12 +10644,13 @@ mod respawn {
         r.obj.drops = [3, 0];
         r.obj.repicks = [2, 0];
         r.obj.repick_wait = [45, 0];
+        r.obj.carry_near = [22, 4];
         assert_eq!(
             lines(&r)[1..],
             [
                 "mp_x seed 3 allies: ctf carry 10 of 600 captures 0 home 400 deaths 0",
-                "mp_x seed 3 axis: ctf drops 3 picked 2 wait 45",
-                "mp_x seed 3 allies: ctf drops 0 picked 0 wait 0",
+                "mp_x seed 3 axis: ctf drops 3 picked 2 wait 45 escorted 22",
+                "mp_x seed 3 allies: ctf drops 0 picked 0 wait 0 escorted 4",
             ]
         );
         let mut r = Respawn::new("sab").unwrap();
@@ -10727,5 +10740,25 @@ mod respawn {
         h.step(None, Some(sab(None, None)), &[at(1, 0, 0.0)], [0, 0]);
         h.step(None, Some(sab(None, Some(0))), &[at(1, 0, 0.0)], [0, 0]);
         assert_eq!((h.plants, h.to_plant), ([2, 0], [2, 0]));
+    }
+
+    #[test]
+    fn a_ctf_carry_tick_is_escorted_by_a_playing_teammate_near_the_carrier() {
+        let mut h = ObjHeld::default();
+        let at = |slot, team, x| RespawnBot {
+            at: [x, 0.0, 0.0],
+            ..bot(slot, team, true, "roam")
+        };
+        // Axis slot 1 carries the allied flag; axis slot 3 walks off, allied
+        // slot 2 stands beside him.
+        let probe = ObjProbe {
+            flags: [(None, true), (Some(1), false)],
+            ..Default::default()
+        };
+        for far in [300.0, 900.0] {
+            let bots = [at(1, 0, 0.0), at(2, 1, 100.0), at(3, 0, far)];
+            h.step(Some(&probe), None, &bots, [0, 0]);
+        }
+        assert_eq!((h.carry, h.carry_near), ([2, 0], [1, 0]));
     }
 }

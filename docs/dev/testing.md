@@ -708,7 +708,8 @@ only yardstick.
   captures and the zone-ticks it waited for them), `ctf` (ticks carrying the other flag,
   captures, ticks the own flag is home, then a `ctf drops` line a team:
   its carries ended short of a capture, those it picked up again before
-  the flag went home, and the ticks the flag lay out before each), `sab` (plants, detonations,
+  the flag went home, the ticks the flag lay out before each, and the
+  carry ticks with a playing teammate within 500 u of the carrier), `sab` (plants, detonations,
   defuses, carriers killed, then a `sab escort` line a team: its
   bot-ticks escorting the carrier and those within 500 u of him, its
   ticks carrying the bomb and those with a teammate within 500 u, and
