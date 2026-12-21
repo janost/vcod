@@ -36,9 +36,9 @@
 //! run ticks`).
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
-//! [KEY=VALUE...]`. Every knob, its default and what
-//! it does is in [`KNOBS`], the one list: a `KEY=VALUE` argument wins over
-//! the environment, an unknown key or a bad value stops the run with the
+//! [KEY=VALUE...]`. Every knob, its default and what it does is in
+//! [`KNOBS`], the one list: a `KEY=VALUE` argument wins over the
+//! environment, an unknown key or a bad value stops the run with the
 //! table, and the first line of output names every knob given. Seeds
 //! default to 1..=8 (1..=4 on CoD2 and CoD4). A CoD1 map without the
 //! gametype's spawns, whose script aborts the level, is skipped with a line

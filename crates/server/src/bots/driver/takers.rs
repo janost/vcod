@@ -241,9 +241,9 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
 /// [`deal_takers`] past its reads of the world: per side (axis 0, allies
 /// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
 /// may deal ([`dealable`]), are dealt against the want the first one's view
-/// reads ([`want_hq`], [`want_dom`] with `dom_takers` a flag, [`want_sab`]), and each one's
-/// [`BotView::take_part`] set to the part it plays. A new round, or no
-/// want, clears the side.
+/// reads ([`want_hq`], [`want_dom`] with `dom_takers` a flag,
+/// [`want_sab`]), and each one's [`BotView::take_part`] set to the part it
+/// plays. A new round, or no want, clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
