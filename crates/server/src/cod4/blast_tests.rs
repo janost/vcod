@@ -1543,8 +1543,8 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
     };
     let rt = side(&kill("target"));
     let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
-    // (from, wall, probe's burst) once thrown, then the frag's burst.
-    let mut thrown: Option<(Vec3, Vec3, Vec3)> = None;
+    // (wall, probe's burst) once thrown, then the frag's burst.
+    let mut thrown: Option<(Vec3, Vec3)> = None;
     let mut burst = None;
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         let zones = sv.game.zones4.clone();
@@ -1600,7 +1600,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
             let id =
                 level.fire_grenade_for_test(1, "frag_grenade_mp", from, velocity, def.fuse_time);
             assert!(id.is_some());
-            thrown = Some((from, wall, *path.last().unwrap()));
+            thrown = Some((wall, *path.last().unwrap()));
         }
         if thrown.is_some() && burst.is_none() {
             burst = (level.rt.host.cod4().bursts.iter())
@@ -1610,7 +1610,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
     };
     let (_, aborts, _) = ours_hooked(&install, &cs0, None, &[], &mut hook);
     assert!(aborts.is_empty(), "{aborts:?}");
-    let (from, wall, probe) = thrown.expect("thrown");
+    let (wall, probe) = thrown.expect("thrown");
     let burst = burst.expect("the frag went off");
     assert!(
         burst.distance(wall) > 48.0,
