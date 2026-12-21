@@ -709,7 +709,10 @@ only yardstick.
   captures, ticks the own flag is home, then a `ctf drops` line a team:
   its carries ended short of a capture, those it picked up again before
   the flag went home, and the ticks the flag lay out before each), `sab` (plants, detonations,
-  defuses, carriers killed) and `bas` (bases breached and killed, plants,
+  defuses, carriers killed, then a `sab escort` line a team: its
+  bot-ticks escorting the carrier and those within 500 u of him, its
+  ticks carrying the bomb and those with a teammate within 500 u, and
+  the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants,
   defuses), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` turns on the `tdm` and `war` roam scored by the threat
   board (off unless set). `HQTAKE=` turns on the takers' deal in `hq`
@@ -726,8 +729,9 @@ only yardstick.
   posts round it; a carrier, a bot sent after a carrier, an escort, a
   watcher and the defend half play as before (off unless set).
   `SABTAKE=` turns on the takers' deal in CoD4 `sab`: while a teammate
-  carries the bomb, the bot nearest him escorts him and the rest hold far
-  posts round the site he plants at; the carrier, the bot sent to take
+  carries the bomb, the bot nearest him escorts him, one holds a far
+  post round the site he plants at and the rest guard its stand as
+  before; the carrier, the bot sent to take
   the bomb lying, every bot once it is down, and CoD4 `sd` play as before
   (off unless set). `BASTAKE=` is declared for `bas`'s rule and turns
   nothing on yet; one-sided, it keys the lines as any arm does.

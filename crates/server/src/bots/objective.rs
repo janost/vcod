@@ -479,8 +479,8 @@ impl Bot {
                     inner: team::COVER_INNER,
                     hold: GuardHold::Near,
                 }),
-                // `sab`'s takers' deal: the carrier's escort, or a post
-                // round his site held from its ways in.
+                // `sab`'s takers' deal: the carrier's escort, a post round
+                // his site held from its ways in, or the rest on its stand.
                 (Some(k), None) if !k.mine => match (view.take_part, k.carrier) {
                     (Some(TakePart::Taker(_)), Some(at)) => Some(ObjTarget::Escort(at)),
                     (Some(TakePart::Post(at)), _) => Some(ObjTarget::Guard {
