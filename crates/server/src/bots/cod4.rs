@@ -40,6 +40,7 @@ use vcod_gsc::EntId;
 
 use super::bridge::eye;
 use super::game_bots::{GameBots, OwnBots};
+use super::objective::{FETCH_CLOSING, FETCH_STALL_TICKS};
 use super::{
     BombView, BotView, DomFlagView, DomView, EnemyView, KeyBomb, ObjRole, SdView, SiteView, UoView,
 };
@@ -212,36 +213,69 @@ pub struct Cod4Own {
     /// answer that takes them back ([`Self::rejoin`]).
     rejoins: HashMap<usize, &'static str>,
     /// Each side's bot sent to take the bomb lying, then each side's sent
-    /// to defuse it down, axis first ([`Cod4Bots::deal_bomb`]).
+    /// to defuse it down, axis first ([`Cod4Bots::deal_bomb`], [`sent_to`]).
     sent: [[Sent; 2]; 2],
 }
 
-/// A bot sent to the bomb: its slot, the bomb's spot and the round.
-type Sent = Option<(usize, [f32; 3], u32)>;
+/// One side's bot sent to the bomb at `at` in `round` ([`sent_to`]): its
+/// slot, the nearest it has come and the ticks since it last came
+/// [`FETCH_CLOSING`] nearer; and the bots passed over at this spot.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Sent {
+    at: [f32; 3],
+    round: u32,
+    bot: Option<(usize, f32, u32)>,
+    passed: Vec<usize>,
+}
 
-/// Team `t`'s playing bot nearest the bomb at `at`, or `kept` while it was
-/// sent to this spot in this `round` and lives: a ledge's way up can lead
-/// away from the bomb, and two bots the nearest by turns traded the fetch
-/// or the defuse every few ticks under it for a minute (mp_overgrown).
+/// Team `t`'s playing bot sent to the bomb at `at`: the one already sent
+/// while it lives and comes [`FETCH_CLOSING`] nearer within
+/// [`FETCH_STALL_TICKS`], as a `bas` launcher fetch does; else the nearest
+/// not passed over, or the nearest with all passed over. Kept: a ledge's
+/// way up can lead away from the bomb, and two bots the nearest by turns
+/// traded the fetch or the defuse every few ticks under it for a minute
+/// (mp_overgrown). Given up: a body that walks into a wall would hold the
+/// part until the bomb went home.
 fn sent_to(
-    kept: Sent,
+    k: &mut Sent,
     at: [f32; 3],
     round: u32,
     t: i32,
     teams: &[i32],
     views: &[(usize, BotView)],
 ) -> Option<usize> {
-    let mine = (views.iter()).filter(|(s, v)| teams.get(*s) == Some(&t) && v.playing);
-    if let Some((s, _, _)) = kept.filter(|k| k.1 == at && k.2 == round)
-        && mine.clone().any(|(o, v)| *o == s && !v.dead)
-    {
-        return Some(s);
+    if k.at != at || k.round != round {
+        *k = Sent {
+            at,
+            round,
+            ..Default::default()
+        };
     }
-    mine.min_by(|a, b| {
-        let d = |v: &BotView| super::dist_sq(v.origin, at);
-        d(&a.1).total_cmp(&d(&b.1)).then(a.0.cmp(&b.0))
-    })
-    .map(|a| a.0)
+    let mine = (views.iter()).filter(|(s, v)| teams.get(*s) == Some(&t) && v.playing);
+    let d = |v: &BotView| super::dist_sq(v.origin, at).sqrt();
+    if let Some((s, best, still)) = k.bot
+        && let Some((_, v)) = mine.clone().find(|(o, v)| *o == s && !v.dead)
+    {
+        let (best, still) = if d(v) < best - FETCH_CLOSING {
+            (d(v), 0)
+        } else {
+            (best, still + 1)
+        };
+        if still < FETCH_STALL_TICKS {
+            k.bot = Some((s, best, still));
+            return Some(s);
+        }
+        k.passed.push(s);
+    }
+    let near = |passed: &[usize]| {
+        (mine.clone())
+            .filter(|(s, _)| !passed.contains(s))
+            .map(|(s, v)| (*s, d(v)))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+    };
+    let pick = near(&k.passed).or_else(|| near(&[]));
+    k.bot = pick.map(|(s, d)| (s, d, 0));
+    pick.map(|p| p.0)
 }
 
 /// The bots' tick: the 50 ms the brain, its timers and the nav graph's
@@ -294,7 +328,7 @@ impl OwnBots for Cod4Own {
             switches: HashMap::new(),
             held: HashMap::new(),
             rejoins: HashMap::new(),
-            sent: [[None; 2]; 2],
+            sent: Default::default(),
             objectives: true,
             man_guns: true,
             throw_back: true,
@@ -363,7 +397,8 @@ impl OwnBots for Cod4Own {
             sent,
         } = self;
         for k in sent.iter_mut().flatten() {
-            *k = k.filter(|k| k.0 != slot);
+            k.bot = k.bot.filter(|b| b.0 != slot);
+            k.passed.retain(|s| *s != slot);
         }
         held.remove(&slot);
         rejoins.remove(&slot);
@@ -1481,8 +1516,8 @@ impl Cod4Bots {
     /// ([`KeyBomb`]): only its carrier plants, the team's playing bot
     /// nearest it lying walks into it, the rest guard the zone they would
     /// plant at. The fetcher and the defuser keep their part while the
-    /// bomb stays put and they live ([`sent_to`]). `sab` marks the view
-    /// [`SdView::sab`].
+    /// bomb stays put, they live and they come nearer it ([`sent_to`]).
+    /// `sab` marks the view [`SdView::sab`].
     fn deal_bomb(
         &mut self,
         g: &BombGame,
@@ -1510,20 +1545,17 @@ impl Cod4Bots {
                 .map(|l| l.0)
         };
         let bomb_at = planted.map(|p| p.1.origin);
-        let (kept, sides) = (self.own.sent, [TEAM_AXIS, TEAM_ALLIES]);
-        let send = |i: usize, at: Option<[f32; 3]>, k: usize| {
-            let at = at?;
-            Some((
-                sent_to(kept[k][i], at, round, sides[i], teams, views)?,
-                at,
-                round,
-            ))
+        let sides = [TEAM_AXIS, TEAM_ALLIES];
+        let mut send = |k: usize, i: usize, at: Option<[f32; 3]>| {
+            let kept = &mut self.own.sent[k][i];
+            let Some(at) = at else {
+                *kept = Sent::default();
+                return None;
+            };
+            sent_to(kept, at, round, sides[i], teams, views)
         };
-        let fetch: [Sent; 2] = std::array::from_fn(|i| send(i, lying(sides[i]), 0));
-        let lead: [Sent; 2] = std::array::from_fn(|i| send(i, bomb_at, 1));
-        self.own.sent = [fetch, lead];
-        let fetchers = fetch.map(|f| f.map(|f| f.0));
-        let leads = lead.map(|l| l.map(|l| l.0));
+        let fetchers = [0, 1].map(|i| send(0, i, lying(sides[i])));
+        let leads = [0, 1].map(|i| send(1, i, bomb_at));
         let planting: Vec<(usize, [f32; 3], bool)> = views
             .iter()
             .map(|(s, v)| {
@@ -3060,12 +3092,9 @@ mod tests {
         assert!(ps.origin.y > 400.0, "it walked: {}", ps.origin.y);
     }
 
-    /// The bot sent to take the bomb lying, and the one sent to defuse it
-    /// down, keeps its part while the bomb stays put and he lives, though
-    /// his way up leads him farther off than a teammate; dead, the nearest
-    /// takes it over.
-    #[test]
-    fn the_bomb_s_fetcher_and_defuser_keep_their_part_while_they_live() {
+    /// A lying bomb and the same bomb planted by allies at one spot, for
+    /// [`sent_bots`].
+    fn bomb_games() -> [BombGame; 2] {
         use crate::game::cod4::bot_feed::Planted;
         let zone = ([0.0; 3], [100.0; 3]);
         let at = [1000.0, 0.0, 160.0];
@@ -3079,39 +3108,78 @@ mod tests {
             planted: Some(Planted { by, at, zone }),
             ..lying.clone()
         };
-        let teams = [TEAM_AXIS, TEAM_AXIS];
-        for g in [lying, planted] {
+        [lying, planted]
+    }
+
+    /// One tick's deal of `g` to two axis bots at `xs` along x: the slots
+    /// sent to the bomb, to take it or to defuse it.
+    fn sent_bots(b: &mut Cod4Bots, g: &BombGame, xs: [f32; 2], dead: [bool; 2]) -> Vec<usize> {
+        let mut views: Vec<(usize, BotView)> = (0..2)
+            .map(|s| {
+                let v = BotView {
+                    origin: [xs[s], 0.0, 0.0],
+                    playing: true,
+                    dead: dead[s],
+                    ..Default::default()
+                };
+                (s, v)
+            })
+            .collect();
+        let frame = Cod4Frame(Some(Cod4Objectives::Bomb(g.clone())), false, true);
+        b.deal(frame, &[TEAM_AXIS, TEAM_AXIS], 1, &mut views);
+        let sent = |sd: &SdView| sd.lead || sd.key.is_some_and(|k| k.fetch.is_some());
+        (views.iter())
+            .filter(|(_, v)| v.sd.as_ref().is_some_and(sent))
+            .map(|(s, _)| *s)
+            .collect()
+    }
+
+    /// The bot sent to take the bomb lying, and the one sent to defuse it
+    /// down, keeps its part while the bomb stays put and he lives, though
+    /// his way up leads him farther off than a teammate; dead, the nearest
+    /// takes it over.
+    #[test]
+    fn the_bomb_s_fetcher_and_defuser_keep_their_part_while_they_live() {
+        for g in bomb_games() {
             let mut b = Cod4Bots::new(false);
-            let mut sent = |xs: [f32; 2], dead: [bool; 2]| {
-                let mut views: Vec<(usize, BotView)> = (0..2)
-                    .map(|s| {
-                        let v = BotView {
-                            origin: [xs[s], 0.0, 0.0],
-                            playing: true,
-                            dead: dead[s],
-                            ..Default::default()
-                        };
-                        (s, v)
-                    })
-                    .collect();
-                let frame = Cod4Frame(Some(Cod4Objectives::Bomb(g.clone())), false, true);
-                b.deal(frame, &teams, 1, &mut views);
-                let sent = |sd: &SdView| sd.lead || sd.key.is_some_and(|k| k.fetch.is_some());
-                (views.iter())
-                    .filter(|(_, v)| v.sd.as_ref().is_some_and(sent))
-                    .map(|(s, _)| *s)
-                    .collect::<Vec<_>>()
-            };
             let what = if g.planted.is_some() {
                 "defuse"
             } else {
                 "fetch"
             };
+            let mut sent = |xs, dead| sent_bots(&mut b, &g, xs, dead);
             assert_eq!(sent([900.0, 1150.0], [false; 2]), [0], "{what}");
             let away = sent([800.0, 1100.0], [false; 2]);
             assert_eq!(away, [0], "{what}: his way up leads away");
             let dead = sent([800.0, 1100.0], [true, false]);
             assert_eq!(dead, [1], "{what}: dead, it passes on");
+        }
+    }
+
+    /// A bot sent to the bomb that comes no nearer for the `bas` fetch's
+    /// ticks gives the part up to the nearest teammate, and is passed over
+    /// at that spot while another can go; one that closes in keeps it.
+    #[test]
+    fn a_bot_sent_to_the_bomb_that_comes_no_nearer_gives_it_up() {
+        for g in bomb_games() {
+            let mut b = Cod4Bots::new(false);
+            let mut sent = |xs| sent_bots(&mut b, &g, xs, [false; 2]);
+            assert_eq!(sent([900.0, 1150.0]), [0]);
+            for t in 1..FETCH_STALL_TICKS {
+                assert_eq!(sent([900.0, 1150.0]), [0], "tick {t}");
+            }
+            assert_eq!(sent([900.0, 1150.0]), [1], "stuck, it passes on");
+            assert_eq!(
+                sent([900.0, 1150.0]),
+                [1],
+                "the stuck one stays passed over"
+            );
+            let mut b = Cod4Bots::new(false);
+            for t in 0..2 * FETCH_STALL_TICKS {
+                let x = 500.0 + (t / 100) as f32 * (FETCH_CLOSING + 1.0);
+                let got = sent_bots(&mut b, &g, [x, 1600.0], [false; 2]);
+                assert_eq!(got, [0], "closing in, tick {t}");
+            }
         }
     }
 }
