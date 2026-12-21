@@ -708,7 +708,8 @@ only yardstick.
   captures and the zone-ticks it waited for them), `ctf` (ticks carrying the other flag,
   captures, ticks the own flag is home, then a `ctf drops` line a team:
   its carries ended short of a capture, those it picked up again before
-  the flag went home, and the ticks the flag lay out before each), `sab` (plants, detonations,
+  the flag went home, the ticks the flag lay out before each, and the
+  carry ticks with a playing teammate within 500 u of the carrier), `sab` (plants, detonations,
   defuses, carriers killed, then a `sab escort` line a team: its
   bot-ticks escorting the carrier and those within 500 u of him, its
   ticks carrying the bomb and those with a teammate within 500 u, and
@@ -748,7 +749,9 @@ only yardstick.
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's
   `lockstep` `control` for both teams, so a one-sided arm's line compares
-  against the base's `lockstep-team` line of its team.
+  against the base's `lockstep-team` line of its team. A bot dealt a ctf
+  carrier's escort changes goal with him by design, so neither line counts
+  its goal changes, alone or as another bot's partner.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
   per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);
