@@ -1643,7 +1643,6 @@ pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec
     super::Lob {
         from: eye(ps),
         thrower: ps.origin,
-        carried: ps.velocity,
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
         speed_forward: def.projectile_speed_forward as f32,
@@ -1658,6 +1657,7 @@ pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec
             )
         }),
         gone: vcod_common::clipmap::SURF_SKY,
+        lands: false,
     }
 }
 

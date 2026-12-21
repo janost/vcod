@@ -1735,8 +1735,8 @@ pub(crate) fn lob_probe(
     super::lob(&level.world.collision, &throw, target)
 }
 
-/// The lob probe's throw ([`super::Lob`]) of frag `def` by the player in
-/// `ps` and `ws`, past `bodies`.
+/// The lob probe's throw ([`super::Lob`]) of grenade `def` (a frag or a
+/// smoke) by the player in `ps` and `ws`, past `bodies`.
 pub(crate) fn frag_lob(
     ps: &vcod_cod2::pmove::PlayerState,
     ws: &vcod_cod2::pmove::weapon::WeaponState,
@@ -1748,7 +1748,6 @@ pub(crate) fn frag_lob(
     super::Lob {
         from: eye(ps),
         thrower: ps.origin,
-        carried: ps.velocity,
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
         speed_forward: 0.0,
@@ -1763,6 +1762,7 @@ pub(crate) fn frag_lob(
             (def.parallel_bounce[t], def.perpendicular_bounce[t])
         }),
         gone: vcod_common::clipmap::SURF_NOIMPACT,
+        lands: def.offhand_class == OFFHAND_SMOKE,
     }
 }
 

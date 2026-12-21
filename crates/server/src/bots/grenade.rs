@@ -591,18 +591,19 @@ const LOST_STILL: f32 = 100.0;
 
 /// A frag throw as CoD2's and CoD4's lob flies it ([`lob`]): from the eye
 /// `from` at `projectileSpeed` along the view, `projectileSpeedUp` up and
-/// CoD4's `projectileSpeedForward` along the view's flat heading, the
-/// thrower's velocity `carried` along the throw added; its `explosionRadius`,
-/// the thrower's origin it must go off that far from, and the other live
-/// bodies' boxes, grown by [`LOB_BODY_GROW`]. It goes off `fuse_ms` after
-/// the release, or as early as `fuse_early_ms` when the hand burns the fuse
-/// (a CoD4 cook). It bounces off a surface of type `t` by `bounce[t]`
-/// (`parallelBounce`, `perpendicularBounce`) and is gone on one of the
-/// `gone` surface flags.
+/// CoD4's `projectileSpeedForward` along the view's flat heading; the
+/// thrower's own velocity is left out, as a throw starts at rest. Its
+/// `explosionRadius`, the thrower's origin it must go off that far from,
+/// and the other live bodies' boxes, grown by [`LOB_BODY_GROW`]. It goes
+/// off `fuse_ms` after the release, or as early as `fuse_early_ms` when the
+/// hand burns the fuse (a CoD4 cook). It bounces off a surface of type `t`
+/// by `bounce[t]` (`parallelBounce`, `perpendicularBounce`) and is gone on
+/// one of the `gone` surface flags. A throw that `lands` (a smoke, whose
+/// cloud a bot lays on the line however far it rolls on) is flown to where
+/// it first meets the world, as if it went off there.
 pub(crate) struct Lob {
     pub(crate) from: glam::Vec3,
     pub(crate) thrower: glam::Vec3,
-    pub(crate) carried: glam::Vec3,
     pub(crate) speed: f32,
     pub(crate) speed_up: f32,
     pub(crate) speed_forward: f32,
@@ -612,6 +613,7 @@ pub(crate) struct Lob {
     pub(crate) bodies: Vec<(glam::Vec3, glam::Vec3)>,
     pub(crate) bounce: [(f32, f32); 32],
     pub(crate) gone: u32,
+    pub(crate) lands: bool,
 }
 
 /// A body met this early in a lob's flight turns it back at the thrower.
@@ -630,8 +632,9 @@ const FLOOR_SNAP: f32 = 1.5;
 /// contact in the surface, scales it by the surface's factors mixed by how
 /// squarely it struck, and starts the next step a tenth of the normal off
 /// (never up); under 20 on a floor the frag lies there and the flight ends
-/// early. None when it meets a body in its first [`BODY_ARC_S`] or goes
-/// out on a `gone` surface.
+/// early; one that [`Lob::lands`] ends where it first meets the world.
+/// None when it meets a body in its first [`BODY_ARC_S`] or goes out on a
+/// `gone` surface.
 pub(crate) fn flight(
     w: &vcod_common::collision::CollisionWorld,
     throw: &Lob,
@@ -672,6 +675,10 @@ pub(crate) fn flight(
         }
         if tr.surface_flags & throw.gone != 0 {
             return None;
+        }
+        if throw.lands {
+            out.push(stop);
+            break;
         }
         // The velocity at the contact, read at the frame's time times the
         // trace's fraction (a floor snap's trace's own).
@@ -732,12 +739,10 @@ pub(crate) fn lob(
     // not clear.
     let fly = |up: f32| {
         let (sp, cp) = up.to_radians().sin_cos();
-        let mut toss = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
-        toss.z += throw.speed_up;
-        toss += glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward;
-        let n = toss.normalize_or_zero();
-        let velocity = toss.trunc() + n * throw.carried.dot(n);
-        let path = flight(w, throw, throw.from, velocity)?;
+        let mut velocity = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
+        velocity.z += throw.speed_up;
+        velocity += glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward;
+        let path = flight(w, throw, throw.from, velocity.trunc())?;
         let last = path.len() - 1;
         let clear =
             (early.min(last)..=last).all(|i| path[i].distance(throw.thrower) > throw.radius);
@@ -1706,7 +1711,6 @@ mod tests {
         Lob {
             from: glam::Vec3::new(0.0, 0.0, 60.0),
             thrower: glam::Vec3::ZERO,
-            carried: glam::Vec3::ZERO,
             speed: 600.0,
             speed_up: 0.0,
             speed_forward: 0.0,
@@ -1716,6 +1720,7 @@ mod tests {
             bodies,
             bounce: [(0.5, 0.25); 32],
             gone: vcod_common::clipmap::SURF_SKY,
+            lands: false,
         }
     }
 
