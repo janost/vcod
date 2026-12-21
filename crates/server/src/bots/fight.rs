@@ -39,6 +39,18 @@ pub(super) const HURT_LOOK_MS: i32 = 1500;
 const REACQUIRE_ERROR: f32 = 1.25;
 const HIT_BY_ERROR: f32 = 0.75;
 
+/// Salts [`lost_hold`]'s draw.
+const HOLD_SALT: u32 = 0x686f_6c64;
+
+/// How many ticks the bot in `slot` holds a target it lost at `clock`: a
+/// fifth of `forget` to all of it, its own draw each time, so teammates
+/// who lose one target together (he dies, or steps behind a wall) let go
+/// of him apart.
+fn lost_hold(slot: usize, clock: u32, forget: u32) -> u32 {
+    let least = forget / 5;
+    least + (super::posts::draw(slot, clock, HOLD_SALT) % u64::from(forget - least + 1)) as u32
+}
+
 /// The enemy the bot is engaging and how settled its aim on it is.
 pub(super) struct Target {
     pub(super) slot: usize,
@@ -54,6 +66,8 @@ pub(super) struct Target {
     hand: aim::Hand,
     /// Ticks out of sight.
     lost: u32,
+    /// Ticks out of sight it is held before it is dropped ([`lost_hold`]).
+    hold: u32,
     /// The bot's `clock` when it was taken: a switch waits on its hold
     /// ([`super::eyes::SWITCH_HOLD_TICKS`]).
     pub(super) since: u32,
@@ -185,8 +199,8 @@ impl Bot {
     }
 
     /// Keeps [`Bot::target`] in step with the server's enemy: a new slot is
-    /// a new target, one out of sight for `forget_ticks` is dropped. A new
-    /// target starts with the full reaction delay, stretched by its
+    /// a new target, one out of sight past its hold ([`lost_hold`], at most
+    /// `forget_ticks`) is dropped. A new target starts with the full reaction delay, stretched by its
     /// [`EnemyView::slow`], and aim error, less for one the bot let go of
     /// within `forget_ticks` (it keeps most of the error it had) or one who
     /// just hit it.
@@ -201,9 +215,13 @@ impl Bot {
             // Out of sight behind its own cover the bot still knows where
             // the target is.
             let covering = self.covering();
+            let (slot, clock, forget) = (self.slot, self.clock, self.skill.forget_ticks);
             if let Some(t) = self.target.as_mut().filter(|_| !covering) {
                 t.lost += 1;
-                if t.lost > self.skill.forget_ticks {
+                if t.lost == 1 {
+                    t.hold = lost_hold(slot, clock, forget);
+                }
+                if t.lost > t.hold {
                     self.disengage();
                 }
             }
@@ -244,6 +262,7 @@ impl Bot {
             wobble: 0,
             hand,
             lost: 0,
+            hold: self.skill.forget_ticks,
             since: self.clock,
             known: e.beside,
         });
@@ -783,6 +802,42 @@ mod tests {
     use crate::bots::tests::*;
     use crate::bots::walk::QUIET_RELOAD_TICKS;
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, WBUTTON_PRONE, WBUTTON_RELOAD};
+
+    /// Teammates who lose one target on the same tick let go of it on ticks
+    /// of their own, each within its hold's bounds.
+    #[test]
+    fn teammates_let_go_of_one_lost_target_on_their_own_ticks() {
+        let let_go = |slot: usize| {
+            let (mut bot, mut v) = engaged(1);
+            bot.slot = slot;
+            bot.track(&v);
+            assert_eq!(bot.target_slot(), Some(3));
+            v.enemy = None;
+            let forget = bot.skill.forget_ticks;
+            let tick = (1..=forget + 1)
+                .find(|_| {
+                    bot.track(&v);
+                    bot.target_slot().is_none()
+                })
+                .expect("the target was held past forget_ticks");
+            assert!(tick > forget / 5, "slot {slot} let go after {tick} ticks");
+            tick
+        };
+        assert_ne!(let_go(1), let_go(2));
+    }
+
+    /// A lost target is held from a fifth of `forget_ticks` to all of it,
+    /// every tick count in between drawn.
+    #[test]
+    fn a_lost_targets_hold_stays_within_its_bounds() {
+        for forget in [0, 16, 20, 30, 40] {
+            let holds: std::collections::BTreeSet<u32> = (0..64)
+                .flat_map(|slot| (0..256).map(move |clock| lost_hold(slot, clock, forget)))
+                .collect();
+            let want: std::collections::BTreeSet<u32> = (forget / 5..=forget).collect();
+            assert_eq!(holds, want, "forget_ticks {forget}");
+        }
+    }
 
     /// The sight button stays down through a rechamber: 1.1 keeps the
     /// scope up through it, and 1.5 and UO lower it for the bolt and raise
