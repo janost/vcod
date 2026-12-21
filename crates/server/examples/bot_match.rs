@@ -54,7 +54,7 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `ROAM=`, `HQTAKE=`, `CTFTAKE=` and
+//! allies'. `ESCORT=` to `NEAROUT=`, `ROAM=`, `HQTAKE=` and
 //! `SABTAKE=` turn on rules that are off by default; `BASTAKE=` is
 //! declared for a respawn mode's rule and turns nothing on yet, but keys
 //! the lines as any arm does; `POSTS=`,
@@ -494,12 +494,6 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "dom: takers dealt to the flags, the rest guard the held ones",
     ),
     (
-        "CTFTAKE",
-        "off",
-        Kind::Arm,
-        "ctf: takers dealt to the other flag; off unless set",
-    ),
-    (
         "SABTAKE",
         "off",
         Kind::Arm,
@@ -916,21 +910,21 @@ struct Opts {
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
     /// steps, eyes, follow, retake, plant, push, quiet, roam, hqtake,
-    /// domtake, ctftake, sabtake, bastake.
-    arms: [Arm; 38],
+    /// domtake, sabtake, bastake.
+    arms: [Arm; 37],
 }
 
-const FEATURES: [&str; 38] = [
+const FEATURES: [&str; 37] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
     "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes", "follow", "retake",
-    "plant", "push", "quiet", "roam", "hqtake", "domtake", "ctftake", "sabtake", "bastake",
+    "plant", "push", "quiet", "roam", "hqtake", "domtake", "sabtake", "bastake",
 ];
-const ARMS: [&str; 38] = [
+const ARMS: [&str; 37] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
     "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES", "FOLLOW", "RETAKE",
-    "PLANT", "PUSH", "QUIET", "ROAM", "HQTAKE", "DOMTAKE", "CTFTAKE", "SABTAKE", "BASTAKE",
+    "PLANT", "PUSH", "QUIET", "ROAM", "HQTAKE", "DOMTAKE", "SABTAKE", "BASTAKE",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -1290,10 +1284,10 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ROAM=`, `HQTAKE=`, `CTFTAKE=` and `SABTAKE=` are off by default,
+/// and CoD4. `ROAM=`, `HQTAKE=` and `SABTAKE=` are off by default,
 /// `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=` and `DOMTAKE=` on,
 /// `FOLLOW=` on but off on CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 11] = [
+const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
     ("RETAKE", |b, on| b.retake = on),
@@ -1303,7 +1297,6 @@ const OFF_ARMS: [(&str, SetFlag); 11] = [
     ("ROAM", |b, on| b.roam_board = on),
     ("HQTAKE", |b, on| b.hq_take = on),
     ("DOMTAKE", |b, on| b.dom_take = on),
-    ("CTFTAKE", |b, on| b.ctf_take = on),
     ("SABTAKE", |b, on| b.sab_take = on),
 ];
 
@@ -4754,7 +4747,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 roam,
                 hqtake,
                 domtake,
-                ctftake,
                 sabtake,
                 // `bas`'s takers, declared ahead of their rule.
                 _bastake,
@@ -4866,10 +4858,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The takers' deal in `dom`, on unless set.
             if given("DOMTAKE") {
                 sv.test_bot_dom_take(slot, domtake.on(team, seed));
-            }
-            // The takers' deal in `ctf`, off until its flip.
-            if given("CTFTAKE") {
-                sv.test_bot_ctf_take(slot, ctftake.on(team, seed));
             }
             // The takers' deal in CoD4 `sab`, off until its flip.
             if given("SABTAKE") {
@@ -6787,7 +6775,7 @@ mod cod2 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=` and `SABTAKE=`, set
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `SABTAKE=`, set
             // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
@@ -8220,7 +8208,7 @@ mod cod4 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `CTFTAKE=` and `SABTAKE=`, set
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `SABTAKE=`, set
             // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
@@ -10412,7 +10400,7 @@ mod respawn {
     fn the_new_arms_parse_and_take_their_defaults() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
-        for k in ["ROAM", "HQTAKE", "DOMTAKE", "CTFTAKE", "SABTAKE", "BASTAKE"] {
+        for k in ["ROAM", "HQTAKE", "DOMTAKE", "SABTAKE", "BASTAKE"] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
             let default = if k == "DOMTAKE" { "all" } else { "off" };

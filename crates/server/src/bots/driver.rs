@@ -2188,9 +2188,6 @@ fn pass<W: BotWorld>(w: &mut W) {
         .any(|(_, v)| matches!(v.uo.as_ref(), Some(super::UoView::Ctf(_))))
     {
         ctf::deal_escort(w, &mut views, &teams, &on_side);
-        // The takers' deal leaves this tick's escorts and hunters out next
-        // tick.
-        takers::note_sent(w, &views, &teams);
         let now = w.now();
         let mut seen = std::mem::take(&mut w.driver_mut().ctf_seen);
         ctf::sightings(&mut seen, &views, &teams, now);
