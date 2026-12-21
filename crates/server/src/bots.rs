@@ -494,6 +494,11 @@ pub struct Bot {
     /// are no `Near` guard, so they skip PUSH's held entry and pre-aim. A
     /// `bot_match` arm, off by default.
     pub sab_take: bool,
+    /// In `bas`, dealt a part by its side's takers' deal at a charge: one
+    /// plants the other side's bare breached base or defuses a charge on
+    /// its own, and the rest hold the charge's room
+    /// ([`BotView::take_part`]). A `bot_match` arm, off by default.
+    pub bas_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
@@ -914,6 +919,7 @@ impl Bot {
             hq_take: false,
             dom_take: true,
             sab_take: false,
+            bas_take: false,
             quiet_life: false,
             lives: 0,
             since_fight: 0,
@@ -2911,7 +2917,7 @@ mod tests {
 
     /// In a tank's driver's seat at `bas`: the hull at the origin, its gun's
     /// muzzle 100 ahead and the chase camera 100 behind and 100 up.
-    fn shelling(traverse: bool) -> BotView {
+    pub(super) fn shelling(traverse: bool) -> BotView {
         let mut v = bas_view();
         v.seat = Some(SeatView {
             seat: 1,

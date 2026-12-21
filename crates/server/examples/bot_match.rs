@@ -54,10 +54,8 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `HQTAKE=` and
-//! `SABTAKE=` turn on rules that are off by default; `BASTAKE=` is
-//! declared for a respawn mode's rule and turns nothing on yet, but keys
-//! the lines as any arm does; `POSTS=`,
+//! allies'. `ESCORT=` to `NEAROUT=`, `HQTAKE=`, `SABTAKE=` and
+//! `BASTAKE=` turn on rules that are off by default; `POSTS=`,
 //! `DUCK=`, `PATROL=`, `STEPS=`, `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`,
 //! `PLANT=`, `PUSH=`, `DOMTAKE=` and `ROAM=` are on unless set to `none`
 //! (`FOLLOW=` is off on CoD4 unless set). `PUSH=`'s parts
@@ -197,7 +195,13 @@
 //! team: its bot-ticks escorting the carrier, those within 500 u of him, of
 //! its playing bot-ticks, its ticks carrying the bomb, those with a playing
 //! teammate within 500 u, and the ticks from each plant's pickup to it)
-//! and `bas breached B killed K plants P defuses X deaths D`.
+//! and `bas breached B killed K plants P defuses X deaths D` (then a `bas
+//! room open O near N cover C ticking T near M cover K takers X of P` line
+//! a team: the ticks a base of the other side lay breached with no charge,
+//! its playing bot-ticks within 500 u of that base's charge spot, and the
+//! ticks with two or more of them there; the same for a charge ticking on
+//! one of its own bases; its bot-ticks dealt a taker's part, of its
+//! playing bot-ticks).
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -507,7 +511,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "BASTAKE",
         "off",
         Kind::Arm,
-        "UO bas: takers dealt to the other side's bases; off unless set",
+        "UO bas: one bot plants or defuses a charge, the rest hold its room; off unless set",
     ),
     (
         "PUSH_ENTRY",
@@ -832,6 +836,9 @@ impl CtfCarries {
 /// A carry tick is escorted with a teammate this near ([`CtfCarries`],
 /// the `sab escort` line).
 const ESCORTED: f32 = 500.0;
+/// A bot this near a `bas` charge spot is at it (the `bas room` line):
+/// inside the charge's 500-unit blast.
+const IN_ROOM: f32 = 500.0;
 
 const WINDOW: usize = 240;
 const RADIUS: f32 = 150.0;
@@ -1289,10 +1296,11 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ESCORT=`, `HQTAKE=` and `SABTAKE=` are off by default,
-/// `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=` and `ROAM=`
-/// on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 11] = [
+/// and CoD4. `ESCORT=`, `HQTAKE=`, `SABTAKE=` and `BASTAKE=` are off by
+/// default, `EYES=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=` and
+/// `ROAM=` on, `FOLLOW=` on but off on CoD4. CoD1 sets them through its
+/// test hooks.
+const OFF_ARMS: [(&str, SetFlag); 12] = [
     ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
@@ -1304,6 +1312,7 @@ const OFF_ARMS: [(&str, SetFlag); 11] = [
     ("HQTAKE", |b, on| b.hq_take = on),
     ("DOMTAKE", |b, on| b.dom_take = on),
     ("SABTAKE", |b, on| b.sab_take = on),
+    ("BASTAKE", |b, on| b.bas_take = on),
 ];
 
 /// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
@@ -3958,6 +3967,17 @@ struct ObjHeld {
     carry_escorted: [u64; 2],
     to_plant: [u64; 2],
     picked: [Option<u64>; 2],
+    /// `bas`, by the team at the charge: ticks a base of the other side
+    /// lay breached with no charge on it, the team's playing bot-ticks
+    /// within [`IN_ROOM`] of its charge spot, and the ticks with two or
+    /// more of them there (the plant covered); then the same for a charge
+    /// ticking on one of the team's own bases (the defuse covered).
+    bas_open: [u64; 2],
+    open_near: [u64; 2],
+    open_cover: [u64; 2],
+    bas_ticking: [u64; 2],
+    ticking_near: [u64; 2],
+    ticking_cover: [u64; 2],
     /// Last tick's bomb and bases; a restart clears them.
     sab: Option<SabState>,
     bases: Vec<(i32, bool, bool, bool)>,
@@ -4008,6 +4028,7 @@ impl ObjHeld {
                 self.home[t] += u64::from(p.flags[t].1);
             }
             self.step_bases(&p.bases);
+            self.step_rooms(&p.bases, &p.rooms, bots);
         }
         self.scores = scores;
         if let Some(now) = sab {
@@ -4053,6 +4074,48 @@ impl ObjHeld {
             }
         }
         self.bases = now.to_vec();
+    }
+
+    /// Each base breached and bare, and each charge ticking, with the
+    /// playing bots of the team at it within [`IN_ROOM`] of its charge
+    /// spot: the other team's at a bare one, its own team's at a charge.
+    fn step_rooms(
+        &mut self,
+        bases: &[(i32, bool, bool, bool)],
+        rooms: &[[f32; 3]],
+        bots: &[RespawnBot],
+    ) {
+        for (&(team, breached, killed, charge), room) in bases.iter().zip(rooms) {
+            let Some(own) = team_number_index(team) else {
+                continue;
+            };
+            let (t, ticks, near, cover) = match (killed, charge, breached) {
+                (true, _, _) => continue,
+                (_, true, _) => (
+                    own,
+                    &mut self.bas_ticking,
+                    &mut self.ticking_near,
+                    &mut self.ticking_cover,
+                ),
+                (_, false, true) => (
+                    1 - own,
+                    &mut self.bas_open,
+                    &mut self.open_near,
+                    &mut self.open_cover,
+                ),
+                _ => continue,
+            };
+            let n = (bots.iter())
+                .filter(|b| {
+                    b.team == t
+                        && b.playing
+                        && glam::Vec3::from(b.at).distance(glam::Vec3::from(*room)) < IN_ROOM
+                })
+                .count() as u64;
+            ticks[t] += 1;
+            near[t] += n;
+            cover[t] += u64::from(n >= 2);
+        }
     }
 
     fn step_sab(&mut self, now: SabState, bots: &[RespawnBot], takers: &[usize]) {
@@ -4169,7 +4232,7 @@ impl Respawn {
 
     /// Each team's line, `key` naming its tally key; the zone modes add
     /// each team's captures after them, `ctf` each team's drops, `sab`
-    /// each team's escort and carry.
+    /// each team's escort and carry, `bas` each team's bodies at a charge.
     fn lines(&self, map: &str, seed: u64, key: impl Fn(&str) -> String) -> Vec<String> {
         let (r, o) = (&self.roam, &self.obj);
         let mut out: Vec<String> = ["axis", "allies"]
@@ -4222,6 +4285,17 @@ impl Respawn {
                     o.bomb_carry[t],
                     o.carry_escorted[t],
                     o.to_plant[t]
+                ),
+                "bas" => format!(
+                    "bas room open {} near {} cover {} ticking {} near {} cover {} takers {} of {}",
+                    o.bas_open[t],
+                    o.open_near[t],
+                    o.open_cover[t],
+                    o.bas_ticking[t],
+                    o.ticking_near[t],
+                    o.ticking_cover[t],
+                    o.taker[t],
+                    o.playing[t]
                 ),
                 _ => continue,
             };
@@ -4789,8 +4863,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 hqtake,
                 domtake,
                 sabtake,
-                // `bas`'s takers, declared ahead of their rule.
-                _bastake,
+                bastake,
             ] = o.arms;
             if cover != Arm::All {
                 sv.test_bot_cover(slot, cover.on(team, seed));
@@ -4903,6 +4976,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             // The takers' deal in CoD4 `sab`, off until its flip.
             if given("SABTAKE") {
                 sv.test_bot_sab_take(slot, sabtake.on(team, seed));
+            }
+            // The takers' deal in `bas`, off until its flip.
+            if given("BASTAKE") {
+                sv.test_bot_bas_take(slot, bastake.on(team, seed));
             }
             // `EYES=`'s parts, each only where given.
             let parts = eyes_parts(|k| knob(k).ok());
@@ -6817,7 +6894,7 @@ mod cod2 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `SABTAKE=`, set
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `SABTAKE=` and `BASTAKE=`, set
             // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
@@ -8251,7 +8328,7 @@ mod cod4 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=` and `SABTAKE=`, set
+            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `SABTAKE=` and `BASTAKE=`, set
             // only when given; arms as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
@@ -10429,6 +10506,43 @@ mod respawn {
     }
 
     #[test]
+    fn a_bas_room_counts_the_team_at_a_bare_base_and_at_its_own_charge() {
+        let mut h = ObjHeld::default();
+        let at = |slot, team, x, playing| RespawnBot {
+            at: [x, 0.0, 0.0],
+            ..bot(slot, team, playing, "roam")
+        };
+        // An axis base breached and bare at 0, an allied one with a charge
+        // ticking at 5000; then the axis base killed.
+        let probe = |killed| ObjProbe {
+            bases: vec![(AXIS, true, killed, false), (ALLIES, true, false, true)],
+            rooms: vec![[0.0; 3], [5000.0, 0.0, 0.0]],
+            ..Default::default()
+        };
+        let bots = [
+            // Allies: two in the bare axis base's room, one out of it, one
+            // dead in it; one at its own charge.
+            at(1, 1, 100.0, true),
+            at(2, 1, -300.0, true),
+            at(3, 1, 900.0, true),
+            at(4, 1, 0.0, false),
+            at(5, 1, 5100.0, true),
+            // Axis: in its own bare base's room, which does not count.
+            at(6, 0, 50.0, true),
+        ];
+        h.step(Some(&probe(false)), None, &bots, [0, 0]);
+        h.step(Some(&probe(true)), None, &bots, [0, 0]);
+        assert_eq!(
+            (h.bas_open, h.open_near, h.open_cover),
+            ([0, 1], [0, 2], [0, 1])
+        );
+        assert_eq!(
+            (h.bas_ticking, h.ticking_near, h.ticking_cover),
+            ([0, 2], [0, 2], [0, 0])
+        );
+    }
+
+    #[test]
     fn deaths_count_suicides() {
         let mut r = Respawn::new("dom").unwrap();
         // A kill, a suicide and a fall of axis, one of allies; a spectator's
@@ -10543,6 +10657,21 @@ mod respawn {
         assert_eq!(
             lines(&r)[0],
             "mp_x seed 3 axis: bas breached 2 killed 1 plants 2 defuses 0 deaths 0"
+        );
+        r.obj.bas_open = [300, 0];
+        r.obj.open_near = [450, 0];
+        r.obj.open_cover = [120, 0];
+        r.obj.bas_ticking = [0, 200];
+        r.obj.ticking_near = [0, 310];
+        r.obj.ticking_cover = [0, 90];
+        r.obj.taker = [40, 20];
+        r.obj.playing = [500, 480];
+        assert_eq!(
+            lines(&r)[2..],
+            [
+                "mp_x seed 3 axis: bas room open 300 near 450 cover 120 ticking 0 near 0 cover 0 takers 40 of 500",
+                "mp_x seed 3 allies: bas room open 0 near 0 cover 0 ticking 200 near 310 cover 90 takers 20 of 480",
+            ]
         );
         let mut r = Respawn::new("sab").unwrap();
         r.obj.taker = [40, 0];

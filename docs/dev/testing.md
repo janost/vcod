@@ -713,7 +713,11 @@ only yardstick.
   bot-ticks escorting the carrier and those within 500 u of him, its
   ticks carrying the bomb and those with a teammate within 500 u, and
   the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants,
-  defuses), each with the team's deaths; `Respawn` in the example defines
+  defuses, then a `bas room` line a team: the ticks a base of the other
+  side lay breached with no charge, its playing bot-ticks within 500 u of
+  that base's charge spot and the ticks with two or more there; the same
+  at a charge ticking on its own base; and its bot-ticks dealt a taker's
+  part), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` is the `tdm` and `war` roam scored by the threat board
   (on unless set to `none`). `HQTAKE=` turns on the takers' deal in `hq`
   and CoD4 `koth`: two bots (four on `koth`) take a radio not their
@@ -730,8 +734,16 @@ only yardstick.
   post round the site he plants at and the rest guard its stand as
   before; the carrier, the bot sent to take
   the bomb lying, every bot once it is down, and CoD4 `sd` play as before
-  (off unless set). `BASTAKE=` is declared for `bas`'s rule and turns
-  nothing on yet; one-sided, it keys the lines as any arm does.
+  (off unless set). `BASTAKE=` turns on the takers' deal in `bas`: at a
+  charge ticking on one of the side's bases that a defuse can still beat,
+  the defend half and the bots near it whose run and hold fit in the time
+  left are dealt, the nearest defuses and the rest hold its room; else at
+  each base of the other side breached with no charge, the attack half is
+  dealt, the nearest plants, two more hold its room and the rest play as
+  before. A plant under way goes on when the deal turns to a defuse. A
+  tank's driver, a dry bot's fetch, a post whose pick is a charge of its
+  side's or a standing base it holds a rocket for, and the defend half on
+  a standing base play as before (off unless set).
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's

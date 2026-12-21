@@ -18,6 +18,8 @@ pub struct ObjProbe {
     /// `bas`: each base's team, breached, killed, and a charge on it (from
     /// the plant to the kill), in `level.bases` order.
     pub bases: Vec<(i32, bool, bool, bool)>,
+    /// `bas`: where each base's charge goes, in `bases` order.
+    pub rooms: Vec<[f32; 3]>,
     /// The bots playing a taker's part last tick (`BotView::take_part`).
     pub takers: Vec<usize>,
 }

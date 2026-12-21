@@ -242,8 +242,11 @@ pub(crate) const RADIO_MARGIN: f32 = 16.0;
 /// `scr_bas_planttime` 15 s and `scr_bas_defusetime` 10 s, a half second
 /// over; the hold aborts past 155 units from the objective model.
 const BAS_PLANT_TICKS: u32 = 310;
-const BAS_DEFUSE_TICKS: u32 = 210;
+pub(crate) const BAS_DEFUSE_TICKS: u32 = 210;
 const BAS_REACH: f32 = 112.0;
+/// The plant's and defuse's hold breaks off past this from the objective
+/// model.
+const BAS_HOLD: f32 = 155.0;
 /// A base's charge goes off with a 1000-damage `radiusDamage` on every
 /// player within 500 units of it (`BaseAssault_bomb_countdown`).
 const BAS_BLAST: f32 = 520.0;
@@ -252,7 +255,7 @@ const BAS_BLAST: f32 = 520.0;
 /// out of the room was still inside it when it went.
 const BAS_CLEAR_S: f32 = 20.0;
 /// An attacker this near a charge on its own base turns back to defuse it.
-const BAS_DEFUSE_NEAR: f32 = 2000.0;
+pub(crate) const BAS_DEFUSE_NEAR: f32 = 2000.0;
 /// The graph's run, units a second: a bot this far from a charge in
 /// straight line needs at least that long to reach it.
 pub(crate) const BAS_RUN_SPEED: f32 = 190.0;
@@ -2910,6 +2913,179 @@ mod tests {
             bot.take_kill() == Some(crate::bots::Respawn::Dry)
         });
         assert!(killed, "nothing in reach");
+    }
+
+    /// The takers' deal in `bas`: a taker plants the other side's bare
+    /// base or defuses a charge of ours, and a post holds the charge's
+    /// room.
+    #[test]
+    fn a_bas_taker_plants_or_defuses_and_a_post_holds_the_room() {
+        let bot = Bot::new("allies", true, 1);
+        let mut v = bas_view();
+        let theirs = BombView {
+            origin: [2000.0, 0.0, -176.0],
+            aim: [2000.0, 0.0, -160.0],
+        };
+        let b = their_base(&mut v);
+        b.breached = true;
+        b.charge = Some(theirs);
+        let room = |t: Option<ObjTarget>, p: [f32; 3]| matches!(t, Some(ObjTarget::Guard { at, inner: 0.0, hold: GuardHold::Near }) if at == p);
+        v.take_part = Some(TakePart::Taker(1));
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Defuse { bomb, ticks: BAS_PLANT_TICKS, .. }) if bomb == theirs
+        ));
+        v.take_part = Some(TakePart::Post(theirs.origin));
+        assert!(
+            room(bot.objective_target(&v), theirs.origin),
+            "the plant's room"
+        );
+        // A charge of theirs on ours, 40 s left: the defend half's.
+        let ours = BombView {
+            origin: [-2000.0, 0.0, -176.0],
+            aim: [-2000.0, 0.0, -160.0],
+        };
+        let Some(UoView::Bas(b)) = v.uo.as_mut() else {
+            unreachable!()
+        };
+        b.rank = 1;
+        let mine = &mut b.bases[0];
+        (mine.breached, mine.planted) = (true, true);
+        mine.blows_in = Some(40.0);
+        mine.charge = Some(ours);
+        let defuses = |t: Option<ObjTarget>| matches!(t, Some(ObjTarget::Defuse { bomb, ticks: BAS_DEFUSE_TICKS, .. }) if bomb == ours);
+        for part in [None, Some(TakePart::Taker(0))] {
+            v.take_part = part;
+            assert!(defuses(bot.objective_target(&v)), "{part:?}");
+        }
+        v.take_part = Some(TakePart::Post(ours.origin));
+        assert!(
+            room(bot.objective_target(&v), ours.origin),
+            "the defuse's room"
+        );
+    }
+
+    /// A tank's driver and a dry bot's fetch come before any part the
+    /// takers' deal gave; a post also keeps a rocket's breach of a standing
+    /// base and the room of a charge of the bot's side (cleared before it
+    /// blows). The taker plants its bare base over both: kept while it
+    /// lives, it would leave nobody planting.
+    #[test]
+    fn the_tank_and_fetch_outrank_every_part_and_a_post_keeps_the_breach_and_blast() {
+        let bot = Bot::new("allies", true, 1);
+        let bare = BombView {
+            origin: [2000.0, 3000.0, -176.0],
+            aim: [2000.0, 3000.0, -160.0],
+        };
+        let post = Some(TakePart::Post(bare.origin));
+        // The other side's bases: one standing at 2000 (the rank's pick),
+        // one bare at (2000, 3000).
+        let mut v = bas_view();
+        let Some(UoView::Bas(b)) = v.uo.as_mut() else {
+            unreachable!()
+        };
+        let mut other = b.bases[1].clone();
+        other.at = [2000.0, 3000.0, 0.0];
+        other.breached = true;
+        other.charge = Some(bare);
+        b.bases.push(other);
+        v.take_part = post;
+        let holds = |v: &BotView| matches!(bot.objective_target(v), Some(ObjTarget::Guard { at, inner: 0.0, hold: GuardHold::Near }) if at == bare.origin);
+        let plants = |v: &BotView| matches!(bot.objective_target(v), Some(ObjTarget::Defuse { bomb, ticks: BAS_PLANT_TICKS, .. }) if bomb == bare);
+        let taker = |v: &BotView| BotView {
+            take_part: Some(TakePart::Taker(2)),
+            ..v.clone()
+        };
+        assert!(holds(&v), "no rocket: the post");
+        v.rocket = Some(20);
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Breach {
+                base: [2000.0, 0.0, 0.0],
+                ..
+            })
+        ));
+        assert!(plants(&taker(&v)), "the taker plants, rocket and all");
+        v.rocket = None;
+        // A charge of the bot's side on the base it picks: its room, and
+        // out of the blast at the end.
+        let ours = BombView {
+            origin: [2000.0, 0.0, -176.0],
+            aim: [2000.0, 0.0, -160.0],
+        };
+        let t = their_base(&mut v);
+        (t.breached, t.planted) = (true, true);
+        t.blows_in = Some(10.0);
+        t.charge = Some(ours);
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Guard { at, inner: BAS_BLAST, .. }) if at == ours.origin
+        ));
+        assert!(plants(&taker(&v)), "the taker leaves its side's charge");
+        // Dry: the gun lying near first.
+        let t = their_base(&mut v);
+        (t.breached, t.planted, t.blows_in, t.charge) = (false, false, None, None);
+        (v.gun, v.rocket, v.pistol, v.weapon, v.loaded) = (None, None, None, 0, 0);
+        let Some(UoView::Bas(b)) = v.uo.as_mut() else {
+            unreachable!()
+        };
+        b.guns.push([100.0, 0.0, 64.0]);
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Pickup {
+                aim: [100.0, 0.0, 64.0],
+                ..
+            })
+        ));
+        // A tank's driver shells a standing base whatever its part.
+        let mut v = shelling(true);
+        v.take_part = Some(TakePart::Taker(1));
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Breach {
+                base: [2000.0, 0.0, 0.0],
+                ..
+            })
+        ));
+    }
+
+    /// With the takers' deal on, a plant under way at a bare base of the
+    /// other side goes on when a charge ticks on one of the bot's own and
+    /// the deal turns to its defuse, whatever the bot's pick. Today's
+    /// planter picks that base, so its play is unchanged.
+    #[test]
+    fn a_dealt_planter_under_way_keeps_planting_when_a_charge_ticks_on_ours() {
+        let mut bot = Bot::new("allies", true, 1);
+        let bare = BombView {
+            origin: [2000.0, 3000.0, -176.0],
+            aim: [2000.0, 3000.0, -160.0],
+        };
+        // The other side's bases: one standing at 2000 (the rank's pick),
+        // one bare at (2000, 3000), the bot at its charge; a charge with
+        // 40 s on the bot's own base.
+        let mut v = bas_view();
+        v.origin = [2050.0, 3000.0, -176.0];
+        let Some(UoView::Bas(b)) = v.uo.as_mut() else {
+            unreachable!()
+        };
+        let mut other = b.bases[1].clone();
+        other.at = [2000.0, 3000.0, 0.0];
+        other.breached = true;
+        other.charge = Some(bare);
+        b.bases.push(other);
+        let mine = &mut b.bases[0];
+        (mine.breached, mine.planted, mine.blows_in) = (true, true, Some(40.0));
+        mine.charge = Some(BombView {
+            origin: [-2000.0, 0.0, -176.0],
+            aim: [-2000.0, 0.0, -160.0],
+        });
+        let plants = |bot: &Bot| matches!(bot.objective_target(&v), Some(ObjTarget::Defuse { bomb, ticks: BAS_PLANT_TICKS, .. }) if bomb == bare);
+        bot.bas_take = true;
+        assert!(!plants(&bot), "not started: its pick");
+        bot.obj.held = 100;
+        assert!(plants(&bot), "under way");
+        bot.bas_take = false;
+        assert!(!plants(&bot), "the arm off: as today");
     }
 
     /// Shooting, with only a rocket left, a `bas` bot that has given up on
