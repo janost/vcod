@@ -751,6 +751,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the burst, a cooked steep lob that goes off in the air on the way was
   never thrown, and CoD4 threw a third fewer frags. A smoke's flight ends at
   its first contact (`Lob::lands`): one flown on rolled into the foe's box.
+  A bouncing probe costs up to twice the old one's traces, so the tick's
+  CoD2 and CoD4 probes share `driver::LOB_TICK_TRACES`, and a bot whose
+  turn comes after it is spent gets no lob that tick. A flight that comes
+  within the thrower's radius in the window is given up there, and only
+  the nearest pitches' neighbours are flown. A change that keeps more
+  flights alive spends that budget faster.
 - A rule for one gametype reads the level's gametype
   (`BotWorld::spawn_gametype`), not the objective views: a level can drop
   them for a while. CoD4 `sd` leaves `BotView::sd` unset while a side has

@@ -1226,7 +1226,7 @@ impl Cod2Bots {
                     })
         })?;
         let at = smoke_point(view.origin, e.origin);
-        let aim = lob_probe(level, slot, weapon, at, teams)?;
+        let aim = lob_probe(level, slot, weapon, at, teams, &mut 0)?;
         let t = SmokeThrow {
             aim,
             weapon,
@@ -1701,14 +1701,16 @@ fn frag_near(level: &Cod2Level, slot: usize, reach: f32) -> Option<[f32; 3]> {
 }
 
 /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` at
-/// `target`, flown by [`super::lob`]. With friendly fire on, none while a
-/// live teammate stands within the radius of `target`.
+/// `target`, flown by [`super::lob`], its traces added to `traces`. With
+/// friendly fire on, none while a live teammate stands within the radius
+/// of `target`.
 pub(crate) fn lob_probe(
     level: &Cod2Level,
     slot: usize,
     weapon: u8,
     target: [f32; 3],
     teams: &[i32],
+    traces: &mut u32,
 ) -> Option<[f32; 2]> {
     let p = level.players.get(slot)?.as_ref()?;
     let def = level.combat.weapons.get(usize::from(weapon))?.as_ref()?;
@@ -1732,10 +1734,11 @@ pub(crate) fn lob_probe(
         })
         .collect();
     let throw = frag_lob(&p.ps, &p.ws, def, bodies);
-    super::lob(
+    super::lob_counted(
         &|a, b| level.combat.missile_world_trace(a, b),
         &throw,
         target,
+        traces,
     )
 }
 

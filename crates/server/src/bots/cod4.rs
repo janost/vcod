@@ -1217,8 +1217,9 @@ impl Cod4Bots {
     }
 
     /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` (the
-    /// brain's number) at `target`, flown by [`super::lob`]. With friendly
-    /// fire on, none onto a playing teammate's `explosionRadius`.
+    /// brain's number) at `target`, flown by [`super::lob`], its traces
+    /// added to `traces`. With friendly fire on, none onto a playing
+    /// teammate's `explosionRadius`.
     pub(crate) fn lob_probe(
         &self,
         level: &Cod4Level,
@@ -1226,6 +1227,7 @@ impl Cod4Bots {
         weapon: u8,
         target: [f32; 3],
         teams: &[i32],
+        traces: &mut u32,
     ) -> Option<[f32; 2]> {
         let ps = self.ps(slot)?;
         let w = self.own.arms.get(&slot)?.weapon(weapon);
@@ -1253,7 +1255,7 @@ impl Cod4Bots {
             })
             .collect();
         let throw = frag_lob(ps, def, bodies);
-        super::lob(&frag_trace(world, clip), &throw, target)
+        super::lob_counted(&frag_trace(world, clip), &throw, target, traces)
     }
 
     /// The brain's `cmd` in 1.7's bits, its weapon back in CoD4's numbers,

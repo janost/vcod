@@ -387,7 +387,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
         (dir * def.projectile_speed as f32 + Vec3::Z * def.projectile_speed_up as f32).trunc();
     let mut throw = crate::bots::cod2::frag_lob(&ps, &ws, &def, Vec::new());
     throw.fuse_ms = def.fuse_time;
-    let path = crate::bots::flight(&trace, &throw, from, velocity)
+    let path = crate::bots::flight(&trace, &throw, from, velocity, None)
         .expect("a flight")
         .path;
     let probe = *path.last().unwrap();

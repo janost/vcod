@@ -624,9 +624,16 @@ impl BotWorld for Cod4Server {
         weapon: u8,
         target: [f32; 3],
         teams: &[i32],
+        traces: &mut u32,
     ) -> Option<[f32; 2]> {
-        self.cod4_bots()
-            .lob_probe(self.game.level.as_ref()?, slot, weapon, target, teams)
+        self.cod4_bots().lob_probe(
+            self.game.level.as_ref()?,
+            slot,
+            weapon,
+            target,
+            teams,
+            traces,
+        )
     }
 
     fn bot_command(&mut self, slot: usize, text: String) {

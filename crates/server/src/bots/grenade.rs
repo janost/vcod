@@ -651,12 +651,15 @@ const FLOOR_SNAP: f32 = 1.5;
 /// (never up); under 20 on a floor the frag lies there and the flight ends
 /// early; one that [`Lob::lands`] ends where it first meets the world.
 /// None when it meets a body before it lands, in its first [`BODY_ARC_S`],
-/// or goes out on a `gone` surface.
+/// goes out on a `gone` surface, or comes within [`Lob::radius`] of the
+/// thrower on a frame of `clear` (a [`lob`]'s window, where that throw is
+/// lost anyway).
 pub(crate) fn flight(
     trace: &FragTrace<'_>,
     throw: &Lob,
     from: glam::Vec3,
     velocity: glam::Vec3,
+    clear: Option<std::ops::RangeInclusive<usize>>,
 ) -> Option<Flight> {
     use glam::Vec3;
     const STEP_S: f32 = FRAME_MS as f32 / 1000.0;
@@ -668,7 +671,15 @@ pub(crate) fn flight(
     let mut out = Vec::with_capacity(frames);
     let mut landed = None;
     let (mut at, mut v) = (from, velocity);
+    let near = |i: usize, at: Vec3| {
+        clear.as_ref().is_some_and(|w| w.contains(&i)) && at.distance(throw.thrower) <= throw.radius
+    };
     for i in 0..frames {
+        if let Some(&last) = out.last()
+            && near(i - 1, last)
+        {
+            return None;
+        }
         if i >= fuse && landed.is_some() {
             break;
         }
@@ -724,6 +735,11 @@ pub(crate) fn flight(
         v = mirrored;
         out.push(at);
     }
+    if let Some(&last) = out.last()
+        && near(out.len() - 1, last)
+    {
+        return None;
+    }
     Some(Flight { path: out, landed })
 }
 
@@ -769,27 +785,46 @@ pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Opt
         let mut velocity = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
         velocity.z += throw.speed_up;
         velocity += glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward;
-        let Flight { path, landed } = flight(trace, throw, throw.from, velocity.trunc())?;
+        let Flight { path, landed } = flight(
+            trace,
+            throw,
+            throw.from,
+            velocity.trunc(),
+            Some(early..=late),
+        )?;
         let last = late.min(path.len() - 1);
         let clear =
             (early.min(last)..=last).all(|i| path[i].distance(throw.thrower) > throw.radius);
         clear.then_some(landed.unwrap_or(path[last]))
     };
-    let mut best: Option<([f32; 2], f32)> = None;
-    for up in (-2..=17).map(|i| i as f32 * 5.0) {
-        let Some(lands) = fly(up) else {
-            continue;
-        };
-        let miss = lands.distance(target);
-        if miss < LOB_MISS
-            && best.is_none_or(|(_, m)| miss < m)
-            && fly(up - LOB_SLACK).is_some()
-            && fly(up + LOB_SLACK).is_some()
-        {
-            best = Some(([-up, yaw], miss));
-        }
-    }
-    best.map(|(aim, _)| aim)
+    // The pitches within the miss, nearest first (the lower on a tie); the
+    // first whose neighbours are clear too. Only those are flown.
+    let mut near: Vec<(f32, f32)> = (-2..=17)
+        .map(|i| i as f32 * 5.0)
+        .filter_map(|up| Some((up, fly(up)?.distance(target))))
+        .filter(|&(_, miss)| miss < LOB_MISS)
+        .collect();
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    (near.into_iter())
+        .find(|&(up, _)| fly(up - LOB_SLACK).is_some() && fly(up + LOB_SLACK).is_some())
+        .map(|(up, _)| [-up, yaw])
+}
+
+/// [`lob`], adding the traces it ran to `traces`.
+pub(crate) fn lob_counted(
+    trace: &FragTrace<'_>,
+    throw: &Lob,
+    target: glam::Vec3,
+    traces: &mut u32,
+) -> Option<[f32; 2]> {
+    let n = std::cell::Cell::new(0u32);
+    let counted = |a, b| {
+        n.set(n.get() + 1);
+        trace(a, b)
+    };
+    let lob = lob(&counted, throw, target);
+    *traces += n.get();
+    lob
 }
 
 /// Whether one of `mates` (team, origin) on `mine`'s side stands within
@@ -1685,14 +1720,25 @@ mod tests {
         );
         let w = vcod_common::collision::test_world(&[wall]);
         let throw = test_lob(Vec::new(), 3500);
-        let path =
-            (flight(&shot(&w), &throw, throw.from, Vec3::new(940.0, 0.0, 120.0)).unwrap()).path;
+        let path = (flight(
+            &shot(&w),
+            &throw,
+            throw.from,
+            Vec3::new(940.0, 0.0, 120.0),
+            None,
+        )
+        .unwrap())
+        .path;
         let reach = path.iter().map(|p| p.x).fold(f32::MIN, f32::max);
         let burst = *path.last().unwrap();
         assert!(reach > 195.0, "it met the wall: {reach}");
         assert!(burst.x < 120.0, "it came back: {burst}");
         assert!(burst.z < 2.0, "on the floor: {burst}");
         assert!(path.len() < 70, "at rest before the fuse: {}", path.len());
+        // Flown for a lob's window, it is given up there.
+        let window = Some(path.len() - 1..=69);
+        let v = Vec3::new(940.0, 0.0, 120.0);
+        assert!(flight(&shot(&w), &throw, throw.from, v, window).is_none());
     }
 
     /// A target just behind cover too tall to lob over takes no frag: a

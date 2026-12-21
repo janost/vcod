@@ -850,13 +850,15 @@ pub(crate) trait BotWorld {
     /// The bot in `slot` is out of a driver's seat.
     fn forget_drive(&mut self, _slot: usize) {}
     /// [`BotView::lob`]: the throw of grenade `weapon` that bursts nearest
-    /// `target`.
+    /// `target`. Adds the world traces it ran to `traces` (CoD2's and
+    /// CoD4's; CoD1's, kept by its memo, counts none).
     fn lob_probe(
         &self,
         slot: usize,
         weapon: u8,
         target: [f32; 3],
         teams: &[i32],
+        traces: &mut u32,
     ) -> Option<[f32; 2]>;
     /// [`BotWorld::lob_probe`] for a frag into a held `bas` room
     /// ([`Bot::room_frag`]), also tried `toward` the bot's next waypoint and
@@ -869,8 +871,9 @@ pub(crate) trait BotWorld {
         target: [f32; 3],
         teams: &[i32],
         _toward: Option<[f32; 3]>,
+        traces: &mut u32,
     ) -> Option<[f32; 2]> {
-        self.lob_probe(slot, weapon, target, teams)
+        self.lob_probe(slot, weapon, target, teams, traces)
     }
 
     /// Client commands queued for the bots outside the tick; none by
@@ -2316,6 +2319,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     }
     let mut plans = plans.into_iter();
     drop(p);
+    let mut lob_traces = 0;
     for (slot, mut view) in views {
         let plan = plans.next().unwrap_or_default();
         let looking = crate::tick_profile::phase("bots/cover and vantage");
@@ -2419,7 +2423,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         view.contact = look_contact(w.driver(), slot, teams.get(slot).copied(), &view, w.now());
         view.board_roams = cx.board_roams;
         let p = crate::tick_profile::phase("probes/lob");
-        lob(w, slot, &mut view, &teams);
+        lob(w, slot, &mut view, &teams, &mut lob_traces);
         drop(p);
         drop(probing);
         let _p = crate::tick_profile::phase("bots/think");
@@ -2502,9 +2506,16 @@ fn pass<W: BotWorld>(w: &mut W) {
     w.tick_done();
 }
 
+/// The world traces the tick's lob probes may run before the next bot's
+/// waits a tick: two of the old first-contact probe's worst (20 pitches,
+/// their neighbours, 70 frames), one of the bouncing probe's.
+const LOB_TICK_TRACES: u32 = 8400;
+
 /// [`BotView::lob`] for the bot in `slot`, when its brain wants one: the
-/// last probe's while it still answers ([`Bot::kept_lob`]), else probed.
-fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32]) {
+/// last probe's while it still answers ([`Bot::kept_lob`]), else probed
+/// while the tick's `traces` are under [`LOB_TICK_TRACES`], else none
+/// this tick.
+fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32], traces: &mut u32) {
     let now = w.now();
     let Some(b) = w.driver().bots.get(&slot).filter(|b| b.wants_lob(view)) else {
         return;
@@ -2517,10 +2528,13 @@ fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32]) {
         view.lob = kept;
         return;
     }
+    if *traces >= LOB_TICK_TRACES {
+        return;
+    }
     view.lob = if room {
-        w.room_lob_probe(slot, g, at, teams, view.waypoint)
+        w.room_lob_probe(slot, g, at, teams, view.waypoint, traces)
     } else {
-        w.lob_probe(slot, g, at, teams)
+        w.lob_probe(slot, g, at, teams, traces)
     };
     if let Some(b) = w.driver_mut().bots.get_mut(&slot) {
         b.keep_lob(view, g, at, room, now, view.lob);
