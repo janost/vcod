@@ -503,6 +503,9 @@ menus and play with vcod's shared bot brain
 - Spot an enemy at the edge of their view by his motion, stance and
   range, a head over a wall later than a body; in a fight turn on an
   enemy who walks into view at about their target's range or nearer.
+- Answer a player's "Follow me" with one or two escorts that walk behind
+  him and watch his back, without the "Yes sir" (CoD4 bots send no quick
+  message).
 - Walkers glance into side streets. A bot holding still faces where its
   side last met the enemy, or where the enemy comes from.
 - In `war` a bot with nothing to do heads toward where its side last saw
