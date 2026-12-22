@@ -788,7 +788,7 @@ impl Bot {
         self.rider.target = None;
         self.rider.seek_ticks = 0;
         self.rider.press_ticks = 0;
-        self.rider.rest = REST_TICKS;
+        self.rider.rest = self.rider.rest.max(REST_TICKS);
     }
 
     /// One tick in a seat: drive, lay the gun, or get out.
@@ -1345,7 +1345,7 @@ mod tests {
     /// A stranded bot whose way out by vehicle failed, not let in or let
     /// out stranded again, gets its `kill` before it tries a second one:
     /// also where the pen is read only once the hull it left has rolled to
-    /// a stop.
+    /// a stop. Not let in costs it none of its rest after a ride.
     #[test]
     fn a_way_out_that_fails_still_ends_in_the_kill() {
         let mut v = crate::bots::tests::view();
@@ -1353,11 +1353,13 @@ mod tests {
         v.vehicles = vec![tank_ahead(80.0)];
         // Never let in.
         let mut bot = Bot::new("allies", false, 1);
+        bot.rider.seated = 5;
         let killed = (0..400).position(|_| {
             bot.think(&v);
             bot.take_kill() == Some(crate::bots::Respawn::Stuck)
         });
-        assert!(killed.is_some(), "no kill beside a tank it cannot board");
+        let killed = killed.expect("no kill beside a tank it cannot board") as u32;
+        assert_eq!(bot.rider.rest, RIDDEN_TICKS - killed);
         // Let out where it got in, the pen read `late` ticks after.
         for late in [0, 66] {
             v.stranded = true;
