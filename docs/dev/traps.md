@@ -175,6 +175,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `SHUNS_BODIES`, `PMOVE_PROBES`; CoD1 true, CoD2 and CoD4 false), and flipping one moves
   that game's draws. A per-game step goes in a hook (`feel`, `pre_route`,
   `routed`, `pre_think`, `keeps_alive`, `cmd`, `tick_done`), not in `step`.
+- A quick message holds the stock scripts' one `menuresponse` loop through
+  its `wait 2`, dead or alive, and any menu answer sent meanwhile is lost
+  (cod11-quick-chat.md 5). After a yell a bot's menu answers and its team
+  moves wait (`yell::Gate::holds_menus`, `BotWorld::menu_wait_ms`): a new
+  `mr` of a bot's needs the same check. Lost after `scr_teambalance` moved
+  the bot, the weapon answer left it dead for good; lost in `bel` behind
+  a yell just after the kill that made the bot allied, it kept the bot out
+  for 6 s more.
+- A bot answers a menu again once another was opened in between
+  (`Bot::answered`). Answered once a level, the weapon menu of a bot that
+  `scr_teambalance` moved there and back stayed open, and the bot dead.
 - Nav build: `Prim::Tri` is terrain only, and `under_ground`'s ray counts
   terrain only, or a patch spar overhead makes a ladder foot read as
   underground. Minefields and `trigger_hurt` brushes are excluded.
@@ -2049,10 +2060,8 @@ otherwise.
   through the team menu (`BotWorld::respawn`): `spectator`, then its team
   once the level has it spectating. The stock menu thread waits on one
   `menuresponse` at a time, and a second `mr` in the same frame is lost.
-  A quick message holds that thread through its `wait 2` (40 frames,
-  `BotWorld::menu_wait_ms`), so after a yell of the bot's own the team
-  answers wait (`yell::Gate::holds_menus`), these and the balancer's
-  move, CoD2's too. A bot that comes free or dies meanwhile no longer
+  After a yell of the bot's own these answers wait (All games, "Bots"),
+  40 frames here. A bot that comes free or dies meanwhile no longer
   leaves (`Cod4Bots::take_rejoins`).
   A dry bot's `kill` still goes out and is refused. mp_strike's crease at
   (-1763.1, -905.7, 22.0) holds a body on retail too. Each such respawn
