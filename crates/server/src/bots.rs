@@ -3904,7 +3904,7 @@ mod tests {
     }
 
     /// An enemy on foot in the driver's sight whom a shell fired now would
-    /// neither strike nor reach with its splash (it meets a wall beside the
+    /// neither strike nor hurt with its blast (it meets a wall beside the
     /// tank: mp_berlin) gets none, and after 10 s the tank drives on with
     /// the gun still on him, firing once the line reaches him.
     #[test]

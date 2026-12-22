@@ -3797,8 +3797,11 @@ struct Shells {
     /// hull by more than the splash's radius, those that burst within the
     /// radius of him, and the rest (past him, wide of him, off the map).
     short: u32,
-    hit: u32,
+    near: u32,
     wide: u32,
+    /// Those of `near` that struck him or could hurt him, no cover between
+    /// ([`vcod_server::Server::test_shell_hurts`]).
+    hit: u32,
     /// Those of `foot` that burst within the radius of the tank's middle.
     own: u32,
     /// Enemies the main guns killed, and tanks gone from the level.
@@ -3807,14 +3810,25 @@ struct Shells {
     /// By entity number and driver: the enemy on foot it was fired at, the
     /// hull's middle at the launch, and whether its burst has been counted.
     seen: HashMap<(u32, usize), (Option<usize>, glam::Vec3, bool)>,
+    /// Each body as it stood when last alive: a shell's burst is seen once
+    /// it has killed him.
+    foes: HashMap<usize, vcod_server::server::ShellFoe>,
     /// The tanks' middles at the last tick, by entity number.
     tanks: HashMap<u32, glam::Vec3>,
 }
 
 impl Shells {
     /// One tick, after it ran.
-    fn watch(&mut self, sv: &vcod_server::Server) {
+    fn watch(&mut self, sv: &mut vcod_server::Server) {
         let hulls = sv.test_vehicles();
+        if hulls.is_empty() && self.tanks.is_empty() && self.seen.is_empty() {
+            return;
+        }
+        for slot in sv.bot_slots() {
+            if let Some(foe) = sv.test_shell_foe(slot) {
+                self.foes.insert(slot, foe);
+            }
+        }
         for s in sv.test_tank_shells() {
             let hull = self.tanks.get(&s.vehicle).copied().unwrap_or_default();
             let shell = self.seen.entry((s.num, s.driver)).or_insert_with(|| {
@@ -3824,15 +3838,17 @@ impl Shells {
             let (Some(at), Some(foe), false) = (s.burst, shell.0, shell.2) else {
                 continue;
             };
+            let hurts = (self.foes.get(&foe)).is_some_and(|f| sv.test_shell_hurts(&s, f));
             let Some(foe) = sv.bot_body(foe) else {
                 continue;
             };
             shell.2 = true;
+            self.hit += u32::from(hurts);
             let (at, foe, hull) = (glam::Vec3::from(at), glam::Vec3::from(foe.origin), shell.1);
             let way = foe - hull;
             let out = (at - hull).dot(way.normalize_or_zero());
-            if at.distance(foe) < s.radius {
-                self.hit += 1;
+            if hurts || at.distance(foe) < s.radius {
+                self.near += 1;
             } else if out < way.length() - s.radius {
                 self.short += 1;
             }
@@ -3848,7 +3864,7 @@ impl Shells {
                 None => self.other += 1,
             }
         }
-        self.wide = self.foot.saturating_sub(self.short + self.hit);
+        self.wide = self.foot.saturating_sub(self.short + self.near);
         self.wrecks += (self.tanks.keys())
             .filter(|n| !hulls.iter().any(|h| h.num == **n))
             .count() as u32;
@@ -3865,11 +3881,12 @@ impl Shells {
 
     fn line(&self) -> String {
         format!(
-            "shells foot {} short {} hit {} wide {} own {} other {} kills {} wrecks {}",
+            "shells foot {} short {} near {} wide {} hit {} own {} other {} kills {} wrecks {}",
             self.foot,
             self.short,
-            self.hit,
+            self.near,
             self.wide,
+            self.hit,
             self.own,
             self.other,
             self.kills,
@@ -5167,7 +5184,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .filter(|c| c.driven)
             .map(|c| c.spot.num)
             .collect();
-        m.shells.watch(&sv);
+        m.shells.watch(&mut sv);
         if let Some(d) = m.digest.as_mut() {
             d.cod1(&sv, tick);
         }

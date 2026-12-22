@@ -1665,9 +1665,11 @@ otherwise.
   muzzle, lower and ahead of it: a clear view of an enemy is no clear line
   for the shell. A driver fires at a hull when the shell's path meets it
   (`ArmorView::shell_on`) and at an enemy on foot when the path strikes
-  him or bursts within its splash of him (`SeatView::shell_on`). On the
-  gun's yaw alone, a quarter of the shells at enemies on foot burst on the
-  world short of the splash.
+  him or the blast could hurt him (`SeatView::shell_on`). On the gun's yaw
+  alone, a fifth of the shells at enemies on foot burst on the world short
+  of the splash. The distance alone is no test either: a shell into the
+  low wall he looks over bursts within the splash and takes nothing off
+  him, so the burst needs a line to him (`combat::can_damage`).
 
 ## CoD2 1.3
 

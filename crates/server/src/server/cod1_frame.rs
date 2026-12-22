@@ -292,24 +292,11 @@ impl Cod1Module {
                 };
             let victim =
                 |rt: &script::ScriptRuntime, slot: usize, s: &crate::spectate::ClientSim| {
-                    let eye = s.ps.view().eye;
-                    let mut v = crate::game::combat::BlastVictim {
-                        slot,
-                        origin: s.ps.origin,
-                        link_origin: s.link_origin(),
-                        mins: s.ps.mins(),
-                        maxs: s.ps.maxs(),
-                        eye,
-                    };
-                    if let Some(at) = set_down(rt, slot, s) {
-                        v = crate::game::combat::BlastVictim {
-                            origin: at,
-                            link_origin: at,
-                            eye: at + (eye - s.ps.origin),
-                            ..v
-                        };
+                    let v = s.blast_victim(slot);
+                    match set_down(rt, slot, s) {
+                        Some(at) => v.stood_at(at),
+                        None => v,
                     }
-                    v
                 };
             // A rider is linked to his vehicle (`G_EntLinkToWithOffset`,
             // coduo-vehicles.md 13) as a `linkTo` client is to its parent.

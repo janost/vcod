@@ -310,6 +310,69 @@ fn tank_bots_lay_their_guns_on_an_enemy() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
+/// A tank's driver has a line on a man in the open, and none on one behind
+/// mp_cassino's low wall, his head in sight over it: the shells would strike
+/// the wall 100 short of him, within their splash of him, and take nothing
+/// off him. The tank stands for the shot 10 s and drives on.
+#[test]
+#[ignore = "builds mp_cassino's UO graph and runs two bots 35 s of game time, ~7 s; run with --ignored"]
+fn a_tank_driver_holds_off_a_man_behind_a_wall() {
+    const OPEN: [f32; 3] = [5275.0, -1979.0, -7.75];
+    const COVERED: [f32; 3] = [5635.0, -2075.0, -7.75];
+    let Some((mut sv, mut now)) = uo_server(2, true) else {
+        eprintln!("COD_DIR has no uo/: skipping");
+        return;
+    };
+    warm_up(&mut sv, &mut now);
+    let slots = sv.bot_slots();
+    let (driver, foe) = (slots[0], slots[1]);
+    assert_ne!(sv.bot_team(driver), sv.bot_team(foe));
+    // Neither shoots: the driver lays the gun with no error, and his ticks
+    // held for want of a line still count.
+    sv.test_bot_shoot(driver, false);
+    sv.test_bot_shoot(foe, false);
+    let tank = sv.test_vehicles()[0];
+    let far = sv
+        .test_ground_under([0.0, -1250.0, 64.0])
+        .expect("ground out of his sight");
+    let far = [far[0], far[1], far[2] + 0.125];
+    sv.place_client(foe, far, 0.0);
+    beside(&mut sv, driver, &tank);
+    let seated = (0..200).find_map(|_| {
+        sv.test_script_set_origin(foe, far);
+        run(&mut sv, &mut now, 1);
+        sv.bot_body(driver)?.seat
+    });
+    assert_eq!(seated.map(|s| s.1), Some(1), "the driver never sat");
+    // The ticks he held with the foe stood at `at` for `ticks`.
+    let mut held = |sv: &mut vcod_server::Server, at: [f32; 3], ticks: usize| {
+        let count = |sv: &vcod_server::Server| sv.bot_body(driver).map_or(0, |b| b.shell_held);
+        let from = count(sv);
+        for _ in 0..ticks {
+            sv.test_script_set_origin(foe, at);
+            run(sv, &mut now, 1);
+        }
+        count(sv) - from
+    };
+    // The turret takes about 6 s to come round.
+    held(&mut sv, OPEN, 130);
+    assert_eq!(held(&mut sv, OPEN, 20), 0, "held on him in the open");
+    // Out of sight a moment: with no round fired at him for 10 s on end the
+    // driver gives up on him (`Bot::count_futile`).
+    held(&mut sv, far, 5);
+    held(&mut sv, COVERED, 130);
+    let stood = sv.test_vehicles()[0].origin;
+    let moved = |sv: &vcod_server::Server| {
+        let at = sv.test_vehicles()[0].origin;
+        (at[0] - stood[0]).hypot(at[1] - stood[1])
+    };
+    assert_eq!(held(&mut sv, COVERED, 40), 40, "a line on his cover");
+    assert!(moved(&sv) < 8.0, "drove off the shot: {}", moved(&sv));
+    held(&mut sv, COVERED, 200);
+    assert!(moved(&sv) > 64.0, "still stands: {}", moved(&sv));
+    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+}
+
 /// A bot on foot with a rocket launcher draws it on an enemy driving a
 /// tank in its sight and fires (the tank's driver is no target for its
 /// rifle: no round reaches him), and the tank is wrecked. The shooter is

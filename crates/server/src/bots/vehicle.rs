@@ -189,8 +189,8 @@ pub struct SeatView {
     /// A tank driver's main gun, when it fires a shell.
     pub sight: Option<GunSight>,
     /// For a tank driver's main gun with an enemy on foot in sight: a
-    /// shell fired now along [`Self::sight`] strikes him or bursts within
-    /// its splash of him (`Server::bot_vehicle_views`). Else set.
+    /// shell fired now along [`Self::sight`] strikes him or its blast could
+    /// hurt him (`Server::bot_vehicle_views`). Else set.
     pub shell_on: bool,
     /// The turret turns; the SU-152's and the Elefant's gun points the
     /// hull's way, and the hull turns to the view for it.
@@ -767,7 +767,8 @@ impl Bot {
         };
         // The shell goes only along a line that meets the hull or reaches
         // the enemy on foot. A gun with none for `SHELL_WAIT_TICKS` holds
-        // the tank no longer: it drives on with the gun on him.
+        // the tank no longer: it drives on. By then `Bot::count_futile`
+        // has given up on one man it had no shot at all that while.
         let line_on = match foot {
             Some(_) => seat.shell_on,
             None => armor.is_none_or(|a| a.shell_on),

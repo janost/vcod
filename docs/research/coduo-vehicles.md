@@ -2893,8 +2893,9 @@ the same:
   out to where it strikes the world first
   (`Server::friend_in_shell_splash`). The MGs keep the line check alone
   (`friend_in_line`). The hull's death blast is not gated. At an enemy on
-  foot it fires only when that path strikes him or ends within the
-  `explosionRadius` of his origin (`ShellPath::hurts`).
+  foot it fires only when that path strikes him, or ends within the
+  `explosionRadius` of his origin with a line from there to him
+  (`ShellPath::hurts`).
 
 ## 14. What vcod-server does, and what it measured
 

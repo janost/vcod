@@ -158,13 +158,18 @@ impl Server {
             let Some(gun) = seat.sight else {
                 continue;
             };
+            // UO's `default_mp.cfg` sets it 1 (coduo-vehicles.md 13.10).
+            let friendly_fire =
+                crate::game::builtins::cvar::atoi(&self.live_cvar("scr_friendlyfire", "0")) != 0;
             if let Some(e) = enemy
                 && let Some(path) = self.shell_path(slot, gun, e.origin, &models)
             {
-                seat.shell_on = self.shell_on_foe(&path, gun, &e);
-                view.friend_in_line |= self.friend_in_shell_splash(slot, &path, teams);
+                seat.shell_on = self.shell_on_foe(&path, gun, &e, &models);
+                view.friend_in_line |=
+                    friendly_fire && self.friend_in_shell_splash(slot, &path, teams);
             }
-            if let Some(a) = view.armor.as_mut()
+            if friendly_fire
+                && let Some(a) = view.armor.as_mut()
                 && let Some(path) = self.shell_path(slot, gun, a.centre, &models)
             {
                 a.friend_in_line |= self.friend_in_shell_splash(slot, &path, teams);
@@ -324,9 +329,16 @@ impl Server {
         Some(ShellPath::trace(world, models, own, radius, gun, target))
     }
 
-    /// Whether the shell along `path` would hurt the enemy `e`
-    /// ([`ShellPath::hurts`]), stood where the shell finds him.
-    fn shell_on_foe(&self, path: &ShellPath, gun: GunSight, e: &crate::bots::EnemyView) -> bool {
+    /// Whether the shell along `path` could hurt the enemy `e`
+    /// ([`ShellPath::hurts`]), stood where the bot last saw him and led by
+    /// the shell's flight.
+    fn shell_on_foe(
+        &self,
+        path: &ShellPath,
+        gun: GunSight,
+        e: &crate::bots::EnemyView,
+        models: &[crate::game::combat::PlacedModel],
+    ) -> bool {
         let Some(o) = self.core.clients[e.slot]
             .as_ref()
             .and_then(|c| c.sim.as_ref())
@@ -334,20 +346,22 @@ impl Server {
             return true;
         };
         let led = crate::bots::shot_lead(gun.muzzle, e.origin, e.velocity, gun.speed);
-        let at = o.ps.origin + glam::Vec3::from(led) - glam::Vec3::from(e.origin);
-        path.hurts(at, (at + o.ps.mins(), at + o.ps.maxs()))
+        let feet = glam::Vec3::from(e.eye) - glam::Vec3::Z * o.ps.view_height();
+        let foe = ShellFoe {
+            body: (o.blast_victim(e.slot))
+                .stood_at(feet + glam::Vec3::from(led) - glam::Vec3::from(e.origin)),
+            ride: o.seat.map(|s| s.vehicle),
+        };
+        let world = self.game.world.as_ref().map(|w| &w.collision);
+        path.hurts(world, models, &foe)
     }
 
     /// Whether a teammate outside the hull stands within the splash of the
-    /// shell's `path`, out to where it bursts, else to the target, with
-    /// friendly fire on: UO's `default_mp.cfg` sets `scr_friendlyfire 1`
-    /// (coduo-vehicles.md 13.10). Along the way, not only at its end: a
-    /// shell grazing a slope a degree lower burst 185 units out, by a
-    /// teammate the traced line passed over (mp_berlin).
+    /// shell's `path`, out to where it bursts, else to the target. Along
+    /// the way, not only at its end: a shell grazing a slope a degree lower
+    /// burst 185 units out, by a teammate the traced line passed over
+    /// (mp_berlin).
     fn friend_in_shell_splash(&self, slot: usize, path: &ShellPath, teams: &[i32]) -> bool {
-        if crate::game::builtins::cvar::atoi(&self.live_cvar("scr_friendlyfire", "0")) == 0 {
-            return false;
-        }
         let mine = team_of(teams, slot);
         if mine != script::TEAM_AXIS && mine != script::TEAM_ALLIES {
             return false;
@@ -484,6 +498,35 @@ impl Server {
                 burst: burst.map(Into::into),
             })
             .collect()
+    }
+
+    /// Test-facing: the live body in `slot` as a tank's shell meets him.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_shell_foe(&self, slot: usize) -> Option<ShellFoe> {
+        let o = self.core.clients[slot].as_ref()?.sim.as_ref()?;
+        (o.playing() && !o.dead).then(|| ShellFoe {
+            body: o.blast_victim(slot),
+            ride: o.seat.map(|s| s.vehicle),
+        })
+    }
+
+    /// Test-facing: whether `shell`, burst this tick, struck `foe` or could
+    /// hurt him by the rule a bot tank driver fires by.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_shell_hurts(&mut self, shell: &TankShell, foe: &ShellFoe) -> bool {
+        let driver = crate::game::combat::Attacker::Client(shell.driver);
+        let Some((at, direct)) = (self.game.module.pending_explosions.iter())
+            .find(|x| x.inflictor.0 == shell.vehicle && x.owner == Some(driver))
+            .map(|x| (x.at, x.direct))
+        else {
+            return false;
+        };
+        let models = (self.game.module.script.as_mut())
+            .map(|rt| rt.shot_models())
+            .unwrap_or_default();
+        let world = self.game.world.as_ref().map(|w| &w.collision);
+        direct.is_some_and(|(slot, _)| slot == foe.body.slot)
+            || blast_hurts(world, &models, at, shell.radius, foe)
     }
 
     /// Test-facing: each live vehicle in pool order, as a bot would see it.
@@ -652,7 +695,7 @@ fn hull_met(spot: &VehicleSpot, fraction: f32, end: [f32; 3]) -> bool {
 /// flew the shell over the hull it aimed at, into a wall 800 units past
 /// it, on mp_cassino.
 fn shell_on_hull(
-    world: &vcod_common::collision::CollisionWorld,
+    world: &CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
     own: vcod_gsc::EntId,
     gun: GunSight,
@@ -667,7 +710,7 @@ fn shell_on_hull(
     let reach = muzzle.distance(spot.centre().into()) + half + ARMOR_REACH;
     let strike =
         super::breach::shell_strike(world, models, own, muzzle, gun.dir.into(), gun.speed, reach);
-    match strike {
+    match strike.map(|s| (s.at, s.model)) {
         Some((_, Some(m))) => m.id.0 == spot.num,
         Some((at, None)) => hull_met(spot, 0.0, at.into()),
         None => false,
@@ -682,14 +725,52 @@ struct ShellPath {
     muzzle: glam::Vec3,
     target: glam::Vec3,
     /// Where it first strikes the world or a model, short of a splash's
-    /// radius past the target; and where it is that far out else.
+    /// radius past the target, and the normal of that face; and where it is
+    /// that far out else.
     burst: Option<glam::Vec3>,
+    face: glam::Vec3,
     end: glam::Vec3,
+}
+
+/// The enemy a tank's shell is meant for, as its blast meets him.
+#[derive(Clone, Copy, Debug)]
+pub struct ShellFoe {
+    body: crate::game::combat::BlastVictim,
+    /// The vehicle he rides in, by entity number.
+    ride: Option<u32>,
+}
+
+/// Whether a shell's blast at `at` could hurt `foe`: within `radius` of his
+/// feet, with a line to him past the world and `models`
+/// ([`crate::game::combat::can_damage`]). The hull he rides is no cover, the
+/// blast hurting it too. Left out: the bodies between, and the tenth a
+/// covered man still takes close by (`Blast::hit`).
+fn blast_hurts(
+    world: Option<&CollisionWorld>,
+    models: &[crate::game::combat::PlacedModel],
+    at: glam::Vec3,
+    radius: f32,
+    foe: &ShellFoe,
+) -> bool {
+    if at.distance(foe.body.origin) >= radius {
+        return false;
+    }
+    let bare: Vec<_>;
+    let models = match foe.ride {
+        Some(ride) => {
+            bare = (models.iter().filter(|m| m.id.0 != ride))
+                .cloned()
+                .collect();
+            &bare
+        }
+        None => models,
+    };
+    world.is_none_or(|w| crate::game::combat::can_damage(at, &foe.body, w, models, &[], None) > 0.0)
 }
 
 impl ShellPath {
     fn trace(
-        world: Option<&vcod_common::collision::CollisionWorld>,
+        world: Option<&CollisionWorld>,
         models: &[crate::game::combat::PlacedModel],
         own: vcod_gsc::EntId,
         radius: f32,
@@ -699,29 +780,38 @@ impl ShellPath {
         let (muzzle, dir) = (glam::Vec3::from(gun.muzzle), glam::Vec3::from(gun.dir));
         let target = glam::Vec3::from(target);
         let reach = muzzle.distance(target) + radius;
-        let burst = world
-            .and_then(|w| {
-                super::breach::shell_strike(w, models, own, muzzle, dir, gun.speed, reach)
-            })
-            .map(|(at, _)| at);
+        let strike = world.and_then(|w| {
+            super::breach::shell_strike(w, models, own, muzzle, dir, gun.speed, reach)
+        });
+        let burst = strike.as_ref().map(|s| s.at);
         ShellPath {
             own,
             radius,
             muzzle,
             target,
             burst,
+            face: strike.map_or(glam::Vec3::ZERO, |s| s.normal),
             end: burst.unwrap_or_else(|| {
                 super::breach::shell_at(muzzle, dir, gun.speed, reach / gun.speed)
             }),
         }
     }
 
-    /// Whether the shell bursts within its splash of a body at `origin`,
-    /// whose distance `G_RadiusDamage` measures to there, or strikes its
-    /// box `body` (mins, maxs, world) on the way.
-    fn hurts(&self, origin: glam::Vec3, body: (glam::Vec3, glam::Vec3)) -> bool {
-        self.burst.is_some_and(|b| b.distance(origin) < self.radius)
-            || crate::game::combat::ray_box(self.muzzle, self.end, body.0, body.1).is_some()
+    /// Whether the shell strikes `foe`'s box on its way or its blast could
+    /// hurt him ([`blast_hurts`]).
+    fn hurts(
+        &self,
+        world: Option<&CollisionWorld>,
+        models: &[crate::game::combat::PlacedModel],
+        foe: &ShellFoe,
+    ) -> bool {
+        let b = &foe.body;
+        let (lo, hi) = (b.origin + b.mins, b.origin + b.maxs);
+        crate::game::combat::ray_box(self.muzzle, self.end, lo, hi).is_some()
+            || self.burst.is_some_and(|at| {
+                let at = crate::game::missile::uo_blast_point(world, at, self.face);
+                blast_hurts(world, models, at, self.radius, foe)
+            })
     }
 }
 
@@ -1955,41 +2045,72 @@ mod tests {
         assert!(!shell_on_hull(&walled, &[], own, gun(0.0), &spot));
     }
 
+    /// Whether a shell along a gun 60 over the floor at the origin,
+    /// `pitch` degrees up along +x, would hurt a standing man at `at` in a
+    /// test world of `boxes`.
+    fn shell_hurts(boxes: &[(Vec3, Vec3)], pitch: f32, at: Vec3) -> bool {
+        let gun = GunSight {
+            muzzle: [0.0, 0.0, 60.0],
+            dir: [pitch.to_radians().cos(), 0.0, pitch.to_radians().sin()],
+            speed: 10000.0,
+            eye: [-100.0, 0.0, 160.0],
+        };
+        let own = vcod_gsc::EntId(1, 0);
+        let world = test_world(boxes);
+        let foe = ShellFoe {
+            body: crate::game::combat::BlastVictim {
+                slot: 3,
+                origin: at,
+                link_origin: at,
+                mins: Vec3::new(-15.0, -15.0, 0.0),
+                maxs: Vec3::new(15.0, 15.0, 72.0),
+                eye: at + Vec3::Z * 60.0,
+            },
+            ride: None,
+        };
+        let chest = (at + Vec3::Z * 40.0).into();
+        ShellPath::trace(Some(&world), &[], own, 200.0, gun, chest).hurts(Some(&world), &[], &foe)
+    }
+
+    /// A wall across the lane, `high`, its near face at `x`.
+    fn lane_wall(x: f32, high: f32) -> (Vec3, Vec3) {
+        (Vec3::new(x, -512.0, 0.0), Vec3::new(x + 16.0, 512.0, high))
+    }
+
     /// A tank's shell at an enemy on foot goes when it bursts within its
     /// splash of him or strikes him on its way, and not when it meets a
     /// wall well short of him or flies past him.
     #[test]
     fn a_shell_hurts_an_enemy_on_foot_in_its_splash_or_its_way() {
         let foe = Vec3::new(1000.0, 0.0, 0.0);
-        let body = |at: Vec3| {
-            (
-                at + Vec3::new(-15.0, -15.0, 0.0),
-                at + Vec3::new(15.0, 15.0, 72.0),
-            )
-        };
-        let wall = |x: f32| (Vec3::new(x, -512.0, 0.0), Vec3::new(x + 16.0, 512.0, 400.0));
-        // The muzzle at 60 over the floor, `pitch` degrees up.
-        let hurts = |boxes: &[(Vec3, Vec3)], pitch: f32, at: Vec3| {
-            let gun = GunSight {
-                muzzle: [0.0, 0.0, 60.0],
-                dir: [pitch.to_radians().cos(), 0.0, pitch.to_radians().sin()],
-                speed: 10000.0,
-                eye: [-100.0, 0.0, 160.0],
-            };
-            let own = vcod_gsc::EntId(1, 0);
-            let world = test_world(boxes);
-            let chest = (at + Vec3::Z * 40.0).into();
-            ShellPath::trace(Some(&world), &[], own, 200.0, gun, chest).hurts(at, body(at))
-        };
-        assert!(hurts(&[wall(1100.0)], 0.0, foe), "the wall behind him");
-        assert!(hurts(&[wall(880.0)], 0.0, foe), "a wall just short of him");
-        assert!(!hurts(&[wall(180.0)], 0.0, foe), "a wall beside the tank");
-        assert!(!hurts(&[wall(700.0)], 0.0, foe), "a wall 300 short of him");
+        let behind = lane_wall(1100.0, 400.0);
+        assert!(shell_hurts(&[behind], 0.0, foe), "the wall behind him");
+        // The same burst with him 60 to its side: his box is out of the way.
+        let aside = foe + Vec3::Y * 60.0;
+        assert!(shell_hurts(&[behind], 0.0, aside), "in its splash");
+        let beside_tank = lane_wall(180.0, 400.0);
+        assert!(!shell_hurts(&[beside_tank], 0.0, foe), "by the tank");
+        let short = lane_wall(700.0, 400.0);
+        assert!(!shell_hurts(&[short], 0.0, foe), "300 short of him");
         // Nothing behind him: a shell through his box, one over his head
         // and one past his side.
-        assert!(hurts(&[], 0.0, foe), "straight at him");
-        assert!(!hurts(&[], 4.0, foe), "over him");
-        assert!(!hurts(&[], 0.0, foe + Vec3::Y * 60.0), "past him");
+        assert!(shell_hurts(&[], 0.0, foe), "straight at him");
+        assert!(!shell_hurts(&[], 4.0, foe), "over him");
+        assert!(!shell_hurts(&[], 0.0, aside), "past him");
+    }
+
+    /// A shell into the wall a man stands behind, his head over it, takes
+    /// nothing off him however near it bursts; one into the ground as near
+    /// to him in the open does.
+    #[test]
+    fn a_shell_into_a_mans_cover_does_not_hurt_him() {
+        let foe = Vec3::new(1000.0, 0.0, 0.0);
+        // The gun strikes the wall 40 up, 68 short of him.
+        let cover = lane_wall(932.0, 50.0);
+        assert!(!shell_hurts(&[cover], -1.0, foe), "his cover takes it");
+        // The floor at 930, the same 70 short of him, no wall.
+        let down = -(60.0f32 / 930.0).atan().to_degrees();
+        assert!(shell_hurts(&[], down, foe), "in the open");
     }
 
     /// A `nx` by `ny` grid of nodes `pitch` apart from the origin, each

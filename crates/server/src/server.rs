@@ -25,6 +25,8 @@ use vcod_common::asset_source::RawFile;
 
 pub mod bot_admin;
 mod bot_vehicles;
+#[cfg(any(test, feature = "testing"))]
+pub use bot_vehicles::ShellFoe;
 mod bot_world;
 mod breach;
 mod client_msg;
