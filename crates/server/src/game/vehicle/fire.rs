@@ -9,6 +9,7 @@ use crate::game::builtins::math::vectoangles;
 use crate::game::combat::{UO_BULLET_RANGE, gun_random, rocket_dir, spread_point};
 use crate::game::host::GameHost;
 use glam::{Quat, Vec3};
+use vcod_common::collision::CollisionWorld;
 use vcod_common::net::event_ids::{EV_FIRE_WEAPON, EV_FIRE_WEAPONB, EV_UO_FIRE_WEAPONC};
 use vcod_common::patch::Arith;
 use vcod_common::x87::angle_subtract;
@@ -61,7 +62,7 @@ pub struct Shot {
 /// `vectoangles`, their `AnglesSubtract` clamped to `NUDGE_PITCH` and
 /// `NUDGE_YAW`, the barrel's angles less that through `AnglesSubtract`
 /// again (roll 0), and `AngleVectors`' forward of the result.
-fn bend(barrel: Vec3, muzzle: Vec3, aim: [f32; 3]) -> Vec3 {
+pub(crate) fn bend(barrel: Vec3, muzzle: Vec3, aim: [f32; 3]) -> Vec3 {
     let want = vcod_common::x87::normalize_stored(Vec3::from(aim) - muzzle);
     let have = vectoangles(barrel.to_array());
     let want = vectoangles(want.to_array());
@@ -72,6 +73,14 @@ fn bend(barrel: Vec3, muzzle: Vec3, aim: [f32; 3]) -> Vec3 {
         angle_subtract(have[1], dy),
         0.0,
     ]))
+}
+
+/// Where the driver's view from `eye` along `fwd` meets the `world`, which
+/// his guns bend toward: [`AIM_REACH`] out where it meets nothing.
+pub(crate) fn view_end(world: Option<&CollisionWorld>, eye: Vec3, fwd: Vec3) -> [f32; 3] {
+    let far = eye + fwd * AIM_REACH;
+    let met = world.map(|w| w.point_trace(eye, far, AIM_MASK, true).endpos);
+    met.unwrap_or(far).to_array()
 }
 
 /// What the driver's reader leaves for the guns.
@@ -107,7 +116,7 @@ pub fn aim_point(
     };
     let (eye, _) = posed.tag(eye_tag)?;
     let fwd = Vec3::from(crate::game::spawn::angle_forward(view));
-    let mut aim = eye + fwd * AIM_REACH;
+    let mut aim = view_end(None, eye, fwd);
     let v = host.vehicles.live.get(&id)?;
     let mask = v.phys.clipmask & !CONTENTS_BODY;
     let skip = v
@@ -125,11 +134,11 @@ pub fn aim_point(
                 != 1.0;
         }
         if !barrel_blocked {
-            aim = w.collision.point_trace(eye, aim, AIM_MASK, true).endpos;
+            aim = view_end(Some(&w.collision), eye, fwd);
         }
     }
     Some(Aim {
-        point: aim.to_array(),
+        point: aim,
         barrel_blocked,
     })
 }
@@ -185,18 +194,24 @@ fn line(host: &mut GameHost, cx: &mut Cx, id: EntId, gun: Gun) -> Option<Line> {
     })
 }
 
-/// The muzzle a main-gun shell would leave from now and its direction (a
-/// shell has no spread), and where the driver's chase camera sits: what a
-/// bot in the driver's seat lays the gun with. `None` without a turret
-/// gun or its tags.
-pub fn main_gun_sight(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    id: EntId,
-) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
+/// What a bot in the driver's seat lays the main gun with: the muzzle a
+/// shell would leave from now and its direction (a shell has no spread),
+/// where the driver's chase camera sits, what the gun turns about (the
+/// turret's tag, or the hull's origin when the hull turns for it) and the
+/// barrel's root. `None` without a turret gun or its tags.
+pub fn main_gun_sight(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<[[f32; 3]; 5]> {
     let Line { muzzle, dir, .. } = line(host, cx, id, Gun::Main)?;
-    let (eye, _) = seat::posed(host, cx, id)?.tag("tag_chasecam")?;
-    Some((muzzle.to_array(), dir.to_array(), eye.to_array()))
+    let posed = seat::posed(host, cx, id)?;
+    let (eye, _) = posed.tag("tag_chasecam")?;
+    let (barrel, _) = posed.tag("tag_barrel")?;
+    let turret = posed.tag("tag_turret");
+    let v = host.vehicles.live.get(&id)?;
+    let traverse = &host.vehicles.info_of(v).turret;
+    let pivot = match turret {
+        Some((at, _)) if traverse.horiz_left != 0.0 || traverse.horiz_right != 0.0 => at,
+        _ => v.pose.origin.into(),
+    };
+    Some([muzzle, dir, eye, pivot, barrel].map(Into::into))
 }
 
 /// The fire call's aim and round, `None` where retail refuses: no rider in

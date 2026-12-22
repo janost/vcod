@@ -373,6 +373,83 @@ fn a_tank_driver_holds_off_a_man_behind_a_wall() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
+/// A tank's driver takes his gun off a man who goes behind mp_cassino's low
+/// wall, where no shell reaches him, and lays it on the enemy tank on his
+/// other side. It stayed on the wall, silent, for up to 10 s.
+#[test]
+#[ignore = "builds mp_cassino's UO graph and runs four bots 60 s of game time, ~12 s; run with --ignored"]
+fn a_tank_driver_leaves_a_man_behind_a_wall_for_a_tank_in_reach() {
+    const OPEN: [f32; 3] = [5275.0, -1979.0, -7.75];
+    const COVERED: [f32; 3] = [5635.0, -2075.0, -7.75];
+    let Some((mut sv, mut now)) = uo_server(4, true) else {
+        eprintln!("COD_DIR has no uo/: skipping");
+        return;
+    };
+    warm_up(&mut sv, &mut now);
+    let slots = sv.bot_slots();
+    // None shoots: the guns are laid with no error, and the ticks held for
+    // want of a line still count.
+    for &s in &slots {
+        sv.test_bot_shoot(s, false);
+    }
+    let driver = slots[0];
+    let foes: Vec<usize> = (slots.iter().copied())
+        .filter(|&s| sv.bot_team(s) != sv.bot_team(driver))
+        .collect();
+    let mate = (slots.iter().copied())
+        .find(|&s| s != driver && !foes.contains(&s))
+        .expect("two a side");
+    let (theirs, man) = (foes[0], foes[1]);
+    let far = sv
+        .test_ground_under([-274.0, 150.0, 64.0])
+        .expect("ground out of sight of both tanks");
+    let far = [far[0], far[1], far[2] + 0.125];
+    let hold = |sv: &mut vcod_server::Server, on: &[usize]| {
+        for &s in on {
+            sv.test_script_set_origin(s, far);
+        }
+    };
+    // The enemy's tank drives up to within 700 of the driver's.
+    let tanks = sv.test_vehicles();
+    beside(&mut sv, theirs, &tanks[1]);
+    let seated = (0..200).find(|_| {
+        hold(&mut sv, &[driver, mate, man]);
+        run(&mut sv, &mut now, 1);
+        sv.bot_body(theirs).is_some_and(|b| b.seat.is_some())
+    });
+    assert!(seated.is_some(), "the enemy never sat");
+    sv.test_bot_goal(theirs, Some(tanks[0].origin));
+    let near = (0..1500).find(|_| {
+        hold(&mut sv, &[driver, mate, man]);
+        run(&mut sv, &mut now, 1);
+        let v = sv.test_vehicles();
+        let (a, b) = (v[0].origin, v[1].origin);
+        (a[0] - b[0]).hypot(a[1] - b[1]) < 700.0
+    });
+    assert!(near.is_some(), "the enemy's tank never came");
+    beside(&mut sv, driver, &tanks[0]);
+    let mut held = |man_at: [f32; 3], ticks: usize| {
+        let count = |sv: &vcod_server::Server| sv.bot_body(driver).map_or(0, |b| b.shell_held);
+        let from = count(&sv);
+        for _ in 0..ticks {
+            hold(&mut sv, &[mate]);
+            sv.test_script_set_origin(man, man_at);
+            run(&mut sv, &mut now, 1);
+        }
+        assert_eq!(sv.bot_body(driver).unwrap().seat.map(|s| s.1), Some(1));
+        count(&sv) - from
+    };
+    // Boarding; then the man in reach, the turret on its way to him.
+    held(far, 40);
+    held(OPEN, 130);
+    assert_eq!(held(OPEN, 20), 0, "no line on the man in the open");
+    // Out of sight a moment, for `Bot::count_futile`, and behind the wall:
+    // the turret goes half round to the tank.
+    held(far, 5);
+    held(COVERED, 130);
+    assert_eq!(held(COVERED, 30), 0, "the gun stayed on the man's wall");
+}
+
 /// A bot on foot with a rocket launcher draws it on an enemy driving a
 /// tank in its sight and fires (the tank's driver is no target for its
 /// rifle: no round reaches him), and the tank is wrecked. The shooter is
