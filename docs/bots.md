@@ -352,16 +352,20 @@ escort. It fights an enemy it sees, then falls in again, after its
 respawn too. While it is dead, his next call gives its place to a living
 teammate. It leaves him after 45 to 90 s,
 when he dies, or when he gets more than 2000 units away. The first
-escort answers "Yes sir", except on CoD4, whose bots send no quick
-message.
+escort answers "Yes sir".
 
 ### Yells
 
-On CoD 1.1, 1.5, UO and CoD2 a bot yells through the stock quick
-messages, the rows a player picks from the `V` menu, so every client
-hears the team's voice line, retail ones included: "Follow me!" or "Move
-in!" as an `sd` or `re` round starts, "Enemy spotted!", "Grenade!" and
-"Enemy down!". Not every time, and one voice a team at a time. CoD4 bots send none.
+A bot yells through the stock quick messages, the rows a player picks
+from the `V` menu (`B` on CoD4), so every client hears the team's voice
+line, retail ones included: "Follow me!" or "Move in!" as an `sd` or `re`
+round starts, "Enemy spotted!", "Grenade!" and "Enemy down!". Not every
+time, and one voice a team at a time.
+
+CoD4's menus have no "Grenade!" and no "Enemy down!", so its bots send
+neither: the stock battle chatter says both for bots and players alike.
+In English CoD4 prints "Follow me!" as "On me!", "Enemy spotted!" as
+"Contact!" and "Yes sir" as "Roger.".
 
 ## Per game
 
@@ -459,7 +463,6 @@ Cannot:
 
 Cannot:
 
-- Answer a player's "Follow me" with "Yes sir" (the escort still comes).
 - Stagger an `sd` entry: the first at a site's way in is the bomb
   carrier, who never holds for a teammate.
 - Call in hardpoints (UAV, airstrike, helicopter) or use special
