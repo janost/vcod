@@ -729,7 +729,7 @@ only yardstick.
   first; two more hold far posts round each held flag, those shown
   losing first (with none held, round the open flag nearest the side),
   and the rest occupy an open flag by rank as before (on unless set to
-  `none`).
+  `none`). No mode's deal gives a part to a bot escorting a player.
   `SABTAKE=` turns on the takers' deal in CoD4 `sab`: while a teammate
   carries the bomb, the bot nearest him escorts him, one holds a far
   post round the site he plants at and the rest guard its stand as
@@ -744,9 +744,9 @@ only yardstick.
   before. A plant under way goes on when the deal turns to a defuse. A
   tank's driver, a dry bot's fetch, a post whose pick is a charge of its
   side's or a standing base it holds a rocket for, and the defend half on
-  a standing base play as before; a player's escort and a tank's driver
-  with a base left to shell are not dealt, nor is any bot at `vc_bot_shoot 0`
-  (on unless set to `none`).
+  a standing base play as before; a tank's driver with a base left to
+  shell is not dealt, nor is any bot at `vc_bot_shoot 0` (on unless set to
+  `none`).
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's
