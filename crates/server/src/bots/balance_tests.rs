@@ -306,8 +306,8 @@ fn a_cod2_bot_that_was_balanced_there_and_back_plays() {
     }
 }
 
-/// CoD4's `changeTeam` keeps `pers["class"]`, so the class answer the wait
-/// drops is one the respawn never needed. Needs `COD4_DIR`.
+/// CoD4's `changeTeam` keeps the class, so the class answer the wait drops
+/// is one the respawn never needed. Needs `COD4_DIR`.
 #[test]
 fn a_cod4_bot_that_yelled_and_was_balanced_comes_back() {
     if vcod_cod4::testing::cod4_install().is_some() {

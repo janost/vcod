@@ -117,7 +117,6 @@ impl Bot {
         self.main_menu.clear();
         self.answered = None;
         self.unanswered = None;
-        self.menus_held = false;
         self.round_start = true;
         self.watch = None;
         self.watched_way = None;
@@ -327,9 +326,20 @@ mod tests {
         assert!(reply.len() == 1 && reply[0].starts_with(&format!("mr {SID} 1 ")));
         let again = [(4, "t 1")];
         assert_eq!(bot.observe(SID, &again, &all), Vec::<String>::new());
+        // Opened again with another held in between, it is the one to answer.
+        bot.menus_held = true;
+        let opened = [
+            (5, "v g_scriptMainMenu weapon_german"),
+            (6, "t 2"),
+            (7, "v g_scriptMainMenu weapon_russian"),
+            (8, "t 1"),
+        ];
+        assert_eq!(bot.observe(SID, &opened, &all), Vec::<String>::new());
+        bot.menus_held = false;
+        assert_eq!(bot.observe(SID, &[], &all), reply);
         // A move by the balancer asks for the team menu's answer instead.
         bot.menus_held = true;
-        bot.observe(SID, &[(5, "t 2")], &all);
+        bot.observe(SID, &[(9, "t 2")], &all);
         bot.set_team("allies");
         bot.menus_held = false;
         assert_eq!(bot.observe(SID, &[], &all), Vec::<String>::new());

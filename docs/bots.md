@@ -59,7 +59,7 @@ rcon is refused until the server has a password (`rconPassword`;
 
 | Command | Does |
 |---|---|
-| `addbot [allies\|axis\|auto] [count] [skill N]` | Adds `count` bots (default 1). The words can come in any order. `auto`, the default, puts each bot where balance asks. A named team puts the bots there and pins them: balance never moves them. `skill N` (a decimal from 0 to 3) fixes their [skill](#skill); text that is no number is refused and the bots take `vc_bot_skill`; `vc_bot_skill` then leaves them alone. |
+| `addbot [allies\|axis\|auto] [count] [skill N]` | Adds `count` bots (default 1). The words can come in any order. `auto`, the default, puts each bot where balance asks. A named team puts the bots there and pins them: `vc_bot_autobalance` never moves them. `skill N` (a decimal from 0 to 3) fixes their [skill](#skill); text that is no number is refused and the bots take `vc_bot_skill`; `vc_bot_skill` then leaves them alone. |
 | `removebot [name\|all\|count]` | No argument removes one bot. A name removes that bot (the `[BOT] ` prefix optional, case ignored), `all` every bot, a number that many, lowest score first. CoD2 and CoD4 also take `kickbot`. |
 | `listbots` | Every bot's slot, team, score, pin, skill level and name, then the human and bot counts and the `vc_bot_*` values. |
 
@@ -183,9 +183,11 @@ differ by at most one.
   intermission. In `sd` and `re` a bot killed mid-round switches at once
   and, as a human who changes team while dead, sits the round out and
   spawns on its new team in the next.
-- The gametype script's own balance (`scr_teambalance`, not on 1.1) treats
-  bots as players: it moves living ones (only dead ones on UO) and pinned
-  ones too.
+
+These rules are `vc_bot_autobalance`'s. The stock gametype scripts have a
+balance of their own, `scr_teambalance` (off by default, none on 1.1). It
+moves whoever is newest on the larger team, alive or dead, humans and
+pinned bots included. UO's moves only the dead.
 
 ## Slots
 
