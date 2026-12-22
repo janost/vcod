@@ -1567,6 +1567,15 @@ otherwise.
   edge ran out, short of the 10 s a stranded bot waits for its `kill`,
   and a rider let out in front of a parked tank's nose on mp_kharkov
   pressed the hull 51 s.
+- A stranded bot gets into a vehicle in its press's reach whatever its
+  rest after a ride and its objective (`Bot::way_out`). An exit lands
+  where the engine finds room beside the hull, which can be a pocket the
+  parked hull itself closes, and the rest kept the bot out of it: on
+  mp_berlin a rider let out between a tank and the rubble at
+  (-1143, 2872, 449) stood there to its `kill`, and one let out between
+  two tanks in `sd`, whose one-life rounds send no `kill`, stood 167 s.
+  A second try waits out the strand's ticks (`WAY_OUT_REST`), or a bot
+  let out into the same pocket again never came to its `kill`.
 - The vehicle a bot walks to board stays in its `BotView::vehicles`
   past the 900 a pick reaches (`Server::bot_vehicle_views`), until
   another comes within the reach. Dropped at 900, a walk that set off

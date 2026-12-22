@@ -391,6 +391,8 @@ Behaviour differs by game, never by map.
   one), and gentle bends and a step aside to a parallel lane do not stop
   it.
 - UO vehicles: a bot with nothing nearer to do boards a vehicle near it.
+  One shut in by parked vehicles gets back into one at its side and
+  drives out.
   Drivers head for the objective or an enemy, wait for a teammate
   walking up, and get out where the hull's route to the objective ends.
   A tank stops to shell enemies, and in `bas` the other

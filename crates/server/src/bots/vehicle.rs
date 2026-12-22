@@ -7,6 +7,7 @@
 //! and the vehicles near the bot look like, is
 //! `server/bot_vehicles.rs`.
 
+use super::walk::STRAND_TICKS;
 use super::{Bot, BotView, Goal, aim_angles, cmd_angles, yaw_diff};
 use vcod_common::net::msg::{self, UserCmd};
 
@@ -32,6 +33,10 @@ const REST_TICKS: u32 = 600;
 /// Ticks after an exit: a ride that ended short of its goal is not taken
 /// again at once from where it left the bot.
 const RIDDEN_TICKS: u32 = 1200;
+/// Ticks on foot from a stranded bot's pick of a vehicle as its way out to
+/// the next: its presses and the strand wait, so where the bot may `kill`
+/// that comes before a second try.
+const WAY_OUT_REST: u32 = PRESS_TICKS + STRAND_TICKS;
 /// A ride ends after this long, so the bot gets back to the objective.
 const RIDE_TICKS: u32 = 1800;
 /// Ticks a seat with nothing to drive to, or a gunner's seat with nobody
@@ -300,6 +305,10 @@ pub(crate) struct Rider {
     press_ticks: u32,
     /// Ticks before another vehicle is looked for.
     rest: u32,
+    /// The vehicle walked to is a stranded bot's way out
+    /// ([`Bot::way_out`]), and the ticks on foot before it picks another.
+    way_out: bool,
+    way_out_rest: u32,
     /// Ticks in the seat, and the ticks with nothing to do there.
     seated: u32,
     idle: u32,
@@ -429,6 +438,7 @@ impl Bot {
                 rockets: self.rider.rockets,
                 shell_held: self.rider.shell_held,
                 edge_flips: self.rider.edge_flips,
+                way_out_rest: self.rider.way_out_rest,
                 ..Rider::default()
             };
         }
@@ -613,8 +623,32 @@ impl Bot {
         self.rider.boarded
     }
 
+    /// The vehicle a stranded bot at `view` gets into, the nearest in the
+    /// press's reach: a rider let out between a parked hull and a wall, or
+    /// two hulls, has no walk out, and a one-life round no `kill`. Picked
+    /// whatever the rest after a ride and the way to the objective, kept
+    /// while the strand read lapses, and once in [`WAY_OUT_REST`].
+    fn way_out(&mut self, view: &BotView) -> Option<VehicleSpot> {
+        let r = &mut self.rider;
+        if !r.way_out {
+            if !view.stranded || r.way_out_rest > 0 {
+                return None;
+            }
+            let gap = |s: &VehicleSpot| s.gap(view.origin);
+            let near = (view.vehicles.iter())
+                .filter(|s| gap(s) < PRESS_REACH)
+                .min_by(|a, b| gap(a).total_cmp(&gap(b)))?;
+            r.target = Some(*near);
+            (r.seek_ticks, r.press_ticks) = (0, 0);
+            (r.way_out, r.way_out_rest) = (true, WAY_OUT_REST);
+        }
+        let num = r.target?.num;
+        view.vehicles.iter().find(|s| s.num == num).copied()
+    }
+
     /// Picks a vehicle to walk to, walks there and presses use at its side.
     fn think_boarding(&mut self, view: &BotView, mut cmd: UserCmd) -> Option<UserCmd> {
+        self.rider.way_out_rest = self.rider.way_out_rest.saturating_sub(1);
         let free = view.enemy.is_none()
             && matches!(self.stage, super::Stage::Wander)
             && view.frag_near.is_none()
@@ -643,7 +677,9 @@ impl Bot {
                 reach
             }
         };
-        if !free || reach == 0.0 && !breaching {
+        let way_out = if free { self.way_out(view) } else { None };
+        self.rider.way_out = way_out.is_some();
+        if !free || reach == 0.0 && !breaching && way_out.is_none() {
             self.rider.target = None;
             return None;
         }
@@ -658,6 +694,7 @@ impl Bot {
                 .copied()
         };
         let target = match self.rider.target {
+            Some(_) if way_out.is_some() => way_out,
             // One walked to past the pick's reach is listed still, until one
             // [`SWITCH_MARGIN`] nearer comes within it.
             Some(t) => {
@@ -1196,6 +1233,77 @@ mod tests {
         let _ = bot.think_vehicle(&crate::bots::tests::view(), UserCmd::default());
         assert_eq!(bot.rider.seated, 0);
         assert_eq!(bot.rockets_at_armor(), 3);
+    }
+
+    /// A tank `x` ahead of the origin, broadside on: its near side at
+    /// `x - 60`.
+    fn tank_ahead(x: f32) -> VehicleSpot {
+        VehicleSpot {
+            num: 7,
+            origin: [x, 0.0, 0.0],
+            yaw: 90.0,
+            mins: [-100.0, -60.0, 0.0],
+            maxs: [100.0, 60.0, 80.0],
+            tank: true,
+        }
+    }
+
+    /// A bot just out of a ride keeps off vehicles, but not once it is
+    /// stranded beside one: it gets back in. One past its reach is no way
+    /// out.
+    #[test]
+    fn a_stranded_bot_boards_the_vehicle_beside_it() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.rider.seated = 5;
+        let mut v = crate::bots::tests::view();
+        v.origin = [0.0; 3];
+        v.vehicles = vec![tank_ahead(80.0)];
+        let presses = |bot: &mut Bot, v: &BotView| {
+            (0..4).any(|_| {
+                bot.think_vehicle(v, UserCmd::default())
+                    .is_some_and(|c| c.buttons & msg::BUTTON_USE != 0)
+            })
+        };
+        assert!(!presses(&mut bot, &v), "still resting from its ride");
+        v.stranded = true;
+        v.vehicles = vec![tank_ahead(400.0)];
+        assert!(!presses(&mut bot, &v), "out of reach");
+        v.vehicles = vec![tank_ahead(80.0)];
+        assert!(presses(&mut bot, &v));
+        assert_eq!(bot.vehicle_target(), Some(7));
+        // The strand read lapses for a few ticks as hulls park and move off:
+        // the bot goes on boarding.
+        v.stranded = false;
+        assert!(presses(&mut bot, &v));
+    }
+
+    /// A stranded bot whose way out by vehicle failed, not let in or let
+    /// out stranded again, gets its `kill` before it tries a second one.
+    #[test]
+    fn a_way_out_that_fails_still_ends_in_the_kill() {
+        let mut v = crate::bots::tests::view();
+        (v.origin, v.on_ground, v.stranded) = ([0.0; 3], true, true);
+        v.vehicles = vec![tank_ahead(80.0)];
+        // Never let in.
+        let mut bot = Bot::new("allies", false, 1);
+        let killed = (0..400).position(|_| {
+            bot.think(&v);
+            bot.take_kill() == Some(crate::bots::Respawn::Stuck)
+        });
+        assert!(killed.is_some(), "no kill beside a tank it cannot board");
+        // Let out where it got in.
+        let mut bot = Bot::new("allies", false, 1);
+        bot.think(&v);
+        assert_eq!(bot.vehicle_target(), Some(7));
+        bot.rider.seated = 5;
+        for t in 0.. {
+            bot.think(&v);
+            assert_eq!(bot.vehicle_target(), None, "boarded again at tick {t}");
+            if bot.take_kill().is_some() {
+                break;
+            }
+            assert!(t < 220, "no kill");
+        }
     }
 
     /// A vehicle walked to past the pick's reach is kept, until another
