@@ -277,6 +277,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "CoD1: the exitLevels a match runs through",
     ),
     ("JOBS", "4", Kind::Count, "matches run in parallel"),
+    (
+        "NAVCACHE",
+        "",
+        Kind::Text,
+        "CoD1: a directory that keeps the nav graphs between runs, over builds that change no graph code",
+    ),
     ("SET", "", Kind::Text, "name=value,... cvars"),
     ("UO", "0", Kind::Flag, "CoD1: a United Offensive server"),
     (
@@ -4320,6 +4326,9 @@ impl Respawn {
 }
 
 fn main() {
+    // The server's lines at `RUST_LOG`'s level, none without it.
+    let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("off"))
+        .try_init();
     print_knobs();
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
     // `Lockstep`, `SIGHT_SPLIT` and the `tdm` line ([`RoamTally`]) read
@@ -4339,6 +4348,9 @@ fn main() {
     }
     if env("GAME", "cod1") == "cod4" {
         return cod4::main();
+    }
+    if let Some(dir) = crate::knob("NAVCACHE").ok().filter(|d| !d.is_empty()) {
+        vcod_server::nav::set_disk_cache_by_sources(dir.into());
     }
     let uo = env("UO", "0") == "1";
     let gametype = env("GAMETYPE", "tdm");
@@ -4735,7 +4747,12 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     for name in crate::knob("TRIAL").iter().flat_map(|v| v.split(',')) {
         sv.test_bot_trial(Trials::named(name).expect("checked"), true);
     }
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    let mut world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+    // A kept graph is keyed on it (`NAVCACHE=`), as the server's are.
+    world
+        .collision
+        .set_source(fs.map_checksum(map).unwrap_or(0));
+    sv.load_world(world);
     sv.load_scripts(fs.clone()).expect("load the scripts");
     if crate::board_write() {
         sv.test_board_always(true);
@@ -7879,9 +7896,6 @@ mod cod4 {
     }
 
     pub(super) fn main() {
-        // The server's warnings at `RUST_LOG`'s level, none without it.
-        let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("off"))
-            .try_init();
         let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
         let maps: Vec<String> = env("MAPS", &env("MAP", "mp_crash"))
             .split(',')

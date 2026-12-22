@@ -1,11 +1,11 @@
-// Build script shared by the `vcod` and `vcod-server` packages: sets
+// Build script of the `vcod` package, and a module of `vcod-server`'s: sets
 // `VCOD_VERSION` to `<package version>-<git short sha> <os>-<arch>`, named
 // as the nightly archives are, with ` debug` on a debug build. The sha is
 // `VCOD_GIT_SHA`, which the nightly workflow sets, else `unknown`: a script
 // that read git's HEAD reran on every commit and checkout and rebuilt both
 // crates and all their tests.
 
-fn main() {
+pub fn main() {
     println!("cargo:rerun-if-env-changed=VCOD_GIT_SHA");
     let sha = std::env::var("VCOD_GIT_SHA")
         .ok()

@@ -53,6 +53,7 @@ pub mod entity;
 pub mod fields;
 pub mod hitrig;
 pub mod host;
+pub mod hulls;
 pub mod item;
 pub mod link;
 pub mod mantle_block;

@@ -593,6 +593,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   library keeps none until `nav::set_disk_cache` names a directory, which
   only `main.rs` does. A change to the build needs no version bump: a new
   binary misses every file an old one wrote.
+- The measuring tools' graphs (`NAVCACHE=`, `set_disk_cache_by_sources`,
+  1.1 and UO) are keyed by a hash of the graph code's sources in place of
+  the binary's, so they load into another build. What a graph is built by
+  has to be in `crates/server/nav_sources.rs`: a file missing there loads
+  stale graphs into a measurement.
 - A `ctf` carrier waits round his goal for teammates to bring his flag
   back, but not when he is his side's only player (`CtfView::alone`): he
   returns it from anywhere and hunts its carrier. Waiting, two lone

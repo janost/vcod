@@ -792,6 +792,17 @@ only yardstick.
   its worker count (`VCOD_NAV_THREADS`) and the box's load. mp_carentan's
   1.1 build ran about 80 G instructions in 6.0 CPU-s on one worker and
   in 17.5 on sixteen, on 8 cores with 2 threads each (2026-12-13).
+- `NAVCACHE=<dir>` (`bot_match` on CoD1 and UO, and in the environment
+  `ship_stalls` and `bot_vehicles`) keeps the nav graphs a run builds and
+  loads them in the next one. A UO `bas` match builds a graph for each set
+  of breached walls, so with them kept 8 matches on mp_foy took half the
+  CPU time. The matches are the same with it or without. A graph is keyed
+  on the sources it is built by (`crates/server/nav_sources.rs`), not on
+  the binary, so a change to the bots' play alone loads it. When the graph
+  code uses a new file of the server crate, add the file there: until then
+  `nav::disk`'s `the_graph_code_uses_only_the_hashed_sources` fails. The
+  static models' collision is keyed by its triangle count alone, so keep
+  one directory to one set of installs.
 - `bot_match VEHICLES=0|1` (UO) sets `vc_bot_vehicles` for every match.
   `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
   on; it stays for its columns and the stored
