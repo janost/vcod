@@ -32,6 +32,8 @@ pub(crate) use vehicle::{
 mod vehicle;
 
 mod aim;
+#[cfg(test)]
+mod balance_tests;
 mod eyes;
 pub use eyes::CENTRAL_DEG;
 pub(crate) mod retreat;
@@ -573,9 +575,15 @@ pub struct Bot {
     /// The menu retail last named in `v g_scriptMainMenu`; the `t` that
     /// follows opens it.
     main_menu: String,
-    /// Menu indices already answered, so a reopened menu is not answered
-    /// twice (the same bookkeeping `JoinProbe` keeps).
-    answered: Vec<i32>,
+    /// The menu index answered last: a script that refuses the answer
+    /// reopens the menu, which gets no second one. Another menu in between
+    /// makes it a new question (a team move and one back).
+    answered: Option<i32>,
+    /// The menu index opened while [`Self::menus_held`], still to answer.
+    unanswered: Option<i32>,
+    /// The script's menu loop waits out the bot's yell and would lose an
+    /// answer; the driver sets it ahead of [`Self::observe`] each tick.
+    menus_held: bool,
     // The tick's usercmd is stamped with the server's own clock; the driver
     // stamps it, so the brain carries only the input state below.
     /// The bot's own generator: its brain's draws and its path's
@@ -947,7 +955,9 @@ impl Bot {
             hunts: 0,
             search_ticks: 0,
             main_menu: String::new(),
-            answered: Vec::new(),
+            answered: None,
+            unanswered: None,
+            menus_held: false,
             heading: 0.0,
             heading_ticks: 0,
             watch: None,
@@ -1092,7 +1102,8 @@ impl Bot {
     /// from now on and the weapon menu the switch reopens is answered again.
     pub fn set_team(&mut self, team: &str) {
         self.team = team.to_string();
-        self.answered.clear();
+        self.answered = None;
+        self.unanswered = None;
     }
 
     /// Whether `bas`'s takers' deal is on for this bot: only while it

@@ -699,3 +699,48 @@ fn a_restart_clears_a_burning_hull_s_wreck() {
     assert!(sv.test_vehicles().iter().any(|v| v.num == tank.num));
     assert_eq!(sv.test_wrecks(), Vec::<[f32; 3]>::new());
 }
+
+/// A tank parked across mp_berlin's lane by the rubble, as a bot left it
+/// (tdm seed 14), and the bot it let out between hull and rubble, where no
+/// walk or jump leads out. It stood there until its `kill`; it gets back
+/// into the tank and drives off.
+#[test]
+#[ignore = "builds mp_berlin's UO graph and runs a bot 40 s of game time, ~15 s; run with --ignored"]
+fn a_bot_let_out_into_a_pocket_drives_out_of_it() {
+    let Some((mut sv, mut now)) = uo_server_on("mp_berlin", 1, false) else {
+        eprintln!("COD_DIR has no uo/: skipping");
+        return;
+    };
+    warm_up(&mut sv, &mut now);
+    let slot = sv.bot_slots()[0];
+    let tank = *sv.test_vehicles().iter().find(|v| v.tank).unwrap();
+    // Just out of a ride, so it looks for no other for a minute.
+    beside(&mut sv, slot, &tank);
+    let seat = run_until_seated(&mut sv, &mut now, slot, 200);
+    assert!(seat.is_some(), "the bot never boarded");
+    sv.set_cvar("vc_bot_vehicles", "0");
+    let out = (0..200).any(|_| {
+        run(&mut sv, &mut now, 1);
+        sv.bot_body(slot).unwrap().seat.is_none()
+    });
+    assert!(out, "the bot never got out");
+    sv.set_cvar("vc_bot_vehicles", "1");
+    assert!(sv.test_place_vehicle(tank.num, [-1085.0, 2801.0, 452.0], -138.0));
+    let pocket = [-1143.0, 2871.9, 449.4];
+    sv.place_client(slot, pocket, 0.0);
+    let boarded = sv.bot_body(slot).unwrap().boardings;
+    // Parked for a second before its hull blocks the graph.
+    let out = (0..800).any(|_| {
+        run(&mut sv, &mut now, 1);
+        let at = sv.bot_body(slot).unwrap().origin;
+        (at[0] - pocket[0]).hypot(at[1] - pocket[1]) > 400.0
+    });
+    assert!(
+        sv.bot_body(slot).unwrap().boardings > boarded,
+        "it never got back into the tank"
+    );
+    assert!(out, "still in the pocket");
+    let killed = (sv.script_log().iter()).any(|l| l.contains("MOD_SUICIDE"));
+    assert!(!killed, "it left by its kill");
+    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+}

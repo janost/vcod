@@ -458,6 +458,27 @@ impl Server {
         true
     }
 
+    /// Test-facing: stands vehicle `num` at `origin` facing `yaw` degrees,
+    /// as its spawn does: its next think settles it on its wheels. False
+    /// when `num` is no live vehicle.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_place_vehicle(&mut self, num: u32, origin: [f32; 3], yaw: f32) -> bool {
+        use crate::game::vehicle::{Pose, physics::Physics, pose_collmap};
+        let Some(rt) = self.game.module.script.as_mut() else {
+            return false;
+        };
+        let host = &mut rt.host;
+        let Some((&id, v)) = (host.vehicles.live.iter_mut()).find(|(id, _)| id.0 == num) else {
+            return false;
+        };
+        let angles = [0.0, yaw, 0.0];
+        v.pose = Pose { origin, angles };
+        v.phys = Physics::spawn(origin.into(), angles.into(), v.phys.model);
+        v.initialized = false;
+        pose_collmap(host, id);
+        true
+    }
+
     /// Test-facing: from now on, keep each vehicle step's record.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_log_vehicle_thinks(&mut self) {

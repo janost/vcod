@@ -2529,13 +2529,13 @@ mod tests {
         b.own.throwing.insert(0, true);
         b.own.classes.insert(0, 2);
         b.own.objectives = false;
-        b.driver.bots.get_mut(&0).unwrap().answered.push(3);
+        b.driver.bots.get_mut(&0).unwrap().answered = Some(3);
         b.on_level(1, "mp_crash");
         assert!(b.own.throwing.contains_key(&0), "the same level keeps all");
 
         b.on_level(2, "mp_crash");
         let bot = &b.driver.bots[&0];
-        assert!(bot.answered.is_empty() && bot.round_start);
+        assert!(bot.answered.is_none() && bot.round_start);
         assert!(b.own.throwing.is_empty());
         assert_eq!(b.own.brush_key, "crash brushes");
         assert_eq!((b.own.classes.get(&0), b.own.objectives), (Some(&2), false));

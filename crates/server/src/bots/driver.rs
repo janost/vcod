@@ -2085,7 +2085,13 @@ fn pass<W: BotWorld>(w: &mut W) {
     let mut joined: Vec<usize> = Vec::new();
     let mut entering: Vec<usize> = Vec::new();
     let slots: Vec<usize> = w.driver().bots.keys().copied().collect();
+    let (now, wait) = (w.now(), w.menu_wait_ms());
     for &slot in &slots {
+        let d = w.driver_mut();
+        let held = d.yells.holds_menus(slot, now, wait);
+        if let Some(bot) = d.bots.get_mut(&slot) {
+            bot.menus_held = held;
+        }
         match w.read_commands(slot, sid, &mut replies) {
             Joining::Joined => joined.push(slot),
             Joining::Entering => entering.push(slot),
@@ -2547,10 +2553,11 @@ fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32], t
 /// who died since the last tick. A yell [`BotWorld::YELLS`] has no row for
 /// is not sent. Only a playing bot yells. The stock gametypes run the quick
 /// message inline in their `menuresponse` loop, whose `wait 2` drops any
-/// menu answer behind it, even once the bot is dead. So CoD4's way out of a
-/// crease and the balancer's move on CoD2 and CoD4 (`engine/bots.rs`) wait
-/// it out ([`super::yell::Gate::holds_menus`]); CoD1's move
-/// (`server/bot_admin.rs`) does not yet.
+/// menu answer behind it, even once the bot is dead. So the brain's team and
+/// weapon answers ([`Bot::observe`]), the balancer's move and CoD4's way out
+/// of a crease wait it out ([`super::yell::Gate::holds_menus`]). CoD4's
+/// class answer does not: its `changeTeam` keeps the class, and only a team
+/// answer, which waits, clears it.
 fn yell<W: BotWorld>(
     w: &mut W,
     sid: i32,
