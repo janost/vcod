@@ -456,10 +456,11 @@ impl Cod4Bots {
                 continue;
             }
             if !r.left {
-                if !self.still_stuck(level, slot, r.at) {
+                let stuck = self.still_stuck(level, slot, r.at);
+                if stuck == Some(false) {
                     continue;
                 }
-                if !self.driver.yells.holds_menus(slot, now, wait) {
+                if stuck.is_some() && !self.driver.yells.holds_menus(slot, now, wait) {
                     due.push((slot, "spectator"));
                     r.left = true;
                 }
@@ -471,16 +472,23 @@ impl Cod4Bots {
 
     /// Whether the bot in `slot`, stuck at `at` before, still is: alive, and
     /// within [`WEDGE_SLACK`] of it or stranded where it is now (a pit holds
-    /// a bot that walks about in it).
-    fn still_stuck(&self, level: &Cod4Level, slot: usize, at: Vec3) -> bool {
+    /// a bot that walks about in it). `None` elsewhere in the air or on a
+    /// ladder, where [`NavGraph::pit`] reads no floor, so the bot may yet
+    /// land in its pit.
+    fn still_stuck(&self, level: &Cod4Level, slot: usize, at: Vec3) -> Option<bool> {
         let alive = self.playing(level, slot);
-        (level.pm_state(slot).filter(|_| alive)).is_some_and(|ps| {
-            ps.origin.distance(at) <= WEDGE_SLACK || self.stranded(ps.origin.into())
-        })
+        let Some(ps) = level.pm_state(slot).filter(|_| alive) else {
+            return Some(false);
+        };
+        if ps.origin.distance(at) <= WEDGE_SLACK || self.stranded(ps.origin.into()) {
+            return Some(true);
+        }
+        let on_floor = ps.on_ground() && ps.pm_flags & pmf::LADDER == 0;
+        on_floor.then_some(false)
     }
 
     /// [`BotView::stranded`] for a body at `origin`.
-    fn stranded(&self, origin: [f32; 3]) -> bool {
+    pub(crate) fn stranded(&self, origin: [f32; 3]) -> bool {
         let (Some(g), Some(w)) = (self.graph(), self.world()) else {
             return false;
         };

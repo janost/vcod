@@ -975,6 +975,20 @@ mod tests {
             }
         }
 
+        /// Moves `slot`'s body: `f` over its playerstate.
+        fn push(&mut self, slot: usize, f: impl FnOnce(&mut vcod_cod4::pmove::PlayerState)) {
+            let level = self.sv.game.level.as_mut().unwrap();
+            let mut ps = level.pm_state(slot).unwrap();
+            f(&mut ps);
+            ps.write_wire(&mut level.players[slot].as_mut().unwrap().ps);
+        }
+
+        /// Where `slot`'s body is and whether it stands on the ground.
+        fn at(&self, slot: usize) -> (glam::Vec3, bool) {
+            let ps = self.sv.game.level.as_ref().unwrap().pm_state(slot);
+            ps.map(|ps| (ps.origin, ps.on_ground())).unwrap()
+        }
+
         /// The teams `bot` is on over the next 10 s, each once in a row.
         fn teams(&mut self, bot: usize) -> Vec<i32> {
             let mut teams = vec![self.sv.teams()[bot]];
@@ -1097,7 +1111,7 @@ mod tests {
     /// bot came free of the spot or died: it keeps its life, or takes the
     /// plain respawn. Needs `COD4_DIR`.
     #[test]
-    fn a_cod4_bot_no_longer_stuck_stays_on_its_team() {
+    fn a_cod4_bot_that_yelled_and_came_free_stays_on_its_team() {
         let Some(mut y) = Yard::new() else {
             return;
         };
@@ -1105,10 +1119,7 @@ mod tests {
         y.yell(freed);
         y.leave(freed);
         y.step();
-        let level = y.sv.game.level.as_mut().unwrap();
-        let mut ps = level.pm_state(freed).unwrap();
-        ps.origin.x += 16.0;
-        ps.write_wire(&mut level.players[freed].as_mut().unwrap().ps);
+        y.push(freed, |ps| ps.origin.x += 16.0);
         assert_eq!(y.teams(freed), [TEAM_ALLIES], "it came free");
         y.yell(died);
         y.leave(died);
@@ -1123,6 +1134,69 @@ mod tests {
         assert!(!y.playing(died));
         assert_eq!(y.teams(died), [TEAM_ALLIES], "it died");
         assert!(y.playing(died), "no respawn");
+    }
+
+    /// A bot stranded in a pit walks and jumps about in it. Its way out
+    /// waits behind a yell through both. It does not go out while the bot is
+    /// up where the graph reads no pit, and goes out as it comes down.
+    /// Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_bot_that_yelled_and_jumped_in_a_pit_still_leaves() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let bot = y.bots[0];
+        // Flat ground clear of the spawns, one of which would own the pit.
+        y.push(bot, |ps| ps.origin.y += 192.0);
+        for _ in 0..20 {
+            y.step();
+        }
+        // Two nodes under the bot that reach none of the five of the fight.
+        let at = y.at(bot).0;
+        let far = |k: u32| at + glam::Vec3::new(2000.0 + 16.0 * k as f32, 0.0, 0.0);
+        let nodes = [at, at + glam::Vec3::X * 16.0]
+            .into_iter()
+            .chain((0..5).map(far));
+        let edges = vec![
+            vec![1],
+            vec![0],
+            vec![3],
+            vec![4],
+            vec![5],
+            vec![6],
+            vec![2],
+        ];
+        let g = NavGraph::from_parts(nodes.collect(), edges);
+        y.sv.driver_mut().nav = Some(std::sync::Arc::new(g));
+        let stranded = |y: &Yard| {
+            let b = y.sv.game.bots.as_ref().unwrap();
+            b.stranded(y.at(bot).0.into())
+        };
+        assert!(stranded(&y), "no pit at {at}");
+        y.yell(bot);
+        y.leave(bot);
+        y.step();
+        y.push(bot, |ps| ps.origin.x += 8.0);
+        for _ in 0..35 {
+            y.step();
+            assert!(stranded(&y) && y.at(bot).1, "off the pit's floor");
+        }
+        // Up through the end of the menu loop's wait, 40 ticks on.
+        y.push(bot, |ps| ps.velocity.z = 300.0);
+        let away = crate::game::script::TEAM_SPECTATOR;
+        let mut aloft = 0;
+        let left = (36..80).any(|tick| {
+            let in_pit = stranded(&y);
+            y.step();
+            aloft += u32::from(tick > 41 && !in_pit);
+            let gone = y.sv.teams()[bot] == away;
+            assert!(in_pit || !gone, "left out of the pit's reach, {tick}");
+            gone
+        });
+        assert!(aloft > 0, "never up past the end of the wait");
+        // Its brain asks again only after 10 s in the pit.
+        assert!(left, "the way out was dropped");
+        assert_eq!(y.teams(bot), [away, TEAM_ALLIES]);
     }
 
     /// The balancer moves a bot that yelled and died once the script's menu
