@@ -14,10 +14,10 @@ const BOT_QUIET_MS: i32 = 8000;
 /// Ms a team keeps quiet after any of its bots yelled, so a squad that sees
 /// the same enemy sends one voice, not a chorus.
 const TEAM_QUIET_MS: i32 = 2500;
-/// Ms after its yell in which a bot's menu answers are lost: each stock
-/// script answers a quick message inside its one `menuresponse` loop, with
-/// a `wait 2`.
-const MENU_WAIT_MS: i32 = 2000;
+/// The `wait 2` the stock scripts end a quick message with, inside their
+/// one `menuresponse` loop, in ms: until it ends the bot's menu answers are
+/// lost. CoD4 counts it in frames (`BotWorld::menu_wait_ms`).
+pub(crate) const MENU_WAIT_MS: i32 = 2000;
 
 /// What a bot has to yell about this tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,11 +130,11 @@ impl Gate {
     }
 
     /// Whether the script's menu loop may still wait out the last yell of
-    /// the bot in `slot` at `now` ([`MENU_WAIT_MS`]): a team or class answer
-    /// sent now is lost.
-    pub(crate) fn holds_menus(&self, slot: usize, now: i32) -> bool {
+    /// the bot in `slot` at `now`, `wait` ms of it
+    /// (`BotWorld::menu_wait_ms`): a team or class answer sent now is lost.
+    pub(crate) fn holds_menus(&self, slot: usize, now: i32, wait: i32) -> bool {
         // The loop runs again in the frame the wait ends in: one past it.
-        quiet(self.bot_last.get(&slot), MENU_WAIT_MS + 1, now)
+        quiet(self.bot_last.get(&slot), wait + 1, now)
     }
 
     /// The row of `rows` that says `yell`, which the bot in `slot` sends at
@@ -248,9 +248,10 @@ mod tests {
     #[test]
     fn a_yell_holds_the_bots_menus_for_2_s() {
         let (g, now) = after_a_yell();
-        assert!(g.holds_menus(7, now) && g.holds_menus(7, now + 2000));
-        assert!(!g.holds_menus(7, now + 2001) && !g.holds_menus(7, now - 1));
-        assert!(!g.holds_menus(6, now));
+        let held = |slot, now| g.holds_menus(slot, now, MENU_WAIT_MS);
+        assert!(held(7, now) && held(7, now + 2000));
+        assert!(!held(7, now + 2001) && !held(7, now - 1));
+        assert!(!held(6, now));
     }
 
     /// "Yes sir" always passes the roll: only the quiet holds it.

@@ -290,9 +290,9 @@ where
     /// at once, but not while the script's menu loop waits out the bot's
     /// yell and would lose it: a later pass moves the bot.
     fn move_bot(&mut self, slot: usize, side: Side) {
-        let now = self.now();
+        let (now, wait) = (self.now(), self.menu_wait_ms());
         let yells = self.game.bots().map(|b| &b.driver.yells);
-        if yells.is_some_and(|y| y.holds_menus(slot, now)) {
+        if yells.is_some_and(|y| y.holds_menus(slot, now, wait)) {
             return;
         }
         let Some(bot) = self

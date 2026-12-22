@@ -808,7 +808,7 @@ pub(crate) trait BotWorld {
     }
     /// The client commands the brain's respawn for `why` goes out as for
     /// the bot in `slot` on `team`: `kill` by default.
-    fn respawn(&mut self, _slot: usize, _sid: i32, _team: i32, _why: Respawn) -> Vec<String> {
+    fn respawn(&mut self, _slot: usize, _team: i32, _why: Respawn) -> Vec<String> {
         vec!["kill".into()]
     }
     /// The brain's `cmd` for the bot in `slot` as the game sends it, right
@@ -888,6 +888,11 @@ pub(crate) trait BotWorld {
     /// The index of the script menu `name` among the menu configstrings,
     /// what an `mr` names it by; `None` when the level has none.
     fn menu_index(&self, name: &str) -> Option<usize>;
+    /// How long the script's menu loop waits after a quick message, ms
+    /// ([`super::yell::Gate::holds_menus`]).
+    fn menu_wait_ms(&self) -> i32 {
+        super::yell::MENU_WAIT_MS
+    }
     /// The client whose hit on the body in `slot` was the last, within the
     /// last second: who a death just now is credited to.
     fn killer(&self, _slot: usize) -> Option<usize> {
@@ -2443,11 +2448,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         };
         if let Some(why) = kill.filter(|_| !w.keeps_alive(slot)) {
             let team = teams.get(slot).copied().unwrap_or_default();
-            replies.extend(
-                w.respawn(slot, sid, team, why)
-                    .into_iter()
-                    .map(|r| (slot, r)),
-            );
+            replies.extend(w.respawn(slot, team, why).into_iter().map(|r| (slot, r)));
         }
         replies.extend(cycle.map(|c| (slot, c.to_string())));
         yells.extend(yell.map(|y| (slot, y)));
@@ -2544,11 +2545,12 @@ fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32], t
 /// The tick's yells as quick-message `mr`s into `replies`: the brains'
 /// own, and "Enemy down" for each bot whose hit was the last on an enemy
 /// who died since the last tick. A yell [`BotWorld::YELLS`] has no row for
-/// is not sent. Only a playing bot yells: the stock
-/// gametypes run the quick message inline in their `menuresponse` loop,
-/// whose `wait 2` drops any menu answer behind it
-/// ([`super::yell::Gate::holds_menus`]), and the balancer's
-/// team move (`bot_admin::move_bot`) answers for a dead bot.
+/// is not sent. Only a playing bot yells. The stock gametypes run the quick
+/// message inline in their `menuresponse` loop, whose `wait 2` drops any
+/// menu answer behind it, even once the bot is dead. So CoD4's way out of a
+/// crease and the balancer's move on CoD2 and CoD4 (`engine/bots.rs`) wait
+/// it out ([`super::yell::Gate::holds_menus`]); CoD1's move
+/// (`server/bot_admin.rs`) does not yet.
 fn yell<W: BotWorld>(
     w: &mut W,
     sid: i32,

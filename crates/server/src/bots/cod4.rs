@@ -41,6 +41,7 @@ use vcod_gsc::EntId;
 use super::bridge::eye;
 use super::game_bots::{GameBots, OwnBots};
 use super::objective::{FETCH_CLOSING, FETCH_STALL_TICKS};
+use super::walk::WEDGE_SLACK;
 use super::{
     BombView, BotView, DomFlagView, DomView, EnemyView, KeyBomb, ObjRole, SdView, SiteView, UoView,
 };
@@ -219,6 +220,8 @@ pub struct Cod4Own {
 /// A bot's way out of a crease through the team menu
 /// ([`Cod4Bots::take_rejoins`]).
 struct Rejoin {
+    /// Where the bot was stuck.
+    at: Vec3,
     /// The `spectator` answer went out.
     left: bool,
     /// The answer that takes it back to its team.
@@ -426,33 +429,62 @@ impl OwnBots for Cod4Own {
 }
 
 impl Cod4Bots {
-    /// The bot in `slot` respawns by way of the spectators; `back` is the
-    /// team menu's answer that takes it to its team again.
-    pub(crate) fn rejoin(&mut self, slot: usize, back: &'static str) {
-        self.own.rejoins.insert(slot, Rejoin { left: false, back });
+    /// The bot in `slot`, stuck at `at`, respawns by way of the spectators;
+    /// `back` is the team menu's answer that takes it to its team again.
+    pub(crate) fn rejoin(&mut self, slot: usize, at: Vec3, back: &'static str) {
+        let left = false;
+        self.own.rejoins.insert(slot, Rejoin { at, left, back });
     }
 
     /// The team menu answers due now ([`Self::rejoin`]), as `(slot,
     /// answer)`: `spectator` once the menu loop is past the bot's last yell
-    /// ([`super::yell::Gate::holds_menus`]), then the way back once `level`
-    /// has it spectating. The stock menu thread waits on one `menuresponse`
-    /// at a time, so two answers in one frame lose the second.
-    pub(crate) fn take_rejoins(&mut self, level: &mut Cod4Level) -> Vec<(usize, &'static str)> {
+    /// ([`super::yell::Gate::holds_menus`], `wait` ms), then the way back
+    /// once `level` has it spectating. One that came free or died before it
+    /// left drops out ([`Self::still_stuck`]). The stock menu thread waits
+    /// on one `menuresponse` at a time, so two answers in one frame lose the
+    /// second.
+    pub(crate) fn take_rejoins(
+        &mut self,
+        level: &mut Cod4Level,
+        wait: i32,
+    ) -> Vec<(usize, &'static str)> {
         let now = level.level_time();
-        let yells = &self.driver.yells;
         let mut due = Vec::new();
-        self.own.rejoins.retain(|&slot, r| {
+        for (slot, mut r) in std::mem::take(&mut self.own.rejoins) {
             if level.rt.client_team(slot) == crate::game::script::TEAM_SPECTATOR {
                 due.push((slot, r.back));
-                return false;
+                continue;
             }
-            if !r.left && !yells.holds_menus(slot, now) {
-                due.push((slot, "spectator"));
-                r.left = true;
+            if !r.left {
+                if !self.still_stuck(level, slot, r.at) {
+                    continue;
+                }
+                if !self.driver.yells.holds_menus(slot, now, wait) {
+                    due.push((slot, "spectator"));
+                    r.left = true;
+                }
             }
-            true
-        });
+            self.own.rejoins.insert(slot, r);
+        }
         due
+    }
+
+    /// Whether the bot in `slot`, stuck at `at` before, still is: alive, and
+    /// within [`WEDGE_SLACK`] of it or stranded where it is now (a pit holds
+    /// a bot that walks about in it).
+    fn still_stuck(&self, level: &Cod4Level, slot: usize, at: Vec3) -> bool {
+        let alive = self.playing(level, slot);
+        (level.pm_state(slot).filter(|_| alive)).is_some_and(|ps| {
+            ps.origin.distance(at) <= WEDGE_SLACK || self.stranded(ps.origin.into())
+        })
+    }
+
+    /// [`BotView::stranded`] for a body at `origin`.
+    fn stranded(&self, origin: [f32; 3]) -> bool {
+        let (Some(g), Some(w)) = (self.graph(), self.world()) else {
+            return false;
+        };
+        g.dead_end(origin) || g.pit(origin, &w.spawn_points)
     }
 
     /// The level times the bots think at in the `SV_Frame` whose frames
@@ -1191,7 +1223,7 @@ impl Cod4Bots {
         let on_ladder = ps.pm_flags & pmf::LADDER != 0;
         let on_ground = ps.on_ground();
         let origin: [f32; 3] = ps.origin.into();
-        let (w, _) = self.own.world.as_ref()?;
+        self.world()?;
         let nav = self.driver.nav.as_ref();
         let enemy_eye = enemy.and_then(|e| Some(eye(self.ps(e.slot)?).into()));
         let frag_near = self.frag_near(level, slot, super::FLEE_REACH);
@@ -1243,7 +1275,7 @@ impl Cod4Bots {
             climbing: ps.pm_flags & pmf::MANTLE != 0,
             climb_offered: ps.mantle.flags & vcod_cod4::pmove::mantle::flag::HINT != 0,
             linked: ps.pm_type == pm_type::NORMAL_LINKED,
-            stranded: nav.is_some_and(|g| g.dead_end(origin) || g.pit(origin, &w.spawn_points)),
+            stranded: self.stranded(origin),
             on_ladder,
             mounted: self.manning(slot),
             ladder_normal: ps.ladder_vec.into(),

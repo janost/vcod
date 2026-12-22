@@ -467,17 +467,18 @@ impl BotWorld for Cod4Server {
     /// whose stock `menuSpectator` suicides a living player, then its team
     /// again, whose class menu the bot answers ([`Self::take_orders`]). A
     /// dry bot's `kill` goes out as it is and is refused.
-    fn respawn(&mut self, slot: usize, _: i32, team: i32, why: Respawn) -> Vec<String> {
+    fn respawn(&mut self, slot: usize, team: i32, why: Respawn) -> Vec<String> {
         let cheats = crate::game::builtins::cvar::atoi(self.cvar("sv_cheats")) != 0;
         let menu = <super::Cod4Game as BotGame>::team_menu(self);
-        match (menu, self.game.bots.as_mut()) {
-            (Some(_), Some(b)) if !cheats && why == Respawn::Stuck => {
+        let ps = self.game.level.as_ref().and_then(|l| l.pm_state(slot));
+        match (menu, ps, self.game.bots.as_mut()) {
+            (Some(_), Some(ps), Some(b)) if !cheats && why == Respawn::Stuck => {
                 let side = match team {
                     crate::game::script::TEAM_ALLIES => crate::botmgmt::Side::Allies,
                     crate::game::script::TEAM_AXIS => crate::botmgmt::Side::Axis,
                     _ => crate::botmgmt::Side::None,
                 };
-                b.rejoin(slot, side.response());
+                b.rejoin(slot, ps.origin, side.response());
                 Vec::new()
             }
             _ => vec!["kill".into()],
@@ -488,11 +489,11 @@ impl BotWorld for Cod4Server {
     /// the spectators.
     fn take_orders(&mut self) -> Vec<(usize, String)> {
         let menu = <super::Cod4Game as BotGame>::team_menu(self);
-        let sid = self.game.server_id;
+        let (sid, wait) = (self.game.server_id, self.menu_wait_ms());
         let (Some(b), Some(level)) = (self.game.bots.as_mut(), self.game.level.as_mut()) else {
             return Vec::new();
         };
-        let due = b.take_rejoins(level);
+        let due = b.take_rejoins(level, wait);
         let Some(i) = menu else {
             return Vec::new();
         };
@@ -652,6 +653,11 @@ impl BotWorld for Cod4Server {
     fn menu_index(&self, name: &str) -> Option<usize> {
         let host = &self.game.level.as_ref()?.rt.host;
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    /// 1.7's `wait 2` is 40 frames (cod4-gsc.md 4.1, cod4-server-frame.md 8).
+    fn menu_wait_ms(&self) -> i32 {
+        40 * self.frame_ms()
     }
 
     fn bot_packet(&mut self) {}
@@ -826,7 +832,7 @@ mod tests {
     }
 
     /// A client playing mp_shipment's `war` allies beside two allied bots
-    /// that hold their fire, and what it hears of its side.
+    /// held where they stand, and what it hears of its side.
     struct Yard {
         sv: Cod4Server,
         p: super::super::test_harness::Probe,
@@ -893,13 +899,19 @@ mod tests {
                 y.step();
             }
             assert!([0, 1, me].iter().all(|&s| y.playing(s)), "all three play");
+            let own = &mut y.sv.game.bots.as_mut().unwrap().own;
+            own.held.extend(bots.map(|b| (b, None)));
+            for _ in 0..20 {
+                y.step();
+            }
+            y.heard.clear();
             Some(y)
         }
 
         fn step(&mut self) {
             let pkt = self.p.packet(self.sv.core.sv_time_ms);
             self.sv.handle_packet(self.p.addr, &pkt, self.now);
-            self.now += Duration::from_millis(50);
+            self.now += Duration::from_millis(self.sv.frame_ms() as u64);
             super::super::Cod4Game::drain_console(&mut self.sv, self.now);
             self.sv.tick_frames(self.now, 1);
             let svs = self.sv.core.sv_time_ms;
@@ -954,6 +966,25 @@ mod tests {
             let row = gate.pass(bot, TEAM_ALLIES, yell::Yell::Yes, &yell::COD4, now);
             let row = row.unwrap();
             self.sv.bot_command(bot, format!("mr {sid} {menu} {row}"));
+        }
+
+        /// `bot`'s brain asks for the way out of a crease.
+        fn leave(&mut self, bot: usize) {
+            for r in self.sv.respawn(bot, TEAM_ALLIES, Respawn::Stuck) {
+                self.sv.bot_command(bot, r);
+            }
+        }
+
+        /// The teams `bot` is on over the next 10 s, each once in a row.
+        fn teams(&mut self, bot: usize) -> Vec<i32> {
+            let mut teams = vec![self.sv.teams()[bot]];
+            let until = self.sv.now() + 10_000;
+            while self.sv.now() < until {
+                self.step();
+                teams.push(self.sv.teams()[bot]);
+            }
+            teams.dedup();
+            teams
         }
 
         fn playing(&self, slot: usize) -> bool {
@@ -1038,29 +1069,60 @@ mod tests {
 
     /// A bot that has just yelled still leaves a crease through the team
     /// menu: `_quickmessages.gsc`'s `wait 2` holds the script's menu loop,
-    /// and an answer sent into it is lost. Needs `COD4_DIR`.
+    /// and an answer sent into it is lost. The wait is 40 frames, so 4 s at
+    /// `sv_fps` 10. Needs `COD4_DIR`.
     #[test]
     fn a_cod4_bot_that_yelled_still_answers_the_team_menu() {
         let Some(mut y) = Yard::new() else {
             return;
         };
         let bot = y.bots[0];
-        y.yell(bot);
-        let sid = y.sv.server_id();
-        for r in y.sv.respawn(bot, sid, TEAM_ALLIES, Respawn::Stuck) {
-            y.sv.bot_command(bot, r);
-        }
-        let mut teams = vec![TEAM_ALLIES];
-        for _ in 0..200 {
-            y.step();
-            let team = y.sv.teams()[bot];
-            if teams.last() != Some(&team) {
-                teams.push(team);
-            }
-        }
         let away = crate::game::script::TEAM_SPECTATOR;
-        assert_eq!(teams, [TEAM_ALLIES, away, TEAM_ALLIES]);
+        y.yell(bot);
+        y.leave(bot);
+        assert_eq!(y.teams(bot), [TEAM_ALLIES, away, TEAM_ALLIES]);
         assert!(y.playing(bot), "the bot never came back");
+        y.sv.set_cvar("sv_fps", "10");
+        y.step();
+        y.yell(bot);
+        for _ in 0..25 {
+            y.step();
+        }
+        y.leave(bot);
+        assert_eq!(y.teams(bot), [TEAM_ALLIES, away, TEAM_ALLIES], "sv_fps 10");
+        assert!(y.playing(bot), "the bot never came back at sv_fps 10");
+    }
+
+    /// The way out of a crease that waits behind a yell is dropped once the
+    /// bot came free of the spot or died: it keeps its life, or takes the
+    /// plain respawn. Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_bot_no_longer_stuck_stays_on_its_team() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let [freed, died] = y.bots;
+        y.yell(freed);
+        y.leave(freed);
+        y.step();
+        let level = y.sv.game.level.as_mut().unwrap();
+        let mut ps = level.pm_state(freed).unwrap();
+        ps.origin.x += 16.0;
+        ps.write_wire(&mut level.players[freed].as_mut().unwrap().ps);
+        assert_eq!(y.teams(freed), [TEAM_ALLIES], "it came free");
+        y.yell(died);
+        y.leave(died);
+        // Dead for 2 s from half a second before the menu loop's wait ends,
+        // in which the body slides less than `WEDGE_SLACK`.
+        for _ in 0..30 {
+            y.step();
+        }
+        y.sv.set_cvar("sv_cheats", "1");
+        y.sv.bot_command(died, "kill".into());
+        y.step();
+        assert!(!y.playing(died));
+        assert_eq!(y.teams(died), [TEAM_ALLIES], "it died");
+        assert!(y.playing(died), "no respawn");
     }
 
     /// The balancer moves a bot that yelled and died once the script's menu
