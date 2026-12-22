@@ -530,7 +530,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   over its length: the bot takes it from rest on its foot, one body at a
   time. Counted at its length, the jump over mp_carentan's stair rail beat
   the stair for every bot that spawned upstairs, and at 60 bots 6 of 32
-  1.1 `tdm` matches jammed on the landing.
+  1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls lean up
+  with the cost: 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
+  p 0.088). The cause is not known: trace those falls before you tune the
+  constant. A mantle down pays nothing, though a CoD4 bot comes to rest
+  before one too (`Follower::backs_short`); no jam is measured there.
 - A bot that comes onto a jump down more than a jump deep, or onto a
   deeper drop's top from the drop's own side, faster than
   `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the

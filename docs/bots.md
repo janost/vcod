@@ -293,9 +293,10 @@ Each tick a bot does the first of these that applies:
   risky drop only when no other route exists. It jumps a jump link once, as the simulated body did, and walks on
   from where it lands. Paths and probes are worked out on up to four threads without
   changing how any bot moves ([usage.md](usage.md#environment-variables)).
-- It takes a jump down that is deeper than a jump only where the walk
-  round is over 200 units longer: it comes to rest before such a jump, and
-  bots leaving one floor would queue for it.
+- It takes a jump down that is deeper than a jump only where every other
+  way (a stair, a plain drop, a ladder) is over 200 units longer, or less
+  where its teammates' routes already use that way. It comes to rest before
+  such a jump, and bots leaving one floor would queue for it.
 - It plans round a teammate standing in its way or a parked UO vehicle,
   and on CoD1, 1.5 and UO round any body. Two bots meeting head-on with
   no way round take turns, on a ladder too.
