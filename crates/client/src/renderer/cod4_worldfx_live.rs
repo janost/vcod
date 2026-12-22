@@ -173,7 +173,7 @@ pub(super) fn session_sized(
     use vcod_server::cod4::{Cod4Config, Cod4Server};
     let install = vcod_cod4::testing::cod4_install()?;
     let root = install.root().to_path_buf();
-    let _slot = crate::renderer::pipeline_check::live_session_slot();
+    let _slot = crate::renderer::pipeline_check::live_session_slot()?;
     let mut sv = Cod4Server::new(
         Cod4Config {
             map: map.into(),
