@@ -170,7 +170,9 @@ Everything from [cod1.md](cod1.md#bots), plus ([bots.md](../bots.md)):
   open flag, two guard each held one, the rest stand in an open flag's
   zone); `hq` (take and neutralize the radio); `bas` (fetch a bazooka or
   panzerschreck, or take a tank, and breach a base with rockets or shells
-  from a spot with a shot at it, plant on a breached base, defuse; the
+  from a spot with a shot at it, plant on a breached base, defuse; one
+  bot plants while up to two teammates hold the room, and one defuses
+  while others guard it; the
   defenders keep their own bases, the one under fire first).
 - Vehicles (`vc_bot_vehicles`): a driver steers along the graph over
   ground its hull fits and waits for a teammate in its way; a tank driver

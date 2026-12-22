@@ -376,9 +376,16 @@ Behaviour differs by game, never by map.
   is well nearer, while the rest go after the carrier. A dropped objective the use key cannot reach is
   waited for where it goes back.
 - In `bas` the defenders keep their side's bases, the one under fire
-  first, while the rest attack. A bot throws a
-  frag into a charge room where a teammate just died before it goes in,
-  when it finds a lob in.
+  first, while the rest attack. At a breached enemy base one attacker
+  plants, and up to two more hold the room round the charge. While a
+  charge that can still be defused ticks on their own base, the defenders
+  and any bot near it who can get there in time go back: the nearest
+  defuses and the others guard the room. Attackers farther off then plant
+  without that split. A tank's driver keeps shelling the bases that
+  stand, a player's escort stays with him, and bots with `vc_bot_shoot 0`
+  do not split up at all.
+  A bot throws a frag into a charge room where a teammate just died
+  before it goes in, when it finds a lob in.
 - UO grenades are cooked; 1.1 has none to cook. A UO bot sprints on long
   level runs with no enemy in view (a `ctf` carrier also sprints from
   one), and gentle bends and a step aside to a parallel lane do not stop

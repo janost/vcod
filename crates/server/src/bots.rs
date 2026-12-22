@@ -496,7 +496,7 @@ pub struct Bot {
     /// plants the other side's bare breached base or defuses a charge on
     /// its own, and others hold the charge's room
     /// ([`BotView::take_part`]). Read with `shoot` on only
-    /// ([`Self::deals_bas`]). A `bot_match` arm, off by default.
+    /// ([`Self::deals_bas`]). On by default; a `bot_match` arm.
     pub bas_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
@@ -917,7 +917,7 @@ impl Bot {
             hq_take: false,
             dom_take: true,
             sab_take: false,
-            bas_take: false,
+            bas_take: true,
             quiet_life: false,
             lives: 0,
             since_fight: 0,

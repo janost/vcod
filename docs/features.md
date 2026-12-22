@@ -91,8 +91,10 @@ on an enemy who walks into view at about its target's range or
 nearer; S&D attackers often crouch
 the last stretch to a site so defenders hear no steps. In `dom` a few
 bots take each open flag, two guard each held one, and the rest play
-the flags as before. In team deathmatch a bot with nothing to do heads
-toward where its side last saw or heard the enemy. In S&D the
+the flags as before. In UO's `bas` one bot plants while up to two
+teammates hold the room, and one defuses while others guard it. In
+team deathmatch a bot with nothing to do heads toward where its side
+last saw or heard the enemy. In S&D the
 attackers enter a site a few seconds apart and check the defenders'
 spots, cover a planter and the planted bomb, and the defenders retake it
 together. They answer a player's "Follow me" with one or two escorts,
