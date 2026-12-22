@@ -83,8 +83,8 @@ const CREW_WAIT_TICKS: u32 = 200;
 /// A seat's gun fires once laid this near the enemy in yaw, within range.
 const LAID_DEG: f32 = 4.0;
 /// A tank shelling a `bas` base whose gun has not lain on it this long
-/// gets out: its line will not come. One with no line on an enemy hull
-/// this long drives on.
+/// gets out: its line will not come. One with no line on an enemy, a hull
+/// or on foot, this long drives on.
 pub(crate) const SHELL_WAIT_TICKS: u32 = 200;
 pub(crate) const GUN_RANGE: f32 = 3000.0;
 /// A driver held by a teammate in its way this long backs off, when the
@@ -188,6 +188,10 @@ pub struct SeatView {
     pub level_ms: i32,
     /// A tank driver's main gun, when it fires a shell.
     pub sight: Option<GunSight>,
+    /// For a tank driver's main gun with an enemy on foot in sight: a
+    /// shell fired now along [`Self::sight`] strikes him or bursts within
+    /// its splash of him (`Server::bot_vehicle_views`). Else set.
+    pub shell_on: bool,
     /// The turret turns; the SU-152's and the Elefant's gun points the
     /// hull's way, and the hull turns to the view for it.
     pub traverse: bool,
@@ -314,8 +318,9 @@ pub(crate) struct Rider {
     crew_wait: bool,
     /// Ticks shelling a `bas` base since the gun last lay on it.
     shell_wait: u32,
-    /// Ticks laying the gun on an enemy hull with no shell's line on it.
-    armor_wait: u32,
+    /// Ticks laying the gun on an enemy, a hull or on foot, with no
+    /// shell's line on him.
+    line_wait: u32,
     /// Stall bookkeeping: ticks stalling, back-off ticks left and the way
     /// it steers, back-offs since the ride last made [`PROGRESS`], from
     /// where.
@@ -357,8 +362,8 @@ pub(crate) struct Rider {
     /// Rockets fired on foot at an enemy vehicle, for the gates; and the
     /// last tick's trigger, which a launcher wants released between shots.
     pub(crate) rockets: u32,
-    /// Ticks a tank's driver held the gun on an enemy hull with no
-    /// shell's line on it, for the measurement.
+    /// Ticks a tank's driver held the gun on an enemy, a hull or on foot,
+    /// with no shell's line on him, for the measurement.
     pub(crate) shell_held: u32,
     /// A tank driver's flips between a turn in place and a drive while in
     /// contact, for the measurement, and the last tick's keys in contact
@@ -454,8 +459,8 @@ impl Bot {
         self.rider.rockets
     }
 
-    /// Ticks a tank's driver held its fire on an enemy hull for want of a
-    /// shell's line on it.
+    /// Ticks a tank's driver held its fire on an enemy, a hull or on foot,
+    /// for want of a shell's line on him.
     pub fn shell_held_ticks(&self) -> u32 {
         self.rider.shell_held
     }
@@ -760,17 +765,20 @@ impl Bot {
             Some(_) => view.friend_in_line,
             None => armor.is_some_and(|a| a.friend_in_line),
         };
-        // The shell goes only along a line that meets the hull. One with
-        // none for `SHELL_WAIT_TICKS` holds the tank no longer: it drives
-        // on with the gun on the hull.
-        let line_on = armor.is_none_or(|a| a.shell_on);
-        self.rider.armor_wait = if line_on {
+        // The shell goes only along a line that meets the hull or reaches
+        // the enemy on foot. A gun with none for `SHELL_WAIT_TICKS` holds
+        // the tank no longer: it drives on with the gun on him.
+        let line_on = match foot {
+            Some(_) => seat.shell_on,
+            None => armor.is_none_or(|a| a.shell_on),
+        };
+        self.rider.line_wait = if line_on {
             0
         } else {
             self.rider.shell_held += 1;
-            self.rider.armor_wait + 1
+            self.rider.line_wait + 1
         };
-        let held = !(armor.is_some() && self.rider.armor_wait > SHELL_WAIT_TICKS);
+        let held = self.rider.line_wait <= SHELL_WAIT_TICKS;
         // With nobody to shoot, a `bas` base the gun has a shot at.
         let shell = seat
             .sight

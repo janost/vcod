@@ -936,7 +936,8 @@ pub struct BotBody {
     pub boardings: u32,
     /// Rockets it fired on foot at enemy vehicles.
     pub rockets_at_armor: u32,
-    /// Ticks it held a tank's gun on an enemy hull with no shell's line on it.
+    /// Ticks it held a tank's gun on an enemy, a hull or on foot, with no
+    /// shell's line on him.
     pub shell_held: u32,
     /// A tank driver's flips between a turn in place and a drive in contact
     /// (`Bot::edge_flips`).

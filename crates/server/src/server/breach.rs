@@ -150,8 +150,7 @@ pub(super) fn shell_strike<'m>(
     let flight = reach / speed;
     let at = |i: usize| {
         let t = flight * i as f32 / SHELL_ARC_STEPS as f32;
-        muzzle + dir * speed * t
-            - glam::Vec3::Z * (0.5 * vcod_common::net::trajectory::DEFAULT_GRAVITY * t * t)
+        shell_at(muzzle, dir, speed, t)
     };
     for i in 0..SHELL_ARC_STEPS {
         let (a, b) = (at(i), at(i + 1));
@@ -167,6 +166,13 @@ pub(super) fn shell_strike<'m>(
         }
     }
     None
+}
+
+/// Where a shell from `muzzle` along `dir` at `speed` is `t` seconds into
+/// its flight with nothing in its way.
+pub(super) fn shell_at(muzzle: glam::Vec3, dir: glam::Vec3, speed: f32, t: f32) -> glam::Vec3 {
+    muzzle + dir * speed * t
+        - glam::Vec3::Z * (0.5 * vcod_common::net::trajectory::DEFAULT_GRAVITY * t * t)
 }
 
 /// Chords a shell's arc is traced in: over 2000 units it falls 16, so

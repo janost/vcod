@@ -1661,6 +1661,13 @@ otherwise.
   (`Server::friend_in_shell_splash`): a shell grazing a slope a degree
   lower than the traced line burst 185 units out on mp_berlin, by a
   teammate the line passed over.
+- A tank driver sees from the chase camera, and the shell leaves the
+  muzzle, lower and ahead of it: a clear view of an enemy is no clear line
+  for the shell. A driver fires at a hull when the shell's path meets it
+  (`ArmorView::shell_on`) and at an enemy on foot when the path strikes
+  him or bursts within its splash of him (`SeatView::shell_on`). On the
+  gun's yaw alone, a quarter of the shells at enemies on foot burst on the
+  world short of the splash.
 
 ## CoD2 1.3
 

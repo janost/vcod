@@ -780,6 +780,14 @@ only yardstick.
   every match, and `bot_vehicles` an `edge_flips` column: the ticks a tank
   driver in contact switched between a turn in place and a drive. No
   script reads them yet.
+- `bot_match` (CoD1 and UO) prints a `<map> seed N: shells foot F short S
+  hit H wide W own O other X kills K wrecks T` line every match: the main
+  gun shells tank drivers fired at an enemy on foot, those that burst
+  short of him by more than the splash's radius, within the radius of him,
+  and the rest (past or wide of him, off the map); those of `foot` that
+  burst within the radius of the firing hull's middle; the shells at a
+  hull or a base; the enemies the main guns killed; and the tanks gone
+  from the level. He is measured where he stands as the shell bursts.
 - A bot behaviour change reports its before and after on the same seeds,
   map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall
