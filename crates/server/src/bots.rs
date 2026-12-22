@@ -3905,8 +3905,10 @@ mod tests {
 
     /// An enemy on foot in the driver's sight whom a shell fired now would
     /// neither strike nor hurt with its blast (it meets a wall beside the
-    /// tank: mp_berlin) gets none, and after 10 s the tank drives on with
-    /// the gun still on him, firing once the line reaches him.
+    /// tank: mp_berlin) gets none, and after 10 s the tank drives on. While
+    /// the view still names him the gun stays on him and fires once the
+    /// line reaches him; in a match the driver gives him up about then
+    /// (`count_futile`).
     #[test]
     fn a_tank_gun_with_no_line_on_an_enemy_on_foot_holds_its_fire() {
         let mut bot = steady();
