@@ -2315,6 +2315,18 @@ impl ClientSim {
         self.anim.legs()
     }
 
+    /// This client as a blast candidate, where its last cmd left it.
+    pub fn blast_victim(&self, slot: usize) -> crate::game::combat::BlastVictim {
+        crate::game::combat::BlastVictim {
+            slot,
+            origin: self.ps.origin,
+            link_origin: self.link_origin(),
+            mins: self.ps.mins(),
+            maxs: self.ps.maxs(),
+            eye: self.ps.view().eye,
+        }
+    }
+
     /// This client's body as a locational trace meets it, `None` unless its
     /// contents hold `CONTENTS_BODY`, the trace's mask: the link where its
     /// last cmd left it, posed the way its last end frame did

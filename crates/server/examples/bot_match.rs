@@ -3773,6 +3773,7 @@ struct Match {
     /// Tank drivers' flips between a turn in place and a drive in contact
     /// (`BotBody::edge_flips`), summed over the bots at the match's end.
     edge_flips: u32,
+    shells: Shells,
     view: View,
     onsets: Onsets,
     lockstep: Lockstep,
@@ -3783,6 +3784,115 @@ struct Match {
     respawn: Option<Respawn>,
     dm: bool,
     digest: Option<Digest>,
+}
+
+/// Where the shells of a United Offensive match's tanks burst, for those
+/// a driver fired at an enemy on foot, against where he stands then.
+#[derive(Default, Clone)]
+struct Shells {
+    /// Shells fired at an enemy on foot, and at anything else.
+    foot: u32,
+    other: u32,
+    /// Of `foot`: those that burst short of him along the line from the
+    /// hull by more than the splash's radius, those that burst within the
+    /// radius of him, and the rest (past him, wide of him, off the map).
+    short: u32,
+    near: u32,
+    wide: u32,
+    /// Those of `near` that struck him or could hurt him, no cover between
+    /// ([`vcod_server::Server::test_shell_hurts`]).
+    hit: u32,
+    /// Those of `foot` that burst within the radius of the tank's middle.
+    own: u32,
+    /// Enemies the main guns killed, and tanks gone from the level.
+    kills: u32,
+    wrecks: u32,
+    /// By entity number and driver: the enemy on foot it was fired at, the
+    /// hull's middle at the launch, and whether its burst has been counted.
+    seen: HashMap<(u32, usize), (Option<usize>, glam::Vec3, bool)>,
+    /// Each body as it stood when last alive: a shell's burst is seen once
+    /// it has killed him.
+    foes: HashMap<usize, vcod_server::server::ShellFoe>,
+    /// The tanks' middles at the last tick, by entity number.
+    tanks: HashMap<u32, glam::Vec3>,
+}
+
+impl Shells {
+    /// One tick, after it ran.
+    fn watch(&mut self, sv: &mut vcod_server::Server) {
+        let hulls = sv.test_vehicles();
+        if hulls.is_empty() && self.tanks.is_empty() && self.seen.is_empty() {
+            return;
+        }
+        for slot in sv.bot_slots() {
+            if let Some(foe) = sv.test_shell_foe(slot) {
+                self.foes.insert(slot, foe);
+            }
+        }
+        for s in sv.test_tank_shells() {
+            let hull = self.tanks.get(&s.vehicle).copied().unwrap_or_default();
+            let shell = self.seen.entry((s.num, s.driver)).or_insert_with(|| {
+                let foe = sv.bot_body(s.driver).and_then(|b| b.gun_foe);
+                (foe, hull, false)
+            });
+            let (Some(at), Some(foe), false) = (s.burst, shell.0, shell.2) else {
+                continue;
+            };
+            let hurts = (self.foes.get(&foe)).is_some_and(|f| sv.test_shell_hurts(&s, f));
+            let Some(foe) = sv.bot_body(foe) else {
+                continue;
+            };
+            shell.2 = true;
+            self.hit += u32::from(hurts);
+            let (at, foe, hull) = (glam::Vec3::from(at), glam::Vec3::from(foe.origin), shell.1);
+            let way = foe - hull;
+            let out = (at - hull).dot(way.normalize_or_zero());
+            if hurts || at.distance(foe) < s.radius {
+                self.near += 1;
+            } else if out < way.length() - s.radius {
+                self.short += 1;
+            }
+            self.own += u32::from(at.distance(hull) < s.radius);
+        }
+        // A shell off the map leaves without a burst.
+        let live: HashSet<(u32, usize)> = (sv.test_tank_shells().iter())
+            .map(|s| (s.num, s.driver))
+            .collect();
+        for (_, (foe, ..)) in self.seen.extract_if(|k, _| !live.contains(k)) {
+            match foe {
+                Some(_) => self.foot += 1,
+                None => self.other += 1,
+            }
+        }
+        self.wide = self.foot.saturating_sub(self.short + self.near);
+        self.wrecks += (self.tanks.keys())
+            .filter(|n| !hulls.iter().any(|h| h.num == **n))
+            .count() as u32;
+        self.tanks = (hulls.iter().filter(|h| h.tank))
+            .map(|h| (h.num, h.centre().into()))
+            .collect();
+    }
+
+    /// An enemy's `K;` line, by its weapon and means of death.
+    fn killed(&mut self, weapon: &str, means: &str) {
+        let shell = means.starts_with("MOD_PROJECTILE") || means == "MOD_EXPLOSIVE";
+        self.kills += u32::from(weapon.ends_with("_turret_mp") && shell);
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "shells foot {} short {} near {} wide {} hit {} own {} other {} kills {} wrecks {}",
+            self.foot,
+            self.short,
+            self.near,
+            self.wide,
+            self.hit,
+            self.own,
+            self.other,
+            self.kills,
+            self.wrecks
+        )
+    }
 }
 
 /// A United Offensive or CoD4 match's sprint share: of the run ticks
@@ -4471,6 +4581,7 @@ fn main() {
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
         println!("{} seed {}: edge flips {}", m.map, m.seed, m.edge_flips);
         println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
+        println!("{} seed {}: {}", m.map, m.seed, m.shells.line());
         for (tank, at) in &m.clocks {
             println!(
                 "{} seed {}: clock {} {:.0} {:.0} {:.0}",
@@ -5073,6 +5184,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .filter(|c| c.driven)
             .map(|c| c.spot.num)
             .collect();
+        m.shells.watch(&mut sv);
         if let Some(d) = m.digest.as_mut() {
             d.cod1(&sv, tick);
         }
@@ -5287,6 +5399,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                             a.2.kit.team_frags += 1;
                         }
                     } else {
+                        m.shells.killed(f[7 + 2 * g], f[9 + 2 * g]);
                         let blind = react.killed(vnum, anum);
                         if let Some(blind) = blind {
                             let v = tally(&mut m, o, vnum, vteam, &skill);

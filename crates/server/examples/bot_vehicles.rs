@@ -37,8 +37,8 @@ struct Tally {
     /// hull stayed within 150 units of one spot with no enemy in range.
     stuck_kills: u32,
     stuck_drivers: usize,
-    /// Bot-ticks a tank's driver held its fire on an enemy hull for want
-    /// of a shell's line on it.
+    /// Bot-ticks a tank's driver held its fire on an enemy, a hull or on
+    /// foot, for want of a shell's line on him.
     shell_held: u32,
     /// Tank drivers' flips between a turn in place and a drive in contact.
     edge_flips: u32,
