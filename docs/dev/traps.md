@@ -219,7 +219,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   way, mp_ship's lethal falls went 15 to 31 over 216 `tdm` matches (10
   better, 25 worse, p 0.008). An ordered queue in its place, each bot
   standing behind the one ahead, jammed 11 of 32 crowded mp_carentan
-  matches for 6: one bot held at the head held them all.
+  matches against 6 without it: one bot held at the head held them all.
 - A give way holds its spot past the bot's first step off its rest
   (`driver::Giving`), and the spot is a node off the teammate's way on
   (`give_way_spot`), not straight away from him. Ended by the first
