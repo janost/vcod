@@ -175,6 +175,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `SHUNS_BODIES`, `PMOVE_PROBES`; CoD1 true, CoD2 and CoD4 false), and flipping one moves
   that game's draws. A per-game step goes in a hook (`feel`, `pre_route`,
   `routed`, `pre_think`, `keeps_alive`, `cmd`, `tick_done`), not in `step`.
+- A quick message holds the stock scripts' one `menuresponse` loop through
+  its `wait 2`, dead or alive, and any menu answer sent meanwhile is lost
+  (cod11-quick-chat.md 5). After a yell a bot's menu answers and its team
+  moves wait (`yell::Gate::holds_menus`, `BotWorld::menu_wait_ms`): a new
+  `mr` of a bot's needs the same check. Lost after `scr_teambalance` moved
+  the bot, the weapon answer left it dead for good; lost in `bel` behind
+  a yell just after the kill that made the bot allied, it kept the bot out
+  for 6 s more.
+- A bot answers a menu again once another was opened in between
+  (`Bot::answered`). Answered once a level, the weapon menu of a bot that
+  `scr_teambalance` moved there and back stayed open, and the bot dead.
 - Nav build: `Prim::Tri` is terrain only, and `under_ground`'s ray counts
   terrain only, or a patch spar overhead makes a ladder foot read as
   underground. Minefields and `trigger_hurt` brushes are excluded.
@@ -1585,6 +1596,25 @@ otherwise.
   edge ran out, short of the 10 s a stranded bot waits for its `kill`,
   and a rider let out in front of a parked tank's nose on mp_kharkov
   pressed the hull 51 s.
+- A stranded bot gets into a vehicle in its press's reach whatever its
+  rest after a ride and its objective (`Bot::way_out`). An exit lands
+  where the engine finds room beside the hull, which can be a pocket the
+  parked hull itself closes, and the rest kept the bot out of it: on
+  mp_berlin a rider let out between a tank and the rubble at
+  (-1143, 2872, 449) stood there to its `kill`, and one let out between
+  two tanks in `sd`, whose one-life rounds send no `kill`, stood 167 s.
+  A second try waits out the strand's ticks (`WAY_OUT_REST`), or a bot
+  let out into the same pocket again never came to its `kill`. The wait
+  counts stranded ticks only: a tank left rolling is read as a pen once
+  it has parked, and counted from the exit the second ride came first.
+  A ride that got the hull clear leaves two ticks of it: the first tick
+  on foot still reads the old pen, and with none the bot got back in.
+  The ride out roams and ends once the hull is `PROGRESS` off: a jeep's
+  route to an objective its hull cannot reach ended in the pocket on
+  mp_kharkov, and the bot got in and out of it on the spot every 12 s.
+  Not inside a burning hull's reach: the wreck's nodes and the bot's own
+  parked tank read as a pen for two ticks on mp_cassino, and the bot
+  running from the wreck got back into the tank and died with it.
 - The vehicle a bot walks to board stays in its `BotView::vehicles`
   past the 900 a pick reaches (`Server::bot_vehicle_views`), until
   another comes within the reach. Dropped at 900, a walk that set off
@@ -2042,10 +2072,8 @@ otherwise.
   through the team menu (`BotWorld::respawn`): `spectator`, then its team
   once the level has it spectating. The stock menu thread waits on one
   `menuresponse` at a time, and a second `mr` in the same frame is lost.
-  A quick message holds that thread through its `wait 2` (40 frames,
-  `BotWorld::menu_wait_ms`), so after a yell of the bot's own the team
-  answers wait (`yell::Gate::holds_menus`), these and the balancer's
-  move, CoD2's too. A bot that comes free or dies meanwhile no longer
+  After a yell of the bot's own these answers wait (All games, "Bots"),
+  40 frames here. A bot that comes free or dies meanwhile no longer
   leaves (`Cod4Bots::take_rejoins`).
   A dry bot's `kill` still goes out and is refused. mp_strike's crease at
   (-1763.1, -905.7, 22.0) holds a body on retail too. Each such respawn

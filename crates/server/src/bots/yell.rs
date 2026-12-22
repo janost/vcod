@@ -119,6 +119,8 @@ pub(crate) struct Gate {
     /// Per bot slot and per team, the time of its last yell.
     bot_last: BTreeMap<usize, i32>,
     team_last: BTreeMap<i32, i32>,
+    /// When a `map_restart` last started the script's threads over.
+    restarted: Option<i32>,
     /// Per slot, whether the body played last tick.
     alive: Vec<bool>,
 }
@@ -129,12 +131,20 @@ impl Gate {
         self.bot_last.remove(&slot);
     }
 
+    /// The script's threads start over at `now`: no menu loop waits out an
+    /// earlier yell.
+    pub(crate) fn restarted(&mut self, now: i32) {
+        self.restarted = Some(now);
+    }
+
     /// Whether the script's menu loop may still wait out the last yell of
     /// the bot in `slot` at `now`, `wait` ms of it
-    /// (`BotWorld::menu_wait_ms`): a team or class answer sent now is lost.
+    /// (`BotWorld::menu_wait_ms`): a menu answer sent now is lost.
     pub(crate) fn holds_menus(&self, slot: usize, now: i32, wait: i32) -> bool {
+        let last = self.bot_last.get(&slot);
+        let last = last.filter(|&&t| self.restarted.is_none_or(|r| t > r));
         // The loop runs again in the frame the wait ends in: one past it.
-        quiet(self.bot_last.get(&slot), wait + 1, now)
+        quiet(last, wait + 1, now)
     }
 
     /// The row of `rows` that says `yell`, which the bot in `slot` sends at
@@ -252,6 +262,19 @@ mod tests {
         assert!(held(7, now) && held(7, now + 2000));
         assert!(!held(7, now + 2001) && !held(7, now - 1));
         assert!(!held(6, now));
+    }
+
+    /// A `map_restart` ends the wait with the thread that ran it; the bot
+    /// still keeps quiet.
+    #[test]
+    fn a_restart_ends_the_hold_and_not_the_quiet() {
+        let (mut g, now) = after_a_yell();
+        g.restarted(now);
+        assert!(!g.holds_menus(7, now + 50, MENU_WAIT_MS));
+        assert_eq!(g.pass(7, TEAM_ALLIES, Yell::Yes, &COD1, now + 50), None);
+        let later = now + BOT_QUIET_MS;
+        assert!(g.pass(7, TEAM_ALLIES, Yell::Yes, &COD1, later).is_some());
+        assert!(g.holds_menus(7, later + 50, MENU_WAIT_MS));
     }
 
     /// "Yes sir" always passes the roll: only the quiet holds it.

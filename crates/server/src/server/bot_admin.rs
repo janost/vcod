@@ -600,8 +600,14 @@ impl AdminHost for Server {
 
     /// The stock handlers switch a dead or spectating player and reopen the
     /// weapon menu, which the bot answers again. The reply goes out with
-    /// the bots' own replies.
+    /// the bots' own replies, but not while the script's menu loop waits
+    /// out the bot's yell and would lose it: a later pass moves the bot.
     fn move_bot(&mut self, slot: usize, side: Side) {
+        use crate::bots::driver::BotWorld;
+        let (now, wait) = (BotWorld::now(self), self.menu_wait_ms());
+        if (self.game.module.driver.yells).holds_menus(slot, now, wait) {
+            return;
+        }
         let Some(bot) = self.game.module.driver.bots.get_mut(&slot) else {
             return;
         };
