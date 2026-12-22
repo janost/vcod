@@ -179,10 +179,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   its `wait 2`, dead or alive, and any menu answer sent meanwhile is lost
   (cod11-quick-chat.md 5). After a yell a bot's menu answers and its team
   moves wait (`yell::Gate::holds_menus`, `BotWorld::menu_wait_ms`): a new
-  `mr` of a bot's needs the same check. The weapon answer lost after
-  `scr_teambalance` moved a bot left it dead for good. So did answering
-  each menu index once a level: a bot moved back gets the menu it answered
-  at the join again (`Bot::answered`).
+  `mr` of a bot's needs the same check. Lost after `scr_teambalance` moved
+  the bot, the weapon answer left it dead for good; lost in `bel` behind
+  a yell just after the kill that made the bot allied, it kept the bot out
+  for 6 s more.
+- A bot answers a menu again once another was opened in between
+  (`Bot::answered`). Answered once a level, the weapon menu of a bot that
+  `scr_teambalance` moved there and back stayed open, and the bot dead.
 - Nav build: `Prim::Tri` is terrain only, and `under_ground`'s ray counts
   terrain only, or a patch spar overhead makes a ladder foot read as
   underground. Minefields and `trigger_hurt` brushes are excluded.
