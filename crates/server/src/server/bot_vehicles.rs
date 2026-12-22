@@ -454,6 +454,30 @@ impl Server {
             .collect()
     }
 
+    /// Test-facing: the tanks' shells in flight and those just burst.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_tank_shells(&self) -> Vec<TankShell> {
+        let Some(rt) = self.game.module.script.as_ref() else {
+            return Vec::new();
+        };
+        rt.host
+            .missiles
+            .vehicle_shells()
+            .map(|(id, driver, vehicle, weapon, burst)| TankShell {
+                num: id.0,
+                driver,
+                vehicle: vehicle.0,
+                radius: self
+                    .game
+                    .module
+                    .weapon_table
+                    .get(weapon as usize)
+                    .map_or(0.0, |d| d.explosion_radius),
+                burst: burst.map(Into::into),
+            })
+            .collect()
+    }
+
     /// Test-facing: each live vehicle in pool order, as a bot would see it.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicles(&self) -> Vec<VehicleSpot> {
@@ -480,6 +504,19 @@ pub struct VehicleContact {
     /// Somebody sits in the driver's seat.
     pub driven: bool,
     pub contact_ms: i32,
+}
+
+/// A tank's shell ([`Server::test_tank_shells`]).
+#[cfg(any(test, feature = "testing"))]
+pub struct TankShell {
+    /// Its entity number, which a later missile takes again.
+    pub num: u32,
+    /// The driver's slot, and his vehicle's entity number.
+    pub driver: usize,
+    pub vehicle: u32,
+    /// Its splash (`explosionRadius`), and where it burst, once it has.
+    pub radius: f32,
+    pub burst: Option<[f32; 3]>,
 }
 
 /// Half the narrower side of a vehicle's box: what its fits are keyed by.

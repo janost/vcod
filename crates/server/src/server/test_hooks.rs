@@ -1434,6 +1434,13 @@ plant(zone, origin)
                 .bots
                 .get(&slot)
                 .map_or(0, |b| b.edge_flips()),
+            gun_foe: self
+                .game
+                .module
+                .driver
+                .bots
+                .get(&slot)
+                .and_then(|b| b.gun_foe()),
             target: self
                 .game
                 .module

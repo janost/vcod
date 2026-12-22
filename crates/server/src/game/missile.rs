@@ -1822,6 +1822,20 @@ impl Missiles {
             .map(|m| (m.origin, m.weapon, m.owner, m.dropped))
     }
 
+    /// Test-facing: each shell a vehicle's main gun fired that is still in
+    /// the pool, flying or [`EVENT_VALID_MS`] past its burst: its entity,
+    /// its driver, the vehicle, the weapon and where it burst.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn vehicle_shells(
+        &self,
+    ) -> impl Iterator<Item = (EntId, usize, EntId, u8, Option<Vec3>)> + '_ {
+        self.live.iter().filter_map(|m| {
+            let vehicle = m.shell?.vehicle?;
+            let burst = m.exploded_ms.map(|_| m.origin);
+            Some((m.id, m.owner?, vehicle, m.weapon, burst))
+        })
+    }
+
     /// Marks a grenade [`Missile::dropped`].
     pub fn mark_dropped(&mut self, id: EntId) {
         if let Some(m) = self.live.iter_mut().find(|m| m.id == id) {
