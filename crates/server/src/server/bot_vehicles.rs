@@ -401,6 +401,17 @@ impl Server {
             .map_or(0, |rt| rt.host.vehicles.stuck_kills)
     }
 
+    /// Test-facing: the times a launcher's rocket damaged a vehicle this
+    /// level, and those that killed it.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_rocket_hits(&self) -> [u32; 2] {
+        self.game
+            .module
+            .script
+            .as_ref()
+            .map_or([0; 2], |rt| rt.host.vehicles.rocket_hits)
+    }
+
     /// Test-facing: a blast of `damage` on vehicle `num` from itself, as
     /// the stock self-destruct's `doDamage` (`_tankdrive_gmi.gsc`); false
     /// when `num` is no live vehicle.

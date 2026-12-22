@@ -3774,6 +3774,7 @@ struct Match {
     /// (`BotBody::edge_flips`), summed over the bots at the match's end.
     edge_flips: u32,
     shells: Shells,
+    rockets: Rockets,
     view: View,
     onsets: Onsets,
     lockstep: Lockstep,
@@ -3891,6 +3892,67 @@ impl Shells {
             self.other,
             self.kills,
             self.wrecks
+        )
+    }
+}
+
+/// A United Offensive match's rockets, and what the `bas` bases lost.
+#[derive(Default, Clone)]
+struct Rockets {
+    /// Rockets bots on foot fired at a vehicle, summed at the match's end.
+    fired: u32,
+    /// The times a rocket damaged a vehicle, and those that killed it, with
+    /// the level's own count as last read: a new level starts it afresh.
+    hits: [u32; 2],
+    level: [u32; 2],
+    /// Bodies killed by their own rocket, whatever it was fired at.
+    own: u32,
+    /// Health the `bas` bases lost to rockets and shells, and each base's
+    /// as last read, by its place.
+    base: f32,
+    health: Vec<([f32; 3], f32)>,
+}
+
+impl Rockets {
+    /// One tick, after it ran.
+    fn watch(&mut self, sv: &mut vcod_server::Server, bas: bool) {
+        let now = sv.test_rocket_hits();
+        for i in 0..2 {
+            let from = if now[i] < self.level[i] {
+                0
+            } else {
+                self.level[i]
+            };
+            self.hits[i] += now[i] - from;
+        }
+        self.level = now;
+        if !bas {
+            return;
+        }
+        let Some(vcod_server::game::script::UoObjectives::Bas(bases)) = sv.bot_uo() else {
+            return;
+        };
+        for b in &bases {
+            match self.health.iter_mut().find(|h| h.0 == b.at) {
+                Some(h) => {
+                    self.base += (h.1 - b.health.max(0.0)).max(0.0);
+                    h.1 = b.health.max(0.0);
+                }
+                None => self.health.push((b.at, b.health.max(0.0))),
+            }
+        }
+    }
+
+    /// The `K;` line of a body that killed itself.
+    fn died(&mut self, weapon: &str) {
+        let launcher = ["bazooka", "panzerfaust", "panzerschreck"];
+        self.own += u32::from(launcher.iter().any(|l| weapon.starts_with(l)));
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "rockets fired {} hits {} wrecks {} own {} base {:.0}",
+            self.fired, self.hits[0], self.hits[1], self.own, self.base
         )
     }
 }
@@ -4582,6 +4644,7 @@ fn main() {
         println!("{} seed {}: edge flips {}", m.map, m.seed, m.edge_flips);
         println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
         println!("{} seed {}: {}", m.map, m.seed, m.shells.line());
+        println!("{} seed {}: {}", m.map, m.seed, m.rockets.line());
         for (tank, at) in &m.clocks {
             println!(
                 "{} seed {}: clock {} {:.0} {:.0} {:.0}",
@@ -5185,6 +5248,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .map(|c| c.spot.num)
             .collect();
         m.shells.watch(&mut sv);
+        m.rockets.watch(&mut sv, o.gametype == "bas");
         if let Some(d) = m.digest.as_mut() {
             d.cod1(&sv, tick);
         }
@@ -5355,6 +5419,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     let dmg: u64 = f[8 + 2 * g].parse().unwrap_or(0);
                     first_hit.retain(|(_, victim), _| victim != vnum);
                     if anum == vnum || anum == "-1" {
+                        m.rockets.died(f[7 + 2 * g]);
                         if f[9 + 2 * g] == "MOD_FALLING" {
                             let slot = vnum.parse::<usize>().ok();
                             let start = slot.and_then(|n| grounded.get(&n).copied());
@@ -5850,6 +5915,10 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     m.edge_flips = (sv.bot_slots().into_iter())
         .filter_map(|s| sv.bot_body(s))
         .map(|b| b.edge_flips)
+        .sum();
+    m.rockets.fired = (sv.bot_slots().into_iter())
+        .filter_map(|s| sv.bot_body(s))
+        .map(|b| b.rockets_at_armor)
         .sum();
     ObjSpread::add_cues(&mut m.obj, sv.bot_cue_tally());
     if let Some(st) = &stats {
