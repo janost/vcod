@@ -308,6 +308,12 @@ constants; the algebra between them is INFERRED.
   `penetrateType` (`WeaponDef`+308): pistols, SMGs, shotguns small; rifles
   and the Desert Eagle medium; snipers large; grenades and launchers 0.
   VERIFIED (`weapon_dump` over `common_mp`).
+- The shooter's own body takes nothing from a round that comes back to him
+  past a body it went through. VERIFIED (the instructions): `Bullet_Trace`
+  sets the hit's byte +0x3c when the struck entity is `Bullet_Fire`'s first
+  argument (0x808a8ad, 0x808a007..0x808a00d), and `Bullet_Process` skips
+  its `G_Damage` on it (0x808a220). CoD1 has no such test
+  (`cod11-combat.md` 2.4, "A round and its own shooter").
 - INFERRED: a body hit reads surface flags 0x700000 (flesh, 7); a surface
   with 0x100 has depth type 0 (stops the round); type 0 takes the last
   surface's. A round starts at multiplier 1. Past a surface the next leg

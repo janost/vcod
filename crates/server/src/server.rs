@@ -55,9 +55,9 @@ pub(crate) use client_msg::parse_menu_response;
 use cod1_game::{Cod1Game, Cod1Module, FrameOut, Lend};
 use follow_frame::{follow_end_frame, pass_followers_on};
 use sim_ops::{
-    apply_callback_ops, apply_sim_ops, apply_weapon_ops, deliver_turret_rounds, fall_damage,
-    followable, link_client, mirror_for_callback, mirror_roster, mirror_vitals, mirror_weapons,
-    push_mover, push_team, relink, run_client_link, scoreboard, session_of,
+    GunCtx, apply_callback_ops, apply_sim_ops, apply_weapon_ops, deliver_in_end_frame, fall_damage,
+    fly_gun_round, followable, link_client, mirror_for_callback, mirror_roster, mirror_vitals,
+    mirror_weapons, push_mover, push_team, relink, run_client_link, scoreboard, session_of,
 };
 use slots::{write_download, write_pending_commands};
 use snapshots::{compass_friend, fog_cull_of};
@@ -79,8 +79,8 @@ use vcod_common::net::protocol::{CS_SERVERINFO, Cod1Wire, PROTOCOL_V1};
 use vcod_common::net::{com_hash_key, flags, info_value_for_key, snapshot};
 use vcod_common::pmove::FallHeights;
 use vehicles::{
-    VehicleFireCtx, apply_seat_ops, dobj_stamps, place_rider, run_over, vehicle_fire,
-    vehicle_frame, vehicle_player_damage,
+    apply_seat_ops, dobj_stamps, place_rider, run_over, vehicle_fire, vehicle_frame,
+    vehicle_player_damage,
 };
 
 /// `SNAPFLAG_NOT_ACTIVE`, or'd at cod_lnxded 0x808dfe3.

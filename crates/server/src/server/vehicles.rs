@@ -50,18 +50,6 @@ pub(super) fn apply_seat_ops(clients: &mut [Option<Client>], rt: &mut script::Sc
     }
 }
 
-/// What [`vehicle_fire`] traces and delivers with.
-pub(super) struct VehicleFireCtx<'a> {
-    pub(super) world: Option<&'a World>,
-    pub(super) hitlocs: &'a crate::game::combat::HitLocTable,
-    pub(super) fs: Option<&'a vcod_common::pk3::Pk3Fs>,
-    pub(super) anims: Option<&'a vcod_common::animtree::PlayerAnims>,
-    pub(super) rigs: &'a mut crate::game::hitrig::HitRigs,
-    pub(super) weapons: &'a crate::weapons::WeaponTable,
-    pub(super) rng: &'a mut crate::engine::core::LibcRand,
-    pub(super) now_ms: i32,
-}
-
 /// `GameHost::dobj_posed`, which an engine trace stamps its bodies in
 /// (`combat::DobjStamps`); empty on a host with no script.
 pub(super) fn dobj_stamps(
@@ -81,22 +69,12 @@ pub(super) fn dobj_stamps(
 pub(super) fn vehicle_fire(
     clients: &mut [Option<Client>],
     rt: &mut script::ScriptRuntime,
-    ctx: VehicleFireCtx,
+    mut ctx: GunCtx,
 ) {
     let ops = std::mem::take(&mut rt.host.vehicles.fire_ops);
     if ops.is_empty() {
         return;
     }
-    let VehicleFireCtx {
-        world,
-        hitlocs,
-        fs,
-        anims,
-        rigs,
-        weapons,
-        rng,
-        now_ms,
-    } = ctx;
     for (id, gun) in ops {
         let Some(shot) = rt.with_host(|h, cx| crate::game::vehicle::fire::prepare(h, cx, id, gun))
         else {
@@ -125,71 +103,35 @@ pub(super) fn vehicle_fire(
                 .and_then(|v| v.seats[1])
                 .map(|s| s as u32),
         };
-        let models = rt.shot_models();
-        let effects = {
-            let sims: Vec<(usize, &ClientSim)> = clients
-                .iter()
-                .enumerate()
-                .filter_map(|(i, c)| Some((i, c.as_ref()?.sim.as_ref()?)))
-                .collect();
-            let mut bones = crate::game::combat::BoneTraceCtx::of(
-                fs,
-                anims,
-                &mut *rigs,
-                now_ms,
-                &mut rt.host.dobj_posed,
-                vcod_common::patch::Arith::for_protocol(rt.host.defs.proto),
-            );
-            crate::game::combat::bullet_fire_to(
-                shot.attacker,
-                pass,
-                shot.muzzle,
-                shot.end,
-                shot.dir,
-                shot.damage,
-                shot.rifle_bullet,
-                falloff,
-                name,
-                &sims,
-                &rt.host.missiles.shot_targets(),
-                world.map(|w| &w.collision),
-                &models,
-                hitlocs,
-                bones.as_mut(),
-            )
-        };
-        let level_ms = rt.host.level_time_ms;
-        for &id in &effects.struck {
-            rt.host.missiles.kill(id, level_ms);
-        }
-        let effects = effects.effects;
-        let effects: Vec<Effect> = effects
-            .into_iter()
-            .filter_map(|e| match e {
-                Effect::Hit(mut h) => {
-                    h.inflictor = Some(id);
-                    Some(Effect::Hit(h))
-                }
-                Effect::EntityHit(mut h) => {
-                    h.inflictor = Some(id);
-                    Some(Effect::EntityHit(h))
-                }
-                Effect::TriggerSweep(t) => Some(Effect::TriggerSweep(t)),
-                Effect::Impact(_) => None,
-            })
-            .collect();
-        let struck = effects.iter().any(|e| matches!(e, Effect::Hit(_)));
-        rt.with_host(|h, _| crate::game::vehicle::fire::landed(h, &shot, struck));
-        deliver_turret_rounds(
+        let bullet = crate::game::combat::bullet_fire_to(
+            shot.attacker,
+            pass,
+            shot.muzzle,
+            shot.end,
+            shot.dir,
+            shot.damage,
+            shot.rifle_bullet,
+            falloff,
+            name,
+        );
+        let struck = fly_gun_round(
             clients,
             rt,
-            effects,
+            &mut ctx,
+            bullet,
             shot.attacker,
-            anims,
-            weapons,
-            rng,
-            now_ms,
+            |_, effects| {
+                effects.retain(|e| !matches!(e, Effect::Impact(_)));
+                for e in effects {
+                    match e {
+                        Effect::Hit(h) => h.inflictor = Some(id),
+                        Effect::EntityHit(h) => h.inflictor = Some(id),
+                        Effect::TriggerSweep(_) | Effect::Impact(_) => {}
+                    }
+                }
+            },
         );
+        rt.with_host(|h, _| crate::game::vehicle::fire::landed(h, &shot, struck));
     }
 }
 
