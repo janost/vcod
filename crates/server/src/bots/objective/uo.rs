@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// The other side's standing base a tank's driver breaches with its gun
+/// before any other part of `bas`: one it has a shot at, else the nearest,
+/// driven to. `None` off a tank's gun or with none standing. The takers'
+/// deal leaves the bot out on the same test.
+pub(crate) fn tank_base<'a>(view: &BotView, b: &'a BasView) -> Option<&'a BasBaseView> {
+    view.seat.filter(|s| s.sight.is_some())?;
+    let standing = || b.bases.iter().filter(|x| !x.ours && !x.breached);
+    standing().find(|x| x.shot.is_some()).or_else(|| {
+        standing().min_by(|x, y| dist_sq(view.origin, x.at).total_cmp(&dist_sq(view.origin, y.at)))
+    })
+}
+
 impl Bot {
     /// United Offensive's objective gametypes. Odd ranks keep their own
     /// side's objective and even ranks go for the other side's, so a lone
@@ -144,22 +156,12 @@ impl Bot {
                     b.bases.iter().filter(|x| x.ours == ours).collect()
                 };
                 let (mine, theirs) = (side(true), side(false));
-                // A tank's driver breaches with its gun: the other side's
-                // standing base it has a shot at, else the nearest, driven
-                // to.
-                if view.seat.is_some_and(|s| s.sight.is_some()) {
-                    let standing = || theirs.iter().filter(|x| !x.breached);
-                    if let Some(t) = standing().find(|x| x.shot.is_some()).or_else(|| {
-                        standing().min_by(|x, y| {
-                            dist_sq(view.origin, x.at).total_cmp(&dist_sq(view.origin, y.at))
-                        })
-                    }) {
-                        return Some(ObjTarget::Breach {
-                            base: t.at,
-                            stand: None,
-                            aim: t.shot,
-                        });
-                    }
+                if let Some(t) = tank_base(view, b) {
+                    return Some(ObjTarget::Breach {
+                        base: t.at,
+                        stand: None,
+                        aim: t.shot,
+                    });
                 }
                 // A charge on one of ours: every defender goes for it, and
                 // an attacker near it. One that does not shoot only from
@@ -181,9 +183,10 @@ impl Bot {
                 };
                 // Under the takers' deal, a plant under way at a bare base
                 // of theirs goes on when the deal turns to a defuse: the
-                // dealt planter's pick may be another base. Today's
-                // planter picks this one. A launcher's tap holds 1 at most.
-                if self.bas_take
+                // dealt planter's rank may pick another base. Without the
+                // deal a planter's rank picks the one it plants. A
+                // launcher's tap holds 1 at most.
+                if self.deals_bas()
                     && self.obj.held > 1
                     && let Some(c) = (theirs.iter())
                         .filter(|x| x.breached && !x.planted)
@@ -196,7 +199,7 @@ impl Bot {
                         ticks: BAS_PLANT_TICKS,
                     });
                 }
-                // The takers' deal ([`Bot::bas_take`]) at a charge of ours:
+                // The takers' deal ([`Bot::deals_bas`]) at a charge of ours:
                 // its taker defuses it as any defuser would, and a post
                 // holds its room once past the dry fetch.
                 let part = view.take_part;

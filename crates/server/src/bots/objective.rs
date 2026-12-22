@@ -4,6 +4,7 @@
 use super::*;
 
 mod uo;
+pub(crate) use uo::tank_base;
 
 /// The S&D objective bookkeeping; one life is one round, so a death
 /// starts it over.
@@ -3052,8 +3053,9 @@ mod tests {
 
     /// With the takers' deal on, a plant under way at a bare base of the
     /// other side goes on when a charge ticks on one of the bot's own and
-    /// the deal turns to its defuse, whatever the bot's pick. Today's
-    /// planter picks that base, so its play is unchanged.
+    /// the deal turns to its defuse, whatever the bot's pick. With no deal
+    /// a planter's rank picks the base it plants, so the rule changes
+    /// nothing there.
     #[test]
     fn a_dealt_planter_under_way_keeps_planting_when_a_charge_ticks_on_ours() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3085,8 +3087,11 @@ mod tests {
         assert!(!plants(&bot), "not started: its pick");
         bot.obj.held = 100;
         assert!(plants(&bot), "under way");
+        bot.set_shoot(false);
+        assert!(!plants(&bot), "not shooting: no deal, its pick");
+        bot.set_shoot(true);
         bot.bas_take = false;
-        assert!(!plants(&bot), "the arm off: as today");
+        assert!(!plants(&bot), "the arm off: its pick");
     }
 
     /// Shooting, with only a rocket left, a `bas` bot that has given up on
