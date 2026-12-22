@@ -644,11 +644,16 @@ impl Cod2Bots {
         // offers the climb (`Mantle_CheckLedge`'s hint); a jump short
         // of it would leave the ground and lose the hint. In the air only
         // before the climb: a body carried over the wall comes down past the
-        // edge's node, turns back for it and is offered the climb back.
+        // edge's node, turns back for it and is offered the climb back. And
+        // only while the bot walks the edge: with a fight's keys, a cover
+        // spot's or a throw's it came off the ledge backwards, again and
+        // again.
         if let Some(&climbed) = self.own.mantling.get(&slot) {
             c2.buttons &= !button::JUMP;
             let hint = p.ps.mantle.flags & vcod_cod2::pmove::mantle::flag::HINT != 0;
-            if hint && (p.ps.on_ground() || !climbed) {
+            let walks =
+                (self.driver.bots.get(&slot)).is_some_and(|b| !b.keys_off() && !b.in_throw());
+            if hint && walks && (p.ps.on_ground() || !climbed) {
                 c2.buttons |= button::JUMP;
             }
         }
@@ -2152,6 +2157,52 @@ mod tests {
             assert!(there, "{from:?}: not there after {climbs} climbs");
             assert_eq!(climbs, 1, "{from:?}: climbed to and fro");
         }
+    }
+
+    /// On a mantle edge with the climb on offer, the jump key goes down only
+    /// while the brain walks the edge: not with its keys off the path (a
+    /// fight's footwork, a held cover spot), nor with a frag up. A bot on
+    /// mp_toujane fought with the back key down under the ledge at (1539,
+    /// 1696, 66), and climbed it and came off backwards six times. Needs
+    /// `COD2_DIR`.
+    #[test]
+    fn a_bot_off_its_path_does_not_climb_the_edge() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = crate::cod2::Cod2Server::new(
+            crate::cod2::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_bots(1, false)[0];
+        for tick in 1..100 {
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+        }
+        let ps = &mut sv.level_mut().unwrap().players[slot].as_mut().unwrap().ps;
+        ps.mantle.flags |= vcod_cod2::pmove::mantle::flag::HINT;
+        assert!(ps.on_ground());
+        let mut bots = std::mem::replace(sv.bots_mut().unwrap(), Cod2Bots::new(true));
+        let level = sv.level().unwrap();
+        let view = bots.view(level, slot, None).unwrap();
+        let mut jumps = |fight_keys: bool, stage: crate::bots::Stage| {
+            bots.own.mantling.insert(slot, false);
+            let bot = bots.driver.bots.get_mut(&slot).unwrap();
+            (bot.fight_keys, bot.stage) = (fight_keys, stage);
+            let cmds = bots.cmd(level, slot, msg::NULL_USERCMD, &view).unwrap();
+            cmds.iter().any(|c| c.buttons & button::JUMP != 0)
+        };
+        assert!(jumps(false, crate::bots::Stage::Wander), "on its path");
+        assert!(!jumps(true, crate::bots::Stage::Wander), "in a fight");
+        assert!(!jumps(false, crate::bots::Stage::ToGrenade), "in a throw");
     }
 
     /// mp_trainstation's first `hq` radio sits at (7680.83, -3602.28, 18)

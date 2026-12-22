@@ -1845,13 +1845,19 @@ otherwise.
   carry the body over (`mantle_walk` along each). `BotWorld::climbing`
   tells the follower of the climb, so it plans again from behind the wall
   (`Follower::carried_over`). Without it a bot on mp_burgundy climbed the
-  wall at (-188, 2304, 40) to and fro for its top, 13 s in `tdm`.
+  wall at (-188, 2304, 40) to and fro for its top, 13 s in `tdm`. A goal on
+  such a top still sends it to and fro: the next plan takes the jump edge up
+  the wall's back. Avoiding the edge there (`Follower::avoid_edge`) left 154
+  of 161 loops over the 644 edges, avoiding every jump edge onto the top 131.
 - The jump key of a CoD2 mantle edge goes down in the air only before the
   edge's climb (`Cod2Bots::cmd`, `Follower::mantle_climbed`). The climb
   over lets a body down in the air past the edge's node; it turns back for
   the node there, and pmove offers it the wall's back. Pressed from the
   ground alone, 23 of mp_rhine's 918 mantle edges were never climbed: pmove
-  offers those only to a body in the air.
+  offers those only to a body in the air. It stays up while the bot's keys
+  are off the path (`Bot::keys_off`) or a frag is up: on mp_toujane a bot in
+  a fight held the back key under the ledge at (1539, 1696, 66), climbed it
+  and came off backwards six times in 5 s.
 - The walk rules (`Cod2Walk`) are under [Bots](#bots) in All games.
 
 ## CoD4 1.7
