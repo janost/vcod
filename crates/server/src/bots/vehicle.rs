@@ -37,7 +37,8 @@ const RIDDEN_TICKS: u32 = 1200;
 /// out to the next: its presses and the strand wait, so in a pen that holds
 /// the `kill`, where the bot may, comes before a second try. Not every tick:
 /// a tank left rolling is read as a pen only once it has parked, and with
-/// those ticks counted the bot boarded again first, ride after ride.
+/// those ticks counted the bot boarded again first, ride after ride. A ride
+/// that makes [`PROGRESS`] clears it.
 const WAY_OUT_REST: u32 = PRESS_TICKS + STRAND_TICKS;
 /// A ride ends after this long, so the bot gets back to the objective.
 const RIDE_TICKS: u32 = 1800;
@@ -434,11 +435,13 @@ impl Bot {
                 self.rider.target = None;
                 self.rider.progress_from = seat.origin;
             }
-            // Out of the pocket: on foot from here.
+            // Out of the pocket: on foot from here, and free to ride out of
+            // the next one at once.
             if self.rider.way_out
                 && super::dist_sq(seat.origin, self.rider.progress_from) > PROGRESS * PROGRESS
             {
                 self.rider.leaving = true;
+                self.rider.way_out_rest = 0;
             }
             self.rider.seated += 1;
             if self.rider.seat_was != seat.seat {
@@ -1288,6 +1291,31 @@ mod tests {
         }
     }
 
+    /// The driver's seat of [`tank_ahead`] at 80.
+    fn driving() -> SeatView {
+        SeatView {
+            seat: 1,
+            tank: true,
+            origin: [80.0, 0.0, 0.0],
+            yaw: 90.0,
+            speed: 0.0,
+            gun_yaw: Some(90.0),
+            driven: true,
+            boarding: false,
+            gun_speed: 10000.0,
+            crowd: Crowd::default(),
+            room_behind: false,
+            contact_ms: 0,
+            level_ms: 0,
+            sight: None,
+            shell_on: true,
+            traverse: true,
+            capturing: false,
+            short: false,
+            off: false,
+        }
+    }
+
     /// Whether the bot presses use at `v` within a few ticks.
     fn presses(bot: &mut Bot, v: &BotView) -> bool {
         (0..4).any(|_| {
@@ -1394,27 +1422,7 @@ mod tests {
         v.post = Some([5000.0, 0.0, 0.0]);
         bot.think(&v);
         assert_eq!(bot.vehicle_target(), Some(7));
-        let mut seat = SeatView {
-            seat: 1,
-            tank: true,
-            origin: [80.0, 0.0, 0.0],
-            yaw: 90.0,
-            speed: 0.0,
-            gun_yaw: Some(90.0),
-            driven: true,
-            boarding: false,
-            gun_speed: 10000.0,
-            crowd: Crowd::default(),
-            room_behind: false,
-            contact_ms: 0,
-            level_ms: 0,
-            sight: None,
-            shell_on: true,
-            traverse: true,
-            capturing: false,
-            short: false,
-            off: false,
-        };
+        let mut seat = driving();
         v.stranded = false;
         v.waypoint = Some([80.0, 2000.0, 0.0]);
         let mut gets_out = |seat: SeatView| {
@@ -1425,6 +1433,31 @@ mod tests {
         assert!(!gets_out(seat));
         seat.origin[1] = PROGRESS + 1.0;
         assert!(gets_out(seat));
+    }
+
+    /// A ride out that made ground leaves no wait for the next: shut in
+    /// again in the same life, the bot boards at once.
+    #[test]
+    fn a_way_out_that_worked_leaves_no_wait() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = crate::bots::tests::view();
+        (v.origin, v.on_ground, v.stranded) = ([0.0; 3], true, true);
+        v.vehicles = vec![tank_ahead(80.0)];
+        assert!(presses(&mut bot, &v));
+        let mut seat = driving();
+        v.stranded = false;
+        v.seat = Some(seat);
+        bot.think(&v);
+        seat.origin[1] = PROGRESS + 1.0;
+        v.seat = Some(seat);
+        bot.think(&v);
+        // Out, and off on foot.
+        v.seat = None;
+        v.vehicles.clear();
+        (0..100).for_each(|_| _ = bot.think(&v));
+        v.stranded = true;
+        v.vehicles = vec![tank_ahead(80.0)];
+        assert!(presses(&mut bot, &v), "the wait of a ride that worked");
     }
 
     /// A vehicle walked to past the pick's reach is kept, until another

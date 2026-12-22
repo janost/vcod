@@ -1584,6 +1584,7 @@ otherwise.
   let out into the same pocket again never came to its `kill`. The wait
   counts stranded ticks only: a tank left rolling is read as a pen once
   it has parked, and counted from the exit the second ride came first.
+  A ride that got the hull clear leaves no wait.
   The ride out roams and ends once the hull is `PROGRESS` off: a jeep's
   route to an objective its hull cannot reach ended in the pocket on
   mp_kharkov, and the bot got in and out of it on the spot every 12 s.
