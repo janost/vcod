@@ -85,11 +85,13 @@ impl Server {
                     {
                         let speed = seat.gun_speed;
                         seat.sight = crate::game::vehicle::fire::main_gun_sight(host, cx, id).map(
-                            |(muzzle, dir, eye)| GunSight {
+                            |[muzzle, dir, eye, pivot, barrel]| GunSight {
                                 muzzle,
                                 dir,
                                 eye,
                                 speed,
+                                pivot,
+                                barrel,
                             },
                         );
                     }
@@ -165,6 +167,13 @@ impl Server {
                 && let Some(path) = self.shell_path(slot, gun, e.origin, &models)
             {
                 seat.shell_on = self.shell_on_foe(&path, gun, &e, &models);
+                seat.shell_reach = seat.shell_on || {
+                    let world = self.game.world.as_ref().map(|w| &w.collision);
+                    let at = crate::bots::shot_lead(gun.eye, e.origin, e.velocity, gun.speed);
+                    let laid = gun.laid_on(world, at);
+                    self.shell_path(slot, laid, e.origin, &models)
+                        .is_some_and(|path| self.shell_on_foe(&path, laid, &e, &models))
+                };
                 view.friend_in_line |=
                     friendly_fire && self.friend_in_shell_splash(slot, &path, teams);
             }
@@ -269,25 +278,37 @@ impl Server {
             .min_by(|a, b| a.0.total_cmp(&b.0))?;
         // Along the view and the hip cone round it as a shot this cmd
         // would spread (`Bot::think_armor` fires from the hip), nothing
-        // within the rocket's splash of the muzzle.
-        let muzzle_clear = match (launcher, world) {
-            (Some(def), Some(w)) => super::cone_clear(
-                w,
-                models,
-                crate::game::combat::muzzle_point(&me.ps),
-                crate::game::combat::aim_frame([view.view[0], view.view[1]])[0],
-                crate::game::combat::hip_spread_now(def, me),
-                def.explosion_radius + crate::bots::ROCKET_CLEAR_MARGIN,
-            ),
-            _ => true,
+        // within the rocket's splash of the muzzle; and the same once the
+        // cone has settled, his walk alone keeping it open.
+        let (muzzle_clear, rest_clear) = match (launcher, world) {
+            (Some(def), Some(w)) => {
+                let clear = |spread| {
+                    super::cone_clear(
+                        w,
+                        models,
+                        crate::game::combat::muzzle_point(&me.ps),
+                        crate::game::combat::aim_frame([view.view[0], view.view[1]])[0],
+                        spread,
+                        def.explosion_radius + crate::bots::ROCKET_CLEAR_MARGIN,
+                    )
+                };
+                let now = clear(crate::game::combat::hip_spread_now(def, me));
+                (
+                    now,
+                    now || clear(crate::game::combat::hip_spread_rest(def, me)),
+                )
+            }
+            _ => (true, true),
         };
-        let shell_on = match (view.seat.and_then(|s| s.sight), world) {
+        let (shell_on, shell_reach) = match (view.seat.and_then(|s| s.sight), world) {
             (Some(g), Some(w)) => {
                 let rt = self.game.module.script.as_ref()?;
                 let own = rt.host.vehicles.seat_of(slot)?.0;
-                shell_on_hull(w, models, own, g, &c.spot)
+                let on = |g| shell_on_hull(w, models, own, g, &c.spot);
+                let now = on(g);
+                (now, now || on(g.laid_on(Some(w), c.spot.centre())))
             }
-            _ => true,
+            _ => (true, true),
         };
         Some(ArmorView {
             num: c.spot.num,
@@ -299,7 +320,9 @@ impl Server {
                 .bot_friend_in_line(slot, c.spot.centre(), teams, None, false)
                 .0,
             muzzle_clear,
+            rest_clear,
             shell_on,
+            shell_reach,
         })
     }
 
@@ -399,6 +422,17 @@ impl Server {
             .script
             .as_ref()
             .map_or(0, |rt| rt.host.vehicles.stuck_kills)
+    }
+
+    /// Test-facing: the times a launcher's rocket damaged a vehicle this
+    /// level, and those that killed it.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_rocket_hits(&self) -> [u32; 2] {
+        self.game
+            .module
+            .script
+            .as_ref()
+            .map_or([0; 2], |rt| rt.host.vehicles.rocket_hits)
     }
 
     /// Test-facing: a blast of `damage` on vehicle `num` from itself, as
@@ -684,6 +718,7 @@ fn seat_view(
         level_ms: host.level_time_ms,
         sight: None,
         shell_on: true,
+        shell_reach: true,
         traverse: info.turret.horiz_left != 0.0 || info.turret.horiz_right != 0.0,
         short: false,
         capturing: false,
@@ -2057,6 +2092,8 @@ mod tests {
             dir: [pitch.to_radians().cos(), 0.0, pitch.to_radians().sin()],
             speed: 10000.0,
             eye: [-100.0, 0.0, 160.0],
+            pivot: [-100.0, 0.0, 60.0],
+            barrel: [-80.0, 0.0, 60.0],
         };
         let own = vcod_gsc::EntId(1, 0);
         let open = test_world(&[hull, behind]);
@@ -2075,10 +2112,19 @@ mod tests {
             dir: [pitch.to_radians().cos(), 0.0, pitch.to_radians().sin()],
             speed: 10000.0,
             eye: [-100.0, 0.0, 160.0],
+            pivot: [-100.0, 0.0, 60.0],
+            barrel: [-80.0, 0.0, 60.0],
         };
         let own = vcod_gsc::EntId(1, 0);
         let world = test_world(boxes);
-        let foe = ShellFoe {
+        let foe = shell_foe(at);
+        let chest = (at + Vec3::Z * 40.0).into();
+        ShellPath::trace(Some(&world), &[], own, 200.0, gun, chest).hurts(Some(&world), &[], &foe)
+    }
+
+    /// A man standing at `at`, on foot.
+    fn shell_foe(at: Vec3) -> ShellFoe {
+        ShellFoe {
             body: crate::game::combat::BlastVictim {
                 slot: 3,
                 origin: at,
@@ -2088,9 +2134,7 @@ mod tests {
                 eye: at + Vec3::Z * 60.0,
             },
             ride: None,
-        };
-        let chest = (at + Vec3::Z * 40.0).into();
-        ShellPath::trace(Some(&world), &[], own, 200.0, gun, chest).hurts(Some(&world), &[], &foe)
+        }
     }
 
     /// A wall across the lane, `high`, its near face at `x`.
@@ -2132,6 +2176,46 @@ mod tests {
         // The floor at 930, the same 70 short of him, no wall.
         let down = -(60.0f32 / 930.0).atan().to_degrees();
         assert!(shell_hurts(&[], down, foe), "in the open");
+    }
+
+    /// What a shell would reach from the gun once laid does not hang on where
+    /// it points now: turned away from a man behind a low wall it reads the
+    /// wall in its way, as laid on him, and none with him in the open.
+    #[test]
+    fn a_gun_turned_away_reads_the_shell_it_would_fire_laid() {
+        let foe = Vec3::new(946.0, 0.0, 0.0);
+        let chest = foe + Vec3::Z * 60.0;
+        let pivot = Vec3::Z * 78.0;
+        // A Sherman's gun and chase camera, turned `deg` off him.
+        let turned = |deg: f32| {
+            let at = |out: f32, up: f32| {
+                let (s, c) = deg.to_radians().sin_cos();
+                [out * c, out * s, up]
+            };
+            GunSight {
+                muzzle: at(188.0, 76.0),
+                dir: at(1.0, 0.0),
+                speed: 10000.0,
+                eye: at(-127.0, 192.0),
+                pivot: pivot.into(),
+                barrel: at(43.0, 101.0),
+            }
+        };
+        let own = vcod_gsc::EntId(1, 0);
+        let floor = (
+            Vec3::new(-2048.0, -2048.0, -16.0),
+            Vec3::new(4096.0, 2048.0, 0.0),
+        );
+        let hurts = |boxes: &[(Vec3, Vec3)], deg: f32| {
+            let world = test_world(boxes);
+            let laid = turned(deg).laid_on(Some(&world), chest.into());
+            let path = ShellPath::trace(Some(&world), &[], own, 200.0, laid, chest.into());
+            path.hurts(Some(&world), &[], &shell_foe(foe))
+        };
+        for deg in [0.0, 90.0, 180.0, -120.0] {
+            assert!(!hurts(&[floor, lane_wall(830.0, 50.0)], deg), "at {deg}");
+            assert!(hurts(&[floor], deg), "in the open at {deg}");
+        }
     }
 
     /// A `nx` by `ny` grid of nodes `pitch` apart from the origin, each

@@ -548,6 +548,11 @@ pub(crate) fn hip_spread_now(def: &WeaponDef, sim: &ClientSim) -> f32 {
     spread_deg(def, sim, false, &SpreadStance::of(&sim.ps, 0, 0))
 }
 
+/// [`hip_spread_now`] once his cone has decayed to its least.
+pub(crate) fn hip_spread_rest(def: &WeaponDef, sim: &ClientSim) -> f32 {
+    hip_spread_min(def, &SpreadStance::of(&sim.ps, 0, 0))
+}
+
 /// `gunrandom` (combat doc, 2.2): a point in the unit disc with the radius
 /// drawn uniformly, so the cone is denser at its centre.
 pub(crate) fn gun_random(rng: &mut LibcRand) -> (f32, f32) {

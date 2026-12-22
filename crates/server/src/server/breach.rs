@@ -381,6 +381,15 @@ mod tests {
         };
         assert!(!clear(&wall(200.0)));
         assert!(clear(&wall(400.0)));
+        // Level ground under a view two degrees down: the edge of a cone a
+        // walk holds open meets it, a settled one's (7 degrees) does not.
+        let ground = vcod_common::collision::test_world(&[(
+            glam::Vec3::new(-512.0, -512.0, -16.0),
+            glam::Vec3::new(1024.0, 512.0, 0.0),
+        )]);
+        let down = glam::Vec3::new(1.0, 0.0, -(2.0f32.to_radians().tan())).normalize();
+        assert!(!cone_clear(&ground, &[], muzzle, down, 12.0, reach));
+        assert!(cone_clear(&ground, &[], muzzle, down, 7.0, reach));
         // A wall beside the line, inside the cone's edge.
         let beside = vcod_common::collision::test_world(&[(
             glam::Vec3::new(100.0, 40.0, 0.0),

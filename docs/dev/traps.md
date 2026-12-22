@@ -1718,6 +1718,22 @@ otherwise.
   of the splash. The distance alone is no test either: a shell into the
   low wall he looks over bursts within the splash and takes nothing off
   him, so the burst needs a line to him (`combat::can_damage`).
+- What a tank's shell would reach is asked of the gun as it would stand
+  once laid (`GunSight::laid_on`), not as it stands: the muzzle goes round
+  the turret, over 180 units out, and down with the view, and the shell
+  bends toward the ground or wall the camera's view meets behind the
+  enemy. A straight line from the muzzle as it stood cleared mp_cassino's
+  low wall once the turret had turned away from the man behind it, and the
+  gun swung back to him. A man at the edge of his cover still reads both
+  ways every few ticks, so a reading counts after half a second of it
+  (`vehicle::Reach`).
+- A launcher's hip cone barely closes on the move: UO's bazooka adds 2.3
+  a second for the keys and decays by 2.5, and drawing it opens the cone to
+  its 12 degrees. Level ground meets that edge inside the rocket's splash,
+  so a bot that walked until the cone was clear walked up to the tank
+  without a shot. Whether to stand for a rocket is read off the settled
+  cone (`ArmorView::rest_clear`), whether to fire off the cone as it is
+  (`ArmorView::muzzle_clear`).
 
 ## CoD2 1.3
 

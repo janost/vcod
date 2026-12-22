@@ -254,6 +254,9 @@ pub struct Vehicles {
     pub hulls: HashMap<EntId, seat::HullCollision>,
     /// Stuck kills landed since the level loaded, for the bot gates.
     pub stuck_kills: u32,
+    /// Vehicles a launcher's rocket damaged, by its strike or its blast, and
+    /// those it killed, since the level loaded, for the bot measures.
+    pub rocket_hits: [u32; 2],
     /// Each step's record as its think's drive left it, while a test
     /// keeps one (`Server::test_log_vehicle_thinks`).
     pub think_log: Option<Vec<ThinkLog>>,
@@ -289,6 +292,7 @@ impl Default for Vehicles {
             rigs: HashMap::new(),
             hulls: HashMap::new(),
             stuck_kills: 0,
+            rocket_hits: [0; 2],
             think_log: None,
         }
     }
@@ -1234,16 +1238,21 @@ pub fn vehicle_damage(
             ((v.phys.s.origin.into(), v.phys.s.angles.into()), maxs)
         });
     // `s.weapon` of the inflictor: a thrown grenade's own weapon file.
-    let inflictor_scale = inflictor
+    let thrown = inflictor
         .and_then(|i| host.missiles.weapon_of(i))
-        .and_then(|w| host.weapons.get(w as usize))
-        .map_or(0.0, |d| d.vehicle_scale);
+        .and_then(|w| host.weapons.get(w as usize));
+    let inflictor_scale = thrown.map_or(0.0, |d| d.vehicle_scale);
+    let rocket = thrown.is_some_and(|d| d.weapon_type == "projectile");
     let scale = damage_scale(&info, pose.0, pose.1, maxs, point, mod_, inflictor_scale);
     // The f32 scale times the damage, `fistp` under a 0xc00 control word
     // (0x4ffbf..0x4ffd1): truncated; the generic arm then lifts 0 to 1.
     let damage = ((f64::from(scale) * f64::from(damage)).trunc() as i32).max(1);
     let health = crate::game::builtins::vehicle::health_of(host, cx, id);
     let left = health - damage;
+    if rocket && health >= 1 {
+        host.vehicles.rocket_hits[0] += 1;
+        host.vehicles.rocket_hits[1] += u32::from(left < 1);
+    }
     let world = host.ents.world(cx);
     let attacker = attacker.unwrap_or(world);
     let inflictor = inflictor.unwrap_or(world);

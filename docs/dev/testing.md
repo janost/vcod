@@ -797,6 +797,11 @@ only yardstick.
   shells at a hull or a base; the enemies the main guns killed; and the
   tanks gone from the level. He is measured where he stands as the shell
   bursts, or where he last stood alive when it killed him.
+- `bot_match` (CoD1 and UO) prints a `<map> seed N: rockets fired F hits H
+  wrecks W own O base B` line every match: the rockets bots on foot fired at
+  a vehicle, the times a rocket damaged one and those that killed it, the
+  bodies killed by their own rocket (one fired at a base counts too), and the
+  health the `bas` bases lost to rockets and shells.
 - A bot behaviour change reports its before and after on the same seeds,
   map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall
