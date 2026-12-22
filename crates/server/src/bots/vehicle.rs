@@ -306,7 +306,8 @@ pub(crate) struct Rider {
     /// Ticks before another vehicle is looked for.
     rest: u32,
     /// The vehicle walked to is a stranded bot's way out
-    /// ([`Bot::way_out`]), and the ticks on foot before it picks another.
+    /// ([`Bot::way_out`]), or the seat is, left once the ride makes
+    /// [`PROGRESS`]; and the ticks on foot before it picks another.
     way_out: bool,
     way_out_rest: u32,
     /// Ticks in the seat, and the ticks with nothing to do there.
@@ -403,10 +404,12 @@ impl Bot {
 }
 
 impl Bot {
-    /// Where the bot walks to board a vehicle, ahead of its objective.
+    /// Where the bot walks to board a vehicle, ahead of its objective. A
+    /// stranded bot's way out by vehicle drives anywhere its hull fits: the
+    /// hull's route to the objective can end in the pocket it leaves.
     pub(crate) fn vehicle_goal(&self, view: &BotView) -> Option<Goal> {
         if view.seat.is_some() {
-            return None;
+            return self.rider.way_out.then_some(Goal::Roam);
         }
         self.rider.heading_to().map(Goal::To)
     }
@@ -420,6 +423,12 @@ impl Bot {
                 self.rider.boarded += 1;
                 self.rider.target = None;
                 self.rider.progress_from = seat.origin;
+            }
+            // Out of the pocket: on foot from here.
+            if self.rider.way_out
+                && super::dist_sq(seat.origin, self.rider.progress_from) > PROGRESS * PROGRESS
+            {
+                self.rider.leaving = true;
             }
             self.rider.seated += 1;
             if self.rider.seat_was != seat.seat {
@@ -1304,6 +1313,49 @@ mod tests {
             }
             assert!(t < 220, "no kill");
         }
+    }
+
+    /// The ride a stranded bot takes as its way out roams, whatever its
+    /// objective, and ends once it has made ground.
+    #[test]
+    fn a_way_out_drives_anywhere_and_ends_once_clear() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = crate::bots::tests::view();
+        (v.origin, v.on_ground, v.stranded) = ([0.0; 3], true, true);
+        v.vehicles = vec![tank_ahead(80.0)];
+        v.post = Some([5000.0, 0.0, 0.0]);
+        bot.think(&v);
+        assert_eq!(bot.vehicle_target(), Some(7));
+        let mut seat = SeatView {
+            seat: 1,
+            tank: true,
+            origin: [80.0, 0.0, 0.0],
+            yaw: 90.0,
+            speed: 0.0,
+            gun_yaw: Some(90.0),
+            driven: true,
+            boarding: false,
+            gun_speed: 10000.0,
+            crowd: Crowd::default(),
+            room_behind: false,
+            contact_ms: 0,
+            level_ms: 0,
+            sight: None,
+            traverse: true,
+            capturing: false,
+            short: false,
+            off: false,
+        };
+        v.stranded = false;
+        v.waypoint = Some([80.0, 2000.0, 0.0]);
+        let mut gets_out = |seat: SeatView| {
+            v.seat = Some(seat);
+            assert_eq!(bot.goal(&v), Goal::Roam);
+            bot.think(&v).buttons & msg::BUTTON_USE != 0
+        };
+        assert!(!gets_out(seat));
+        seat.origin[1] = PROGRESS + 1.0;
+        assert!(gets_out(seat));
     }
 
     /// A vehicle walked to past the pick's reach is kept, until another

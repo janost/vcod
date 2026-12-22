@@ -417,7 +417,7 @@ impl Server {
         };
         let angles = [0.0, yaw, 0.0];
         v.pose = Pose { origin, angles };
-        v.phys = Physics::spawn(origin.into(), angles.into(), v.phys.model.clone());
+        v.phys = Physics::spawn(origin.into(), angles.into(), v.phys.model);
         v.initialized = false;
         pose_collmap(host, id);
         true
