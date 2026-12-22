@@ -410,9 +410,7 @@ Behaviour differs by game, never by map.
   walking up, and get out where the hull's route to the objective ends.
   A tank stops to shell enemies, and in `bas` the other
   side's bases. It fires at an enemy on foot when the shell would strike
-  him or burst near enough to hurt him with no cover between. One no shell
-  would reach gives way to an enemy tank one would, and either gives way to
-  such a `bas` base. After 10 s
+  him or burst near enough to hurt him with no cover between. After 10 s
   with no such line it drives on, or the driver gets out where his route
   ends. A jeep's driver runs over an enemy on foot in front of
   it, and backs round toward a route that turns back behind it when the

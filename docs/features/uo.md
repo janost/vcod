@@ -176,8 +176,8 @@ Everything from [cod1.md](cod1.md#bots), plus ([bots.md](../bots.md)):
   defenders keep their own bases, the one under fire first).
 - Vehicles (`vc_bot_vehicles`): a driver steers along the graph over
   ground its hull fits and waits for a teammate in its way; a tank driver
-  stops to lay the turret on an enemy, the first of a man on foot, a tank
-  and a `bas` base its shell would reach, and fires when it would; a gunner fires the MG; a
+  stops to lay the turret on an enemy and fires when the shell would reach
+  him; a gunner fires the MG; a
   bot on foot with a launcher fires at an enemy-crewed vehicle.
 - A bot jumps through a window too low for a standing body with crouch
   held in the air (mp_cassino's axis room, two rooms on mp_streets).
