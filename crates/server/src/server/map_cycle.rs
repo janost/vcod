@@ -401,6 +401,8 @@ impl Server {
         self.game.module.bot_parked = Default::default();
         self.game.module.bot_drives.restart();
         self.game.module.bot_lobs = Default::default();
+        let now = self.core.sv_time_ms;
+        self.game.module.driver.yells.restarted(now);
         self.print(&game_init_tail(self.team_counts()));
         // Step 8. The incoming level's whole table goes into the diff's copy
         // in one go: what a client learns of it is the burst below, measured

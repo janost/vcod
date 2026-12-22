@@ -183,6 +183,9 @@ differ by at most one.
   intermission. In `sd` and `re` a bot killed mid-round switches at once
   and, as a human who changes team while dead, sits the round out and
   spawns on its new team in the next.
+- The gametype script's own balance (`scr_teambalance`, not on 1.1) treats
+  bots as players: it moves living ones (only dead ones on UO) and pinned
+  ones too.
 
 ## Slots
 

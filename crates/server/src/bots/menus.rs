@@ -41,19 +41,29 @@ impl Bot {
                     let Ok(idx) = idx.parse::<i32>() else {
                         continue;
                     };
-                    if self.answered.contains(&idx) {
+                    if self.answered == Some(idx) && self.unanswered.is_none() {
                         continue;
                     }
-                    let Some(reply) = self.menu_reply(allowed) else {
-                        continue;
-                    };
-                    self.answered.push(idx);
-                    replies.push(format!("mr {server_id} {idx} {reply}"));
+                    self.unanswered = Some(idx);
+                    replies.extend(self.answer(server_id, allowed));
                 }
                 _ => {}
             }
         }
+        replies.extend(self.answer(server_id, allowed));
         replies
+    }
+
+    /// The `mr` for the menu still to answer, once the script's loop reads
+    /// it ([`Self::menus_held`]).
+    fn answer(&mut self, server_id: i32, allowed: &dyn Fn(&str) -> bool) -> Option<String> {
+        if self.menus_held {
+            return None;
+        }
+        let idx = self.unanswered.take()?;
+        let reply = self.menu_reply(allowed)?;
+        self.answered = Some(idx);
+        Some(format!("mr {server_id} {idx} {reply}"))
     }
 
     /// The team menu takes the bot's team; the weapon menu takes a weapon
@@ -105,7 +115,9 @@ impl Bot {
         self.stage = Stage::Wander;
         self.end_throw();
         self.main_menu.clear();
-        self.answered.clear();
+        self.answered = None;
+        self.unanswered = None;
+        self.menus_held = false;
         self.round_start = true;
         self.watch = None;
         self.watched_way = None;
@@ -295,6 +307,45 @@ mod tests {
             vec![format!("mr {SID} 0 allies")]
         );
         assert_eq!(bot.observe(SID, &[(3, "t 0")], &all), Vec::<String>::new());
+    }
+
+    /// A menu opened while the script would lose the answer gets one once it
+    /// would not: the last opened, under the main menu it has by then.
+    #[test]
+    fn a_menu_held_behind_a_yell_is_answered_once() {
+        let mut bot = Bot::new("axis", false, 1);
+        bot.menus_held = true;
+        let opened = [
+            (1, "t 0"),
+            (2, "v g_scriptMainMenu weapon_russian"),
+            (3, "t 1"),
+        ];
+        assert_eq!(bot.observe(SID, &opened, &all), Vec::<String>::new());
+        assert_eq!(bot.observe(SID, &[], &all), Vec::<String>::new());
+        bot.menus_held = false;
+        let reply = bot.observe(SID, &[], &all);
+        assert!(reply.len() == 1 && reply[0].starts_with(&format!("mr {SID} 1 ")));
+        let again = [(4, "t 1")];
+        assert_eq!(bot.observe(SID, &again, &all), Vec::<String>::new());
+        // A move by the balancer asks for the team menu's answer instead.
+        bot.menus_held = true;
+        bot.observe(SID, &[(5, "t 2")], &all);
+        bot.set_team("allies");
+        bot.menus_held = false;
+        assert_eq!(bot.observe(SID, &[], &all), Vec::<String>::new());
+    }
+
+    /// The stock balance moves a player there and back: the weapon menu
+    /// answered at the join opens again with another answered since.
+    #[test]
+    fn a_menu_opened_again_after_another_is_answered_again() {
+        let mut bot = Bot::new("axis", false, 1);
+        for (seq, menu, idx) in [(1, "german", 2), (3, "russian", 1), (5, "german", 2)] {
+            let v = format!("v g_scriptMainMenu weapon_{menu}");
+            let t = format!("t {idx}");
+            let reply = bot.observe(SID, &[(seq, &v), (seq + 1, &t)], &all);
+            assert_eq!(reply.len(), 1, "{menu}");
+        }
     }
 
     /// A UO bot answers from UO's menus, the light machine guns among them,
