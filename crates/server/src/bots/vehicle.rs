@@ -1370,6 +1370,7 @@ mod tests {
             contact_ms: 0,
             level_ms: 0,
             sight: None,
+            shell_on: true,
             traverse: true,
             capturing: false,
             short: false,
