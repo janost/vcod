@@ -38,7 +38,7 @@ const RIDDEN_TICKS: u32 = 1200;
 /// the `kill`, where the bot may, comes before a second try. Not every tick:
 /// a tank left rolling is read as a pen only once it has parked, and with
 /// those ticks counted the bot boarded again first, ride after ride. A ride
-/// that makes [`PROGRESS`] clears it.
+/// that makes [`PROGRESS`] all but clears it.
 const WAY_OUT_REST: u32 = PRESS_TICKS + STRAND_TICKS;
 /// A ride ends after this long, so the bot gets back to the objective.
 const RIDE_TICKS: u32 = 1800;
@@ -436,12 +436,13 @@ impl Bot {
                 self.rider.progress_from = seat.origin;
             }
             // Out of the pocket: on foot from here, and free to ride out of
-            // the next one at once.
+            // the next one at once. Two ticks, not none: the first on foot
+            // still reads the pen the ride left.
             if self.rider.way_out
                 && super::dist_sq(seat.origin, self.rider.progress_from) > PROGRESS * PROGRESS
             {
                 self.rider.leaving = true;
-                self.rider.way_out_rest = 0;
+                self.rider.way_out_rest = 2;
             }
             self.rider.seated += 1;
             if self.rider.seat_was != seat.seat {
@@ -1451,8 +1452,11 @@ mod tests {
         seat.origin[1] = PROGRESS + 1.0;
         v.seat = Some(seat);
         bot.think(&v);
-        // Out, and off on foot.
-        v.seat = None;
+        // Out beside the hull: the first tick still reads the old pen.
+        (v.seat, v.stranded) = (None, true);
+        bot.think(&v);
+        assert!(!bot.rider.way_out, "back in on the old pen's read");
+        v.stranded = false;
         v.vehicles.clear();
         (0..100).for_each(|_| _ = bot.think(&v));
         v.stranded = true;
