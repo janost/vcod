@@ -1283,6 +1283,14 @@ mod tests {
         }
     }
 
+    /// Whether the bot presses use at `v` within a few ticks.
+    fn presses(bot: &mut Bot, v: &BotView) -> bool {
+        (0..4).any(|_| {
+            bot.think_vehicle(v, UserCmd::default())
+                .is_some_and(|c| c.buttons & msg::BUTTON_USE != 0)
+        })
+    }
+
     /// A bot just out of a ride keeps off vehicles, but not once it is
     /// stranded beside one: it gets back in. One past its reach is no way
     /// out, nor any inside a burning hull's reach, whose blast takes it too.
@@ -1293,12 +1301,6 @@ mod tests {
         let mut v = crate::bots::tests::view();
         v.origin = [0.0; 3];
         v.vehicles = vec![tank_ahead(80.0)];
-        let presses = |bot: &mut Bot, v: &BotView| {
-            (0..4).any(|_| {
-                bot.think_vehicle(v, UserCmd::default())
-                    .is_some_and(|c| c.buttons & msg::BUTTON_USE != 0)
-            })
-        };
         assert!(!presses(&mut bot, &v), "still resting from its ride");
         v.stranded = true;
         v.vehicles = vec![tank_ahead(400.0)];
@@ -1309,10 +1311,27 @@ mod tests {
         v.wrecks.clear();
         assert!(presses(&mut bot, &v));
         assert_eq!(bot.vehicle_target(), Some(7));
-        // The strand read lapses for a few ticks as hulls park and move off:
-        // the bot goes on boarding.
-        v.stranded = false;
+    }
+
+    /// With its objective near a bot boards nothing, but stranded it gets
+    /// into the vehicle beside it, and goes on boarding while the strand
+    /// read lapses for a few ticks, as it does when a hull parks or moves
+    /// off.
+    #[test]
+    fn a_stranded_bot_near_its_objective_boards_all_the_same() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = crate::bots::tests::sd_view(crate::bots::ObjRole::Attack);
+        v.origin = [600.0, 0.0, 0.0];
+        v.vehicles = vec![tank_ahead(680.0)];
+        let Some(Goal::To(site)) = bot.objective_goal(&v) else {
+            panic!("no site to walk to");
+        };
+        assert!(crate::bots::dist_sq(v.origin, site) < OBJECTIVE_FAR * OBJECTIVE_FAR);
+        assert!(!presses(&mut bot, &v), "a ride to a site this near");
+        v.stranded = true;
         assert!(presses(&mut bot, &v));
+        v.stranded = false;
+        assert!(presses(&mut bot, &v), "dropped as the strand read lapsed");
     }
 
     /// A stranded bot whose way out by vehicle failed, not let in or let
@@ -1329,18 +1348,26 @@ mod tests {
             bot.take_kill() == Some(crate::bots::Respawn::Stuck)
         });
         assert!(killed.is_some(), "no kill beside a tank it cannot board");
-        // Let out where it got in.
-        let mut bot = Bot::new("allies", false, 1);
-        bot.think(&v);
-        assert_eq!(bot.vehicle_target(), Some(7));
-        bot.rider.seated = 5;
-        for t in 0.. {
+        // Let out where it got in, the pen read `late` ticks after.
+        for late in [0] {
+            v.stranded = true;
+            let mut bot = Bot::new("allies", false, 1);
             bot.think(&v);
-            assert_eq!(bot.vehicle_target(), None, "boarded again at tick {t}");
-            if bot.take_kill().is_some() {
-                break;
+            assert_eq!(bot.vehicle_target(), Some(7));
+            bot.rider.seated = 5;
+            for t in 0.. {
+                v.stranded = t >= late;
+                bot.think(&v);
+                assert_eq!(
+                    bot.vehicle_target(),
+                    None,
+                    "boarded again at tick {t}, the pen read at {late}"
+                );
+                if bot.take_kill().is_some() {
+                    break;
+                }
+                assert!(t < late + 220, "no kill, the pen read at {late}");
             }
-            assert!(t < 220, "no kill");
         }
     }
 

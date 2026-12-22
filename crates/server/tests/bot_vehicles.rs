@@ -598,13 +598,18 @@ fn a_bot_let_out_into_a_pocket_drives_out_of_it() {
     assert!(sv.test_place_vehicle(tank.num, [-1085.0, 2801.0, 452.0], -138.0));
     let pocket = [-1143.0, 2871.9, 449.4];
     sv.place_client(slot, pocket, 0.0);
+    let boarded = sv.bot_body(slot).unwrap().boardings;
     // Parked for a second before its hull blocks the graph.
-    let out = (0..800).position(|_| {
+    let out = (0..800).any(|_| {
         run(&mut sv, &mut now, 1);
         let at = sv.bot_body(slot).unwrap().origin;
         (at[0] - pocket[0]).hypot(at[1] - pocket[1]) > 400.0
     });
-    assert!(out.is_some(), "still in the pocket");
+    assert!(
+        sv.bot_body(slot).unwrap().boardings > boarded,
+        "it never got back into the tank"
+    );
+    assert!(out, "still in the pocket");
     let killed = (sv.script_log().iter()).any(|l| l.contains("MOD_SUICIDE"));
     assert!(!killed, "it left by its kill");
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
