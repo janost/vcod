@@ -18,7 +18,7 @@ use vcod_common::net::protocol::CsRange;
 use super::{Cod4Server, State};
 use crate::bots::cod4::{self, Cod4Bots, Cod4Own};
 use crate::bots::driver::{Body, BotDriver, BotWorld, CoverBody, Joining};
-use crate::bots::{BotView, EnemyView, Noise, Respawn};
+use crate::bots::{BotView, EnemyView, Noise, Respawn, yell};
 use crate::engine::bots::{BotGame, read_reliable};
 use crate::nav::{Follower, NavGraph};
 use crate::server::bot_admin;
@@ -364,6 +364,7 @@ impl BotWorld for Cod4Server {
     /// 3: with two a flag, the takers lost their fights on the census
     /// maps' `dom` (kill share under 47%).
     const DOM_TAKERS: u8 = 3;
+    const YELLS: &'static yell::Rows = &yell::COD4;
 
     fn driver(&self) -> &BotDriver {
         &self.cod4_bots().driver
@@ -464,33 +465,35 @@ impl BotWorld for Cod4Server {
     /// 1.7's `kill` wants `sv_cheats` (`Cod4Level::kill_command`). Without
     /// it a player held in a crease still has the team menu: spectator,
     /// whose stock `menuSpectator` suicides a living player, then its team
-    /// again, whose class menu the bot answers. A dry bot's `kill` goes out as it is and is refused.
-    fn respawn(&mut self, slot: usize, sid: i32, team: i32, why: Respawn) -> Vec<String> {
+    /// again, whose class menu the bot answers ([`Self::take_orders`]). A
+    /// dry bot's `kill` goes out as it is and is refused.
+    fn respawn(&mut self, slot: usize, team: i32, why: Respawn) -> Vec<String> {
         let cheats = crate::game::builtins::cvar::atoi(self.cvar("sv_cheats")) != 0;
         let menu = <super::Cod4Game as BotGame>::team_menu(self);
-        match (menu, self.game.bots.as_mut()) {
-            (Some(i), Some(b)) if !cheats && why == Respawn::Stuck => {
+        let ps = self.game.level.as_ref().and_then(|l| l.pm_state(slot));
+        match (menu, ps, self.game.bots.as_mut()) {
+            (Some(_), Some(ps), Some(b)) if !cheats && why == Respawn::Stuck => {
                 let side = match team {
                     crate::game::script::TEAM_ALLIES => crate::botmgmt::Side::Allies,
                     crate::game::script::TEAM_AXIS => crate::botmgmt::Side::Axis,
                     _ => crate::botmgmt::Side::None,
                 };
-                b.rejoin(slot, side.response());
-                vec![format!("mr {sid} {i} spectator")]
+                b.rejoin(slot, ps.origin, side.response());
+                Vec::new()
             }
             _ => vec!["kill".into()],
         }
     }
 
-    /// The team answers of the bots [`Self::respawn`] sent to the
-    /// spectators, once the level has them there.
+    /// The team menu answers of the bots [`Self::respawn`] sends round by
+    /// the spectators.
     fn take_orders(&mut self) -> Vec<(usize, String)> {
         let menu = <super::Cod4Game as BotGame>::team_menu(self);
-        let sid = self.game.server_id;
+        let (sid, wait) = (self.game.server_id, self.menu_wait_ms());
         let (Some(b), Some(level)) = (self.game.bots.as_mut(), self.game.level.as_mut()) else {
             return Vec::new();
         };
-        let due = b.take_rejoins(level);
+        let due = b.take_rejoins(level, wait);
         let Some(i) = menu else {
             return Vec::new();
         };
@@ -644,6 +647,17 @@ impl BotWorld for Cod4Server {
             return;
         };
         self.client_command(slot, seq, text.as_bytes(), false);
+    }
+
+    /// Off the table `openMenu` precached into, as it looks menus up.
+    fn menu_index(&self, name: &str) -> Option<usize> {
+        let host = &self.game.level.as_ref()?.rt.host;
+        crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    /// 1.7's `wait 2` is 40 frames (cod4-gsc.md 4.1, cod4-server-frame.md 8).
+    fn menu_wait_ms(&self) -> i32 {
+        40 * self.frame_ms()
     }
 
     fn bot_packet(&mut self) {}
@@ -817,87 +831,407 @@ mod tests {
         assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
     }
 
-    /// A player on mp_shipment's `war` allies, with two allied bots, picks
-    /// "Follow me" (`quickcommands` row 1): `_quickmessages.gsc` plays
-    /// `US_mp_cmd_followme` on him, the bots' pass reads the call, and a
-    /// bot escorts him. Needs `COD4_DIR`.
-    #[test]
-    fn a_cod4_follow_me_draws_an_escort() {
-        use super::super::test_harness::Probe;
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        let mut sv = Cod4Server::new(
-            super::super::Cod4Config {
-                map: "mp_shipment".into(),
-                gametype: "war".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-            },
-            5,
-        );
-        sv.set_cvar("sv_pure", "0");
-        sv.load(Some(&install)).unwrap();
-        let bots: Vec<usize> = (0..2)
-            .filter_map(|_| sv.add_bot(crate::botmgmt::Side::Allies, false, None))
-            .collect();
-        assert_eq!(bots, [0, 1]);
-        // As `add_bots` keeps them: the admin's floor holds both.
-        sv.game.bots.as_mut().unwrap().admin.manual = 2;
-        let me = 2;
-        let mut p = Probe::new(
-            "leader",
-            me as u32,
-            28993,
-            0,
-            &[
-                (1_000, "mr {sid} 8 allies"),
-                (2_500, "mr {sid} 15 assault_mp,0"),
-            ],
-        );
-        p.replay_from = 0;
-        p.natural_moves = true;
-        let mut now = Instant::now();
-        p.join(&mut sv, now);
-        let mut step = |sv: &mut Cod4Server, p: &mut Probe| {
-            let pkt = p.packet(sv.core.sv_time_ms);
-            sv.handle_packet(p.addr, &pkt, now);
-            now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(sv, now);
-            sv.tick_frames(now, 1);
-            let svs = sv.core.sv_time_ms;
-            for (to, pkt) in sv.take_outgoing() {
-                if to == p.addr {
-                    p.receive(svs, &pkt);
+    /// A client playing mp_shipment's `war` allies beside two allied bots
+    /// held where they stand, and what it hears of its side.
+    struct Yard {
+        sv: Cod4Server,
+        p: super::super::test_harness::Probe,
+        now: Instant,
+        bots: [usize; 2],
+        me: usize,
+        /// The event entities in the newest snapshot.
+        temps: std::collections::BTreeSet<u32>,
+        /// Each `playSound` read since: the slot of the player nearest
+        /// where it plays and the alias.
+        heard: Vec<(usize, String)>,
+    }
+
+    impl Yard {
+        /// All three playing; `None` without `COD4_DIR`.
+        fn new() -> Option<Yard> {
+            let install = vcod_cod4::testing::cod4_install()?;
+            let mut sv = Cod4Server::new(
+                super::super::Cod4Config {
+                    map: "mp_shipment".into(),
+                    gametype: "war".into(),
+                    hostname: "bots".into(),
+                    max_clients: 8,
+                },
+                5,
+            );
+            sv.set_cvar("sv_pure", "0");
+            sv.load(Some(&install)).unwrap();
+            let bots = [(); 2].map(|()| {
+                sv.add_bot(crate::botmgmt::Side::Allies, false, None)
+                    .unwrap()
+            });
+            assert_eq!(bots, [0, 1]);
+            // As `addbot allies 2` keeps them: the admin's floor holds both
+            // and its balance leaves them.
+            let admin = &mut sv.game.bots.as_mut().unwrap().admin;
+            admin.manual = 2;
+            admin.pinned.extend(bots);
+            let me = 2;
+            let mut p = super::super::test_harness::Probe::new(
+                "leader",
+                me as u32,
+                28993,
+                0,
+                &[
+                    (1_000, "mr {sid} 8 allies"),
+                    (2_500, "mr {sid} 15 assault_mp,0"),
+                ],
+            );
+            p.replay_from = 0;
+            p.natural_moves = true;
+            let now = Instant::now();
+            p.join(&mut sv, now);
+            let mut y = Yard {
+                sv,
+                p,
+                now,
+                bots,
+                me,
+                temps: Default::default(),
+                heard: Vec::new(),
+            };
+            while ![0, 1, me].iter().all(|&s| y.playing(s)) && y.sv.core.sv_time_ms < 60_000 {
+                y.step();
+            }
+            assert!([0, 1, me].iter().all(|&s| y.playing(s)), "all three play");
+            let own = &mut y.sv.game.bots.as_mut().unwrap().own;
+            own.held.extend(bots.map(|b| (b, None)));
+            for _ in 0..20 {
+                y.step();
+            }
+            y.heard.clear();
+            Some(y)
+        }
+
+        fn step(&mut self) {
+            let pkt = self.p.packet(self.sv.core.sv_time_ms);
+            self.sv.handle_packet(self.p.addr, &pkt, self.now);
+            self.now += Duration::from_millis(self.sv.frame_ms() as u64);
+            super::super::Cod4Game::drain_console(&mut self.sv, self.now);
+            self.sv.tick_frames(self.now, 1);
+            let svs = self.sv.core.sv_time_ms;
+            for (to, pkt) in self.sv.take_outgoing() {
+                if to == self.p.addr {
+                    self.p.receive(svs, &pkt);
+                    self.listen();
                 }
             }
-        };
-        let playing = |sv: &Cod4Server, s: usize| {
-            let ps = sv.game.level.as_ref().and_then(|l| l.pm_state(s));
-            ps.is_some_and(|ps| ps.pm_type == 0 && ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN == 0)
-        };
-        let all = [bots[0], bots[1], me];
-        while !all.iter().all(|&s| playing(&sv, s)) && sv.core.sv_time_ms < 60_000 {
-            step(&mut sv, &mut p);
         }
-        assert!(all.iter().all(|&s| playing(&sv, s)), "all three play");
-        let host = &sv.game.level.as_ref().unwrap().rt.host;
-        let menu = crate::configstrings::script_menu_index(
-            &host.configstrings,
-            host.allocators.layout(),
-            "quickcommands",
-        )
-        .expect("the quickcommands menu");
-        assert!(p.command(&format!("mr {{sid}} {menu} 1")));
-        let escort = |sv: &Cod4Server| {
-            let d = &sv.game.bots.as_ref().unwrap().driver;
-            bots.iter().find(|&&b| d.escorting(b) == Some(me)).copied()
+
+        /// The `EV_SOUND_ALIAS` entities new in the newest snapshot, each
+        /// alias by its configstring.
+        fn listen(&mut self) {
+            use vcod_cod4::net::delta::EntityState;
+            const ET_EVENTS: u32 = 17;
+            let cs = &vcod_cod4::net::wire::PROTOCOL_17.cs;
+            let sounds = cs.bounds(CsRange::SoundAlias).0 as u32;
+            let level = self.sv.game.level.as_ref().unwrap();
+            let Some(s) = self.p.snapshots().last() else {
+                return;
+            };
+            let events = || s.entities.iter().filter(|e| e.etype() >= ET_EVENTS);
+            for e in events().filter(|e| !self.temps.contains(&e.number())) {
+                let name = vcod_cod4::net::events::event_name(e.etype() - ET_EVENTS);
+                if name != Some("EV_SOUND_ALIAS") {
+                    continue;
+                }
+                let at = glam::Vec3::from(e.origin());
+                let off = |s: &usize| {
+                    let ps = level.pm_state(*s);
+                    ps.map_or(f32::MAX, |ps| ps.origin.distance(at))
+                };
+                let slot = [0, 1, self.me]
+                    .into_iter()
+                    .min_by(|a, b| off(a).total_cmp(&off(b)));
+                let parm = EntityState::table(e.etype())
+                    .iter()
+                    .find(|f| f.name == "eventParm")
+                    .map_or(0, |f| e.0[f.word()]);
+                let alias = self.p.configstring((sounds + parm) as u16);
+                self.heard.push((slot.unwrap(), alias));
+            }
+            self.temps = events().map(EntityState::number).collect();
+        }
+
+        /// `bot` says "Yes sir", through the driver's gate.
+        fn yell(&mut self, bot: usize) {
+            let (now, sid) = (self.sv.now(), self.sv.server_id());
+            let menu = self.sv.menu_index("quickresponses").unwrap();
+            let gate = &mut self.sv.driver_mut().yells;
+            let row = gate.pass(bot, TEAM_ALLIES, yell::Yell::Yes, &yell::COD4, now);
+            let row = row.unwrap();
+            self.sv.bot_command(bot, format!("mr {sid} {menu} {row}"));
+        }
+
+        /// `bot`'s brain asks for the way out of a crease.
+        fn leave(&mut self, bot: usize) {
+            for r in self.sv.respawn(bot, TEAM_ALLIES, Respawn::Stuck) {
+                self.sv.bot_command(bot, r);
+            }
+        }
+
+        /// Moves `slot`'s body: `f` over its playerstate.
+        fn push(&mut self, slot: usize, f: impl FnOnce(&mut vcod_cod4::pmove::PlayerState)) {
+            let level = self.sv.game.level.as_mut().unwrap();
+            let mut ps = level.pm_state(slot).unwrap();
+            f(&mut ps);
+            ps.write_wire(&mut level.players[slot].as_mut().unwrap().ps);
+        }
+
+        /// Where `slot`'s body is and whether it stands on the ground.
+        fn at(&self, slot: usize) -> (glam::Vec3, bool) {
+            let ps = self.sv.game.level.as_ref().unwrap().pm_state(slot);
+            ps.map(|ps| (ps.origin, ps.on_ground())).unwrap()
+        }
+
+        /// The teams `bot` is on over the next 10 s, each once in a row.
+        fn teams(&mut self, bot: usize) -> Vec<i32> {
+            let mut teams = vec![self.sv.teams()[bot]];
+            let until = self.sv.now() + 10_000;
+            while self.sv.now() < until {
+                self.step();
+                teams.push(self.sv.teams()[bot]);
+            }
+            teams.dedup();
+            teams
+        }
+
+        fn playing(&self, slot: usize) -> bool {
+            let ps = self.sv.game.level.as_ref().and_then(|l| l.pm_state(slot));
+            ps.is_some_and(|ps| ps.pm_type == 0 && ps.pm_flags & vcod_cod4::pmove::pmf::FROZEN == 0)
+        }
+
+        /// Whether the client read the team chat line `text` (a localized
+        /// string's name) from `slot`.
+        fn told(&self, slot: usize, text: &str) -> bool {
+            let name = &self.sv.game.bots.as_ref().unwrap().bots()[&slot].name;
+            (self.p.server_commands().iter())
+                .any(|c| c.starts_with("i ") && c.contains(name.as_str()) && c.contains(text))
+        }
+    }
+
+    /// The client picks "Follow me" (`quickcommands` row 1):
+    /// `_quickmessages.gsc` plays `UK_mp_cmd_followme` on him, the bots'
+    /// pass reads the call and a bot escorts him. The escort answers "Yes
+    /// sir": the client hears `UK_mp_rsp_yessir` from its body and reads
+    /// its team chat line. Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_follow_me_draws_an_escort_and_a_yes_sir() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let menu = y.sv.menu_names().iter().position(|m| m == "quickcommands");
+        let menu = menu.expect("the quickcommands menu");
+        assert!(y.p.command(&format!("mr {{sid}} {menu} 1")));
+        let escort = |y: &Yard| {
+            let d = &y.sv.game.bots.as_ref().unwrap().driver;
+            y.bots
+                .iter()
+                .find(|&&b| d.escorting(b) == Some(y.me))
+                .copied()
         };
         let dealt = (0..40).find_map(|_| {
-            step(&mut sv, &mut p);
-            escort(&sv)
+            y.step();
+            escort(&y)
         });
-        assert!(dealt.is_some(), "no bot escorts the player");
+        let dealt = dealt.expect("no bot escorts the player");
+        for _ in 0..20 {
+            y.step();
+        }
+        let said = [(y.me, "UK_mp_cmd_followme"), (dealt, "UK_mp_rsp_yessir")];
+        assert_eq!(y.heard, said.map(|(s, a)| (s, a.to_string())));
+        assert!(y.told(dealt, "QUICKMESSAGE_YES_SIR"), "no chat line");
+    }
+
+    /// Each quick message a CoD4 bot yells with, as the client hears and
+    /// reads it: every row of [`yell::COD4`] says the line its yell means,
+    /// and none is dropped. Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_bots_yells_say_what_they_mean() {
+        use yell::Yell::*;
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let lines = [
+            (Advance, 1, "UK_mp_cmd_followme", "FOLLOW_ME"),
+            (Advance, 2, "UK_mp_cmd_movein", "MOVE_IN"),
+            (Spotted, 1, "UK_mp_stm_enemyspotted", "ENEMY_SPOTTED"),
+            (Yes, 1, "UK_mp_rsp_yessir", "YES_SIR"),
+        ];
+        for k in [Advance, Spotted, Grenade, Down, Yes] {
+            let known: Vec<u8> = (lines.iter()).filter(|l| l.0 == k).map(|l| l.1).collect();
+            assert_eq!(yell::COD4.of(k), known, "{k:?}");
+        }
+        let bot = y.bots[0];
+        for (k, row, alias, text) in lines {
+            let menu = y.sv.menu_index(k.menu()).expect("a quick message menu");
+            let sid = y.sv.server_id();
+            y.heard.clear();
+            y.sv.bot_command(bot, format!("mr {sid} {menu} {row}"));
+            for _ in 0..45 {
+                y.step();
+            }
+            assert_eq!(y.heard, [(bot, alias.to_string())], "{k:?} {row}");
+            assert!(y.told(bot, &format!("QUICKMESSAGE_{text}")), "{k:?} {row}");
+        }
+    }
+
+    /// A bot that has just yelled still leaves a crease through the team
+    /// menu: `_quickmessages.gsc`'s `wait 2` holds the script's menu loop,
+    /// and an answer sent into it is lost. The wait is 40 frames, so 4 s at
+    /// `sv_fps` 10. Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_bot_that_yelled_still_answers_the_team_menu() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let bot = y.bots[0];
+        let away = crate::game::script::TEAM_SPECTATOR;
+        y.yell(bot);
+        y.leave(bot);
+        assert_eq!(y.teams(bot), [TEAM_ALLIES, away, TEAM_ALLIES]);
+        assert!(y.playing(bot), "the bot never came back");
+        y.sv.set_cvar("sv_fps", "10");
+        y.step();
+        y.yell(bot);
+        for _ in 0..25 {
+            y.step();
+        }
+        y.leave(bot);
+        assert_eq!(y.teams(bot), [TEAM_ALLIES, away, TEAM_ALLIES], "sv_fps 10");
+        assert!(y.playing(bot), "the bot never came back at sv_fps 10");
+    }
+
+    /// The way out of a crease that waits behind a yell is dropped once the
+    /// bot came free of the spot or died: it keeps its life, or takes the
+    /// plain respawn. Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_bot_that_yelled_and_came_free_stays_on_its_team() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let [freed, died] = y.bots;
+        y.yell(freed);
+        y.leave(freed);
+        y.step();
+        y.push(freed, |ps| ps.origin.x += 16.0);
+        assert_eq!(y.teams(freed), [TEAM_ALLIES], "it came free");
+        y.yell(died);
+        y.leave(died);
+        // Dead for 2 s from half a second before the menu loop's wait ends,
+        // in which the body slides less than `WEDGE_SLACK`.
+        for _ in 0..30 {
+            y.step();
+        }
+        y.sv.set_cvar("sv_cheats", "1");
+        y.sv.bot_command(died, "kill".into());
+        y.step();
+        assert!(!y.playing(died));
+        assert_eq!(y.teams(died), [TEAM_ALLIES], "it died");
+        assert!(y.playing(died), "no respawn");
+    }
+
+    /// A bot stranded in a pit walks and jumps about in it. Its way out
+    /// waits behind a yell through both. It does not go out while the bot is
+    /// up where the graph reads no pit, and goes out as it comes down.
+    /// Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_bot_that_yelled_and_jumped_in_a_pit_still_leaves() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let bot = y.bots[0];
+        // Flat ground clear of the spawns, one of which would own the pit.
+        y.push(bot, |ps| ps.origin.y += 192.0);
+        for _ in 0..20 {
+            y.step();
+        }
+        // Two nodes under the bot that reach none of the five of the fight.
+        let at = y.at(bot).0;
+        let far = |k: u32| at + glam::Vec3::new(2000.0 + 16.0 * k as f32, 0.0, 0.0);
+        let nodes = [at, at + glam::Vec3::X * 16.0]
+            .into_iter()
+            .chain((0..5).map(far));
+        let edges = vec![
+            vec![1],
+            vec![0],
+            vec![3],
+            vec![4],
+            vec![5],
+            vec![6],
+            vec![2],
+        ];
+        let g = NavGraph::from_parts(nodes.collect(), edges);
+        y.sv.driver_mut().nav = Some(std::sync::Arc::new(g));
+        let stranded = |y: &Yard| {
+            let b = y.sv.game.bots.as_ref().unwrap();
+            b.stranded(y.at(bot).0.into())
+        };
+        assert!(stranded(&y), "no pit at {at}");
+        y.yell(bot);
+        y.leave(bot);
+        y.step();
+        y.push(bot, |ps| ps.origin.x += 8.0);
+        for _ in 0..35 {
+            y.step();
+            assert!(stranded(&y) && y.at(bot).1, "off the pit's floor");
+        }
+        // Up through the end of the menu loop's wait, 40 ticks on.
+        y.push(bot, |ps| ps.velocity.z = 300.0);
+        let away = crate::game::script::TEAM_SPECTATOR;
+        let mut aloft = 0;
+        let left = (36..80).any(|tick| {
+            let in_pit = stranded(&y);
+            y.step();
+            aloft += u32::from(tick > 41 && !in_pit);
+            let gone = y.sv.teams()[bot] == away;
+            assert!(in_pit || !gone, "left out of the pit's reach, {tick}");
+            gone
+        });
+        assert!(aloft > 0, "never up past the end of the wait");
+        // Its brain asks again only after 10 s in the pit.
+        assert!(left, "the way out was dropped");
+        assert_eq!(y.teams(bot), [away, TEAM_ALLIES]);
+    }
+
+    /// The balancer moves a bot that yelled and died once the script's menu
+    /// loop reads its team answer again, so the bot is on the side its
+    /// brain answers for. Needs `COD4_DIR`.
+    #[test]
+    fn a_cod4_bot_that_yelled_and_died_moves_when_its_menus_answer() {
+        let Some(mut y) = Yard::new() else {
+            return;
+        };
+        let bot = y.bots[0];
+        y.sv.set_cvar("sv_cheats", "1");
+        y.sv.game.bots.as_mut().unwrap().admin.pinned.clear();
+        y.yell(bot);
+        let mut moved = None;
+        for tick in 0..100 {
+            // Dead for 2 s, half of them inside the loop's own 2.
+            if tick == 20 {
+                y.sv.bot_command(bot, "kill".into());
+            }
+            y.step();
+            let asked = y.sv.game.bots.as_ref().unwrap().bots()[&bot]
+                .team()
+                .to_string();
+            let on = y.sv.teams()[bot];
+            assert_eq!(asked == "axis", on == TEAM_AXIS, "tick {tick}: {asked}");
+            if on == TEAM_AXIS {
+                moved.get_or_insert(tick);
+            }
+        }
+        let moved = moved.expect("three against none and no bot moved");
+        assert!(
+            (40..60).contains(&moved),
+            "moved {moved} ticks after its yell"
+        );
     }
 
     /// The roster's bot flag, which keeps a bot out of `numVotingClients`,

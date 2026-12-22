@@ -105,6 +105,18 @@ const UO_BLAST_LIFT: f32 = 10.0;
 /// the surface, above the missile (.rodata 0xa17d0).
 const UO_WATER_TRACE_UP: f32 = 500.0;
 const UO_IMPACT_LIFT: f32 = 4.0;
+
+/// Where the blast of a UO shell that struck a face at `at` is centred
+/// (`G_MissileImpact`, 0x5db67): [`UO_IMPACT_LIFT`] off it along `normal`,
+/// or short of what stands in the way.
+pub(crate) fn uo_blast_point(world: Option<&CollisionWorld>, at: Vec3, normal: Vec3) -> Vec3 {
+    let off = at + normal * UO_IMPACT_LIFT;
+    world.map_or(off, |w| {
+        w.point_trace(at, off, vcod_common::collision::MASK_MISSILE, false)
+            .endpos
+    })
+}
+
 /// `G_ExplodeSmokeGrenade` (0x5eb72): the popped grenade is freed this long
 /// after its event.
 pub const SMOKE_LIFE_MS: i32 = 15_000;
@@ -1165,21 +1177,16 @@ impl Missile {
             delta: Vec3::ZERO,
         };
         self.surf_type = c.material;
-        let mut at = if self.uo {
-            c.at + c.normal * UO_IMPACT_LIFT
-        } else {
-            c.at
-        };
         if let Some(world) = world
             && self.uo
+            && world.point_contents(c.at) & CONTENTS_WATER != 0
         {
-            if world.point_contents(c.at) & CONTENTS_WATER != 0 {
-                self.surf_type = WATER_SURF_TYPE;
-            }
-            at = world
-                .point_trace(c.at, at, vcod_common::collision::MASK_MISSILE, false)
-                .endpos;
+            self.surf_type = WATER_SURF_TYPE;
         }
+        let at = match self.uo {
+            true => uo_blast_point(world, c.at, c.normal),
+            false => c.at,
+        };
         // 186 off a player, or off anything the trace names a bone of
         // (`trace+42`, 0x5dfa6): a vehicle's hull.
         let event = if c.player.is_some() || c.model {
@@ -1820,6 +1827,20 @@ impl Missiles {
             .iter()
             .filter(|m| m.shell.is_none() && m.exploded_ms.is_none())
             .map(|m| (m.origin, m.weapon, m.owner, m.dropped))
+    }
+
+    /// Test-facing: each shell a vehicle's main gun fired that is still in
+    /// the pool, flying or [`EVENT_VALID_MS`] past its burst: its entity,
+    /// its driver, the vehicle, the weapon and where it burst.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn vehicle_shells(
+        &self,
+    ) -> impl Iterator<Item = (EntId, usize, EntId, u8, Option<Vec3>)> + '_ {
+        self.live.iter().filter_map(|m| {
+            let vehicle = m.shell?.vehicle?;
+            let burst = m.exploded_ms.map(|_| m.origin);
+            Some((m.id, m.owner?, vehicle, m.weapon, burst))
+        })
     }
 
     /// Marks a grenade [`Missile::dropped`].

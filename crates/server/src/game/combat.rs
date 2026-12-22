@@ -2130,6 +2130,7 @@ impl PlacedModel {
 }
 
 /// A client as a blast candidate. The other kind is [`EntityVictim`].
+#[derive(Clone, Copy, Debug)]
 pub struct BlastVictim {
     pub slot: usize,
     /// `r.currentOrigin`, at the feet: what the distance is measured to.
@@ -2143,6 +2144,18 @@ pub struct BlastVictim {
     pub maxs: Vec3,
     /// The eye, lean included, that `CanDamage` builds its probes around.
     pub eye: Vec3,
+}
+
+impl BlastVictim {
+    /// The same body set down at `at`.
+    pub fn stood_at(self, at: Vec3) -> Self {
+        BlastVictim {
+            origin: at,
+            link_origin: at,
+            eye: at + (self.eye - self.origin),
+            ..self
+        }
+    }
 }
 
 /// `CanDamage`'s client arm (combat doc, 14.3): five traces at the body

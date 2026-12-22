@@ -1682,6 +1682,15 @@ otherwise.
   (`Server::friend_in_shell_splash`): a shell grazing a slope a degree
   lower than the traced line burst 185 units out on mp_berlin, by a
   teammate the line passed over.
+- A tank driver sees from the chase camera, and the shell leaves the
+  muzzle, lower and ahead of it: a clear view of an enemy is no clear line
+  for the shell. A driver fires at a hull when the shell's path meets it
+  (`ArmorView::shell_on`) and at an enemy on foot when the path strikes
+  him or the blast could hurt him (`SeatView::shell_on`). On the gun's yaw
+  alone, a fifth of the shells at enemies on foot burst on the world short
+  of the splash. The distance alone is no test either: a shell into the
+  low wall he looks over bursts within the splash and takes nothing off
+  him, so the burst needs a line to him (`combat::can_damage`).
 
 ## CoD2 1.3
 
@@ -2036,6 +2045,11 @@ otherwise.
   through the team menu (`BotWorld::respawn`): `spectator`, then its team
   once the level has it spectating. The stock menu thread waits on one
   `menuresponse` at a time, and a second `mr` in the same frame is lost.
+  A quick message holds that thread through its `wait 2` (40 frames,
+  `BotWorld::menu_wait_ms`), so after a yell of the bot's own the team
+  answers wait (`yell::Gate::holds_menus`), these and the balancer's
+  move, CoD2's too. A bot that comes free or dies meanwhile no longer
+  leaves (`Cod4Bots::take_rejoins`).
   A dry bot's `kill` still goes out and is refused. mp_strike's crease at
   (-1763.1, -905.7, 22.0) holds a body on retail too. Each such respawn
   adds a suicide.

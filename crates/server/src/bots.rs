@@ -26,7 +26,7 @@ use vcod_common::net::msg::{self, NULL_USERCMD, UserCmd};
 pub use vehicle::{ArmorView, Crowd, GunSight, LEAVE_CONTACT_MS, SeatView, VehicleSpot};
 pub(crate) use vehicle::{
     GUN_RANGE as VEHICLE_GUN_RANGE, ROCKET_CLEAR_MARGIN, ROCKET_MIN as VEHICLE_ROCKET_MIN,
-    ROCKET_RANGE as VEHICLE_ROCKET_RANGE, SEEK_RANGE as VEHICLE_SEEK_RANGE,
+    ROCKET_RANGE as VEHICLE_ROCKET_RANGE, SEEK_RANGE as VEHICLE_SEEK_RANGE, lead as shot_lead,
 };
 
 mod vehicle;
@@ -2944,6 +2944,7 @@ mod tests {
                 speed: 10000.0,
                 eye: [-100.0, 0.0, 160.0],
             }),
+            shell_on: true,
             traverse,
             capturing: false,
             short: false,
@@ -3091,6 +3092,7 @@ mod tests {
             contact_ms: 0,
             level_ms: 0,
             sight: None,
+            shell_on: true,
             traverse: true,
             capturing: false,
             short: false,
@@ -3896,6 +3898,38 @@ mod tests {
             "the gun left the hull"
         );
         v.armor.as_mut().unwrap().shell_on = true;
+        let cmd = bot.think(&v);
+        assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
+        assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
+    }
+
+    /// An enemy on foot in the driver's sight whom a shell fired now would
+    /// neither strike nor hurt with its blast (it meets a wall beside the
+    /// tank: mp_berlin) gets none, and after 10 s the tank drives on. While
+    /// the view still names him the gun stays on him and fires once the
+    /// line reaches him; in a match the driver gives him up about then
+    /// (`count_futile`).
+    #[test]
+    fn a_tank_gun_with_no_line_on_an_enemy_on_foot_holds_its_fire() {
+        let mut bot = steady();
+        let mut v = driving(Crowd::default());
+        // Facing him: a seat's view turns at `turn_deg` a tick.
+        v.view = [0.0; 3];
+        v.enemy = engaged(1).1.enemy;
+        v.enemy.as_mut().unwrap().origin = [1500.0, 0.0, 124.0];
+        v.enemy.as_mut().unwrap().velocity = [0.0; 3];
+        v.seat.as_mut().unwrap().shell_on = false;
+        for tick in 0..vehicle::SHELL_WAIT_TICKS {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "a wasted shell at {tick}");
+            assert_eq!(cmd.forward, 0, "drove off the fight at {tick}");
+        }
+        let cmd = bot.think(&v);
+        assert_eq!(cmd.buttons & BUTTON_ATTACK, 0);
+        assert_ne!(cmd.forward, 0, "still held for a shot that never comes");
+        let (pitch, yaw) = aim_angles(&v, [1500.0, 0.0, 124.0]);
+        assert_eq!(cmd.angles, cmd_angles(&v, [pitch, yaw]), "the gun left him");
+        v.seat.as_mut().unwrap().shell_on = true;
         let cmd = bot.think(&v);
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
         assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");

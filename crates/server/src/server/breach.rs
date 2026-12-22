@@ -123,21 +123,20 @@ pub(super) fn shell_lands(
     base: glam::Vec3,
 ) -> bool {
     let reach = muzzle.distance(base) + crate::bots::BREACH_NEAR;
-    let Some((burst, model)) = shell_strike(world, models, hull, muzzle, dir, speed, reach) else {
+    let Some(s) = shell_strike(world, models, hull, muzzle, dir, speed, reach) else {
         return false;
     };
-    burst.distance(muzzle) >= crate::bots::BREACH_CLEAR
-        && match model {
+    s.at.distance(muzzle) >= crate::bots::BREACH_CLEAR
+        && match s.model {
             Some(m) => m.origin == base,
-            None => burst.distance(base) < crate::bots::BREACH_NEAR,
+            None => s.at.distance(base) < crate::bots::BREACH_NEAR,
         }
 }
 
 /// Where a shell from `muzzle` along `dir` at `speed`, falling at
 /// `DEFAULT_GRAVITY`, first strikes the world or one of `models` but its
-/// own `hull` within `reach` units of flight, and the model it strikes;
-/// `None` when it strikes nothing. Traced along its arc in
-/// [`SHELL_ARC_STEPS`] chords.
+/// own `hull` within `reach` units of flight; `None` when it strikes
+/// nothing. Traced along its arc in [`SHELL_ARC_STEPS`] chords.
 pub(super) fn shell_strike<'m>(
     world: &vcod_common::collision::CollisionWorld,
     models: &'m [crate::game::combat::PlacedModel],
@@ -146,27 +145,46 @@ pub(super) fn shell_strike<'m>(
     dir: glam::Vec3,
     speed: f32,
     reach: f32,
-) -> Option<(glam::Vec3, Option<&'m crate::game::combat::PlacedModel>)> {
+) -> Option<ShellStrike<'m>> {
     let flight = reach / speed;
     let at = |i: usize| {
         let t = flight * i as f32 / SHELL_ARC_STEPS as f32;
-        muzzle + dir * speed * t
-            - glam::Vec3::Z * (0.5 * vcod_common::net::trajectory::DEFAULT_GRAVITY * t * t)
+        shell_at(muzzle, dir, speed, t)
     };
     for i in 0..SHELL_ARC_STEPS {
         let (a, b) = (at(i), at(i + 1));
         let tr = world.missile_trace(a, b);
-        let mut best = (tr.fraction, None);
+        let mut best = (tr.fraction, tr.normal, None);
         for m in models.iter().filter(|m| m.id != hull) {
-            if let Some((f, ..)) = m.clip(a, b, crate::game::missile::MISSILE_MODEL_MASK, best.0) {
-                best = (f, Some(m));
+            let mask = crate::game::missile::MISSILE_MODEL_MASK;
+            if let Some((f, normal, _)) = m.clip(a, b, mask, best.0) {
+                best = (f, normal, Some(m));
             }
         }
         if best.0 < 1.0 {
-            return Some((a + (b - a) * best.0, best.1));
+            return Some(ShellStrike {
+                at: a + (b - a) * best.0,
+                normal: best.1,
+                model: best.2,
+            });
         }
     }
     None
+}
+
+/// What a shell strikes first ([`shell_strike`]): where, the normal of the
+/// face, and the model it is on, `None` for the world.
+pub(super) struct ShellStrike<'m> {
+    pub(super) at: glam::Vec3,
+    pub(super) normal: glam::Vec3,
+    pub(super) model: Option<&'m crate::game::combat::PlacedModel>,
+}
+
+/// Where a shell from `muzzle` along `dir` at `speed` is `t` seconds into
+/// its flight with nothing in its way.
+pub(super) fn shell_at(muzzle: glam::Vec3, dir: glam::Vec3, speed: f32, t: f32) -> glam::Vec3 {
+    muzzle + dir * speed * t
+        - glam::Vec3::Z * (0.5 * vcod_common::net::trajectory::DEFAULT_GRAVITY * t * t)
 }
 
 /// Chords a shell's arc is traced in: over 2000 units it falls 16, so

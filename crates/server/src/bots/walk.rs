@@ -1971,7 +1971,7 @@ const HELD_SPLIT_TICKS: u32 = 4;
 const HELD_SPEED: f32 = 1.0;
 /// Ten seconds nearest a node with no way on.
 pub(super) const STRAND_TICKS: u32 = 200;
-const WEDGE_SLACK: f32 = 1.0;
+pub(super) const WEDGE_SLACK: f32 = 1.0;
 /// Unstick spells that start within [`CORNER`] units of the one before;
 /// from this many on, the bot is cornered and a drop is a way out.
 const CORNERED: u32 = 3;
@@ -4202,6 +4202,7 @@ mod tests {
                         contact_ms: 0,
                         level_ms: 0,
                         sight: None,
+                        shell_on: true,
                         traverse: true,
                         capturing: false,
                         short: false,
@@ -4970,6 +4971,7 @@ mod tests {
                 contact_ms: 0,
                 level_ms: 0,
                 sight: None,
+                shell_on: true,
                 traverse: true,
                 capturing: false,
                 short: false,
@@ -5002,6 +5004,7 @@ mod tests {
             contact_ms: 0,
             level_ms: 0,
             sight: None,
+            shell_on: true,
             traverse: true,
             capturing: false,
             short: false,
@@ -5470,6 +5473,7 @@ mod tests {
                     contact_ms: 0,
                     level_ms: 0,
                     sight: None,
+                    shell_on: true,
                     traverse: true,
                     capturing: false,
                     short: false,

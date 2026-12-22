@@ -290,7 +290,8 @@ ignored_tests_named` fails on one that is not.
 | the cost of a bot's line-of-sight trace (`CollisionWorld::shot_trace`) | `cargo test -p vcod-server --release --test server trace_cost -- --ignored --nocapture` with `COD_DIR` (1.1, else UO), `COD2_DIR` and `COD4_DIR` set; a family without its install prints a skip | a timing, not a gate: it times 2000 traces at about 500, 1500 and 3000 units on one stock map per family (mp_carentan or mp_rhinevalley, mp_toujane, mp_crash), ~1 min with the graph builds |
 | bots | `cargo test -p vcod-server --test server -- --ignored bots::` | ~35 s at 1.1; ~6.5 min at UO |
 | S&D defenders retaking a planted bomb (`Bot::retake`, `bot_match`'s `RETAKE`) | `cargo test -p vcod-server --test server -- --ignored bots::a_retake_goes_in_by_two_ways_on_carentan` with `COD_DIR` at 1.1; it returns at once without it | ~3 s |
-| bots answering a player's "Follow me" (`vc_bot_follow`) | `cargo test -p vcod-server --test server -- --ignored bots::a_follow_me_draws_escorts_on_carentan bots::escorts_` with `COD_DIR` at 1.1: the call, escorts that hold while the player looks about, and escorts that fall in again after a fight; they return at once without it. CoD4's call: `cargo test -p vcod-server --lib a_cod4_follow_me_draws_an_escort` with `COD4_DIR`, not ignored | ~3 s; ~2 s for CoD4 |
+| bots answering a player's "Follow me" (`vc_bot_follow`) | `cargo test -p vcod-server --test server -- --ignored bots::a_follow_me_draws_escorts_on_carentan bots::escorts_` with `COD_DIR` at 1.1: the call, escorts that hold while the player looks about, and escorts that fall in again after a fight; they return at once without it. CoD4's call and the escort's "Yes sir" as a client hears and reads it: `cargo test -p vcod-server --lib a_cod4_follow_me_draws_an_escort` with `COD4_DIR`, not ignored | ~3 s; ~2 s for CoD4 |
+| the bots' yells (`bots::yell`) | `cargo test -p vcod-server --lib -- yell` and `cargo test -p vcod-server --test server -- bot_yells`, not ignored: each game's rows and the quiet, and a fighting bot's yell at the install `COD_DIR` holds (1.1, 1.5 or UO) and with `COD2_DIR`; the team menu's answers held past a yell with `COD2_DIR` and `COD4_DIR`; with `COD4_DIR` each CoD4 row's alias and text as a client gets them | ~10 s |
 | a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
 | where bots' enemies come from (`BotView::enemy_from`: spawn sides by gametype) | `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::` with `COD_DIR` (1.1 for the carentan `sd` and `tdm` tests, UO for foy `bas`), `COD2_DIR` (toujane `sd`) and `COD4_DIR` (crash `sd`); each returns at once without its install | ~10 s per test, most of it the nav graph build |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
@@ -785,6 +786,17 @@ only yardstick.
   every match, and `bot_vehicles` an `edge_flips` column: the ticks a tank
   driver in contact switched between a turn in place and a drive. No
   script reads them yet.
+- `bot_match` (CoD1 and UO) prints a `<map> seed N: shells foot F short S
+  near R wide W hit H own O other X kills K wrecks T` line every match: the
+  main gun shells tank drivers fired at an enemy on foot (an enemy tank's
+  gunner and a jeep's riders count as on foot, a tank's driver does not);
+  those that burst short of him by more than the splash's radius, within
+  the radius of him, and the rest (past or wide of him, off the map); those
+  of `near` that struck him or could hurt him with no cover between; those
+  of `foot` that burst within the radius of the firing hull's middle; the
+  shells at a hull or a base; the enemies the main guns killed; and the
+  tanks gone from the level. He is measured where he stands as the shell
+  bursts, or where he last stood alive when it killed him.
 - A bot behaviour change reports its before and after on the same seeds,
   map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall
