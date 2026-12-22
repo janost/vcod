@@ -1573,6 +1573,25 @@ otherwise.
   edge ran out, short of the 10 s a stranded bot waits for its `kill`,
   and a rider let out in front of a parked tank's nose on mp_kharkov
   pressed the hull 51 s.
+- A stranded bot gets into a vehicle in its press's reach whatever its
+  rest after a ride and its objective (`Bot::way_out`). An exit lands
+  where the engine finds room beside the hull, which can be a pocket the
+  parked hull itself closes, and the rest kept the bot out of it: on
+  mp_berlin a rider let out between a tank and the rubble at
+  (-1143, 2872, 449) stood there to its `kill`, and one let out between
+  two tanks in `sd`, whose one-life rounds send no `kill`, stood 167 s.
+  A second try waits out the strand's ticks (`WAY_OUT_REST`), or a bot
+  let out into the same pocket again never came to its `kill`. The wait
+  counts stranded ticks only: a tank left rolling is read as a pen once
+  it has parked, and counted from the exit the second ride came first.
+  A ride that got the hull clear leaves two ticks of it: the first tick
+  on foot still reads the old pen, and with none the bot got back in.
+  The ride out roams and ends once the hull is `PROGRESS` off: a jeep's
+  route to an objective its hull cannot reach ended in the pocket on
+  mp_kharkov, and the bot got in and out of it on the spot every 12 s.
+  Not inside a burning hull's reach: the wreck's nodes and the bot's own
+  parked tank read as a pen for two ticks on mp_cassino, and the bot
+  running from the wreck got back into the tank and died with it.
 - The vehicle a bot walks to board stays in its `BotView::vehicles`
   past the 900 a pick reaches (`Server::bot_vehicle_views`), until
   another comes within the reach. Dropped at 900, a walk that set off
