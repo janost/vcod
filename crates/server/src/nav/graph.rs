@@ -998,9 +998,10 @@ impl NavGraph {
         best(true).or_else(|| best(false))
     }
 
-    /// A* from `from` to `to` over the directed edges, Euclidean cost and
-    /// heuristic. The node list runs from `from` to `to` inclusive; `None`
-    /// when `to` is unreachable or the search runs past its budget.
+    /// A* from `from` to `to` over the directed edges, at [`Search`]'s costs
+    /// with a Euclidean heuristic. The node list runs from `from` to `to`
+    /// inclusive; `None` when `to` is unreachable or the search runs past its
+    /// budget.
     pub fn path(&self, from: u32, to: u32) -> Option<Vec<u32>> {
         self.path_avoiding(from, to, &[])
     }
