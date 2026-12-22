@@ -542,13 +542,15 @@ impl Bot {
         let aim = self.turn_toward(view, [pitch, yaw]);
         // A wall, a prop or a hull in the cone by the muzzle takes the
         // rocket's splash back on the shooter: on mp_foy a bot fired at an
-        // enemy vehicle 1300 off and died of its own rocket (seed 7). No round then, and the feet keep the
-        // walk, which may carry the line clear. Where only the walk's own
-        // wide cone meets something (level ground), they rest until it
-        // has settled.
-        if a.rest_clear {
-            cmd.forward = 0;
-            cmd.right = 0;
+        // enemy vehicle 1300 off and died of its own rocket (seed 7). No round
+        // then, nor behind a teammate, and the feet keep the walk, which may
+        // carry the line clear. Where only the walk's own wide cone meets
+        // something (level ground), they rest until it has settled, which it
+        // does not in the air.
+        let settles = a.muzzle_clear || a.rest_clear && view.on_ground;
+        if settles && !a.friend_in_line {
+            (cmd.forward, cmd.right) = (0, 0);
+            self.fight_left = Some((0, 0));
         } else {
             (cmd.forward, cmd.right) = super::rekey(cmd.forward, cmd.right, path_yaw, aim[1]);
         }

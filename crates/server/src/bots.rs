@@ -676,7 +676,8 @@ pub struct Bot {
     crouch_ticks: u32,
     shuffle: bool,
     prone_ticks: u32,
-    /// The keys `engage` left this tick, unless a clearing took them.
+    /// The keys `engage` left this tick, unless a clearing took them, or the
+    /// stand for a rocket (`Bot::think_armor`).
     fight_left: Option<(i8, i8)>,
     /// The keys the footwork left this tick, before `engage` moves on.
     footwork_left: Option<(i8, i8)>,
@@ -3778,6 +3779,60 @@ mod tests {
         assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired into the ground");
         v.armor.as_mut().unwrap().muzzle_clear = true;
         assert_ne!(bot.think(&v).buttons & BUTTON_ATTACK, 0, "no rocket");
+    }
+
+    /// A view of a hull in the launcher's line, the launcher in hand and
+    /// loaded, with the walk going across it.
+    fn launching() -> BotView {
+        let mut v = armored([800.0, 300.0, 100.0]);
+        (v.weapon, v.clip, v.on_ground) = (20, 1, true);
+        v.waypoint = Some([0.0, 400.0, 0.0]);
+        v
+    }
+
+    /// Behind a teammate in the rocket's line a bot walks on, its view on the
+    /// hull: standing, it would wait there as long as he does.
+    #[test]
+    fn a_launcher_behind_a_teammate_walks_on() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = launching();
+        v.armor.as_mut().unwrap().friend_in_line = true;
+        for tick in 0..8 {
+            let cmd = bot.think(&v);
+            assert_ne!((cmd.forward, cmd.right), (0, 0), "stood at {tick}");
+            assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired at {tick}");
+        }
+        v.armor.as_mut().unwrap().friend_in_line = false;
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0));
+        assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "no rocket");
+    }
+
+    /// In the air a bot keeps its walk's keys: a jump or a fall opens the
+    /// cone too, and it settles only on the ground.
+    #[test]
+    fn a_launcher_in_the_air_keeps_the_walks_keys() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = launching();
+        v.armor.as_mut().unwrap().muzzle_clear = false;
+        v.on_ground = false;
+        let cmd = bot.think(&v);
+        assert_ne!((cmd.forward, cmd.right), (0, 0), "let go in mid-jump");
+        v.on_ground = true;
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0));
+    }
+
+    /// The stand for a rocket is no stall, however long the reload keeps it.
+    #[test]
+    fn a_bot_standing_for_its_rocket_is_not_stuck() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = launching();
+        v.busy_ms = 6000;
+        for tick in 0..60 {
+            bot.think(&v);
+            assert!(!bot.unsticking(), "reads as stuck at {tick}");
+        }
     }
 
     #[test]

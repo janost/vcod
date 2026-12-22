@@ -1729,7 +1729,8 @@ otherwise.
   so a bot that walked until the cone was clear walked up to the tank
   without a shot. Whether to stand for a rocket is read off the settled
   cone (`ArmorView::rest_clear`), whether to fire off the cone as it is
-  (`ArmorView::muzzle_clear`).
+  (`ArmorView::muzzle_clear`). Nothing ends the stand but the shot, so the
+  bot takes it only with no teammate in the rocket's line.
 
 ## CoD2 1.3
 

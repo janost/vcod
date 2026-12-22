@@ -419,7 +419,7 @@ Behaviour differs by game, never by map.
   no ground for seconds they get out instead), and a bot on foot stands
   still and fires a rocket launcher at an enemy-crewed vehicle. It holds
   the rocket, and walks on, where something by the muzzle would burst it
-  on the bot itself.
+  on the bot itself or a teammate is in its way.
 - A bot on foot keeps out of a burning hull's reach until its second
   blast.
 
