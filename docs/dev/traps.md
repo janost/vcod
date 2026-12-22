@@ -1585,6 +1585,9 @@ otherwise.
   The ride out roams and ends once the hull is `PROGRESS` off: a jeep's
   route to an objective its hull cannot reach ended in the pocket on
   mp_kharkov, and the bot got in and out of it on the spot every 12 s.
+  Not inside a burning hull's reach: the wreck's nodes and the bot's own
+  parked tank read as a pen for two ticks on mp_cassino, and the bot
+  running from the wreck got back into the tank and died with it.
 - The vehicle a bot walks to board stays in its `BotView::vehicles`
   past the 900 a pick reaches (`Server::bot_vehicle_views`), until
   another comes within the reach. Dropped at 900, a walk that set off

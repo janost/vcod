@@ -686,7 +686,14 @@ impl Bot {
                 reach
             }
         };
-        let way_out = if free { self.way_out(view) } else { None };
+        // Inside a burning hull's reach the bot runs from it
+        // ([`Bot::goal`]): its blast takes the vehicles beside it too.
+        let burning = super::wreck_near(&view.wrecks, view.origin).is_some();
+        let way_out = if free && !burning {
+            self.way_out(view)
+        } else {
+            None
+        };
         self.rider.way_out = way_out.is_some();
         if !free || reach == 0.0 && !breaching && way_out.is_none() {
             self.rider.target = None;
@@ -1259,7 +1266,7 @@ mod tests {
 
     /// A bot just out of a ride keeps off vehicles, but not once it is
     /// stranded beside one: it gets back in. One past its reach is no way
-    /// out.
+    /// out, nor any inside a burning hull's reach, whose blast takes it too.
     #[test]
     fn a_stranded_bot_boards_the_vehicle_beside_it() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1278,6 +1285,9 @@ mod tests {
         v.vehicles = vec![tank_ahead(400.0)];
         assert!(!presses(&mut bot, &v), "out of reach");
         v.vehicles = vec![tank_ahead(80.0)];
+        v.wrecks = vec![[0.0, 200.0, 0.0]];
+        assert!(!presses(&mut bot, &v), "beside a burning hull");
+        v.wrecks.clear();
         assert!(presses(&mut bot, &v));
         assert_eq!(bot.vehicle_target(), Some(7));
         // The strand read lapses for a few ticks as hulls park and move off:
