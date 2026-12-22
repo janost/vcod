@@ -295,7 +295,7 @@ ignored_tests_named` fails on one that is not.
 | where bots' enemies come from (`BotView::enemy_from`: spawn sides by gametype) | `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::` with `COD_DIR` (1.1 for the carentan `sd` and `tdm` tests, UO for foy `bas`), `COD2_DIR` (toujane `sd`) and `COD4_DIR` (crash `sd`); each returns at once without its install | ~10 s per test, most of it the nav graph build |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
 | the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf`) | ~30 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
-| UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~16 s |
+| UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~21 s |
 | CoD4 bots | `cargo test -p vcod-server --lib -- --ignored cod4::bots::` (`COD4_DIR`) | ~14 s, most of it the mp_crash match |
 | CoD2 bots | `cargo test -p vcod-server --lib -- --ignored cod2::bots::` (`COD2_DIR`) | ~1 s |
 | the bots' S&D fuse and defuse hold (`BotWorld::bomb_fuse_ms`, `BotWorld::defuse_ms`) | `the_fuse_matches_the_stock_script` and `the_defuse_time_matches_the_stock_script`, one pair per engine, each against its install's stock `sd.gsc`: in `bots::` above at a 1.1, 1.5 or UO install (UO's `uo/` and its `main/` both, with `the_bomb_times_are_none_off_sd`), in `cod2::bots::` (`COD2_DIR`) and in `cod4::bots::` (`COD4_DIR`); each returns at once without its install | each loads a level: ~1 s at 1.1, ~1.5 s at UO, ~1 s for CoD2, ~2 s for CoD4 |

@@ -1582,6 +1582,9 @@ otherwise.
   two tanks in `sd`, whose one-life rounds send no `kill`, stood 167 s.
   A second try waits out the strand's ticks (`WAY_OUT_REST`), or a bot
   let out into the same pocket again never came to its `kill`.
+  The ride out roams and ends once the hull is `PROGRESS` off: a jeep's
+  route to an objective its hull cannot reach ended in the pocket on
+  mp_kharkov, and the bot got in and out of it on the spot every 12 s.
 - The vehicle a bot walks to board stays in its `BotView::vehicles`
   past the 900 a pick reaches (`Server::bot_vehicle_views`), until
   another comes within the reach. Dropped at 900, a walk that set off
