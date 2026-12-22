@@ -22,10 +22,12 @@ pub(crate) use super::headless::Errors;
 /// a server's and a client's map, a lavapipe device and its frames; three
 /// or four side by side ran past the build scope's 10 GB and stalled in
 /// reclaim. Take it before the server loads; a session that panicked
-/// leaves it free.
-pub(crate) fn live_session_slot() -> std::sync::MutexGuard<'static, ()> {
+/// leaves it free. `None` without an adapter to draw on: the test returns
+/// there, before it loads a map it could not draw.
+pub(crate) fn live_session_slot() -> Option<std::sync::MutexGuard<'static, ()>> {
     static SLOT: Mutex<()> = Mutex::new(());
-    SLOT.lock().unwrap_or_else(|e| e.into_inner())
+    super::headless::test_adapter()?;
+    Some(SLOT.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 impl Renderer {

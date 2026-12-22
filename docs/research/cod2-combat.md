@@ -588,6 +588,11 @@ lnxded 0x811fe90 (unnamed there; Mac 0x1c867e). VERIFIED:
 - A client struck by a `dflags` 0x20 round, under `scr_friendlyfire` or
   not on the shooter's team, passes the round on through at half the
   scale (double 0.5 at 0x815edb8).
+- The shooter's own body ends the round and takes nothing: the hit entity
+  equal to `attacker` jumps to the epilogue (0x812027d..0x8120280). A round
+  comes back to him past a player it went through, whom alone the next leg
+  passes. CoD1 has no such test and wounds him (`cod11-combat.md` 2.4, "A
+  round and its own shooter").
 
 ### 2.4.1 Entities and damage triggers on a leg
 

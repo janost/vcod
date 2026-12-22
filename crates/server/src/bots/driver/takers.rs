@@ -220,21 +220,25 @@ pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
     })
 }
 
-/// Whether `takers_in` may deal a bot its mode's arm is on for: on a key
-/// bomb neither its carrier nor the one sent to take it lying; on `bas`
+/// Whether `takers_in` may deal a bot its mode's arm is on for: never a
+/// player's escort, whose goal comes before the part, so nobody would play
+/// it; on a key bomb neither its carrier nor the one sent to take it lying;
+/// on `bas`
 /// those `uo_target` sends at the charge: for a defuse the defend half, any
 /// bot near it, or all with none of the other side's bases left, each only
 /// while its run and the hold fit in the time left (a kept defuser that
-/// falls behind hands the defuse on); for a plant the attack half. Neither
-/// a tank's driver with a base to shell ([`tank_base`]) nor a player's
-/// escort, whose goals come before the part: as the only planter, neither
-/// would plant.
+/// falls behind hands the defuse on); for a plant the attack half. Nor a
+/// tank's driver with a base to shell ([`tank_base`]), which comes before
+/// the part too.
 fn dealable(v: &BotView) -> bool {
+    if v.follow.is_some() {
+        return false;
+    }
     if let Some(k) = v.sd.as_ref().and_then(|sd| sd.key) {
         return !k.mine && k.fetch.is_none();
     }
     match v.uo.as_ref() {
-        Some(UoView::Bas(b)) if v.follow.is_some() || tank_base(v, b).is_some() => false,
+        Some(UoView::Bas(b)) if tank_base(v, b).is_some() => false,
         Some(UoView::Bas(b)) => match bas_case(v) {
             Some(BasCase::Defuse(_, at, left)) => {
                 let d = dist_sq(v.origin, at);
@@ -1452,14 +1456,58 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_bas_bot_escorting_a_player_is_not_dealt() {
-        let escort = Some(crate::bots::FollowView {
+    /// The view of a bot answering slot 0's "Follow me".
+    fn escort() -> Option<crate::bots::FollowView> {
+        Some(crate::bots::FollowView {
             leader: 0,
             behind: [0.0; 3],
             watch_yaw: 0.0,
             moving: true,
-        });
+        })
+    }
+
+    /// The parts before slot `called`'s escort of a player and after.
+    fn called_away(
+        views: &mut [(usize, BotView)],
+        teams: &[i32],
+        called: &[usize],
+    ) -> [Vec<(usize, Option<TakePart>)>; 2] {
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, views, teams);
+        let before = tick(&mut kept, LATE, views, teams);
+        for &s in called {
+            views[s - 1].1.follow = escort();
+        }
+        tick(&mut kept, 2 * LATE, views, teams);
+        [before, tick(&mut kept, 3 * LATE, views, teams)]
+    }
+
+    #[test]
+    fn a_flags_takers_called_away_by_a_player_hand_it_on() {
+        // Slots 1 and 2, nearest, take the flag; the player calls both.
+        let (mut views, teams) = dom_side(&[100.0, 200.0, 900.0, 800.0], &[OPEN]);
+        let [before, after] = called_away(&mut views, &teams, &[1, 2]);
+        assert_eq!(before[..2], [(1, taker(0)), (2, taker(0))]);
+        assert_eq!(
+            after,
+            vec![(1, None), (2, None), (3, taker(0)), (4, taker(0))]
+        );
+    }
+
+    #[test]
+    fn a_radios_taker_and_a_carriers_escort_called_away_hand_it_on() {
+        let (mut views, teams) = side(&[300.0, 100.0, 400.0, 200.0]);
+        let [before, after] = called_away(&mut views, &teams, &[2]);
+        assert_eq!(before, vec![(1, POST), (2, TAKE), (3, POST), (4, TAKE)]);
+        assert_eq!(after, vec![(1, TAKE), (2, None), (3, POST), (4, TAKE)]);
+        let (mut views, teams) = bomb_side(&[0.0, 900.0, 200.0, 600.0, 450.0], true);
+        let [before, after] = called_away(&mut views, &teams, &[3]);
+        assert_eq!((before[2], before[4]), ((3, TAKE), (5, None)));
+        assert_eq!((after[2], after[4]), ((3, None), (5, TAKE)));
+    }
+
+    #[test]
+    fn a_bas_bot_escorting_a_player_is_not_dealt() {
         // The plant: slot 5, nearest and the taker, is called away.
         let xs = [0.0, 2900.0, 1000.0, 2800.0, 2500.0];
         let (mut views, teams) = bas_side(&xs, true, None);
@@ -1470,7 +1518,7 @@ mod tests {
             (5, taker(1)),
             "before the call"
         );
-        views[4].1.follow = escort;
+        views[4].1.follow = escort();
         tick(&mut kept, 2 * LATE, &mut views, &teams);
         let room = Some(TakePart::Post(THEIR_CHARGE));
         assert_eq!(
@@ -1479,7 +1527,7 @@ mod tests {
         );
         // The defuse: slot 2 nearest, escorting; slot 4 the next.
         let (mut views, teams) = bas_side(&[2000.0, -2900.0, 1500.0, -2500.0], false, Some(40.0));
-        views[1].1.follow = escort;
+        views[1].1.follow = escort();
         let mut kept = <[Takers; 2]>::default();
         tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(

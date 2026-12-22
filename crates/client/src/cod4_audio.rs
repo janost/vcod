@@ -1413,7 +1413,9 @@ mod tests {
             return;
         };
         let root = install.root().to_path_buf();
-        let _slot = crate::renderer::pipeline_check::live_session_slot();
+        let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
+            return;
+        };
         let mut sv = Cod4Server::new(
             Cod4Config {
                 map: "mp_crash".into(),
@@ -1477,7 +1479,9 @@ mod tests {
             return;
         };
         let root = install.root().to_path_buf();
-        let _slot = crate::renderer::pipeline_check::live_session_slot();
+        let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
+            return;
+        };
         let mut sv = Cod4Server::new(
             Cod4Config {
                 map: "mp_crash".into(),

@@ -22,12 +22,16 @@ use common::{CMD_MS, ClientEnd, FRAME_MS, PROBE_CMD_MS, Queues, holding};
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::net::NetClient;
 use vcod_common::net::event_ids::{
-    EV_BULLET_HIT_LARGE, EV_BULLET_HIT_SMALL, EV_BULLET_TRACER, EV_FIRE_WEAPON_MG42, EV_SOUND_ALIAS,
+    EV_BULLET_HIT_LARGE, EV_BULLET_HIT_SMALL, EV_BULLET_TRACER, EV_FIRE_WEAPON_MG42, EV_PAIN,
+    EV_SOUND_ALIAS,
 };
 use vcod_common::net::events::EventTracker;
 use vcod_common::net::flags::{ANIM_TOGGLEBIT, ET_TURRET};
-use vcod_common::net::msg::{BUTTON_ATTACK, BUTTON_USE, NULL_USERCMD, UserCmd, WBUTTON_CROUCH};
+use vcod_common::net::msg::{
+    BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, NULL_USERCMD, UserCmd, WBUTTON_CROUCH,
+};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+use vcod_common::net::snapshot::Snapshot;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim::angle_subtract;
 use vcod_server::Server;
@@ -3406,4 +3410,139 @@ fn the_fall_off_the_sandbags_matches_retail_to_the_bit() {
         checked += 1;
     }
     assert!(checked > 20, "{checked}");
+}
+
+/// One round of carentan's gun through two crouched players in contact,
+/// client 1 with his back to the gunner and client 2 bent over client 1's
+/// sights: its legs meet 1, 2, 1 and 2 again (combat doc 2.4, "A round and
+/// its own shooter"). Returns both snapshots of the shot's own frame, and
+/// what the round took off client 1 hit by hit. With `dies` client 1 has
+/// just the health to outlive the first.
+fn round_through_a_pair(dies: bool) -> Option<([Snapshot; 2], Vec<i32>)> {
+    const SCRIPT: &str = r#"
+main()
+{
+	maps\mp\gametypes\dm::main();
+	level.stock_damage = level.callbackPlayerDamage;
+	level.callbackPlayerDamage = ::damage;
+}
+
+damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc)
+{
+	if (self getEntityNumber() == 1 && getcvar("pair_dies") == "1" && self.health == 100)
+		self.health = iDamage + 1;
+	logPrint("HIT " + self getEntityNumber() + " " + iDamage + "\n");
+	self [[level.stock_damage]](eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc);
+}
+"#;
+    let fs = vcod_common::testing::game_fs_11()?;
+    let p = &PROTOCOL_V1;
+    let (mut sv, mut now) = common::Boot {
+        script: Some(SCRIPT),
+        cvars: &[("pair_dies", if dies { "1" } else { "0" })],
+        ..common::Boot::new(MAP, "gunpair")
+    }
+    .start(fs);
+    let q: [Rc<RefCell<Queues>>; 3] = Default::default();
+    let picks = [("allies", "m1carbine_mp"); 3];
+    let mut cl = common::join_trio(&mut sv, [&q[0], &q[1], &q[2]], &mut now, picks);
+    let (gun, at, yaw) = (sv.all_entities().into_iter())
+        .filter(|(_, e)| e.field_i32(p, "eType") == ET_TURRET)
+        .map(|(n, e)| (n, e.origin(p), e.field_f32(p, "apos.trBase[1]")))
+        .min_by(|a, b| dist_xy(a.1, GUN_NEAR).total_cmp(&dist_xy(b.1, GUN_NEAR)))
+        .expect("carentan's gun");
+    // `d` units out in front of the gun.
+    let ahead = |d: f32| {
+        let (sin, cos) = yaw.to_radians().sin_cos();
+        [at[0] + d * cos, at[1] + d * sin, at[2]]
+    };
+    let floor = |d: f32| {
+        let [x, y, z] = ahead(d);
+        sv.test_ground_under([x, y, z + 20.0]).expect("a floor")
+    };
+    let spots = [floor(300.0), floor(331.0)];
+    sv.place_client(0, ahead(-40.0), yaw);
+    assert!(sv.test_mount(0, gun, ahead(-40.0)));
+    sv.place_client(1, spots[0], yaw);
+    sv.place_client(2, spots[1], yaw + 180.0);
+    // At client 1's belt, off `tag_player`'s height.
+    let rise = spots[0][2] + 26.0 - (at[2] + 21.0);
+    let pitch = -rise.atan2(300.0).to_degrees();
+    let view = |pitch: f32, yaw: f32| [deg_to_short(pitch), deg_to_short(yaw), 0];
+    let sighted = |pitch: f32, yaw: f32| UserCmd {
+        buttons: BUTTON_ADS,
+        wbuttons: WBUTTON_CROUCH,
+        up: -127,
+        angles: view(pitch, yaw),
+        ..NULL_USERCMD
+    };
+    for i in 0..16 {
+        let fire = UserCmd {
+            buttons: if i == 15 { BUTTON_ATTACK } else { 0 },
+            angles: view(pitch, yaw),
+            ..NULL_USERCMD
+        };
+        let cmds = [fire, sighted(30.0, yaw), sighted(80.0, yaw + 180.0)];
+        for (cl, cmd) in cl.iter_mut().zip(&cmds) {
+            cl.send_frame(&common::echo_weapon(cl, cmd));
+        }
+        now += Duration::from_millis(FRAME_MS as u64);
+        let [a, b, c] = &mut cl;
+        common::step_trio(
+            &mut sv,
+            (common::ADDR, &q[0], a),
+            (common::ADDR_B, &q[1], b),
+            (common::ADDR_C, &q[2], c),
+            now,
+        );
+    }
+    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    let hits: Vec<(usize, i32)> = (sv.script_log().iter())
+        .filter_map(|l| l.trim().split_once("HIT ")?.1.split_once(' '))
+        .map(|(slot, damage)| (slot.parse().unwrap(), damage.parse().unwrap()))
+        .collect();
+    assert_eq!(hits[..3].iter().map(|h| h.0).collect::<Vec<_>>(), [1, 2, 1]);
+    let first = (hits.iter().filter(|h| h.0 == 1)).map(|h| h.1).collect();
+    let snap = |c: &NetClient<ClientEnd>| c.snapshots().newest().unwrap().clone();
+    Some(([snap(&cl[1]), snap(&cl[2])], first))
+}
+
+/// `P_DamageFeedback` runs once in a victim's own `ClientEndFrame`, on all
+/// the frame dealt him (combat doc 6): a round that strikes a player on two
+/// of its legs shows him one hit of the summed damage.
+#[test]
+fn a_gun_round_that_strikes_a_player_twice_gives_him_one_feedback() {
+    let Some((snaps, hits)) = round_through_a_pair(false) else {
+        return;
+    };
+    let p = &PROTOCOL_V1;
+    let total: i32 = hits.iter().sum();
+    let ps = &snaps[0].ps;
+    assert_eq!(ps.health(), 100 - total, "{hits:?}");
+    assert_eq!(ps.field_i32(p, "damageEvent"), 1, "{hits:?}");
+    assert_eq!(ps.field_i32(p, "damageCount"), total, "{hits:?}");
+    assert_eq!(snaps[1].ps.field_i32(p, "damageEvent"), 1);
+}
+
+/// A player the round's later leg kills takes no feedback for the earlier
+/// one: his `ClientEndFrame` finds him dead (combat doc 6). The round goes
+/// on without him.
+#[test]
+fn a_gun_round_whose_second_strike_kills_gives_no_feedback() {
+    let Some((snaps, hits)) = round_through_a_pair(true) else {
+        return;
+    };
+    let p = &PROTOCOL_V1;
+    assert_eq!(
+        hits.len(),
+        2,
+        "the first wounds, the second kills: {hits:?}"
+    );
+    let ps = &snaps[0].ps;
+    assert_eq!(ps.field_i32(p, "pm_type"), 6);
+    assert_eq!(ps.field_i32(p, "damageEvent"), 0);
+    let rung: Vec<i32> = (0..ps.field_i32(p, "eventSequence").min(4))
+        .map(|i| ps.field_i32(p, &format!("events[{i}]")))
+        .collect();
+    assert!(!rung.contains(&EV_PAIN), "{rung:?}");
 }
