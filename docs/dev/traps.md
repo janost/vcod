@@ -202,6 +202,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   teammate and held up bot: a body pressed into a corner or a teammate
   reads 51 and 6 units/s by turns where it stands, and the give way came
   and went every tick.
+- A bot held up on its own way gives way too, to a bot behind it that
+  walks the same way: in a queue for a stair the one at the head steps
+  aside. Do not take it out: with only guards, holders and fighters giving
+  way, mp_ship's lethal falls went 15 to 31 over 216 `tdm` matches (10
+  better, 25 worse, p 0.008). An ordered queue in its place, each bot
+  standing behind the one ahead, jammed 11 of 32 crowded mp_carentan
+  matches for 6: one bot held at the head held them all.
 - A give way holds its spot past the bot's first step off its rest
   (`driver::Giving`), and the spot is a node off the teammate's way on
   (`give_way_spot`), not straight away from him. Ended by the first
@@ -508,6 +515,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   until the jump penalty has run out (`nav::jump_ready`). One already down on
   the top's floor, nearer the top than the foot, walks on: sent back to a foot
   level with its top, it walks off the ledge it jumped onto.
+- A plan counts a jump edge down more than a jump at `JUMP_DOWN_COST` (200)
+  over its length: the bot takes it from rest on its foot, one body at a
+  time. Counted at its length, the jump over mp_carentan's stair rail beat
+  the stair for every bot that spawned upstairs, and at 60 bots 6 of 32
+  1.1 `tdm` matches jammed on the landing.
 - A bot that comes onto a jump down more than a jump deep, or onto a
   deeper drop's top from the drop's own side, faster than
   `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the

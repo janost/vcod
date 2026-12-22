@@ -287,6 +287,9 @@ Each tick a bot does the first of these that applies:
   risky drop only when no other route exists. It jumps a jump link once, as the simulated body did, and walks on
   from where it lands. Paths and probes are worked out on up to four threads without
   changing how any bot moves ([usage.md](usage.md#environment-variables)).
+- It takes a jump down that is deeper than a jump only where the walk
+  round is over 200 units longer: it comes to rest before such a jump, and
+  bots leaving one floor would queue for it.
 - It plans round a teammate standing in its way or a parked UO vehicle,
   and on CoD1, 1.5 and UO round any body. Two bots meeting head-on with
   no way round take turns, on a ladder too.
@@ -455,7 +458,7 @@ Cannot:
 - Movement: the graph floods the clip map under 1.5's movement rules,
   adds the mantles 1.7's own pmove climbs and floods into every objective
   the spawns' flood missed. It keeps no leap, and a plan takes a jump
-  only where the way round runs 64 units longer.
+  only where the way round runs 64 units longer, 264 for a deep jump down.
 - It sprints on long level runs by the UO bots' rule, standing, off the
   sights and with the meter to start one. It ends the sprint on sight of
   an enemy (CoD4 has no `ctf`, so no carrier sprints from one) and fires
