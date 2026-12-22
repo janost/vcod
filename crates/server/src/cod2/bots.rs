@@ -17,7 +17,7 @@ use vcod_common::net::msg::UserCmd;
 use super::{Cod2Server, State};
 use crate::bots::cod2::{self, Cod2Bots, Cod2Frame, Cod2Own};
 use crate::bots::driver::{Body, BotDriver, BotWorld, CoverBody, Joining};
-use crate::bots::{BotView, EnemyView, Noise};
+use crate::bots::{BotView, EnemyView, Noise, yell};
 use crate::engine::bots::{BotGame, read_reliable};
 use crate::nav::{Follower, NavGraph};
 use crate::server::bot_admin;
@@ -294,6 +294,7 @@ impl BotWorld for Cod2Server {
     /// across, and a bot passing its foot 3 short read the top as off
     /// its path and stood there the rest of an `hq` match.
     const FOOT_SLACK: bool = true;
+    const YELLS: &'static yell::Rows = &yell::COD2;
 
     fn driver(&self) -> &BotDriver {
         &self.cod2_bots().driver
@@ -683,6 +684,71 @@ mod tests {
         assert!(BotWorld::connected(&sv, slot));
         sv.core.clients[slot].as_mut().unwrap().state = State::Zombie;
         assert!(!BotWorld::connected(&sv, slot));
+    }
+
+    /// The balancer moves a bot that yelled and died once the script's menu
+    /// loop is past `_quickmessages.gsc`'s `wait 2` and reads its team
+    /// answer, so the bot is on the side its brain answers for. Needs
+    /// `COD2_DIR`.
+    #[test]
+    fn a_cod2_bot_that_yelled_and_died_moves_when_its_menus_answer() {
+        use crate::botmgmt::Side;
+        use crate::game::script::TEAM_ALLIES;
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = Cod2Server::new(
+            super::super::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "tdm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let bots = [(); 3].map(|()| sv.add_bot(Side::Allies, false, None).unwrap());
+        // Pinned while they join, or the balance splits them at the menus.
+        let admin = &mut sv.game.bots.as_mut().unwrap().admin;
+        admin.manual = 3;
+        admin.pinned.extend(bots);
+        let mut tick = 0;
+        let mut step = |sv: &mut Cod2Server| {
+            tick += 1;
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+        };
+        let playing = |sv: &Cod2Server, s: usize| sv.body(s).is_some_and(|b| b.playing);
+        for _ in 0..200 {
+            step(&mut sv);
+        }
+        assert!(bots.iter().all(|&s| playing(&sv, s)), "all three play");
+        let bot = bots[0];
+        sv.game.bots.as_mut().unwrap().admin.pinned.clear();
+        let (level, sid) = (sv.now(), sv.server_id());
+        let menu = sv.menu_index("quickresponses").unwrap();
+        let gate = &mut sv.driver_mut().yells;
+        let row = gate.pass(bot, TEAM_ALLIES, yell::Yell::Yes, &yell::COD2, level);
+        sv.bot_command(bot, format!("mr {sid} {menu} {}", row.unwrap()));
+        let mut moved = None;
+        for tick in 0..100 {
+            if tick == 20 {
+                sv.bot_command(bot, "kill".into());
+            }
+            step(&mut sv);
+            let brain = &sv.game.bots.as_ref().unwrap().bots()[&bot];
+            let asked = brain.team() == "axis";
+            let level = sv.game.level.as_mut().unwrap();
+            let on = level.rt.client_pers(bot, "team").as_deref() == Some("axis");
+            assert_eq!(asked, on, "tick {tick}: asked for axis, on axis");
+            if on {
+                moved.get_or_insert(tick);
+            }
+        }
+        let moved = moved.expect("three against none and no bot moved");
+        assert!((40..60).contains(&moved), "moved {moved} ticks on");
     }
 
     /// vcod's bots never vote, so they stay out of `numVotingClients`: one

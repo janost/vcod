@@ -1311,6 +1311,8 @@ impl crate::bots::driver::BotWorld for Server {
     type Frame = Cod1Frame;
     type Cmd = UserCmd;
 
+    const YELLS: &'static crate::bots::yell::Rows = &crate::bots::yell::COD1;
+
     fn driver(&self) -> &crate::bots::driver::BotDriver {
         &self.game.module.driver
     }

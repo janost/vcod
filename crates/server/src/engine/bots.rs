@@ -287,8 +287,14 @@ where
     /// The team menu's answer from the bot, as its button sends it; the
     /// stock handlers switch a dead or spectating player and reopen the
     /// weapon or class menu, which the bot answers again. The reply runs
-    /// at once.
+    /// at once, but not while the script's menu loop waits out the bot's
+    /// yell and would lose it: a later pass moves the bot.
     fn move_bot(&mut self, slot: usize, side: Side) {
+        let (now, wait) = (self.now(), self.menu_wait_ms());
+        let yells = self.game.bots().map(|b| &b.driver.yells);
+        if yells.is_some_and(|y| y.holds_menus(slot, now, wait)) {
+            return;
+        }
         let Some(bot) = self
             .game
             .bots_slot()
