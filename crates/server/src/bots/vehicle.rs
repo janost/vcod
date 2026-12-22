@@ -33,9 +33,11 @@ const REST_TICKS: u32 = 600;
 /// Ticks after an exit: a ride that ended short of its goal is not taken
 /// again at once from where it left the bot.
 const RIDDEN_TICKS: u32 = 1200;
-/// Ticks on foot from a stranded bot's pick of a vehicle as its way out to
-/// the next: its presses and the strand wait, so where the bot may `kill`
-/// that comes before a second try.
+/// Stranded ticks on foot from a stranded bot's pick of a vehicle as its way
+/// out to the next: its presses and the strand wait, so in a pen that holds
+/// the `kill`, where the bot may, comes before a second try. Not every tick:
+/// a tank left rolling is read as a pen only once it has parked, and with
+/// those ticks counted the bot boarded again first, ride after ride.
 const WAY_OUT_REST: u32 = PRESS_TICKS + STRAND_TICKS;
 /// A ride ends after this long, so the bot gets back to the objective.
 const RIDE_TICKS: u32 = 1800;
@@ -311,7 +313,7 @@ pub(crate) struct Rider {
     rest: u32,
     /// The vehicle walked to is a stranded bot's way out
     /// ([`Bot::way_out`]), or the seat is, left once the ride makes
-    /// [`PROGRESS`]; and the ticks on foot before it picks another.
+    /// [`PROGRESS`]; and the stranded ticks before it picks another.
     way_out: bool,
     way_out_rest: u32,
     /// Ticks in the seat, and the ticks with nothing to do there.
@@ -670,7 +672,7 @@ impl Bot {
 
     /// Picks a vehicle to walk to, walks there and presses use at its side.
     fn think_boarding(&mut self, view: &BotView, mut cmd: UserCmd) -> Option<UserCmd> {
-        self.rider.way_out_rest = self.rider.way_out_rest.saturating_sub(1);
+        self.rider.way_out_rest = (self.rider.way_out_rest).saturating_sub(view.stranded.into());
         let free = view.enemy.is_none()
             && matches!(self.stage, super::Stage::Wander)
             && view.frag_near.is_none()
@@ -1335,7 +1337,9 @@ mod tests {
     }
 
     /// A stranded bot whose way out by vehicle failed, not let in or let
-    /// out stranded again, gets its `kill` before it tries a second one.
+    /// out stranded again, gets its `kill` before it tries a second one:
+    /// also where the pen is read only once the hull it left has rolled to
+    /// a stop.
     #[test]
     fn a_way_out_that_fails_still_ends_in_the_kill() {
         let mut v = crate::bots::tests::view();
@@ -1349,7 +1353,7 @@ mod tests {
         });
         assert!(killed.is_some(), "no kill beside a tank it cannot board");
         // Let out where it got in, the pen read `late` ticks after.
-        for late in [0] {
+        for late in [0, 66] {
             v.stranded = true;
             let mut bot = Bot::new("allies", false, 1);
             bot.think(&v);

@@ -1581,7 +1581,9 @@ otherwise.
   (-1143, 2872, 449) stood there to its `kill`, and one let out between
   two tanks in `sd`, whose one-life rounds send no `kill`, stood 167 s.
   A second try waits out the strand's ticks (`WAY_OUT_REST`), or a bot
-  let out into the same pocket again never came to its `kill`.
+  let out into the same pocket again never came to its `kill`. The wait
+  counts stranded ticks only: a tank left rolling is read as a pen once
+  it has parked, and counted from the exit the second ride came first.
   The ride out roams and ends once the hull is `PROGRESS` off: a jeep's
   route to an objective its hull cannot reach ended in the pocket on
   mp_kharkov, and the bot got in and out of it on the spot every 12 s.
