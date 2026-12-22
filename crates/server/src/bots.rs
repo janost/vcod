@@ -676,7 +676,8 @@ pub struct Bot {
     crouch_ticks: u32,
     shuffle: bool,
     prone_ticks: u32,
-    /// The keys `engage` left this tick, unless a clearing took them.
+    /// The keys `engage` left this tick, unless a clearing took them, or the
+    /// stand for a rocket (`Bot::think_armor`).
     fight_left: Option<(i8, i8)>,
     /// The keys the footwork left this tick, before `engage` moves on.
     footwork_left: Option<(i8, i8)>,
@@ -2954,11 +2955,8 @@ mod tests {
                 dir: [1.0, 0.0, 0.0],
                 speed: 10000.0,
                 eye: [-100.0, 0.0, 160.0],
-                pivot: [0.0, 0.0, 60.0],
-                barrel: [20.0, 0.0, 60.0],
             }),
             shell_on: true,
-            shell_reach: true,
             traverse,
             capturing: false,
             short: false,
@@ -3107,7 +3105,6 @@ mod tests {
             level_ms: 0,
             sight: None,
             shell_on: true,
-            shell_reach: true,
             traverse: true,
             capturing: false,
             short: false,
@@ -3723,7 +3720,6 @@ mod tests {
             muzzle_clear: true,
             rest_clear: true,
             shell_on: true,
-            shell_reach: true,
         });
         let (pitch, yaw) = aim_angles(&v, at);
         v.view = [pitch, yaw, 0.0];
@@ -3785,6 +3781,60 @@ mod tests {
         assert_ne!(bot.think(&v).buttons & BUTTON_ATTACK, 0, "no rocket");
     }
 
+    /// A view of a hull in the launcher's line, the launcher in hand and
+    /// loaded, with the walk going across it.
+    fn launching() -> BotView {
+        let mut v = armored([800.0, 300.0, 100.0]);
+        (v.weapon, v.clip, v.on_ground) = (20, 1, true);
+        v.waypoint = Some([0.0, 400.0, 0.0]);
+        v
+    }
+
+    /// Behind a teammate in the rocket's line a bot walks on, its view on the
+    /// hull: standing, it would wait there as long as he does.
+    #[test]
+    fn a_launcher_behind_a_teammate_walks_on() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = launching();
+        v.armor.as_mut().unwrap().friend_in_line = true;
+        for tick in 0..8 {
+            let cmd = bot.think(&v);
+            assert_ne!((cmd.forward, cmd.right), (0, 0), "stood at {tick}");
+            assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired at {tick}");
+        }
+        v.armor.as_mut().unwrap().friend_in_line = false;
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0));
+        assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "no rocket");
+    }
+
+    /// In the air a bot keeps its walk's keys: a jump or a fall opens the
+    /// cone too, and it settles only on the ground.
+    #[test]
+    fn a_launcher_in_the_air_keeps_the_walks_keys() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = launching();
+        v.armor.as_mut().unwrap().muzzle_clear = false;
+        v.on_ground = false;
+        let cmd = bot.think(&v);
+        assert_ne!((cmd.forward, cmd.right), (0, 0), "let go in mid-jump");
+        v.on_ground = true;
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0));
+    }
+
+    /// The stand for a rocket is no stall, however long the reload keeps it.
+    #[test]
+    fn a_bot_standing_for_its_rocket_is_not_stuck() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = launching();
+        v.busy_ms = 6000;
+        for tick in 0..60 {
+            bot.think(&v);
+            assert!(!bot.unsticking(), "reads as stuck at {tick}");
+        }
+    }
+
     #[test]
     fn a_nearer_enemy_on_foot_comes_before_a_vehicle() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3836,7 +3886,6 @@ mod tests {
             muzzle_clear: true,
             rest_clear: true,
             shell_on: true,
-            shell_reach: true,
         });
         for tick in 0..4 {
             let cmd = bot.think(&v);
@@ -3864,7 +3913,6 @@ mod tests {
             muzzle_clear: true,
             rest_clear: true,
             shell_on: true,
-            shell_reach: true,
         });
         let cmd = bot.think(&v);
         assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
@@ -3891,7 +3939,6 @@ mod tests {
             muzzle_clear: true,
             rest_clear: true,
             shell_on: true,
-            shell_reach: true,
         });
         let want = vehicle::angles_from([-100.0, 0.0, 160.0], at);
         assert_eq!(bot.think(&v).angles, cmd_angles(&v, want));
@@ -3919,7 +3966,6 @@ mod tests {
             muzzle_clear: true,
             rest_clear: true,
             shell_on: false,
-            shell_reach: false,
         });
         let (_, yaw) = aim_angles(&v, [1500.0, 300.0, 100.0]);
         v.seat.as_mut().unwrap().gun_yaw = Some(yaw);
@@ -3977,106 +4023,6 @@ mod tests {
         let cmd = bot.think(&v);
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
         assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
-    }
-
-    /// The gun goes to an enemy on foot before a hull and to a hull before a
-    /// `bas` base, but one no shell would reach, wherever the gun is laid,
-    /// gives way at once to one it would: a driver watched the wall a man
-    /// stood behind for 10 s while a tank shelled his own.
-    #[test]
-    fn a_tank_gun_leaves_an_enemy_no_shell_reaches_for_one_in_reach() {
-        const MAN: [f32; 3] = [1500.0, 0.0, 124.0];
-        const HULL: [f32; 3] = [1500.0, 300.0, 100.0];
-        const BASE: [f32; 3] = [2000.0, -300.0, 40.0];
-        // The one a driver turns his view to; `None` for each not in sight,
-        // else whether a shell would reach it. A base in sight is in reach.
-        let turns_to = |man: Option<bool>, hull: Option<bool>, base: bool| {
-            let mut v = shelling(true);
-            v.view = [0.0; 3];
-            let seat = v.seat.as_mut().unwrap();
-            (seat.shell_on, seat.shell_reach) = (man.is_none(), man != Some(false));
-            v.enemy = man.map(|_| EnemyView {
-                origin: MAN,
-                velocity: [0.0; 3],
-                ..engaged(1).1.enemy.unwrap()
-            });
-            v.armor = hull.map(|reach| ArmorView {
-                shell_on: false,
-                shell_reach: reach,
-                ..armored(HULL).armor.unwrap()
-            });
-            their_base(&mut v).shot = base.then_some(BASE);
-            let mut bot = steady();
-            bot.skill.turn_deg = 90.0;
-            let got = bot.think(&v).angles;
-            [MAN, HULL, BASE]
-                .into_iter()
-                .find(|at| got == cmd_angles(&v, vehicle::angles_from([-100.0, 0.0, 160.0], *at)))
-        };
-        let (reach, out) = (Some(true), Some(false));
-        assert_eq!(turns_to(reach, reach, true), Some(MAN));
-        assert_eq!(turns_to(out, reach, true), Some(HULL), "watches his wall");
-        assert_eq!(turns_to(out, None, true), Some(BASE), "watches his wall");
-        assert_eq!(turns_to(out, out, true), Some(BASE));
-        // With none in reach, as before.
-        assert_eq!(turns_to(out, out, false), Some(MAN));
-        assert_eq!(turns_to(None, out, false), Some(HULL));
-    }
-
-    /// A man at the edge of his cover, in a shell's reach and out of it every
-    /// few ticks, does not swing the gun between him and a hull; one out of
-    /// reach for half a second loses it.
-    #[test]
-    fn a_tank_gun_does_not_swing_with_a_mans_cover() {
-        let mut bot = steady();
-        let mut v = shelling(true);
-        v.uo = None;
-        v.enemy = engaged(1).1.enemy;
-        v.armor = armored([1500.0, 300.0, 100.0]).armor;
-        // Which way the gun is sent, by the ticks the man is in reach and
-        // then out of it.
-        let mut at_hull = |reach: bool, ticks: u32| {
-            let seat = v.seat.as_mut().unwrap();
-            (seat.shell_on, seat.shell_reach) = (false, reach);
-            v.view = [0.0; 3];
-            (0..ticks)
-                .filter(|_| {
-                    let yaw = bot.think(&v).angles[1] as i16;
-                    yaw > 0
-                })
-                .count() as u32
-        };
-        assert_eq!(at_hull(true, 5), 0);
-        for _ in 0..5 {
-            assert_eq!(at_hull(false, 6), 0, "swung off him");
-            assert_eq!(at_hull(true, 2), 0);
-        }
-        let n = at_hull(false, 40);
-        assert!((25..=31).contains(&n), "{n} of 40 ticks on the hull");
-        for _ in 0..5 {
-            assert_eq!(at_hull(true, 6), 6, "swung back to him");
-            assert_eq!(at_hull(false, 2), 2);
-        }
-        assert!(at_hull(true, 40) < 15, "a man in reach comes first");
-    }
-
-    /// The gun's line crosses a man for a tick as it turns away from him: that
-    /// does not call it back.
-    #[test]
-    fn a_tank_gun_turning_off_a_man_is_not_called_back_by_its_line() {
-        let mut bot = steady();
-        let mut v = shelling(true);
-        v.uo = None;
-        v.enemy = engaged(1).1.enemy;
-        v.armor = armored([1500.0, 300.0, 100.0]).armor;
-        v.view = [0.0; 3];
-        for tick in 0..60 {
-            let on = tick % 11 == 10;
-            let seat = v.seat.as_mut().unwrap();
-            (seat.shell_on, seat.shell_reach) = (on, on);
-            let yaw = bot.think(&v).angles[1] as i16;
-            assert!(yaw > 0, "back on him at {tick}");
-        }
     }
 
     /// An escort's view behind a leader at the origin: its point `behind`.
