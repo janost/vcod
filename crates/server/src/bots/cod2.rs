@@ -229,7 +229,8 @@ pub struct Cod2Own {
     /// The bots whose last cmd asked for the frag ([`offhand_cmd`]), and
     /// whether the brain has held the trigger on it since.
     throwing: HashMap<usize, bool>,
-    /// The bots following a mantle edge this tick.
+    /// The bots following a mantle edge this tick, and whether its climb
+    /// has run ([`crate::nav::Follower::mantle_climbed`]).
     mantling: HashMap<usize, bool>,
     /// The bots a mantle onto a ledge too low to stand on forced to crouch
     /// ([`Self::forced_crouch`]), and each bot's `eventSequence` last read
@@ -571,7 +572,11 @@ impl Cod2Bots {
 
     /// The bots following a mantle edge (`BotWorld::routed`).
     pub(crate) fn routed(&mut self, slot: usize, follower: &crate::nav::Follower, g: &NavGraph) {
-        self.own.mantling.insert(slot, follower.mantling(g));
+        if follower.mantling(g) {
+            (self.own.mantling).insert(slot, follower.mantle_climbed(g));
+        } else {
+            self.own.mantling.remove(&slot);
+        }
     }
 
     /// The walk to a gun, else to a dropped one, over the route's waypoint.
@@ -637,10 +642,13 @@ impl Cod2Bots {
         }
         // A mantle edge: on to the ledge with the jump key once pmove
         // offers the climb (`Mantle_CheckLedge`'s hint); a jump short
-        // of it would leave the ground and lose the hint.
-        if self.own.mantling.get(&slot).copied().unwrap_or(false) {
+        // of it would leave the ground and lose the hint. In the air only
+        // before the climb: a body carried over the wall comes down past the
+        // edge's node, turns back for it and is offered the climb back.
+        if let Some(&climbed) = self.own.mantling.get(&slot) {
             c2.buttons &= !button::JUMP;
-            if p.ps.mantle.flags & vcod_cod2::pmove::mantle::flag::HINT != 0 {
+            let hint = p.ps.mantle.flags & vcod_cod2::pmove::mantle::flag::HINT != 0;
+            if hint && (p.ps.on_ground() || !climbed) {
                 c2.buttons |= button::JUMP;
             }
         }
@@ -1669,6 +1677,12 @@ pub(crate) fn move_ps(level: &Cod2Level, slot: usize) -> Option<vcod_common::pmo
     ))
 }
 
+/// Whether the body in `slot` is mid-climb (`pm_flags` 4).
+pub(crate) fn climbing(level: &Cod2Level, slot: usize) -> bool {
+    (level.players.get(slot).and_then(Option::as_ref))
+        .is_some_and(|p| p.ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0)
+}
+
 /// The nearest live frag within [`super::FLEE_REACH`] across and
 /// [`super::FLEE_HEIGHT`] up or down, the bot's own or one it notices
 /// ([`super::notices_frag`]), as the CoD1 driver fills
@@ -2079,6 +2093,65 @@ mod tests {
             .edges_where(|k| k.jump)
             .any(|(a, b)| pit(g.nodes[a as usize]) && g.nodes[b as usize].z > -500.0);
         assert!(out, "no jump out of the pit");
+    }
+
+    /// A bot climbs a wall in its way once, however the graph takes it over:
+    /// mp_burgundy's `MANTLE_OVER` walls at (-478, 2207, 28), up a jump edge
+    /// onto the top pmove carries it past, and at (-608, 2726, 39), down a
+    /// mantle edge to a node short of where the climb lets it down. Turned
+    /// back at the wall behind it, the bot climbed to and fro, seven times at
+    /// the first. Needs `COD2_DIR`.
+    #[test]
+    fn a_bot_carried_over_a_wall_does_not_climb_back() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = crate::cod2::Cod2Server::new(
+            crate::cod2::Cod2Config {
+                map: "mp_burgundy".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_bots(1, false)[0];
+        sv.bots_mut().unwrap().wait_for_graph();
+        let mut tick = 0;
+        let mut step = |sv: &mut crate::cod2::Cod2Server| {
+            tick += 1;
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+        };
+        let mut life = 0;
+        while life < 20 {
+            step(&mut sv);
+            life += u32::from(sv.level().unwrap().playing(slot));
+        }
+        for (from, to) in [
+            ([-480.6, 2173.5, 0.9], [-440.4, 2240.1, 0.1]),
+            ([-608.0, 2759.4, -0.1], [-642.4, 2685.2, -3.2]),
+        ] {
+            let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
+            (p.ps.origin, p.ps.velocity) = (from.into(), Vec3::ZERO);
+            let bots = sv.bots_mut().unwrap();
+            bots.driver.paths.remove(&slot);
+            (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
+            let (mut climbs, mut climbing) = (0, false);
+            let there = (0..160).any(|_| {
+                step(&mut sv);
+                let ps = &sv.level().unwrap().players[slot].as_ref().unwrap().ps;
+                let climbs_now = ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0;
+                climbs += u32::from(climbs_now && !climbing);
+                climbing = climbs_now;
+                ps.on_ground() && ps.origin.distance(to.into()) < 24.0
+            });
+            assert!(there, "{from:?}: not there after {climbs} climbs");
+            assert_eq!(climbs, 1, "{from:?}: climbed to and fro");
+        }
     }
 
     /// mp_trainstation's first `hq` radio sits at (7680.83, -3602.28, 18)

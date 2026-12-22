@@ -2151,6 +2151,12 @@ impl Follower {
         g.has(e.0, e.1, |k| k.mantle).then_some(e)
     }
 
+    /// Whether pmove's climb has run on the mantle edge under way
+    /// ([`Self::climbing`]).
+    pub fn mantle_climbed(&self, g: &NavGraph) -> bool {
+        self.mantled.is_some() && self.mantled == self.mantle_edge(g)
+    }
+
     /// On a mantle edge, where its probe landed ([`super::Edge::land`]).
     pub fn mantle_land(&self, g: &NavGraph) -> Option<Vec3> {
         let (a, b) = self.mantle_edge(g)?;

@@ -486,6 +486,10 @@ impl BotWorld for Cod2Server {
         cod2::move_ps(self.cod2_level()?, slot)
     }
 
+    fn climbing(&self, slot: usize) -> bool {
+        self.cod2_level().is_some_and(|l| cod2::climbing(l, slot))
+    }
+
     fn lob_probe(
         &self,
         slot: usize,
