@@ -209,12 +209,20 @@ pub struct Cod4Own {
     /// Bots a test holds still ([`crate::cod4::Cod4Server::add_held_bot_for_test`]),
     /// with the view their first held cmd took.
     pub(crate) held: HashMap<usize, Option<[u16; 3]>>,
-    /// Bots that left for the spectators to respawn, with the team menu's
-    /// answer that takes them back ([`Self::rejoin`]).
-    rejoins: HashMap<usize, &'static str>,
+    /// Bots leaving for the spectators to respawn ([`Cod4Bots::rejoin`]).
+    rejoins: BTreeMap<usize, Rejoin>,
     /// Each side's bot sent to take the bomb lying, then each side's sent
     /// to defuse it down, axis first ([`Cod4Bots::deal_bomb`], [`sent_to`]).
     sent: [[Sent; 2]; 2],
+}
+
+/// A bot's way out of a crease through the team menu
+/// ([`Cod4Bots::take_rejoins`]).
+struct Rejoin {
+    /// The `spectator` answer went out.
+    left: bool,
+    /// The answer that takes it back to its team.
+    back: &'static str,
 }
 
 /// One side's bot sent to the bomb at `at` in `round` ([`sent_to`]): its
@@ -327,7 +335,7 @@ impl OwnBots for Cod4Own {
             classes: BTreeMap::new(),
             switches: HashMap::new(),
             held: HashMap::new(),
-            rejoins: HashMap::new(),
+            rejoins: BTreeMap::new(),
             sent: Default::default(),
             objectives: true,
             man_guns: true,
@@ -418,23 +426,33 @@ impl OwnBots for Cod4Own {
 }
 
 impl Cod4Bots {
-    /// The bot in `slot` went to the spectators to respawn: `answer`, its
-    /// team menu's answer, takes it back once `level` has it spectating.
-    /// The stock menu thread waits on one `menuresponse` at a time, so two
-    /// answers in one frame lose the second.
-    pub(crate) fn rejoin(&mut self, slot: usize, answer: &'static str) {
-        self.own.rejoins.insert(slot, answer);
+    /// The bot in `slot` respawns by way of the spectators; `back` is the
+    /// team menu's answer that takes it to its team again.
+    pub(crate) fn rejoin(&mut self, slot: usize, back: &'static str) {
+        self.own.rejoins.insert(slot, Rejoin { left: false, back });
     }
 
     /// The team menu answers due now ([`Self::rejoin`]), as `(slot,
-    /// answer)`.
+    /// answer)`: `spectator` once the menu loop is past the bot's last yell
+    /// ([`super::yell::Gate::holds_menus`]), then the way back once `level`
+    /// has it spectating. The stock menu thread waits on one `menuresponse`
+    /// at a time, so two answers in one frame lose the second.
     pub(crate) fn take_rejoins(&mut self, level: &mut Cod4Level) -> Vec<(usize, &'static str)> {
-        let due: Vec<usize> = (self.own.rejoins.keys().copied())
-            .filter(|&s| level.rt.client_team(s) == crate::game::script::TEAM_SPECTATOR)
-            .collect();
-        due.into_iter()
-            .filter_map(|s| Some((s, self.own.rejoins.remove(&s)?)))
-            .collect()
+        let now = level.level_time();
+        let yells = &self.driver.yells;
+        let mut due = Vec::new();
+        self.own.rejoins.retain(|&slot, r| {
+            if level.rt.client_team(slot) == crate::game::script::TEAM_SPECTATOR {
+                due.push((slot, r.back));
+                return false;
+            }
+            if !r.left && !yells.holds_menus(slot, now) {
+                due.push((slot, "spectator"));
+                r.left = true;
+            }
+            true
+        });
+        due
     }
 
     /// The level times the bots think at in the `SV_Frame` whose frames

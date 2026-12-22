@@ -702,6 +702,8 @@ pub(crate) trait BotWorld {
     /// (`takers::want_dom`). UO takes a flag faster with more cappers
     /// (coduo-diff.md 10).
     const DOM_TAKERS: u8 = 2;
+    /// The rows of the game's quick message menus its bots yell with.
+    const YELLS: &'static super::yell::Rows;
 
     fn driver(&self) -> &BotDriver;
     fn driver_mut(&mut self) -> &mut BotDriver;
@@ -884,10 +886,8 @@ pub(crate) trait BotWorld {
     /// One client command from the bot in `slot`.
     fn bot_command(&mut self, slot: usize, text: String);
     /// The index of the script menu `name` among the menu configstrings,
-    /// what an `mr` names it by; `None` sends the bots no yells.
-    fn menu_index(&self, _name: &str) -> Option<usize> {
-        None
-    }
+    /// what an `mr` names it by; `None` when the level has none.
+    fn menu_index(&self, name: &str) -> Option<usize>;
     /// The client whose hit on the body in `slot` was the last, within the
     /// last second: who a death just now is credited to.
     fn killer(&self, _slot: usize) -> Option<usize> {
@@ -2543,9 +2543,11 @@ fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32], t
 
 /// The tick's yells as quick-message `mr`s into `replies`: the brains'
 /// own, and "Enemy down" for each bot whose hit was the last on an enemy
-/// who died since the last tick. Only a playing bot yells: the stock
+/// who died since the last tick. A yell [`BotWorld::YELLS`] has no row for
+/// is not sent. Only a playing bot yells: the stock
 /// gametypes run the quick message inline in their `menuresponse` loop,
-/// whose `wait 2` drops any menu answer behind it, and the balancer's
+/// whose `wait 2` drops any menu answer behind it
+/// ([`super::yell::Gate::holds_menus`]), and the balancer's
 /// team move (`bot_admin::move_bot`) answers for a dead bot.
 fn yell<W: BotWorld>(
     w: &mut W,
@@ -2574,7 +2576,7 @@ fn yell<W: BotWorld>(
             continue;
         };
         let team = teams.get(slot).copied().unwrap_or_default();
-        if let Some(row) = w.driver_mut().yells.pass(slot, team, y, now) {
+        if let Some(row) = w.driver_mut().yells.pass(slot, team, y, W::YELLS, now) {
             replies.push((slot, format!("mr {sid} {menu} {row}")));
         }
     }
@@ -2586,7 +2588,7 @@ fn yell<W: BotWorld>(
         return;
     };
     let d = w.driver_mut();
-    for (slot, row) in yes_due(&mut d.yes, &mut d.yells, &playing, teams, now) {
+    for (slot, row) in yes_due(&mut d.yes, &mut d.yells, W::YELLS, &playing, teams, now) {
         replies.push((slot, format!("mr {sid} {menu} {row}")));
     }
 }
@@ -2597,6 +2599,7 @@ fn yell<W: BotWorld>(
 fn yes_due(
     yes: &mut Vec<(usize, i32)>,
     gate: &mut super::yell::Gate,
+    rows: &super::yell::Rows,
     playing: &[bool],
     teams: &[i32],
     now: i32,
@@ -2610,7 +2613,7 @@ fn yes_due(
             return true;
         }
         let team = teams.get(slot).copied().unwrap_or_default();
-        match gate.pass(slot, team, super::yell::Yell::Yes, now) {
+        match gate.pass(slot, team, super::yell::Yell::Yes, rows, now) {
             Some(row) => {
                 out.push((slot, row));
                 false
@@ -7652,14 +7655,14 @@ mod tests {
     /// s of its own quiet it gives up.
     #[test]
     fn the_first_escort_says_yes_within_3_s() {
-        use crate::bots::yell::{Gate, Yell};
+        use crate::bots::yell::{COD1, Gate, Yell};
         let mut s = four_mates();
         s.tick(&follow_me(0), 0);
         assert_eq!(s.yes, [(1, FOLLOW_YES_MS)]);
         let playing = [true; 8];
         let (mut gate, mut yes) = (Gate::default(), s.yes.clone());
         assert_eq!(
-            yes_due(&mut yes, &mut gate, &playing, &s.teams, 0),
+            yes_due(&mut yes, &mut gate, &COD1, &playing, &s.teams, 0),
             [(1, 1)]
         );
         assert!(yes.is_empty());
@@ -7667,22 +7670,22 @@ mod tests {
         let (mut gate, mut yes) = (Gate::default(), s.yes.clone());
         let yelled = (0..1000)
             .map(|t| t * 10_000)
-            .find(|&t| gate.pass(3, TEAM_ALLIES, Yell::Grenade, t).is_some())
+            .find(|&t| gate.pass(3, TEAM_ALLIES, Yell::Grenade, &COD1, t).is_some())
             .unwrap();
         yes = yes.iter().map(|&(s, u)| (s, u + yelled)).collect();
         let said = (yelled..yelled + FOLLOW_YES_MS)
             .step_by(crate::server::FRAME_MS as usize)
-            .find(|&t| !yes_due(&mut yes, &mut gate, &playing, &s.teams, t).is_empty());
+            .find(|&t| !yes_due(&mut yes, &mut gate, &COD1, &playing, &s.teams, t).is_empty());
         assert!(said.is_some_and(|t| t - yelled < FOLLOW_YES_MS), "{said:?}");
         // Its own yell just now: quiet past 3 s, so none, and given up.
         let (mut gate, mut yes) = (Gate::default(), s.yes.clone());
         let yelled = (0..1000)
             .map(|t| t * 10_000)
-            .find(|&t| gate.pass(1, TEAM_ALLIES, Yell::Grenade, t).is_some())
+            .find(|&t| gate.pass(1, TEAM_ALLIES, Yell::Grenade, &COD1, t).is_some())
             .unwrap();
         yes = yes.iter().map(|&(s, u)| (s, u + yelled)).collect();
         for t in (yelled..=yelled + FOLLOW_YES_MS).step_by(crate::server::FRAME_MS as usize) {
-            assert!(yes_due(&mut yes, &mut gate, &playing, &s.teams, t).is_empty());
+            assert!(yes_due(&mut yes, &mut gate, &COD1, &playing, &s.teams, t).is_empty());
         }
         assert!(yes.is_empty(), "given up");
     }

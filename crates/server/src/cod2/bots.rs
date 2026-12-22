@@ -17,7 +17,7 @@ use vcod_common::net::msg::UserCmd;
 use super::{Cod2Server, State};
 use crate::bots::cod2::{self, Cod2Bots, Cod2Frame, Cod2Own};
 use crate::bots::driver::{Body, BotDriver, BotWorld, CoverBody, Joining};
-use crate::bots::{BotView, EnemyView, Noise};
+use crate::bots::{BotView, EnemyView, Noise, yell};
 use crate::engine::bots::{BotGame, read_reliable};
 use crate::nav::{Follower, NavGraph};
 use crate::server::bot_admin;
@@ -294,6 +294,7 @@ impl BotWorld for Cod2Server {
     /// across, and a bot passing its foot 3 short read the top as off
     /// its path and stood there the rest of an `hq` match.
     const FOOT_SLACK: bool = true;
+    const YELLS: &'static yell::Rows = &yell::COD2;
 
     fn driver(&self) -> &BotDriver {
         &self.cod2_bots().driver
