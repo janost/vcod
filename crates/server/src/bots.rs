@@ -63,7 +63,7 @@ pub(crate) use grenade::FragBlock;
 pub(crate) use grenade::flight;
 pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
-    MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, fuse_window, lob_counted, mate_in_blast,
+    MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, away, fuse_window, lob_counted, mate_in_blast,
 };
 use grenade::{GRENADE_MIN, GRENADE_RANGE, ProbedLob, Stage, ThrowFor};
 use menus::WEAPON_MENUS;

@@ -229,7 +229,8 @@ pub struct Cod2Own {
     /// The bots whose last cmd asked for the frag ([`offhand_cmd`]), and
     /// whether the brain has held the trigger on it since.
     throwing: HashMap<usize, bool>,
-    /// The bots following a mantle edge this tick.
+    /// The bots following a mantle edge this tick, and whether its climb
+    /// has run ([`crate::nav::Follower::mantle_climbed`]).
     mantling: HashMap<usize, bool>,
     /// The bots a mantle onto a ledge too low to stand on forced to crouch
     /// ([`Self::forced_crouch`]), and each bot's `eventSequence` last read
@@ -571,7 +572,11 @@ impl Cod2Bots {
 
     /// The bots following a mantle edge (`BotWorld::routed`).
     pub(crate) fn routed(&mut self, slot: usize, follower: &crate::nav::Follower, g: &NavGraph) {
-        self.own.mantling.insert(slot, follower.mantling(g));
+        if follower.mantling(g) {
+            (self.own.mantling).insert(slot, follower.mantle_climbed(g));
+        } else {
+            self.own.mantling.remove(&slot);
+        }
     }
 
     /// The walk to a gun, else to a dropped one, over the route's waypoint.
@@ -637,10 +642,13 @@ impl Cod2Bots {
         }
         // A mantle edge: on to the ledge with the jump key once pmove
         // offers the climb (`Mantle_CheckLedge`'s hint); a jump short
-        // of it would leave the ground and lose the hint.
-        if self.own.mantling.get(&slot).copied().unwrap_or(false) {
+        // of it would leave the ground and lose the hint. In the air only
+        // before the climb: a body carried over the wall comes down past the
+        // edge's node, turns back for it and is offered the climb back.
+        if let Some(&climbed) = self.own.mantling.get(&slot) {
             c2.buttons &= !button::JUMP;
-            if p.ps.mantle.flags & vcod_cod2::pmove::mantle::flag::HINT != 0 {
+            let hint = p.ps.mantle.flags & vcod_cod2::pmove::mantle::flag::HINT != 0;
+            if hint && (p.ps.on_ground() || !climbed) {
                 c2.buttons |= button::JUMP;
             }
         }
@@ -1669,6 +1677,12 @@ pub(crate) fn move_ps(level: &Cod2Level, slot: usize) -> Option<vcod_common::pmo
     ))
 }
 
+/// Whether the body in `slot` is mid-climb (`pm_flags` 4).
+pub(crate) fn climbing(level: &Cod2Level, slot: usize) -> bool {
+    (level.players.get(slot).and_then(Option::as_ref))
+        .is_some_and(|p| p.ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0)
+}
+
 /// The nearest live frag within [`super::FLEE_REACH`] across and
 /// [`super::FLEE_HEIGHT`] up or down, the bot's own or one it notices
 /// ([`super::notices_frag`]), as the CoD1 driver fills
@@ -1716,23 +1730,11 @@ pub(crate) fn lob_probe(
     let def = level.combat.weapons.get(usize::from(weapon))?.as_ref()?;
     let radius = def.explosion_radius as f32;
     let target = Vec3::from(target);
-    let friendly_fire =
-        crate::game::builtins::cvar::atoi(level.rt.cvars().get("scr_friendlyfire")) != 0;
-    let mates = (level.players.iter().enumerate())
-        .filter(|&(i, _)| i != slot && playing(level, i))
-        .filter_map(|(i, o)| Some((*teams.get(i)?, o.as_ref()?.ps.origin)));
-    if friendly_fire && super::mate_in_blast(teams.get(slot).copied(), mates, target, radius) {
+    let (mine, mates) = (teams.get(slot).copied(), mates_at_risk(level, slot, teams));
+    if super::mate_in_blast(mine, mates, target, radius) {
         return None;
     }
-    let grow = Vec3::splat(super::LOB_BODY_GROW);
-    let bodies = (level.players.iter().enumerate())
-        .filter(|&(i, _)| i != slot && playing(level, i))
-        .filter_map(|(_, o)| {
-            let ps = &o.as_ref()?.ps;
-            let (lo, hi) = ps.stance_box();
-            Some((ps.origin + lo - grow, ps.origin + hi + grow))
-        })
-        .collect();
+    let bodies = bodies_beside(level, slot, super::LOB_BODY_GROW);
     let throw = frag_lob(&p.ps, &p.ws, def, bodies);
     super::lob_counted(
         &|a, b| level.combat.missile_world_trace(a, b),
@@ -1740,6 +1742,59 @@ pub(crate) fn lob_probe(
         target,
         traces,
     )
+}
+
+/// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` away
+/// about `yaw`, looked for by [`super::away`] with the velocity the body
+/// moves at now, its traces added to `traces`. With friendly fire on, a
+/// throw that bursts by a live teammate is not clear. The other bodies' own
+/// boxes are in its way, not grown as [`lob_probe`]'s are: a teammate close
+/// enough to stand inside a grown one shut every way out.
+pub(crate) fn away_probe(
+    level: &Cod2Level,
+    slot: usize,
+    weapon: u8,
+    yaw: f32,
+    teams: &[i32],
+    traces: &mut u32,
+) -> Option<[f32; 2]> {
+    let p = level.players.get(slot)?.as_ref()?;
+    let def = level.combat.weapons.get(usize::from(weapon))?.as_ref()?;
+    let throw = frag_lob(&p.ps, &p.ws, def, bodies_beside(level, slot, 0.0));
+    let (mine, mates) = (teams.get(slot).copied(), mates_at_risk(level, slot, teams));
+    super::away(
+        &|a, b| level.combat.missile_world_trace(a, b),
+        &throw,
+        p.ps.velocity,
+        yaw,
+        &|burst| super::mate_in_blast(mine, mates.iter().copied(), burst, throw.radius),
+        traces,
+    )
+}
+
+/// The boxes of the live players but `slot`, `grow` larger all round.
+fn bodies_beside(level: &Cod2Level, slot: usize, grow: f32) -> Vec<(Vec3, Vec3)> {
+    let grow = Vec3::splat(grow);
+    (level.players.iter().enumerate())
+        .filter(|&(i, _)| i != slot && playing(level, i))
+        .filter_map(|(_, o)| {
+            let ps = &o.as_ref()?.ps;
+            let (lo, hi) = ps.stance_box();
+            Some((ps.origin + lo - grow, ps.origin + hi + grow))
+        })
+        .collect()
+}
+
+/// With friendly fire on, the live players but `slot` a blast may not
+/// reach, as [`super::mate_in_blast`] reads them.
+fn mates_at_risk(level: &Cod2Level, slot: usize, teams: &[i32]) -> Vec<(i32, Vec3)> {
+    if crate::game::builtins::cvar::atoi(level.rt.cvars().get("scr_friendlyfire")) == 0 {
+        return Vec::new();
+    }
+    (level.players.iter().enumerate())
+        .filter(|&(i, _)| i != slot && playing(level, i))
+        .filter_map(|(i, o)| Some((*teams.get(i)?, o.as_ref()?.ps.origin)))
+        .collect()
 }
 
 /// The lob probe's throw ([`super::Lob`]) of grenade `def` (a frag or a
@@ -2040,6 +2095,65 @@ mod tests {
         assert!(out, "no jump out of the pit");
     }
 
+    /// A bot climbs a wall in its way once, however the graph takes it over:
+    /// mp_burgundy's `MANTLE_OVER` walls at (-478, 2207, 28), up a jump edge
+    /// onto the top pmove carries it past, and at (-608, 2726, 39), down a
+    /// mantle edge to a node short of where the climb lets it down. Turned
+    /// back at the wall behind it, the bot climbed to and fro, seven times at
+    /// the first. Needs `COD2_DIR`.
+    #[test]
+    fn a_bot_carried_over_a_wall_does_not_climb_back() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = crate::cod2::Cod2Server::new(
+            crate::cod2::Cod2Config {
+                map: "mp_burgundy".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_bots(1, false)[0];
+        sv.bots_mut().unwrap().wait_for_graph();
+        let mut tick = 0;
+        let mut step = |sv: &mut crate::cod2::Cod2Server| {
+            tick += 1;
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+        };
+        let mut life = 0;
+        while life < 20 {
+            step(&mut sv);
+            life += u32::from(sv.level().unwrap().playing(slot));
+        }
+        for (from, to) in [
+            ([-480.6, 2173.5, 0.9], [-440.4, 2240.1, 0.1]),
+            ([-608.0, 2759.4, -0.1], [-642.4, 2685.2, -3.2]),
+        ] {
+            let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
+            (p.ps.origin, p.ps.velocity) = (from.into(), Vec3::ZERO);
+            let bots = sv.bots_mut().unwrap();
+            bots.driver.paths.remove(&slot);
+            (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
+            let (mut climbs, mut climbing) = (0, false);
+            let there = (0..160).any(|_| {
+                step(&mut sv);
+                let ps = &sv.level().unwrap().players[slot].as_ref().unwrap().ps;
+                let climbs_now = ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0;
+                climbs += u32::from(climbs_now && !climbing);
+                climbing = climbs_now;
+                ps.on_ground() && ps.origin.distance(to.into()) < 24.0
+            });
+            assert!(there, "{from:?}: not there after {climbs} climbs");
+            assert_eq!(climbs, 1, "{from:?}: climbed to and fro");
+        }
+    }
+
     /// mp_trainstation's first `hq` radio sits at (7680.83, -3602.28, 18)
     /// (`hq.gsc`), 50 over the floor beside it: the graph's nearest node
     /// to it is a platform out of the capture's reach, and a bot sent
@@ -2262,6 +2376,67 @@ mod tests {
             }
         }
         panic!("no smoke thrown from {from} at {to}");
+    }
+
+    /// A frag turned away on mp_toujane goes off clear of its thrower: in
+    /// the corner at (540, 1570, 4) the throw straight up and behind struck
+    /// the wall 150 off and lay there, and on the roof at (1067, 1642, 156)
+    /// it came back down beside him. Needs `COD2_DIR`.
+    #[test]
+    fn a_frag_turned_away_goes_off_clear_of_its_thrower() {
+        for (from, away) in [
+            (Vec3::new(540.0, 1570.0, 4.2), 176.0),
+            (Vec3::new(1067.0, 1642.0, 156.2), 45.0),
+        ] {
+            let Some(fs) = vcod_common::testing::cod2_fs() else {
+                return;
+            };
+            let now = std::time::Instant::now();
+            let mut sv = crate::cod2::Cod2Server::new(
+                crate::cod2::Cod2Config {
+                    map: "mp_toujane".into(),
+                    gametype: "dm".into(),
+                    hostname: "bots".into(),
+                    max_clients: 8,
+                    gametype_script: None,
+                },
+                3,
+                now,
+            );
+            sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+            let slot = sv.add_bots(1, true)[0];
+            sv.bots_mut().unwrap().wait_for_graph();
+            let mut tick = 0;
+            let mut step = |sv: &mut crate::cod2::Cod2Server| {
+                tick += 1;
+                sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+            };
+            // In, and past its first second: a life's start drops a throw.
+            let mut life = 0;
+            while life < 20 {
+                step(&mut sv);
+                life += u32::from(sv.level().unwrap().playing(slot));
+            }
+            let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
+            (p.ps.origin, p.ps.velocity) = (from, Vec3::ZERO);
+            let bot = sv.bots_mut().unwrap().bots_mut().get_mut(&slot).unwrap();
+            bot.stage = crate::bots::Stage::ToGrenade;
+            bot.throw_away = Some(away);
+            let mut thrown = None;
+            let burst = (0..200).find_map(|_| {
+                step(&mut sv);
+                let level = sv.level().unwrap();
+                let m = level.combat.missiles.last()?;
+                let at = level.players[slot].as_ref().unwrap().ps.origin;
+                thrown.get_or_insert(at);
+                m.exploded_at.map(|_| m.origin)
+            });
+            let (burst, thrown) = (burst.expect("no throw"), thrown.unwrap());
+            assert!(
+                burst.distance(thrown) > 256.0,
+                "thrown from {thrown}, went off at {burst}"
+            );
+        }
     }
 
     /// A weapon menu spreads the bots over its weapons: none twice while

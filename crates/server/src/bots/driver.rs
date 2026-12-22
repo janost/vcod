@@ -862,6 +862,23 @@ pub(crate) trait BotWorld {
         teams: &[i32],
         traces: &mut u32,
     ) -> Option<[f32; 2]>;
+    /// A frag turned away ([`Bot::throw_away`]) is looked a clear throw for
+    /// all round ([`Self::away_probe`]), not only at the spot straight along
+    /// its yaw: one that cannot be put back goes whatever that finds.
+    const FANS_AWAY: bool = false;
+    /// [`BotView::lob`] for the frag `weapon` thrown away about `yaw`
+    /// ([`super::away`]), under [`Self::FANS_AWAY`]. Adds its world traces to
+    /// `traces`.
+    fn away_probe(
+        &self,
+        _slot: usize,
+        _weapon: u8,
+        _yaw: f32,
+        _teams: &[i32],
+        _traces: &mut u32,
+    ) -> Option<[f32; 2]> {
+        None
+    }
     /// [`BotWorld::lob_probe`] for a frag into a held `bas` room
     /// ([`Bot::room_frag`]), also tried `toward` the bot's next waypoint and
     /// let off the walls into the room; the plain probe where no game has
@@ -2538,10 +2555,11 @@ fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32], t
     if *traces >= LOB_TICK_TRACES {
         return;
     }
-    view.lob = if room {
-        w.room_lob_probe(slot, g, at, teams, view.waypoint, traces)
-    } else {
-        w.lob_probe(slot, g, at, teams, traces)
+    let away = b.throw_away.filter(|_| W::FANS_AWAY);
+    view.lob = match away {
+        Some(yaw) => w.away_probe(slot, g, yaw, teams, traces),
+        None if room => w.room_lob_probe(slot, g, at, teams, view.waypoint, traces),
+        None => w.lob_probe(slot, g, at, teams, traces),
     };
     if let Some(b) = w.driver_mut().bots.get_mut(&slot) {
         b.keep_lob(view, g, at, room, now, view.lob);

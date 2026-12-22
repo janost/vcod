@@ -799,7 +799,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - CoD2's and CoD4's frag is offhand: letting its key go throws it, and
   nothing puts it back (`BotView::frag_put_back` is CoD1's alone). A brain
   rule that ends a throw by the switch back throws the frag wherever the
-  view is. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
+  view is. So a CoD2 throw turned away is looked for all round
+  (`grenade::away`, `BotWorld::FANS_AWAY`): straight up and behind with no
+  probe it came back off a wall or a roof, and all 12 own frags in 144
+  `tdm` matches were such throws. The probe there reads the other bodies'
+  own boxes, not the grown ones, and the pace the bot moves at as it lets
+  go. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
   for a turn away: sending it up and behind after the wait took CoD4's own
   frags in 96 `c4.war` matches from 8 to 13.
 - A steep lob hangs over `FLEE_HEIGHT` for most of its fuse, so a frag the
@@ -1834,6 +1839,19 @@ otherwise.
 
 ### CoD2 bots
 
+- A CoD2 bot's jump at a `MANTLE_OVER` wall is a mantle past the top, as
+  on CoD4 ([CoD4 bots](#cod4-bots)), and the graph's jump edges cannot say
+  so: 644 of the 13,316 up more than a step, on 14 of the 15 stock maps,
+  carry the body over (`mantle_walk` along each). `BotWorld::climbing`
+  tells the follower of the climb, so it plans again from behind the wall
+  (`Follower::carried_over`). Without it a bot on mp_burgundy climbed the
+  wall at (-188, 2304, 40) to and fro for its top, 13 s in `tdm`.
+- The jump key of a CoD2 mantle edge goes down in the air only before the
+  edge's climb (`Cod2Bots::cmd`, `Follower::mantle_climbed`). The climb
+  over lets a body down in the air past the edge's node; it turns back for
+  the node there, and pmove offers it the wall's back. Pressed from the
+  ground alone, 23 of mp_rhine's 918 mantle edges were never climbed: pmove
+  offers those only to a body in the air.
 - The walk rules (`Cod2Walk`) are under [Bots](#bots) in All games.
 
 ## CoD4 1.7

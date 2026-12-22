@@ -507,8 +507,9 @@ impl Bot {
         } else {
             left <= 1 && !turning && (blocked || off) && !view.grenade_cooks
         };
-        // A CoD2 frag cannot be put back: it turns away, high, for one more
-        // wait, then goes. A cooking one goes on the line (traps.md, Bots).
+        // A CoD2 frag cannot be put back: it turns away for one more wait,
+        // to the throw [`away`] finds. A cooking one goes on the line
+        // (traps.md, Bots).
         if put_back && !pinned && !view.frag_put_back {
             put_back = false;
             if self.throw_away.is_none() {
@@ -541,6 +542,13 @@ impl Bot {
             }
             if self.throw_at.is_some() && self.throw_at == self.retake_thrown {
                 self.retake_out = true;
+            }
+            // A frag that had to go left along its probe's yaw ([`away`]).
+            if let (Some(yaw), Some(lob)) = (&mut self.throw_away, lob)
+                && !view.frag_put_back
+                && !view.grenade_cooks
+            {
+                *yaw = lob[1];
             }
             self.own_frag = self.throw_target(view).map(|at| (at, OWN_FRAG_TICKS));
             self.end_throw();
@@ -592,9 +600,10 @@ const LOST_STILL: f32 = 100.0;
 /// A frag throw as CoD2's and CoD4's lob flies it ([`lob`]): from the eye
 /// `from` at `projectileSpeed` along the view, `projectileSpeedUp` up and
 /// CoD4's `projectileSpeedForward` along the view's flat heading; the
-/// thrower's own velocity is left out, as a throw starts at rest. Its
-/// `explosionRadius`, the thrower's origin it must go off that far from,
-/// and the other live bodies' boxes, grown by [`LOB_BODY_GROW`]. It goes
+/// thrower's own velocity is left out, as a throw starts at rest (only
+/// [`away`] adds it). Its `explosionRadius`, the thrower's origin it must go
+/// off that far from, and the other live bodies' boxes, grown by
+/// [`LOB_BODY_GROW`] (as they are for [`away`]). It goes
 /// off `fuse_ms` after the release, or as early as `fuse_early_ms` when the
 /// hand burns the fuse (a CoD4 cook), and is flown `aim_ms` (its whole
 /// fuse) for where it lands: a steep lob's cooked frag goes off in the air
@@ -770,26 +779,15 @@ pub(crate) fn fuse_window(fuse_ms: i32, cooks: bool, left_ms: i32) -> (i32, i32)
 pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Option<[f32; 2]> {
     let to = target - throw.from;
     let yaw = to.y.atan2(to.x).to_degrees();
-    let (sy, cy) = yaw.to_radians().sin_cos();
-    // The first and the last frame the frag may go off on, between which
-    // it must be clear.
-    let frame = |ms: i32| (ms.max(0) / FRAME_MS).max(1) as usize - 1;
-    let (early, late) = (
-        frame(throw.fuse_early_ms.min(throw.fuse_ms)),
-        frame(throw.fuse_ms),
-    );
+    let (early, late) = window(throw);
     // Where a throw `up` degrees over the flat lands; None when it is not
     // clear.
     let fly = |up: f32| {
-        let (sp, cp) = up.to_radians().sin_cos();
-        let mut velocity = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
-        velocity.z += throw.speed_up;
-        velocity += glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward;
         let Flight { path, landed } = flight(
             trace,
             throw,
             throw.from,
-            velocity.trunc(),
+            toss(throw, up, yaw).trunc(),
             Some(early..=late),
         )?;
         let last = late.min(path.len() - 1);
@@ -808,6 +806,91 @@ pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Opt
     (near.into_iter())
         .find(|&(up, _)| fly(up - LOB_SLACK).is_some() && fly(up + LOB_SLACK).is_some())
         .map(|(up, _)| [-up, yaw])
+}
+
+/// The first and the last frame `throw`'s frag may go off on, between which
+/// it must be clear.
+fn window(throw: &Lob) -> (usize, usize) {
+    let frame = |ms: i32| (ms.max(0) / FRAME_MS).max(1) as usize - 1;
+    (
+        frame(throw.fuse_early_ms.min(throw.fuse_ms)),
+        frame(throw.fuse_ms),
+    )
+}
+
+/// What `throw` leaves the hand at, `up` degrees over the flat along `yaw`,
+/// before the engine truncates it.
+fn toss(throw: &Lob, up: f32, yaw: f32) -> glam::Vec3 {
+    let (sy, cy) = yaw.to_radians().sin_cos();
+    let (sp, cp) = up.to_radians().sin_cos();
+    let mut velocity = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
+    velocity.z += throw.speed_up;
+    velocity + glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward
+}
+
+/// A throw turned away is looked for in a fan of this many degrees a step
+/// about its yaw, at these degrees over the flat ([`away`]). At 163 spots on
+/// three CoD2 maps where one straight behind found no lob, the fan held a
+/// clear throw at every one (a flat one goes out by a door), in 1344 traces
+/// at most.
+const AWAY_STEP_DEG: f32 = 30.0;
+const AWAY_UPS: [f32; 2] = [-AWAY_PITCH, 0.0];
+
+/// [`BotView::lob`] for a frag that has to go and has no target: the throw
+/// nearest `yaw` that is clear of the thrower as a [`lob`]'s is, let go
+/// [`LOB_SLACK`] off it any way too, and does not burst where `by_mate` says
+/// one stands; with none clear, the one that goes off farthest from him.
+/// `velocity` is his at the release, whose part along the toss CoD2 adds to
+/// the frag (`Cod2Level::grenade_fire`). Adds its traces to `traces`. As
+/// (pitch, yaw), wire degrees; None where every throw meets a body.
+pub(crate) fn away(
+    trace: &FragTrace<'_>,
+    throw: &Lob,
+    velocity: glam::Vec3,
+    yaw: f32,
+    by_mate: &dyn Fn(glam::Vec3) -> bool,
+    traces: &mut u32,
+) -> Option<[f32; 2]> {
+    let n = std::cell::Cell::new(0u32);
+    let counted = |a, b| {
+        n.set(n.get() + 1);
+        trace(a, b)
+    };
+    let (early, late) = window(throw);
+    // How near the thrower the frag may go off, and where it does.
+    let fly = |up: f32, yaw: f32| {
+        let dir = toss(throw, up, yaw);
+        let along = dir.normalize_or_zero();
+        let launch = dir.trunc() + along * velocity.dot(along);
+        let path = flight(&counted, throw, throw.from, launch, None)?.path;
+        let last = late.min(path.len() - 1);
+        let near = (early.min(last)..=last)
+            .map(|i| path[i].distance(throw.thrower))
+            .fold(f32::INFINITY, f32::min);
+        Some((near, path[last]))
+    };
+    let clear = |&(near, burst): &(f32, glam::Vec3)| near > throw.radius && !by_mate(burst);
+    let mut least: Option<(f32, [f32; 2])> = None;
+    let mut found = None;
+    'fan: for k in 0..(360.0 / AWAY_STEP_DEG) as i32 {
+        // 0, 1, -1, 2, -2, ... steps off the yaw.
+        let step = (k + 1) / 2 * if k % 2 == 0 { -1 } else { 1 };
+        let yaw = yaw + step as f32 * AWAY_STEP_DEG;
+        for up in AWAY_UPS {
+            let Some(f) = fly(up, yaw) else { continue };
+            let slack = |d: [f32; 2]| fly(up + d[0], yaw + d[1]).is_some_and(|f| clear(&f));
+            let off = [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0]];
+            if clear(&f) && off.iter().all(|d| slack(d.map(|x| x * LOB_SLACK))) {
+                found = Some([-up, yaw]);
+                break 'fan;
+            }
+            if least.is_none_or(|(d, _)| f.0 > d) {
+                least = Some((f.0, [-up, yaw]));
+            }
+        }
+    }
+    *traces += n.get();
+    found.or(least.map(|(_, at)| at))
 }
 
 /// [`lob`], adding the traces it ran to `traces`.
@@ -1213,12 +1296,18 @@ mod tests {
             yaw_diff(away, 0.0).abs() > 179.0,
             "away from the enemy: {away}"
         );
+        // A clear throw off to the side: it goes there, and the bot keeps
+        // off the frag along that yaw.
+        v.lob = Some([0.0, 90.0]);
+        v.view = [0.0, 90.0, 0.0];
         let cmd = (0..=AWAY_TICKS)
             .map(|_| bot.think(&v))
             .find(|c| c.buttons & BUTTON_ATTACK == 0)
             .expect("held for good");
         assert_eq!(cmd.weapon, 6);
         assert_eq!(bot.throws(), 1);
+        let (at, _) = bot.own_frag.expect("its own frag");
+        assert!(at[0].abs() < 1.0 && at[1] > 300.0, "{at:?}");
     }
 
     /// mp_toujane, seed 3: a bot lobbed a frag at the spot it lost an enemy
@@ -1791,6 +1880,56 @@ mod tests {
         assert_eq!(lob(&shot(&w), &throw, target), None, "aimed by its burst");
         throw.aim_ms = 3500;
         assert!(lob(&shot(&w), &throw, target).is_some());
+    }
+
+    /// A frag turned away toward a wall it would come back off goes round to
+    /// a throw that stays clear; boxed in all round, it still goes, by the
+    /// way it goes off farthest from its thrower.
+    #[test]
+    fn a_frag_turned_away_goes_by_the_nearest_clear_throw() {
+        use glam::Vec3;
+        let throw = Lob {
+            speed: 940.0,
+            speed_up: 120.0,
+            ..test_lob(Vec::new(), 3500)
+        };
+        let find = |walls: &[(Vec3, Vec3)], by_mate: &dyn Fn(Vec3) -> bool| {
+            let w = vcod_common::collision::test_world(walls);
+            let at = away(&shot(&w), &throw, Vec3::ZERO, 180.0, by_mate, &mut 0).expect("a throw");
+            let launch = toss(&throw, -at[0], at[1]).trunc();
+            let path = flight(&shot(&w), &throw, throw.from, launch, None).unwrap();
+            (at, path.path.last().unwrap().length())
+        };
+        let none = |_: Vec3| false;
+        assert_eq!(find(&[], &none).0, [AWAY_PITCH, 180.0]);
+        let wall = |x: f32, y: f32| {
+            let at = Vec3::new(x, y, 0.0);
+            let out = Vec3::new(16.0 + y.abs(), 16.0 + x.abs(), 0.0);
+            (at - out, at + out + Vec3::Z * 3000.0)
+        };
+        let (at, off) = find(&[wall(-150.0, 0.0)], &none);
+        assert_ne!(at[1], 180.0);
+        assert!(off > throw.radius, "{at:?} goes off {off} away");
+        // Nor does one go where it would burst by a teammate.
+        let (by, _) = find(&[], &|burst: Vec3| burst.x < -100.0);
+        assert!(yaw_diff(by[1], 180.0).abs() >= 90.0, "{by:?}");
+        let boxed = [(-120.0, 0.0), (120.0, 0.0), (0.0, -120.0), (0.0, 200.0)];
+        let (at, off) = find(&boxed.map(|(x, y)| wall(x, y)), &none);
+        assert!(off < throw.radius, "{at:?} goes off {off} away");
+        assert!(at[1].to_radians().sin() > 0.0, "{at:?}: not the far side");
+    }
+
+    /// A bot that moves as it lets go adds its pace along the toss to the
+    /// frag: backing off the throw, one clear from rest goes off too near.
+    #[test]
+    fn a_frag_turned_away_carries_its_throwers_pace() {
+        use glam::Vec3;
+        let w = vcod_common::collision::test_world(&[]);
+        let throw = test_lob(Vec::new(), 500);
+        let find = |v| away(&shot(&w), &throw, v, 0.0, &|_| false, &mut 0).expect("a throw");
+        assert_eq!(find(Vec3::ZERO), [AWAY_PITCH, 0.0]);
+        let backing = find(Vec3::X * -190.0);
+        assert!(backing[1].abs() >= 90.0, "{backing:?}");
     }
 
     /// `w`'s shot trace, the probe's world in a test.
