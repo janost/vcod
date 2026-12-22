@@ -6676,7 +6676,12 @@ mod cod2 {
         std::thread::scope(|s| {
             for _ in 0..jobs.max(1) {
                 s.spawn(|| {
-                    while let Some((map, seed)) = queue.lock().unwrap().pop() {
+                    // Not `while let`: its guard would live through the body,
+                    // and the matches would run one at a time.
+                    loop {
+                        let Some((map, seed)) = queue.lock().unwrap().pop() else {
+                            break;
+                        };
                         let m = run(&map, &gametype, bots, ticks, seed, verbose, &sets);
                         vcod_server::tick_trace::finish().expect("VCOD_TICK_TRACE");
                         let Some(m) = m else {
@@ -8043,7 +8048,12 @@ mod cod4 {
         std::thread::scope(|s| {
             for _ in 0..jobs.max(1) {
                 s.spawn(|| {
-                    while let Some((map, seed)) = queue.lock().unwrap().pop() {
+                    // Not `while let`: its guard would live through the body,
+                    // and the matches would run one at a time.
+                    loop {
+                        let Some((map, seed)) = queue.lock().unwrap().pop() else {
+                            break;
+                        };
                         let m = run(&map, &gametype, bots, ticks, seed, verbose, &sets);
                         vcod_server::tick_trace::finish().expect("VCOD_TICK_TRACE");
                         let Some(m) = m else {
