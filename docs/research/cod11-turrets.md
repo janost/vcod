@@ -1772,7 +1772,7 @@ are from the earlier takes (in the tree up to a78fced2) unless stated.
   later one from one that ran; a capture's `RECV` lines can, and in
   `-victim-15-recv.txt` none was overtaken (13.3).
 - VERIFIED, `-spawn-uo.txt`: UO's turret round rolls `g_tracerChanceLMG` on
-  each player hit (`uo_turret_round`, `coduo-diff.md` 21): a tracer on the
+  each player hit (`uo_turret_tracer`, `coduo-diff.md` 21): a tracer on the
   wound at 31100, none on the kill at 31150.
 
 vcod: `turret_ab`'s `rig_aligned` runs our server alone until the target's

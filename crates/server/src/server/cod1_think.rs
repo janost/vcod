@@ -1061,7 +1061,8 @@ impl Cod1Module {
     /// `FireWeapon` inside the cmd that raised it: the trace against the
     /// world and every client as it stands now, and each impact and damage
     /// callback in the order the round met them, so a player one round kills
-    /// is out of the way of the next (combat doc, 16). A throw spawns its
+    /// is out of the way of the next (combat doc, 16), and one a leg kills
+    /// of the round's own next leg (2.4). A throw spawns its
     /// missile here instead (11.4). Returns a bullet's line, the muzzle to
     /// where its last leg stopped, for the bots' near miss.
     fn fire(
@@ -1120,16 +1121,6 @@ impl Cod1Module {
             }
             _ => None,
         };
-        // Script models and UO's vehicles as the trace meets them (combat doc 2.7).
-        let models = self
-            .script
-            .as_mut()
-            .map_or_else(Vec::new, |rt| rt.shot_models());
-        let targets = self
-            .script
-            .as_ref()
-            .map(|rt| rt.host.missiles.shot_targets())
-            .unwrap_or_default();
         // What a UO bipod's muzzle trace meets besides the world (combat doc 2.1).
         let deployed = eng.clients[attacker]
             .as_ref()
@@ -1145,124 +1136,145 @@ impl Cod1Module {
             (Attack::Swing { .. }, Some(rt)) => rt.host.damageable_brushes(),
             _ => Vec::new(),
         };
-        // The bodies are posed off the last end frame (combat doc, 16.1).
-        let result = {
-            let sims: Vec<(usize, &crate::spectate::ClientSim)> = eng
-                .clients
-                .iter()
-                .enumerate()
-                .filter_map(|(i, c)| Some((i, c.as_ref()?.sim.as_ref()?)))
-                .collect();
-            let collision = eng.world.as_ref().map(|w| &w.collision);
-            // The locational trace's context, absent on a host with no paks
-            // or no animtree; a shot then lands at hit location `none`.
-            let mut bones = crate::game::combat::BoneTraceCtx::of(
-                eng.fs.as_deref(),
-                self.anims.as_deref(),
-                &mut self.hit_rigs,
-                eng.sv_time_ms,
-                dobj_stamps(self.script.as_mut()),
-                vcod_common::patch::Arith::for_protocol(eng.proto),
-            );
-            let name = crate::items::item_name(weapons.list(), weapon as usize).unwrap_or_default();
-            match attack {
-                Attack::Shot(shot) => crate::game::combat::bullet_fire(
-                    attacker,
-                    def,
-                    name,
-                    uo_round,
-                    shot.ads,
-                    &shot.stance,
-                    shot.aim,
-                    &sims,
-                    &targets,
-                    collision,
-                    &muzzle_boxes,
-                    &models,
-                    &self.hitlocs,
-                    bones.as_mut(),
-                    eng.rng,
-                ),
-                Attack::Swing { aim, .. } => crate::game::combat::melee_fire(
-                    attacker,
-                    def,
-                    name,
-                    weapon,
-                    aim,
-                    &sims,
-                    &targets,
-                    &damageable,
-                    collision,
-                    &models,
-                    &self.hitlocs,
-                    bones.as_mut(),
-                    eng.rng,
-                ),
-                Attack::Throw { .. }
-                | Attack::Fall { .. }
-                | Attack::Suicide { .. }
-                | Attack::Strike(_)
-                | Attack::Rocket(_) => {
-                    unreachable!()
-                }
-            }
-        };
-        let sweep = |e: &Effect| match e {
-            Effect::TriggerSweep(t) => Some((t.start, t.end)),
-            _ => None,
-        };
-        let line = match attack {
-            Attack::Shot(_) => (result.effects.iter().find_map(sweep))
-                .zip(result.effects.iter().rev().find_map(sweep))
-                .map(|(first, last)| (first.0.into(), last.1.into())),
-            _ => None,
-        };
-        let now_ms = eng.sv_time_ms;
-        if let Some(rt) = self.script.as_mut() {
-            // `G_Damage` inside the cmd, on the last frame's `level.time`.
-            for id in result.struck {
-                rt.host.missiles.kill(id, now_ms.wrapping_sub(FRAME_MS));
-            }
-        }
-        for e in result.effects {
-            let hit = match e {
-                Effect::Impact(te) => {
-                    if let Some(rt) = self.script.as_mut() {
-                        rt.push_temp_entity(te);
+        let mut bullet = None;
+        let mut line: Option<([f32; 3], [f32; 3])> = None;
+        // Each leg of a round is traced once the last one's callbacks have run
+        // (combat doc 2.4).
+        loop {
+            // Script models and UO's vehicles as the trace meets them (combat doc 2.7).
+            let models = self
+                .script
+                .as_mut()
+                .map_or_else(Vec::new, |rt| rt.shot_models());
+            let targets = self
+                .script
+                .as_ref()
+                .map(|rt| rt.host.missiles.shot_targets())
+                .unwrap_or_default();
+            // The bodies are posed off the last end frame (combat doc, 16.1).
+            let result = {
+                let sims: Vec<(usize, &crate::spectate::ClientSim)> = eng
+                    .clients
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, c)| Some((i, c.as_ref()?.sim.as_ref()?)))
+                    .collect();
+                let collision = eng.world.as_ref().map(|w| &w.collision);
+                // The locational trace's context, absent on a host with no paks
+                // or no animtree; a shot then lands at hit location `none`.
+                let mut bones = crate::game::combat::BoneTraceCtx::of(
+                    eng.fs.as_deref(),
+                    self.anims.as_deref(),
+                    &mut self.hit_rigs,
+                    eng.sv_time_ms,
+                    dobj_stamps(self.script.as_mut()),
+                    vcod_common::patch::Arith::for_protocol(eng.proto),
+                );
+                let name =
+                    crate::items::item_name(weapons.list(), weapon as usize).unwrap_or_default();
+                match attack {
+                    Attack::Shot(shot) => {
+                        if bullet.is_none() {
+                            bullet = crate::game::combat::bullet_fire(
+                                attacker,
+                                def,
+                                name,
+                                uo_round,
+                                shot.ads,
+                                &shot.stance,
+                                shot.aim,
+                                &sims,
+                                collision,
+                                &muzzle_boxes,
+                                eng.rng,
+                            );
+                        }
+                        bullet.as_mut()?.leg(
+                            &sims,
+                            &targets,
+                            collision,
+                            &models,
+                            &self.hitlocs,
+                            bones.as_mut(),
+                            Some(eng.rng),
+                        )
                     }
-                    continue;
-                }
-                Effect::EntityHit(h) => {
-                    if let Some(rt) = self.script.as_mut() {
-                        rt.deliver_entity_hit(&h);
+                    Attack::Swing { aim, .. } => crate::game::combat::melee_fire(
+                        attacker,
+                        def,
+                        name,
+                        weapon,
+                        aim,
+                        &sims,
+                        &targets,
+                        &damageable,
+                        collision,
+                        &models,
+                        &self.hitlocs,
+                        bones.as_mut(),
+                        eng.rng,
+                    ),
+                    Attack::Throw { .. }
+                    | Attack::Fall { .. }
+                    | Attack::Suicide { .. }
+                    | Attack::Strike(_)
+                    | Attack::Rocket(_) => {
+                        unreachable!()
                     }
-                    continue;
                 }
-                Effect::TriggerSweep(t) => {
-                    if let Some(rt) = self.script.as_mut() {
-                        rt.trigger_sweep(&t);
-                    }
-                    continue;
-                }
-                Effect::Hit(h) => h,
             };
-            let victim = hit.victim;
-            // The victim's own cmds so far are its state now; the callback
-            // lands between them and the ones behind.
-            self.close_round(eng, victim, &mut rounds[victim]);
-            self.callback(
-                eng,
-                victim,
-                weapons,
-                Some(&mut *bodies),
-                |_, _| Some(()),
-                |rt, _, ()| {
-                    rt.deliver_hits(vec![hit]);
-                    true
-                },
-            );
+            let now_ms = eng.sv_time_ms;
+            if let Some(rt) = self.script.as_mut() {
+                // `G_Damage` inside the cmd, on the last frame's `level.time`.
+                for id in result.struck {
+                    rt.host.missiles.kill(id, now_ms.wrapping_sub(FRAME_MS));
+                }
+            }
+            for e in result.effects {
+                let hit = match e {
+                    Effect::Impact(te) => {
+                        if let Some(rt) = self.script.as_mut() {
+                            rt.push_temp_entity(te);
+                        }
+                        continue;
+                    }
+                    Effect::EntityHit(h) => {
+                        if let Some(rt) = self.script.as_mut() {
+                            rt.deliver_entity_hit(&h);
+                        }
+                        continue;
+                    }
+                    Effect::TriggerSweep(t) => {
+                        let from = line.map_or(t.start.into(), |(from, _)| from);
+                        line = Some((from, t.end.into()));
+                        if let Some(rt) = self.script.as_mut() {
+                            rt.trigger_sweep(&t);
+                        }
+                        continue;
+                    }
+                    Effect::Hit(h) => h,
+                };
+                let victim = hit.victim;
+                // The victim's own cmds so far are its state now; the callback
+                // lands between them and the ones behind.
+                self.close_round(eng, victim, &mut rounds[victim]);
+                self.callback(
+                    eng,
+                    victim,
+                    weapons,
+                    Some(&mut *bodies),
+                    |_, _| Some(()),
+                    |rt, _, ()| {
+                        rt.deliver_hits(vec![hit]);
+                        true
+                    },
+                );
+            }
+            // A swing has no round, so it returns here.
+            if bullet.as_ref()?.ended() {
+                return line;
+            }
         }
-        line
     }
 }
 

@@ -3668,7 +3668,7 @@ ours handed the struck player the blast point 4 units off the face.
   on its miss past the body, and one on a miss or a no-impact surface past
   glass. A world or model hit with an impact draws none. vcod rolled once a
   shot, for the first leg's player or model hit or miss, until 2026-11-13;
-  `combat::fire_round` now rolls on each leg as above
+  `combat::Bullet::leg` now rolls on each leg as above
   (`a_uo_round_rolls_its_tracer_on_each_leg`).
 - **Falloff.** Each leg's damage is `Damage_Falloff` (0x7a7f8) of the leg's
   length (`VectorDistance(start, endpos)`) off the weapon's

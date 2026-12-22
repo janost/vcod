@@ -193,29 +193,25 @@ impl ScriptRuntime {
         shot
     }
 
-    /// The UO half of a turret round `slot` fired from `muzzle`
-    /// (`Bullet_Fire_Extended`, game.mp.uo 0x7a920): with no player hit the
-    /// gun's fire event takes parm 0x80 (the client traces the round
-    /// itself); each player hit may draw an `EV_BULLET_TRACER` from the
-    /// muzzle to it, `g_tracerChanceLMG` for an `lmg`/`hmg`/`umg` gun, else
-    /// `g_tracerChance`.
-    pub fn uo_turret_round(&mut self, slot: usize, muzzle: [f32; 3], hits: &[[f32; 3]]) {
-        let Some((&id, rec)) = self
-            .host
-            .turrets
-            .iter()
-            .find(|(_, r)| r.owner == Some(slot))
-        else {
+    /// `turret_fire`'s (game.mp.uo 0x5aaa9) word for a round that met no
+    /// player: the gun's fire event takes parm 0x80 and the client traces
+    /// the round itself (coduo-diff.md 21).
+    pub fn uo_turret_untraced(&mut self, gun: EntId) {
+        if let Some(ent) = self.host.ents.get_mut(gun) {
+            let i = (ent.events.seq.wrapping_sub(1) & 3) as usize;
+            ent.events.parms[i] |= TURRET_ROUND_UNTRACED;
+        }
+    }
+
+    /// A UO turret round `slot` fired from `muzzle` met a player `at`
+    /// (`Bullet_Fire_Extended`, game.mp.uo 0x7a920): it may draw an
+    /// `EV_BULLET_TRACER` from the muzzle to him, `g_tracerChanceLMG` for an
+    /// `lmg`/`hmg`/`umg` gun, else `g_tracerChance`.
+    pub fn uo_turret_tracer(&mut self, slot: usize, muzzle: [f32; 3], at: [f32; 3]) {
+        let Some(rec) = self.host.turrets.values().find(|r| r.owner == Some(slot)) else {
             return;
         };
         let weapon = self.host.defs.weapon_index(&rec.weapon).unwrap_or(0) as i32;
-        if hits.is_empty() {
-            if let Some(ent) = self.host.ents.get_mut(id) {
-                let i = (ent.events.seq.wrapping_sub(1) & 3) as usize;
-                ent.events.parms[i] |= TURRET_ROUND_UNTRACED;
-            }
-            return;
-        }
         let heavy = self
             .host
             .weapons
@@ -226,25 +222,23 @@ impl ScriptRuntime {
         } else {
             "g_tracerChance"
         }));
-        for &at in hits {
-            // A pinned outcome still takes its draw, so later draws stay put.
-            let drawn = self.host.rand_unit() < chance;
-            if self.host.tracer_pins.pop_front().unwrap_or(drawn) {
-                self.push_temp_entity(crate::game::temp_entity::TempEntity {
-                    event: vcod_common::net::event_ids::EV_BULLET_TRACER,
-                    parm: weapon,
-                    surf_type: 0,
-                    other: 0,
-                    attacker: 0,
-                    weapon: 0,
-                    client_num: 0,
-                    scale: 0,
-                    origin: muzzle,
-                    scope: crate::game::temp_entity::Scope::Pvs,
-                    quake: None,
-                    origin2: Some(at),
-                });
-            }
+        // A pinned outcome still takes its draw, so later draws stay put.
+        let drawn = self.host.rand_unit() < chance;
+        if self.host.tracer_pins.pop_front().unwrap_or(drawn) {
+            self.push_temp_entity(crate::game::temp_entity::TempEntity {
+                event: vcod_common::net::event_ids::EV_BULLET_TRACER,
+                parm: weapon,
+                surf_type: 0,
+                other: 0,
+                attacker: 0,
+                weapon: 0,
+                client_num: 0,
+                scale: 0,
+                origin: muzzle,
+                scope: crate::game::temp_entity::Scope::Pvs,
+                quake: None,
+                origin2: Some(at),
+            });
         }
     }
 

@@ -425,7 +425,12 @@ CoD1, a CoD2 and a CoD4 frame under wgpu validation. Its gates are plain
 `#[test]`s, not ignored: they need a Vulkan (not GL) adapter with BC
 textures, and without one each prints `skipped` and passes, as every
 headless render test does; `VCOD_REQUIRE_GPU=1` fails them instead, as
-CI sets it on lavapipe. On lavapipe ([Host setup](#host-setup)):
+CI sets it on lavapipe. A map-loading live render test takes
+`pipeline_check::live_session_slot()` first, one at a time; without an
+adapter that returns `None` and the test ends before it loads a map.
+`cod4_fly`'s `the_render_tests_maps_build_their_session_levels` builds the
+levels of the CoD4 maps only those tests play, with no renderer.
+On lavapipe ([Host setup](#host-setup)):
 `VK_DRIVER_FILES=$LVP_ICD WGPU_BACKEND=vulkan GALLIVM_PERF=nopt`. Run it
 after any shader or layout change. A render test that passes headless can
 still draw wrong live; a change to a draw path also needs a test through the
@@ -730,7 +735,7 @@ only yardstick.
   first; two more hold far posts round each held flag, those shown
   losing first (with none held, round the open flag nearest the side),
   and the rest occupy an open flag by rank as before (on unless set to
-  `none`).
+  `none`). No mode's deal gives a part to a bot escorting a player.
   `SABTAKE=` turns on the takers' deal in CoD4 `sab`: while a teammate
   carries the bomb, the bot nearest him escorts him, one holds a far
   post round the site he plants at and the rest guard its stand as
@@ -745,9 +750,9 @@ only yardstick.
   before. A plant under way goes on when the deal turns to a defuse. A
   tank's driver, a dry bot's fetch, a post whose pick is a charge of its
   side's or a standing base it holds a rocket for, and the defend half on
-  a standing base play as before; a player's escort and a tank's driver
-  with a base left to shell are not dealt, nor is any bot at `vc_bot_shoot 0`
-  (on unless set to `none`).
+  a standing base play as before; a tank's driver with a base left to
+  shell is not dealt, nor is any bot at `vc_bot_shoot 0` (on unless set to
+  `none`).
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's

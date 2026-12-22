@@ -40,7 +40,7 @@ fn live_with(
     textures: TextureSettings,
 ) -> Option<Live> {
     let install = vcod_cod4::testing::cod4_install()?;
-    let _slot = pipeline_check::live_session_slot();
+    let _slot = pipeline_check::live_session_slot()?;
     let dir = install.root().to_path_buf();
     let fs = crate::cod4_fly::open_fs(&dir, None, None).unwrap();
     let (mut r, errors) = Renderer::headless_sized(&fs, false, SAMPLES, SIZE)?;

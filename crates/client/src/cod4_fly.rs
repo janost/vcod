@@ -1513,6 +1513,40 @@ mod tests {
         assert!(m.ambient.is_some());
     }
 
+    /// The session levels of the stock maps the live render tests play
+    /// beside mp_crash and mp_crossfire build without a renderer: those
+    /// tests return before their load where no adapter is found. One map
+    /// at a time. Vacuous without `COD4_DIR`.
+    #[test]
+    fn the_render_tests_maps_build_their_session_levels() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let none = super::EntityAssets::default();
+        for map in [
+            "mp_backlot",
+            "mp_bloc",
+            "mp_carentan",
+            "mp_crossfire",
+            "mp_overgrown",
+        ] {
+            let m = super::load_from(
+                install.root(),
+                None,
+                map,
+                super::Mode::Session(&none),
+                None,
+                None,
+            )
+            .unwrap_or_else(|e| panic!("{map}: {e:#}"));
+            assert!(!m.bsp.soups.is_empty(), "{map}: no world geometry");
+            assert!(
+                m.hud.is_some() && m.world.is_some() && m.bodies.is_some(),
+                "{map}"
+            );
+        }
+    }
+
     /// A session's load builds the HUD's assets off the zones it walked
     /// for the map (keeping bulk data) as the HUD's own walk of them
     /// (dropping it) reads them. Vacuous without `COD4_DIR`.

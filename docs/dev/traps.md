@@ -1132,6 +1132,12 @@ otherwise.
 - A 1.1 shot, swing or throw starts at the truncated eye over the truncated
   origin. 1.5's and UO's start at the unsnapped origin's eye plus the walk
   bob, never truncated (`combat::muzzle_point_in`, combat doc 2.1).
+- A rifle round that went through a player passes only him on its next leg,
+  so on 1.1, 1.5 and UO it can wound or kill the player who fired it: two
+  bodies in contact, one bullet, attacker and victim the same. Retail does
+  it too; CoD2 and CoD4 spare the shooter. Run each leg's damage callback
+  before the next leg is traced, or the round meets a player it already
+  killed (combat doc 2.4, "A round and its own shooter").
 - A static or script model clips a surface at a time, each culled by its
   stored bounds grown 0.001 (`xmodel-v14-format.md` 2.1). A flat surface's
   bounds have no thickness without the growth, and the slab test never
