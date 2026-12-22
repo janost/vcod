@@ -2490,6 +2490,53 @@ mod tests {
         }
     }
 
+    /// The throw a turned-away frag is looked for with carries the pace the
+    /// bot moves at: at a spot on mp_toujane where that changes the answer,
+    /// [`away_probe`] gives the moving one. Needs `COD2_DIR`.
+    #[test]
+    fn a_turned_away_frag_is_probed_at_the_bots_pace() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = crate::cod2::Cod2Server::new(
+            crate::cod2::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_bots(1, true)[0];
+        sv.bots_mut().unwrap().wait_for_graph();
+        for tick in 1..100 {
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+        }
+        let g = sv.bots_mut().unwrap().graph().unwrap().clone();
+        let level = sv.level_mut().unwrap();
+        let weapon = (level.combat.weapons.iter())
+            .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
+            .expect("a frag");
+        let pace = Vec3::new(190.0, 0.0, 0.0);
+        let differs = g.nodes.iter().step_by(7).any(|&at| {
+            let p = level.players[slot].as_mut().unwrap();
+            (p.ps.origin, p.ps.velocity) = (at, pace);
+            let moving = away_probe(level, slot, weapon as u8, 180.0, &[0; 8], &mut 0);
+            let p = level.players[slot].as_ref().unwrap();
+            let def = level.combat.weapons[weapon].as_ref().unwrap();
+            let throw = frag_lob(&p.ps, &p.ws, def, Vec::new());
+            let trace = |a, b| level.combat.missile_world_trace(a, b);
+            let find = |v| crate::bots::away(&trace, &throw, v, 180.0, &|_| false, &mut 0);
+            assert_eq!(moving, find(pace), "at {at}");
+            moving != find(Vec3::ZERO)
+        });
+        assert!(differs, "the pace changed no throw");
+    }
+
     /// A weapon menu spreads the bots over its weapons: none twice while
     /// one is left untaken, and never a restricted one.
     #[test]

@@ -282,7 +282,9 @@ Each tick a bot does the first of these that applies:
   bounces to where it goes off and throws none that would go off near
   itself. On CoD2, where a pulled frag cannot be put back, one with no
   clear throw at its target goes behind the bot, or by the nearest way
-  round from there that keeps it clear of him.
+  round from there that is clear of it and, with friendly fire on, of its
+  teammates. With no such way it still has to go: by no teammate if it can,
+  then as far from the bot as it can.
 
 ### Getting around
 

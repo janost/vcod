@@ -804,7 +804,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   probe it came back off a wall or a roof, and all 12 own frags in 144
   `tdm` matches were such throws. The probe there reads the other bodies'
   own boxes, not the grown ones, and the pace the bot moves at as it lets
-  go. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
+  go. It leaves only once the view is on that throw, in twice `AWAY_TICKS`
+  counted from the turn: a held CoD2 frag does not go off, and in one
+  `AWAY_TICKS`, partly spent on a blocked lob, 25 of 447 left off it, one
+  onto its thrower. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
   for a turn away: sending it up and behind after the wait took CoD4's own
   frags in 96 `c4.war` matches from 8 to 13.
 - A steep lob hangs over `FLEE_HEIGHT` for most of its fuse, so a frag the

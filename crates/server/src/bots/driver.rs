@@ -2532,7 +2532,9 @@ fn pass<W: BotWorld>(w: &mut W) {
 
 /// The world traces the tick's lob probes may run before the next bot's
 /// waits a tick: two of the old first-contact probe's worst (20 pitches,
-/// their neighbours, 70 frames), one of the bouncing probe's.
+/// their neighbours, 70 frames), one of the bouncing probe's. Read before
+/// each probe, so the last one may pass it: by 2,125 at most for
+/// [`super::away`]'s fan over 19,956 on three CoD2 maps.
 const LOB_TICK_TRACES: u32 = 8400;
 
 /// [`BotView::lob`] for the bot in `slot`, when its brain wants one: the
