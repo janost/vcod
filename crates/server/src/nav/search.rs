@@ -24,6 +24,11 @@ fn route_noise(seed: u64, a: Vec3, b: Vec3) -> f32 {
     1.0 + ROUTE_NOISE * (2.0 * u - 1.0)
 }
 
+/// What a jump edge down more than a jump costs a plan over its length: the
+/// bot comes to rest on its foot first ([`Follower`]'s `rest_top`), one body
+/// at a time, about a second at the graph's 190 units/s.
+const JUMP_DOWN_COST: f32 = 200.0;
+
 /// Where a [`Search`] stands after a call to [`Search::run`].
 #[derive(Debug, PartialEq)]
 pub enum Plan {
@@ -182,6 +187,7 @@ impl Search {
                 to: next,
                 risky,
                 jump,
+                leap,
                 ..
             } in &g.edges[node as usize]
             {
@@ -224,6 +230,9 @@ impl Search {
                 }
                 if self.jump_cost > 0.0 && jump {
                     len += self.jump_cost;
+                }
+                if jump && !leap && there.z < here.z - vcod_common::pmove::JUMP_HEIGHT {
+                    len += JUMP_DOWN_COST;
                 }
                 let c = self.cost[node as usize] + len + risk;
                 if c < self.cost[next as usize] {
@@ -360,5 +369,53 @@ mod tests {
             let spent = (u32::MAX - budget) as usize;
             assert!(spent <= g.nodes.len(), "seed {seed:#x}: {spent} expansions");
         }
+    }
+
+    /// A jump down comes to rest on its foot first: a plan walks round by up
+    /// to [`JUMP_DOWN_COST`] more, and past that takes the jump. A jump with
+    /// no such drop costs its length.
+    #[test]
+    fn a_jump_down_costs_the_rest_it_is_taken_from() {
+        // 0 jumps to 1, or walks there by 2, `round` units longer.
+        let jumps = |drop: f32, round: f32| {
+            let foot = Vec3::new(0.0, 0.0, drop);
+            let len = foot.distance(Vec3::X * 40.0) + round;
+            let far = Vec3::new(20.0, len / 2.0, drop / 2.0);
+            let mut g = NavGraph::from_parts(
+                vec![foot, Vec3::X * 40.0, far],
+                vec![vec![1, 2], vec![], vec![1]],
+            );
+            g.edges[0][0].jump = true;
+            match Search::new(&g, 0, 1, Vec::new()).run(&g, &mut 10) {
+                Plan::Found(p) => p == [0, 1],
+                _ => panic!("no plan"),
+            }
+        };
+        assert!(!jumps(104.0, JUMP_DOWN_COST / 2.0));
+        assert!(jumps(104.0, JUMP_DOWN_COST * 2.0));
+        assert!(jumps(0.0, 32.0));
+    }
+
+    /// 1.1 mp_carentan's house at (900, 500): the plan off its upper floor
+    /// walks down the one stair. Over the stair's rail it was 120 units
+    /// shorter, and at 60 bots `tdm` the bots spawned up there jammed on the
+    /// landing, each waiting its turn to jump.
+    #[test]
+    fn a_plan_off_carentans_upper_floor_walks_down_the_stair() {
+        let Some(world) = crate::nav::build::tests::map_world("mp_carentan") else {
+            return;
+        };
+        let g = crate::nav::graph_for("mp_carentan", &world);
+        let node = |p: [f32; 3]| g.nearest(p).expect("a node");
+        let (from, to) = (node([996.0, 608.0, 160.0]), node([480.0, 895.0, -8.0]));
+        let Plan::Found(path) = Search::new(&g, from, to, Vec::new()).run(&g, &mut 100_000) else {
+            panic!("no plan");
+        };
+        let down = |a: u32, b: u32| {
+            g.has(a, b, |k| k.jump && !k.leap)
+                && g.nodes[b as usize].z < g.nodes[a as usize].z - vcod_common::pmove::JUMP_HEIGHT
+        };
+        let jumped = path.windows(2).find(|w| down(w[0], w[1]));
+        assert_eq!(jumped, None);
     }
 }
