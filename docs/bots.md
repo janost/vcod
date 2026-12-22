@@ -405,8 +405,10 @@ Behaviour differs by game, never by map.
   it, and backs round toward a route that turns back behind it when the
   way back is clear. Gunners fire the machine gun and take the driver's seat when it
   empties (in a jeep only with nobody to shoot; in a hull that has made
-  no ground for seconds they get out instead), and a bot on foot fires a rocket
-  launcher at an enemy-crewed vehicle.
+  no ground for seconds they get out instead), and a bot on foot stands
+  still and fires a rocket launcher at an enemy-crewed vehicle. It holds
+  the rocket, and walks on, where something by the muzzle would burst it
+  on the bot itself.
 - A bot on foot keeps out of a burning hull's reach until its second
   blast.
 

@@ -419,10 +419,6 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
         .expect("ground behind the tank");
     let spot = [p[0], p[1], p[2] + 0.125];
     sv.place_client(shooter, spot, at.yaw);
-    // His goal is where he stands: walking against the hold below, his hip
-    // cone stayed wide enough to meet the ground by the muzzle, and the
-    // rocket waited for a shell of the tank's to jolt him.
-    sv.test_bot_goal(shooter, Some(spot));
     // `bazooka_mp`'s spread (4 sighted, 7 to 12 from the hip) carries the
     // rocket 50 units across the rear face, so where it strikes is the
     // `gunrandom` draw's (2 of seeds 1-5 struck inside the cone): the
@@ -451,6 +447,63 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
     });
     eprintln!("the tank blew up {wrecked:?} ticks after");
     assert!(wrecked.is_some(), "the tank outlived the rocket");
+    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+}
+
+/// A bot sent at an enemy tank 500 units off over level ground, its launcher
+/// up, stops and fires. Walking keeps the hip cone wide enough to meet the
+/// ground inside the rocket's splash, and he walked on to the hull with no
+/// shot.
+#[test]
+#[ignore = "builds mp_cassino's UO graph and runs two bots 20 s of game time, ~5 s; run with --ignored"]
+fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
+    const BEHIND: f32 = 500.0;
+    let Some((mut sv, mut now)) = uo_server(2, true) else {
+        eprintln!("COD_DIR has no uo/: skipping");
+        return;
+    };
+    warm_up(&mut sv, &mut now);
+    let slots = sv.bot_slots();
+    let (driver, shooter) = (slots[0], slots[1]);
+    assert_ne!(sv.bot_team(driver), sv.bot_team(shooter));
+    sv.test_bot_shoot(driver, false);
+    let tank = sv.test_vehicles()[0];
+    let park = |sv: &mut vcod_server::Server| {
+        let p = sv.test_ground_under([0.0, -1250.0, 64.0]).expect("ground");
+        sv.place_client(shooter, [p[0], p[1], p[2] + 0.125], 0.0);
+    };
+    park(&mut sv);
+    beside(&mut sv, driver, &tank);
+    let seated = (0..200).find_map(|_| {
+        park(&mut sv);
+        run(&mut sv, &mut now, 1);
+        sv.bot_body(driver)?.seat
+    });
+    assert_eq!(seated.map(|s| s.1), Some(1), "the driver never sat");
+    let at = sv.test_vehicles()[0];
+    sv.test_bot_goal(driver, Some(at.origin));
+    assert!(sv.test_give_weapon(shooter, "bazooka_mp"));
+    assert!(sv.test_give_max_ammo(shooter, "bazooka_mp"));
+    let (s, c) = at.yaw.to_radians().sin_cos();
+    let p = sv
+        .test_ground_under([
+            at.origin[0] - c * BEHIND,
+            at.origin[1] - s * BEHIND,
+            at.origin[2] + 64.0,
+        ])
+        .expect("ground behind the tank");
+    sv.place_client(shooter, [p[0], p[1], p[2] + 0.125], at.yaw);
+    sv.test_bot_goal(shooter, Some(at.origin));
+    let fired = (0..100).find(|_| {
+        run(&mut sv, &mut now, 1);
+        sv.bot_body(shooter).is_some_and(|b| b.rockets_at_armor > 0)
+    });
+    let b = sv.bot_body(shooter).unwrap();
+    let gap = at.gap(b.origin);
+    assert!(
+        fired.is_some(),
+        "no rocket, and he stands {gap:.0} off the hull"
+    );
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 

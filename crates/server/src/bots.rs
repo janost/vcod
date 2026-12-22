@@ -3706,6 +3706,7 @@ mod tests {
             shot_speed: 2800.0,
             friend_in_line: false,
             muzzle_clear: true,
+            rest_clear: true,
             shell_on: true,
         });
         let (pitch, yaw) = aim_angles(&v, at);
@@ -3741,12 +3742,31 @@ mod tests {
         let mut v = armored([800.0, 300.0, 100.0]);
         v.weapon = 20;
         v.clip = 1;
-        v.armor.as_mut().unwrap().muzzle_clear = false;
+        let a = v.armor.as_mut().unwrap();
+        (a.muzzle_clear, a.rest_clear) = (false, false);
         v.waypoint = Some([0.0, 400.0, 0.0]);
         let cmd = bot.think(&v);
         assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired into the wall");
         assert_ne!((cmd.forward, cmd.right), (0, 0), "stood still behind it");
         assert_eq!(bot.rockets_at_armor(), 0);
+    }
+
+    /// The feet's own walk opens the hip cone onto the ground by the
+    /// muzzle: a bot whose cone would lie clear at rest stands still until
+    /// it does, and fires then.
+    #[test]
+    fn a_launcher_whose_cone_settles_clear_stands_for_it_and_fires() {
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = armored([800.0, 300.0, 100.0]);
+        v.weapon = 20;
+        v.clip = 1;
+        v.armor.as_mut().unwrap().muzzle_clear = false;
+        v.waypoint = Some([0.0, 400.0, 0.0]);
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (0, 0), "walked the cone open");
+        assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired into the ground");
+        v.armor.as_mut().unwrap().muzzle_clear = true;
+        assert_ne!(bot.think(&v).buttons & BUTTON_ATTACK, 0, "no rocket");
     }
 
     #[test]
@@ -3798,6 +3818,7 @@ mod tests {
             shot_speed: 10000.0,
             friend_in_line: false,
             muzzle_clear: true,
+            rest_clear: true,
             shell_on: true,
         });
         for tick in 0..4 {
@@ -3824,6 +3845,7 @@ mod tests {
             shot_speed: 10000.0,
             friend_in_line: false,
             muzzle_clear: true,
+            rest_clear: true,
             shell_on: true,
         });
         let cmd = bot.think(&v);
@@ -3849,6 +3871,7 @@ mod tests {
             shot_speed: 10000.0,
             friend_in_line: false,
             muzzle_clear: true,
+            rest_clear: true,
             shell_on: true,
         });
         let want = vehicle::angles_from([-100.0, 0.0, 160.0], at);
@@ -3875,6 +3898,7 @@ mod tests {
             shot_speed: 10000.0,
             friend_in_line: false,
             muzzle_clear: true,
+            rest_clear: true,
             shell_on: false,
         });
         let (_, yaw) = aim_angles(&v, [1500.0, 300.0, 100.0]);

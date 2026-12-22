@@ -1676,6 +1676,13 @@ otherwise.
   of the splash. The distance alone is no test either: a shell into the
   low wall he looks over bursts within the splash and takes nothing off
   him, so the burst needs a line to him (`combat::can_damage`).
+- A launcher's hip cone barely closes on the move: UO's bazooka adds 2.3
+  a second for the keys and decays by 2.5, and drawing it opens the cone to
+  its 12 degrees. Level ground meets that edge inside the rocket's splash,
+  so a bot that walked until the cone was clear walked up to the tank
+  without a shot. Whether to stand for a rocket is read off the settled
+  cone (`ArmorView::rest_clear`), whether to fire off the cone as it is
+  (`ArmorView::muzzle_clear`).
 
 ## CoD2 1.3
 

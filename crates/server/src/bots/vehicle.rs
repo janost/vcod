@@ -248,6 +248,9 @@ pub struct ArmorView {
     /// [`ROCKET_CLEAR_MARGIN`] of the muzzle along the view or the hip
     /// cone round it (`Server::armor_view`). Set for a tank's gun.
     pub muzzle_clear: bool,
+    /// The same with that cone at its least, as it settles once the feet
+    /// rest. Set for a tank's gun.
+    pub rest_clear: bool,
     /// For a tank's gun: a shell fired now along [`SeatView::sight`]
     /// strikes the hull, or the world within reach of it
     /// (`Server::armor_view`). Set for a launcher.
@@ -515,8 +518,10 @@ impl Bot {
         // A wall, a prop or a hull in the cone by the muzzle takes the
         // rocket's splash back on the shooter: on mp_foy a bot fired at an
         // enemy vehicle 1300 off and died of its own rocket (seed 7). No round then, and the feet keep the
-        // walk, which may carry the line clear.
-        if a.muzzle_clear {
+        // walk, which may carry the line clear. Where only the walk's own
+        // wide cone meets something (level ground), they rest until it
+        // has settled.
+        if a.rest_clear {
             cmd.forward = 0;
             cmd.right = 0;
         } else {

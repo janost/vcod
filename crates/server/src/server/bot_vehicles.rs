@@ -269,17 +269,27 @@ impl Server {
             .min_by(|a, b| a.0.total_cmp(&b.0))?;
         // Along the view and the hip cone round it as a shot this cmd
         // would spread (`Bot::think_armor` fires from the hip), nothing
-        // within the rocket's splash of the muzzle.
-        let muzzle_clear = match (launcher, world) {
-            (Some(def), Some(w)) => super::cone_clear(
-                w,
-                models,
-                crate::game::combat::muzzle_point(&me.ps),
-                crate::game::combat::aim_frame([view.view[0], view.view[1]])[0],
-                crate::game::combat::hip_spread_now(def, me),
-                def.explosion_radius + crate::bots::ROCKET_CLEAR_MARGIN,
-            ),
-            _ => true,
+        // within the rocket's splash of the muzzle; and the same once the
+        // cone has settled, his walk alone keeping it open.
+        let (muzzle_clear, rest_clear) = match (launcher, world) {
+            (Some(def), Some(w)) => {
+                let clear = |spread| {
+                    super::cone_clear(
+                        w,
+                        models,
+                        crate::game::combat::muzzle_point(&me.ps),
+                        crate::game::combat::aim_frame([view.view[0], view.view[1]])[0],
+                        spread,
+                        def.explosion_radius + crate::bots::ROCKET_CLEAR_MARGIN,
+                    )
+                };
+                let now = clear(crate::game::combat::hip_spread_now(def, me));
+                (
+                    now,
+                    now || clear(crate::game::combat::hip_spread_rest(def, me)),
+                )
+            }
+            _ => (true, true),
         };
         let shell_on = match (view.seat.and_then(|s| s.sight), world) {
             (Some(g), Some(w)) => {
@@ -299,6 +309,7 @@ impl Server {
                 .bot_friend_in_line(slot, c.spot.centre(), teams, None, false)
                 .0,
             muzzle_clear,
+            rest_clear,
             shell_on,
         })
     }
