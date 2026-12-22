@@ -266,7 +266,9 @@ fn cod4_live_first_impact_marks_build_nothing_in_play() {
         return;
     };
     let root = install.root().to_path_buf();
-    let _slot = crate::renderer::pipeline_check::live_session_slot();
+    let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
+        return;
+    };
     let mut sv = crash_war(&install, "marks", false, 0);
     let Some(seen) = run_held(&mut sv, move |addr| first_marks(&root, addr), drain) else {
         return;
@@ -386,7 +388,9 @@ fn cod4_live_join_builds_its_models_with_the_load() {
         return;
     };
     let root = install.root().to_path_buf();
-    let _slot = crate::renderer::pipeline_check::live_session_slot();
+    let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
+        return;
+    };
     let mut sv = crash_war(&install, "prewarm", false, 2);
     let Some(seen) = run_held(&mut sv, move |addr| join_models(&root, addr), drain) else {
         return;
@@ -496,7 +500,9 @@ fn cod4_live_shot_car_uploads_nothing_in_play() {
         return;
     };
     let root = install.root().to_path_buf();
-    let _slot = crate::renderer::pipeline_check::live_session_slot();
+    let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
+        return;
+    };
     let mut sv = crash_war(&install, "carparts", true, 0);
     let Some(seen) = run_held(&mut sv, move |addr| shoot_car(&root, addr), drain) else {
         return;

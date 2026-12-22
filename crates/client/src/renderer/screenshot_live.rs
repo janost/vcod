@@ -203,7 +203,9 @@ fn cod4_screenshot_writes_a_top_down_tga_and_a_named_jpeg() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let _slot = pipeline_check::live_session_slot();
+    let Some(_slot) = pipeline_check::live_session_slot() else {
+        return;
+    };
     let root = install.root().to_path_buf();
     let fs = crate::cod4_fly::open_fs(&root, None, None).unwrap();
     let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, SIZE) else {

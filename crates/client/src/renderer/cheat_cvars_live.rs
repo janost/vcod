@@ -36,6 +36,13 @@ fn draw_culled(r: &mut Renderer, eye: Vec3, yaw: f32, time: f64, cull: CullMode)
         .expect("the frame finishes");
 }
 
+/// The live slot, asked for only with a `COD_DIR`: without the game these
+/// tests pass whatever the machine's adapter.
+fn cod1_slot() -> Option<std::sync::MutexGuard<'static, ()>> {
+    vcod_common::testing::install_root("COD_DIR", "cod1", "main")?;
+    super::pipeline_check::live_session_slot()
+}
+
 /// A stock map's renderer and its first spawn's eye and yaw in radians.
 fn stock_map(name: &str) -> Option<(Renderer, Vec3, f32)> {
     let fs = vcod_common::testing::game_fs()?;
@@ -58,7 +65,9 @@ fn carentan() -> Option<(Renderer, Vec3, f32)> {
 
 #[test]
 fn cod1_r_zfar_culls_the_world_walk() {
-    let _slot = super::pipeline_check::live_session_slot();
+    let Some(_slot) = cod1_slot() else {
+        return;
+    };
     let Some((mut r, eye, yaw)) = carentan() else {
         return;
     };
@@ -86,7 +95,9 @@ fn cod1_r_zfar_culls_the_world_walk() {
 /// is written there as `mp_pavlov_fog_end.tga`.
 #[test]
 fn cod1_linear_fog_end_culls_the_world_walk() {
-    let _slot = super::pipeline_check::live_session_slot();
+    let Some(_slot) = cod1_slot() else {
+        return;
+    };
     let Some((mut r, _, _)) = stock_map("mp_pavlov") else {
         return;
     };
@@ -150,7 +161,9 @@ fn centre_sum(r: &Renderer, half: u32) -> u64 {
 
 #[test]
 fn cod1_r_flares_2_draws_a_flare_on_an_unoccluded_dlight() {
-    let _slot = super::pipeline_check::live_session_slot();
+    let Some(_slot) = cod1_slot() else {
+        return;
+    };
     let Some((mut r, eye, yaw)) = carentan() else {
         return;
     };
