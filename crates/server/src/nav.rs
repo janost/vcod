@@ -1,7 +1,7 @@
 //! The bots' navigation graph: a grid flood-filled out of the map's spawn
 //! points, each edge proven by running pmove along it, and A* over it.
 
-use crate::game::trigger::{BrushHull, box_contacts_hulls};
+use crate::game::hulls::{BrushHull, box_contacts_hulls};
 use crate::server::FRAME_MS;
 use glam::Vec3;
 use std::cmp::Ordering;
@@ -16,7 +16,7 @@ use vcod_common::pmove::cmd::{ANGLE2SHORT, EventRing, chop, player_step};
 use vcod_common::pmove::{FallHeights, MoveRules, PlayerState};
 
 mod disk;
-pub use disk::set_dir as set_disk_cache;
+pub use disk::{set_dir as set_disk_cache, set_dir_by_sources as set_disk_cache_by_sources};
 
 /// [`NavGraph`]'s nodes by grid column.
 type Columns = vcod_gsc::fxhash::FxHashMap<(i32, i32), Vec<u32>>;

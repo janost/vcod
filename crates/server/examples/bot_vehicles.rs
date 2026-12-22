@@ -86,7 +86,7 @@ fn game(
     let ticks: usize = std::env::var("TICKS").map_or(3600, |t| t.parse().expect("TICKS"));
     let mut now = Instant::now();
     let cfg = vcod_server::ServerConfig {
-        map,
+        map: map.clone(),
         hostname: "vehicles".into(),
         max_clients: 8,
         gametype,
@@ -102,7 +102,11 @@ fn game(
     if let Ok(level) = std::env::var("SKILL") {
         sv.set_cvar("vc_bot_skill", &level);
     }
-    sv.load_world(vcod_server::world::World::from_bsp(bsp, Some(&**fs)));
+    let mut world = vcod_server::world::World::from_bsp(bsp, Some(&**fs));
+    world
+        .collision
+        .set_source(fs.map_checksum(&map).unwrap_or(0));
+    sv.load_world(world);
     sv.load_scripts(fs.clone()).expect("load the scripts");
     let mut t = Tally::default();
     let mut last: std::collections::HashMap<u32, [f32; 3]> = Default::default();
@@ -251,6 +255,10 @@ fn main() {
         return;
     };
     let fs = Rc::new(fs);
+    // The nav graphs kept between runs, as `bot_match`'s `NAVCACHE=`.
+    if let Some(dir) = std::env::var_os("NAVCACHE").filter(|d| !d.is_empty()) {
+        vcod_server::nav::set_disk_cache_by_sources(dir.into());
+    }
     let map = std::env::var("MAP").unwrap_or_else(|_| "mp_cassino".into());
     let bsp = vcod_common::mapworld::find(&*fs, &map).unwrap();
     let mut seeds: Vec<u64> = std::env::args()

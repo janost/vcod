@@ -1,9 +1,10 @@
 //! The bots' graphs kept on disk between runs: the next start of the same server binary on the same map loads
-//! the graph its build proved instead of building it again. A file is read
-//! as hostile input: a wrong key, length or hash, an index past the nodes
+//! the graph its build proved instead of building it again, and the
+//! measuring tools' graphs load into any build with the same graph code
+//! ([`set_dir_by_sources`]). A file is read as hostile input: a wrong key, length or hash, an index past the nodes
 //! or a float that is not finite is a miss, and the graph is built.
 
-use super::{CacheKey, Columns, Edge, NavGraph, SPACING_MAX, SPACING_MIN};
+use super::{CacheKey, Columns, Edge, FRAME_MS, NavGraph, SPACING_MAX, SPACING_MIN};
 use glam::{Vec2, Vec3};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -16,14 +17,60 @@ const MAGIC: [u8; 8] = *b"vcodnav\0";
 /// The largest file read: a stock map's graph is a few MB.
 const MAX_BYTES: u64 = 256 << 20;
 
-static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// What a kept graph has to share with the process that asks for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Proof {
+    /// The whole binary: what a server keeps.
+    Binary,
+    /// The sources a graph is built by (`nav_sources.rs`, hashed into
+    /// `VCOD_NAV_SOURCES` by `build.rs`): a
+    /// build that changed only the bots' play loads the last one's graphs.
+    Sources,
+}
+
+impl Proof {
+    fn hash(self) -> Option<u64> {
+        match self {
+            Proof::Binary => exe_hash(),
+            Proof::Sources => u64::from_str_radix(env!("VCOD_NAV_SOURCES"), 16).ok(),
+        }
+    }
+
+    /// The most graph files and bytes its directory keeps: each new binary
+    /// writes its own, and those longest unused go. By sources one directory
+    /// holds every map's, and `bas` alone asks for a graph per set of
+    /// breached walls.
+    fn room(self) -> Room {
+        let (files, bytes) = match self {
+            Proof::Binary => (64, u64::MAX),
+            Proof::Sources => (2048, 4 << 30),
+        };
+        Room { files, bytes }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Room {
+    files: usize,
+    bytes: u64,
+}
+
+static DIR: Mutex<Option<(PathBuf, Proof)>> = Mutex::new(None);
 
 /// Keeps graphs under `dir` from now on; `None`, the default, keeps none.
 pub fn set_dir(dir: Option<PathBuf>) {
-    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = dir;
+    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = dir.map(|d| (d, Proof::Binary));
 }
 
-fn dir() -> Option<PathBuf> {
+/// [`set_dir`] for the measuring tools, over many builds: a graph loads into
+/// any build whose graph code is the one that proved it. Only for 1.1 and
+/// United Offensive: CoD2's and CoD4's graphs are built by more than
+/// `nav_sources.rs` names.
+pub fn set_dir_by_sources(dir: PathBuf) {
+    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some((dir, Proof::Sources));
+}
+
+fn dir() -> Option<(PathBuf, Proof)> {
     DIR.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -54,22 +101,26 @@ fn exe_hash() -> Option<u64> {
 pub(super) struct DiskKey {
     bytes: Vec<u8>,
     path: PathBuf,
+    room: Room,
 }
 
 /// `key`'s file for a world built from the map file `source`
 /// (`CollisionWorld::source`); `None` with no cache directory, no source
 /// or no readable binary.
 pub(super) fn key(key: &CacheKey, source: u64) -> Option<DiskKey> {
-    key_in(&dir()?, key, source)
+    let (dir, proof) = dir()?;
+    key_in(&dir, proof, key, source)
 }
 
-fn key_in(dir: &Path, key: &CacheKey, source: u64) -> Option<DiskKey> {
+fn key_in(dir: &Path, proof: Proof, key: &CacheKey, source: u64) -> Option<DiskKey> {
     if source == 0 {
         return None;
     }
     let mut w = Writer::default();
     w.u32(FORMAT);
-    w.u64(exe_hash()?);
+    w.u64(proof.hash()?);
+    // From `server.rs`, outside the hashed sources.
+    w.u32(FRAME_MS as u32);
     w.u64(source);
     let (
         map,
@@ -111,7 +162,11 @@ fn key_in(dir: &Path, key: &CacheKey, source: u64) -> Option<DiskKey> {
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
     let path = dir.join(format!("{stem}-{:016x}.nav", fnv(FNV_BASIS, &w.0)));
-    Some(DiskKey { bytes: w.0, path })
+    Some(DiskKey {
+        bytes: w.0,
+        path,
+        room: proof.room(),
+    })
 }
 
 fn rules_id(r: MoveRules) -> u32 {
@@ -144,40 +199,61 @@ pub(super) fn load(
             "{}: not a graph for this map and build; rebuilding",
             k.path.display()
         );
+    } else if let Ok(f) = std::fs::File::options().append(true).open(&k.path) {
+        // [`prune`] drops the graphs longest unused.
+        let _ = f.set_modified(std::time::SystemTime::now());
     }
     g
 }
 
-/// The most graph files a directory keeps: each new binary writes its own,
-/// and the oldest go.
-const MAX_FILES: usize = 64;
-
 /// Writes `g` to `k`'s file, through a temporary file renamed over it so a
 /// reader never sees half a graph, then drops the oldest files past
-/// [`MAX_FILES`]. A failure only logs.
+/// [`Proof::room`]. A failure only logs.
 pub(super) fn store(k: &DiskKey, g: &NavGraph) {
     if let Err(e) = write(&k.path, &file_bytes(&k.bytes, g)) {
         log::warn!("keeping the nav graph in {}: {e}", k.path.display());
     }
     if let Some(dir) = k.path.parent() {
-        prune(dir, MAX_FILES);
+        prune(dir, k.room);
     }
 }
 
-fn prune(dir: &Path, keep: usize) {
+/// How old a temporary file is when the run that wrote it must be gone.
+const TMP_LIFE: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Drops the graphs longest unused past `room`, and what killed runs left.
+fn prune(dir: &Path, room: Room) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "nav"))
-        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
-        .collect();
+    // [`write`]'s own name, `tmp` and a process id: the directory may hold
+    // other programs' files.
+    let ours = |ext: &str| {
+        ext.strip_prefix("tmp")
+            .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mut files = Vec::new();
+    for p in entries.flatten().map(|e| e.path()) {
+        let Some((at, len)) = std::fs::metadata(&p)
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())))
+        else {
+            continue;
+        };
+        let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+        if ext == "nav" {
+            files.push((at, p, len));
+        } else if ours(ext) && at.elapsed().is_ok_and(|t| t > TMP_LIFE) {
+            let _ = std::fs::remove_file(p);
+        }
+    }
     files.sort();
-    let extra = files.len().saturating_sub(keep);
-    for (_, p) in files.into_iter().take(extra) {
-        let _ = std::fs::remove_file(p);
+    let mut bytes = 0;
+    for (i, (_, p, len)) in files.into_iter().rev().enumerate() {
+        bytes += len;
+        if i >= room.files || bytes > room.bytes {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }
 
@@ -457,6 +533,8 @@ impl<'a> Reader<'a> {
 mod tests {
     use super::*;
 
+    include!("../../nav_sources.rs");
+
     fn cache_key(map: &str) -> CacheKey {
         let spawns = vec![[1, 2, 3]];
         (
@@ -554,7 +632,7 @@ mod tests {
     #[test]
     fn the_file_moves_with_the_map_file_and_the_key() {
         let dir = Path::new("cache");
-        let k = |map, source| key_in(dir, &cache_key(map), source);
+        let k = |map, source| key_in(dir, Proof::Binary, &cache_key(map), source);
         assert!(k("mp_a", 0).is_none(), "no map checksum, no file");
         let a = k("mp_a", 1).unwrap();
         for other in [k("mp_a", 2).unwrap(), k("mp_b", 1).unwrap()] {
@@ -570,7 +648,7 @@ mod tests {
     #[test]
     fn a_stored_graph_loads_and_another_binary_s_does_not() {
         let dir = std::env::temp_dir().join(format!("vcod-navdisk-{}", std::process::id()));
-        let k = key_in(&dir, &cache_key("mp_a"), 1).unwrap();
+        let k = key_in(&dir, Proof::Binary, &cache_key("mp_a"), 1).unwrap();
         assert!(load(&k, MoveRules::Uo, None).is_none(), "nothing kept yet");
         store(&k, &graph());
         let back = load(&k, MoveRules::Uo, None).expect("kept");
@@ -579,9 +657,96 @@ mod tests {
         let other = DiskKey {
             bytes: [&k.bytes[..4], &[0; 8], &k.bytes[12..]].concat(),
             path: k.path.clone(),
+            room: k.room,
         };
         assert!(load(&other, MoveRules::Uo, None).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// By sources a graph outlives its binary, so the key holds the sources'
+    /// hash and not the binary's.
+    #[test]
+    fn a_graph_kept_by_sources_is_keyed_on_them() {
+        let dir = Path::new("cache");
+        let k = |proof| key_in(dir, proof, &cache_key("mp_a"), 1).unwrap();
+        let (bin, src) = (k(Proof::Binary), k(Proof::Sources));
+        assert_eq!(bin.bytes[4..12], exe_hash().unwrap().to_le_bytes());
+        let sources = u64::from_str_radix(env!("VCOD_NAV_SOURCES"), 16).unwrap();
+        assert_eq!(src.bytes[4..12], sources.to_le_bytes());
+        assert_ne!(bin.path, src.path);
+    }
+
+    /// The graph code and what makes its inputs name nothing of this crate
+    /// outside the hashed `nav_sources.rs` but the names below: a file they
+    /// come to use goes in there, else a stale graph loads. It reads names,
+    /// so an `impl NavGraph` or `impl World` in another file passes it.
+    #[test]
+    fn the_graph_code_uses_only_the_hashed_sources() {
+        fn rust_files(p: &Path, out: &mut Vec<PathBuf>) {
+            if p.is_dir() {
+                for e in std::fs::read_dir(p).unwrap() {
+                    rust_files(&e.unwrap().path(), out);
+                }
+            } else {
+                out.push(p.into());
+            }
+        }
+        let outside = [
+            // In the key by value.
+            "server::FRAME_MS",
+            // The follower's, which walks a finished graph.
+            "bots::Goal",
+            // An entity's link box, no part of the map a graph is built over.
+            "game::wire::link_box",
+        ];
+        let ours: Vec<&str> = (NAV_SOURCES.iter())
+            .filter_map(|s| s.strip_prefix("src/"))
+            .collect();
+        let modules: Vec<String> = (ours.iter())
+            .map(|s| s.trim_end_matches(".rs").replace('/', "::"))
+            .collect();
+        let hashed = |name: &str| {
+            (modules.iter()).any(|m| {
+                (name.strip_prefix(m.as_str()))
+                    .is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+            })
+        };
+        let src = Path::new(vcod_common::manifest_dir!()).join("src");
+        let mut files = Vec::new();
+        for s in &ours {
+            rust_files(&src.join(s), &mut files);
+        }
+        assert!(files.len() > 12, "{files:?}");
+        for f in files {
+            // Under `nav/` a `super::` a module deep stays in the hashed
+            // code; anywhere else the first one leaves it.
+            let rel = f.strip_prefix(&src).unwrap();
+            let deep = rel.starts_with("nav").then(|| rel.components().count());
+            let up = "super::".repeat(deep.unwrap_or(1));
+            let text = std::fs::read_to_string(&f).unwrap();
+            let code = text.split("mod tests {").next().unwrap();
+            for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                let at = || format!("{}: {}", rel.display(), line.trim());
+                for (i, w) in line.match_indices("crate::") {
+                    let name = &line[i + w.len()..];
+                    assert!(
+                        hashed(name) || outside.iter().any(|o| name.starts_with(o)),
+                        "{} is not in nav_sources.rs",
+                        at()
+                    );
+                }
+                assert!(!line.contains(&up), "{} leaves the hashed code", at());
+                for (i, _) in line.match_indices("vcod_") {
+                    let name = &line[i..];
+                    assert!(
+                        // A column index's hasher: its order reaches no graph.
+                        name.starts_with("vcod_common::") || name.starts_with("vcod_gsc::fxhash"),
+                        "{} is a crate nav_sources.rs lacks",
+                        at()
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -589,18 +754,36 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vcod-navprune-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let t0 = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1 << 30);
-        for (i, name) in ["a.nav", "b.nav", "c.nav", "d.txt"].iter().enumerate() {
-            let f = std::fs::File::create(dir.join(name)).unwrap();
+        // e.tmp7 is a killed run's, the two after it another program's.
+        for (i, name) in [
+            "a.nav", "b.nav", "c.nav", "d.txt", "e.tmp7", "g.tmp", "h.tmpl",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let p = dir.join(name);
+            std::fs::write(&p, [0; 10]).unwrap();
+            let f = std::fs::File::options().append(true).open(p).unwrap();
             f.set_modified(t0 + std::time::Duration::from_secs(i as u64))
                 .unwrap();
         }
-        prune(&dir, 2);
-        let mut left: Vec<_> = std::fs::read_dir(&dir)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["b.nav", "c.nav", "d.txt"]);
+        std::fs::write(dir.join("f.tmp8"), "being written").unwrap();
+        let left = || {
+            let mut left: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            left.sort();
+            left
+        };
+        let room = |files, bytes| Room { files, bytes };
+        prune(&dir, room(2, u64::MAX));
+        assert_eq!(
+            left(),
+            ["b.nav", "c.nav", "d.txt", "f.tmp8", "g.tmp", "h.tmpl"]
+        );
+        prune(&dir, room(2, 15));
+        assert_eq!(left(), ["c.nav", "d.txt", "f.tmp8", "g.tmp", "h.tmpl"]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -212,8 +212,9 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - CoD1's level parts: `spawn.rs` (the BSP entity lump to objects),
     `combat.rs` (bullets, swings, hit locations), `missile.rs`
     (grenades), `item.rs` (items, the drop ring, pickups), `mover.rs` and
-    `mover/` (the scriptent mover verbs), `trigger.rs` (the triggers and
-    the touch test), `turret.rs`, `vote.rs`, `teams.rs`, and `vehicle/`
+    `mover/` (the scriptent mover verbs), `hulls.rs` (a trigger's brushes
+    as clip planes), `trigger.rs` (the triggers and the touch test),
+    `turret.rs`, `vote.rs`, `teams.rs`, and `vehicle/`
     (UO's vehicles: definitions, pool, seats, drive, guns, damage).
   - `game/profile.rs`: `HostProfile`, one static per game version naming
     every rule the host tells the versions apart by.

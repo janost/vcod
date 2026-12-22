@@ -31,6 +31,10 @@ const WINDOW: usize = 240;
 const RADIUS: f32 = 150.0;
 
 fn main() {
+    // The nav graphs kept between runs, as `bot_match`'s `NAVCACHE=`.
+    if let Some(dir) = std::env::var_os("NAVCACHE").filter(|d| !d.is_empty()) {
+        vcod_server::nav::set_disk_cache_by_sources(dir.into());
+    }
     let uo = std::env::var("UO").is_ok_and(|v| v == "1");
     let fs = if uo {
         vcod_common::testing::uo_fs()
@@ -93,7 +97,11 @@ fn main() {
             let (k, v) = kv.split_once('=').expect("SET name=value");
             sv.set_cvar(k, v);
         }
-        sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+        let mut world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+        world
+            .collision
+            .set_source(fs.map_checksum(&map).unwrap_or(0));
+        sv.load_world(world);
         sv.load_scripts(fs.clone()).expect("load the scripts");
         let mut hist: Vec<VecDeque<[f32; 3]>> = vec![VecDeque::new(); slots];
         let mut stalled = vec![false; slots];

@@ -23,7 +23,7 @@ pub struct World {
     pub spawns: Vec<crate::nav::Spawn>,
     /// The brushes of the triggers that kill whoever walks in: minefields
     /// and `trigger_hurt`. The navigation graph keeps out of them.
-    pub hazards: Vec<crate::game::trigger::BrushHull>,
+    pub hazards: Vec<crate::game::hulls::BrushHull>,
     /// The submodels of the brush entities marked `script_noteworthy
     /// rubble`: United Offensive's `bas.gsc` raises each 1000 units at the
     /// start (`BaseAssault_base_think`) and drops it back only over a
@@ -333,8 +333,8 @@ impl World {
 
 /// The brushes of every `trigger_hurt` and every `trigger_multiple` named
 /// `minefield` (`maps/mp/_minefields.gsc` kills whoever stays in one).
-fn hazards(b: &mapworld::MapWorld) -> Vec<crate::game::trigger::BrushHull> {
-    let mut hulls = crate::game::trigger::model_brush_hulls(b);
+fn hazards(b: &mapworld::MapWorld) -> Vec<crate::game::hulls::BrushHull> {
+    let mut hulls = crate::game::hulls::model_brush_hulls(b);
     let mut out = Vec::new();
     for e in bsp::entity_blocks(&b.entities) {
         let class = e.get("classname").map(String::as_str);
