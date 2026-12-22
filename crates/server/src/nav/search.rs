@@ -40,9 +40,10 @@ pub enum Plan {
     Pending,
 }
 
-/// An A* under way, over the directed edges with Euclidean cost and
-/// heuristic. [`Search::run`] expands at most its budget per call, so a long
-/// plan spreads over ticks rather than stalling one.
+/// An A* under way, over the directed edges at their lengths and the costs
+/// on top of them, with a Euclidean heuristic. [`Search::run`] expands at
+/// most its budget per call, so a long plan spreads over ticks rather than
+/// stalling one.
 #[derive(Clone)]
 pub struct Search {
     pub(super) from: u32,
@@ -187,7 +188,6 @@ impl Search {
                 to: next,
                 risky,
                 jump,
-                leap,
                 ..
             } in &g.edges[node as usize]
             {
@@ -231,7 +231,7 @@ impl Search {
                 if self.jump_cost > 0.0 && jump {
                     len += self.jump_cost;
                 }
-                if jump && !leap && there.z < here.z - vcod_common::pmove::JUMP_HEIGHT {
+                if jump && there.z < here.z - vcod_common::pmove::JUMP_HEIGHT {
                     len += JUMP_DOWN_COST;
                 }
                 let c = self.cost[node as usize] + len + risk;
@@ -412,7 +412,7 @@ mod tests {
             panic!("no plan");
         };
         let down = |a: u32, b: u32| {
-            g.has(a, b, |k| k.jump && !k.leap)
+            g.has(a, b, |k| k.jump)
                 && g.nodes[b as usize].z < g.nodes[a as usize].z - vcod_common::pmove::JUMP_HEIGHT
         };
         let jumped = path.windows(2).find(|w| down(w[0], w[1]));
