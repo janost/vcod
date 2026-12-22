@@ -787,8 +787,8 @@ only yardstick.
   driver in contact switched between a turn in place and a drive. No
   script reads them yet.
 - `bot_match` (CoD1 and UO) prints a `<map> seed N: shells foot F short S
-  near R wide W hit H own O other X kills K wrecks T` line every match: the
-  main gun shells tank drivers fired at an enemy on foot (an enemy tank's
+  near R wide W hit H own O other X kills K wrecks T silent S long L` line
+  every match: the main gun shells tank drivers fired at an enemy on foot (an enemy tank's
   gunner and a jeep's riders count as on foot, a tank's driver does not);
   those that burst short of him by more than the splash's radius, within
   the radius of him, and the rest (past or wide of him, off the map); those
@@ -796,7 +796,9 @@ only yardstick.
   of `foot` that burst within the radius of the firing hull's middle; the
   shells at a hull or a base; the enemies the main guns killed; and the
   tanks gone from the level. He is measured where he stands as the shell
-  bursts, or where he last stood alive when it killed him.
+  bursts, or where he last stood alive when it killed him. `silent` is the
+  longest a driver held his tank for a shot with no shell sent, in ticks,
+  and `long` the holds over ten seconds.
 - `bot_match` (CoD1 and UO) prints a `<map> seed N: rockets fired F hits H
   wrecks W own O base B` line every match: the rockets bots on foot fired at
   a vehicle, the times any rocket damaged one and those that killed it, the
