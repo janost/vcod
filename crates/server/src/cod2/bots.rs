@@ -497,6 +497,18 @@ impl BotWorld for Cod2Server {
         cod2::lob_probe(self.cod2_level()?, slot, weapon, target, teams, traces)
     }
 
+    const FANS_AWAY: bool = true;
+    fn away_probe(
+        &self,
+        slot: usize,
+        weapon: u8,
+        yaw: f32,
+        teams: &[i32],
+        traces: &mut u32,
+    ) -> Option<[f32; 2]> {
+        cod2::away_probe(self.cod2_level()?, slot, weapon, yaw, teams, traces)
+    }
+
     fn bot_command(&mut self, slot: usize, text: String) {
         let Some(seq) = (self.core.clients.get(slot))
             .and_then(Option::as_ref)

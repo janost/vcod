@@ -275,8 +275,9 @@ Each tick a bot does the first of these that applies:
   included while it is in the air. With friendly fire on it throws none
   that would burst by a teammate. On CoD2 and CoD4 it follows the frag's
   bounces to where it goes off and throws none that would go off near
-  itself. On CoD2, where a pulled frag cannot be
-  put back, one with no clear throw left goes up and away behind the bot.
+  itself. On CoD2, where a pulled frag cannot be put back, one with no
+  clear throw at its target goes behind the bot, or by the nearest way
+  round from there that keeps it clear of him.
 
 ### Getting around
 
