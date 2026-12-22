@@ -799,9 +799,10 @@ only yardstick.
   bursts, or where he last stood alive when it killed him.
 - `bot_match` (CoD1 and UO) prints a `<map> seed N: rockets fired F hits H
   wrecks W own O base B` line every match: the rockets bots on foot fired at
-  a vehicle, the times a rocket damaged one and those that killed it, the
-  bodies killed by their own rocket (one fired at a base counts too), and the
-  health the `bas` bases lost to rockets and shells.
+  a vehicle, the times any rocket damaged one and those that killed it, the
+  bodies killed by their own rocket, and the health the `bas` bases lost to
+  rockets and shells. Hits, wrecks and own count the rockets fired at a base
+  too, so a match can print more hits than it fired.
 - A bot behaviour change reports its before and after on the same seeds,
   map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall

@@ -9,8 +9,6 @@
 
 use super::walk::STRAND_TICKS;
 use super::{Bot, BotView, Goal, aim_angles, cmd_angles, yaw_diff};
-use glam::{Quat, Vec3};
-use vcod_common::collision::CollisionWorld;
 use vcod_common::net::msg::{self, UserCmd};
 
 /// A vehicle this near across is worth walking to.
@@ -90,11 +88,6 @@ const BACK_TURN: f32 = 90.0;
 const BACK_TURN_END: f32 = 45.0;
 /// A driver waits this long at most for a teammate walking up to board.
 const CREW_WAIT_TICKS: u32 = 200;
-/// Whether a shell reaches an enemy counts as changed once it has read
-/// otherwise this long on end ([`Reach`]): one at the edge of his cover reads
-/// both ways every few ticks, and the turret went back and forth between him
-/// and the next target.
-const REACH_TICKS: u32 = 10;
 /// A seat's gun fires once laid this near the enemy in yaw, within range.
 const LAID_DEG: f32 = 4.0;
 /// A tank shelling a `bas` base whose gun has not lain on it this long
@@ -207,9 +200,6 @@ pub struct SeatView {
     /// shell fired now along [`Self::sight`] strikes him or its blast could
     /// hurt him (`Server::bot_vehicle_views`). Else set.
     pub shell_on: bool,
-    /// The same of a shell from the gun laid on him, wherever it points
-    /// now.
-    pub shell_reach: bool,
     /// The turret turns; the SU-152's and the Elefant's gun points the
     /// hull's way, and the hull turns to the view for it.
     pub traverse: bool,
@@ -234,37 +224,6 @@ pub struct GunSight {
     /// The chase camera the driver's view is cast from: the shell bends
     /// toward where that view meets the world (coduo-vehicles.md 2, 13).
     pub eye: [f32; 3],
-    /// What the gun turns about: the turret's pivot, or the origin of a
-    /// hull that turns for its gun.
-    pub pivot: [f32; 3],
-    /// The barrel's root, which the gun is raised and lowered about.
-    pub barrel: [f32; 3],
-}
-
-impl GunSight {
-    /// The gun as it would stand with the driver's view laid on `at`, and
-    /// the shell it would fire then. The muzzle goes round the turret and
-    /// down with the view, and the shell bends toward the ground or the
-    /// wall behind `at`: a straight line from a gun turned away clears a low
-    /// wall the shell strikes.
-    pub(crate) fn laid_on(self, world: Option<&CollisionWorld>, at: [f32; 3]) -> GunSight {
-        use crate::game::vehicle::fire;
-        let [muzzle, eye, pivot, barrel, at] =
-            [self.muzzle, self.eye, self.pivot, self.barrel, at].map(Vec3::from);
-        let yaw = |p: Vec3| (p.y - pivot.y).atan2(p.x - pivot.x);
-        let turn = Quat::from_rotation_z(yaw(at) - yaw(muzzle));
-        let [eye, root] = [eye, barrel].map(|p| pivot + turn * (p - pivot));
-        let view = (at - eye).normalize_or_zero();
-        let muzzle = root + view * muzzle.distance(barrel);
-        let dir = fire::bend(view, muzzle, fire::view_end(world, eye, view));
-        GunSight {
-            muzzle: muzzle.into(),
-            dir: dir.into(),
-            eye: eye.into(),
-            barrel: root.into(),
-            ..self
-        }
-    }
 }
 
 /// Teammates on foot round a driven hull: a body the hull rolls into is
@@ -304,9 +263,6 @@ pub struct ArmorView {
     /// strikes the hull, or the world within reach of it
     /// (`Server::armor_view`). Set for a launcher.
     pub shell_on: bool,
-    /// The same of a shell from the gun laid on the hull's middle, wherever
-    /// it points now.
-    pub shell_reach: bool,
 }
 
 impl ArmorView {
@@ -350,38 +306,6 @@ struct SeatAim {
     lost: u32,
 }
 
-/// Whether a tank's shell counts as reaching the enemy it last had in sight:
-/// a client's slot or a hull's number, and the ticks on end it has read
-/// otherwise.
-#[derive(Clone, Copy, Debug)]
-struct Reach {
-    key: u32,
-    reached: bool,
-    other: u32,
-}
-
-impl Reach {
-    /// Takes this tick's reading (`reads`) of the enemy `key` into `last`:
-    /// one just come in sight counts as it reads, one there before as it has
-    /// read for [`REACH_TICKS`]. A shell that would hurt him this tick is no
-    /// exception: the gun's line crosses him as it turns away.
-    fn read(last: &mut Option<Reach>, key: u32, reads: bool) -> bool {
-        let r = match *last {
-            Some(r) if r.key == key && r.reached != reads && r.other + 1 < REACH_TICKS => Reach {
-                other: r.other + 1,
-                ..r
-            },
-            _ => Reach {
-                key,
-                reached: reads,
-                other: 0,
-            },
-        };
-        *last = Some(r);
-        r.reached
-    }
-}
-
 /// The bot's own vehicle state, carried across ticks.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Rider {
@@ -413,10 +337,6 @@ pub(crate) struct Rider {
     /// Ticks laying the gun on an enemy, a hull or on foot, with no
     /// shell's line on him.
     line_wait: u32,
-    /// The enemy on foot and the hull last in sight from a tank's driver's
-    /// seat, and whether its shell reaches them.
-    reach_foot: Option<Reach>,
-    reach_hull: Option<Reach>,
     /// Stall bookkeeping: ticks stalling, back-off ticks left and the way
     /// it steers, back-offs since the ride last made [`PROGRESS`], from
     /// where.
@@ -622,13 +542,15 @@ impl Bot {
         let aim = self.turn_toward(view, [pitch, yaw]);
         // A wall, a prop or a hull in the cone by the muzzle takes the
         // rocket's splash back on the shooter: on mp_foy a bot fired at an
-        // enemy vehicle 1300 off and died of its own rocket (seed 7). No round then, and the feet keep the
-        // walk, which may carry the line clear. Where only the walk's own
-        // wide cone meets something (level ground), they rest until it
-        // has settled.
-        if a.rest_clear {
-            cmd.forward = 0;
-            cmd.right = 0;
+        // enemy vehicle 1300 off and died of its own rocket (seed 7). No round
+        // then, nor behind a teammate, and the feet keep the walk, which may
+        // carry the line clear. Where only the walk's own wide cone meets
+        // something (level ground), they rest until it has settled, which it
+        // does not in the air.
+        let settles = a.muzzle_clear || a.rest_clear && view.on_ground;
+        if settles && !a.friend_in_line {
+            (cmd.forward, cmd.right) = (0, 0);
+            self.fight_left = Some((0, 0));
         } else {
             (cmd.forward, cmd.right) = super::rekey(cmd.forward, cmd.right, path_yaw, aim[1]);
         }
@@ -895,24 +817,12 @@ impl Bot {
         // The view stays where it is unless a gun or the walk-in turns it.
         let mut aim = [view.view[0], view.view[1]];
         let in_range = |p: [f32; 3]| super::dist_sq(seat.origin, p) < GUN_RANGE * GUN_RANGE;
-        // A tank's driver lays its gun on an enemy on foot, with none on an
-        // enemy vehicle, and with neither on a `bas` base it has a shot at.
-        // One no shell would reach gives way to the next one would.
-        let base = seat
-            .sight
-            .filter(|_| seat.seat == 1)
-            .and_then(|g| Some((g, bas_shot(view)?)));
-        let r = &mut self.rider;
+        // A tank's driver lays its gun on an enemy vehicle with nobody
+        // else to shoot.
         let foot = view.enemy.filter(|e| in_range(e.origin));
         let armor = view
             .armor
-            .filter(|a| seat.seat == 1 && seat.tank && in_range(a.centre));
-        let foot_reached =
-            foot.is_some_and(|e| Reach::read(&mut r.reach_foot, e.slot as u32, seat.shell_reach));
-        let hull_reached =
-            armor.is_some_and(|a| Reach::read(&mut r.reach_hull, a.num, a.shell_reach));
-        let foot = foot.filter(|_| foot_reached || !hull_reached && base.is_none());
-        let armor = armor.filter(|_| foot.is_none() && (hull_reached || base.is_none()));
+            .filter(|a| foot.is_none() && seat.seat == 1 && seat.tank && in_range(a.centre));
         let enemy = foot
             .map(|e| (e.origin, e.velocity))
             .or(armor.map(|a| (a.centre, a.velocity)));
@@ -939,7 +849,11 @@ impl Bot {
             self.rider.line_wait + 1
         };
         let held = self.rider.line_wait <= SHELL_WAIT_TICKS;
-        let shell = base.filter(|_| enemy.is_none());
+        // With nobody to shoot, a `bas` base the gun has a shot at.
+        let shell = seat
+            .sight
+            .filter(|_| seat.seat == 1 && enemy.is_none())
+            .and_then(|g| Some((g, bas_shot(view)?)));
         self.rider.shell_wait = match shell {
             Some((_, (_, true))) | None => 0,
             Some(_) => self.rider.shell_wait + 1,
@@ -1403,7 +1317,6 @@ mod tests {
             level_ms: 0,
             sight: None,
             shell_on: true,
-            shell_reach: true,
             traverse: true,
             capturing: false,
             short: false,

@@ -530,7 +530,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   over its length: the bot takes it from rest on its foot, one body at a
   time. Counted at its length, the jump over mp_carentan's stair rail beat
   the stair for every bot that spawned upstairs, and at 60 bots 6 of 32
-  1.1 `tdm` matches jammed on the landing.
+  1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls lean up
+  with the cost: 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
+  p 0.088). The cause is not known: trace those falls before you tune the
+  constant. A mantle down pays nothing, though a CoD4 bot comes to rest
+  before one too (`Follower::backs_short`); no jam is measured there.
 - A bot that comes onto a jump down more than a jump deep, or onto a
   deeper drop's top from the drop's own side, faster than
   `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the
@@ -1726,22 +1730,14 @@ otherwise.
   of the splash. The distance alone is no test either: a shell into the
   low wall he looks over bursts within the splash and takes nothing off
   him, so the burst needs a line to him (`combat::can_damage`).
-- What a tank's shell would reach is asked of the gun as it would stand
-  once laid (`GunSight::laid_on`), not as it stands: the muzzle goes round
-  the turret, over 180 units out, and down with the view, and the shell
-  bends toward the ground or wall the camera's view meets behind the
-  enemy. A straight line from the muzzle as it stood cleared mp_cassino's
-  low wall once the turret had turned away from the man behind it, and the
-  gun swung back to him. A man at the edge of his cover still reads both
-  ways every few ticks, so a reading counts after half a second of it
-  (`vehicle::Reach`).
 - A launcher's hip cone barely closes on the move: UO's bazooka adds 2.3
   a second for the keys and decays by 2.5, and drawing it opens the cone to
   its 12 degrees. Level ground meets that edge inside the rocket's splash,
   so a bot that walked until the cone was clear walked up to the tank
   without a shot. Whether to stand for a rocket is read off the settled
   cone (`ArmorView::rest_clear`), whether to fire off the cone as it is
-  (`ArmorView::muzzle_clear`).
+  (`ArmorView::muzzle_clear`). Nothing ends the stand but the shot, so the
+  bot takes it only with no teammate in the rocket's line.
 
 ## CoD2 1.3
 
