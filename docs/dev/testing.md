@@ -740,11 +740,13 @@ only yardstick.
   the defend half and the bots near it whose run and hold fit in the time
   left are dealt, the nearest defuses and the rest hold its room; else at
   each base of the other side breached with no charge, the attack half is
-  dealt, the nearest plants, two more hold its room and the rest play as
+  dealt, the nearest plants, up to two more hold its room and the rest play as
   before. A plant under way goes on when the deal turns to a defuse. A
   tank's driver, a dry bot's fetch, a post whose pick is a charge of its
   side's or a standing base it holds a rocket for, and the defend half on
-  a standing base play as before (off unless set).
+  a standing base play as before; a player's escort and a tank's driver
+  with a base left to shell are not dealt, nor is any bot at `vc_bot_shoot 0`
+  (off unless set).
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's

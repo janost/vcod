@@ -5,8 +5,8 @@
 //! which bots are dealt (`Bot::hq_take`, `Bot::dom_take`, `Bot::sab_take`,
 //! `Bot::bas_take`); the rest play as before.
 
-use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS, BAS_RUN_SPEED};
-use super::super::{BotView, ObjRole, TakePart, UoView, dist_sq, posts};
+use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS, BAS_RUN_SPEED, tank_base};
+use super::super::{Bot, BotView, ObjRole, TakePart, UoView, dist_sq, posts};
 use super::BotWorld;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 
@@ -73,6 +73,16 @@ impl TakeMode {
             UoView::Dom(_) => Some(Self::Dom),
             UoView::Bas(_) => Some(Self::Bas),
             _ => None,
+        }
+    }
+
+    /// Whether the bot's arm for this mode is on.
+    fn armed(self, b: &Bot) -> bool {
+        match self {
+            Self::Hq => b.hq_take,
+            Self::Dom => b.dom_take,
+            Self::Sab => b.sab_take,
+            Self::Bas => b.deals_bas(),
         }
     }
 }
@@ -215,12 +225,16 @@ pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
 /// those `uo_target` sends at the charge: for a defuse the defend half, any
 /// bot near it, or all with none of the other side's bases left, each only
 /// while its run and the hold fit in the time left (a kept defuser that
-/// falls behind hands the defuse on); for a plant the attack half.
+/// falls behind hands the defuse on); for a plant the attack half. Neither
+/// a tank's driver with a base to shell ([`tank_base`]) nor a player's
+/// escort, whose goals come before the part: as the only planter, neither
+/// would plant.
 fn dealable(v: &BotView) -> bool {
     if let Some(k) = v.sd.as_ref().and_then(|sd| sd.key) {
         return !k.mine && k.fetch.is_none();
     }
     match v.uo.as_ref() {
+        Some(UoView::Bas(b)) if v.follow.is_some() || tank_base(v, b).is_some() => false,
         Some(UoView::Bas(b)) => match bas_case(v) {
             Some(BasCase::Defuse(_, at, left)) => {
                 let d = dist_sq(v.origin, at);
@@ -288,7 +302,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
         .driver()
         .bots
         .values()
-        .any(|b| b.hq_take || b.dom_take || b.sab_take || b.bas_take)
+        .any(|b| b.hq_take || b.dom_take || b.sab_take || b.deals_bas())
     {
         if w.driver().takers.iter().any(|k| !k.parts.is_empty()) {
             w.driver_mut().takers = Default::default();
@@ -300,14 +314,7 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
     let (now, round) = (w.now(), w.server_id());
     let mut kept = std::mem::take(&mut w.driver_mut().takers);
     let bots = &w.driver().bots;
-    let arm = |s: usize, m: TakeMode| {
-        bots.get(&s).is_some_and(|b| match m {
-            TakeMode::Hq => b.hq_take,
-            TakeMode::Dom => b.dom_take,
-            TakeMode::Sab => b.sab_take,
-            TakeMode::Bas => b.bas_take,
-        })
-    };
+    let arm = |s: usize, m: TakeMode| bots.get(&s).is_some_and(|b| m.armed(b));
     takers_in(&mut kept, now, round, &arm, W::DOM_TAKERS, views, teams);
     #[cfg(any(test, feature = "testing"))]
     {
@@ -1315,7 +1322,7 @@ mod tests {
                 (7, None)
             ]
         );
-        // Planted: nothing is dealt, and today's play holds the room.
+        // Planted: nothing is dealt, and the rank's play holds the room.
         let (mut views, teams) = bas_side(&xs, false, None);
         for (_, v) in &mut views {
             if let Some(UoView::Bas(b)) = v.uo.as_mut() {
@@ -1378,6 +1385,120 @@ mod tests {
             tick(&mut kept, t + LATE, &mut views, &teams),
             vec![(1, None), (2, None), (3, taker(0))]
         );
+    }
+
+    /// A driver's seat in a tank, its gun in hand.
+    fn at_the_gun() -> Option<crate::bots::SeatView> {
+        crate::bots::tests::shelling(true).seat
+    }
+
+    /// Another base of the other side, standing.
+    fn add_standing(views: &mut [(usize, BotView)]) {
+        for (_, v) in views {
+            if let Some(UoView::Bas(b)) = v.uo.as_mut() {
+                let mut far = b.bases[1].clone();
+                far.at = [5000.0, 0.0, 0.0];
+                (far.breached, far.planted, far.charge) = (false, false, None);
+                b.bases.push(far);
+            }
+        }
+    }
+
+    #[test]
+    fn a_planter_that_takes_a_tanks_gun_hands_the_plant_on() {
+        // Slot 5, nearest, plants; slots 1 and 3 hold the room.
+        let xs = [0.0, 2900.0, 1000.0, 2800.0, 2500.0];
+        let (mut views, teams) = bas_side(&xs, true, None);
+        add_standing(&mut views);
+        let mut kept = <[Takers; 2]>::default();
+        let room = Some(TakePart::Post(THEIR_CHARGE));
+        let on_foot = vec![(1, room), (2, None), (3, room), (4, None), (5, taker(1))];
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(tick(&mut kept, LATE, &mut views, &teams), on_foot);
+        // A rider's seat, with no main gun, keeps the part.
+        let rider = crate::bots::SeatView {
+            seat: 2,
+            sight: None,
+            ..at_the_gun().unwrap()
+        };
+        views[4].1.seat = Some(rider);
+        tick(&mut kept, 2 * LATE, &mut views, &teams);
+        assert_eq!(tick(&mut kept, 3 * LATE, &mut views, &teams), on_foot);
+        // At the gun he shells the standing base: the next nearest plants.
+        views[4].1.seat = at_the_gun();
+        tick(&mut kept, 4 * LATE, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, 5 * LATE, &mut views, &teams),
+            vec![(1, room), (2, None), (3, taker(1)), (4, None), (5, None)]
+        );
+        // No base left standing to shell: a driver is dealt as anyone.
+        let (mut views, teams) = bas_side(&xs, true, None);
+        views[4].1.seat = at_the_gun();
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(tick(&mut kept, LATE, &mut views, &teams), on_foot);
+    }
+
+    #[test]
+    fn a_tanks_driver_is_not_dealt_the_defuse() {
+        // Slot 2 (defend half) is nearest the charge, slot 4 the next.
+        let (mut views, teams) = bas_side(&[2000.0, -2900.0, 1500.0, -2500.0], false, Some(40.0));
+        views[1].1.seat = at_the_gun();
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![(1, None), (2, None), (3, None), (4, taker(0))]
+        );
+    }
+
+    #[test]
+    fn a_bas_bot_escorting_a_player_is_not_dealt() {
+        let escort = Some(crate::bots::FollowView {
+            leader: 0,
+            behind: [0.0; 3],
+            watch_yaw: 0.0,
+            moving: true,
+        });
+        // The plant: slot 5, nearest and the taker, is called away.
+        let xs = [0.0, 2900.0, 1000.0, 2800.0, 2500.0];
+        let (mut views, teams) = bas_side(&xs, true, None);
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams)[4],
+            (5, taker(1)),
+            "before the call"
+        );
+        views[4].1.follow = escort;
+        tick(&mut kept, 2 * LATE, &mut views, &teams);
+        let room = Some(TakePart::Post(THEIR_CHARGE));
+        assert_eq!(
+            tick(&mut kept, 3 * LATE, &mut views, &teams),
+            vec![(1, room), (2, None), (3, taker(1)), (4, None), (5, None)]
+        );
+        // The defuse: slot 2 nearest, escorting; slot 4 the next.
+        let (mut views, teams) = bas_side(&[2000.0, -2900.0, 1500.0, -2500.0], false, Some(40.0));
+        views[1].1.follow = escort;
+        let mut kept = <[Takers; 2]>::default();
+        tick(&mut kept, 0, &mut views, &teams);
+        assert_eq!(
+            tick(&mut kept, LATE, &mut views, &teams),
+            vec![(1, None), (2, None), (3, None), (4, taker(0))]
+        );
+    }
+
+    #[test]
+    fn the_bas_deal_is_for_bots_that_shoot() {
+        let mut b = Bot::new("axis", true, 1);
+        (b.bas_take, b.dom_take) = (true, true);
+        assert!(TakeMode::Bas.armed(&b));
+        b.set_shoot(false);
+        assert!(!TakeMode::Bas.armed(&b));
+        assert!(TakeMode::Dom.armed(&b), "dom's deal needs no shot");
+        b.set_shoot(true);
+        b.bas_take = false;
+        assert!(!TakeMode::Bas.armed(&b));
     }
 
     #[test]

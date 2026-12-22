@@ -494,8 +494,9 @@ pub struct Bot {
     pub sab_take: bool,
     /// In `bas`, dealt a part by its side's takers' deal at a charge: one
     /// plants the other side's bare breached base or defuses a charge on
-    /// its own, and the rest hold the charge's room
-    /// ([`BotView::take_part`]). A `bot_match` arm, off by default.
+    /// its own, and others hold the charge's room
+    /// ([`BotView::take_part`]). Read with `shoot` on only
+    /// ([`Self::deals_bas`]). A `bot_match` arm, off by default.
     pub bas_take: bool,
     /// This life crosses quietly: a hash of [`Self::slot`] and
     /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
@@ -1092,6 +1093,13 @@ impl Bot {
     pub fn set_team(&mut self, team: &str) {
         self.team = team.to_string();
         self.answered.clear();
+    }
+
+    /// Whether `bas`'s takers' deal is on for this bot: only while it
+    /// shoots. Dealt, one that does not would defuse from across the map,
+    /// which `uo_target` keeps it from.
+    pub(crate) fn deals_bas(&self) -> bool {
+        self.bas_take && self.shoot
     }
 
     /// `vc_bot_shoot`, applied live.
