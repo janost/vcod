@@ -356,6 +356,10 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
         .expect("ground behind the tank");
     let spot = [p[0], p[1], p[2] + 0.125];
     sv.place_client(shooter, spot, at.yaw);
+    // His goal is where he stands: walking against the hold below, his hip
+    // cone stayed wide enough to meet the ground by the muzzle, and the
+    // rocket waited for a shell of the tank's to jolt him.
+    sv.test_bot_goal(shooter, Some(spot));
     // `bazooka_mp`'s spread (4 sighted, 7 to 12 from the hip) carries the
     // rocket 50 units across the rear face, so where it strikes is the
     // `gunrandom` draw's (2 of seeds 1-5 struck inside the cone): the
