@@ -452,11 +452,11 @@ pub struct EntityHit {
     pub dir: [f32; 3],
 }
 
-/// What an attack did, in retail's order: `Bullet_Fire_Extended` runs each
-/// leg's `G_Damage` before it traces the next leg (combat doc 2.4, step 5),
-/// and `Weapon_Melee` spawns its event ahead of its `G_Damage` (2.5), so a
+/// What a swing or one leg of a round ([`Bullet::leg`]) did, in retail's
+/// order: `Bullet_Fire_Extended` raises a leg's impact ahead of its
+/// `G_Damage` (combat doc 2.4) and `Weapon_Melee` its event (2.5), so a
 /// caller applies these in sequence and the callback's temp entities number
-/// between them.
+/// after them.
 #[derive(Default)]
 pub struct ShotResult {
     pub effects: Vec<Effect>,
@@ -512,7 +512,7 @@ pub const UO_BULLET_RANGE: f32 = 10_000.0;
 
 /// The deepest `Bullet_Fire_Extended` recursion that still traces; the
 /// first call is depth 0 (combat doc, 2.3).
-const MAX_BULLET_DEPTH: i32 = 12;
+const MAX_BULLET_DEPTH: u8 = 12;
 /// A glass leg's next start is `0.25 / d` past the pane along the ray, where
 /// `d` is the cosine off the pane's normal, and none under 0.125
 /// (`.rodata 0x79c64` and `0x79c60`, combat doc 2.4, step 3).
@@ -680,8 +680,9 @@ fn bipod_muzzle(ps: &PlayerState, world: Option<MuzzleWorld<'_>>, muzzle: Vec3) 
 /// A player's shot: from the eye along the view with spread, against the
 /// world and every live player's box, and then against the bones of whoever
 /// the box test found (combat doc, sections 2 and 3). `sims` is every client
-/// with a sim, the shooter among them; `ads` is whether the shot left a
-/// settled sight; `stance` is what the hip minimum is read off; `aim` is the pitch and yaw the cmd's aim block left
+/// with a sim, the shooter among them, `None` without him; `ads` is whether
+/// the shot left a settled sight; `stance` is what the hip minimum is read
+/// off; `aim` is the pitch and yaw the cmd's aim block left
 /// (`ClientSim::aim_angles`, combat doc 15), which down a sight is the
 /// swayed gun rather than the view; `weapon_name` is what the callback is
 /// told (`BG_GetInfoForWeapon(weapon)->name`). Damage is `weaponDef.damage`
@@ -689,26 +690,20 @@ fn bipod_muzzle(ps: &PlayerState, world: Option<MuzzleWorld<'_>>, muzzle: Vec3) 
 /// each player a rifle round passes through (2.4, step 5). `muzzle_boxes`
 /// is what a UO bipod's muzzle trace meets besides `world`.
 #[expect(clippy::too_many_arguments)]
-pub fn bullet_fire(
+pub fn bullet_fire<'a>(
     shooter: usize,
     def: &WeaponDef,
-    weapon_name: &str,
+    weapon_name: &'a str,
     uo: Option<UoRound>,
     ads: bool,
     stance: &SpreadStance,
     aim: [f32; 2],
     sims: &[(usize, &ClientSim)],
-    targets: &[ShotTarget],
     world: Option<&CollisionWorld>,
     muzzle_boxes: &[vcod_common::movetrace::ClipBox],
-    models: &[PlacedModel],
-    hitlocs: &HitLocTable,
-    bones: Option<&mut BoneTraceCtx>,
     rng: &mut LibcRand,
-) -> ShotResult {
-    let Some((_, me)) = sims.iter().find(|(slot, _)| *slot == shooter) else {
-        return ShotResult::default();
-    };
+) -> Option<Bullet<'a>> {
+    let (_, me) = sims.iter().find(|(slot, _)| *slot == shooter)?;
     // Only a UO server's rounds carry a `UoRound`.
     let range = if uo.is_some() {
         UO_BULLET_RANGE
@@ -720,29 +715,19 @@ pub fn bullet_fire(
         boxes: muzzle_boxes,
     });
     let (muzzle, forward, end) = aim_end(me, def, ads, stance, aim, range, muzzle_world, rng);
-    let round = Round {
+    Some(Bullet {
+        shooter,
+        pass: Pass::client(shooter, sims),
+        start: muzzle,
+        end,
+        forward,
         damage: def.damage,
         rifle_bullet: def.sounds.rifle_bullet,
         weapon_name,
         uo,
         falloff: uo.map(|_| Falloff::of(def)),
-    };
-    let pass = Pass::client(shooter, sims);
-    fire_round(
-        shooter,
-        pass,
-        muzzle,
-        end,
-        forward,
-        round,
-        sims,
-        targets,
-        world,
-        models,
-        hitlocs,
-        bones,
-        Some(rng),
-    )
+        legs: MAX_BULLET_DEPTH + 1,
+    })
 }
 
 /// `CalcMuzzlePoints` and `BG_Bullet_Endpos`: the muzzle, the aim's forward
@@ -887,13 +872,7 @@ pub fn bullet_fire_from(
     rifle_bullet: bool,
     falloff: Option<Falloff>,
     weapon_name: &str,
-    sims: &[(usize, &ClientSim)],
-    targets: &[ShotTarget],
-    world: Option<&CollisionWorld>,
-    models: &[PlacedModel],
-    hitlocs: &HitLocTable,
-    bones: Option<&mut BoneTraceCtx>,
-) -> ShotResult {
+) -> Bullet<'_> {
     let end = bullet_end(muzzle, dir, range);
     bullet_fire_to(
         shooter,
@@ -905,12 +884,6 @@ pub fn bullet_fire_from(
         rifle_bullet,
         falloff,
         weapon_name,
-        sims,
-        targets,
-        world,
-        models,
-        hitlocs,
-        bones,
     )
 }
 
@@ -927,24 +900,20 @@ pub fn bullet_fire_to(
     rifle_bullet: bool,
     falloff: Option<Falloff>,
     weapon_name: &str,
-    sims: &[(usize, &ClientSim)],
-    targets: &[ShotTarget],
-    world: Option<&CollisionWorld>,
-    models: &[PlacedModel],
-    hitlocs: &HitLocTable,
-    bones: Option<&mut BoneTraceCtx>,
-) -> ShotResult {
-    let round = Round {
+) -> Bullet<'_> {
+    Bullet {
+        shooter,
+        pass,
+        start: muzzle,
+        end,
+        forward,
         damage,
         rifle_bullet,
         weapon_name,
         uo: None,
         falloff,
-    };
-    fire_round(
-        shooter, pass, muzzle, end, forward, round, sims, targets, world, models, hitlocs, bones,
-        None,
-    )
+        legs: MAX_BULLET_DEPTH + 1,
+    }
 }
 
 /// `SV_ClipMoveToEntity`'s pass rule (`coduo_lnxded` 0x809a72a): with a
@@ -1023,14 +992,27 @@ impl Falloff {
     }
 }
 
-/// What a bullet carries beyond its path.
-struct Round<'a> {
+/// A round in flight: `Bullet_Fire_Extended`'s arguments for its next leg.
+/// [`Self::leg`] traces one, and the caller runs what it did, the damage
+/// callback included, before it asks for the next: a player one leg killed
+/// is a corpse to the legs behind it (combat doc 2.4, "A round and its own
+/// shooter").
+pub struct Bullet<'a> {
+    shooter: usize,
+    /// The next leg's pass entity: the shooter's, then the last player struck.
+    pass: Pass,
+    start: Vec3,
+    end: Vec3,
+    /// The shot's forward, the direction `G_Damage` is handed.
+    forward: Vec3,
     damage: i32,
     rifle_bullet: bool,
     weapon_name: &'a str,
     uo: Option<UoRound>,
     /// A UO weapon's distance falloff, run on every leg.
     falloff: Option<Falloff>,
+    /// Legs left before `depth` runs out, 0 once the round has ended.
+    legs: u8,
 }
 
 /// A UO player's round (`Bullet_Fire_Extended`, game.mp.uo 0x7a920): the
@@ -1052,108 +1034,107 @@ pub(crate) fn located_damage(damage: i32, multiplier: f32) -> i32 {
     (damage as f64 * multiplier as f64) as i32
 }
 
-/// One bullet from `muzzle` to `end`: `Bullet_Fire_Extended`'s recursion as
-/// a loop (combat doc, 2.3 and 2.4). A player hit carries `damage` through
-/// the location multiplier; a rifle round then goes on from the hit point
-/// with that player as the pass entity and `damage / 2`. Any round goes on
-/// through glass at the same damage, after the pane's own impact. It ends on
-/// any other surface, on nothing, on a halving that leaves no damage, or
-/// after 13 legs. A UO round's damage first takes its weapon's falloff over
-/// the leg, and its halving halves that (game.mp.uo 0x7a920); a UO model
-/// it meets (a vehicle) takes `G_Damage` and stops it. A UO round rolls its
-/// tracer off `rng` on each leg that may draw one (coduo-diff.md 21).
-#[expect(clippy::too_many_arguments)]
-fn fire_round(
-    shooter: usize,
-    pass: Pass,
-    muzzle: Vec3,
-    end: Vec3,
-    forward: Vec3,
-    round: Round,
-    sims: &[(usize, &ClientSim)],
-    targets: &[ShotTarget],
-    world: Option<&CollisionWorld>,
-    models: &[PlacedModel],
-    hitlocs: &HitLocTable,
-    mut bones: Option<&mut BoneTraceCtx>,
-    mut rng: Option<&mut LibcRand>,
-) -> ShotResult {
-    let mut out = ShotResult::default();
-    let priority = if round.rifle_bullet {
-        &RIFLE_PRIORITY
-    } else {
-        &BULLET_PRIORITY
-    };
-    let event = if round.rifle_bullet {
-        EV_BULLET_HIT_LARGE
-    } else {
-        EV_BULLET_HIT_SMALL
-    };
-    let (mod_, dflags) = bullet_mod(round.rifle_bullet);
-    let (mut start, mut pass, mut damage) = (muzzle, pass, round.damage);
-    // `EV_BULLET_TRACER` from the leg's start, drawn when `g_tracerChance`
-    // beats the leg's `rand()` (0x7adb7, 0x7aeb1).
-    let mut tracer = |from: Vec3, to: Vec3| {
-        let u = round.uo?;
-        let drawn = rng.as_deref_mut()?.unit() < u.tracer_chance;
-        drawn.then(|| {
-            Effect::Impact(TempEntity {
-                event: vcod_common::net::event_ids::EV_BULLET_TRACER,
-                parm: u.weapon,
-                surf_type: 0,
-                other: 0,
-                attacker: 0,
-                weapon: 0,
-                origin: from.into(),
-                client_num: 0,
-                scale: 0,
-                scope: Scope::Pvs,
-                quake: None,
-                origin2: Some(to.into()),
+impl Bullet<'_> {
+    /// Whether the last leg ended the round.
+    pub fn ended(&self) -> bool {
+        self.legs == 0
+    }
+
+    /// The next leg of a round that has not [`Self::ended`]: one call of
+    /// `Bullet_Fire_Extended` (combat doc, 2.3 and 2.4). A player hit carries
+    /// `damage` through the location multiplier; a rifle round then goes on
+    /// from the hit point with that player as the pass entity and `damage /
+    /// 2`, its own shooter no longer passed. Any round goes on through glass
+    /// at the same damage, after the pane's own impact. It ends on any other
+    /// surface, on nothing, on a halving that leaves no damage, or after 13
+    /// legs. A UO round's damage first takes its weapon's falloff over the
+    /// leg, and its halving halves that (game.mp.uo 0x7a920); a UO model it
+    /// meets (a vehicle) takes `G_Damage` and stops it. A UO player's round
+    /// rolls its tracer off `rng` on each leg that may draw one
+    /// (coduo-diff.md 21).
+    pub fn leg(
+        &mut self,
+        sims: &[(usize, &ClientSim)],
+        targets: &[ShotTarget],
+        world: Option<&CollisionWorld>,
+        models: &[PlacedModel],
+        hitlocs: &HitLocTable,
+        bones: Option<&mut BoneTraceCtx>,
+        mut rng: Option<&mut LibcRand>,
+    ) -> ShotResult {
+        self.legs = self.legs.saturating_sub(1);
+        let Bullet {
+            shooter,
+            pass,
+            start,
+            end,
+            forward,
+            damage,
+            uo,
+            falloff,
+            ..
+        } = *self;
+        let mut out = ShotResult::default();
+        let (priority, event) = if self.rifle_bullet {
+            (&RIFLE_PRIORITY, EV_BULLET_HIT_LARGE)
+        } else {
+            (&BULLET_PRIORITY, EV_BULLET_HIT_SMALL)
+        };
+        let (mod_, dflags) = bullet_mod(self.rifle_bullet);
+        // `EV_BULLET_TRACER` from the leg's start, drawn when `g_tracerChance`
+        // beats the leg's `rand()` (0x7adb7, 0x7aeb1).
+        let mut tracer = |to: Vec3| {
+            let u = uo?;
+            let drawn = rng.as_deref_mut()?.unit() < u.tracer_chance;
+            drawn.then(|| {
+                Effect::Impact(TempEntity {
+                    event: vcod_common::net::event_ids::EV_BULLET_TRACER,
+                    parm: u.weapon,
+                    surf_type: 0,
+                    other: 0,
+                    attacker: 0,
+                    weapon: 0,
+                    origin: start.into(),
+                    client_num: 0,
+                    scale: 0,
+                    scope: Scope::Pvs,
+                    quake: None,
+                    origin2: Some(to.into()),
+                })
             })
-        })
-    };
-    // A UO round draws its impact only on a leg whose pass entity is the
-    // shooter (game.mp.uo 0x7aa77): not past a player it went through.
-    let draws_impact = |pass: &Pass| round.uo.is_none() || pass.ent == shooter as u32;
-    // The leg's damage at `at`: the falloff over the leg, or the whole.
-    let leg_damage = |start: Vec3, at: Vec3, damage: i32| match round.falloff {
-        Some(f) => f.damage((at - start).length(), damage),
-        None => damage,
-    };
-    let impact = |t_endpos: Vec3, normal: Vec3, flags: u32, start: Vec3| {
-        let dir = (end - start).normalize_or_zero();
-        let reflected = dir - normal * (2.0 * dir.dot(normal));
-        Effect::Impact(TempEntity {
-            event,
-            parm: dir_to_byte(normal.into()),
-            surf_type: sound_material(flags),
-            other: shooter as u32,
-            attacker: 0,
-            weapon: round.uo.map_or(0, |u| u.weapon),
-            origin: t_endpos.into(),
-            client_num: 0,
-            scale: round.uo.map_or(0, |_| dir_to_byte(reflected.into())),
-            scope: Scope::Broadcast,
-            quake: None,
-            origin2: None,
-        })
-    };
-    for _ in 0..=MAX_BULLET_DEPTH {
+        };
         // A surface with no impact draws the tracer instead, on a leg from
         // the shooter only (0x7ac3f-0x7ac57, then 0x7ad40); so does a miss
         // (0x7ae38). A player hit draws one on any leg.
         let from_shooter = pass.ent == shooter as u32;
+        // A UO round draws its impact only on a leg whose pass entity is the
+        // shooter (game.mp.uo 0x7aa77): not past a player it went through.
+        let draws_impact = uo.is_none() || from_shooter;
+        // The leg's damage at `at`: the falloff over the leg, or the whole.
+        let leg_damage = |at: Vec3| match falloff {
+            Some(f) => f.damage((at - start).length(), damage),
+            None => damage,
+        };
+        let impact = |at: Vec3, normal: Vec3, surf_type: i32| {
+            let dir = (end - start).normalize_or_zero();
+            let reflected = dir - normal * (2.0 * dir.dot(normal));
+            Effect::Impact(TempEntity {
+                event,
+                parm: dir_to_byte(normal.into()),
+                surf_type,
+                other: shooter as u32,
+                attacker: 0,
+                weapon: uo.map_or(0, |u| u.weapon),
+                origin: at.into(),
+                client_num: 0,
+                scale: uo.map_or(0, |_| dir_to_byte(reflected.into())),
+                scope: Scope::Broadcast,
+                quake: None,
+                origin2: None,
+            })
+        };
         let traced = trace_attack(
-            start,
-            end,
-            pass,
-            sims,
-            targets,
-            world,
-            models,
-            priority,
-            bones.as_deref_mut(),
+            start, end, pass, sims, targets, world, models, priority, bones,
         );
         out.effects.push(Effect::TriggerSweep(TriggerSweep {
             attacker: Some(Attacker::Client(shooter)),
@@ -1162,41 +1143,38 @@ fn fire_round(
             damage,
             mod_,
         }));
-        match traced {
+        let goes_on = match traced {
             Traced::Player {
                 slot,
                 hitloc,
                 point,
                 ..
             } => {
-                out.effects.extend(tracer(start, point));
-                let dealt = leg_damage(start, point, damage);
-                if dealt <= 0 {
-                    break;
+                out.effects.extend(tracer(point));
+                let dealt = leg_damage(point);
+                if dealt > 0 {
+                    // `Bullet_Fire_Extended` raises no impact on a client (2.4).
+                    out.effects.push(Effect::Hit(Hit {
+                        victim: slot,
+                        attacker: Some(Attacker::Client(shooter)),
+                        inflictor: None,
+                        damage: located_damage(dealt, hitlocs.multiplier(hitloc)),
+                        dflags,
+                        mod_,
+                        weapon: self.weapon_name.to_string(),
+                        point: point.into(),
+                        dir: forward.into(),
+                        hitloc,
+                    }));
                 }
-                // `Bullet_Fire_Extended` raises no impact on a client (2.4).
-                out.effects.push(Effect::Hit(Hit {
-                    victim: slot,
-                    attacker: Some(Attacker::Client(shooter)),
-                    inflictor: None,
-                    damage: located_damage(dealt, hitlocs.multiplier(hitloc)),
-                    dflags,
-                    mod_,
-                    weapon: round.weapon_name.to_string(),
-                    point: point.into(),
-                    dir: forward.into(),
-                    hitloc,
-                }));
-                damage = match round.falloff {
+                self.damage = match falloff {
                     // `(int)(0.5f * damage)`, truncated (0x7b266).
                     Some(_) => (0.5 * dealt as f32) as i32,
                     None => damage / 2,
                 };
-                if dflags & DFLAG_PASSTHRU == 0 || damage <= 0 {
-                    break;
-                }
-                start = point;
-                pass = Pass::client(slot, sims);
+                self.start = point;
+                self.pass = Pass::client(slot, sims);
+                dflags & DFLAG_PASSTHRU != 0 && self.damage > 0
             }
             Traced::Model {
                 id,
@@ -1207,16 +1185,16 @@ fn fire_round(
             } => {
                 let point = start + (end - start) * fraction;
                 if surface_flags & SURF_SKY != 0 && from_shooter {
-                    out.effects.extend(tracer(start, point));
+                    out.effects.extend(tracer(point));
                 }
-                if surface_flags & SURF_SKY == 0 && draws_impact(&pass) {
+                if surface_flags & SURF_SKY == 0 && draws_impact {
                     out.effects
-                        .push(impact(point, normal, surface_flags, start));
+                        .push(impact(point, normal, sound_material(surface_flags)));
                 }
                 // The entity's own contents (a vehicle's 0xa00000, a script
                 // model's 0x2080) are the trace's, never glass: the round
                 // ends here, and `G_Damage` runs only on `takedamage` (2.4).
-                let dealt = leg_damage(start, point, damage);
+                let dealt = leg_damage(point);
                 if takes_damage && dealt > 0 {
                     out.effects.push(Effect::EntityHit(EntityHit {
                         target: id,
@@ -1229,31 +1207,32 @@ fn fire_round(
                         dir: forward.into(),
                     }));
                 }
-                break;
+                false
             }
             Traced::World(t) => {
                 if t.surface_flags & SURF_SKY != 0 && from_shooter {
-                    out.effects.extend(tracer(start, t.endpos));
+                    out.effects.extend(tracer(t.endpos));
                 }
-                if t.surface_flags & SURF_SKY == 0 && draws_impact(&pass) {
+                if t.surface_flags & SURF_SKY == 0 && draws_impact {
                     out.effects
-                        .push(impact(t.endpos, t.normal, t.surface_flags, start));
-                }
-                if world.is_none_or(|w| w.shot_contents(&t) & CONTENTS_GLASS == 0) {
-                    break;
+                        .push(impact(t.endpos, t.normal, sound_material(t.surface_flags)));
                 }
                 // Glass (2.4, step 3): on at full damage past the pane, with
                 // no nudge at a grazing angle. A brush entity's contents are
                 // its `r.contents`, -1 for a door, so a round goes on past one
                 // and never reaches its `G_Damage` (movers doc 26.9).
-                let dir = (end - start).normalize();
-                let d = -t.normal.dot(dir);
-                let nudge = if d >= GLASS_MIN_COS {
-                    GLASS_NUDGE / d
-                } else {
-                    0.0
-                };
-                start = t.endpos + dir * nudge;
+                let glass = world.is_some_and(|w| w.shot_contents(&t) & CONTENTS_GLASS != 0);
+                if glass {
+                    let dir = (end - start).normalize();
+                    let d = -t.normal.dot(dir);
+                    let nudge = if d >= GLASS_MIN_COS {
+                        GLASS_NUDGE / d
+                    } else {
+                        0.0
+                    };
+                    self.start = t.endpos + dir * nudge;
+                }
+                glass
             }
             Traced::Entity {
                 id,
@@ -1262,37 +1241,25 @@ fn fire_round(
             } => {
                 // A box with no surface: the impact carries surface 0, and
                 // `G_Damage` takes the shootable grenade's 1 health.
-                let point = start + (end - start) * fraction;
-                let dir = (end - start).normalize_or_zero();
-                let reflected = dir - normal * (2.0 * dir.dot(normal));
-                out.effects.push(Effect::Impact(TempEntity {
-                    event,
-                    parm: dir_to_byte(normal.into()),
-                    surf_type: 0,
-                    other: shooter as u32,
-                    attacker: 0,
-                    weapon: round.uo.map_or(0, |u| u.weapon),
-                    origin: point.into(),
-                    client_num: 0,
-                    scale: round.uo.map_or(0, |_| dir_to_byte(reflected.into())),
-                    scope: Scope::Broadcast,
-                    quake: None,
-                    origin2: None,
-                }));
+                out.effects
+                    .push(impact(start + (end - start) * fraction, normal, 0));
                 if damage > 0 {
                     out.struck.push(id);
                 }
-                break;
+                false
             }
             Traced::Nothing => {
                 if from_shooter {
-                    out.effects.extend(tracer(start, end));
+                    out.effects.extend(tracer(end));
                 }
-                break;
+                false
             }
+        };
+        if !goes_on {
+            self.legs = 0;
         }
+        out
     }
-    out
 }
 
 /// The pair `finishPlayerDamage` raises at `point` for a hit with a
@@ -3114,6 +3081,34 @@ mod tests {
         WeaponDef::from_map(&m)
     }
 
+    /// Every leg of `bullet` over one world, with nothing run between them.
+    fn fly(
+        mut bullet: Bullet,
+        sims: &[(usize, &ClientSim)],
+        targets: &[ShotTarget],
+        world: Option<&CollisionWorld>,
+        models: &[PlacedModel],
+        hitlocs: &HitLocTable,
+        mut bones: Option<&mut BoneTraceCtx>,
+        mut rng: Option<&mut LibcRand>,
+    ) -> ShotResult {
+        let mut out = ShotResult::default();
+        while !bullet.ended() {
+            let leg = bullet.leg(
+                sims,
+                targets,
+                world,
+                models,
+                hitlocs,
+                bones.as_deref_mut(),
+                rng.as_deref_mut(),
+            );
+            out.effects.extend(leg.effects);
+            out.struck.extend(leg.struck);
+        }
+        out
+    }
+
     /// Fires with no trace context, which is the no-paks path: the box hit
     /// stands and carries no location. The aim is the shooter's raw view, so
     /// a test can point the shot by setting `ps.pitch` and `ps.yaw`.
@@ -3125,22 +3120,28 @@ mod tests {
     ) -> ShotResult {
         let table = HitLocTable::default();
         let ps = &sims[0].1.ps;
-        bullet_fire(
-            0,
-            def,
-            "m1carbine_mp",
-            None,
-            false,
-            &SpreadStance::of(ps, 0, 0),
-            [-ps.pitch.to_degrees(), ps.yaw.to_degrees()],
+        fly(
+            bullet_fire(
+                0,
+                def,
+                "m1carbine_mp",
+                None,
+                false,
+                &SpreadStance::of(ps, 0, 0),
+                [-ps.pitch.to_degrees(), ps.yaw.to_degrees()],
+                sims,
+                Some(world),
+                &[],
+                rng,
+            )
+            .unwrap(),
             sims,
             &[],
             Some(world),
             &[],
-            &[],
             &table,
             None,
-            rng,
+            Some(rng),
         )
     }
 
@@ -3196,24 +3197,27 @@ mod tests {
                 hi: at + Vec3::new(6.0, 6.0, 6.0),
                 owner,
             };
-            bullet_fire_from(
-                0,
-                Pass {
-                    ent: 0,
-                    owner: None,
-                },
-                muzzle,
-                Vec3::X,
-                BULLET_RANGE,
-                45,
-                true,
-                None,
-                "m1carbine_mp",
+            fly(
+                bullet_fire_from(
+                    0,
+                    Pass {
+                        ent: 0,
+                        owner: None,
+                    },
+                    muzzle,
+                    Vec3::X,
+                    BULLET_RANGE,
+                    45,
+                    true,
+                    None,
+                    "m1carbine_mp",
+                ),
                 &[(0, &shooter)],
                 &[target],
                 Some(&world),
                 &[],
                 &table,
+                None,
                 None,
             )
         };
@@ -3282,22 +3286,28 @@ mod tests {
             posed: Some(&mut posed),
         };
         let mut rng = LibcRand::xorshift(1);
-        let r = bullet_fire(
-            0,
-            &zero_spread_carbine(),
-            "m1carbine_mp",
-            None,
-            false,
-            &SpreadStance::of(&a.ps, 0, 0),
-            a.aim_angles(),
+        let r = fly(
+            bullet_fire(
+                0,
+                &zero_spread_carbine(),
+                "m1carbine_mp",
+                None,
+                false,
+                &SpreadStance::of(&a.ps, 0, 0),
+                a.aim_angles(),
+                &[(0, &a), (1, &b)],
+                Some(&world),
+                &[],
+                &mut rng,
+            )
+            .unwrap(),
             &[(0, &a), (1, &b)],
             &[],
             Some(&world),
             &[],
-            &[],
             &table,
             Some(&mut ctx),
-            &mut rng,
+            Some(&mut rng),
         );
         let hit = only(r.hits(), "the shot reached B");
         assert_eq!(hit.hitloc, "head");
@@ -3501,21 +3511,24 @@ mod tests {
         };
         let sims = [(0, &a), (1, &b)];
         let fire = |pass: Pass| {
-            bullet_fire_from(
-                0,
-                pass,
-                Vec3::new(10.0, 0.0, 40.0),
-                Vec3::X,
-                BULLET_RANGE,
-                50,
-                false,
-                None,
-                "thompson_mp",
+            fly(
+                bullet_fire_from(
+                    0,
+                    pass,
+                    Vec3::new(10.0, 0.0, 40.0),
+                    Vec3::X,
+                    BULLET_RANGE,
+                    50,
+                    false,
+                    None,
+                    "thompson_mp",
+                ),
                 &sims,
                 &[],
                 Some(&world),
                 std::slice::from_ref(&hull),
                 &table,
+                None,
                 None,
             )
         };
@@ -3585,21 +3598,24 @@ mod tests {
         };
         let sims = [(0, &a), (1, &b)];
         let model = crate_(100.0);
-        let r = bullet_fire_from(
-            0,
-            Pass::client(0, &sims),
-            Vec3::new(10.0, 0.0, 40.0),
-            Vec3::X,
-            BULLET_RANGE,
-            50,
-            true,
-            None,
-            "kar98k_mp",
+        let r = fly(
+            bullet_fire_from(
+                0,
+                Pass::client(0, &sims),
+                Vec3::new(10.0, 0.0, 40.0),
+                Vec3::X,
+                BULLET_RANGE,
+                50,
+                true,
+                None,
+                "kar98k_mp",
+            ),
             &sims,
             &[],
             Some(&world),
             std::slice::from_ref(&model),
             &table,
+            None,
             None,
         );
         assert_eq!(r.hits().count(), 0, "the player behind the model");
@@ -3665,24 +3681,27 @@ mod tests {
         let table = HitLocTable::default();
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
         let b = new_for_test([100.0, 0.0, 0.0], 180.0);
-        let r = bullet_fire_from(
-            0,
-            Pass {
-                ent: 0,
-                owner: None,
-            },
-            Vec3::new(40.0, 0.0, 40.0),
-            Vec3::X,
-            BULLET_RANGE,
-            60,
-            true,
-            None,
-            "m1carbine_mp",
+        let r = fly(
+            bullet_fire_from(
+                0,
+                Pass {
+                    ent: 0,
+                    owner: None,
+                },
+                Vec3::new(40.0, 0.0, 40.0),
+                Vec3::X,
+                BULLET_RANGE,
+                60,
+                true,
+                None,
+                "m1carbine_mp",
+            ),
             &[(0, &a), (1, &b)],
             &[],
             Some(&world),
             &[],
             &table,
+            None,
             None,
         );
         let hit = only(r.hits(), "the round reached B");
@@ -3767,22 +3786,28 @@ mod tests {
         def.damage_outer_radius = 5000;
         let fire_uo = |sims: &[(usize, &ClientSim)], rng: &mut LibcRand| {
             let ps = &sims[0].1.ps;
-            bullet_fire(
-                0,
-                &def,
-                "m1carbine_mp",
-                Some(round),
-                false,
-                &SpreadStance::of(ps, 0, 0),
-                [-ps.pitch.to_degrees(), ps.yaw.to_degrees()],
+            fly(
+                bullet_fire(
+                    0,
+                    &def,
+                    "m1carbine_mp",
+                    Some(round),
+                    false,
+                    &SpreadStance::of(ps, 0, 0),
+                    [-ps.pitch.to_degrees(), ps.yaw.to_degrees()],
+                    sims,
+                    Some(&open),
+                    &[],
+                    rng,
+                )
+                .unwrap(),
                 sims,
                 &[],
                 Some(&open),
                 &[],
-                &[],
                 &table,
                 None,
-                rng,
+                Some(rng),
             )
         };
         let tracers = |r: &ShotResult| -> Vec<(f32, f32)> {

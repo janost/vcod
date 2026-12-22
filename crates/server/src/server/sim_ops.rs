@@ -163,19 +163,97 @@ fn apply_effects(rt: &mut script::ScriptRuntime, effects: Vec<Effect>) {
     }
 }
 
-/// One gunner's rounds delivered inside its own `ClientEndFrame`, as
-/// `turret_think_client` -> `Bullet_Fire` -> `G_Damage` runs the callback
-/// there (combat doc 16.2): what it queued is applied before the next
-/// slot's turn, so a later gunner's trace passes a corpse it made and a
-/// higher slot's aim trace and pose read the move. A victim above the
-/// gunner takes its feedback this frame; one below had its end frame
-/// already and takes it on the next, and a gunner below that dies keeps
-/// the gun until its own next turn releases it.
-pub(super) fn deliver_turret_rounds(
+/// What a gun's rounds ([`fly_gun_round`]) are traced and delivered with.
+pub(super) struct GunCtx<'a> {
+    pub(super) world: Option<&'a World>,
+    pub(super) hitlocs: &'a crate::game::combat::HitLocTable,
+    pub(super) fs: Option<&'a vcod_common::pk3::Pk3Fs>,
+    pub(super) anims: Option<&'a vcod_common::animtree::PlayerAnims>,
+    pub(super) rigs: &'a mut crate::game::hitrig::HitRigs,
+    pub(super) weapons: &'a crate::weapons::WeaponTable,
+    pub(super) rng: &'a mut crate::engine::core::LibcRand,
+    pub(super) now_ms: i32,
+}
+
+/// A turret's or a UO vehicle gun's round, each leg delivered before the
+/// next is traced (combat doc 2.4, "The callback comes first"). `mark` puts
+/// the gun on a leg's effects before they land. A victim above the gunner
+/// takes its feedback this frame, once for the whole round, as its own
+/// `ClientEndFrame` runs after the gunner's; one below had its end frame
+/// already and takes it on the next, and a gunner below that dies keeps the
+/// gun until its own next turn releases it. Returns whether the round
+/// struck a player.
+pub(super) fn fly_gun_round(
+    clients: &mut [Option<Client>],
+    rt: &mut script::ScriptRuntime,
+    ctx: &mut GunCtx,
+    mut bullet: crate::game::combat::Bullet,
+    gunner: usize,
+    mut mark: impl FnMut(&mut script::ScriptRuntime, &mut Vec<Effect>),
+) -> bool {
+    let mut struck = Vec::new();
+    while !bullet.ended() {
+        let models = rt.shot_models();
+        let sims: Vec<(usize, &ClientSim)> = clients
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| Some((i, c.as_ref()?.sim.as_ref()?)))
+            .collect();
+        let mut bones = crate::game::combat::BoneTraceCtx::of(
+            ctx.fs,
+            ctx.anims,
+            &mut *ctx.rigs,
+            ctx.now_ms,
+            &mut rt.host.dobj_posed,
+            vcod_common::patch::Arith::for_protocol(rt.host.defs.proto),
+        );
+        let leg = bullet.leg(
+            &sims,
+            &rt.host.missiles.shot_targets(),
+            ctx.world.map(|w| &w.collision),
+            &models,
+            ctx.hitlocs,
+            bones.as_mut(),
+            None,
+        );
+        for &id in &leg.struck {
+            rt.host.missiles.kill(id, ctx.now_ms);
+        }
+        let mut effects = leg.effects;
+        mark(rt, &mut effects);
+        struck.extend(effects.iter().filter_map(|e| match e {
+            Effect::Hit(h) => Some(h.victim),
+            _ => None,
+        }));
+        deliver_in_end_frame(
+            clients,
+            rt,
+            effects,
+            ctx.anims,
+            ctx.weapons,
+            ctx.rng,
+            ctx.now_ms,
+        );
+    }
+    for &slot in struck.iter().filter(|&&slot| slot > gunner) {
+        if let Some(sim) = clients[slot].as_mut().and_then(|c| c.sim.as_mut()) {
+            // A kill's `sessionstate`, which the dead arm keys on.
+            sim.session = rt.client_session(slot).map(|s| s.state);
+            sim.end_frame(ctx.now_ms);
+        }
+    }
+    !struck.is_empty()
+}
+
+/// Effects delivered inside a `ClientEndFrame`, as `turret_think_client` ->
+/// `Bullet_Fire` -> `G_Damage` runs the callback there (combat doc 16.2):
+/// what it queued is applied before the round's next leg and the next
+/// slot's turn, so a later trace passes a corpse it made and a higher
+/// slot's aim trace and pose read the move.
+pub(super) fn deliver_in_end_frame(
     clients: &mut [Option<Client>],
     rt: &mut script::ScriptRuntime,
     effects: Vec<Effect>,
-    gunner: usize,
     anims: Option<&vcod_common::animtree::PlayerAnims>,
     weapons: &crate::weapons::WeaponTable,
     rng: &mut crate::engine::core::LibcRand,
@@ -184,24 +262,12 @@ pub(super) fn deliver_turret_rounds(
     if effects.is_empty() {
         return;
     }
-    let feedback_now: Vec<usize> = effects
-        .iter()
-        .filter_map(|e| match e {
-            Effect::Hit(h) if h.victim > gunner => Some(h.victim),
-            _ => None,
-        })
-        .collect();
     mirror_roster(clients, rt);
     apply_effects(rt, effects);
     mirror_weapons(clients, rt);
     apply_weapon_ops(clients, rt);
     apply_sim_ops(clients, rt, anims, weapons, rng, now_ms);
     mirror_vitals(clients, rt);
-    for slot in feedback_now {
-        if let Some(sim) = clients[slot].as_mut().and_then(|c| c.sim.as_mut()) {
-            sim.end_frame(now_ms);
-        }
-    }
     // A body the callback killed or moved, for the later slots' aim traces.
     for (slot, c) in clients.iter().enumerate() {
         let sim = c.as_ref().and_then(|c| c.sim.as_ref());

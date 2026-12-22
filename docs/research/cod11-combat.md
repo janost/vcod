@@ -1997,16 +1997,51 @@ truncation toward zero, and not on the location-multiplied value `G_Damage`
 computes. VERIFIED: the two tests step 5 rests on, the hit entity's client
 pointer (`gentity+0x158`, `0x68bf3`) and `dflags` (`0x68bfc`), sit after the
 `G_Damage` call at `0x68beb`. INFERRED, off the `je` at `0x68bc7` to the
-epilogue: step 5 is reached only on the `takedamage` arm, and the first
-player's damage callback runs before the round's next leg is traced.
+epilogue: step 5 is reached only on the `takedamage` arm.
 VERIFIED: both callers start `depth` at 0 (`push 0x0` at `0x68ff2` in
 `FireWeapon` and at `0x691a7` in `Bullet_Fire`). INFERRED: so a round has at
 most 13 legs; each keeps the shot's `end` and so runs on along the same line;
-each passes only the player the leg before it hit, so a later leg cannot meet
-that player again; and each is a whole call, so a world surface a later leg
-reaches raises its own 173/174 by step 2 and a second player takes `damage /
-2` through its own location multiplier by step 4, for as long as the halving
-leaves a positive damage.
+each passes only the player the leg before it hit; and each is a whole call,
+so a world surface a later leg reaches raises its own 173/174 by step 2 and a
+second player takes `damage / 2` through its own location multiplier by step
+4, for as long as the halving leaves a positive damage.
+
+**A round and its own shooter.** The shooter is passed until the round has
+gone through a player: from there on a rifle round can hit the player who
+fired it.
+VERIFIED (the instructions): `0x68890`..`0x68c3d` compares the hit entity
+with neither `attacker` (`[ebp+0xc]`) nor `shooter` (`[ebp+0x24]`), and the
+step 5 call pushes the hit entity alone as `passEnt` (`0x68c2e`). 1.5b's body
+is the same (0x6e4ce..0x6e597) and so is UO's (game.mp.uo 0x7b08e..0x7b29f).
+INFERRED: it takes two players in contact, their bodies bent into the gap,
+so that the first leg stops on a hand or a head short of the shooter's own
+bones, which lie ahead of his eye.
+
+VERIFIED, measured on retail (`client-probes/probe_ownround`, two 1.1d runs,
+2026-12-22): two crouched players, the shooter backing off with the target
+walking up against him, one sighted Garand round (`damage` 70) a phase with
+the damage only logged. In 11 of each run's 24 phases the round came back to
+the shooter, attacker and victim both him. The longest chain, at 35100 of the
+second run:
+
+| leg | victim | `iDamage` | location | point x |
+|---|---|---|---|---|
+| 1 | target | 105 | `head` | 1088.55 |
+| 2 | shooter | 52 | `head` | 1088.63 |
+| 3 | target | 25 | `head` | 1089.77 |
+| 4 | shooter | 12 | `head` | 1091.49 |
+| 5 | target | 6 | `head` | 1092.49 |
+| 6 | shooter | 1 | `left_arm_lower` | 1099.55 |
+
+One run each on 1.5b and UO: 7 and 8 of 24 phases. The chain passes a player
+only for the leg after his own, so two players take it in turns.
+
+**The callback comes first.** VERIFIED (the instructions): `G_Damage` returns
+(`0x68bf0`) before the step 5 call (`0x68c2f`), so a player a leg kills is
+`CONTENTS_CORPSE` (16.1) when the next leg is traced. VERIFIED, the same
+runs' kill phases, where the target's 1 health runs out on the first leg: 14
+rounds came back to the shooter (11 on 1.1d, 1 on 1.5b, 2 on UO) and every one
+ended on him or past him, none on the target again.
 
 Measured on retail: `client-probes/probe_passthru` (its section
 in that directory's README) on mp_carentan stood two `--probe-target` clients
@@ -2025,12 +2060,13 @@ a world 174 behind the target in the hit's own snapshot beside the flesh copy,
 the first at (1925 -413 -119) behind a flesh hit at (1122 -376 -91). The turret
 capture shows the same behind its target (`cod11-turrets.md` 12.5).
 
-**As implemented.** `fire_round` (`crates/server/src/game/combat.rs`) runs
-the recursion as a loop of at most 13 legs: a player hit becomes a hit at the
-leg's damage through its multiplier, and a `rifleBullet` round goes on from
-the hit point along the same line with that player passed and the damage
-halved, and any round goes on past glass from the nudged point, until a leg
-meets any other surface (its impact), nothing, or a halving to 0.
+**As implemented.** `combat::Bullet` (`crates/server/src/game/combat.rs`)
+holds the recursion's arguments and `Bullet::leg` runs one call of at most 13:
+a player hit becomes a hit at the leg's damage through its multiplier, and a
+`rifleBullet` round goes on from the hit point along the same line with that
+player passed and the damage halved, and any round goes on past glass from
+the nudged point, until a leg meets any other surface (its impact), nothing,
+or a halving to 0.
 VERIFIED, the same probe run against ours (`vcod-server mp_carentan
 --gametype-script .../probe_passthru.gsc --set probe_teleport=1`): at 39550
 the front player took 67 at `head` and the back one 33 at `head` in one frame,
@@ -2041,17 +2077,22 @@ took entities 176 and 178 and the wall 174 took 180, so a leg's callback
 (and the flesh copy `finishPlayerDamage` raises) runs before the next leg is
 traced.
 
-`fire_round` traces every leg first but returns what the round did as one
-ordered list of impacts and hits, and the server applies it in that order: an impact goes on the wire, a hit runs `CodeCallback_PlayerDamage` on
-the spot, so the flesh pair `finishPlayerDamage` raises numbers between the
-leg's impacts the way retail's does. The turret pass applies its rounds the
-same way. INFERRED: tracing ahead changes nothing else within a round. The
-next leg passes the player the callback ran on, a corpse that callback
-clones is `CONTENTS_CORPSE`, which the shot mask 0x2802031 leaves out, and
-no stock damage or kill callback moves another player. The list is applied
+A leg returns what it did as an ordered list of impacts and hits, and the
+server applies it before it asks for the next leg: an impact goes on the
+wire, a hit runs `CodeCallback_PlayerDamage` on the spot, so the flesh pair
+`finishPlayerDamage` raises numbers between the legs' impacts the way
+retail's does, and the next leg meets the bodies the callback left. The
+turret pass and the vehicle guns run their rounds the same way
+(`fly_gun_round`, 16.2). It all runs
 inside the cmd that fired the round, before the next cmd of any client runs,
 which is where retail's `FireWeapon` runs (16): a player one round kills is
-out of the way of every later round of the frame.
+out of the way of every later round of the frame. Trap: tracing the legs
+ahead of the callbacks hits the dead target again and brings the round back
+to the shooter a second time, which killed a bot that retail leaves alive
+(`tests/combat.rs`,
+`a_round_that_comes_back_to_its_shooter_passes_the_player_it_killed`).
+VERIFIED, `probe_ownround` against ours: 8 of 24 phases come back on 1.1 and
+7 on UO, and no kill phase hits the target twice.
 
 Glass, measured on retail: `client-probes/probe_glass` (its
 section in that directory's README) on mp_depot stood a `--probe-target`
@@ -2087,7 +2128,7 @@ The contents word of a hit on a brush entity is the entity's `r.contents`,
 
 vcod follows step 3: `CollisionWorld::shot_contents` reads the contents word
 off the prim a trace stopped on (a submodel's off its entity's link), glass brushes (contents 0x10 without SOLID)
-enter the clip, and `fire_round` goes on past one from the nudged point.
+enter the clip, and `Bullet::leg` goes on past one from the nudged point.
 VERIFIED, the same probe against ours: the target took 180 at `head` and 107
 at `torso_upper` through the pane, the pane's 173 numbered below the flesh
 one. Traces report the struck side's surface flags (a brush-material read
@@ -10177,6 +10218,11 @@ What still differs, each INFERRED from 16.1 and not measured:
 - The packets of a tick run at the tick, after the clock has advanced;
   retail runs them as they arrive, on the previous frame's `level.time`
   (15.6's 50 ms). Their relative order is the same.
+- A shooter whose own round comes back to him (2.4) is traced where and
+  turned as this cmd left him. Retail's entity still holds the snapped
+  origin (`0x4051e`..`0x40533`) and the last cmd's yaw while `ClientEvents`
+  fires, since the unsnapped origin and the new yaw are written after it
+  (`0x405c7`..`0x40606`).
 
 The pitch the pose bends the spine by eases after the view the way retail's
 does (16.3), not whole at the end frame that copied it.
@@ -10228,10 +10274,14 @@ weight 0, so it reads the same from either slot,
 `a_stance_change_blends_in_whatever_the_slot_order`, movers doc 15; the same `probe_pose` run against
 `vcod-server` switched hit location at k+1 with the target in slot 1 and at
 k0 with it in slot 0), and delivered there by
-`deliver_turret_rounds` (`crates/server/src/server/sim_ops.rs`): the callback,
-the weapon and sim ops it queued, the vitals mirror, a higher victim's end
-frame again for its feedback, and every body refreshed for the later slots'
-aim traces. A victim below the gunner takes its feedback on the next frame.
+`fly_gun_round` (`crates/server/src/server/sim_ops.rs`), leg by leg: the
+callback, the weapon and sim ops it queued, the vitals mirror, and every body
+refreshed for the next leg and the later slots' aim traces. Once the round is
+over a higher victim's end frame runs again, for one feedback on all the
+round dealt him, or the dead arm if it killed him (pinned by
+`a_gun_round_that_strikes_a_player_twice_gives_him_one_feedback` and
+`a_gun_round_whose_second_strike_kills_gives_no_feedback`). A victim below
+the gunner takes its feedback on the next frame.
 
 - A higher-slot gunner the round kills is dead on its own turn, so
   `turret_think_client` releases instead of firing (0x5236b, turrets doc 8)

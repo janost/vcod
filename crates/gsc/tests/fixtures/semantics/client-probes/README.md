@@ -1035,6 +1035,49 @@ The sweep spends its taps within about 20 s, so the back player is in line
 behind a live front one for only a few of them: this run caught one pass,
 at 33600.
 
+## probe_ownround
+
+Whether a rifle round that goes on through a player comes back to its own
+shooter, and whether it meets a player it killed again, for
+`docs/research/cod11-combat.md` 2.4, "A round and its own shooter". Stock tdm
+on mp_carentan with an allies shooter and an axis target, both
+`--probe-uo-weapon direct`, crouched face to face on `probe_passthru`'s
+floor. Each of 24 phases sets both view pitches, backs the shooter off with
+the target walking up against him and taps one sighted Garand round; the
+damage callback logs `PROBE round <time> <phase> <victim> by <attacker>
+<iDamage> <iDFlags> <mod> <hitloc> <vPoint> health <health>` and takes no
+health. Then every phase whose round struck three times or more runs again as
+`<phase>k` with the target killed by the first leg. Three shells, on any
+patch (`COD_VERSION`, and `--mod-dir uo` for UO):
+
+```
+PORT=28974 PROBE_SECS=150 PROBE_UNTIL='PROBE done' \
+    tools/run_probe.sh client-probes/probe_ownround mp_carentan
+# second shell, about 8 s later:
+vcod --net-probe 127.0.0.1:28974 --probe-team axis --probe-uo-weapon direct --probe-secs 135
+# third shell, 3 s after that:
+vcod --net-probe 127.0.0.1:28974 --probe-team allies --probe-weapon m1garand_mp --probe-uo-weapon direct --probe-secs 132
+```
+
+Against ours the server half is `vcod-server mp_carentan --gametype-script
+crates/gsc/tests/fixtures/semantics/client-probes/probe_ownround.gsc`.
+Nothing here writes a fixture. Retail 1.1d, 2026-12-22, one phase and its
+kill phase:
+
+```
+PROBE phase 27900 10 pitch 40 tpitch 45
+PROBE round 27900 10 target by shooter 35 32 MOD_RIFLE_BULLET left_arm_lower (1097.25, -375.99, -128.94) health 100
+PROBE round 27900 10 shooter by shooter 17 32 MOD_RIFLE_BULLET left_arm_lower (1098.07, -375.99, -129.64) health 100
+PROBE round 27900 10 target by shooter 10 32 MOD_RIFLE_BULLET left_arm_upper (1101.31, -375.98, -132.37) health 100
+PROBE phase 52800 10k pitch 40 tpitch 45
+PROBE round 52800 10k target by shooter 105 32 MOD_RIFLE_BULLET head (1086.23, -375.97, -121.25) health 1
+PROBE round 52800 10k shooter by shooter 52 32 MOD_RIFLE_BULLET head (1086.94, -375.97, -121.84) health 100
+```
+
+A target set inside the shooter with `setOrigin` takes no round at all:
+`StuckInClient` leaves two overlapping players no body for a trace to meet
+(`cod11-player-clip.md` 6), so the probe walks them into contact.
+
 ## probe_glass
 
 Whether a round goes on through a window pane, for

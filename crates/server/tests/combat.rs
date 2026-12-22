@@ -3012,3 +3012,79 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
         );
     }
 }
+
+/// A rifle round goes on through the player it hits with only that player
+/// passed, so in a crouched clinch it comes back to its own shooter (combat
+/// doc 2.4, "A round and its own shooter"). Each leg runs its damage
+/// callback before the next is traced: the target the first leg killed is a
+/// corpse to the legs behind it, as on retail (`probe_ownround`'s kill
+/// phases), so the round neither hits him again nor meets the shooter twice.
+#[test]
+fn a_round_that_comes_back_to_its_shooter_passes_the_player_it_killed() {
+    use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd, WBUTTON_CROUCH};
+    const SCRIPT: &str = r#"
+main()
+{
+	maps\mp\gametypes\dm::main();
+	level.stock_damage = level.callbackPlayerDamage;
+	level.callbackPlayerDamage = ::damage;
+}
+
+damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc)
+{
+	self [[level.stock_damage]](eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc);
+	logPrint("HIT " + self getEntityNumber() + " by " + eAttacker getEntityNumber() + " " + iDamage + " " + sHitLoc + ", " + self.health + " left\n");
+}
+"#;
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
+        eprintln!("COD_DIR unset or has no main/: skipping");
+        return;
+    };
+    let (mut sv, mut now) = common::Boot {
+        prep: Some(&common::pin_carentan_pair),
+        script: Some(SCRIPT),
+        ..common::Boot::new(MAP, "ownround")
+    }
+    .start(fs);
+    let qa = Rc::new(RefCell::new(Queues::default()));
+    let qb = Rc::new(RefCell::new(Queues::default()));
+    let garand = ("allies", "m1garand_mp");
+    let (mut ca, mut cb) = common::join_pair(&mut sv, &qa, &qb, &mut now, garand, garand);
+    let p = &PROTOCOL_V1;
+    let num = |c: &Client| c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize;
+    let (na, nb) = (num(&ca), num(&cb));
+    // `probe_ownround`'s floor: both crouched and in reach of a touch, B
+    // bent down over A's sights.
+    let spot = [1132.0, -376.0, -151.875];
+    sv.place_client(na, spot, 0.0);
+    sv.place_client(nb, [spot[0] + 31.0, spot[1], spot[2]], 180.0);
+    let short = |deg: i32| deg * 65536 / 360;
+    let crouched = |pitch: i32, yaw: i32| UserCmd {
+        wbuttons: WBUTTON_CROUCH,
+        up: -127,
+        angles: [short(pitch), short(yaw), 0],
+        ..NULL_USERCMD
+    };
+    sv.test_seed_rng(1);
+    for i in 0..20 {
+        let a = UserCmd {
+            buttons: BUTTON_ADS | if i == 16 { BUTTON_ATTACK } else { 0 },
+            ..crouched(30, 0)
+        };
+        ca.send_frame(&common::echo_weapon(&ca, &a));
+        cb.send_frame(&common::echo_weapon(&cb, &crouched(80, 180)));
+        now += Duration::from_millis(50);
+        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
+    }
+    let hits: Vec<&str> = (sv.script_log().iter())
+        .filter_map(|l| Some(l.trim().split_once("HIT ")?.1))
+        .collect();
+    assert_eq!(
+        hits,
+        [
+            format!("{nb} by {na} 105 head, 0 left"),
+            format!("{na} by {na} 17 left_arm_lower, 83 left"),
+        ]
+    );
+    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+}

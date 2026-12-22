@@ -78,7 +78,7 @@ impl Cod1Module {
             vehicle_fire(
                 clients,
                 rt,
-                VehicleFireCtx {
+                GunCtx {
                     world: world.as_deref(),
                     hitlocs: &self.hitlocs,
                     fs: fs.as_deref(),
@@ -804,11 +804,10 @@ impl Cod1Module {
                     if !rt.client_vitals(victim).takedamage {
                         continue;
                     }
-                    deliver_turret_rounds(
+                    deliver_in_end_frame(
                         clients,
                         rt,
                         vec![burn],
-                        victim,
                         self.anims.as_deref(),
                         &weapons,
                         rng,
@@ -918,31 +917,16 @@ impl Cod1Module {
                     line: None,
                     kind: crate::bots::NoiseKind::Gunfire,
                 });
-                let models = rt.shot_models();
-                let sims: Vec<(usize, &crate::spectate::ClientSim)> = clients
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, c)| Some((i, c.as_ref()?.sim.as_ref()?)))
-                    .collect();
-                let collision = world.as_ref().map(|w| &w.collision);
-                let mut bones = crate::game::combat::BoneTraceCtx::of(
-                    fs,
-                    self.anims.as_deref(),
-                    &mut self.hit_rigs,
-                    sv_time_ms,
-                    &mut rt.host.dobj_posed,
-                    vcod_common::patch::Arith::for_protocol(proto),
-                );
                 // 1.1 and 1.5 hand `G_Damage` the gunner as the inflictor,
                 // so the callback is told his own weapon and `player_die`
                 // credits the gun (turrets doc 12.6); UO hands it the gun,
                 // whose weapon the callback is told (turrets doc 11).
                 let uo = proto.is_uo();
                 let gun = rt.host.turrets.iter().find(|(id, _)| id.0 == shot.gun);
-                let carried = sims
-                    .iter()
-                    .find(|(s, _)| *s == shot.slot)
-                    .map_or(0, |(_, sim)| sim.ps.weapon as usize);
+                let carried = clients[shot.slot]
+                    .as_ref()
+                    .and_then(|c| c.sim.as_ref())
+                    .map_or(0, |sim| sim.ps.weapon as usize);
                 let weapon_name = match gun {
                     Some((_, rec)) if uo => rec.weapon.clone(),
                     _ => crate::items::item_name(crate::defs::Defs::of(proto), carried)
@@ -953,7 +937,7 @@ impl Cod1Module {
                 // UO's `Bullet_Fire_Extended` takes `Damage_Falloff` off the
                 // turret's own weapon file (0x7b0f9; coduo-diff.md 21).
                 let falloff = gun.filter(|_| uo).map(|(_, rec)| rec.def.falloff);
-                let r = crate::game::combat::bullet_fire_from(
+                let bullet = crate::game::combat::bullet_fire_from(
                     shot.slot,
                     shot.pass(),
                     shot.muzzle,
@@ -963,53 +947,41 @@ impl Cod1Module {
                     shot.rifle_bullet,
                     falloff,
                     &weapon_name,
-                    &sims,
-                    &rt.host.missiles.shot_targets(),
-                    collision,
-                    &models,
-                    &self.hitlocs,
-                    bones.as_mut(),
                 );
-                for &id in &r.struck {
-                    rt.host.missiles.kill(id, sv_time_ms);
-                }
-                let mut effects = r.effects;
-                // A world impact names the gun, `Bullet_Fire_Extended`'s
-                // inflictor (1.1d 0x68b05), so the tracer leaves its tag.
-                for e in &mut effects {
-                    match e {
-                        Effect::Impact(t) => t.other = shot.gun,
-                        Effect::Hit(h) => h.inflictor = gun_id,
-                        Effect::EntityHit(h) => h.inflictor = gun_id,
-                        Effect::TriggerSweep(_) => {}
-                    }
-                }
-                if proto.is_uo() {
-                    // UO's turret round passes the gun as its own entity, so
-                    // a world impact raises nothing and a round that met no
-                    // player says so in its fire event's bit 7
-                    // (`Bullet_Fire_Extended` 0x7a920, `turret_fire`
-                    // 0x5aaa9; coduo-diff.md 21).
-                    effects.retain(|e| !matches!(e, Effect::Impact(_)));
-                    let hits: Vec<[f32; 3]> = effects
-                        .iter()
-                        .filter_map(|e| match e {
-                            Effect::Hit(h) => Some(h.point),
-                            _ => None,
-                        })
-                        .collect();
-                    rt.uo_turret_round(shot.slot, shot.muzzle.into(), &hits);
-                }
-                deliver_turret_rounds(
-                    clients,
-                    rt,
-                    effects,
-                    slot,
-                    self.anims.as_deref(),
-                    &weapons,
+                let mut ctx = GunCtx {
+                    world: world.as_deref(),
+                    hitlocs: &self.hitlocs,
+                    fs,
+                    anims: self.anims.as_deref(),
+                    rigs: &mut self.hit_rigs,
+                    weapons: &weapons,
                     rng,
-                    sv_time_ms,
-                );
+                    now_ms: sv_time_ms,
+                };
+                let struck = fly_gun_round(clients, rt, &mut ctx, bullet, slot, |rt, effects| {
+                    // UO's turret round passes the gun as its own entity, so a
+                    // world impact raises nothing (`Bullet_Fire_Extended`
+                    // 0x7a920; coduo-diff.md 21).
+                    effects.retain(|e| !uo || !matches!(e, Effect::Impact(_)));
+                    for e in effects {
+                        match e {
+                            // A world impact names the gun, `Bullet_Fire_Extended`'s
+                            // inflictor (1.1d 0x68b05), so the tracer leaves its tag.
+                            Effect::Impact(t) => t.other = shot.gun,
+                            Effect::Hit(h) => {
+                                h.inflictor = gun_id;
+                                if uo {
+                                    rt.uo_turret_tracer(shot.slot, shot.muzzle.into(), h.point);
+                                }
+                            }
+                            Effect::EntityHit(h) => h.inflictor = gun_id,
+                            Effect::TriggerSweep(_) => {}
+                        }
+                    }
+                });
+                if let Some(gun) = gun_id.filter(|_| !struck) {
+                    rt.uo_turret_untraced(gun);
+                }
             }
             rt.drop_turret_releases();
             // `CheckMatchTimeout`, past `CheckTeamStatus` and `CheckVote` at
