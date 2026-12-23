@@ -586,7 +586,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - A body faster than its keys ask for, or running on more than an octant off
   them, brakes where it would coast over a drop (`brake_at_drop` in the
   driver). Friction alone slides a run some 20 units, and nodes stand 3 from
-  a lip: bots that stopped or turned there went over.
+  a lip: bots that stopped or turned there went over. It keeps off a way
+  that leads down, a back down always and a run off unless the fall hurts:
+  braked short of the lip, bots stood at the heads of mp_ship's hull ladders
+  (5240, 425) and (5240, -297), others queued behind them, and stalls rose
+  from 784 to 2817 over 632 matches.
 - A node a drop leaves from that the body flew over and landed past, more
   than `DROP_PASS` under it and within a step of the next node, is passed
   only while another body stands on the way back up

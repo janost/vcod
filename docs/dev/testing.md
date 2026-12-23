@@ -848,7 +848,7 @@ on trial" below); otherwise the evidence is a one-bot line or the own
 sets.
 
 `cargo test -p vcod-server --test server -- bot_scenarios::` (not ignored;
-4.2 s at 1.1 for the five `cod11` lines it holds, 4 s at UO for the four
+5 s at 1.1 for the nine `cod11` lines it holds, 4 s at UO for the four
 `uo` ones, mostly the graphs) runs
 each line of `crates/server/tests/fixtures/bot_scenarios.txt` on a server
 of its own, 8 lines at a time: one bot placed at `start` facing

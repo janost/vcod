@@ -3848,10 +3848,13 @@ fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
 /// momentum takes it at a drop ([`super::fight::brake_at_drop`]), whatever
 /// let them go or turned them: a stop on a node, a turn of the path, a
 /// fight, a frag. Not on its way down a drop, whose pace is the landing's
-/// ([`BotView::down_on`]), nor on a jump. A [`crate::nav::drop_ahead`] on
-/// the ticks the body runs on past its keys.
+/// ([`BotView::down_on`]) or the back down's own creep, nor on a jump, and
+/// off a shelf it means to leave only where the fall hurts: braked there,
+/// bots stood at the heads of mp_ship's hull ladders. A
+/// [`crate::nav::drop_ahead`] on the ticks the body runs on past its keys.
 fn brake_at_drop<W: BotWorld>(w: &W, slot: usize, view: &BotView, cmd: &mut UserCmd) {
-    if !W::PMOVE_PROBES || view.down_on.is_some() || view.seat.is_some() || cmd.up > 0 {
+    let down = view.down_on.is_some() || view.back_drop;
+    if !W::PMOVE_PROBES || down || view.seat.is_some() || cmd.up > 0 {
         return;
     }
     let (Some(body), Some(world)) = (w.body(slot), w.world()) else {
@@ -3866,7 +3869,8 @@ fn brake_at_drop<W: BotWorld>(w: &W, slot: usize, view: &BotView, cmd: &mut User
     let keys = super::fight::brake_at_drop(yaw, (cmd.forward, cmd.right), v, |[x, y], look| {
         let creases = &mut w.driver().creases.borrow_mut();
         let dir = Vec3::new(x, y, 0.0);
-        crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases).is_none()
+        let drop = crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases);
+        drop.is_none_or(|depth| view.run_off && depth.is_finite())
     });
     if let Some(keys) = keys {
         (cmd.forward, cmd.right) = keys;
