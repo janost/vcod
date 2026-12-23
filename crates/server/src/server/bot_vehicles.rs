@@ -1338,7 +1338,7 @@ impl Server {
                 return None;
             }
             Goal::To(p) => Some(p),
-            Goal::Roam | Goal::Away(_) => None,
+            Goal::Roam | Goal::Away(_) | Goal::Clear(_) => None,
         };
         let mut stale = self.game.module.bot_drives.stale(slot, want, now);
         // A failure stands while its inputs do: the same A* would fail again.

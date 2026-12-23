@@ -44,7 +44,9 @@ pub(crate) const COOK_MEAN_MS: i32 =
     ((COOK_TICKS + COOK_SPREAD / 2 - COOK_SPOON_AFTER) * FRAME_MS as u32) as i32;
 /// A frag let go is reckoned live this many thinks, 4 s, past a 3.5 s
 /// fuse: the thrower keeps off where it went.
-const OWN_FRAG_TICKS: u32 = 80;
+pub(super) const OWN_FRAG_TICKS: u32 = 80;
+/// The widest blast of a stock frag, units: CoD1's and UO's.
+pub(super) const MOST_BLAST: f32 = 350.0;
 /// A turned-away throw is probed at a spot this far off along its yaw.
 const AWAY_REACH: f32 = 400.0;
 /// A release on a probed lob waits until the view is this near it in
@@ -610,9 +612,9 @@ const LOST_STILL: f32 = 100.0;
 
 /// A frag throw as CoD2's and CoD4's lob flies it ([`lob`]): from the eye
 /// `from` at `projectileSpeed` along the view, `projectileSpeedUp` up and
-/// CoD4's `projectileSpeedForward` along the view's flat heading; the
-/// thrower's own velocity is left out, as a throw starts at rest (only
-/// [`away`] adds it). Its `explosionRadius`, the thrower's origin it must go
+/// CoD4's `projectileSpeedForward` along the view's flat heading, and the
+/// part of the thrower's own `velocity` along that, which both engines add.
+/// Its `explosionRadius`, the thrower's origin it must go
 /// off that far from, and the other live bodies' boxes, grown by
 /// [`LOB_BODY_GROW`] (their own size for [`away`]). It goes
 /// off `fuse_ms` after the release, or as early as `fuse_early_ms` when the
@@ -629,6 +631,7 @@ pub(crate) struct Lob {
     pub(crate) speed: f32,
     pub(crate) speed_up: f32,
     pub(crate) speed_forward: f32,
+    pub(crate) velocity: glam::Vec3,
     pub(crate) fuse_ms: i32,
     pub(crate) fuse_early_ms: i32,
     pub(crate) aim_ms: i32,
@@ -798,7 +801,7 @@ pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Opt
             trace,
             throw,
             throw.from,
-            toss(throw, up, yaw).trunc(),
+            launch(throw, up, yaw),
             Some(early..=late),
         )?;
         let last = late.min(path.len() - 1);
@@ -829,14 +832,17 @@ fn window(throw: &Lob) -> (usize, usize) {
     )
 }
 
-/// What `throw` leaves the hand at, `up` degrees over the flat along `yaw`,
-/// before the engine truncates it.
-fn toss(throw: &Lob, up: f32, yaw: f32) -> glam::Vec3 {
+/// What `throw` leaves the hand at, `up` degrees over the flat along `yaw`:
+/// the toss, truncated, and the thrower's velocity along it
+/// (`Cod2Level::grenade_fire`, CoD4's `thrower_push`).
+fn launch(throw: &Lob, up: f32, yaw: f32) -> glam::Vec3 {
     let (sy, cy) = yaw.to_radians().sin_cos();
     let (sp, cp) = up.to_radians().sin_cos();
-    let mut velocity = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
-    velocity.z += throw.speed_up;
-    velocity + glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward
+    let mut toss = glam::Vec3::new(cp * cy, cp * sy, sp) * throw.speed;
+    toss.z += throw.speed_up;
+    toss += glam::Vec3::new(cy, sy, 0.0) * throw.speed_forward;
+    let along = toss.normalize_or_zero();
+    toss.trunc() + along * throw.velocity.dot(along)
 }
 
 /// A throw turned away is looked for in a fan of this many degrees a step
@@ -852,13 +858,11 @@ const AWAY_UPS: [f32; 2] = [-AWAY_PITCH, 0.0];
 /// [`LOB_SLACK`] off it any way too, and does not burst where `by_mate` says
 /// one stands; with none clear, one by no teammate if there is one, and of
 /// those the one that goes off farthest from him.
-/// `velocity` is his at the release, whose part along the toss CoD2 adds to
-/// the frag (`Cod2Level::grenade_fire`). Adds its traces to `traces`. As
-/// (pitch, yaw), wire degrees; None where every throw meets a body.
+/// Adds its traces to `traces`. As (pitch, yaw), wire degrees; None where
+/// every throw meets a body.
 pub(crate) fn away(
     trace: &FragTrace<'_>,
     throw: &Lob,
-    velocity: glam::Vec3,
     yaw: f32,
     by_mate: &dyn Fn(glam::Vec3) -> bool,
     traces: &mut u32,
@@ -871,10 +875,7 @@ pub(crate) fn away(
     let (early, late) = window(throw);
     // How near the thrower the frag may go off, and where it does.
     let fly = |up: f32, yaw: f32| {
-        let dir = toss(throw, up, yaw);
-        let along = dir.normalize_or_zero();
-        let launch = dir.trunc() + along * velocity.dot(along);
-        let path = flight(&counted, throw, throw.from, launch, None)?.path;
+        let path = flight(&counted, throw, throw.from, launch(throw, up, yaw), None)?.path;
         let last = late.min(path.len() - 1);
         let near = (early.min(last)..=last)
             .map(|i| path[i].distance(throw.thrower))
@@ -942,6 +943,66 @@ mod tests {
     use super::*;
     use crate::bots::tests::*;
     use vcod_common::net::msg::{BUTTON_ATTACK, BUTTON_USE};
+
+    /// A throw started with the hands empty (on the way down from a CoD2
+    /// climb) goes back to the gun put away: with the weapon byte left at 0
+    /// the bot asked for the frag in hand from then on, and a CoD2 bot threw
+    /// all it had, unaimed.
+    #[test]
+    fn a_throw_begun_with_empty_hands_goes_back_to_the_gun() {
+        let (mut bot, mut v) = engaged(1);
+        let gun = v.weapon;
+        bot.think(&v);
+        bot.futile = COVER_THROW_TICKS;
+        bot.grenade_cooldown = 0;
+        v.weapon = 0;
+        v.enemy.as_mut().unwrap().origin = [500.0, 0.0, 64.0];
+        v.lob = Some([-30.0, 0.0]);
+        bot.think(&v);
+        assert!(matches!(bot.stage, Stage::ToGrenade));
+        assert_eq!(bot.rifle, gun);
+    }
+
+    /// A dead bot leaves the respawn alone until its own frag has gone off,
+    /// one in the air or one it dropped live: the script may pick a spawn
+    /// beside it. CoD2 and CoD4 drop any frag up live, UO one whose fuse the
+    /// sight button started, 1.1 and 1.5 none. Any other death respawns as
+    /// soon as it may.
+    #[test]
+    fn a_dead_bot_respawns_after_its_own_frag() {
+        let wait = |own: bool, stage: Stage, put_back: bool| {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = view();
+            v.frag_put_back = put_back;
+            bot.think(&v);
+            if own {
+                bot.own_frag = Some(([500.0, 0.0, 64.0], OWN_FRAG_TICKS));
+            }
+            bot.stage = stage;
+            // As CoD2 and CoD4 show a dead body: not playing either.
+            (v.dead, v.playing) = (true, false);
+            (1..200)
+                .find(|_| bot.think(&v).buttons & BUTTON_USE != 0)
+                .expect("no respawn")
+        };
+        let cook = |left, spoon| Stage::Cook { left, spoon };
+        for (what, ticks) in [
+            ("no frag", wait(false, Stage::Wander, true)),
+            ("1.1's hold", wait(false, cook(5, 0), true)),
+            ("UO's, no fuse yet", wait(false, cook(24, 20), true)),
+            ("a switch to it", wait(false, Stage::ToGrenade, true)),
+        ] {
+            assert_eq!(ticks, RESPAWN_DELAY, "{what}");
+        }
+        for (what, ticks) in [
+            ("in the air", wait(true, Stage::Wander, true)),
+            ("UO's cook", wait(false, cook(10, 20), true)),
+            ("CoD2's hold", wait(false, cook(5, 0), false)),
+        ] {
+            let late = OWN_FRAG_TICKS..OWN_FRAG_TICKS + 3;
+            assert!(late.contains(&ticks), "{what}: {ticks}");
+        }
+    }
 
     /// An intermission or a spectator spell drops a throw under way, as a
     /// death does: the next level does not start on last level's frag
@@ -1401,19 +1462,28 @@ mod tests {
         // A goal past it, the frag between: the bot stands short of it.
         bot.forced = Some([900.0, 0.0, 64.0]);
         v.origin = [460.0 - FLEE_WAIT + 20.0, 0.0, 64.0];
-        let w = bot.own_frag_view(&v).expect("the frag ahead");
+        let marked = |bot: &Bot, v: &BotView| {
+            let mut v = v.clone();
+            bot.mark_own_frag(&mut v);
+            v
+        };
+        let w = marked(&bot, &v);
         assert_eq!((w.frag_near, w.frag_wait), (None, Some(at)));
+        assert_eq!(w.frags.len(), 1);
         assert_eq!(bot.goal(&w), Goal::Hold);
-        // Inside the reach it runs from it, back along the line.
+        // Inside the blast it runs from it, back along the line, and the way
+        // the server plans is out of it, not on to the goal.
+        v.origin = [160.0, 0.0, 64.0];
+        let w = marked(&bot, &v);
+        assert_eq!(bot.goal(&w), Goal::Clear(at));
         bot.forced = None;
-        v.origin = [460.0 - FLEE_REACH + 20.0, 0.0, 64.0];
-        let cmd = bot.think(&v);
+        let cmd = bot.think(&w);
         assert!(cmd.forward < 0, "runs from it: {}", cmd.forward);
         // Gone off by now: nothing more of it.
         for _ in 0..OWN_FRAG_TICKS {
             bot.think(&v);
         }
-        assert!(bot.own_frag_view(&v).is_none());
+        assert!(marked(&bot, &v) == v);
     }
 
     /// mp_cassino on UO, seed 1: the tick a throw started sent null angles,
@@ -1958,8 +2028,8 @@ mod tests {
         };
         let find = |walls: &[(Vec3, Vec3)], by_mate: &dyn Fn(Vec3) -> bool| {
             let w = vcod_common::collision::test_world(walls);
-            let at = away(&shot(&w), &throw, Vec3::ZERO, 180.0, by_mate, &mut 0).expect("a throw");
-            let launch = toss(&throw, -at[0], at[1]).trunc();
+            let at = away(&shot(&w), &throw, 180.0, by_mate, &mut 0).expect("a throw");
+            let launch = launch(&throw, -at[0], at[1]);
             let path = flight(&shot(&w), &throw, throw.from, launch, None).unwrap();
             (at, path.path.last().unwrap().length())
         };
@@ -1983,7 +2053,7 @@ mod tests {
         // Teammates stand on that side: the way that spares them goes first.
         let far = |burst: Vec3| burst.y > 40.0;
         let (at, _) = find(&boxed.map(|(x, y)| wall(x, y)), &far);
-        let launch = toss(&throw, -at[0], at[1]).trunc();
+        let launch = launch(&throw, -at[0], at[1]);
         let w = vcod_common::collision::test_world(&boxed.map(|(x, y)| wall(x, y)));
         let path = flight(&shot(&w), &throw, throw.from, launch, None).unwrap();
         assert!(!far(*path.path.last().unwrap()), "{at:?} goes off by them");
@@ -1995,11 +2065,43 @@ mod tests {
     fn a_frag_turned_away_carries_its_throwers_pace() {
         use glam::Vec3;
         let w = vcod_common::collision::test_world(&[]);
-        let throw = test_lob(Vec::new(), 500);
-        let find = |v| away(&shot(&w), &throw, v, 0.0, &|_| false, &mut 0).expect("a throw");
+        let find = |velocity| {
+            let throw = Lob {
+                velocity,
+                ..test_lob(Vec::new(), 500)
+            };
+            away(&shot(&w), &throw, 0.0, &|_| false, &mut 0).expect("a throw")
+        };
         assert_eq!(find(Vec3::ZERO), [AWAY_PITCH, 0.0]);
         let backing = find(Vec3::X * -190.0);
         assert!(backing[1].abs() >= 90.0, "{backing:?}");
+    }
+
+    /// So does a lob at an enemy: thrown on the back foot by the aim of a
+    /// thrower at rest it lands short, and on mp_toujane two came down on
+    /// their throwers off a wall and a roof that aim passed by.
+    #[test]
+    fn a_lob_carries_its_throwers_pace() {
+        use glam::Vec3;
+        let w = vcod_common::collision::test_world(&[]);
+        let target = Vec3::new(600.0, 0.0, 0.0);
+        let throw = |velocity| Lob {
+            velocity,
+            speed: 900.0,
+            ..test_lob(Vec::new(), 3500)
+        };
+        let moving = throw(Vec3::X * -150.0);
+        let lands = |at: [f32; 2]| {
+            let v = launch(&moving, -at[0], at[1]);
+            let f = flight(&shot(&w), &moving, moving.from, v, None).unwrap();
+            f.landed.unwrap().distance(target)
+        };
+        let [still, back] = [throw(Vec3::ZERO), throw(Vec3::X * -150.0)]
+            .map(|t| lands(lob(&shot(&w), &t, target).expect("a lob")));
+        assert!(
+            back < 40.0 && still > 80.0,
+            "{back} off, {still} by the other"
+        );
     }
 
     /// `w`'s shot trace, the probe's world in a test.
@@ -2019,6 +2121,7 @@ mod tests {
             speed: 600.0,
             speed_up: 0.0,
             speed_forward: 0.0,
+            velocity: glam::Vec3::ZERO,
             fuse_ms,
             fuse_early_ms: fuse_ms,
             aim_ms: fuse_ms,

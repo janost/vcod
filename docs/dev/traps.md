@@ -569,11 +569,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   bots missed mp_ship's ledges at 480, 415 and 400 and died in the hold.
   Such a drop is keyed down from its top (`Follower::keyed`,
   `nav::drop_move`), and re-proved from the body with the same keys
-  (`Gait::Drop`). In the air off any keyed drop no other key acts: not a
-  fight's, cover's, a frag's, nor a plan's made there
-  (`BotView::down_on`). Keyed only where that walk comes down on the floor
-  first: a drop deeper than 250 holds for a run that lands halfway (mp_ship's
-  352 to 56 over the crates), and keyed straight down it hurt the bot.
+  (`Gait::Drop`). A run from a live frag takes it at the full pace: keyed,
+  the bot closed on the lip at a third of it, in the blast. In the air off
+  any keyed drop no other key acts: not a fight's, cover's, a frag's, nor a
+  plan's made there (`BotView::down_on`). Keyed only where that walk comes
+  down on the floor first: a drop deeper than 250 holds for a run that
+  lands halfway (mp_ship's 352 to 56 over the crates), and keyed straight
+  down it hurt the bot.
 - A drop that kills the bot at its health costs a plan ten times a risky one
   (`Search::falls_killing`, `DEATH_COST`), and one on the way no longer holds
   once it is hurt so far. At the risky price bots at 4 and 6 health took the
@@ -820,28 +822,32 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the view until `GRENADE_THROW` ends (`BotView::grenade_leaving`).
 - CoD2's and CoD4's lob probe flies its frag as the missile code does
   (`grenade::flight`): the frame's step, the 1.5 floor snap, the bounce's
-  mirror scaled by the surface's `parallelBounce` and `perpendicularBounce`,
-  the rest under 20 on a floor. A change to either engine's missile step or
-  `bounce_missile` goes into it too; each engine's
-  `a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it` throws a real
-  frag and the probe's at a wall and compares the bursts. A probe that took
-  the first contact for the burst threw frags that struck cover near their
-  target and rolled back onto their throwers. The trace is the missile's
-  (CoD2's `Combat::missile_world_trace`, `bots::cod4::frag_trace`): the bot
-  world's leaves out the static models, and on mp_pipeline a probe threw
-  under a pipe that dropped the frag back at its thrower. The frag must stay
-  out of its radius of the thrower over the whole window it may go off in
-  (`fuse_window`: a CoD4 cook burns an unknown part of the fuse), and the
-  throw is aimed by where the frag first lands on its whole fuse: aimed by
-  the burst, a cooked steep lob that goes off in the air on the way was
-  never thrown, and CoD4 threw a third fewer frags. A smoke's flight ends at
-  its first contact (`Lob::lands`): one flown on rolled into the foe's box.
-  A bouncing probe costs up to twice the old one's traces, so the tick's
-  CoD2 and CoD4 probes share `driver::LOB_TICK_TRACES`, and a bot whose
-  turn comes after it is spent gets no lob that tick. A flight that comes
-  within the thrower's radius in the window is given up there, and only
-  the nearest pitches' neighbours are flown. A change that keeps more
-  flights alive spends that budget faster.
+  mirror scaled by the surface's `parallelBounce` and
+  `perpendicularBounce`, the rest under 20 on a floor. A change to either
+  engine's missile step or `bounce_missile` goes into it too; each
+  engine's `a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it`
+  throws a real frag and the probe's at a wall and compares the bursts. A
+  probe that took the first contact for the burst threw frags that struck
+  cover near their target and rolled back onto their throwers. The trace
+  is the missile's (CoD2's `Combat::missile_world_trace`,
+  `bots::cod4::frag_trace`): the bot world's leaves out the static models,
+  and on mp_pipeline a probe threw under a pipe that dropped the frag back
+  at its thrower. The throw carries the thrower's pace along the toss, as
+  both engines add it (`grenade::launch`): flown from rest, the lobs of
+  two bots on the move on mp_toujane struck a wall and a roof the probe
+  had passed by. The frag must stay out of its radius of the thrower over
+  the whole window it may go off in (`fuse_window`: a CoD4 cook burns an
+  unknown part of the fuse), and the throw is aimed by where the frag
+  first lands on its whole fuse: aimed by the burst, a cooked steep lob
+  that goes off in the air on the way was never thrown, and CoD4 threw a
+  third fewer frags. A smoke's flight ends at its first contact
+  (`Lob::lands`): one flown on rolled into the foe's box. A bouncing probe
+  costs up to twice the old one's traces, so the tick's CoD2 and CoD4
+  probes share `driver::LOB_TICK_TRACES`, and a bot whose turn comes after
+  it is spent gets no lob that tick. A flight that comes within the
+  thrower's radius in the window is given up there, and only the nearest
+  pitches' neighbours are flown. A change that keeps more flights alive
+  spends that budget faster.
 - A rule for one gametype reads the level's gametype
   (`BotWorld::spawn_gametype`), not the objective views: a level can drop
   them for a while. CoD4 `sd` leaves `BotView::sd` unset while a side has
@@ -860,16 +866,57 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`grenade::away`, `BotWorld::FANS_AWAY`): straight up and behind with no
   probe it came back off a wall or a roof, and all 12 own frags in 144
   `tdm` matches were such throws. The probe there reads the other bodies'
-  own boxes, not the grown ones, and the pace the bot moves at as it lets
-  go. It leaves only once the view is on that throw, in twice `AWAY_TICKS`
-  counted from the turn: a held CoD2 frag does not go off, and in one
-  `AWAY_TICKS`, partly spent on a blocked lob, 25 of 447 left off it, one
-  onto its thrower. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
-  for a turn away: sending it up and behind after the wait took CoD4's own
-  frags in 96 `c4.war` matches from 8 to 13.
+  own boxes, not the grown ones. It leaves only once the view is on that
+  throw, in twice `AWAY_TICKS` counted from the turn: a held CoD2 frag
+  does not go off, and in one `AWAY_TICKS`, partly spent on a blocked lob,
+  25 of 447 left off it, one onto its thrower. A cooking frag (CoD4's,
+  UO's: `grenade_cooks`) has no fuse left for a turn away: sending it up
+  and behind after the wait took CoD4's own frags in 96 `c4.war` matches
+  from 8 to 13.
 - A steep lob hangs over `FLEE_HEIGHT` for most of its fuse, so a frag the
   bot threw is out of `BotView::frag_near` while the bot walks to where it
-  will land. The brain keeps its own (`Bot::own_frag_view`) for 4 s.
+  will land. The brain keeps its own (`Bot::mark_own_frag`) for 4 s.
+- A run from a live frag keeps to the graph's way out of its reach
+  (`Goal::Clear`, `NavGraph::way_out`), past the frag from a dead end, and
+  `Bot::flee` keeps the walk's own keys. Run straight away from the frag,
+  a bot in a corner pressed at the wall until it went off: 921 of the
+  4,279 bots another's frag killed in 208 CoD2 matches had stood so for
+  0.6 s. Put at 3,142 random spots on four CoD2 maps with a frag of its
+  own in sight, one bot died at 51 on the old keys and at 13 on these.
+  (1,745 runs that had each ended in a death in those matches, run again,
+  killed it 827 and 269 times. They cannot show a run the old keys
+  survived and these do not.) A mantle counts as two seconds on the way
+  out: with none counted it was 373 of the 1,745.
+- The way out ends clear of every live frag the bot has
+  (`BotView::frags`), not only of the nearest, and stays while it does.
+  Planned round the nearest alone, it ended by the second frag, and the
+  bot turned round each time the other became the nearer: with two frags
+  164 died of 1,585, more than the 143 on the old keys, and 37 so. A bot
+  that every blast spares already runs through none and stands where there
+  is no other way (`Goal::spared`).
+- Another's frag is run from only while the bot notices it
+  (`notices_frag`): nothing remembers it. So the view stays where it is
+  through that run, but on a jump, a run off, a mantle, a ladder or narrow
+  footing (`Bot::watches_frag`). Turned along the way out, it lost the
+  frag within a few ticks, and the bot went back to its own goal in the
+  blast. Put at 3,152 random spots on four CoD2 maps with another's frag
+  in sight, 694 bots were inside its blast as it went off, for 434 on the
+  old keys and 298 with the view held. A bench of the bot's own frags
+  shows none of this: it knows of those (`LiveFrag::known`).
+- The server has to plan by the same frags the brain runs from, so the
+  driver marks the bot's own one in the view (`Bot::mark_own_frag`).
+  Planned without it, the run kept to the way on to the enemy, under the
+  frag, and own frags killed 43 bots for 6 in 64 `crowd.2` matches. Nor
+  may a rule that stands the body still outrank the run (`Bot::stands`).
+- A dead bot leaves the respawn alone until its own frag has gone off
+  (`Bot::own_frag`, set too by a death with a live frag up, which drops
+  it). The spawn the script picks may lie beside it: 13 of the 15 bots
+  their own frag killed in those matches had come back by it with under a
+  second left.
+- A throw may begin with the hands empty, on the way down from a CoD2
+  climb, so the gun to go back to is then the one put away (`Bot::rifle`).
+  Left at weapon 0 the brain went on asking for the frag in hand, and the
+  bot threw every one it had, unaimed.
 
 ## CoD1 1.1 and 1.5
 
