@@ -54,6 +54,10 @@ impl Follower {
         let jump = g.has(a, b, |k| k.jump);
         let edge = (a, b);
         self.walked_jump = None;
+        // Hurt since the plan was made, and down a mantle too.
+        if g.fall(edge.0, edge.1) >= self.deadly_fall() {
+            return false;
+        }
         // No CoD1 walk climbs a mantle; the graph's probe proved it.
         if g.has(edge.0, edge.1, |k| k.mantle) {
             return true;
@@ -83,19 +87,8 @@ impl Follower {
             if !self.runs_off(world, edge, a, b) {
                 return true;
             }
-            let lands = |at: Vec3| {
-                matches!(
-                    walk_with(
-                        world,
-                        at,
-                        Some(pace),
-                        b.truncate(),
-                        Some(b.z),
-                        Gait::Forward
-                    ),
-                    Walked::Arrived(_, false)
-                )
-            };
+            let past = self.keyed(world, edge, a, b) == Keyed::FromTheTop;
+            let lands = |at: Vec3| run_lands(world, at, pace, b, past);
             // Where a miss can hurt, the run has to land from a body a
             // couple of units either side of this one too: off mp_ship's (3564, 252, 896) a run
             // onto the ledge at 760 lands on a slope's corner the walk
@@ -172,6 +165,21 @@ impl Follower {
             || across == Vec3::ZERO
             || !self.miss_hurts(world, edge, b)
             || !(flies(at + across) || flies(at - across))
+    }
+
+    /// Whether the bot's run off the drop `edge` from `top` onto `to`, set
+    /// off from `at` at `pace`, lands on its floor.
+    pub(super) fn lands(
+        &mut self,
+        world: &CollisionWorld,
+        edge: (u32, u32),
+        top: Vec3,
+        to: Vec3,
+        at: Vec3,
+        pace: Vec3,
+    ) -> bool {
+        let past = self.keyed(world, edge, top, to) == Keyed::FromTheTop;
+        run_lands(world, at, pace, to, past)
     }
 
     /// Whether a body faster than the walk's run, at `pace` and its
@@ -293,6 +301,17 @@ impl Follower {
     }
 }
 
+/// Whether a run off a drop from `at` at `pace` arrives on `to`'s floor
+/// without a jump: at the keys of [`drop_move`] where a plain run flies `past` it
+/// ([`Keyed::FromTheTop`]), as the bot takes it.
+fn run_lands(world: &CollisionWorld, at: Vec3, pace: Vec3, to: Vec3, past: bool) -> bool {
+    let gait = if past { Gait::Drop } else { Gait::Forward };
+    matches!(
+        walk_with(world, at, Some(pace), to.truncate(), Some(to.z), gait),
+        Walked::Arrived(_, false)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -404,6 +423,34 @@ mod tests {
             f.edge_holds(Some(w), a, straight, false, &g),
             "from the node"
         );
+    }
+
+    /// A drop planned while the bot was whole does not hold once it is hurt
+    /// so far that the fall kills it, where it is no ladder.
+    #[test]
+    fn a_drop_that_kills_the_hurt_body_does_not_hold() {
+        let w = vcod_common::collision::test_world(&[(
+            Vec3::new(-400.0, -200.0, 0.0),
+            Vec3::new(0.0, 200.0, 200.0),
+        )]);
+        let (a, b) = (Vec3::new(-16.0, 0.0, 200.125), Vec3::new(32.0, 0.0, 0.125));
+        let holds_by = |next: Vec<Vec<u32>>, kills: f32, mantle: bool| {
+            let mut g = NavGraph::from_parts(vec![a, b], next);
+            g.edges[0][0].mantle = mantle;
+            let mut f = Follower {
+                path: vec![0, 1],
+                fall_kills: Some(kills),
+                ..Follower::default()
+            };
+            f.edge_holds(Some(&w), a, Vec3::ZERO, false, &g)
+        };
+        let holds = |next, kills| holds_by(next, kills, false);
+        assert!(holds(vec![vec![1], vec![]], 480.0), "whole");
+        assert!(!holds(vec![vec![1], vec![]], 190.0), "hurt");
+        assert!(holds(vec![vec![1], vec![0]], 190.0), "a ladder");
+        // Most of CoD4's deep ways down are mantles over a rail.
+        assert!(holds_by(vec![vec![1], vec![]], 480.0, true), "whole");
+        assert!(!holds_by(vec![vec![1], vec![]], 190.0, true), "hurt");
     }
 
     /// mp_ship's dome crest: a bot climbing the dome passed the node at
