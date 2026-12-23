@@ -36,9 +36,10 @@ pub struct World {
     /// its charge room off the graph.
     pub nav_cover: Vec<[f32; 3]>,
     /// Objective zones (mins, maxs) the graph floods on into where the
-    /// spawns' flood left them without a node (`NavGraph::flood_goals`) and
-    /// walks into where it shut them off (`NavGraph::shut_goals`): CoD4's
-    /// stock gametype triggers, the `hq` radios of 1.5 and UO. Empty on CoD2.
+    /// spawns' flood left them without a node (`NavGraph::flood_goals`):
+    /// CoD4's stock gametype triggers, and the `hq` radios of 1.5 and UO,
+    /// which it also walks into where the spawns do not reach them
+    /// (`NavGraph::shut_goals`). Empty on CoD2.
     pub nav_goals: Vec<([f32; 3], [f32; 3])>,
     /// The collidable props' area-tree boxes, read off the same model load
     /// as the collision's, for the script host's tree; `None` without paks.

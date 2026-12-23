@@ -256,7 +256,11 @@ impl NavGraph {
         }
         let goal_nodes = reached as u32..g.nodes.len() as u32;
         g.link_back(world);
-        let back = g.link_leaps(world, goal_nodes.clone());
+        // CoD2's and CoD4's graphs take neither step for their goals: a level
+        // leap stays a jump edge to bots that read no lip, and most of CoD4
+        // mp_shipment's floor lies outside the yard the spawns are in.
+        let onto = if lip { goal_nodes.clone() } else { 0..0 };
+        let back = g.link_leaps(world, onto);
         if lip {
             g.drop_capped_jumps(world);
         } else {
@@ -270,7 +274,7 @@ impl NavGraph {
             g.drop_out_of_reach();
         }
         g.link_pockets(world, hazards, &inside, &back);
-        let shut = g.shut_goals(goals);
+        let shut = if lip { g.shut_goals(goals) } else { Vec::new() };
         g.walk_into(world, goal_nodes.chain(shut));
         g.mark_perches(world);
         g.mark_risky(world);
@@ -1538,7 +1542,7 @@ pub(super) mod tests {
         boxes.push((Vec3::new(50.0, -80.0, 0.0), Vec3::new(200.0, 80.0, 64.0)));
         let world = vcod_common::collision::test_world(&boxes);
         let zone = ([80.0, -80.0, 84.0], [180.0, 80.0, 114.0]);
-        let build = |goals: &[_]| {
+        let build = |goals: &[_], lip| {
             let seeds = [[-300.0, 0.0, 0.125], [0.0, 200.0, 0.125]];
             NavGraph::build_opts(
                 &world,
@@ -1549,7 +1553,7 @@ pub(super) mod tests {
                 MoveRules::Uo,
                 None,
                 None,
-                true,
+                lip,
             )
         };
         let held = |g: &NavGraph| {
@@ -1557,8 +1561,10 @@ pub(super) mod tests {
             (0..g.nodes.len() as u32)
                 .any(|n| in_zone(g.nodes[n as usize], zone.0, zone.1) && g.reaches(from, n))
         };
-        assert!(!held(&build(&[])));
-        assert!(held(&build(&[zone])));
+        assert!(!held(&build(&[], true)));
+        assert!(held(&build(&[zone], true)));
+        // Bots that read no lip get no level leap.
+        assert!(!held(&build(&[zone], false)));
     }
 
     /// UO mp_arnhem's `hq` radio at (-1939, 251, 212) upstairs: the stair
