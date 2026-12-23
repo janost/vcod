@@ -3816,6 +3816,11 @@ struct Shells {
     foes: HashMap<usize, vcod_server::server::ShellFoe>,
     /// The tanks' middles at the last tick, by entity number.
     tanks: HashMap<u32, glam::Vec3>,
+    /// By driver, the ticks on end he has held his tank for the shot with no
+    /// shell sent; the longest such hold, and those over ten seconds.
+    holds: HashMap<usize, u32>,
+    silent: u32,
+    long: u32,
 }
 
 impl Shells {
@@ -3829,6 +3834,27 @@ impl Shells {
             if let Some(foe) = sv.test_shell_foe(slot) {
                 self.foes.insert(slot, foe);
             }
+        }
+        let holds = |s: usize| {
+            let tank = |num: u32| hulls.iter().any(|h| h.num == num && h.tank);
+            sv.bot_body(s).is_some_and(|b| {
+                b.gun_hold && b.seat.is_some_and(|(num, seat)| seat == 1 && tank(num))
+            })
+        };
+        let sent: HashSet<usize> = (sv.test_tank_shells().iter())
+            .filter(|s| !self.seen.contains_key(&(s.num, s.driver)))
+            .map(|s| s.driver)
+            .collect();
+        for slot in sv.bot_slots() {
+            let held = self.holds.entry(slot).or_default();
+            *held = if holds(slot) && !sent.contains(&slot) {
+                *held + 1
+            } else {
+                0
+            };
+            self.silent = self.silent.max(*held);
+            // 200 ticks are ten seconds.
+            self.long += u32::from(*held == 201);
         }
         for s in sv.test_tank_shells() {
             let hull = self.tanks.get(&s.vehicle).copied().unwrap_or_default();
@@ -3882,7 +3908,7 @@ impl Shells {
 
     fn line(&self) -> String {
         format!(
-            "shells foot {} short {} near {} wide {} hit {} own {} other {} kills {} wrecks {}",
+            "shells foot {} short {} near {} wide {} hit {} own {} other {} kills {} wrecks {} silent {} long {}",
             self.foot,
             self.short,
             self.near,
@@ -3891,7 +3917,9 @@ impl Shells {
             self.own,
             self.other,
             self.kills,
-            self.wrecks
+            self.wrecks,
+            self.silent,
+            self.long
         )
     }
 }

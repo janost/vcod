@@ -2989,6 +2989,7 @@ mod tests {
                 eye: [-100.0, 0.0, 160.0],
             }),
             shell_on: true,
+            loaded: true,
             traverse,
             capturing: false,
             short: false,
@@ -3137,6 +3138,7 @@ mod tests {
             level_ms: 0,
             sight: None,
             shell_on: true,
+            loaded: true,
             traverse: true,
             capturing: false,
             short: false,
@@ -4022,7 +4024,8 @@ mod tests {
         v.armor.as_mut().unwrap().shell_on = true;
         let cmd = bot.think(&v);
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
-        assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
+        // The shell starts the ten seconds again.
+        assert_eq!(bot.think(&v).forward, 0, "drives on past its shot");
     }
 
     /// An enemy on foot in the driver's sight whom a shell fired now would
@@ -4054,7 +4057,158 @@ mod tests {
         v.seat.as_mut().unwrap().shell_on = true;
         let cmd = bot.think(&v);
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
-        assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
+        // The shell starts the ten seconds again.
+        assert_eq!(bot.think(&v).forward, 0, "drives on past its shot");
+    }
+
+    /// The longest a driver holds his tank still with something in his gun's
+    /// range and no shell sent, however his targets come and go.
+    fn longest_silent_hold(mut view: impl FnMut(u32, &mut BotView)) -> u32 {
+        let mut bot = steady();
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        let (mut held, mut longest) = (0, 0);
+        for tick in 0..1000 {
+            v.seat.as_mut().unwrap().level_ms = tick as i32 * 50;
+            view(tick, &mut v);
+            let cmd = bot.think(&v);
+            let sends = cmd.buttons & BUTTON_ATTACK != 0 && v.seat.unwrap().loaded;
+            held = if bot.seated_fight() && !sends {
+                held + 1
+            } else {
+                0
+            };
+            longest = longest.max(held);
+        }
+        longest
+    }
+
+    /// Ten seconds with no shell end a driver's hold for an enemy, whatever
+    /// keeps the shell in the gun. A teammate in the line counted on no
+    /// clock, a line the gun was not laid along or had no shell for began
+    /// the ten seconds again, and so did each change between an enemy and a
+    /// `bas` base.
+    #[test]
+    fn a_tank_holds_ten_seconds_at_most_with_no_shell_sent() {
+        // Dead ahead, where the gun lies.
+        let hull = |line: bool| {
+            let mut a = armored([1500.0, 0.0, 100.0]).armor.unwrap();
+            a.shell_on = line;
+            Some(a)
+        };
+        let mate = longest_silent_hold(|_, v| {
+            v.armor = hull(true);
+            v.armor.as_mut().unwrap().friend_in_line = true;
+        });
+        assert_eq!(mate, vehicle::SHELL_WAIT_TICKS, "a teammate in the line");
+        let off = longest_silent_hold(|_, v| {
+            v.armor = hull(true);
+            v.seat.as_mut().unwrap().gun_yaw = Some(10.0);
+        });
+        assert_eq!(off, vehicle::SHELL_WAIT_TICKS, "a gun that never lies");
+        // The line comes only while the gun reloads.
+        let reloads = longest_silent_hold(|tick, v| {
+            let on = tick % 150 == 149;
+            v.armor = hull(on);
+            v.seat.as_mut().unwrap().loaded = !on;
+        });
+        assert_eq!(reloads, vehicle::SHELL_WAIT_TICKS, "a gun that reloads");
+        // An enemy who comes and goes before a base whose line never comes:
+        // ten seconds in all, then the base's own.
+        let turns = longest_silent_hold(|tick, v| {
+            v.armor = hull(false).filter(|_| tick / 50 % 2 == 0);
+            their_base(v).shot = Some([2000.0, 0.0, 40.0]);
+        });
+        assert!(turns <= 2 * vehicle::SHELL_WAIT_TICKS, "{turns} ticks");
+    }
+
+    /// The time a driver's gun has lain on a `bas` base with no line is not
+    /// taken from an enemy tank that comes into the open: he turns the gun to
+    /// it, 60 degrees at 1.5 a tick, and fires. On the enemy's own clock he
+    /// got out of the tank in front of it.
+    #[test]
+    fn time_on_a_base_is_not_taken_from_an_enemy() {
+        const HULL: [f32; 3] = [1000.0, 1905.0, 100.0];
+        let mut bot = steady();
+        bot.skill.turn_deg = 90.0;
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        their_base(&mut v).shot = Some([2000.0, 0.0, 40.0]);
+        let bearing = vehicle::angles_from([-100.0, 0.0, 160.0], HULL)[1];
+        assert!((bearing - 60.0).abs() < 0.1, "{bearing}");
+        for tick in 0..240 {
+            let seat = v.seat.as_mut().unwrap();
+            seat.level_ms = tick * 50;
+            if tick >= 190 {
+                let gun = (1.5 * (tick - 190) as f32).min(bearing);
+                seat.gun_yaw = Some(gun);
+                v.armor = armored(HULL).armor;
+                v.armor.as_mut().unwrap().shell_on = bearing - gun < 1.0;
+            }
+            let buttons = bot.think(&v).buttons;
+            assert_eq!(buttons & BUTTON_USE, 0, "got out at tick {tick}");
+            if buttons & BUTTON_ATTACK != 0 {
+                return;
+            }
+        }
+        panic!("no shell at the enemy");
+    }
+
+    /// A driver whose ten seconds are over holds again for a line that comes
+    /// once he has moved, his gun not laid along it yet; where he stood he
+    /// drives on.
+    #[test]
+    fn a_tank_that_drove_on_holds_again_for_a_line_from_a_new_spot() {
+        let mut bot = steady();
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        v.uo = None;
+        v.armor = armored([1500.0, 0.0, 100.0]).armor;
+        v.seat.as_mut().unwrap().gun_yaw = Some(10.0);
+        let mut line = |v: &mut BotView, x: f32, on: bool| {
+            v.seat.as_mut().unwrap().origin[0] = x;
+            v.armor.as_mut().unwrap().shell_on = on;
+            bot.think(v).forward
+        };
+        for tick in 0..vehicle::SHELL_WAIT_TICKS {
+            assert_eq!(line(&mut v, 0.0, true), 0, "tick {tick}");
+        }
+        assert_eq!(line(&mut v, 0.0, true), 127, "where he stood");
+        assert_eq!(line(&mut v, 60.0, false), 127, "no line");
+        assert_eq!(line(&mut v, 60.0, true), 0, "a line from a new spot");
+    }
+
+    /// A driver with a `bas` base in shot turns to it once an enemy has had
+    /// his ten seconds, with ten of its own for its line to come. He got out
+    /// of the tank beside it: with a base in shot he has nowhere to drive.
+    #[test]
+    fn a_tank_driver_takes_a_base_after_ten_silent_seconds_at_an_enemy() {
+        const HULL: [f32; 3] = [1500.0, 300.0, 100.0];
+        const BASE: [f32; 3] = [2000.0, 0.0, 40.0];
+        let mut bot = steady();
+        bot.skill.turn_deg = 90.0;
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        v.armor = armored(HULL).armor;
+        v.armor.as_mut().unwrap().shell_on = false;
+        their_base(&mut v).shot = Some(BASE);
+        let onto = |v: &BotView, at| cmd_angles(v, vehicle::angles_from([-100.0, 0.0, 160.0], at));
+        for tick in 0..2 * vehicle::SHELL_WAIT_TICKS {
+            v.seat.as_mut().unwrap().level_ms = tick as i32 * 50;
+            let cmd = bot.think(&v);
+            let at = if tick < vehicle::SHELL_WAIT_TICKS {
+                HULL
+            } else {
+                BASE
+            };
+            assert_eq!(cmd.angles, onto(&v, at), "tick {tick}");
+            assert_eq!(cmd.buttons, 0, "got out or fired at tick {tick}");
+        }
+        // The line comes at the last moment. The shell starts the clocks
+        // again, and the gun goes back to the enemy.
+        their_base(&mut v).laid = true;
+        assert_ne!(bot.think(&v).buttons & BUTTON_ATTACK, 0, "no shell");
+        assert_eq!(bot.think(&v).angles, onto(&v, HULL));
     }
 
     /// An escort's view behind a leader at the origin: its point `behind`.
