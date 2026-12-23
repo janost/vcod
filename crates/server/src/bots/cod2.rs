@@ -1366,6 +1366,7 @@ impl Cod2Bots {
         let nav = self.driver.nav.as_ref();
         let enemy_eye =
             enemy.and_then(|e| Some(eye(&level.players.get(e.slot)?.as_ref()?.ps).into()));
+        let frags = live_frags(level, slot);
         Some(BotView {
             origin,
             eye_height: ps.view_height_current,
@@ -1398,8 +1399,9 @@ impl Cod2Bots {
             grenade,
             grenade_cooks: grenade.and_then(def).is_some_and(|d| d.cook_off_hold),
             grenade_ready: ws.state == vcod_cod2::pmove::weapon::state::OFFHAND_HOLD,
-            frag_near: frag_near(level, slot, super::FLEE_REACH),
-            frag_wait: frag_near(level, slot, super::FLEE_WAIT),
+            frag_near: super::frag_near(ps.origin, &frags, super::FLEE_REACH),
+            frag_wait: super::frag_near(ps.origin, &frags, super::FLEE_WAIT),
+            frags,
             stand_room: true,
             linked: ps.pm_type == pm_type::NORMAL_LINKED,
             stranded: nav.is_some_and(|g| g.dead_end(origin) || g.pit(origin, &w.spawn_points)),
@@ -1688,35 +1690,29 @@ pub(crate) fn climbing(level: &Cod2Level, slot: usize) -> bool {
         .is_some_and(|p| p.ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0)
 }
 
-/// The nearest live frag within [`super::FLEE_REACH`] across and
-/// [`super::FLEE_HEIGHT`] up or down, the bot's own or one it notices
-/// ([`super::notices_frag`]), as the CoD1 driver fills
-/// [`BotView::frag_near`].
-fn frag_near(level: &Cod2Level, slot: usize, reach: f32) -> Option<[f32; 3]> {
-    let p = level.players.get(slot)?.as_ref()?;
+/// The live frags of the bot in `slot`, its own and those it notices
+/// ([`super::notices_frag`]), as the CoD1 driver fills [`BotView::frags`].
+fn live_frags(level: &Cod2Level, slot: usize) -> Vec<super::LiveFrag> {
+    let Some(p) = level.players.get(slot).and_then(Option::as_ref) else {
+        return Vec::new();
+    };
     let eye = eye(&p.ps);
     let w = &level.world.collision;
     let frags = (level.combat.missiles.iter())
         .filter(|m| !m.rocket && m.exploded_at.is_none())
-        .filter(|m| {
-            level
-                .combat
-                .weapons
-                .get(usize::from(m.weapon))
-                .and_then(Option::as_ref)
-                .is_some_and(|d| d.explosion_radius > 0 && d.explosion_inner_damage > 0)
-        })
-        .map(|m| (m.origin, m.owner == Some(slot)));
-    super::frag_near(
-        p.ps.origin,
-        frags,
-        |o| {
-            super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| {
-                w.shot_trace(a, b).fraction >= 1.0
+        .filter_map(|m| {
+            let d = level.combat.weapons.get(usize::from(m.weapon))?.as_ref()?;
+            (d.explosion_radius > 0 && d.explosion_inner_damage > 0).then_some(super::LiveFrag {
+                at: m.origin,
+                blast: d.explosion_radius as f32,
+                known: m.owner == Some(slot),
             })
-        },
-        reach,
-    )
+        });
+    super::live_frags(frags, |o| {
+        super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| {
+            w.shot_trace(a, b).fraction >= 1.0
+        })
+    })
 }
 
 /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` at
@@ -1750,9 +1746,9 @@ pub(crate) fn lob_probe(
 }
 
 /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` away
-/// about `yaw`, looked for by [`super::away`] with the velocity the body
-/// moves at now, its traces added to `traces`. With friendly fire on, a
-/// throw that bursts by a live teammate is not clear. The other bodies' own
+/// about `yaw`, looked for by [`super::away`], its traces added to
+/// `traces`. With friendly fire on, a throw that bursts by a live teammate
+/// is not clear. The other bodies' own
 /// boxes are in its way, not grown as [`lob_probe`]'s are: a teammate close
 /// enough to stand inside a grown one shut every way out.
 pub(crate) fn away_probe(
@@ -1770,7 +1766,6 @@ pub(crate) fn away_probe(
     super::away(
         &|a, b| level.combat.missile_world_trace(a, b),
         &throw,
-        p.ps.velocity,
         yaw,
         &|burst| super::mate_in_blast(mine, mates.iter().copied(), burst, throw.radius),
         traces,
@@ -1812,12 +1807,15 @@ pub(crate) fn frag_lob(
 ) -> super::Lob {
     let (fuse_ms, fuse_early_ms) =
         super::fuse_window(def.fuse_time, def.cook_off_hold, ws.grenade_time_left);
+    let smoke = def.offhand_class == OFFHAND_SMOKE;
     super::Lob {
         from: eye(ps),
         thrower: ps.origin,
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
         speed_forward: 0.0,
+        // A smoke's lob is found once, up to 3 s before it goes.
+        velocity: if smoke { Vec3::ZERO } else { ps.velocity },
         fuse_ms,
         fuse_early_ms,
         aim_ms: def.fuse_time,
@@ -1830,7 +1828,7 @@ pub(crate) fn frag_lob(
             (def.parallel_bounce[t], def.perpendicular_bounce[t])
         }),
         gone: vcod_common::clipmap::SURF_NOIMPACT,
-        lands: def.offhand_class == OFFHAND_SMOKE,
+        lands: smoke,
     }
 }
 
@@ -2555,6 +2553,74 @@ mod tests {
         }
     }
 
+    /// A bot in a corner of mp_toujane with its own frag beside it, 3 s of
+    /// fuse left, is out of the blast when it goes off: run straight from
+    /// the frag it pressed at the wall and stood there, at each of these
+    /// spots in matches. Needs `COD2_DIR`.
+    #[test]
+    fn a_bot_in_a_corner_runs_out_of_its_frags_blast() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = crate::cod2::Cod2Server::new(
+            crate::cod2::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_bots(1, true)[0];
+        sv.bots_mut().unwrap().wait_for_graph();
+        let mut tick = 0;
+        let mut step = |sv: &mut crate::cod2::Cod2Server| {
+            tick += 1;
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+        };
+        for (at, frag) in [
+            ([535.0, 1593.0, 4.2], [516.0, 1578.0, 6.0]),
+            ([1147.0, 1698.0, 32.2], [1172.0, 1636.0, 24.0]),
+            ([3199.0, 1430.0, 73.2], [3080.0, 1433.0, 59.0]),
+            ([2083.0, 752.0, 48.2], [2099.0, 755.0, 49.0]),
+        ] {
+            let (at, frag) = (Vec3::from(at), Vec3::from(frag));
+            // In, and past its first second: a life's start drops its memory.
+            let mut life = 0;
+            while life < 20 {
+                step(&mut sv);
+                life += u32::from(sv.level().unwrap().playing(slot));
+            }
+            let level = sv.level_mut().unwrap();
+            let weapon = (level.combat.weapons.iter())
+                .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
+                .expect("a frag");
+            let p = level.players[slot].as_mut().unwrap();
+            (p.ps.origin, p.ps.velocity) = (at, Vec3::ZERO);
+            (level.fire_grenade(Some(slot), weapon as u8, frag, Vec3::ZERO, 3000)).unwrap();
+            let burst = (0..80).find_map(|_| {
+                step(&mut sv);
+                let m = sv.level().unwrap().combat.missiles.last()?;
+                m.exploded_at.map(|_| m.origin)
+            });
+            let burst = burst.expect("no blast");
+            let stood = sv.level().unwrap().players[slot]
+                .as_ref()
+                .unwrap()
+                .ps
+                .origin;
+            assert!(
+                burst.distance(stood) > 256.0,
+                "from {at} with a frag at {frag}: at {stood}, {:.0} off",
+                burst.distance(stood)
+            );
+        }
+    }
+
     /// The throw a turned-away frag is looked for with carries the pace the
     /// bot moves at: at a spot on mp_toujane where that changes the answer,
     /// [`away_probe`] gives the moving one. Needs `COD2_DIR`.
@@ -2593,9 +2659,14 @@ mod tests {
             let moving = away_probe(level, slot, weapon as u8, 180.0, &[0; 8], &mut 0);
             let p = level.players[slot].as_ref().unwrap();
             let def = level.combat.weapons[weapon].as_ref().unwrap();
-            let throw = frag_lob(&p.ps, &p.ws, def, Vec::new());
             let trace = |a, b| level.combat.missile_world_trace(a, b);
-            let find = |v| crate::bots::away(&trace, &throw, v, 180.0, &|_| false, &mut 0);
+            let find = |velocity| {
+                let throw = crate::bots::Lob {
+                    velocity,
+                    ..frag_lob(&p.ps, &p.ws, def, Vec::new())
+                };
+                crate::bots::away(&trace, &throw, 180.0, &|_| false, &mut 0)
+            };
             assert_eq!(moving, find(pace), "at {at}");
             moving != find(Vec3::ZERO)
         });

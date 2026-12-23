@@ -40,6 +40,8 @@ pub(super) struct Watch {
     pub ticks: u32,
     pub glance: bool,
 }
+/// A walk's move keys: forward, right, up and `wbuttons`.
+pub(super) type WalkKeys = (i8, i8, i8, u8);
 /// Ticks a bot stands for a held room's frag before it goes in without.
 const ROOM_WAIT_TICKS: u32 = 20;
 /// A pre-aim spot is tested on the slot's grid of this many ticks
@@ -172,20 +174,78 @@ impl Bot {
             && view.sd.as_ref().is_none_or(|sd| sd.bomb.is_none())
     }
 
+    /// The live frag the bot runs from: one near, but for a bot on its
+    /// bipod, held by a link or in a plant or defuse.
+    fn runs_from(&self, view: &BotView) -> Option<[f32; 3]> {
+        (view.frag_near).filter(|_| !view.deployed && !view.linked && !self.objective_busy(view))
+    }
+
+    /// The bot runs from a frag it has only by sight ([`LiveFrag::known`]),
+    /// where the walk does not need the view for itself.
+    fn watches_frag(&self, view: &BotView) -> bool {
+        let seen = view.frags.iter().filter(|f| !f.known);
+        self.runs_from(view).is_some()
+            && !(view.mantle || view.jump || view.run_off || view.narrow || view.on_ladder)
+            && frag_near(view.origin.into(), seen, FLEE_REACH).is_some()
+    }
+
     /// A live grenade near: the keys run from it whatever the fight wants,
-    /// the view stays where `yaw` (the cmd's own) has it.
-    pub(super) fn flee(&mut self, view: &BotView, cmd: &mut UserCmd, yaw: f32) {
-        if let Some(f) = view.frag_near
-            && !view.deployed
-            && !self.objective_busy(view)
-        {
-            let away = (view.origin[1] - f[1])
-                .atan2(view.origin[0] - f[0])
-                .to_degrees();
-            (cmd.forward, cmd.right) = full_keys(yaw_diff(away, yaw).to_radians());
-            self.stand(cmd);
-            cmd.wbuttons &= !(msg::WBUTTON_LEAN_LEFT | msg::WBUTTON_LEAN_RIGHT);
+    /// the view stays where `yaw` (the cmd's own) has it. They run the way
+    /// out of its reach ([`Goal::Clear`]): `path`, the walk's own keys and
+    /// their yaw, or with none (a throw under way) straight at the
+    /// waypoint. With no way out they run straight from the frag, or stand
+    /// where every blast spares the bot already: run straight throughout, a
+    /// bot in a corner pressed at the wall beside the frag until it went off.
+    pub(super) fn flee(
+        &mut self,
+        view: &BotView,
+        cmd: &mut UserCmd,
+        yaw: f32,
+        path: Option<(WalkKeys, f32)>,
+    ) {
+        let Some(f) = self.runs_from(view) else {
+            return;
+        };
+        self.stand(cmd);
+        cmd.wbuttons &= !(msg::WBUTTON_LEAN_LEFT | msg::WBUTTON_LEAN_RIGHT);
+        // On the sights a body moves at under half its pace. In a throw the
+        // button starts UO's fuse.
+        if path.is_some() {
+            cmd.buttons &= !msg::BUTTON_ADS;
         }
+        // Every blast spares it where it stands, so it stands with no way
+        // out but through one, and for a tick when stuck on its way: a
+        // spell's heading can run it into one. No stall there, whose spell
+        // would take the keys of the next run.
+        let o = view.origin;
+        let spared = |f: &LiveFrag| Goal::spared(f.at, f.blast, o.into());
+        if (view.waypoint.is_none() || self.unstick_ticks > 0)
+            && !view.frags.is_empty()
+            && view.frags.iter().all(spared)
+        {
+            (cmd.forward, cmd.right) = (0, 0);
+            self.restart_stall(o);
+            self.unstick_ticks = 0;
+            return;
+        }
+        if let Some(((forward, right, up, _), from)) = path.filter(|_| view.waypoint.is_some()) {
+            (cmd.forward, cmd.right) = if view.whole_keys && (forward, right) != (0, 0) {
+                let way = from - f32::from(right).atan2(f32::from(forward)).to_degrees();
+                eyes::whole_keys(way, yaw)
+            } else {
+                rekey(forward, right, from, yaw)
+            };
+            cmd.up = up.max(0);
+            // The spot is left: held on, it read the run's stalls as meant
+            // and kept a mantle's jump key up ([`Bot::keys_off`]).
+            self.cover.let_go();
+            return;
+        }
+        let run = match view.waypoint {
+            Some(w) => (w[1] - o[1]).atan2(w[0] - o[0]),
+            None => (o[1] - f[1]).atan2(o[0] - f[0]),
+        };
+        (cmd.forward, cmd.right) = full_keys(yaw_diff(run.to_degrees(), yaw).to_radians());
     }
 
     /// A look that is not the walk's holds the view this think: nothing
@@ -200,16 +260,18 @@ impl Bot {
 
     /// The bot means to stay put: at its objective, on a bipod, holding
     /// cover, held at the start, waiting on a frag ahead, held behind its
-    /// leader, or held at its way in for a teammate's entry. The wander's
+    /// leader, or held at its way in for a teammate's entry; never with a
+    /// live frag to run from. The wander's
     /// `standing`, and the gate of a still bot's look ([`BotView::contact`]).
     pub(crate) fn stands(&self, view: &BotView) -> bool {
-        self.objective_standing(view)
-            || view.deployed
-            || self.holding_cover(view)
-            || self.start_held(view)
-            || self.waits_on_frag(view)
-            || self.escort_holding(view)
-            || (self.entry_holds(view) && self.goal_any(view) == Goal::Hold)
+        self.runs_from(view).is_none()
+            && (self.objective_standing(view)
+                || view.deployed
+                || self.holding_cover(view)
+                || self.start_held(view)
+                || self.waits_on_frag(view)
+                || self.escort_holding(view)
+                || (self.entry_holds(view) && self.goal_any(view) == Goal::Hold))
     }
 
     /// The bot walks to its post or along its lane to its objective, the
@@ -266,7 +328,13 @@ impl Bot {
             && let (Some(g), Some(at)) = (view.grenade, self.throw_spot(view))
         {
             self.grenade_cooldown = GRENADE_COOLDOWN_TICKS;
-            self.rifle = view.weapon;
+            // The hands are empty through a climb and on the way down from
+            // it: the gun put away for it is the one to go back to.
+            self.rifle = if view.weapon != 0 {
+                view.weapon
+            } else {
+                self.armed
+            };
             self.stage = Stage::ToGrenade;
             if self.room_frag(view) == Some(at) {
                 self.room_thrown = Some(at);
@@ -950,6 +1018,7 @@ impl Bot {
             || careful
                 .is_some_and(|at| dist_sq(view.origin, at) >= CAREFUL_CROUCH * CAREFUL_CROUCH))
             && steering
+            && view.frag_near.is_none()
             && view.on_ground
             && !view.on_ladder
             && cmd.up == 0
@@ -1160,7 +1229,12 @@ impl Bot {
             }
         }
         [pitch, yaw] = self.retreat_keys(view, &mut cmd, path.0, path.1, [pitch, yaw]);
-        self.flee(view, &mut cmd, yaw);
+        // Another's frag is run from only while in view: the walk's view,
+        // turned along the way out, lost it, and the bot walked back in.
+        if yaw == path.1 && self.watches_frag(view) {
+            yaw = view.view[1];
+        }
+        self.flee(view, &mut cmd, yaw, Some(path));
         // In the air off a drop the keys are the landing's, whatever a fight,
         // cover, a retreat, a frag or a plan under way made of them: strafing
         // on, bots flew past mp_ship's ledges into the hold.
@@ -1318,8 +1392,9 @@ impl Bot {
                 && along.abs() < OVER_TOP_ALONG);
         // Down a drop a run flies past, at the pace that lands on its floor.
         // In the air the view stays on the way there, and `think_wander` keys
-        // the landing last.
-        if let Some(to) = view.down_on.filter(|_| !view.on_ladder) {
+        // the landing last. A run from a live frag has no time for the pace.
+        let runs = view.on_ground && self.runs_from(view).is_some();
+        if let Some(to) = view.down_on.filter(|_| !view.on_ladder && !runs) {
             self.creep.hold(127, yaw);
             if !view.on_ground {
                 return (0.0, view.view[1], 0, 0);
@@ -3920,6 +3995,26 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (45, 0));
     }
 
+    /// A run from a live frag takes such a drop at the full pace, and the
+    /// brake at the lip leaves its keys alone. In the air they are the
+    /// landing's still, as in a fight.
+    #[test]
+    fn a_run_from_a_frag_over_a_drop_is_not_slowed() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.origin = [-16.0, 0.0, 600.0];
+        v.view = [0.0; 3];
+        v.waypoint = Some([32.0, 0.0, 400.0]);
+        (v.run_off, v.down_on) = (true, v.waypoint);
+        v.frag_near = Some([-116.0, 0.0, 600.0]);
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (127, 0));
+        let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
+        let run = vcod_common::pmove::SPEED_RUN;
+        let braked = fight::brake_at_drop(yaw, (127, 0), [run, 0.0], run, |_, _| false);
+        assert_eq!(braked, None);
+    }
+
     /// Within the glance cap the view turns toward the step at the bot's
     /// turn rate, and the keys still run the body up the path.
     #[test]
@@ -4827,12 +4922,176 @@ mod tests {
     fn a_bot_runs_from_a_live_frag() {
         let (mut bot, mut v) = engaged(3);
         v.frag_near = Some([60.0, 0.0, 0.0]);
-        assert!(matches!(bot.goal(&v), Goal::Away(_)));
+        assert!(matches!(bot.goal(&v), Goal::Clear(_)));
         let cmd = bot.think(&v);
         // The enemy is down +x, the frag too: the run is backwards.
         assert!(cmd.forward < -100, "{}", cmd.forward);
         let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
         assert!(yaw.abs() < 20.0, "the view stays on the enemy: {yaw}");
+    }
+
+    /// With a way out of the frag's reach the run keeps to it, round a
+    /// corner and off the sights. A throw under way keeps its own buttons.
+    #[test]
+    fn a_run_from_a_frag_keeps_to_the_way_out() {
+        for throwing in [false, true] {
+            let (mut bot, mut v) = engaged(3);
+            v.frag_near = Some([60.0, 0.0, 0.0]);
+            // The way out is north (+y), across the line from the frag.
+            v.waypoint = Some([0.0, 200.0, v.origin[2]]);
+            if throwing {
+                // The frag up, its fuse started by the sight button (UO).
+                v.weapon = v.grenade.unwrap();
+                bot.stage = Stage::Cook { left: 5, spoon: 9 };
+                assert_eq!(bot.goal(&v), Goal::Clear([60.0, 0.0, 0.0]));
+            }
+            let cmd = bot.think(&v);
+            let yaw = (cmd.angles[1] as f32 / ANGLE2SHORT).to_radians();
+            let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
+            let run = [f * yaw.cos() + r * yaw.sin(), f * yaw.sin() - r * yaw.cos()];
+            assert!(
+                run[1] > 100.0 && run[0].abs() < 20.0,
+                "throwing {throwing}: runs along {run:?}"
+            );
+            assert_eq!(cmd.buttons & msg::BUTTON_ADS != 0, throwing);
+        }
+    }
+
+    /// Another's frag stays in view as the bot runs from it: turned along the
+    /// way out, the view lost it, and the bot walked back into the blast. Its
+    /// own it knows of. A mantle wants the view on it, and a jump the pace
+    /// forward: on back keys a bot on mp_toujane fell short of one twice.
+    #[test]
+    fn a_run_keeps_its_view_on_anothers_frag() {
+        for (known, mantle, jump, holds) in [
+            (false, false, false, true),
+            (true, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+        ] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            let at = glam::Vec3::from(v.origin) + glam::Vec3::X * 150.0;
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known,
+            }];
+            v.waypoint = Some([v.origin[0] - 300.0, v.origin[1] + 20.0, v.origin[2]]);
+            (v.on_ground, v.move_scale) = (true, 1.0);
+            (v.mantle, v.jump) = (mantle, jump);
+            let cmd = bot.think(&v);
+            let yaw = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
+            let held = yaw_diff(yaw, v.view[1]).abs() < 1.0;
+            assert_eq!(
+                held, holds,
+                "known {known} mantle {mantle} jump {jump}: yaw {yaw}"
+            );
+            let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
+            let yaw = yaw.to_radians();
+            assert!(f * yaw.cos() + r * yaw.sin() < -100.0, "{f} {r} at {yaw}");
+        }
+    }
+
+    /// CoD4 sends whole keys: the ones that run nearest the way out, at most
+    /// 22.5 degrees off it. Rekeyed, a view 5 degrees off the run sent it 40
+    /// off.
+    #[test]
+    fn a_run_from_a_frag_keeps_its_way_on_whole_keys() {
+        for off in [-60.0, -5.0, 0.0, 5.0, 30.0, 100.0] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            let o = glam::Vec3::from(v.origin);
+            // The way out is west, the frag east, the view near either.
+            v.view = [0.0, off, 0.0];
+            let at = o + glam::Vec3::X * 150.0;
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known: false,
+            }];
+            v.waypoint = Some((o - glam::Vec3::X * 300.0).into());
+            (v.on_ground, v.move_scale, v.whole_keys) = (true, 1.0, true);
+            let mut cmd = bot.think(&v);
+            cmd.forward = cmd.forward.signum() * 127;
+            cmd.right = cmd.right.signum() * 127;
+            let (look, way) = look_and_way(&cmd);
+            assert!(yaw_diff(look, off).abs() < 1.0, "the view holds: {look}");
+            let err = yaw_diff(way, 180.0).abs();
+            assert!(err <= 22.6, "view {off}: {err} off the way");
+        }
+    }
+
+    /// Nor does it ease behind a teammate just ahead.
+    #[test]
+    fn a_run_from_a_frag_is_not_eased() {
+        let forward = |frag: Option<[f32; 3]>| {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = sd_view(ObjRole::Attack);
+            v.origin = [1000.0, 0.0, 64.0];
+            v.view = [0.0, 90.0, 0.0];
+            v.waypoint = Some([1000.0, 400.0, 64.0]);
+            (v.on_ground, v.mate_ahead, v.move_scale) = (true, true, 1.0);
+            v.frag_near = frag;
+            bot.think(&v).forward
+        };
+        let (eased, run) = (forward(None), forward(Some([1000.0, -100.0, 64.0])));
+        assert!(run >= 2 * eased, "{run} from a frag, {eased} on its way");
+    }
+
+    /// Outside every blast with no way out but through one the bot stands:
+    /// run straight from the nearest frag it went on into the next one's.
+    /// Inside a blast it runs whether there is a way or not. The cover spot
+    /// it held is let go as it runs along one.
+    #[test]
+    fn a_bot_outside_every_blast_stands_with_no_way_out() {
+        use crate::bots::cover::{Peek, Spot};
+        for (x, stands) in [(300.0, true), (200.0, false)] {
+            let (mut bot, mut v) = engaged(3);
+            let at = glam::Vec3::new(x, 0.0, 64.0);
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known: false,
+            }];
+            for _ in 0..2 * STALL_TICKS {
+                let cmd = bot.think(&v);
+                let keys = cmd.forward.abs().max(cmd.right.abs());
+                assert_eq!(keys == 0, stands, "{x} off: {keys}");
+                assert!(!stands || !bot.unsticking());
+            }
+        }
+        // Stuck on its way out, it takes no spell's heading either: one ran
+        // it 130 units back into the blast (mp_toujane, seed 139).
+        for seed in 1..9 {
+            let (mut bot, mut v) = engaged(seed);
+            let at = glam::Vec3::new(300.0, 0.0, 64.0);
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known: false,
+            }];
+            v.waypoint = Some([-200.0, 0.0, 64.0]);
+            for tick in 0..4 * STALL_TICKS {
+                let cmd = bot.think(&v);
+                let yaw = f32::to_radians((cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT);
+                let east = f32::from(cmd.forward) * yaw.cos() + f32::from(cmd.right) * yaw.sin();
+                assert!(east < 1.0, "seed {seed} tick {tick}: {east} at the frag");
+            }
+        }
+        let (mut bot, mut v) = engaged(1);
+        v.enemy.as_mut().unwrap().origin = [600.0, 0.0, 124.0];
+        v.cover = Some(Spot::new(v.origin, Peek::Stand));
+        bot.think(&v);
+        assert!(bot.holds_cover());
+        v.frag_near = Some([60.0, 0.0, 64.0]);
+        v.waypoint = Some([0.0, 200.0, 64.0]);
+        bot.think(&v);
+        assert!(!bot.holds_cover());
     }
 
     /// mp_cassino, seed 1: a frag thrown away from a close enemy came back
@@ -6576,6 +6835,24 @@ mod tests {
         assert_eq!(bot.still_yaw(&v), None);
         bot.think(&v);
         assert!(!bot.still_looks());
+    }
+
+    /// A guard leaves the post it stands on for a live frag near: standing,
+    /// the walk pressed no key along the way out, and the run kept to it.
+    #[test]
+    fn a_standing_guard_runs_from_a_live_frag() {
+        let (mut bot, mut v) = still_guard(false);
+        assert!(bot.stands(&v));
+        let [x, y, z] = v.origin;
+        v.frag_near = Some([x + 60.0, y, z]);
+        v.waypoint = Some([x, y + 200.0, z]);
+        assert!(!bot.stands(&v));
+        // Nor does a near miss make it duck through the run.
+        for _ in 0..5 {
+            let cmd = bot.think(&v);
+            assert_eq!(cmd.forward.abs().max(cmd.right.abs()), 127);
+            assert_eq!((cmd.up, cmd.wbuttons & msg::WBUTTON_CROUCH), (0, 0));
+        }
     }
 
     /// A guard off its post walking back to it keeps the look; one that

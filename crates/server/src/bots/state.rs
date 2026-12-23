@@ -37,6 +37,7 @@ impl BotState {
             Some(Goal::To(p)) => ("to", Some(p)),
             Some(Goal::Roam) => ("roam", dest),
             Some(Goal::Away(_)) => ("away", dest),
+            Some(Goal::Clear(_)) => ("clear", dest),
             Some(Goal::Hold) | None => ("hold", dest),
         };
         BotState {
@@ -199,7 +200,7 @@ impl std::str::FromStr for BotState {
                 "nodes" => s.nodes = num(v)?,
                 "goal" => {
                     let [kind, p] = fields(k, v)?;
-                    if !["to", "roam", "away", "hold"].contains(&kind.as_str()) {
+                    if !["to", "roam", "away", "clear", "hold"].contains(&kind.as_str()) {
                         return Err(format!("goal kind {kind:?}"));
                     }
                     s.goal = (kind, if p == "-" { None } else { Some(vec3(&p)?) });
@@ -278,10 +279,13 @@ mod tests {
     /// The text a stall line prints reads back as the same state.
     #[test]
     fn text_round_trips() {
-        let s = sample();
-        let text = s.to_string();
-        assert!(!text.contains([' ', '#']), "{text}");
-        assert_eq!(text.parse::<BotState>(), Ok(s));
+        for kind in ["to", "roam", "away", "clear", "hold"] {
+            let mut s = sample();
+            s.goal.0 = kind.into();
+            let text = s.to_string();
+            assert!(!text.contains([' ', '#']), "{text}");
+            assert_eq!(text.parse::<BotState>(), Ok(s));
+        }
     }
 
     /// A state taken on another graph, or naming a node past this one, is

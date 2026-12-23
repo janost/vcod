@@ -1820,7 +1820,7 @@ impl Missiles {
 
     /// The grenades still to go off, as `(origin, weapon, owner, dropped)`
     /// ([`Missile::dropped`]): what a bot runs from
-    /// (`crate::bots::BotView::frag_near`). Shells and the ones already
+    /// (`crate::bots::BotView::frags`). Shells and the ones already
     /// gone off are left out.
     pub fn armed(&self) -> impl Iterator<Item = (Vec3, u8, Option<usize>, bool)> + '_ {
         self.live

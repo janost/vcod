@@ -64,6 +64,9 @@ const STUCK_TICKS: u32 = 40;
 const WALKED_JUMP_IDLE: u32 = 10;
 
 const REST_TICKS: u32 = 20;
+/// Ticks a bot with a live frag near stands where every blast spares it and
+/// each way out leads through one, before it looks again.
+const STAND_TICKS: u32 = 4;
 
 /// How far, flat, the last waypoint may be for a body to wait on it while a
 /// plan is searched for ([`Follower::rest_point`]), and for how many ticks.
@@ -418,6 +421,9 @@ pub struct Follower {
     /// The threat an [`Goal::Away`](crate::bots::Goal::Away) destination
     /// was picked against.
     threat: Option<Vec3>,
+    /// The destination ends a way out of the frags' reach
+    /// ([`NavGraph::way_out`]), not a far node picked where there is none.
+    dest_out: bool,
     /// The kind of the last goal asked for: a change drops `arrived` and
     /// `threat`, which belong to the goal that set them.
     goal_kind: Option<std::mem::Discriminant<crate::bots::Goal>>,
@@ -524,6 +530,13 @@ pub struct Follower {
     /// a hurt bot dies off a shorter ladder, and its plans keep off a drop
     /// as deep while there is another way ([`Search::falls_killing`]). `None` reads [`deadly_fall`].
     pub fall_kills: Option<f32>,
+    /// Where each live frag the bot knows of or notices is and how far its
+    /// blast hurts: a run from the nearest ends clear of them all. Set by
+    /// the driver per tick.
+    pub frags: Vec<(Vec3, f32)>,
+    /// The bot has a throw under way, in which it climbs no mantle. Set by
+    /// the driver per tick.
+    pub in_throw: bool,
     /// pmove's climb is under way: no plan starts until it lands, since a
     /// plan from mid-climb starts at the foot. Set
     /// by the driver per tick.
@@ -835,6 +848,21 @@ impl Follower {
             Goal::Away(t) => {
                 let t = Vec3::from(t);
                 if self.threat.is_none_or(|p| p.distance(t) > RETARGET) {
+                    self.reset();
+                    self.threat = Some(t);
+                }
+            }
+            // A way out stays while its end is spared by every frag. Taken
+            // anew each time another was the nearest, it turned the bot
+            // round between two.
+            Goal::Clear(t) => {
+                let t = Vec3::from(t);
+                let stays = match (self.threat, self.dest) {
+                    (None, _) => false,
+                    (Some(_), Some(d)) if self.dest_out => self.spared(g.nodes[d as usize]),
+                    (Some(p), _) => p.distance(t) <= RETARGET,
+                };
+                if !stays {
                     self.reset();
                     self.threat = Some(t);
                 }
@@ -1432,6 +1460,11 @@ impl Follower {
         Some(w.into())
     }
 
+    /// Whether the blast of every live frag spares a body at `at`.
+    fn spared(&self, at: Vec3) -> bool {
+        (self.frags.iter()).all(|f| crate::bots::Goal::spared(f.0, f.1, at))
+    }
+
     /// The path toward the destination, once the search for it is done.
     /// A search starts only while `budget` has some left and runs at most
     /// [`PLAN_SLICE`] of it a tick; a destination the start does not reach
@@ -1496,12 +1529,41 @@ impl Follower {
             };
             // Kept through resets: a pit's goals come and go, the pit stays.
             self.boxed = boxed;
+            self.dest_out = false;
+            if let crate::bots::Goal::Clear(t) = goal {
+                // Spared where it stands, the bot runs through no blast.
+                let spared = !self.frags.is_empty() && self.spared(here);
+                let shut = |a, e: &Edge| {
+                    self.avoid.iter().any(|x| (x.0, x.1) == (a, e.to))
+                        || self.blocks(e.to)
+                        || self.shun.binary_search(&e.to).is_ok()
+                        || (e.mantle && self.in_throw)
+                        || (spared && !self.spared(g.nodes[e.to as usize]))
+                };
+                let cleared = |f: Vec3, p| crate::bots::Goal::cleared(f, p);
+                let out = |p| cleared(t.into(), p) && self.frags.iter().all(|f| cleared(f.0, p));
+                let mut opened = 0;
+                let way = g.way_out(start, &out, &shut, &mut opened);
+                *budget = budget.saturating_sub(opened);
+                if let Some(path) = way {
+                    self.dest = path.last().copied();
+                    self.dest_out = true;
+                    // The path runs through none of what stands in the way.
+                    (self.through, self.shun_through) = (false, false);
+                    return Some(path);
+                }
+                if spared {
+                    self.rest = STAND_TICKS;
+                    return None;
+                }
+            }
             if self.dest.is_none() {
                 self.dest = match goal {
                     crate::bots::Goal::Roam => {
                         g.roam_from(start, here, rand, &std::mem::take(&mut self.pulls))
                     }
                     crate::bots::Goal::Away(t) => g.flee_from(start, here, t.into(), rand),
+                    crate::bots::Goal::Clear(t) => g.flee_from(start, here, t.into(), rand),
                     _ => None,
                 };
             }
@@ -3974,6 +4036,98 @@ mod tests {
         assert_eq!(f.dest, Some(5));
         assert!(!f.arrived);
         assert!(f.straight_run(&g, Vec3::from(at)) > 0.0);
+    }
+
+    /// A row of `n` nodes 64 apart along x, walked both ways.
+    fn long_row(n: u32) -> NavGraph {
+        NavGraph::from_parts(
+            (0..n).map(|i| Vec3::X * 64.0 * i as f32).collect(),
+            (0..n)
+                .map(|i| [i.checked_sub(1), (i + 1 < n).then_some(i + 1)])
+                .map(|e| e.into_iter().flatten().collect())
+                .collect(),
+        )
+    }
+
+    /// A run of a bot at `x` on `g` from the live frags at `frags`, 256 of
+    /// blast each, the nearest first; its waypoint.
+    fn run(f: &mut Follower, g: &NavGraph, x: f32, frags: &[f32], budget: &mut u32) -> Option<f32> {
+        let at = |x: f32| Vec3::X * x;
+        f.frags = frags.iter().map(|&x| (at(x), 256.0)).collect();
+        let goal = crate::bots::Goal::Clear(at(frags[0]).into());
+        let still = Footing::STANDING;
+        let w = f.waypoint(g, None, goal, at(x).into(), still, budget, &mut || 0);
+        w.map(|w| w[0])
+    }
+
+    /// Two live frags: the nearest way out of the first ends beside the
+    /// second, so the run goes the longer way, past the first one, clear of
+    /// both, and keeps to it as the second gets the nearer. Round the
+    /// nearest alone the bot ran at the other one and turned back.
+    #[test]
+    fn a_run_from_a_frag_ends_clear_of_the_others() {
+        let g = long_row(40);
+        // The first alone: out at 1216, the nearer way.
+        let mut f = Follower::default();
+        run(&mut f, &g, 960.0, &[800.0], &mut 4000);
+        assert_eq!(f.dest, Some(19));
+        let mut f = Follower::default();
+        run(&mut f, &g, 960.0, &[800.0, 1300.0], &mut 4000);
+        assert_eq!(f.dest, Some(6), "out past the first, at 384");
+        run(&mut f, &g, 1060.0, &[1300.0, 800.0], &mut 4000);
+        assert_eq!(f.dest, Some(6), "the second is the nearer now");
+        // One comes to lie where the way ends: another way.
+        run(&mut f, &g, 960.0, &[800.0, 400.0], &mut 4000);
+        assert_eq!(f.dest, Some(19));
+    }
+
+    /// Outside the blast already, in a dead end, the bot does not run out
+    /// through it: it gets no waypoint. Inside, it runs past the frag.
+    #[test]
+    fn a_bot_outside_the_blast_does_not_run_through_it() {
+        let g = long_row(20);
+        let mut f = Follower::default();
+        assert_eq!(run(&mut f, &g, 0.0, &[320.0], &mut 4000), None);
+        assert_eq!(f.dest, None);
+        let mut f = Follower::default();
+        assert!(run(&mut f, &g, 128.0, &[320.0], &mut 4000).is_some());
+        assert_eq!(f.dest, Some(12), "past the frag, at 768");
+    }
+
+    /// The search for the way out spends the tick's plan budget by the nodes
+    /// it opens, as A* does, and the last plan's word that its path runs
+    /// through what stands in the way goes with that path.
+    #[test]
+    fn a_run_from_a_frag_pays_for_its_search() {
+        let g = long_row(40);
+        let mut f = Follower::default();
+        (f.through, f.shun_through) = (true, true);
+        let mut budget = 4000;
+        run(&mut f, &g, 960.0, &[800.0], &mut budget);
+        assert!((3980..3997).contains(&budget), "{budget} left");
+        assert!(!f.through && !f.shun_through);
+    }
+
+    /// In a throw the driver presses no mantle's jump, so the way out leads
+    /// over none.
+    #[test]
+    fn a_run_in_a_throw_climbs_no_mantle() {
+        let mut g = long_row(40);
+        // Over a wall from 960, straight out of the reach.
+        g.nodes.push(Vec3::new(960.0, 420.0, 0.0));
+        g.edges.push(Vec::new());
+        g.edges[15].push(Edge {
+            mantle: true,
+            ..Edge::to(40)
+        });
+        for (in_throw, dest) in [(false, 40), (true, 33)] {
+            let mut f = Follower {
+                in_throw,
+                ..Follower::default()
+            };
+            run(&mut f, &g, 960.0, &[1000.0, 1700.0, 200.0], &mut 4000);
+            assert_eq!(f.dest, Some(dest), "in a throw: {in_throw}");
+        }
     }
 
     /// Away, a roam, then Away from the same spot: the flight picks its

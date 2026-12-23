@@ -1234,8 +1234,7 @@ impl Cod4Bots {
         self.world()?;
         let nav = self.driver.nav.as_ref();
         let enemy_eye = enemy.and_then(|e| Some(eye(self.ps(e.slot)?).into()));
-        let frag_near = self.frag_near(level, slot, super::FLEE_REACH);
-        let frag_wait = self.frag_near(level, slot, super::FLEE_WAIT);
+        let frags = self.live_frags(level, slot);
         let playing = self.playing(level, slot);
         Some(BotView {
             origin,
@@ -1277,8 +1276,9 @@ impl Cod4Bots {
             // (`GRENADE_THROW`, 0x8064b81).
             grenade_ready: ps.weapon_state == weap::state::GRENADE_HELD,
             grenade_leaving: ps.weapon_state == weap::state::GRENADE_THROW,
-            frag_near,
-            frag_wait,
+            frag_near: super::frag_near(ps.origin, &frags, super::FLEE_REACH),
+            frag_wait: super::frag_near(ps.origin, &frags, super::FLEE_WAIT),
+            frags,
             stand_room: true,
             climbing: ps.pm_flags & pmf::MANTLE != 0,
             climb_offered: ps.mantle.flags & vcod_cod4::pmove::mantle::flag::HINT != 0,
@@ -1319,30 +1319,29 @@ impl Cod4Bots {
         })
     }
 
-    /// The nearest live frag within [`super::FLEE_REACH`] across and
-    /// [`super::FLEE_HEIGHT`] up or down, the bot's own or one it notices.
-    fn frag_near(&self, level: &Cod4Level, slot: usize, reach: f32) -> Option<[f32; 3]> {
-        let ps = self.ps(slot)?;
-        let (world, _) = self.own.world.as_ref()?;
+    /// The live frags of the bot in `slot`, its own and those it notices
+    /// ([`BotView::frags`]).
+    fn live_frags(&self, level: &Cod4Level, slot: usize) -> Vec<super::LiveFrag> {
+        let (Some(ps), Some((world, _))) = (self.ps(slot), self.own.world.as_ref()) else {
+            return Vec::new();
+        };
         let eye = eye(ps);
         let defs = level.weapon_defs();
-        let frags = (level.rt.host.cod4().missiles.iter())
-            .filter(|m| {
-                defs.get(m.weapon as usize).is_some_and(|d| {
-                    d.offhand_class == weap::OFFHAND_CLASS_FRAG && d.explosion_radius > 0
-                })
+        let frags = (level.rt.host.cod4().missiles.iter()).filter_map(|m| {
+            let d = defs.get(m.weapon as usize)?;
+            (d.offhand_class == weap::OFFHAND_CLASS_FRAG && d.explosion_radius > 0).then_some(
+                super::LiveFrag {
+                    at: m.origin,
+                    blast: d.explosion_radius as f32,
+                    known: m.owner == Some(slot),
+                },
+            )
+        });
+        super::live_frags(frags, |o| {
+            super::notices_frag(eye, ps.view_angles[1], o, |a, b| {
+                world.collision.shot_trace(a, b).fraction >= 1.0
             })
-            .map(|m| (m.origin, m.owner == Some(slot)));
-        super::frag_near(
-            ps.origin,
-            frags,
-            |o| {
-                super::notices_frag(eye, ps.view_angles[1], o, |a, b| {
-                    world.collision.shot_trace(a, b).fraction >= 1.0
-                })
-            },
-            reach,
-        )
+        })
     }
 
     /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` (the
@@ -1784,6 +1783,7 @@ pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
         speed_forward: def.projectile_speed_forward as f32,
+        velocity: ps.velocity,
         fuse_ms,
         fuse_early_ms,
         aim_ms: def.fuse_time,
