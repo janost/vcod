@@ -4091,6 +4091,38 @@ mod tests {
         assert!(turns <= 2 * vehicle::SHELL_WAIT_TICKS, "{turns} ticks");
     }
 
+    /// The time a driver's gun has lain on a `bas` base with no line is not
+    /// taken from an enemy tank that comes into the open: he turns the gun to
+    /// it, 60 degrees at 1.5 a tick, and fires. On the enemy's own clock he
+    /// got out of the tank in front of it.
+    #[test]
+    fn time_on_a_base_is_not_taken_from_an_enemy() {
+        const HULL: [f32; 3] = [1000.0, 1905.0, 100.0];
+        let mut bot = steady();
+        bot.skill.turn_deg = 90.0;
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        their_base(&mut v).shot = Some([2000.0, 0.0, 40.0]);
+        let bearing = vehicle::angles_from([-100.0, 0.0, 160.0], HULL)[1];
+        assert!((bearing - 60.0).abs() < 0.1, "{bearing}");
+        for tick in 0..240 {
+            let seat = v.seat.as_mut().unwrap();
+            seat.level_ms = tick * 50;
+            if tick >= 190 {
+                let gun = (1.5 * (tick - 190) as f32).min(bearing);
+                seat.gun_yaw = Some(gun);
+                v.armor = armored(HULL).armor;
+                v.armor.as_mut().unwrap().shell_on = bearing - gun < 1.0;
+            }
+            let buttons = bot.think(&v).buttons;
+            assert_eq!(buttons & BUTTON_USE, 0, "got out at tick {tick}");
+            if buttons & BUTTON_ATTACK != 0 {
+                return;
+            }
+        }
+        panic!("no shell at the enemy");
+    }
+
     /// A driver whose ten seconds are over holds again for a line that comes
     /// once he has moved, his gun not laid along it yet; where he stood he
     /// drives on.

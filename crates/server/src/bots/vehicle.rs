@@ -90,10 +90,10 @@ const BACK_TURN_END: f32 = 45.0;
 const CREW_WAIT_TICKS: u32 = 200;
 /// A seat's gun fires once laid this near the enemy in yaw, within range.
 const LAID_DEG: f32 = 4.0;
-/// A tank's driver holds this long at most for an enemy with no shell sent,
-/// whatever the gun went after in it: then he takes a `bas` base in shot, or
-/// drives on. A base has as long to itself, and then he gets out: its line
-/// will not come.
+/// A tank's driver holds this long at most for enemies with no shell sent,
+/// however many he laid the gun on in it: then he takes a `bas` base in
+/// shot, or drives on. A base has as long to itself, and then he gets out:
+/// its line will not come.
 pub(crate) const SHELL_WAIT_TICKS: u32 = 200;
 pub(crate) const GUN_RANGE: f32 = 3000.0;
 /// A driver held by a teammate in its way this long backs off, when the
@@ -335,9 +335,10 @@ pub(crate) struct Rider {
     fighting: bool,
     /// The driver holds this tick for a teammate walking up to board.
     crew_wait: bool,
-    /// Ticks a tank's driver has had something to shell and has sent none:
-    /// one clock for all of it, because one a target began again with each
-    /// change of target. And those of them laying the gun on a `bas` base.
+    /// Ticks a tank's driver has laid his gun on an enemy, and on a `bas`
+    /// base, with no shell sent. A change of target starts neither again, and
+    /// neither takes time from the other: with one clock for both he got out
+    /// in front of an enemy who came while the gun lay on a base.
     silent: u32,
     base_silent: u32,
     /// Stall bookkeeping: ticks stalling, back-off ticks left and the way
@@ -863,7 +864,7 @@ impl Bot {
             if r.silent >= SHELL_WAIT_TICKS && moved && line {
                 r.silent = 0;
             }
-            r.silent += 1;
+            r.silent += u32::from(shell.is_none());
             r.base_silent += u32::from(shell.is_some());
         } else {
             (r.silent, r.base_silent) = (0, 0);
