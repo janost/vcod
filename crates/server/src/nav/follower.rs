@@ -362,6 +362,9 @@ pub struct Follower {
     /// the body waits while a plan is searched for ([`Self::rest_point`]).
     last: Option<Vec3>,
     waited: u32,
+    /// Ticks in a row a plan to one goal was asked for and not yet found,
+    /// and the last of them on `clock` ([`Self::asked`]).
+    asked: (u32, u32),
     /// A point goal's path is walked out; the bot heads at the point itself.
     arrived: bool,
     /// Where the body stood when the path was walked out. Walking at the
@@ -380,6 +383,9 @@ pub struct Follower {
     /// The plan under way, and whether it leaves out `avoid` (a plain one
     /// follows if it fails).
     search: Option<Search>,
+    /// A found path whose start the body left while it was searched for
+    /// (empty for none): the next plan only leads onto it.
+    tail: Vec<u32>,
     /// Edges teammates' paths run along, each `(low, high)` and sorted: a
     /// plan pays [`CROWD_COST`] more on them (`bots::team::crowd`). Set by
     /// the server each tick; read when a plan starts.
@@ -729,6 +735,7 @@ impl Follower {
         if let Some(w) = w {
             self.last = Some(w.into());
             self.waited = 0;
+            self.asked.0 = 0;
         } else {
             self.waited += 1;
         }
@@ -1300,6 +1307,9 @@ impl Follower {
                 self.avoid_edge(edge.0, edge.1);
                 self.fell = true;
             }
+            if self.next == 0 {
+                self.tail = std::mem::take(&mut self.path);
+            }
             self.drop_path();
             return None;
         }
@@ -1470,6 +1480,7 @@ impl Follower {
         budget: &mut u32,
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<Vec<u32>> {
+        self.asked = (self.asked() + 1, self.clock);
         if *budget == 0 {
             return None;
         }
@@ -1510,7 +1521,12 @@ impl Follower {
                     self.proved_start = false;
                     g.nearest(here.into())
                 }
-            }?;
+            };
+            let Some(start) = start else {
+                // Off the graph: no share of the budget gives it a plan.
+                self.asked.0 = 0;
+                return None;
+            };
             // Kept through resets: a pit's goals come and go, the pit stays.
             self.boxed = boxed;
             self.dest_out = false;
@@ -1534,6 +1550,7 @@ impl Follower {
                     self.dest_out = true;
                     // The path runs through none of what stands in the way.
                     (self.through, self.shun_through) = (false, false);
+                    self.tail.clear();
                     return Some(path);
                 }
                 if spared {
@@ -1551,7 +1568,21 @@ impl Follower {
                     _ => None,
                 };
             }
+            // The clear node of the path it left ([`Self::tail`]) nearest
+            // the start, a floor off counted four times as in
+            // [`NavGraph::nearest`].
+            let off = |n: u32| {
+                let d = g.nodes[n as usize] - g.nodes[start as usize];
+                d.truncate().length() + 4.0 * d.z.abs()
+            };
+            let join = (self.tail.iter().copied())
+                .filter(|&n| !self.blocks(n) && g.reaches(start, n))
+                .min_by(|&a, &b| off(a).total_cmp(&off(b)));
+            if join.is_none() {
+                self.tail.clear();
+            }
             let to = match goal {
+                _ if join.is_some() => join,
                 crate::bots::Goal::To(_) => self.dest.and_then(|d| g.nearest_reached(start, d)),
                 _ => self.dest.filter(|&d| g.reaches(start, d)),
             };
@@ -1593,8 +1624,15 @@ impl Follower {
         *budget -= (before - slice).max(1).min(*budget);
         match plan {
             Plan::Pending => None,
-            Plan::Found(path) => {
+            Plan::Found(mut path) => {
                 let s = self.search.take()?;
+                // On along the path it left from the first of its nodes.
+                let tail = std::mem::take(&mut self.tail);
+                let on = |n: &u32| tail.iter().position(|t| t == n);
+                if let Some((i, k)) = path.iter().enumerate().find_map(|(i, n)| Some((i, on(n)?))) {
+                    path.truncate(i);
+                    path.extend_from_slice(&tail[k..]);
+                }
                 self.through = s.blocked.is_empty() && !self.blocked.is_empty();
                 self.shun_through = !self.shun.is_empty()
                     && (s.shun.is_empty() || self.meets_shunned(g, here, &path));
@@ -1664,6 +1702,18 @@ impl Follower {
                 None
             }
         }
+    }
+
+    /// Ticks in a row the bot has gone without the plan it asks for: its
+    /// place in `bots::driver`'s `plan_turns`.
+    pub fn asked(&self) -> u32 {
+        let (ticks, at) = self.asked;
+        if self.clock - at <= 1 { ticks } else { 0 }
+    }
+
+    /// Whether a search is under way.
+    pub fn searching(&self) -> bool {
+        self.search.is_some()
     }
 
     /// Drops the plan, so the next waypoint plans afresh to the same goal.
@@ -2835,6 +2885,8 @@ impl Follower {
     fn reset(&mut self) {
         self.dest = None;
         self.search = None;
+        self.tail.clear();
+        self.asked.0 = 0;
         self.drop_path();
     }
 
@@ -3657,13 +3709,9 @@ mod tests {
         assert_eq!((w, budget), (None, 4000));
     }
 
-    /// A plan longer than one tick's slice resumes where it stopped: no
-    /// tick spends more than [`PLAN_SLICE`], and the path still arrives.
-    #[test]
-    fn a_long_plan_spreads_over_ticks() {
-        // A serpentine: rows joined at alternate ends, so A*'s straight-line
-        // guess is wrong nearly everywhere.
-        let side = 120u32;
+    /// `side` rows of `side` nodes 32 apart, joined at alternate ends, so
+    /// A*'s straight-line guess is wrong nearly everywhere.
+    fn serpentine(side: u32) -> NavGraph {
         let nodes = (0..side * side)
             .map(|i| Vec3::new((i % side) as f32 * 32.0, (i / side) as f32 * 32.0, 0.0))
             .collect();
@@ -3688,7 +3736,15 @@ mod tests {
                 out
             })
             .collect();
-        let g = NavGraph::from_parts(nodes, edges);
+        NavGraph::from_parts(nodes, edges)
+    }
+
+    /// A plan longer than one tick's slice resumes where it stopped: no
+    /// tick spends more than [`PLAN_SLICE`], and the path still arrives.
+    #[test]
+    fn a_long_plan_spreads_over_ticks() {
+        let side = 120u32;
+        let g = serpentine(side);
         let goal = crate::bots::Goal::To([0.0, (side - 1) as f32 * 32.0, 0.0]);
         let mut f = Follower::default();
         let mut ticks = 0;
@@ -3716,6 +3772,140 @@ mod tests {
         assert!(ticks > 1, "one tick held the whole plan");
         assert_eq!(w, Some([32.0, 0.0, 0.0]));
         assert_eq!(f.path.len() as u32, side * side);
+    }
+
+    /// A body that walks on while its long plan is searched for takes the
+    /// plan up from where it is by then. Planned afresh from there, one on
+    /// mp_rhinevalley had walked off each plan's start by the time it was
+    /// found, 20 plans one after the other in 60 s.
+    #[test]
+    fn a_plan_the_body_walked_off_during_its_search_is_joined() {
+        let side = 120u32;
+        let g = serpentine(side);
+        let goal = crate::bots::Goal::To([0.0, (side - 1) as f32 * 32.0, 0.0]);
+        let mut f = Follower::default();
+        let mut at = Vec3::ZERO;
+        let mut spent = 0;
+        // 400 a tick: 36 ticks for the whole graph, 340 units at a run.
+        let ticks = (1..200)
+            .find(|_| {
+                let mut budget = 400;
+                let w = f.waypoint(
+                    &g,
+                    None,
+                    goal,
+                    at.into(),
+                    Footing::STANDING,
+                    &mut budget,
+                    &mut || 0,
+                );
+                spent += 400 - budget;
+                at.y += 9.5;
+                w.is_some()
+            })
+            .expect("no waypoint in 200 ticks");
+        assert!(ticks < 45, "{ticks} ticks, {spent} expansions");
+        assert_eq!(f.path.last(), Some(&g.nearest([0.0, 3808.0, 0.0]).unwrap()));
+        let linked = |w: &[u32]| g.edges[w[0] as usize].iter().any(|e| e.to == w[1]);
+        assert!(f.path.windows(2).all(linked), "a break in the path");
+    }
+
+    /// A `side` by `side` field 32 apart, walled along the row 20 but for its
+    /// last node.
+    fn walled_field(side: i32) -> NavGraph {
+        let nodes = (0..side * side)
+            .map(|i| Vec3::new((i % side) as f32 * 32.0, (i / side) as f32 * 32.0, 0.0))
+            .collect();
+        let edges = (0..side * side)
+            .map(|i| {
+                let (x, y) = (i % side, i / side);
+                [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .map(|(dx, dy)| (x + dx, y + dy))
+                    .into_iter()
+                    .filter(|&(a, b)| (0..side).contains(&a) && (0..side).contains(&b))
+                    .filter(|&(_, b)| y == b || y.max(b) != 20 || x == side - 1)
+                    .map(|(a, b)| (b * side + a) as u32)
+                    .collect()
+            })
+            .collect();
+        NavGraph::from_parts(nodes, edges)
+    }
+
+    /// A plan is joined past a node a body or a vehicle stands over, not at
+    /// it: led to the clear node beside it, the bot had no path on from
+    /// there, took itself for arrived and walked at its goal through the
+    /// wall between.
+    #[test]
+    fn a_plan_is_not_joined_at_a_blocked_node() {
+        let g = walled_field(40);
+        let goal = [0.0, 30.0 * 32.0, 0.0];
+        let mut f = Follower::default();
+        let mut at = Vec3::new(0.0, 19.0 * 32.0, 0.0);
+        for _ in 0..400 {
+            if !f.tail.is_empty() && f.blocked.is_empty() {
+                let d = |n: u32| g.nodes[n as usize].distance(at);
+                let near = f.tail.iter().min_by(|&&a, &&b| d(a).total_cmp(&d(b)));
+                f.blocked = vec![*near.unwrap()].into();
+            }
+            let to = f.waypoint(
+                &g,
+                None,
+                crate::bots::Goal::To(goal),
+                at.into(),
+                Footing::STANDING,
+                &mut 30,
+                &mut || 0,
+            );
+            match to {
+                None => at.y -= 9.5,
+                Some(w) => at += (Vec3::from(w) - at).clamp_length_max(9.5),
+            }
+            if f.arrived {
+                break;
+            }
+        }
+        assert!(!f.blocked.is_empty(), "no plan was joined");
+        let short = at.distance(goal.into());
+        assert!(
+            f.arrived && short < 40.0,
+            "{short} short of the goal at {at}"
+        );
+    }
+
+    /// The way onto a path the body left goes on from the first of its nodes
+    /// it meets. Led on to the node nearest the body, across the wall, the
+    /// bot walked round the wall to it and back over the same nodes.
+    #[test]
+    fn a_joined_plan_goes_on_from_the_first_node_it_meets() {
+        let side = 40;
+        let g = walled_field(side);
+        let node = |x: i32, y: i32| (y * side + x) as u32;
+        let mut f = Follower {
+            dest: Some(node(39, 38)),
+            goal_kind: Some(std::mem::discriminant(&crate::bots::Goal::Roam)),
+            // Along the wall's far side to the gap's column, then away.
+            tail: (30..40)
+                .map(|x| node(x, 20))
+                .chain((21..39).map(|y| node(39, y)))
+                .collect(),
+            ..Follower::default()
+        };
+        let at = g.nodes[node(32, 19) as usize];
+        let w = f.waypoint(
+            &g,
+            None,
+            crate::bots::Goal::Roam,
+            at.into(),
+            Footing::STANDING,
+            &mut 100_000,
+            &mut || 0,
+        );
+        assert!(w.is_some());
+        let mut seen = f.path.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), f.path.len(), "a node twice: {:?}", f.path);
+        assert_eq!(f.path.last(), Some(&node(39, 38)));
     }
 
     #[test]
@@ -3917,6 +4107,19 @@ mod tests {
         run(&mut f, &g, 960.0, &[800.0], &mut budget);
         assert!((3980..3997).contains(&budget), "{budget} left");
         assert!(!f.through && !f.shun_through);
+    }
+
+    /// A new way out drops the path the bot left before it: a later roam was
+    /// led back onto that one.
+    #[test]
+    fn a_run_from_a_frag_leaves_the_old_path_behind() {
+        let g = long_row(40);
+        let mut f = Follower::default();
+        run(&mut f, &g, 960.0, &[800.0], &mut 4000);
+        f.path.clear();
+        f.tail = vec![30, 31, 32];
+        assert!(run(&mut f, &g, 960.0, &[800.0], &mut 4000).is_some());
+        assert!(f.tail.is_empty(), "{:?}", f.tail);
     }
 
     /// In a throw the driver presses no mantle's jump, so the way out leads

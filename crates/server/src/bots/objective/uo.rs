@@ -257,7 +257,11 @@ impl Bot {
                                 dist_sq(view.origin, **x).total_cmp(&dist_sq(view.origin, **y))
                             })
                 {
-                    return Some(ObjTarget::Pickup { aim: w, from: w });
+                    return Some(ObjTarget::Pickup {
+                        aim: w,
+                        from: w,
+                        reach: self.press_reach(PICKUP_REACH),
+                    });
                 }
                 if let Some(at) = defuse_post {
                     return Some(guard(at));
@@ -376,7 +380,11 @@ impl Bot {
                             .filter(|l| !self.shunned.iter().any(|s| arrived(s.0, **l)))
                             .min_by(|x, y| way(**x).total_cmp(&way(**y)))
                         {
-                            Some(&l) => ObjTarget::Pickup { aim: l, from: l },
+                            Some(&l) => ObjTarget::Pickup {
+                                aim: l,
+                                from: l,
+                                reach: self.press_reach(PICKUP_REACH),
+                            },
                             None => guard(t.at),
                         }
                     }

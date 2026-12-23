@@ -1787,11 +1787,11 @@ pub(super) mod tests {
         let tipped = Vec3::new(4333.2227, -91.545074, 615.125);
         assert!(matches!(leap(tipped), Walked::Fell));
         let mut g = NavGraph::from_parts(vec![foot, head, top], vec![vec![1], vec![0], vec![]]);
-        g.link_leaps(w);
+        g.link_leaps(w, 0..0);
         assert!(g.edges_where(|k| k.leap).next().is_none(), "{:?}", g.edges);
         // Not reached by the climb, the same spot is a foot.
         let mut g = NavGraph::from_parts(vec![foot, head, top], vec![vec![], vec![0], vec![]]);
-        g.link_leaps(w);
+        g.link_leaps(w, 0..0);
         assert!(g.has(1, 2, |k| k.leap), "{:?}", g.edges);
     }
 
@@ -1824,7 +1824,7 @@ pub(super) mod tests {
                 for (n, &p) in nodes.iter().enumerate() {
                     g.columns.entry(g.column(p)).or_default().push(n as u32);
                 }
-                let back = g.link_leaps(w);
+                let back = g.link_leaps(w, 0..0);
                 (g, back)
             };
             let (g, back) = linked(vec![vec![], vec![], vec![]]);

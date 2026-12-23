@@ -37,7 +37,9 @@ pub struct World {
     pub nav_cover: Vec<[f32; 3]>,
     /// Objective zones (mins, maxs) the graph floods on into where the
     /// spawns' flood left them without a node (`NavGraph::flood_goals`):
-    /// CoD4's stock gametype triggers. Empty on CoD1 and CoD2.
+    /// CoD4's stock gametype triggers, and the `hq` radios of 1.5 and UO,
+    /// which it also walks into where the spawns do not reach them
+    /// (`NavGraph::shut_goals`). Empty on CoD2.
     pub nav_goals: Vec<([f32; 3], [f32; 3])>,
     /// The collidable props' area-tree boxes, read off the same model load
     /// as the collision's, for the script host's tree; `None` without paks.
@@ -325,10 +327,27 @@ impl World {
                 })
                 .filter_map(|e| bsp::parse_vec3(e.get("origin")?))
                 .collect(),
-            nav_goals: Vec::new(),
+            nav_goals: radio_zones(&b.entities),
             prop_areas,
         }
     }
+}
+
+/// The `hq` radios (`hqradio`) as [`World::nav_goals`]: the box in the
+/// cylinder `hq.gsc` counts a body's origin in (1886), 120 across
+/// (`level.radioradius`) and 50 up and down (`level.zradioradius`). A goal
+/// box is touched by the body's 70, so it starts that much higher.
+fn radio_zones(entities: &str) -> Vec<([f32; 3], [f32; 3])> {
+    (bsp::entity_blocks(entities).iter())
+        .filter(|e| e.get("targetname").is_some_and(|t| t == "hqradio"))
+        .filter_map(|e| bsp::parse_vec3(e.get("origin")?))
+        .map(|[x, y, z]| {
+            (
+                [x - 84.0, y - 84.0, z - 50.0 + 70.0],
+                [x + 84.0, y + 84.0, z + 50.0],
+            )
+        })
+        .collect()
 }
 
 /// The brushes of every `trigger_hurt` and every `trigger_multiple` named

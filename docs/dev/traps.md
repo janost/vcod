@@ -189,6 +189,21 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - Nav build: `Prim::Tri` is terrain only, and `under_ground`'s ray counts
   terrain only, or a patch spar overhead makes a ladder foot read as
   underground. Minefields and `trigger_hurt` brushes are excluded.
+- After a tick that spent the plan budget (`PLAN_BUDGET`), the bots of pass
+  3 take their turns, and with them the budget, in `driver::plan_turns`'
+  order, not by slot: the longest wait for a plan, then the bots with no
+  search under way, then the searches under way, newest first. The cmds
+  still land in slot order. In slot order the low slots' plans ate the
+  budget every tick, and at 60 bots slots 50 to 59 waited 4 to 12 times as
+  many ticks for a plan as slots 0 to 9, in every game. With the oldest
+  first throughout, a bot held up in its room's door planned again behind
+  the whole round's first plans: 16 mp_rhinevalley `dom` matches stalled
+  4439 bot-ticks to slot order's 746.
+- A body walks on while its plan is searched for, so a long plan can start
+  over `OFF_PATH_STEPS` behind it. The next plan then only leads onto the
+  found one (`Follower::tail`). Planned afresh, a bot on mp_rhinevalley
+  threw 20 plans of 120 000 expansions away in 60 s, half the budget all
+  the while.
 - A* is resumable under a shared per-tick expansion budget, so a plan can
   take several ticks, and the body may have left the start's floor when it
   lands (`Follower::proved_start`). A start `walkable_start` falls back to
@@ -246,6 +261,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   let-go keeps the plan round, as the shun's clock running out does: let
   go 190 units down mp_arnhem's rise, a bot turned back up it to the
   stair.
+- The graph has to reach each UO `hq` radio's own floor (`World::nav_goals`).
+  Where the flood leaves none there it starts from the radio, and a level
+  leap onto that floor is tried too (`NavGraph::link_leaps`). Where the
+  spawns do not reach a radio that has nodes, the ways out of its room are
+  walked back (`NavGraph::shut_goals`). Off the graph, the goal maps to the
+  floor under it: mp_berlin's radio at (-2747, 3485, 1056) lies past a
+  36-unit gap, and both sides gathered on the rubble 100 to 170 under it.
+  Four stock radios stay out of reach (`nav_census`'s `SHUT_RADIOS`).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:

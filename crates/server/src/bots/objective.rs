@@ -32,7 +32,8 @@ pub(super) struct Objective {
     idle: u32,
     /// Ticks since an S&D defuser's, or a `bas` planter's or defuser's,
     /// settled view picked a weapon lying by the charge instead of its
-    /// trigger; while set it closes in to [`DEFUSE_CLOSE`].
+    /// trigger, or a `bas` bot's picked nothing at the weapon it fetches;
+    /// while set it closes in to [`DEFUSE_CLOSE`].
     close_in: u32,
     /// The far side of a contested zone the bot stands in, walked to
     /// before it settles again ([`Bot::sweep_contested`]).
@@ -98,11 +99,12 @@ pub(super) enum ObjTarget {
         height: f32,
         stand: [f32; 3],
     },
-    /// Aim at a retrieval objective's pickup trigger, `aim`, and tap use,
-    /// standing within reach of `from`.
+    /// Aim at a retrieval objective's pickup trigger or a weapon lying
+    /// about, `aim`, and tap use, standing within `reach` of `from` across.
     Pickup {
         aim: [f32; 3],
         from: [f32; 3],
+        reach: f32,
     },
     /// Carry a retrieval objective into its goal; touching it delivers.
     Deliver([f32; 3]),
@@ -607,9 +609,11 @@ impl Bot {
                         0 => self.obj.pick % PICKUP_SIDES,
                         n => seen[self.obj.pick as usize % n],
                     };
+                    let from = pickup_side(aim, k);
                     return Some(ObjTarget::Pickup {
                         aim,
-                        from: pickup_side(aim, k),
+                        from,
+                        reach: if from == aim { PICKUP_REACH } else { 16.0 },
                     });
                 }
                 if let Some(at) = Self::carrier(view, o).filter(|_| re.escort) {
@@ -711,9 +715,8 @@ impl Bot {
                 (at[0] - o[0]).hypot(at[1] - o[1]) < radius - RADIO_MARGIN
                     && (at[2] - o[2]).abs() < height - RADIO_MARGIN
             }
-            ObjTarget::Pickup { aim, from } => {
-                let reach = if from == aim { PICKUP_REACH } else { 16.0 };
-                (from[0] - o[0]).hypot(from[1] - o[1]) < reach && (aim[2] - o[2]).abs() < 64.0
+            ObjTarget::Pickup { aim, from, reach } => {
+                (from[0] - o[0]).hypot(from[1] - o[1]) < *reach && (aim[2] - o[2]).abs() < 64.0
             }
             // The goal trigger's touch delivers; there is nothing to stand
             // at.
@@ -991,7 +994,9 @@ impl Bot {
     pub(super) fn think_objective(&mut self, view: &BotView, cmd: UserCmd) -> Option<UserCmd> {
         self.obj.rest = self.obj.rest.saturating_sub(1);
         let t = self.objective_target(view);
-        if Self::press_swaps_guarded(view) && matches!(t, Some(ObjTarget::Defuse { .. })) {
+        if Self::press_swaps_guarded(view)
+            && matches!(t, Some(ObjTarget::Defuse { .. } | ObjTarget::Pickup { .. }))
+        {
             if self.obj.close_in > 0 {
                 self.obj.close_in += 1;
             }
@@ -1115,6 +1120,15 @@ impl Bot {
                     cmd.buttons = 0;
                 } else if self.obj.settled < SETTLE_TICKS {
                     cmd.buttons = 0;
+                } else if Self::press_swaps_guarded(view)
+                    && !view.use_takes_weapon
+                    && self.obj.close_in < DEFUSE_CLOSE_TICKS
+                {
+                    // A corner between the eye and the weapon: three taps
+                    // from there took nothing, and the bot left it.
+                    self.obj.close_in = self.obj.close_in.max(1);
+                    self.obj.settled = 0;
+                    cmd.buttons = 0;
                 } else {
                     // A tap: two ticks down, then up for a while. Held, the
                     // use key drops what the carrier holds (`re.gsc`
@@ -1196,7 +1210,8 @@ impl Bot {
     }
 
     /// `far`, or [`DEFUSE_CLOSE`] while closing in over a charge whose
-    /// press would take a weapon lying by it.
+    /// press would take a weapon lying by it, or on a weapon it would not
+    /// take.
     fn press_reach(&self, far: f32) -> f32 {
         if (1..DEFUSE_CLOSE_TICKS).contains(&self.obj.close_in) {
             DEFUSE_CLOSE
@@ -1239,6 +1254,7 @@ impl Bot {
         self.tapped = Some((at, taps));
         if taps >= LAUNCHER_TAPS {
             self.tapped = None;
+            self.obj.close_in = 0;
             self.shunned.push((at, SHUN_TICKS));
         }
     }
@@ -2633,6 +2649,40 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([-900.0, 0.0, 8.0]));
     }
 
+    /// A launcher the settled view would not take, a corner between it and
+    /// the eye, is no launcher to tap at: the bot closes in on it and taps
+    /// there, and taps anyway once [`DEFUSE_CLOSE_TICKS`] run out.
+    #[test]
+    fn a_launcher_behind_a_corner_is_closed_in_on() {
+        let at = [300.0, 200.0, 8.0];
+        let mut v = bas_view();
+        let from = |v: &mut BotView, x: f32, takes: bool| {
+            v.origin = [x, 200.0, 8.0];
+            let (pitch, yaw) = aim_angles(v, at);
+            v.view = [pitch.clamp(-80.0, 80.0), yaw, 0.0];
+            v.use_takes_weapon = takes;
+        };
+        let mut bot = Bot::new("allies", false, 1);
+        from(&mut v, 260.0, false);
+        for tick in 0..10 {
+            assert_eq!(bot.think(&v).buttons & BUTTON_USE, 0, "tick {tick}");
+        }
+        assert_eq!(bot.goal(&v), Goal::To(at), "closes in");
+        assert!(!bot.objective_standing(&v), "walks on");
+        from(&mut v, 290.0, true);
+        assert!(bot.objective_standing(&v));
+        assert!((0..4).any(|_| bot.think(&v).buttons & BUTTON_USE != 0));
+
+        let mut bot = Bot::new("allies", false, 1);
+        from(&mut v, 260.0, false);
+        let pressed =
+            (0..2 * DEFUSE_CLOSE_TICKS).position(|_| bot.think(&v).buttons & BUTTON_USE != 0);
+        assert!(
+            pressed.is_some_and(|t| t >= DEFUSE_CLOSE_TICKS as usize - 2),
+            "{pressed:?}"
+        );
+    }
+
     /// At a launcher with an empty one carried, the bot draws the empty
     /// one before it taps: the swap drops what is held, and with the gun
     /// out it traded the gun.
@@ -2654,6 +2704,7 @@ mod tests {
         }
         assert!(!used, "a tap with the gun out");
         v.weapon = 5;
+        v.use_takes_weapon = true;
         let used = (0..60).any(|_| bot.think(&v).buttons & BUTTON_USE != 0);
         assert!(used, "no tap once it is in hand");
     }

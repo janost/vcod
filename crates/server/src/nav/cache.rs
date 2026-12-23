@@ -213,13 +213,7 @@ pub fn graph_for(map: &str, world: &crate::world::World) -> Arc<NavGraph> {
     let key = cache_key(map, &world.collision, world, rules);
     cached(key.clone(), || {
         let g = build_memoized(&key, &world.collision, rules, false, || {
-            NavGraph::build(
-                &world.collision,
-                &world.spawn_points,
-                &world.nav_cover,
-                &world.hazards,
-                rules,
-            )
+            NavGraph::build(world, rules)
         });
         (g, "built")
     })

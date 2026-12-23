@@ -44,13 +44,7 @@ fn every_stock_maps_spawns_stay_in_one_component() {
         let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
         let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs));
         assert_eq!(world.spawn_points.len(), total, "{map}: spawn count");
-        let g = NavGraph::build(
-            &world.collision,
-            &world.spawn_points,
-            &world.nav_cover,
-            &world.hazards,
-            MoveRules::V1_1,
-        );
+        let g = NavGraph::build(&world, MoveRules::V1_1);
         let reach = g.spawns_in_one_component(&world.collision, &world.spawn_points);
         eprintln!("{map}: {reach} / {total} spawns in one component");
         if reach < floor {
@@ -110,6 +104,7 @@ fn every_uo_maps_spawns_reach_the_fight() {
     };
     let mut lost = Vec::new();
     let mut off = Vec::new();
+    let mut shut = Vec::new();
     for (map, one, reach, total) in UO_FLOORS {
         let Some(entry) = fs.resolve_map(map) else {
             eprintln!("{map}: not in the paks, skipped");
@@ -121,13 +116,7 @@ fn every_uo_maps_spawns_reach_the_fight() {
         // As a tdm server's graph stands: the other gametypes' pieces, such
         // as mp_peaks' one-way spawn walls for dom and ctf, are deleted.
         world.collision.unlink_script_brushes(&bsp.entities, "tdm");
-        let g = NavGraph::build(
-            &world.collision,
-            &world.spawn_points,
-            &world.nav_cover,
-            &world.hazards,
-            MoveRules::Uo,
-        );
+        let g = NavGraph::build(&world, MoveRules::Uo);
         let (o, r) = g.spawn_census(&world.collision, &world.spawn_points);
         eprintln!("{map}: {o} / {total} spawns in one component, {r} reach it");
         if o < one || r < reach {
@@ -136,9 +125,47 @@ fn every_uo_maps_spawns_reach_the_fight() {
         if BAS_MAPS.contains(&map) {
             off.extend(charges_off_the_graph(map, &bsp.entities, &world, &g));
         }
+        shut.extend(
+            (radios_off_the_graph(&bsp.entities, &world, &g).into_iter()).map(|r| (map, r)),
+        );
     }
     assert!(lost.is_empty(), "spawns lost: {lost:?}");
+    assert_eq!(shut, SHUT_RADIOS, "radios most spawns do not reach");
     assert!(off.is_empty(), "charges off the graph: {off:?}");
+}
+
+/// The `hq` radios with no way to them that the graph's walks prove: each
+/// stands on a floor 88 or more over the ones round it.
+const SHUT_RADIOS: [(&str, [f32; 3]); 4] = [
+    ("mp_ponyri", [3495.0, -2806.0, 546.0]),
+    ("mp_sicily", [-4845.0, 2248.0, 1424.0]),
+    ("mp_uo_stanjel", [580.0, 57.0, 262.0]),
+    ("mp_uo_stanjel", [792.0, 1474.0, 256.0]),
+];
+
+/// The `hq` radios with no node of `g` that more than half the spawns reach
+/// where the script counts a body in (`hq.gsc` 1886: 120 across, 50 up and
+/// down).
+fn radios_off_the_graph(
+    entities: &str,
+    world: &vcod_server::world::World,
+    g: &NavGraph,
+) -> Vec<[f32; 3]> {
+    let from: Vec<u32> = (world.spawn_points.iter())
+        .filter_map(|s| g.nearest(*s))
+        .collect();
+    let most = |n: u32| from.iter().filter(|&&s| g.reaches(s, n)).count() * 2 > from.len();
+    vcod_common::bsp::entity_blocks(entities)
+        .iter()
+        .filter(|e| e.get("targetname").is_some_and(|t| t == "hqradio"))
+        .filter_map(|e| vcod_common::bsp::parse_vec3(e.get("origin")?))
+        .filter(|&r| {
+            !(0..g.nodes.len() as u32).any(|n| {
+                let d = g.nodes[n as usize] - glam::Vec3::from(r);
+                d.length() <= 120.0 && d.z.abs() <= 50.0 && most(n)
+            })
+        })
+        .collect()
 }
 
 /// `map`'s `bas` charges with no node of `g` in their room that a spawn
