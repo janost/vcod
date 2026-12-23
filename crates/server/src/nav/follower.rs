@@ -1550,6 +1550,7 @@ impl Follower {
                     self.dest_out = true;
                     // The path runs through none of what stands in the way.
                     (self.through, self.shun_through) = (false, false);
+                    self.tail.clear();
                     return Some(path);
                 }
                 if spared {
@@ -4106,6 +4107,19 @@ mod tests {
         run(&mut f, &g, 960.0, &[800.0], &mut budget);
         assert!((3980..3997).contains(&budget), "{budget} left");
         assert!(!f.through && !f.shun_through);
+    }
+
+    /// A new way out drops the path the bot left before it: a later roam was
+    /// led back onto that one.
+    #[test]
+    fn a_run_from_a_frag_leaves_the_old_path_behind() {
+        let g = long_row(40);
+        let mut f = Follower::default();
+        run(&mut f, &g, 960.0, &[800.0], &mut 4000);
+        f.path.clear();
+        f.tail = vec![30, 31, 32];
+        assert!(run(&mut f, &g, 960.0, &[800.0], &mut 4000).is_some());
+        assert!(f.tail.is_empty(), "{:?}", f.tail);
     }
 
     /// In a throw the driver presses no mantle's jump, so the way out leads
