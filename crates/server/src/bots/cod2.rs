@@ -1366,6 +1366,7 @@ impl Cod2Bots {
         let nav = self.driver.nav.as_ref();
         let enemy_eye =
             enemy.and_then(|e| Some(eye(&level.players.get(e.slot)?.as_ref()?.ps).into()));
+        let frags = live_frags(level, slot);
         Some(BotView {
             origin,
             eye_height: ps.view_height_current,
@@ -1398,8 +1399,9 @@ impl Cod2Bots {
             grenade,
             grenade_cooks: grenade.and_then(def).is_some_and(|d| d.cook_off_hold),
             grenade_ready: ws.state == vcod_cod2::pmove::weapon::state::OFFHAND_HOLD,
-            frag_near: frag_near(level, slot, super::FLEE_REACH),
-            frag_wait: frag_near(level, slot, super::FLEE_WAIT),
+            frag_near: super::frag_near(ps.origin, &frags, super::FLEE_REACH),
+            frag_wait: super::frag_near(ps.origin, &frags, super::FLEE_WAIT),
+            frags,
             stand_room: true,
             linked: ps.pm_type == pm_type::NORMAL_LINKED,
             stranded: nav.is_some_and(|g| g.dead_end(origin) || g.pit(origin, &w.spawn_points)),
@@ -1688,35 +1690,30 @@ pub(crate) fn climbing(level: &Cod2Level, slot: usize) -> bool {
         .is_some_and(|p| p.ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0)
 }
 
-/// The nearest live frag within [`super::FLEE_REACH`] across and
-/// [`super::FLEE_HEIGHT`] up or down, the bot's own or one it notices
-/// ([`super::notices_frag`]), as the CoD1 driver fills
-/// [`BotView::frag_near`].
-fn frag_near(level: &Cod2Level, slot: usize, reach: f32) -> Option<[f32; 3]> {
-    let p = level.players.get(slot)?.as_ref()?;
+/// The live frags of the bot in `slot`, its own and those it notices
+/// ([`super::notices_frag`]), as the CoD1 driver fills [`BotView::frags`].
+fn live_frags(level: &Cod2Level, slot: usize) -> Vec<super::LiveFrag> {
+    let Some(p) = level.players.get(slot).and_then(Option::as_ref) else {
+        return Vec::new();
+    };
     let eye = eye(&p.ps);
     let w = &level.world.collision;
     let frags = (level.combat.missiles.iter())
         .filter(|m| !m.rocket && m.exploded_at.is_none())
-        .filter(|m| {
-            level
-                .combat
-                .weapons
-                .get(usize::from(m.weapon))
-                .and_then(Option::as_ref)
-                .is_some_and(|d| d.explosion_radius > 0 && d.explosion_inner_damage > 0)
+        .filter_map(|m| {
+            let d = level.combat.weapons.get(usize::from(m.weapon))?.as_ref()?;
+            let frag = super::LiveFrag {
+                at: m.origin,
+                blast: d.explosion_radius as f32,
+            };
+            (d.explosion_radius > 0 && d.explosion_inner_damage > 0)
+                .then_some((frag, m.owner == Some(slot)))
+        });
+    super::live_frags(frags, |o| {
+        super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| {
+            w.shot_trace(a, b).fraction >= 1.0
         })
-        .map(|m| (m.origin, m.owner == Some(slot)));
-    super::frag_near(
-        p.ps.origin,
-        frags,
-        |o| {
-            super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| {
-                w.shot_trace(a, b).fraction >= 1.0
-            })
-        },
-        reach,
-    )
+    })
 }
 
 /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` at

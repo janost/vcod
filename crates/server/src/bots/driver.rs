@@ -3483,6 +3483,9 @@ fn sense<W: BotWorld>(
             .is_some_and(|b| b.ignores(e.slot))
     });
     let mut view = w.view(slot, enemy)?;
+    if let Some(b) = w.driver().bots.get(&slot) {
+        b.mark_own_frag(&mut view);
+    }
     view.stand_room = stand_room(w, view.origin);
     let hearing = w.driver().bots.get(&slot).map_or(1.0, |b| b.skill.hearing);
     // On a side with team play on, only the teammates nearest a
@@ -4260,6 +4263,8 @@ struct RouteIn {
     climbing: bool,
     /// `Bot::keys_off`: the keys are off the path ([`Follower::keys_off`]).
     keys_off: bool,
+    /// `Bot::in_throw` ([`Follower::in_throw`]).
+    in_throw: bool,
     /// What the bot's next roam pick is drawn toward ([`roam_pull`]).
     roam_pull: Vec<Pull>,
 }
@@ -4288,6 +4293,7 @@ fn route_in<W: BotWorld>(w: &mut W, slot: usize, view: &BotView, cx: &Shared) ->
         fall_kills: w.fall_kills(slot),
         climbing: w.climbing(slot),
         keys_off: bot.is_some_and(|b| b.keys_off()),
+        in_throw: bot.is_some_and(|b| b.in_throw()),
         roam_pull: roam_pull(d, slot, view, w.now(), cx),
     }
 }
@@ -4544,6 +4550,8 @@ fn route_core<W: BotWorld>(
     }
     let ps = input.ps;
     follower.climbing = input.climbing;
+    follower.frags = view.frags.iter().map(|f| (f.at, f.blast)).collect();
+    follower.in_throw = input.in_throw;
     follower.keys_off = input.keys_off;
     follower.pull_roam(input.roam_pull.clone());
     if W::MANTLE_YIELDS {
@@ -4850,6 +4858,7 @@ fn plan<W: BotWorld>(
                 fall_kills: w.fall_kills(*slot),
                 climbing: w.climbing(*slot),
                 keys_off: bot.is_some_and(|b| b.keys_off()),
+                in_throw: bot.is_some_and(|b| b.in_throw()),
                 roam_pull: roam_pull(d, *slot, view, now, shared),
             };
             (*slot, view, covers.and_then(|c| c.get(i)), input)

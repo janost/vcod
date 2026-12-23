@@ -184,9 +184,9 @@ impl Bot {
     /// the view stays where `yaw` (the cmd's own) has it. They run the way
     /// out of its reach ([`Goal::Clear`]): `path`, the walk's own keys and
     /// their yaw, or with none (a throw under way) straight at the
-    /// waypoint. Only with no way out yet do they run straight from the
-    /// frag: run so throughout, a bot in a corner pressed at the wall beside
-    /// the frag until it went off.
+    /// waypoint. With no way out they run straight from the frag, or stand
+    /// where every blast spares the bot already: run straight throughout, a
+    /// bot in a corner pressed at the wall beside the frag until it went off.
     pub(super) fn flee(
         &mut self,
         view: &BotView,
@@ -213,8 +213,18 @@ impl Bot {
             return;
         }
         let o = view.origin;
+        let spared = |f: &LiveFrag| Goal::spared(f.at, f.blast, o.into());
         let run = match view.waypoint {
             Some(w) => (w[1] - o[1]).atan2(w[0] - o[0]),
+            // Every blast spares it where it stands, and there is no way out
+            // but through one. It means to stand: no stall, whose spell would
+            // take the keys of the next run.
+            None if !view.frags.is_empty() && view.frags.iter().all(spared) => {
+                (cmd.forward, cmd.right) = (0, 0);
+                self.restart_stall(view.origin);
+                self.unstick_ticks = 0;
+                return;
+            }
             None => (o[1] - f[1]).atan2(o[0] - f[0]),
         };
         (cmd.forward, cmd.right) = full_keys(yaw_diff(run.to_degrees(), yaw).to_radians());
@@ -4771,6 +4781,53 @@ mod tests {
             );
             assert_eq!(cmd.buttons & msg::BUTTON_ADS != 0, throwing);
         }
+    }
+
+    /// Nor does it ease behind a teammate just ahead.
+    #[test]
+    fn a_run_from_a_frag_is_not_eased() {
+        let forward = |frag: Option<[f32; 3]>| {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = sd_view(ObjRole::Attack);
+            v.origin = [1000.0, 0.0, 64.0];
+            v.view = [0.0, 90.0, 0.0];
+            v.waypoint = Some([1000.0, 400.0, 64.0]);
+            (v.on_ground, v.mate_ahead, v.move_scale) = (true, true, 1.0);
+            v.frag_near = frag;
+            bot.think(&v).forward
+        };
+        let (eased, run) = (forward(None), forward(Some([1000.0, -100.0, 64.0])));
+        assert!(run >= 2 * eased, "{run} from a frag, {eased} on its way");
+    }
+
+    /// Outside every blast with no way out but through one the bot stands:
+    /// run straight from the nearest frag it went on into the next one's.
+    /// Inside a blast it runs whether there is a way or not. The cover spot
+    /// it held is let go as it runs along one.
+    #[test]
+    fn a_bot_outside_every_blast_stands_with_no_way_out() {
+        use crate::bots::cover::{Peek, Spot};
+        for (x, stands) in [(300.0, true), (200.0, false)] {
+            let (mut bot, mut v) = engaged(3);
+            let at = glam::Vec3::new(x, 0.0, 64.0);
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag { at, blast: 256.0 }];
+            for _ in 0..2 * STALL_TICKS {
+                let cmd = bot.think(&v);
+                let keys = cmd.forward.abs().max(cmd.right.abs());
+                assert_eq!(keys == 0, stands, "{x} off: {keys}");
+                assert!(!stands || !bot.unsticking());
+            }
+        }
+        let (mut bot, mut v) = engaged(1);
+        v.enemy.as_mut().unwrap().origin = [600.0, 0.0, 124.0];
+        v.cover = Some(Spot::new(v.origin, Peek::Stand));
+        bot.think(&v);
+        assert!(bot.holds_cover());
+        v.frag_near = Some([60.0, 0.0, 64.0]);
+        v.waypoint = Some([0.0, 200.0, 64.0]);
+        bot.think(&v);
+        assert!(!bot.holds_cover());
     }
 
     /// mp_cassino, seed 1: a frag thrown away from a close enemy came back

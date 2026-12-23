@@ -45,6 +45,8 @@ pub(crate) const COOK_MEAN_MS: i32 =
 /// A frag let go is reckoned live this many thinks, 4 s, past a 3.5 s
 /// fuse: the thrower keeps off where it went.
 pub(super) const OWN_FRAG_TICKS: u32 = 80;
+/// The widest blast of a stock frag, units: CoD1's and UO's.
+pub(super) const MOST_BLAST: f32 = 350.0;
 /// A turned-away throw is probed at a spot this far off along its yaw.
 const AWAY_REACH: f32 = 400.0;
 /// A release on a probed lob waits until the view is this near it in
@@ -1447,21 +1449,28 @@ mod tests {
         // A goal past it, the frag between: the bot stands short of it.
         bot.forced = Some([900.0, 0.0, 64.0]);
         v.origin = [460.0 - FLEE_WAIT + 20.0, 0.0, 64.0];
-        let w = bot.own_frag_view(&v).expect("the frag ahead");
+        let marked = |bot: &Bot, v: &BotView| {
+            let mut v = v.clone();
+            bot.mark_own_frag(&mut v);
+            v
+        };
+        let w = marked(&bot, &v);
         assert_eq!((w.frag_near, w.frag_wait), (None, Some(at)));
-        assert_eq!(bot.goal(&v), Goal::Hold);
-        // Inside the reach it runs from it, back along the line, and the way
+        assert_eq!(w.frags.len(), 1);
+        assert_eq!(bot.goal(&w), Goal::Hold);
+        // Inside the blast it runs from it, back along the line, and the way
         // the server plans is out of it, not on to the goal.
-        v.origin = [460.0 - FLEE_REACH + 20.0, 0.0, 64.0];
-        assert_eq!(bot.goal(&v), Goal::Clear(at));
+        v.origin = [160.0, 0.0, 64.0];
+        let w = marked(&bot, &v);
+        assert_eq!(bot.goal(&w), Goal::Clear(at));
         bot.forced = None;
-        let cmd = bot.think(&v);
+        let cmd = bot.think(&w);
         assert!(cmd.forward < 0, "runs from it: {}", cmd.forward);
         // Gone off by now: nothing more of it.
         for _ in 0..OWN_FRAG_TICKS {
             bot.think(&v);
         }
-        assert!(bot.own_frag_view(&v).is_none());
+        assert!(marked(&bot, &v) == v);
     }
 
     /// mp_cassino on UO, seed 1: the tick a throw started sent null angles,

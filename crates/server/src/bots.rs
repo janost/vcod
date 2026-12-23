@@ -81,15 +81,15 @@ use objective::{
 };
 #[cfg(any(test, feature = "testing"))]
 pub use sd_probe::{RetakeProbe, SdProbe};
-pub use sight::HEAR_SPRINT;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
     Eyes, HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit,
     foe, frag_near, friend_in_line, friend_in_splash, gunfire, heard_step, held_sidestep, hurt_of,
-    loudest, notices_frag, objective_sound, read_ring, same_team, sight_enemy, step,
+    live_frags, loudest, notices_frag, objective_sound, read_ring, same_team, sight_enemy, step,
     tracked_and_fov, wreck_near,
 };
+pub use sight::{HEAR_SPRINT, LiveFrag};
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
 pub use state::BotState;
@@ -312,6 +312,12 @@ impl Goal {
     pub(crate) fn cleared(frag: glam::Vec3, at: glam::Vec3) -> bool {
         let off = at - frag;
         off.truncate().length() >= FLEE_REACH || off.z.abs() >= FLEE_HEIGHT
+    }
+
+    /// Whether a frag at `frag` whose blast reaches `blast` spares a body at
+    /// `at`, a step to spare.
+    pub(crate) fn spared(frag: glam::Vec3, blast: f32, at: glam::Vec3) -> bool {
+        at.distance(frag) > blast + 24.0
     }
 }
 
@@ -789,7 +795,7 @@ pub struct Bot {
     /// A `kill` for the driver to send as a client command, and why.
     kill: Option<Respawn>,
     /// Where this life's last frag was thrown at and the thinks left
-    /// before it has surely gone off ([`Bot::own_frag_view`]); the bot
+    /// before it has surely gone off ([`Bot::mark_own_frag`]); the bot
     /// killed meanwhile respawns after it.
     own_frag: Option<([f32; 3], u32)>,
     /// A yell for the driver to send as a quick message (`yell`), and
@@ -1221,10 +1227,6 @@ impl Bot {
     /// [`Bot::think`], which then follows the waypoint the server planned
     /// toward it.
     pub fn goal(&self, view: &BotView) -> Goal {
-        // As the think sees it: planned without the bot's own frag in the
-        // air, the way the run keeps to led on to the enemy, under the frag.
-        let marked = self.own_frag_view(view);
-        let view = marked.as_ref().unwrap_or(view);
         match self.goal_any(view) {
             // A burning hull's second blast went off where the bot's noise
             // walk led: no walk into one.
@@ -1538,35 +1540,31 @@ impl Bot {
         self.cover.end_life();
     }
 
+    /// Marks this life's frag in the air ([`Self::own_frag`]) in `view` as a
+    /// live one at its target, the nearest where the view holds none. The
+    /// driver does it as it builds the view, so the way the server plans and
+    /// the think run from the same frags. Why: `docs/dev/traps.md`, Bots.
+    pub(crate) fn mark_own_frag(&self, view: &mut BotView) {
+        let Some((at, _)) = (self.own_frag).filter(|f| f.1 > 0 && view.playing && !view.dead)
+        else {
+            return;
+        };
+        let mark = [LiveFrag {
+            at: at.into(),
+            blast: grenade::MOST_BLAST,
+        }];
+        let near = |reach| frag_near(view.origin.into(), &mark, reach);
+        view.frag_near = view.frag_near.or_else(|| near(FLEE_REACH));
+        view.frag_wait = view.frag_wait.or_else(|| near(FLEE_WAIT));
+        view.frags.extend(mark);
+    }
+
     /// The tick's usercmd. The driver stamps `server_time` and pushes the
     /// cmd into the client's queue.
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
-        let marked = self.own_frag_view(view);
         self.own_frag = (self.own_frag)
             .filter(|&(_, left)| left > 0 && (view.playing || view.dead))
             .map(|(at, left)| (at, left - 1));
-        self.think_view(marked.as_ref().unwrap_or(view))
-    }
-
-    /// `view` with this life's frag in the air ([`Self::own_frag`]) as a
-    /// known frag at its target, when the view holds none nearer; `None`
-    /// when it changes nothing. Why: `docs/dev/traps.md`, Bots.
-    fn own_frag_view(&self, view: &BotView) -> Option<BotView> {
-        let (at, _) = (self.own_frag).filter(|f| f.1 > 0 && view.playing && !view.dead)?;
-        let near = |reach| frag_near(view.origin.into(), [(at.into(), true)], |_| true, reach);
-        let near_at = view.frag_near.or_else(|| near(FLEE_REACH));
-        let wait_at = view.frag_wait.or_else(|| near(FLEE_WAIT));
-        if (near_at, wait_at) == (view.frag_near, view.frag_wait) {
-            return None;
-        }
-        Some(BotView {
-            frag_near: near_at,
-            frag_wait: wait_at,
-            ..view.clone()
-        })
-    }
-
-    fn think_view(&mut self, view: &BotView) -> UserCmd {
         self.clock = self.clock.wrapping_add(1);
         // Read before any tracking moves the bot's state: the driver's
         // watch-wall probe read this state just ahead of the think.

@@ -285,12 +285,14 @@ impl NavGraph {
     /// The way to run from a live frag, node `start` first: the cheapest one
     /// to a node that is `out` of its reach, past the frag where that is the
     /// way out. Up no ladder, over no leap (the body rests at its foot
-    /// first) or crouched jump, down no risky drop, and by no edge `shut`.
+    /// first) or crouched jump, down no risky drop, and by no edge `shut`
+    /// (with the node it leaves). Adds the nodes it opens to `opened`.
     pub(super) fn way_out(
         &self,
         start: u32,
         out: &dyn Fn(Vec3) -> bool,
-        shut: &dyn Fn(u32, u32) -> bool,
+        shut: &dyn Fn(u32, &Edge) -> bool,
+        opened: &mut u32,
     ) -> Option<Vec<u32>> {
         use vcod_common::pmove::JUMP_HEIGHT;
         // What the way to each node costs, and the node before it.
@@ -303,6 +305,7 @@ impl NavGraph {
             if f > came[&node].0 {
                 continue;
             }
+            *opened += 1;
             let here = *self.nodes.get(node as usize)?;
             if out(here) {
                 let mut path = vec![node];
@@ -317,7 +320,7 @@ impl NavGraph {
             for e in &self.edges[node as usize] {
                 let there = self.nodes[e.to as usize];
                 let ladder = !e.jump && !e.mantle && there.z > here.z + JUMP_HEIGHT;
-                if ladder || e.leap || e.crouched || e.risky || shut(node, e.to) {
+                if ladder || e.leap || e.crouched || e.risky || shut(node, e) {
                     continue;
                 }
                 let mut cost = f + here.distance(there);
@@ -392,13 +395,16 @@ mod tests {
                 .collect()
         };
         let out = |p: Vec3| p.distance(Vec3::new(128.0, 20.0, 0.0)) > 400.0;
-        let open = |_, _| false;
+        let open = |_, _: &Edge| false;
         let g = NavGraph::from_parts(row(10), both(10));
-        let way = g.way_out(0, &out, &open).expect("a way out");
+        let way = g.way_out(0, &out, &open, &mut 0).expect("a way out");
         assert_eq!(way, (0..=9).collect::<Vec<u32>>());
-        assert_eq!(g.way_out(0, &out, &|a, b| (a, b) == (4, 5)), None);
+        assert_eq!(
+            g.way_out(0, &out, &|a, e| (a, e.to) == (4, 5), &mut 0),
+            None
+        );
         let short = NavGraph::from_parts(row(5), both(5));
-        assert_eq!(short.way_out(0, &out, &open), None);
+        assert_eq!(short.way_out(0, &out, &open, &mut 0), None);
         // Node 10 lies out the other way, 300 off node 0.
         let over = |mantle: bool| {
             let (mut nodes, mut edges) = (row(10), both(10));
@@ -407,9 +413,57 @@ mod tests {
             edges.push(vec![0]);
             let mut g = NavGraph::from_parts(nodes, edges);
             g.edges[0].last_mut().unwrap().mantle = mantle;
-            g.way_out(0, &out, &open).expect("a way out").len()
+            g.way_out(0, &out, &open, &mut 0).expect("a way out").len()
         };
         assert_eq!((over(false), over(true)), (2, 10));
+    }
+
+    /// A way out takes no ladder up, no leap, no crouched jump and no risky
+    /// drop: with one of them the short way it goes round, and with nothing
+    /// else there is none. A drop with no risk is taken.
+    #[test]
+    fn a_way_out_leaves_the_slow_and_risky_edges() {
+        let up = Vec3::new(64.0, 0.0, 200.0);
+        let flat = Vec3::X * 64.0;
+        let to = |k: fn(&mut Edge)| {
+            let mut e = Edge::to(1);
+            k(&mut e);
+            e
+        };
+        let edges = [
+            ("a ladder up", up, to(|_| {}), false),
+            ("a jump up", up, to(|e| e.jump = true), true),
+            (
+                "a leap",
+                flat,
+                to(|e| (e.jump, e.leap) = (true, true)),
+                false,
+            ),
+            (
+                "a crouched jump",
+                flat,
+                to(|e| (e.jump, e.crouched) = (true, true)),
+                false,
+            ),
+            ("a risky drop", -up, to(|e| e.risky = true), false),
+            ("a drop", -up, to(|_| {}), true),
+        ];
+        for (what, near, edge, taken) in edges {
+            // 0 to 1 by the edge, or round by 2 and 3.
+            let round = Vec3::Y * 900.0;
+            let mut g = NavGraph::from_parts(
+                vec![Vec3::ZERO, near, round, round + near],
+                vec![vec![], vec![], vec![3], vec![1]],
+            );
+            g.edges[0] = vec![edge];
+            g.edges[2][0].jump = true;
+            let out = |p: Vec3| p == near;
+            let way = |g: &NavGraph| g.way_out(0, &out, &|_, _| false, &mut 0);
+            assert_eq!(way(&g).is_some(), taken, "{what}, the only way");
+            g.edges[0].push(Edge::to(2));
+            let len = way(&g).expect("a way round").len();
+            assert_eq!(len, if taken { 2 } else { 4 }, "{what}, or round");
+        }
     }
 
     /// Route noise splits plans over two ways of one length by the seed,
