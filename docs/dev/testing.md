@@ -810,7 +810,9 @@ only yardstick.
   tanks gone from the level. He is measured where he stands as the shell
   bursts, or where he last stood alive when it killed him. `silent` is the
   longest a driver held his tank for a shot with no shell sent, in ticks,
-  and `long` the holds over ten seconds.
+  and `long` the holds over ten seconds. Count the same build with `REDRAW=1`
+  before trusting a small set: over 16 `bas` matches (mp_foy and mp_kursk,
+  seeds 1-8) the tanks lost went from 65 to 29 on the redraw alone.
 - `bot_match` (CoD1 and UO) prints a `<map> seed N: rockets fired F hits H
   wrecks W own O base B` line every match: the rockets bots on foot fired at
   a vehicle, the times any rocket damaged one and those that killed it, the
