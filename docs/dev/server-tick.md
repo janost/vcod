@@ -148,9 +148,10 @@ ping rings, pacing, fragments and timeout clock are its `link`
 ## The bots' threads
 
 The bots' pass stays where `HEAD` puts it, on the ticking thread, and
-every write it makes stays there, in slot order but for pass 3's loop,
-whose turns go by the wait for a plan after a tick that spent the plan
-budget (`driver::plan_turns`). Inside it
+every write it makes stays there, in slot order but for pass 3's loop.
+After a tick that spent the plan budget its turns go by the wait for a
+plan (`driver::plan_turns`), and the yells, respawns and seat changes that
+come out of them land in that order. The cmds land by slot. Inside the pass
 (`bots::driver::step`) two kinds of per-bot work run on worker threads
 over `&` reads of the driver and the world:
 

@@ -2271,8 +2271,7 @@ fn pass<W: BotWorld>(w: &mut W) {
 
     // Pass 3: the tick's waypoint toward each brain's goal, then its
     // cmd. A* is capped per tick across all bots; one that misses out
-    // wanders for a tick and asks again, ahead of the others
-    // ([`plan_turns`]).
+    // wanders for a tick and asks again, in the order of [`plan_turns`].
     let mut moves: Vec<(usize, W::Cmd, bool)> = Vec::new();
     let mut yells: Vec<(usize, super::yell::Yell)> = Vec::new();
     let mut budget = PLAN_BUDGET;
