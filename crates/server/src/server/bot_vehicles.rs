@@ -706,6 +706,7 @@ fn seat_view(
         level_ms: host.level_time_ms,
         sight: None,
         shell_on: true,
+        loaded: v.guns.timers[0] < 1,
         traverse: info.turret.horiz_left != 0.0 || info.turret.horiz_right != 0.0,
         short: false,
         capturing: false,
@@ -1337,7 +1338,7 @@ impl Server {
                 return None;
             }
             Goal::To(p) => Some(p),
-            Goal::Roam | Goal::Away(_) => None,
+            Goal::Roam | Goal::Away(_) | Goal::Clear(_) => None,
         };
         let mut stale = self.game.module.bot_drives.stale(slot, want, now);
         // A failure stands while its inputs do: the same A* would fail again.

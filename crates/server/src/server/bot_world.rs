@@ -624,33 +624,27 @@ impl Server {
                     .get(i as usize)
                     .is_some_and(|d| d.weapon_type == "bullet" && d.weapon_slot != "pistol")
         });
-        let frag_near = |reach: f32| {
-            self.game.module.script.as_ref().and_then(|rt| {
-                let eye = glam::Vec3::from(sim.eye_origin());
-                let frags = (rt.missiles().armed())
-                    .filter(|(_, w, _, _)| {
-                        weapons.get(*w as usize).is_some_and(|d| {
-                            d.explosion_radius > 0.0 && d.explosion_inner_damage > 0
-                        })
+        let frags = self.game.module.script.as_ref().map_or(Vec::new(), |rt| {
+            let eye = glam::Vec3::from(sim.eye_origin());
+            let frags = (rt.missiles().armed()).filter_map(|(at, w, owner, dropped)| {
+                let d = weapons.get(w as usize)?;
+                let blast = d.explosion_radius;
+                // A cook dropped by a thrower killed holding it is seen
+                // fall: one went off by a teammate 3.5 s on and killed him.
+                (blast > 0.0 && d.explosion_inner_damage > 0).then_some(crate::bots::LiveFrag {
+                    at,
+                    blast,
+                    known: owner == Some(slot) || dropped,
+                })
+            });
+            crate::bots::live_frags(frags, |o| {
+                self.game.world.as_ref().is_none_or(|w| {
+                    crate::bots::notices_frag(eye, sim.view_angles()[1], o, |a, b| {
+                        w.collision.shot_trace(a, b).fraction >= 1.0
                     })
-                    // A cook dropped by a thrower killed holding it is seen
-                    // fall: one went off by a teammate 3.5 s on and killed
-                    // him.
-                    .map(|(o, _, owner, dropped)| (o, owner == Some(slot) || dropped));
-                crate::bots::frag_near(
-                    sim.ps.origin,
-                    frags,
-                    |o| {
-                        self.game.world.as_ref().is_none_or(|w| {
-                            crate::bots::notices_frag(eye, sim.view_angles()[1], o, |a, b| {
-                                w.collision.shot_trace(a, b).fraction >= 1.0
-                            })
-                        })
-                    },
-                    reach,
-                )
+                })
             })
-        };
+        });
         Some(crate::bots::BotView {
             origin: sim.ps.origin.into(),
             eye_height: sim.ps.view_height(),
@@ -693,8 +687,9 @@ impl Server {
                 .is_some_and(|d| d.cook_off_hold),
             grenade_ready: sim.ps.grenade_time_left_ms > 0 && sim.ps.weapon_delay_ms <= 1,
             frag_put_back: true,
-            frag_near: frag_near(crate::bots::FLEE_REACH),
-            frag_wait: frag_near(crate::bots::FLEE_WAIT),
+            frag_near: crate::bots::frag_near(sim.ps.origin, &frags, crate::bots::FLEE_REACH),
+            frag_wait: crate::bots::frag_near(sim.ps.origin, &frags, crate::bots::FLEE_WAIT),
+            frags,
             wrecks: if sim.seat.is_none() {
                 self.game.module.bot_parked.wrecks()
             } else {

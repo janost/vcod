@@ -81,15 +81,15 @@ use objective::{
 };
 #[cfg(any(test, feature = "testing"))]
 pub use sd_probe::{RetakeProbe, SdProbe};
-pub use sight::HEAR_SPRINT;
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
     Eyes, HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit,
     foe, frag_near, friend_in_line, friend_in_splash, gunfire, heard_step, held_sidestep, hurt_of,
-    loudest, notices_frag, objective_sound, read_ring, same_team, sight_enemy, step,
+    live_frags, loudest, notices_frag, objective_sound, read_ring, same_team, sight_enemy, step,
     tracked_and_fov, wreck_near,
 };
+pub use sight::{HEAR_SPRINT, LiveFrag};
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
 pub use state::BotState;
@@ -291,7 +291,7 @@ pub enum Respawn {
 /// hands back the next [`BotView::waypoint`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Goal {
-    /// Nowhere: dead, spectating or mid-throw.
+    /// Nowhere: dead, spectating or mid-throw with no live frag near.
     Hold,
     /// Anywhere far: the server picks a spot and keeps it until reached.
     Roam,
@@ -301,6 +301,24 @@ pub enum Goal {
     /// Anywhere far from a threat: the server picks a spot away from it and
     /// keeps it until reached or the threat moves.
     Away([f32; 3]),
+    /// Out of a live frag's reach ([`Goal::cleared`]) by the shortest way
+    /// there is, past the frag from a dead end (`NavGraph::way_out`).
+    Clear([f32; 3]),
+}
+
+impl Goal {
+    /// Whether a bot at `at` no longer runs from a frag at `frag`
+    /// ([`BotView::frag_near`]).
+    pub(crate) fn cleared(frag: glam::Vec3, at: glam::Vec3) -> bool {
+        let off = at - frag;
+        off.truncate().length() >= FLEE_REACH || off.z.abs() >= FLEE_HEIGHT
+    }
+
+    /// Whether a frag at `frag` whose blast reaches `blast` spares a body at
+    /// `at`, a step to spare.
+    pub(crate) fn spared(frag: glam::Vec3, blast: f32, at: glam::Vec3) -> bool {
+        at.distance(frag) > blast + 24.0
+    }
 }
 
 /// `bot_match`'s `STILL_BY`: each think records [`Bot::why`] and
@@ -785,7 +803,8 @@ pub struct Bot {
     /// A `kill` for the driver to send as a client command, and why.
     kill: Option<Respawn>,
     /// Where this life's last frag was thrown at and the thinks left
-    /// before it has surely gone off ([`Bot::own_frag_view`]).
+    /// before it has surely gone off ([`Bot::mark_own_frag`]); the bot
+    /// killed meanwhile respawns after it.
     own_frag: Option<([f32; 3], u32)>,
     /// A yell for the driver to send as a quick message (`yell`), and
     /// whether the body played last think and a round restart came since
@@ -1271,21 +1290,26 @@ impl Bot {
     }
 
     fn goal_any(&self, view: &BotView) -> Goal {
-        if view.dead || !view.playing || !matches!(self.stage, Stage::Wander) {
+        if view.dead || !view.playing {
             return Goal::Hold;
+        }
+        // A throw under way holds, but for a live frag near.
+        if !matches!(self.stage, Stage::Wander) {
+            return view.frag_near.map_or(Goal::Hold, Goal::Clear);
         }
         // A plant or defuse aborts on release, so it outranks a fight.
         if self.objective_busy(view) {
             return Goal::Hold;
+        }
+        // Before any other way to go: [`Bot::flee`] keeps to this one's.
+        if let Some(f) = view.frag_near {
+            return Goal::Clear(f);
         }
         if let Some(p) = view.give_way {
             return Goal::To(p);
         }
         if let Some(p) = self.forced {
             return Goal::To(p);
-        }
-        if let Some(f) = view.frag_near {
-            return Goal::Away(f);
         }
         if let Some(c) = Self::blast_near(view).or_else(|| wreck_near(&view.wrecks, view.origin)) {
             return Goal::Away(c);
@@ -1529,39 +1553,32 @@ impl Bot {
         self.cover.end_life();
     }
 
+    /// Marks this life's frag in the air ([`Self::own_frag`]) in `view` as a
+    /// live one at its target, the nearest where the view holds none. The
+    /// driver does it as it builds the view, so the way the server plans and
+    /// the think run from the same frags. Why: `docs/dev/traps.md`, Bots.
+    pub(crate) fn mark_own_frag(&self, view: &mut BotView) {
+        let Some((at, _)) = (self.own_frag).filter(|f| f.1 > 0 && view.playing && !view.dead)
+        else {
+            return;
+        };
+        let mark = [LiveFrag {
+            at: at.into(),
+            blast: grenade::MOST_BLAST,
+            known: true,
+        }];
+        let near = |reach| frag_near(view.origin.into(), &mark, reach);
+        view.frag_near = view.frag_near.or_else(|| near(FLEE_REACH));
+        view.frag_wait = view.frag_wait.or_else(|| near(FLEE_WAIT));
+        view.frags.extend(mark);
+    }
+
     /// The tick's usercmd. The driver stamps `server_time` and pushes the
     /// cmd into the client's queue.
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
-        match self.own_frag_view(view) {
-            Some(v) => self.think_view(&v),
-            None => self.think_view(view),
-        }
-    }
-
-    /// `view` with this life's frag in the air ([`Self::own_frag`]) as a
-    /// known frag at its target, when the view holds none nearer; `None`
-    /// when it changes nothing. Why: `docs/dev/traps.md`, Bots.
-    fn own_frag_view(&mut self, view: &BotView) -> Option<BotView> {
-        let (at, left) = self.own_frag?;
-        if left == 0 || view.dead || !view.playing {
-            self.own_frag = None;
-            return None;
-        }
-        self.own_frag = Some((at, left - 1));
-        let near = |reach| frag_near(view.origin.into(), [(at.into(), true)], |_| true, reach);
-        let near_at = view.frag_near.or_else(|| near(FLEE_REACH));
-        let wait_at = view.frag_wait.or_else(|| near(FLEE_WAIT));
-        if (near_at, wait_at) == (view.frag_near, view.frag_wait) {
-            return None;
-        }
-        Some(BotView {
-            frag_near: near_at,
-            frag_wait: wait_at,
-            ..view.clone()
-        })
-    }
-
-    fn think_view(&mut self, view: &BotView) -> UserCmd {
+        self.own_frag = (self.own_frag)
+            .filter(|&(_, left)| left > 0 && (view.playing || view.dead))
+            .map(|(at, left)| (at, left - 1));
         self.clock = self.clock.wrapping_add(1);
         // Read before any tracking moves the bot's state: the driver's
         // watch-wall probe read this state just ahead of the think.
@@ -1948,8 +1965,22 @@ impl Bot {
         if view.dead {
             if self.respawn_ticks == 0 {
                 self.deaths = self.deaths.wrapping_add(1);
+                // Killed with a live frag up, it drops it: CoD2's and CoD4's
+                // any, UO's once the sight button has started the fuse.
+                let live = match self.stage {
+                    Stage::Cook { left, spoon } => left <= spoon || !view.frag_put_back,
+                    Stage::ToGrenade => !view.frag_put_back,
+                    _ => false,
+                };
+                if live {
+                    self.own_frag = Some((view.origin, grenade::OWN_FRAG_TICKS));
+                }
             }
-            self.respawn_ticks += 1;
+            // Not while its own frag is live: the spawn the script picks may
+            // lie beside it (traps.md, Bots).
+            if self.own_frag.is_none() || self.respawn_ticks < RESPAWN_DELAY - 1 {
+                self.respawn_ticks += 1;
+            }
             // Whatever the death interrupted, the new life starts clean: no
             // throw resumes on respawn.
             self.stage = Stage::Wander;
@@ -2060,7 +2091,7 @@ impl Bot {
             }
         };
         let yaw = (staged.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
-        self.flee(view, &mut staged, yaw);
+        self.flee(view, &mut staged, yaw, None);
         self.take_view();
         staged
     }
@@ -2971,6 +3002,7 @@ mod tests {
                 eye: [-100.0, 0.0, 160.0],
             }),
             shell_on: true,
+            loaded: true,
             traverse,
             capturing: false,
             short: false,
@@ -3119,6 +3151,7 @@ mod tests {
             level_ms: 0,
             sight: None,
             shell_on: true,
+            loaded: true,
             traverse: true,
             capturing: false,
             short: false,
@@ -4004,7 +4037,8 @@ mod tests {
         v.armor.as_mut().unwrap().shell_on = true;
         let cmd = bot.think(&v);
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
-        assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
+        // The shell starts the ten seconds again.
+        assert_eq!(bot.think(&v).forward, 0, "drives on past its shot");
     }
 
     /// An enemy on foot in the driver's sight whom a shell fired now would
@@ -4036,7 +4070,158 @@ mod tests {
         v.seat.as_mut().unwrap().shell_on = true;
         let cmd = bot.think(&v);
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the line came and no shell");
-        assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
+        // The shell starts the ten seconds again.
+        assert_eq!(bot.think(&v).forward, 0, "drives on past its shot");
+    }
+
+    /// The longest a driver holds his tank still with something in his gun's
+    /// range and no shell sent, however his targets come and go.
+    fn longest_silent_hold(mut view: impl FnMut(u32, &mut BotView)) -> u32 {
+        let mut bot = steady();
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        let (mut held, mut longest) = (0, 0);
+        for tick in 0..1000 {
+            v.seat.as_mut().unwrap().level_ms = tick as i32 * 50;
+            view(tick, &mut v);
+            let cmd = bot.think(&v);
+            let sends = cmd.buttons & BUTTON_ATTACK != 0 && v.seat.unwrap().loaded;
+            held = if bot.seated_fight() && !sends {
+                held + 1
+            } else {
+                0
+            };
+            longest = longest.max(held);
+        }
+        longest
+    }
+
+    /// Ten seconds with no shell end a driver's hold for an enemy, whatever
+    /// keeps the shell in the gun. A teammate in the line counted on no
+    /// clock, a line the gun was not laid along or had no shell for began
+    /// the ten seconds again, and so did each change between an enemy and a
+    /// `bas` base.
+    #[test]
+    fn a_tank_holds_ten_seconds_at_most_with_no_shell_sent() {
+        // Dead ahead, where the gun lies.
+        let hull = |line: bool| {
+            let mut a = armored([1500.0, 0.0, 100.0]).armor.unwrap();
+            a.shell_on = line;
+            Some(a)
+        };
+        let mate = longest_silent_hold(|_, v| {
+            v.armor = hull(true);
+            v.armor.as_mut().unwrap().friend_in_line = true;
+        });
+        assert_eq!(mate, vehicle::SHELL_WAIT_TICKS, "a teammate in the line");
+        let off = longest_silent_hold(|_, v| {
+            v.armor = hull(true);
+            v.seat.as_mut().unwrap().gun_yaw = Some(10.0);
+        });
+        assert_eq!(off, vehicle::SHELL_WAIT_TICKS, "a gun that never lies");
+        // The line comes only while the gun reloads.
+        let reloads = longest_silent_hold(|tick, v| {
+            let on = tick % 150 == 149;
+            v.armor = hull(on);
+            v.seat.as_mut().unwrap().loaded = !on;
+        });
+        assert_eq!(reloads, vehicle::SHELL_WAIT_TICKS, "a gun that reloads");
+        // An enemy who comes and goes before a base whose line never comes:
+        // ten seconds in all, then the base's own.
+        let turns = longest_silent_hold(|tick, v| {
+            v.armor = hull(false).filter(|_| tick / 50 % 2 == 0);
+            their_base(v).shot = Some([2000.0, 0.0, 40.0]);
+        });
+        assert!(turns <= 2 * vehicle::SHELL_WAIT_TICKS, "{turns} ticks");
+    }
+
+    /// The time a driver's gun has lain on a `bas` base with no line is not
+    /// taken from an enemy tank that comes into the open: he turns the gun to
+    /// it, 60 degrees at 1.5 a tick, and fires. On the enemy's own clock he
+    /// got out of the tank in front of it.
+    #[test]
+    fn time_on_a_base_is_not_taken_from_an_enemy() {
+        const HULL: [f32; 3] = [1000.0, 1905.0, 100.0];
+        let mut bot = steady();
+        bot.skill.turn_deg = 90.0;
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        their_base(&mut v).shot = Some([2000.0, 0.0, 40.0]);
+        let bearing = vehicle::angles_from([-100.0, 0.0, 160.0], HULL)[1];
+        assert!((bearing - 60.0).abs() < 0.1, "{bearing}");
+        for tick in 0..240 {
+            let seat = v.seat.as_mut().unwrap();
+            seat.level_ms = tick * 50;
+            if tick >= 190 {
+                let gun = (1.5 * (tick - 190) as f32).min(bearing);
+                seat.gun_yaw = Some(gun);
+                v.armor = armored(HULL).armor;
+                v.armor.as_mut().unwrap().shell_on = bearing - gun < 1.0;
+            }
+            let buttons = bot.think(&v).buttons;
+            assert_eq!(buttons & BUTTON_USE, 0, "got out at tick {tick}");
+            if buttons & BUTTON_ATTACK != 0 {
+                return;
+            }
+        }
+        panic!("no shell at the enemy");
+    }
+
+    /// A driver whose ten seconds are over holds again for a line that comes
+    /// once he has moved, his gun not laid along it yet; where he stood he
+    /// drives on.
+    #[test]
+    fn a_tank_that_drove_on_holds_again_for_a_line_from_a_new_spot() {
+        let mut bot = steady();
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        v.uo = None;
+        v.armor = armored([1500.0, 0.0, 100.0]).armor;
+        v.seat.as_mut().unwrap().gun_yaw = Some(10.0);
+        let mut line = |v: &mut BotView, x: f32, on: bool| {
+            v.seat.as_mut().unwrap().origin[0] = x;
+            v.armor.as_mut().unwrap().shell_on = on;
+            bot.think(v).forward
+        };
+        for tick in 0..vehicle::SHELL_WAIT_TICKS {
+            assert_eq!(line(&mut v, 0.0, true), 0, "tick {tick}");
+        }
+        assert_eq!(line(&mut v, 0.0, true), 127, "where he stood");
+        assert_eq!(line(&mut v, 60.0, false), 127, "no line");
+        assert_eq!(line(&mut v, 60.0, true), 0, "a line from a new spot");
+    }
+
+    /// A driver with a `bas` base in shot turns to it once an enemy has had
+    /// his ten seconds, with ten of its own for its line to come. He got out
+    /// of the tank beside it: with a base in shot he has nowhere to drive.
+    #[test]
+    fn a_tank_driver_takes_a_base_after_ten_silent_seconds_at_an_enemy() {
+        const HULL: [f32; 3] = [1500.0, 300.0, 100.0];
+        const BASE: [f32; 3] = [2000.0, 0.0, 40.0];
+        let mut bot = steady();
+        bot.skill.turn_deg = 90.0;
+        let mut v = shelling(true);
+        v.view = [0.0; 3];
+        v.armor = armored(HULL).armor;
+        v.armor.as_mut().unwrap().shell_on = false;
+        their_base(&mut v).shot = Some(BASE);
+        let onto = |v: &BotView, at| cmd_angles(v, vehicle::angles_from([-100.0, 0.0, 160.0], at));
+        for tick in 0..2 * vehicle::SHELL_WAIT_TICKS {
+            v.seat.as_mut().unwrap().level_ms = tick as i32 * 50;
+            let cmd = bot.think(&v);
+            let at = if tick < vehicle::SHELL_WAIT_TICKS {
+                HULL
+            } else {
+                BASE
+            };
+            assert_eq!(cmd.angles, onto(&v, at), "tick {tick}");
+            assert_eq!(cmd.buttons, 0, "got out or fired at tick {tick}");
+        }
+        // The line comes at the last moment. The shell starts the clocks
+        // again, and the gun goes back to the enemy.
+        their_base(&mut v).laid = true;
+        assert_ne!(bot.think(&v).buttons & BUTTON_ATTACK, 0, "no shell");
+        assert_eq!(bot.think(&v).angles, onto(&v, HULL));
     }
 
     /// An escort's view behind a leader at the origin: its point `behind`.

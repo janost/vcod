@@ -131,6 +131,9 @@ pub struct BotView {
     /// The same within [`FLEE_WAIT`] across: a point goal nearer it than
     /// the bot waits for it to go off.
     pub frag_wait: Option<[f32; 3]>,
+    /// Every live frag the bot knows of or notices, wherever it is: a run
+    /// from the nearest goes by none of the others.
+    pub frags: Vec<LiveFrag>,
     /// The burning UO hulls still to go off a second time, for a bot on
     /// foot: inside one's [`WRECK_REACH`] it walks the graph out, fight or
     /// no fight, and a point goal inside one waits.
@@ -954,6 +957,9 @@ pub struct BotBody {
     /// The enemy on foot it last held a seat gun's trigger on
     /// (`Bot::gun_foe`).
     pub gun_foe: Option<usize>,
+    /// In a seat with something in its gun's range: a tank's driver holds
+    /// still for the shot (`Bot::seated_fight`).
+    pub gun_hold: bool,
     /// The client slot the bot tracks ([`Bot::target_slot`]), and whether
     /// its last cmd held the trigger.
     pub target: Option<usize>,
