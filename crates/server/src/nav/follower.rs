@@ -102,6 +102,10 @@ const DROP_PASS: f32 = 8.0;
 /// is taken first.
 pub(super) const RISK_COST: f32 = 4000.0;
 
+/// What a drop that kills the bot at its health adds: any way round is taken
+/// first, down risky drops too.
+pub(super) const DEATH_COST: f32 = 10.0 * RISK_COST;
+
 /// What a teammate's path costs another plan over its length, on top of
 /// the length: a way round up to this much longer is taken instead.
 pub const CROWD_COST: f32 = 1.0;

@@ -58,7 +58,7 @@ pub struct Search {
     pub(super) shun: Arc<[u32]>,
     pub(super) jump_cost: f32,
     /// The lowest fall that kills the bot now ([`fall_that_kills`]): a drop
-    /// as deep is as good as risky.
+    /// as deep costs [`DEATH_COST`].
     pub(super) fall_kills: f32,
     /// Risky drops stay in with edges avoided: the last plan, round the
     /// dead edges only ([`Search::risking`]).
@@ -209,7 +209,8 @@ impl Search {
                 {
                     continue;
                 }
-                let risk = if risky || g.fall(node, next) >= self.fall_kills {
+                let kills = g.fall(node, next) >= self.fall_kills;
+                let risk = if risky || kills {
                     // Round a stuck edge, never down a risky drop: with the
                     // ladder off mp_ship's crow's nest avoided after a
                     // meeting at its head, plans took the drop down its
@@ -222,7 +223,7 @@ impl Search {
                     if !self.risks && (!self.avoid.is_empty() || !self.shun.is_empty()) {
                         continue;
                     }
-                    RISK_COST
+                    if kills { DEATH_COST } else { RISK_COST }
                 } else {
                     0.0
                 };
@@ -381,9 +382,9 @@ mod tests {
         }
     }
 
-    /// A drop as deep as the fall that kills the bot at its health is a risky
-    /// one: a way round is taken first, and it is taken only where there is
-    /// none. A back down a ladder as deep is no fall.
+    /// A drop as deep as the fall that kills the bot at its health is taken
+    /// only where there is no way round, one down a risky drop included. A
+    /// back down a ladder as deep is no fall.
     #[test]
     fn a_hurt_bot_plans_round_a_drop_that_kills_it() {
         // 0 drops 300 to 1, or walks there by 2, 1000 longer.
@@ -405,6 +406,11 @@ mod tests {
         assert!(!drops(round(), 290.0), "hurt");
         assert!(drops(vec![vec![1], vec![], vec![]], 290.0), "no way round");
         assert!(drops(vec![vec![1, 2], vec![0], vec![1]], 290.0), "a ladder");
+        // A miss may kill, the drop does.
+        let mut g = NavGraph::from_parts(nodes.clone(), round());
+        g.set_risky(0, 2);
+        let mut s = Search::new(&g, 0, 1, Vec::new()).falls_killing(290.0);
+        assert!(matches!(s.run(&g, &mut 10), Plan::Found(p) if p == [0, 2, 1]));
     }
 
     /// A jump down comes to rest on its foot first: a plan walks round by up

@@ -44,8 +44,8 @@ pub use follower::FollowerState;
 pub(crate) use follower::PLAN_SLICE;
 pub(crate) use follower::seg_dist_flat;
 use follower::{
-    CLEAR_STEPS, CLEAR_STEPS_FAR, JUMP_PASS, OFF_PATH_STEPS, PULL_PROBE, REACH, RETARGET,
-    RISK_ASIDE, RISK_COST, ROAM_MIN, WALKABLE_TRIES, deadly_fall,
+    CLEAR_STEPS, CLEAR_STEPS_FAR, DEATH_COST, JUMP_PASS, OFF_PATH_STEPS, PULL_PROBE, REACH,
+    RETARGET, RISK_ASIDE, RISK_COST, ROAM_MIN, WALKABLE_TRIES, deadly_fall,
 };
 pub use follower::{
     CROWD_COST, DANGER_COST, FLANK_COST, Follower, Footing, LEAP_FOOT, fall_that_kills,

@@ -557,9 +557,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`BotView::down_on`). Keyed only where that walk comes down on the floor
   first: a drop deeper than 250 holds for a run that lands halfway (mp_ship's
   352 to 56 over the crates), and keyed straight down it hurt the bot.
-- A plan counts a drop that kills the bot at its health as risky
-  (`Search::falls_killing`), and one passed on the way no longer holds once
-  it is hurt so far. A back down a ladder is no fall (`NavGraph::fall`).
+- A drop that kills the bot at its health costs a plan ten times a risky one
+  (`Search::falls_killing`, `DEATH_COST`), and one on the way no longer holds
+  once it is hurt so far. At the risky price bots at 4 and 6 health took the
+  319 off mp_ship's stern platform (4992, 513, 375): the way round has one
+  risky edge and is 220 longer. A back down a ladder is no fall
+  (`NavGraph::fall`).
+- A goal that moves in the air off a back down waits for the ladder or the
+  landing. A body backed off a ladder's head meets the rungs four ticks
+  later, and a plan made in between starts at the top: the keys turned round
+  and the bot fell past the rungs.
 - A health item only a risky edge leads to is not picked
   (`NavGraph::reaches_safely`), as a roam ends at no such node.
 - A walk beside a fall that hurts that falls from 12 units off its line is
