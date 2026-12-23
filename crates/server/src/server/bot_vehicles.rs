@@ -672,11 +672,13 @@ fn seat_view(
     let info = host.vehicles.info_of(v);
     let tank = info.kind == KIND_TANK;
     let yaw = v.pose.angles[1];
-    // The turret's yaw off the hull, and the gunner's off the turret
-    // (coduo-vehicles.md 2).
+    // The turret's yaw is off the hull and the gunner's off the turret, both
+    // in the hull's own frame (coduo-vehicles.md 2): on a slope their sum
+    // with the hull's yaw is not where the gun points.
+    let [pitch, turret, gunner_pitch] = v.phys.angles2;
     let gun_yaw = match seat {
-        1 if tank => Some(yaw + v.wire.angles2[1]),
-        2 if info.has_gunner => Some(yaw + v.wire.angles2[1] + v.wire.origin2[1]),
+        1 if tank => Some(v.phys.world_yaw(pitch, turret)),
+        2 if info.has_gunner => Some(v.phys.world_yaw(gunner_pitch, turret + v.phys.gunner_yaw)),
         _ => None,
     };
     // The seat's gun's round: a tank's shell flies, the MGs' are bullets.
@@ -2706,6 +2708,76 @@ mod tests {
         // A new graph runs a pass again.
         fits.warm_off_tick(&g, &world, keys.clone(), 2);
         assert!(fits.worker.is_some());
+    }
+
+    /// A seat's gun is read along the world yaw it points at, however its
+    /// hull is tilted. The turret's yaw is kept in the hull's own frame, and
+    /// added to the hull's it read up to 5 degrees off on a slope: a tank's
+    /// driver kept his trigger off an enemy his shell would have hit.
+    #[test]
+    fn a_seats_gun_reads_true_on_a_slope() {
+        use crate::game::vehicle::{Vehicle, info, physics};
+        let span = info::Spans {
+            horiz_left: 180.0,
+            horiz_right: 180.0,
+            vert_up: 45.0,
+            vert_down: 45.0,
+            rot_rate: 360.0,
+        };
+        let tank = info::VehicleInfo {
+            kind: info::KIND_TANK,
+            has_gunner: true,
+            turret: span,
+            gunner: span,
+            ..Default::default()
+        };
+        let model = physics::VehicleModel {
+            has_barrel: true,
+            has_secondary_gun: true,
+            ..Default::default()
+        };
+        let id = vcod_gsc::EntId(100, 0);
+        let mut host = crate::game::host::GameHost::new(
+            &crate::game::profile::COD1_UO,
+            vec![String::new(); 2048],
+        );
+        host.vehicles
+            .infos
+            .list
+            .push(std::rc::Rc::new(tank.clone()));
+        host.vehicles.slots[0] = Some(id);
+        for (pitch, roll) in [(0.0, 0.0), (-13.0, -14.5), (19.0, 8.0), (-7.0, 22.0)] {
+            for heading in [0.0, 100.0, -140.0] {
+                for off in [0.0f32, 45.0, 90.0, 180.0, -60.0] {
+                    let view = [8.0, heading + off, 0.0];
+                    let hull = Vec3::new(pitch, heading, roll);
+                    let mut v = Vehicle::for_test(0);
+                    v.phys = physics::Physics::spawn(Vec3::ZERO, hull, model);
+                    let drive = physics::DriveInput {
+                        view,
+                        ..Default::default()
+                    };
+                    let input = physics::StepInput {
+                        driver: Some(drive),
+                        gunner_view: Some(view),
+                        ..Default::default()
+                    };
+                    for _ in 0..40 {
+                        let mut out = physics::StepOutput::default();
+                        v.phys.finish(&tank, &input, &mut out);
+                    }
+                    v.pose.angles = hull.into();
+                    (v.seats[1], v.seats[2]) = (Some(3), Some(4));
+                    host.vehicles.live.insert(id, v);
+                    for slot in [3, 4] {
+                        let gun = seat_view(&host, slot, &[]).unwrap().gun_yaw.unwrap();
+                        let d = (gun - view[1] + 540.0).rem_euclid(360.0) - 180.0;
+                        let at = format!("slot {slot}, hull {hull}, {off} off it");
+                        assert!(d.abs() < 0.1, "{d:.1} degrees off: {at}");
+                    }
+                }
+            }
+        }
     }
 
     fn pose(x: f32, y: f32, yaw: f32) -> crate::game::vehicle::Pose {

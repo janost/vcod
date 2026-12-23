@@ -362,6 +362,39 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`Bot::remember`), not held as a goal: the hull's reach turns a point
   goal inside it into a hold, and a remembered first blast held a bot
   still for its 9 s of memory.
+- A heard spot holds against another fight's noise until for 2 s its own was
+  never the noise the bot was given (`sight::loudest`, one a tick), unless
+  the other is well nearer or lies on the side a hit just came from
+  (`Bot::retunes`): each goal moved past `RETARGET` plans the way again.
+  Without the hit, a bot shot from 650 behind walked on toward a fight 1000
+  ahead; freed by a hit for any noise, it turned back to that fight at each
+  of its shots. With the newest noise taken, two fights that shot in turns
+  turned a bot round at mp_toujane's ledge at (1310, 1830) 40 times in 12 s,
+  turned climbs round on mp_ship's ladders, and swung a UO tank's route
+  every tick or two, its keys flipping against a wall. A 1.1 and UO `tdm`
+  bot's heard goal went back to a spot it had just left about 6 to 10 times
+  a minute, a CoD2 or CoD4 one's 15.
+- The hold on a heard spot needs the walk's look to go to the other fight
+  (`Bot::glance_at`). With the goal and the look both on the held one, 17%
+  more deaths came from behind in 156 `tdm` and `war` matches (1,301 to
+  1,525, p 0.009), most of them within 400 of the spot, where the bot stands
+  between the two. There the look goes to whichever shot last, at once; a
+  timed glance there got it shot from the fight ahead instead. Letting go of
+  the spot there brought all the turns back.
+- A walker's looks rank in this order: an enemy in sight, which also ends a
+  glance at a noise; the look toward a hit, 1.5 s; the view a run from a
+  frag holds; a pre-aim near a site while the held spot's look runs; the
+  glance (`Bot::glance_at`); the look at the remembered or held spot; a
+  heard step; an escort's watch; any other pre-aim; the side watch; a
+  careful walk in; the contact look. A glance that outlived an enemy turned
+  the view from where he was lost to the old noise. The glance and the spot's
+  look are not under `turn_free`: that gate also drops sprint legs, a fifth
+  of CoD4's glances. The glance stays off jumps and runs off an edge by its
+  own test.
+- A heard spot within 400 of the bot does not move with its fight's shots,
+  and one the body gets nowhere toward ends (`Bot::track_headway`): moved,
+  two men 361 apart sent a bot to and fro over that ledge for 7 s; held, a
+  bot pressed a step on mp_ship at (5201, 4, 414) for 17 s.
 - A point goal that moves on parks the plan and plans again
   (`RETARGET`). The new plan keeps the progress of the edge the old one
   was under way on; reset on every replan, a chase never gave up an edge
@@ -1758,10 +1791,6 @@ otherwise.
   `HullSize::long`): one with the hard fit only ended routes in pockets
   and by the map's edge, where the next roam turned the hull round
   against the walls.
-- A driver's heard spot holds against a farther fight's noise, as on the
-  rungs (`Bot::retunes`): a goal moved past `RETARGET` plans the route
-  again, and two fights shooting in turns swung a tank's route between
-  them every tick or two, its keys flipping against a wall.
 - A vehicle driver hunts a lost enemy's spot itself, never the vantage
   over it (`Bot::hunts_vantage`): the vantage is a walker's node 160 to
   480 across from the spot, and an enemy coming in and out of sight
@@ -1853,6 +1882,12 @@ otherwise.
   of the splash. The distance alone is no test either: a shell into the
   low wall he looks over bursts within the splash and takes nothing off
   him, so the burst needs a line to him (`combat::can_damage`).
+- A turret's yaw (`angles2[1]`) and its gunner's (`origin2[1]`) are kept in
+  the hull's own frame (coduo-vehicles.md 2). Added to the hull's yaw they
+  give the gun's world yaw on level ground only: on a hull tilted 20 degrees
+  the sum is 4 to 5 degrees off, past what a bot fires at (`LAID_DEG`), and
+  a driver sat silent with his shell's line on an enemy tank. Turn the gun
+  out of the hull's frame (`Physics::world_yaw`).
 - A tank's driver holds for a shot at enemies on one clock
   (`Rider::silent`), however many the gun goes after in it, and only a shell
   that leaves starts it again. A clock a target began again with each change
