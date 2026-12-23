@@ -85,13 +85,7 @@ fn cod1_family(fs: &vcod_common::pk3::Pk3Fs, family: &str, map: &str, rules: Mov
     if family == "uo" {
         world.collision.unlink_script_brushes(&bsp.entities, "tdm");
     }
-    let g = NavGraph::build(
-        &world.collision,
-        &world.spawn_points,
-        &world.nav_cover,
-        &world.hazards,
-        rules,
-    );
+    let g = NavGraph::build(&world, rules);
     time(family, map, &world.collision, &g.nodes);
 }
 

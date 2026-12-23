@@ -116,39 +116,35 @@ const CARDINALS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
 const DIAGONALS: [(i32, i32); 4] = [(1, 1), (-1, 1), (-1, -1), (1, -1)];
 
 impl NavGraph {
+    /// The graph of a CoD1 `world`: [`Self::build_opts`] over what its map
+    /// hands the build, under `rules`.
+    pub fn build(world: &crate::world::World, rules: MoveRules) -> NavGraph {
+        Self::build_opts(
+            &world.collision,
+            &world.spawn_points,
+            &world.nav_cover,
+            &world.nav_goals,
+            &world.hazards,
+            rules,
+            None,
+            None,
+            true,
+        )
+    }
+
     /// Floods the grid from `seeds` (feet origins, typically every spawn
     /// point of the map) and keeps an edge only where a standing run, one
     /// usercmd per 50 ms through the shared cmd step under `rules`,
     /// arrives. No node stands where a body would touch one of `hazards`.
     /// The flood also reaches [`MARGIN`] past each of `cover`
-    /// ([`crate::world::World::nav_cover`]), which leaves the pitch alone.
-    pub fn build(
-        world: &CollisionWorld,
-        seeds: &[[f32; 3]],
-        cover: &[[f32; 3]],
-        hazards: &[BrushHull],
-        rules: MoveRules,
-    ) -> NavGraph {
-        Self::build_with(world, seeds, cover, hazards, rules, None, None)
-    }
-
-    /// [`Self::build`], with the mantle edges `mantle` finds
-    /// ([`Self::link_mantles`]) and the floors past them flooded too, the
-    /// bodies moving by `step` when one is given ([`with_step`]).
-    pub fn build_with(
-        world: &CollisionWorld,
-        seeds: &[[f32; 3]],
-        cover: &[[f32; 3]],
-        hazards: &[BrushHull],
-        rules: MoveRules,
-        mantle: Option<&MantleProbe>,
-        step: Option<Arc<dyn WalkStep>>,
-    ) -> NavGraph {
-        Self::build_opts(world, seeds, cover, &[], hazards, rules, mantle, step, true)
-    }
-
-    /// [`Self::build_with`] for bots that read a leap's lip (`lip`) or
-    /// not. A bot whose route never reads the lip
+    /// ([`crate::world::World::nav_cover`]), which leaves the pitch alone,
+    /// and into each of `goals` ([`Self::flood_goals`]). With `mantle`, the
+    /// mantle edges it finds ([`Self::link_mantles`]) and the floors past
+    /// them are in too, the bodies moving by `step` when one is given
+    /// ([`with_step`]).
+    ///
+    /// `lip`: whether the bots read a leap's lip. A bot whose route never
+    /// reads it
     /// (`BotWorld::PMOVE_PROBES` off, CoD2's and CoD4's) never jumps on a
     /// leap edge and runs off its foot: off mp_killhouse's crate tops at z
     /// 60 it fell to the floor at 28 again and again, and paced mp_decoy's pit under its leaps out.
@@ -260,7 +256,7 @@ impl NavGraph {
         }
         let goal_nodes = reached as u32..g.nodes.len() as u32;
         g.link_back(world);
-        let back = g.link_leaps(world);
+        let back = g.link_leaps(world, goal_nodes.clone());
         if lip {
             g.drop_capped_jumps(world);
         } else {
@@ -274,7 +270,8 @@ impl NavGraph {
             g.drop_out_of_reach();
         }
         g.link_pockets(world, hazards, &inside, &back);
-        g.walk_into(world, goal_nodes);
+        let shut = g.shut_goals(goals);
+        g.walk_into(world, goal_nodes.chain(shut));
         g.mark_perches(world);
         g.mark_risky(world);
         g.index_components();
@@ -635,11 +632,40 @@ impl NavGraph {
         self.flood(world, hazards, inside, fresh);
     }
 
+    /// The nodes the largest component does not reach that lead to a node in
+    /// one of `goals`: a room with an objective in it whose way out alone
+    /// [`Self::link_pockets`] found. UO mp_arnhem's `hq` radio at (-1939,
+    /// 251, 212) stands over a stair that opens between two lattice lines,
+    /// and the bots after it stood under its floor.
+    fn shut_goals(&mut self, goals: &[([f32; 3], [f32; 3])]) -> Vec<u32> {
+        if goals.is_empty() {
+            return Vec::new();
+        }
+        self.index_components();
+        let Some(&main) = (self.members.iter())
+            .max_by_key(|m| m.len())
+            .and_then(|m| m.first())
+        else {
+            return Vec::new();
+        };
+        let shut = |&n: &u32| !self.reaches(main, n);
+        let all = 0..self.nodes.len() as u32;
+        let held: Vec<u32> = (all.clone().filter(shut))
+            .filter(|&n| {
+                let p = self.nodes[n as usize];
+                goals.iter().any(|&(lo, hi)| in_zone(p, lo, hi))
+            })
+            .collect();
+        all.filter(shut)
+            .filter(|&n| held.iter().any(|&h| self.reaches(n, h)))
+            .collect()
+    }
+
     /// Walks each one-way edge on one floor out of `nodes` back, node to
     /// node, as [`Self::link_back`] does: [`Self::link_pockets`] links a
     /// pocket's way out only, and a goal's room ([`Self::flood_goals`])
     /// has to be walked into as well.
-    fn walk_into(&mut self, world: &CollisionWorld, nodes: std::ops::Range<u32>) {
+    fn walk_into(&mut self, world: &CollisionWorld, nodes: impl Iterator<Item = u32>) {
         let mut jobs = Vec::new();
         for a in nodes {
             let p = self.nodes[a as usize];
@@ -783,8 +809,15 @@ impl NavGraph {
     /// the leap would be proved from (mp_ship's hold ladder). Each leap's
     /// top is run back at its foot the same way where three edges of the
     /// graph before the leaps don't already join them (traps.md, Bots).
-    /// Returns those leaps back, as `(top, foot)`.
-    pub(super) fn link_leaps(&mut self, world: &CollisionWorld) -> HashSet<(u32, u32)> {
+    /// Returns those leaps back, as `(top, foot)`. Onto one of the nodes
+    /// `goals` ([`Self::flood_goals`]) a level leap is run at too: UO
+    /// mp_berlin's `hq` radio at (-2747, 3485, 1056) stands on a broken
+    /// floor, 36 units of nothing between it and the part a slope leads to.
+    pub(super) fn link_leaps(
+        &mut self,
+        world: &CollisionWorld,
+        goals: std::ops::Range<u32>,
+    ) -> HashSet<(u32, u32)> {
         use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
         let mut heads: HashSet<u32> = HashSet::new();
         for (a, out) in self.edges.iter().enumerate() {
@@ -809,7 +842,7 @@ impl NavGraph {
                     }
                     for &m in self.columns.get(&(cx + dx, cy + dy)).into_iter().flatten() {
                         let rise = self.nodes[m as usize].z - p.z;
-                        if rise > STEPSIZE
+                        if (rise > STEPSIZE || (goals.contains(&m) && rise.abs() <= STEPSIZE))
                             && rise <= JUMP_HEIGHT
                             && !near
                                 .get_or_insert_with(|| self.within(a as u32, 3))
@@ -1489,6 +1522,61 @@ fn on_a_beam(world: &CollisionWorld, q: Vec3) -> bool {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    /// A goal's floor across a gap from one the stairs lead to, both 64
+    /// over the ground: the build floods it from the goal and leaps the gap.
+    /// Without the goal the floor holds no node, and what is asked for on it
+    /// is walked to under it.
+    #[test]
+    fn a_goal_across_a_gap_is_flooded_and_leapt_to() {
+        let stair = |i: i32| {
+            let (x, z) = (-228.0 + 32.0 * i as f32, 16.0 * (i + 1) as f32);
+            (Vec3::new(x, -80.0, 0.0), Vec3::new(x + 32.0, 80.0, z))
+        };
+        let mut boxes: Vec<_> = (0..4).map(stair).collect();
+        boxes.push((Vec3::new(-100.0, -80.0, 0.0), Vec3::new(10.0, 80.0, 64.0)));
+        boxes.push((Vec3::new(50.0, -80.0, 0.0), Vec3::new(200.0, 80.0, 64.0)));
+        let world = vcod_common::collision::test_world(&boxes);
+        let zone = ([80.0, -80.0, 84.0], [180.0, 80.0, 114.0]);
+        let build = |goals: &[_]| {
+            let seeds = [[-300.0, 0.0, 0.125], [0.0, 200.0, 0.125]];
+            NavGraph::build_opts(
+                &world,
+                &seeds,
+                &[],
+                goals,
+                &[],
+                MoveRules::Uo,
+                None,
+                None,
+                true,
+            )
+        };
+        let held = |g: &NavGraph| {
+            let from = g.nearest([-300.0, 0.0, 0.0]).unwrap();
+            (0..g.nodes.len() as u32)
+                .any(|n| in_zone(g.nodes[n as usize], zone.0, zone.1) && g.reaches(from, n))
+        };
+        assert!(!held(&build(&[])));
+        assert!(held(&build(&[zone])));
+    }
+
+    /// UO mp_arnhem's `hq` radio at (-1939, 251, 212) upstairs: the stair
+    /// opens between two lattice lines, so only its way down was walked.
+    #[test]
+    fn arnhems_upstairs_radio_is_walked_to() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let entry = fs.resolve_map("mp_arnhem").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        let g = NavGraph::build(&world, MoveRules::Uo);
+        let street = g.nearest([-2071.0, 48.0, 48.0]).unwrap();
+        let radio = g.nearest([-1939.0, 251.0, 212.0]).unwrap();
+        assert!(g.nodes[radio as usize].z > 200.0);
+        assert!(g.reaches(street, radio));
+    }
 
     /// A floor with a door frame whose jamb stands 4 units into the line
     /// between two nodes: run node to node the body pins on the jamb, run

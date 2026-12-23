@@ -1646,13 +1646,7 @@ pub(super) mod tests {
         let Some(world) = map_world("mp_ship") else {
             return;
         };
-        let g = NavGraph::build(
-            &world.collision,
-            &world.spawn_points,
-            &world.nav_cover,
-            &world.hazards,
-            MoveRules::V1_1,
-        );
+        let g = NavGraph::build(&world, MoveRules::V1_1);
         let near = |n: Option<u32>, at: [f32; 3]| {
             n.is_some_and(|n| g.nodes[n as usize].distance(Vec3::from(at)) < 1.0)
         };

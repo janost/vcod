@@ -261,6 +261,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   let-go keeps the plan round, as the shun's clock running out does: let
   go 190 units down mp_arnhem's rise, a bot turned back up it to the
   stair.
+- The graph has to reach each UO `hq` radio's own floor (`World::nav_goals`).
+  Where the flood leaves none there it starts from the radio, and a level
+  leap onto that floor is tried too (`NavGraph::link_leaps`). Where the
+  spawns do not reach a radio that has nodes, the ways out of its room are
+  walked back (`NavGraph::shut_goals`). Off the graph, the goal maps to the
+  floor under it: mp_berlin's radio at (-2747, 3485, 1056) lies past a
+  36-unit gap, and both sides gathered on the rubble 100 to 170 under it.
+  Four stock radios stay out of reach (`nav_census`'s `SHUT_RADIOS`).
 - A plan starts at the nearest node only where the body's capsule,
   swept from a step over the feet, reaches it (`straight_sweep`), else at
   `walkable_start`'s node. The stuck arm's walked start lasts one plan:
