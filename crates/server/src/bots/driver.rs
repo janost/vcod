@@ -2397,7 +2397,12 @@ fn pass<W: BotWorld>(w: &mut W) {
         }
         let probing = crate::tick_profile::phase("bots/probes");
         let p = crate::tick_profile::phase("probes/pre-think");
+        let way = view.waypoint;
         w.pre_think(slot, &mut view, &teams);
+        // A run from a live frag outranks the walk to a gun.
+        if matches!(goal, Goal::Clear(_)) {
+            view.waypoint = way;
+        }
         drop(p);
         let p = crate::tick_profile::phase("probes/drops and walls");
         if w.driver()

@@ -2490,6 +2490,74 @@ mod tests {
         }
     }
 
+    /// A bot in a corner of mp_toujane with its own frag beside it, 3 s of
+    /// fuse left, is out of the blast when it goes off: run straight from
+    /// the frag it pressed at the wall and stood there, at each of these
+    /// spots in matches. Needs `COD2_DIR`.
+    #[test]
+    fn a_bot_in_a_corner_runs_out_of_its_frags_blast() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = crate::cod2::Cod2Server::new(
+            crate::cod2::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_bots(1, true)[0];
+        sv.bots_mut().unwrap().wait_for_graph();
+        let mut tick = 0;
+        let mut step = |sv: &mut crate::cod2::Cod2Server| {
+            tick += 1;
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+        };
+        for (at, frag) in [
+            ([535.0, 1593.0, 4.2], [516.0, 1578.0, 6.0]),
+            ([1147.0, 1698.0, 32.2], [1172.0, 1636.0, 24.0]),
+            ([3199.0, 1430.0, 73.2], [3080.0, 1433.0, 59.0]),
+            ([2083.0, 752.0, 48.2], [2099.0, 755.0, 49.0]),
+        ] {
+            let (at, frag) = (Vec3::from(at), Vec3::from(frag));
+            // In, and past its first second: a life's start drops its memory.
+            let mut life = 0;
+            while life < 20 {
+                step(&mut sv);
+                life += u32::from(sv.level().unwrap().playing(slot));
+            }
+            let level = sv.level_mut().unwrap();
+            let weapon = (level.combat.weapons.iter())
+                .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
+                .expect("a frag");
+            let p = level.players[slot].as_mut().unwrap();
+            (p.ps.origin, p.ps.velocity) = (at, Vec3::ZERO);
+            (level.fire_grenade(Some(slot), weapon as u8, frag, Vec3::ZERO, 3000)).unwrap();
+            let burst = (0..80).find_map(|_| {
+                step(&mut sv);
+                let m = sv.level().unwrap().combat.missiles.last()?;
+                m.exploded_at.map(|_| m.origin)
+            });
+            let burst = burst.expect("no blast");
+            let stood = sv.level().unwrap().players[slot]
+                .as_ref()
+                .unwrap()
+                .ps
+                .origin;
+            assert!(
+                burst.distance(stood) > 256.0,
+                "from {at} with a frag at {frag}: at {stood}, {:.0} off",
+                burst.distance(stood)
+            );
+        }
+    }
+
     /// The throw a turned-away frag is looked for with carries the pace the
     /// bot moves at: at a spot on mp_toujane where that changes the answer,
     /// [`away_probe`] gives the moving one. Needs `COD2_DIR`.

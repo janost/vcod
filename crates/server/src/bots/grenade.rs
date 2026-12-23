@@ -1403,10 +1403,12 @@ mod tests {
         v.origin = [460.0 - FLEE_WAIT + 20.0, 0.0, 64.0];
         let w = bot.own_frag_view(&v).expect("the frag ahead");
         assert_eq!((w.frag_near, w.frag_wait), (None, Some(at)));
-        assert_eq!(bot.goal(&w), Goal::Hold);
-        // Inside the reach it runs from it, back along the line.
-        bot.forced = None;
+        assert_eq!(bot.goal(&v), Goal::Hold);
+        // Inside the reach it runs from it, back along the line, and the way
+        // the server plans is out of it, not on to the goal.
         v.origin = [460.0 - FLEE_REACH + 20.0, 0.0, 64.0];
+        assert_eq!(bot.goal(&v), Goal::Clear(at));
+        bot.forced = None;
         let cmd = bot.think(&v);
         assert!(cmd.forward < 0, "runs from it: {}", cmd.forward);
         // Gone off by now: nothing more of it.

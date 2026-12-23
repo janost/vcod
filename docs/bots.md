@@ -276,8 +276,8 @@ Each tick a bot does the first of these that applies:
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
   move keys go whole, a walker looks along its path or 45 off it.
 - It throws frags at an enemy behind cover or one just lost, runs from a
-  live frag near it, and waits out of its reach for one on its way, its own
-  included while it is in the air. With friendly fire on it throws none
+  live frag near it by the shortest way out of its reach, and waits out of
+  its reach for one on its way, its own included while it is in the air. With friendly fire on it throws none
   that would burst by a teammate. On CoD2 and CoD4 it follows the frag's
   bounces to where it goes off and throws none that would go off near
   itself. On CoD2, where a pulled frag cannot be put back, one with no

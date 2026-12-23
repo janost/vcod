@@ -826,6 +826,18 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - A steep lob hangs over `FLEE_HEIGHT` for most of its fuse, so a frag the
   bot threw is out of `BotView::frag_near` while the bot walks to where it
   will land. The brain keeps its own (`Bot::own_frag_view`) for 4 s.
+- A run from a live frag keeps to the graph's way out of its reach
+  (`Goal::Clear`, `NavGraph::way_out`), past the frag from a dead end, and
+  `Bot::flee` keeps the walk's own keys. Run straight away from the frag, a
+  bot in a corner pressed at the wall until it went off: 921 of the 4,279
+  bots another's frag killed in 208 CoD2 matches had stood so for 0.6 s.
+  1,745 of those runs, run again by one bot, killed it 827 times on the old
+  keys and 269 on these. A mantle counts as two seconds on the way out: with
+  none counted it was 373. The server has to plan by the same frag the
+  brain runs from (`Bot::goal` marks the bot's own one too): planned without
+  it, the run kept to the way on to the enemy, under the frag, and own frags
+  killed 43 bots for 6 in 64 `crowd.2` matches. Nor may a rule that stands
+  the body still outrank the run (`Bot::stands`).
 
 ## CoD1 1.1 and 1.5
 

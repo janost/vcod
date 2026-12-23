@@ -291,7 +291,7 @@ pub enum Respawn {
 /// hands back the next [`BotView::waypoint`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Goal {
-    /// Nowhere: dead, spectating or mid-throw.
+    /// Nowhere: dead, spectating or mid-throw with no live frag near.
     Hold,
     /// Anywhere far: the server picks a spot and keeps it until reached.
     Roam,
@@ -301,6 +301,18 @@ pub enum Goal {
     /// Anywhere far from a threat: the server picks a spot away from it and
     /// keeps it until reached or the threat moves.
     Away([f32; 3]),
+    /// Out of a live frag's reach ([`Goal::cleared`]) by the shortest way
+    /// there is, past the frag from a dead end (`NavGraph::way_out`).
+    Clear([f32; 3]),
+}
+
+impl Goal {
+    /// Whether a bot at `at` no longer runs from a frag at `frag`
+    /// ([`BotView::frag_near`]).
+    pub(crate) fn cleared(frag: glam::Vec3, at: glam::Vec3) -> bool {
+        let off = at - frag;
+        off.truncate().length() >= FLEE_REACH || off.z.abs() >= FLEE_HEIGHT
+    }
 }
 
 /// `bot_match`'s `STILL_BY`: each think records [`Bot::why`] and
@@ -1208,6 +1220,10 @@ impl Bot {
     /// [`Bot::think`], which then follows the waypoint the server planned
     /// toward it.
     pub fn goal(&self, view: &BotView) -> Goal {
+        // As the think sees it: planned without the bot's own frag in the
+        // air, the way the run keeps to led on to the enemy, under the frag.
+        let marked = self.own_frag_view(view);
+        let view = marked.as_ref().unwrap_or(view);
         match self.goal_any(view) {
             // A burning hull's second blast went off where the bot's noise
             // walk led: no walk into one.
@@ -1260,21 +1276,26 @@ impl Bot {
     }
 
     fn goal_any(&self, view: &BotView) -> Goal {
-        if view.dead || !view.playing || !matches!(self.stage, Stage::Wander) {
+        if view.dead || !view.playing {
             return Goal::Hold;
+        }
+        // A throw under way holds, but for a live frag near.
+        if !matches!(self.stage, Stage::Wander) {
+            return view.frag_near.map_or(Goal::Hold, Goal::Clear);
         }
         // A plant or defuse aborts on release, so it outranks a fight.
         if self.objective_busy(view) {
             return Goal::Hold;
+        }
+        // Before any other way to go: [`Bot::flee`] keeps to this one's.
+        if let Some(f) = view.frag_near {
+            return Goal::Clear(f);
         }
         if let Some(p) = view.give_way {
             return Goal::To(p);
         }
         if let Some(p) = self.forced {
             return Goal::To(p);
-        }
-        if let Some(f) = view.frag_near {
-            return Goal::Away(f);
         }
         if let Some(c) = Self::blast_near(view).or_else(|| wreck_near(&view.wrecks, view.origin)) {
             return Goal::Away(c);
@@ -1519,22 +1540,18 @@ impl Bot {
     /// The tick's usercmd. The driver stamps `server_time` and pushes the
     /// cmd into the client's queue.
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
-        match self.own_frag_view(view) {
-            Some(v) => self.think_view(&v),
-            None => self.think_view(view),
-        }
+        let marked = self.own_frag_view(view);
+        self.own_frag = (self.own_frag)
+            .filter(|&(_, left)| left > 0 && view.playing && !view.dead)
+            .map(|(at, left)| (at, left - 1));
+        self.think_view(marked.as_ref().unwrap_or(view))
     }
 
     /// `view` with this life's frag in the air ([`Self::own_frag`]) as a
     /// known frag at its target, when the view holds none nearer; `None`
     /// when it changes nothing. Why: `docs/dev/traps.md`, Bots.
-    fn own_frag_view(&mut self, view: &BotView) -> Option<BotView> {
-        let (at, left) = self.own_frag?;
-        if left == 0 || view.dead || !view.playing {
-            self.own_frag = None;
-            return None;
-        }
-        self.own_frag = Some((at, left - 1));
+    fn own_frag_view(&self, view: &BotView) -> Option<BotView> {
+        let (at, _) = (self.own_frag).filter(|f| f.1 > 0 && view.playing && !view.dead)?;
         let near = |reach| frag_near(view.origin.into(), [(at.into(), true)], |_| true, reach);
         let near_at = view.frag_near.or_else(|| near(FLEE_REACH));
         let wait_at = view.frag_wait.or_else(|| near(FLEE_WAIT));
@@ -2046,7 +2063,7 @@ impl Bot {
             }
         };
         let yaw = (staged.angles[1] + view.delta_angles[1]) as f32 / ANGLE2SHORT;
-        self.flee(view, &mut staged, yaw);
+        self.flee(view, &mut staged, yaw, None);
         self.take_view();
         staged
     }

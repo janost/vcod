@@ -37,6 +37,7 @@ impl BotState {
             Some(Goal::To(p)) => ("to", Some(p)),
             Some(Goal::Roam) => ("roam", dest),
             Some(Goal::Away(_)) => ("away", dest),
+            Some(Goal::Clear(_)) => ("clear", dest),
             Some(Goal::Hold) | None => ("hold", dest),
         };
         BotState {

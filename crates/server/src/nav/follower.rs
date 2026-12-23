@@ -797,7 +797,7 @@ impl Follower {
                 return None;
             }
             Goal::Roam => {}
-            Goal::Away(t) => {
+            Goal::Away(t) | Goal::Clear(t) => {
                 let t = Vec3::from(t);
                 if self.threat.is_none_or(|p| p.distance(t) > RETARGET) {
                     self.reset();
@@ -1462,12 +1462,26 @@ impl Follower {
             }?;
             // Kept through resets: a pit's goals come and go, the pit stays.
             self.boxed = boxed;
+            if let crate::bots::Goal::Clear(t) = goal {
+                let shut = |a, b| {
+                    self.avoid.iter().any(|e| (e.0, e.1) == (a, b))
+                        || self.blocks(b)
+                        || self.shun.binary_search(&b).is_ok()
+                };
+                let out = |p| crate::bots::Goal::cleared(t.into(), p);
+                if let Some(path) = g.way_out(start, &out, &shut) {
+                    *budget -= 1;
+                    self.dest = path.last().copied();
+                    return Some(path);
+                }
+            }
             if self.dest.is_none() {
                 self.dest = match goal {
                     crate::bots::Goal::Roam => {
                         g.roam_from(start, here, rand, &std::mem::take(&mut self.pulls))
                     }
                     crate::bots::Goal::Away(t) => g.flee_from(start, here, t.into(), rand),
+                    crate::bots::Goal::Clear(t) => g.flee_from(start, here, t.into(), rand),
                     _ => None,
                 };
             }
