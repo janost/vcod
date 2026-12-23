@@ -839,25 +839,23 @@ impl Bot {
         }
     }
 
-    /// Whether a noise at `at` takes the place of the heard spot `r`. Off
-    /// the rungs and the wheel any does; on them one from the same fight,
-    /// one nearer the bot, or any once `r`'s fight has gone quiet for
-    /// [`QUIET_TICKS`]. Kept to the newest, two fights above and below a
-    /// ladder shooting in turns flipped the goal, and each plan made on the
-    /// rungs turned the climb round; two fights 1400 apart on mp_cassino
-    /// swung a tank driver's route between them every tick or two, and the
-    /// hull, pressed on a wall, flipped between turning and driving.
+    /// Whether a noise at `at` takes the place of the heard spot `r`: one
+    /// from the same fight, one well nearer the bot ([`RETARGET_RATIO`], as
+    /// a new enemy must be), or any once `r`'s fight has gone quiet for
+    /// [`QUIET_TICKS`]. Kept to the newest, two fights shooting in turns
+    /// flipped the goal, each time turning the bot round: at a ledge on
+    /// mp_toujane 40 times in 12 s, a climb on a ladder's rungs, and a tank
+    /// driver's route every tick or two on mp_cassino.
     fn retunes(&self, r: Recall, at: [f32; 3], view: &BotView) -> bool {
-        let wheel = view.seat.is_some_and(|s| s.seat == 1);
-        !(view.on_ladder || wheel)
-            || self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
+        self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
             || dist_sq(at, r.at) < SAME_FIGHT * SAME_FIGHT
-            || dist_sq(view.origin, at) < dist_sq(view.origin, r.at)
+            || dist_sq(view.origin, at)
+                < RETARGET_RATIO * RETARGET_RATIO * dist_sq(view.origin, r.at)
     }
 }
 
-/// Ticks a heard spot holds on the rungs or at the wheel against another
-/// fight's noise after it was last heard (2 s).
+/// Ticks a heard spot holds against another fight's noise after it was last
+/// heard (2 s).
 const QUIET_TICKS: u32 = 40;
 
 /// Noises this near a heard spot are its fight: they move the spot.
@@ -1022,65 +1020,72 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 900.0, 104.0]));
     }
 
-    /// On the rungs, two fights' shots taking
-    /// turns do not flip the heard spot. The kept fight's own shots move
-    /// it, a nearer fight takes it, and the farther one only once the kept
-    /// one is quiet. Off the rungs the newest noise takes it.
+    /// Two fights' shots taking turns do not flip the heard spot, on foot,
+    /// on the rungs or at the wheel: a bot between two on mp_toujane turned
+    /// round at a ledge 40 times in 12 s. The held fight's own shots move
+    /// the spot, one well nearer takes it, and any other only once the held
+    /// one is quiet.
     #[test]
-    fn on_the_rungs_a_heard_fight_holds_against_a_farther_ones_shots() {
-        let mut bot = Bot::new("allies", false, 1);
-        let mut v = view();
-        let (up, down) = ([0.0, 760.0, 392.0], [930.0, 0.0, -24.0]);
-        v.noise = Some(up);
-        bot.think(&v);
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(down), "off the rungs");
-        v.noise = Some(up);
-        bot.think(&v);
-        v.on_ladder = true;
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(up), "the farther fight took it");
-        let moved = [100.0, 760.0, 392.0];
-        v.noise = Some(moved);
-        bot.think(&v);
-        v.noise = None;
-        assert_eq!(bot.goal(&v), Goal::To(moved), "its own fight's shot");
-        for _ in 2..QUIET_TICKS {
-            bot.think(&v);
+    fn a_heard_fight_holds_against_another_ones_shots() {
+        let on_foot = view();
+        let rungs = BotView {
+            on_ladder: true,
+            ..view()
+        };
+        let origin = on_foot.origin;
+        let wheel = BotView {
+            origin,
+            ..driving(Default::default())
+        };
+        let (held, other) = ([0.0, 960.0, 104.0], [0.0, -900.0, 104.0]);
+        for (case, mut v) in [("foot", on_foot), ("rungs", rungs), ("wheel", wheel)] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut hears = |bot: &mut Bot, at: Option<[f32; 3]>| {
+                v.noise = at;
+                bot.think(&v);
+                bot.recall.map(|r| r.at)
+            };
+            for noise in [held, other, held, other] {
+                assert_eq!(hears(&mut bot, Some(noise)), Some(held), "{case}");
+            }
+            let moved = [100.0, 960.0, 104.0];
+            assert_eq!(hears(&mut bot, Some(moved)), Some(moved), "{case}: its own");
+            for _ in 1..QUIET_TICKS {
+                hears(&mut bot, None);
+            }
+            assert_eq!(hears(&mut bot, Some(moved)), Some(moved), "{case}");
+            let near = [0.0, -500.0, 104.0];
+            assert_eq!(hears(&mut bot, Some(near)), Some(near), "{case}: nearer");
+            for _ in 1..QUIET_TICKS {
+                hears(&mut bot, None);
+            }
+            assert_eq!(hears(&mut bot, Some(held)), Some(held), "{case}: quiet");
         }
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(moved), "taken before it went quiet");
-        v.noise = None;
-        bot.think(&v);
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(down), "kept past quiet");
-        let near = [0.0, -500.0, 64.0];
-        v.noise = Some(near);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(near), "a nearer fight");
     }
 
-    /// At a vehicle's wheel, as on the rungs, a farther fight's shots do
-    /// not take the heard spot from a near one's: taking turns, they
-    /// swung a tank's route between the two each tick. A rider's spot
-    /// goes to the newest noise.
+    /// A bot held to a heard fight still turns on an enemy it sees, and
+    /// goes after him, not the noise, once he is lost.
     #[test]
-    fn at_the_wheel_a_heard_fight_holds_against_a_farther_ones_shots() {
-        let (near, far) = ([180.0, 120.0, 97.0], [60.0, 1560.0, 40.0]);
-        let mut v = driving(Default::default());
-        let mut bot = Bot::new("allies", false, 1);
-        for noise in [near, far, near, far] {
-            v.noise = Some(noise);
-            bot.think(&v);
-            assert_eq!(bot.goal(&v), Goal::To(near), "the driver");
-        }
-        v.seat.as_mut().unwrap().seat = 2;
+    fn a_held_heard_spot_gives_way_to_a_seen_enemy() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.wary = false;
+        let mut v = view();
+        let (heard, foe) = ([0.0, 960.0, 104.0], [0.0, -700.0, 64.0]);
+        v.noise = Some(heard);
         bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(far), "a rider");
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: foe,
+            eye: [foe[0], foe[1], 124.0],
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        });
+        assert_eq!(bot.goal(&v), Goal::To(foe));
+        bot.think(&v);
+        v.enemy = None;
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::To(foe));
     }
 
     /// A heard spot whose plan the follower

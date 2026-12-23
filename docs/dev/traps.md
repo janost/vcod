@@ -339,6 +339,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`Bot::remember`), not held as a goal: the hull's reach turns a point
   goal inside it into a hold, and a remembered first blast held a bot
   still for its 9 s of memory.
+- A heard spot holds against another fight's noise until its own has been
+  quiet for 2 s, unless the other is well nearer (`Bot::retunes`): each
+  goal moved past `RETARGET` plans the way again. With the newest noise
+  taken, two fights that shot in turns turned a bot round at mp_toujane's
+  ledge at (1310, 1830) 40 times in 12 s, turned climbs round on
+  mp_ship's ladders, and swung a UO tank's route every tick or two, its
+  keys flipping against a wall. A 1.1 and UO `tdm` bot turned about 6 to
+  10 times in a minute on its way to a noise, a CoD2 or CoD4 one 15.
 - A point goal that moves on parks the plan and plans again
   (`RETARGET`). The new plan keeps the progress of the edge the old one
   was under way on; reset on every replan, a chase never gave up an edge
@@ -1688,10 +1696,6 @@ otherwise.
   `HullSize::long`): one with the hard fit only ended routes in pockets
   and by the map's edge, where the next roam turned the hull round
   against the walls.
-- A driver's heard spot holds against a farther fight's noise, as on the
-  rungs (`Bot::retunes`): a goal moved past `RETARGET` plans the route
-  again, and two fights shooting in turns swung a tank's route between
-  them every tick or two, its keys flipping against a wall.
 - A vehicle driver hunts a lost enemy's spot itself, never the vantage
   over it (`Bot::hunts_vantage`): the vantage is a walker's node 160 to
   480 across from the spot, and an enemy coming in and out of sight
