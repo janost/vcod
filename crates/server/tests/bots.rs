@@ -1755,20 +1755,21 @@ fn a_fighting_uo_bot_yells_a_stock_quick_message() {
 /// mp_rhinevalley's suspended panzerschreck at (1938, -2254, 2054)
 /// (`spawnflags 9`) is tapped from either side of its corridor and from
 /// the stairs below, by a lone `bas` bot holding its rifle and an empty
-/// bazooka, so the pickup has to swap. A run on a5c81855 once logged three
-/// taps there that took nothing. Needs `COD_DIR`
-/// at a UO install.
+/// bazooka, so the pickup has to swap. At the last start a corner stands
+/// between its eye and the launcher: three taps there took nothing, and the
+/// bot went for another one. Needs `COD_DIR` at a UO install.
 #[test]
-#[ignore = "builds mp_rhinevalley's UO graph and runs a bot from three starts, ~41 s; run with --ignored"]
+#[ignore = "builds mp_rhinevalley's UO graph and runs a bot from four starts, ~55 s; run with --ignored"]
 fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
     if vcod_common::testing::uo_fs().is_none() {
         eprintln!("COD_DIR has no uo/: skipping");
         return;
     }
-    for start in [
-        [2002.0, -2254.0, 2017.0],
-        [1874.0, -2254.0, 2001.0],
-        [1700.0, -2254.0, 1940.0],
+    for (start, within) in [
+        ([2002.0, -2254.0, 2017.0], 600),
+        ([1874.0, -2254.0, 2001.0], 600),
+        ([1700.0, -2254.0, 1940.0], 600),
+        ([1903.3, -2280.1, 2008.1], 200),
     ] {
         let fs = vcod_common::testing::uo_fs().unwrap();
         let mut c = cfg(1, false, "bas");
@@ -1794,12 +1795,15 @@ fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
         };
         sv.place_client(slot, start, 0.0);
         assert!(sv.test_give_weapon(slot, "bazooka_mp"));
-        let took = (0..600).find(|_| {
+        let took = (0..within).find(|_| {
             run(&mut sv, &mut now, 1);
             sv.bot_body(slot).is_some_and(|b| b.weapon == schreck)
         });
         eprintln!("from {start:?}: the panzerschreck in hand at tick {took:?}");
-        assert!(took.is_some(), "from {start:?}: no panzerschreck in 30 s");
+        assert!(
+            took.is_some(),
+            "from {start:?}: no panzerschreck in {within} ticks"
+        );
     }
 }
 
