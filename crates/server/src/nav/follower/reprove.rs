@@ -83,19 +83,8 @@ impl Follower {
             if !self.runs_off(world, edge, a, b) {
                 return true;
             }
-            let lands = |at: Vec3| {
-                matches!(
-                    walk_with(
-                        world,
-                        at,
-                        Some(pace),
-                        b.truncate(),
-                        Some(b.z),
-                        Gait::Forward
-                    ),
-                    Walked::Arrived(_, false)
-                )
-            };
+            let past = self.flies_past(world, edge, a, b);
+            let lands = |at: Vec3| run_lands(world, at, pace, b, past);
             // Where a miss can hurt, the run has to land from a body a
             // couple of units either side of this one too: off mp_ship's (3564, 252, 896) a run
             // onto the ledge at 760 lands on a slope's corner the walk
@@ -172,6 +161,21 @@ impl Follower {
             || across == Vec3::ZERO
             || !self.miss_hurts(world, edge, b)
             || !(flies(at + across) || flies(at - across))
+    }
+
+    /// Whether the bot's run off the drop `edge` from `top` onto `to`, set
+    /// off from `at` at `pace`, lands on its floor.
+    pub(super) fn lands(
+        &mut self,
+        world: &CollisionWorld,
+        edge: (u32, u32),
+        top: Vec3,
+        to: Vec3,
+        at: Vec3,
+        pace: Vec3,
+    ) -> bool {
+        let past = self.flies_past(world, edge, top, to);
+        run_lands(world, at, pace, to, past)
     }
 
     /// Whether a body faster than the walk's run, at `pace` and its
@@ -291,6 +295,17 @@ impl Follower {
     pub(super) fn deadly_fall(&self) -> f32 {
         self.fall_kills.unwrap_or_else(deadly_fall)
     }
+}
+
+/// Whether a run off a drop from `at` at `pace` arrives on `to`'s floor
+/// without a jump: at the keys of [`drop_move`] where a plain run flies `past` it
+/// ([`Follower::flies_past`]), as the bot takes it.
+fn run_lands(world: &CollisionWorld, at: Vec3, pace: Vec3, to: Vec3, past: bool) -> bool {
+    let gait = if past { Gait::Drop } else { Gait::Forward };
+    matches!(
+        walk_with(world, at, Some(pace), to.truncate(), Some(to.z), gait),
+        Walked::Arrived(_, false)
+    )
 }
 
 #[cfg(test)]

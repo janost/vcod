@@ -437,6 +437,15 @@ pub struct Follower {
     /// The last drop asked about, and whether the graph's walk ran off it
     /// ([`Self::runs_off`]).
     run_off: Option<((u32, u32), bool)>,
+    /// The last drop asked about, and whether the run off it flies past its
+    /// floor ([`Self::flies_past`]).
+    past_floor: Option<((u32, u32), bool)>,
+    /// The floor of the drop under way ([`Self::comes_down_on`]), kept in the
+    /// air until the body lands.
+    down_on: Option<Vec3>,
+    /// The bot keys itself down onto the floor of a drop its run flies past
+    /// ([`Self::comes_down_on`]). Set by the driver per game.
+    pub aims_drops: bool,
     /// The last drop asked about, and whether a miss of it hurts
     /// ([`Self::miss_hurts`]).
     miss_hurt: Option<((u32, u32), bool)>,
@@ -1302,17 +1311,7 @@ impl Follower {
                 && !g.has(edge.0, edge.1, |k| k.jump)
                 && !self.avoid.iter().any(|a| (a.0, a.1) == edge)
                 && self.runs_off(world, edge, top, w)
-                && !matches!(
-                    walk_with(
-                        world,
-                        here,
-                        Some(body.pace()),
-                        w.truncate(),
-                        Some(w.z),
-                        Gait::Forward
-                    ),
-                    Walked::Arrived(_, false)
-                )
+                && !self.lands(world, edge, top, w, here, body.pace())
             {
                 self.avoid_edge(edge.0, edge.1);
                 self.reset();
@@ -2108,6 +2107,83 @@ impl Follower {
         hurts
     }
 
+    /// Whether the run off the drop `edge` comes down on another floor than
+    /// `to`'s, or on it past `to` where a miss can fall far enough to hurt
+    /// ([`a_miss_hurts`]), and only then runs back, and the drop taken from a
+    /// standstill with [`drop_move`]'s keys arrives. The graph's walk proves
+    /// such a drop: off mp_ship's deck at (3423, -192, 664) it flies over the
+    /// floor at 480 onto the one at 520 beyond, and bots that did slid off
+    /// its far edge to the hold. Walked once per edge.
+    fn flies_past(
+        &mut self,
+        world: &CollisionWorld,
+        edge: (u32, u32),
+        from: Vec3,
+        to: Vec3,
+    ) -> bool {
+        if !self.aims_drops {
+            return false;
+        }
+        if let Some((e, past)) = self.past_floor
+            && e == edge
+        {
+            return past;
+        }
+        let first = |gait| {
+            let mut trail = Trail::default();
+            let w = walk_sliding(
+                world,
+                from,
+                None,
+                1.0,
+                to.truncate(),
+                Some(to.z),
+                gait,
+                &mut trail,
+            );
+            (matches!(w, Walked::Arrived(_, false)), trail.landed)
+        };
+        let past = match first(Gait::Forward) {
+            (true, Some(l)) => {
+                ((l.z - to.z).abs() >= vcod_common::pmove::STEPSIZE
+                    || ((l - to).truncate().length() >= REACH
+                        && (a_miss_hurts(world, to) || a_miss_hurts(world, l))))
+                    && first(Gait::Drop).0
+            }
+            _ => false,
+        };
+        self.past_floor = Some((edge, past));
+        past
+    }
+
+    /// Where the keys of [`drop_move`] are to set the body down: the floor of
+    /// the drop under way when the run off it flies past ([`Self::flies_past`]),
+    /// from the drop's top until the body lands. Kept in the air whatever is
+    /// planned there: a goal that moved as the body left the lip turned it
+    /// back for a node over it, and it came down short of the floor or past it.
+    pub fn comes_down_on(
+        &mut self,
+        g: &NavGraph,
+        world: &CollisionWorld,
+        at: Vec3,
+        body: Footing,
+    ) -> Option<Vec3> {
+        if !body.on_ground && !body.on_ladder {
+            return self.down_on.filter(|to| at.z > to.z);
+        }
+        self.down_on = self
+            .edge_under_way()
+            .filter(|_| !body.on_ladder)
+            .and_then(|(a, b)| {
+                let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
+                (at.z - to.z > vcod_common::pmove::JUMP_HEIGHT
+                    && !g.has(a, b, |k| k.jump || k.leap || k.mantle)
+                    && self.flies_past(world, (a, b), from, to))
+                .then_some(to)
+            });
+        self.down_on
+    }
+
     /// Whether a forward walk from `from` arrives on `to`'s floor without a
     /// jump: the first gait the graph's walk tries (`walk_to`), so a drop
     /// it misses was backed down. Walked once per edge.
@@ -2666,6 +2742,52 @@ mod tests {
     use crate::nav::graph::tests::row;
     use crate::nav::graph::tests::tiny;
     use crate::nav::graph::tests::zigzag;
+    use crate::nav::walk::tests::top_over_a_ledge;
+
+    /// The keys set a body down on the ledge of [`top_over_a_ledge`] from the
+    /// top until it lands, also where the goal moved and took the path away
+    /// in the air. Not off a drop whose run lands past its node on the same
+    /// wide floor, and not in a game that takes no such keys.
+    #[test]
+    fn a_drop_a_run_flies_past_is_keyed_down_until_the_body_lands() {
+        let (w, top, ledge) = top_over_a_ledge();
+        let g = NavGraph::from_parts(vec![top, ledge], vec![vec![1], vec![]]);
+        let falling = Footing {
+            on_ground: false,
+            ..Footing::STANDING
+        };
+        let mut f = Follower {
+            path: vec![0, 1],
+            next: 1,
+            aims_drops: true,
+            ..Follower::default()
+        };
+        let down = Some(ledge);
+        assert_eq!(f.comes_down_on(&g, &w, top, Footing::STANDING), down);
+        f.path.clear();
+        let air = Vec3::new(20.0, 0.0, 560.0);
+        assert_eq!(f.comes_down_on(&g, &w, air, falling), down, "in the air");
+        assert_eq!(f.comes_down_on(&g, &w, ledge, Footing::STANDING), None);
+        let mut other = Follower {
+            path: vec![0, 1],
+            next: 1,
+            ..Follower::default()
+        };
+        assert_eq!(other.comes_down_on(&g, &w, top, Footing::STANDING), None);
+        let wide = vcod_common::collision::test_world(&[(
+            Vec3::new(-400.0, -200.0, 0.0),
+            Vec3::new(0.0, 200.0, 200.0),
+        )]);
+        let (top, floor) = (Vec3::new(-16.0, 0.0, 200.125), Vec3::new(32.0, 0.0, 0.125));
+        let g = NavGraph::from_parts(vec![top, floor], vec![vec![1], vec![]]);
+        let mut f = Follower {
+            path: vec![0, 1],
+            next: 1,
+            aims_drops: true,
+            ..Follower::default()
+        };
+        assert_eq!(f.comes_down_on(&g, &wide, top, Footing::STANDING), None);
+    }
 
     /// A vehicle parked over node 1 of [`tiny`]: a path under way through
     /// it is planned again round by node 3, and a goal on it is still

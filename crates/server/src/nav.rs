@@ -72,9 +72,9 @@ use walk::{
     walk_as, walk_sliding, walk_to, walk_with,
 };
 pub use walk::{
-    CREEP, Creep, PINNED, PinJump, PinTick, WalkCarry, WalkStep, back_move, climb_yaw, falls,
-    jump_key, jump_ready, jump_under, leap_cue, on_jump_top, paced_key, ready_to_leap, tick_times,
-    with_falls, with_rules, with_step,
+    CREEP, Creep, PINNED, PinJump, PinTick, WalkCarry, WalkStep, back_move, climb_yaw, drop_move,
+    falls, jump_key, jump_ready, jump_under, leap_cue, on_jump_top, paced_key, ready_to_leap,
+    tick_times, with_falls, with_rules, with_step,
 };
 
 /// A spot a roam is drawn toward ([`NavGraph::roam_from`]), and how hard:

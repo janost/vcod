@@ -4561,6 +4561,7 @@ fn route_core<W: BotWorld>(
     // Only where a game's own step proved the graph (`NavGraph::step`).
     follower.mantle_rests = g.step.is_some() || W::MANTLE_RESTS;
     follower.jump_cost = W::JUMP_COST;
+    follower.aims_drops = W::PMOVE_PROBES;
     let body = crate::nav::Footing {
         still: ps.as_ref().is_some_and(crate::nav::ready_to_leap),
         on_ground: ps.as_ref().is_some_and(|ps| ps.on_ground),
@@ -4721,6 +4722,13 @@ fn route_core<W: BotWorld>(
             };
         }
     }
+    // On the ground only on the way there: a wait or a give way has its own
+    // spot.
+    view.down_on = collision
+        .and_then(|w| follower.comes_down_on(g, w, at.into(), body))
+        .map(Into::into)
+        .filter(|to| !body.on_ground || view.waypoint == Some(*to));
+    view.run_off |= view.down_on.is_some();
     if squad
         && view.enemy.is_none()
         && let (Some(t), Some(to)) = (teams.get(slot), view.waypoint)

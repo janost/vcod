@@ -878,6 +878,68 @@ fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
     );
 }
 
+/// mp_ship's deep drops onto narrow floors: off the decks at 664, 535 and
+/// 520, down 105 to 184, onto ledges a run at 190 units/s flies past. Bots
+/// that ran off them landed on the floor beyond or slid over its far edge,
+/// and died in the hold and on the decks under it. From every start a bot
+/// comes down first within 32 of the node it drops to, on its floor.
+#[test]
+#[ignore = "builds mp_ship's graph and runs a bot down four drops from 5 starts each; run with --ignored"]
+fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
+        eprintln!("COD_DIR unset or has no main/: skipping");
+        return;
+    };
+    let fs = Rc::new(fs);
+    let bsp = vcod_common::bsp::parse(&fs.read(&fs.resolve_map("mp_ship").unwrap()).unwrap())
+        .expect("parse the bsp");
+    // Where the bot sets off on the top, and the floor it is sent to.
+    let drops = [
+        ([3328.0, -150.0, 664.125], [3391.0, -224.0, 480.125]),
+        ([3328.0, 280.0, 664.125], [3390.0, 352.0, 480.125]),
+        ([2820.0, 186.0, 520.125], [2781.0, 324.0, 415.125]),
+        ([4927.0, 128.0, 535.125], [4832.0, 98.0, 400.125]),
+    ];
+    let mut failed = Vec::new();
+    for (top, floor) in drops {
+        for aside in [-8.0, -4.0, 0.0, 4.0, 8.0] {
+            let mut now = Instant::now();
+            let mut cfg = cfg(1, false, "dm");
+            cfg.map = "mp_ship".into();
+            let mut sv = vcod_server::Server::new(cfg, now);
+            sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+            sv.load_scripts(fs.clone()).expect("load the scripts");
+            let slot = (0..600)
+                .find_map(|_| {
+                    run(&mut sv, &mut now, 1);
+                    sv.bot_slots().into_iter().find(|s| {
+                        sv.bot_body(*s).is_some_and(|b| b.playing)
+                            && sv.test_nav_route(top, floor).is_some()
+                    })
+                })
+                .expect("the bot plays on a built graph");
+            let at = [top[0] + aside, top[1], top[2]];
+            sv.place_client(slot, at, 0.0);
+            sv.test_bot_goal(slot, Some(floor));
+            let first = (0..200).find_map(|_| {
+                run(&mut sv, &mut now, 1);
+                let b = sv.bot_body(slot).unwrap();
+                (b.on_ground && b.origin[2] < top[2] - 45.0).then_some(b.origin)
+            });
+            let on = |p: [f32; 3]| {
+                (p[2] - floor[2]).abs() < 4.0 && (p[0] - floor[0]).hypot(p[1] - floor[1]) < 32.0
+            };
+            if !first.is_some_and(on) {
+                failed.push((at, floor, first));
+            }
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "(start, floor, came down on): {failed:?}"
+    );
+}
+
 /// Six shooting bots on a United Offensive server (protocol 22) in stock
 /// `tdm` on mp_cassino for 90 s of game time: they fight with the weapons
 /// UO's menus offer, never a light machine gun (UO fires one only off its
