@@ -1387,8 +1387,9 @@ impl Bot {
                 && along.abs() < OVER_TOP_ALONG);
         // Down a drop a run flies past, at the pace that lands on its floor.
         // In the air the view stays on the way there, and `think_wander` keys
-        // the landing last.
-        if let Some(to) = view.down_on.filter(|_| !view.on_ladder) {
+        // the landing last. A run from a live frag has no time for the pace.
+        let runs = view.on_ground && self.runs_from(view).is_some();
+        if let Some(to) = view.down_on.filter(|_| !view.on_ladder && !runs) {
             self.creep.hold(127, yaw);
             if !view.on_ground {
                 return (0.0, view.view[1], 0, 0);
@@ -3987,6 +3988,26 @@ mod tests {
         // 48 across in the 0.71 s of a 200 fall: 68 units/s of 190.
         let cmd = bot.think(&v);
         assert_eq!((cmd.forward, cmd.right), (45, 0));
+    }
+
+    /// A run from a live frag takes such a drop at the full pace, and the
+    /// brake at the lip leaves its keys alone. In the air they are the
+    /// landing's still, as in a fight.
+    #[test]
+    fn a_run_from_a_frag_over_a_drop_is_not_slowed() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.origin = [-16.0, 0.0, 600.0];
+        v.view = [0.0; 3];
+        v.waypoint = Some([32.0, 0.0, 400.0]);
+        (v.run_off, v.down_on) = (true, v.waypoint);
+        v.frag_near = Some([-116.0, 0.0, 600.0]);
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (127, 0));
+        let yaw = cmd.angles[1] as f32 / ANGLE2SHORT;
+        let run = vcod_common::pmove::SPEED_RUN;
+        let braked = fight::brake_at_drop(yaw, (127, 0), [run, 0.0], run, |_, _| false);
+        assert_eq!(braked, None);
     }
 
     /// Within the glance cap the view turns toward the step at the bot's

@@ -569,11 +569,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   bots missed mp_ship's ledges at 480, 415 and 400 and died in the hold.
   Such a drop is keyed down from its top (`Follower::keyed`,
   `nav::drop_move`), and re-proved from the body with the same keys
-  (`Gait::Drop`). In the air off any keyed drop no other key acts: not a
-  fight's, cover's, a frag's, nor a plan's made there
-  (`BotView::down_on`). Keyed only where that walk comes down on the floor
-  first: a drop deeper than 250 holds for a run that lands halfway (mp_ship's
-  352 to 56 over the crates), and keyed straight down it hurt the bot.
+  (`Gait::Drop`). A run from a live frag takes it at the full pace: keyed,
+  the bot closed on the lip at a third of it, in the blast. In the air off
+  any keyed drop no other key acts: not a fight's, cover's, a frag's, nor a
+  plan's made there (`BotView::down_on`). Keyed only where that walk comes
+  down on the floor first: a drop deeper than 250 holds for a run that
+  lands halfway (mp_ship's 352 to 56 over the crates), and keyed straight
+  down it hurt the bot.
 - A drop that kills the bot at its health costs a plan ten times a risky one
   (`Search::falls_killing`, `DEATH_COST`), and one on the way no longer holds
   once it is hurt so far. At the risky price bots at 4 and 6 health took the
