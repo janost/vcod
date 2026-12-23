@@ -345,13 +345,23 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`Bot::retunes`): each goal moved past `RETARGET` plans the way again.
   Without the hit, a bot shot from 650 behind walked on toward a fight 1000
   ahead; freed by a hit for any noise, it turned back to that fight at each
-  of its shots. With the newest noise
-  taken, two fights that shot in turns turned a bot round at mp_toujane's
-  ledge at (1310, 1830) 40 times in 12 s, turned climbs round on
-  mp_ship's ladders, and swung a UO tank's route every tick or two, its
-  keys flipping against a wall. A 1.1 and UO `tdm` bot's heard goal went
-  back to a spot it had just left about 6 to 10 times a minute, a CoD2 or
-  CoD4 one's 15.
+  of its shots. With the newest noise taken, two fights that shot in turns
+  turned a bot round at mp_toujane's ledge at (1310, 1830) 40 times in 12 s,
+  turned climbs round on mp_ship's ladders, and swung a UO tank's route
+  every tick or two, its keys flipping against a wall. A 1.1 and UO `tdm`
+  bot's heard goal went back to a spot it had just left about 6 to 10 times
+  a minute, a CoD2 or CoD4 one's 15.
+- The hold on a heard spot needs the walk's look to go to the other fight
+  (`Bot::glance_at`). With the goal and the look both on the held one, 17%
+  more deaths came from behind in 156 `tdm` and `war` matches (1,301 to
+  1,525, p 0.009), most of them within 400 of the spot, where the bot stands
+  between the two. There the look goes to whichever shot last, at once; a
+  timed glance there got it shot from the fight ahead instead. Letting go of
+  the spot there brought all the turns back.
+- A heard spot within 400 of the bot does not move with its fight's shots,
+  and one the body gets nowhere toward ends (`Bot::track_headway`): moved,
+  two men 361 apart sent a bot to and fro over that ledge for 7 s; held, a
+  bot pressed a step on mp_ship at (5201, 4, 414) for 17 s.
 - A point goal that moves on parks the plan and plans again
   (`RETARGET`). The new plan keeps the progress of the edge the old one
   was under way on; reset on every replan, a chase never gave up an edge

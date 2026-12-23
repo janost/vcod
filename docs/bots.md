@@ -274,7 +274,10 @@ Each tick a bot does the first of these that applies:
 - It goes to gunfire and blasts it hears, and keeps to one fight. It turns
   to another one when that is much nearer, when it is hit from that side, or
   when for 2 s the first is never the loudest it hears. A fight that two
-  teammates nearer to it answer does not count as heard.
+  teammates nearer to it answer does not count as heard. On its way it
+  glances for about 2 s at another fight that is nearer or behind it, and
+  near its own fight it looks to whoever shot last. A fight it gets no
+  nearer to for 5 s it leaves alone for 10 s.
 - It hears an enemy running near it and turns toward him for a few
   seconds: a guard turns its watch, a walker its view. Walking, crouching
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
