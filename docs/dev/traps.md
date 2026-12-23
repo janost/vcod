@@ -521,6 +521,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   to within 2 (`Bot::recentring`). The press follows the grab's normal, so
   on a slanted face like CoD4 mp_creek's it slides the body off the edge.
   A climb resumed at 8 slid straight back out.
+  A strafe that moves nothing for `LADDER_HELD_TICKS` ends the pause: in
+  the corner a grab takes at mp_railyard's four turned ladders the middle is
+  10 off and out of reach, and no CoD2 bot got up any of them.
 - On 1.1, 1.5 and UO ladders (no `BotView::tops_out`), a climber climbs
   over to a waypoint a step below only when the waypoint lies just across
   the face and within a body's width along it (`Bot::steer`,
@@ -528,13 +531,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   mp_ship's ladder at (3454, 340) climbed for the deck's next node 75
   along the face, backed down, and wobbled over the deck at 352 for 2 s.
   CoD2 and CoD4 ladders top out, so there any waypoint across the face is
-  climbed over.
+  climbed over, one up to a jump under the body too: a CoD2 bot on the rail
+  21 over the head of mp_matmata's ladder at (3488, 5692) backed off it and
+  fell to the foot. Both rules are CoD4's too: from 6 of 15 nodes, then
+  from all, a CoD4 bot got up mp_crossfire's ladder at (6235, -1254, 14).
 - No pickup side, the middle's either, counts from a floor under a sheet of
   ground (`pickup_reach`, `nav::under_ground`): an eye there sees the middle
   from under the terrain. Counted, mp_pavlov's documents in a crack read
   three sides past the slope's face, and an attacker pressed it 42 s.
-- A plan round avoided edges takes no risky edge (`nav::Search`). A risky
-  drop is taken only by a plan that avoids nothing.
+- A plan round avoided edges takes no risky edge (`nav::Search`), a drop or
+  a walk by a gap. One is taken by a plan that avoids nothing, or by the
+  last one, round the dead edges only (`Search::risking`).
 - A* never opens an expanded node again (`Search::closed`). Route noise
   costs an edge less than the straight line the heuristic reads; reopened,
   plans across mp_brecourt spent 40 000 expansions on 1 100 nodes and
@@ -562,11 +569,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   over its length: the bot takes it from rest on its foot, one body at a
   time. Counted at its length, the jump over mp_carentan's stair rail beat
   the stair for every bot that spawned upstairs, and at 60 bots 6 of 32
-  1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls lean up
-  with the cost: 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
-  p 0.088). The cause is not known: trace those falls before you tune the
-  constant. A mantle down pays nothing, though a CoD4 bot comes to rest
-  before one too (`Follower::backs_short`); no jam is measured there.
+  1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls leaned up
+  with the cost, 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
+  p 0.088), but it adds no cause of its own: no seed fell in both builds,
+  and traced, both fell from the same causes. A mantle down pays nothing,
+  though a CoD4 bot comes to rest before one too (`Follower::backs_short`);
+  no jam is measured there.
 - A bot that comes onto a jump down more than a jump deep, or onto a
   deeper drop's top from the drop's own side, faster than
   `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the
@@ -579,6 +587,41 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   with the body a step over it, the node is closed on to the node itself
   (`Follower::stops_on`): let go 6 short, a bot stood on the step 12 over
   mp_arnhem's stair lip, where the node is not passed.
+- A walk off a drop also arrives by flying past the floor, coming down on
+  another and running back. Taken so at 190 units/s, 80 to 120 units out,
+  bots missed mp_ship's ledges at 480, 415 and 400 and died in the hold.
+  Such a drop is keyed down from its top (`Follower::keyed`,
+  `nav::drop_move`), and re-proved from the body with the same keys
+  (`Gait::Drop`). In the air off any keyed drop no other key acts: not a
+  fight's, cover's, a frag's, nor a plan's made there
+  (`BotView::down_on`). Keyed only where that walk comes down on the floor
+  first: a drop deeper than 250 holds for a run that lands halfway (mp_ship's
+  352 to 56 over the crates), and keyed straight down it hurt the bot.
+- A drop that kills the bot at its health costs a plan ten times a risky one
+  (`Search::falls_killing`, `DEATH_COST`), and one on the way no longer holds
+  once it is hurt so far. At the risky price bots at 4 and 6 health took the
+  319 off mp_ship's stern platform (4992, 513, 375): the way round has one
+  risky edge and is 220 to 440 longer. A back down a ladder is no fall
+  (`NavGraph::fall`).
+- A goal that moves in the air off a back down waits for the ladder or the
+  landing. A body backed off a ladder's head meets the rungs four ticks
+  later, and a plan made in between starts at the top: the keys turned round
+  and the bot fell past the rungs.
+- A health item only a risky edge leads to is not picked
+  (`NavGraph::reaches_safely`), as a roam ends at no such node.
+- A walk beside a fall that hurts that falls from 12 units off its line is
+  risky, level or up as well as down (`GAP_ASIDE`): the gaps between
+  mp_ship's crates at 400 and 415. Safer landings on the crates sent more
+  bots over them, and falls there more than doubled until the walks were
+  marked.
+- A body faster than its keys ask for, or running on more than an octant off
+  them, brakes where it would coast over a drop (`brake_at_drop` in the
+  driver). Friction alone slides a run some 20 units, and nodes stand 3 from
+  a lip: bots that stopped or turned there went over. It keeps off a way
+  that leads down, a back down always and a run off unless the fall hurts:
+  braked short of the lip, bots stood at the heads of mp_ship's hull ladders
+  (5240, 425) and (5240, -297), others queued behind them, and stalls rose
+  from 784 to 2817 over 632 matches.
 - A node a drop leaves from that the body flew over and landed past, more
   than `DROP_PASS` under it and within a step of the next node, is passed
   only while another body stands on the way back up

@@ -271,6 +271,19 @@ impl NavGraph {
         self.reach[ca as usize][cb as usize / 64] & (1 << (cb % 64)) != 0
     }
 
+    /// Whether `a` reaches `b` and, from inside [`Self::safe`], without
+    /// leaving it: not where only a risky edge leads.
+    pub(crate) fn reaches_safely(&self, a: u32, b: u32) -> bool {
+        self.reaches(a, b) && (self.safe[b as usize] || !self.safe[a as usize])
+    }
+
+    /// Marks the edge `(a, b)` risky, as [`Self::mark_risky`] would.
+    #[cfg(test)]
+    pub(crate) fn set_risky(&mut self, a: u32, b: u32) {
+        self.edge_mut(a, b).expect("an edge").risky = true;
+        self.index_components();
+    }
+
     /// The node `from` reaches that lies nearest `to`, `to` itself when it
     /// is reached; `None` when that is `from` and `from` is not `to`.
     pub(super) fn nearest_reached(&self, from: u32, to: u32) -> Option<u32> {
@@ -433,6 +446,16 @@ impl NavGraph {
     /// Whether edge `a -> b` exists and `kind` holds of it.
     pub fn has(&self, a: u32, b: u32, kind: impl FnOnce(&Edge) -> bool) -> bool {
         self.edge(a, b).is_some_and(kind)
+    }
+
+    /// How far down the edge from `a` leads to `b`, the most a body can fall
+    /// on it: a run may come down on something halfway. 0 where a climb leads
+    /// back up, so the way down is a ladder's.
+    pub(super) fn fall(&self, a: u32, b: u32) -> f32 {
+        let down = self.nodes[a as usize].z - self.nodes[b as usize].z;
+        let falls =
+            down > vcod_common::pmove::JUMP_HEIGHT && !self.has(b, a, |k| !k.jump && !k.mantle);
+        if falls { down } else { 0.0 }
     }
 
     /// The nodes `a`'s edges lead to, in edge order.

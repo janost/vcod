@@ -131,9 +131,10 @@ const HEAL_PATH: f32 = 2.0 * HEAL_REACH;
 /// deck over it, turned for whichever stood nearer across and paced
 /// between their ways for 10 s; and one whose way to an item climbed a
 /// stair more than [`HEAL_HEIGHT`] over it dropped the item at the top,
-/// took the drop back down for its other goal and climbed again. With the graph, an item
-/// whose goal node the body's nearest node does not reach is never
-/// picked nor held.
+/// took the drop back down for its other goal and climbed again. With the
+/// graph, an item whose goal node the body's nearest node does not reach,
+/// or only over a risky edge ([`NavGraph::reaches_safely`]), is never picked
+/// nor held.
 pub(crate) fn nearest_pack(
     view: &BotView,
     packs: &[[f32; 3]],
@@ -148,7 +149,7 @@ pub(crate) fn nearest_pack(
     let across = |p: &[f32; 3]| (p[0] - o[0]).hypot(p[1] - o[1]);
     let start = g.and_then(|g| g.nearest(o));
     let reached = |p: &[f32; 3]| match (g, start) {
-        (Some(g), Some(s)) => g.goal_node(*p).is_none_or(|n| g.reaches(s, n)),
+        (Some(g), Some(s)) => g.goal_node(*p).is_none_or(|n| g.reaches_safely(s, n)),
         _ => true,
     };
     if let Some(h) = held.filter(|h| packs.contains(h) && across(h) < HEAL_PATH && reached(h)) {
@@ -845,6 +846,33 @@ mod tests {
         );
         assert_eq!(nearest_pack(&v, &[walled, open], None, None), Some(walled));
         assert_eq!(nearest_pack(&v, &[walled], None, Some(&g)), Some(walled));
+    }
+
+    /// An item only a risky drop leads to, picked or held, is no goal: hurt
+    /// bots went for one on mp_ship's stair at (3752, -286, 301) over the
+    /// dome's edge at (3616, -316, 639) and slid off it into the hold. A bot
+    /// down there already picks it.
+    #[test]
+    fn a_health_item_only_a_risky_drop_leads_to_is_not_picked() {
+        let (_, mut v) = hurt(1);
+        v.origin = [0.0, 0.0, 120.0];
+        // 0 <-> 1 on a deck; 1 drops onto 2, a ledge with no way back up
+        // that drops on to 3 on the floor, and 3 climbs to 0.
+        let nodes = vec![
+            Vec3::new(0.0, 0.0, 120.0),
+            Vec3::new(200.0, 0.0, 120.0),
+            Vec3::new(300.0, 0.0, 60.0),
+            Vec3::new(300.0, 100.0, 0.0),
+        ];
+        let next = vec![vec![1], vec![0, 2], vec![3], vec![0]];
+        let mut g = NavGraph::from_parts(nodes, next);
+        let ledge = [300.0, 0.0, 60.0];
+        assert_eq!(nearest_pack(&v, &[ledge], None, Some(&g)), Some(ledge));
+        g.set_risky(1, 2);
+        assert_eq!(nearest_pack(&v, &[ledge], None, Some(&g)), None);
+        assert_eq!(nearest_pack(&v, &[ledge], Some(ledge), Some(&g)), None);
+        v.origin = [290.0, 0.0, 60.0];
+        assert_eq!(nearest_pack(&v, &[ledge], None, Some(&g)), Some(ledge));
     }
 
     /// An item on a floor the body's node does not reach, picked or held,

@@ -289,6 +289,41 @@ pub fn back_move(flat: f32, on_ladder: bool) -> i8 {
     }
 }
 
+/// The heading (degrees) and the move key along it that set a body at `at`,
+/// moving at `v`, down on `to`, the floor of a drop it runs off
+/// ([`Follower::comes_down_on`]). On the ground it comes to the lip at the
+/// pace that carries it to `to` over the fall; in the air the key turns the
+/// spot it would come down on toward `to`. A run at 190 units/s flies 80 to
+/// 120 units off a drop 100 to 200 deep, past mp_ship's narrow floors.
+pub fn drop_move(at: Vec3, v: Vec3, on_ground: bool, to: Vec3) -> (f32, i8) {
+    use vcod_common::pmove::{GRAVITY, SPEED_RUN};
+    let across = (to - at).truncate();
+    let heading = |d: glam::Vec2| d.y.atan2(d.x).to_degrees();
+    let vz = if on_ground { 0.0 } else { v.z };
+    let fall = (vz + (vz * vz + 2.0 * GRAVITY * (at.z - to.z).max(0.0)).sqrt()) / GRAVITY;
+    if fall < FRAME_MS as f32 / 1000.0 {
+        return (heading(across), 127);
+    }
+    let pace = across / fall;
+    if on_ground {
+        let key = pace.length() / SPEED_RUN * 127.0;
+        return (heading(across), key.clamp(DROP_KEY, 127.0) as i8);
+    }
+    let off = pace - v.truncate();
+    (
+        heading(off),
+        if off.length() < DROP_SLACK { 0 } else { 127 },
+    )
+}
+
+/// The least key a body closes on a drop's lip with ([`drop_move`]), about
+/// 30 units/s.
+const DROP_KEY: f32 = 20.0;
+
+/// In the air within this of the pace [`drop_move`] wants, units/s, no key
+/// is held: a tick of air acceleration is 9.5.
+const DROP_SLACK: f32 = 5.0;
+
 /// The yaw a climb holds: square into the ladder's face, whatever the
 /// head's bearing. Aimed at a head off to one side, the body slides along
 /// the rungs to the ladder's edge and pins under what overhangs it there
@@ -338,6 +373,9 @@ pub(super) enum Gait {
     /// until the body lands again: through a window too low for a standing
     /// body (`Edge::crouched`).
     CrouchJump,
+    /// [`Gait::Forward`] from a standstill off a drop, keyed to come down on
+    /// its floor ([`drop_move`]) until the body lands.
+    Drop,
 }
 
 /// What a walk came to.
@@ -604,12 +642,14 @@ const SETTLE_TICKS: usize = 40;
 const HELD_TICKS: usize = 10;
 
 /// What a walk passed over: the spots where the body was off the ground
-/// against a plane too steep to stand on, and the deepest it went under its
-/// start off the ground and off the rungs.
+/// against a plane too steep to stand on, the deepest it went under its
+/// start off the ground and off the rungs, and where it first stood or held
+/// on again after more than a jump down.
 #[derive(Default)]
 pub(super) struct Trail {
     pub(super) slid: Vec<Vec3>,
     pub(super) dip: f32,
+    pub(super) landed: Option<Vec3>,
 }
 
 /// [`walk_with`] without the crease test, the body's weapon moving it at
@@ -638,7 +678,7 @@ pub(super) fn walk_sliding(
     // (`Footing::pace`).
     if let Some(v) = pace {
         ps.velocity = v;
-    } else if gait != Gait::Leap {
+    } else if !matches!(gait, Gait::Leap | Gait::Drop) {
         ps.velocity = (dir * vcod_common::pmove::SPEED_RUN).extend(0.0);
     }
     let mut sim = Sim::scaled(move_scale);
@@ -681,7 +721,13 @@ pub(super) fn walk_sliding(
         let before = ps.origin;
         let to = target - ps.origin.truncate();
         let (yaw, forward) = match gait {
-            Gait::Forward | Gait::Leap | Gait::CrouchJump => (to.y.atan2(to.x).to_degrees(), 127),
+            Gait::Drop if trail.landed.is_none() => {
+                let to = target.extend(floor.unwrap_or(from.z));
+                drop_move(ps.origin, ps.velocity, ps.on_ground, to)
+            }
+            Gait::Forward | Gait::Leap | Gait::CrouchJump | Gait::Drop => {
+                (to.y.atan2(to.x).to_degrees(), 127)
+            }
             Gait::Backward => ((-to.y).atan2(-to.x).to_degrees(), -127),
             Gait::Creep => {
                 let forward = back_move(to.length(), ps.on_ladder);
@@ -751,6 +797,9 @@ pub(super) fn walk_sliding(
         if held {
             fall_top = ps.origin.z;
             support_z = ps.origin.z;
+            if trail.dip > vcod_common::pmove::JUMP_HEIGHT {
+                trail.landed.get_or_insert(ps.origin);
+            }
         }
         if ps.on_ground && target.distance(ps.origin.truncate()) < ARRIVE && on_floor(ps.origin.z) {
             if under_ground(world, ps.origin)
@@ -801,10 +850,11 @@ pub(super) fn walk_sliding(
         // Pinned against a wall: two ticks without moving two units (half
         // one, creeping). A run that only slides along a wall, or overshoots
         // off a ledge and turns back, keeps its budget, and so does one
-        // hanging in the air at the top of a ladder before it tips over.
+        // hanging in the air at the top of a ladder before it tips over, or
+        // stepping slowly off a drop's lip.
         climbed |= ps.on_ladder;
         let least = if forward.abs() < 127 { 0.5 } else { PINNED };
-        let hanging = (climbed || jumped) && !ps.on_ground && !ps.on_ladder;
+        let hanging = (climbed || jumped || gait == Gait::Drop) && !ps.on_ground && !ps.on_ladder;
         let bob = gait == Gait::Forward && BOB.get();
         let clear = || roomless || jump_clear(world, &ps, target, gait == Gait::CrouchJump);
         match pin.after(
@@ -1110,7 +1160,7 @@ impl Sim {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::nav::build::tests::map_world;
 
@@ -1305,6 +1355,62 @@ mod tests {
         let mut p = PinJump::default();
         assert!(p.before(true, true, true, yes), "right under the top");
         assert!(!p.before(false, true, true, yes), "disarmed");
+    }
+
+    /// A top at 600 over a ledge at 400, 64 across, with a floor at 440
+    /// beyond it and nothing past that, as mp_ship's decks at 664 stand over
+    /// the ledges at 480: the nodes on the top and on the ledge.
+    pub(in crate::nav) fn top_over_a_ledge() -> (CollisionWorld, Vec3, Vec3) {
+        let world = vcod_common::collision::test_world(&[
+            (Vec3::new(-400.0, -200.0, 0.0), Vec3::new(0.0, 200.0, 600.0)),
+            (Vec3::new(0.0, -200.0, 0.0), Vec3::new(64.0, 200.0, 400.0)),
+            (Vec3::new(64.0, -200.0, 0.0), Vec3::new(200.0, 200.0, 440.0)),
+        ]);
+        let (top, ledge) = (
+            Vec3::new(-16.0, 0.0, 600.125),
+            Vec3::new(32.0, 0.0, 400.125),
+        );
+        (world, top, ledge)
+    }
+
+    /// A run off [`top_over_a_ledge`] comes down on the floor beyond the
+    /// ledge and runs back to it. Keyed to its landing ([`drop_move`]) a
+    /// body comes down on the ledge, from a standstill and come onto the
+    /// drop at a run, straight at it or off a turn.
+    #[test]
+    fn a_drop_keyed_to_its_landing_comes_down_on_its_floor() {
+        let (w, top, ledge) = top_over_a_ledge();
+        let first = |pace: Option<Vec3>, gait| {
+            let mut trail = Trail::default();
+            let walked = walk_sliding(
+                &w,
+                top,
+                pace,
+                1.0,
+                ledge.truncate(),
+                Some(ledge.z),
+                gait,
+                &mut trail,
+            );
+            assert!(matches!(walked, Walked::Arrived(_, false)), "{pace:?}");
+            trail.landed.expect("it came down")
+        };
+        let beyond = first(None, Gait::Forward);
+        assert!(beyond.x > 64.0 && beyond.z > 439.0, "the run: {beyond}");
+        for pace in [
+            [0.0, 0.0],
+            [190.0, 0.0],
+            [134.0, 134.0],
+            [134.0, -134.0],
+            [0.0, 190.0],
+        ] {
+            let at = first(Some(Vec3::new(pace[0], pace[1], 0.0)), Gait::Drop);
+            let off = (at - ledge).truncate().length();
+            assert!(
+                (at.z - ledge.z).abs() < 1.0 && off < REACH,
+                "{pace:?}: {at}"
+            );
+        }
     }
 
     #[test]

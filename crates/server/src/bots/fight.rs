@@ -714,6 +714,40 @@ pub(crate) fn turn_off_drop(
     (0, 0)
 }
 
+/// The keys against the `velocity` of a body whose own momentum takes it at
+/// a drop: over [`BRAKE_PACE`] faster than its keys `(forward, right)` ask
+/// for under view `yaw`, full ones the pace `run`, or that much on a way
+/// more than an octant off theirs, and the way it coasts not `clear`, a flat
+/// unit heading and how far along it to look. `None` leaves the keys. Let go
+/// at 190 units/s a body coasts some 20 units: bots that stopped or turned
+/// on a node by a lip, stood to shoot or put a frag away there slid over it.
+pub(crate) fn brake_at_drop(
+    yaw: f32,
+    (forward, right): (i8, i8),
+    [vx, vy]: [f32; 2],
+    run: f32,
+    clear: impl FnOnce([f32; 2], f32) -> bool,
+) -> Option<(i8, i8)> {
+    let pace = vx.hypot(vy);
+    let going = vy.atan2(vx).to_degrees();
+    let key = f32::from(forward.unsigned_abs().max(right.unsigned_abs()));
+    let along = yaw_diff(going, key_heading(yaw, forward, right)).abs() <= 45.0;
+    let asked = if along { key / 127.0 * run } else { 0.0 };
+    if pace - asked <= BRAKE_PACE || clear([vx / pace, vy / pace], pace * COAST + COAST_LIP) {
+        return None;
+    }
+    Some(super::walk::full_keys(
+        yaw_diff(going + 180.0, yaw).to_radians(),
+    ))
+}
+
+/// How far a body coasts, seconds of its pace: friction takes 27 percent of
+/// it a tick.
+const COAST: f32 = 0.12;
+
+/// How far past where it comes to rest [`brake_at_drop`] looks, units.
+const COAST_LIP: f32 = 8.0;
+
 /// The world heading in degrees that `forward` and `right` move a body
 /// whose view is at `yaw`.
 fn key_heading(yaw: f32, forward: i8, right: i8) -> f32 {
@@ -803,6 +837,7 @@ mod tests {
     use crate::bots::tests::*;
     use crate::bots::walk::QUIET_RELOAD_TICKS;
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, WBUTTON_PRONE, WBUTTON_RELOAD};
+    use vcod_common::pmove::SPEED_RUN;
 
     /// Teammates who lose one target on the same tick let go of it on ticks
     /// of their own, each within its hold's bounds.
@@ -1667,6 +1702,61 @@ mod tests {
             keys(true).iter().all(|c| c.forward <= 0),
             "gave way off the head"
         );
+    }
+
+    /// A body faster than its keys ask for, or running on past a turn,
+    /// brakes where it coasts at a drop, whatever way its view is turned; one
+    /// at a run on its keys, a slow one and one with floor ahead keep theirs.
+    #[test]
+    fn a_body_coasting_at_a_drop_brakes() {
+        let drop = |_: [f32; 2], _: f32| false;
+        let east = [190.0, 0.0];
+        let back = Some((-127, 0));
+        assert_eq!(brake_at_drop(0.0, (0, 0), east, SPEED_RUN, drop), back);
+        assert_eq!(
+            brake_at_drop(0.0, (24, 0), east, SPEED_RUN, drop),
+            back,
+            "a stop"
+        );
+        assert_eq!(
+            brake_at_drop(0.0, (0, 127), east, SPEED_RUN, drop),
+            back,
+            "a turn"
+        );
+        let left = Some((0, -127));
+        assert_eq!(
+            brake_at_drop(90.0, (0, 0), east, SPEED_RUN, drop),
+            left,
+            "looking north"
+        );
+        assert_eq!(brake_at_drop(0.0, (127, 0), east, SPEED_RUN, drop), None);
+        assert_eq!(brake_at_drop(0.0, (127, 100), east, SPEED_RUN, drop), None);
+        // A United Offensive sprint is its keys' own pace.
+        let sprint = SPEED_RUN * vcod_common::pmove::SCALE_SPRINT;
+        assert_eq!(
+            brake_at_drop(0.0, (127, 0), [sprint, 0.0], sprint, drop),
+            None
+        );
+        assert_eq!(
+            brake_at_drop(0.0, (0, 0), [30.0, 0.0], SPEED_RUN, drop),
+            None
+        );
+        assert_eq!(
+            brake_at_drop(0.0, (0, 0), [0.0, 0.0], SPEED_RUN, drop),
+            None
+        );
+        let mut felt = None;
+        let floor = |dir: [f32; 2], look: f32| {
+            felt = Some((dir, look));
+            true
+        };
+        assert_eq!(
+            brake_at_drop(0.0, (0, 0), [0.0, -190.0], SPEED_RUN, floor),
+            None
+        );
+        let (dir, look) = felt.expect("it looked");
+        assert_eq!(dir, [0.0, -1.0]);
+        assert!((20.0..40.0).contains(&look), "{look}");
     }
 
     /// Footwork keys that would step off a drop turn rather than stop: a
