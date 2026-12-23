@@ -795,6 +795,10 @@ impl Follower {
             self.threat = None;
         }
         match goal {
+            // Backed off a drop, only the keys back at its face bring the body
+            // to the rungs or the floor, and a plan made here starts at the
+            // top: the goal waits for the ladder or the landing.
+            _ if self.airborne && self.backs_off(g, world, here) => {}
             Goal::Hold => {
                 self.reset();
                 self.pen = None;
@@ -4464,6 +4468,49 @@ mod tests {
         assert_eq!(at([4349.5, -93.1, 600.125]), floor);
         assert_eq!(at([4328.5, -93.1, 346.3]), floor, "42 above");
         assert_eq!(at([4322.0, -93.1, 315.0]), Some([4280.5, -96.1, 304.125]));
+    }
+
+    /// Backed off a drop a body is in the air for some ticks before it meets
+    /// the rungs, or slides down the face. A goal that moved there was planned
+    /// to from the top again, and the keys turned round: bots fell past
+    /// mp_ship's rungs and ledges, 296 to 447 deep. The goal waits.
+    #[test]
+    fn a_goal_that_moves_in_the_air_off_a_back_down_waits() {
+        use crate::bots::Goal;
+        // A top at 600 over a ledge at 400, 24 across, and nothing past it.
+        let world = vcod_common::collision::test_world(&[
+            (Vec3::new(-400.0, -200.0, 0.0), Vec3::new(0.0, 200.0, 600.0)),
+            (Vec3::new(0.0, -200.0, 0.0), Vec3::new(24.0, 200.0, 400.0)),
+        ]);
+        let top = Vec3::new(-16.0, 0.0, 600.125);
+        let ledge = Vec3::new(16.0, 0.0, 400.125);
+        let far = Vec3::new(-300.0, 0.0, 600.125);
+        let g = NavGraph::from_parts(vec![top, ledge, far], vec![vec![1, 2], vec![], vec![0]]);
+        for moved in [Goal::To(far.into()), Goal::Hold] {
+            let mut f = Follower {
+                path: vec![0, 1],
+                next: 1,
+                dest: Some(1),
+                ..Follower::default()
+            };
+            let mut budget = 100;
+            let mut at = |goal, x: f32, z: f32, on_ground| {
+                let body = Footing {
+                    still: false,
+                    on_ground,
+                    on_ladder: false,
+                    velocity: Vec3::X * 16.0,
+                };
+                let at = [x, 0.0, z];
+                f.waypoint(&g, Some(&world), goal, at, body, &mut budget, &mut || 0)
+            };
+            let down = Goal::To(ledge.into());
+            let to = Some(ledge.into());
+            assert_eq!(at(down, 14.0, 600.125, true), to);
+            assert_eq!(at(moved, 15.5, 600.0, false), to, "{moved:?}");
+            assert_eq!(at(moved, 17.0, 520.0, false), to, "{moved:?}");
+            assert_ne!(at(moved, 17.0, 400.125, true), to, "{moved:?}: down");
+        }
     }
 
     /// mp_ship's hull beam: from its edge node a walk over the beam to the
