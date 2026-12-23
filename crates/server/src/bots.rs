@@ -1950,8 +1950,14 @@ impl Bot {
         if view.dead {
             if self.respawn_ticks == 0 {
                 self.deaths = self.deaths.wrapping_add(1);
-                // Killed with the frag up, it drops it live.
-                if self.in_throw() {
+                // Killed with a live frag up, it drops it: CoD2's and CoD4's
+                // any, UO's once the sight button has started the fuse.
+                let live = match self.stage {
+                    Stage::Cook { left, spoon } => left <= spoon || !view.frag_put_back,
+                    Stage::ToGrenade => !view.frag_put_back,
+                    _ => false,
+                };
+                if live {
                     self.own_frag = Some((view.origin, grenade::OWN_FRAG_TICKS));
                 }
             }

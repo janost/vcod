@@ -965,29 +965,42 @@ mod tests {
 
     /// A dead bot leaves the respawn alone until its own frag has gone off,
     /// one in the air or one it dropped live: the script may pick a spawn
-    /// beside it. Another death respawns as soon as it may.
+    /// beside it. CoD2 and CoD4 drop any frag up live, UO one whose fuse the
+    /// sight button started, 1.1 and 1.5 none. Any other death respawns as
+    /// soon as it may.
     #[test]
     fn a_dead_bot_respawns_after_its_own_frag() {
-        let wait = |own: bool, held: bool| {
+        let wait = |own: bool, stage: Stage, put_back: bool| {
             let mut bot = Bot::new("allies", true, 1);
             let mut v = view();
+            v.frag_put_back = put_back;
             bot.think(&v);
             if own {
                 bot.own_frag = Some(([500.0, 0.0, 64.0], OWN_FRAG_TICKS));
             }
-            if held {
-                bot.stage = Stage::Cook { left: 5, spoon: 0 };
-            }
+            bot.stage = stage;
             // As CoD2 and CoD4 show a dead body: not playing either.
             (v.dead, v.playing) = (true, false);
             (1..200)
                 .find(|_| bot.think(&v).buttons & BUTTON_USE != 0)
                 .expect("no respawn")
         };
-        assert_eq!(wait(false, false), RESPAWN_DELAY);
-        for (own, held) in [(true, false), (false, true)] {
-            let n = wait(own, held);
-            assert!((OWN_FRAG_TICKS..OWN_FRAG_TICKS + 3).contains(&n), "{n}");
+        let cook = |left, spoon| Stage::Cook { left, spoon };
+        for (what, ticks) in [
+            ("no frag", wait(false, Stage::Wander, true)),
+            ("1.1's hold", wait(false, cook(5, 0), true)),
+            ("UO's, no fuse yet", wait(false, cook(24, 20), true)),
+            ("a switch to it", wait(false, Stage::ToGrenade, true)),
+        ] {
+            assert_eq!(ticks, RESPAWN_DELAY, "{what}");
+        }
+        for (what, ticks) in [
+            ("in the air", wait(true, Stage::Wander, true)),
+            ("UO's cook", wait(false, cook(10, 20), true)),
+            ("CoD2's hold", wait(false, cook(5, 0), false)),
+        ] {
+            let late = OWN_FRAG_TICKS..OWN_FRAG_TICKS + 3;
+            assert!(late.contains(&ticks), "{what}: {ticks}");
         }
     }
 
