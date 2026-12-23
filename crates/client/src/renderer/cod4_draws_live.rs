@@ -67,15 +67,10 @@ fn cod4_live_crossfire_draw_census() {
                 l.shot_with(Cod4Options::default(), quads, &name)
             };
             let t = std::time::Instant::now();
-            const RUNS: u32 = 3;
-            for _ in 0..RUNS {
-                let again = {
-                    let quads = l.quads();
-                    l.shot_with(Cod4Options::default(), quads, &name)
-                };
-                assert!(again == first, "view {at}: the frame holds still");
-            }
-            let ms = t.elapsed().as_secs_f32() * 1000.0 / RUNS as f32;
+            let quads = l.quads();
+            let again = l.shot_with(Cod4Options::default(), quads, &name);
+            let ms = t.elapsed().as_secs_f32() * 1000.0;
+            assert!(again == first, "view {at}: the frame holds still");
             (first, l.r.census(), ms)
         };
         let (one, c1, ms1) = frame(l, false);

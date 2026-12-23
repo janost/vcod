@@ -258,15 +258,20 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             turned_at = Some(clk_now());
             continue;
         }
-        // the frame main draws: the pump's gun, depth of field and HUD
         let hud = c.hud_quads(r.screen_size(), &shell);
         let quads = hud.len();
         r.set_hud_quads(&fs, hud);
         let gun = view.vm.is_some();
-        r.render(frame(&r), view.vm);
-        if turned_at.is_some_and(|t| clk_since(t) < Duration::from_secs(1)) {
+        // The waits draw nothing: no later frame reads one, and lavapipe
+        // takes most of a second for each.
+        let wait = |from: Option<Instant>, secs| {
+            from.is_some_and(|t| clk_since(t) < Duration::from_secs(secs))
+        };
+        if wait(turned_at, 1) || wait(sighted_at, 3) {
             continue;
         }
+        // the frame main draws: the pump's gun, depth of field and HUD
+        r.render(frame(&r), view.vm);
         let pos_frac = c.view_ps().map_or(0.0, |p| p.pos_frac);
         match sighted_at {
             None => {
@@ -275,7 +280,6 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
                 c.session.input.key(Action::Ads, true);
                 sighted_at = Some(clk_now());
             }
-            Some(t) if clk_since(t) < Duration::from_secs(3) => {}
             Some(_) => {
                 seen.scoped_gun = gun;
                 seen.pos_frac = pos_frac;

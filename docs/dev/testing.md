@@ -305,7 +305,8 @@ ignored_tests_named` fails on one that is not.
 | CoD2 gametypes | `--lib -- --ignored cod2_gametype_census` (`COD2_DIR`) | ~18 s |
 | CoD2 play: level effects, model pipelines, view weapons, muzzle flash and brass | `cargo test -p vcod --lib -- --ignored play::cod2_soak::cod2_live_` (`COD2_DIR`, a Vulkan adapter) | each plays 16 ms frames for its seconds after the spawn, client and server on one `sim` clock (`harness::run_held`), with a 120 to 180 s deadline on it |
 | 1.5 stuck seed | `--lib -- --ignored the_15_overlap_spectator_seed_is_the_only_fit` | ~2 s |
-| shaders or render layouts | `cargo test -p vcod --lib -- renderer::pipeline_check` (not ignored: it skips without a Vulkan adapter; lavapipe env below) | |
+| shaders or render layouts | `cargo test -p vcod --lib -- renderer::pipeline_check` (not ignored: it skips without a Vulkan adapter; lavapipe env below) | ~25 s on lavapipe |
+| a draw path, the CoD4 session's frame, effects, the scope or a cheat cvar that culls | the live render tests, by name with the same env, or all of them with `tools/render_gate.sh`, which needs `COD_DIR`, `COD2_DIR` and `COD4_DIR` (not ignored either) | on lavapipe 9 to 20 s for a CoD4 session, most of it the server's and the client's map load; 2 to 16 s for one without a server |
 | CoD2 maps, CoD2 load path | `client_tools cod2_map_census`, `cod2_load_profile` | |
 | CoD4 maps, gametypes | `client_tools cod4_map_sweep` (below) | 6-8 min and ~3 GB a map |
 | the CoD4x join (`net::conn`'s 21 dialect, `net::reliable::Link`) | `COD4X_DEDRUN=<the release's cod4x18_dedrun> cargo test -p vcod --lib -- --ignored --exact play::cod4::tests::cod4x::cod4x_live_join_spawns_and_leaves` (`COD4_DIR`; `COD4X_OUT=<dir>` keeps the capture) | ~12 s past the build |
@@ -435,6 +436,17 @@ On lavapipe ([Host setup](#host-setup)):
 after any shader or layout change. A render test that passes headless can
 still draw wrong live; a change to a draw path also needs a test through the
 session or replay path.
+
+`tools/render_gate.sh` (`tools/gate.sh`'s `render` area) runs every test
+that needs an adapter and fails without one, or without an install
+(`VCOD_REQUIRE_INSTALL` names fewer): first the headless ones
+(`pipeline_check`, the shaders against their HLSL, the buffers) in one
+process, then the live sessions (`*_live.rs` and the few beside what they
+test) shared over `LIVE_JOBS` processes, up to 3.6 GB each. The script lists
+their modules, and `pipeline_check`'s
+`every_test_that_draws_is_in_the_render_gate` fails on one it lacks. A live
+test draws only the frames it reads: on lavapipe one of 640 by 384 at four
+samples takes most of a second.
 
 What the frame checks see:
 
@@ -826,8 +838,8 @@ only yardstick.
   the binary, so a change to the bots' play alone loads it. When the graph
   code uses a new file of the server crate, add the file there: until then
   `nav::disk`'s `the_graph_code_uses_only_the_hashed_sources` fails. The
-  static models' collision is keyed by its triangle count alone, so keep
-  one directory to one set of installs.
+  static models are keyed by content (`CollisionWorld::statics_hash`, under
+  1 ms a map), so installs whose models differ can share a directory.
 - `bot_match VEHICLES=0|1` (UO) sets `vc_bot_vehicles` for every match.
   `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
   on; it stays for its columns and the stored

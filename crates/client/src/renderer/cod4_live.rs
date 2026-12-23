@@ -369,11 +369,8 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
             let name = format!("{map}_prepass_{}", u8::from(on));
             let first = shot(l, view, 1.0, gun(&vm), &name);
             let t = std::time::Instant::now();
-            const RUNS: u32 = 3;
-            for _ in 0..RUNS {
-                assert_eq!(shot(l, view, 1.0, gun(&vm), &name), first);
-            }
-            (first, t.elapsed().as_secs_f32() * 1000.0 / RUNS as f32)
+            assert_eq!(shot(l, view, 1.0, gun(&vm), &name), first);
+            (first, t.elapsed().as_secs_f32() * 1000.0)
         };
         let (off, off_ms) = frame(&mut l, false);
         let (on, on_ms) = frame(&mut l, true);
