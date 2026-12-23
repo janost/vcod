@@ -940,6 +940,79 @@ fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
     );
 }
 
+/// Bots on mp_ship at a run by a lip their way stops or turns at, each at
+/// the place and the pace one had there in a match four ticks before its
+/// own momentum took it over: the hold's gangway at 342, the deck's step at
+/// 503 and the mast platform at 1030. No body falls more than 250 at once
+/// from there, the least that hurts.
+#[test]
+#[ignore = "builds mp_ship's graph and runs a bot at three lips; run with --ignored"]
+fn a_bot_at_a_run_does_not_coast_over_a_lip() {
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
+        eprintln!("COD_DIR unset or has no main/: skipping");
+        return;
+    };
+    let fs = Rc::new(fs);
+    let bsp = vcod_common::bsp::parse(&fs.read(&fs.resolve_map("mp_ship").unwrap()).unwrap())
+        .expect("parse the bsp");
+    // The body, its velocity and where it is bound for.
+    let lips = [
+        (
+            [4190.0, -187.0, 342.2],
+            [189.0, 0.0],
+            [4224.0, -188.0, 342.0],
+        ),
+        ([4803.0, 163.0, 503.2], [9.0, -169.0], [4768.0, 71.0, 394.0]),
+        (
+            [3568.0, 302.0, 1030.2],
+            [113.0, 87.0],
+            [3494.0, 319.0, 760.0],
+        ),
+    ];
+    let mut failed = Vec::new();
+    for (at, pace, to) in lips {
+        let mut now = Instant::now();
+        let mut cfg = cfg(1, false, "dm");
+        cfg.map = "mp_ship".into();
+        let mut sv = vcod_server::Server::new(cfg, now);
+        sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+        sv.load_scripts(fs.clone()).expect("load the scripts");
+        let slot = (0..600)
+            .find_map(|_| {
+                run(&mut sv, &mut now, 1);
+                sv.bot_slots().into_iter().find(|s| {
+                    sv.bot_body(*s).is_some_and(|b| b.playing)
+                        && sv.test_nav_route(at, to).is_some()
+                })
+            })
+            .expect("the bot plays on a built graph");
+        // Onto the ground there first, then off at the pace.
+        sv.place_client(slot, at, 0.0);
+        sv.test_bot_goal(slot, Some(at));
+        run(&mut sv, &mut now, 3);
+        sv.test_set_client_origin(slot, at);
+        sv.test_set_client_velocity(slot, [pace[0], pace[1], 0.0]);
+        sv.test_bot_goal(slot, Some(to));
+        let (mut stood, mut fall) = (at[2], 0.0f32);
+        for _ in 0..60 {
+            run(&mut sv, &mut now, 1);
+            let b = sv.bot_body(slot).unwrap();
+            if b.dead {
+                fall = f32::INFINITY;
+                break;
+            }
+            if b.on_ground || b.on_ladder {
+                fall = fall.max(stood - b.origin[2]);
+                stood = b.origin[2];
+            }
+        }
+        if fall > 250.0 {
+            failed.push((at, to, fall));
+        }
+    }
+    assert!(failed.is_empty(), "(from, bound for, fell): {failed:?}");
+}
+
 /// Six shooting bots on a United Offensive server (protocol 22) in stock
 /// `tdm` on mp_cassino for 90 s of game time: they fight with the weapons
 /// UO's menus offer, never a light machine gun (UO fires one only off its
