@@ -80,6 +80,10 @@ impl Follower {
         // misses from the node itself was backed down, and is taken as
         // proved.
         if b.z < a.z - vcod_common::pmove::JUMP_HEIGHT {
+            // Hurt since the plan was made.
+            if g.fall(edge.0, edge.1) >= self.deadly_fall() {
+                return false;
+            }
             if !self.runs_off(world, edge, a, b) {
                 return true;
             }
@@ -419,6 +423,29 @@ mod tests {
             f.edge_holds(Some(w), a, straight, false, &g),
             "from the node"
         );
+    }
+
+    /// A drop planned while the bot was whole does not hold once it is hurt
+    /// so far that the fall kills it, where it is no ladder.
+    #[test]
+    fn a_drop_that_kills_the_hurt_body_does_not_hold() {
+        let w = vcod_common::collision::test_world(&[(
+            Vec3::new(-400.0, -200.0, 0.0),
+            Vec3::new(0.0, 200.0, 200.0),
+        )]);
+        let (a, b) = (Vec3::new(-16.0, 0.0, 200.125), Vec3::new(32.0, 0.0, 0.125));
+        let holds = |next: Vec<Vec<u32>>, kills: f32| {
+            let g = NavGraph::from_parts(vec![a, b], next);
+            let mut f = Follower {
+                path: vec![0, 1],
+                fall_kills: Some(kills),
+                ..Follower::default()
+            };
+            f.edge_holds(Some(&w), a, Vec3::ZERO, false, &g)
+        };
+        assert!(holds(vec![vec![1], vec![]], 480.0), "whole");
+        assert!(!holds(vec![vec![1], vec![]], 190.0), "hurt");
+        assert!(holds(vec![vec![1], vec![0]], 190.0), "a ladder");
     }
 
     /// mp_ship's dome crest: a bot climbing the dome passed the node at

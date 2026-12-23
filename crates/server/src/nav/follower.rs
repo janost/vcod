@@ -501,7 +501,8 @@ pub struct Follower {
     pressed_ticks: u32,
     give: Option<(Vec3, u32)>,
     /// The lowest fall that kills this body now ([`fall_that_kills`]):
-    /// a hurt bot dies off a shorter ladder. `None` reads [`deadly_fall`].
+    /// a hurt bot dies off a shorter ladder, and its plans keep off a drop
+    /// as deep while there is another way ([`Search::falls_killing`]). `None` reads [`deadly_fall`].
     pub fall_kills: Option<f32>,
     /// pmove's climb is under way: no plan starts until it lands, since a
     /// plan from mid-climb starts at the foot. Set
@@ -1484,7 +1485,8 @@ impl Follower {
                     .noisy(self.noise)
                     .blocking(self.blocked.clone())
                     .shunning(self.shun.clone())
-                    .jumps_costing(self.jump_cost),
+                    .jumps_costing(self.jump_cost)
+                    .falls_killing(self.deadly_fall()),
             );
         }
         let search = self.search.as_mut()?;
@@ -1518,7 +1520,8 @@ impl Follower {
                         .crowded(s.crowd, s.crowd_cost)
                         .noisy(s.noise)
                         .blocking(s.blocked)
-                        .jumps_costing(s.jump_cost),
+                        .jumps_costing(s.jump_cost)
+                        .falls_killing(s.fall_kills),
                 );
                 None
             }
@@ -1559,6 +1562,7 @@ impl Follower {
                         .noisy(s.noise)
                         .blocking(blocked)
                         .jumps_costing(s.jump_cost)
+                        .falls_killing(s.fall_kills)
                         .risking(),
                 );
                 None

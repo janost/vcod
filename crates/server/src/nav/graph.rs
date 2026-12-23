@@ -448,6 +448,15 @@ impl NavGraph {
         self.edge(a, b).is_some_and(kind)
     }
 
+    /// How far a body falls on the edge from `a` down to `b`: 0 where a climb
+    /// leads back up, so the way down is a ladder's.
+    pub(super) fn fall(&self, a: u32, b: u32) -> f32 {
+        let down = self.nodes[a as usize].z - self.nodes[b as usize].z;
+        let falls =
+            down > vcod_common::pmove::JUMP_HEIGHT && !self.has(b, a, |k| !k.jump && !k.mantle);
+        if falls { down } else { 0.0 }
+    }
+
     /// The nodes `a`'s edges lead to, in edge order.
     pub fn next(&self, a: u32) -> impl Iterator<Item = u32> + '_ {
         self.edges[a as usize].iter().map(|e| e.to)
