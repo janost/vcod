@@ -297,6 +297,11 @@ Each tick a bot does the first of these that applies:
   way (a stair, a plain drop, a ladder) is over 200 units longer, or less
   where its teammates' routes already use that way. It comes to rest before
   such a jump, and bots leaving one floor would queue for it.
+- Hurt, it plans round a drop that kills it at its health, and leaves a
+  health item that only a risky drop leads to.
+- On CoD1, 1.5 and UO it leaves a ledge at the pace that lands it on the
+  floor below, and in the air it steers for that floor whatever else goes
+  on. Running on toward a lip it means to stop or turn at, it brakes.
 - It plans round a teammate standing in its way or a parked UO vehicle,
   and on CoD1, 1.5 and UO round any body. Two bots meeting head-on with
   no way round take turns, on a ladder too.

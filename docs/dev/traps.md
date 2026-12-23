@@ -530,10 +530,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   over its length: the bot takes it from rest on its foot, one body at a
   time. Counted at its length, the jump over mp_carentan's stair rail beat
   the stair for every bot that spawned upstairs, and at 60 bots 6 of 32
-  1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls lean up
-  with the cost: 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
-  p 0.088). The cause is not known: trace those falls before you tune the
-  constant. A mantle down pays nothing, though a CoD4 bot comes to rest
+  1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls leaned up
+  with the cost, 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
+  p 0.088), but it adds no cause of its own: no seed fell in both builds,
+  and traced, both fell from the same causes. A mantle down pays nothing, though a CoD4 bot comes to rest
   before one too (`Follower::backs_short`); no jam is measured there.
 - A bot that comes onto a jump down more than a jump deep, or onto a
   deeper drop's top from the drop's own side, faster than
@@ -547,6 +547,30 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   with the body a step over it, the node is closed on to the node itself
   (`Follower::stops_on`): let go 6 short, a bot stood on the step 12 over
   mp_arnhem's stair lip, where the node is not passed.
+- A walk off a drop also arrives by flying past the floor, coming down on
+  another and running back. Taken so at 190 units/s, 80 to 120 units out,
+  bots missed mp_ship's ledges at 480, 415 and 400 and died in the hold.
+  Such a drop is keyed down from its top (`Follower::keyed`,
+  `nav::drop_move`), and re-proved from the body with the same keys
+  (`Gait::Drop`). In the air off any keyed drop no other key acts: not a
+  fight's, cover's, a frag's, nor a plan's made there
+  (`BotView::down_on`). Keyed only where that walk comes down on the floor
+  first: a drop deeper than 250 holds for a run that lands halfway (mp_ship's
+  352 to 56 over the crates), and keyed straight down it hurt the bot.
+- A plan counts a drop that kills the bot at its health as risky
+  (`Search::falls_killing`), and one passed on the way no longer holds once
+  it is hurt so far. A back down a ladder is no fall (`NavGraph::fall`).
+- A health item only a risky edge leads to is not picked
+  (`NavGraph::reaches_safely`), as a roam ends at no such node.
+- A walk beside a fall that hurts that falls from 12 units off its line is
+  risky, level or up as well as down (`GAP_ASIDE`): the gaps between
+  mp_ship's crates at 400 and 415. Safer landings on the crates sent more
+  bots over them, and falls there more than doubled until the walks were
+  marked.
+- A body faster than its keys ask for, or running on more than an octant off
+  them, brakes where it would coast over a drop (`brake_at_drop` in the
+  driver). Friction alone slides a run some 20 units, and nodes stand 3 from
+  a lip: bots that stopped or turned there went over.
 - A node a drop leaves from that the body flew over and landed past, more
   than `DROP_PASS` under it and within a step of the next node, is passed
   only while another body stands on the way back up
