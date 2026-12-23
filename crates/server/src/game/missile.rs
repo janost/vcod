@@ -275,9 +275,6 @@ pub struct Missile {
     free_at_ms: Option<i32>,
     /// UO's shootable grenade, the satchel charge.
     pub shootable: Option<Shootable>,
-    /// Dropped live by a thrower killed with it cooking (combat doc 5.1
-    /// step 5), not thrown: bots by him see it fall.
-    pub dropped: bool,
     /// The water entry splash this step raised (12.1), which the pool
     /// hands its caller to spawn.
     splash: Option<crate::game::temp_entity::TempEntity>,
@@ -520,7 +517,6 @@ impl Missile {
             rocket: false,
             free_at_ms: None,
             shootable: None,
-            dropped: false,
             splash: None,
         }
     }
@@ -1818,15 +1814,14 @@ impl Missiles {
         std::mem::take(&mut self.splashes)
     }
 
-    /// The grenades still to go off, as `(entity, origin, weapon, owner,
-    /// dropped)` ([`Missile::dropped`]): what a bot runs from
-    /// (`crate::bots::BotView::frags`). Shells and the ones already
-    /// gone off are left out.
-    pub fn armed(&self) -> impl Iterator<Item = (EntId, Vec3, u8, Option<usize>, bool)> + '_ {
+    /// The grenades still to go off, as `(entity, origin, weapon, owner)`:
+    /// what a bot runs from (`crate::bots::BotView::frags`). Shells and the
+    /// ones already gone off are left out.
+    pub fn armed(&self) -> impl Iterator<Item = (EntId, Vec3, u8, Option<usize>)> + '_ {
         self.live
             .iter()
             .filter(|m| m.shell.is_none() && m.exploded_ms.is_none())
-            .map(|m| (m.id, m.origin, m.weapon, m.owner, m.dropped))
+            .map(|m| (m.id, m.origin, m.weapon, m.owner))
     }
 
     /// Test-facing: each shell a vehicle's main gun fired that is still in
@@ -1841,13 +1836,6 @@ impl Missiles {
             let burst = m.exploded_ms.map(|_| m.origin);
             Some((m.id, m.owner?, vehicle, m.weapon, burst))
         })
-    }
-
-    /// Marks a grenade [`Missile::dropped`].
-    pub fn mark_dropped(&mut self, id: EntId) {
-        if let Some(m) = self.live.iter_mut().find(|m| m.id == id) {
-            m.dropped = true;
-        }
     }
 
     /// Whether `id` is a missile this pool runs.

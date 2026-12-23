@@ -280,7 +280,8 @@ Each tick a bot does the first of these that applies:
   live frag near it by the shortest way out of its reach, and waits out of
   its reach for one on its way, its own included while it is in the air.
   It notices another's frag in front of it or close by, and from then on
-  remembers it where it last saw it, until that one goes off.
+  remembers it where it last saw it, until that one goes off or is over 528
+  units away or 160 up or down.
   With friendly fire on it throws none that would burst by a teammate. On
   CoD2 and CoD4 it follows the frag's bounces to where it goes off and
   throws none that would go off near itself. On CoD2, where a pulled frag

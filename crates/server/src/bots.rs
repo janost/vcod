@@ -1550,11 +1550,12 @@ impl Bot {
         &self.frags
     }
 
-    /// Remembers the frags of `view` within the bot's reach, each where it
-    /// last saw it, until it has gone off or the bot is dead or out of the
-    /// play: the next view starts from them ([`live_frags`]). The driver
-    /// does it as it builds the view. One it knows of is kept at any
-    /// distance, or it would know anew where that one rolled to.
+    /// Remembers the frags of `view` within the bot's reach ([`FLEE_WAIT`]
+    /// across, [`FLEE_HEIGHT`] up or down), each where it last saw it, until
+    /// it has gone off or the bot is dead or out of the play: the next view
+    /// starts from them ([`live_frags`]). The driver does it as it builds the
+    /// view. One it knows of is kept at any distance, or it would know anew
+    /// where that one rolled to.
     pub(crate) fn keep_frags(&mut self, view: &BotView) {
         self.frags.clear();
         if view.dead || !view.playing {
