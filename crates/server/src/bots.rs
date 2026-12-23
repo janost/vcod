@@ -1552,6 +1552,7 @@ impl Bot {
         let mark = [LiveFrag {
             at: at.into(),
             blast: grenade::MOST_BLAST,
+            known: true,
         }];
         let near = |reach| frag_near(view.origin.into(), &mark, reach);
         view.frag_near = view.frag_near.or_else(|| near(FLEE_REACH));

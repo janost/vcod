@@ -1329,12 +1329,13 @@ impl Cod4Bots {
         let defs = level.weapon_defs();
         let frags = (level.rt.host.cod4().missiles.iter()).filter_map(|m| {
             let d = defs.get(m.weapon as usize)?;
-            let frag = super::LiveFrag {
-                at: m.origin,
-                blast: d.explosion_radius as f32,
-            };
-            (d.offhand_class == weap::OFFHAND_CLASS_FRAG && d.explosion_radius > 0)
-                .then_some((frag, m.owner == Some(slot)))
+            (d.offhand_class == weap::OFFHAND_CLASS_FRAG && d.explosion_radius > 0).then_some(
+                super::LiveFrag {
+                    at: m.origin,
+                    blast: d.explosion_radius as f32,
+                    known: m.owner == Some(slot),
+                },
+            )
         });
         super::live_frags(frags, |o| {
             super::notices_frag(eye, ps.view_angles[1], o, |a, b| {

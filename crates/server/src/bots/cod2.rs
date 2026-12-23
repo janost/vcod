@@ -1702,12 +1702,11 @@ fn live_frags(level: &Cod2Level, slot: usize) -> Vec<super::LiveFrag> {
         .filter(|m| !m.rocket && m.exploded_at.is_none())
         .filter_map(|m| {
             let d = level.combat.weapons.get(usize::from(m.weapon))?.as_ref()?;
-            let frag = super::LiveFrag {
+            (d.explosion_radius > 0 && d.explosion_inner_damage > 0).then_some(super::LiveFrag {
                 at: m.origin,
                 blast: d.explosion_radius as f32,
-            };
-            (d.explosion_radius > 0 && d.explosion_inner_damage > 0)
-                .then_some((frag, m.owner == Some(slot)))
+                known: m.owner == Some(slot),
+            })
         });
     super::live_frags(frags, |o| {
         super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| {

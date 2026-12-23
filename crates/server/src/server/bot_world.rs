@@ -631,10 +631,11 @@ impl Server {
                 let blast = d.explosion_radius;
                 // A cook dropped by a thrower killed holding it is seen
                 // fall: one went off by a teammate 3.5 s on and killed him.
-                (blast > 0.0 && d.explosion_inner_damage > 0).then_some((
-                    crate::bots::LiveFrag { at, blast },
-                    owner == Some(slot) || dropped,
-                ))
+                (blast > 0.0 && d.explosion_inner_damage > 0).then_some(crate::bots::LiveFrag {
+                    at,
+                    blast,
+                    known: owner == Some(slot) || dropped,
+                })
             });
             crate::bots::live_frags(frags, |o| {
                 self.game.world.as_ref().is_none_or(|w| {

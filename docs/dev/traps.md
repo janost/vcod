@@ -835,12 +835,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `Bot::flee` keeps the walk's own keys. Run straight away from the frag,
   a bot in a corner pressed at the wall until it went off: 921 of the
   4,279 bots another's frag killed in 208 CoD2 matches had stood so for
-  0.6 s. Put at 3,142 random spots on four CoD2 maps with a frag in sight,
-  one bot died at 51 on the old keys and at 13 on these. (1,745 runs that
-  had each ended in a death in those matches, run again, killed it 827 and
-  269 times. They cannot show a run the old keys survived and these do
-  not.) A mantle counts as two seconds on the way out: with none counted
-  it was 373 of the 1,745.
+  0.6 s. Put at 3,142 random spots on four CoD2 maps with a frag of its
+  own in sight, one bot died at 51 on the old keys and at 13 on these.
+  (1,745 runs that had each ended in a death in those matches, run again,
+  killed it 827 and 269 times. They cannot show a run the old keys
+  survived and these do not.) A mantle counts as two seconds on the way
+  out: with none counted it was 373 of the 1,745.
 - The way out ends clear of every live frag the bot has
   (`BotView::frags`), not only of the nearest, and stays while it does.
   Planned round the nearest alone, it ended by the second frag, and the
@@ -848,6 +848,14 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   164 died of 1,585, more than the 143 on the old keys, and 37 so. A bot
   that every blast spares already runs through none and stands where there
   is no other way (`Goal::spared`).
+- Another's frag is run from only while the bot notices it
+  (`notices_frag`): nothing remembers it. So the view stays where it is
+  through that run (`Bot::watches_frag`). Turned along the way out, it lost
+  the frag within a few ticks, and the bot went back to its own goal in
+  the blast. Put at 3,152 random spots on four CoD2 maps with another's
+  frag in sight, 694 bots were inside its blast as it went off, for 434 on
+  the old keys and 298 with the view held. A bench of the bot's own frags
+  shows none of this: it knows of those (`LiveFrag::known`).
 - The server has to plan by the same frags the brain runs from, so the
   driver marks the bot's own one in the view (`Bot::mark_own_frag`).
   Planned without it, the run kept to the way on to the enemy, under the

@@ -59,33 +59,36 @@ const STEP_ERROR_DEG: [f32; 4] = [30.0, 20.0, 12.0, 6.0];
 /// The salt of a heard step's bearing draw.
 const STEP_SALT: u32 = 0x7374_6570;
 
-/// A live frag as a bot has it ([`BotView::frags`]): where it is, and how
-/// far off its blast hurts (`explosionRadius`).
+/// A live frag as a bot has it ([`BotView::frags`]): where it is, how far
+/// off its blast hurts (`explosionRadius`), and whether the bot knows of it
+/// without a look (its own one).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LiveFrag {
     pub at: glam::Vec3,
     pub blast: f32,
+    pub known: bool,
 }
 
-/// Those of `frags` (each with whether the bot knows of it already, its own
-/// one) that are known, or that `notices` says the bot notices
+/// Those of `frags` that are known, or that `notices` says the bot notices
 /// ([`notices_frag`]).
 pub(crate) fn live_frags(
-    frags: impl IntoIterator<Item = (LiveFrag, bool)>,
+    frags: impl IntoIterator<Item = LiveFrag>,
     notices: impl Fn(glam::Vec3) -> bool,
 ) -> Vec<LiveFrag> {
-    frags
-        .into_iter()
-        .filter(|&(f, known)| known || notices(f.at))
-        .map(|(f, _)| f)
+    (frags.into_iter())
+        .filter(|f| f.known || notices(f.at))
         .collect()
 }
 
 /// The nearest of `frags` within `reach` across ([`FLEE_REACH`], or
 /// [`FLEE_WAIT`] for [`BotView::frag_wait`]) and [`FLEE_HEIGHT`] up or
 /// down of `at`.
-pub(crate) fn frag_near(at: glam::Vec3, frags: &[LiveFrag], reach: f32) -> Option<[f32; 3]> {
-    (frags.iter().map(|f| f.at))
+pub(crate) fn frag_near<'a>(
+    at: glam::Vec3,
+    frags: impl IntoIterator<Item = &'a LiveFrag>,
+    reach: f32,
+) -> Option<[f32; 3]> {
+    (frags.into_iter().map(|f| f.at))
         .filter(|o| (o.z - at.z).abs() < FLEE_HEIGHT && (*o - at).truncate().length() < reach)
         .min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)))
         .map(Into::into)

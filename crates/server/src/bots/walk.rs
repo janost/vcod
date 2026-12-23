@@ -180,6 +180,15 @@ impl Bot {
         (view.frag_near).filter(|_| !view.deployed && !view.linked && !self.objective_busy(view))
     }
 
+    /// The bot runs from a frag it has only by sight ([`LiveFrag::known`]),
+    /// where the walk does not need the view for itself.
+    fn watches_frag(&self, view: &BotView) -> bool {
+        let seen = view.frags.iter().filter(|f| !f.known);
+        self.runs_from(view).is_some()
+            && !(view.mantle || view.jump || view.run_off || view.narrow || view.on_ladder)
+            && frag_near(view.origin.into(), seen, FLEE_REACH).is_some()
+    }
+
     /// A live grenade near: the keys run from it whatever the fight wants,
     /// the view stays where `yaw` (the cmd's own) has it. They run the way
     /// out of its reach ([`Goal::Clear`]): `path`, the walk's own keys and
@@ -1215,6 +1224,11 @@ impl Bot {
             }
         }
         [pitch, yaw] = self.retreat_keys(view, &mut cmd, path.0, path.1, [pitch, yaw]);
+        // Another's frag is run from only while in view: the walk's view,
+        // turned along the way out, lost it, and the bot walked back in.
+        if yaw == path.1 && self.watches_frag(view) {
+            yaw = view.view[1];
+        }
         self.flee(view, &mut cmd, yaw, Some(path));
         // A switch ends when it lands, or when the weapon is gone (dropped,
         // or swapped at a pickup) and the byte would read as a holster for
@@ -4787,6 +4801,43 @@ mod tests {
         }
     }
 
+    /// Another's frag stays in view as the bot runs from it: turned along the
+    /// way out, the view lost it, and the bot walked back into the blast. Its
+    /// own it knows of. A mantle wants the view on it, and a jump the pace
+    /// forward: on back keys a bot on mp_toujane fell short of one twice.
+    #[test]
+    fn a_run_keeps_its_view_on_anothers_frag() {
+        for (known, mantle, jump, holds) in [
+            (false, false, false, true),
+            (true, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+        ] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            let at = glam::Vec3::from(v.origin) + glam::Vec3::X * 150.0;
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known,
+            }];
+            v.waypoint = Some([v.origin[0] - 300.0, v.origin[1] + 20.0, v.origin[2]]);
+            (v.on_ground, v.move_scale) = (true, 1.0);
+            (v.mantle, v.jump) = (mantle, jump);
+            let cmd = bot.think(&v);
+            let yaw = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
+            let held = yaw_diff(yaw, v.view[1]).abs() < 1.0;
+            assert_eq!(
+                held, holds,
+                "known {known} mantle {mantle} jump {jump}: yaw {yaw}"
+            );
+            let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
+            let yaw = yaw.to_radians();
+            assert!(f * yaw.cos() + r * yaw.sin() < -100.0, "{f} {r} at {yaw}");
+        }
+    }
+
     /// Nor does it ease behind a teammate just ahead.
     #[test]
     fn a_run_from_a_frag_is_not_eased() {
@@ -4815,7 +4866,11 @@ mod tests {
             let (mut bot, mut v) = engaged(3);
             let at = glam::Vec3::new(x, 0.0, 64.0);
             v.frag_near = Some(at.into());
-            v.frags = vec![LiveFrag { at, blast: 256.0 }];
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known: false,
+            }];
             for _ in 0..2 * STALL_TICKS {
                 let cmd = bot.think(&v);
                 let keys = cmd.forward.abs().max(cmd.right.abs());
@@ -4829,7 +4884,11 @@ mod tests {
             let (mut bot, mut v) = engaged(seed);
             let at = glam::Vec3::new(300.0, 0.0, 64.0);
             v.frag_near = Some(at.into());
-            v.frags = vec![LiveFrag { at, blast: 256.0 }];
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known: false,
+            }];
             v.waypoint = Some([-200.0, 0.0, 64.0]);
             for tick in 0..4 * STALL_TICKS {
                 let cmd = bot.think(&v);
