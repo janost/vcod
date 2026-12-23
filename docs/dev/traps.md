@@ -189,6 +189,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - Nav build: `Prim::Tri` is terrain only, and `under_ground`'s ray counts
   terrain only, or a patch spar overhead makes a ladder foot read as
   underground. Minefields and `trigger_hurt` brushes are excluded.
+- After a tick that spent the plan budget (`PLAN_BUDGET`), the bots of pass
+  3 take their turns, and with them the budget, in `driver::plan_turns`'
+  order, not by slot: the longest wait for a plan, then the bots with no
+  search under way, then the searches under way, newest first. The cmds
+  still land in slot order. In slot order the low slots' plans ate the
+  budget every tick, and at 60 bots slots 50 to 59 waited 4 to 12 times as
+  many ticks for a plan as slots 0 to 9, in every game. With the oldest
+  first throughout, a bot held up in its room's door planned again behind
+  the whole round's first plans: 16 mp_rhinevalley `dom` matches stalled
+  4439 bot-ticks to slot order's 746.
 - A* is resumable under a shared per-tick expansion budget, so a plan can
   take several ticks, and the body may have left the start's floor when it
   lands (`Follower::proved_start`). A start `walkable_start` falls back to

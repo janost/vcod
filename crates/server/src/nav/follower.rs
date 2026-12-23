@@ -344,6 +344,9 @@ pub struct Follower {
     /// the body waits while a plan is searched for ([`Self::rest_point`]).
     last: Option<Vec3>,
     waited: u32,
+    /// Ticks in a row a plan was asked for and not yet found
+    /// (`bots::driver`'s `plan_turns`).
+    pub asked: u32,
     /// A point goal's path is walked out; the bot heads at the point itself.
     arrived: bool,
     /// Where the body stood when the path was walked out. Walking at the
@@ -688,7 +691,12 @@ impl Follower {
         {
             self.goal = Some(goal);
         }
+        let asked = self.asked;
         let w = self.follow(g, world, goal, at, body, budget, rand);
+        // [`Self::plan`] counts it up: no plan was asked for.
+        if self.asked == asked {
+            self.asked = 0;
+        }
         if let Some(w) = w {
             self.last = Some(w.into());
             self.waited = 0;
@@ -1419,6 +1427,7 @@ impl Follower {
         budget: &mut u32,
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<Vec<u32>> {
+        self.asked += 1;
         if *budget == 0 {
             return None;
         }
@@ -1581,6 +1590,11 @@ impl Follower {
                 None
             }
         }
+    }
+
+    /// Whether a search is under way.
+    pub fn searching(&self) -> bool {
+        self.search.is_some()
     }
 
     /// Drops the plan, so the next waypoint plans afresh to the same goal.

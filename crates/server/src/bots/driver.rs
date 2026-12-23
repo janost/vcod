@@ -1,6 +1,7 @@
 //! The bots' per-tick driver: what the brains ([`super::Bot`]) are fed and
 //! what their cmds become, over a game's [`BotWorld`] (docs/bots.md).
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -54,6 +55,9 @@ pub(crate) struct BotDriver {
     /// [`super::posts::Posts`] keeps its surveys only under the one they
     /// were made in.
     pub(crate) graph: u64,
+    /// The last pass spent all of [`PLAN_BUDGET`]: this one's turns go by
+    /// the wait for a plan ([`plan_turns`]).
+    pub(crate) plans_short: bool,
     /// The candidate rules on for the bots' pass ([`super::trial`]).
     pub(crate) trials: super::trial::Trials,
 
@@ -351,6 +355,7 @@ impl BotDriver {
             nav_background: _,
             edge_stalls: _,
             graph: _,
+            plans_short: _,
             trials: _,
             nav: _,
             nav_job: _,
@@ -2266,7 +2271,8 @@ fn pass<W: BotWorld>(w: &mut W) {
 
     // Pass 3: the tick's waypoint toward each brain's goal, then its
     // cmd. A* is capped per tick across all bots; one that misses out
-    // wanders for a tick and asks again.
+    // wanders for a tick and asks again, ahead of the others
+    // ([`plan_turns`]).
     let mut moves: Vec<(usize, W::Cmd, bool)> = Vec::new();
     let mut yells: Vec<(usize, super::yell::Yell)> = Vec::new();
     let mut budget = PLAN_BUDGET;
@@ -2346,10 +2352,16 @@ fn pass<W: BotWorld>(w: &mut W) {
         land_covers(w, &mut views, covers, &found);
     }
     let mut plans = plans.into_iter();
+    let mut turns: Vec<(usize, (BotView, Plan))> = views
+        .into_iter()
+        .map(|(slot, view)| (slot, (view, plans.next().unwrap_or_default())))
+        .collect();
+    if w.driver().plans_short {
+        plan_turns(&mut turns, &w.driver().paths);
+    }
     drop(p);
     let mut lob_traces = 0;
-    for (slot, mut view) in views {
-        let plan = plans.next().unwrap_or_default();
+    for (slot, (mut view, plan)) in turns {
         let looking = crate::tick_profile::phase("bots/cover and vantage");
         if let Some((threat, held)) = w.driver().bots.get(&slot).and_then(|b| b.cover_query())
             && let (Some(g), Some(world)) = (w.driver().nav.as_ref(), w.world())
@@ -2480,6 +2492,7 @@ fn pass<W: BotWorld>(w: &mut W) {
             moves.push((slot, cmd, (view.on_ladder && !view.on_ground) || held));
         }
     }
+    w.driver_mut().plans_short = budget == 0;
 
     // Pass 4: everything lands.
     let p = crate::tick_profile::phase("bots/land");
@@ -2515,6 +2528,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     // order: `SV_Frame` bumps the DObj stamp once ahead of its bot pass
     // (movers doc 15), so the moves pose them under one build.
     let _p = crate::tick_profile::phase("bots/moves");
+    moves.sort_by_key(|m| m.0);
     w.bot_packet();
     for (slot, cmd, split) in moves {
         w.send_cmd(slot, cmd, split);
@@ -4793,6 +4807,25 @@ struct PlanCx<'a> {
     shared: &'a Shared<'a>,
 }
 
+/// Puts `turns`, by slot, in the order the bots take pass 3 in while plans
+/// are short of budget, which is the order they draw on it: the bot that has gone longest
+/// without the plan it asks for ([`Follower::asked`]), so none starves; the
+/// ones with no search under way, whose plan is mostly a short one; then
+/// the searches under way, the newest first. In slot order the low slots'
+/// plans took the budget every tick, and at 60 bots the last slots of a
+/// large map went up to 12 s without one. With the oldest first throughout,
+/// a bot held up in a door planned again behind everybody's first plan and
+/// stood in it.
+fn plan_turns<T>(turns: &mut [(usize, T)], paths: &BTreeMap<usize, Follower>) {
+    let asked = |slot: &usize| paths.get(slot).map_or(0, |f| f.asked);
+    let searching = |slot: &usize| paths.get(slot).is_some_and(|f| f.searching());
+    turns.sort_by_key(|(slot, _)| (searching(slot), asked(slot)));
+    let first = (0..turns.len()).max_by_key(|&i| (asked(&turns[i].0), Reverse(turns[i].0)));
+    if let Some(i) = first {
+        turns[..=i].rotate_right(1);
+    }
+}
+
 /// Whether pass 3 plans `n` views on the pass's threads ([`plan`]): on more
 /// than one thread, for more than one bot, over a graph and a world.
 fn planning<W: BotWorld>(w: &W, n: usize) -> bool {
@@ -5231,6 +5264,67 @@ mod tests {
             ..k
         };
         assert_eq!(step_among(pinned, &late, &aside), None);
+    }
+
+    /// Twenty bots whose plans take several ticks each and start over as
+    /// they end, and one more that asks for a short plan now and then: each
+    /// long one ends, and the short one is found within three ticks. In slot
+    /// order the first bots took all of the budget for good.
+    #[test]
+    fn every_slot_gets_its_share_of_the_plan_budget() {
+        // One long row, folded up: the straight line guesses wrong nearly
+        // everywhere, so a plan along it expands most of its nodes.
+        let side = 90u32;
+        let nodes = (0..side * side)
+            .map(|i| {
+                let (x, y) = (i % side, i / side);
+                let x = if y % 2 == 0 { x } else { side - 1 - x };
+                Vec3::new(x as f32 * 32.0, y as f32 * 32.0, 0.0)
+            })
+            .collect::<Vec<_>>();
+        let edges = (0..side * side)
+            .map(|i| {
+                (i.checked_sub(1).into_iter())
+                    .chain((i + 1 < side * side).then_some(i + 1))
+                    .collect()
+            })
+            .collect();
+        let (first, last) = (nodes[0], nodes[nodes.len() - 1]);
+        let g = NavGraph::from_parts(nodes, edges);
+        let n = 20;
+        let mut paths: BTreeMap<usize, Follower> =
+            (0..=n).map(|s| (s, Follower::default())).collect();
+        let mut done = vec![0u32; n + 1];
+        for tick in 0..400 {
+            let mut turns: Vec<(usize, ())> = (0..=n).map(|s| (s, ())).collect();
+            plan_turns(&mut turns, &paths);
+            let mut budget = PLAN_BUDGET;
+            for (s, ()) in turns {
+                let f = paths.get_mut(&s).unwrap();
+                let (at, to) = match (s == n, done[s].is_multiple_of(2)) {
+                    (true, _) if tick < 20 || tick % 20 > 2 => {
+                        *f = Follower::default();
+                        continue;
+                    }
+                    (true, _) => (first, first + Vec3::new(96.0, 0.0, 0.0)),
+                    (_, true) => (first, last),
+                    _ => (last, first),
+                };
+                let w = f.waypoint(
+                    &g,
+                    None,
+                    Goal::To(to.into()),
+                    at.into(),
+                    Footing::STANDING,
+                    &mut budget,
+                    &mut || 0,
+                );
+                done[s] += u32::from(w.is_some());
+                let most = if s == n { 2 } else { 120 };
+                assert!(f.asked <= most, "slot {s} at tick {tick}: {}", f.asked);
+            }
+        }
+        assert!(done[..n].iter().all(|&d| d > 1), "plans by slot {done:?}");
     }
 
     /// `mates_in_way` reads a bot's still and held up off its window, not
