@@ -743,14 +743,116 @@ pub(super) struct Recall {
 /// spot through walls for up to 15 s.
 pub(super) const RECALL_LOOK_TICKS: (u32, u32) = (40, 80);
 
+/// A walker's look round at a heard fight it does not go to
+/// ([`Bot::glance_at`]), in the bot's thinks.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Glance {
+    /// The fight's last noise.
+    at: [f32; 3],
+    /// The think the view turns on, and the one the look ends on.
+    from: u32,
+    until: u32,
+}
+
+/// The ticks a [`Glance`] lasts past the turn's delay, least and most (1.5
+/// to 2.5 s, up to half a second of it the turn), and the least ticks from
+/// its end to the next.
+const GLANCE_TICKS: (u32, u32) = (30, 50);
+const GLANCE_REST: u32 = 40;
+
+/// A bot on its way to a heard spot whose body stays within
+/// [`HEADWAY_REACH`] of one place for [`HEADWAY_TICKS`] (5 s) gives the
+/// fight up and passes over its noises for [`QUIT_TICKS`] (10 s).
+const HEADWAY_REACH: f32 = 96.0;
+const HEADWAY_TICKS: u32 = 100;
+const QUIT_TICKS: u32 = 200;
+
 impl Bot {
     /// The remembered spot not yet reached, else this tick's noise. The same
     /// rule [`Bot::remember`] applies a tick later, so the two agree.
     pub(super) fn recall_goal(&self, view: &BotView) -> Option<[f32; 3]> {
         self.hunt_goal(view).or_else(|| {
             view.noise
-                .filter(|n| !arrived(view.origin, *n) && !self.passes_over(*n))
+                .filter(|n| !arrived(view.origin, *n) && self.heeds(*n, view))
         })
+    }
+
+    /// Whether a noise at `at` counts: not at a spot the bot passes over,
+    /// nor from a fight it just gave up ([`Bot::track_headway`]), but for
+    /// a man in it who hits the bot.
+    fn heeds(&self, at: [f32; 3], view: &BotView) -> bool {
+        !self.passes_over(at)
+            && (hit_from(view, at)
+                || !self.quit_fight.is_some_and(|(p, until)| {
+                    self.clock < until && dist_sq(p, at) < SAME_FIGHT * SAME_FIGHT
+                }))
+    }
+
+    /// Gives up a heard fight the bot gets nowhere toward
+    /// ([`HEADWAY_TICKS`]). Held for as long as it shoots, it kept a bot
+    /// pressed against a step on mp_ship at (5201, 4, 414) for 17 s.
+    pub(super) fn track_headway(&mut self, view: &BotView) {
+        let Some(r) = (self.recall).filter(|r| !r.seen && self.goal(view) == Goal::To(r.at)) else {
+            self.headway = None;
+            return;
+        };
+        let (from, ticks) = match self.headway {
+            Some((from, n)) if dist_sq(view.origin, from) < HEADWAY_REACH * HEADWAY_REACH => {
+                (from, n + 1)
+            }
+            _ => (view.origin, 0),
+        };
+        self.headway = Some((from, ticks));
+        if ticks >= HEADWAY_TICKS {
+            self.quit_fight = Some((r.at, self.clock + QUIT_TICKS));
+            self.recall = None;
+            self.headway = None;
+        }
+    }
+
+    /// A noise at `at` from a fight that does not take the heard spot
+    /// `held`: nearer the bot than that, or behind it on the way there, it
+    /// draws the walk's look for [`GLANCE_TICKS`]. With the look left on the
+    /// way, bots died to shots from behind a sixth more often. Within
+    /// [`SAME_FIGHT`] of the spot the bot stands between the two: there the
+    /// look goes to whichever shot last, at once ([`Bot::remember`] ends it
+    /// at the held fight's next shot). Held to its glance there, it was shot
+    /// from the fight it walked to instead.
+    fn glance_at(&mut self, at: [f32; 3], held: [f32; 3], view: &BotView) {
+        let o = view.origin;
+        let behind = (at[0] - o[0]) * (held[0] - o[0]) + (at[1] - o[1]) * (held[1] - o[1]) < 0.0;
+        if !behind && dist_sq(o, at) >= dist_sq(o, held) {
+            return;
+        }
+        let (lo, hi) = GLANCE_TICKS;
+        if dist_sq(o, held) < SAME_FIGHT * SAME_FIGHT {
+            self.glance = Some(Glance {
+                at,
+                from: self.clock,
+                until: self.clock + lo,
+            });
+            return;
+        }
+        match self.glance.as_mut() {
+            Some(g) if self.clock < g.until => {
+                if dist_sq(g.at, at) < SAME_FIGHT * SAME_FIGHT {
+                    g.at = at;
+                }
+            }
+            Some(g) if self.clock < g.until + GLANCE_REST => {}
+            _ => {
+                let from = self.clock + self.skill.noise_turn_ticks;
+                let until = from + lo + self.rand_below(hi - lo + 1);
+                self.glance = Some(Glance { at, from, until });
+            }
+        }
+    }
+
+    /// Where a glance under way on the think `clock` looks.
+    pub(super) fn glancing(&self, clock: u32) -> Option<[f32; 3]> {
+        self.glance
+            .filter(|g| (g.from..g.until).contains(&clock))
+            .map(|g| g.at)
     }
 
     /// Gives up a remembered or heard spot the bot cannot close on: its
@@ -801,7 +903,8 @@ impl Bot {
     /// is headed; out of sight the memory runs down and is dropped on
     /// arrival or inside a burning hull's reach; a noise replaces anything
     /// but a seen enemy's spot or a heard one it does not retune
-    /// ([`Bot::retunes`]), and one inside a hull's reach is not kept.
+    /// ([`Bot::retunes`]), which draws a glance ([`Bot::glance_at`]), and
+    /// one inside a hull's reach is not kept.
     /// Kept, a hull's first blast was a point goal the hull's reach holds
     /// the bot short of ([`Bot::goal`]) for the noise's whole memory, 9 s
     /// on mp_cassino at (4377, -1450, 144).
@@ -813,6 +916,8 @@ impl Bot {
             }
             let lead = |i: usize| e.origin[i] + e.velocity[i] * MEMORY_LEAD_S;
             self.search_ticks = self.search_draw(view);
+            // Once he is lost the look goes to his spot, not on to a noise.
+            self.glance = None;
             self.recall = Some(Recall {
                 at: [lead(0), lead(1), e.origin[2]],
                 eye: [lead(0), lead(1), e.eye[2]],
@@ -837,42 +942,72 @@ impl Bot {
         {
             self.recall = None;
         }
-        if let Some(at) = view.noise
-            && self
-                .recall
-                .is_none_or(|r| !r.seen && self.retunes(r, at, view))
-            && !self.passes_over(at)
-            && wreck_near(&view.wrecks, at).is_none()
-        {
-            self.recall = Some(Recall {
-                at,
-                eye: at,
-                ticks: self.skill.noise_ticks,
-                seen: false,
-                look: None,
-            });
+        let Some(at) = view
+            .noise
+            .filter(|&n| self.heeds(n, view) && wreck_near(&view.wrecks, n).is_none())
+        else {
+            return;
+        };
+        let mut to = at;
+        if let Some(r) = self.recall {
+            if r.seen {
+                return;
+            }
+            if !self.retunes(r, at, view) {
+                self.glance_at(at, r.at, view);
+                return;
+            }
+            // Its own fight's shots renew a spot this near, and turn the
+            // look, but do not move it: two men 361 apart, one on either
+            // side, sent a bot to and fro on mp_toujane's ledge for 7 s.
+            let near = |a, b| dist_sq(a, b) < SAME_FIGHT * SAME_FIGHT;
+            if near(at, r.at) && near(view.origin, r.at) {
+                to = r.at;
+                self.glance = None;
+            }
         }
+        self.recall = Some(Recall {
+            at: to,
+            eye: at,
+            ticks: self.skill.noise_ticks,
+            seen: false,
+            look: None,
+        });
     }
 
-    /// Whether a noise at `at` takes the place of the heard spot `r`. Off
-    /// the rungs and the wheel any does; on them one from the same fight,
-    /// one nearer the bot, or any once `r`'s fight has gone quiet for
-    /// [`QUIET_TICKS`]. Kept to the newest, two fights above and below a
-    /// ladder shooting in turns flipped the goal, and each plan made on the
-    /// rungs turned the climb round; two fights 1400 apart on mp_cassino
-    /// swung a tank driver's route between them every tick or two, and the
-    /// hull, pressed on a wall, flipped between turning and driving.
+    /// Whether a noise at `at` takes the place of the heard spot `r`: one
+    /// from the same fight, one well nearer the bot ([`RETARGET_RATIO`], as
+    /// a new enemy must be), one from the side a hit just came from, or any
+    /// once `r` has gone [`QUIET_TICKS`] without a noise of its own fight.
+    /// Kept to the newest, two fights shooting in turns flipped the goal: a
+    /// bot's at a ledge on mp_toujane 40 times in 12 s, a climber's on the
+    /// rungs, and a tank driver's every tick or two on mp_cassino. Freed by
+    /// a hit for any noise, a bot shot from behind turned back to the fight
+    /// ahead at each of its shots.
     fn retunes(&self, r: Recall, at: [f32; 3], view: &BotView) -> bool {
-        let wheel = view.seat.is_some_and(|s| s.seat == 1);
-        !(view.on_ladder || wheel)
-            || self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
+        self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
             || dist_sq(at, r.at) < SAME_FIGHT * SAME_FIGHT
-            || dist_sq(view.origin, at) < dist_sq(view.origin, r.at)
+            || dist_sq(view.origin, at)
+                < RETARGET_RATIO * RETARGET_RATIO * dist_sq(view.origin, r.at)
+            || hit_from(view, at)
     }
 }
 
-/// Ticks a heard spot holds on the rungs or at the wheel against another
-/// fight's noise after it was last heard (2 s).
+/// Whether `at` lies, seen flat, within 45 degrees of the side a hit in the
+/// last [`super::fight::HURT_LOOK_MS`] came from.
+fn hit_from(view: &BotView, at: [f32; 3]) -> bool {
+    view.hurt.is_some_and(|h| {
+        let to = glam::Vec2::new(at[0] - view.origin[0], at[1] - view.origin[1]);
+        let back = -glam::Vec2::new(h.dir[0], h.dir[1]);
+        h.ago_ms < super::fight::HURT_LOOK_MS
+            && to.dot(back) > std::f32::consts::FRAC_1_SQRT_2 * to.length() * back.length()
+    })
+}
+
+/// Ticks a heard spot holds against another fight's noise after its own was
+/// last the noise the bot was given ([`loudest`], one a tick), 2 s. A fight
+/// that goes on under a louder one, or that two nearer teammates answer,
+/// runs them out too.
 const QUIET_TICKS: u32 = 40;
 
 /// Noises this near a heard spot are its fight: they move the spot.
@@ -1037,65 +1172,316 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 900.0, 104.0]));
     }
 
-    /// On the rungs, two fights' shots taking
-    /// turns do not flip the heard spot. The kept fight's own shots move
-    /// it, a nearer fight takes it, and the farther one only once the kept
-    /// one is quiet. Off the rungs the newest noise takes it.
+    /// Two fights' shots taking turns do not flip the heard spot, on foot,
+    /// on the rungs or at the wheel: a bot between two on mp_toujane turned
+    /// round at a ledge 40 times in 12 s. The held fight's own shots move
+    /// the spot, one well nearer takes it, and any other only once the held
+    /// one is quiet.
     #[test]
-    fn on_the_rungs_a_heard_fight_holds_against_a_farther_ones_shots() {
-        let mut bot = Bot::new("allies", false, 1);
-        let mut v = view();
-        let (up, down) = ([0.0, 760.0, 392.0], [930.0, 0.0, -24.0]);
-        v.noise = Some(up);
-        bot.think(&v);
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(down), "off the rungs");
-        v.noise = Some(up);
-        bot.think(&v);
-        v.on_ladder = true;
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(up), "the farther fight took it");
-        let moved = [100.0, 760.0, 392.0];
-        v.noise = Some(moved);
-        bot.think(&v);
-        v.noise = None;
-        assert_eq!(bot.goal(&v), Goal::To(moved), "its own fight's shot");
-        for _ in 2..QUIET_TICKS {
-            bot.think(&v);
+    fn a_heard_fight_holds_against_another_ones_shots() {
+        let on_foot = view();
+        let rungs = BotView {
+            on_ladder: true,
+            ..view()
+        };
+        let origin = on_foot.origin;
+        let wheel = BotView {
+            origin,
+            ..driving(Default::default())
+        };
+        let (held, other) = ([0.0, 960.0, 104.0], [0.0, -900.0, 104.0]);
+        for (case, mut v) in [("foot", on_foot), ("rungs", rungs), ("wheel", wheel)] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut hears = |bot: &mut Bot, at: Option<[f32; 3]>| {
+                v.noise = at;
+                bot.think(&v);
+                bot.recall.map(|r| r.at)
+            };
+            for noise in [held, other, held, other] {
+                assert_eq!(hears(&mut bot, Some(noise)), Some(held), "{case}");
+            }
+            let moved = [100.0, 960.0, 104.0];
+            assert_eq!(hears(&mut bot, Some(moved)), Some(moved), "{case}: its own");
+            for _ in 1..QUIET_TICKS {
+                hears(&mut bot, None);
+            }
+            assert_eq!(hears(&mut bot, Some(moved)), Some(moved), "{case}");
+            let near = [0.0, -500.0, 104.0];
+            assert_eq!(hears(&mut bot, Some(near)), Some(near), "{case}: nearer");
+            for _ in 1..QUIET_TICKS {
+                hears(&mut bot, None);
+            }
+            assert_eq!(hears(&mut bot, Some(held)), Some(held), "{case}: quiet");
         }
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(moved), "taken before it went quiet");
-        v.noise = None;
-        bot.think(&v);
-        v.noise = Some(down);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(down), "kept past quiet");
-        let near = [0.0, -500.0, 64.0];
-        v.noise = Some(near);
-        bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(near), "a nearer fight");
     }
 
-    /// At a vehicle's wheel, as on the rungs, a farther fight's shots do
-    /// not take the heard spot from a near one's: taking turns, they
-    /// swung a tank's route between the two each tick. A rider's spot
-    /// goes to the newest noise.
+    /// Shot from behind on its way to a held fight 1000 ahead, by a man 650
+    /// off whom it does not see, a bot turns back for his shots and keeps to
+    /// them, though the fight ahead goes on and he is not under 0.6 of its
+    /// distance. Unhurt, it keeps to the fight ahead.
     #[test]
-    fn at_the_wheel_a_heard_fight_holds_against_a_farther_ones_shots() {
-        let (near, far) = ([180.0, 120.0, 97.0], [60.0, 1560.0, 40.0]);
-        let mut v = driving(Default::default());
+    fn a_hit_from_behind_frees_a_held_heard_spot() {
+        let (ahead, behind) = ([1000.0, 0.0, 104.0], [-650.0, 0.0, 104.0]);
+        for hit in [true, false] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            v.noise = Some(ahead);
+            bot.think(&v);
+            for tick in 1..95i32 {
+                v.noise = match tick {
+                    t if t % 30 == 1 => Some(ahead),
+                    t if t % 2 == 0 => Some(behind),
+                    _ => None,
+                };
+                v.hurt = hit.then_some(crate::bots::Hurt {
+                    slot: 3,
+                    ago_ms: (tick + 19) % 20 * 50,
+                    dir: [1.0, 0.0, 0.0],
+                });
+                bot.think(&v);
+                if tick > 2 {
+                    let want = if hit { behind } else { ahead };
+                    assert_eq!(bot.goal(&v), Goal::To(want), "hit {hit} tick {tick}");
+                }
+            }
+        }
+    }
+
+    /// Held to a fight 1000 ahead, a walker looks round at another one
+    /// behind it for a second or two, its keys on the path and its goal the
+    /// fight ahead, and back to the path. A farther one ahead gets no look.
+    #[test]
+    fn a_walker_glances_at_a_fight_behind_and_walks_on() {
+        let ahead = [1000.0, 0.0, 124.0];
+        for (other, looks) in [
+            ([-800.0, 0.0, 124.0], true),
+            ([1400.0, 700.0, 124.0], false),
+        ] {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = view();
+            v.view = [0.0; 3];
+            v.waypoint = Some([500.0, 0.0, 64.0]);
+            v.speed = vcod_common::pmove::SPEED_RUN;
+            v.noise = Some(ahead);
+            bot.think(&v);
+            let mut turned = 0;
+            for tick in 0..95u32 {
+                bot.restart_stall(v.origin);
+                v.noise = Some(if tick % 2 == 0 { other } else { ahead });
+                let cmd = bot.think(&v);
+                assert_eq!(bot.goal(&v), Goal::To(ahead), "tick {tick}");
+                let yaw = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+                let run = yaw.to_radians();
+                let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
+                let along = (f * run.cos() + r * run.sin(), f * run.sin() - r * run.cos());
+                assert!(
+                    along.0 > 100.0 && along.1.abs() < 20.0,
+                    "tick {tick}: {along:?}"
+                );
+                turned += u32::from(yaw.abs() > 150.0);
+                v.view[1] = yaw;
+            }
+            if looks {
+                assert!((20..=60).contains(&turned), "looked back {turned} of 95");
+            } else {
+                assert_eq!(turned, 0);
+            }
+        }
+    }
+
+    /// A bot that looks back at a noise sees an enemy to its side and loses
+    /// him: the look goes to where he was, not on to the noise.
+    #[test]
+    fn a_seen_enemy_ends_a_glance() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.wary = false;
+        let mut v = view();
+        v.view = [0.0; 3];
+        v.waypoint = Some([500.0, 0.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        let mut think = |v: &mut BotView, noise: [f32; 3]| {
+            v.noise = Some(noise);
+            bot.restart_stall(v.origin);
+            let cmd = bot.think(v);
+            v.view[1] = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+        };
+        let (ahead, behind) = ([1000.0, 0.0, 124.0], [-800.0, 0.0, 124.0]);
+        think(&mut v, ahead);
+        for _ in 0..4 {
+            think(&mut v, behind);
+        }
+        let foe = [300.0, 520.0, 64.0];
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: foe,
+            eye: [foe[0], foe[1], 124.0],
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        });
+        for _ in 0..4 {
+            think(&mut v, behind);
+        }
+        v.enemy = None;
+        for _ in 0..12 {
+            think(&mut v, behind);
+        }
+        assert!(yaw_diff(v.view[1], 60.0).abs() < 1.0, "{}", v.view[1]);
+    }
+
+    /// No look back on a jump or a run off an edge: its turned keys break
+    /// the edge the walk proved.
+    #[test]
+    fn a_glance_waits_out_a_jump_edge() {
+        for (jump, run_off) in [(false, false), (true, false), (false, true)] {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = view();
+            v.view = [0.0; 3];
+            v.waypoint = Some([500.0, 0.0, 64.0]);
+            v.speed = vcod_common::pmove::SPEED_RUN;
+            v.noise = Some([1000.0, 0.0, 124.0]);
+            bot.think(&v);
+            (v.jump, v.run_off) = (jump, run_off);
+            v.noise = Some([-800.0, 0.0, 124.0]);
+            for _ in 0..12 {
+                bot.restart_stall(v.origin);
+                let cmd = bot.think(&v);
+                v.view[1] = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+            }
+            assert_eq!(
+                v.view[1].abs() > 90.0,
+                !jump && !run_off,
+                "{jump} {run_off}"
+            );
+        }
+    }
+
+    /// A fight given up is heard again from the man in it who hits the bot.
+    #[test]
+    fn a_hit_from_a_given_up_fight_is_heard() {
         let mut bot = Bot::new("allies", false, 1);
-        for noise in [near, far, near, far] {
+        let mut v = view();
+        let fight = [300.0, 0.0, 104.0];
+        bot.quit_fight = Some((fight, 1000));
+        v.noise = Some(fight);
+        bot.think(&v);
+        assert!(bot.recall.is_none(), "given up");
+        v.hurt = Some(crate::bots::Hurt {
+            slot: 3,
+            ago_ms: 0,
+            dir: [-1.0, 0.0, 0.0],
+        });
+        bot.think(&v);
+        assert_eq!(bot.recall.map(|r| r.at), Some(fight));
+    }
+
+    /// Near its heard spot a bot stands between that fight and one behind
+    /// it: the view goes to whichever shot last, at once each time, the
+    /// goal unmoved.
+    #[test]
+    fn near_its_heard_spot_the_look_goes_to_the_last_shot() {
+        let (ahead, behind) = ([300.0, 0.0, 124.0], [-500.0, 0.0, 124.0]);
+        let mut bot = Bot::new("allies", true, 1);
+        // The level whose turn to a noise waits longest.
+        bot.skill = Skill::level(0);
+        let mut v = view();
+        v.view = [0.0; 3];
+        v.waypoint = Some([200.0, 0.0, 64.0]);
+        v.speed = vcod_common::pmove::SPEED_RUN;
+        v.noise = Some(ahead);
+        bot.think(&v);
+        for (noise, yaw) in [(behind, 180.0), (ahead, 0.0), (behind, 180.0)] {
+            v.noise = Some(noise);
+            for tick in 0..30 {
+                let was = yaw_diff(yaw, v.view[1]).abs();
+                let cmd = bot.think(&v);
+                v.noise = None;
+                v.view[1] = f32::from(cmd.angles[1] as i16) / ANGLE2SHORT;
+                let off = yaw_diff(yaw, v.view[1]).abs();
+                assert!(tick > 0 || off < was, "{noise:?}: not at once");
+            }
+            assert!(yaw_diff(yaw, v.view[1]).abs() < 1.0, "{noise:?}");
+            assert_eq!(bot.goal(&v), Goal::To(ahead));
+        }
+    }
+
+    /// Within 400 of its spot a bot keeps to it while the fight shoots on
+    /// from either side of it: past it, the shots on its other side turned a
+    /// bot round and round on mp_toujane's ledge. Farther off the spot moves
+    /// with the fight.
+    #[test]
+    fn a_near_heard_spot_stays_while_its_fight_moves() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        let (far, near) = ([0.0, 700.0, 104.0], [0.0, 600.0, 104.0]);
+        v.noise = Some(far);
+        bot.think(&v);
+        v.noise = Some(near);
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::To(near), "600 off, it moves");
+        v.origin[1] = 300.0;
+        for noise in [
+            [0.0, 220.0, 104.0],
+            [0.0, 640.0, 104.0],
+            [0.0, 230.0, 104.0],
+        ] {
             v.noise = Some(noise);
             bot.think(&v);
-            assert_eq!(bot.goal(&v), Goal::To(near), "the driver");
+            assert_eq!(bot.goal(&v), Goal::To(near), "{noise:?}");
         }
-        v.seat.as_mut().unwrap().seat = 2;
+        assert_eq!(bot.recall.unwrap().ticks, bot.skill.noise_ticks, "renewed");
+    }
+
+    /// A heard fight the bot gets nowhere toward is given up, though its
+    /// shots move the spot all the while, and passed over for 10 s; another
+    /// fight is not. On mp_ship a bot pressed a step at (5201, 4, 414) for
+    /// 17 s with its heard spot held.
+    #[test]
+    fn a_heard_fight_without_headway_is_given_up() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        let fight = |t: u32| [900.0 + (t % 7) as f32 * 20.0, 0.0, 104.0];
+        let mut quit = None;
+        for t in 0..400 {
+            v.origin[0] = (t % 5) as f32 * 8.0;
+            v.noise = Some(fight(t));
+            bot.think(&v);
+            if quit.is_none() && bot.recall.is_none() {
+                quit = Some(t);
+            }
+            if let Some(q) = quit {
+                assert_eq!(bot.recall.is_some(), t >= q + 200, "tick {t}, quit {q}");
+                if t >= q + 200 {
+                    return;
+                }
+            }
+        }
+        panic!("never given up, or never heard again: {quit:?}");
+    }
+
+    /// A bot held to a heard fight still turns on an enemy it sees, and
+    /// goes after him, not the noise, once he is lost.
+    #[test]
+    fn a_held_heard_spot_gives_way_to_a_seen_enemy() {
+        let mut bot = Bot::new("allies", true, 1);
+        bot.wary = false;
+        let mut v = view();
+        let (heard, foe) = ([0.0, 960.0, 104.0], [0.0, -700.0, 64.0]);
+        v.noise = Some(heard);
         bot.think(&v);
-        assert_eq!(bot.goal(&v), Goal::To(far), "a rider");
+        v.enemy = Some(EnemyView {
+            slot: 3,
+            origin: foe,
+            eye: [foe[0], foe[1], 124.0],
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        });
+        assert_eq!(bot.goal(&v), Goal::To(foe));
+        bot.think(&v);
+        v.enemy = None;
+        bot.think(&v);
+        assert_eq!(bot.goal(&v), Goal::To(foe));
     }
 
     /// A heard spot whose plan the follower
