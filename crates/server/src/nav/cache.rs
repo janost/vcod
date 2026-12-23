@@ -320,7 +320,7 @@ impl NavJob {
             SPARE_CORE.set(true);
             CANCEL.set(Some(cancelled));
             FALLS.set(falls);
-            let disk = disk::key(&key, collision.source());
+            let disk = disk::key(&key, &collision);
             cached(key.clone(), || {
                 if let Some(g) = disk
                     .as_ref()

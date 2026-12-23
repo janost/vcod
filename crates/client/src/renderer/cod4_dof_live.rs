@@ -217,8 +217,9 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             turned_at = Some(clk_now());
             continue;
         }
+        // The waits draw nothing: the pump sets the depth of field without
+        // the last frame, and lavapipe takes most of a second for one.
         if turned_at.is_some_and(|t| clk_since(t) < Duration::from_secs(1)) {
-            r.render(frame(&r, view.pitch), None);
             continue;
         }
         if sighted_at.is_none() {
@@ -227,6 +228,10 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             sighted_at = Some(clk_now());
         } else if sighted_at.is_some_and(|t| clk_since(t) > Duration::from_secs(3)) {
             seen.ads = Some(dof);
+            // the frame main would draw, the gun under the depth of field,
+            // which settles the caches too
+            r.render(frame(&r, view.pitch), view.vm);
+            r.set_cod4_dof(dof);
             // the pump's depth of field, then the same frame sharp; the
             // gun stays out of both, as its sway moves it frame to frame
             r.set_cod4_options(Cod4Options::default());
@@ -243,8 +248,6 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             feather(&mut r, &c, &fs, cam.pos, view.yaw, time, &mut seen, frame);
             break;
         }
-        // the frame main would draw, for the depth of field to read
-        r.render(frame(&r, view.pitch), view.vm);
     }
     c.session.disconnect();
     let errors = errors.lock().unwrap();

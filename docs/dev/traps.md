@@ -646,12 +646,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   key, and the build changes no collision: a debug build asserts its
   `clip_state` holds across the build.
 - `vcod-server` keeps each graph it builds on disk (`nav::disk`), keyed by
-  the map file's checksum (`CollisionWorld::source`), the binary's own hash
-  and the in-memory key. A world with no source (every test world,
-  `nav_build`, the in-process gates) never reads or writes one, and the
-  library keeps none until `nav::set_disk_cache` names a directory, which
-  only `main.rs` does. A change to the build needs no version bump: a new
-  binary misses every file an old one wrote.
+  the map file's checksum (`CollisionWorld::source`), the static models'
+  content (`CollisionWorld::statics_hash`; the paks hold them, not the map
+  file), the binary's own hash and the in-memory key. A world with no
+  source (every test world, `nav_build`, the in-process gates) never reads
+  or writes one, and the library keeps none until `nav::set_disk_cache`
+  names a directory, which only `main.rs` does. A change to the build needs
+  no version bump: a new binary misses every file an old one wrote.
 - The measuring tools' graphs (`NAVCACHE=`, `set_disk_cache_by_sources`,
   1.1 and UO) are keyed by a hash of the graph code's sources in place of
   the binary's, so they load into another build. What a graph is built by
