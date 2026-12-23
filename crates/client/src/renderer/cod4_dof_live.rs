@@ -228,8 +228,9 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             sighted_at = Some(clk_now());
         } else if sighted_at.is_some_and(|t| clk_since(t) > Duration::from_secs(3)) {
             seen.ads = Some(dof);
-            // the caches settle on the first frame
-            r.render(frame(&r, view.pitch), None);
+            // the frame main would draw, the gun under the depth of field,
+            // which settles the caches too
+            r.render(frame(&r, view.pitch), view.vm);
             r.set_cod4_dof(dof);
             // the pump's depth of field, then the same frame sharp; the
             // gun stays out of both, as its sway moves it frame to frame

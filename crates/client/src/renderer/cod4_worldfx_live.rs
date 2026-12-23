@@ -722,7 +722,7 @@ fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
 /// [`floatz_against_the_copy`] at `view` (`setviewpos`'s x y z yaw
 /// pitch, the drawn eye there as a spectator's) on `map`, one sample at
 /// 960 x 540, with the session's own fx, on the first of a frame a second
-/// past 6 s where the feather moves 2000 pixels (or at 15 s).
+/// past 6 s where the feather moves 2000 pixels (or at 40 s).
 fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
@@ -756,7 +756,7 @@ fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
             "probe",
         );
         let on = l.shot(Cod4Options::default(), "probe");
-        if moved(&off, &on) < 2000 && l.t - at < 15.0 {
+        if moved(&off, &on) < 2000 && l.t - at < 40.0 {
             return false;
         }
         let d = floatz_against_the_copy(l, &name);
@@ -768,7 +768,8 @@ fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
         *out.lock().unwrap() = Some(d);
         true
     })?;
-    seen.lock().unwrap().take()
+    let d = seen.lock().unwrap().take();
+    Some(d.expect("the session ended before a view was compared"))
 }
 
 /// [`floatz_against_the_copy`] on `map` facing, from 160 units, whichever
@@ -825,7 +826,8 @@ fn floatz_search(map: &str) -> Option<FloatzDiff> {
         *out.lock().unwrap() = Some(d);
         true
     })?;
-    seen.lock().unwrap().take()
+    let d = seen.lock().unwrap().take();
+    Some(d.expect("the session ended before a view was compared"))
 }
 
 /// The depth prepass's `floatZ` against the split's copy at the sedan spot

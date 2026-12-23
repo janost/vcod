@@ -1731,26 +1731,28 @@ every sprite, not 1.7's), distortion alone, `r_zFeather` 0, CoD2, and
 The `cod4_live_floatz_prepass_against_the_copy_*` tests (lavapipe, 960 x
 540, one sample) each draw a view with the copy and with the prepass,
 comparing frames and both `floatZ`s texel by texel, and `r_zFeather` 0
-under both.
-VERIFIED (ours):
+under both. Measured 2026-12-23, the same in two runs. VERIFIED (ours):
 
 | view | prepass draws copy / floatZ | feathered pixels | frame pixels moved | `floatZ` texels moved |
 |---|---|---|---|---|
-| sedan, `-279 1396 233 -15 28` | 5 / 4 | 0 | 0 | 0 |
-| crossfire held, `5232 -888 180 225 0` | 46 / 30 | 0 | 0 | 0 |
-| mp_crash, facing a feathered surface | 11 / 15 | 15595 | 0 | 818 farther |
-| mp_crossfire, facing a feathered surface | 20 / 8 | 16918 | 0 | 818 farther |
+| sedan, `-279 1396 233 -15 28` | 120 / 136 | 22182 | 0 | 0 |
+| crossfire held, `5232 -888 180 225 0` | 249 / 271 | 0 | 0 | 5 farther |
+| mp_crash, facing a feathered surface | 125 / 145 | 9070 | 0 | 0 |
+| mp_crossfire, facing a feathered surface | 135 / 139 | 9514 | 0 | 424 farther |
 
-- At the two held views the effects drew no feathered pixel on the
-  captured frame (the smoke drifts), so the test also faces a feathered
-  world surface or sprite from 160 units.
+- A held view waits up to 40 s for the smoke to drift in, a look a second.
+  It never does at mp_crossfire's, so two tests also face a feathered world
+  surface or sprite from 160 units.
 - `r_zFeather` 0 draws the same bytes on both paths at all four views.
-- The 818 texels are one rectangle at the screen's middle, 161 units off
-  in the copy and 178-185 in the prepass: a polygon-offset surface in
-  front of the faced one is in the copy and not in `floatZ`. The only
-  offset lit material both maps share is `mc/mtl_canopy_metal`, key 3,
-  which 1.7 leaves out too. INFERRED (which material). No frame pixel
-  moves.
+- The first measure, before 2026-10-30, had 5 / 4, 46 / 30, 11 / 15 and
+  20 / 8 draws, no feathered pixel at either held view, and 818 texels
+  farther at both faced ones. Those 818 were one rectangle at the screen's
+  middle, 161 units off in the copy and 178-185 in the prepass: a
+  polygon-offset surface in front of the faced one is in the copy and not
+  in `floatZ`. The only offset lit material both maps share is
+  `mc/mtl_canopy_metal`, key 3, which 1.7 leaves out too. INFERRED (which
+  material). I have not looked at what the 424 and the 5 are. No frame
+  pixel moves.
 - The joined prepass draws now follow 1.7's set: key 3 and sets without
   technique 1 (`wc_shadowcaster` among them) out, alpha-tested and key 2
   draws in.
