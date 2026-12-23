@@ -224,8 +224,9 @@ sight cone, the gunfire it hears and the objective's state.
 
 Each tick a bot does the first of these that applies:
 
-1. Dead: it waits 1.5 s, then presses use once a second until the stock
-   script respawns it.
+1. Dead: it waits 1.5 s, and for a frag of its own to go off, then presses
+   use once a second until the stock script respawns it. CoD4's script does
+   that with no press, which there only skips the killcam.
 2. Spectating or at intermission: it presses nothing.
 3. In a UO vehicle seat: the vehicle code drives or guns.
 4. Stuck for 10 s where the graph knows no way out (on CoD1 also in a pit
@@ -276,15 +277,15 @@ Each tick a bot does the first of these that applies:
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
   move keys go whole, a walker looks along its path or 45 off it.
 - It throws frags at an enemy behind cover or one just lost, runs from a
-  live frag near it, and waits out of its reach for one on its way, its own
-  included while it is in the air. With friendly fire on it throws none
-  that would burst by a teammate. On CoD2 and CoD4 it follows the frag's
-  bounces to where it goes off and throws none that would go off near
-  itself. On CoD2, where a pulled frag cannot be put back, one with no
-  clear throw at its target goes behind the bot, or by the nearest way
-  round from there that is clear of it and, with friendly fire on, of its
-  teammates. With no such way it still has to go: by no teammate if it can,
-  then as far from the bot as it can.
+  live frag near it by the shortest way out of its reach, and waits out of
+  its reach for one on its way, its own included while it is in the air.
+  With friendly fire on it throws none that would burst by a teammate. On
+  CoD2 and CoD4 it follows the frag's bounces to where it goes off and
+  throws none that would go off near itself. On CoD2, where a pulled frag
+  cannot be put back, one with no clear throw at its target goes behind
+  the bot, or by the nearest way round from there that is clear of it and,
+  with friendly fire on, of its teammates. With no such way it still has
+  to go: by no teammate if it can, then as far from the bot as it can.
 
 ### Getting around
 
