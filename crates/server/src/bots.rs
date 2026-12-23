@@ -789,7 +789,8 @@ pub struct Bot {
     /// A `kill` for the driver to send as a client command, and why.
     kill: Option<Respawn>,
     /// Where this life's last frag was thrown at and the thinks left
-    /// before it has surely gone off ([`Bot::own_frag_view`]).
+    /// before it has surely gone off ([`Bot::own_frag_view`]); the bot
+    /// killed meanwhile respawns after it.
     own_frag: Option<([f32; 3], u32)>,
     /// A yell for the driver to send as a quick message (`yell`), and
     /// whether the body played last think and a round restart came since
@@ -1542,7 +1543,7 @@ impl Bot {
     pub(crate) fn think(&mut self, view: &BotView) -> UserCmd {
         let marked = self.own_frag_view(view);
         self.own_frag = (self.own_frag)
-            .filter(|&(_, left)| left > 0 && view.playing && !view.dead)
+            .filter(|&(_, left)| left > 0 && (view.playing || view.dead))
             .map(|(at, left)| (at, left - 1));
         self.think_view(marked.as_ref().unwrap_or(view))
     }
@@ -1951,8 +1952,16 @@ impl Bot {
         if view.dead {
             if self.respawn_ticks == 0 {
                 self.deaths = self.deaths.wrapping_add(1);
+                // Killed with the frag up, it drops it live.
+                if self.in_throw() {
+                    self.own_frag = Some((view.origin, grenade::OWN_FRAG_TICKS));
+                }
             }
-            self.respawn_ticks += 1;
+            // Not while its own frag is live: the spawn the script picks may
+            // lie beside it (traps.md, Bots).
+            if self.own_frag.is_none() || self.respawn_ticks < RESPAWN_DELAY - 1 {
+                self.respawn_ticks += 1;
+            }
             // Whatever the death interrupted, the new life starts clean: no
             // throw resumes on respawn.
             self.stage = Stage::Wander;

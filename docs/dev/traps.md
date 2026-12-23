@@ -838,6 +838,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   it, the run kept to the way on to the enemy, under the frag, and own frags
   killed 43 bots for 6 in 64 `crowd.2` matches. Nor may a rule that stands
   the body still outrank the run (`Bot::stands`).
+- A dead bot leaves the respawn alone until its own frag has gone off
+  (`Bot::own_frag`, set too by a death with the frag up, which drops it
+  live). The spawn the script picks may lie beside it: 13 of the 15 bots
+  their own frag killed in those matches had come back by it with under a
+  second left.
 
 ## CoD1 1.1 and 1.5
 

@@ -224,8 +224,8 @@ sight cone, the gunfire it hears and the objective's state.
 
 Each tick a bot does the first of these that applies:
 
-1. Dead: it waits 1.5 s, then presses use once a second until the stock
-   script respawns it.
+1. Dead: it waits 1.5 s, and for a frag of its own to go off, then presses
+   use once a second until the stock script respawns it.
 2. Spectating or at intermission: it presses nothing.
 3. In a UO vehicle seat: the vehicle code drives or guns.
 4. Stuck for 10 s where the graph knows no way out (on CoD1 also in a pit

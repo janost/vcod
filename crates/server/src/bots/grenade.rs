@@ -44,7 +44,7 @@ pub(crate) const COOK_MEAN_MS: i32 =
     ((COOK_TICKS + COOK_SPREAD / 2 - COOK_SPOON_AFTER) * FRAME_MS as u32) as i32;
 /// A frag let go is reckoned live this many thinks, 4 s, past a 3.5 s
 /// fuse: the thrower keeps off where it went.
-const OWN_FRAG_TICKS: u32 = 80;
+pub(super) const OWN_FRAG_TICKS: u32 = 80;
 /// A turned-away throw is probed at a spot this far off along its yaw.
 const AWAY_REACH: f32 = 400.0;
 /// A release on a probed lob waits until the view is this near it in
@@ -942,6 +942,34 @@ mod tests {
     use super::*;
     use crate::bots::tests::*;
     use vcod_common::net::msg::{BUTTON_ATTACK, BUTTON_USE};
+
+    /// A dead bot leaves the respawn alone until its own frag has gone off,
+    /// one in the air or one it dropped live: the script may pick a spawn
+    /// beside it. Another death respawns as soon as it may.
+    #[test]
+    fn a_dead_bot_respawns_after_its_own_frag() {
+        let wait = |own: bool, held: bool| {
+            let mut bot = Bot::new("allies", true, 1);
+            let mut v = view();
+            bot.think(&v);
+            if own {
+                bot.own_frag = Some(([500.0, 0.0, 64.0], OWN_FRAG_TICKS));
+            }
+            if held {
+                bot.stage = Stage::Cook { left: 5, spoon: 0 };
+            }
+            // As CoD2 and CoD4 show a dead body: not playing either.
+            (v.dead, v.playing) = (true, false);
+            (1..200)
+                .find(|_| bot.think(&v).buttons & BUTTON_USE != 0)
+                .expect("no respawn")
+        };
+        assert_eq!(wait(false, false), RESPAWN_DELAY);
+        for (own, held) in [(true, false), (false, true)] {
+            let n = wait(own, held);
+            assert!((OWN_FRAG_TICKS..OWN_FRAG_TICKS + 3).contains(&n), "{n}");
+        }
+    }
 
     /// An intermission or a spectator spell drops a throw under way, as a
     /// death does: the next level does not start on last level's frag
