@@ -300,7 +300,13 @@ impl Bot {
             && let (Some(g), Some(at)) = (view.grenade, self.throw_spot(view))
         {
             self.grenade_cooldown = GRENADE_COOLDOWN_TICKS;
-            self.rifle = view.weapon;
+            // The hands are empty through a climb and on the way down from
+            // it: the gun put away for it is the one to go back to.
+            self.rifle = if view.weapon != 0 {
+                view.weapon
+            } else {
+                self.armed
+            };
             self.stage = Stage::ToGrenade;
             if self.room_frag(view) == Some(at) {
                 self.room_thrown = Some(at);

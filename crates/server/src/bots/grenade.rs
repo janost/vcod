@@ -943,6 +943,25 @@ mod tests {
     use crate::bots::tests::*;
     use vcod_common::net::msg::{BUTTON_ATTACK, BUTTON_USE};
 
+    /// A throw started with the hands empty (on the way down from a CoD2
+    /// climb) goes back to the gun put away: with the weapon byte left at 0
+    /// the bot asked for the frag in hand from then on, and a CoD2 bot threw
+    /// all it had, unaimed.
+    #[test]
+    fn a_throw_begun_with_empty_hands_goes_back_to_the_gun() {
+        let (mut bot, mut v) = engaged(1);
+        let gun = v.weapon;
+        bot.think(&v);
+        bot.futile = COVER_THROW_TICKS;
+        bot.grenade_cooldown = 0;
+        v.weapon = 0;
+        v.enemy.as_mut().unwrap().origin = [500.0, 0.0, 64.0];
+        v.lob = Some([-30.0, 0.0]);
+        bot.think(&v);
+        assert!(matches!(bot.stage, Stage::ToGrenade));
+        assert_eq!(bot.rifle, gun);
+    }
+
     /// A dead bot leaves the respawn alone until its own frag has gone off,
     /// one in the air or one it dropped live: the script may pick a spawn
     /// beside it. Another death respawns as soon as it may.

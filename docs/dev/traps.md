@@ -843,6 +843,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   live). The spawn the script picks may lie beside it: 13 of the 15 bots
   their own frag killed in those matches had come back by it with under a
   second left.
+- A throw may begin with the hands empty, on the way down from a CoD2
+  climb, so the gun to go back to is then the one put away (`Bot::rifle`).
+  Left at weapon 0 the brain went on asking for the frag in hand, and the
+  bot threw every one it had, unaimed.
 
 ## CoD1 1.1 and 1.5
 
