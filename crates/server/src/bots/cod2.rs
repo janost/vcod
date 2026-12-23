@@ -2159,6 +2159,71 @@ mod tests {
         }
     }
 
+    /// A bot gets up the ladders it once hung on: mp_railyard's turned one at
+    /// (-1184, -95), where a corner keeps it 10 off the middle of the rungs,
+    /// and mp_matmata's at (3488, 5692), with a rail 21 over the head. Needs
+    /// `COD2_DIR`.
+    #[test]
+    fn a_bot_gets_up_a_turned_ladder_and_one_with_a_rail() {
+        let rail = [
+            [3488.0, 5720.0, 6.2],
+            [3460.0, 5696.0, 3.6],
+            [3432.0, 5664.0, 0.0],
+            [3481.0, 5758.0, 7.7],
+            [3456.0, 5760.0, 4.2],
+        ];
+        for (map, starts, to) in [
+            (
+                "mp_railyard",
+                &[[-1184.0, -94.5, 0.0]][..],
+                [-1150.7, -131.6, 166.1],
+            ),
+            ("mp_matmata", &rail[..], [3602.7, 5719.2, 129.1]),
+        ] {
+            let Some(fs) = vcod_common::testing::cod2_fs() else {
+                return;
+            };
+            let now = std::time::Instant::now();
+            let mut sv = crate::cod2::Cod2Server::new(
+                crate::cod2::Cod2Config {
+                    map: map.into(),
+                    gametype: "dm".into(),
+                    hostname: "bots".into(),
+                    max_clients: 8,
+                    gametype_script: None,
+                },
+                3,
+                now,
+            );
+            sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+            let slot = sv.add_bots(1, false)[0];
+            sv.bots_mut().unwrap().wait_for_graph();
+            let mut tick = 0;
+            let mut step = |sv: &mut crate::cod2::Cod2Server| {
+                tick += 1;
+                sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+            };
+            let mut life = 0;
+            while life < 20 {
+                step(&mut sv);
+                life += u32::from(sv.level().unwrap().playing(slot));
+            }
+            for &from in starts {
+                let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
+                (p.ps.origin, p.ps.velocity) = (from.into(), Vec3::ZERO);
+                let bots = sv.bots_mut().unwrap();
+                bots.driver.paths.remove(&slot);
+                (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
+                let up = (0..100).any(|_| {
+                    step(&mut sv);
+                    let ps = &sv.level().unwrap().players[slot].as_ref().unwrap().ps;
+                    ps.on_ground() && ps.origin.distance(to.into()) < 40.0
+                });
+                assert!(up, "{map}: never up from {from:?}");
+            }
+        }
+    }
+
     /// On a mantle edge with the climb on offer, the jump key goes down only
     /// while the brain walks the edge: not with its keys off the path (a
     /// fight's footwork, a held cover spot), nor with a frag up. A bot on
