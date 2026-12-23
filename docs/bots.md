@@ -415,9 +415,9 @@ Behaviour differs by game, never by map.
   side's bases. It fires at an enemy on foot when the shell would strike
   him or burst near enough to hurt him with no cover between. After 10 s
   with no shell sent it turns its gun to such a base in shot, or drives on.
-  A base has 10 s of its own, and then the driver gets out. A jeep's driver runs over an enemy on foot in front of
-  it, and backs round toward a route that turns back behind it when the
-  way back is clear. Gunners fire the machine gun and take the driver's seat when it
+  A base has 10 s of its own, and then the driver gets out. A jeep's driver
+  runs over an enemy on foot in front of it, and backs round toward a route
+  that turns back behind it when the way back is clear. Gunners fire the machine gun and take the driver's seat when it
   empties (in a jeep only with nobody to shoot; in a hull that has made
   no ground for seconds they get out instead), and a bot on foot stands
   still and fires a rocket launcher at an enemy-crewed vehicle. It holds
