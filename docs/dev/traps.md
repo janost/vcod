@@ -199,6 +199,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   first throughout, a bot held up in its room's door planned again behind
   the whole round's first plans: 16 mp_rhinevalley `dom` matches stalled
   4439 bot-ticks to slot order's 746.
+- A body walks on while its plan is searched for, so a long plan can start
+  over `OFF_PATH_STEPS` behind it. The next plan then only leads onto the
+  found one (`Follower::tail`). Planned afresh, a bot on mp_rhinevalley
+  threw 20 plans of 120 000 expansions away in 60 s, half the budget all
+  the while.
 - A* is resumable under a shared per-tick expansion budget, so a plan can
   take several ticks, and the body may have left the start's floor when it
   lands (`Follower::proved_start`). A start `walkable_start` falls back to
