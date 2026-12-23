@@ -1728,9 +1728,10 @@ every sprite, not 1.7's), distortion alone, `r_zFeather` 0, CoD2, and
 
 ### 35.3 Every feathered pixel against the copy
 
-`cod4_live_floatz_prepass_against_the_copy` (lavapipe, 960 x 540, one
-sample) draws each view with the copy and with the prepass, comparing
-frames and both `floatZ`s texel by texel, and `r_zFeather` 0 under both.
+The `cod4_live_floatz_prepass_against_the_copy_*` tests (lavapipe, 960 x
+540, one sample) each draw a view with the copy and with the prepass,
+comparing frames and both `floatZ`s texel by texel, and `r_zFeather` 0
+under both.
 VERIFIED (ours):
 
 | view | prepass draws copy / floatZ | feathered pixels | frame pixels moved | `floatZ` texels moved |
