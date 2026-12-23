@@ -5452,7 +5452,7 @@ mod tests {
             ),
         ];
         assert!(
-            odd.iter().all(|o| o.1 <= none + 30),
+            none <= 100 && odd.iter().all(|o| o.1 <= none + 30),
             "{none} ticks without, {odd:?}"
         );
     }
