@@ -1979,10 +1979,11 @@ impl Bot {
         if view.dead {
             if self.respawn_ticks == 0 {
                 self.deaths = self.deaths.wrapping_add(1);
-                // Killed with a live frag up, it drops it: CoD2's and CoD4's
-                // any, UO's once the sight button has started the fuse.
+                // Killed with the pin out, it drops the frag live, in all four
+                // games (cod11-combat.md 5.1 step 5). On CoD2 and CoD4 the pin
+                // follows the key to the frag.
                 let live = match self.stage {
-                    Stage::Cook { left, spoon } => left <= spoon || !view.frag_put_back,
+                    Stage::Cook { .. } => true,
                     Stage::ToGrenade => !view.frag_put_back,
                     _ => false,
                 };

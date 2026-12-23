@@ -964,10 +964,9 @@ mod tests {
     }
 
     /// A dead bot leaves the respawn alone until its own frag has gone off,
-    /// one in the air or one it dropped live: the script may pick a spawn
-    /// beside it. CoD2 and CoD4 drop any frag up live, UO one whose fuse the
-    /// sight button started, 1.1 and 1.5 none. Any other death respawns as
-    /// soon as it may.
+    /// one in the air or one it dropped live, killed with the pin out: the
+    /// script may pick a spawn beside it. Any other death respawns as soon as
+    /// it may, one on the way to a CoD1 frag too.
     #[test]
     fn a_dead_bot_respawns_after_its_own_frag() {
         let wait = |own: bool, stage: Stage, put_back: bool| {
@@ -988,14 +987,14 @@ mod tests {
         let cook = |left, spoon| Stage::Cook { left, spoon };
         for (what, ticks) in [
             ("no frag", wait(false, Stage::Wander, true)),
-            ("1.1's hold", wait(false, cook(5, 0), true)),
-            ("UO's, no fuse yet", wait(false, cook(24, 20), true)),
             ("a switch to it", wait(false, Stage::ToGrenade, true)),
         ] {
             assert_eq!(ticks, RESPAWN_DELAY, "{what}");
         }
         for (what, ticks) in [
             ("in the air", wait(true, Stage::Wander, true)),
+            ("1.1's hold", wait(false, cook(5, 0), true)),
+            ("UO's, no fuse yet", wait(false, cook(24, 20), true)),
             ("UO's cook", wait(false, cook(10, 20), true)),
             ("CoD2's hold", wait(false, cook(5, 0), false)),
         ] {
