@@ -706,6 +706,7 @@ fn seat_view(
         level_ms: host.level_time_ms,
         sight: None,
         shell_on: true,
+        loaded: v.guns.timers[0] < 1,
         traverse: info.turret.horiz_left != 0.0 || info.turret.horiz_right != 0.0,
         short: false,
         capturing: false,

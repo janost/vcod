@@ -90,9 +90,10 @@ const BACK_TURN_END: f32 = 45.0;
 const CREW_WAIT_TICKS: u32 = 200;
 /// A seat's gun fires once laid this near the enemy in yaw, within range.
 const LAID_DEG: f32 = 4.0;
-/// A tank shelling a `bas` base whose gun has not lain on it this long
-/// gets out: its line will not come. One with no line on an enemy, a hull
-/// or on foot, this long drives on.
+/// A tank's driver holds this long at most for an enemy with no shell sent,
+/// whatever the gun went after in it: then he takes a `bas` base in shot, or
+/// drives on. A base has as long to itself, and then he gets out: its line
+/// will not come.
 pub(crate) const SHELL_WAIT_TICKS: u32 = 200;
 pub(crate) const GUN_RANGE: f32 = 3000.0;
 /// A driver held by a teammate in its way this long backs off, when the
@@ -200,6 +201,8 @@ pub struct SeatView {
     /// shell fired now along [`Self::sight`] strikes him or its blast could
     /// hurt him (`Server::bot_vehicle_views`). Else set.
     pub shell_on: bool,
+    /// That gun is loaded: a trigger held this tick sends the shell.
+    pub loaded: bool,
     /// The turret turns; the SU-152's and the Elefant's gun points the
     /// hull's way, and the hull turns to the view for it.
     pub traverse: bool,
@@ -332,11 +335,11 @@ pub(crate) struct Rider {
     fighting: bool,
     /// The driver holds this tick for a teammate walking up to board.
     crew_wait: bool,
-    /// Ticks shelling a `bas` base since the gun last lay on it.
-    shell_wait: u32,
-    /// Ticks laying the gun on an enemy, a hull or on foot, with no
-    /// shell's line on him.
-    line_wait: u32,
+    /// Ticks a tank's driver has had something to shell and has sent none:
+    /// one clock for all of it, because one a target began again with each
+    /// change of target. And those of them laying the gun on a `bas` base.
+    silent: u32,
+    base_silent: u32,
     /// Stall bookkeeping: ticks stalling, back-off ticks left and the way
     /// it steers, back-offs since the ride last made [`PROGRESS`], from
     /// where.
@@ -808,7 +811,8 @@ impl Bot {
         // Read as a stall, it got the driver out before the hull was his.
         if seat.capturing && !self.rider.leaving {
             let r = &mut self.rider;
-            (r.idle, r.stall, r.unmade, r.shell_wait) = (0, 0, 0, 0);
+            (r.idle, r.stall, r.unmade) = (0, 0, 0);
+            (r.silent, r.base_silent) = (0, 0);
             r.progress_from = seat.origin;
             (cmd.forward, cmd.right, cmd.up) = (0, 0, 0);
             cmd.angles = cmd_angles(view, [view.view[0], view.view[1]]);
@@ -817,12 +821,20 @@ impl Bot {
         // The view stays where it is unless a gun or the walk-in turns it.
         let mut aim = [view.view[0], view.view[1]];
         let in_range = |p: [f32; 3]| super::dist_sq(seat.origin, p) < GUN_RANGE * GUN_RANGE;
+        // A `bas` base the gun has a shot at: for a driver with nobody to
+        // shoot, or with nothing sent at them in his ten seconds. With a
+        // base in shot his goal is where he stands, and he would get out.
+        let base = seat
+            .sight
+            .filter(|_| seat.seat == 1)
+            .and_then(|g| Some((g, bas_shot(view)?)));
+        let spent = self.rider.silent >= SHELL_WAIT_TICKS && base.is_some();
         // A tank's driver lays its gun on an enemy vehicle with nobody
         // else to shoot.
-        let foot = view.enemy.filter(|e| in_range(e.origin));
-        let armor = view
-            .armor
-            .filter(|a| foot.is_none() && seat.seat == 1 && seat.tank && in_range(a.centre));
+        let foot = view.enemy.filter(|e| !spent && in_range(e.origin));
+        let armor = view.armor.filter(|a| {
+            !spent && foot.is_none() && seat.seat == 1 && seat.tank && in_range(a.centre)
+        });
         let enemy = foot
             .map(|e| (e.origin, e.velocity))
             .or(armor.map(|a| (a.centre, a.velocity)));
@@ -835,30 +847,33 @@ impl Bot {
             None => armor.is_some_and(|a| a.friend_in_line),
         };
         // The shell goes only along a line that meets the hull or reaches
-        // the enemy on foot. A gun with none for `SHELL_WAIT_TICKS` holds
-        // the tank no longer: it drives on. By then `Bot::count_futile`
-        // has given up on one man it had no shot at all that while.
+        // the enemy on foot.
         let line_on = match foot {
             Some(_) => seat.shell_on,
             None => armor.is_none_or(|a| a.shell_on),
         };
-        self.rider.line_wait = if line_on {
-            0
+        let shell = base.filter(|_| enemy.is_none());
+        let targets = enemy.is_some() || shell.is_some();
+        let r = &mut self.rider;
+        r.shell_held += u32::from(!line_on);
+        let moved = super::dist_sq(seat.origin, r.progress_from) > STALL_DIST * STALL_DIST;
+        if targets && seat.seat == 1 && seat.tank {
+            // Driven on, he holds again where a line comes.
+            let line = enemy.is_some() && line_on && !friend_in_line;
+            if r.silent >= SHELL_WAIT_TICKS && moved && line {
+                r.silent = 0;
+            }
+            r.silent += 1;
+            r.base_silent += u32::from(shell.is_some());
         } else {
-            self.rider.shell_held += 1;
-            self.rider.line_wait + 1
+            (r.silent, r.base_silent) = (0, 0);
+        }
+        let wait = if shell.is_some() {
+            r.base_silent
+        } else {
+            r.silent
         };
-        let held = self.rider.line_wait <= SHELL_WAIT_TICKS;
-        // With nobody to shoot, a `bas` base the gun has a shot at.
-        let shell = seat
-            .sight
-            .filter(|_| seat.seat == 1 && enemy.is_none())
-            .and_then(|g| Some((g, bas_shot(view)?)));
-        self.rider.shell_wait = match shell {
-            Some((_, (_, true))) | None => 0,
-            Some(_) => self.rider.shell_wait + 1,
-        };
-        self.rider.fighting = enemy.is_some() && held || shell.is_some();
+        r.fighting = targets && wait <= SHELL_WAIT_TICKS;
         if seat.seat == 1 {
             self.drive(view, seat, &mut cmd);
         } else if enemy.is_some() || seat.driven && seat.speed.abs() >= STALL_SPEED {
@@ -944,6 +959,11 @@ impl Bot {
             // A tank's turret looks the way it drives.
             aim = [0.0, seat.yaw];
         }
+        // Only a shell that leaves starts the ten seconds again: a trigger
+        // held while the gun reloads sends none.
+        if cmd.buttons & msg::BUTTON_ATTACK != 0 && seat.loaded {
+            (self.rider.silent, self.rider.base_silent) = (0, 0);
+        }
         // The view turns at the bot's rate, a seat's gun as a hand would.
         cmd.angles = cmd_angles(view, self.turn_toward(view, aim));
         // A hull that has struck something for seconds on end, driven or
@@ -975,7 +995,7 @@ impl Bot {
         // A ride ends on its clock, but not while the gun breaches a base:
         // 35 shells take one, three seconds apart.
         let done = self.rider.seated > RIDE_TICKS && shell.is_none()
-            || self.rider.shell_wait > SHELL_WAIT_TICKS
+            || self.rider.base_silent > SHELL_WAIT_TICKS
             || self.rider.idle > IDLE_TICKS
             || wedged
             || abandoned
@@ -1317,6 +1337,7 @@ mod tests {
             level_ms: 0,
             sight: None,
             shell_on: true,
+            loaded: true,
             traverse: true,
             capturing: false,
             short: false,
