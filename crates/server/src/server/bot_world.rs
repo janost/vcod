@@ -626,18 +626,19 @@ impl Server {
         });
         let frags = self.game.module.script.as_ref().map_or(Vec::new(), |rt| {
             let eye = glam::Vec3::from(sim.eye_origin());
-            let frags = (rt.missiles().armed()).filter_map(|(at, w, owner, dropped)| {
+            let frags = (rt.missiles().armed()).filter_map(|(id, at, w, owner)| {
                 let d = weapons.get(w as usize)?;
                 let blast = d.explosion_radius;
-                // A cook dropped by a thrower killed holding it is seen
-                // fall: one went off by a teammate 3.5 s on and killed him.
                 (blast > 0.0 && d.explosion_inner_damage > 0).then_some(crate::bots::LiveFrag {
+                    id,
                     at,
                     blast,
-                    known: owner == Some(slot) || dropped,
+                    known: owner == Some(slot),
                 })
             });
-            crate::bots::live_frags(frags, |o| {
+            let bot = self.game.module.driver.bots.get(&slot);
+            let kept = bot.map_or(&[][..], |b| b.frags());
+            crate::bots::live_frags(frags, kept, |o| {
                 self.game.world.as_ref().is_none_or(|w| {
                     crate::bots::notices_frag(eye, sim.view_angles()[1], o, |a, b| {
                         w.collision.shot_trace(a, b).fraction >= 1.0

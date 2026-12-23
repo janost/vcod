@@ -3484,7 +3484,8 @@ fn sense<W: BotWorld>(
             .is_some_and(|b| b.ignores(e.slot))
     });
     let mut view = w.view(slot, enemy)?;
-    if let Some(b) = w.driver().bots.get(&slot) {
+    if let Some(b) = w.driver_mut().bots.get_mut(&slot) {
+        b.keep_frags(&view);
         b.mark_own_frag(&mut view);
     }
     view.stand_room = stand_room(w, view.origin);

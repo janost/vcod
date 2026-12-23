@@ -723,6 +723,53 @@ mod tests {
         assert_eq!([at[0], at[1]], [snapped.x, snapped.y]);
     }
 
+    /// The frag a killed thrower drops is another's like any: behind a bot's
+    /// back, 250 off, it is nothing to the bot. In front of it, it is noticed.
+    #[test]
+    fn a_dropped_frag_is_known_only_once_noticed() {
+        use vcod_common::net::msg::BUTTON_ATTACK;
+        let rt = crate::game::script::ScriptRuntime::for_test_at(
+            crate::game::script::CALLBACK_SETUP,
+            "main() {}\n\
+             CodeCallback_PlayerDamage(inflictor, attacker, damage, flags, mod, weapon, point, \
+             dir, hitloc) { self finishPlayerDamage(inflictor, attacker, damage, flags, mod, \
+             weapon, point, dir, hitloc); }\n",
+        );
+        let Some((mut sv, st, frag)) = last_frag_in_hand_under(rt) else {
+            return;
+        };
+        let hold = |sv: &mut Server, i: i32| {
+            let cook = UserCmd {
+                server_time: st + 50 * (i + 1),
+                weapon: frag as u8,
+                buttons: BUTTON_ATTACK,
+                ..NULL_USERCMD
+            };
+            let c = sv.core.clients[0].as_mut().unwrap();
+            c.pending.push(cook.into());
+            sv.replay_moves();
+            let sim = sv.core.clients[0].as_ref().unwrap().sim.as_ref().unwrap();
+            sim.ps.grenade_time_left_ms
+        };
+        let pin = (0..60).find(|&i| hold(&mut sv, i) > 0);
+        let pin = pin.expect("the pin never came out");
+        let rt = sv.game.module.script.as_mut().unwrap();
+        let hurt = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
+        let shape = crate::game::trigger::TriggerShape::boxed([-64.0; 3], [64.0; 3]);
+        rt.register_hurt_for_test(hurt, shape, 1000);
+        hold(&mut sv, pin + 1);
+        let rt = sv.game.module.script.as_ref().unwrap();
+        assert_eq!(rt.missiles().armed().count(), 1, "the death dropped it");
+        // The looker is another client: the thrower's, moved to slot 1.
+        sv.core.clients.swap(0, 1);
+        let mut frags = |yaw: f32| {
+            sv.place_client(1, [250.0, 0.0, 1.0], yaw);
+            sv.bot_view(1, None).expect("a view").frags
+        };
+        assert_eq!(frags(0.0), [], "behind its back");
+        assert!(matches!(frags(180.0)[..], [f] if !f.known), "in front");
+    }
+
     /// A spawn and its loadout whose weapon ops something applies ahead of
     /// the frame's spawn pass (here the move pass, after the damage
     /// callback; on UO a vehicle round's callbacks) keep the loadout: the

@@ -927,15 +927,17 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   164 died of 1,585, more than the 143 on the old keys, and 37 so. A bot
   that every blast spares already runs through none and stands where there
   is no other way (`Goal::spared`).
-- Another's frag is run from only while the bot notices it
-  (`notices_frag`): nothing remembers it. So the view stays where it is
-  through that run, but on a jump, a run off, a mantle, a ladder or narrow
-  footing (`Bot::watches_frag`). Turned along the way out, it lost the
-  frag within a few ticks, and the bot went back to its own goal in the
-  blast. Put at 3,152 random spots on four CoD2 maps with another's frag
-  in sight, 694 bots were inside its blast as it went off, for 434 on the
-  old keys and 298 with the view held. A bench of the bot's own frags
-  shows none of this: it knows of those (`LiveFrag::known`).
+- A bot has another's frag from the tick it notices it (`notices_frag`)
+  until that one goes off, or lies past 528 units across (`FLEE_WAIT`) or
+  160 up or down (`FLEE_HEIGHT`), and only where it last saw it
+  (`Bot::keep_frags`). Nothing may tell it of one it never noticed, one a
+  killed thrower dropped included, nor where one rolls out of its sight,
+  its own as little as another's. With no memory the view, turned along the
+  way out, lost the frag within a few ticks, and the bot went back to its
+  own goal in the blast. Put at 3,152 random spots on four CoD2 maps with
+  another's frag in sight, 694 bots were inside its blast as it went off,
+  for 434 on the old keys and 151 with the memory. A bench of the bot's own
+  frags shows none of this.
 - The server has to plan by the same frags the brain runs from, so the
   driver marks the bot's own one in the view (`Bot::mark_own_frag`).
   Planned without it, the run kept to the way on to the enemy, under the

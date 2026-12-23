@@ -11,6 +11,9 @@ pub(crate) const FLEE_HEIGHT: f32 = 160.0;
 /// past [`FLEE_REACH`]: walked on, the bot came into the reach, ran, left
 /// it and turned back, every tick or two.
 pub(crate) const FLEE_WAIT: f32 = FLEE_REACH + 128.0;
+/// The most live frags a bot remembers, the nearest first
+/// ([`Bot::keep_frags`]).
+pub(super) const MOST_FRAGS: usize = 4;
 /// The move keys' share a bot spacing out behind a teammate keeps
 /// (`Bot::spaced`): pmove scales the pace by the key, so about half.
 const EASE_KEY: f32 = 0.5;
@@ -178,15 +181,6 @@ impl Bot {
     /// bipod, held by a link or in a plant or defuse.
     fn runs_from(&self, view: &BotView) -> Option<[f32; 3]> {
         (view.frag_near).filter(|_| !view.deployed && !view.linked && !self.objective_busy(view))
-    }
-
-    /// The bot runs from a frag it has only by sight ([`LiveFrag::known`]),
-    /// where the walk does not need the view for itself.
-    fn watches_frag(&self, view: &BotView) -> bool {
-        let seen = view.frags.iter().filter(|f| !f.known);
-        self.runs_from(view).is_some()
-            && !(view.mantle || view.jump || view.run_off || view.narrow || view.on_ladder)
-            && frag_near(view.origin.into(), seen, FLEE_REACH).is_some()
     }
 
     /// A live grenade near: the keys run from it whatever the fight wants,
@@ -1242,11 +1236,6 @@ impl Bot {
             }
         }
         [pitch, yaw] = self.retreat_keys(view, &mut cmd, path.0, path.1, [pitch, yaw]);
-        // Another's frag is run from only while in view: the walk's view,
-        // turned along the way out, lost it, and the bot walked back in.
-        if yaw == path.1 && self.watches_frag(view) {
-            yaw = view.view[1];
-        }
         self.flee(view, &mut cmd, yaw, Some(path));
         // In the air off a drop the keys are the landing's, whatever a fight,
         // cover, a retreat, a frag or a plan under way made of them: strafing
@@ -4974,70 +4963,27 @@ mod tests {
         }
     }
 
-    /// Another's frag stays in view as the bot runs from it: turned along the
-    /// way out, the view lost it, and the bot walked back into the blast. Its
-    /// own it knows of. A mantle wants the view on it, and a jump the pace
-    /// forward: on back keys a bot on mp_toujane fell short of one twice.
-    #[test]
-    fn a_run_keeps_its_view_on_anothers_frag() {
-        for (known, mantle, jump, holds) in [
-            (false, false, false, true),
-            (true, false, false, false),
-            (false, true, false, false),
-            (false, false, true, false),
-        ] {
-            let mut bot = Bot::new("allies", false, 1);
-            let mut v = view();
-            let at = glam::Vec3::from(v.origin) + glam::Vec3::X * 150.0;
-            v.frag_near = Some(at.into());
-            v.frags = vec![LiveFrag {
-                at,
-                blast: 256.0,
-                known,
-            }];
-            v.waypoint = Some([v.origin[0] - 300.0, v.origin[1] + 20.0, v.origin[2]]);
-            (v.on_ground, v.move_scale) = (true, 1.0);
-            (v.mantle, v.jump) = (mantle, jump);
-            let cmd = bot.think(&v);
-            let yaw = (cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT;
-            let held = yaw_diff(yaw, v.view[1]).abs() < 1.0;
-            assert_eq!(
-                held, holds,
-                "known {known} mantle {mantle} jump {jump}: yaw {yaw}"
-            );
-            let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
-            let yaw = yaw.to_radians();
-            assert!(f * yaw.cos() + r * yaw.sin() < -100.0, "{f} {r} at {yaw}");
-        }
-    }
-
     /// CoD4 sends whole keys: the ones that run nearest the way out, at most
-    /// 22.5 degrees off it. Rekeyed, a view 5 degrees off the run sent it 40
-    /// off.
+    /// 22.5 degrees off it. Rekeyed, a fight's view 5 degrees off the run sent
+    /// it 40 off.
     #[test]
     fn a_run_from_a_frag_keeps_its_way_on_whole_keys() {
         for off in [-60.0, -5.0, 0.0, 5.0, 30.0, 100.0] {
-            let mut bot = Bot::new("allies", false, 1);
-            let mut v = view();
-            let o = glam::Vec3::from(v.origin);
-            // The way out is west, the frag east, the view near either.
+            let (mut bot, mut v) = engaged(3);
+            // The way out is west, the frag and the enemy the other way.
             v.view = [0.0, off, 0.0];
-            let at = o + glam::Vec3::X * 150.0;
-            v.frag_near = Some(at.into());
-            v.frags = vec![LiveFrag {
-                at,
-                blast: 256.0,
-                known: false,
-            }];
-            v.waypoint = Some((o - glam::Vec3::X * 300.0).into());
-            (v.on_ground, v.move_scale, v.whole_keys) = (true, 1.0, true);
+            let (s, c) = f32::to_radians(off).sin_cos();
+            v.enemy.as_mut().unwrap().origin = [500.0 * c, 500.0 * s, 64.0];
+            v.frag_near = Some([150.0, 0.0, 64.0]);
+            v.waypoint = Some([-300.0, 0.0, 64.0]);
+            v.whole_keys = true;
             let mut cmd = bot.think(&v);
             cmd.forward = cmd.forward.signum() * 127;
             cmd.right = cmd.right.signum() * 127;
             let (look, way) = look_and_way(&cmd);
-            assert!(yaw_diff(look, off).abs() < 1.0, "the view holds: {look}");
+            assert!(yaw_diff(look, off).abs() < 20.0, "on the enemy: {look}");
             let err = yaw_diff(way, 180.0).abs();
-            assert!(err <= 22.6, "view {off}: {err} off the way");
+            assert!(err <= 22.6, "view {look}: {err} off the way");
         }
     }
 
@@ -5070,6 +5016,7 @@ mod tests {
             let at = glam::Vec3::new(x, 0.0, 64.0);
             v.frag_near = Some(at.into());
             v.frags = vec![LiveFrag {
+                id: vcod_gsc::EntId(70, 0),
                 at,
                 blast: 256.0,
                 known: false,
@@ -5088,6 +5035,7 @@ mod tests {
             let at = glam::Vec3::new(300.0, 0.0, 64.0);
             v.frag_near = Some(at.into());
             v.frags = vec![LiveFrag {
+                id: vcod_gsc::EntId(70, 0),
                 at,
                 blast: 256.0,
                 known: false,

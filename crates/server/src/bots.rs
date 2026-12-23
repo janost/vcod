@@ -100,6 +100,7 @@ pub use view::{
     Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, TakePart,
     UoView,
 };
+use walk::MOST_FRAGS;
 #[cfg(any(test, feature = "testing"))]
 pub use walk::StepSrc;
 #[cfg(test)]
@@ -806,6 +807,8 @@ pub struct Bot {
     /// before it has surely gone off ([`Bot::mark_own_frag`]); the bot
     /// killed meanwhile respawns after it.
     own_frag: Option<([f32; 3], u32)>,
+    /// The live frags it remembers, nearest first ([`Bot::keep_frags`]).
+    frags: Vec<LiveFrag>,
     /// A yell for the driver to send as a quick message (`yell`), and
     /// whether the body played last think and a round restart came since
     /// ([`Bot::rearm`]): the first think alive after either starts a
@@ -1062,6 +1065,7 @@ impl Bot {
             dry_ticks: 0,
             kill: None,
             own_frag: None,
+            frags: Vec::new(),
             yell: None,
             alive: false,
             round_start: true,
@@ -1553,6 +1557,29 @@ impl Bot {
         self.cover.end_life();
     }
 
+    /// The live frags the bot remembers ([`Self::keep_frags`]).
+    pub(crate) fn frags(&self) -> &[LiveFrag] {
+        &self.frags
+    }
+
+    /// Remembers the frags of `view` within the bot's reach ([`FLEE_WAIT`]
+    /// across, [`FLEE_HEIGHT`] up or down), each where it last saw it, until
+    /// it has gone off or the bot is dead or out of the play: the next view
+    /// starts from them ([`live_frags`]). The driver does it as it builds the
+    /// view. One it knows of is kept at any distance, or it would know anew
+    /// where that one rolled to.
+    pub(crate) fn keep_frags(&mut self, view: &BotView) {
+        self.frags.clear();
+        if view.dead || !view.playing {
+            return;
+        }
+        let o = glam::Vec3::from(view.origin);
+        let near = |f: &LiveFrag| frag_near(o, [f], FLEE_WAIT).is_some();
+        (self.frags).extend(view.frags.iter().filter(|f| f.known || near(f)));
+        (self.frags).sort_by(|a, b| a.at.distance(o).total_cmp(&b.at.distance(o)));
+        self.frags.truncate(MOST_FRAGS);
+    }
+
     /// Marks this life's frag in the air ([`Self::own_frag`]) in `view` as a
     /// live one at its target, the nearest where the view holds none. The
     /// driver does it as it builds the view, so the way the server plans and
@@ -1563,6 +1590,7 @@ impl Bot {
             return;
         };
         let mark = [LiveFrag {
+            id: vcod_gsc::EntId(0, 0),
             at: at.into(),
             blast: grenade::MOST_BLAST,
             known: true,
@@ -1965,10 +1993,11 @@ impl Bot {
         if view.dead {
             if self.respawn_ticks == 0 {
                 self.deaths = self.deaths.wrapping_add(1);
-                // Killed with a live frag up, it drops it: CoD2's and CoD4's
-                // any, UO's once the sight button has started the fuse.
+                // Killed with the pin out, it drops the frag live, in all four
+                // games (cod11-combat.md 5.1 step 5). On CoD2 and CoD4 the pin
+                // follows the key to the frag.
                 let live = match self.stage {
-                    Stage::Cook { left, spoon } => left <= spoon || !view.frag_put_back,
+                    Stage::Cook { .. } => true,
                     Stage::ToGrenade => !view.frag_put_back,
                     _ => false,
                 };
