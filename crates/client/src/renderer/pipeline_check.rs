@@ -32,7 +32,10 @@ pub(crate) fn live_session_slot() -> Option<std::sync::MutexGuard<'static, ()>> 
 }
 
 /// A test that draws passes as skipped without an adapter, so a module the
-/// render gate leaves out can go unrun with every gate green.
+/// render gate leaves out can go unrun with every gate green. It reads each
+/// file for a call that asks for an adapter and for the names of the two
+/// modules whose `rig` does. A test that draws through any other helper
+/// outside `renderer` is not seen.
 #[test]
 fn every_test_that_draws_is_in_the_render_gate() {
     fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -61,15 +64,22 @@ fn every_test_that_draws_is_in_the_render_gate() {
         let rel = f.strip_prefix(&src).unwrap().with_extension("");
         let parts: Vec<_> = rel.iter().map(|p| p.to_str().unwrap()).collect();
         let module = format!("{}::", parts.join("::").trim_end_matches("::mod"));
-        // The probes' and soaks' rigs draw too: the example runs the first,
-        // the gate's cod2 area the second.
-        if ["tools::", "flame_probe::", "play::cod2_soak::"]
-            .iter()
-            .any(|m| module.starts_with(m))
-        {
+        let text = std::fs::read_to_string(&f).unwrap();
+        // The tools' and the probe's rigs draw for the example, which has
+        // no tests, and the soak's for the gate's cod2 area, which runs
+        // ignored tests alone.
+        if module.starts_with("tools::") || module == "flame_probe::" {
             continue;
         }
-        let text = std::fs::read_to_string(&f).unwrap();
+        if module == "play::cod2_soak::" {
+            let count = |what| text.matches(what).count();
+            assert_eq!(
+                count("#[test]"),
+                count("#[ignore"),
+                "{module}: a test no gate runs"
+            );
+            continue;
+        }
         let calls = |name: &str| text.contains(&format!("{name}("));
         let named = |words: &[&str]| words.iter().any(|w| module.contains(w));
         // The renderer's own rigs, this file among them, name the slot too.
@@ -79,6 +89,9 @@ fn every_test_that_draws_is_in_the_render_gate() {
         } else if ["test_adapter", "test_device", "headless_sized"]
             .into_iter()
             .any(calls)
+            || ["cod4_sweep::", "cod2_soak::"]
+                .iter()
+                .any(|m| text.contains(m))
         {
             assert!(named(&gpu) || named(&live), "{module} is not in gpu_tests");
             seen += 1;
