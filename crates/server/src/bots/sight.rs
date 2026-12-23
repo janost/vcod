@@ -59,24 +59,31 @@ const STEP_ERROR_DEG: [f32; 4] = [30.0, 20.0, 12.0, 6.0];
 /// The salt of a heard step's bearing draw.
 const STEP_SALT: u32 = 0x7374_6570;
 
-/// A live frag as a bot has it ([`BotView::frags`]): where it is, how far
-/// off its blast hurts (`explosionRadius`), and whether the bot knows of it
-/// without a look (its own one).
+/// A live frag as a bot has it ([`BotView::frags`]): its entity, where the
+/// bot last saw it, how far off its blast hurts (`explosionRadius`), and
+/// whether the bot knows of it without a look (its own one).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LiveFrag {
+    pub id: vcod_gsc::EntId,
     pub at: glam::Vec3,
     pub blast: f32,
     pub known: bool,
 }
 
-/// Those of `frags` that are known, or that `notices` says the bot notices
-/// ([`notices_frag`]).
+/// Those of the level's live `frags` a bot has: one it notices now
+/// ([`notices_frag`]) where it is, one of `kept` ([`Bot::frags`]) where it
+/// last saw it, and one it knows of where that one was at first.
 pub(crate) fn live_frags(
     frags: impl IntoIterator<Item = LiveFrag>,
+    kept: &[LiveFrag],
     notices: impl Fn(glam::Vec3) -> bool,
 ) -> Vec<LiveFrag> {
+    let had = |f: &LiveFrag| kept.iter().find(|k| k.id == f.id).copied();
     (frags.into_iter())
-        .filter(|f| f.known || notices(f.at))
+        .filter_map(|f| {
+            let now = notices(f.at).then_some(f);
+            now.or_else(|| had(&f)).or(f.known.then_some(f))
+        })
         .collect()
 }
 
@@ -1724,6 +1731,97 @@ mod tests {
         let (pace, hits) = spotted(true);
         assert_eq!(pace, 190.0);
         assert!(hits < 200, "{hits}");
+    }
+
+    /// One tick of a bot's frags as the driver runs it: the level's `live`
+    /// ones, of which it notices those `seen` names. Its goal then.
+    fn frag_tick(bot: &mut Bot, v: &mut BotView, live: &[LiveFrag], seen: &[u32]) -> Goal {
+        let at: Vec<_> = (live.iter().filter(|f| seen.contains(&f.id.0)))
+            .map(|f| f.at)
+            .collect();
+        v.frags = live_frags(live.iter().copied(), bot.frags(), |o| at.contains(&o));
+        v.frag_near = frag_near(v.origin.into(), &v.frags, FLEE_REACH);
+        bot.keep_frags(v);
+        bot.goal(v)
+    }
+
+    /// Another's frag, entity `id`, `x` east of the bot [`view`] puts.
+    fn frag(id: u32, x: f32) -> LiveFrag {
+        LiveFrag {
+            id: vcod_gsc::EntId(id, 1),
+            at: glam::Vec3::from(view().origin) + glam::Vec3::X * x,
+            blast: 256.0,
+            known: false,
+        }
+    }
+
+    /// A bot runs from a frag it noticed until that one has gone off, from
+    /// where it last saw it: it never learns where one rolls out of sight,
+    /// nor of one it did not notice.
+    #[test]
+    fn a_noticed_frag_is_remembered_where_it_was_last_seen() {
+        let (mut bot, mut v) = (Bot::new("allies", true, 1), view());
+        let mut tick = |live: &[LiveFrag], seen: &[u32]| frag_tick(&mut bot, &mut v, live, seen);
+        let clear = |f: LiveFrag| Goal::Clear(f.at.into());
+        for _ in 0..20 {
+            let goal = tick(&[frag(70, 200.0)], &[]);
+            assert!(!matches!(goal, Goal::Clear(_)), "never noticed: {goal:?}");
+        }
+        assert_eq!(tick(&[frag(70, 200.0)], &[70]), clear(frag(70, 200.0)));
+        assert_eq!(tick(&[frag(70, 90.0)], &[]), clear(frag(70, 200.0)));
+        assert_eq!(tick(&[frag(70, 90.0)], &[70]), clear(frag(70, 90.0)));
+        assert_eq!(tick(&[frag(70, 300.0)], &[]), clear(frag(70, 90.0)));
+        // Gone off, and the next one thrown takes its entity.
+        let next = LiveFrag {
+            id: vcod_gsc::EntId(70, 2),
+            ..frag(70, 90.0)
+        };
+        let goal = tick(&[next], &[]);
+        assert!(!matches!(goal, Goal::Clear(_)), "gone off: {goal:?}");
+    }
+
+    /// The memory of a frag ends out of the bot's reach, with its life and
+    /// out of the play, and holds the nearest few. Its own it knew of as it
+    /// threw it, and that one's roll no better than another's.
+    #[test]
+    fn a_remembered_frag_is_forgotten() {
+        let (mut bot, mut v) = (Bot::new("allies", true, 1), view());
+        let live = [frag(70, 200.0)];
+        for end in 0..4 {
+            frag_tick(&mut bot, &mut v, &live, &[70]);
+            assert_eq!(bot.frags(), live);
+            match end {
+                0 => v.origin[0] -= FLEE_WAIT,
+                1 => v.dead = true,
+                2 => v.playing = false,
+                _ => {}
+            }
+            // A new round or map starts with none, and counts anew.
+            let after = if end == 3 { &[][..] } else { &live };
+            frag_tick(&mut bot, &mut v, after, &[]);
+            assert_eq!(bot.frags(), []);
+            v = view();
+            frag_tick(&mut bot, &mut v, &live, &[]);
+            assert_eq!(bot.frags(), []);
+        }
+        let many: Vec<_> = (0..9)
+            .map(|i| frag(70 + i, 300.0 - 10.0 * i as f32))
+            .collect();
+        frag_tick(
+            &mut bot,
+            &mut v,
+            &many,
+            &[70, 71, 72, 73, 74, 75, 76, 77, 78],
+        );
+        let kept: Vec<u32> = bot.frags().iter().map(|f| f.id.0).collect();
+        assert_eq!(kept, [78, 77, 76, 75]);
+        let own = |x| LiveFrag {
+            known: true,
+            ..frag(80, x)
+        };
+        frag_tick(&mut bot, &mut v, &[own(900.0)], &[]);
+        frag_tick(&mut bot, &mut v, &[own(200.0)], &[]);
+        assert_eq!(bot.frags(), [own(900.0)]);
     }
 
     /// A shell's path 1000 east with a 200 splash (`t34_turret_mp`)

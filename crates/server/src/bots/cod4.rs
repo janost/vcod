@@ -1331,13 +1331,15 @@ impl Cod4Bots {
             let d = defs.get(m.weapon as usize)?;
             (d.offhand_class == weap::OFFHAND_CLASS_FRAG && d.explosion_radius > 0).then_some(
                 super::LiveFrag {
+                    id: m.id,
                     at: m.origin,
                     blast: d.explosion_radius as f32,
                     known: m.owner == Some(slot),
                 },
             )
         });
-        super::live_frags(frags, |o| {
+        let kept = (self.driver.bots.get(&slot)).map_or(&[][..], |b| b.frags());
+        super::live_frags(frags, kept, |o| {
             super::notices_frag(eye, ps.view_angles[1], o, |a, b| {
                 world.collision.shot_trace(a, b).fraction >= 1.0
             })

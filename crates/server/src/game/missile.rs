@@ -1818,15 +1818,15 @@ impl Missiles {
         std::mem::take(&mut self.splashes)
     }
 
-    /// The grenades still to go off, as `(origin, weapon, owner, dropped)`
-    /// ([`Missile::dropped`]): what a bot runs from
+    /// The grenades still to go off, as `(entity, origin, weapon, owner,
+    /// dropped)` ([`Missile::dropped`]): what a bot runs from
     /// (`crate::bots::BotView::frags`). Shells and the ones already
     /// gone off are left out.
-    pub fn armed(&self) -> impl Iterator<Item = (Vec3, u8, Option<usize>, bool)> + '_ {
+    pub fn armed(&self) -> impl Iterator<Item = (EntId, Vec3, u8, Option<usize>, bool)> + '_ {
         self.live
             .iter()
             .filter(|m| m.shell.is_none() && m.exploded_ms.is_none())
-            .map(|m| (m.origin, m.weapon, m.owner, m.dropped))
+            .map(|m| (m.id, m.origin, m.weapon, m.owner, m.dropped))
     }
 
     /// Test-facing: each shell a vehicle's main gun fired that is still in

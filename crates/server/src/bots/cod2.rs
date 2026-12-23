@@ -1366,7 +1366,8 @@ impl Cod2Bots {
         let nav = self.driver.nav.as_ref();
         let enemy_eye =
             enemy.and_then(|e| Some(eye(&level.players.get(e.slot)?.as_ref()?.ps).into()));
-        let frags = live_frags(level, slot);
+        let kept = (self.driver.bots.get(&slot)).map_or(&[][..], |b| b.frags());
+        let frags = live_frags(level, slot, kept);
         Some(BotView {
             origin,
             eye_height: ps.view_height_current,
@@ -1692,7 +1693,7 @@ pub(crate) fn climbing(level: &Cod2Level, slot: usize) -> bool {
 
 /// The live frags of the bot in `slot`, its own and those it notices
 /// ([`super::notices_frag`]), as the CoD1 driver fills [`BotView::frags`].
-fn live_frags(level: &Cod2Level, slot: usize) -> Vec<super::LiveFrag> {
+fn live_frags(level: &Cod2Level, slot: usize, kept: &[super::LiveFrag]) -> Vec<super::LiveFrag> {
     let Some(p) = level.players.get(slot).and_then(Option::as_ref) else {
         return Vec::new();
     };
@@ -1703,12 +1704,13 @@ fn live_frags(level: &Cod2Level, slot: usize) -> Vec<super::LiveFrag> {
         .filter_map(|m| {
             let d = level.combat.weapons.get(usize::from(m.weapon))?.as_ref()?;
             (d.explosion_radius > 0 && d.explosion_inner_damage > 0).then_some(super::LiveFrag {
+                id: m.id,
                 at: m.origin,
                 blast: d.explosion_radius as f32,
                 known: m.owner == Some(slot),
             })
         });
-    super::live_frags(frags, |o| {
+    super::live_frags(frags, kept, |o| {
         super::notices_frag(eye, p.ps.view_angles[1], o, |a, b| {
             w.shot_trace(a, b).fraction >= 1.0
         })
@@ -2619,6 +2621,67 @@ mod tests {
                 burst.distance(stood)
             );
         }
+    }
+
+    /// In a running server: another's frag behind a bot's back is nothing to
+    /// it. One it saw, it runs from with its view turned off it, from where
+    /// it last saw it, and until it goes off. Needs `COD2_DIR`.
+    #[test]
+    fn a_bot_remembers_a_frag_it_saw() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = crate::cod2::Cod2Server::new(
+            crate::cod2::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "dm".into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_bots(1, true)[0];
+        sv.bots_mut().unwrap().wait_for_graph();
+        let mut tick = 0;
+        // A tick with the bot at a street corner, its view along `yaw`: the
+        // frag its goal runs from.
+        let at = Vec3::new(1147.0, 1698.0, 32.2);
+        let mut step = |sv: &mut crate::cod2::Cod2Server, yaw: Option<f32>| {
+            if let (Some(yaw), Some(p)) = (yaw, &mut sv.level_mut().unwrap().players[slot]) {
+                (p.ps.origin, p.ps.velocity) = (at, Vec3::ZERO);
+                p.ps.view_angles = [0.0, yaw, 0.0];
+            }
+            tick += 1;
+            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+            match sv.bots_mut().unwrap().driver.paths[&slot].last_goal() {
+                Some(crate::bots::Goal::Clear(f)) => Some(Vec3::from(f)),
+                _ => None,
+            }
+        };
+        let mut life = 0;
+        while life < 20 {
+            step(&mut sv, None);
+            life += u32::from(sv.level().unwrap().playing(slot));
+        }
+        let level = sv.level_mut().unwrap();
+        let weapon = (level.combat.weapons.iter())
+            .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
+            .expect("a frag");
+        let frag = at + Vec3::new(160.0, 0.0, 2.0);
+        (level.fire_grenade(Some(7), weapon as u8, frag, Vec3::ZERO, 2000)).unwrap();
+        assert_eq!(step(&mut sv, Some(180.0)), None, "behind its back");
+        let seen = step(&mut sv, Some(0.0)).expect("in its view");
+        assert!(seen.distance(frag) < 40.0, "{seen} for {frag}");
+        // It rolls off behind the bot's back.
+        let level = sv.level_mut().unwrap();
+        level.combat.missiles.last_mut().unwrap().origin += Vec3::Y * 60.0;
+        assert_eq!(step(&mut sv, Some(180.0)), Some(seen));
+        let ran = (0..60).find(|_| step(&mut sv, Some(180.0)).is_none());
+        assert!(matches!(ran, Some(30..=40)), "until it went off: {ran:?}");
     }
 
     /// The throw a turned-away frag is looked for with carries the pace the
