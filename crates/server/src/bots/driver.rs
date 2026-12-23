@@ -4371,13 +4371,23 @@ struct RoutePlan {
     stalled: Option<bool>,
 }
 
+/// Takes what a walk made ahead used of a full plan budget from what the tick
+/// has left. `false`, with nothing taken, where less is left than a search's
+/// slice ([`crate::nav::PLAN_SLICE`]) or than it used (a run from a frag
+/// takes its own search on top): the walk here could stop short of it.
+fn charge(budget: &mut u32, used: u32) -> bool {
+    let covered = *budget >= used.max(crate::nav::PLAN_SLICE);
+    if covered {
+        *budget -= used;
+    }
+    covered
+}
+
 /// Pass 3's walk for one bot on the graph `g` ([`route_core`]), with its
 /// game's reads ([`route_in`]) and what it leaves: the stall tally, the
 /// game's `routed`, the bot's generator and goal, its follower. `planned`
-/// stands in for the walk when it read the same, with the budget at least
-/// a search's slice ([`crate::nav::PLAN_SLICE`]): then the search it ran
-/// from a full budget took the slice it takes here and stopped where it
-/// stops here.
+/// stands in for the walk when it read the same and the budget covers it
+/// ([`charge`]).
 fn route<W: BotWorld>(
     w: &mut W,
     slot: usize,
@@ -4394,15 +4404,14 @@ fn route<W: BotWorld>(
     let d = w.driver();
     let on = || oncoming(&d.bots, &d.paths, slot, cx.standing);
     let planned = planned.filter(|p| {
-        *budget >= crate::nav::PLAN_SLICE
-            && p.goal == goal
+        p.goal == goal
             && p.input == input
             && p.view == *view
             && p.oncoming.as_ref().is_none_or(|o| *o == on())
+            && charge(budget, p.used)
     });
     let (follower, rng, stalled) = match planned {
         Some(p) => {
-            *budget -= p.used;
             *view = p.after;
             (p.follower, p.rng, p.stalled)
         }
@@ -5835,6 +5844,48 @@ mod tests {
         };
         assert_eq!(block(false), [1]);
         assert_eq!(block(true), [1, 2]);
+    }
+
+    /// A run from a live frag, with the tick's plan budget nearly spent. Its
+    /// search opens every node in the frag's reach, more than a search's
+    /// slice here, so a walk made ahead may have used more than is left: it
+    /// is walked again on that, and the budget ends spent, not wrapped.
+    #[test]
+    fn a_run_from_a_frag_never_overdraws_the_plan_budget() {
+        // A row of nodes 0.3 apart, the frag and the bot in its middle.
+        let nodes: Vec<Vec3> = (0..4000)
+            .map(|i| Vec3::new(0.3 * i as f32, 0.0, 0.0))
+            .collect();
+        let edges = (0..4000u32)
+            .map(|i| [i.wrapping_sub(1), i + 1])
+            .map(|e| e.into_iter().filter(|&n| n < 4000).collect())
+            .collect();
+        let g = NavGraph::from_parts(nodes, edges);
+        let foot = Footing {
+            still: false,
+            on_ground: true,
+            on_ladder: false,
+            velocity: Vec3::ZERO,
+        };
+        let walk = |budget: &mut u32| {
+            let mut f = Follower::default();
+            let goal = Goal::Clear([600.0, 0.0, 0.0]);
+            let at = [601.0, 0.0, 0.0];
+            f.waypoint(&g, None, goal, at, foot, budget, &mut || 0)
+        };
+        let mut full = PLAN_BUDGET;
+        let way = walk(&mut full);
+        let used = PLAN_BUDGET - full;
+        assert!(way.is_some() && used > crate::nav::PLAN_SLICE, "{used}");
+        for spent in [0, 1000, PLAN_BUDGET - used, PLAN_BUDGET - used + 1, 1999] {
+            let left = PLAN_BUDGET - spent;
+            let (mut ahead, mut here) = (left, left);
+            assert_eq!(walk(&mut here), way, "{left} left");
+            assert_eq!(here, left.saturating_sub(used));
+            let taken = charge(&mut ahead, used);
+            assert_eq!(ahead, if taken { here } else { left });
+            assert_eq!(taken, used <= left);
+        }
     }
 
     /// A bot held up by a still teammate between it and its next node
