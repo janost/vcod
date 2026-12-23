@@ -2476,6 +2476,7 @@ fn pass<W: BotWorld>(w: &mut W) {
         replies.extend(cycle.map(|c| (slot, c.to_string())));
         yells.extend(yell.map(|y| (slot, y)));
         turn_footwork(w, slot, &mut cmd);
+        brake_at_drop(w, slot, &view, &mut cmd);
         if let Some(cmd) = w.cmd(slot, cmd, &view) {
             moves.push((slot, cmd, (view.on_ladder && !view.on_ground) || held));
         }
@@ -3843,6 +3844,45 @@ fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
     }
 }
 
+/// The keys of the body in `slot` turned against its pace where its own
+/// momentum takes it at a drop ([`super::fight::brake_at_drop`]), whatever
+/// let them go or turned them: a stop on a node, a turn of the path, a
+/// fight, a frag. Not on its way down a drop, whose pace is the landing's
+/// ([`BotView::down_on`]) or the back down's own creep, nor on a jump, and
+/// off a shelf it means to leave only where the fall hurts: braked there,
+/// bots stood at the heads of mp_ship's hull ladders. A
+/// [`crate::nav::drop_ahead`] on the ticks the body runs on past its keys.
+fn brake_at_drop<W: BotWorld>(w: &W, slot: usize, view: &BotView, cmd: &mut UserCmd) {
+    let down = view.down_on.is_some() || view.back_drop;
+    if !W::PMOVE_PROBES || down || view.seat.is_some() || cmd.up > 0 {
+        return;
+    }
+    let (Some(body), Some(world)) = (w.body(slot), w.world()) else {
+        return;
+    };
+    if !body.playing || !body.on_ground || body.on_ladder {
+        return;
+    }
+    let _p = crate::tick_profile::phase("probes/brake");
+    let yaw = (cmd.angles[1] + view.delta_angles[1]) as f32 / vcod_common::pmove::cmd::ANGLE2SHORT;
+    let v = body.velocity.truncate().to_array();
+    let mut run = vcod_common::pmove::SPEED_RUN;
+    if view.sprinting {
+        run *= vcod_common::pmove::SCALE_SPRINT;
+    }
+    let keys =
+        super::fight::brake_at_drop(yaw, (cmd.forward, cmd.right), v, run, |[x, y], look| {
+            let creases = &mut w.driver().creases.borrow_mut();
+            let dir = Vec3::new(x, y, 0.0);
+            let drop =
+                crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases);
+            drop.is_none_or(|depth| view.runs_down && depth.is_finite())
+        });
+    if let Some(keys) = keys {
+        (cmd.forward, cmd.right) = keys;
+    }
+}
+
 /// [`drop_probe`]'s eight drops from `feet`.
 fn drops(
     world: &vcod_common::collision::CollisionWorld,
@@ -4563,6 +4603,7 @@ fn route_core<W: BotWorld>(
     // Only where a game's own step proved the graph (`NavGraph::step`).
     follower.mantle_rests = g.step.is_some() || W::MANTLE_RESTS;
     follower.jump_cost = W::JUMP_COST;
+    follower.aims_drops = W::PMOVE_PROBES;
     let body = crate::nav::Footing {
         still: ps.as_ref().is_some_and(crate::nav::ready_to_leap),
         on_ground: ps.as_ref().is_some_and(|ps| ps.on_ground),
@@ -4696,6 +4737,9 @@ fn route_core<W: BotWorld>(
         view.run_off = !body.on_ladder
             && ((follower.mantle_rests && view.mantle)
                 || follower.running_off(g, collision, at.into(), super::BACK_DOWN_HEIGHT));
+        view.runs_down = W::PMOVE_PROBES
+            && !body.on_ladder
+            && follower.running_off(g, collision, at.into(), vcod_common::pmove::JUMP_HEIGHT);
         view.back_drop = W::PMOVE_PROBES
             && !body.on_ladder
             && !view.run_off
@@ -4723,6 +4767,13 @@ fn route_core<W: BotWorld>(
             };
         }
     }
+    // On the ground only on the way there: a wait or a give way has its own
+    // spot.
+    view.down_on = collision
+        .and_then(|w| follower.comes_down_on(g, w, at.into(), body))
+        .map(Into::into)
+        .filter(|to| !body.on_ground || view.waypoint == Some(*to));
+    view.run_off |= view.down_on.is_some();
     if squad
         && view.enemy.is_none()
         && let (Some(t), Some(to)) = (teams.get(slot), view.waypoint)

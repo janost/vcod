@@ -61,6 +61,10 @@ pub(super) const MISS_EYE: f32 = 48.0;
 /// ([`Follower::edge_holds`]).
 pub(super) const ASIDE_DROP: f32 = 2.0;
 
+/// How far off a walk's line [`NavGraph::mark_risky`] walks it again beside a
+/// fall that hurts: a bot passes a node up to [`REACH`] off it.
+const GAP_ASIDE: f32 = 12.0;
+
 /// How far short of a jump edge's foot, back from its top, the bot's jump
 /// has to land from too ([`NavGraph::drop_shaky_jumps`]).
 const SHAKY_BACK: f32 = 4.0;
@@ -293,8 +297,10 @@ impl NavGraph {
     /// bots that came onto it fell past the ledge whatever they were held
     /// to. And every drop deeper than a jump off one of [`Self::perches`]
     /// onto a beam over a fall that kills ([`on_a_beam`]). And every walk
-    /// across a ladder's shaft ([`Self::over_a_shaft`]). Runs after
-    /// [`Self::mark_perches`].
+    /// beside a fall that hurts that falls from [`GAP_ASIDE`] off its line:
+    /// the gaps between mp_ship's crates at 400 and 415 hold on the line
+    /// alone. And every walk across a ladder's shaft
+    /// ([`Self::over_a_shaft`]). Runs after [`Self::mark_perches`].
     fn mark_risky(&mut self, world: &CollisionWorld) {
         let drops: Vec<(u32, u32)> = self
             .edges_where(|e| !e.jump && !e.mantle)
@@ -362,6 +368,37 @@ impl NavGraph {
         for ((a, b), r) in drops.into_iter().zip(risky) {
             if let Some(e) = self.edge_mut(a, b) {
                 e.risky = r;
+            }
+        }
+        // Every walk no more than a jump up or down beside a fall that hurts
+        // that falls from [`GAP_ASIDE`] off its line, either side.
+        let walks: Vec<(u32, u32)> = self
+            .edges_where(|e| !e.jump && !e.mantle && !e.risky)
+            .filter(|&(a, b)| {
+                let rise = self.nodes[b as usize].z - self.nodes[a as usize].z;
+                rise.abs() <= vcod_common::pmove::JUMP_HEIGHT
+            })
+            .collect();
+        let gaps = par_map(&walks, |&(a, b)| {
+            let (p, q) = (self.nodes[a as usize], self.nodes[b as usize]);
+            let across = (q - p).truncate().normalize_or_zero().perp() * GAP_ASIDE;
+            (beside_a_fall_that_hurts(world, p) || beside_a_fall_that_hurts(world, q))
+                && [across, -across].into_iter().any(|d| {
+                    // On the same floor, not slid off a slope or a lip.
+                    let aside = p + d.extend(0.0);
+                    settle(world, aside, 0.0)
+                        .filter(|s| s.distance(aside) < LEVEL)
+                        .is_some_and(|s| {
+                            matches!(
+                                walk_as(world, s, q.truncate(), Some(q.z), Gait::Forward),
+                                Walked::Fell
+                            )
+                        })
+                })
+        });
+        for ((a, b), gap) in walks.into_iter().zip(gaps) {
+            if let Some(e) = self.edge_mut(a, b).filter(|_| gap) {
+                e.risky = true;
             }
         }
         let hurts = falls().min;
@@ -1715,6 +1752,30 @@ pub(super) mod tests {
         let entry = fs.resolve_map(map)?;
         let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
         Some(crate::world::World::from_bsp(&bsp, Some(&fs)))
+    }
+
+    /// The gaps between mp_ship's crates at 400 and 415, over the hold's
+    /// floor at -64: the walks across them hold on the node's line and fall
+    /// in from 12 units aside, and bots that passed the node off it, slowed
+    /// for a shot or turned back did. They are risky, level or up; the
+    /// walks along the crates are not.
+    #[test]
+    fn a_walk_over_a_gap_that_falls_in_aside_is_risky() {
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        let g = graph_for("mp_ship", &world);
+        let risky = |a: [f32; 3], b: [f32; 3]| {
+            let (a, b) = (g.nearest(a).unwrap(), g.nearest(b).unwrap());
+            let e = g.edge(a, b).expect("an edge");
+            assert!(!e.jump, "{} > {}", g.nodes[a as usize], g.nodes[b as usize]);
+            e.risky
+        };
+        assert!(risky([2816.0, 510.0, 400.0], [2784.0, 476.0, 415.0]));
+        assert!(risky([2880.0, 512.0, 400.0], [2908.0, 480.0, 400.0]));
+        assert!(risky([2880.0, -384.0, 400.0], [2908.0, -352.0, 400.0]));
+        assert!(!risky([2816.0, 510.0, 400.0], [2816.0, 539.0, 400.0]));
+        assert!(!risky([2784.0, 447.0, 415.0], [2784.0, 476.0, 415.0]));
     }
 
     /// mp_ship's deck at (3647.9, -316.9, 618.5): the flood's back down
