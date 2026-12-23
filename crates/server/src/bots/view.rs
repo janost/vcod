@@ -295,6 +295,10 @@ pub struct BotView {
     /// a run off arrives at, or a jump edge (`nav::Follower::running_off`):
     /// run, don't back.
     pub run_off: bool,
+    /// The same for a drop of more than a jump, however little: a way down
+    /// the brake at a lip leaves alone where the fall does not hurt
+    /// (`driver::brake_at_drop`).
+    pub runs_down: bool,
     /// The floor of the drop the bot runs off
     /// (`nav::Follower::comes_down_on`): the keys set the body down on it
     /// (`nav::drop_move`), in the air whatever else wants them, and from the

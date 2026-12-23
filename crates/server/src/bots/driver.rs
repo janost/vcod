@@ -3870,7 +3870,7 @@ fn brake_at_drop<W: BotWorld>(w: &W, slot: usize, view: &BotView, cmd: &mut User
         let creases = &mut w.driver().creases.borrow_mut();
         let dir = Vec3::new(x, y, 0.0);
         let drop = crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases);
-        drop.is_none_or(|depth| view.run_off && depth.is_finite())
+        drop.is_none_or(|depth| view.runs_down && depth.is_finite())
     });
     if let Some(keys) = keys {
         (cmd.forward, cmd.right) = keys;
@@ -4731,6 +4731,9 @@ fn route_core<W: BotWorld>(
         view.run_off = !body.on_ladder
             && ((follower.mantle_rests && view.mantle)
                 || follower.running_off(g, collision, at.into(), super::BACK_DOWN_HEIGHT));
+        view.runs_down = W::PMOVE_PROBES
+            && !body.on_ladder
+            && follower.running_off(g, collision, at.into(), vcod_common::pmove::JUMP_HEIGHT);
         view.back_drop = W::PMOVE_PROBES
             && !body.on_ladder
             && !view.run_off

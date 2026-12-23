@@ -66,3 +66,8 @@ cod11 mp_ship tdm seed=117 bots=10 at=458 bot=1 start=5392,289,439 ticks=240 lea
 # without.
 cod11 mp_ship tdm start=5318,381,204 yaw=158 goal=5408,415.126,56.125 ticks=90 reach=32 leave=150 mate=5408,381,204 mate=5543,360,204 state=nodes:14235;goal:roam:5408,415.1256,56.125;yaw:158.4668;body:5317.823,380.78897,204.125:-189,0,0:9;clock:5401;dest:28;path:7584.7154.6709.6243.6710.7155.7585.7983.8352.1426.982.981.170.28;next:7;best:45.212013;idle:0;rest:0;avoid:-;dead:-;stall:5336.7485,380.79514,204.125:89.5465:1;unstick:0:5446.195,314.0532,344.125:0;heading:85:11;rng:f73231d28413df11 expect=pass # ship1 seed 137 t5641 bot 7 lad 1: stalled at 5240,424,123, 12 s at 5318,381,204, wp 5240,425,92, next 5314,480,56
 cod11 mp_ship tdm start=3754,169,616 yaw=14 goal=4463.87,349.597,96.125 ticks=58 reach=32 leave=150 state=nodes:14235;goal:to:4463.8726,349.59735,96.125;yaw:13.699951;body:3754.179,169.01877,616.125:-8,-152,0:29;clock:3998;dest:3524;path:7089.8001.8367.8718.8842.13157.13156.7324.6886.6416.5466.4989.4500.4015.3536.3078.2650.2228.1815.13139.13138.481.1387.1807.2639.3524;next:4;best:47.49666;idle:0;rest:0;avoid:-;dead:-;stall:3755.537,207.0662,616.125:927.80133:4;unstick:0:inf,inf,inf:0;heading:24:22;rng:f8e31a362d4570c6 expect=pass # ship1 seed 143 t4238 bot 0 lad 0: stalled at 3792,67,623, 12 s at 3754,169,616, wp 3809,65,304, next 3833,128,304
+
+# mp_pavlov's ledge at (-10560, 11238, 38), 51 down: too low for a back down
+# (BACK_DOWN_HEIGHT) and deeper than a jump. The bot leaves it at tick 22.
+# With its slide along the ledge braked it left at tick 50.
+cod11 mp_pavlov tdm start=-10560,11238,39 yaw=-127 goal=-10592,11196,-13 ticks=35 reach=24 expect=pass
