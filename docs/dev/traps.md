@@ -542,8 +542,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   1.1 `tdm` matches jammed on the landing. mp_ship's lethal falls leaned up
   with the cost, 31 to 45 over 432 1.1 `tdm` matches (27 better, 39 worse,
   p 0.088), but it adds no cause of its own: no seed fell in both builds,
-  and traced, both fell from the same causes. A mantle down pays nothing, though a CoD4 bot comes to rest
-  before one too (`Follower::backs_short`); no jam is measured there.
+  and traced, both fell from the same causes. A mantle down pays nothing,
+  though a CoD4 bot comes to rest before one too (`Follower::backs_short`);
+  no jam is measured there.
 - A bot that comes onto a jump down more than a jump deep, or onto a
   deeper drop's top from the drop's own side, faster than
   `CREEP_TOP_PACE` holds the node (`Follower::rest_top`) and takes the
@@ -570,7 +571,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`Search::falls_killing`, `DEATH_COST`), and one on the way no longer holds
   once it is hurt so far. At the risky price bots at 4 and 6 health took the
   319 off mp_ship's stern platform (4992, 513, 375): the way round has one
-  risky edge and is 220 longer. A back down a ladder is no fall
+  risky edge and is 220 to 440 longer. A back down a ladder is no fall
   (`NavGraph::fall`).
 - A goal that moves in the air off a back down waits for the ladder or the
   landing. A body backed off a ladder's head meets the rungs four ticks
