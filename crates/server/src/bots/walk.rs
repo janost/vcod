@@ -204,6 +204,21 @@ impl Bot {
         if path.is_some() {
             cmd.buttons &= !msg::BUTTON_ADS;
         }
+        // Every blast spares it where it stands, so it stands with no way
+        // out but through one, and for a tick when stuck on its way: a
+        // spell's heading can run it into one. No stall there, whose spell
+        // would take the keys of the next run.
+        let o = view.origin;
+        let spared = |f: &LiveFrag| Goal::spared(f.at, f.blast, o.into());
+        if (view.waypoint.is_none() || self.unstick_ticks > 0)
+            && !view.frags.is_empty()
+            && view.frags.iter().all(spared)
+        {
+            (cmd.forward, cmd.right) = (0, 0);
+            self.restart_stall(o);
+            self.unstick_ticks = 0;
+            return;
+        }
         if let Some(((forward, right, up, _), from)) = path.filter(|_| view.waypoint.is_some()) {
             (cmd.forward, cmd.right) = rekey(forward, right, from, yaw);
             cmd.up = up.max(0);
@@ -212,19 +227,8 @@ impl Bot {
             self.cover.let_go();
             return;
         }
-        let o = view.origin;
-        let spared = |f: &LiveFrag| Goal::spared(f.at, f.blast, o.into());
         let run = match view.waypoint {
             Some(w) => (w[1] - o[1]).atan2(w[0] - o[0]),
-            // Every blast spares it where it stands, and there is no way out
-            // but through one. It means to stand: no stall, whose spell would
-            // take the keys of the next run.
-            None if !view.frags.is_empty() && view.frags.iter().all(spared) => {
-                (cmd.forward, cmd.right) = (0, 0);
-                self.restart_stall(view.origin);
-                self.unstick_ticks = 0;
-                return;
-            }
             None => (o[1] - f[1]).atan2(o[0] - f[0]),
         };
         (cmd.forward, cmd.right) = full_keys(yaw_diff(run.to_degrees(), yaw).to_radians());
@@ -4817,6 +4821,21 @@ mod tests {
                 let keys = cmd.forward.abs().max(cmd.right.abs());
                 assert_eq!(keys == 0, stands, "{x} off: {keys}");
                 assert!(!stands || !bot.unsticking());
+            }
+        }
+        // Stuck on its way out, it takes no spell's heading either: one ran
+        // it 130 units back into the blast (mp_toujane, seed 139).
+        for seed in 1..9 {
+            let (mut bot, mut v) = engaged(seed);
+            let at = glam::Vec3::new(300.0, 0.0, 64.0);
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag { at, blast: 256.0 }];
+            v.waypoint = Some([-200.0, 0.0, 64.0]);
+            for tick in 0..4 * STALL_TICKS {
+                let cmd = bot.think(&v);
+                let yaw = f32::to_radians((cmd.angles[1] + v.delta_angles[1]) as f32 / ANGLE2SHORT);
+                let east = f32::from(cmd.forward) * yaw.cos() + f32::from(cmd.right) * yaw.sin();
+                assert!(east < 1.0, "seed {seed} tick {tick}: {east} at the frag");
             }
         }
         let (mut bot, mut v) = engaged(1);
