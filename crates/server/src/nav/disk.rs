@@ -9,10 +9,11 @@ use glam::{Vec2, Vec3};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use vcod_common::collision::CollisionWorld;
 use vcod_common::pmove::MoveRules;
 
 /// Bumped with any change to what a file holds or how it lays it out.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const MAGIC: [u8; 8] = *b"vcodnav\0";
 /// The largest file read: a stock map's graph is a few MB.
 const MAX_BYTES: u64 = 256 << 20;
@@ -104,15 +105,18 @@ pub(super) struct DiskKey {
     room: Room,
 }
 
-/// `key`'s file for a world built from the map file `source`
-/// (`CollisionWorld::source`); `None` with no cache directory, no source
-/// or no readable binary.
-pub(super) fn key(key: &CacheKey, source: u64) -> Option<DiskKey> {
+/// `key`'s file for a graph over `world`; `None` with no cache directory, no
+/// map file named (`CollisionWorld::source`) or no readable binary. The
+/// static models go in by content, which `key` only counts: they come from
+/// the paks, so the map file's checksum does not cover them. No walk clips
+/// them today (movement never does); a walk that comes to is covered.
+pub(super) fn key(key: &CacheKey, world: &CollisionWorld) -> Option<DiskKey> {
     let (dir, proof) = dir()?;
-    key_in(&dir, proof, key, source)
+    key_in(&dir, proof, key, world)
 }
 
-fn key_in(dir: &Path, proof: Proof, key: &CacheKey, source: u64) -> Option<DiskKey> {
+fn key_in(dir: &Path, proof: Proof, key: &CacheKey, world: &CollisionWorld) -> Option<DiskKey> {
+    let source = world.source();
     if source == 0 {
         return None;
     }
@@ -122,6 +126,7 @@ fn key_in(dir: &Path, proof: Proof, key: &CacheKey, source: u64) -> Option<DiskK
     // From `server.rs`, outside the hashed sources.
     w.u32(FRAME_MS as u32);
     w.u64(source);
+    w.u64(world.statics_hash());
     let (
         map,
         rules,
@@ -553,6 +558,13 @@ mod tests {
         )
     }
 
+    /// A world of nothing but the map file it names.
+    fn world(source: u64) -> CollisionWorld {
+        let mut c = CollisionWorld::build(&Default::default(), &[]);
+        c.set_source(source);
+        c
+    }
+
     /// Every field the build fills, each set and map non-empty.
     fn graph() -> NavGraph {
         let mut g = NavGraph::from_parts(
@@ -632,7 +644,7 @@ mod tests {
     #[test]
     fn the_file_moves_with_the_map_file_and_the_key() {
         let dir = Path::new("cache");
-        let k = |map, source| key_in(dir, Proof::Binary, &cache_key(map), source);
+        let k = |map, source| key_in(dir, Proof::Binary, &cache_key(map), &world(source));
         assert!(k("mp_a", 0).is_none(), "no map checksum, no file");
         let a = k("mp_a", 1).unwrap();
         for other in [k("mp_a", 2).unwrap(), k("mp_b", 1).unwrap()] {
@@ -645,10 +657,34 @@ mod tests {
         assert_eq!(odd.path.parent(), Some(dir));
     }
 
+    /// A mod's xmodel in a stock one's place can keep the triangle count,
+    /// all the in-memory key reads of the static models.
+    #[test]
+    fn the_key_reads_the_static_models_not_their_count() {
+        use vcod_common::collision::ModelTri;
+        let bytes = |top: f32, contents| {
+            let tri = [Vec3::ZERO, Vec3::X * 64.0, Vec3::new(0.0, 64.0, top)];
+            let tri = ModelTri {
+                tri,
+                contents,
+                surface_flags: 0,
+            };
+            let mut c = CollisionWorld::build(&Default::default(), &[tri]);
+            c.set_source(1);
+            let dir = Path::new("cache");
+            key_in(dir, Proof::Binary, &cache_key("mp_a"), &c)
+                .unwrap()
+                .bytes
+        };
+        assert_eq!(bytes(0.0, 1), bytes(0.0, 1));
+        assert_ne!(bytes(8.0, 1), bytes(0.0, 1), "a taller model");
+        assert_ne!(bytes(0.0, 3), bytes(0.0, 1), "another material");
+    }
+
     #[test]
     fn a_stored_graph_loads_and_another_binary_s_does_not() {
         let dir = std::env::temp_dir().join(format!("vcod-navdisk-{}", std::process::id()));
-        let k = key_in(&dir, Proof::Binary, &cache_key("mp_a"), 1).unwrap();
+        let k = key_in(&dir, Proof::Binary, &cache_key("mp_a"), &world(1)).unwrap();
         assert!(load(&k, MoveRules::Uo, None).is_none(), "nothing kept yet");
         store(&k, &graph());
         let back = load(&k, MoveRules::Uo, None).expect("kept");
@@ -668,7 +704,7 @@ mod tests {
     #[test]
     fn a_graph_kept_by_sources_is_keyed_on_them() {
         let dir = Path::new("cache");
-        let k = |proof| key_in(dir, proof, &cache_key("mp_a"), 1).unwrap();
+        let k = |proof| key_in(dir, proof, &cache_key("mp_a"), &world(1)).unwrap();
         let (bin, src) = (k(Proof::Binary), k(Proof::Sources));
         assert_eq!(bin.bytes[4..12], exe_hash().unwrap().to_le_bytes());
         let sources = u64::from_str_radix(env!("VCOD_NAV_SOURCES"), 16).unwrap();
