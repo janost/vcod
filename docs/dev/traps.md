@@ -1830,6 +1830,12 @@ otherwise.
   of the splash. The distance alone is no test either: a shell into the
   low wall he looks over bursts within the splash and takes nothing off
   him, so the burst needs a line to him (`combat::can_damage`).
+- A turret's yaw (`angles2[1]`) and its gunner's (`origin2[1]`) are kept in
+  the hull's own frame (coduo-vehicles.md 2). Added to the hull's yaw they
+  give the gun's world yaw on level ground only: on a hull tilted 20 degrees
+  the sum is 4 to 5 degrees off, past what a bot fires at (`LAID_DEG`), and
+  a driver sat silent with his shell's line on an enemy tank. Turn the gun
+  out of the hull's frame (`Physics::world_yaw`).
 - A tank's driver holds for a shot at enemies on one clock
   (`Rider::silent`), however many the gun goes after in it, and only a shell
   that leaves starts it again. A clock a target began again with each change
