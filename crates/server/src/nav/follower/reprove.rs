@@ -54,6 +54,10 @@ impl Follower {
         let jump = g.has(a, b, |k| k.jump);
         let edge = (a, b);
         self.walked_jump = None;
+        // Hurt since the plan was made, and down a mantle too.
+        if g.fall(edge.0, edge.1) >= self.deadly_fall() {
+            return false;
+        }
         // No CoD1 walk climbs a mantle; the graph's probe proved it.
         if g.has(edge.0, edge.1, |k| k.mantle) {
             return true;
@@ -80,10 +84,6 @@ impl Follower {
         // misses from the node itself was backed down, and is taken as
         // proved.
         if b.z < a.z - vcod_common::pmove::JUMP_HEIGHT {
-            // Hurt since the plan was made.
-            if g.fall(edge.0, edge.1) >= self.deadly_fall() {
-                return false;
-            }
             if !self.runs_off(world, edge, a, b) {
                 return true;
             }
@@ -434,8 +434,9 @@ mod tests {
             Vec3::new(0.0, 200.0, 200.0),
         )]);
         let (a, b) = (Vec3::new(-16.0, 0.0, 200.125), Vec3::new(32.0, 0.0, 0.125));
-        let holds = |next: Vec<Vec<u32>>, kills: f32| {
-            let g = NavGraph::from_parts(vec![a, b], next);
+        let holds_by = |next: Vec<Vec<u32>>, kills: f32, mantle: bool| {
+            let mut g = NavGraph::from_parts(vec![a, b], next);
+            g.edges[0][0].mantle = mantle;
             let mut f = Follower {
                 path: vec![0, 1],
                 fall_kills: Some(kills),
@@ -443,9 +444,13 @@ mod tests {
             };
             f.edge_holds(Some(&w), a, Vec3::ZERO, false, &g)
         };
+        let holds = |next, kills| holds_by(next, kills, false);
         assert!(holds(vec![vec![1], vec![]], 480.0), "whole");
         assert!(!holds(vec![vec![1], vec![]], 190.0), "hurt");
         assert!(holds(vec![vec![1], vec![0]], 190.0), "a ladder");
+        // Most of CoD4's deep ways down are mantles over a rail.
+        assert!(holds_by(vec![vec![1], vec![]], 480.0, true), "whole");
+        assert!(!holds_by(vec![vec![1], vec![]], 190.0, true), "hurt");
     }
 
     /// mp_ship's dome crest: a bot climbing the dome passed the node at
