@@ -18,8 +18,8 @@
 #   nav     nav_census at COD_DIR and COD_UO_DIR
 #   bots    bots:: at both, bot_objectives:: at COD_UO_DIR, bot_threads::,
 #           cod2::bots:: with COD2_DIR, cod4::bots:: with COD4_DIR
-#   render  renderer::pipeline_check (needs a Vulkan adapter; LVP_ICD
-#           names lavapipe's ICD json to use it)
+#   render  tools/render_gate.sh: the client's tests that draw (needs a
+#           Vulkan adapter; LVP_ICD names lavapipe's ICD json to use it)
 #   cod2    cod2_gametype_census with COD2_DIR; the client's
 #           play::cod2_soak::cod2_live_ (needs an adapter too)
 #   cod4    cod4_every_map_poses_both_teams with COD4_DIR
@@ -138,9 +138,12 @@ for area in "$@"; do
 				test -p vcod-server --lib -- --ignored cod4::bots::
 			;;
 		render)
-			lvp=()
-			[[ -n ${LVP_ICD:-} ]] && lvp=(VK_DRIVER_FILES="$LVP_ICD" WGPU_BACKEND=vulkan GALLIVM_PERF=nopt)
-			check "pipeline_check" "${base[@]}" "${lvp[@]}" -- test -p vcod --lib -- renderer::pipeline_check
+			if [[ ${DRY:-} == 1 ]]; then
+				echo "render: env ${base[*]} tools/render_gate.sh"
+			else
+				env "${base[@]}" tools/render_gate.sh >> "$log" 2>&1 || fail render
+				grep -E '^(live )?render: ' "$log"
+			fi
 			;;
 		cod2)
 			[[ -n ${COD2_DIR:-} ]] && check "cod2_gametype_census" "${base[@]}" -- \

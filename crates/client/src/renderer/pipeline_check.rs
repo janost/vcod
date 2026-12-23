@@ -19,15 +19,72 @@ use super::*;
 pub(crate) use super::headless::Errors;
 
 /// One map-loading live session at a time in the test binary. Each holds
-/// a server's and a client's map, a lavapipe device and its frames; three
-/// or four side by side ran past the build scope's 10 GB and stalled in
-/// reclaim. Take it before the server loads; a session that panicked
-/// leaves it free. `None` without an adapter to draw on: the test returns
-/// there, before it loads a map it could not draw.
+/// a server's and a client's map, a lavapipe device and its frames, up to
+/// 3.6 GB; side by side in one process they were also slower than one each
+/// in as many processes, which is how `tools/render_gate.sh` runs them.
+/// Take it before the server loads; a session that panicked leaves it free.
+/// `None` without an adapter to draw on: the test returns there, before it
+/// loads a map it could not draw.
 pub(crate) fn live_session_slot() -> Option<std::sync::MutexGuard<'static, ()>> {
     static SLOT: Mutex<()> = Mutex::new(());
     super::headless::test_adapter()?;
     Some(SLOT.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// A test that draws passes as skipped without an adapter, so a module the
+/// render gate leaves out can go unrun with every gate green.
+#[test]
+fn every_test_that_draws_is_in_the_render_gate() {
+    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                rust_files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+    let root = std::path::Path::new(vcod_common::manifest_dir!());
+    let gate = std::fs::read_to_string(root.join("../../tools/render_gate.sh")).unwrap();
+    let words = |var: &str| -> Vec<&str> {
+        let list = gate.split_once(var).and_then(|(_, l)| l.split_once(')'));
+        let (list, _) = list.unwrap_or_else(|| panic!("render_gate.sh has no {var}"));
+        list.split_whitespace().collect()
+    };
+    let (gpu, live) = (words("\ngpu_tests=("), words("\nlive_tests=("));
+    let src = root.join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let mut seen = 0;
+    for f in files {
+        let rel = f.strip_prefix(&src).unwrap().with_extension("");
+        let parts: Vec<_> = rel.iter().map(|p| p.to_str().unwrap()).collect();
+        let module = format!("{}::", parts.join("::").trim_end_matches("::mod"));
+        // The probes' and soaks' rigs draw too: the example runs the first,
+        // the gate's cod2 area the second.
+        if ["tools::", "flame_probe::", "play::cod2_soak::"]
+            .iter()
+            .any(|m| module.starts_with(m))
+        {
+            continue;
+        }
+        let text = std::fs::read_to_string(&f).unwrap();
+        let calls = |name: &str| text.contains(&format!("{name}("));
+        let named = |words: &[&str]| words.iter().any(|w| module.contains(w));
+        // The renderer's own rigs, this file among them, name the slot too.
+        if calls("live_session_slot") && module != "renderer::pipeline_check::" {
+            assert!(named(&live), "{module} is not in live_tests");
+            seen += 1;
+        } else if ["test_adapter", "test_device", "headless_sized"]
+            .into_iter()
+            .any(calls)
+        {
+            assert!(named(&gpu) || named(&live), "{module} is not in gpu_tests");
+            seen += 1;
+        }
+    }
+    assert!(seen > 30, "{seen} files draw");
 }
 
 impl Renderer {
