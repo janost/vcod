@@ -533,6 +533,8 @@ pub struct Follower {
     pull_base: Option<usize>,
     /// Ticks before the next pull is tried, after one failed.
     pull_wait: u32,
+    /// The last look for a way out that found none ([`Self::way_out`]).
+    no_way_out: Option<NoWayOut>,
     /// Edges given up on, by the stall count or the bot's own unstick
     /// ([`Self::stuck`]): what `bots::driver` tallies as edge stalls.
     pub gave_up: u32,
@@ -645,6 +647,20 @@ struct Parked {
     idle: u32,
     at: u32,
 }
+
+/// A look for a way out that found none ([`Follower::way_out`]): where the
+/// body stood, how, on its way where, and the tick it was.
+#[derive(Clone)]
+struct NoWayOut {
+    from: Vec3,
+    stance: vcod_common::pmove::Stance,
+    to: Vec3,
+    at: u32,
+}
+
+/// How far a body may move from a [`NoWayOut`] and still be on its spot:
+/// pressed on a corner it rocks by hundredths of a unit a tick.
+const SAME_SPOT: f32 = 0.1;
 
 /// How long a [`Parked`] plan waits for its goal to come back: a second.
 const PARK_TICKS: u32 = 20;
@@ -2408,6 +2424,43 @@ impl Follower {
         self.avoid_edge(edge.0, edge.1);
         self.reset();
         true
+    }
+
+    /// The heading that frees the body `ps` where it is pinned short of `to`
+    /// ([`unpin_yaw`]). Where none does, a body that stays within
+    /// [`SAME_SPOT`] in the same stance is not looked at again for
+    /// [`REST_TICKS`]: a look runs up to 84 moves. A way that opens
+    /// meanwhile, by a crouch still under way or a door or a vehicle that
+    /// moves off, is found that much later at most.
+    pub fn way_out(
+        &mut self,
+        world: &CollisionWorld,
+        hazards: &[BrushHull],
+        ps: &PlayerState,
+        to: Vec3,
+        weapons: &[Option<vcod_common::weapon::WeaponDef>],
+    ) -> Option<f32> {
+        if self.no_way_out.as_ref().is_some_and(|n| {
+            self.clock - n.at < REST_TICKS
+                && n.from.distance(ps.origin) < SAME_SPOT
+                && (n.stance, n.to) == (ps.stance, to)
+        }) {
+            return None;
+        }
+        self.no_way_out = None;
+        match unpin_yaw(world, hazards, ps, to, weapons) {
+            Pin::Way(yaw) => Some(yaw),
+            Pin::Free => None,
+            Pin::Stuck => {
+                self.no_way_out = Some(NoWayOut {
+                    from: ps.origin,
+                    stance: ps.stance,
+                    to,
+                    at: self.clock,
+                });
+                None
+            }
+        }
     }
 
     /// String-pulling: takes the waypoint on to the next node of the plan
@@ -6143,5 +6196,81 @@ mod tests {
         assert_eq!(at(top.into()), Some(bottom.into()));
         assert_eq!(at([3666.7, -317.2, 595.6]), Some(bottom.into()));
         assert!(!f.fell);
+    }
+
+    /// Walls on all four sides of a body standing at `at`, a unit off it.
+    fn walled_in(at: Vec3) -> CollisionWorld {
+        let mut boxes = [(40.0, 0.0), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0)]
+            .map(|(x, y)| {
+                let mid = at + Vec3::new(x, y, 0.0);
+                (
+                    mid - Vec3::new(24.0, 24.0, 16.0),
+                    mid + Vec3::new(24.0, 24.0, 96.0),
+                )
+            })
+            .to_vec();
+        boxes.push((
+            at - Vec3::new(64.0, 64.0, 32.0),
+            at + Vec3::new(64.0, 64.0, -0.125),
+        ));
+        vcod_common::collision::test_world(&boxes)
+    }
+
+    /// A body no heading frees is looked at once a second, not on every tick:
+    /// each look runs up to 21 headings of [`UNPIN_TICKS`] moves. Pressed on
+    /// a corner a body seldom holds still to the last bit: one rocked by
+    /// 0.015 a tick on UO mp_arnhem at (-1879, 1377, 144) for 36 ticks.
+    #[test]
+    fn a_body_rocking_on_its_spot_is_looked_at_once_a_second() {
+        let at = Vec3::new(0.0, 0.0, 32.125);
+        let walled = walled_in(at);
+        let mut ps = PlayerState::spawn(at, 0.0);
+        ps.on_ground = true;
+        let mut f = Follower::default();
+        let mut looks = Vec::new();
+        for tick in 0..3 * REST_TICKS {
+            f.clock = tick;
+            ps.origin.x = at.x + (tick % 2) as f32 * 0.02;
+            let to = at + Vec3::new(-30.0, 37.0, 0.0);
+            assert_eq!(f.way_out(&walled, &[], &ps, to, &[]), None);
+            looks.push(f.no_way_out.as_ref().expect("a failed look").at);
+        }
+        looks.dedup();
+        assert_eq!(looks, [0, REST_TICKS, 2 * REST_TICKS]);
+    }
+
+    /// A failed look is kept for its own spot, stance and waypoint. Walled in,
+    /// then with the walls gone (mp_ship's shelf corner, whose way out is the
+    /// west axis), a body finds the way out within a second, and at once for
+    /// another waypoint, from another spot or in another stance.
+    #[test]
+    fn a_way_that_opens_is_found_within_a_second() {
+        let Some(ship) = map_world("mp_ship") else {
+            return;
+        };
+        let at = Vec3::new(5375.1, -193.1, 352.125);
+        let to = Vec3::new(5344.4, -156.1, 352.125);
+        let walled = walled_in(at);
+        let mut ps = PlayerState::spawn(at, 0.0);
+        ps.on_ground = true;
+        assert_eq!(unpin_yaw(&walled, &[], &ps, to, &[]), Pin::Stuck);
+        let open = &ship.collision;
+        // The answer `ticks` after the walled-in look.
+        let later = |now: PlayerState, on: Vec3, ticks: u32| {
+            let mut f = Follower::default();
+            assert_eq!(f.way_out(&walled, &[], &ps, to, &[]), None);
+            f.clock += ticks;
+            f.way_out(open, &[], &now, on, &[])
+        };
+        assert_eq!(later(ps, to, 1), None, "the same look again");
+        assert_eq!(later(ps, to, REST_TICKS - 1), None);
+        assert!(later(ps, to, REST_TICKS).is_some(), "a second on");
+        assert!(later(ps, to + Vec3::X, 1).is_some(), "another waypoint");
+        let mut moved = ps;
+        moved.origin.x += 0.5;
+        assert!(later(moved, to, 1).is_some(), "another spot");
+        let mut crouched = ps;
+        crouched.stance = vcod_common::pmove::Stance::Crouch;
+        assert!(later(crouched, to, 1).is_some(), "another stance");
     }
 }

@@ -4717,7 +4717,7 @@ fn route_core<W: BotWorld>(
             };
             view.unpin = match (world, ps, view.waypoint) {
                 (Some(w), Some(ps), Some(to)) if !view.stop => {
-                    crate::nav::unpin_yaw(&w.collision, &w.hazards, &ps, to.into(), defs)
+                    follower.way_out(&w.collision, &w.hazards, &ps, to.into(), defs)
                 }
                 _ => None,
             };

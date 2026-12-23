@@ -58,7 +58,9 @@ pub(crate) use probe::{
     CreaseCache, CreaseRead, NARROW_AHEAD, drop_ahead, hazard, narrow_footing, wall_ahead,
     wall_slide, wall_within,
 };
-pub use probe::{Creases, UNPIN_SPEED, UNPIN_TICKS, capped_under, lip_ahead, push_off, unpin_yaw};
+pub use probe::{
+    Creases, Pin, UNPIN_SPEED, UNPIN_TICKS, capped_under, lip_ahead, push_off, unpin_yaw,
+};
 use probe::{floor_under, jump_clear, pocket_beside, straight_floor, straight_sweep};
 pub use search::{NOISE_CELL, Plan, ROUTE_NOISE, Search};
 pub use spawns::{

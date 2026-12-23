@@ -1879,10 +1879,12 @@ mod tests {
         }
         // The north run at its node is free; nothing to unpin.
         let to = Vec3::new(5344.0938, 312.65878, 352.125);
-        assert_eq!(unpin_yaw(w, &[], &north, to, &[]), None);
+        assert_eq!(unpin_yaw(w, &[], &north, to, &[]), Pin::Free);
         // The south side's crease, 50 degrees off the way north-west.
         let to = Vec3::new(5344.4, -156.1, 352.125);
-        let yaw = unpin_yaw(w, &[], &south, to, &[]).expect("a way out");
+        let Pin::Way(yaw) = unpin_yaw(w, &[], &south, to, &[]) else {
+            panic!("no way out");
+        };
         assert!(run(south, yaw, UNPIN_TICKS).x < 5360.0, "{yaw}");
     }
 

@@ -334,8 +334,20 @@ pub const UNPIN_SPEED: f32 = 20.0;
 /// still be checked for a pin: a stair's 32 in 48 and a little more.
 const UNPIN_GRADE: f32 = 0.75;
 
-/// A heading that frees the body `ps`, standing still on the ground and
-/// pinned short of `to` on its floor: `None` when the run straight at `to`
+/// What [`unpin_yaw`] makes of a body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pin {
+    /// Under way, or the run straight at its waypoint gets it there.
+    Free,
+    /// Pinned; the run at this yaw frees it.
+    Way(f32),
+    /// Pinned, and no heading tried frees it.
+    Stuck,
+}
+
+/// Whether the body `ps`, standing still on the ground short of `to` on its
+/// floor, is pinned there, and a heading that frees it: [`Pin::Free`] for a
+/// body lying down (no bot walks prone), and when the run straight at `to`
 /// closes 2 units in [`UNPIN_TICKS`]; else, of the headings 10 to 90
 /// degrees either side of it, every 10, and the compass axes within 90 of
 /// it, the one whose run, held for those ticks,
@@ -352,16 +364,17 @@ pub fn unpin_yaw(
     ps: &PlayerState,
     to: Vec3,
     weapons: &[Option<vcod_common::weapon::WeaponDef>],
-) -> Option<f32> {
+) -> Pin {
     let flat = (to - ps.origin).truncate();
     let step = vcod_common::pmove::STEPSIZE;
     if !ps.on_ground
         || ps.on_ladder
+        || ps.stance == vcod_common::pmove::Stance::Prone
         || ps.velocity.truncate().length() >= UNPIN_SPEED
         || flat.length() < ARRIVE
         || (to.z - ps.origin.z).abs() > step + flat.length() * UNPIN_GRADE
     {
-        return None;
+        return Pin::Free;
     }
     let (lo, hi) = (to.z.min(ps.origin.z) - step, to.z.max(ps.origin.z) + step);
     let mw = MoveWorld::bare(world);
@@ -400,7 +413,7 @@ pub fn unpin_yaw(
     };
     let straight = flat.y.atan2(flat.x).to_degrees();
     if closes(straight).is_none_or(|d| d >= 2.0) {
-        return None;
+        return Pin::Free;
     }
     // Most faces are axial, and the run exactly along one slides where
     // one a hair into it pins: the axes go in as they are.
@@ -413,7 +426,7 @@ pub fn unpin_yaw(
         .filter_map(|yaw| Some((closes(yaw)?, yaw)))
         .filter(|&(d, _)| d >= 8.0)
         .max_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, yaw)| yaw)
+        .map_or(Pin::Stuck, |(_, yaw)| Pin::Way(yaw))
 }
 
 /// Ticks a [`push_off`] flight is followed before it counts as failed.
@@ -663,6 +676,32 @@ pub(crate) fn under_ground(world: &CollisionWorld, p: Vec3) -> bool {
 mod tests {
     use super::*;
     use crate::nav::build::tests::map_world;
+
+    /// A body lying down turns its view only so far off the way it lies, and
+    /// a run held at one heading past that goes off at the cap: on open
+    /// ground, its waypoint behind it, it read as pinned with no way out.
+    /// Bots that lay down to shoot were looked at so on every tick, 180 M
+    /// instructions each at UO mp_rhinevalley's (-1086, -10188, 2217).
+    #[test]
+    fn a_body_lying_down_is_not_pinned() {
+        use vcod_common::pmove::Stance;
+        let w = vcod_common::collision::test_world(&[]);
+        let behind = Vec3::new(-35.0, 0.0, 0.125);
+        for (stance, wbuttons) in [(Stance::Stand, 0), (Stance::Prone, msg::WBUTTON_PRONE)] {
+            let mut ps = PlayerState::spawn(Vec3::Z * 0.125, 0.0);
+            let mut sim = Sim::default();
+            for _ in 0..40 {
+                let cmd = UserCmd {
+                    wbuttons,
+                    ..NULL_USERCMD
+                };
+                sim.tick(&w, &mut ps, &cmd);
+            }
+            assert_eq!((ps.stance, ps.on_ground), (stance, true));
+            let pin = unpin_yaw(&w, &[], &ps, behind, &[]);
+            assert_eq!(pin, Pin::Free, "{stance:?}");
+        }
+    }
 
     /// West of mp_carentan's boundary wall the map's base brush runs on
     /// under the terrain; a flood seeded there reached the town at this
