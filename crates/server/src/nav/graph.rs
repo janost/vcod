@@ -271,6 +271,19 @@ impl NavGraph {
         self.reach[ca as usize][cb as usize / 64] & (1 << (cb % 64)) != 0
     }
 
+    /// Whether `a` reaches `b` and, from inside [`Self::safe`], without
+    /// leaving it: not where only a risky edge leads.
+    pub(crate) fn reaches_safely(&self, a: u32, b: u32) -> bool {
+        self.reaches(a, b) && (self.safe[b as usize] || !self.safe[a as usize])
+    }
+
+    /// Marks the edge `(a, b)` risky, as [`Self::mark_risky`] would.
+    #[cfg(test)]
+    pub(crate) fn set_risky(&mut self, a: u32, b: u32) {
+        self.edge_mut(a, b).expect("an edge").risky = true;
+        self.index_components();
+    }
+
     /// The node `from` reaches that lies nearest `to`, `to` itself when it
     /// is reached; `None` when that is `from` and `from` is not `to`.
     pub(super) fn nearest_reached(&self, from: u32, to: u32) -> Option<u32> {
