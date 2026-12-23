@@ -229,7 +229,12 @@ impl Bot {
             return;
         }
         if let Some(((forward, right, up, _), from)) = path.filter(|_| view.waypoint.is_some()) {
-            (cmd.forward, cmd.right) = rekey(forward, right, from, yaw);
+            (cmd.forward, cmd.right) = if view.whole_keys && (forward, right) != (0, 0) {
+                let way = from - f32::from(right).atan2(f32::from(forward)).to_degrees();
+                eyes::whole_keys(way, yaw)
+            } else {
+                rekey(forward, right, from, yaw)
+            };
             cmd.up = up.max(0);
             // The spot is left: held on, it read the run's stalls as meant
             // and kept a mantle's jump key up ([`Bot::keys_off`]).
@@ -4986,6 +4991,36 @@ mod tests {
             let (f, r) = (f32::from(cmd.forward), f32::from(cmd.right));
             let yaw = yaw.to_radians();
             assert!(f * yaw.cos() + r * yaw.sin() < -100.0, "{f} {r} at {yaw}");
+        }
+    }
+
+    /// CoD4 sends whole keys: the ones that run nearest the way out, at most
+    /// 22.5 degrees off it. Rekeyed, a view 5 degrees off the run sent it 40
+    /// off.
+    #[test]
+    fn a_run_from_a_frag_keeps_its_way_on_whole_keys() {
+        for off in [-60.0, -5.0, 0.0, 5.0, 30.0, 100.0] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            let o = glam::Vec3::from(v.origin);
+            // The way out is west, the frag east, the view near either.
+            v.view = [0.0, off, 0.0];
+            let at = o + glam::Vec3::X * 150.0;
+            v.frag_near = Some(at.into());
+            v.frags = vec![LiveFrag {
+                at,
+                blast: 256.0,
+                known: false,
+            }];
+            v.waypoint = Some((o - glam::Vec3::X * 300.0).into());
+            (v.on_ground, v.move_scale, v.whole_keys) = (true, 1.0, true);
+            let mut cmd = bot.think(&v);
+            cmd.forward = cmd.forward.signum() * 127;
+            cmd.right = cmd.right.signum() * 127;
+            let (look, way) = look_and_way(&cmd);
+            assert!(yaw_diff(look, off).abs() < 1.0, "the view holds: {look}");
+            let err = yaw_diff(way, 180.0).abs();
+            assert!(err <= 22.6, "view {off}: {err} off the way");
         }
     }
 
