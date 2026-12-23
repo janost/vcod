@@ -660,6 +660,13 @@ pub struct Bot {
     heal_short: Option<([f32; 3], f32, u32)>,
     /// The same for a remembered or heard spot ([`Bot::track_recall`]).
     recall_short: Option<([f32; 3], f32, u32)>,
+    /// The look round at a fight it does not go to ([`Bot::glance_at`]).
+    glance: Option<sight::Glance>,
+    /// On its way to a heard spot: where the body last got on from, and the
+    /// ticks since ([`Bot::track_headway`]).
+    headway: Option<([f32; 3], u32)>,
+    /// A heard fight given up, and the think it is heard again on.
+    quit_fight: Option<([f32; 3], u32)>,
     /// The last think's view was set by a fight, a hurt look, a cover
     /// peek, a recalled spot, a throw or a retreat, not the walk.
     view_owned: bool,
@@ -1001,6 +1008,9 @@ impl Bot {
             walked_out: false,
             heal_short: None,
             recall_short: None,
+            glance: None,
+            headway: None,
+            quit_fight: None,
             view_owned: false,
             handing_back: false,
             rungs_ago: u32::MAX,
@@ -1527,6 +1537,8 @@ impl Bot {
         self.retake_out = false;
         self.watch = None;
         self.step_look = None;
+        self.glance = None;
+        self.quit_fight = None;
         self.still_look = None;
         self.contact_turned = false;
         self.openings = Default::default();
@@ -1609,6 +1621,7 @@ impl Bot {
         self.track_reach(view);
         self.track_heal(view);
         self.track_recall(view);
+        self.track_headway(view);
         // A life begins (read again at the end of the think): its quiet draw.
         let begins = view.playing && !view.dead && (self.round_start || !self.alive);
         if begins {

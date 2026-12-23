@@ -651,6 +651,19 @@ impl Bot {
         // only at the run the graph proved, as at mp_ship's deck corner
         // at (3564, 8, 352).
         let mut recall_look = false;
+        // A glance at another fight ([`Bot::glance_at`]) goes before the
+        // look at the held one: a heard spot past its turn's delay. Not on
+        // a jump or a run off, whose edge its turned keys would break.
+        let glance = self
+            .glancing(self.clock)
+            .filter(|_| !view.jump && !view.run_off)
+            .map(|at| Recall {
+                at,
+                eye: at,
+                ticks: 0,
+                seen: false,
+                look: Some(1),
+            });
         if self.shoot
             && view.enemy.is_none()
             && !view.mantle
@@ -658,7 +671,7 @@ impl Bot {
             && view.speed >= RECALL_PACE
             && pitch == 0.0
             && forward == 127
-            && let Some(r) = self.recall
+            && let Some(r) = glance.or(self.recall)
             && r.look != Some(0)
             && (r.seen || !near_site || preaim_look.is_none())
             && (r.seen
@@ -1763,8 +1776,8 @@ impl Bot {
     /// sprint leg, as their gate is. A pre-aim counts on the tick its spot
     /// is tested ([`BotView::preaim_clear`]) and while its look is held. A
     /// remembered spot counts once the recall look could turn to it this
-    /// tick, read before [`Self::remember`] runs it down a tick. Up to
-    /// eleven point traces.
+    /// tick, read before [`Self::remember`] runs it down a tick, and so does
+    /// a glance ([`Bot::glance_at`]). Up to eleven point traces.
     pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
         let recall = self.recall.is_some_and(|r| {
             r.look != Some(0)
@@ -1783,7 +1796,10 @@ impl Bot {
             && view.seat.is_none()
             && view.enemy.is_none()
             && ((view.speed >= RECALL_PACE
-                && ((self.shoot && (recall || view.noise.is_some()))
+                && ((self.shoot
+                    && (recall
+                        || view.noise.is_some()
+                        || self.glancing(self.clock + 1).is_some()))
                     || (!sprint_ahead(view)
                         && (self.step_look.is_some()
                             || view.step.is_some()
