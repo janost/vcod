@@ -824,8 +824,8 @@ only yardstick.
   the binary, so a change to the bots' play alone loads it. When the graph
   code uses a new file of the server crate, add the file there: until then
   `nav::disk`'s `the_graph_code_uses_only_the_hashed_sources` fails. The
-  static models' collision is keyed by its triangle count alone, so keep
-  one directory to one set of installs.
+  static models are keyed by content (`CollisionWorld::statics_hash`, under
+  1 ms a map), so installs whose models differ can share a directory.
 - `bot_match VEHICLES=0|1` (UO) sets `vc_bot_vehicles` for every match.
   `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
   on; it stays for its columns and the stored
