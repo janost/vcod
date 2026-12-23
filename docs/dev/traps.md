@@ -510,8 +510,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   ground (`pickup_reach`, `nav::under_ground`): an eye there sees the middle
   from under the terrain. Counted, mp_pavlov's documents in a crack read
   three sides past the slope's face, and an attacker pressed it 42 s.
-- A plan round avoided edges takes no risky edge (`nav::Search`). A risky
-  drop is taken only by a plan that avoids nothing.
+- A plan round avoided edges takes no risky edge (`nav::Search`), a drop or
+  a walk by a gap. One is taken by a plan that avoids nothing, or by the
+  last one, round the dead edges only (`Search::risking`).
 - A* never opens an expanded node again (`Search::closed`). Route noise
   costs an edge less than the straight line the heuristic reads; reopened,
   plans across mp_brecourt spent 40 000 expansions on 1 100 nodes and

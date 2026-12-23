@@ -291,16 +291,19 @@ Each tick a bot does the first of these that applies:
 - At map load the server builds a navigation graph from every spawn
   point. Each link (walk, jump, drop, ladder, mantle) goes in only after
   a simulated body has travelled it under the game's movement rules.
-- A bot follows its path with the keys a player would press, and takes a
-  risky drop only when no other route exists. It jumps a jump link once, as the simulated body did, and walks on
-  from where it lands. Paths and probes are worked out on up to four threads without
+- A bot follows its path with the keys a player would press. It takes a
+  risky link, a drop or a walk by a gap where a miss hurts, only when every
+  other route is 4000 units longer or there is none. It jumps a jump link
+  once, as the simulated body did, and walks on from where it lands. Paths and probes are worked out on up to four threads without
   changing how any bot moves ([usage.md](usage.md#environment-variables)).
 - It takes a jump down that is deeper than a jump only where every other
   way (a stair, a plain drop, a ladder) is over 200 units longer, or less
   where its teammates' routes already use that way. It comes to rest before
   such a jump, and bots leaving one floor would queue for it.
-- Hurt, it plans round a drop that kills it at its health, and leaves a
-  health item that only a risky drop leads to.
+- On CoD1, 1.5, UO and CoD4 a hurt bot plans round a drop that kills it at
+  its health, and takes one only where nothing else leads on. CoD2 bots
+  plan round a drop that kills a whole bot. On CoD1, 1.5 and UO a hurt bot
+  leaves a health item that only a risky link leads to.
 - On CoD1, 1.5 and UO it leaves a ledge at the pace that lands it on the
   floor below, and in the air it steers for that floor whatever else goes
   on. Running on toward a lip it means to stop or turn at, it brakes.
