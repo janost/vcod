@@ -1285,7 +1285,7 @@ impl Bot {
     /// graph's walks proved the edge (`crate::nav`).
     pub(super) fn steer(&mut self, view: &BotView, to: [f32; 3]) -> (f32, f32, i8, i8) {
         let from = view.origin;
-        self.recentring &= view.on_ladder;
+        self.recentring = self.recentring.filter(|_| view.on_ladder);
         let yaw = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
         let dz = to[2] - from[2];
         // A head a step below on a lip just across the face, within a body's
@@ -1304,10 +1304,11 @@ impl Bot {
         let n = view.ladder_normal;
         let across = (to[0] - from[0]) * n[0] + (to[1] - from[1]) * n[1];
         let along = (to[0] - from[0]) * n[1] - (to[1] - from[1]) * n[0];
-        let over_top = dz > -vcod_common::pmove::STEPSIZE
-            && (across < -1.0 && view.tops_out
-                || ((-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across)
-                    && along.abs() < OVER_TOP_ALONG));
+        // Over a rail there the body stands up to a jump above that head.
+        let over_top = (across < -1.0 && view.tops_out && dz > -vcod_common::pmove::JUMP_HEIGHT)
+            || (dz > -vcod_common::pmove::STEPSIZE
+                && (-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across)
+                && along.abs() < OVER_TOP_ALONG);
         // A jump edge was proved by a forward run whatever its drop: backed
         // off mp_ship's stair at (5402, 321, 344) for the floor 140 under
         // it, a bot jumped backwards onto the stair and slid down it
@@ -1354,11 +1355,16 @@ impl Bot {
             // Far off the middle on a face slanted off the grab's normal,
             // CoD2's and 1.7's press into the face drives a slide along it:
             // the climb pauses while the strafe takes the body back to the
-            // middle.
+            // middle. Held where it is (a corner, another body), it climbs on.
+            let (s, c) = yaw.to_radians().sin_cos();
+            let side = view.velocity[0] * s - view.velocity[1] * c;
             let off = middle.map_or(0.0, |m| face_off(yaw, from, m).abs());
-            self.recentring =
-                view.tops_out && (off > LADDER_SLIDE || (self.recentring && off >= LADDER_CENTRED));
-            if self.recentring {
+            let far = off > LADDER_SLIDE || (self.recentring.is_some() && off >= LADDER_CENTRED);
+            self.recentring = (view.tops_out && far).then(|| match self.recentring {
+                Some(n) if n >= LADDER_HELD_TICKS || side.abs() < 1.0 => n + 1,
+                _ => 0,
+            });
+            if self.recentring.is_some_and(|n| n < LADDER_HELD_TICKS) {
                 return (-crate::nav::LADDER_PITCH, yaw, 0, right);
             }
             // Released while the body still slides the other way: under a
@@ -1366,8 +1372,6 @@ impl Bot {
             // the grab carried in, and only a released key bleeds it
             // (`pmove::ladder_move`). Held, a climber that grabbed mp_depot's
             // ladder at (-417, 1112) running west slid off its edge.
-            let (s, c) = yaw.to_radians().sin_cos();
-            let side = view.velocity[0] * s - view.velocity[1] * c;
             let right = if side * f32::from(right) < 0.0 && side.abs() > 1.0 {
                 0
             } else {
@@ -1939,6 +1943,9 @@ const LADDER_CENTRED: f32 = 2.0;
 /// A climb on a pressing ladder (`BotView::tops_out`) this far off the
 /// middle of the rungs pauses and strafes back to it.
 const LADDER_SLIDE: f32 = 8.0;
+/// Ticks in a row a paused climb's strafe may leave the body where it is
+/// before the climb goes on off the middle.
+const LADDER_HELD_TICKS: u32 = 5;
 /// How far along the face a head climbed over from the rungs lies at most
 /// (`Bot::steer`). The graph drops a ladder's foot at most 16 off the face's
 /// middle (`nav::build::rung`) and a climber strafes to that middle
@@ -3062,6 +3069,49 @@ mod tests {
         v.tops_out = false;
         v.ladder_middle = Some([v.origin[0], v.origin[1] - 20.0]);
         assert_eq!(bot.think(&v).forward, 127, "no press");
+    }
+
+    /// mp_railyard's four turned ladders: the grab takes the rungs' side in
+    /// a corner, 10 off the middle, and no strafe moves the body. Paused
+    /// there for good, a CoD2 bot never got up any of them. Held off the
+    /// middle, it climbs on with the strafe down.
+    #[test]
+    fn a_climb_that_cannot_strafe_to_the_middle_climbs_on() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        (v.on_ladder, v.tops_out) = (true, true);
+        v.ladder_normal = [-1.0, 0.0, 0.0];
+        v.waypoint = Some([40.0, -60.0, 300.0]);
+        v.ladder_middle = Some([v.origin[0], v.origin[1] - 10.0]);
+        assert_eq!(bot.think(&v).forward, 0, "paused");
+        let n = (1..40).find(|_| bot.think(&v).forward == 127);
+        assert!(n.is_some_and(|n| n <= 10), "still paused: {n:?}");
+        v.velocity[2] = 95.0;
+        for _ in 0..20 {
+            v.origin[2] += 5.0;
+            let cmd = bot.think(&v);
+            assert_eq!((cmd.forward, cmd.right > 0), (127, true), "climbs on");
+        }
+    }
+
+    /// Over a rail at the top of a ladder that tops out, the body stands up
+    /// to a jump over the head's floor across it: it climbs on over, not
+    /// back down. On mp_matmata a CoD2 bot stood on the rail 21 over the
+    /// head, backed off it and fell to the foot, again and again. A foot
+    /// across the face, far below, is still backed down to.
+    #[test]
+    fn a_rail_over_the_head_is_climbed_over() {
+        let mut v = view();
+        (v.on_ladder, v.tops_out) = (true, true);
+        v.ladder_normal = [-1.0, 0.0, 0.0];
+        let to = |v: &BotView, dz: f32| {
+            Some([v.origin[0] + 111.0, v.origin[1] + 28.0, v.origin[2] + dz])
+        };
+        v.waypoint = to(&v, -21.0);
+        let mut bot = Bot::new("allies", false, 1);
+        assert_eq!(bot.think(&v).forward, 127, "over the rail");
+        v.waypoint = to(&v, -60.0);
+        assert!(bot.think(&v).forward < 0, "back down");
     }
 
     #[test]
