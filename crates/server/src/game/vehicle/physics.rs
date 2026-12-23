@@ -1722,17 +1722,30 @@ impl Physics {
         };
     }
 
-    /// A view's angles in the hull's frame, the hull swayed:
-    /// `AxisToAngles(axis(view) * transpose(axis(hull)))`.
-    fn in_hull_frame(&self, view: [f32; 3]) -> Vec3 {
+    /// The hull's axes, swayed.
+    fn hull_axis(&self) -> [Vec3; 3] {
         let s = &self.s;
-        let hull = Vec3::new(
+        angles_to_axis(Vec3::new(
             s.angles.x + s.sway_pitch,
             s.angles.y,
             s.angles.z + s.sway_roll,
-        );
+        ))
+    }
+
+    /// The world yaw, degrees, of a gun at `pitch` and `yaw` in the hull's
+    /// frame: [`Self::in_hull_frame`] the other way.
+    pub fn world_yaw(&self, pitch: f32, yaw: f32) -> f32 {
+        let [x, y, z] = self.hull_axis();
+        let gun = angles_to_axis(Vec3::new(pitch, yaw, 0.0))[0];
+        let fwd = x * gun.x + y * gun.y + z * gun.z;
+        fwd.y.atan2(fwd.x).to_degrees()
+    }
+
+    /// A view's angles in the hull's frame, the hull swayed:
+    /// `AxisToAngles(axis(view) * transpose(axis(hull)))`.
+    fn in_hull_frame(&self, view: [f32; 3]) -> Vec3 {
         let va = angles_to_axis(Vec3::from(view));
-        let ha = angles_to_axis(hull);
+        let ha = self.hull_axis();
         let m = va.map(|row| {
             let r: [f32; 3] = [dot(row, ha[0]), dot(row, ha[1]), dot(row, ha[2])];
             r
