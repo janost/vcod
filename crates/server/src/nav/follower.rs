@@ -344,9 +344,9 @@ pub struct Follower {
     /// the body waits while a plan is searched for ([`Self::rest_point`]).
     last: Option<Vec3>,
     waited: u32,
-    /// Ticks in a row a plan was asked for and not yet found
-    /// (`bots::driver`'s `plan_turns`).
-    pub asked: u32,
+    /// Ticks in a row a plan to one goal was asked for and not yet found,
+    /// and the last of them on `clock` ([`Self::asked`]).
+    asked: (u32, u32),
     /// A point goal's path is walked out; the bot heads at the point itself.
     arrived: bool,
     /// Where the body stood when the path was walked out. Walking at the
@@ -694,15 +694,11 @@ impl Follower {
         {
             self.goal = Some(goal);
         }
-        let asked = self.asked;
         let w = self.follow(g, world, goal, at, body, budget, rand);
-        // [`Self::plan`] counts it up: no plan was asked for.
-        if self.asked == asked {
-            self.asked = 0;
-        }
         if let Some(w) = w {
             self.last = Some(w.into());
             self.waited = 0;
+            self.asked.0 = 0;
         } else {
             self.waited += 1;
         }
@@ -1433,7 +1429,7 @@ impl Follower {
         budget: &mut u32,
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<Vec<u32>> {
-        self.asked += 1;
+        self.asked = (self.asked() + 1, self.clock);
         if *budget == 0 {
             return None;
         }
@@ -1474,7 +1470,12 @@ impl Follower {
                     self.proved_start = false;
                     g.nearest(here.into())
                 }
-            }?;
+            };
+            let Some(start) = start else {
+                // Off the graph: no share of the budget gives it a plan.
+                self.asked.0 = 0;
+                return None;
+            };
             // Kept through resets: a pit's goals come and go, the pit stays.
             self.boxed = boxed;
             if self.dest.is_none() {
@@ -1611,6 +1612,13 @@ impl Follower {
                 None
             }
         }
+    }
+
+    /// Ticks in a row the bot has gone without the plan it asks for: its
+    /// place in `bots::driver`'s `plan_turns`.
+    pub fn asked(&self) -> u32 {
+        let (ticks, at) = self.asked;
+        if self.clock - at <= 1 { ticks } else { 0 }
     }
 
     /// Whether a search is under way.
@@ -2707,6 +2715,7 @@ impl Follower {
         self.dest = None;
         self.search = None;
         self.tail.clear();
+        self.asked.0 = 0;
         self.drop_path();
     }
 
