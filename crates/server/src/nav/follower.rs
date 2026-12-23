@@ -1487,16 +1487,19 @@ impl Follower {
                     _ => None,
                 };
             }
-            // The node of the path it left ([`Self::tail`]) nearest the
-            // start, a floor off counted four times as in
+            // The clear node of the path it left ([`Self::tail`]) nearest
+            // the start, a floor off counted four times as in
             // [`NavGraph::nearest`].
             let off = |n: u32| {
                 let d = g.nodes[n as usize] - g.nodes[start as usize];
                 d.truncate().length() + 4.0 * d.z.abs()
             };
             let join = (self.tail.iter().copied())
-                .filter(|&n| g.reaches(start, n))
+                .filter(|&n| !self.blocks(n) && g.reaches(start, n))
                 .min_by(|&a, &b| off(a).total_cmp(&off(b)));
+            if join.is_none() {
+                self.tail.clear();
+            }
             let to = match goal {
                 _ if join.is_some() => join,
                 crate::bots::Goal::To(_) => self.dest.and_then(|d| g.nearest_reached(start, d)),
@@ -1541,9 +1544,12 @@ impl Follower {
             Plan::Pending => None,
             Plan::Found(mut path) => {
                 let s = self.search.take()?;
+                // On along the path it left from the first of its nodes.
                 let tail = std::mem::take(&mut self.tail);
-                if let Some(i) = tail.iter().position(|n| path.last() == Some(n)) {
-                    path.extend_from_slice(&tail[i + 1..]);
+                let on = |n: &u32| tail.iter().position(|t| t == n);
+                if let Some((i, k)) = path.iter().enumerate().find_map(|(i, n)| Some((i, on(n)?))) {
+                    path.truncate(i);
+                    path.extend_from_slice(&tail[k..]);
                 }
                 self.through = s.blocked.is_empty() && !self.blocked.is_empty();
                 self.shun_through = !self.shun.is_empty()
@@ -3561,6 +3567,104 @@ mod tests {
         assert_eq!(f.path.last(), Some(&g.nearest([0.0, 3808.0, 0.0]).unwrap()));
         let linked = |w: &[u32]| g.edges[w[0] as usize].iter().any(|e| e.to == w[1]);
         assert!(f.path.windows(2).all(linked), "a break in the path");
+    }
+
+    /// A `side` by `side` field 32 apart, walled along the row 20 but for its
+    /// last node.
+    fn walled_field(side: i32) -> NavGraph {
+        let nodes = (0..side * side)
+            .map(|i| Vec3::new((i % side) as f32 * 32.0, (i / side) as f32 * 32.0, 0.0))
+            .collect();
+        let edges = (0..side * side)
+            .map(|i| {
+                let (x, y) = (i % side, i / side);
+                [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    .map(|(dx, dy)| (x + dx, y + dy))
+                    .into_iter()
+                    .filter(|&(a, b)| (0..side).contains(&a) && (0..side).contains(&b))
+                    .filter(|&(_, b)| y == b || y.max(b) != 20 || x == side - 1)
+                    .map(|(a, b)| (b * side + a) as u32)
+                    .collect()
+            })
+            .collect();
+        NavGraph::from_parts(nodes, edges)
+    }
+
+    /// A plan is joined past a node a body or a vehicle stands over, not at
+    /// it: led to the clear node beside it, the bot had no path on from
+    /// there, took itself for arrived and walked at its goal through the
+    /// wall between.
+    #[test]
+    fn a_plan_is_not_joined_at_a_blocked_node() {
+        let g = walled_field(40);
+        let goal = [0.0, 30.0 * 32.0, 0.0];
+        let mut f = Follower::default();
+        let mut at = Vec3::new(0.0, 19.0 * 32.0, 0.0);
+        for _ in 0..400 {
+            if !f.tail.is_empty() && f.blocked.is_empty() {
+                let d = |n: u32| g.nodes[n as usize].distance(at);
+                let near = f.tail.iter().min_by(|&&a, &&b| d(a).total_cmp(&d(b)));
+                f.blocked = vec![*near.unwrap()].into();
+            }
+            let to = f.waypoint(
+                &g,
+                None,
+                crate::bots::Goal::To(goal),
+                at.into(),
+                Footing::STANDING,
+                &mut 30,
+                &mut || 0,
+            );
+            match to {
+                None => at.y -= 9.5,
+                Some(w) => at += (Vec3::from(w) - at).clamp_length_max(9.5),
+            }
+            if f.arrived {
+                break;
+            }
+        }
+        assert!(!f.blocked.is_empty(), "no plan was joined");
+        let short = at.distance(goal.into());
+        assert!(
+            f.arrived && short < 40.0,
+            "{short} short of the goal at {at}"
+        );
+    }
+
+    /// The way onto a path the body left goes on from the first of its nodes
+    /// it meets. Led on to the node nearest the body, across the wall, the
+    /// bot walked round the wall to it and back over the same nodes.
+    #[test]
+    fn a_joined_plan_goes_on_from_the_first_node_it_meets() {
+        let side = 40;
+        let g = walled_field(side);
+        let node = |x: i32, y: i32| (y * side + x) as u32;
+        let mut f = Follower {
+            dest: Some(node(39, 38)),
+            goal_kind: Some(std::mem::discriminant(&crate::bots::Goal::Roam)),
+            // Along the wall's far side to the gap's column, then away.
+            tail: (30..40)
+                .map(|x| node(x, 20))
+                .chain((21..39).map(|y| node(39, y)))
+                .collect(),
+            ..Follower::default()
+        };
+        let at = g.nodes[node(32, 19) as usize];
+        let w = f.waypoint(
+            &g,
+            None,
+            crate::bots::Goal::Roam,
+            at.into(),
+            Footing::STANDING,
+            &mut 100_000,
+            &mut || 0,
+        );
+        assert!(w.is_some());
+        let mut seen = f.path.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), f.path.len(), "a node twice: {:?}", f.path);
+        assert_eq!(f.path.last(), Some(&node(39, 38)));
     }
 
     #[test]
