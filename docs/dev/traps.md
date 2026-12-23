@@ -300,13 +300,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   ticks, 80% of all give-ups on `ship4`.
 - The pin check (`Follower::way_out`, the CoD1 family's only) leaves out a
   body lying down, and keeps a look that found no way out for a second for
-  the same body on the same spot. Its runs hold one heading each, and a
-  lying body turns its view only about 85 degrees off the way it lies: a run
-  past that goes off at the cap, so a bot that lay down to shoot well
-  aside of its way read as pinned with no way out. Each look then runs 84
-  moves, and it came on every tick: 180 M instructions each at UO
-  mp_rhinevalley's (-1086, -10188, 2217), more than the rest of the bots'
-  work put together.
+  a body that stays within a tenth of a unit. Its runs hold one heading each,
+  and a lying body turns its view only 85 degrees off the way it lies, 55
+  behind the bipod a UO LMG lays it down for: a run past that goes off at
+  the cap, so a bot that lay down to shoot well aside of its way read as
+  pinned with no way out. Each look then runs 84 moves, and it came on every
+  tick: 180 M instructions each at UO mp_rhinevalley's (-1086, -10188, 2217),
+  more than the rest of the bots' work put together.
 - A body on the last point of a walked-out plan has arrived
   (`Bot::at_goal`): the stall circle restarts there. Its keys jiggle it a
   few units about the point, which read as stuck, and on mp_ship's crow's

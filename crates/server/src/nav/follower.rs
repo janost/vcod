@@ -658,6 +658,10 @@ struct NoWayOut {
     at: u32,
 }
 
+/// How far a body may move from a [`NoWayOut`] and still be on its spot:
+/// pressed on a corner it rocks by hundredths of a unit a tick.
+const SAME_SPOT: f32 = 0.1;
+
 /// How long a [`Parked`] plan waits for its goal to come back: a second.
 const PARK_TICKS: u32 = 20;
 
@@ -2423,11 +2427,11 @@ impl Follower {
     }
 
     /// The heading that frees the body `ps` where it is pinned short of `to`
-    /// ([`unpin_yaw`]). Where none does, the same body on the same spot is
-    /// not looked at again for [`REST_TICKS`], in which little but a vehicle
-    /// driven off could change the answer. A look runs up to 84 moves: bots
-    /// held up on UO mp_arnhem under `hq` spent a tenth of the route's work
-    /// on them.
+    /// ([`unpin_yaw`]). Where none does, a body that stays within
+    /// [`SAME_SPOT`] in the same stance is not looked at again for
+    /// [`REST_TICKS`]: a look runs up to 84 moves. A way that opens
+    /// meanwhile, by a crouch still under way or a door or a vehicle that
+    /// moves off, is found that much later at most.
     pub fn way_out(
         &mut self,
         world: &CollisionWorld,
@@ -2437,7 +2441,9 @@ impl Follower {
         weapons: &[Option<vcod_common::weapon::WeaponDef>],
     ) -> Option<f32> {
         if self.no_way_out.as_ref().is_some_and(|n| {
-            self.clock - n.at < REST_TICKS && (n.from, n.stance, n.to) == (ps.origin, ps.stance, to)
+            self.clock - n.at < REST_TICKS
+                && n.from.distance(ps.origin) < SAME_SPOT
+                && (n.stance, n.to) == (ps.stance, to)
         }) {
             return None;
         }
@@ -6192,34 +6198,59 @@ mod tests {
         assert!(!f.fell);
     }
 
-    /// A body no heading frees is looked at again once a second from the same
-    /// spot, not on every tick: each look runs up to 21 headings of
-    /// [`UNPIN_TICKS`] moves. Walled in, then with the walls gone (mp_ship's
-    /// shelf corner, whose way out is the west axis), it finds the way out
-    /// within that second, and at once for another waypoint, from another
-    /// spot or in another stance.
-    #[test]
-    fn a_failed_look_for_a_way_out_is_kept_for_a_second() {
-        let Some(ship) = map_world("mp_ship") else {
-            return;
-        };
-        let at = Vec3::new(5375.1, -193.1, 352.125);
-        let to = Vec3::new(5344.4, -156.1, 352.125);
-        let wall = |x: f32, y: f32| {
-            let mid = at + Vec3::new(x, y, 0.0);
-            (
-                mid - Vec3::new(24.0, 24.0, 16.0),
-                mid + Vec3::new(24.0, 24.0, 96.0),
-            )
-        };
+    /// Walls on all four sides of a body standing at `at`, a unit off it.
+    fn walled_in(at: Vec3) -> CollisionWorld {
         let mut boxes = [(40.0, 0.0), (-40.0, 0.0), (0.0, 40.0), (0.0, -40.0)]
-            .map(|(x, y)| wall(x, y))
+            .map(|(x, y)| {
+                let mid = at + Vec3::new(x, y, 0.0);
+                (
+                    mid - Vec3::new(24.0, 24.0, 16.0),
+                    mid + Vec3::new(24.0, 24.0, 96.0),
+                )
+            })
             .to_vec();
         boxes.push((
             at - Vec3::new(64.0, 64.0, 32.0),
             at + Vec3::new(64.0, 64.0, -0.125),
         ));
-        let walled = vcod_common::collision::test_world(&boxes);
+        vcod_common::collision::test_world(&boxes)
+    }
+
+    /// A body no heading frees is looked at once a second, not on every tick:
+    /// each look runs up to 21 headings of [`UNPIN_TICKS`] moves. Pressed on
+    /// a corner a body seldom holds still to the last bit: one rocked by
+    /// 0.015 a tick on UO mp_arnhem at (-1879, 1377, 144) for 36 ticks.
+    #[test]
+    fn a_body_rocking_on_its_spot_is_looked_at_once_a_second() {
+        let at = Vec3::new(0.0, 0.0, 32.125);
+        let walled = walled_in(at);
+        let mut ps = PlayerState::spawn(at, 0.0);
+        ps.on_ground = true;
+        let mut f = Follower::default();
+        let mut looks = Vec::new();
+        for tick in 0..3 * REST_TICKS {
+            f.clock = tick;
+            ps.origin.x = at.x + (tick % 2) as f32 * 0.02;
+            let to = at + Vec3::new(-30.0, 37.0, 0.0);
+            assert_eq!(f.way_out(&walled, &[], &ps, to, &[]), None);
+            looks.push(f.no_way_out.as_ref().expect("a failed look").at);
+        }
+        looks.dedup();
+        assert_eq!(looks, [0, REST_TICKS, 2 * REST_TICKS]);
+    }
+
+    /// A failed look is kept for its own spot, stance and waypoint. Walled in,
+    /// then with the walls gone (mp_ship's shelf corner, whose way out is the
+    /// west axis), a body finds the way out within a second, and at once for
+    /// another waypoint, from another spot or in another stance.
+    #[test]
+    fn a_way_that_opens_is_found_within_a_second() {
+        let Some(ship) = map_world("mp_ship") else {
+            return;
+        };
+        let at = Vec3::new(5375.1, -193.1, 352.125);
+        let to = Vec3::new(5344.4, -156.1, 352.125);
+        let walled = walled_in(at);
         let mut ps = PlayerState::spawn(at, 0.0);
         ps.on_ground = true;
         assert_eq!(unpin_yaw(&walled, &[], &ps, to, &[]), Pin::Stuck);
@@ -6236,7 +6267,7 @@ mod tests {
         assert!(later(ps, to, REST_TICKS).is_some(), "a second on");
         assert!(later(ps, to + Vec3::X, 1).is_some(), "another waypoint");
         let mut moved = ps;
-        moved.origin.y += 0.05;
+        moved.origin.x += 0.5;
         assert!(later(moved, to, 1).is_some(), "another spot");
         let mut crouched = ps;
         crouched.stance = vcod_common::pmove::Stance::Crouch;
