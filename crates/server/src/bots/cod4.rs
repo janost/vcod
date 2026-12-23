@@ -1784,6 +1784,7 @@ pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
         speed_forward: def.projectile_speed_forward as f32,
+        velocity: ps.velocity,
         fuse_ms,
         fuse_early_ms,
         aim_ms: def.fuse_time,

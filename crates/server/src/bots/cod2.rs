@@ -1750,9 +1750,9 @@ pub(crate) fn lob_probe(
 }
 
 /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` away
-/// about `yaw`, looked for by [`super::away`] with the velocity the body
-/// moves at now, its traces added to `traces`. With friendly fire on, a
-/// throw that bursts by a live teammate is not clear. The other bodies' own
+/// about `yaw`, looked for by [`super::away`], its traces added to
+/// `traces`. With friendly fire on, a throw that bursts by a live teammate
+/// is not clear. The other bodies' own
 /// boxes are in its way, not grown as [`lob_probe`]'s are: a teammate close
 /// enough to stand inside a grown one shut every way out.
 pub(crate) fn away_probe(
@@ -1770,7 +1770,6 @@ pub(crate) fn away_probe(
     super::away(
         &|a, b| level.combat.missile_world_trace(a, b),
         &throw,
-        p.ps.velocity,
         yaw,
         &|burst| super::mate_in_blast(mine, mates.iter().copied(), burst, throw.radius),
         traces,
@@ -1812,12 +1811,15 @@ pub(crate) fn frag_lob(
 ) -> super::Lob {
     let (fuse_ms, fuse_early_ms) =
         super::fuse_window(def.fuse_time, def.cook_off_hold, ws.grenade_time_left);
+    let smoke = def.offhand_class == OFFHAND_SMOKE;
     super::Lob {
         from: eye(ps),
         thrower: ps.origin,
         speed: def.projectile_speed as f32,
         speed_up: def.projectile_speed_up as f32,
         speed_forward: 0.0,
+        // A smoke's lob is found once, up to 3 s before it goes.
+        velocity: if smoke { Vec3::ZERO } else { ps.velocity },
         fuse_ms,
         fuse_early_ms,
         aim_ms: def.fuse_time,
@@ -1830,7 +1832,7 @@ pub(crate) fn frag_lob(
             (def.parallel_bounce[t], def.perpendicular_bounce[t])
         }),
         gone: vcod_common::clipmap::SURF_NOIMPACT,
-        lands: def.offhand_class == OFFHAND_SMOKE,
+        lands: smoke,
     }
 }
 
@@ -2596,9 +2598,14 @@ mod tests {
             let moving = away_probe(level, slot, weapon as u8, 180.0, &[0; 8], &mut 0);
             let p = level.players[slot].as_ref().unwrap();
             let def = level.combat.weapons[weapon].as_ref().unwrap();
-            let throw = frag_lob(&p.ps, &p.ws, def, Vec::new());
             let trace = |a, b| level.combat.missile_world_trace(a, b);
-            let find = |v| crate::bots::away(&trace, &throw, v, 180.0, &|_| false, &mut 0);
+            let find = |velocity| {
+                let throw = crate::bots::Lob {
+                    velocity,
+                    ..frag_lob(&p.ps, &p.ws, def, Vec::new())
+                };
+                crate::bots::away(&trace, &throw, 180.0, &|_| false, &mut 0)
+            };
             assert_eq!(moving, find(pace), "at {at}");
             moving != find(Vec3::ZERO)
         });

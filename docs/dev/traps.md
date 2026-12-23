@@ -785,7 +785,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   target and rolled back onto their throwers. The trace is the missile's
   (CoD2's `Combat::missile_world_trace`, `bots::cod4::frag_trace`): the bot
   world's leaves out the static models, and on mp_pipeline a probe threw
-  under a pipe that dropped the frag back at its thrower. The frag must stay
+  under a pipe that dropped the frag back at its thrower. The throw carries
+  the thrower's pace along the toss, as both engines add it
+  (`grenade::launch`): flown from rest, the lobs of two bots on the move on
+  mp_toujane struck a wall and a roof the probe had passed by. The frag must stay
   out of its radius of the thrower over the whole window it may go off in
   (`fuse_window`: a CoD4 cook burns an unknown part of the fuse), and the
   throw is aimed by where the frag first lands on its whole fuse: aimed by
@@ -816,8 +819,7 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   (`grenade::away`, `BotWorld::FANS_AWAY`): straight up and behind with no
   probe it came back off a wall or a roof, and all 12 own frags in 144
   `tdm` matches were such throws. The probe there reads the other bodies'
-  own boxes, not the grown ones, and the pace the bot moves at as it lets
-  go. It leaves only once the view is on that throw, in twice `AWAY_TICKS`
+  own boxes, not the grown ones. It leaves only once the view is on that throw, in twice `AWAY_TICKS`
   counted from the turn: a held CoD2 frag does not go off, and in one
   `AWAY_TICKS`, partly spent on a blocked lob, 25 of 447 left off it, one
   onto its thrower. A cooking frag (CoD4's, UO's: `grenade_cooks`) has no fuse left
