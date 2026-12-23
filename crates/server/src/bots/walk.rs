@@ -1161,6 +1161,13 @@ impl Bot {
         }
         [pitch, yaw] = self.retreat_keys(view, &mut cmd, path.0, path.1, [pitch, yaw]);
         self.flee(view, &mut cmd, yaw);
+        // In the air off a drop the keys are the landing's, whatever a fight,
+        // cover, a retreat, a frag or a plan under way made of them: strafing
+        // on, bots flew past mp_ship's ledges into the hold.
+        if let Some(to) = view.down_on.filter(|_| !view.on_ground && !view.on_ladder) {
+            let (heading, key) = drop_keys(view, to);
+            (cmd.forward, cmd.right) = rekey(key, 0, heading, yaw);
+        }
         // A switch ends when it lands, or when the weapon is gone (dropped,
         // or swapped at a pickup) and the byte would read as a holster for
         // good.
@@ -1285,7 +1292,7 @@ impl Bot {
     /// graph's walks proved the edge (`crate::nav`).
     pub(super) fn steer(&mut self, view: &BotView, to: [f32; 3]) -> (f32, f32, i8, i8) {
         let from = view.origin;
-        self.recentring &= view.on_ladder;
+        self.recentring = self.recentring.filter(|_| view.on_ladder);
         let yaw = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
         let dz = to[2] - from[2];
         // A head a step below on a lip just across the face, within a body's
@@ -1304,10 +1311,22 @@ impl Bot {
         let n = view.ladder_normal;
         let across = (to[0] - from[0]) * n[0] + (to[1] - from[1]) * n[1];
         let along = (to[0] - from[0]) * n[1] - (to[1] - from[1]) * n[0];
-        let over_top = dz > -vcod_common::pmove::STEPSIZE
-            && (across < -1.0 && view.tops_out
-                || ((-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across)
-                    && along.abs() < OVER_TOP_ALONG));
+        // Over a rail there the body stands up to a jump above that head.
+        let over_top = (across < -1.0 && view.tops_out && dz > -vcod_common::pmove::JUMP_HEIGHT)
+            || (dz > -vcod_common::pmove::STEPSIZE
+                && (-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across)
+                && along.abs() < OVER_TOP_ALONG);
+        // Down a drop a run flies past, at the pace that lands on its floor.
+        // In the air the view stays on the way there, and `think_wander` keys
+        // the landing last.
+        if let Some(to) = view.down_on.filter(|_| !view.on_ladder) {
+            self.creep.hold(127, yaw);
+            if !view.on_ground {
+                return (0.0, view.view[1], 0, 0);
+            }
+            let (heading, key) = drop_keys(view, to);
+            return (0.0, heading, key, 0);
+        }
         // A jump edge was proved by a forward run whatever its drop: backed
         // off mp_ship's stair at (5402, 321, 344) for the floor 140 under
         // it, a bot jumped backwards onto the stair and slid down it
@@ -1354,11 +1373,16 @@ impl Bot {
             // Far off the middle on a face slanted off the grab's normal,
             // CoD2's and 1.7's press into the face drives a slide along it:
             // the climb pauses while the strafe takes the body back to the
-            // middle.
+            // middle. Held where it is (a corner, another body), it climbs on.
+            let (s, c) = yaw.to_radians().sin_cos();
+            let side = view.velocity[0] * s - view.velocity[1] * c;
             let off = middle.map_or(0.0, |m| face_off(yaw, from, m).abs());
-            self.recentring =
-                view.tops_out && (off > LADDER_SLIDE || (self.recentring && off >= LADDER_CENTRED));
-            if self.recentring {
+            let far = off > LADDER_SLIDE || (self.recentring.is_some() && off >= LADDER_CENTRED);
+            self.recentring = (view.tops_out && far).then(|| match self.recentring {
+                Some(n) if n >= LADDER_HELD_TICKS || side.abs() < 1.0 => n + 1,
+                _ => 0,
+            });
+            if self.recentring.is_some_and(|n| n < LADDER_HELD_TICKS) {
                 return (-crate::nav::LADDER_PITCH, yaw, 0, right);
             }
             // Released while the body still slides the other way: under a
@@ -1366,8 +1390,6 @@ impl Bot {
             // the grab carried in, and only a released key bleeds it
             // (`pmove::ladder_move`). Held, a climber that grabbed mp_depot's
             // ladder at (-417, 1112) running west slid off its edge.
-            let (s, c) = yaw.to_radians().sin_cos();
-            let side = view.velocity[0] * s - view.velocity[1] * c;
             let right = if side * f32::from(right) < 0.0 && side.abs() > 1.0 {
                 0
             } else {
@@ -1939,6 +1961,9 @@ const LADDER_CENTRED: f32 = 2.0;
 /// A climb on a pressing ladder (`BotView::tops_out`) this far off the
 /// middle of the rungs pauses and strafes back to it.
 const LADDER_SLIDE: f32 = 8.0;
+/// Ticks in a row a paused climb's strafe may leave the body where it is
+/// before the climb goes on off the middle.
+const LADDER_HELD_TICKS: u32 = 5;
 /// How far along the face a head climbed over from the rungs lies at most
 /// (`Bot::steer`). The graph drops a ladder's foot at most 16 off the face's
 /// middle (`nav::build::rung`) and a climber strafes to that middle
@@ -2078,6 +2103,16 @@ pub(crate) fn rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
     let s = f.abs().max(r.abs()) / top;
     let key = |k: f32| (k * s).round().clamp(-127.0, 127.0) as i8;
     (key(tf), key(tr))
+}
+
+/// [`crate::nav::drop_move`] for the body in `view` onto `to`.
+fn drop_keys(view: &BotView, to: [f32; 3]) -> (f32, i8) {
+    crate::nav::drop_move(
+        view.origin.into(),
+        view.velocity.into(),
+        view.on_ground,
+        to.into(),
+    )
 }
 
 /// (forward, right) that walk the body `d` radians counter-clockwise off
@@ -3064,6 +3099,49 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127, "no press");
     }
 
+    /// mp_railyard's four turned ladders: the grab takes the rungs' side in
+    /// a corner, 10 off the middle, and no strafe moves the body. Paused
+    /// there for good, a CoD2 bot never got up any of them. Held off the
+    /// middle, it climbs on with the strafe down.
+    #[test]
+    fn a_climb_that_cannot_strafe_to_the_middle_climbs_on() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        (v.on_ladder, v.tops_out) = (true, true);
+        v.ladder_normal = [-1.0, 0.0, 0.0];
+        v.waypoint = Some([40.0, -60.0, 300.0]);
+        v.ladder_middle = Some([v.origin[0], v.origin[1] - 10.0]);
+        assert_eq!(bot.think(&v).forward, 0, "paused");
+        let n = (1..40).find(|_| bot.think(&v).forward == 127);
+        assert!(n.is_some_and(|n| n <= 10), "still paused: {n:?}");
+        v.velocity[2] = 95.0;
+        for _ in 0..20 {
+            v.origin[2] += 5.0;
+            let cmd = bot.think(&v);
+            assert_eq!((cmd.forward, cmd.right > 0), (127, true), "climbs on");
+        }
+    }
+
+    /// Over a rail at the top of a ladder that tops out, the body stands up
+    /// to a jump over the head's floor across it: it climbs on over, not
+    /// back down. On mp_matmata a CoD2 bot stood on the rail 21 over the
+    /// head, backed off it and fell to the foot, again and again. A foot
+    /// across the face, far below, is still backed down to.
+    #[test]
+    fn a_rail_over_the_head_is_climbed_over() {
+        let mut v = view();
+        (v.on_ladder, v.tops_out) = (true, true);
+        v.ladder_normal = [-1.0, 0.0, 0.0];
+        let to = |v: &BotView, dz: f32| {
+            Some([v.origin[0] + 111.0, v.origin[1] + 28.0, v.origin[2] + dz])
+        };
+        v.waypoint = to(&v, -21.0);
+        let mut bot = Bot::new("allies", false, 1);
+        assert_eq!(bot.think(&v).forward, 127, "over the rail");
+        v.waypoint = to(&v, -60.0);
+        assert!(bot.think(&v).forward < 0, "back down");
+    }
+
     #[test]
     fn a_bot_on_a_ladder_with_no_waypoint_or_pinned_climbs_down() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3788,6 +3866,58 @@ mod tests {
             .atan2(f32::from(cmd.forward))
             .to_degrees();
         (look, look + off)
+    }
+
+    /// In the air off a drop the keys set the body down on its floor whatever
+    /// else wants them: a fight, a frag, a waypoint planned in the air behind
+    /// the body, or none. The fight still has the view.
+    #[test]
+    fn in_the_air_off_a_drop_the_keys_set_the_body_down() {
+        let falling = |v: &mut BotView| {
+            v.origin = [20.0, 0.0, 560.0];
+            v.velocity = [190.0, 0.0, -200.0];
+            v.on_ground = false;
+            v.run_off = true;
+            v.down_on = Some([32.0, 0.0, 400.0]);
+        };
+        let back = |cmd: &UserCmd, case: &str| {
+            let (_, way) = look_and_way(cmd);
+            assert_ne!((cmd.forward, cmd.right), (0, 0), "{case}");
+            assert!(yaw_diff(way, 180.0).abs() < 1.0, "{case}: keys at {way}");
+        };
+        let (mut bot, mut v) = engaged(7);
+        falling(&mut v);
+        v.enemy.as_mut().unwrap().origin = [20.0, 300.0, 560.0];
+        v.waypoint = Some([-60.0, 80.0, 600.0]);
+        for _ in 0..20 {
+            let cmd = bot.think(&v);
+            back(&cmd, "a fight");
+            v.view[1] = cmd.angles[1] as f32 / ANGLE2SHORT;
+        }
+        assert!(yaw_diff(v.view[1], 90.0).abs() < 20.0, "on the enemy");
+        let mut bot = Bot::new("allies", true, 1);
+        let mut v = view();
+        falling(&mut v);
+        back(&bot.think(&v), "no waypoint");
+        v.frag_near = Some([-100.0, 0.0, 560.0]);
+        back(&bot.think(&v), "a frag");
+    }
+
+    /// On the top of such a drop the body closes on the lip at the pace that
+    /// carries it to the floor over the fall, not at the run.
+    #[test]
+    fn a_bot_comes_to_a_drops_lip_at_the_pace_that_lands_on_its_floor() {
+        let mut bot = Bot::new("allies", false, 1);
+        let mut v = view();
+        v.origin = [-16.0, 0.0, 600.0];
+        v.view = [0.0; 3];
+        v.waypoint = Some([32.0, 0.0, 400.0]);
+        v.run_off = true;
+        assert_eq!(bot.think(&v).forward, 127, "a plain run off");
+        v.down_on = v.waypoint;
+        // 48 across in the 0.71 s of a 200 fall: 68 units/s of 190.
+        let cmd = bot.think(&v);
+        assert_eq!((cmd.forward, cmd.right), (45, 0));
     }
 
     /// Within the glance cap the view turns toward the step at the bot's

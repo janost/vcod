@@ -44,8 +44,8 @@ pub use follower::FollowerState;
 pub(crate) use follower::PLAN_SLICE;
 pub(crate) use follower::seg_dist_flat;
 use follower::{
-    CLEAR_STEPS, CLEAR_STEPS_FAR, JUMP_PASS, OFF_PATH_STEPS, PULL_PROBE, REACH, RETARGET,
-    RISK_ASIDE, RISK_COST, ROAM_MIN, WALKABLE_TRIES, deadly_fall,
+    CLEAR_STEPS, CLEAR_STEPS_FAR, DEATH_COST, JUMP_PASS, OFF_PATH_STEPS, PULL_PROBE, REACH,
+    RETARGET, RISK_ASIDE, RISK_COST, ROAM_MIN, WALKABLE_TRIES, deadly_fall,
 };
 pub use follower::{
     CROWD_COST, DANGER_COST, FLANK_COST, Follower, Footing, LEAP_FOOT, fall_that_kills,
@@ -74,9 +74,9 @@ use walk::{
     walk_as, walk_sliding, walk_to, walk_with,
 };
 pub use walk::{
-    CREEP, Creep, PINNED, PinJump, PinTick, WalkCarry, WalkStep, back_move, climb_yaw, falls,
-    jump_key, jump_ready, jump_under, leap_cue, on_jump_top, paced_key, ready_to_leap, tick_times,
-    with_falls, with_rules, with_step,
+    CREEP, Creep, PINNED, PinJump, PinTick, WalkCarry, WalkStep, back_move, climb_yaw, drop_move,
+    falls, jump_key, jump_ready, jump_under, leap_cue, on_jump_top, paced_key, ready_to_leap,
+    tick_times, with_falls, with_rules, with_step,
 };
 
 /// A spot a roam is drawn toward ([`NavGraph::roam_from`]), and how hard:
