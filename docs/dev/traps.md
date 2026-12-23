@@ -1853,6 +1853,18 @@ otherwise.
   of the splash. The distance alone is no test either: a shell into the
   low wall he looks over bursts within the splash and takes nothing off
   him, so the burst needs a line to him (`combat::can_damage`).
+- A tank's driver holds for a shot at enemies on one clock
+  (`Rider::silent`), however many the gun goes after in it, and only a shell
+  that leaves starts it again. A clock a target began again with each change
+  of target, and a teammate in the line or a trigger held while the gun
+  reloads (`SeatView::loaded`) counted on none. Once the hull has moved, a line on an enemy starts a new
+  hold, or he drives past enemies he could shell. With a `bas` base in shot
+  the driver's goal is where he stands, so the end of a hold there got him
+  out of the tank: the gun goes to the base instead. The base counts on a
+  clock of its own (`Rider::base_silent`), or the time spent on it is taken
+  from the next enemy and the driver gets out in front of him.
+  Stock `tank_capture_think` holds the other side's tank 15 s for its new
+  driver, and that silence is right.
 - A launcher's hip cone barely closes on the move: UO's bazooka adds 2.3
   a second for the keys and decays by 2.5, and drawing it opens the cone to
   its 12 degrees. Level ground meets that edge inside the rocket's splash,

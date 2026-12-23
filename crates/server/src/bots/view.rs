@@ -957,6 +957,9 @@ pub struct BotBody {
     /// The enemy on foot it last held a seat gun's trigger on
     /// (`Bot::gun_foe`).
     pub gun_foe: Option<usize>,
+    /// In a seat with something in its gun's range: a tank's driver holds
+    /// still for the shot (`Bot::seated_fight`).
+    pub gun_hold: bool,
     /// The client slot the bot tracks ([`Bot::target_slot`]), and whether
     /// its last cmd held the trigger.
     pub target: Option<usize>,
