@@ -658,14 +658,18 @@ impl Bot {
         // at (3564, 8, 352).
         let mut recall_look = false;
         // A glance at another fight ([`Bot::glance_at`]) goes before the
-        // look at the held one: a heard spot past its turn's delay.
-        let glance = self.glancing(self.clock).map(|at| Recall {
-            at,
-            eye: at,
-            ticks: 0,
-            seen: false,
-            look: Some(1),
-        });
+        // look at the held one: a heard spot past its turn's delay. Not on
+        // a jump or a run off, whose edge its turned keys would break.
+        let glance = self
+            .glancing(self.clock)
+            .filter(|_| !view.jump && !view.run_off)
+            .map(|at| Recall {
+                at,
+                eye: at,
+                ticks: 0,
+                seen: false,
+                look: Some(1),
+            });
         if self.shoot
             && view.enemy.is_none()
             && !view.mantle

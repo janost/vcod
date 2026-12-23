@@ -134,9 +134,9 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
   repeats a peek from the spot and pose of its last one 60% of the time,
   where a wary bot takes the spot's other way out. Half the time a clip
   drops under half in a fight, it reloads in the open with the enemy in
-  sight. It turns its walking view to a heard noise about 0.4 s late.
-  Between easy and normal these scale with the level: at 0.5, half as
-  often and half as late.
+  sight. It turns its walking view to a heard noise about 0.4 s late, but
+  at once to the other fight near the one it goes to. Between easy and
+  normal these scale with the level: at 0.5, half as often and half as late.
 - In S&D a higher level crosses the last stretch to a site quietly in
   more of its lives ([Team play](#team-play)): 60% at easy, 90% at
   normal, 95% at hard, every life at expert.
@@ -277,8 +277,9 @@ Each tick a bot does the first of these that applies:
   when for 2 s the first is never the loudest it hears. A fight that two
   teammates nearer to it answer does not count as heard. On its way it
   glances for about 2 s at another fight that is nearer or behind it, and
-  near its own fight it looks to whoever shot last. A fight it gets no
-  nearer to for 5 s it leaves alone for 10 s.
+  near its own fight it looks to whoever shot last. When it stays within 96
+  units of one place for 5 s on the way there, it leaves that fight alone
+  for 10 s, but not a man in it who hits it.
 - It hears an enemy running near it and turns toward him for a few
   seconds: a guard turns its watch, a walker its view. Walking, crouching
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose

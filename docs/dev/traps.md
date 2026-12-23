@@ -358,6 +358,16 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   between the two. There the look goes to whichever shot last, at once; a
   timed glance there got it shot from the fight ahead instead. Letting go of
   the spot there brought all the turns back.
+- A walker's looks rank in this order: an enemy in sight, which also ends a
+  glance at a noise; the look toward a hit, 1.5 s; the view a run from a
+  frag holds; a pre-aim near a site while the held spot's look runs; the
+  glance (`Bot::glance_at`); the look at the remembered or held spot; a
+  heard step; an escort's watch; any other pre-aim; the side watch; a
+  careful walk in; the contact look. A glance that outlived an enemy turned
+  the view from where he was lost to the old noise. The glance and the spot's
+  look are not under `turn_free`: that gate also drops sprint legs, a fifth
+  of CoD4's glances. The glance stays off jumps and runs off an edge by its
+  own test.
 - A heard spot within 400 of the bot does not move with its fight's shots,
   and one the body gets nowhere toward ends (`Bot::track_headway`): moved,
   two men 361 apart sent a bot to and fro over that ledge for 7 s; held, a
