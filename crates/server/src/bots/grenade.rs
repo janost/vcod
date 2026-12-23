@@ -22,7 +22,7 @@ pub(crate) const LOB_BODY_GROW: f32 = 24.0;
 /// A throw turned away from a close enemy with no clear lob found goes
 /// this high (wire pitch, up). A release waits for a clear lob and the view
 /// within `LOB_SLACK` of it, else within `AWAY_DEG` of the throw's yaw,
-/// `AWAY_TICKS` at most.
+/// `AWAY_TICKS` at most (twice that for a CoD2 frag turned away).
 const AWAY_PITCH: f32 = -30.0;
 const AWAY_DEG: f32 = 30.0;
 const AWAY_TICKS: u32 = 16;
@@ -450,6 +450,8 @@ impl Bot {
         if view.weapon != cmd.weapon || !view.playing {
             return cmd;
         }
+        // A frag that can neither go back nor go off in the hand (CoD2's).
+        let keeps = !view.frag_put_back && !view.grenade_cooks;
         // An enemy closed inside the blast during the hold: the frag goes
         // the other way, high, once the view has come round. A UO frag
         // cooks on in the hand meanwhile, with 2.5 s and more left.
@@ -461,6 +463,9 @@ impl Bot {
             && let Some(e) = view.enemy.filter(|_| close)
         {
             self.throw_away = Some(aim_angles(view, e.origin).1 + 180.0);
+            if keeps {
+                self.held_over = 0;
+            }
         }
         // The release waits for the view to come round onto the throw: a
         // new target late in the hold turns it at the usual rate, and a
@@ -494,7 +499,14 @@ impl Bot {
         if pinned {
             self.pin_wait += 1;
         }
-        let turning = left <= 1 && !pinned && self.held_over < AWAY_TICKS && (blocked || off);
+        // Turned away, a frag that keeps waits twice as long: the slowest
+        // skill takes 19 ticks for half a turn, and one let go on the way
+        // flies where nothing was probed.
+        let wait = match self.throw_away {
+            Some(_) if keeps => 2 * AWAY_TICKS,
+            _ => AWAY_TICKS,
+        };
+        let turning = left <= 1 && !pinned && self.held_over < wait && (blocked || off);
         if turning {
             self.held_over += 1;
         }
@@ -545,8 +557,7 @@ impl Bot {
             }
             // A frag that had to go left along its probe's yaw ([`away`]).
             if let (Some(yaw), Some(lob)) = (&mut self.throw_away, lob)
-                && !view.frag_put_back
-                && !view.grenade_cooks
+                && keeps
             {
                 *yaw = lob[1];
             }
@@ -603,7 +614,7 @@ const LOST_STILL: f32 = 100.0;
 /// thrower's own velocity is left out, as a throw starts at rest (only
 /// [`away`] adds it). Its `explosionRadius`, the thrower's origin it must go
 /// off that far from, and the other live bodies' boxes, grown by
-/// [`LOB_BODY_GROW`] (as they are for [`away`]). It goes
+/// [`LOB_BODY_GROW`] (their own size for [`away`]). It goes
 /// off `fuse_ms` after the release, or as early as `fuse_early_ms` when the
 /// hand burns the fuse (a CoD4 cook), and is flown `aim_ms` (its whole
 /// fuse) for where it lands: a steep lob's cooked frag goes off in the air
@@ -839,7 +850,8 @@ const AWAY_UPS: [f32; 2] = [-AWAY_PITCH, 0.0];
 /// [`BotView::lob`] for a frag that has to go and has no target: the throw
 /// nearest `yaw` that is clear of the thrower as a [`lob`]'s is, let go
 /// [`LOB_SLACK`] off it any way too, and does not burst where `by_mate` says
-/// one stands; with none clear, the one that goes off farthest from him.
+/// one stands; with none clear, one by no teammate if there is one, and of
+/// those the one that goes off farthest from him.
 /// `velocity` is his at the release, whose part along the toss CoD2 adds to
 /// the frag (`Cod2Level::grenade_fire`). Adds its traces to `traces`. As
 /// (pitch, yaw), wire degrees; None where every throw meets a body.
@@ -870,7 +882,8 @@ pub(crate) fn away(
         Some((near, path[last]))
     };
     let clear = |&(near, burst): &(f32, glam::Vec3)| near > throw.radius && !by_mate(burst);
-    let mut least: Option<(f32, [f32; 2])> = None;
+    // The best of the unclear: by no teammate first, then the farthest off.
+    let mut least: Option<((bool, f32), [f32; 2])> = None;
     let mut found = None;
     'fan: for k in 0..(360.0 / AWAY_STEP_DEG) as i32 {
         // 0, 1, -1, 2, -2, ... steps off the yaw.
@@ -884,8 +897,9 @@ pub(crate) fn away(
                 found = Some([-up, yaw]);
                 break 'fan;
             }
-            if least.is_none_or(|(d, _)| f.0 > d) {
-                least = Some((f.0, [-up, yaw]));
+            let rank = (!by_mate(f.1), f.0);
+            if least.is_none_or(|(best, _)| rank > best) {
+                least = Some((rank, [-up, yaw]));
             }
         }
     }
@@ -1308,6 +1322,55 @@ mod tests {
         assert_eq!(bot.throws(), 1);
         let (at, _) = bot.own_frag.expect("its own frag");
         assert!(at[0].abs() < 1.0 && at[1] > 300.0, "{at:?}");
+    }
+
+    /// A turned-away frag that neither goes back nor cooks waits until the
+    /// view is on its throw: half a turn round, for the slowest skill and
+    /// with the wait for a blocked lob all but spent as the enemy closes in.
+    /// Let go when that wait ran out, one went 31 degrees off its throw and
+    /// killed its bot.
+    #[test]
+    fn a_turned_away_frag_leaves_only_on_its_throw() {
+        for (skill, spent) in [(1.0, AWAY_TICKS - 1), (0.0, 0), (0.0, AWAY_TICKS - 1)] {
+            let mut bot = Bot::new("allies", true, 1);
+            bot.skill = Skill::at(skill, 0);
+            bot.held_over = spent;
+            let mut v = view();
+            v.weapon = 6;
+            v.frag_put_back = false;
+            v.view = [0.0; 3];
+            v.enemy = Some(EnemyView {
+                slot: 3,
+                origin: [200.0, 0.0, 40.0],
+                eye: [200.0, 0.0, 40.0],
+                velocity: [0.0; 3],
+                slow: 0,
+                beside: 0,
+            });
+            bot.stage = Stage::Cook { left: 1, spoon: 0 };
+            // The first think turns the throw away; the probe answers from then on.
+            let mut held = 0;
+            loop {
+                let cmd = bot.think(&v);
+                if cmd.buttons & BUTTON_ATTACK == 0 {
+                    break;
+                }
+                held += 1;
+                assert!(held < 60, "skill {skill}: held for good");
+                v.lob = Some([AWAY_PITCH, 180.0]);
+                for i in 0..2 {
+                    v.view[i] = (cmd.angles[i] + v.delta_angles[i]) as f32 / ANGLE2SHORT;
+                }
+            }
+            let off = [
+                yaw_diff(v.view[0], AWAY_PITCH).abs(),
+                yaw_diff(v.view[1], 180.0).abs(),
+            ];
+            assert!(
+                off[0] <= LOB_SLACK && off[1] <= LOB_SLACK,
+                "skill {skill}, {spent} spent: let go {off:?} off after {held}"
+            );
+        }
     }
 
     /// mp_toujane, seed 3: a bot lobbed a frag at the spot it lost an enemy
@@ -1917,6 +1980,13 @@ mod tests {
         let (at, off) = find(&boxed.map(|(x, y)| wall(x, y)), &none);
         assert!(off < throw.radius, "{at:?} goes off {off} away");
         assert!(at[1].to_radians().sin() > 0.0, "{at:?}: not the far side");
+        // Teammates stand on that side: the way that spares them goes first.
+        let far = |burst: Vec3| burst.y > 40.0;
+        let (at, _) = find(&boxed.map(|(x, y)| wall(x, y)), &far);
+        let launch = toss(&throw, -at[0], at[1]).trunc();
+        let w = vcod_common::collision::test_world(&boxed.map(|(x, y)| wall(x, y)));
+        let path = flight(&shot(&w), &throw, throw.from, launch, None).unwrap();
+        assert!(!far(*path.path.last().unwrap()), "{at:?} goes off by them");
     }
 
     /// A bot that moves as it lets go adds its pace along the toss to the
