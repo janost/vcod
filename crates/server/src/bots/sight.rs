@@ -841,21 +841,36 @@ impl Bot {
 
     /// Whether a noise at `at` takes the place of the heard spot `r`: one
     /// from the same fight, one well nearer the bot ([`RETARGET_RATIO`], as
-    /// a new enemy must be), or any once `r`'s fight has gone quiet for
-    /// [`QUIET_TICKS`]. Kept to the newest, two fights shooting in turns
-    /// flipped the goal, each time turning the bot round: at a ledge on
-    /// mp_toujane 40 times in 12 s, a climb on a ladder's rungs, and a tank
-    /// driver's route every tick or two on mp_cassino.
+    /// a new enemy must be), one from the side a hit just came from, or any
+    /// once `r` has gone [`QUIET_TICKS`] without a noise of its own fight.
+    /// Kept to the newest, two fights shooting in turns flipped the goal: a
+    /// bot's at a ledge on mp_toujane 40 times in 12 s, a climber's on the
+    /// rungs, and a tank driver's every tick or two on mp_cassino. Freed by
+    /// a hit for any noise, a bot shot from behind turned back to the fight
+    /// ahead at each of its shots.
     fn retunes(&self, r: Recall, at: [f32; 3], view: &BotView) -> bool {
         self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
             || dist_sq(at, r.at) < SAME_FIGHT * SAME_FIGHT
             || dist_sq(view.origin, at)
                 < RETARGET_RATIO * RETARGET_RATIO * dist_sq(view.origin, r.at)
+            || view.hurt.is_some_and(|h| {
+                h.ago_ms < super::fight::HURT_LOOK_MS && on_hits_side(h.dir, view.origin, at)
+            })
     }
 }
 
-/// Ticks a heard spot holds against another fight's noise after it was last
-/// heard (2 s).
+/// Whether `at` lies within 45 degrees of where a hit that travelled along
+/// `dir` came from, seen flat from `origin`.
+fn on_hits_side(dir: [f32; 3], origin: [f32; 3], at: [f32; 3]) -> bool {
+    let to = glam::Vec2::new(at[0] - origin[0], at[1] - origin[1]);
+    let back = -glam::Vec2::new(dir[0], dir[1]);
+    to.dot(back) > std::f32::consts::FRAC_1_SQRT_2 * to.length() * back.length()
+}
+
+/// Ticks a heard spot holds against another fight's noise after its own was
+/// last the noise the bot was given ([`loudest`], one a tick), 2 s. A fight
+/// that goes on under a louder one, or that two nearer teammates answer,
+/// runs them out too.
 const QUIET_TICKS: u32 = 40;
 
 /// Noises this near a heard spot are its fight: they move the spot.
@@ -1060,6 +1075,38 @@ mod tests {
                 hears(&mut bot, None);
             }
             assert_eq!(hears(&mut bot, Some(held)), Some(held), "{case}: quiet");
+        }
+    }
+
+    /// Shot from behind on its way to a held fight 1000 ahead, by a man 650
+    /// off whom it does not see, a bot turns back for his shots and keeps to
+    /// them, though the fight ahead goes on and he is not under 0.6 of its
+    /// distance. Unhurt, it keeps to the fight ahead.
+    #[test]
+    fn a_hit_from_behind_frees_a_held_heard_spot() {
+        let (ahead, behind) = ([1000.0, 0.0, 104.0], [-650.0, 0.0, 104.0]);
+        for hit in [true, false] {
+            let mut bot = Bot::new("allies", false, 1);
+            let mut v = view();
+            v.noise = Some(ahead);
+            bot.think(&v);
+            for tick in 1..120i32 {
+                v.noise = match tick {
+                    t if t % 30 == 1 => Some(ahead),
+                    t if t % 2 == 0 => Some(behind),
+                    _ => None,
+                };
+                v.hurt = hit.then_some(crate::bots::Hurt {
+                    slot: 3,
+                    ago_ms: (tick + 19) % 20 * 50,
+                    dir: [1.0, 0.0, 0.0],
+                });
+                bot.think(&v);
+                if tick > 2 {
+                    let want = if hit { behind } else { ahead };
+                    assert_eq!(bot.goal(&v), Goal::To(want), "hit {hit} tick {tick}");
+                }
+            }
         }
     }
 

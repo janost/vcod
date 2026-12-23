@@ -271,9 +271,10 @@ Each tick a bot does the first of these that applies:
   walker that cannot glance there, the spot too far off its path, faces
   it once it holds still. Each bot turns when the news reaches it, so
   teammates do not turn as one.
-- It goes to gunfire and blasts it hears, and keeps to one fight while that
-  goes on. It turns to another one only when that is much nearer, or when
-  the first has been quiet for 2 s.
+- It goes to gunfire and blasts it hears, and keeps to one fight. It turns
+  to another one when that is much nearer, when it is hit from that side, or
+  when for 2 s the first is never the loudest it hears. A fight that two
+  teammates nearer to it answer does not count as heard.
 - It hears an enemy running near it and turns toward him for a few
   seconds: a guard turns its watch, a walker its view. Walking, crouching
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
