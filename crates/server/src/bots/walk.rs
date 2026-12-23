@@ -1316,15 +1316,15 @@ impl Bot {
                 || ((-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across)
                     && along.abs() < OVER_TOP_ALONG));
         // Down a drop a run flies past, at the pace that lands on its floor.
-        // In the air the view stays on the way there and the keys turn off it.
+        // In the air the view stays on the way there, and `think_wander` keys
+        // the landing last.
         if let Some(to) = view.down_on.filter(|_| !view.on_ladder) {
             self.creep.hold(127, yaw);
-            let (heading, key) = drop_keys(view, to);
-            if view.on_ground {
-                return (0.0, heading, key, 0);
+            if !view.on_ground {
+                return (0.0, view.view[1], 0, 0);
             }
-            let (forward, right) = rekey(key, 0, heading, view.view[1]);
-            return (0.0, view.view[1], forward, right);
+            let (heading, key) = drop_keys(view, to);
+            return (0.0, heading, key, 0);
         }
         // A jump edge was proved by a forward run whatever its drop: backed
         // off mp_ship's stair at (5402, 321, 344) for the floor 140 under

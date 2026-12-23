@@ -3866,12 +3866,18 @@ fn brake_at_drop<W: BotWorld>(w: &W, slot: usize, view: &BotView, cmd: &mut User
     let _p = crate::tick_profile::phase("probes/brake");
     let yaw = (cmd.angles[1] + view.delta_angles[1]) as f32 / vcod_common::pmove::cmd::ANGLE2SHORT;
     let v = body.velocity.truncate().to_array();
-    let keys = super::fight::brake_at_drop(yaw, (cmd.forward, cmd.right), v, |[x, y], look| {
-        let creases = &mut w.driver().creases.borrow_mut();
-        let dir = Vec3::new(x, y, 0.0);
-        let drop = crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases);
-        drop.is_none_or(|depth| view.runs_down && depth.is_finite())
-    });
+    let mut run = vcod_common::pmove::SPEED_RUN;
+    if view.sprinting {
+        run *= vcod_common::pmove::SCALE_SPRINT;
+    }
+    let keys =
+        super::fight::brake_at_drop(yaw, (cmd.forward, cmd.right), v, run, |[x, y], look| {
+            let creases = &mut w.driver().creases.borrow_mut();
+            let dir = Vec3::new(x, y, 0.0);
+            let drop =
+                crate::nav::drop_ahead(&world.collision, body.origin, dir, look, &mut **creases);
+            drop.is_none_or(|depth| view.runs_down && depth.is_finite())
+        });
     if let Some(keys) = keys {
         (cmd.forward, cmd.right) = keys;
     }

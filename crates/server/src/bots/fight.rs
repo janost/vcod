@@ -716,26 +716,23 @@ pub(crate) fn turn_off_drop(
 
 /// The keys against the `velocity` of a body whose own momentum takes it at
 /// a drop: over [`BRAKE_PACE`] faster than its keys `(forward, right)` ask
-/// for under view `yaw`, or that much on a way more than an octant off
-/// theirs, and the way it coasts not `clear`, a flat unit heading and how
-/// far along it to look. `None` leaves the keys. Let go at 190 units/s a
-/// body coasts some 20 units: bots that stopped or turned on a node by a
-/// lip, stood to shoot or put a frag away there slid over it.
+/// for under view `yaw`, full ones the pace `run`, or that much on a way
+/// more than an octant off theirs, and the way it coasts not `clear`, a flat
+/// unit heading and how far along it to look. `None` leaves the keys. Let go
+/// at 190 units/s a body coasts some 20 units: bots that stopped or turned
+/// on a node by a lip, stood to shoot or put a frag away there slid over it.
 pub(crate) fn brake_at_drop(
     yaw: f32,
     (forward, right): (i8, i8),
     [vx, vy]: [f32; 2],
+    run: f32,
     clear: impl FnOnce([f32; 2], f32) -> bool,
 ) -> Option<(i8, i8)> {
     let pace = vx.hypot(vy);
     let going = vy.atan2(vx).to_degrees();
     let key = f32::from(forward.unsigned_abs().max(right.unsigned_abs()));
     let along = yaw_diff(going, key_heading(yaw, forward, right)).abs() <= 45.0;
-    let asked = if along {
-        key / 127.0 * vcod_common::pmove::SPEED_RUN
-    } else {
-        0.0
-    };
+    let asked = if along { key / 127.0 * run } else { 0.0 };
     if pace - asked <= BRAKE_PACE || clear([vx / pace, vy / pace], pace * COAST + COAST_LIP) {
         return None;
     }
@@ -840,6 +837,7 @@ mod tests {
     use crate::bots::tests::*;
     use crate::bots::walk::QUIET_RELOAD_TICKS;
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, WBUTTON_PRONE, WBUTTON_RELOAD};
+    use vcod_common::pmove::SPEED_RUN;
 
     /// Teammates who lose one target on the same tick let go of it on ticks
     /// of their own, each within its hold's bounds.
@@ -1714,25 +1712,48 @@ mod tests {
         let drop = |_: [f32; 2], _: f32| false;
         let east = [190.0, 0.0];
         let back = Some((-127, 0));
-        assert_eq!(brake_at_drop(0.0, (0, 0), east, drop), back);
-        assert_eq!(brake_at_drop(0.0, (24, 0), east, drop), back, "a stop");
-        assert_eq!(brake_at_drop(0.0, (0, 127), east, drop), back, "a turn");
+        assert_eq!(brake_at_drop(0.0, (0, 0), east, SPEED_RUN, drop), back);
+        assert_eq!(
+            brake_at_drop(0.0, (24, 0), east, SPEED_RUN, drop),
+            back,
+            "a stop"
+        );
+        assert_eq!(
+            brake_at_drop(0.0, (0, 127), east, SPEED_RUN, drop),
+            back,
+            "a turn"
+        );
         let left = Some((0, -127));
         assert_eq!(
-            brake_at_drop(90.0, (0, 0), east, drop),
+            brake_at_drop(90.0, (0, 0), east, SPEED_RUN, drop),
             left,
             "looking north"
         );
-        assert_eq!(brake_at_drop(0.0, (127, 0), east, drop), None);
-        assert_eq!(brake_at_drop(0.0, (127, 100), east, drop), None);
-        assert_eq!(brake_at_drop(0.0, (0, 0), [30.0, 0.0], drop), None);
-        assert_eq!(brake_at_drop(0.0, (0, 0), [0.0, 0.0], drop), None);
+        assert_eq!(brake_at_drop(0.0, (127, 0), east, SPEED_RUN, drop), None);
+        assert_eq!(brake_at_drop(0.0, (127, 100), east, SPEED_RUN, drop), None);
+        // A United Offensive sprint is its keys' own pace.
+        let sprint = SPEED_RUN * vcod_common::pmove::SCALE_SPRINT;
+        assert_eq!(
+            brake_at_drop(0.0, (127, 0), [sprint, 0.0], sprint, drop),
+            None
+        );
+        assert_eq!(
+            brake_at_drop(0.0, (0, 0), [30.0, 0.0], SPEED_RUN, drop),
+            None
+        );
+        assert_eq!(
+            brake_at_drop(0.0, (0, 0), [0.0, 0.0], SPEED_RUN, drop),
+            None
+        );
         let mut felt = None;
         let floor = |dir: [f32; 2], look: f32| {
             felt = Some((dir, look));
             true
         };
-        assert_eq!(brake_at_drop(0.0, (0, 0), [0.0, -190.0], floor), None);
+        assert_eq!(
+            brake_at_drop(0.0, (0, 0), [0.0, -190.0], SPEED_RUN, floor),
+            None
+        );
         let (dir, look) = felt.expect("it looked");
         assert_eq!(dir, [0.0, -1.0]);
         assert!((20.0..40.0).contains(&look), "{look}");
