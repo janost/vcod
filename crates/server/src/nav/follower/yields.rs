@@ -292,6 +292,7 @@ impl Follower {
             }
             self.path.clear();
             self.search = None;
+            self.tail.clear();
             self.held = None;
             self.pull_base = None;
             self.fell = true;
@@ -441,6 +442,7 @@ impl Follower {
                 self.shunned.clear();
                 self.drop_path();
                 self.search = None;
+                self.tail.clear();
                 self.fell = true;
                 return None;
             }
@@ -834,6 +836,29 @@ mod tests {
         // The shun's bodies went with it: their leaving drops no plan.
         assert!(!f.bodies_in_way(&g, at.into(), Footing::STANDING, &past, &[]));
         assert_eq!(f.path, [0, 1, 2, 3, 4, 5]);
+    }
+
+    /// Once the bodies it kept off are gone, by a let-go or at the end of a
+    /// wait aside, the bot plans the direct way again and is not led back
+    /// onto the way round that it had left.
+    #[test]
+    fn a_let_go_drops_the_way_round_the_body_left() {
+        let nodes = (0..4).map(|i| Vec3::X * 64.0 * i as f32).collect();
+        let g = NavGraph::from_parts(nodes, vec![vec![1], vec![2], vec![3], vec![]]);
+        let round = || Follower {
+            shun: vec![1].into(),
+            shunned: vec![Vec3::X * 64.0],
+            tail: vec![2, 3],
+            ..Follower::default()
+        };
+        let mut f = round();
+        assert!(f.bodies_in_way(&g, Vec3::ZERO, Footing::STANDING, &[], &[]));
+        assert!(f.tail.is_empty(), "let go: {:?}", f.tail);
+        let mut f = round();
+        f.aside = Some((Vec3::ZERO, Vec3::X, 0));
+        let spot = f.stand_aside(&g, Vec3::ZERO, Footing::STANDING, Vec::new);
+        assert_eq!(spot, None);
+        assert!(f.tail.is_empty(), "after a wait aside: {:?}", f.tail);
     }
 
     /// Two bodies met head-on in a corridor along +x, each keeping off the
