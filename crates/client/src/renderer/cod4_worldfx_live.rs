@@ -721,13 +721,14 @@ fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
 
 /// [`floatz_against_the_copy`] at `view` (`setviewpos`'s x y z yaw
 /// pitch, the drawn eye there as a spectator's) on `map`, one sample at
-/// 960 x 540, with the session's own fx, on the first frame past 6 s
-/// where the feather moves 2000 pixels (or at 40 s).
+/// 960 x 540, with the session's own fx, on the first of a frame a second
+/// past 6 s where the feather moves 2000 pixels (or at 40 s).
 fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
     let mut sent = None;
+    let mut next = 6.0;
     let name = map.to_string();
     let sets = [("sv_cheats", "1")];
     session_sized(map, &sets, (1, (960, 540)), move |l| {
@@ -739,9 +740,10 @@ fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
             sent = Some(l.t);
             return false;
         };
-        if l.t - at < 6.0 {
+        if l.t - at < next {
             return l.t > 60.0;
         }
+        next = l.t - at + 1.0;
         let v: Vec<f32> = view.split(' ').map(|w| w.parse().unwrap()).collect();
         l.eye = Vec3::new(v[0], v[1], v[2]);
         l.yaw = v[3].to_radians();
@@ -766,7 +768,8 @@ fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
         *out.lock().unwrap() = Some(d);
         true
     })?;
-    seen.lock().unwrap().take()
+    let d = seen.lock().unwrap().take();
+    Some(d.expect("the session ended before a view was compared"))
 }
 
 /// [`floatz_against_the_copy`] on `map` facing, from 160 units, whichever
@@ -823,29 +826,41 @@ fn floatz_search(map: &str) -> Option<FloatzDiff> {
         *out.lock().unwrap() = Some(d);
         true
     })?;
-    seen.lock().unwrap().take()
+    let d = seen.lock().unwrap().take();
+    Some(d.expect("the session ended before a view was compared"))
 }
 
-/// The sedan spot of cod4-client-perf.md 32 and mp_crossfire's held view,
-/// the depth prepass's `floatZ` against the split's copy, and two views
-/// facing a feathered surface or sprite: `r_zFeather` 0 draws the same
-/// bytes either way, and the search's feather moves pixels.
+/// The depth prepass's `floatZ` against the split's copy at the sedan spot
+/// of cod4-client-perf.md 32: `r_zFeather` 0 draws the same bytes either way.
 #[test]
-fn cod4_live_floatz_prepass_against_the_copy() {
-    for (map, view) in [
-        ("mp_crash", "-279 1396 233 -15 28"),
-        ("mp_crossfire", "5232 -888 180 225 0"),
-    ] {
-        let Some(d) = floatz_view(map, view) else {
-            return;
-        };
-        assert!(d.prepass.1 > 0, "{map}: {d:?}");
+fn cod4_live_floatz_prepass_against_the_copy_at_the_sedan() {
+    if let Some(d) = floatz_view("mp_crash", "-279 1396 233 -15 28") {
+        assert!(d.prepass.1 > 0, "{d:?}");
     }
-    for map in ["mp_crash", "mp_crossfire"] {
-        let Some(d) = floatz_search(map) else {
-            return;
-        };
-        assert!(d.feathered > 500, "{map}: {d:?}");
+}
+
+/// The same at mp_crossfire's held view.
+#[test]
+fn cod4_live_floatz_prepass_against_the_copy_on_crossfire() {
+    if let Some(d) = floatz_view("mp_crossfire", "5232 -888 180 225 0") {
+        assert!(d.prepass.1 > 0, "{d:?}");
+    }
+}
+
+/// The same facing a feathered surface or sprite, where the feather moves
+/// pixels.
+#[test]
+fn cod4_live_floatz_prepass_against_the_copy_facing_a_feather() {
+    if let Some(d) = floatz_search("mp_crash") {
+        assert!(d.feathered > 500, "{d:?}");
+    }
+}
+
+/// The same on mp_crossfire.
+#[test]
+fn cod4_live_floatz_prepass_against_the_copy_facing_a_crossfire_feather() {
+    if let Some(d) = floatz_search("mp_crossfire") {
+        assert!(d.feathered > 500, "{d:?}");
     }
 }
 

@@ -126,6 +126,27 @@ pub(super) fn static_prims(
 }
 
 impl CollisionWorld {
+    /// A hash of all the static pass clips: every model's triangles and
+    /// surfaces and each placement. One toolchain gives one world the same
+    /// value in every process; the bots' graphs on disk are keyed by it.
+    pub fn statics_hash(&self) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let bits = |v: Vec3| v.to_array().map(f32::to_bits);
+        let mut h = DefaultHasher::new();
+        for t in &self.model_tris {
+            (t.tri.map(bits), t.contents, t.surface_flags).hash(&mut h);
+        }
+        for s in &self.static_surfs {
+            let rot = s.rot.to_array().map(f32::to_bits);
+            (&s.tris, rot, [s.pos, s.mins, s.maxs].map(bits)).hash(&mut h);
+        }
+        for p in &self.statics {
+            let to_model = p.to_model.to_cols_array().map(f32::to_bits);
+            (bits(p.origin), to_model, &p.surfs).hash(&mut h);
+        }
+        h.finish()
+    }
+
     /// The static models' pass of a locational trace, after the world:
     /// each placement the segment reaches, nearest first, walks its
     /// surfaces with the segment moved into its frame (`cod_lnxded`
