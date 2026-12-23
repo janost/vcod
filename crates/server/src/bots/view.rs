@@ -295,9 +295,10 @@ pub struct BotView {
     /// a run off arrives at, or a jump edge (`nav::Follower::running_off`):
     /// run, don't back.
     pub run_off: bool,
-    /// The floor of the drop under way or fallen off, which a plain run flies
-    /// past (`nav::Follower::comes_down_on`): the keys set the body down on it
-    /// (`nav::drop_move`), in the air whatever else wants them.
+    /// The floor of the drop the bot runs off
+    /// (`nav::Follower::comes_down_on`): the keys set the body down on it
+    /// (`nav::drop_move`), in the air whatever else wants them, and from the
+    /// drop's top where a plain run flies past it.
     pub down_on: Option<[f32; 3]>,
     /// [`Self::waypoint`] lies more than a jump down a drop a run off
     /// misses (`nav::Follower::backs_off`): the graph backed down it.
