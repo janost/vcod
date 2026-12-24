@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::text::atoi_msvc;
 use vcod_common::ui_menu::{
@@ -480,7 +481,7 @@ impl Ui {
             return;
         };
         let x = self.slider_x(m, i);
-        let c = self.cursor[0].clamp(x, x + SLIDER_W);
+        let c = fguard::clamp(self.cursor[0], x, x + SLIDER_W);
         let v = slider_value((c - x) / SLIDER_W, range.min, range.max);
         if self
             .cvar_in(m, cvar, shell)
@@ -977,7 +978,8 @@ impl Ui {
         let v = self.cvar_value(at.0, cvar, shell);
         let span = range.max - range.min;
         let frac = if span > 0.0 {
-            ((v.clamp(range.min, range.max) - range.min) / span).clamp(0.0, 1.0)
+            fguard::finite((fguard::clamp(v, range.min, range.max) - range.min) / span)
+                .clamp(0.0, 1.0)
         } else {
             0.0
         };
