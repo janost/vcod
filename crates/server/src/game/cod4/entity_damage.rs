@@ -141,38 +141,6 @@ impl DamageBox {
             part: p.bones.get(bone).map_or("", String::as_str).into(),
         })
     }
-
-    /// Where `start` to `end` first meets the box, as a fraction, and the
-    /// struck side's normal in the world. `None` past `limit` or a miss.
-    pub(crate) fn trace(&self, start: Vec3, end: Vec3, limit: f32) -> Option<(f32, Vec3)> {
-        let (a, b) = (self.local(start), self.local(end));
-        let d = b - a;
-        let (mut t0, mut t1, mut axis) = (0.0f32, limit, None);
-        for i in 0..3 {
-            if d[i].abs() < 1e-6 {
-                if a[i] < self.mins[i] || a[i] > self.maxs[i] {
-                    return None;
-                }
-                continue;
-            }
-            let (mut n, mut f) = ((self.mins[i] - a[i]) / d[i], (self.maxs[i] - a[i]) / d[i]);
-            let mut sign = -1.0;
-            if n > f {
-                std::mem::swap(&mut n, &mut f);
-                sign = 1.0;
-            }
-            if n > t0 {
-                t0 = n;
-                axis = Some((i, sign));
-            }
-            t1 = t1.min(f);
-            if t0 > t1 {
-                return None;
-            }
-        }
-        let (i, sign) = axis?;
-        Some((t0, self.axis[i] * sign))
-    }
 }
 
 /// What a round or a swing under one mask can meet besides the world, the
@@ -720,31 +688,44 @@ pub(crate) fn bare_point_level_for_test(at: Vec3) -> Option<(Cod4Level, EntId)> 
 mod tests {
     use super::*;
 
-    /// A car-sized box turned a quarter: a line across it meets the near
-    /// side, one past it or stopping short meets nothing.
+    /// A line that starts inside a model's bounds meets the surfaces before
+    /// it, as a round from a truck's bed does, and none behind it.
     #[test]
-    fn a_turned_box_stops_the_lines_through_it() {
-        let b = DamageBox {
-            id: EntId(1, 0),
-            origin: Vec3::new(100.0, 0.0, 0.0),
-            axis: vcod_common::x87::angles_to_axis(Vec3::new(0.0, 90.0, 0.0)),
-            mins: Vec3::new(-100.0, -40.0, 0.0),
-            maxs: Vec3::new(100.0, 40.0, 60.0),
-            world: (Vec3::ZERO, Vec3::ZERO),
-            parts: Vec::new(),
+    fn a_line_from_inside_the_bounds_meets_the_surface_ahead() {
+        // One wall across +X at 90, facing back at the start.
+        let wall = XModelCollSurf {
+            tris: vec![[
+                -1.0, 0.0, 0.0, -90.0, 0.0, 0.005, 0.0, -0.5, 0.0, 0.0, 0.005, -0.5,
+            ]],
+            mins: [90.0, -100.0, -100.0],
+            maxs: [90.0, 100.0, 100.0],
+            bone: 0,
+            contents: 1,
+            surface_flags: 0,
         };
-        let (t, n) = b
-            .trace(Vec3::new(0.0, 0.0, 30.0), Vec3::new(200.0, 0.0, 30.0), 1.0)
-            .unwrap();
-        assert!((t - 0.3).abs() < 1e-4, "{t}");
-        assert!(n.abs_diff_eq(-Vec3::X, 1e-4), "{n}");
-        assert!(
-            b.trace(Vec3::new(0.0, 0.0, 80.0), Vec3::new(200.0, 0.0, 80.0), 1.0)
-                .is_none()
-        );
-        assert!(
-            b.trace(Vec3::new(0.0, 0.0, 30.0), Vec3::new(50.0, 0.0, 30.0), 1.0)
-                .is_none()
-        );
+        let back = XModelCollSurf {
+            tris: Vec::new(),
+            mins: [-90.0, -100.0, -100.0],
+            maxs: [-90.0, 100.0, 100.0],
+            ..wall.clone()
+        };
+        let parts = vec![ModelPart {
+            surfs: Rc::new(vec![wall, back]),
+            bones: Default::default(),
+            hidden: [0; 4],
+            model: "".into(),
+            tag: "".into(),
+            at: Vec3::ZERO,
+            rot: Quat::IDENTITY,
+        }];
+        let at = Vec3::new(1000.0, 0.0, 0.0);
+        let turned = Vec3::new(0.0, 90.0, 0.0);
+        let bounds = parts_bounds(&parts).unwrap();
+        let b = DamageBox::new(EntId(1, 0), at, turned, bounds, parts);
+        let ahead = |to: Vec3| b.trace_surfs(at, at + to, 1.0, 1).map(|h| h.fraction);
+        let met = ahead(Vec3::Y * 180.0).unwrap();
+        assert!((met - (90.0 - 0.125) / 180.0).abs() < 1e-5, "{met}");
+        assert_eq!(ahead(Vec3::Y * 80.0), None);
+        assert_eq!(ahead(Vec3::Y * -180.0), None);
     }
 }

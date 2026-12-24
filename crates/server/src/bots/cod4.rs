@@ -952,7 +952,6 @@ impl Cod4Bots {
     fn shot_stop(&self, w: &vcod_common::collision::CollisionWorld, from: Vec3, to: Vec3) -> f32 {
         let world = w.shot_trace(from, to).fraction;
         (self.own.pass.blockers.iter())
-            .filter(|b| b.trace(from, to, world).is_some())
             .filter_map(|b| b.trace_surfs(from, to, world, crate::game::cod4::combat::MASK_SHOT))
             .map(|h| h.fraction)
             .fold(world, f32::min)
@@ -980,9 +979,8 @@ impl Cod4Bots {
     ) -> bool {
         w.shot_trace(from, to).fraction >= 1.0
             && !blockers.iter().any(|b| {
-                b.trace(from, to, 1.0).is_some()
-                    && b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
-                        .is_some()
+                b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
+                    .is_some()
             })
     }
 
