@@ -2124,6 +2124,7 @@ impl Cod4Level {
     /// limit. `pings` are the engine's by slot, `None` for a free one
     /// (cod4-hud.md 7).
     pub fn scoreboard(&mut self, pings: &[Option<i32>]) -> String {
+        crate::game::scoreboard::count_build();
         let gametype = self.rt.host.cvars.get("g_gametype").to_string();
         let int = |h: &crate::game::host::GameHost, n: &str| {
             crate::game::builtins::cvar::atoi(h.cvars.get(n))

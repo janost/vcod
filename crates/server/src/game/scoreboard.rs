@@ -89,6 +89,23 @@ fn sort_ranks(a: &Row, b: &Row) -> i32 {
     ord as i32
 }
 
+#[cfg(test)]
+thread_local! {
+    static BUILT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The scoreboards built on this thread, every game's.
+#[cfg(test)]
+pub(crate) fn built() -> u32 {
+    BUILT.get()
+}
+
+/// Counts one for [`built`].
+pub(crate) fn count_build() {
+    #[cfg(test)]
+    BUILT.set(BUILT.get() + 1);
+}
+
 impl GameHost {
     /// `DeathmatchScoreboardMessage` (`.so` 0x459c0) over the mirrored
     /// roster. The score, the deaths, the team and the status icon come from
@@ -96,6 +113,7 @@ impl GameHost {
     /// them; tokens 2 and 3 are the two team scores, axis before allies
     /// (map-cycle doc, 6.3).
     pub fn scoreboard(&mut self, cx: &mut Cx) -> String {
+        count_build();
         let roster: Vec<(usize, bool, i32)> = self
             .clients
             .iter()

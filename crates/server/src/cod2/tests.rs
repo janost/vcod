@@ -1312,6 +1312,47 @@ fn a_cod2_server_writes_games_mp_log() {
     assert_eq!(lines, want, "{text}");
 }
 
+/// However many `score `s come in a frame, one scoreboard is built; and a
+/// client that has yet to send a move logs one `say` a flood window.
+/// Needs `COD2_DIR`.
+#[test]
+fn a_cod2_command_flood_runs_a_command_a_frame() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let fs = Rc::new(fs);
+    let tmp = tempfile::tempdir().unwrap();
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.set_cvar("fs_homepath", &tmp.path().display().to_string());
+    sv.load(Some(fs.clone())).unwrap();
+    let mut cl = connect(&mut sv, now);
+    run(&mut sv, &mut cl, Some(&fs), 2);
+    let flood = |sv: &mut Cod2Server, text: &str| {
+        for _ in 0..1000 {
+            let seq = sv.core.clients[0]
+                .as_ref()
+                .unwrap()
+                .link
+                .last_client_command
+                + 1;
+            assert!(sv.client_command(0, seq, text.into()));
+        }
+    };
+    let built = crate::game::scoreboard::built;
+    let before = built();
+    flood(&mut sv, "score ");
+    assert_eq!(built() - before, 1);
+    let c = sv.core.clients[0].as_mut().unwrap();
+    assert_eq!(c.state, State::Active);
+    c.state = State::Primed;
+    flood(&mut sv, "say x");
+    sv.push_console("quit");
+    sv.drain_console(now);
+    let log = std::fs::read_to_string(tmp.path().join("main/games_mp.log")).unwrap();
+    assert_eq!(log.matches("say;").count(), 1, "{log}");
+}
+
 /// A tag `attach` names takes its configstring in the frame
 /// (`ClientEndFrame`'s 0x80f72f8, cod2-player-anims.md 1), so the `d`
 /// reaches the client ahead of the first snapshot whose client state names

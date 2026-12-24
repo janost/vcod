@@ -33,6 +33,66 @@ pub const COD2: Rules = Rules {
     replace_any: b"CDabopqrt",
 };
 
+/// Game commands one client may run in a server frame: vcod's bound (retail
+/// has none) on what the flood rule exempts, `mr`, `score ` and `team `. A
+/// stock client asks for the scoreboard every 2 s and answers a menu or two
+/// at a time, so even a second of held-back packets stays under it.
+pub const GAME_COMMANDS_PER_FRAME: u8 = 16;
+
+/// `SV_ClientCommand`'s flood window (`cod_lnxded` 0x8086f5f, `add
+/// eax,0x320`; the other games' the same): a non-exempt client command opens
+/// 800 ms during which every further non-exempt one from an active client is
+/// dropped before the game sees it (`docs/protocol-1.1.md`, "Client commands
+/// are flood-protected").
+pub const FLOOD_WINDOW_MS: i32 = 800;
+
+/// A client's game commands against vcod's own limits, past retail's flood
+/// rule: each runs script or walks every client on the tick thread. The
+/// engine's commands (`cp`, `userinfo`, the downloads) are not counted, and
+/// a bot's never come here.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GameCommands {
+    /// The frame [`Self::run`] and [`Self::scored`] count in.
+    frame_ms: i32,
+    run: u8,
+    scored: bool,
+    /// The loading client's window: its end and the commands left in it.
+    until_ms: i32,
+    left: i32,
+}
+
+impl GameCommands {
+    /// Whether the next game command runs in the frame at `svs_ms`: under
+    /// [`GAME_COMMANDS_PER_FRAME`], and one `score` at most, as a second
+    /// reply would take the unsent first one's place in the ring.
+    pub fn take(&mut self, svs_ms: i32, score: bool) -> bool {
+        if self.frame_ms != svs_ms {
+            (self.frame_ms, self.run, self.scored) = (svs_ms, 0, false);
+        }
+        if self.run == GAME_COMMANDS_PER_FRAME || (score && self.scored) {
+            return false;
+        }
+        self.run += 1;
+        self.scored |= score;
+        true
+    }
+
+    /// The flood rule for a client not in the world yet, whom retail lets
+    /// say anything at any rate: `burst` commands, then one for each 800 ms
+    /// of quiet (CoD4's rule; the other games' at a burst of 1). Unlike an
+    /// active client's window no engine command opens it, so what a stock
+    /// client sends as it loads (`cp`, `userinfo`) refuses nothing.
+    pub fn take_loading(&mut self, svs_ms: i32, burst: i32) -> bool {
+        let open = svs_ms >= self.until_ms;
+        let ok = open || self.left > 0;
+        self.left = if open { burst } else { self.left }
+            .saturating_sub(1)
+            .max(0);
+        self.until_ms = svs_ms.wrapping_add(FLOOD_WINDOW_MS);
+        ok
+    }
+}
+
 /// What [`queue`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Queued {
@@ -200,6 +260,31 @@ mod tests {
         assert_eq!(client_copy("e \"a\u{92}b\u{e9}\""), "e \"a'b\u{e9}\"");
         assert!(matches!(client_copy("e \"ab\""), Cow::Borrowed(_)));
         assert_eq!(client_copy(&"\u{e9}".repeat(1100)), "\u{e9}".repeat(1023));
+    }
+
+    #[test]
+    fn a_frame_runs_its_share_of_game_commands() {
+        let mut g = GameCommands::default();
+        let ran =
+            |g: &mut GameCommands, now, score| (0..100).filter(|_| g.take(now, score)).count();
+        assert_eq!(ran(&mut g, 0, true), 1);
+        assert_eq!(ran(&mut g, 0, false), 15);
+        assert_eq!(ran(&mut g, 50, false), 16);
+        assert_eq!(ran(&mut g, 50, true), 0);
+        assert_eq!(ran(&mut g, 100, true), 1);
+    }
+
+    /// `burst` commands at once, and one more after 800 ms without any.
+    #[test]
+    fn a_loading_client_has_a_flood_window() {
+        for burst in [1, 4] {
+            let mut g = GameCommands::default();
+            let ran = (0..100).filter(|_| g.take_loading(1000, burst)).count();
+            assert_eq!(ran as i32, burst);
+            assert!(!g.take_loading(1799, burst));
+            assert!(!g.take_loading(2598, burst));
+            assert!(g.take_loading(3398, burst));
+        }
     }
 
     #[test]

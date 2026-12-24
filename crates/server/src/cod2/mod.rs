@@ -1124,7 +1124,7 @@ impl Cod2Server {
         let game_ok =
             !(c.state == State::Active && flood && now < c.link.next_reliable_ms && !exempt);
         if !exempt {
-            c.link.next_reliable_ms = now + 800;
+            c.link.next_reliable_ms = now + crate::engine::commands::FLOOD_WINDOW_MS;
         }
         // `SV_ExecuteClientCommand` (lnxded 0x8090b14): the engine's `ucmds`
         // (the table at 0x817d9e0), matched case for case, then the game's
@@ -1137,7 +1137,7 @@ impl Cod2Server {
                     &self.game.iwds.keyed,
                     self.core.checksum_feed,
                 );
-                log::info!("cod2: client {slot} cp {}", if ok { "ok" } else { "bad" });
+                log::debug!("cod2: client {slot} cp {}", if ok { "ok" } else { "bad" });
                 c.pure = Some(ok);
             }
             "disconnect" => {
@@ -1161,8 +1161,20 @@ impl Cod2Server {
                 let arg = args.get(1).map_or("", String::as_str);
                 c.voice.mute_command(arg, m == "muteplayer");
             }
-            _ if game_ok => self.game_command(slot, &args, &text),
-            _ => log::debug!("cod2: client {slot}: text ignored: {cmd}"),
+            _ => {
+                // vcod's limits, a loading client's window included.
+                let loading = c.state != State::Active && flood && !exempt;
+                let limits = &mut c.link.game_commands;
+                let ok = game_ok
+                    && (c.bot
+                        || (!loading || limits.take_loading(now, 1))
+                            && limits.take(now, cmd.eq_ignore_ascii_case("score")));
+                if ok {
+                    self.game_command(slot, &args, &text);
+                } else {
+                    log::debug!("cod2: client {slot}: text ignored: {cmd}");
+                }
+            }
         }
         self.core.clients[slot]
             .as_ref()
@@ -1189,7 +1201,7 @@ impl Cod2Server {
             }
             "stopdl" => {
                 if !c.extra.download.name.is_empty() {
-                    log::info!(
+                    log::debug!(
                         "clientDownload: {slot} : file {:?} aborted",
                         c.extra.download.name
                     );

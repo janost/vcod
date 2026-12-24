@@ -4322,7 +4322,9 @@ ms of the last such one runs the engine's own commands but not the game's.
 VERIFIED (vcod's implements it, 3.4.1). Live: three `say`s 100 ms apart from a
 spectator reached the others as one line, the server logging
 `client text ignored` for the second and third. VERIFIED live, the same on
-vcod's server.
+vcod's server. vcod holds a client still loading to a window as well, and any
+client to 16 game commands a frame, one `score` among them (`protocol-1.1.md`,
+"What vcod's server does that retail does not").
 
 ### 17.5 Downloads
 
