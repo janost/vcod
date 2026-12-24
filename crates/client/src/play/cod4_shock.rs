@@ -474,6 +474,48 @@ mod tests {
         assert_eq!(f.look.max_yaw, 70.0);
         assert_eq!(s.frame(Some(&p), 1000, 4000, 5000).look, Look::NONE);
     }
+
+    /// The mouse under `p` over a shock: finite turns at every frame.
+    fn turns(p: &ShockParms) {
+        let mut s = Cod4Shock::default();
+        for now in (1000..12_000).step_by(500) {
+            let f = s.frame(Some(p), 1000, 4000, now);
+            for ms in [0.0, 10.0] {
+                let mut cap = crate::play::shock::TurnCap::default();
+                cap.set(ms, [f.look.max_pitch, f.look.max_yaw]);
+                let t = cap.turn([5.0 * f.look.sensitivity; 2]);
+                assert!(t.iter().all(|d| d.is_finite()), "{t:?} {:?}", f.look);
+            }
+        }
+    }
+
+    #[test]
+    fn hostile_look_values_leave_a_finite_turn() {
+        for bad in ["nan", "inf", "-1", "1e39"] {
+            turns(&ShockParms::from_text(&format!(
+                "bg_shock_lookControl_maxpitchspeed \"{bad}\"\n\
+                 bg_shock_lookControl_maxyawspeed \"{bad}\"\n\
+                 bg_shock_lookControl_mousesensitivityscale \"{bad}\"\n\
+                 bg_shock_volume_weapon \"{bad}\""
+            )));
+        }
+    }
+
+    #[test]
+    fn a_hostile_shock_file_never_panics() {
+        let good = "bg_shock_viewKickPeriod \"0.75\"\n\
+             bg_shock_soundFadeInTime \"0.25\"\n\
+             bg_shock_soundLoopEndDelay \"-3\"\n\
+             bg_shock_volume_weapon \"0.1\"\n\
+             bg_shock_lookControl \"1\"\n\
+             bg_shock_lookControl_fadeTime \"2\"\n\
+             bg_shock_lookControl_maxpitchspeed \"90\"\n\
+             bg_shock_lookControl_maxyawspeed \"90\"\n\
+             bg_shock_lookControl_mousesensitivityscale \"0.5\"";
+        vcod_common::testing::fuzz("cod4 shock", good.as_bytes(), 3000, |b| {
+            turns(&ShockParms::from_text(&String::from_utf8_lossy(b)));
+        });
+    }
 }
 
 /// The stock records and the aliases they name, in the zones (`COD4_DIR`;

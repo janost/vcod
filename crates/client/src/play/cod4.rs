@@ -145,11 +145,11 @@ pub fn client_name(c: &ClientState) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-fn ps_f32(ps: &PlayerState, name: &str) -> f32 {
+pub(crate) fn ps_f32(ps: &PlayerState, name: &str) -> f32 {
     ps.get_f32(name).unwrap_or(0.0)
 }
 
-fn vec3(f: impl Fn(usize) -> f32) -> Vec3 {
+pub(crate) fn vec3(f: impl Fn(usize) -> f32) -> Vec3 {
     Vec3::new(f(0), f(1), f(2))
 }
 
@@ -675,56 +675,6 @@ impl Cod4Session {
             .iter()
             .find(|c| c.0[0] == me)
             .map_or(0, |c| client_u32(c, "team") as i32)
-    }
-
-    /// `VCOD_PERF_AIM`'s view (pitch, yaw degrees, as [`Self::view`]) onto
-    /// the chest of the enemy player in the level's newest snapshot nearest the
-    /// view's line that the world leaves in sight within 3000 units, for
-    /// `tools/cod4_perf.sh`'s fights (`MG=1`). None without one.
-    pub fn perf_aim(&self) -> Option<[f32; 2]> {
-        let snap = self.level_snapshot()?;
-        let world = self.world.as_ref()?;
-        let ps = &snap.ps;
-        let me = ps.word(vcod_cod4::ps_word!("clientNum"));
-        let team = self.own_team();
-        let eye = vec3(|k| ps_f32(ps, &format!("origin[{k}]")))
-            + Vec3::new(0.0, 0.0, ps_f32(ps, "viewHeightCurrent"));
-        let view = self.view;
-        let team_of = |c: u32| {
-            snap.clients
-                .iter()
-                .find(|s| s.0[0] == c)
-                .map_or(0, client_team)
-        };
-        snap.entities
-            .iter()
-            .filter(|e| e.etype() == ET_PLAYER)
-            .filter_map(|e| {
-                let c = ent_u32(e, "clientNum");
-                // 0 is free-for-all: everyone else is an enemy
-                if c == me || (team != 0 && team_of(c) == team) {
-                    return None;
-                }
-                let at = vec3(|k| ent_f32(e, &format!("lerp.pos.trBase[{k}]")))
-                    + Vec3::new(0.0, 0.0, 40.0);
-                let d = at - eye;
-                if d.length() > 3000.0
-                    || world
-                        .clip
-                        .trace(eye, at, Vec3::ZERO, Vec3::ZERO, 1)
-                        .fraction
-                        < 1.0
-                {
-                    return None;
-                }
-                let yaw = d.y.atan2(d.x).to_degrees();
-                let pitch = -d.z.atan2(d.truncate().length()).to_degrees();
-                let off = vcod_common::pmove::angle_normalize180(pitch - view[0])
-                    .hypot(vcod_common::pmove::angle_normalize180(yaw - view[1]));
-                Some((off, [pitch, yaw]))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, t)| t)
     }
 
     /// The players the level's newest snapshot lists, (client number, name) by

@@ -37,7 +37,7 @@ pub(crate) struct Cod2Client {
     /// shellshock, the sight's zoom (`play::cod2_view`).
     pub(crate) view_fx: play::cod2_view::ViewFx,
     /// The shellshock's turn caps on a CoD2 session's mouse.
-    pub(crate) turn: play::cod2_shock::TurnCap,
+    pub(crate) turn: play::shock::TurnCap,
     /// A CoD2 session's hudelems and reticle.
     pub(crate) hud: cod2_hud::Cod2Hud,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).

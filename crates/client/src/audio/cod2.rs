@@ -485,18 +485,19 @@ pub fn loadspec_admits(cell: &str, map: &str) -> bool {
     }
     // An empty name would match at every byte and walk off the cell.
     let map = if map.is_empty() { "menu" } else { map };
-    let b = cell.as_bytes();
+    let (b, m) = (cell.as_bytes(), map.as_bytes());
     let mut admit = !cell.starts_with('!') || map == "menu";
     let mut pos = 0;
-    while let Some(off) = cell[pos..].find(map) {
+    // On bytes: `i + 1` can lie inside a character.
+    while let Some(off) = b[pos..].windows(m.len()).position(|w| w == m) {
         let i = pos + off;
-        let end = i + map.len();
+        let end = i + m.len();
         if (i == 0 || b[i - 1] < b'"') && (end == b.len() || b[end] < b'!') {
             return admit;
         }
         pos = i + 1;
     }
-    if map == "menu" || &cell[pos..] != "all_mp" {
+    if map == "menu" || b[pos..] != *b"all_mp" {
         admit = !admit;
     }
     admit
@@ -783,6 +784,20 @@ mod tests {
         // `step_run_dirt`'s: the SP town, not the MP map.
         assert!(loadspec_admits("!decoytrenches !toujane !matmata", m));
         assert!(!loadspec_admits("!decoytrenches !toujane", "toujane"));
+        // A miss that starts with a character of two bytes.
+        assert!(!loadspec_admits("xé", "é"));
+        assert!(!loadspec_admits("éé", "é"));
+        assert!(loadspec_admits("!éa", "é"));
+    }
+
+    #[test]
+    fn a_hostile_loadspec_and_map_never_panic() {
+        let good = "!éa xé éé all_mp\né";
+        vcod_common::testing::fuzz("cod2 loadspec", good.as_bytes(), 3000, |b| {
+            let text = String::from_utf8_lossy(b);
+            let (cell, map) = text.split_once('\n').unwrap_or((&text, "é"));
+            loadspec_admits(cell, map);
+        });
     }
 
     const HEADER: &str = "name,sequence,file,vol_min,vol_max,vol_mod,pitch_min,pitch_max,dist_min,dist_max,channel,type,probability,loop,masterslave,loadspec,subtitle,compression,secondaryaliasname,volumefalloffcurve,startdelay,speakermap,reverb,lfe percentage";

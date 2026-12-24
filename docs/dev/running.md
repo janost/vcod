@@ -100,8 +100,8 @@ are its `KNOBS` table's.
 | `VCOD_VOICE_INPUT=tone` | `vcod` | A 440 Hz tone in place of the microphone (cod2-voice.md). |
 | `VCOD_NO_DYNENTS=1` | `vcod` | CoD4 dynamic entities not drawn, for a frame time A/B (cod4-client-perf.md 41); F3's `cod4 dynents` line counts them. |
 | `VCOD_PERF_TURN=<deg/s>` | `vcod` | Turns a CoD4 spectator's view on its own (`tools/cod4_perf.sh`'s `TURN`). |
-| `VCOD_PERF_AIM=1` | `vcod` | Turns a CoD4 player's view onto the nearest enemy in sight (`tools/cod4_perf.sh`'s `MG`). |
-| `VCOD_PERF_MG="x y z yaw pitch"` | `vcod` | Puts a CoD4 player back on the mounted gun behind that spot, firing while `VCOD_PERF_AIM` has a target (`sv_cheats 1`, `tools/cod4_perf.sh`'s `MG`). |
+| `VCOD_PERF_AIM=1` | `vcod` | Turns a CoD4 player's view onto the nearest enemy in sight, only while the server's `sv_cheats` is 1 (`tools/cod4_perf.sh`'s `MG`). |
+| `VCOD_PERF_MG="x y z yaw pitch"` | `vcod` | Puts a CoD4 player back on the mounted gun behind that spot, firing while an enemy is in sight, only while the server's `sv_cheats` is 1 (`tools/cod4_perf.sh`'s `MG`). |
 | `VCOD_HEAP_TRIM=0` | `vcod` | No heap trim after a load's first frame, for the kit's A/B of what the next load pays for it (cod4-client-perf.md 34.6). |
 | `VCOD_WRITE_ALL=1` | `vcod` | The entity light sets, instances, bones and CoD4 volume blocks written whole each frame, not their changed span, for the `finish` A/B (cod4-client-perf.md 42.1). |
 | `VCOD_C4_DRAW_ORDER=0`, `VCOD_C4_ENTITY_CULL=0`, `VCOD_C4_FLOATZ=0` | `vcod` | CoD4 renderer A/B switches back to the older path, each named in cod4-client-perf.md. |

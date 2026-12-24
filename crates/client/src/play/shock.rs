@@ -5,6 +5,7 @@
 //! and the `wbuttons` 0x4 slowdown). Addresses and labels are in
 //! docs/research/cod11-shellshock.md.
 
+use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::atoi_msvc;
 
@@ -187,9 +188,10 @@ pub fn parse_named(
 }
 
 impl ShockParams {
-    /// `CG_ShellShockParms` (`0x3002eb30`) over the 27 cvar strings.
+    /// `CG_ShellShockParms` (`0x3002eb30`) over the 27 cvar strings; an
+    /// infinite one reads as 0.
     pub fn from_cvars(v: &[String; 27]) -> ShockParams {
-        let f = |i: usize| atof(&v[i]);
+        let f = |i: usize| fguard::finite(atof(&v[i]));
         ShockParams {
             blend_ms: ms1(f(0)),
             blend_fade_ms: ms1(f(1)),
@@ -211,8 +213,8 @@ impl ShockParams {
                 v
             },
             mouse: atoi_msvc(&v[22]) != 0,
-            max_pitch: f(23),
-            max_yaw: f(24),
+            max_pitch: f(23).max(0.0),
+            max_yaw: f(24).max(0.0),
             sensitivity: f(25),
             mouse_fade_ms: ms1(f(26)),
         }
@@ -362,6 +364,45 @@ fn mouse(p: &ShockParams, elapsed: i32, duration: i32) -> ShockMouse {
         sensitivity: p.sensitivity,
         max_pitch: p.max_pitch,
         max_yaw: p.max_yaw,
+    }
+}
+
+/// A shellshock's turn caps [pitch, yaw], 0 for none: `CL_MouseMove`
+/// (CoDMP.exe 0x40b240, CoD2 Mac 0x18908e, cod2-hud.md 16.1) holds a frame's
+/// turn. The mouse arrives in several moves a frame: their sum is held.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TurnCap {
+    caps: [Option<f32>; 2],
+    sum: [f32; 2],
+    passed: [f32; 2],
+}
+
+impl TurnCap {
+    /// A new frame of `frame_ms` under `max` degrees a second. A cap that is
+    /// negative or not finite, which only a hostile file holds, is none.
+    pub fn set(&mut self, frame_ms: f32, max: [f32; 2]) {
+        *self = TurnCap {
+            caps: max.map(|m| {
+                let cap = frame_ms * m * 0.001;
+                (m > 0.0 && cap.is_finite()).then_some(cap)
+            }),
+            ..TurnCap::default()
+        };
+    }
+
+    /// One mouse move's `[pitch, yaw]` degrees, what of it the frame's
+    /// caps let through.
+    pub fn turn(&mut self, d: [f32; 2]) -> [f32; 2] {
+        let mut out = d;
+        for (axis, o) in out.iter_mut().enumerate() {
+            if let Some(cap) = self.caps[axis] {
+                self.sum[axis] += *o;
+                let total = fguard::clamp(self.sum[axis], -cap, cap);
+                *o = total - self.passed[axis];
+                self.passed[axis] = total;
+            }
+        }
+        out
     }
 }
 
@@ -713,6 +754,49 @@ mod tests {
 
     fn default_shock() -> ShockParams {
         ShockParams::from_cvars(&parse_cvars(DEFAULT_SHOCK, "default").unwrap())
+    }
+
+    /// A frame's turn is held to `frame_ms * cap / 1000` either way over
+    /// all its moves; a cap of 0 passes everything.
+    #[test]
+    fn the_turn_caps_hold_a_frames_mouse() {
+        let mut t = TurnCap::default();
+        assert_eq!(t.turn([5.0, -7.0]), [5.0, -7.0]);
+        t.set(20.0, [90.0, 0.0]);
+        // 1.8 degrees of pitch a 20 ms frame.
+        assert_eq!(t.turn([1.0, 3.0]), [1.0, 3.0]);
+        let [p, y] = t.turn([1.5, 3.0]);
+        assert!((p - 0.8).abs() < 1e-6 && y == 3.0, "{p} {y}");
+        assert_eq!(t.turn([1.0, 0.0])[0], 0.0);
+        // Back the other way: the frame's sum, 0.5, is under the cap.
+        let back = t.turn([-3.0, 0.0])[0];
+        assert!((back + 1.3).abs() < 1e-5, "{back}");
+        t.set(20.0, [90.0, 0.0]);
+        assert!((t.turn([-4.0, 0.0])[0] + 1.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_hostile_shock_file_never_panics() {
+        fn frames(p: &ShockParams) {
+            let mut s = ShellShock {
+                local: Some((p.clone(), 1000, 4000)),
+                ..ShellShock::default()
+            };
+            for now in (1000..12_000).step_by(500) {
+                let f = s.frame(&Pk3Fs::empty(), |_| None, (0, 0, 0), now);
+                for ms in [0.0, 10.0] {
+                    let mut cap = TurnCap::default();
+                    cap.set(ms, [f.mouse.max_pitch, f.mouse.max_yaw]);
+                    cap.turn([5.0 * f.mouse.sensitivity; 2]);
+                }
+                kicked_angles([10.0, 20.0, 0.0], f.kick);
+            }
+        }
+        vcod_common::testing::fuzz("shock", DEFAULT_SHOCK.as_bytes(), 3000, |b| {
+            if let Ok(v) = parse_cvars(&String::from_utf8_lossy(b), "fuzz") {
+                frames(&ShockParams::from_cvars(&v));
+            }
+        });
     }
 
     /// `pak4.pk3`'s `scripts/default.shock` through the record builder.
