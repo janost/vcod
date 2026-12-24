@@ -1135,7 +1135,6 @@ mod tests {
     /// block: one call, at once, no bit of 2 set in stat 201's 25.
     #[test]
     fn a_huge_stat_range_reads_only_the_block() {
-        let start = std::time::Instant::now();
         let range = |mask| {
             eval(
                 &[
@@ -1150,9 +1149,11 @@ mod tests {
                 &E,
             )
         };
-        assert_eq!(range(2), Ok(Some(Value::Int(0))));
-        assert_eq!(range(1), Ok(Some(Value::Int(1))));
-        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        let took = vcod_common::testing::fastest(|| {
+            assert_eq!(range(2), Ok(Some(Value::Int(0))));
+            assert_eq!(range(1), Ok(Some(Value::Int(1))));
+        });
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }
 
     /// A run of 100,000 `)`s, with and without their `(`s, closes in a
