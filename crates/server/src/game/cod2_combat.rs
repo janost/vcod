@@ -27,7 +27,7 @@ use vcod_cod2::collision::{
 use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::player::{BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig};
 use vcod_cod2::pmove::weapon::WeaponParams;
-use vcod_cod2::pmove::{PlayerState, Stance, pm_type};
+use vcod_cod2::pmove::{Bob, PlayerState, Stance, pm_type};
 use vcod_common::animclock::Times;
 use vcod_common::bonetrace::PriorityMap;
 use vcod_common::net::events::dir_to_byte;
@@ -624,8 +624,8 @@ impl Cod2Level {
     /// `G_GetPlayerViewOrigin` (lnxded 0x80f8916): the eye with the walk
     /// bob (`vcod_cod2::pmove::aim::bobbed_eye`), leaned, held at least 8
     /// over the origin.
-    pub fn player_view_origin(ps: &PlayerState, level_time: i32) -> Vec3 {
-        let mut eye = Self::leaned(ps, vcod_cod2::pmove::aim::bobbed_eye(ps, level_time));
+    pub fn player_view_origin(ps: &PlayerState, bob: &Bob, level_time: i32) -> Vec3 {
+        let mut eye = Self::leaned(ps, vcod_cod2::pmove::aim::bobbed_eye(ps, bob, level_time));
         let floor = ps.origin.z + 8.0;
         if eye.z < floor {
             eye.z = floor;
@@ -640,7 +640,10 @@ impl Cod2Level {
         let p = self.players.get(slot)?.as_ref()?;
         let [pitch, yaw] = p.fire_angles;
         let axes = angle_vectors(Vec3::new(pitch, yaw, p.ps.view_angles[2]));
-        Some((axes, Self::player_view_origin(&p.ps, self.level_time())))
+        Some((
+            axes,
+            Self::player_view_origin(&p.ps, &self.rules.bob, self.level_time()),
+        ))
     }
 
     /// `G_AntiLagRewindClientPos`' lookup (lnxded 0x811fc76) for `slot` at
@@ -957,7 +960,7 @@ impl Cod2Level {
     /// ease once a frame (cod2-combat.md 9.5).
     #[cfg(test)]
     pub(super) fn look_trace_from(&mut self, ps: &PlayerState) {
-        let eye = Self::player_view_origin(ps, self.level_time());
+        let eye = Self::player_view_origin(ps, &self.rules.bob, self.level_time());
         let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
         let end = eye + forward * 15000.0;
         self.locational_trace(
@@ -1538,7 +1541,7 @@ impl Cod2Level {
             Some(w) if weapon != 0 && w.rifle_bullet => &RIFLE_PRIORITY,
             _ => &BULLET_PRIORITY,
         };
-        let eye = Self::player_view_origin(&ps, self.level_time());
+        let eye = Self::player_view_origin(&ps, &self.rules.bob, self.level_time());
         let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
         let end = eye + forward * 15000.0;
         let tr =
@@ -1673,7 +1676,7 @@ impl Cod2Level {
             .get(usize::from(weapon))
             .and_then(Option::as_ref)
             .map_or(0, |w| w.melee_damage);
-        let eye = Self::player_view_origin(&ps, self.level_time());
+        let eye = Self::player_view_origin(&ps, &self.rules.bob, self.level_time());
         let axes = angle_vectors(Vec3::from_array(ps.view_angles));
         let dvar = |name: &str, default: f32| match self.rt.host.cvars.get(name) {
             "" => default,

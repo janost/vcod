@@ -846,7 +846,8 @@ pub(crate) fn check_duck(pm: &mut Pmove, pml: &mut Pml) {
 /// pitch held within 45 of the view.
 fn enter_prone(pm: &mut Pmove, mask: u32) {
     if pm.cmd.forward_move != 0 || pm.cmd.right_move != 0 {
-        pm.ps.pm_flags &= !(pmf::PRONE_SIGHT | pmf::SIGHT);
+        pm.ps.pm_flags &= !pmf::PRONE_SIGHT;
+        super::weapon::exit_sight(pm.ps);
     }
     let o = pm.ps.origin;
     let up = Vec3::new(o.x, o.y, o.z + PRONE_SETTLE_UP);

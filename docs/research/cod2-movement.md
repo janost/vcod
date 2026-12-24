@@ -221,21 +221,29 @@ copy holds. INFERRED.
 `PmoveSingle` (0x80e8934), in order. INFERRED, the call order, unless a
 step says otherwise:
 
-1. Anim conditions. `pm_flags` 0x8000 keeps `buttons & 0x2300` and zeroes
-   the move keys and the velocity (a frozen player); `buttons` 0x40000
-   keeps `& 0x43300` and zeroes the keys. VERIFIED, the masks.
+1. Anim conditions (0x80d9a1c, called at 0x80e894b). `pm_flags` 0x8000
+   keeps `buttons & 0x2300` (0x80e896c) and zeroes the move keys and the
+   velocity (a frozen player); `buttons` 0x40000 keeps `& 0x43300`
+   (0x80e89c3), the sight key 0x1000 with it, and zeroes the keys.
+   VERIFIED, the masks and the call, and the `masked` capture, which goes
+   down the sight under the talk bit and fires nothing.
+   Everything below, the weapon included, reads the cmd as masked here.
 2. `pm_flags` 0x10000 cleared. A dead player (`pm_type` > 5) drops
    `CONTENTS_BODY` (0x2000000) from the trace mask. VERIFIED, the masks.
 3. Prone: a move key that grew against `oldcmd` interrupts the weapon and
    leaves the sight (`PM_InteruptWeaponWithProneMove` 0x80ed2de, then
    `PM_ExitAimDownSight` 0x80ecc72). Prone and sighted (`pm_flags` 0x40)
-   zeroes the move keys: no crawling on the sight.
+   zeroes the move keys (0x80e8b77..0x80e8b81): no crawling on the sight.
+   The sight flag (step 7) then sees a still body and keeps the sight, and
+   the spread sees no move. VERIFIED, the stores and their order.
 4. `eFlags` 0x200000 follows `buttons` 0x40000. `eFlags` 0x40 (firing) is
-   set off attack with ammo in weapon state 0 or 3. VERIFIED, the masks.
+   set off attack with ammo in weapon state 0 or 3 (0x80e8bc6). VERIFIED,
+   the masks.
 5. `msec = clamp(serverTime - commandTime, 1, 200)`, `frametime = msec *
    0.001` (rodata 0x815516c). VERIFIED.
-6. `PM_AdjustAimSpreadScale`, `PM_UpdateViewAngles`, `AngleVectors`.
-   `pm_flags` 0x80 follows a negative `forwardmove`.
+6. `PM_AdjustAimSpreadScale` (0x80ee9ee, called at 0x80e8d17),
+   `PM_UpdateViewAngles` (0x80e8d41), `AngleVectors`. `pm_flags` 0x80
+   follows a negative `forwardmove`.
 7. The switch on `pm_type` (0 normal, 1 linked, 2 noclip, 3 UFO, 4
    spectator, 5 intermission, 6 dead, 7 dead linked; names zk_libcod's).
    In the default arm:
@@ -247,6 +255,24 @@ step says otherwise:
      the sight flag, the prone pitch, the dead move, `PM_CheckLadderMove`,
      `PM_DropTimers`, the ladder, walk or air move, `PM_GroundTrace` again,
      `PM_Footsteps`, `PM_Weapon` and the foliage sound.
+
+   The weapon's calls by arm (jump table 0x8155174). VERIFIED, the calls:
+
+   | Arm | Sight flag 0x80ecb42 | Then |
+   |---|---|---|
+   | linked, dead linked (1, 7) | 0x80e901c | duck, timers, footsteps, `PM_Weapon` (0x80f066e) at 0x80e907b |
+   | noclip, UFO (2, 3) | 0x80e8ed7, 0x80e8f46 | the move, timers, the sight lerp 0x80ecc9c |
+   | spectator (4) | 0x80e8e53 | duck, the move, timers, the sight lerp |
+   | intermission (5) | 0x80e8fb5 | the sight lerp |
+   | gunner | 0x80e90e3 | duck, timers, footsteps, the interrupt (0x80f0946) at 0x80e9138 |
+   | mantling | 0x80e91d2 | duck, `Mantle_Move`, `PM_Weapon` at 0x80e9223 |
+   | default | 0x80e923d | prone pitch to `PM_Footsteps`, `PM_Weapon` at 0x80e933a, foliage at 0x80e9345 |
+
+   Every arm but the intermission's runs the sighted walk (0x80e7f68)
+   straight after the sight flag. `PM_Weapon` returns at once on
+   `pm_flags` 0x1000 (0x80f0682), on `pm_type` over 5 with the weapon
+   zeroed (0x80f0693) and, for a linked gunner, on `eFlags` 0x300
+   (0x80f06ae), which does not interrupt.
 8. The tail. When `|displacement|^2 / frametime^2` is under 0.25 (rodata
    0x8155170) times the squared speed, the velocity becomes the
    displacement over the frame (1.1's "tail of the default arm").
@@ -649,7 +675,9 @@ is outside the cap, it is wrapped into the cap by whole caps,
 the view yaw becomes `AngleNormalize360Accurate(yaw - cap)` for a positive
 difference, `yaw + cap` otherwise. VERIFIED, the decompile. `mantle_turn`
 turns the view 90 off the wall during the climb, and retail holds it at
-59.99 (`delta_angles[1]` 0xeaab). VERIFIED, the capture.
+59.99 (`delta_angles[1]` 0xeaab). VERIFIED, the capture. Trap: on a cap of 0,
+which the dvar's domain takes, the wrap never ends; under a cap of 1 vcod
+takes the remainder at once.
 
 **The weapon.** `Mantle_IsWeaponInactive` (0x80de5d4) holds under
 `mantle_enable` and `pm_flags` 4 when the row's over anim is not 10, so
@@ -957,8 +985,11 @@ The `bg_`, `jump_` and `mantle_` dvars register with flags 0x1180
 bit marks a dvar whose server value overrides the client's. INFERRED. So
 the client's prediction runs on the server's values, as 1.5's bob cvars do
 through 140/204, and a server that sets `jump_height` or `friction`
-changes every client's predictor. vcod's predictor runs the defaults
-(section 18).
+changes every client's predictor. vcod keeps them in `pmove::Rules`, one
+name and domain each (`Rules::set`): vcod-server reads its dvars after every
+script frame (`Cod2Level::sync_rules`), the client the mirror
+(configstrings 142..237 and their values) on a gamestate and on each change
+to it (`Cod2Predictor::read_mirror`).
 
 | Constant | CoD2 | Where | 1.1 | Label |
 |---|---|---|---|---|
@@ -1064,8 +1095,8 @@ code shares between its rule sets, so CoD1's code stays as it is and the
 two share only `MoveWorld` and the collision world. `player_step` runs one
 `UserCmd2` through `Pmove`'s chop on a `PlayerState` holding the retail
 fields pmove reads, over a `MoveWorld` built from a CoD2 `MapWorld`
-(`vcod_cod2::world::from_bytes`), under `Rules` holding the dvars at
-their defaults. Every float assignment is stored as `cod2_lnxded` stores
+(`vcod_cod2::world::from_bytes`), under `Rules` holding the dvars
+(section 13). Every float assignment is stored as `cod2_lnxded` stores
 it (section 2); the collision world takes `Arith::Stored`.
 
 Ported, by section 15's rank:
@@ -1095,8 +1126,9 @@ The legs and torso picks are `pmove::anim` (`cod2-player-anims.md` 9);
 `WeaponCmd::anim` the script, as vcod-server does.
 
 The weapon half (`PM_Weapon`, the sight flag and lerp, the aim spread, the
-breath hold) is `vcod_cod2::pmove::weapon`, run beside `player_step` by
-`weapon::armed_step` (`cod2-combat.md` 1). The server (through
+breath hold) is `vcod_cod2::pmove::weapon`, run inside the step, where
+section 4's table puts each call, when `Pmove::arm` holds a weapon
+(`weapon::armed_step`, `cod2-combat.md` 1). The server (through
 `armed_step_with`, with the anim script and its own `ClientEvents`), the
 client's predictor and `moves_ab` run it, the last with the probe's
 kar98k at retail's index 3.
@@ -1148,6 +1180,7 @@ none. VERIFIED.
 | `ladder` | mp_toujane (821, 789) | up the ladder from the ground, a hang, a strafe on the rungs, down, up, the push-off, back on from the ground and over the top; view pitched 30 up and 60 down |
 | `mantle_turn` | mp_farmhouse (-614, 1140) | a `MANTLE_ON` ledge on the 27 row (flag 4, the gun kept up), the view turned 90 off the wall during the climb |
 | `mantle_crouch` | mp_leningrad (15, 282) | the 39 row with flag 2 alone (141 every frame, the gun put away, `eFlags` 0x4000 kept after) |
+| `masked` | mp_toujane | crawling into the prone, the sight and a shot with the forward key held, a second move key that leaves the sight, then attack, reload, melee and the sight under the talk bit (0x40000), and a shot after it |
 | `walk_bar` | mp_toujane | `walk` with the bar (`moveSpeedScale` 0.9) |
 | `stance_colt` | mp_toujane | `stance` with the colt (1.1) |
 
@@ -1279,14 +1312,24 @@ right):
   and `EV_BINOCULAR_EXIT` 0xa9; `weaponTime`, `weaponDelay` and
   `weaponstate` 0, weapon anim 0) and says yes. VERIFIED, the decompile.
   vcod raised none and cleared both flags on every weapon state. vcod:
-  `pmove::prone_move_interrupts`; the interrupt's `WeaponState` half runs
-  at the top of `pm_weapon` (`PlayerState::weapon_interrupt`), which
-  writes no event, so the ring keeps retail's order. Both rows match.
+  `pmove::prone_move_interrupts`. Both rows match.
   VERIFIED (`moves_ab`, both runs). `ladder`'s `EV_PUTAWAY_WEAPON` (155)
   as the body takes the ladder and
   `EV_RAISE_WEAPON` (154) onto the empty hands 211 ms later (not as it
   leaves, which raises none) match through the ladder arm of `PM_Weapon`
   (`cod2-combat.md` 1.7). VERIFIED.
+- **The first frame prone (closed).** The body that goes prone with a move
+  key held gets `EV_RESET_ADS` on that cmd: `PM_CheckDuck` (0x80e4644) calls
+  `PM_ExitAimDownSight` at 0x80e512a, `pm_flags` 0x800 off before it.
+  vcod cleared the flags without the event. VERIFIED, the call and
+  `masked`'s 8740.
+- **The blended walk scale (closed).** Between crouch and prone
+  `PM_CmdScale_Walk` multiplies the scale by the blend straight off the
+  stack (0x80e1e09..0x80e1e28 down, 0x80e1e5d..0x80e1e7c up) and stores the
+  product alone. vcod stored the blend first: one unit in the last place of
+  the speed on some fractions, under the speed `PM_Footsteps` divides by,
+  so the bob's 12 ms at 0.25 truncated to 2 and not 3 (`masked`'s 8879).
+  VERIFIED, the loads and stores, and the row.
 - **The mantle (closed).** With section 9 ported every row of `mantle`
   matches, and the gate compares `mantleState.*` too. VERIFIED
   (`moves_ab`, both runs).
@@ -1403,13 +1446,16 @@ Measured:
   mantle. VERIFIED. That run predates the mantle's port.
 - Against `vcod-server --game cod2` (34 s, the same loop): 3956 frames, no
   correction at all. VERIFIED.
+- Against retail with `+set sv_cheats 1 +set jump_height 64 +set
+  jump_slowdownEnable 0` (60 s, the same loop): no correction in 27101
+  frames on the mirror's values. A client on the defaults had 7 past 0.1,
+  the longest 9.7 units. VERIFIED.
 
 The mantle is predicted once `Cod2Session` hands the predictor the anims
 (`mantle::anims`, when the map's collision is built), the weapon with its
 events once it hands the level's weapon table (cod2-hud.md 18.1), and
-other bodies as section 20 clips them. Not predicted: brush models, item
-pickups and the server's `bg_*` dvar values (the replay runs the
-defaults).
+other bodies as section 20 clips them, all on the server's movement dvars
+(section 13). Not predicted: brush models and item pickups.
 
 ## 19. The breath hold
 
@@ -1433,7 +1479,7 @@ VERIFIED, the calls and their order. vcod:
 
   The times go to ms as `(int)(1000.0 * value)` under a truncating control
   word (`fldcw` around `fistpl` at 0x80ed0ce, 0x80ed0e7; 1000.0 at rodata
-  0x8155728). VERIFIED. vcod reads the defaults only (`Breath::DEFAULT`).
+  0x8155728). VERIFIED. vcod: `Rules::breath`.
 - The breath weapon is the viewmodel weapon (0x80ebd22: the binoculars
   while `pm_flags & 0x20000`, the offhand while 0x10, else `weapon`) with
   `fWeaponPosFrac` exactly 1, `adsOverlayReticle` (def+0x278) non-zero

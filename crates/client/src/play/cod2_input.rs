@@ -187,13 +187,12 @@ impl Cod2Input {
         self.keys.cycle(&slots, forward);
     }
 
-    /// Takes the newest playerstate: `CG_Respawn` (a new
-    /// `(clientNum, stats[5])`, `CG_SetNextSnap` Mac 0x1dee08) sets the
+    /// Takes the newest playerstate: `CG_Respawn` (a new [`spawn_key`]) sets the
     /// selection to `ps.weapon` and the offhand to `ps.offHandIndex`, and
     /// a selection the playerstate no longer holds falls back to its weapon
     /// (`CG_DrawActive`'s range check, here any weapon not held).
     pub fn sync(&mut self, ps: &PlayerState2) {
-        let spawn = (ps.i32_at(PS_CLIENT_NUM), ps.stats[5]);
+        let spawn = spawn_key(ps);
         let weapon = ps.i32_at(PS_WEAPON) as u8;
         let offhand = ps.i32_at(PS_OFF_HAND_INDEX) as u8;
         let holds_selected = holds(ps, self.keys.selected);
@@ -240,6 +239,12 @@ impl Cod2Input {
         let [f, r] = self.keys.move_axes();
         (f, r)
     }
+}
+
+/// The life a playerstate shows, `(clientNum, stats[5])`: `CG_Respawn` runs
+/// when it changes (`CG_SetNextSnap`, Mac 0x1dee08).
+pub fn spawn_key(ps: &PlayerState2) -> (i32, i32) {
+    (ps.i32_at(PS_CLIENT_NUM), ps.stats[5])
 }
 
 #[cfg(test)]

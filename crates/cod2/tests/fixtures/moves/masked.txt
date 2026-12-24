@@ -1,0 +1,1831 @@
+# map mp_toujane
+# made by: tools/run_probe_cod2.sh masked mp_toujane -299 997 43 90 <out> (retail cod2_lnxded 1.3, pure, defaults)
+# move_probe --script masked: com_maxfps 85, cl_maxpackets 30, cl_packetdup 1
+# weapons defaultweapon_mp mg42_bipod_stand_mp kar98k_mp
+# cmd 5450 I "1"
+# spawn (-299 997 38.9932) view (0 90)
+s 4 5450 commandTime=154a origin[1]=44794000 origin[0]=c3958000 viewangles[1]=42b40000 origin[2]=421bf909 velocity[2]=c2a00000 pm_flags=800000 viewHeightCurrent=42700000 eFlags=2 holdBreathScale=3f04eb57 viewHeightTarget=3c groundEntityNum=3ff weapon=3 weapons[0]=8 weaponslots[0]=300 delta_angles[1]=4000 cursorHintString=ffffffff viewlocked_entNum=3ff speed=be mins[1]=c1700000 mins[0]=c1700000 maxs[2]=428c0000 maxs[1]=41700000 maxs[0]=41700000 gravity=320 S[0]=64 S[2]=64 S[3]=3f S[5]=1 A[2]=37 C[2]=5
+e 84 eType=6 solid=ffffff index=1
+e 307 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
+e 308 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
+e 309 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
+e 310 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 311 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 312 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 368 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
+e 461 pos.trBase[1]=44cc4000 pos.trBase[0]=45312000 apos.trBase[1]=c3340000 pos.trBase[2]=42300000 eType=6 index=37
+e 463 eType=6 solid=ffffff index=8
+e 464 eType=6 solid=ffffff index=9
+e 465 eType=6 solid=ffffff index=a
+e 466 eType=6 solid=ffffff index=b
+e 467 eType=6 solid=ffffff index=c
+e 468 eType=6 solid=ffffff index=d
+e 469 eType=6 solid=ffffff index=e
+e 470 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
+e 471 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
+e 512 eType=6 solid=ffffff index=12
+e 513 eType=6 solid=ffffff index=13
+e 514 eType=6 solid=ffffff index=14
+e 516 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 517 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 518 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 519 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
+e 619 pos.trBase[1]=45237000 pos.trBase[0]=4472c000 angles2[1]=43960000 pos.trBase[2]=42860000 eType=8 scale=2 origin2[2]=3f800000
+e 620 pos.trBase[1]=4504a000 pos.trBase[0]=44608000 angles2[1]=43960000 pos.trBase[2]=420c0000 eType=8 scale=2 origin2[2]=3f800000
+e 621 pos.trBase[1]=44c46000 pos.trBase[0]=44a30000 angles2[1]=43960000 pos.trBase[2]=41500000 eType=8 scale=2 origin2[2]=3f800000
+e 622 pos.trBase[1]=44bea000 pos.trBase[0]=44dc6000 angles2[1]=43960000 pos.trBase[2]=428c0000 eType=8 scale=2 origin2[2]=3f800000
+e 623 pos.trBase[1]=44f4e000 pos.trBase[0]=44c18000 angles2[1]=43960000 pos.trBase[2]=42100000 eType=8 scale=2 origin2[2]=3f800000
+e 624 pos.trBase[1]=44098000 pos.trBase[0]=42440000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
+e 625 pos.trBase[1]=44824000 pos.trBase[0]=40e00000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
+e 626 pos.trBase[1]=44c3c000 pos.trBase[0]=42c20000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
+e 627 pos.trBase[1]=44020000 pos.trBase[0]=44770000 angles2[1]=43960000 pos.trBase[2]=c0000000 eType=8 scale=2 origin2[2]=3f800000
+e 628 pos.trBase[1]=4412c000 pos.trBase[0]=44b90000 angles2[1]=43960000 pos.trBase[2]=c0e00000 eType=8 scale=2 origin2[2]=3f800000
+e 629 pos.trBase[1]=4497a000 pos.trBase[0]=446f0000 angles2[1]=43960000 pos.trBase[2]=c1a00000 eType=8 scale=2 origin2[2]=3f800000
+e 630 pos.trBase[1]=445e8000 pos.trBase[0]=45182000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 631 pos.trBase[1]=44c3a000 pos.trBase[0]=451d7000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 632 pos.trBase[1]=4501e000 pos.trBase[0]=450ca000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 633 pos.trBase[1]=45266000 pos.trBase[0]=44e80000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 634 pos.trBase[1]=45459000 pos.trBase[0]=44aaa000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
+e 635 pos.trBase[1]=442d0000 pos.trBase[0]=44fd6000 angles2[1]=43960000 pos.trBase[2]=41a80000 eType=8 scale=2 origin2[2]=3f800000
+e 636 pos.trBase[1]=46081000 pos.trBase[0]=c5c1f000 angles2[1]=447a0000 pos.trBase[2]=43560000 eType=8 scale=4 origin2[2]=3f800000
+e 637 pos.trBase[1]=445c4000 pos.trBase[0]=4606c000 angles2[1]=447a0000 pos.trBase[2]=42740000 eType=8 scale=4 origin2[2]=3f800000
+r 0 name[0]=646f6376 name[4]=65766f6d name[8]=73
+c 5451 0 3 0 0 0 0 0 0
+c 5463 0 3 0 0 0 0 0 0
+c 5476 0 3 0 0 0 0 0 0
+p 3
+c 5487 0 3 0 0 0 0 0 0
+c 5499 0 3 0 0 0 0 0 0
+s 5 5500 commandTime=1564 origin[2]=421287c9 velocity[2]=c2ca0000 aimSpreadScale=3ecbac6b holdBreathScale=3f175271
+c 5511 0 3 0 0 0 0 0 0
+p 6
+c 5523 0 3 0 0 0 0 0 0
+c 5535 0 3 0 0 0 0 0 0
+c 5548 0 3 0 0 0 0 0 0
+p 6
+s 6 5550 commandTime=1587 origin[2]=4202645a velocity[2]=c3020000 aimSpreadScale=3f6eecad holdBreathScale=3f2bcd7f
+c 5561 0 3 0 0 0 0 0 0
+c 5573 0 3 0 0 0 0 0 0
+c 5585 0 3 0 0 0 0 0 0
+p 6
+s 7 5600 commandTime=15d1 origin[2]=41e10000 velocity[2]=0 eventSequence=1 legsAnim=284 aimSpreadScale=0 events[0]=5f torsoTimer=71 torsoAnim=200 holdBreathScale=3f4aeade legsTimer=71 groundEntityNum=3fe eventParms[0]=4
+c 5598 0 3 0 0 0 0 0 0
+c 5609 0 3 0 0 0 0 0 0
+c 5621 0 3 0 0 0 0 0 0
+p 6
+c 5632 0 3 0 0 0 0 0 0
+c 5644 0 3 0 0 0 0 0 0
+s 8 5650 commandTime=15f5 torsoTimer=4d holdBreathScale=3f55944f legsTimer=4d
+c 5656 0 3 0 0 0 0 0 0
+p 6
+c 5668 0 3 0 0 0 0 0 0
+c 5681 0 3 0 0 0 0 0 0
+c 5693 0 3 0 0 0 0 0 0
+p 6
+s 9 5700 commandTime=163d legsAnim=99 torsoTimer=5 holdBreathScale=3f64e859 legsTimer=5
+c 5705 0 3 0 0 0 0 0 0
+c 5719 0 3 0 0 0 0 0 0
+c 5731 0 3 0 0 0 0 0 0
+p 6
+c 5744 0 3 0 0 0 0 0 0
+s 10 5750 commandTime=1663 torsoTimer=0 holdBreathScale=3f6aa0d9 legsTimer=0
+c 5756 0 3 0 0 0 0 0 0
+c 5767 0 3 0 0 0 0 0 0
+p 6
+c 5778 0 3 0 0 0 0 0 0
+c 5790 0 3 0 0 0 0 0 0
+s 11 5800 commandTime=1687 holdBreathScale=3f6eebc1
+c 5802 0 3 0 0 0 0 0 0
+p 6
+c 5815 0 3 0 0 0 0 0 0
+c 5829 0 3 0 0 0 0 0 0
+c 5841 0 3 0 0 0 0 0 0
+p 6
+s 12 5850 commandTime=16d1 holdBreathScale=3f753bba
+c 5854 0 3 0 0 0 0 0 0
+c 5866 0 3 0 0 0 0 0 0
+c 5880 0 3 0 0 0 0 0 0
+p 6
+c 5893 0 3 0 0 0 0 0 0
+s 13 5900 commandTime=16f8 holdBreathScale=3f778fc9
+c 5905 0 3 0 0 0 0 0 0
+c 5917 0 3 0 0 0 0 0 0
+p 6
+c 5929 0 3 0 0 0 0 0 0
+c 5942 0 3 0 0 0 0 0 0
+s 14 5950 commandTime=171d holdBreathScale=3f794cc3
+c 5956 0 3 0 0 0 0 0 0
+p 6
+c 5968 0 3 0 0 0 0 0 0
+c 5980 0 3 0 0 0 0 0 0
+c 5992 0 3 0 0 0 0 0 0
+p 6
+s 15 6000 commandTime=1768 holdBreathScale=3f7bcda8
+c 6005 0 3 0 0 0 0 0 0
+c 6016 0 3 0 0 0 0 0 0
+c 6029 0 3 0 0 0 0 0 0
+p 6
+c 6042 0 3 0 0 0 0 0 0
+s 16 6050 commandTime=178d holdBreathScale=3f7caafe
+c 6054 0 3 0 0 0 0 0 0
+c 6065 0 3 0 0 0 0 0 0
+p 6
+c 6077 0 3 0 0 0 0 0 0
+c 6089 0 3 0 0 0 0 0 0
+s 17 6100 commandTime=17b1 holdBreathScale=3f7d5653
+c 6102 0 3 0 0 0 0 0 0
+p 6
+c 6115 0 3 0 0 0 0 0 0
+c 6126 0 3 0 0 0 0 0 0
+c 6137 0 3 0 0 0 0 0 0
+p 6
+s 18 6150 commandTime=17f9 holdBreathScale=3f7e4ca9
+c 6149 0 3 0 0 0 0 0 0
+c 6162 0 3 0 0 0 0 0 0
+c 6175 0 3 0 0 0 0 0 0
+p 6
+c 6187 0 3 0 0 0 0 0 0
+s 19 6200 commandTime=181f holdBreathScale=3f7ea892
+c 6201 0 3 0 0 0 0 0 0
+c 6214 0 3 0 0 0 0 0 0
+p 6
+c 6226 0 3 0 0 0 0 0 0
+c 6237 0 3 0 0 0 0 0 0
+c 6249 0 3 0 0 0 0 0 0
+p 6
+s 20 6250 commandTime=1869 holdBreathScale=3f7f277f
+c 6262 0 3 0 0 0 0 0 0
+c 6275 0 3 0 0 0 0 0 0
+c 6288 0 3 0 0 0 0 0 0
+p 6
+s 21 6300 commandTime=1890 holdBreathScale=3f7f564f
+c 6300 0 3 0 0 0 0 0 0
+c 6311 0 3 0 0 0 0 0 0
+c 6322 0 3 0 0 0 0 0 0
+p 6
+c 6334 0 3 0 0 0 0 0 0
+c 6347 0 3 0 0 0 0 0 0
+s 22 6350 commandTime=18b2 holdBreathScale=3f7f76a1
+c 6360 0 3 0 0 0 0 0 0
+p 6
+c 6371 0 3 0 0 0 0 0 0
+c 6384 0 3 0 0 0 0 0 0
+c 6396 0 3 0 0 0 0 0 0
+p 6
+s 23 6400 commandTime=18fc holdBreathScale=3f7fa966
+c 6409 0 3 0 0 0 0 0 0
+c 6422 0 3 0 0 0 0 0 0
+c 6436 0 3 0 0 0 0 0 0
+p 6
+s 24 6450 commandTime=1924 holdBreathScale=3f7fbc90
+c 6448 0 3 0 0 0 0 0 0
+c 6462 100 3 0 0 0 0 0 0
+c 6474 100 3 0 0 0 0 0 0
+p 6
+c 6485 100 3 0 0 0 0 0 0
+s 25 6500 commandTime=194a eventSequence=3 pm_flags=810000 events[1]=8c events[2]=8c holdBreathScale=3f800000
+c 6500 100 3 0 0 0 0 0 0
+c 6511 100 3 0 0 0 0 0 0
+p 6
+c 6523 100 3 0 0 0 0 0 0
+c 6537 100 3 0 0 0 0 0 0
+s 26 6550 commandTime=196f eventSequence=6 events[0]=8c events[3]=8c eventParms[0]=0
+c 6551 100 3 0 0 0 0 0 0
+p 6
+c 6564 100 3 0 0 0 0 0 0
+c 6577 100 3 0 0 0 0 0 0
+c 6590 100 3 0 0 0 0 0 0
+p 6
+s 27 6600 commandTime=19be eventSequence=c
+c 6607 100 3 0 0 0 0 0 0
+c 6618 100 3 0 0 0 0 0 0
+c 6630 100 3 0 0 0 0 0 0
+p 6
+c 6642 100 3 0 0 0 0 0 0
+s 28 6650 commandTime=19e6 eventSequence=f
+c 6655 100 3 0 0 0 0 0 0
+c 6668 100 3 0 0 0 0 0 0
+p 6
+c 6680 100 3 0 0 0 0 0 0
+c 6692 100 3 0 0 0 0 0 0
+s 29 6700 commandTime=1a0c eventSequence=12
+c 6703 100 3 0 0 0 0 0 0
+p 6
+c 6716 100 3 0 0 0 0 0 0
+c 6727 100 3 0 0 0 0 0 0
+c 6738 100 3 0 0 0 0 0 0
+p 6
+s 30 6750 commandTime=1a52 eventSequence=18
+c 6751 100 3 0 0 0 0 0 0
+c 6762 100 3 0 0 0 0 0 0
+c 6775 100 3 0 0 0 0 0 0
+p 6
+c 6787 100 3 0 0 0 0 0 0
+s 31 6800 commandTime=1a77 eventSequence=1b
+c 6800 100 3 0 0 0 0 0 0
+c 6812 100 3 0 0 0 0 0 0
+p 6
+c 6824 100 3 0 0 0 0 0 0
+c 6836 100 3 0 0 0 0 0 0
+c 6848 100 3 0 0 0 0 0 0
+p 6
+s 32 6850 commandTime=1ac0 eventSequence=21
+c 6859 100 3 0 0 0 0 0 0
+c 6872 100 3 0 0 0 0 0 0
+c 6886 100 3 0 0 0 0 0 0
+p 6
+s 33 6900 commandTime=1ae6 eventSequence=24
+c 6900 100 3 0 0 0 0 0 0
+c 6913 100 3 0 0 0 0 0 0
+c 6926 100 3 0 0 0 0 0 0
+p 6
+c 6937 100 3 0 0 0 0 0 0
+s 34 6950 commandTime=1b0e eventSequence=27
+c 6952 100 3 0 0 0 0 0 0
+c 6965 100 3 0 0 0 0 0 0
+p 6
+c 6978 100 3 0 0 0 0 0 0
+c 6992 100 3 0 0 0 0 0 0
+s 35 7000 commandTime=1b35 eventSequence=2a
+c 7005 100 3 0 0 0 0 0 0
+p 6
+c 7016 100 3 0 0 0 0 0 0
+c 7030 100 3 0 0 0 0 0 0
+c 7044 100 3 0 0 0 0 0 0
+p 6
+s 36 7050 commandTime=1b84 eventSequence=30
+c 7055 100 3 0 0 0 0 0 0
+c 7067 100 3 0 0 0 0 0 0
+c 7079 100 3 0 0 0 0 0 0
+p 6
+c 7092 100 3 0 0 0 0 0 0
+s 37 7100 commandTime=1ba7 eventSequence=33
+c 7105 100 3 0 0 0 0 0 0
+c 7117 100 3 0 0 0 0 0 0
+p 6
+c 7128 100 3 0 0 0 0 0 0
+c 7140 100 3 0 0 0 0 0 0
+s 38 7150 commandTime=1bcd eventSequence=36
+c 7154 100 3 0 0 0 0 0 0
+p 6
+c 7168 100 3 0 0 0 0 0 0
+c 7181 100 3 0 0 0 0 0 0
+c 7192 100 3 0 0 0 0 0 0
+p 6
+s 39 7200 commandTime=1c18 eventSequence=3c
+c 7205 100 3 0 0 0 0 0 0
+c 7217 100 3 0 0 0 0 0 0
+c 7229 100 3 0 0 0 0 0 0
+p 6
+c 7241 100 3 0 0 0 0 0 0
+s 40 7250 commandTime=1c3d eventSequence=3f
+c 7253 100 3 0 0 0 0 0 0
+c 7265 100 3 0 0 0 0 0 0
+p 6
+c 7277 100 3 0 0 0 0 0 0
+c 7289 100 3 0 0 0 0 0 0
+s 41 7300 commandTime=1c61 eventSequence=42
+c 7302 100 3 0 0 0 0 0 0
+p 6
+c 7317 100 3 0 0 0 0 0 0
+c 7330 100 3 0 0 0 0 0 0
+c 7341 100 3 0 0 0 0 0 0
+p 6
+s 42 7350 commandTime=1cad eventSequence=48
+c 7353 100 3 0 0 0 0 0 0
+c 7365 100 3 0 0 0 0 0 0
+c 7377 100 3 0 0 0 0 0 0
+p 6
+c 7391 100 3 0 0 0 0 0 0
+s 43 7400 commandTime=1cd1 eventSequence=4b
+c 7403 100 3 0 0 0 0 0 0
+c 7415 100 3 0 0 0 0 0 0
+p 6
+c 7428 100 3 0 0 0 0 0 0
+c 7440 100 3 0 0 0 0 0 0
+s 44 7450 commandTime=1cf7 eventSequence=4e
+c 7451 100 3 0 0 0 0 0 0
+p 6
+c 7465 100 3 0 0 0 0 0 0
+c 7478 100 3 0 0 0 0 0 0
+c 7492 100 3 0 0 0 0 0 0
+p 6
+s 45 7500 commandTime=1d44 eventSequence=54
+c 7503 100 3 0 0 0 0 0 0
+c 7515 100 3 0 0 0 0 0 0
+c 7527 100 3 0 0 0 0 0 0
+p 6
+c 7539 100 3 0 0 0 0 0 0
+s 46 7550 commandTime=1d67 eventSequence=57
+c 7551 100 3 0 0 0 0 0 0
+c 7564 100 3 0 0 0 0 0 0
+p 6
+c 7577 100 3 0 0 0 0 0 0
+c 7589 100 3 0 0 0 0 0 0
+s 47 7600 commandTime=1d8c eventSequence=5a
+c 7601 100 3 0 0 0 0 0 0
+p 6
+c 7613 100 3 0 0 0 0 0 0
+c 7625 100 3 0 0 0 0 0 0
+c 7637 100 3 0 0 0 0 0 0
+p 6
+s 48 7650 commandTime=1dd5 eventSequence=60
+c 7652 100 3 0 0 0 0 0 0
+c 7663 100 3 0 0 0 0 0 0
+c 7675 100 3 0 0 0 0 0 0
+p 6
+c 7689 100 3 0 0 0 0 0 0
+s 49 7700 commandTime=1dfb eventSequence=63
+c 7701 100 3 0 0 0 0 0 0
+c 7713 100 3 0 0 0 0 0 0
+p 6
+c 7726 100 3 0 0 0 0 0 0
+c 7738 100 3 0 0 0 0 0 0
+c 7750 100 3 0 0 0 0 0 0
+p 6
+s 50 7750 commandTime=1e46 eventSequence=69
+c 7764 100 3 0 0 0 0 0 0
+c 7775 100 3 0 0 0 0 0 0
+c 7787 100 3 0 0 0 0 0 0
+p 6
+s 51 7800 commandTime=1e6b eventSequence=6c
+c 7799 100 3 0 0 0 0 0 0
+c 7813 100 3 0 0 0 0 0 0
+c 7825 100 3 0 0 0 0 0 0
+p 6
+c 7837 100 3 0 0 0 0 0 0
+c 7850 100 3 0 0 0 0 0 0
+s 52 7850 commandTime=1e91 eventSequence=6f
+c 7864 100 3 0 0 0 0 0 0
+p 6
+c 7875 100 3 0 0 0 0 0 0
+c 7888 100 3 0 0 0 0 0 0
+s 53 7900 commandTime=1eb8 eventSequence=72
+c 7901 100 3 0 0 0 0 0 0
+p 6
+c 7914 100 3 0 0 0 0 0 0
+c 7926 100 3 0 0 0 0 0 0
+c 7939 100 3 0 0 0 0 0 0
+p 6
+s 54 7950 commandTime=1f03 eventSequence=78
+c 7951 100 3 0 0 0 0 0 0
+c 7963 100 3 0 0 0 0 0 0
+c 7975 100 3 0 0 0 0 0 0
+p 6
+c 7988 100 3 0 0 0 0 0 0
+c 7999 100 3 0 0 0 0 0 0
+s 55 8000 commandTime=1f27 eventSequence=7b
+c 8012 100 3 0 0 0 0 0 0
+p 6
+c 8023 100 3 0 0 0 0 0 0
+c 8034 100 3 0 0 0 0 0 0
+c 8046 100 3 0 0 0 0 0 0
+p 6
+s 56 8050 commandTime=1f6e eventSequence=81
+c 8059 100 3 0 0 0 0 0 0
+c 8071 100 3 0 0 0 0 0 0
+c 8084 100 3 0 0 0 0 0 0
+p 6
+c 8095 100 3 0 0 0 0 0 0
+s 57 8100 commandTime=1f94 eventSequence=84
+c 8109 100 3 0 0 0 0 0 0
+c 8120 100 3 0 0 0 0 0 0
+p 6
+c 8133 100 3 0 0 0 0 0 0
+c 8145 100 3 0 0 0 0 0 0
+s 58 8150 commandTime=1fb8 eventSequence=87
+c 8156 100 3 0 0 0 0 0 0
+p 6
+c 8169 100 3 0 0 0 0 0 0
+c 8183 100 3 0 0 0 0 0 0
+c 8195 100 3 0 0 0 0 0 0
+p 6
+s 59 8200 commandTime=2003 eventSequence=8d
+c 8208 100 3 0 0 0 0 0 0
+c 8221 100 3 0 0 0 0 0 0
+c 8233 100 3 0 0 0 0 0 0
+p 6
+c 8244 100 3 0 0 0 0 0 0
+s 60 8250 commandTime=2029 eventSequence=90
+c 8257 100 3 0 0 0 0 127 0
+c 8269 100 3 0 0 0 0 127 0
+p 6
+c 8280 100 3 0 0 0 0 127 0
+c 8292 100 3 0 0 0 0 127 0
+s 61 8300 commandTime=204d origin[1]=44796e15 velocity[1]=42100000 velocity[0]=80000000 eventSequence=93 legsAnim=27f aimSpreadScale=4174cccd
+c 8303 100 3 0 0 0 0 127 0
+p 6
+c 8316 100 3 0 0 0 0 127 0
+c 8327 100 3 0 0 0 0 127 0
+c 8339 100 3 0 0 0 0 127 0
+p 6
+s 62 8350 commandTime=2093 origin[1]=447ae541 bobCycle=8 velocity[1]=42ec0000 eventSequence=99 aimSpreadScale=42d1199a
+c 8350 100 3 0 0 0 0 127 0
+c 8362 100 3 0 0 0 0 127 0
+c 8374 100 3 0 0 0 0 127 0
+p 6
+c 8387 100 3 0 0 0 0 127 0
+c 8399 100 3 0 0 0 0 127 0
+s 63 8400 commandTime=20b6 origin[1]=447c232c bobCycle=10 velocity[1]=43190000 eventSequence=9c aimSpreadScale=43152ccd
+c 8411 100 3 0 0 0 0 127 0
+p 6
+c 8423 100 3 0 0 0 0 127 0
+c 8434 100 3 0 0 0 0 127 0
+c 8446 100 3 0 0 0 0 127 0
+p 6
+s 64 8450 commandTime=20fe origin[1]=447f6770 bobCycle=24 velocity[1]=433e0000 eventSequence=a2 aimSpreadScale=4370f99a
+c 8459 100 3 0 0 0 0 127 0
+c 8471 100 3 0 0 0 0 127 0
+c 8482 100 3 0 0 0 0 127 0
+p 6
+c 8495 100 3 0 0 0 0 127 0
+s 65 8500 commandTime=2122 origin[1]=44808a8d bobCycle=31 velocity[1]=43330000 eventSequence=a4 legsAnim=74 aimSpreadScale=437f0000 pm_flags=800002 eFlags=6 viewHeightTarget=28 viewHeightLerpTarget=28 viewHeightLerpDown=1 viewHeightLerpTime=2122
+e- 516
+e- 517
+e- 518
+e- 519
+c 8507 100 3 0 0 0 0 127 0
+c 8518 100 3 0 0 0 0 127 0
+p 6
+c 8530 100 3 0 0 0 0 127 0
+c 8543 100 3 0 0 0 0 127 0
+s 66 8550 commandTime=2146 origin[1]=44813e7c bobCycle=3f velocity[1]=43120000 viewHeightCurrent=42649d8a
+c 8555 100 3 0 0 0 0 127 0
+p 6
+c 8567 100 3 0 0 0 0 127 0
+c 8580 100 3 0 0 0 0 127 0
+c 8592 100 3 0 0 0 0 127 0
+p 6
+s 67 8600 commandTime=2190 origin[1]=44826908 bobCycle=57 velocity[1]=42f60000 viewHeightCurrent=42480000
+c 8604 100 3 0 0 0 0 127 0
+c 8616 100 3 0 0 0 0 127 0
+c 8629 100 3 0 0 0 0 127 0
+p 6
+c 8641 100 3 0 0 0 0 127 0
+s 68 8650 commandTime=21b5 origin[1]=4482fb42 bobCycle=63 viewHeightCurrent=4236b852
+c 8653 100 3 0 0 0 0 127 0
+c 8665 100 3 0 0 0 0 127 0
+p 6
+c 8677 100 3 0 0 0 0 127 0
+c 8692 100 3 0 0 0 0 127 0
+s 69 8700 commandTime=21d9 origin[1]=44838989 bobCycle=6f viewHeightCurrent=42253333
+c 8703 100 3 0 0 0 0 127 0
+p 6
+c 8718 100 3 0 0 0 0 127 0
+c 8729 100 3 0 0 0 0 127 0
+c 8740 100 3 0 0 0 0 127 0
+p 6
+s 70 8750 commandTime=2224 origin[1]=4484a2b2 bobCycle=89 velocity[1]=42e60000 eventSequence=a5 legsAnim=252 pm_flags=880001 events[0]=95 viewHeightCurrent=4219745d eFlags=a viewHeightTarget=b viewHeightLerpTarget=b pm_time=6d8 viewHeightLerpTime=21ff proneTorsoPitch=80000000 proneDirection=42b40000 proneDirectionPitch=80000000
+c 8753 100 3 0 0 0 0 127 0
+c 8767 100 3 0 0 0 0 127 0
+c 8778 100 3 0 0 0 0 127 0
+p 6
+c 8790 100 3 0 0 0 0 127 0
+s 71 8800 commandTime=224a origin[1]=448526db bobCycle=91 velocity[1]=42d40000 viewHeightCurrent=420b45d1 pm_time=6b2
+c 8803 100 3 0 0 0 0 127 0
+c 8815 100 3 0 0 0 0 127 0
+p 6
+c 8829 100 3 0 0 0 0 127 0
+c 8842 100 3 0 0 0 0 127 0
+s 72 8850 commandTime=226f origin[1]=44859d0d bobCycle=9a velocity[1]=42c20000 viewHeightCurrent=41e80000 pm_time=68d
+c 8855 100 3 0 0 0 0 127 0
+p 6
+c 8867 100 3 0 0 0 0 127 0
+c 8879 100 3 0 0 0 0 127 0
+c 8892 100 3 0 0 0 0 127 0
+p 6
+s 73 8900 commandTime=22bc origin[1]=44867185 bobCycle=ac velocity[1]=429e0000 viewHeightCurrent=4179999a pm_time=640
+c 8904 100 3 0 0 0 0 127 0
+c 8916 100 3 0 0 0 0 127 0
+c 8928 100 3 0 0 0 0 127 0
+p 6
+c 8940 100 3 0 0 0 0 127 0
+s 74 8950 commandTime=22e0 origin[1]=4486c584 bobCycle=b4 velocity[1]=428c0000 viewHeightCurrent=41811111 pm_time=61c
+c 8953 100 3 0 0 0 0 127 0
+c 8964 100 3 0 0 0 0 127 0
+p 6
+c 8977 100 3 0 0 0 0 127 0
+c 8988 100 3 0 0 0 0 127 0
+s 75 9000 commandTime=2304 origin[1]=44870fa7 bobCycle=bc velocity[1]=42780000 viewHeightCurrent=418aaaab pm_time=5f8
+c 8999 100 3 0 0 0 0 127 0
+p 6
+c 9011 100 3 0 0 0 0 127 0
+c 9023 100 3 0 0 0 0 127 0
+c 9035 100 3 0 0 0 0 127 0
+p 6
+c 9048 100 3 0 0 0 0 127 0
+s 76 9050 commandTime=234b origin[1]=4487850c bobCycle=cc velocity[1]=42340000 viewHeightCurrent=418acccd pm_time=5b1
+c 9061 1100 3 0 0 0 0 127 0
+c 9073 1100 3 0 0 0 0 127 0
+p 6
+c 9085 1100 3 0 0 0 0 127 0
+s 77 9100 commandTime=2371 origin[1]=4487af39 bobCycle=d3 velocity[1]=41b80000 legsAnim=4d aimSpreadScale=436fb333 pm_flags=880841 viewHeightCurrent=417ccccd fWeaponPosFrac=3daaaaab pm_time=58b
+c 9098 1100 3 0 0 0 0 127 0
+c 9109 1100 3 0 0 0 0 127 0
+p 6
+c 9120 1100 3 0 0 0 0 127 0
+c 9133 1100 3 0 0 0 0 127 0
+c 9145 1100 3 0 0 0 0 127 0
+p 6
+s 78 9150 commandTime=23b9 origin[1]=4487b260 bobCycle=0 velocity[1]=0 velocity[0]=0 aimSpreadScale=4313e667 viewHeightCurrent=41300000 fWeaponPosFrac=3ea58bf2 pm_time=543 viewHeightLerpTime=0
+c 9157 1100 3 0 0 0 0 127 0
+c 9169 1100 3 0 0 0 0 127 0
+c 9181 1100 3 0 0 0 0 127 0
+p 6
+c 9194 1100 3 0 0 0 0 127 0
+s 79 9200 commandTime=23dd aimSpreadScale=42cc0000 fWeaponPosFrac=3ee2fc95 pm_time=51f
+c 9205 1100 3 0 0 0 0 127 0
+c 9217 1100 3 0 0 0 0 127 0
+p 6
+c 9231 1100 3 0 0 0 0 127 0
+c 9243 1100 3 0 0 0 0 127 0
+s 80 9250 commandTime=2401 aimSpreadScale=42606667 fWeaponPosFrac=3f10369d pm_time=4fb
+c 9254 1100 3 0 0 0 0 127 0
+p 6
+c 9265 1100 3 0 0 0 0 127 0
+c 9277 1100 3 0 0 0 0 127 0
+c 9290 1100 3 0 0 0 0 127 0
+p 6
+s 81 9300 commandTime=244a aimSpreadScale=0 fWeaponPosFrac=3f4e81b7 pm_time=4b2
+c 9301 1100 3 0 0 0 0 127 0
+c 9314 1100 3 0 0 0 0 127 0
+c 9325 1100 3 0 0 0 0 127 0
+p 6
+c 9338 1100 3 0 0 0 0 127 0
+s 82 9350 commandTime=246d fWeaponPosFrac=3f6c5f96 pm_time=48f
+c 9350 1100 3 0 0 0 0 127 0
+c 9364 1100 3 0 0 0 0 127 0
+p 6
+c 9376 1100 3 0 0 0 0 127 0
+c 9388 1100 3 0 0 0 0 127 0
+s 83 9400 commandTime=2494 fWeaponPosFrac=3f800000 pm_time=468
+c 9399 1100 3 0 0 0 0 127 0
+p 6
+c 9411 1100 3 0 0 0 0 127 0
+c 9422 1100 3 0 0 0 0 127 0
+c 9435 1100 3 0 0 0 0 127 0
+p 6
+s 84 9450 commandTime=24db pm_time=421
+c 9449 1100 3 0 0 0 0 127 0
+c 9461 1100 3 0 0 0 0 127 0
+c 9473 1100 3 0 0 0 0 127 0
+p 6
+c 9485 1100 3 0 0 0 0 127 0
+c 9498 1100 3 0 0 0 0 127 0
+s 85 9500 commandTime=2501 pm_time=3fb
+c 9509 1100 3 0 0 0 0 127 0
+p 6
+c 9522 1100 3 0 0 0 0 127 0
+c 9534 1100 3 0 0 0 0 127 0
+s 86 9550 commandTime=2525 pm_time=3d7
+c 9547 1100 3 0 0 0 0 127 0
+p 6
+c 9559 1100 3 0 0 0 0 127 0
+c 9571 1100 3 0 0 0 0 127 0
+c 9584 1100 3 0 0 0 0 127 0
+p 6
+c 9595 1100 3 0 0 0 0 127 0
+s 87 9600 commandTime=2570 pm_time=38c
+c 9607 1100 3 0 0 0 0 127 0
+c 9618 1100 3 0 0 0 0 127 0
+p 6
+c 9630 1100 3 0 0 0 0 127 0
+c 9642 1100 3 0 0 0 0 127 0
+s 88 9650 commandTime=2592 pm_time=36a
+c 9655 1100 3 0 0 0 0 127 0
+p 6
+c 9666 1100 3 0 0 0 0 127 0
+c 9677 1100 3 0 0 0 0 127 0
+c 9693 1100 3 0 0 0 0 127 0
+p 6
+s 89 9700 commandTime=25dd pm_time=31f
+c 9706 1100 3 0 0 0 0 127 0
+c 9719 1100 3 0 0 0 0 127 0
+c 9730 1100 3 0 0 0 0 127 0
+p 6
+c 9743 1100 3 0 0 0 0 127 0
+s 90 9750 commandTime=2602 pm_time=2fa
+c 9755 1100 3 0 0 0 0 127 0
+c 9769 1100 3 0 0 0 0 127 0
+p 6
+c 9780 1100 3 0 0 0 0 127 0
+c 9791 1100 3 0 0 0 0 127 0
+s 91 9800 commandTime=2629 pm_time=2d3
+c 9805 1100 3 0 0 0 0 127 0
+p 6
+c 9818 1100 3 0 0 0 0 127 0
+c 9830 1100 3 0 0 0 0 127 0
+c 9844 1100 3 0 0 0 0 127 0
+p 6
+s 92 9850 commandTime=2674 pm_time=288
+c 9856 1100 3 0 0 0 0 127 0
+c 9869 1100 3 0 0 0 0 127 0
+c 9881 1100 3 0 0 0 0 127 0
+p 6
+c 9894 1100 3 0 0 0 0 127 0
+s 93 9900 commandTime=2699 pm_time=263
+c 9907 1100 3 0 0 0 0 127 0
+c 9918 1100 3 0 0 0 0 127 0
+p 6
+c 9931 1100 3 0 0 0 0 127 0
+c 9943 1100 3 0 0 0 0 127 0
+s 94 9950 commandTime=26be pm_time=23e
+c 9955 1100 3 0 0 0 0 127 0
+p 6
+c 9967 1100 3 0 0 0 0 127 0
+c 9980 1100 3 0 0 0 0 127 0
+c 9992 1100 3 0 0 0 0 127 0
+p 6
+s 95 10000 commandTime=2708 pm_time=1f4
+c 10005 1100 3 0 0 0 0 127 0
+c 10019 1100 3 0 0 0 0 127 0
+c 10031 1100 3 0 0 0 0 127 0
+p 6
+c 10043 1100 3 0 0 0 0 127 0
+s 96 10050 commandTime=272f pm_time=1cd
+c 10054 1100 3 0 0 0 0 127 0
+c 10066 1100 3 0 0 0 0 127 0
+p 6
+c 10079 1100 3 0 0 0 0 127 0
+c 10095 1100 3 0 0 0 0 127 0
+s 97 10100 commandTime=2752 pm_time=1aa
+c 10106 1100 3 0 0 0 0 127 0
+p 6
+c 10118 1100 3 0 0 0 0 127 0
+c 10129 1100 3 0 0 0 0 127 0
+c 10141 1100 3 0 0 0 0 127 0
+p 6
+s 98 10150 commandTime=279d pm_time=15f
+c 10154 1100 3 0 0 0 0 127 0
+c 10167 1100 3 0 0 0 0 127 0
+c 10178 1100 3 0 0 0 0 127 0
+p 6
+c 10191 1100 3 0 0 0 0 127 0
+s 99 10200 commandTime=27c2 pm_time=13a
+c 10203 1100 3 0 0 0 0 127 0
+c 10214 1100 3 0 0 0 0 127 0
+p 6
+c 10227 1100 3 0 0 0 0 127 0
+c 10239 1100 3 0 0 0 0 127 0
+s 100 10250 commandTime=27e6 pm_time=116
+c 10250 1101 3 0 0 0 0 127 0
+p 6
+c 10263 1101 3 0 0 0 0 127 0
+c 10276 1101 3 0 0 0 0 127 0
+c 10289 1101 3 0 0 0 0 127 0
+p 6
+s 101 10300 commandTime=2831 eventSequence=a6 weaponTime=123 events[1]=9e weapAnim=205 torsoTimer=9a5 torsoAnim=11e eFlags=4a weaponstate=3 pm_time=cb weaponrechamber[0]=8 C[2]=4
+e 72 pos.trBase[1]=44a06000 pos.trBase[0]=c3950000 pos.trBase[2]=421c0000 eType=c1 surfType=10 eventParm=68 scale=68
+c 10302 1101 3 0 0 0 0 127 0
+c 10315 1101 3 0 0 0 0 127 0
+c 10326 1101 3 0 0 0 0 127 0
+p 6
+c 10338 1101 3 0 0 0 0 127 0
+s 102 10350 commandTime=2856 weaponTime=fe torsoTimer=980 pm_time=a6
+c 10349 1101 3 0 0 0 0 127 0
+c 10362 1100 3 0 0 0 0 127 0
+p 6
+c 10375 1100 3 0 0 0 0 127 0
+c 10389 1100 3 0 0 0 0 127 0
+s 103 10400 commandTime=287a weaponTime=da torsoTimer=95c eFlags=a pm_time=82
+c 10403 1100 3 0 0 0 0 127 0
+p 6
+c 10415 1100 3 0 0 0 0 127 0
+c 10428 1100 3 0 0 0 0 127 0
+c 10440 1100 3 0 0 0 0 127 0
+p 6
+s 104 10450 commandTime=28c8 weaponTime=8c torsoTimer=90e pm_time=34
+c 10452 1100 3 0 0 0 0 127 0
+c 10464 1100 3 0 0 0 0 127 0
+c 10478 1100 3 0 0 0 0 127 0
+p 6
+c 10490 1100 3 0 0 0 0 127 0
+s 105 10500 commandTime=28ee weaponTime=66 torsoTimer=8e8 pm_time=e
+c 10503 1100 3 0 0 0 0 127 0
+c 10514 1100 3 0 0 0 0 127 0
+p 6
+c 10526 1100 3 0 0 0 0 127 0
+c 10538 1100 3 0 0 0 0 127 0
+s 106 10550 commandTime=2912 weaponTime=42 pm_flags=800841 torsoTimer=8c4 pm_time=0
+c 10549 1100 3 0 0 0 0 127 0
+p 6
+c 10561 1100 3 0 0 0 0 127 0
+c 10573 1100 3 0 0 0 0 127 0
+c 10584 1100 3 0 0 0 0 127 0
+p 6
+c 10597 1100 3 0 0 0 0 127 0
+s 107 10600 commandTime=2958 weaponTime=0 weapAnim=0 torsoTimer=87e weaponstate=0
+e- 72
+c 10610 1100 3 0 0 0 0 127 0
+c 10621 1100 3 0 0 0 0 127 0
+p 6
+c 10635 1100 3 0 0 0 0 127 0
+s 108 10650 commandTime=297d eventSequence=a7 weaponTime=3d0 events[2]=a1 weapAnim=207 torsoTimer=859 weaponstate=4 weaponDelay=271
+c 10647 1100 3 0 0 0 0 127 0
+c 10658 1100 3 0 0 0 0 127 0
+p 6
+c 10669 1100 3 0 0 0 0 127 0
+c 10681 1100 3 0 0 0 0 127 0
+c 10695 1100 3 0 0 0 0 127 0
+p 6
+s 109 10700 commandTime=29c7 weaponTime=386 torsoTimer=80f weaponDelay=227
+c 10706 1100 3 0 0 0 0 127 0
+c 10718 1100 3 0 0 0 0 127 0
+c 10730 1100 3 0 0 0 0 127 0
+p 6
+c 10742 1100 3 0 0 0 0 127 0
+s 110 10750 commandTime=29ea weaponTime=363 torsoTimer=7ec weaponDelay=204
+c 10753 1100 3 0 0 0 0 127 0
+c 10766 1100 3 0 0 0 0 127 0
+p 6
+c 10778 1100 3 0 0 0 0 127 0
+c 10790 1100 3 0 0 0 0 127 0
+s 111 10800 commandTime=2a0e weaponTime=33f torsoTimer=7c8 weaponDelay=1e0
+c 10801 1100 3 0 0 0 0 127 0
+p 6
+c 10812 1100 3 0 0 0 0 127 0
+c 10825 1100 3 0 0 0 0 127 0
+c 10838 1100 3 0 0 0 0 127 0
+p 6
+c 10849 1100 3 0 0 0 0 127 0
+s 112 10850 commandTime=2a56 weaponTime=2f7 torsoTimer=780 weaponDelay=198
+c 10861 1100 3 0 0 0 0 127 0
+c 10873 1100 3 0 0 0 0 127 0
+p 6
+c 10886 1100 3 0 0 0 0 127 0
+s 113 10900 commandTime=2a79 weaponTime=2d4 torsoTimer=75d weaponDelay=175
+c 10899 1100 3 0 0 0 0 127 0
+c 10911 1100 3 0 0 0 0 127 0
+p 6
+c 10924 1100 3 0 0 0 0 127 0
+c 10937 1100 3 0 0 0 0 127 0
+s 114 10950 commandTime=2a9f weaponTime=2ae torsoTimer=737 weaponDelay=14f
+c 10951 1100 3 0 0 0 0 127 0
+p 6
+c 10963 1100 3 0 0 0 0 127 0
+c 10977 1100 3 0 0 0 0 127 0
+c 10989 1100 3 0 0 0 0 127 0
+p 6
+s 115 11000 commandTime=2aed weaponTime=260 torsoTimer=6e9 weaponDelay=101
+c 11001 1100 3 0 0 0 0 127 0
+c 11014 1100 3 0 0 0 0 127 0
+c 11027 1100 3 0 0 0 0 127 0
+p 6
+c 11041 1100 3 0 0 0 0 127 0
+s 116 11050 commandTime=2b13 weaponTime=23a torsoTimer=6c3 weaponDelay=db
+c 11053 1100 3 0 0 0 0 127 0
+c 11065 1100 3 0 0 0 0 127 0
+p 6
+c 11076 1100 3 0 0 0 0 127 0
+c 11087 1100 3 0 0 0 0 127 0
+s 117 11100 commandTime=2b39 weaponTime=214 torsoTimer=69d weaponDelay=b5
+c 11101 1100 3 0 0 0 0 127 0
+p 6
+c 11113 1100 3 0 0 0 0 127 0
+c 11124 1100 3 0 0 0 0 127 0
+c 11136 1100 3 0 0 0 0 127 0
+p 6
+c 11150 1100 3 0 0 0 0 127 0
+s 118 11150 commandTime=2b80 weaponTime=1cd torsoTimer=656 weaponDelay=6e
+c 11163 1100 3 0 0 0 0 127 0
+c 11174 1100 3 0 0 0 0 127 0
+p 6
+c 11189 1100 3 0 0 0 0 127 0
+s 119 11200 commandTime=2ba6 weaponTime=1a7 torsoTimer=630 weaponDelay=48
+c 11200 1100 3 0 0 0 0 127 0
+c 11212 1100 3 0 0 0 0 127 0
+p 6
+c 11223 1100 3 0 0 0 0 127 0
+c 11235 1100 3 0 0 0 0 127 0
+c 11248 1100 3 0 0 0 0 127 0
+p 6
+s 120 11250 commandTime=2bf0 eventSequence=a8 weaponTime=15d events[3]=a2 torsoTimer=5e6 weaponDelay=0 weaponrechamber[0]=0
+c 11262 1100 3 0 0 0 0 127 0
+c 11274 1100 3 0 0 0 0 127 0
+c 11287 1100 3 0 0 0 0 127 0
+p 6
+s 121 11300 commandTime=2c17 weaponTime=136 torsoTimer=5bf
+c 11301 1100 3 0 0 0 0 127 0
+c 11312 1100 3 0 0 0 0 127 0
+c 11324 1100 3 0 0 0 0 127 0
+p 6
+c 11336 1100 3 0 0 0 0 127 0
+c 11348 1100 3 0 0 0 0 127 0
+s 122 11350 commandTime=2c3c weaponTime=111 torsoTimer=59a
+c 11360 1100 3 0 0 0 0 127 0
+p 6
+c 11372 1100 3 0 0 0 0 127 0
+c 11384 1100 3 0 0 0 0 127 0
+c 11396 1100 3 0 0 0 0 127 0
+p 6
+s 123 11400 commandTime=2c84 weaponTime=c9 torsoTimer=552
+c 11409 1100 3 0 0 0 0 127 0
+c 11421 1100 3 0 0 0 0 127 0
+c 11433 1100 3 0 0 0 0 127 0
+p 6
+c 11445 1100 3 0 0 0 0 127 0
+s 124 11450 commandTime=2ca9 weaponTime=a4 torsoTimer=52d
+c 11457 1100 3 0 0 0 0 127 0
+c 11469 1100 3 0 0 0 0 127 0
+p 6
+c 11481 1100 3 0 0 0 0 127 0
+c 11493 1100 3 0 0 0 0 127 0
+s 125 11500 commandTime=2ccd weaponTime=80 torsoTimer=509
+c 11504 1100 3 0 0 0 0 127 0
+p 6
+c 11516 1100 3 0 0 0 0 127 0
+c 11528 1100 3 0 0 0 0 127 0
+c 11541 1100 3 0 0 0 0 127 0
+p 6
+s 126 11550 commandTime=2d15 weaponTime=38 torsoTimer=4c1
+c 11552 1100 3 0 0 0 0 127 0
+c 11564 1100 3 0 0 0 0 127 0
+c 11576 1100 3 0 0 0 0 127 0
+p 6
+c 11588 1100 3 0 0 0 0 127 0
+s 127 11600 commandTime=2d38 weaponTime=15 torsoTimer=49e
+c 11601 1100 3 0 0 0 0 127 0
+c 11613 1100 3 0 0 0 0 127 0
+p 6
+c 11626 1100 3 0 0 0 0 127 0
+c 11639 1100 3 0 0 0 0 127 0
+s 128 11650 commandTime=2d5d weaponTime=0 torsoTimer=479 weaponstate=0
+c 11651 1100 3 0 0 0 0 127 0
+p 6
+c 11663 1100 3 0 0 0 0 127 0
+c 11675 1100 3 0 0 0 0 127 0
+c 11687 1100 3 0 0 0 0 127 0
+p 6
+s 129 11700 commandTime=2da7 torsoTimer=42f
+c 11701 1100 3 0 0 0 0 127 0
+c 11715 1100 3 0 0 0 0 127 0
+c 11728 1100 3 0 0 0 0 127 0
+p 6
+c 11742 1100 3 0 0 0 0 127 0
+s 130 11750 commandTime=2dd0 torsoTimer=406
+c 11755 1100 3 0 0 0 0 127 0
+c 11767 1100 3 0 0 0 0 127 0
+p 6
+c 11781 1100 3 0 0 0 0 127 0
+c 11794 1100 3 0 0 0 0 127 0
+s 131 11800 commandTime=2df7 torsoTimer=3df
+c 11807 1100 3 0 0 0 0 127 0
+p 6
+c 11819 1100 3 0 0 0 0 127 0
+c 11832 1100 3 0 0 0 0 127 0
+c 11844 1100 3 0 0 0 0 127 0
+p 6
+s 132 11850 commandTime=2e44 torsoTimer=392
+c 11856 1100 3 0 0 0 0 127 127
+c 11867 1100 3 0 0 0 0 127 127
+c 11879 1100 3 0 0 0 0 127 127
+p 6
+c 11891 1100 3 0 0 0 0 127 127
+s 133 11900 commandTime=2e67 origin[1]=4487c766 origin[0]=c3952be9 bobCycle=7 velocity[1]=41a00000 velocity[0]=41a00000 eventSequence=a9 legsAnim=252 aimSpreadScale=437f0000 pm_flags=800001 torsoTimer=36f fWeaponPosFrac=3f69999b
+c 11903 1100 3 0 0 0 0 127 127
+c 11916 1100 3 0 0 0 0 127 127
+p 6
+c 11928 1100 3 0 0 0 0 127 127
+c 11941 1100 3 0 0 0 0 127 127
+s 134 11950 commandTime=2e8c origin[1]=4487df42 origin[0]=c394cc78 bobCycle=10 torsoTimer=34a fWeaponPosFrac=3f51eb87
+c 11953 1100 3 0 0 0 0 127 127
+p 6
+c 11966 1100 3 0 0 0 0 127 127
+c 11978 1100 3 0 0 0 0 127 127
+c 11991 1100 3 0 0 0 0 127 127
+p 6
+s 135 12000 commandTime=2ed7 origin[1]=44880f9f origin[0]=c3940b01 bobCycle=22 torsoTimer=2ff fWeaponPosFrac=3f21eb87
+c 12002 1100 3 0 0 0 0 127 127
+c 12014 1100 3 0 0 0 0 127 127
+c 12026 1100 3 0 0 0 0 127 127
+p 6
+c 12039 1100 3 0 0 0 0 127 127
+s 136 12050 commandTime=2efa origin[1]=44882631 origin[0]=c393b0b9 bobCycle=2a torsoTimer=2dc fWeaponPosFrac=3f0b8522
+c 12052 1100 3 0 0 0 0 127 127
+c 12064 1100 3 0 0 0 0 127 127
+p 6
+c 12076 1100 3 0 0 0 0 127 127
+c 12088 1100 3 0 0 0 0 127 127
+s 137 12100 commandTime=2f20 origin[1]=44883eb2 origin[0]=c3934eb3 bobCycle=33 torsoTimer=2b6 fWeaponPosFrac=3ee6666c
+c 12100 1100 3 0 0 0 0 127 127
+p 6
+c 12112 1100 3 0 0 0 0 127 127
+c 12125 1100 3 0 0 0 0 127 127
+c 12137 1100 3 0 0 0 0 127 127
+p 6
+s 138 12150 commandTime=2f69 origin[1]=44886dc5 origin[0]=c3929266 bobCycle=45 torsoTimer=26d fWeaponPosFrac=3e88f5c8
+c 12150 1100 3 0 0 0 0 127 127
+c 12163 1100 3 0 0 0 0 127 127
+c 12175 1100 3 0 0 0 0 127 127
+p 6
+c 12188 1100 3 0 0 0 0 127 127
+c 12199 1100 3 0 0 0 0 127 127
+s 139 12200 commandTime=2f8f origin[1]=44888646 origin[0]=c3923060 bobCycle=4e torsoTimer=247 fWeaponPosFrac=3e30a3e2
+c 12211 1100 3 0 0 0 0 127 127
+p 6
+c 12223 1100 3 0 0 0 0 127 127
+c 12234 1100 3 0 0 0 0 127 127
+c 12247 1100 3 0 0 0 0 127 127
+p 6
+s 140 12250 commandTime=2fd7 origin[1]=4488b4b4 origin[0]=c39176a6 bobCycle=5e torsoTimer=1ff fWeaponPosFrac=0
+c 12258 1100 3 0 0 0 0 127 127
+c 12271 1100 3 0 0 0 0 127 127
+c 12284 1100 3 0 0 0 0 127 127
+p 6
+c 12295 1100 3 0 0 0 0 127 127
+s 141 12300 commandTime=2ffc origin[1]=4488cc90 origin[0]=c3911734 bobCycle=66 torsoTimer=1da
+c 12307 1100 3 0 0 0 0 127 127
+c 12319 1100 3 0 0 0 0 127 127
+p 6
+c 12331 1100 3 0 0 0 0 127 127
+c 12344 1100 3 0 0 0 0 127 127
+s 142 12350 commandTime=301f origin[1]=4488e322 origin[0]=c390bcec bobCycle=6e torsoTimer=1b7
+c 12356 1100 3 0 0 0 0 127 127
+p 6
+c 12368 1100 3 0 0 0 0 127 127
+c 12380 1100 3 0 0 0 0 127 127
+c 12392 1100 3 0 0 0 0 127 127
+p 6
+s 143 12400 commandTime=3068 origin[1]=44891235 origin[0]=c390009f bobCycle=80 torsoTimer=16e
+c 12404 1100 3 0 0 0 0 127 127
+c 12416 1100 3 0 0 0 0 127 127
+c 12428 1100 3 0 0 0 0 127 127
+p 6
+c 12440 1100 3 0 0 0 0 127 127
+s 144 12450 commandTime=308c origin[1]=4489296c origin[0]=c38fa3c3 bobCycle=89 torsoTimer=14a
+c 12452 100 3 0 0 0 0 127 0
+c 12466 100 3 0 0 0 0 127 0
+p 6
+c 12479 100 3 0 0 0 0 127 0
+c 12490 100 3 0 0 0 0 127 0
+s 145 12500 commandTime=30b2 origin[1]=448948e0 origin[0]=c38f58b8 bobCycle=92 velocity[1]=41e80000 velocity[0]=41300000 torsoTimer=124
+c 12503 100 3 0 0 0 0 127 0
+p 6
+c 12515 100 3 0 0 0 0 127 0
+c 12527 100 3 0 0 0 0 127 0
+c 12538 100 3 0 0 0 0 127 0
+p 6
+s 146 12550 commandTime=30fa origin[1]=44898a8a origin[0]=c38f2bff bobCycle=a2 velocity[1]=41e00000 velocity[0]=40000000 torsoTimer=dc
+c 12550 100 3 0 0 0 0 127 0
+c 12562 100 3 0 0 0 0 127 0
+c 12574 100 3 0 0 0 0 127 0
+p 6
+c 12586 100 3 0 0 0 0 127 0
+c 12597 100 3 0 0 0 0 127 0
+s 147 12600 commandTime=311e origin[1]=4489ab60 origin[0]=c38f24eb bobCycle=ab velocity[1]=41e80000 torsoTimer=b8
+c 12609 100 3 0 0 0 0 127 0
+p 6
+c 12621 100 3 0 0 0 0 127 0
+c 12633 100 3 0 0 0 0 127 0
+c 12646 100 3 0 0 0 0 127 0
+p 6
+s 148 12650 commandTime=3166 origin[1]=4489ed0b origin[0]=c38f16bf bobCycle=bc torsoTimer=70
+c 12659 100 3 0 0 0 0 127 0
+c 12672 100 3 0 0 0 0 127 0
+c 12684 100 3 0 0 0 0 127 0
+p 6
+s 149 12700 commandTime=318c origin[1]=448a0fb3 origin[0]=c38f0f5b bobCycle=c5 velocity[1]=41e00000 torsoTimer=4a
+c 12699 100 3 0 0 0 0 127 0
+c 12711 100 3 0 0 0 0 127 0
+c 12722 100 3 0 0 0 0 127 0
+p 6
+c 12735 100 3 0 0 0 0 127 0
+c 12746 100 3 0 0 0 0 127 0
+s 150 12750 commandTime=31b2 origin[1]=448a325b origin[0]=c38f0a5b bobCycle=cd velocity[1]=41e80000 velocity[0]=3f800000 torsoTimer=24 torsoAnim=200
+c 12759 100 3 0 0 0 0 127 0
+p 6
+c 12771 100 3 0 0 0 0 127 0
+c 12782 100 3 0 0 0 0 127 0
+c 12794 100 3 0 0 0 0 127 0
+p 6
+s 151 12800 commandTime=31fa origin[1]=448a7405 origin[0]=c38f0344 bobCycle=dd torsoTimer=0
+c 12806 100 3 0 0 0 0 127 0
+c 12819 100 3 0 0 0 0 127 0
+c 12830 100 3 0 0 0 0 127 0
+p 6
+c 12843 100 3 0 0 0 0 127 0
+s 152 12850 commandTime=321e origin[1]=448a94da origin[0]=c38effb8 bobCycle=e5
+c 12856 100 3 0 0 0 0 127 0
+c 12868 100 3 0 0 0 0 127 0
+p 6
+c 12880 100 3 0 0 0 0 127 0
+c 12892 100 3 0 0 0 0 127 0
+s 153 12900 commandTime=3244 origin[1]=448ab782 origin[0]=c38efc0a bobCycle=ee
+c 12905 100 3 0 0 0 0 127 0
+p 6
+c 12918 100 3 0 0 0 0 127 0
+c 12930 100 3 0 0 0 0 127 0
+c 12941 100 3 0 0 0 0 127 0
+p 6
+s 154 12950 commandTime=328d origin[1]=448afa16 origin[0]=c38ef4df bobCycle=ff
+c 12954 100 3 0 0 0 0 127 0
+c 12965 100 3 0 0 0 0 127 0
+c 12978 100 3 0 0 0 0 127 0
+p 6
+c 12990 100 3 0 0 0 0 127 0
+s 155 13000 commandTime=32b2 origin[1]=448b1bd4 origin[0]=c38ef142 bobCycle=7 velocity[1]=41e00000
+c 13001 100 3 0 0 0 0 127 0
+c 13012 100 3 0 0 0 0 127 0
+p 6
+c 13026 100 3 0 0 0 0 127 0
+c 13038 100 3 0 0 0 0 127 0
+s 156 13050 commandTime=32d4 origin[1]=448b3ad6 origin[0]=c38eeddb bobCycle=e velocity[1]=41e80000
+c 13050 0 3 0 0 0 0 0 0
+p 6
+c 13063 0 3 0 0 0 0 0 0
+c 13075 0 3 0 0 0 0 0 0
+c 13087 0 3 0 0 0 0 0 0
+p 6
+s 157 13100 commandTime=331f origin[1]=448b651f origin[0]=c38ee7e6 bobCycle=16 velocity[1]=3f800000 velocity[0]=0 legsAnim=290 aimSpreadScale=43408666 pm_flags=800002 viewHeightCurrent=413c28f6 eFlags=6 viewHeightTarget=28 viewHeightLerpTarget=28 viewHeightLerpDown=0 viewHeightLerpTime=32fa
+c 13099 0 3 0 0 0 0 0 0
+c 13110 0 3 0 0 0 0 0 0
+c 13122 0 3 0 0 0 0 0 0
+p 6
+c 13134 0 3 0 0 0 0 0 0
+c 13146 0 3 0 0 0 0 0 0
+s 158 13150 commandTime=3342 bobCycle=0 velocity[1]=0 aimSpreadScale=4313e666 viewHeightCurrent=417b851e
+c 13158 0 3 0 0 0 0 0 0
+p 6
+c 13171 0 3 0 0 0 0 0 0
+c 13184 0 3 0 0 0 0 0 0
+c 13196 0 3 0 0 0 0 0 0
+p 6
+s 159 13200 commandTime=338c aimSpreadScale=42563331 viewHeightCurrent=41b1999a
+c 13209 0 3 0 0 0 0 0 0
+c 13222 0 3 0 0 0 0 0 0
+c 13234 0 3 0 0 0 0 0 0
+p 6
+c 13245 0 3 0 0 0 0 0 0
+s 160 13250 commandTime=33b2 aimSpreadScale=40a33321 viewHeightCurrent=41c1999a
+c 13258 0 3 0 0 0 0 0 0
+c 13269 0 3 0 0 0 0 0 0
+p 6
+c 13281 0 3 0 0 0 0 0 0
+c 13295 0 3 0 0 0 0 0 0
+s 161 13300 commandTime=33d5 aimSpreadScale=0 viewHeightCurrent=41d34b4b
+c 13308 0 3 0 0 0 0 0 0
+p 6
+c 13320 0 3 0 0 0 0 0 0
+c 13333 0 3 0 0 0 0 0 0
+c 13344 0 3 0 0 0 0 0 0
+p 6
+s 162 13350 commandTime=3420 viewHeightCurrent=42008000
+c 13356 0 3 0 0 0 0 0 0
+c 13367 0 3 0 0 0 0 0 0
+c 13379 0 3 0 0 0 0 0 0
+p 6
+c 13390 0 3 0 0 0 0 0 0
+s 163 13400 commandTime=3443 viewHeightCurrent=42074000
+c 13404 0 3 0 0 0 0 0 0
+c 13417 0 3 0 0 0 0 0 0
+p 6
+c 13429 0 3 0 0 0 0 0 0
+c 13442 0 3 0 0 0 0 0 0
+s 164 13450 commandTime=3469 viewHeightCurrent=42134b4b
+c 13454 0 3 0 0 0 0 0 0
+p 6
+c 13466 0 3 0 0 0 0 0 0
+c 13477 0 3 0 0 0 0 0 0
+c 13489 0 3 0 0 0 0 0 0
+p 6
+s 165 13500 commandTime=34b1 legsAnim=99 pm_flags=800000 viewHeightCurrent=42270000 eFlags=2 viewHeightTarget=3c viewHeightLerpTarget=3c viewHeightLerpTime=349a
+c 13501 0 3 0 0 0 0 0 0
+c 13512 0 3 0 0 0 0 0 0
+c 13524 0 3 0 0 0 0 0 0
+p 6
+c 13536 0 3 0 0 0 0 0 0
+s 166 13550 commandTime=34d4 viewHeightCurrent=4238a3d7
+c 13550 0 3 0 0 0 0 0 0
+c 13563 0 3 0 0 0 0 0 0
+p 6
+c 13575 0 3 0 0 0 0 0 0
+c 13588 0 3 0 0 0 0 0 0
+c 13599 0 3 0 0 0 0 0 0
+p 6
+s 167 13600 commandTime=34fb viewHeightCurrent=424ae148
+c 13612 0 3 0 0 0 0 0 0
+c 13624 0 3 0 0 0 0 0 0
+c 13635 0 3 0 0 0 0 0 0
+p 6
+c 13647 0 3 0 0 0 0 0 0
+s 168 13650 commandTime=3543 viewHeightCurrent=42656276
+c 13660 0 3 0 0 0 0 0 0
+c 13674 0 3 0 0 0 0 0 0
+p 6
+c 13687 0 3 0 0 0 0 0 0
+s 169 13700 commandTime=356a viewHeightCurrent=42700000 viewHeightLerpTime=0
+c 13700 0 3 0 0 0 0 0 0
+c 13712 0 3 0 0 0 0 0 0
+p 6
+c 13724 0 3 0 0 0 0 0 0
+c 13737 0 3 0 0 0 0 0 0
+s 170 13750 commandTime=3590
+c 13749 0 3 0 0 0 0 0 0
+p 6
+c 13761 0 3 0 0 0 0 0 0
+c 13773 0 3 0 0 0 0 0 0
+c 13785 0 3 0 0 0 0 0 0
+p 6
+c 13797 0 3 0 0 0 0 0 0
+s 171 13800 commandTime=35d9
+c 13809 0 3 0 0 0 0 0 0
+c 13822 0 3 0 0 0 0 0 0
+p 6
+c 13834 0 3 0 0 0 0 0 0
+c 13846 0 3 0 0 0 0 0 0
+s 172 13850 commandTime=35fe
+c 13861 0 3 0 0 0 0 0 0
+p 6
+c 13874 0 3 0 0 0 0 0 0
+c 13885 0 3 0 0 0 0 0 0
+s 173 13900 commandTime=3625
+c 13898 0 3 0 0 0 0 0 0
+p 6
+c 13911 0 3 0 0 0 0 0 0
+c 13922 0 3 0 0 0 0 0 0
+c 13935 0 3 0 0 0 0 0 0
+p 6
+c 13947 0 3 0 0 0 0 0 0
+s 174 13950 commandTime=366f
+c 13960 0 3 0 0 0 0 0 0
+c 13973 0 3 0 0 0 0 0 0
+p 6
+c 13987 0 3 0 0 0 0 0 0
+c 13998 0 3 0 0 0 0 0 0
+s 175 14000 commandTime=3695
+c 14010 0 3 0 0 0 0 0 0
+p 6
+c 14021 0 3 0 0 0 0 0 0
+c 14034 0 3 0 0 0 0 0 0
+c 14046 0 3 0 0 0 0 0 0
+p 6
+s 176 14050 commandTime=36de
+c 14059 0 3 0 0 0 0 0 0
+c 14071 0 3 0 0 0 0 0 0
+c 14083 0 3 0 0 0 0 0 0
+p 6
+c 14096 0 3 0 0 0 0 0 0
+s 177 14100 commandTime=3703
+c 14108 0 3 0 0 0 0 0 0
+c 14120 0 3 0 0 0 0 0 0
+p 6
+c 14132 0 3 0 0 0 0 0 0
+c 14145 0 3 0 0 0 0 0 0
+s 178 14150 commandTime=3728
+c 14158 0 3 0 0 0 0 0 0
+p 6
+c 14171 0 3 0 0 0 0 0 0
+c 14183 0 3 0 0 0 0 0 0
+c 14194 0 3 0 0 0 0 0 0
+p 6
+s 179 14200 commandTime=3772
+c 14207 0 3 0 0 0 0 0 0
+c 14219 0 3 0 0 0 0 0 0
+c 14231 0 3 0 0 0 0 0 0
+p 6
+c 14244 0 3 0 0 0 0 0 0
+s 180 14250 commandTime=3797
+c 14257 0 3 0 0 0 0 0 0
+c 14270 0 3 0 0 0 0 0 0
+p 6
+c 14282 0 3 0 0 0 0 0 0
+c 14294 0 3 0 0 0 0 0 0
+s 181 14300 commandTime=37be
+c 14306 0 3 0 0 0 0 0 0
+p 6
+c 14318 0 3 0 0 0 0 0 0
+c 14330 0 3 0 0 0 0 0 0
+c 14343 0 3 0 0 0 0 0 0
+p 6
+s 182 14350 commandTime=3807
+c 14354 0 3 0 0 0 0 0 0
+c 14367 0 3 0 0 0 0 0 0
+c 14379 0 3 0 0 0 0 0 0
+p 6
+c 14391 0 3 0 0 0 0 0 0
+s 183 14400 commandTime=382b
+c 14403 0 3 0 0 0 0 0 0
+c 14416 0 3 0 0 0 0 0 0
+p 6
+c 14430 0 3 0 0 0 0 0 0
+c 14444 0 3 0 0 0 0 0 0
+s 184 14450 commandTime=3850
+c 14456 0 3 0 0 0 0 0 0
+p 6
+c 14468 0 3 0 0 0 0 0 0
+c 14480 0 3 0 0 0 0 0 0
+c 14491 0 3 0 0 0 0 0 0
+p 6
+s 185 14500 commandTime=389b
+c 14504 0 3 0 0 0 0 0 0
+c 14516 0 3 0 0 0 0 0 0
+c 14528 0 3 0 0 0 0 0 0
+p 6
+c 14540 0 3 0 0 0 0 0 0
+s 186 14550 commandTime=38c0
+c 14554 0 3 0 0 0 0 0 0
+c 14567 0 3 0 0 0 0 0 0
+p 6
+c 14579 0 3 0 0 0 0 0 0
+c 14593 0 3 0 0 0 0 0 0
+s 187 14600 commandTime=38e7
+c 14605 0 3 0 0 0 0 0 0
+p 6
+c 14616 0 3 0 0 0 0 0 0
+c 14629 0 3 0 0 0 0 0 0
+c 14640 0 3 0 0 0 0 0 0
+p 6
+s 188 14650 commandTime=3930
+c 14654 0 3 0 0 0 0 0 0
+c 14665 0 3 0 0 0 0 0 0
+c 14677 0 3 0 0 0 0 0 0
+p 6
+c 14690 0 3 0 0 0 0 0 0
+s 189 14700 commandTime=3955
+c 14702 0 3 0 0 0 0 0 0
+c 14714 0 3 0 0 0 0 0 0
+p 6
+c 14726 0 3 0 0 0 0 0 0
+c 14737 0 3 0 0 0 0 0 0
+s 190 14750 commandTime=397a
+c 14750 0 3 0 0 0 0 0 0
+p 6
+c 14763 0 3 0 0 0 0 0 0
+c 14775 0 3 0 0 0 0 0 0
+c 14786 0 3 0 0 0 0 0 0
+p 6
+c 14798 0 3 0 0 0 0 0 0
+s 191 14800 commandTime=39c2
+c 14810 0 3 0 0 0 0 0 0
+c 14823 0 3 0 0 0 0 0 0
+p 6
+c 14835 0 3 0 0 0 0 0 0
+s 192 14850 commandTime=39e7
+c 14848 0 3 0 0 0 0 0 0
+c 14862 40001 3 0 0 0 0 127 0
+p 6
+c 14873 40001 3 0 0 0 0 127 0
+c 14885 40001 3 0 0 0 0 127 0
+c 14896 40001 3 0 0 0 0 127 0
+p 6
+s 193 14900 commandTime=3a30 eFlags=200002
+c 14908 40001 3 0 0 0 0 127 0
+c 14920 40001 3 0 0 0 0 127 0
+c 14933 40001 3 0 0 0 0 127 0
+p 6
+c 14945 40001 3 0 0 0 0 127 0
+s 194 14950 commandTime=3a55
+c 14957 40001 3 0 0 0 0 127 0
+c 14969 40001 3 0 0 0 0 127 0
+p 6
+c 14981 40001 3 0 0 0 0 127 0
+c 14993 40001 3 0 0 0 0 127 0
+s 195 15000 commandTime=3a79
+c 15004 40001 3 0 0 0 0 127 0
+p 6
+c 15016 40001 3 0 0 0 0 127 0
+c 15028 40001 3 0 0 0 0 127 0
+c 15040 40001 3 0 0 0 0 127 0
+p 6
+s 196 15050 commandTime=3ac0
+c 15053 40001 3 0 0 0 0 127 0
+c 15065 40001 3 0 0 0 0 127 0
+c 15076 40001 3 0 0 0 0 127 0
+p 6
+c 15089 40001 3 0 0 0 0 127 0
+s 197 15100 commandTime=3ae4
+c 15100 40001 3 0 0 0 0 127 0
+c 15112 40001 3 0 0 0 0 127 0
+p 6
+c 15125 40001 3 0 0 0 0 127 0
+c 15139 40001 3 0 0 0 0 127 0
+s 198 15150 commandTime=3b08
+c 15151 40001 3 0 0 0 0 127 0
+p 6
+c 15164 40001 3 0 0 0 0 127 0
+c 15178 40001 3 0 0 0 0 127 0
+c 15192 40001 3 0 0 0 0 127 0
+p 6
+s 199 15200 commandTime=3b58
+c 15204 40001 3 0 0 0 0 127 0
+c 15215 40001 3 0 0 0 0 127 0
+c 15227 40001 3 0 0 0 0 127 0
+p 6
+c 15239 40001 3 0 0 0 0 127 0
+s 200 15250 commandTime=3b7b
+c 15251 40001 3 0 0 0 0 127 0
+c 15263 40001 3 0 0 0 0 127 0
+p 6
+c 15275 40001 3 0 0 0 0 127 0
+c 15288 40001 3 0 0 0 0 127 0
+s 201 15300 commandTime=3b9f
+c 15301 40001 3 0 0 0 0 127 0
+p 6
+c 15313 40001 3 0 0 0 0 127 0
+c 15326 40001 3 0 0 0 0 127 0
+c 15338 40001 3 0 0 0 0 127 0
+p 6
+s 202 15350 commandTime=3bea
+c 15350 40001 3 0 0 0 0 127 0
+c 15362 40001 3 0 0 0 0 127 0
+c 15373 40001 3 0 0 0 0 127 0
+p 6
+c 15384 40001 3 0 0 0 0 127 0
+c 15396 40001 3 0 0 0 0 127 0
+s 203 15400 commandTime=3c0d
+c 15408 40001 3 0 0 0 0 127 0
+p 6
+c 15421 40001 3 0 0 0 0 127 0
+c 15433 40001 3 0 0 0 0 127 0
+c 15445 40001 3 0 0 0 0 127 0
+p 6
+s 204 15450 commandTime=3c55
+c 15457 40010 3 0 0 0 0 0 0
+c 15470 40010 3 0 0 0 0 0 0
+c 15481 40010 3 0 0 0 0 0 0
+p 6
+c 15495 40010 3 0 0 0 0 0 0
+s 205 15500 commandTime=3c79
+c 15507 40010 3 0 0 0 0 0 0
+c 15520 40010 3 0 0 0 0 0 0
+p 6
+c 15531 40010 3 0 0 0 0 0 0
+c 15544 40010 3 0 0 0 0 0 0
+s 206 15550 commandTime=3ca0
+c 15556 40010 3 0 0 0 0 0 0
+p 6
+c 15568 40010 3 0 0 0 0 0 0
+c 15580 40010 3 0 0 0 0 0 0
+c 15591 40010 3 0 0 0 0 0 0
+p 6
+s 207 15600 commandTime=3ce7
+c 15604 40010 3 0 0 0 0 0 0
+c 15616 40010 3 0 0 0 0 0 0
+c 15628 40010 3 0 0 0 0 0 0
+p 6
+c 15640 40010 3 0 0 0 0 0 0
+s 208 15650 commandTime=3d0c
+c 15653 40010 3 0 0 0 0 0 0
+c 15664 40010 3 0 0 0 0 0 0
+p 6
+c 15676 40010 3 0 0 0 0 0 0
+c 15689 40010 3 0 0 0 0 0 0
+s 209 15700 commandTime=3d30
+c 15701 40010 3 0 0 0 0 0 0
+p 6
+c 15715 40010 3 0 0 0 0 0 0
+c 15728 40010 3 0 0 0 0 0 0
+c 15739 40010 3 0 0 0 0 0 0
+p 6
+s 210 15750 commandTime=3d7b
+c 15751 40004 3 0 0 0 0 0 0
+c 15762 40004 3 0 0 0 0 0 0
+c 15773 40004 3 0 0 0 0 0 0
+p 6
+c 15785 40004 3 0 0 0 0 0 0
+s 211 15800 commandTime=3d9d
+c 15801 40004 3 0 0 0 0 0 0
+c 15813 40004 3 0 0 0 0 0 0
+p 6
+c 15827 40004 3 0 0 0 0 0 0
+c 15841 40004 3 0 0 0 0 0 0
+s 212 15850 commandTime=3dc5
+c 15852 40004 3 0 0 0 0 0 0
+p 6
+c 15864 40004 3 0 0 0 0 0 0
+c 15878 40004 3 0 0 0 0 0 0
+c 15890 40004 3 0 0 0 0 0 0
+p 6
+s 213 15900 commandTime=3e12
+c 15904 40004 3 0 0 0 0 0 0
+c 15916 40004 3 0 0 0 0 0 0
+c 15928 40004 3 0 0 0 0 0 0
+p 6
+c 15939 40004 3 0 0 0 0 0 0
+s 214 15950 commandTime=3e38
+c 15952 40004 3 0 0 0 0 0 0
+c 15963 40004 3 0 0 0 0 0 0
+p 6
+c 15975 40004 3 0 0 0 0 0 0
+c 15988 40004 3 0 0 0 0 0 0
+s 215 16000 commandTime=3e5b
+c 15999 40004 3 0 0 0 0 0 0
+p 6
+c 16012 40004 3 0 0 0 0 0 0
+c 16023 40004 3 0 0 0 0 0 0
+c 16036 40004 3 0 0 0 0 0 0
+p 6
+c 16047 40004 3 0 0 0 0 0 0
+s 216 16050 commandTime=3ea4
+c 16064 41000 3 0 0 0 0 0 0
+c 16075 41000 3 0 0 0 0 0 0
+p 6
+c 16087 41000 3 0 0 0 0 0 0
+c 16100 41000 3 0 0 0 0 0 0
+s 217 16100 commandTime=3ecb legsAnim=298 pm_flags=800140 fWeaponPosFrac=3dbf258c
+c 16112 41000 3 0 0 0 0 0 0
+p 6
+c 16123 41000 3 0 0 0 0 0 0
+c 16134 41000 3 0 0 0 0 0 0
+c 16148 41000 3 0 0 0 0 0 0
+p 6
+s 218 16150 commandTime=3f14 fWeaponPosFrac=3eac5f94
+c 16159 41000 3 0 0 0 0 0 0
+c 16171 41000 3 0 0 0 0 0 0
+c 16184 41000 3 0 0 0 0 0 0
+p 6
+c 16197 41000 3 0 0 0 0 0 0
+s 219 16200 commandTime=3f38 fWeaponPosFrac=3ee9d037
+c 16209 41000 3 0 0 0 0 0 0
+c 16221 41000 3 0 0 0 0 0 0
+p 6
+c 16233 41000 3 0 0 0 0 0 0
+c 16246 41000 3 0 0 0 0 0 0
+s 220 16250 commandTime=3f5d fWeaponPosFrac=3f147ae2
+c 16257 41000 3 0 0 0 0 0 0
+p 6
+c 16270 41000 3 0 0 0 0 0 0
+c 16282 41000 3 0 0 0 0 0 0
+c 16295 41000 3 0 0 0 0 0 0
+p 6
+s 221 16300 commandTime=3fa7 fWeaponPosFrac=3f53a070
+c 16307 41000 3 0 0 0 0 0 0
+c 16319 41000 3 0 0 0 0 0 0
+c 16331 41000 3 0 0 0 0 0 0
+p 6
+c 16344 41000 3 0 0 0 0 0 0
+s 222 16350 commandTime=3fcb fWeaponPosFrac=3f7258c3
+c 16356 41000 3 0 0 0 0 0 0
+c 16369 41000 3 0 0 0 0 0 0
+p 6
+c 16380 41000 3 0 0 0 0 0 0
+c 16394 41000 3 0 0 0 0 0 0
+s 223 16400 commandTime=3ff1 fWeaponPosFrac=3f800000
+c 16407 41000 3 0 0 0 0 0 0
+p 6
+c 16418 41000 3 0 0 0 0 0 0
+c 16432 41000 3 0 0 0 0 0 0
+c 16444 41000 3 0 0 0 0 0 0
+p 6
+s 224 16450 commandTime=403c
+c 16455 41000 3 0 0 0 0 0 0
+c 16467 41000 3 0 0 0 0 0 0
+c 16480 41000 3 0 0 0 0 0 0
+p 6
+c 16492 41000 3 0 0 0 0 0 0
+s 225 16500 commandTime=4060
+c 16506 41000 3 0 0 0 0 0 0
+c 16518 41000 3 0 0 0 0 0 0
+p 6
+c 16530 41000 3 0 0 0 0 0 0
+c 16541 41000 3 0 0 0 0 0 0
+s 226 16550 commandTime=4086
+c 16553 41000 3 0 0 0 0 0 0
+p 6
+c 16564 41000 3 0 0 0 0 0 0
+c 16577 41000 3 0 0 0 0 0 0
+c 16590 41000 3 0 0 0 0 0 0
+p 6
+s 227 16600 commandTime=40ce
+c 16602 41000 3 0 0 0 0 0 0
+c 16616 41000 3 0 0 0 0 0 0
+c 16627 41000 3 0 0 0 0 0 0
+p 6
+c 16638 41000 3 0 0 0 0 0 0
+s 228 16650 commandTime=40f3
+c 16652 0 3 0 0 0 0 0 0
+c 16664 0 3 0 0 0 0 0 0
+p 6
+c 16677 0 3 0 0 0 0 0 0
+c 16690 0 3 0 0 0 0 0 0
+s 229 16700 commandTime=4118 legsAnim=99 pm_flags=800000 eFlags=2 fWeaponPosFrac=3f6f5c29
+c 16702 0 3 0 0 0 0 0 0
+p 6
+c 16714 0 3 0 0 0 0 0 0
+c 16726 0 3 0 0 0 0 0 0
+c 16740 0 3 0 0 0 0 0 0
+p 6
+s 230 16750 commandTime=4164 fWeaponPosFrac=3f3eb852
+c 16754 0 3 0 0 0 0 0 0
+c 16766 0 3 0 0 0 0 0 0
+c 16778 0 3 0 0 0 0 0 0
+p 6
+c 16792 0 3 0 0 0 0 0 0
+s 231 16800 commandTime=418a fWeaponPosFrac=3f266667
+c 16806 0 3 0 0 0 0 0 0
+c 16817 0 3 0 0 0 0 0 0
+p 6
+c 16829 0 3 0 0 0 0 0 0
+c 16840 0 3 0 0 0 0 0 0
+s 232 16850 commandTime=41b1 fWeaponPosFrac=3f0d70a4
+c 16853 0 3 0 0 0 0 0 0
+p 6
+c 16866 0 3 0 0 0 0 0 0
+c 16877 0 3 0 0 0 0 0 0
+c 16890 0 3 0 0 0 0 0 0
+p 6
+s 233 16900 commandTime=41fa fWeaponPosFrac=3ebd70a5
+c 16903 0 3 0 0 0 0 0 0
+c 16914 0 3 0 0 0 0 0 0
+c 16926 0 3 0 0 0 0 0 0
+p 6
+c 16939 0 3 0 0 0 0 0 0
+s 234 16950 commandTime=421e fWeaponPosFrac=3e8f5c2a
+c 16951 0 3 0 0 0 0 0 0
+c 16962 0 3 0 0 0 0 0 0
+p 6
+c 16974 0 3 0 0 0 0 0 0
+c 16985 0 3 0 0 0 0 0 0
+c 16998 0 3 0 0 0 0 0 0
+p 6
+s 235 17000 commandTime=4266 fWeaponPosFrac=3dccccd0
+c 17012 0 3 0 0 0 0 0 0
+c 17024 0 3 0 0 0 0 0 0
+c 17037 0 3 0 0 0 0 0 0
+p 6
+c 17048 0 3 0 0 0 0 0 0
+s 236 17050 commandTime=428d fWeaponPosFrac=3b23d77e
+c 17061 0 3 0 0 0 0 0 0
+c 17074 0 3 0 0 0 0 0 0
+p 6
+c 17086 0 3 0 0 0 0 0 0
+s 237 17100 commandTime=42b2 fWeaponPosFrac=0
+c 17097 0 3 0 0 0 0 0 0
+c 17110 0 3 0 0 0 0 0 0
+p 6
+c 17122 0 3 0 0 0 0 0 0
+c 17133 0 3 0 0 0 0 0 0
+c 17144 0 3 0 0 0 0 0 0
+p 6
+s 238 17150 commandTime=42f8
+c 17155 1 3 0 0 0 0 0 0
+c 17168 1 3 0 0 0 0 0 0
+c 17179 1 3 0 0 0 0 0 0
+p 6
+c 17192 1 3 0 0 0 0 0 0
+s 239 17200 commandTime=431b eventSequence=aa aimSpreadScale=43606667 weaponTime=132 weapAnim=2 torsoTimer=54f torsoAnim=11c eFlags=42 weaponstate=3 weaponrechamber[0]=8 C[2]=3
+e 73 pos.trBase[1]=44a06000 pos.trBase[0]=c38e8000 pos.trBase[2]=42ae0000 eType=c1 surfType=10 eventParm=68 scale=68
+c 17206 1 3 0 0 0 0 0 0
+c 17218 1 3 0 0 0 0 0 0
+p 6
+c 17230 1 3 0 0 0 0 0 0
+c 17242 1 3 0 0 0 0 0 0
+s 240 17250 commandTime=4342 aimSpreadScale=432eaccd weaponTime=10b torsoTimer=528
+c 17253 0 3 0 0 0 0 0 0
+p 6
+c 17265 0 3 0 0 0 0 0 0
+c 17277 0 3 0 0 0 0 0 0
+c 17290 0 3 0 0 0 0 0 0
+p 6
+s 241 17300 commandTime=438a aimSpreadScale=42a5c000 weaponTime=c3 torsoTimer=4e0 eFlags=2
+c 17302 0 3 0 0 0 0 0 0
+c 17315 0 3 0 0 0 0 0 0
+c 17326 0 3 0 0 0 0 0 0
+p 6
+c 17338 0 3 0 0 0 0 0 0
+c 17349 0 3 0 0 0 0 0 0
+s 242 17350 commandTime=43ae aimSpreadScale=4213e665 weaponTime=9f torsoTimer=4bc
+c 17362 0 3 0 0 0 0 0 0
+p 6
+c 17373 0 3 0 0 0 0 0 0
+c 17385 0 3 0 0 0 0 0 0
+c 17396 0 3 0 0 0 0 0 0
+p 6
+s 243 17400 commandTime=43d2 aimSpreadScale=0 weaponTime=7b torsoTimer=498
+c 17410 0 3 0 0 0 0 0 0
+c 17424 0 3 0 0 0 0 0 0
+c 17437 0 3 0 0 0 0 0 0
+p 6
+s 244 17450 commandTime=441d weaponTime=30 torsoTimer=44d
+c 17450 0 3 0 0 0 0 0 0
+c 17462 0 3 0 0 0 0 0 0
+c 17475 0 3 0 0 0 0 0 0
+p 6
+c 17488 0 3 0 0 0 0 0 0
+c 17499 0 3 0 0 0 0 0 0
+s 245 17500 commandTime=4443 weaponTime=a torsoTimer=427
+e- 73
+c 17512 0 3 0 0 0 0 0 0
+p 6
+c 17524 0 3 0 0 0 0 0 0
+c 17535 0 3 0 0 0 0 0 0
+s 246 17550 commandTime=4468 eventSequence=ab weaponTime=3db weapAnim=4 torsoTimer=402 weaponstate=4 weaponDelay=27c
+c 17548 0 3 0 0 0 0 0 0
+p 6
+c 17560 0 3 0 0 0 0 0 0
+c 17571 0 3 0 0 0 0 0 0
+c 17583 0 3 0 0 0 0 0 0
+p 6
+c 17596 0 3 0 0 0 0 0 0
+s 247 17600 commandTime=44af weaponTime=394 torsoTimer=3bb weaponDelay=235
+c 17610 0 3 0 0 0 0 0 0
+c 17622 0 3 0 0 0 0 0 0
+p 6
+c 17635 0 3 0 0 0 0 0 0
+c 17649 0 3 0 0 0 0 0 0
+s 248 17650 commandTime=44d6 weaponTime=36d torsoTimer=394 weaponDelay=20e
+c 17661 0 3 0 0 0 0 0 0
+p 6
+c 17672 0 3 0 0 0 0 0 0
+c 17683 0 3 0 0 0 0 0 0
+c 17695 0 3 0 0 0 0 0 0
+p 6
+s 249 17700 commandTime=451f weaponTime=324 torsoTimer=34b weaponDelay=1c5
+c 17706 0 3 0 0 0 0 0 0
+c 17719 0 3 0 0 0 0 0 0
+c 17732 0 3 0 0 0 0 0 0
+p 6
+c 17744 0 3 0 0 0 0 0 0
+s 250 17750 commandTime=4544 weaponTime=2ff torsoTimer=326 weaponDelay=1a0
+c 17756 0 3 0 0 0 0 0 0
+c 17768 0 3 0 0 0 0 0 0
+p 6
+c 17780 0 3 0 0 0 0 0 0
+c 17793 0 3 0 0 0 0 0 0
+s 251 17800 commandTime=4568 weaponTime=2db torsoTimer=302 weaponDelay=17c
+c 17804 0 3 0 0 0 0 0 0
+p 6
+c 17816 0 3 0 0 0 0 0 0
+c 17830 0 3 0 0 0 0 0 0
+c 17843 0 3 0 0 0 0 0 0
+p 6
+s 252 17850 commandTime=45b3 weaponTime=290 torsoTimer=2b7 weaponDelay=131
+c 17856 0 3 0 0 0 0 0 0
+c 17869 0 3 0 0 0 0 0 0
+c 17883 0 3 0 0 0 0 0 0
+p 6
+c 17895 0 3 0 0 0 0 0 0
+s 253 17900 commandTime=45db weaponTime=268 torsoTimer=28f weaponDelay=109
+c 17907 0 3 0 0 0 0 0 0
+c 17920 0 3 0 0 0 0 0 0
+p 6
+c 17932 0 3 0 0 0 0 0 0
+c 17945 0 3 0 0 0 0 0 0
+s 254 17950 commandTime=4600 weaponTime=243 torsoTimer=26a weaponDelay=e4
+c 17958 0 3 0 0 0 0 0 0
+p 6
+c 17971 0 3 0 0 0 0 0 0
+c 17983 0 3 0 0 0 0 0 0
+c 17996 0 3 0 0 0 0 0 0
+p 6
+s 255 18000 commandTime=464c weaponTime=1f7 torsoTimer=21e weaponDelay=98
+c 18007 0 3 0 0 0 0 0 0
+c 18019 0 3 0 0 0 0 0 0
+c 18030 0 3 0 0 0 0 0 0
+p 6
+c 18041 0 3 0 0 0 0 0 0
+s 256 18050 commandTime=466e weaponTime=1d5 torsoTimer=1fc weaponDelay=76
+c 18052 0 3 0 0 0 0 0 0
+c 18065 0 3 0 0 0 0 0 0
+p 6
+c 18077 0 3 0 0 0 0 0 0
+c 18089 0 3 0 0 0 0 0 0
+s 257 18100 commandTime=4691 weaponTime=1b2 torsoTimer=1d9 weaponDelay=53
+c 18103 0 3 0 0 0 0 0 0
+p 6
+c 18115 0 3 0 0 0 0 0 0
+c 18127 0 3 0 0 0 0 0 0
+c 18139 0 3 0 0 0 0 0 0
+p 6
+s 258 18150 commandTime=46db weaponTime=168 torsoTimer=18f weaponDelay=9
+c 18151 0 3 0 0 0 0 0 0
+c 18164 0 3 0 0 0 0 0 0
+c 18176 0 3 0 0 0 0 0 0
+p 6
+c 18189 0 3 0 0 0 0 0 0
+s 259 18200 commandTime=4700 eventSequence=ac weaponTime=143 torsoTimer=16a weaponDelay=0 weaponrechamber[0]=0
+c 18201 0 3 0 0 0 0 0 0
+c 18214 0 3 0 0 0 0 0 0
+p 6
+c 18226 0 3 0 0 0 0 0 0
+c 18239 0 3 0 0 0 0 0 0
+s 260 18250 commandTime=4726 weaponTime=11d torsoTimer=144
+c 18252 0 3 0 0 0 0 0 0
+p 6
+c 18265 0 3 0 0 0 0 0 0
+c 18278 0 3 0 0 0 0 0 0
+c 18292 0 3 0 0 0 0 0 0
+p 6
+s 261 18300 commandTime=4774 weaponTime=cf torsoTimer=f6
+c 18304 0 3 0 0 0 0 0 0
+c 18316 0 3 0 0 0 0 0 0
+c 18328 0 3 0 0 0 0 0 0
+p 6
+c 18340 0 3 0 0 0 0 0 0
+s 262 18350 commandTime=4798 weaponTime=ab torsoTimer=d2
+c 18353 0 3 0 0 0 0 0 0
+c 18365 0 3 0 0 0 0 0 0
+p 6
+c 18376 0 3 0 0 0 0 0 0
+c 18387 0 3 0 0 0 0 0 0
+s 263 18400 commandTime=47bd weaponTime=86 torsoTimer=ad
+c 18400 0 3 0 0 0 0 0 0
+p 6
+c 18412 0 3 0 0 0 0 0 0
+c 18424 0 3 0 0 0 0 0 0
+c 18436 0 3 0 0 0 0 0 0
+p 6
+c 18448 0 3 0 0 0 0 0 0
+s 264 18450 commandTime=4804 weaponTime=3f torsoTimer=66
+c 18460 0 3 0 0 0 0 0 0
+c 18474 0 3 0 0 0 0 0 0
+p 6
+c 18486 0 3 0 0 0 0 0 0
+s 265 18500 commandTime=482a weaponTime=19 torsoTimer=40
+c 18498 0 3 0 0 0 0 0 0
+c 18511 0 3 0 0 0 0 0 0
+p 6
+c 18523 0 3 0 0 0 0 0 0
+c 18536 0 3 0 0 0 0 0 0
+c 18547 0 3 0 0 0 0 0 0
+p 6
+s 266 18550 commandTime=4873 weaponTime=0 torsoTimer=0 torsoAnim=200 weaponstate=0
+c 18560 0 3 0 0 0 0 0 0
+c 18572 0 3 0 0 0 0 0 0
+c 18584 0 3 0 0 0 0 0 0
+p 6
+c 18596 0 3 0 0 0 0 0 0
+s 267 18600 commandTime=4898
+c 18609 0 3 0 0 0 0 0 0
+c 18620 0 3 0 0 0 0 0 0
+p 6
+c 18632 0 3 0 0 0 0 0 0
+c 18644 0 3 0 0 0 0 0 0
+s 268 18650 commandTime=48bc
+c 18655 0 3 0 0 0 0 0 0
+p 6
+c 18666 0 3 0 0 0 0 0 0
+c 18678 0 3 0 0 0 0 0 0
+c 18690 0 3 0 0 0 0 0 0
+p 6
+s 269 18700 commandTime=4902
+c 18704 0 3 0 0 0 0 0 0
+c 18717 0 3 0 0 0 0 0 0
+c 18729 0 3 0 0 0 0 0 0
+p 6
+c 18741 0 3 0 0 0 0 0 0
+s 270 18750 commandTime=4929
+c 18753 0 3 0 0 0 0 0 0
+c 18765 0 3 0 0 0 0 0 0
+p 6
+c 18776 0 3 0 0 0 0 0 0
+c 18789 0 3 0 0 0 0 0 0
+s 271 18800 commandTime=494d
+c 18802 0 3 0 0 0 0 0 0
+p 6
+c 18815 0 3 0 0 0 0 0 0
+c 18827 0 3 0 0 0 0 0 0
+c 18839 0 3 0 0 0 0 0 0
+p 6
+s 272 18850 commandTime=4997
+c 18851 0 3 0 0 0 0 0 0
+c 18863 0 3 0 0 0 0 0 0
+c 18874 0 3 0 0 0 0 0 0
+p 6
+c 18887 0 3 0 0 0 0 0 0
+s 273 18900 commandTime=49ba
+c 18900 0 3 0 0 0 0 0 0
+c 18913 0 3 0 0 0 0 0 0
+p 6
+c 18926 0 3 0 0 0 0 0 0
+c 18939 0 3 0 0 0 0 0 0
+s 274 18950 commandTime=49e1
+c 18952 0 3 0 0 0 0 0 0
+p 6
+c 18964 0 3 0 0 0 0 0 0
+c 18976 0 3 0 0 0 0 0 0
+c 18988 0 3 0 0 0 0 0 0
+p 6
+s 275 19000 commandTime=4a2c
+c 19001 0 3 0 0 0 0 0 0
+c 19013 0 3 0 0 0 0 0 0
+c 19028 0 3 0 0 0 0 0 0
+p 6
+c 19040 0 3 0 0 0 0 0 0
+s 276 19050 commandTime=4a54
+c 19053 0 3 0 0 0 0 0 0
+c 19065 0 3 0 0 0 0 0 0
+p 6
+c 19077 0 3 0 0 0 0 0 0
+c 19088 0 3 0 0 0 0 0 0
+s 277 19100 commandTime=4a79
+c 19101 0 3 0 0 0 0 0 0
+p 6
+c 19114 0 3 0 0 0 0 0 0
+c 19127 0 3 0 0 0 0 0 0
+c 19140 0 3 0 0 0 0 0 0
+p 6
+s 278 19150 commandTime=4ac4
+c 19153 0 3 0 0 0 0 0 0
+c 19166 0 3 0 0 0 0 0 0
+c 19178 0 3 0 0 0 0 0 0
+p 6
+c 19190 0 3 0 0 0 0 0 0
+s 279 19200 commandTime=4aea
+c 19202 0 3 0 0 0 0 0 0
+c 19213 0 3 0 0 0 0 0 0
+p 6
+c 19226 0 3 0 0 0 0 0 0
+c 19239 0 3 0 0 0 0 0 0
+s 280 19250 commandTime=4b0d
+#   0:05 PROBE spawned (-299, 997, 38.9932)

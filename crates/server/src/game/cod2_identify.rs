@@ -4,7 +4,7 @@
 //! 19.6).
 
 use glam::Vec3;
-use vcod_cod2::pmove::PlayerState;
+use vcod_cod2::pmove::{Bob, PlayerState};
 use vcod_common::x87::angle_vectors;
 
 use super::cod2::Cod2Level;
@@ -30,8 +30,8 @@ struct Body {
 /// The eye the scan starts from: `G_GetPlayerViewOrigin`, then for a
 /// client not playing whose `viewHeightCurrent` is under 8 the difference
 /// added to its height (0x811c1f2, rodata 0x815eac8).
-fn scan_eye(ps: &PlayerState, level_time: i32, playing: bool) -> Vec3 {
-    let mut eye = Cod2Level::player_view_origin(ps, level_time);
+fn scan_eye(ps: &PlayerState, bob: &Bob, level_time: i32, playing: bool) -> Vec3 {
+    let mut eye = Cod2Level::player_view_origin(ps, bob, level_time);
     if !playing && ps.view_height_current < 8.0 {
         eye.z += 8.0 - ps.view_height_current;
     }
@@ -101,7 +101,7 @@ impl Cod2Level {
             let found = if playing && team == TEAM_NONE {
                 None
             } else {
-                let eye = scan_eye(&ps, now, playing);
+                let eye = scan_eye(&ps, &self.rules.bob, now, playing);
                 let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
                 let end = eye + forward * RANGE;
                 let world = self
