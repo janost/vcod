@@ -178,9 +178,6 @@ pub struct Cod4Game {
     /// A load that failed with the level torn down, for the loop to end the
     /// process on ([`crate::engine::GameModule::take_fatal`]).
     fatal: Option<anyhow::Error>,
-    /// The domains `dvar_bool`, `dvar_int` and `dvar_float` gave the dvars
-    /// they made, keyed by the folded name (`oob::Domain`).
-    domains: std::collections::HashMap<String, oob::Domain>,
     /// `holdrand`'s `irand`, the unacked back-off's draw. Retail's stream
     /// is the one the game draws from too (0x8272078); ours is the
     /// engine's own, so the draws differ and their bounds hold.
@@ -386,6 +383,18 @@ impl conn::ConnGame for Cod4Game {
     fn cvar<'a>(e: &'a Cod4Server, name: &str) -> &'a str {
         e.game.cvars().get(name)
     }
+    fn dvars(e: &Cod4Server) -> &crate::cvars::Cvars {
+        e.game.cvars()
+    }
+    fn spawn_dvars(e: &mut Cod4Server) -> &mut crate::cvars::Cvars {
+        e.game.cvars_mut()
+    }
+    fn latch_dvar(e: &mut Cod4Server, name: &str, value: &str) -> Option<Option<String>> {
+        e.game.cvars_mut().dvar_latch(name, value)
+    }
+    fn set_dvar(e: &mut Cod4Server, name: &str, value: &str) {
+        e.set_cvar(name, value);
+    }
     fn ignorable(text: &str) -> bool {
         ignorable(text)
     }
@@ -506,8 +515,12 @@ impl Cod4Server {
         cfg.max_clients = cfg.max_clients.clamp(1, crate::server::MAX_CLIENTS);
         let mut cvars = crate::cvars::Cvars::new();
         for (name, value) in oob::ENGINE_CVARS {
-            cvars.register(name, value);
-            cvars.set(name, value);
+            cvars.reregister(name, value);
+        }
+        // 1.7's flags, not CoD1's, decide what the console refuses.
+        {
+            use crate::cvars::flag;
+            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT);
         }
         cvars.remirror(&PROTOCOL_17.cs, oob::MIRRORED);
         // 1.7's archived dvars, not the CoD1 table's (`writeconfig`).
@@ -527,6 +540,9 @@ impl Cod4Server {
             for name in oob::SYSTEMINFO.iter().chain(&["sv_serverid"]) {
                 cvars.add_flags(name, flag::SYSTEMINFO);
             }
+        }
+        for &(name, flags) in oob::DVAR_FLAGS {
+            cvars.add_dvar_flags(name, flags);
         }
         cvars.set("sv_hostname", &cfg.hostname);
         cvars.set("ui_hostname", &cfg.hostname);
@@ -569,15 +585,6 @@ impl Cod4Server {
                 hold: vcod_common::rng::HoldRand(seed as u32),
                 #[cfg(any(test, feature = "testing"))]
                 test_loss: None,
-                // `sv_fps`, registered by `SV_Init` (0x81735c8).
-                domains: [(
-                    "sv_fps".to_string(),
-                    oob::Domain::Int(
-                        *crate::game::cod4::SV_FPS_DOMAIN.start(),
-                        *crate::game::cod4::SV_FPS_DOMAIN.end(),
-                    ),
-                )]
-                .into(),
             },
         };
         s.core.checksum_feed = s.rand();
@@ -630,6 +637,7 @@ impl Cod4Server {
         let fs_game = self.game.cvars().get("fs_game").to_ascii_lowercase();
         self.game.cvars_mut().set("fs_game", &fs_game);
         self.game.install = install.map(|i| i.clone().with_fs_game(Some(&fs_game)));
+        self.set_gametype();
         self.load_level(Default::default(), None)
     }
 
@@ -651,6 +659,17 @@ impl Cod4Server {
         self.game
             .cvars
             .clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
+        for &(name, domain, flags) in oob::SV_INIT_DOMAINS {
+            self.game.cvars.constrain(name, domain, flags);
+        }
+        self.game.cvars.apply_latched_of(&["ui_maxclients"]);
+        // 1.7 only reads the new value (0x8174a68..0x8174a87) and its loops
+        // stop there, leaving a client past it unheard till he times out;
+        // CoD2's rule keeps him (cod4-map-cycle.md 1), and the raise is not
+        // a change the next round restart spawns for.
+        self.game.cfg.max_clients = self.change_max_clients(|_| true);
+        self.game.cvars.clear_modified("sv_maxclients");
+        self.game.cfg.gametype = self.game.cvars.get("g_gametype").to_string();
         self.game.server_id = conn::spawn_server_id(self.game.server_id);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
         self.game.start_frame = Some(self.core.sv_time_ms);
@@ -722,7 +741,7 @@ impl Cod4Server {
             use crate::engine::gametype::{FALLBACK, fall_back};
             fall_back(&gametype, &listed_gametypes(&zones4));
             self.game.cfg.gametype = FALLBACK.into();
-            self.game.cvars_mut().set("g_gametype", FALLBACK);
+            self.game.cvars.set("g_gametype", FALLBACK);
             FALLBACK.to_string()
         };
         let now = self.core.sv_time_ms;
@@ -809,7 +828,9 @@ impl Cod4Server {
         self.core.bans = crate::engine::bans::BanFile::open(path);
     }
 
-    /// `+set name value` before the level loads, or an rcon `set`.
+    /// A forced set: `+set name value` before the level loads, the map
+    /// cycle's own writes, or a console `set` no flag holds
+    /// ([`Self::console_set`]).
     pub fn set_cvar(&mut self, name: &str, value: &str) {
         self.game.cvars_mut().set(name, value);
         // CoD1's name sets a dvar 1.7 never reads (cod4-handshake.md 14.2).
@@ -819,12 +840,6 @@ impl Cod4Server {
         if name.eq_ignore_ascii_case("sv_hostname") {
             self.game.cfg.hostname = value.to_string();
             self.game.cvars_mut().set("ui_hostname", value);
-        }
-        // `+set g_gametype` ahead of the first load is that level's, as
-        // `SV_SpawnServer` takes the latched dvar; once a level runs the
-        // latch waits for the next `map` (`cycle.rs`).
-        if name.eq_ignore_ascii_case("g_gametype") && self.game.level.is_none() {
-            self.game.cfg.gametype = value.to_string();
         }
     }
 

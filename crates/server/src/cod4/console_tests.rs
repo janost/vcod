@@ -12,7 +12,7 @@ use crate::rcon::Redirect;
 /// The console's output for `line`, its `print\n` heads stripped.
 fn console(sv: &mut Cod4Server, line: &str) -> String {
     let mut out = Redirect::default();
-    sv.exec(line, &mut out);
+    sv.run_line(line, &mut out);
     out.finish()
         .iter()
         .map(|t| t.strip_prefix("print\n").unwrap_or(t).to_string())
@@ -371,11 +371,7 @@ fn cod4_file_commands_stay_under_the_home_path() {
     assert_eq!(sv.cvar("vesc"), "");
     let before = sv.cvar("fs_homepath").to_string();
     for line in ["set fs_homepath /", "seta FS_HOMEPATH /", "fs_homepath /"] {
-        let word = line.split(' ').rev().nth(1).unwrap();
-        assert_eq!(
-            console(&mut sv, line),
-            format!("{word} is write protected.\n")
-        );
+        assert_eq!(console(&mut sv, line), "fs_homepath is write protected.\n");
     }
     assert_eq!(
         console(&mut sv, "set fs_game ../x"),
@@ -424,6 +420,125 @@ fn cod4_typed_dvar_commands() {
     assert_eq!(console(&mut sv, "setdvartotime vtime"), "");
     assert_eq!(console(&mut sv, "touchFile"), "Usage: touchFile <file>\n");
     assert_eq!(console(&mut sv, "touchFile vtouch.txt"), "");
+}
+
+/// The console's set follows `SV_Init`'s flags and domains
+/// (cod4-handshake.md 14.5): `g_gametype` and `sv_maxclients` wait for the
+/// next spawn, which takes both and keeps every client's slot; read-only,
+/// write-protected and off-domain writes print and change nothing. The map
+/// cycle's own writes are forced.
+#[test]
+fn cod4_the_console_latches_until_the_spawn() {
+    let Some((mut sv, mut probes, mut now)) = two_playing() else {
+        return;
+    };
+    let gametypes = |sv: &mut Cod4Server| {
+        let of = |s: String, key: &str| {
+            vcod_common::net::info_value_for_key(s.lines().nth(1).unwrap_or(&s), key)
+                .unwrap()
+                .to_string()
+        };
+        let cs0 = sv.configstring(0).to_string();
+        [
+            of(sv.svc_info("x"), "gametype"),
+            of(sv.svc_status("x"), "g_gametype"),
+            of(cs0, "g_gametype"),
+        ]
+    };
+    let later = |name: &str| format!("{name} will be changed upon restarting.\n");
+    assert_eq!(console(&mut sv, "g_gametype SD"), later("g_gametype"));
+    assert_eq!(
+        console(&mut sv, "set sv_maxclients 16"),
+        later("sv_maxclients")
+    );
+    run_ms(&mut sv, &mut probes, &mut now, 200);
+    assert_eq!(gametypes(&mut sv), ["war", "war", "war"]);
+    assert_eq!(sv.core.clients.len(), 8);
+    assert_eq!(
+        console(&mut sv, "sv_maxclients"),
+        "\"sv_maxclients\" is: \"8^7\" default: \"32^7\"\nlatched: \"16\"\n  \
+         Domain is any integer from 1 to 64\n"
+    );
+    console(&mut sv, "map_restart");
+    assert_eq!(gametypes(&mut sv), ["sd", "sd", "sd"]);
+    assert_eq!((sv.core.clients.len(), sv.client_count()), (16, 2));
+    assert!(sv.svc_info("x").contains("\\sv_maxclients\\16"));
+
+    // One under the highest slot in use keeps it; a `fast_restart` spawns.
+    let id = sv.server_id();
+    console(&mut sv, "sv_maxclients 1");
+    console(&mut sv, "fast_restart");
+    assert_eq!(sv.server_id() & 0xf0, (id & 0xf0) + 0x10);
+    assert_eq!((sv.core.clients.len(), sv.cvar("sv_maxclients")), (2, "2"));
+
+    // A round restart (`savePersist`) stays in place: it drops a waiting
+    // gametype, and a waiting slot count waits on.
+    console(&mut sv, "g_gametype war");
+    console(&mut sv, "sv_maxclients 12");
+    let level = sv.game.level.as_mut().unwrap();
+    level.rt.host.save_persist = true;
+    sv.game.start_frame = None;
+    let id = sv.server_id();
+    console(&mut sv, "fast_restart");
+    assert_eq!(sv.server_id(), id + 1);
+    assert_eq!(sv.core.clients.len(), 2);
+    console(&mut sv, "map_restart");
+    assert_eq!(gametypes(&mut sv), ["sd", "sd", "sd"]);
+    assert_eq!(sv.core.clients.len(), 12);
+
+    // The rotation's gametype outranks one that waits.
+    console(&mut sv, "g_gametype koth");
+    console(&mut sv, "set sv_mapRotation \"gametype war map mp_crash\"");
+    console(&mut sv, "map_rotate");
+    assert_eq!(gametypes(&mut sv), ["war", "war", "war"]);
+
+    for (line, says) in [
+        ("set sv_cheats 1", "sv_cheats is write protected.\n"),
+        ("set mapname x", "mapname is read only.\n"),
+        (
+            "set sv_fps 5",
+            "'5' is not a valid value for dvar 'sv_fps'\n  \
+             Domain is any integer from 10 to 1000\n",
+        ),
+    ] {
+        let name = line.split(' ').nth(1).unwrap();
+        let before = sv.cvar(name).to_string();
+        assert_eq!(console(&mut sv, line), says);
+        assert_eq!(sv.cvar(name), before);
+    }
+}
+
+/// An `exec` or a `vstr` that runs itself ends with a line and leaves the
+/// server up; the lines around it still run, and so does the next drain's.
+/// A `wait` holds what follows for a frame.
+#[test]
+fn cod4_a_config_that_runs_itself_ends() {
+    let home = tempfile::tempdir().unwrap();
+    let mut sv = bare(home.path());
+    let main = home.path().join("main");
+    std::fs::create_dir_all(&main).unwrap();
+    std::fs::write(main.join("loop.cfg"), "exec loop\nexec loop\nset ran 1\n").unwrap();
+    std::fs::write(main.join("held.cfg"), "set a1 1\nwait\nset a2 1\n").unwrap();
+    console(&mut sv, "set again \"vstr again; vstr again\"");
+    for _ in 0..2 {
+        let text = console(&mut sv, "vstr again");
+        assert_eq!(text.matches("skipped").count(), 1, "{text}");
+        sv.set_cvar("ran", "0");
+        let text = console(&mut sv, "exec loop");
+        assert_eq!(text.matches("exec loop: skipped").count(), 1, "{text}");
+        assert_eq!(text.matches("execing").count(), 64, "{text}");
+        assert_eq!(sv.cvar("ran"), "1");
+    }
+    sv.push_console("exec loop; set after 1");
+    sv.push_console("exec held; set a3 1");
+    sv.run_console();
+    assert_eq!((sv.cvar("after"), sv.cvar("a1")), ("1", ""));
+    sv.set_cvar("a3", "");
+    sv.push_console("exec held; set a3 1");
+    sv.run_console();
+    assert_eq!((sv.cvar("a1"), sv.cvar("a2"), sv.cvar("a3")), ("1", "", ""));
+    sv.run_console();
+    assert_eq!((sv.cvar("a2"), sv.cvar("a3")), ("1", "1"));
 }
 
 /// `exec` (`Cmd_Exec_f` 0x81121a2): a zone's rawfile before the disk,

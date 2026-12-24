@@ -263,36 +263,13 @@ impl Cod2Server {
         self.set_cvar("g_gametype", &gametype);
     }
 
-    /// `SV_ChangeMaxClients` (0x8092eee) at a spawn: the highest slot below
-    /// `sv_maxclients` in use past `CS_ZOMBIE`, plus one, is the count;
-    /// `SV_BoundMaxClients` (0x8092d92) takes a latched value, clears the
-    /// modified byte and lifts the dvar to the count, which sets it again,
-    /// so no client in reach is cut. A new value keeps the first count
-    /// slots (cod2-protocol.md 15.4.1.3, 15.4.1.4).
-    pub(super) fn change_max_clients(&mut self) {
-        let old = atoi(self.game.cvars.get("sv_maxclients"));
-        let count = self
-            .core
-            .clients
-            .iter()
-            .rposition(|c| c.as_ref().is_some_and(|c| c.state != State::Zombie))
-            .map_or(1, |i| i + 1);
-        self.game.cvars.apply_latched_of(&["sv_maxclients"]);
-        self.game.cvars.clear_modified("sv_maxclients");
-        let n = atoi(self.game.cvars.get("sv_maxclients"));
-        if n < count as i32 {
-            self.game.cvars.set("sv_maxclients", &count.to_string());
-        }
-        let n = atoi(self.game.cvars.get("sv_maxclients"));
-        if n != old {
-            self.core.clients.truncate(count);
-        }
-        // Retail keeps the slots past an unchanged value, which its loops
-        // never reach, and segfaults when a script raises it over them.
+    /// [`Self::change_max_clients`] keeping what retail does, the slots past
+    /// `CS_ZOMBIE`. Retail also keeps the slots past an unchanged value,
+    /// which its loops never reach, and segfaults when a script raises it
+    /// over them (cod2-protocol.md 15.4.1.4).
+    pub(super) fn resize_slots(&mut self) {
+        self.game.cfg.max_clients = self.change_max_clients(|c| c.state != State::Zombie);
         self.game.past_maxclients.clear();
-        let n = (n.max(1) as usize).min(crate::server::MAX_CLIENTS);
-        self.core.clients.resize_with(n, || None);
-        self.game.cfg.max_clients = n;
     }
 
     /// The engine's loops read the live `sv_maxclients`, not the array's

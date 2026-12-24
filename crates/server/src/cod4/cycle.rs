@@ -85,12 +85,9 @@ impl Cod4Server {
             .as_ref()
             .map(|l| l.take_carry(false))
             .unwrap_or_default();
-        // `SV_SetGametype`: the latched `g_gametype` takes.
+        self.set_gametype();
         let gametype = self.game.cvars().get("g_gametype").to_string();
-        if !gametype.is_empty() {
-            self.game.cfg.gametype = gametype.clone();
-        }
-        let line = format!("loadingnewmap\n{map}\n{}", self.game.cfg.gametype);
+        let line = format!("loadingnewmap\n{map}\n{gametype}");
         let to: Vec<_> = self
             .core
             .clients
@@ -111,7 +108,7 @@ impl Cod4Server {
             }
             (net.sleep)(std::time::Duration::from_millis(SPAWN_SLEEP_MS));
         }
-        log::info!("cod4: spawning {map} {}", self.game.cfg.gametype);
+        log::info!("cod4: spawning {map} {gametype}");
         self.game.cfg.map = map.to_string();
         self.game.cvars_mut().set("mapname", map);
         self.core.configstrings = vec![String::new(); self.core.configstrings.len()];
@@ -153,6 +150,21 @@ impl Cod4Server {
         Ok(())
     }
 
+    /// `SV_SetGametype` (0x817bffc): the latched `g_gametype` goes live,
+    /// lowered; a running level with `savePersist` keeps its own, and the
+    /// waiting one is lost. `load_level` answers a name with no script.
+    pub(super) fn set_gametype(&mut self) {
+        let running = (self.game.level.as_ref())
+            .is_some_and(|l| l.rt.host.save_persist)
+            .then(|| self.game.cfg.gametype.clone());
+        let cvars = self.game.cvars_mut();
+        cvars.apply_latched_of(&["g_gametype"]);
+        let gametype = running
+            .unwrap_or_else(|| cvars.get("g_gametype").to_string())
+            .to_ascii_lowercase();
+        cvars.set("g_gametype", &gametype);
+    }
+
     /// `SV_MapRestart(1)`, `fast_restart` and the script's `map_restart`:
     /// with the gametype unchanged the level restarts in place (0x816c3cf),
     /// once a frame (0x816c3dc): `fastrestart` to every client past
@@ -161,18 +173,26 @@ impl Cod4Server {
     /// 100 ms frames, then per client `n` (`savePersist`) or `B`,
     /// `ClientConnect` and, for one in the world, `ClientBegin`. No
     /// gamestate: the restart's configstrings go out as `d` ahead of the
-    /// `B`, the new id as `d 1` on the next frame. A changed gametype, or
-    /// `fast` false (`map_restart`), spawns the map again with
-    /// `savePersist` dropped.
+    /// `B`, the new id as `d 1` on the next frame. A changed gametype or
+    /// `sv_maxclients`, or `fast` false (`map_restart`), spawns the map again
+    /// with `savePersist` dropped (cod4-map-cycle.md 2).
     pub(super) fn map_restart(&mut self, fast: bool) -> anyhow::Result<()> {
-        let gametype = self.game.cvars().get("g_gametype").to_string();
-        let same_type = gametype.eq_ignore_ascii_case(&self.game.cfg.gametype);
+        self.set_gametype();
+        let cvars = self.game.cvars();
+        // A round restart (`savePersist`) registers no dvar, so a latched
+        // `sv_maxclients` waits through it.
+        let persist = (self.game.level.as_ref()).is_some_and(|l| l.rt.host.save_persist);
+        let changed = !(cvars.get("g_gametype")).eq_ignore_ascii_case(&self.game.cfg.gametype)
+            || cvars.modified("sv_maxclients")
+            || !persist
+                && (cvars.latched("sv_maxclients"))
+                    .is_some_and(|v| v != cvars.get("sv_maxclients"));
         let (Some(zones), Some(install)) = (self.game.zones4.clone(), self.game.install.clone())
         else {
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
         };
-        if !fast || !same_type || self.game.level.is_none() {
+        if !fast || changed || self.game.level.is_none() {
             if let Some(level) = self.game.level.as_mut() {
                 level.rt.host.save_persist = false;
             }

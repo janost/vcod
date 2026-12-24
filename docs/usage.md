@@ -319,6 +319,10 @@ games. The guide is [bots.md](bots.md).
   resizes them; a client in a slot past the new count is cut. The console
   refuses a read-only, write-protected or (without `sv_cheats`) cheat cvar
   with retail's line, `dedicated is read only.` and kin.
+- CoD4's console latches and refuses the same way; `fast_restart` loads the
+  map again when `g_gametype` or `sv_maxclients` changed.
+- One command runs at most 64 `exec`s and `vstr`s, so a config that execs
+  itself ends with a line in the log.
 
 ## Controls
 
