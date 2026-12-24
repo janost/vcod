@@ -1220,6 +1220,9 @@ The ragdoll's world steps them (10.7).
   (0x100 from 0x59ea10) none either. VERIFIED (0x599a04..0x599c86). On
   mp_crash 53931 of the 54109 faces with edges wind clockwise seen from
   outside and the other 178 give none (`crashs_brush_windings_run_clockwise_from_outside`).
+  Every neighbour byte of the stock MP maps' brushes and of the models'
+  brushes in every stock zone names a face its brush has. VERIFIED (the
+  zones, client and dedicated).
   VERIFIED (the test, ours). `BrushFaces`.
 - **Against a brush** (0x59ea10). Each face's depth 0x59e940, the
   lesser of the segment's ends' `n . e - d - r`, or `-FLT_MAX` (0x70af5c)

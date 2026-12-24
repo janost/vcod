@@ -187,7 +187,7 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
         let bone_info = w.shared(s.ptr(164), 4, 0x28 * nb, "bone info", false)?;
         let phys = phys_preset(w, s.ptr(212), s.slot(212))?;
         let phys_geoms = match w.follow(s.ptr(216), 4)? {
-            Follow::Inline => Some(phys_geom_list(w)?),
+            Follow::Inline => Some(phys_geom_list(w, &name)?),
             _ => None,
         };
         w.pop()?;
@@ -300,18 +300,22 @@ fn rigid_lists<R: BufRead>(w: &mut W<R>, n: usize) -> Result<Vec<[u16; 4]>> {
 }
 
 /// `PhysGeomList`, 0x2C: `count` 0x44-byte `PhysGeomInfo`, each maybe
-/// with a `BrushWrapper`, then the `PhysMass`.
-fn phys_geom_list<R: BufRead>(w: &mut W<R>) -> Result<PhysGeomList> {
+/// with a `BrushWrapper`, then the `PhysMass`. A brush face with bad edges
+/// is logged under `model`.
+fn phys_geom_list<R: BufRead>(w: &mut W<R>, model: &str) -> Result<PhysGeomList> {
     let s = w.load(0x2C)?;
     let n = s.u32(0) as usize;
     let mut geoms = Vec::new();
+    let mut dropped = 0;
     match w.follow(s.ptr(4), 4)? {
         Follow::Inline => {
             let a = w.load(0x44 * n)?;
             for i in 0..n {
                 let g = a.elem(i, 0x44);
                 let brush = if w.inline_only(g.ptr(0), 4)? {
-                    Some(brush_wrapper(w)?)
+                    let (brush, lost) = brush_wrapper(w)?;
+                    dropped += lost;
+                    Some(brush)
                 } else {
                     None
                 };
@@ -327,6 +331,9 @@ fn phys_geom_list<R: BufRead>(w: &mut W<R>) -> Result<PhysGeomList> {
         Follow::At(_) => w.unresolved("phys geoms"),
         Follow::Null => {}
     }
+    if dropped > 0 {
+        log::warn!("cod4 {model}: {dropped} brush faces with bad edges");
+    }
     Ok(PhysGeomList {
         geoms,
         center_of_mass: s.vec3(8),
@@ -336,11 +343,12 @@ fn phys_geom_list<R: BufRead>(w: &mut W<R>) -> Result<PhysGeomList> {
 }
 
 /// `BrushWrapper`, 0x50: bounds (+0, +16), sides, adjacency bytes, then
-/// one `cplane_s` (0x14) per side at +76.
-pub(crate) fn brush_wrapper<R: BufRead>(w: &mut W<R>) -> Result<PhysBrush> {
+/// one `cplane_s` (0x14) per side at +76. Returns the brush and how many
+/// faces lost their edges ([`crate::collision::face_neighbours`]).
+fn brush_wrapper<R: BufRead>(w: &mut W<R>) -> Result<(PhysBrush, usize)> {
     let b = w.load(0x50)?;
     let sides = b.u32(28) as usize;
-    let (side_bytes, side_planes) = if w.inline_only(b.ptr(32), 4)? {
+    let (side_bytes, inline_planes) = if w.inline_only(b.ptr(32), 4)? {
         brush_sides_planes(w, sides)?
     } else {
         Default::default()
@@ -365,15 +373,6 @@ pub(crate) fn brush_wrapper<R: BufRead>(w: &mut W<R>) -> Result<PhysBrush> {
             .iter()
             .map(|s| (i16::from_le_bytes([s[8], s[9]]), s[10])),
     );
-    let adjacent = runs
-        .iter()
-        .map(|&(first, k)| {
-            usize::try_from(first)
-                .ok()
-                .and_then(|f| edges.get(f..f + usize::from(k)))
-                .map_or_else(Vec::new, <[u8]>::to_vec)
-        })
-        .collect();
     // A shared plane array may start inside another brush's.
     let planes: Vec<[f32; 4]> = w
         .shared(b.ptr(76), 4, 0x14 * sides, "brush planes", false)?
@@ -391,22 +390,26 @@ pub(crate) fn brush_wrapper<R: BufRead>(w: &mut W<R>) -> Result<PhysBrush> {
                 .collect()
         })
         .unwrap_or_default();
-    let side_planes = (0..sides)
+    let side_planes: Vec<[f32; 4]> = (0..inline_planes.len().max(planes.len()))
         .filter_map(|i| {
-            side_planes
-                .get(i)
-                .copied()
-                .flatten()
-                .or(planes.get(i).copied())
+            let inline = inline_planes.get(i).copied().flatten();
+            inline.or(planes.get(i).copied())
         })
         .collect();
-    Ok(PhysBrush {
+    // The bytes count every side: one without a plane shifts the rest.
+    let faces = match side_planes.len() == sides {
+        true => 6 + sides,
+        false => 0,
+    };
+    let (adjacent, dropped) = crate::collision::face_neighbours(&edges, &runs, faces);
+    let brush = PhysBrush {
         mins: b.vec3(0),
         maxs: b.vec3(16),
         planes,
         side_planes,
         adjacent,
-    })
+    };
+    Ok((brush, dropped))
 }
 
 /// `cbrushside_t`, 0xC, `n` of them, each plane inline or shared.

@@ -947,7 +947,7 @@ fn gfx_cell<R: BufRead>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use crate::walk::{WalkOptions, walk};
     use crate::zone::Zone;
     use flate2::Compression;
@@ -956,7 +956,7 @@ mod tests {
 
     const INLINE: u32 = u32::MAX;
 
-    fn le(words: &[u32]) -> Vec<u8> {
+    pub(crate) fn le(words: &[u32]) -> Vec<u8> {
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
@@ -993,7 +993,7 @@ mod tests {
         zone(body)
     }
 
-    fn zone(body: Vec<u8>) -> Vec<u8> {
+    pub(crate) fn zone(body: Vec<u8>) -> Vec<u8> {
         let mut inflated = le(&[
             body.len() as u32,
             0,
