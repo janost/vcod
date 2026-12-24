@@ -48,19 +48,7 @@ impl App {
                 // In a game Esc reaches the menus under the console
                 // and leaves it down (CoDMP.exe 0x40ddca, 0x4180a0).
                 KeyCode::Escape if self.console.open && self.in_game() => {
-                    // A CoD4 session's script menus take it first
-                    // (`Cod4Client::menu_key`), then it frees the
-                    // mouse.
-                    if matches!(self.session, session::Session::Cod4(_)) {
-                        if self.session.chat_key(code, None) != Some(true) {
-                            self.escape();
-                        }
-                    } else if self.ui.active() {
-                        let (_, effects) = self.ui.key(code, &self.shell);
-                        self.ui_effects(event_loop, effects);
-                    } else {
-                        self.escape();
-                    }
+                    self.toggle_menu(event_loop);
                 }
                 // With no game up a CoD1 Esc reaches the menus
                 // under the console too, and the console stays
@@ -87,8 +75,11 @@ impl App {
             }
             return;
         }
-        // F3 and F4 fall through the menu; in a game nothing else
-        // does, so no bind fires under it.
+        let own = console::keys::key_name(code)
+            .filter(|_| pressed)
+            .and_then(|key| self.shell.unbound_key(key));
+        // An unbound F3 and F4 fall through the menu; in a game nothing
+        // else does, so no bind fires under it.
         if self.menu_takes_key(code) {
             if event.repeat {
                 if pressed {
@@ -121,7 +112,7 @@ impl App {
             let (used, effects) = self.ui.key(code, &self.shell);
             self.ui_effects(event_loop, effects);
             self.after_menu();
-            if used || !matches!(code, KeyCode::F3 | KeyCode::F4) {
+            if used || own.is_none() {
                 return;
             }
         }
@@ -146,27 +137,8 @@ impl App {
             self.escape();
             return;
         }
-        // vcod's own: M opens the script menu Esc does.
-        if pressed
-            && code == KeyCode::KeyM
-            && !self.ui.active()
-            && matches!(
-                self.mode,
-                Mode::Online {
-                    phase: Phase::Live(_),
-                    ..
-                }
-            )
-        {
-            self.escape_in_game();
-            return;
-        }
-        if code == KeyCode::F3 && pressed {
-            self.debug_overlay = !self.debug_overlay;
-            return;
-        }
-        if code == KeyCode::F4 && pressed {
-            self.cull_mode = self.cull_mode.next();
+        if let Some(effect) = own {
+            self.apply(event_loop, vec![effect]);
             return;
         }
         if self.plays_binds()

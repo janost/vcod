@@ -50,7 +50,7 @@ pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
     let fs = vcod_common::testing::cod2_fs().context("COD2_DIR")?;
     let mut shell = Shell::new();
     shell.use_cod2_cvars();
-    shell.use_cod2_binds();
+    shell.use_stock_binds(vcod_common::game::Game::Cod2, false, false);
     shell.apply_latched();
     shell.execute("set name soaker");
     let opts = ConnectOpts {

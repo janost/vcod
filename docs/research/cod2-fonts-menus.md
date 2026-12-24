@@ -274,6 +274,19 @@ script that Enter or keypad Enter (0xd, 0xbf) runs in an edit field
 field as an edit field with the filter (`UiItem::file_name_only`) and runs
 `accept` on Enter.
 
+### Bind items
+
+`g_bindings`, the commands an `ITEM_TYPE_BIND` item can change, is 56
+records of 20 bytes at `CoD2MP_s.exe` 0x5dcd60..0x5dd1c0 (the command's
+string, then four key numbers); `name` at 0x5dd1c0 starts the next table.
+VERIFIED (the table). Beside 1.1's (cod11-front-end.md 14) it has `+frag`,
+`+smoke`, `chatmodepublic`, `chatmodeteam`, `+usereload`, `+binoculars`,
+`+breath_binoculars`, `+holdbreath`, `+melee_breath`, `+stance`,
+`toggleads`, `leaveads`, `+talk`, `togglemenu` and
+`openScriptMenu ingame changeweapon`. VERIFIED (the strings). vcod's
+`options::BIND_COMMANDS` holds them with CoD1's and UO's. `toggleMenu` is a
+command here: 0x411548 registers it with the handler 0x4107b0. VERIFIED.
+
 ### Placement and blur
 
 `Item_SetScreenCoords` (0x192612) offsets an item's rect by the menu's

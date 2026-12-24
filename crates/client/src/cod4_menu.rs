@@ -1429,8 +1429,7 @@ mod tests {
         m.gametype = "war".into();
         m.mirror.insert("ui_allowvote".into(), "1".into());
         let mut shell = crate::console::shell::Shell::new();
-        shell.use_cod2_binds();
-        shell.use_cod4_binds();
+        shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         m.host = crate::play::cod4_menus::Host::from_shell(&shell, Vec::new());
         m.host.players = vec![(0, "^9walker".into()), (3, "probe".into())];
         m.command(b"v g_scriptMainMenu \"class_marines\"", &gs);
