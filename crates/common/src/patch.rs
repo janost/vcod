@@ -8,6 +8,8 @@
 //! stores to a float is rounded to `f32` here, everything it keeps in a
 //! register is `f64`. Which values the binary stores is [`Arith`]'s.
 
+use crate::treecheck::spend;
+
 type V3 = [f32; 3];
 
 const MAX_GRID: usize = 129;
@@ -20,6 +22,12 @@ const POINT_EPSILON: f64 = 0.1;
 /// The base winding's half size and the facet sanity bound (rodata
 /// 0x80ccf68, 0x80cccc4); Q3 has 65535.
 const MAP_BOUNDS: f32 = 131072.0;
+
+/// What one build costs before its first plane test, in plane tests: its
+/// grids' memory.
+const BUILD_WORK: u64 = 1 << 14;
+/// What a facet's windings and bevels cost, in plane tests.
+const FACET_WORK: u64 = 1 << 10;
 const CHOP_EPSILON: f32 = 0.1;
 const SURFACE_CLIP_EPSILON: f64 = 0.125;
 
@@ -226,8 +234,8 @@ impl Grid {
     /// ways: the tolerance is the record's own (an integer), and a column
     /// that needs no subdivision keeps its approximating point and the walk
     /// steps over both, where Q3 removes it. `false` when a split would pass
-    /// `MAX_GRID` columns, which no stock tolerance reaches.
-    fn subdivide_columns(&mut self, tolerance: i32, arith: Arith) -> bool {
+    /// `MAX_GRID` columns, which no stock tolerance reaches, or `budget`.
+    fn subdivide_columns(&mut self, tolerance: i32, arith: Arith, budget: &mut u64) -> bool {
         let tol = f64::from(tolerance);
         let mut i = 0;
         while i + 2 < self.width {
@@ -251,7 +259,8 @@ impl Grid {
                 i += 2;
                 continue;
             }
-            if self.width + 2 > MAX_GRID {
+            if self.width + 2 > MAX_GRID || !spend(budget, (self.height * (self.width - i)) as u64)
+            {
                 return false;
             }
             for j in 0..self.height {
@@ -433,8 +442,10 @@ fn winding_bounds(w: &Winding) -> (V3, V3) {
 }
 
 /// The per-patch plane pool and facet list `CM_PatchCollideFromGrid` fills.
-struct Builder {
+struct Builder<'a> {
     arith: Arith,
+    /// What is left of the map's work, in plane tests.
+    budget: &'a mut u64,
     /// Under `Msvc`, United Offensive's client: its bevel test sums the
     /// points in another order (cod15-movement.md 8.4).
     uo: bool,
@@ -443,10 +454,23 @@ struct Builder {
     uo_split: bool,
     planes: Vec<Plane>,
     facets: Vec<Facet>,
+    /// A full pool or an empty budget: the patch is refused, and the rest of
+    /// the build does nothing.
     overflow: bool,
 }
 
-impl Builder {
+impl Builder<'_> {
+    /// Whether the build may do `n` more work.
+    fn work(&mut self, n: u64) -> bool {
+        self.overflow |= !spend(self.budget, n);
+        !self.overflow
+    }
+
+    /// Whether the build may scan its pool once more.
+    fn may_scan(&mut self) -> bool {
+        !self.overflow && self.work(self.planes.len() as u64)
+    }
+
     fn push_plane(&mut self, n: V3, d: f32) -> i32 {
         if self.planes.len() == MAX_PATCH_PLANES {
             self.overflow = true;
@@ -477,6 +501,9 @@ impl Builder {
 
     /// `CM_FindPlane2` (0x804c568).
     fn find_plane2(&mut self, n: V3, d: f32) -> (i32, bool) {
+        if !self.may_scan() {
+            return (-1, false);
+        }
         for (i, p) in self.planes.iter().enumerate() {
             if let Some(flipped) = Self::plane_equal(*p, n, d) {
                 return (i as i32, flipped);
@@ -489,6 +516,9 @@ impl Builder {
     /// already in the pool that faces the same way and holds all three
     /// within `PLANE_TRI_EPSILON`.
     fn find_plane(&mut self, p1: V3, p2: V3, p3: V3) -> i32 {
+        if !self.may_scan() {
+            return -1;
+        }
         let d1 = sub(p2, p1);
         let d2 = sub(p3, p1);
         let mut n = cross(d2, d1);
@@ -729,7 +759,7 @@ impl Builder {
 
     fn add_facet(&mut self, mut facet: Facet, g: &Grid, i: usize, j: usize, which: i32) {
         // Retail stops the load at the first overflow; nothing after it counts.
-        if self.overflow {
+        if self.overflow || !self.work(FACET_WORK) {
             return;
         }
         if self.facets.len() == MAX_FACETS {
@@ -963,9 +993,16 @@ impl PatchCollide {
     /// `CM_GeneratePatchCollide` (0x804dfb4): `points` are the record's
     /// `width x height` control points, rows of `width`; `tolerance` is the
     /// record's subdivision distance. `None` where retail would stop the map
-    /// load (a bad size, a pool overflow).
-    pub fn generate(width: usize, height: usize, tolerance: i32, points: &[V3]) -> Option<Self> {
-        Self::generate_as(width, height, tolerance, points, Arith::Kept)
+    /// load (a bad size, a pool overflow), and once `budget`, what is left of
+    /// the work the map may take, is empty.
+    pub fn generate(
+        width: usize,
+        height: usize,
+        tolerance: i32,
+        points: &[V3],
+        budget: &mut u64,
+    ) -> Option<Self> {
+        Self::generate_as(width, height, tolerance, points, Arith::Kept, budget)
     }
 
     /// [`Self::generate`] in `arith`'s arithmetic: 1.5b's own build of
@@ -977,8 +1014,9 @@ impl PatchCollide {
         tolerance: i32,
         points: &[V3],
         arith: Arith,
+        budget: &mut u64,
     ) -> Option<Self> {
-        Self::generate_in(width, height, tolerance, points, arith, false).map(|(p, _)| p)
+        Self::generate_in(width, height, tolerance, points, arith, false, budget).map(|(p, _)| p)
     }
 
     /// The Windows clients' builds ([`Arith::Msvc`]): 1.1's and 1.5's, and
@@ -989,10 +1027,13 @@ impl PatchCollide {
         height: usize,
         tolerance: i32,
         points: &[V3],
+        budget: &mut u64,
     ) -> Option<(Self, Option<Self>)> {
-        let (own, split) = Self::generate_in(width, height, tolerance, points, Arith::Msvc, false)?;
+        let mut build =
+            |uo| Self::generate_in(width, height, tolerance, points, Arith::Msvc, uo, budget);
+        let (own, split) = build(false)?;
         let uo = split
-            .then(|| Self::generate_in(width, height, tolerance, points, Arith::Msvc, true))
+            .then(|| build(true))
             .flatten()
             .map(|(p, _)| p)
             .filter(|p| !p.same_clip(&own));
@@ -1008,6 +1049,7 @@ impl PatchCollide {
         points: &[V3],
         arith: Arith,
         uo: bool,
+        budget: &mut u64,
     ) -> Option<(Self, bool)> {
         if width < 3
             || height < 3
@@ -1016,6 +1058,7 @@ impl PatchCollide {
             || width > MAX_GRID
             || height > MAX_GRID
             || points.len() < width * height
+            || !spend(budget, BUILD_WORK)
         {
             return None;
         }
@@ -1032,13 +1075,13 @@ impl PatchCollide {
             }
         }
         g.set_wrap_width();
-        if !g.subdivide_columns(tolerance, arith) {
+        if !g.subdivide_columns(tolerance, arith, budget) {
             return None;
         }
         g.remove_degenerate_columns();
         g.transpose();
         g.set_wrap_width();
-        if !g.subdivide_columns(tolerance, arith) {
+        if !g.subdivide_columns(tolerance, arith, budget) {
             return None;
         }
         g.remove_degenerate_columns();
@@ -1056,6 +1099,7 @@ impl PatchCollide {
         }
         let mut b = Builder {
             arith,
+            budget,
             uo,
             uo_split: false,
             planes: Vec::new(),
@@ -1325,6 +1369,11 @@ impl PatchCollide {
 pub(crate) mod tests {
     use super::*;
 
+    /// [`PatchCollide::generate`] without a budget.
+    fn generate(w: usize, h: usize, tolerance: i32, pts: &[V3]) -> Option<PatchCollide> {
+        PatchCollide::generate(w, h, tolerance, pts, &mut u64::MAX.clone())
+    }
+
     /// A flat 3x3 patch at z 0 over x, y in 0..64: CoD keeps the
     /// approximating points of a flat patch, so it is four facets where
     /// Q3's would be one.
@@ -1332,7 +1381,7 @@ pub(crate) mod tests {
         let pts: Vec<V3> = (0..3)
             .flat_map(|j| (0..3).map(move |i| [i as f32 * 32.0, j as f32 * 32.0, 0.0]))
             .collect();
-        PatchCollide::generate(3, 3, 4, &pts).expect("a valid patch")
+        generate(3, 3, 4, &pts).expect("a valid patch")
     }
 
     #[test]
@@ -1368,7 +1417,7 @@ pub(crate) mod tests {
         let pts: Vec<V3> = (0..3)
             .flat_map(|j| (0..3).map(move |i| [i as f32 * 32.0, j as f32 * 32.0, 0.0]))
             .collect();
-        assert!(PatchCollide::generate(3, 3, -1, &pts).is_none());
+        assert!(generate(3, 3, -1, &pts).is_none());
         let pts: Vec<V3> = (0..29usize)
             .flat_map(|j| {
                 (0..29usize).map(move |i| {
@@ -1377,7 +1426,42 @@ pub(crate) mod tests {
                 })
             })
             .collect();
-        assert!(PatchCollide::generate(29, 29, i32::MAX, &pts).is_none());
+        assert!(generate(29, 29, i32::MAX, &pts).is_none());
+    }
+
+    fn bumpy(n: usize) -> Vec<V3> {
+        let z = |i: usize, j: usize| ((i * 73_856_093) ^ (j * 19_349_663)) % 97;
+        (0..n * n)
+            .map(|k| (k % n, k / n))
+            .map(|(i, j)| [i as f32 * 16.0, j as f32 * 16.0, z(i, j) as f32])
+            .collect()
+    }
+
+    /// A full pool ends the build: the scans for the squares left are not
+    /// run, so the largest grid costs no more than one that just fills it.
+    #[test]
+    fn a_full_plane_pool_ends_the_build() {
+        let cost = |n: usize| {
+            let mut budget = u64::MAX;
+            let built = PatchCollide::generate(n, n, i32::MAX, &bumpy(n), &mut budget);
+            assert!(built.is_none(), "{n}");
+            u64::MAX - budget
+        };
+        let (just, largest) = (cost(47), cost(MAX_GRID));
+        assert!(
+            largest < just + just / 10,
+            "{largest} plane tests after {just}"
+        );
+    }
+
+    #[test]
+    fn an_empty_budget_refuses_a_patch_a_full_one_builds() {
+        let pts = bumpy(9);
+        let mut left = 1 << 30;
+        assert!(PatchCollide::generate(9, 9, i32::MAX, &pts, &mut left).is_some());
+        let mut half = ((1 << 30) - left) / 2;
+        assert!(PatchCollide::generate(9, 9, i32::MAX, &pts, &mut half).is_none());
+        assert_eq!(half, 0);
     }
 
     #[test]
@@ -1464,8 +1548,8 @@ pub(crate) mod tests {
                 })
             })
             .collect();
-        let coarse = PatchCollide::generate(3, 3, 16, &pts).unwrap();
-        let fine = PatchCollide::generate(3, 3, 2, &pts).unwrap();
+        let coarse = generate(3, 3, 16, &pts).unwrap();
+        let fine = generate(3, 3, 2, &pts).unwrap();
         assert!(fine.facet_count() > coarse.facet_count());
     }
 
@@ -1485,7 +1569,7 @@ pub(crate) mod tests {
                 })
             })
             .collect();
-        let patch = PatchCollide::generate(5, 5, 2, &pts).unwrap();
+        let patch = generate(5, 5, 2, &pts).unwrap();
         assert!(patch.facet_boxes.iter().filter(|b| b.is_some()).count() > 8);
         let mut seed = 0x9E3779B97F4A7C15u64;
         let mut rnd = || {
@@ -1544,7 +1628,7 @@ pub(crate) mod tests {
                 })
             })
             .collect();
-        let p = PatchCollide::generate(3, 3, 4, &pts).expect("a valid patch");
+        let p = generate(3, 3, 4, &pts).expect("a valid patch");
         let sweep = Sweep::Capsule {
             radius: 15.0,
             offset: 20.0,
@@ -1654,6 +1738,7 @@ pub(crate) mod tests {
             let (p1, p2, p3) = (w.v(), w.v(), w.v());
             let mut b = Builder {
                 arith: Arith::Msvc,
+                budget: &mut u64::MAX.clone(),
                 uo: false,
                 uo_split: false,
                 planes,

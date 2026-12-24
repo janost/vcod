@@ -391,18 +391,27 @@ struct LivePhase {
 
 /// The live phase off `bsp` and its props (`placed`), with the weapons
 /// configstring 7 (`weapons_cs`) names read off `fs`.
-fn live_phase(fs: &Pk3Fs, bsp: &MapWorld, placed: &props::Placed, weapons_cs: &str) -> Phase {
-    Phase::Live(Box::new(LivePhase::new(
-        client_world(fs, bsp, placed),
+fn live_phase(
+    fs: &Pk3Fs,
+    bsp: &MapWorld,
+    placed: &props::Placed,
+    weapons_cs: &str,
+) -> Result<Phase> {
+    Ok(Phase::Live(Box::new(LivePhase::new(
+        client_world(fs, bsp, placed)?,
         live_weapons(fs, weapons_cs),
-    )))
+    ))))
 }
 
 /// The client's collision map off `bsp` and its props, what `CM_LoadMap`
 /// (CoDMP.exe 0x419c90) loads for the cgame. `placed` is decoded once for
 /// it and the renderer's props (`Renderer::load_world_placed`).
-fn client_world(fs: &Pk3Fs, bsp: &MapWorld, placed: &props::Placed) -> collision::CollisionWorld {
-    let world = collision::CollisionWorld::with_statics(bsp, &placed.static_models());
+fn client_world(
+    fs: &Pk3Fs,
+    bsp: &MapWorld,
+    placed: &props::Placed,
+) -> Result<collision::CollisionWorld> {
+    let world = collision::CollisionWorld::try_with_statics(bsp, &placed.static_models())?;
     // Predict as the retail Windows client does, not as the server, and as
     // the install's own exe (UO's builds some patches otherwise).
     world.set_arith(vcod_common::patch::Arith::for_client());
@@ -412,7 +421,7 @@ fn client_world(fs: &Pk3Fs, bsp: &MapWorld, placed: &props::Placed) -> collision
     for model in 1..world.model_count() {
         world.set_model_linked(model, false);
     }
-    world
+    Ok(world)
 }
 
 /// Read once per cgame: it parses configstring 7 in its weapon setup
@@ -2339,7 +2348,8 @@ fn reread_live_map(
         .context("the server sent no mapname in its serverinfo")?;
     let bsp = read_map(fs, map)?;
     let placed = props::Placed::load(fs, &bsp.entities);
-    let world = client_world(fs, &bsp, &placed);
+    let world =
+        client_world(fs, &bsp, &placed).with_context(|| format!("cannot load map '{map}'"))?;
     Ok((bsp, world, placed))
 }
 
@@ -2450,7 +2460,8 @@ fn load_map(
     }
     laps.lap("ambient");
     let placed = props::Placed::load(fs, &bsp.entities);
-    let phase = live_phase(fs, &bsp, &placed, net.configstring(7));
+    let phase = live_phase(fs, &bsp, &placed, net.configstring(7))
+        .with_context(|| format!("cannot load map '{map}'"))?;
     laps.lap("collision and weapons");
     r.load_world_placed(&bsp, fs, Some(&placed))?;
     drop(placed);
@@ -2567,7 +2578,8 @@ fn walk_mode(
         bail!("map {map} has no player spawn; run without --walk to fly");
     };
     let world =
-        collision::CollisionWorld::with_statics(bsp, &props::static_models(fs, &bsp.entities));
+        collision::CollisionWorld::try_with_statics(bsp, &props::static_models(fs, &bsp.entities))
+            .with_context(|| format!("cannot load map '{map}'"))?;
     if world.brushes.is_empty() && world.tris.is_empty() {
         bail!("no collidable geometry in {map}; run without --walk to fly");
     }

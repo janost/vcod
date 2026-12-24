@@ -11,6 +11,7 @@ pub use vcod_common::clipmap::{CollAabbTree, CollBorder, CollPartition, CollTri}
 
 use anyhow::{Context, Result, ensure};
 use glam::{Vec2, Vec3};
+use vcod_common::treecheck;
 
 /// `IBSP`.
 pub const MAGIC: &[u8; 4] = b"IBSP";
@@ -745,6 +746,8 @@ impl D3dBsp {
             self.models.len()
         );
 
+        self.check_run_folds()?;
+
         // Brushes and sides (CMod_LoadBrushes).
         ensure!(
             self.brushes.len() <= u16::MAX as usize,
@@ -1007,7 +1010,7 @@ impl D3dBsp {
                 ensure!(ok, "node {i}: child {c} out of range");
             }
         }
-        vcod_common::treecheck::check_bsp(self.nodes.len(), self.leafs.len(), |n| {
+        treecheck::check_bsp(self.nodes.len(), self.leafs.len(), |n| {
             self.nodes[n].children
         })
         .context("bsp nodes")?;
@@ -1056,6 +1059,7 @@ impl D3dBsp {
                 "leaf {i}: cell {} out of range",
                 l.cell
             );
+            treecheck::check_area(i, l.area)?;
         }
         for &b in &self.leaf_brushes {
             ensure!(
@@ -1118,7 +1122,7 @@ impl D3dBsp {
                 );
             }
         }
-        vcod_common::treecheck::check_forest(self.coll_aabb_trees.len(), |n| {
+        treecheck::check_forest(self.coll_aabb_trees.len(), |n| {
             let a = &self.coll_aabb_trees[n];
             let first = i64::from(a.child_or_partition);
             first..first + i64::from(a.child_count)
@@ -1152,7 +1156,158 @@ impl D3dBsp {
                 "model {i}: brush run out of range"
             );
         }
-        Ok(())
+        treecheck::check_forest_walks(
+            "leaf and model collision aabbs",
+            self.coll_aabb_trees.len(),
+            |n| {
+                let a = &self.coll_aabb_trees[n];
+                let first = i64::from(a.child_or_partition);
+                first..first + i64::from(a.child_count)
+            },
+            (self
+                .leafs
+                .iter()
+                .map(|l| (l.first_coll_aabb, l.coll_aabb_count)))
+            .chain(
+                self.models
+                    .iter()
+                    .map(|m| (m.first_coll_aabb, m.coll_aabb_count)),
+            )
+            .filter(|r| r.1 > 0)
+            .map(|(first, count)| (first as usize, count as usize)),
+        )
+    }
+
+    /// Refuses records whose runs list a lump many times over: the loaders
+    /// copy or walk each run. A surface's vertex run is left out: retail's
+    /// compiler gives surfaces the batch's whole run, and nothing reads it.
+    fn check_run_folds(&self) -> Result<()> {
+        fn runs<T, N: TryInto<u64>>(
+            what: &str,
+            records: &[T],
+            count: impl Fn(&T) -> N,
+            len: usize,
+            fold: u64,
+        ) -> Result<()> {
+            // a negative count is refused with its run
+            let counts = records.iter().map(|r| count(r).try_into().unwrap_or(0));
+            treecheck::check_runs(what, counts, len, fold)
+        }
+        use treecheck::{NESTED_RUN_FOLD as NESTED, RUN_FOLD as ONCE};
+        let surfaces = self.surfaces.len();
+        runs(
+            "surface indices",
+            &self.surfaces,
+            |s| s.index_count,
+            self.indices.len(),
+            ONCE,
+        )?;
+        runs(
+            "cull group surfaces",
+            &self.cull_groups,
+            |c| c.surface_count,
+            surfaces,
+            NESTED,
+        )?;
+        runs(
+            "aabb tree surfaces",
+            &self.aabb_trees,
+            |t| t.surface_count,
+            surfaces,
+            NESTED,
+        )?;
+        runs(
+            "model surfaces",
+            &self.models,
+            |m| m.surface_count,
+            surfaces,
+            ONCE,
+        )?;
+        runs(
+            "model brushes",
+            &self.models,
+            |m| m.brush_count,
+            self.brushes.len(),
+            ONCE,
+        )?;
+        runs(
+            "leaf brushes",
+            &self.leafs,
+            |l| l.leaf_brush_count,
+            self.leaf_brushes.len(),
+            ONCE,
+        )?;
+        let parts = &self.coll_partitions;
+        runs(
+            "partition triangles",
+            parts,
+            |p| p.tri_count,
+            self.coll_tris.len(),
+            ONCE,
+        )?;
+        runs(
+            "partition borders",
+            parts,
+            |p| p.border_count,
+            self.coll_borders.len(),
+            ONCE,
+        )?;
+        let tris: u64 = parts.iter().map(|p| u64::from(p.tri_count)).sum();
+        ensure!(
+            tris <= treecheck::MAX_TERRAIN_TRIS,
+            "{tris} collision triangles"
+        );
+        runs(
+            "portal vertices",
+            &self.portals,
+            |p| p.vert_count,
+            self.portal_verts.len(),
+            ONCE,
+        )?;
+        let cells = &self.cells;
+        runs(
+            "cell portals",
+            cells,
+            |c| c.portal_count,
+            self.portals.len(),
+            ONCE,
+        )?;
+        runs(
+            "cell cull groups",
+            cells,
+            |c| c.cull_group_count,
+            self.cull_group_indices.len(),
+            ONCE,
+        )?;
+        runs(
+            "cell occluders",
+            cells,
+            |c| c.occluder_count,
+            self.occluder_indices.len(),
+            ONCE,
+        )?;
+        let occluders = &self.occluders;
+        runs(
+            "occluder planes",
+            occluders,
+            |o| o.num_planes,
+            self.occluder_planes.len(),
+            ONCE,
+        )?;
+        runs(
+            "occluder edges",
+            occluders,
+            |o| o.num_edges,
+            self.occluder_edges.len(),
+            ONCE,
+        )?;
+        runs(
+            "occluder vertices",
+            occluders,
+            |o| o.vert_count,
+            self.portal_verts.len(),
+            ONCE,
+        )
     }
 
     /// The size of the render AABB subtree at every node of lump 22, walked

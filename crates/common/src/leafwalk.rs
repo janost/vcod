@@ -10,6 +10,7 @@
 //! (docs/research/bsp-ibsp59-format.md, "The leaf walk").
 
 use crate::mapworld::{MapWorld, Partition};
+use crate::treecheck::spend;
 
 const SURFACE_CLIP_EPSILON: f64 = 0.125;
 /// The walk's offset at a slanted plane for anything but a point
@@ -167,9 +168,17 @@ impl LeafWalk {
     }
 
     /// Whether every leaf the box `lo..hi` reaches lists partition `item`.
-    pub fn box_lists(&self, lo: [f32; 3], hi: [f32; 3], item: Item) -> bool {
+    /// The nodes and listings read come off `budget`; false once it is empty.
+    pub fn box_lists(&self, lo: [f32; 3], hi: [f32; 3], item: Item, budget: &mut u64) -> bool {
         let mut stack = WalkStack::<i32>::new(0);
         while let Some(num) = stack.pop() {
+            let listings = match num {
+                0.. => 0,
+                _ => u64::from(self.leaves[(-(num + 1)) as usize].1),
+            };
+            if !spend(budget, 1 + listings) {
+                return false;
+            }
             if num < 0 {
                 if !self.lists((-(num + 1)) as u32, item) {
                     return false;

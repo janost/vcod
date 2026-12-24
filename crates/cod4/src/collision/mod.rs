@@ -19,6 +19,7 @@ use vcod_common::clipmap::{
     CollPartition, IndexedMesh, TraceFloats,
 };
 use vcod_common::collision::WorldClip;
+use vcod_common::treecheck::{RUN_FOLD, check_runs, spend};
 
 use crate::assets::Assets;
 use crate::assets::model::XModelCollSurf;
@@ -750,16 +751,15 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
 
     let sides = bulk(&c.brush_sides, "brush sides")?;
     let side_count = n(c.brush_side_count);
+    let brush_bytes = bulk(&c.brushes, "brushes")?.as_chunks::<0x50>().0;
+    let counts = brush_bytes.iter().map(|b| u32_at(b, 28).into());
+    check_runs("brush sides", counts, side_count, RUN_FOLD)?;
     let mut brushes = Vec::with_capacity(usize::from(c.brush_count) + 1);
     let edges = c.brush_edges.as_deref().unwrap_or_default();
     let mut brush_adjacent = Vec::with_capacity(usize::from(c.brush_count));
     let mut dropped = 0;
-    for (i, b) in bulk(&c.brushes, "brushes")?
-        .as_chunks::<0x50>()
-        .0
-        .iter()
-        .enumerate()
-    {
+    let mut edges_left = RUN_FOLD * edges.len() as u64;
+    for (i, b) in brush_bytes.iter().enumerate() {
         let numsides = n(u32_at(b, 28));
         let mut list = Vec::with_capacity(numsides);
         if numsides > 0 {
@@ -811,6 +811,13 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
                     .map(|s| (i16_at(s, 8), s[10])),
             );
         }
+        ensure!(
+            spend(
+                &mut edges_left,
+                runs.iter().map(|&(_, k)| u64::from(k)).sum()
+            ),
+            "brush edges overlap past {RUN_FOLD} times over"
+        );
         let base = if runs.iter().any(|&(_, k)| k > 0) {
             index_of(
                 u32_at(b, 48),

@@ -594,7 +594,7 @@ fn build_world(
         })
         .collect::<Result<Vec<_>>>()?;
     laps.lap("lightmap images");
-    let (mut bsp, built) = to_mapworld(m, &lightmaps)?;
+    let (mut bsp, built) = to_mapworld(m, &lightmaps).with_context(|| map.to_string())?;
     laps.lap("mapworld");
     // Whether the clip map blocks sight between two points.
     let blocked = Arc::new(move |a: [f32; 3], b: [f32; 3]| {

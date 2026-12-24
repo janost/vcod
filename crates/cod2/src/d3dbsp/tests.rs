@@ -336,9 +336,9 @@ fn validation_errors() {
             "lightmap pages",
         ),
         (
-            m.clone().with(
+            m.clone().with(lump::COLL_TRIS, vec![0xff; 72]).with(
                 lump::COLL_PARTITIONS,
-                [vec![0, 0, 1, 0], le(&[0, 0])].concat(),
+                [vec![0, 0, 1, 0], le(&[1, 0])].concat(),
             ),
             "triangle run",
         ),
@@ -486,4 +486,56 @@ fn leaf_and_node_words_past_their_runtime_width_are_refused() {
         le(&[0, -2i32 as u32, 0x8000, 0, 0, 0, 0, 0, 0]),
     );
     assert!(err(&m).contains("children exceeded"), "{}", err(&m));
+}
+
+/// Records that each name the whole of one run: a load would copy or walk
+/// the run once a record.
+#[test]
+fn refuses_records_that_share_one_run() {
+    let m = Map::minimal();
+    let four = |m: &Map, at: usize, record: &[u8], n: usize| m.clone().with(at, record.repeat(n));
+    let surface = m.lumps[lump::SURFACES].clone();
+    assert!(four(&m, lump::SURFACES, &surface, 4).parse().is_ok());
+    let e = err(&four(&m, lump::SURFACES, &surface, 5));
+    assert!(e.contains("surface indices overlap"), "{e}");
+    let model = m.lumps[lump::MODELS].clone();
+    let e = err(&four(&m, lump::MODELS, &model, 5));
+    assert!(e.contains("model surfaces overlap"), "{e}");
+    let leaf = m.lumps[lump::LEAFS][36..].to_vec();
+    let e = err(&four(&m, lump::LEAFS, &leaf, 5));
+    assert!(e.contains("leaf brushes overlap"), "{e}");
+}
+
+/// Leafs that each list one root over a wide tree: the root is listed a few
+/// times, the tree under it would be walked once a leaf.
+#[test]
+fn refuses_leafs_that_share_one_collision_tree() {
+    let map = |leafs: usize| {
+        let mut trees = le(&[0, 0, 0, 0, 0, 0, 100 << 16, 1]);
+        trees.extend(le(&[0; 8]).repeat(100));
+        let leaf = le(&[0, 0, 0, 1, 0, 0, -1i32 as u32, 0, 0]);
+        Map::minimal()
+            .with(lump::COLL_TRIS, le(&[0; 18]))
+            .with(lump::COLL_VERTS, le(&[0; 4]))
+            .with(lump::COLL_EDGES, le(&[0; 14]))
+            .with(lump::COLL_PARTITIONS, le(&[1 << 16, 0, 0]))
+            .with(lump::COLL_AABB_TREES, trees)
+            .with(lump::LEAFS, leaf.repeat(leafs))
+    };
+    map(4).parse().unwrap();
+    let e = err(&map(5));
+    assert!(e.contains("collision aabbs overlap"), "{e}");
+}
+
+#[test]
+fn refuses_a_leaf_area_no_map_has() {
+    let with_area = |area: i32| {
+        let m = Map::minimal();
+        let mut leafs = m.lumps[lump::LEAFS].clone();
+        leafs[4..8].copy_from_slice(&area.to_le_bytes());
+        m.with(lump::LEAFS, leafs)
+    };
+    assert!(with_area(255).parse().is_ok());
+    let e = err(&with_area(100_000));
+    assert!(e.contains("area 100000"), "{e}");
 }

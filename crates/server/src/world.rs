@@ -286,16 +286,28 @@ fn link_bounds(
 }
 
 impl World {
+    /// [`Self::try_from_bsp`] for a map known to be in its budget: panics
+    /// past it.
+    pub fn from_bsp(
+        b: &mapworld::MapWorld,
+        fs: Option<&dyn vcod_common::asset_source::AssetSource>,
+    ) -> Self {
+        Self::try_from_bsp(b, fs).expect("a map within its collision budget")
+    }
+
+    /// `b` as the level clips it, refused when its collision takes too much
+    /// work to build ([`CollisionWorld::try_with_statics`]).
+    ///
     /// `fs` is the mounted paks, for the static props: a map's carts, crates
     /// and hay bales are xmodels rather than brushes, and retail collides
     /// against them. Without them a grenade rolls through a cart and a
     /// bullet passes through a barrel (`crates/server/tests/missile_ab.rs`,
     /// where the capture's own grenade comes to rest on one). `None` is the
     /// bare world every test that mounts no paks builds.
-    pub fn from_bsp(
+    pub fn try_from_bsp(
         b: &mapworld::MapWorld,
         fs: Option<&dyn vcod_common::asset_source::AssetSource>,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
         let placed = fs.map(|fs| vcod_common::props::Placed::load(fs, &b.entities));
         let props = placed
             .as_ref()
@@ -304,11 +316,11 @@ impl World {
             entities: PropAreas::hash(&b.entities),
             bounds: p.area_bounds(),
         });
-        let collision = CollisionWorld::with_statics(b, &props);
+        let collision = CollisionWorld::try_with_statics(b, &props)?;
         let spawn = bsp::find_spawn(&b.entities)
             // No spawn class in the ents: hover above the origin.
             .unwrap_or(([0.0, 0.0, 64.0], 0.0));
-        World {
+        Ok(World {
             collision,
             vis: b.visibility(),
             spawn,
@@ -330,7 +342,7 @@ impl World {
                 .collect(),
             nav_goals: radio_zones(&b.entities),
             prop_areas,
-        }
+        })
     }
 }
 
