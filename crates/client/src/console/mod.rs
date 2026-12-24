@@ -112,6 +112,20 @@ impl Console {
         };
     }
 
+    /// What a line [`Self::key`] submitted runs ([`command_for`]). A line
+    /// [`rcon_typed_as_chat`] catches runs nothing and goes back into the
+    /// field with its slash.
+    pub fn run_line(&mut self, line: &str, in_game: bool) -> Option<String> {
+        if let Some(mut meant) = rcon_typed_as_chat(line, in_game) {
+            log::print("Not sent as chat: put / before a command.");
+            meant.truncate(FIELD_MAX);
+            self.cursor = meant.len();
+            self.field = meant;
+            return None;
+        }
+        command_for(line, in_game)
+    }
+
     /// A key while the console is open. Returns the submitted line on Enter,
     /// echoed to the scrollback as retail's `]%s`. `complete` lists the
     /// command and cvar names for a prefix.
@@ -443,6 +457,21 @@ pub fn command_for(line: &str, in_game: bool) -> Option<String> {
     }
 }
 
+/// vcod's own check, not retail's: an in-game line [`command_for`] would
+/// send as chat although it starts with an rcon word, which may carry the
+/// password. Returns the line as the command it was meant to be.
+pub fn rcon_typed_as_chat(line: &str, in_game: bool) -> Option<String> {
+    if !in_game || line.starts_with(['/', '\\']) {
+        return None;
+    }
+    let meant = line.trim_start().trim_start_matches(['/', '\\']);
+    let word = meant.split_whitespace().next()?;
+    ["rcon", "rconPassword", "rcon_password"]
+        .iter()
+        .any(|w| word.eq_ignore_ascii_case(w))
+        .then(|| format!("/{meant}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -542,6 +571,36 @@ mod tests {
             Some("connect x")
         );
         assert_eq!(command_for("  ", true), None);
+    }
+
+    #[test]
+    fn rcon_without_its_slash_is_not_sent_as_chat() {
+        let mut c = console();
+        for (typed, back) in [
+            ("rconPassword x", "/rconPassword x"),
+            ("RCON login x", "/RCON login x"),
+            ("rcon_password x", "/rcon_password x"),
+            ("  /rcon status", "/rcon status"),
+        ] {
+            c.key(KeyCode::KeyA, Some(typed), |_| Vec::new());
+            let line = c.key(KeyCode::Enter, None, |_| Vec::new()).unwrap();
+            assert_eq!(c.run_line(&line, true), None, "{typed}");
+            assert_eq!((c.field.as_str(), c.cursor), (back, back.len()));
+            c.field.clear();
+            c.cursor = 0;
+        }
+        for chat in ["hello all", "reconnect", "record that", "rcons are fun"] {
+            assert_eq!(c.run_line(chat, true), Some(format!("say {chat}")));
+        }
+        assert_eq!(
+            c.run_line("/rconPassword x", true).as_deref(),
+            Some("rconPassword x")
+        );
+        assert_eq!(
+            c.run_line("rconPassword x", false).as_deref(),
+            Some("rconPassword x")
+        );
+        assert!(c.field.is_empty());
     }
 
     #[test]

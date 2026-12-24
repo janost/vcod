@@ -3229,7 +3229,7 @@ impl App {
             &self.mode,
             Mode::Online { net, .. } if net.state() == net::NetState::Active
         );
-        if let Some(cmd) = console::command_for(line, in_game) {
+        if let Some(cmd) = self.console.run_line(line, in_game) {
             let effects = self.shell.execute(&cmd);
             self.apply(event_loop, effects);
         }

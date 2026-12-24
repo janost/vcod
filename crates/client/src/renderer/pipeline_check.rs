@@ -1859,6 +1859,70 @@ fn cod2_menu_draws_single_sampled_without_validation_errors() {
     assert_clean(&errors, "CoD2 menu frame");
 }
 
+/// A brush model that starts to move, leaves the snapshot or comes back to
+/// rest while the view holds still changes what the world gathers; one that
+/// stands keeps the gather.
+#[test]
+fn cod1_still_view_regathers_when_a_brush_model_changes() {
+    let Some(fs) = vcod_common::testing::game_fs() else {
+        return;
+    };
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
+    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    r.load_world(&bsp, &fs).unwrap();
+    let gate = brush_model(&bsp, "targetname", "gate right");
+    let (pose, centre, face) = door_swing(&bsp, gate, 45.0);
+    let eye = centre - face * 160.0;
+    let yaw = (centre.y - eye.y).atan2(centre.x - eye.x).to_degrees();
+    let poses = |gate_pose: Option<glam::Mat4>| -> Vec<(usize, glam::Mat4)> {
+        (1..bsp.models.len())
+            .filter_map(|m| {
+                let p = if m == gate {
+                    gate_pose?
+                } else {
+                    glam::Mat4::IDENTITY
+                };
+                Some((m, p))
+            })
+            .collect()
+    };
+    let gathered = |r: &Renderer| r.world.as_ref().expect("a world").gathered_from.clone();
+    let rest = Some(glam::Mat4::IDENTITY);
+    r.set_submodels(&poses(rest));
+    draw_view(&mut r, eye, yaw);
+    let at_rest = gathered(&r);
+    r.set_submodels(&poses(rest));
+    assert!(
+        r.world.as_ref().unwrap().gathered_key.is_some(),
+        "unmoved models drop the kept gather"
+    );
+    for (what, gate_pose) in [
+        ("moved", Some(pose)),
+        ("back at rest", rest),
+        ("removed", None),
+        ("returned", rest),
+    ] {
+        r.set_submodels(&poses(gate_pose));
+        draw_view(&mut r, eye, yaw);
+        let got = gathered(&r);
+        // the same frame with nothing kept
+        r.world.as_mut().unwrap().gathered_key = None;
+        draw_view(&mut r, eye, yaw);
+        let want = gathered(&r);
+        assert_eq!(
+            want == at_rest,
+            gate_pose == rest,
+            "{what}: the gate is out of view"
+        );
+        assert!(got == want, "{what}: the still view kept a stale gather");
+    }
+    assert_clean(&errors, "still view");
+}
+
 /// mp_chateau's right gate (mp_carentan has no hinged brush model) at
 /// half its swing under an fx light, through [`door_mid_swing`]: the
 /// stage path draws it and the dlight pass lights it as a moved model.

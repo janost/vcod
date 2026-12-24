@@ -35,8 +35,8 @@ vcod-server mp_carentan --gametype tdm --max-clients 16 --set vc_bot_minplayers=
 ```
 
 Everything below also works on a running server over rcon, from a retail
-or vcod console: `rconPassword secret` then `rcon <command>` on CoD1 and
-UO, `rcon login secret` then `rcon <command>` on CoD2 and CoD4.
+or vcod console: `/rconPassword secret` then `/rcon <command>` on CoD1 and
+UO, `/rcon login secret` then `/rcon <command>` on CoD2 and CoD4.
 
 ## Command line
 
@@ -64,17 +64,17 @@ rcon is refused until the server has a password (`rconPassword`;
 | `listbots` | Every bot's slot, team, score, pin, skill level and name, then the human and bot counts and the `vc_bot_*` values. |
 
 ```
-rcon addbot 4
-rcon addbot axis 2
-rcon addbot allies 3 skill 3
-rcon removebot NadeSpammer
-rcon removebot all
-rcon listbots
+/rcon addbot 4
+/rcon addbot axis 2
+/rcon addbot allies 3 skill 3
+/rcon removebot NadeSpammer
+/rcon removebot all
+/rcon listbots
 ```
 
 ## Cvars
 
-Set them with `rcon set <cvar> <value>` (or `seta`), or `--set` at start.
+Set them with `/rcon set <cvar> <value>` (or `seta`), or `--set` at start.
 A change applies within half a second.
 
 | Cvar | Default | Does |
@@ -151,8 +151,8 @@ long it remembers a lost enemy, how far it hears and how wide it sees:
   mid-fight included. To mix levels, give each `addbot` its own:
 
 ```
-rcon addbot axis 4 skill 0
-rcon addbot allies 4 skill 3
+/rcon addbot axis 4 skill 0
+/rcon addbot allies 4 skill 3
 ```
 
 
@@ -195,7 +195,7 @@ pinned bots included. UO's moves only the dead.
 - `addbot` may fill every public slot; the minimum player floor always
   leaves one free, so a human can still join and push a bot out.
 - `sv_maxclients` (up to 64) counts bots. It is latched, as on retail:
-  `rcon set sv_maxclients 32` then `rcon map_restart`. Players stay
+  `/rcon set sv_maxclients 32` then `/rcon map_restart`. Players stay
   connected through the restart.
 
 ## Names
