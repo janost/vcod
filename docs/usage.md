@@ -323,9 +323,13 @@ Click to capture the mouse, Esc to release it.
 
 ### Playing
 
-The stock `config_mp.cfg` binds, the sight on the right mouse button as
-`+speed`. `/bind MOUSE2 "toggle cl_run"` makes the sight a toggle. CoD2
-and CoD4 use their own games' default binds.
+A first start takes the game's own `default_mp.cfg` binds, but for two
+keys. The sight on the right mouse button is held (`+speed`) on CoD1 and
+UO, where `/bind MOUSE2 "toggle cl_run"` makes it a toggle. UO's G
+(`mp_quickmap`) is free, as vcod has no such command. Once `vcod_mp.cfg` is
+there its keys stay as they are; Reset Controls in the options takes the
+game's file. The table is CoD1's and UO's; the changes of CoD2 and CoD4 are
+below it.
 
 | Input | Action |
 |---|---|
@@ -339,12 +343,23 @@ and CoD4 use their own games' default binds.
 | Shift | Melee |
 | F | Use: pick up, mount an MG, plant, defuse, respawn |
 | 1 / 2 / 3 / 4 | Primary, second primary, pistol, grenade |
+| 5 / 6 / 7 | UO: smoke grenade, satchel, binoculars |
+| M | Fire mode, or the rifle grenade (`weapalt`) |
 | Scroll | Next / previous weapon |
-| Tab | Scoreboard (held); Page Up / Page Down or the wheel scroll a long one |
+| Tab, F4 | Scoreboard (held); Page Up / Page Down or the wheel scroll a long one |
 | T / Y | Chat to everyone / your team |
 | V | Quick message menu |
-| M | Script menu: team, or weapon once you have a team |
+| F1 / F2 | Vote yes / no |
+| F12 | Screenshot (`screenshotJPEG`) |
 | Esc | Script menu, as retail; its Main Menu tab opens the main menu (Back to Game, Disconnect, Quit) |
+
+CoD2 changes: the right button toggles the sight, 1 and 2 are the next
+weapon, G or the middle button throws a frag and 4 a smoke, B is the
+binoculars, X the weapon menu, Z the microphone, Shift melee and hold
+breath. CoD4 is CoD2 but for Shift (sprint, hold breath), V (melee), B
+(quick messages), N, 5, 6 and 7 (the action slots) and X, which is free.
+In both 3, M and the wheel are free: `/bind MWHEELDOWN weapnext` and
+`/bind MWHEELUP weapprev` switch weapons with it.
 
 A script menu works as in the game: the cursor shows, the item under it
 takes the focus, a click or its digit picks it, Tab and the arrows step

@@ -1075,13 +1075,8 @@ fn run() -> Result<()> {
             }
         }
     }
-    // UO writes its own `uoconfig_mp.cfg` from a `default_mp.cfg` that binds
-    // ALT to `+sprint`; a UO config vcod wrote before it had the sprint
-    // has no such line, so it gets the default where ALT is free
-    // (docs/research/coduo-movement.md, 8).
-    if net::protocol::install_protocol(&fs).is_uo() && shell.bind_if_free("ALT", "+sprint") {
-        log::info!("{CONFIG_FILE}: bound ALT to +sprint, United Offensive's default");
-    }
+    let uo = game == Game::Cod1 && net::protocol::install_protocol(&fs).is_uo();
+    shell.use_stock_binds(game, uo, config_text.is_some());
     if fs.vanilla() {
         shell.set_rom("vc_vanilla", "1");
     }
@@ -1090,26 +1085,20 @@ fn run() -> Result<()> {
     if game == Game::Cod1 {
         shell.latch_video_mode();
     }
-    // CoD4's stock keys are CoD2's where vcod has them (frag, smoke,
-    // `toggleads`, `+melee_breath`).
     if game == Game::Cod4 {
         shell.register_cod4_options();
-        let n = shell.use_cod4_defaults(config_text.is_some());
-        log::debug!("{CONFIG_FILE}: {n} keys take CoD2's and CoD4's default binds for CoD4");
     }
     if game == Game::Cod2 {
         shell.use_cod2_cvars();
         if let Some(p) = &profile {
             shell.execute(&format!("set com_playerProfile \"{p}\""));
         }
-        let n = shell.use_cod2_binds();
-        log::debug!("{CONFIG_FILE}: {n} keys take CoD2's default binds");
     }
     // `cl_language` registers after the config ran, taking its value.
     shell.apply_latched();
     check_language(&mut shell, &fs);
     // vcod's old defaults a config still holds go (cod11-console.md 8).
-    let (reset, upgraded) = shell.upgrade_config(game);
+    let (reset, upgraded) = shell.upgrade_config(game, uo);
     for name in &reset {
         log::info!(
             "{CONFIG_FILE}: {name} was an old vcod default, now {:?}",
@@ -1810,7 +1799,7 @@ fn load_profile_config(
             let dir = config.path().parent();
             let mut read = |file: &str| exec_text(fs, dir, file, console::shell::Origin::Config);
             let _ = shell.exec_config(&text, &mut read);
-            shell.upgrade_config(vcod_common::game::Game::Cod2).1
+            shell.upgrade_config(vcod_common::game::Game::Cod2, false).1
         }
         None => true,
     };

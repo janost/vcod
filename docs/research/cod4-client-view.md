@@ -198,8 +198,8 @@ and `walker_draws_its_view_weapon`; the zones' census is
   the knife goes until it ends, then idle plays (the 0 rule above).
 - 1.7's stock binds put `+melee` on V and `mp_QuickMessage` on B
   (`default_mp_controls.cfg`, a rawfile of
-  `localized_code_post_gfx_mp.ff`). VERIFIED. vcod takes them over its
-  CoD1 and CoD2 defaults (`Shell::use_cod4_binds`).
+  `localized_code_post_gfx_mp.ff`). VERIFIED. vcod's first
+  start takes them (`Shell::use_stock_binds`).
 
 ### 4.3 The gun's place
 
