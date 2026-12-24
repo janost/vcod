@@ -295,7 +295,7 @@ ignored_tests_named` fails on one that is not.
 | a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
 | where bots' enemies come from (`BotView::enemy_from`: spawn sides by gametype) | `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::` with `COD_DIR` (1.1 for the carentan `sd` and `tdm` tests, UO for foy `bas`), `COD2_DIR` (toujane `sd`) and `COD4_DIR` (crash `sd`); each returns at once without its install | ~10 s per test, most of it the nav graph build |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
-| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf` and `dom`, CoD4 `dom`) | ~30 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
+| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf` and `dom`, CoD4 `dom`) | ~45 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
 | the takers' deal in UO `bas`, or the threads there | `cargo test -p vcod-server --test server -- --ignored bot_threads::uo_bas` at a UO install | 26 to 44 s on a busy machine, half of it mp_ponyri's nav graph |
 | UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~21 s |
 | CoD4 bots | `cargo test -p vcod-server --lib -- --ignored cod4::bots::` (`COD4_DIR`) | ~14 s, most of it the mp_crash match |
