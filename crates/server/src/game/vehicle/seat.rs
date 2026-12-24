@@ -235,23 +235,37 @@ fn pose_rig(
 }
 
 /// A vehicle's collision in its own frame ([`Posed::collision`]).
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct HullTris {
     pub tris: Arc<[ModelTri]>,
     pub surfs: Arc<[ModelSurf]>,
 }
 
 /// [`HullTris`] and the model and hull controls they were posed for.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct HullCollision {
     model: String,
     key: [u32; 16],
     hull: HullTris,
 }
 
+#[cfg(test)]
+impl HullCollision {
+    pub fn for_test() -> HullCollision {
+        HullCollision {
+            model: String::new(),
+            key: [0; 16],
+            hull: HullTris {
+                tris: Vec::new().into(),
+                surfs: Vec::new().into(),
+            },
+        }
+    }
+}
+
 /// [`posed`]'s collision in the vehicle's own frame, with its origin and
 /// rotation: posed again only when the model or the hull's controls
-/// changed since the last ask (`Vehicles::hulls`), as every round and
+/// changed since the last ask (`Vehicle::hull`), as every round and
 /// blast victim asks for every vehicle.
 pub fn hull_collision(
     host: &mut GameHost,
@@ -262,7 +276,8 @@ pub fn hull_collision(
     let rig = rig(host, &model)?;
     let (pose_now, origin, rot) = controls(host, id, false)?;
     let key = vcod_common::vehiclepose::hull_key(&pose_now);
-    if let Some(h) = host.vehicles.hulls.get(&id)
+    let v = host.vehicles.live.get_mut(&id)?;
+    if let Some(h) = &v.hull
         && h.key == key
         && h.model == model
     {
@@ -273,12 +288,11 @@ pub fn hull_collision(
         tris: tris.into(),
         surfs: surfs.into(),
     };
-    let kept = HullCollision {
+    v.hull = Some(HullCollision {
         model,
         key,
         hull: hull.clone(),
-    };
-    host.vehicles.hulls.insert(id, kept);
+    });
     Some((origin, rot, hull))
 }
 
