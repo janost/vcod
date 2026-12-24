@@ -1283,7 +1283,11 @@ the ambients are 2D loops (`local`).
   Retail saves a fraction of the length; for the same file the two land on
   the same spot. A `musicStop` fade goes on at its rate, and `soundFade`'s
   master fade is back at full. With no game up nothing is saved: the main
-  menu stops every sound and replays its music, as above. Loaded
+  menu stops every sound and replays its music, as above. It opens the
+  output device again too. A device that goes away, or that is missing at
+  the start, vcod opens again by itself (`AudioSystem::watch_device`), its
+  streams going on the same way, the main menu's music from the top and
+  the master fade where it was. Loaded
   (non-streamed) sounds end, as in retail, which saves only stream slots.
 
 ### `musicPlay` and `musicStop`
@@ -1493,9 +1497,9 @@ What vcod knowingly does differently, and why.
   earliest-end tiebreak, and the ambient is unstealable (reserved entity,
   below).
 - **Occlusion.** Retail has none (section 11). vcod (`audio/occlusion.rs`)
-  traces a zero-extent ray per spatial voice every few frames (staggered by
+  traces a zero-extent ray per spatial voice every 100 ms (staggered by
   voice id) and multiplies the distance term by `OCCLUDED_GAIN` 0.25 when the
-  path to the listener is blocked, eased over a few frames against zipper
+  path to the listener is blocked, eased over some 80 ms against zipper
   noise; off where no collision world exists (fly mode). The factor sits inside the distance scale, so the
   master/slave cap still bounds ducked voices.
 - **Ambient on a reserved entity.** Retail keeps the ambient in reserved
