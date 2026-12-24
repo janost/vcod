@@ -142,7 +142,7 @@ pub fn is_local(name: &str) -> bool {
 impl Origin {
     /// Whether the player wrote the line himself, a config or bind of his
     /// included.
-    fn is_players(self) -> bool {
+    pub fn is_players(self) -> bool {
         matches!(self, Origin::Console | Origin::Key | Origin::Config)
     }
 

@@ -394,7 +394,7 @@ commands.
 | `bind`, `unbind`, `unbindall`, `bindlist` | Binds |
 | `set`, `seta`, `toggle`, `<cvar> [value]` | Cvars; `seta` also saves |
 | `cvarlist`, `cmdlist`, `echo`, `clear` | The usual |
-| `exec <file>` | Run a config from the paks or `main/`: a `.cfg`, which may be left out |
+| `exec <file>` | Run a config from the paks or `main/`. `.cfg` is added to a name without an extension. A menu's `exec` reads only a `.cfg` |
 | `ui_load` | Reload the menus off the list `ui_menuFiles` names |
 | `record [name]`, `stoprecord` | Record a demo to `demos/` in the game directory (the mod's first) |
 | `demo <name>` | Play one back (`.dm_1`, `.dm_2` or `.dm_3`, found without the extension). `cl_freezeDemo 1` pauses it; `nextdemo` holds a command to run at its end |

@@ -1050,7 +1050,14 @@ fn run() -> Result<()> {
     };
     let config_text = read_config(&read_path);
     if let Some(text) = &config_text {
-        let mut read = |file: &str| exec_text(&fs, config_path.parent(), file);
+        let mut read = |file: &str| {
+            exec_text(
+                &fs,
+                config_path.parent(),
+                file,
+                console::shell::Origin::Config,
+            )
+        };
         for effect in shell.exec_config(text, &mut read) {
             if let console::shell::Effect::Print(line) = effect {
                 log::warn!("{CONFIG_FILE}: {line}");
@@ -1863,7 +1870,8 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
 fn load_profile_config(shell: &mut console::shell::Shell, fs: &Pk3Fs, path: &std::path::Path) {
     let write = match std::fs::read(path) {
         Ok(bytes) => {
-            let mut read = |file: &str| exec_text(fs, path.parent(), file);
+            let mut read =
+                |file: &str| exec_text(fs, path.parent(), file, console::shell::Origin::Config);
             let _ = shell.exec_config(&config_from_bytes(path, bytes), &mut read);
             shell.upgrade_config(vcod_common::game::Game::Cod2).1
         }
@@ -1904,13 +1912,21 @@ fn demo_dirs(
 
 /// `exec`'s file: the search path's, else the one under `config_dir`
 /// (vcod's own fallback), which a rooted, `..` or drive name never reaches.
-/// Only a `.cfg`, added when the name has no extension: any other file under
-/// `main/` (`codkey`) is not console text.
-fn exec_text(fs: &Pk3Fs, config_dir: Option<&std::path::Path>, file: &str) -> Option<Vec<u8>> {
+/// `.cfg` is added when the name has no extension, as `Cmd_Exec_f` does. The
+/// player's own lines read any name; a menu's or a server's only a `.cfg`,
+/// since any other file under `main/` (`codkey`) is not console text.
+fn exec_text(
+    fs: &Pk3Fs,
+    config_dir: Option<&std::path::Path>,
+    file: &str,
+    origin: console::shell::Origin,
+) -> Option<Vec<u8>> {
     let last = file.rsplit(['/', '\\']).next()?;
     let file = match last.rsplit_once('.') {
         None => format!("{file}.cfg"),
-        Some((_, ext)) if ext.eq_ignore_ascii_case("cfg") => file.to_string(),
+        Some((_, ext)) if origin.is_players() || ext.eq_ignore_ascii_case("cfg") => {
+            file.to_string()
+        }
         Some(_) => return None,
     };
     fs.read(&file)
@@ -3855,7 +3871,7 @@ impl App {
         file: &str,
         origin: console::shell::Origin,
     ) {
-        let text = exec_text(&self.fs, self.config_path.parent(), file);
+        let text = exec_text(&self.fs, self.config_path.parent(), file, origin);
         let Some(text) = text else {
             console::log::print(&format!("couldn't exec {file}"));
             return;
@@ -5148,8 +5164,10 @@ mod tests {
         std::fs::write(main.join("mine.cfg"), "a").unwrap();
         std::fs::write(main.join("cfgs/sub.cfg"), "b").unwrap();
         std::fs::write(root.path().join("secret"), "s").unwrap();
+        std::fs::write(root.path().join("secret.txt"), "s").unwrap();
         let fs = Pk3Fs::empty();
-        let read = |f: &str| exec_text(&fs, Some(&main), f);
+        use console::shell::Origin;
+        let read = |f: &str| exec_text(&fs, Some(&main), f, Origin::Console);
         assert_eq!(read("mine.cfg").as_deref(), Some(&b"a"[..]));
         assert_eq!(read("cfgs/sub.cfg").as_deref(), Some(&b"b"[..]));
         let abs = root.path().join("secret");
@@ -5162,17 +5180,37 @@ mod tests {
             assert_eq!(read(bad), None, "{bad}");
         }
         // The CD key file and any other that is no config, on disk or on
-        // the search path.
+        // the search path: not for a line the player did not write.
         std::fs::write(main.join("codkey"), "k").unwrap();
         let mut fs = Pk3Fs::empty();
         fs.overlay("codkey", b"k".to_vec());
         fs.overlay("ui/x.cfg", b"x".to_vec());
-        let read = |f: &str| exec_text(&fs, Some(&main), f);
-        for bad in ["codkey", "codkey.", "codkey ", "codkey.cfg ", "./codkey"] {
-            assert_eq!(read(bad), None, "{bad}");
+        fs.overlay("pak.txt", b"p".to_vec());
+        std::fs::write(main.join("my.txt"), "t").unwrap();
+        for origin in [Origin::Menu, Origin::Event, Origin::Server] {
+            let read = |f: &str| exec_text(&fs, Some(&main), f, origin);
+            for bad in [
+                "codkey",
+                "codkey.",
+                "codkey ",
+                "codkey.cfg ",
+                "./codkey",
+                "my.txt",
+                "pak.txt",
+            ] {
+                assert_eq!(read(bad), None, "{origin:?} {bad}");
+            }
+            assert_eq!(read("mine").as_deref(), Some(&b"a"[..]), ".cfg added");
+            assert_eq!(read("ui/x.CFG").as_deref(), Some(&b"x"[..]));
         }
-        assert_eq!(read("mine").as_deref(), Some(&b"a"[..]), ".cfg added");
-        assert_eq!(read("ui/x.CFG").as_deref(), Some(&b"x"[..]));
+        for origin in [Origin::Console, Origin::Key, Origin::Config] {
+            let read = |f: &str| exec_text(&fs, Some(&main), f, origin);
+            assert_eq!(read("my.txt").as_deref(), Some(&b"t"[..]), "{origin:?}");
+            assert_eq!(read("pak.txt").as_deref(), Some(&b"p"[..]), "{origin:?}");
+            assert_eq!(read("mine").as_deref(), Some(&b"a"[..]), ".cfg added");
+            assert_eq!(read("codkey"), None, "codkey.cfg, which is not there");
+            assert_eq!(read("../secret.txt"), None, "still confined");
+        }
     }
 
     /// A CoD2 session's `vid_restart` stops its sounds as retail's
