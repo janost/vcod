@@ -51,6 +51,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("closeingamemenu", close_in_game_menu),
     ("cloneplayer", clone_player),
     ("finishplayerdamage", finish_player_damage),
+    ("freezecontrols", freeze_controls),
     ("obituary", obituary),
     ("dropitem", drop_item),
     ("getammocount", get_ammo_count),
@@ -95,6 +96,24 @@ pub(super) fn is_talking(
         .last_voice_time(slot)
         .is_some_and(|t| (0..window).contains(&(now - t)));
     Ok(Value::Int(i32::from(on)))
+}
+
+/// `self freezeControls(bool)` (CoD2 0x80fd204, CoD4 0x80a89c8): the flag
+/// the level turns into its pmove's `PMF_FROZEN`, CoD2 on every cmd, CoD4
+/// in the end frame.
+pub(super) fn freeze_controls(
+    host: &mut GameHost,
+    _: &mut Cx,
+    recv: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    let slot = client_receiver(host, recv)?.index();
+    let on = args
+        .first()
+        .ok_or(ErrorKind::BadType("freezeControls takes a boolean"))?
+        .as_bool()?;
+    host.clients[slot].life.frozen = on;
+    Ok(Value::Undefined)
 }
 
 /// vcod's cap on a level's CoD2 weapons. The held mask is two words

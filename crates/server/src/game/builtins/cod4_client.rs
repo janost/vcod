@@ -4,7 +4,7 @@
 //! the capture carries one.
 
 use super::args::{int, noop};
-use super::cod2::{is_talking, update_scores};
+use super::cod2::{freeze_controls, is_talking, update_scores};
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
 use super::Builtin;
@@ -25,7 +25,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     // Rumble: client-side.
     ("stoprumble", noop),
     ("setperk", set_perk),
-    ("pingplayer", ping_player),
     ("unsetperk", unset_perk),
     ("hasperk", has_perk),
     ("istalking", is_talking),
@@ -90,23 +89,6 @@ fn enable_weapons(
 ) -> Result<Value, ErrorKind> {
     let slot = client_receiver(host, recv)?.index();
     host.cod4_mut().clients[slot].weap_flags &= !0x80;
-    Ok(Value::Undefined)
-}
-
-/// `self freezeControls(bool)`: the frozen flag, which `ClientEndFrame` turns
-/// into `PMF_FROZEN` for pmove.
-fn freeze_controls(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let slot = client_receiver(host, recv)?.index();
-    let on = a
-        .first()
-        .ok_or(ErrorKind::BadType("freezeControls takes a boolean"))?
-        .as_bool()?;
-    host.cod4_mut().clients[slot].frozen = on;
     Ok(Value::Undefined)
 }
 
@@ -800,20 +782,6 @@ fn perk_arg(
         .position(|p| p.eq_ignore_ascii_case(name))
         .map(|i| 1u32 << i);
     Ok((slot, bit))
-}
-
-/// `self pingPlayer()` (`cod4_lnxded` 0x80a8810): `eFlags` 0x400000 for
-/// 3 s, the chat flash a teammate's compass shows (cod4-hud.md 15.9).
-fn ping_player(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let slot = client_receiver(host, recv)?.index();
-    let until = host.level_time_ms + 3000;
-    host.cod4_mut().clients[slot].compass_ping_until = until;
-    Ok(Value::Undefined)
 }
 
 /// `self setPerk(name)`: the playerstate's `perks` bit.

@@ -371,7 +371,14 @@ fn client_spawn(
     // the loadout, which the spawn pass then keeps (cod11-gsc-object-model.md
     // 20, "The spawn's memset and the weapon op queue").
     host.weapon_op(slot, crate::game::host::WeaponOp::TakeAll);
-    host.clients[slot].shellshock = [0; 3];
+    host.clients[slot].life = Default::default();
+    // The memset takes what the scripts queued for the old playerstate too,
+    // which a level applies after its spawns: CoD2's every op, and 1.5's and
+    // UO's `disableWeapon`.
+    let cod2 = host.as_cod2().is_some();
+    (host.client_sim_ops).retain(|(s, op)| {
+        *s != slot || !(cod2 || matches!(op, crate::game::host::SimOp::WeaponDisabled(_)))
+    });
     // `ClientSpawn` never writes `ent->health` (combat doc 5.6): a spawn in
     // any mode keeps what the entity held, a spectator spawned after a death
     // its negative health, until the gametype writes it. `player_die` is

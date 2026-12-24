@@ -50,6 +50,8 @@ pub const EF_MANTLE: i32 = 0x4000;
 /// A dead player and a corpse (`PlayerCmd_ClonePlayer`).
 pub const EF_DEAD: i32 = 0x2_0000;
 pub const EF_TALK: i32 = 0x200000;
+/// `pingPlayer`'s compass flash (cod2-hud.md 6).
+pub const EF_PING: i32 = 0x400000;
 
 /// `entityState_t.solid` of a brush model: its packed box (`SV_LinkEntity`,
 /// `cod2_lnxded` 0x809c63a).

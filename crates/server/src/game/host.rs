@@ -485,7 +485,7 @@ pub enum SimOp {
         stance: crate::game::turret::TurretStance,
         view: [f32; 3],
     },
-    /// 1.5's `disableWeapon` (true) and `enableWeapon` (false).
+    /// `disableWeapon` (true) and `enableWeapon` (false) of 1.5, UO and CoD2.
     WeaponDisabled(bool),
     /// UO's `viewKick(force, origin)`: damage feedback with no damage.
     ViewKick { force: i32, from: [f32; 3] },
@@ -795,6 +795,20 @@ impl AtomMemo {
     }
 }
 
+/// What the scripts did to a player that ends with his life: `ClientSpawn`'s
+/// memset takes all of it on every game, so a spawn replaces it whole.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClientLife {
+    /// `ps.shellshockIndex`, `shellshockTime` and `shellshockDuration`, as
+    /// `shellShock` wrote them. Mirrored into the sim like `viewmodel`.
+    pub shellshock: [i32; 3],
+    /// The level time `pingPlayer`'s compass flash stays until (1.1
+    /// `client+0x2268`, CoD2 +0x283c, CoD4 +0x3108).
+    pub ping_until: i32,
+    /// `freezeControls` on CoD2 (`gclient+0x27b4`) and CoD4 (+0x3080).
+    pub frozen: bool,
+}
+
 /// One client slot's share of the `gclient_t` the script and the engine
 /// both read: what the builtins write and what `Server` mirrors in. A
 /// connect rebuilds it from [`HostClient::default`] (`HostClient::reconnect`).
@@ -809,10 +823,8 @@ pub struct HostClient {
     /// `setViewmodel` stores on the `gclient_t` (object model doc, section
     /// 20). Mirrored into the sim every frame the way `weapons` is.
     pub viewmodel: i32,
-    /// `ps.shellshockIndex`, `shellshockTime` and `shellshockDuration`, as
-    /// `shellShock` wrote them; `ClientSpawn`'s memset clears them. Mirrored
-    /// into the sim like `viewmodel`.
-    pub shellshock: [i32; 3],
+    /// What a spawn ends.
+    pub life: ClientLife,
     /// The ammo arrays ([`AmmoArrays`]).
     pub ammo: AmmoArrays,
     /// Health, authoritative here: the `health` and `maxhealth` accessors on
@@ -830,9 +842,6 @@ pub struct HostClient {
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
     /// `None` for a client no engine holds (a test's).
     pub addr: Option<std::net::IpAddr>,
-    /// `client+0x2268`: the level time `pingPlayer` holds `eFlags` 0x80000
-    /// until.
-    pub ping_until: i32,
     /// The last usercmd's buttons, mirrored in by `Server` before the frame,
     /// for `useButtonPressed`.
     pub buttons: u8,
@@ -915,13 +924,12 @@ impl Default for HostClient {
         HostClient {
             weapons: Default::default(),
             viewmodel: 0,
-            shellshock: [0; 3],
+            life: ClientLife::default(),
             ammo: AmmoArrays::default(),
             vitals: Vitals::default(),
             roster: None,
             name: String::new(),
             addr: None,
-            ping_until: 0,
             buttons: 0,
             last_cmd: vcod_common::net::msg::NULL_USERCMD,
             no_spectate: 0,
@@ -3988,12 +3996,11 @@ mod tests {
         view![
             "weapons": h.clients[s].weapons,
             "viewmodel": h.clients[s].viewmodel,
-            "shellshock": h.clients[s].shellshock,
+            "life": h.clients[s].life,
             "ammo": h.clients[s].ammo,
             "vitals": h.clients[s].vitals,
             "roster": h.clients[s].roster,
             "name": h.clients[s].name,
-            "ping_until": h.clients[s].ping_until,
             "buttons": h.clients[s].buttons,
             "last_cmd": h.clients[s].last_cmd,
             "no_spectate": h.clients[s].no_spectate,
@@ -4043,7 +4050,11 @@ mod tests {
         };
         host.clients[s].weapons.held = 1 << 3;
         host.clients[s].viewmodel = 5;
-        host.clients[s].shellshock = [1, 2, 3];
+        host.clients[s].life = ClientLife {
+            shellshock: [1, 2, 3],
+            ping_until: 9,
+            frozen: true,
+        };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {
             health: 100,
@@ -4056,7 +4067,6 @@ mod tests {
             ..Default::default()
         });
         host.clients[s].name = "a".into();
-        host.clients[s].ping_until = 9;
         host.clients[s].buttons = 7;
         host.clients[s].last_cmd.server_time = 1234;
         host.clients[s].no_spectate = 0x17;

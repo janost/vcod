@@ -988,6 +988,8 @@ impl Cod2Level {
         if let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) {
             p.latched_buttons |= cmd.buttons & !p.buttons;
             p.buttons = cmd.buttons;
+            let frozen = self.rt.host.clients[slot].life.frozen;
+            set_bit(&mut p.ps.pm_flags, vcod_cod2::pmove::pmf::FROZEN, frozen);
         }
         self.mirror_buttons(slot);
         // `SpectatorThink` (Mac 0x1a2a08): the follow buttons, and no move
@@ -1532,6 +1534,13 @@ impl Cod2Level {
                 p.ps.speed = speed;
                 p.ps.gravity = gravity;
                 p.spread_scale = p.ps.aim_spread_scale / 255.0;
+                // `pingPlayer`'s flash, off once its time is up (0x80f76d3).
+                let pinged = self.rt.host.clients[slot].life.ping_until > now;
+                set_bit(
+                    &mut p.ps.e_flags,
+                    vcod_cod2::net::flags::EF_PING as u32,
+                    pinged,
+                );
                 let max_health = self.rt.client_vitals(slot).max_health;
                 damage_feedback(p, max_health, now);
                 // `G_SetClientContents` (lnxded 0x80f5682): no body under
@@ -1855,6 +1864,10 @@ fn spawn_e_flags(old: u32) -> u32 {
 /// The spectator's `speed`, `gravity` and `pm_flags` as a retail
 /// spectator's playerstate reads (cod2-protocol.md 9); its teleport bit
 /// is whatever its spawns left.
+fn set_bit(flags: &mut u32, bit: u32, on: bool) {
+    *flags = if on { *flags | bit } else { *flags & !bit };
+}
+
 fn set_spectator(ps: &mut PlayerState) {
     ps.pm_type = pm_type::SPECTATOR;
     ps.speed = 400;
