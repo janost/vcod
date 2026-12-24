@@ -1078,7 +1078,6 @@ mod tests {
                     key: None,
                     hot: None,
                     retake: None,
-                    sab: false,
                 });
                 v.enemy_from = self.enemy_from;
             }

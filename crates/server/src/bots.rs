@@ -496,23 +496,12 @@ pub struct Bot {
     /// holds: the contacts it reads and where enemies kept turning up
     /// (`board::Board::roam_pulls`). On by default; a `bot_match` arm.
     pub roam_board: bool,
-    /// In `hq` and CoD4 `koth`, dealt a part by its side's takers' deal:
-    /// two take a radio not its side's, the rest hold far posts round it
-    /// ([`BotView::take_part`]). A `bot_match` arm, off by default.
-    pub hq_take: bool,
     /// In `dom` (not CoD4 `koth`), dealt a part by its side's takers' deal:
     /// two (three on CoD4) take each flag the side does not hold, two hold
     /// far posts round each it holds (with none held, round the open flag
     /// nearest the side), and the rest play as before
     /// ([`BotView::take_part`]). On by default; a `bot_match` arm.
     pub dom_take: bool,
-    /// In CoD4 `sab`, on the side whose teammate carries the bomb, dealt a
-    /// part by its side's takers' deal: one escorts the carrier, one holds
-    /// a far post round the site he plants at, and the rest guard its
-    /// stand as before ([`BotView::take_part`]). The escort and the post
-    /// are no `Near` guard, so they skip PUSH's held entry and pre-aim. A
-    /// `bot_match` arm, off by default.
-    pub sab_take: bool,
     /// In `bas`, dealt a part by its side's takers' deal at a charge: one
     /// plants the other side's bare breached base or defuses a charge on
     /// its own, and others hold the charge's room
@@ -953,9 +942,7 @@ impl Bot {
             entry_held: 0,
             quiet: true,
             roam_board: true,
-            hq_take: false,
             dom_take: true,
-            sab_take: false,
             bas_take: true,
             quiet_life: false,
             lives: 0,
@@ -2669,7 +2656,6 @@ mod tests {
             key: None,
             hot: None,
             retake: None,
-            sab: false,
         });
         v
     }
@@ -4442,7 +4428,6 @@ mod tests {
         let key = |mine| KeyBomb {
             fetch: None,
             mine,
-            carrier: None,
             plant_ticks: 100,
             defuse_ticks: 100,
         };
@@ -4463,7 +4448,6 @@ mod tests {
         let key = |mine| KeyBomb {
             fetch: None,
             mine,
-            carrier: None,
             plant_ticks: 100,
             defuse_ticks: 100,
         };
