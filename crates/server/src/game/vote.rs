@@ -186,8 +186,6 @@ pub struct VoteRules {
     /// A call needs this many clients connected
     /// (`GAME_VOTINGNOTENOUGHPLAYERS`, CoD4's 2).
     pub min_connected: usize,
-    /// Every map passes (CoD4's fastfile build asks for none).
-    pub maps_unchecked: bool,
     /// What configstring 15's time holds.
     pub time: VoteTime,
     /// The gametypes are `maps/mp/gametypes/_gametypes.txt`'s, read off
@@ -232,7 +230,6 @@ impl VoteRules {
         script_votes: false,
         queues_lines: false,
         min_connected: 0,
-        maps_unchecked: false,
         time: VoteTime::End,
         gametype_list: false,
     };
@@ -262,20 +259,18 @@ impl VoteRules {
         script_votes: true,
         queues_lines: true,
         min_connected: 0,
-        maps_unchecked: false,
         time: VoteTime::End,
         gametype_list: false,
     };
 
     /// CoD4 1.7's (`Cmd_CallVote_f` 0x80adbf2, `Cmd_Vote_f` 0x80ada2a,
     /// `CheckVote` 0x80b423a; cod4-map-cycle.md 4): CoD2's kinds, strings,
-    /// verdict and `g_oldVoting`, two clients connected, no map check,
-    /// and the server id beside the vote's end. Its complaint pass takes
+    /// verdict and `g_oldVoting`, two clients connected and the server id
+    /// beside the vote's end. Its complaint pass takes
     /// 1.5's rule, off the `protocol` dvar 1.7 shares with 1.5
     /// (unmeasured).
     pub const COD4: VoteRules = VoteRules {
         min_connected: 2,
-        maps_unchecked: true,
         time: VoteTime::EndAndServerId,
         gametype_list: true,
         complaints_connected_only: true,
@@ -389,14 +384,18 @@ impl GameHost {
         )
     }
 
-    /// 1.5's `trap_MapExists`, which vcod asks on 1.1 too.
+    /// 1.5's `trap_MapExists`, which vcod asks on every build: 1.1's and
+    /// 1.7's vote take any name (cod11-votes.md 3, cod4-map-cycle.md 4).
     fn map_exists(&self, name: &str) -> bool {
-        if self.profile.votes.maps_unchecked {
-            return true;
+        if let Some(c4) = self.as_cod4() {
+            return c4
+                .install
+                .as_ref()
+                .is_some_and(|i| i.has_mp_map("english", name));
         }
         self.fs
             .as_ref()
-            .is_some_and(|fs| fs.resolve_map(name).is_some())
+            .is_some_and(|fs| fs.resolve_mp_map(name).is_some())
     }
 
     /// The kick target: by cleaned name (`kick`, `tempBanUser`, the last
@@ -927,12 +926,12 @@ mod tests {
             );
             assert_eq!((h.vote.end_ms, h.vote.command.as_str()), (0, ""));
         }
-        // The same map vote without the newline runs one command.
+        // A restart vote without the newline runs its one command.
         let mut vm = vcod_gsc::Vm::new();
         let mut h = host(&mut vm, &["axis", "allies"]);
         h.profile = &COD4;
-        call(&mut vm, &mut h, 0, "callvote map mp_crash");
-        assert_eq!(h.vote.command, "map mp_crash");
+        call(&mut vm, &mut h, 0, "callvote \"map_restart\"");
+        assert_eq!(h.vote.command, "fast_restart");
     }
 
     /// CoD2's engine vote (cod2-protocol.md 3.4.2): the third argument's

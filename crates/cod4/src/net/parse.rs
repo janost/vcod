@@ -69,10 +69,9 @@ impl std::fmt::Display for Illegible {
 
 impl std::error::Error for Illegible {}
 
-/// `MSG_ReadString`: the bytes up to the NUL, as they are, no `%` or 0x92
-/// mapping (INFERRED, no 1.7 address recorded).
-/// [`super::download::DownloadMsg::read`] maps 0x92 through CoD2's reader
-/// instead; which one 1.7 does is unread.
+/// A string's bytes up to the NUL, as they are. 1.7's `MSG_ReadString`
+/// (`iw3mp.exe` 0x5057a0) reads 0x92 as `'` (cod4-handshake.md 4), as
+/// [`super::download::DownloadMsg::read`] does through CoD2's reader.
 pub fn read_raw_string(r: &mut MsgReader) -> Vec<u8> {
     read_string_capped(r, usize::MAX)
 }
@@ -387,7 +386,8 @@ impl Client {
     /// `reliableAcknowledge`, unscrambled) as `CL_ParseServerMessage` does.
     /// A message retail marks overflowed fails with [`Illegible`] in its
     /// chain: one read past its end, an unknown op, or a delta base the
-    /// ring does not hold.
+    /// ring does not hold. So does one retail would take but no server
+    /// writes: numbers that do not rise, or a second snapshot.
     pub fn parse(&mut self, sequence: u32, block: &[u8]) -> Result<Parsed> {
         let plain = self.huff.decompress(block);
         let mut r = MsgReader::from_plain(plain);
@@ -457,6 +457,10 @@ impl Client {
                     ops.push(Op::ClientConfig { sequence, config });
                 }
                 SVC_SNAPSHOT => {
+                    // No server writes two, and each is kept.
+                    if ops.iter().any(|o| matches!(o, Op::Snapshot(_))) {
+                        return Err(anyhow!("a second snapshot").context(Illegible));
+                    }
                     let snap = self.parse_snapshot(r, sequence as i32)?;
                     let slot = RingSlot {
                         message_num: snap.message_num,
@@ -537,7 +541,7 @@ impl Client {
         let mut oi = 0;
         let mut last = -1;
         loop {
-            let num = delta::read_entity_index(r, &mut last, GENTITYNUM_BITS)?;
+            let num = delta::read_entity_index(r, &mut last, GENTITYNUM_BITS).context(Illegible)?;
             ensure!(
                 !r.is_overflowed(),
                 "snapshot {message_num}: entities ran out"
@@ -568,11 +572,14 @@ impl Client {
         let mut oi = 0;
         let mut last = -1;
         while r.read_bits(1) != 0 {
-            let num = delta::read_entity_index(r, &mut last, CLIENTNUM_BITS)?;
+            let num = delta::read_entity_index(r, &mut last, CLIENTNUM_BITS).context(Illegible)?;
             ensure!(
                 !r.is_overflowed(),
                 "snapshot {message_num}: clients ran out"
             );
+            if num >= 1 << CLIENTNUM_BITS {
+                return Err(anyhow!("client number {num}").context(Illegible));
+            }
             while oi < old_cls.len() && old_cls[oi].0[0] < num {
                 clients.push(old_cls[oi]);
                 oi += 1;
@@ -985,5 +992,63 @@ mod tests {
         let gs = c.gamestate.as_ref().unwrap();
         assert!(!gs.configstrings.contains_key(&65535));
         assert_eq!(gs.configstring(2441), b"y");
+    }
+
+    /// `svc_snapshot` from nothing: its entity records, then its client
+    /// records, each a number and an unchanged state.
+    fn write_lists(w: &mut MsgWriter, entities: &[u32], clients: &[u32]) {
+        let ctx = Ctx::default();
+        let ps = delta::PlayerState::default();
+        w.write_byte(SVC_SNAPSHOT);
+        w.write_long(1000);
+        w.write_byte(0);
+        w.write_byte(0);
+        let wire = PsWire::natural(&delta::ZERO_PS, &ps);
+        delta::write_delta_playerstate(w, &ctx, None, &ps, &wire);
+        let mut last = -1;
+        for &n in entities {
+            delta::write_entity_index(w, &mut last, n, GENTITYNUM_BITS);
+            let e = EntityState::default();
+            delta::write_delta_entity(w, &ctx, &e, &e, &Wire::Unchanged);
+        }
+        delta::write_entity_index(w, &mut last, ENTITYNUM_NONE, GENTITYNUM_BITS);
+        let mut last = -1;
+        for &n in clients {
+            w.write_bits(1, 1);
+            delta::write_entity_index(w, &mut last, n, CLIENTNUM_BITS);
+            let c = ClientState::default();
+            delta::write_delta_client(w, &ctx, &c, &c, &Wire::Unchanged);
+        }
+        w.write_bits(0, 1);
+    }
+
+    /// Entity and client numbers rise through a snapshot, clients stay
+    /// under 64 and a message holds one snapshot; anything else is
+    /// illegible, so no message grows past its lists' bounds.
+    #[test]
+    fn a_snapshot_that_repeats_itself_is_illegible() {
+        let parse = |snapshots: &[(&[u32], &[u32])]| {
+            let mut c = Client::new();
+            c.gamestate = Some(Gamestate::default());
+            let mut w = MsgWriter::new(&UNUSED_HUFF);
+            for (entities, clients) in snapshots {
+                write_lists(&mut w, entities, clients);
+            }
+            w.write_byte(SVC_EOF);
+            let block = c.huff.compress(&w.into_ops());
+            match c.parse(1, &block) {
+                Ok(_) => true,
+                Err(e) => {
+                    assert!(e.downcast_ref::<Illegible>().is_some(), "{e:#}");
+                    false
+                }
+            }
+        };
+        assert!(parse(&[(&[0, 1, 1022], &[0, 63])]));
+        assert!(!parse(&[(&[0, 0], &[])]), "entity 0 twice");
+        assert!(!parse(&[(&[], &[63, 64])]), "client 64");
+        assert!(!parse(&[(&[], &[5, 5])]), "client 5 twice");
+        assert!(!parse(&[(&[], &[5, 3])]), "client 3 after 5");
+        assert!(!parse(&[(&[], &[]), (&[], &[])]), "two snapshots");
     }
 }

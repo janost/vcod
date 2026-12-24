@@ -209,46 +209,6 @@ pub fn state() -> ShellShock {
     ShellShock::with_loader(load, defaults)
 }
 
-/// The shellshock's turn caps (`CL_CapTurnRate`, Mac 0x17b078, into
-/// `cl + 0x24788` pitch and `0x2478c` yaw, degrees a second, 0 for none):
-/// `CL_MouseMove` (Mac 0x18908e) holds a frame's mouse pitch and yaw, after
-/// the sensitivity and `m_pitch` / `m_yaw`, to `frame_msec * cap * 0.001`
-/// either way. `CG_UpdateShellShock` (Mac 0x1d7528) sets them each frame
-/// to the record's `max*speed` over the mouse fade's fraction, and 0
-/// without a shock (`play::shock::ShockMouse`). vcod's mouse arrives in
-/// several moves a frame; their sum is held to the cap.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TurnCap {
-    caps: [Option<f32>; 2],
-    sum: [f32; 2],
-    passed: [f32; 2],
-}
-
-impl TurnCap {
-    /// A new frame of `frame_ms` under `max` (pitch, yaw).
-    pub fn set(&mut self, frame_ms: f32, max: [f32; 2]) {
-        *self = TurnCap {
-            caps: max.map(|m| (m != 0.0).then_some(frame_ms * m * 0.001)),
-            ..TurnCap::default()
-        };
-    }
-
-    /// One mouse move's `[pitch, yaw]` degrees, what of it the frame's
-    /// caps let through.
-    pub fn turn(&mut self, d: [f32; 2]) -> [f32; 2] {
-        let mut out = d;
-        for (axis, o) in out.iter_mut().enumerate() {
-            if let Some(cap) = self.caps[axis] {
-                self.sum[axis] += *o;
-                let total = self.sum[axis].clamp(-cap, cap);
-                *o = total - self.passed[axis];
-                self.passed[axis] = total;
-            }
-        }
-        out
-    }
-}
-
 /// `player_breath_hold_time`, `player_breath_snd_lerp` and
 /// `player_breath_snd_delay` at their registered defaults (`BG_RegisterDvars`, Mac
 /// 0x694d4: 4.5, 2 and 1).
@@ -469,25 +429,6 @@ mod tests {
         // A file that does not load starts nothing and says nothing more.
         assert_eq!(s.command(&fs, &["1", "nothing"], 1000), Err(String::new()));
         assert!(s.command(&fs, &[], 0).is_err());
-    }
-
-    /// A frame's turn is held to `frame_ms * cap / 1000` either way over
-    /// all its moves; a cap of 0 passes everything.
-    #[test]
-    fn the_turn_caps_hold_a_frames_mouse() {
-        let mut t = TurnCap::default();
-        assert_eq!(t.turn([5.0, -7.0]), [5.0, -7.0]);
-        t.set(20.0, [90.0, 0.0]);
-        // 1.8 degrees of pitch a 20 ms frame.
-        assert_eq!(t.turn([1.0, 3.0]), [1.0, 3.0]);
-        let [p, y] = t.turn([1.5, 3.0]);
-        assert!((p - 0.8).abs() < 1e-6 && y == 3.0, "{p} {y}");
-        assert_eq!(t.turn([1.0, 0.0])[0], 0.0);
-        // Back the other way: the frame's sum, 0.5, is under the cap.
-        let back = t.turn([-3.0, 0.0])[0];
-        assert!((back + 1.3).abs() < 1e-5, "{back}");
-        t.set(20.0, [90.0, 0.0]);
-        assert!((t.turn([-4.0, 0.0])[0] + 1.8).abs() < 1e-6);
     }
 
     /// A hold breathes in, the heartbeat comes once the breath in has run,

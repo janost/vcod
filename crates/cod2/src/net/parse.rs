@@ -235,6 +235,8 @@ impl Parser {
                     out.gamestate = true;
                 }
                 Some(Svc::Snapshot) => {
+                    // No server writes two, and `undo` keeps a frame for each.
+                    ensure!(out.snapshot.is_none(), "a second snapshot");
                     let s = self
                         .parse_snapshot(&mut r, sequence, undo)
                         .context("snapshot")?;
@@ -418,7 +420,11 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use super::{Illegible, Parser};
+    use super::super::ops::{ENTITYNUM_NONE, GENTITYNUM_BITS, Svc};
+    use super::super::write::write_delta_playerstate;
+    use super::{Illegible, Parser, PlayerState2};
+    use vcod_common::net::codec::MsgWriter;
+    use vcod_common::net::huffman::Huffman;
 
     fn illegible(plain: &[u8]) -> Option<i32> {
         let e = Parser::new().parse(1, plain).err()?;
@@ -434,5 +440,38 @@ mod tests {
         assert_eq!(illegible(&[9]), Some(9));
         assert_eq!(illegible(&[0, 0]), Some(-1));
         assert!(Parser::new().parse(1, &[0, 7]).is_ok());
+    }
+
+    /// A second snapshot in one message is refused, and the message leaves
+    /// the parser as it was: each would keep the frame it replaces.
+    #[test]
+    fn a_message_holds_one_snapshot() {
+        let huff = Huffman::new();
+        let parse = |n: usize| {
+            let mut p = Parser::new();
+            p.gamestate = Some(super::Gamestate2 {
+                server_command_sequence: 0,
+                configstrings: Default::default(),
+                baselines: Default::default(),
+                client_num: 0,
+                checksum_feed: 0,
+            });
+            let mut w = MsgWriter::new(&huff);
+            for _ in 0..n {
+                w.write_byte(Svc::Snapshot as u8);
+                w.write_long(1000);
+                w.write_byte(0);
+                w.write_byte(0);
+                write_delta_playerstate(&mut w, None, &PlayerState2::default());
+                w.write_bits(ENTITYNUM_NONE as i32, GENTITYNUM_BITS);
+                w.write_bits(0, 1);
+            }
+            w.write_byte(Svc::Eof as u8);
+            let ok = p.parse(1, &w.into_ops()).is_ok();
+            assert_eq!(p.snapshot().is_some(), ok);
+            ok
+        };
+        assert!(parse(1));
+        assert!(!parse(2));
     }
 }

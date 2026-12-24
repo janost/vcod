@@ -342,7 +342,8 @@ fn download_line(p: &vcod_cod2::net::download::Progress, loc: impl Fn(&str) -> S
 pub(crate) fn parse_map(data: &[u8], path: &str) -> Result<(vcod_cod2::map::MapFile, MapWorld)> {
     crate::fatal::contained("the map", || {
         let file = vcod_cod2::map::MapFile::parse(data)?;
-        let bsp = file.world();
+        let mut bsp = file.world();
+        bsp.name = path.to_string();
         Ok((file, bsp))
     })
     .with_context(|| format!("cannot parse {path}"))

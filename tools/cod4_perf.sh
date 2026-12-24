@@ -53,7 +53,8 @@
 #              `sv_cheats 1` and GAMETYPE defaults to war; VCOD_PERF_MG puts
 #              the client back on the gun whenever it is off it and alive,
 #              VCOD_PERF_AIM turns it onto the nearest enemy in sight and
-#              holds the trigger while it has one
+#              holds the trigger while it has one. The client ignores both
+#              on a server whose sv_cheats is 0
 #   SWEEP=1    one client session, one setting toggled a pass (CoD4 only,
 #              cod4-client-perf.md 25): <secs> is each pass's measured
 #              time (default 10), SETTLE the wait before it (default 3).

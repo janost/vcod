@@ -43,6 +43,9 @@ const LOOP_SPAWNS: i32 = 8;
 /// Most looping elements running at once; a new one past it ends the
 /// oldest.
 const MAX_LOOPERS: usize = 1024;
+/// Most elements the looping elements spawn in a frame; what else is due is
+/// skipped. vcod's own bound, far over any stock map's settled start.
+const MAX_LOOP_SPAWNS: usize = 16 * crate::fx::sim::MAX_PARTICLES;
 /// The longest update `FX_SpawnLoopingElems` runs whole; a longer one
 /// starts its spawns late, seconds.
 const CATCH_UP_S: f64 = 0.128;
@@ -914,6 +917,7 @@ impl Cod4Effects {
         now: f64,
     ) -> Vec<FxSound> {
         let mut sounds = Vec::new();
+        let mut left = MAX_LOOP_SPAWNS;
         let mut loopers = std::mem::take(&mut self.loopers);
         loopers.retain_mut(|l| {
             if l.bolt.is_some_and(|b| !self.tags.contains_key(&b)) {
@@ -932,7 +936,13 @@ impl Cod4Effects {
                 if t > now {
                     break;
                 }
+                if left == 0 {
+                    let due = ((now - l.begin) / interval) as i32;
+                    l.next = due.saturating_add(1).min(l.spec.count);
+                    break;
+                }
                 sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, t));
+                left = left.saturating_sub(fx.last_cost().max(1));
                 self.loop_spawns += 1;
                 l.next += 1;
             }
@@ -2949,6 +2959,25 @@ mod tests {
         e.start(&mut fx, &fs, &play_t(), 85.0, None);
         e.run_loops(&mut fx, &fs, 100.0);
         assert_eq!(e.loop_spawns, 8);
+    }
+
+    /// A zone's 1 ms interval under a life of 24 days, started 24 days ago:
+    /// the frame stops at its bound and the next one spawns what is new.
+    #[test]
+    fn a_hostile_looping_schedule_ends_at_the_frames_bound() {
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let spec = LoopSpec {
+            interval_ms: 1,
+            count: i32::MAX,
+            reach_ms: i32::MAX,
+        };
+        let (mut e, mut fx) = looping(&[spec, spec]);
+        e.start(&mut fx, &fs, &play_t(), -2_000_000.0, None);
+        e.run_loops(&mut fx, &fs, 100.0);
+        assert_eq!(e.loop_spawns, MAX_LOOP_SPAWNS);
+        e.run_loops(&mut fx, &fs, 100.01);
+        let new = e.loop_spawns - MAX_LOOP_SPAWNS;
+        assert!((18..=22).contains(&new), "{new}");
     }
 
     /// `CG_LoopFx` and `CG_Fx` (cod4-effects.md 11): a looped effect

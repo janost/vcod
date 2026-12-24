@@ -213,6 +213,95 @@ fn cod4_a_map_vote_changes_the_map() {
     assert_eq!(active, 2);
 }
 
+/// A zone that is no multiplayer map (a loading screen's, a common one, a
+/// single-player map's) and a name with a path in it leave the level up,
+/// by vote and from the console; so does a map without a script.
+#[test]
+fn cod4_a_zone_that_is_no_map_keeps_the_level() {
+    let Some((mut sv, mut probes, mut now)) = two_playing() else {
+        return;
+    };
+    let id = sv.server_id();
+    let check = |sv: &mut Cod4Server, what: &str| {
+        assert!(sv.fatal().is_none(), "{what} ended the server");
+        assert_eq!(sv.server_id(), id, "{what} left the level");
+        let level = sv.game.level.as_mut().expect("a level");
+        for s in 0..2 {
+            let state = level.rt.client_session(s).map(|x| x.state);
+            assert_eq!(state, Some(SessionState::Playing), "{what}");
+        }
+    };
+    for (i, vote) in ["map mp_crash_load", "typemap sd killhouse"]
+        .iter()
+        .enumerate()
+    {
+        probes[i].command(&format!("callvote {vote}"));
+        run_ms(&mut sv, &mut probes, &mut now, 500);
+        let seen = probes[i].server_commands();
+        assert!(
+            seen.iter()
+                .any(|c| c == "e \"\u{15}the server doesn't have that map\""),
+            "{vote}: {seen:?}"
+        );
+        probes[1 - i].command("vote yes");
+        run_ms(&mut sv, &mut probes, &mut now, 4000);
+        check(&mut sv, vote);
+    }
+    for map in [
+        "mp_crash_load",
+        "common_mp",
+        "killhouse",
+        "../english/mp_crash",
+    ] {
+        let mut out = crate::rcon::Redirect::default();
+        sv.exec(&format!("map {map}"), &mut out);
+        let out = out.finish().concat();
+        assert!(out.contains(&format!("Can't find map \"{map}\"")), "{out}");
+        check(&mut sv, map);
+    }
+}
+
+/// A map outside `zone/english/` is found in `usermaps/<map>/`, by a vote
+/// and by the console alike.
+#[test]
+#[cfg(unix)]
+fn cod4_the_console_changes_to_a_usermap() {
+    let Some(stock) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let map = root.join("usermaps/mp_test");
+    std::fs::create_dir_all(&map).unwrap();
+    for d in ["zone", "main"] {
+        std::os::unix::fs::symlink(stock.root().join(d), root.join(d)).unwrap();
+    }
+    std::os::unix::fs::symlink(stock.zone("english", "mp_crash"), map.join("mp_test.ff")).unwrap();
+    // The zone's script is `maps/mp/mp_crash.gsc`; a loose one stands in.
+    let scripts = root.join("scripts/maps/mp");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let cfg = Cod4Config {
+        map: "mp_crash".into(),
+        gametype: "war".into(),
+        hostname: "CoD4Host".into(),
+        max_clients: 4,
+    };
+    let mut sv = Cod4Server::new(cfg, 7);
+    sv.set_script_overrides(root.join("scripts"));
+    sv.load(Install::at(root).as_ref()).unwrap();
+    let mut out = crate::rcon::Redirect::default();
+    sv.exec("map mp_test", &mut out);
+    assert_eq!(sv.game.cvars().get("mapname"), "mp_crash", "no script yet");
+    std::fs::write(
+        scripts.join("mp_test.gsc"),
+        "main() { maps\\mp\\mp_crash::main(); }",
+    )
+    .unwrap();
+    sv.exec("map mp_test", &mut out);
+    assert!(sv.fatal().is_none());
+    assert_eq!(sv.game.cvars().get("mapname"), "mp_test");
+}
+
 /// A passed `map` vote on a full server while both clients take 15 s to
 /// load: a loading client sends nothing, and the 50 bots reconnecting
 /// send it their prints. A client not `CS_ACTIVE` is queued only its

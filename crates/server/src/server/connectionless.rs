@@ -60,7 +60,7 @@ impl Server {
             self.game.argv1 = oob_argv(raw, 1);
         }
         match cmd {
-            "getinfo" | "getstatus" | "getchallenge" => {
+            "getinfo" | "getstatus" | "getchallenge" | "connect" => {
                 if self.core.limiter.limited(cmd, from.ip(), now) {
                     log::debug!("{from}: {cmd} rate limited");
                     return;
@@ -78,10 +78,10 @@ impl Server {
                         crate::engine::StatusQuery::Status,
                         &oob_argv(raw, 1),
                     ),
-                    _ => self.svc_get_challenge(from, now),
+                    "getchallenge" => self.svc_get_challenge(from, now),
+                    _ => self.svc_direct_connect(from, raw, now),
                 }
             }
-            "connect" => self.svc_direct_connect(from, raw, now),
             // Rate limited by its own server-wide window, not the buckets,
             // on the clock at the handling.
             "rcon" => self.svc_remote_command(from, raw, read, now),
@@ -441,7 +441,7 @@ impl Server {
             return;
         }
         if self.per_ip_full(from, true) {
-            log::info!("{from}: getchallenge refused, its address holds too many slots");
+            log::debug!("{from}: getchallenge refused, its address holds too many slots");
             self.send_oob(from, crate::engine::link::PER_IP_REFUSAL);
             return;
         }
@@ -534,7 +534,7 @@ impl Server {
             if c.link.netchan.challenge != challenge
                 && now.duration_since(c.last_packet) < RECONNECT_LIMIT
             {
-                log::info!("{from}: connect with a foreign challenge refused, client {i} is live");
+                log::debug!("{from}: connect with a foreign challenge refused, client {i} is live");
                 return;
             }
         }
@@ -546,7 +546,7 @@ impl Server {
             .iter()
             .position(|c| c.as_ref().is_some_and(same_peer));
         if reconnect.is_none() && zombie.is_none() && self.per_ip_full(from, false) {
-            log::info!("{from}: connect refused, its address holds too many slots");
+            log::debug!("{from}: connect refused, its address holds too many slots");
             self.send_oob(from, crate::engine::link::PER_IP_REFUSAL);
             return;
         }
@@ -616,16 +616,28 @@ impl Server {
     }
 
     /// Whether `from`'s address holds its share of slots
-    /// (`engine::link::per_ip_full`); bots and zombies hold none.
+    /// (`engine::link::per_ip_full`); bots hold none.
     fn per_ip_full(&self, from: SocketAddr, exact: bool) -> bool {
         use crate::engine::link;
         let cap = self.live_cvar(link::PER_IP_CVAR, link::PER_IP_DEFAULT);
-        let held = self.core.clients.iter().flatten().filter(|c| !c.is_bot);
+        let held = |slots: &[Option<Client>], zombie| {
+            let humans = slots.iter().flatten().filter(|c| !c.is_bot);
+            let held = humans.map(|c| link::HeldSlot {
+                addr: c.link.addr,
+                zombie,
+            });
+            held.collect::<Vec<_>>()
+        };
         link::per_ip_full(
             crate::game::builtins::cvar::atoi(&cap),
+            self.core.clients.len(),
             from,
             exact,
-            held.map(|c| c.link.addr),
+            [
+                held(&self.core.clients, false),
+                held(&self.game.zombies, true),
+            ]
+            .concat(),
         )
     }
 
@@ -1296,6 +1308,58 @@ mod tests {
         let c = challenge_for(&mut sv, wan(9), now);
         sv.handle_packet(wan(9), &connect_pkt(c, QPORT + 9, version), now);
         assert_eq!(reply_text(&mut sv).0, "connectResponse");
+    }
+
+    /// Connecting and leaving on one port after another fills no more than
+    /// the address's share with zombies, and anybody else still gets in.
+    #[test]
+    fn zombies_count_against_one_public_address() {
+        for (slots, share) in [(8, 4), (16, 8)] {
+            let now = Instant::now();
+            let cfg = ServerConfig {
+                max_clients: slots,
+                ..cfg()
+            };
+            let mut sv = Server::new(cfg, now);
+            let version = PROTOCOL_V1.transport.version;
+            let wan = |port: u16| SocketAddr::from(([203, 0, 113, 5], port));
+            let challenges: Vec<i32> = (0..=share)
+                .map(|i| {
+                    sv.core.sv_time_ms += 50;
+                    challenge_for(&mut sv, wan(i), now)
+                })
+                .collect();
+            for (i, &c) in (0..).zip(&challenges) {
+                sv.handle_packet(wan(i), &connect_pkt(c, QPORT + i, version), now);
+                let want = if i < share {
+                    "connectResponse"
+                } else {
+                    "error"
+                };
+                assert_eq!(reply_text(&mut sv).0, want, "{slots} slots, connect {i}");
+                sv.drop_client(usize::from(i), "EXE_DISCONNECTED");
+                sv.take_outgoing();
+            }
+            // A zombie's own socket is that client coming back.
+            challenge_for(&mut sv, wan(0), now);
+            let other = SocketAddr::from(([203, 0, 113, 6], 28960));
+            connected(&mut sv, other, now);
+        }
+    }
+
+    /// `connect`s that draw a refusal draw no more than the address's burst
+    /// of them, and take nothing from a join on another address.
+    #[test]
+    fn a_connect_flood_draws_a_burst_of_replies() {
+        let now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        let wan = |ip: u8| SocketAddr::from(([203, 0, 113, ip], 28960));
+        for _ in 0..100 {
+            sv.handle_packet(wan(5), &connect_pkt(1, QPORT, 99), now);
+        }
+        assert_eq!(sv.take_outgoing().len(), 10);
+        connected(&mut sv, wan(6), now);
+        connected(&mut sv, wan(5), now + Duration::from_secs(3));
     }
 
     fn connect_with(

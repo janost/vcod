@@ -30,6 +30,7 @@ mod cod4_loading;
 mod cod4_look;
 mod cod4_menu;
 mod cod4_names;
+mod cod4_perf_drive;
 mod cod4_radar;
 mod cod4_scoreboard;
 mod cod4_spotshadow;
@@ -322,11 +323,13 @@ impl MapSource {
         match self {
             MapSource::File { path, cod2 } => {
                 let data = file(path)?;
-                match cod2 {
+                let mut bsp = match cod2 {
                     true => vcod_cod2::world::from_bytes(&data),
                     false => mapworld::load(&data),
                 }
-                .with_context(|| format!("cannot parse {path}"))
+                .with_context(|| format!("cannot parse {path}"))?;
+                bsp.name = path.clone();
+                Ok(bsp)
             }
             MapSource::Cod1(map) => read_map(fs, map),
             MapSource::Cod2(map) => {
@@ -1224,12 +1227,13 @@ fn run() -> Result<()> {
         let data = fs
             .read(&path)
             .with_context(|| format!("cannot read {path}"))?;
-        let bsp = if cod2 {
+        let mut bsp = if cod2 {
             vcod_cod2::world::from_bytes(&data)
         } else {
             mapworld::load(&data)
         }
         .with_context(|| format!("cannot parse {path}"))?;
+        bsp.name = path.clone();
         // A viewer is for looking at maps, broken ones included: say what
         // the game would refuse and load it anyway.
         if !cod2

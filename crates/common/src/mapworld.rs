@@ -444,6 +444,9 @@ pub struct LightGrid {
 /// its doc names the format.
 #[derive(Debug, Default)]
 pub struct MapWorld {
+    /// CoD2 and CoD4: the map's file, for the log. Empty when nobody named it.
+    pub name: String,
+
     // Materials and render geometry.
     pub materials: Vec<Material>,
     /// 512 x 512 RGB pages ([`LIGHTMAP_SIZE`]), what a soup's `lightmap`
@@ -595,8 +598,8 @@ pub fn load(data: &[u8]) -> Result<MapWorld> {
     }
 }
 
-/// A CoD1 map by its name (`mp_carentan`), `maps/<name>.bsp` before
-/// `maps/mp/<name>.bsp` as `Pk3Fs::resolve_map` looks, read through
+/// A CoD1 map by its name (`mp_carentan`), `maps/mp/<name>.bsp` before
+/// `maps/<name>.bsp` as `Pk3Fs::resolve_map` looks, read through
 /// [`AssetSource::read`] (so a `Pk3Fs` marks the map's pak) and loaded by
 /// [`load`]. Built through [`Asset::find`], uncached: a level owns its map
 /// and the source's cache would keep the last one resident beside it.
@@ -609,7 +612,7 @@ impl Asset for MapWorld {
             bail!("map {name}: {:?} maps are not IBSP 59", src.game());
         }
         let name = name.to_lowercase();
-        let Some(path) = [format!("maps/{name}.bsp"), format!("maps/mp/{name}.bsp")]
+        let Some(path) = [format!("maps/mp/{name}.bsp"), format!("maps/{name}.bsp")]
             .into_iter()
             .find(|p| src.exists(p))
         else {

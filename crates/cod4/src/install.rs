@@ -141,6 +141,16 @@ impl Install {
         })
     }
 
+    /// Whether a multiplayer map `name` is installed, by its zone's name:
+    /// `mp_...`, and no loading screen's `<map>_load`. `zone/<language>/`
+    /// holds the single-player maps and the common zones as well.
+    pub fn has_mp_map(&self, language: &str, name: &str) -> bool {
+        let name = name.to_ascii_lowercase();
+        name.starts_with("mp_")
+            && !name.ends_with("_load")
+            && self.zone_file(language, &name).is_some()
+    }
+
     /// [`Self::zone_file`]'s path, else the stock path (for the error).
     /// A name that is no plain zone name ([`is_zone_name`]) is refused.
     pub fn zone_path(&self, language: &str, name: &str) -> Result<PathBuf> {

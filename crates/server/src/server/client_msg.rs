@@ -309,7 +309,7 @@ impl Server {
                 client_ok = false;
                 log::debug!("client text ignored for {}: {trimmed}", c.name);
             }
-            c.link.next_reliable_ms = svs_ms.wrapping_add(FLOOD_WINDOW_MS);
+            c.link.next_reliable_ms = svs_ms.wrapping_add(crate::engine::commands::FLOOD_WINDOW_MS);
         }
         if crate::client_log::on() {
             crate::client_log::write(|w| {
@@ -333,6 +333,14 @@ impl Server {
                 | "retransdl"
                 | "wwwdl"
         );
+        // vcod's limits, a loading client's window included; a bot's
+        // commands are its own.
+        if client_ok && !engine_command && !c.is_bot {
+            let loading = c.state != ClientState::Active && !exempt;
+            let limits = &mut c.link.game_commands;
+            client_ok = (!loading || limits.take_loading(svs_ms, 1))
+                && limits.take(svs_ms, word == "score");
+        }
         if !client_ok && !engine_command {
             c.link.last_client_command = seq;
             c.link.netchan.last_client_command_string = s;
@@ -1542,8 +1550,8 @@ mod tests {
         assert!(s2.valid, "snapshots must continue");
     }
 
-    /// `mr` is flood-exempt; a client cannot queue more of them for the
-    /// move pass than its reliable ring holds unacknowledged.
+    /// `mr` is flood-exempt; a client queues no more of them for the move
+    /// pass than its share of a frame.
     #[test]
     fn menu_response_flood_is_bounded() {
         let now = Instant::now();
@@ -1559,7 +1567,62 @@ mod tests {
         }
         let c = sv.core.clients[0].as_ref().unwrap();
         assert_eq!(c.link.last_client_command, last + 1000);
-        assert_eq!(c.commands_at.len(), MAX_RELIABLE_COMMANDS);
+        assert_eq!(
+            c.commands_at.len(),
+            usize::from(crate::engine::commands::GAME_COMMANDS_PER_FRAME)
+        );
+    }
+
+    /// `score ` is flood-exempt: however many of them come in a frame, one
+    /// scoreboard is built. One a frame later gets its own.
+    #[test]
+    fn a_score_flood_builds_one_scoreboard_a_frame() {
+        let mut now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        install_script(
+            &mut sv,
+            crate::game::script::ScriptRuntime::for_test("main() {}"),
+        );
+        let mut nc = begun(&mut sv, now);
+        let built = crate::game::scoreboard::built;
+        let before = built();
+        pipelined(&mut sv, &mut nc, &["score "; 128], now);
+        assert_eq!(built() - before, 1);
+        now += Duration::from_millis(50);
+        sv.tick(now);
+        assert!(sv.client_command(0, 129, "score ".into()));
+        assert_eq!(built() - before, 2);
+    }
+
+    /// A client that never sends a move is held to the flood window too;
+    /// its `cp` does not open it.
+    #[test]
+    fn a_loading_client_says_one_line_a_window() {
+        let now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        install_script(
+            &mut sv,
+            crate::game::script::ScriptRuntime::for_test("main() {}"),
+        );
+        let _listener = begun(&mut sv, now);
+        let loading = addr(6);
+        let challenge = challenge_for(&mut sv, loading, now);
+        let version = sv.game.proto.transport.version;
+        sv.handle_packet(loading, &connect_pkt(challenge, QPORT + 1, version), now);
+        assert_ne!(
+            sv.core.clients[1].as_ref().unwrap().state,
+            ClientState::Active
+        );
+        let heard = |sv: &Server| {
+            let link = &sv.core.clients[0].as_ref().unwrap().link;
+            link.netchan.reliable_sequence
+        };
+        let before = heard(&sv);
+        for i in 1..=1000 {
+            let text = if i == 1 { "cp 0" } else { "say x" };
+            assert!(sv.client_command(1, i, text.to_string()));
+        }
+        assert_eq!(heard(&sv) - before, 1);
     }
 
     /// A protocol 6 server moves its client by 1.5's rules and says so on

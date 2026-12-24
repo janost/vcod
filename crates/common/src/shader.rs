@@ -411,27 +411,44 @@ fn collapse(a: &Stage, b: &Stage) -> Option<Stage> {
 pub struct WarnSet {
     seen: HashSet<String>,
     noted: HashSet<String>,
+    /// Set once [`MAX_WARNINGS`] was passed and the last line went out.
+    full: bool,
 }
+
+/// The different warnings and notes one set keeps and logs. A stock
+/// install fires 37 (UO).
+const MAX_WARNINGS: usize = 4096;
 
 impl WarnSet {
     pub fn new() -> Self {
         Self {
             seen: HashSet::new(),
             noted: HashSet::new(),
+            full: false,
         }
+    }
+
+    /// Whether another entry fits; the first that does not is logged.
+    fn has_room(&mut self, name: &str) -> bool {
+        let room = self.seen.len() + self.noted.len() < MAX_WARNINGS;
+        if !room && !self.full {
+            self.full = true;
+            log::warn!("{name}: more script warnings not shown");
+        }
+        room
     }
 
     /// A debug line, not a warning: script damage retail's parser warns
     /// about too and vcod answers the same way, or a keyword vcod reads
     /// and deliberately approximates. Not counted by [`len`](Self::len).
     pub fn note_once(&mut self, name: &str, msg: &str) {
-        if self.noted.insert(format!("{name}\0{msg}")) {
+        if self.has_room(name) && self.noted.insert(format!("{name}\0{msg}")) {
             log::debug!("{name}: {msg}");
         }
     }
 
     pub fn warn_once(&mut self, name: &str, msg: &str) {
-        if self.seen.insert(format!("{name}\0{msg}")) {
+        if self.has_room(name) && self.seen.insert(format!("{name}\0{msg}")) {
             log::warn!("{name}: {msg}");
         }
     }
@@ -1625,6 +1642,15 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
     };
     let mut pending_req = true;
     let mut i = 0;
+    // One scan a line, however many keywords share it: `line_args` stops at
+    // a brace or a break, and `i` is past that before the next keyword.
+    let mut line_end = 0;
+    let mut args_at = |i: usize| {
+        if i >= line_end {
+            line_end = i + 1 + line_args(&body[i + 1..]).len();
+        }
+        &body[i + 1..line_end]
+    };
     while i < body.len() {
         match body[i] {
             "{" => {
@@ -1642,7 +1668,7 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
                         NEWLINE => {}
                         tok if sb.alive && depth == 1 => {
                             // kw plus however many args the handler ate
-                            let args = line_args(&body[i + 1..]);
+                            let args = args_at(i);
                             let n = stage_token(&mut sb, tok, args, name, warns);
                             i += 1 + n.min(args.len());
                             continue;
@@ -1664,7 +1690,7 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
             }
             "}" | NEWLINE => i += 1,
             tok => {
-                let args = line_args(&body[i + 1..]);
+                let args = args_at(i);
                 let n = top_token(&mut sh, tok, args, name, warns, &mut pending_req);
                 i += 1 + n.min(args.len());
             }
@@ -1704,6 +1730,10 @@ impl Asset for ShaderLib {
     }
 }
 
+/// The longest shader name, past every name a map or model can ask for: a
+/// `.bsp` material holds 64 bytes, the longest stock name has 61.
+const MAX_NAME: usize = 256;
+
 impl ShaderLib {
     /// The source's library, parsed on the first ask ([`Asset`] above).
     pub fn load(fs: &dyn AssetSource) -> Arc<Self> {
@@ -1725,6 +1755,10 @@ impl ShaderLib {
             for (name, body) in split_blocks(&text) {
                 // glued `}{` continuation blocks carry no name of their own
                 if name.is_empty() {
+                    continue;
+                }
+                if name.len() > MAX_NAME {
+                    log::warn!("{path}: a shader name over {MAX_NAME} bytes, not read");
                     continue;
                 }
                 let sh = parse_shader(&name, &body, warns);
@@ -3214,6 +3248,25 @@ textures/sfx/test_water
         let b = ShaderLib::load(&fs);
         assert!(!Arc::ptr_eq(&a, &b));
         assert_eq!(b.len(), 1);
+    }
+
+    /// A million words nothing knows, on one line, in a stage and out of it:
+    /// one read of the line, and the warnings stop at their cap.
+    #[test]
+    fn a_very_long_line_is_read_once() {
+        let words: String = (0..1_000_000).map(|n| format!("w{n} ")).collect();
+        for text in [
+            format!("a {{ {words} nopicmip }}"),
+            format!("a {{ {{ map x.tga {words} blendFunc add }} nopicmip }}"),
+        ] {
+            let mut warns = WarnSet::new();
+            let start = std::time::Instant::now();
+            let blocks = split_blocks(&text);
+            let sh = parse_shader(&blocks[0].0, &blocks[0].1, &mut warns);
+            assert!(start.elapsed().as_secs() < 30);
+            assert!(sh.nopicmip);
+            assert_eq!(warns.len(), MAX_WARNINGS);
+        }
     }
 
     /// The sample scripts, mutated, through the parse and the per-frame

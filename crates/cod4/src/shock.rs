@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use vcod_common::text::atof;
+
 /// `bg_ShockScreenTypeNames`: the screen effect.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScreenType {
@@ -90,16 +92,11 @@ impl ShockParms {
             );
         }
         let s = |k: &str, d: &str| v.get(k).cloned().unwrap_or_else(|| d.to_string());
+        // Not `str::parse`: it reads `nan`, which `clamp` lets through.
         let f = |k: &str, d: f32, lo: f32, hi: f32| {
-            v.get(k)
-                .and_then(|x| x.parse::<f32>().ok())
-                .unwrap_or(d)
-                .clamp(lo, hi)
+            v.get(k).map_or(d, |x| atof(x) as f32).clamp(lo, hi)
         };
-        let b = |k: &str, d: bool| {
-            v.get(k)
-                .map_or(d, |x| x.parse::<f32>().is_ok_and(|n| n != 0.0))
-        };
+        let b = |k: &str, d: bool| v.get(k).map_or(d, |x| atof(x) != 0.0);
         let screen = match s("bg_shock_screentype", "blurred")
             .to_ascii_lowercase()
             .as_str()
@@ -113,7 +110,7 @@ impl ShockParms {
             .iter()
             .filter_map(|(k, x)| {
                 let ch = k.strip_prefix("bg_shock_volume_")?;
-                Some((ch.to_string(), x.parse::<f32>().ok()?.clamp(0.0, 1.0)))
+                Some((ch.to_string(), (atof(x) as f32).clamp(0.0, 1.0)))
             })
             .collect();
         ShockParms {

@@ -93,7 +93,7 @@ impl vcod_common::mantle::Clip for Clip {
 pub type MantleAnims = vcod_common::mantle::MantleAnims<Clip>;
 
 /// The clips off the zones, first zone first; the error names the missing
-/// clip.
+/// or refused clip.
 fn from_zones(zones: &[&Assets]) -> Result<MantleAnims, String> {
     let mut clips = vec![Clip::default()];
     for name in &ANIM_NAMES[1..] {
@@ -102,6 +102,7 @@ fn from_zones(zones: &[&Assets]) -> Result<MantleAnims, String> {
             .flat_map(|a| a.xanims.iter())
             .find(|x| x.name == *name)
             .ok_or_else(|| format!("xanim {name} in no zone"))?;
+        x.check_rates().map_err(|e| e.to_string())?;
         clips.push(Clip::of(x));
     }
     Ok(MantleAnims { clips })
@@ -520,7 +521,7 @@ mod tests {
     /// rules the other tests run take the installed set.
     #[test]
     fn each_install_reads_its_own_zones_clips() {
-        let zone = |frames: u16| Assets {
+        let zone = |frames: u16, framerate: f32| Assets {
             xanims: ANIM_NAMES[1..]
                 .iter()
                 .map(|n| XAnim {
@@ -529,7 +530,7 @@ mod tests {
                     looped: false,
                     delta: true,
                     bone_count: [0; 10],
-                    framerate: 30.0,
+                    framerate,
                     frequency: 0.0,
                     asset_type: 0,
                     names: Vec::new(),
@@ -546,11 +547,12 @@ mod tests {
                 .collect(),
             ..Default::default()
         };
-        let (stock, modded) = (zone(15), zone(30));
+        let (stock, modded) = (zone(15, 30.0), zone(30, 30.0));
         let a = read(&[&stock]).unwrap();
         let b = read(&[&modded]).unwrap();
         assert_eq!((a.length_ms(1), b.length_ms(1)), (500, 1000));
         assert!(std::ptr::eq(read(&[&stock]).unwrap(), a));
+        assert!(read(&[&zone(15, f32::INFINITY)]).is_none());
     }
 
     #[test]

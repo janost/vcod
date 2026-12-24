@@ -36,8 +36,8 @@ impl ClientVoice {
         let n = crate::game::builtins::cvar::atoi(arg);
         match usize::try_from(n).ok().filter(|&n| n <= 64) {
             Some(n) => self.muted[n] = mute,
-            None if mute => log::info!("Invalid mute client {n}"),
-            None => log::info!("Invalid unmute client {n}"),
+            None if mute => log::debug!("Invalid mute client {n}"),
+            None => log::debug!("Invalid unmute client {n}"),
         }
     }
 

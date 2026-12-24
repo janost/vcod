@@ -1,0 +1,44 @@
+name: macOS
+
+# The workspace and its suite on macOS, daily and by hand rather than in
+# ci.yml: GitHub drops a job that finds no free macOS runner in 15 minutes,
+# which turned the push's run red.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # ci.yml's toolchain; bump both together.
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal
+          rustup default ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check
+        run: cargo check --workspace --all-targets --locked
+
+      # The suite itself: a test that assumes Linux paths fails here.
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast

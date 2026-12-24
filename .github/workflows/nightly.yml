@@ -10,14 +10,10 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  # ci.yml's toolchain; bump both together.
-  RUST_TOOLCHAIN: "1.100.0"
-
 jobs:
   # A scheduled run skips the build when the nightly tag already points at
-  # master's tip; a manual run always builds.
+  # master's tip and the release has that tip's macOS build (publish's notes
+  # say when it has not); a manual run always builds.
   changed:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -30,7 +26,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           built=$(gh api "repos/$GH_REPO/git/ref/tags/nightly" -q .object.sha 2>/dev/null || true)
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$built" = "$GITHUB_SHA" ]; then
+          notes=$(gh release view nightly --json body -q .body 2>/dev/null || true)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$built" = "$GITHUB_SHA" ] &&
+            [[ $notes != *"macOS build is"* ]]; then
             echo "nightly is already at $GITHUB_SHA"
             echo build=false >> "$GITHUB_OUTPUT"
           else
@@ -60,94 +58,25 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: windows-amd64
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            name: macos-arm64
-    runs-on: ${{ matrix.os }}
-    # About ten times a warm build's 5 min. publish has none: a cut publish
-    # would leave the release half replaced.
-    timeout-minutes: 60
-    # A newer run cancels this build, never a publish in progress.
-    concurrency:
-      group: nightly-build-${{ matrix.name }}
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/nightly-build.yml
+    with:
+      os: ${{ matrix.os }}
+      target: ${{ matrix.target }}
+      name: ${{ matrix.name }}
 
-      - name: Install build deps
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev
-
-      - name: Toolchain
-        run: |
-          rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal --target ${{ matrix.target }}
-          rustup default ${{ env.RUST_TOOLCHAIN }}
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: ${{ matrix.target }}
-
-      # crates/version.rs reads the sha from here, not from git.
-      - name: Version sha
-        shell: bash
-        run: echo "VCOD_GIT_SHA=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
-
-      - name: Build
-        run: cargo build --release --workspace --locked --target ${{ matrix.target }}
-
-      # The floor README.md states. libm and libc symbols bind to the newest
-      # version the build image has, so a new image would raise it silently.
-      # Weak imports (pidfd_spawnp at 2.39) are left out: the binaries load
-      # without them.
-      - name: glibc floor
-        if: runner.os == 'Linux'
-        run: |
-          floor=2.35
-          newest=$(objdump -T target/${{ matrix.target }}/release/vcod target/${{ matrix.target }}/release/vcod-server |
-            grep -v '^[0-9a-f]*  w ' | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
-          echo "newest glibc symbol version: $newest (floor $floor)"
-          [ "$(printf '%s\n' "$newest" "$floor" | sort -V | tail -1)" = "$floor" ] ||
-            { echo "::error::the binaries need glibc $newest, above the $floor floor"; exit 1; }
-
-      - name: Stage
-        shell: bash
-        run: |
-          dir=vcod-${{ matrix.name }}
-          mkdir "$dir"
-          for bin in vcod vcod-server; do
-            src=target/${{ matrix.target }}/release/$bin
-            if [ -f "$src.exe" ]; then src=$src.exe; fi
-            cp "$src" "$dir/"
-          done
-          cp README.md LICENSE NOTICE "$dir/"
-          # The linked crates' licence notices (NOTICE points here).
-          if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
-          "$py" -I tools/third_party_licenses.py ${{ matrix.target }} "$dir/THIRD-PARTY-LICENSES"
-          # The build's own `<version>-<sha>`, for issue reports.
-          "$dir/vcod" --version > "$dir/VERSION"
-
-      # Piped through the zstd binary rather than `tar --zstd`, which the
-      # macOS runner's bsdtar does not carry.
-      - name: Archive (tar.zst)
-        if: runner.os != 'Windows'
-        run: tar cf - vcod-${{ matrix.name }} | zstd -19 -T0 -o vcod-${{ matrix.name }}.tar.zst
-
-      - name: Archive (zip)
-        if: runner.os == 'Windows'
-        run: Compress-Archive -Path vcod-${{ matrix.name }} -DestinationPath vcod-${{ matrix.name }}.zip
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vcod-${{ matrix.name }}
-          path: vcod-${{ matrix.name }}.*
-          if-no-files-found: error
+  # Apart from the others: GitHub drops a job that finds no free macOS
+  # runner, and publish goes on without this one.
+  build-macos:
+    needs: ci
+    uses: ./.github/workflows/nightly-build.yml
+    with:
+      os: macos-latest
+      target: aarch64-apple-darwin
+      name: macos-arm64
 
   publish:
-    needs: build
+    needs: [build, build-macos]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -161,23 +90,39 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Checksums
-        run: cd dist && sha256sum -- * > SHA256SUMS
-
       # Rolling release under stable download URLs. An existing release is
-      # updated in place (tag moved, assets replaced one by one), so the
-      # previous archives stay downloadable until the new ones land.
+      # updated in place, the archives first, one by one, and the tag last: a
+      # step that fails halfway leaves the tag on the old commit, so the next
+      # scheduled run builds and publishes again. Without a new macOS archive
+      # the release keeps its old one, and the notes and SHA256SUMS say so.
       - name: Publish nightly
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           title="Nightly ${GITHUB_SHA:0:8}"
           notes="Built from master at ${GITHUB_SHA:0:8} on $(date -u '+%Y-%m-%d %H:%M UTC'). Unstable by definition."
-          if gh release view nightly > /dev/null 2>&1; then
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true > /dev/null
-            gh release upload nightly dist/* --clobber
+          mac=vcod-macos-arm64.tar.zst
+          assets=$(gh release view nightly --json assets -q '.assets[].name' 2>/dev/null) && exists=1 || exists=
+          mkdir old
+          if [ ! -f "dist/$mac" ]; then
+            if grep -qxF "$mac" <<< "$assets"; then
+              gh release download nightly --pattern "$mac" --dir old
+              # VERSION reads `vcod <version>-<sha> macos-arm64`.
+              sha=$(zstd -dc "old/$mac" | tar xO vcod-macos-arm64/VERSION | sed -E 's/.*-([0-9a-f]+) .*/\1/')
+              notes+=" The macOS build is from $sha."
+            else
+              notes+=" The macOS build is missing."
+            fi
+          fi
+          (cd dist && sha256sum -- vcod-*) > SHA256SUMS
+          if [ -f "old/$mac" ]; then (cd old && sha256sum -- "$mac") >> SHA256SUMS; fi
+          if [ -n "$exists" ]; then
+            gh release upload nightly dist/vcod-* --clobber
+            gh release upload nightly SHA256SUMS --clobber
             gh release edit nightly --prerelease --title "$title" --notes "$notes"
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true > /dev/null
           else
-            gh release create nightly --prerelease --target "$GITHUB_SHA" --title "$title" --notes "$notes" dist/*
+            gh release create nightly --prerelease --target "$GITHUB_SHA" --title "$title" --notes "$notes" dist/vcod-* SHA256SUMS
           fi

@@ -2031,6 +2031,28 @@ fn view_model_only_frame_advances_animated_stages() {
     assert_ne!(a.params, b.params, "the scroll moved");
 }
 
+/// A pak may hold a `dlightshader` of any blend: the pass draws three, and
+/// a map with a vertex-lit surface loads under each.
+#[test]
+fn a_dlightshader_of_any_blend_loads_the_map() {
+    let world = vcod_common::vis::two_cell_world();
+    for (blend, draws) in [
+        ("blendFunc GL_DST_COLOR GL_ONE", true),
+        ("blendFunc blend", false),
+        ("", false),
+    ] {
+        let mut fs = Pk3Fs::empty();
+        let text = format!("dlightshader\n{{\n{{\nmap $dlight\n{blend}\n}}\n}}\n");
+        fs.overlay("scripts/x.shader", text.into_bytes());
+        let Some((mut r, _errors)) = Renderer::headless(&fs, false, 1) else {
+            return;
+        };
+        r.load_world(&world, &fs).unwrap();
+        let dlights = &r.world.as_ref().unwrap().dlights_of_batch;
+        assert_eq!(dlights.iter().any(|d| !d.is_empty()), draws, "{blend:?}");
+    }
+}
+
 /// Sky materials classify through their block's surface bits so the sky
 /// pass can pick them up.
 #[test]

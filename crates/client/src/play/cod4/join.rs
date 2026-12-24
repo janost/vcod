@@ -144,7 +144,7 @@ impl Cod4Session {
             if conn.ready_to_send() {
                 conn.send(&[], None)?;
             }
-            conn.poll(clock_now() + Duration::from_millis(50))?;
+            conn.poll_joining(clock_now() + Duration::from_millis(50))?;
         }
         Ok(conn)
     }
@@ -322,7 +322,10 @@ fn download_round(
                     // 7.2.8).
                     let until = clock_now() + Duration::from_secs(3);
                     while !conn.side_idle() && clock_now() < until {
-                        if conn.poll(clock_now() + Duration::from_millis(10)).is_err() {
+                        if conn
+                            .poll_joining(clock_now() + Duration::from_millis(10))
+                            .is_err()
+                        {
                             break;
                         }
                     }
@@ -362,7 +365,7 @@ fn download_round(
             conn.send(&[], None)?;
         }
         // A look each 10 ms, as retail's gate is asked each frame.
-        let got = conn.poll(clock_now() + Duration::from_millis(10))?;
+        let got = conn.poll_joining(clock_now() + Duration::from_millis(10))?;
         // CoD4x's come on the side channel, ahead of the gamestate they
         // lead to.
         for m in conn.take_side_downloads() {

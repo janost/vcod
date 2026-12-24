@@ -12,7 +12,7 @@ use crate::assets::fx::{Fx, FxVisual};
 use crate::fx::{ElemDef, ElemType, Range, flags};
 use crate::ode::math::{M3, V3};
 use crate::ode::obj::ObjPreset;
-use crate::ode::phys::{PhysWorld, normalize};
+use crate::ode::phys::{MAX_BODIES, PhysWorld, normalize};
 use crate::ode::world::{BodyId, PhysDvars};
 use crate::ragdoll::iw;
 
@@ -108,8 +108,8 @@ fn max_life(def: &ElemDef) -> i32 {
 /// effect's start `start` and under its count (0x4a314b..0x4a3207). An
 /// update past 128 ms first moves `from` up to `to` less the element's
 /// longest life plus 1 (0x4a310f..0x4a3147). Sequence 0 is the effect's own
-/// spawn (0x4a33b0); an interval of 0, which retail divides by, spawns
-/// nothing more (vcod's).
+/// spawn (0x4a33b0). vcod's own: an interval of 0, which retail divides by,
+/// spawns nothing more, and an update at most [`MAX_BODIES`].
 pub fn looping_spawns(def: &ElemDef, start: i32, mut from: i32, to: i32) -> Vec<(u32, i32)> {
     let (interval, count) = def.spawn;
     if interval <= 0 {
@@ -119,13 +119,13 @@ pub fn looping_spawns(def: &ElemDef, start: i32, mut from: i32, to: i32) -> Vec<
     if to != i32::MAX && span > 0x80 {
         let keep = max_life(def).min(span).wrapping_add(1);
         if span > keep {
-            from = from.wrapping_add(span - keep);
+            from = from.wrapping_add(span.wrapping_sub(keep));
         }
     }
-    let mut k = from.wrapping_sub(start) / interval + 1;
+    let mut k = (from.wrapping_sub(start) / interval).wrapping_add(1);
     let mut at = interval.wrapping_mul(k).wrapping_add(start);
     let mut out = Vec::new();
-    while at <= to && k < count {
+    while to.wrapping_sub(at) >= 0 && k < count && out.len() < MAX_BODIES {
         out.push((k as u32, at));
         k += 1;
         at = at.wrapping_add(interval);
@@ -706,6 +706,28 @@ mod tests {
         assert_eq!(looping_spawns(&short, 0, 0, 300).first(), Some(&(50, 250)));
         let none = ElemDef::of(&elem(flags::PHYSICS, &[(4, 0), (8, 30)]));
         assert!(looping_spawns(&none, 0, 0, 100).is_empty());
+    }
+
+    /// Every hostile schedule ends, a clock at `i32::MAX` included.
+    #[test]
+    fn looping_spawns_are_bounded() {
+        let ends = [i32::MIN, -1, 0, 1, i32::MAX - 1, i32::MAX];
+        for interval in [1, 2, i32::MAX] {
+            for life in ends {
+                let def = ElemDef::of(&elem(
+                    flags::PHYSICS,
+                    &[(4, interval), (8, i32::MAX), (0x30, life)],
+                ));
+                for (start, from, to) in ends
+                    .iter()
+                    .flat_map(|&s| ends.iter().map(move |&f| (s, f)))
+                    .flat_map(|(s, f)| ends.iter().map(move |&t| (s, f, t)))
+                {
+                    let n = looping_spawns(&def, start, from, to).len();
+                    assert!(n <= MAX_BODIES, "{n} from {from} to {to}");
+                }
+            }
+        }
     }
 
     /// `FX_SpawnElem` draws the delay off the whole sequence and the

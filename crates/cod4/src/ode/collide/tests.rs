@@ -448,6 +448,78 @@ fn a_brush_geom_never_meets_a_triangle_past_the_cull() {
     assert!(out.is_empty(), "{out:?}");
 }
 
+/// The one brush of a zone of one xmodel: a cube of half side 4 with
+/// `sides` sides that have no plane, `edges` its edge bytes, each face's
+/// run four of them on from four times its index.
+fn zoned_cube(sides: u32, edges: &[u8]) -> crate::assets::model::PhysBrush {
+    use crate::assets::world::tests::{le, zone};
+    const INLINE: u32 = u32::MAX;
+    let put = |b: &mut Vec<u8>, at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
+    let mut body = le(&[0, 0, 1, INLINE, 3, INLINE]);
+    let mut model = vec![0u8; 0xDC];
+    put(&mut model, 0, &le(&[INLINE]));
+    put(&mut model, 216, &le(&[INLINE]));
+    body.extend(model);
+    body.extend(b"cube\0");
+    let mut list = vec![0u8; 0x2C];
+    put(&mut list, 0, &le(&[1, INLINE]));
+    let mut geom = vec![0u8; 0x44];
+    put(&mut geom, 0, &le(&[INLINE]));
+    let (lo, hi) = ((-4.0f32).to_bits(), 4.0f32.to_bits());
+    let mut brush = le(&[lo, lo, lo, 0, hi, hi, hi, sides, INLINE]);
+    brush.resize(0x50, 0);
+    for i in 0..6 {
+        let j = 3 * (i & 1) + (i >> 1);
+        put(&mut brush, 0x34 + 2 * j, &(4 * i as i16).to_le_bytes());
+        brush[0x40 + j] = 4;
+    }
+    put(&mut brush, 48, &le(&[INLINE]));
+    put(&mut brush, 72, &le(&[edges.len() as u32]));
+    body.extend(list);
+    body.extend(geom);
+    body.extend(brush);
+    body.extend(vec![0u8; 0xC * sides as usize]);
+    body.extend(edges);
+    let data = zone(body);
+    let z = crate::zone::Zone::open(&data[..]).unwrap();
+    let w = crate::walk::walk(z, crate::walk::WalkOptions { keep_bulk: true }).unwrap();
+    let list = w.assets.xmodels[0].phys_geoms.as_ref().unwrap();
+    list.geoms[0].brush.clone().unwrap()
+}
+
+/// A model brush off a zone whose edge bytes name faces it lacks, or whose
+/// side has no plane, loses those runs and meets the world without a
+/// panic; the same brush with its own bytes keeps them.
+#[test]
+fn a_zones_brush_with_bad_edge_bytes_still_collides() {
+    use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, collide_world};
+    let faces = cuboid([-4.0; 3], [4.0; 3]);
+    let good = faces.adjacent.concat();
+    let floor = Brushes(vec![cuboid([-50.0, -50.0, -10.0], [50.0, 50.0, 0.0])]);
+    let contacts = |b: &crate::assets::model::PhysBrush| {
+        let at = [0.0, 0.0, 3.5];
+        let g = BrushGeom::new(b, [0.0; 3], at, &IDENTITY, NARROW_MAX_LENGTH);
+        collide_world(&floor, &g, crate::ragdoll::CLIP_MASK, MAX_CONTACTS).len()
+    };
+    let b = zoned_cube(0, &good);
+    assert_eq!(b.adjacent, faces.adjacent);
+    assert!(contacts(&b) > 0);
+
+    let mut bad = good.clone();
+    bad[1] = 200;
+    let b = zoned_cube(0, &bad);
+    assert!(b.adjacent[0].is_empty());
+    assert_eq!(b.adjacent[1..], faces.adjacent[1..]);
+    contacts(&b);
+    contacts(&zoned_cube(0, &[200; 24]));
+
+    let mut past_the_side = good;
+    past_the_side[1] = 6;
+    let b = zoned_cube(1, &past_the_side);
+    assert!(b.adjacent.iter().all(Vec::is_empty), "{:?}", b.adjacent);
+    contacts(&b);
+}
+
 fn contact(pos: V3, normal: V3, surface: u32) -> ContactGeom {
     ContactGeom {
         pos,

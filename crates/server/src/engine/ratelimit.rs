@@ -6,15 +6,23 @@
 //! cannot use the server as a reflector. ioq3's `SVC_RateLimitAddress` and
 //! `outboundLeakyBucket`; retail 1.1, CoD2 1.3 and CoD4 1.7 answer every
 //! query (docs/protocol-1.1.md, "What vcod's server does that retail does
-//! not"). A limited request is dropped silently.
+//! not"). A `connect` and CoD2's answer to a packet of no client are limited
+//! too, as each draws a reply. A limited request is dropped silently.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
+use super::link::per_ip_capped;
+
 /// Per source ip: a burst of 10 queries, one back per second.
 pub const ADDR_BURST: u32 = 10;
 pub const ADDR_PERIOD: Duration = Duration::from_secs(1);
+/// The `connect`s one public ip gets handled, and CoD2's `disconnect`s to it:
+/// a burst of 10, one back per 100 ms. A client sends one `connect` every
+/// 3 s until it is answered, so this holds off no household.
+pub const REPLY_BURST: u32 = 10;
+pub const REPLY_PERIOD: Duration = Duration::from_millis(100);
 /// All `getinfo` and `getstatus` replies: a burst of 10, one back per 100 ms.
 pub const GLOBAL_BURST: u32 = 10;
 pub const GLOBAL_PERIOD: Duration = Duration::from_millis(100);
@@ -51,12 +59,35 @@ impl Bucket {
     }
 }
 
-/// A bucket per source ip in front of one for all status replies.
+/// A bucket per source ip.
+#[derive(Default)]
+struct Addrs(HashMap<IpAddr, Bucket>);
+
+impl Addrs {
+    /// `SVC_RateLimitAddress`.
+    fn limited(&mut self, from: IpAddr, now: Instant, burst: u32, period: Duration) -> bool {
+        if !self.0.contains_key(&from) && self.0.len() >= MAX_BUCKETS {
+            let oldest = *self.0.iter().min_by_key(|(_, b)| b.last).unwrap().0;
+            self.0.remove(&oldest);
+        }
+        self.0
+            .entry(from)
+            .or_insert_with(|| Bucket::new(now))
+            .limited(now, burst, period)
+    }
+}
+
+/// The queries' buckets, a set per source ip in front of one for all status
+/// replies, and the reply buckets, `connect`s apart from strays so that a
+/// client whose server restarted under it holds no `connect` of its
+/// neighbours off.
 #[derive(Default)]
 pub struct RateLimiter {
     /// Started at the first query, on the caller's clock.
     global: Option<Bucket>,
-    addrs: HashMap<IpAddr, Bucket>,
+    addrs: Addrs,
+    connects: Addrs,
+    strays: Addrs,
 }
 
 impl RateLimiter {
@@ -64,33 +95,30 @@ impl RateLimiter {
     /// goes unanswered. `getinfo` and `getstatus` take the address's bucket
     /// and then the global one, in ioq3's order; `getchallenge` only the
     /// address's, so a flood of spoofed status queries cannot hold joins
-    /// off. Anything else passes.
+    /// off. `connect` takes its own ([`REPLY_BURST`]), and none from the
+    /// addresses the slot cap exempts too (a LAN party, a test's bots).
+    /// Anything else passes.
     pub fn limited(&mut self, cmd: &str, from: IpAddr, now: Instant) -> bool {
         match cmd {
             "getinfo" | "getstatus" => {
-                self.addr_limited(from, now)
+                self.addrs.limited(from, now, ADDR_BURST, ADDR_PERIOD)
                     || self.global.get_or_insert_with(|| Bucket::new(now)).limited(
                         now,
                         GLOBAL_BURST,
                         GLOBAL_PERIOD,
                     )
             }
-            "getchallenge" => self.addr_limited(from, now),
+            "getchallenge" => self.addrs.limited(from, now, ADDR_BURST, ADDR_PERIOD),
+            "connect" => {
+                per_ip_capped(from) && self.connects.limited(from, now, REPLY_BURST, REPLY_PERIOD)
+            }
             _ => false,
         }
     }
 
-    /// `SVC_RateLimitAddress`. The global bucket is untouched by a request
-    /// this rejects.
-    fn addr_limited(&mut self, from: IpAddr, now: Instant) -> bool {
-        if !self.addrs.contains_key(&from) && self.addrs.len() >= MAX_BUCKETS {
-            let oldest = *self.addrs.iter().min_by_key(|(_, b)| b.last).unwrap().0;
-            self.addrs.remove(&oldest);
-        }
-        self.addrs
-            .entry(from)
-            .or_insert_with(|| Bucket::new(now))
-            .limited(now, ADDR_BURST, ADDR_PERIOD)
+    /// Whether a packet of no client from `from` gets no `disconnect`.
+    pub fn stray_limited(&mut self, from: IpAddr, now: Instant) -> bool {
+        self.strays.limited(from, now, REPLY_BURST, REPLY_PERIOD)
     }
 }
 
@@ -111,10 +139,10 @@ mod tests {
             // eviction order is defined.
             assert!(!l.limited("getinfo", ip(i), now + GLOBAL_PERIOD * i));
         }
-        assert_eq!(l.addrs.len(), MAX_BUCKETS);
+        assert_eq!(l.addrs.0.len(), MAX_BUCKETS);
         // The least recently seen addresses went first.
-        assert!(!l.addrs.contains_key(&ip(0)));
-        assert!(l.addrs.contains_key(&ip(MAX_BUCKETS as u32 + 7)));
+        assert!(!l.addrs.0.contains_key(&ip(0)));
+        assert!(l.addrs.0.contains_key(&ip(MAX_BUCKETS as u32 + 7)));
     }
 
     #[test]
@@ -131,5 +159,28 @@ mod tests {
             assert!(!l.limited("getchallenge", ip(1000), now));
         }
         assert!(l.limited("getchallenge", ip(1000), now));
+    }
+
+    /// A household of ten that connects at once, and again 3 s later, is
+    /// let through; so is any number from the LAN, and a packet of no
+    /// client takes nothing from them.
+    #[test]
+    fn connects_have_their_own_buckets() {
+        let now = Instant::now();
+        let mut l = RateLimiter::default();
+        let passed = |l: &mut RateLimiter, from, n, now| {
+            (0..n).filter(|_| !l.limited("connect", from, now)).count()
+        };
+        let wan = IpAddr::from([203, 0, 113, 5]);
+        let strays = (0..100).filter(|_| !l.stray_limited(wan, now)).count();
+        assert_eq!(strays, REPLY_BURST as usize);
+        assert_eq!(passed(&mut l, wan, 100, now), REPLY_BURST as usize);
+        let later = now + Duration::from_secs(3);
+        assert_eq!(passed(&mut l, wan, 10, later), 10);
+        assert_eq!(
+            passed(&mut l, IpAddr::from([192, 168, 1, 2]), 100, now),
+            100
+        );
+        assert!(!l.limited("getchallenge", wan, now));
     }
 }

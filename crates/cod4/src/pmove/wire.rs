@@ -67,6 +67,11 @@ fn float(w: &delta::PlayerState, i: usize) -> f32 {
     vcod_common::fguard::finite(f32::from_bits(word(w, i)))
 }
 
+/// [`float`] for an angle, folded once it is past any a game sends.
+fn angle(w: &delta::PlayerState, i: usize) -> f32 {
+    vcod_common::fguard::turns(float(w, i))
+}
+
 fn vec3(w: &delta::PlayerState, i: [usize; 3]) -> Vec3 {
     Vec3::new(float(w, i[0]), float(w, i[1]), float(w, i[2]))
 }
@@ -102,7 +107,7 @@ impl PlayerState {
             gravity: int(w, ix!("gravity")),
             leanf: float(w, ix!("leanf")),
             speed: int(w, ix!("speed")),
-            delta_angles: ix!(3 "delta_angles").map(|i| float(w, i)),
+            delta_angles: ix!(3 "delta_angles").map(|i| angle(w, i)),
             ground_entity_num: int(w, ix!("groundEntityNum")),
             ladder_vec: vec3(w, ix!(3 "vLadderVec")),
             jump_time: int(w, ix!("jumpTime")),
@@ -116,7 +121,7 @@ impl PlayerState {
             weapon: word(w, ix!("weapon")),
             weapon_state: int(w, ix!("weaponstate")),
             weapon_pos_frac: float(w, ix!("fWeaponPosFrac")).clamp(0.0, 1.0),
-            view_angles: ix!(3 "viewangles").map(|i| float(w, i)),
+            view_angles: ix!(3 "viewangles").map(|i| angle(w, i)),
             view_height_target: int(w, ix!("viewHeightTarget")),
             view_height_current: float(w, ix!("viewHeightCurrent")),
             view_height_lerp_time: int(w, ix!("viewHeightLerpTime")),
@@ -125,18 +130,18 @@ impl PlayerState {
             damage_timer: int(w, ix!("damageTimer")),
             damage_duration: int(w, ix!("damageDuration")),
             view_angle_clamp_base: [
-                float(w, ix!("viewAngleClampBase[0]")),
-                float(w, ix!("viewAngleClampBase[1]")),
+                angle(w, ix!("viewAngleClampBase[0]")),
+                angle(w, ix!("viewAngleClampBase[1]")),
             ],
             view_angle_clamp_range: [
                 float(w, ix!("viewAngleClampRange[0]")),
                 float(w, ix!("viewAngleClampRange[1]")),
             ],
-            prone_direction: float(w, ix!("proneDirection")),
-            prone_direction_pitch: float(w, ix!("proneDirectionPitch")),
-            prone_torso_pitch: float(w, ix!("proneTorsoPitch")),
-            torso_pitch: float(w, ix!("fTorsoPitch")),
-            waist_pitch: float(w, ix!("fWaistPitch")),
+            prone_direction: angle(w, ix!("proneDirection")),
+            prone_direction_pitch: angle(w, ix!("proneDirectionPitch")),
+            prone_torso_pitch: angle(w, ix!("proneTorsoPitch")),
+            torso_pitch: angle(w, ix!("fTorsoPitch")),
+            waist_pitch: angle(w, ix!("fWaistPitch")),
             aim_spread_scale: float(w, ix!("aimSpreadScale")),
             foliage_sound_time: int(w, ix!("foliageSoundTime")),
             legs_timer: int(w, ix!("legsTimer")),
@@ -174,7 +179,7 @@ impl PlayerState {
             throw_back_grenade_owner: int(w, ix!("throwBackGrenadeOwner")),
             throw_back_grenade_time_left: int(w, ix!("throwBackGrenadeTimeLeft")),
             cursor_hint_ent_index: int(w, ix!("cursorHintEntIndex")),
-            melee_charge_yaw: float(w, ix!("meleeChargeYaw")),
+            melee_charge_yaw: angle(w, ix!("meleeChargeYaw")),
             melee_charge_dist: int(w, ix!("meleeChargeDist")),
             melee_charge_time: int(w, ix!("meleeChargeTime")),
             weapons: arr4(ix!(4 "weapons")),
@@ -183,7 +188,7 @@ impl PlayerState {
             ammo: w.ammo,
             ammoclip: w.ammoclip,
             mantle: super::mantle::MantleState {
-                yaw: vcod_common::fguard::turns(float(w, ix!("mantleState.yaw"))),
+                yaw: angle(w, ix!("mantleState.yaw")),
                 timer: int(w, ix!("mantleState.timer")),
                 trans_index: int(w, ix!("mantleState.transIndex")),
                 flags: word(w, ix!("mantleState.flags")),

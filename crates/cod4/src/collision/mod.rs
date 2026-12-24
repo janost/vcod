@@ -29,6 +29,7 @@ use crate::zone::Pointer;
 mod pieces;
 mod static_tree;
 
+pub(crate) use pieces::face_neighbours;
 pub use pieces::{BrushFaces, Piece};
 
 pub use vcod_common::clipmap::{
@@ -752,6 +753,7 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
     let mut brushes = Vec::with_capacity(usize::from(c.brush_count) + 1);
     let edges = c.brush_edges.as_deref().unwrap_or_default();
     let mut brush_adjacent = Vec::with_capacity(usize::from(c.brush_count));
+    let mut dropped = 0;
     for (i, b) in bulk(&c.brushes, "brushes")?
         .as_chunks::<0x50>()
         .0
@@ -810,26 +812,20 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
             );
         }
         let base = if runs.iter().any(|&(_, k)| k > 0) {
-            Some(index_of(
+            index_of(
                 u32_at(b, 48),
                 c.at.brush_edges,
                 1,
                 edges.len(),
                 "brush edges",
-            )?)
+            )?
         } else {
-            None
+            0
         };
-        brush_adjacent.push(
-            runs.iter()
-                .map(|&(first, k)| match base {
-                    Some(e) if first >= 0 => edges
-                        .get(e + first as usize..e + first as usize + usize::from(k))
-                        .map_or_else(Vec::new, <[u8]>::to_vec),
-                    _ => Vec::new(),
-                })
-                .collect(),
-        );
+        let own = edges.get(base..).unwrap_or_default();
+        let (faces, lost) = face_neighbours(own, &runs, 6 + numsides);
+        brush_adjacent.push(faces);
+        dropped += lost;
         let mut axial_material = [[0u16; 3]; 2];
         for (k, row) in axial_material.iter_mut().enumerate() {
             for (j, m) in row.iter_mut().enumerate() {
@@ -843,6 +839,9 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
             sides: list,
             axial_material,
         });
+    }
+    if dropped > 0 {
+        log::warn!("cod4 {}: {dropped} brush faces with bad edges", c.name);
     }
     // The box model's leaf names brush `numBrushes`, the temp box brush
     // `CM_TempBoxModel` fills at run time: a placeholder that clips nothing.

@@ -892,6 +892,20 @@ impl D3dBsp {
                 ),
                 "occluder {i}: run out of range"
             );
+            // Bytes: a plane counts from the occluder's first, a vertex is
+            // its lump slot modulo 256, as CoD1's are.
+            let plane_ok = |p: u8| u16::from(p) < o.num_planes;
+            let vert_ok =
+                |v: u8| u32::from(v.wrapping_sub(o.first_vert as u8)) < o.vert_count.into();
+            for e in &self.occluder_edges[o.first_edge as usize..][..o.num_edges as usize] {
+                ensure!(
+                    plane_ok(e.plane0)
+                        && plane_ok(e.plane1)
+                        && vert_ok(e.vert0)
+                        && vert_ok(e.vert1),
+                    "occluder {i}: edge past its planes or vertices: {e:?}"
+                );
+            }
         }
         for &p in &self.occluder_planes {
             ensure!(

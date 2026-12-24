@@ -229,6 +229,35 @@ fn moves_packet(
         .unwrap()
 }
 
+/// The client keys its messages on its copy of the last server command,
+/// in which a 0x92 reads `'`: a name with that byte (a Windows apostrophe)
+/// in a line to everyone leaves its moves readable.
+#[test]
+fn a_cod2_clients_moves_read_after_a_command_with_byte_0x92() {
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(None).unwrap();
+    let mut cl = connect(&mut sv, now);
+    run(&mut sv, &mut cl, None, 2);
+    let last_cmd = |sv: &Cod2Server| sv.core.clients[0].as_ref().unwrap().last_cmd_time;
+
+    let other = SocketAddr::from(([127, 0, 0, 1], 28999));
+    sv.handle_packet(other, &oob::getchallenge(None), now);
+    let challenge = sv.core.challenges.open(other).unwrap();
+    sv.handle_packet(other, &oob::connect("\\name\\a\u{92}b", challenge, 77), now);
+    sv.take_outgoing();
+    let ui = &sv.core.clients[1].as_ref().unwrap().link.userinfo;
+    assert!(ui.starts_with("\\name\\a'b\\"), "the connect line: {ui:?}");
+    // `run` does not know the second client's messages.
+    sv.core.clients[1] = None;
+    // A packet is short: the byte sits where its key walk still gets to.
+    sv.send_to_all("e \"\u{92}\"");
+    let before = last_cmd(&sv);
+    run(&mut sv, &mut cl, None, 1);
+    assert_eq!(cl.parser.server_command_sequence, 1);
+    assert_eq!(last_cmd(&sv) - before, 20 * FRAME_MS);
+}
+
 /// A message whose reliableAcknowledge is i32::MIN, or a `clc_move` whose
 /// messageAcknowledge is, is dropped: the server takes neither ack nor a
 /// delta base from it and its next frames go out as before. The first is
@@ -1281,6 +1310,47 @@ fn a_cod2_server_writes_games_mp_log() {
         want.extend([sep.as_str(), "InitGame:", "ShutdownGame:", &sep]);
     }
     assert_eq!(lines, want, "{text}");
+}
+
+/// However many `score `s come in a frame, one scoreboard is built; and a
+/// client that has yet to send a move logs one `say` a flood window.
+/// Needs `COD2_DIR`.
+#[test]
+fn a_cod2_command_flood_runs_a_command_a_frame() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let fs = Rc::new(fs);
+    let tmp = tempfile::tempdir().unwrap();
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.set_cvar("fs_homepath", &tmp.path().display().to_string());
+    sv.load(Some(fs.clone())).unwrap();
+    let mut cl = connect(&mut sv, now);
+    run(&mut sv, &mut cl, Some(&fs), 2);
+    let flood = |sv: &mut Cod2Server, text: &str| {
+        for _ in 0..1000 {
+            let seq = sv.core.clients[0]
+                .as_ref()
+                .unwrap()
+                .link
+                .last_client_command
+                + 1;
+            assert!(sv.client_command(0, seq, text.into()));
+        }
+    };
+    let built = crate::game::scoreboard::built;
+    let before = built();
+    flood(&mut sv, "score ");
+    assert_eq!(built() - before, 1);
+    let c = sv.core.clients[0].as_mut().unwrap();
+    assert_eq!(c.state, State::Active);
+    c.state = State::Primed;
+    flood(&mut sv, "say x");
+    sv.push_console("quit");
+    sv.drain_console(now);
+    let log = std::fs::read_to_string(tmp.path().join("main/games_mp.log")).unwrap();
+    assert_eq!(log.matches("say;").count(), 1, "{log}");
 }
 
 /// A tag `attach` names takes its configstring in the frame

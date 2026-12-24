@@ -116,7 +116,36 @@ pub struct AnimScript {
 
 /// `set <kind> <alias> = <a> AND <b>`, keyed by the alias, since a value is
 /// only ever looked up by name.
-type Defines = HashMap<String, Vec<String>>;
+#[derive(Default)]
+struct Defines {
+    sets: HashMap<String, Vec<String>>,
+    /// Values the conditions copied out of `sets` so far.
+    copied: std::cell::Cell<usize>,
+}
+
+/// How many values a script's conditions may copy out of its defines: a set
+/// is copied for every use. Stock scripts copy at most 265 (UO's).
+const MAX_DEFINE_VALUES: usize = 1 << 16;
+
+impl Defines {
+    /// The values `name` stands for. `None` when it is no define, or past
+    /// [`MAX_DEFINE_VALUES`]: the name then stays, which nothing matches.
+    fn expand(&self, name: &str) -> Option<&[String]> {
+        let set = self.sets.get(name)?;
+        let before = self.copied.get();
+        if before > MAX_DEFINE_VALUES {
+            return None;
+        }
+        self.copied.set(before.saturating_add(set.len()));
+        if self.copied.get() > MAX_DEFINE_VALUES {
+            log::warn!(
+                "mp/playeranim.script: its defines expand past {MAX_DEFINE_VALUES} values; the rest stay names"
+            );
+            return None;
+        }
+        Some(set)
+    }
+}
 
 impl AnimScript {
     /// Movetype blocks of a state, by lowercased name.
@@ -218,7 +247,7 @@ impl AnimScript {
             .map(str::trim)
             .filter(|l| !l.is_empty())
             .peekable();
-        let mut defines = Defines::new();
+        let mut defines = Defines::default();
         let mut states = HashMap::new();
         let mut events = HashMap::new();
         let mut blends = HashMap::new();
@@ -241,7 +270,7 @@ impl AnimScript {
                         // `set <kind> <alias>`: the kind is implied by where
                         // the alias is used, so only the name is kept.
                         if let Some((_, alias)) = head.split_once(char::is_whitespace) {
-                            defines.insert(fold(alias.trim()), split_and(values));
+                            defines.sets.insert(fold(alias.trim()), split_and(values));
                         }
                     }
                 }
@@ -357,7 +386,7 @@ fn parse_conditions(line: &str, defines: &Defines) -> Vec<Condition> {
             let kind = CondKind::of(&fold(head));
             let mut values = Vec::new();
             for v in split_and(rest) {
-                match defines.get(&v) {
+                match defines.expand(&v) {
                     Some(expanded) => values.extend(expanded.iter().cloned()),
                     None => values.push(v),
                 }
@@ -1071,6 +1100,24 @@ land
         let s = AnimScript::parse(&text).unwrap();
         let c = &s.state("combat").unwrap()[0].clauses[0];
         assert_eq!(c.conditions[0].values, ["mg", "smg"]);
+    }
+
+    /// 5000 uses of a set of 5000 copy no more than the budget; the uses
+    /// past it keep the define's name.
+    #[test]
+    fn defines_stop_expanding_at_the_budget() {
+        let set = vec!["a"; 5000].join(" AND ");
+        let uses = "weapons big, ".repeat(5000);
+        let text = format!(
+            "DEFINES\nset weapons big = {set}\nEVENTS\npain\n{{\n{uses}weapons big\n{{\nlegs x\n}}\n}}\n"
+        );
+        let s = AnimScript::parse(&text).unwrap();
+        let conditions = &s.event("pain").unwrap().clauses[0].conditions;
+        let values: usize = conditions.iter().map(|c| c.values.len()).sum();
+        assert_eq!(conditions.len(), 5001);
+        assert!(values <= MAX_DEFINE_VALUES + 5001, "{values}");
+        assert_eq!(conditions[0].values.len(), 5000);
+        assert_eq!(conditions[5000].values, ["big"]);
     }
 
     #[test]

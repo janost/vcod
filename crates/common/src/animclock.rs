@@ -10,6 +10,7 @@
 
 use crate::animscript::{movetype_bit, movetype_bit_hi};
 use crate::animtree::{AnimMotion, PlayerAnims};
+use crate::fguard;
 use glam::Vec3;
 
 thread_local! {
@@ -186,7 +187,7 @@ impl Play {
             inc
         };
         if f == Flavour::V1_1 && self.looping {
-            let mut next = f64::from(t) + inc;
+            let mut next = fguard::wrap_unit(f64::from(t) + inc);
             while next < 0.0 {
                 next += 1.0;
             }
@@ -197,6 +198,7 @@ impl Play {
         }
         let mut next = (f64::from(t) + inc) as f32;
         if self.looping {
+            next = fguard::wrap_unit(f64::from(next)) as f32;
             while next < 0.0 {
                 next += 1.0;
             }
@@ -1454,6 +1456,25 @@ mod tests {
         };
         assert_eq!(held.time(i32::MAX, Flavour::Server15), 1.0);
         assert!(start.elapsed() < std::time::Duration::from_millis(50));
+    }
+
+    /// A looping clip of a frequency no clip has steps at once, whichever
+    /// engine's step it takes.
+    #[test]
+    fn a_hostile_frequency_steps_at_once() {
+        use Flavour::*;
+        for frequency in [1e30, -1e30, 1e9, f32::INFINITY, f32::NAN] {
+            let p = Play {
+                rate: 1.0,
+                frequency,
+                looping: true,
+                ..Play::default()
+            };
+            for f in [V1_1, Server15, Cgame15, Cod2, Cod4] {
+                let t = p.time(1000, f);
+                assert!((0.0..1.0).contains(&t), "{frequency} {f:?}: {t}");
+            }
+        }
     }
 
     /// `cod2_lnxded`'s rates for `pb_combatrun_left_loop` (`moveSpeed`

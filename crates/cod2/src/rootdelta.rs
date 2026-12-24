@@ -30,6 +30,7 @@ pub fn step_time(t: f32, dtime: f32, rate: f32, frequency: f32, looping: bool) -
     let mut next = t + inc;
     if next >= 1.0 {
         if looping {
+            next = vcod_common::fguard::wrap_unit(f64::from(next)) as f32;
             while next >= 1.0 {
                 next -= 1.0;
             }
