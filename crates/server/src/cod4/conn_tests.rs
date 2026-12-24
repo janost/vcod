@@ -621,3 +621,18 @@ fn a_cod4_shutdown_reaches_every_client_and_the_master() {
         assert!(sv.take_outgoing().is_empty(), "{line}: still talking");
     }
 }
+
+/// A panic in a command run over rcon counts as a level panic: it is
+/// answered, and the map loads again through the console.
+#[test]
+fn a_panic_over_cod4_rcon_loads_the_map_again() {
+    use crate::engine::contain::{self, inject};
+    let (mut sv, mut p, now) = joined();
+    sv.set_cvar("rcon_password", "pw");
+    contain::enable();
+    inject::arm(inject::Site::Console);
+    assert_eq!(p.oob(&mut sv, b"rcon pw map_restart", now).len(), 1);
+    assert_eq!(sv.core.console, ["map mp_crash"]);
+    assert_eq!(sv.core.panics.recent.count(), 1);
+    assert!(sv.fatal().is_none());
+}

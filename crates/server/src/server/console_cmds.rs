@@ -91,6 +91,8 @@ impl Server {
     /// serving alone and is logged. One that failed after it (the map or
     /// gametype scripts) goes on to another map ([`Self::load_failed`]).
     pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
+        #[cfg(test)]
+        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         // Whatever the line reads of the `g_gametype` latch.
         self.adopt_script_gametype();
         self.game.argv1 = crate::game::say::tokenize(line)
@@ -1635,6 +1637,24 @@ mod tests {
             .filter_map(|(_, pkt)| nc.process_in(&pkt, &huff).unwrap())
             .count();
         assert_eq!(whole, 2, "both of `SV_FinalMessage`'s passes");
+    }
+
+    /// A panic in a command run over rcon counts as a level panic: it is
+    /// answered, the redirect ends, and the map loads again through the
+    /// console.
+    #[test]
+    fn a_panic_over_rcon_loads_the_map_again() {
+        use crate::engine::contain::{self, inject};
+        let t = Instant::now();
+        let mut sv = Server::new(cfg(), t);
+        sv.set_cvar("rconpassword", "pw");
+        contain::enable();
+        inject::arm(inject::Site::Console);
+        assert_eq!(rcon(&mut sv, "pw map_restart", t), ["print\n"]);
+        assert_eq!(sv.core.console, ["map mp_carentan"]);
+        assert_eq!(sv.core.panics.recent.count(), 1);
+        assert!(sv.game.redirect.is_none());
+        assert!(sv.fatal().is_none());
     }
 
     /// `quit` runs `SV_FinalMessage("EXE_SERVERQUIT")` and exits without

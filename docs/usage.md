@@ -284,7 +284,7 @@ purpose, so that one bad map does not end a public server:
   ran, under its gametype.
 - A `map`, `map_restart` or vote that fails keeps the running map where it
   can, and otherwise goes back to the last map that ran.
-- A panic inside a load does the same. The fourth panic in
+- A panic inside a load, over rcon too, does the same. The fourth panic in
   a minute ends the server.
 
 The log says each time what failed and what loads instead. At start, and

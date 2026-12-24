@@ -551,6 +551,8 @@ impl Cod4Server {
     /// `set` and a
     /// bare dvar name to read or write.
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
+        #[cfg(test)]
+        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         let args = crate::game::say::tokenize(line);
         let Some(cmd) = args.first() else {
             return;

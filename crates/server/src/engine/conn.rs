@@ -818,7 +818,12 @@ impl<G: ConnGame> Engine<G> {
                 out.print(verdict.login_refusal(args).unwrap_or_default())
             }
             Verdict::Run(None) => {}
-            Verdict::Run(Some(line)) => self.run_line(&line, &mut out),
+            Verdict::Run(Some(line)) => {
+                let ran = vcod_common::contain::catch(false, || self.run_line(&line, &mut out));
+                if let Err(msg) = ran {
+                    self.level_panicked("an rcon command", &msg, now);
+                }
+            }
         }
         if !G::answers(self) {
             return;

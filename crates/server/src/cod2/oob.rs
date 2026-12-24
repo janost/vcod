@@ -398,6 +398,8 @@ impl Cod2Server {
     /// the map commands, `quit`, `set` and a bare cvar name to read or
     /// write. An unknown command prints nothing back (cod2-protocol.md 1.6).
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
+        #[cfg(test)]
+        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         let args = crate::game::say::tokenize(line);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {

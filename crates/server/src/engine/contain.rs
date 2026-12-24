@@ -21,7 +21,7 @@ pub fn enable() {
 #[derive(Default)]
 pub struct Panics {
     /// The level panics.
-    recent: Recent,
+    pub(crate) recent: Recent,
     /// Set once the level panicked too often; the binary exits on it.
     pub(crate) fatal: Option<String>,
     oob_logged: Option<Instant>,
@@ -114,6 +114,8 @@ pub(crate) mod inject {
     pub(crate) enum Site {
         ClientPacket,
         Frame,
+        /// The head of a console command, rcon's too.
+        Console,
     }
 
     thread_local! {

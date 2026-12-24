@@ -1644,3 +1644,28 @@ fn a_cod2_shutdown_reaches_every_client_and_the_master() {
         assert!(sv.take_outgoing().is_empty(), "{line}: still talking");
     }
 }
+
+/// A panic in a command run over rcon counts as a level panic: it is
+/// answered, and the map loads again through the console; one inside a load
+/// loads the last map that ran, under its gametype (`engine::contain`).
+#[test]
+fn a_panic_over_cod2_rcon_loads_the_map_again() {
+    use crate::engine::contain::{self, inject};
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.set_cvar("rcon_password", "pw");
+    sv.load(None).unwrap();
+    contain::enable();
+    inject::arm(inject::Site::Console);
+    let rcon = oob::packet("rcon pw map_restart");
+    sv.handle_packet(addr(), &rcon, now);
+    assert_eq!(sv.take_outgoing().len(), 1, "an answer");
+    assert_eq!(sv.core.console, ["map mp_toujane"]);
+    assert_eq!(sv.core.panics.recent.count(), 1);
+    sv.core.console.clear();
+    sv.core.loads.up("mp_carentan", "tdm");
+    inject::arm(inject::Site::Console);
+    sv.handle_packet(addr(), &rcon, now + Duration::from_secs(1));
+    assert_eq!(sv.core.console, ["g_gametype tdm", "map mp_carentan"]);
+    assert!(sv.fatal().is_none());
+}
