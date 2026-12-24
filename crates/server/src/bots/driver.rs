@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use glam::Vec3;
 use vcod_common::net::msg::UserCmd;
@@ -4423,7 +4424,8 @@ struct RoutePlan {
     follower: Follower,
     after: BotView,
     rng: u64,
-    /// The plan budget its search took.
+    /// The plan budget it was walked on, and what its search took of that.
+    had: u32,
     used: u32,
     stalled: Option<bool>,
 }
@@ -4444,12 +4446,16 @@ enum Differs {
 #[cfg(any(test, feature = "testing"))]
 pub const ROUTE_PLANS: [&str; 6] = ["taken", "view", "input", "goal", "oncoming", "budget"];
 
-/// Takes what a walk made ahead used of a full plan budget from what the tick
-/// has left. `false`, with nothing taken, where less is left than a search's
-/// slice ([`crate::nav::PLAN_SLICE`]) or than it used (a run from a frag
-/// takes its own search on top): the walk here could stop short of it.
-fn charge(budget: &mut u32, used: u32) -> bool {
-    let covered = *budget >= used.max(crate::nav::PLAN_SLICE);
+/// Takes what a walk made ahead `used` of the plan budget it `had` from what
+/// the tick has left. `false`, with nothing taken, where the walk here could
+/// end otherwise: a search goes the same way on any budget that covers what
+/// it used, one that used all it had only on as much.
+fn charge(budget: &mut u32, had: u32, used: u32) -> bool {
+    let covered = if used == had {
+        *budget == had
+    } else {
+        *budget >= used.max(1)
+    };
     if covered {
         *budget -= used;
     }
@@ -4487,7 +4493,7 @@ fn route<W: BotWorld>(
         } else if p.oncoming.as_ref().is_some_and(|o| *o != on()) {
             Some(Differs::Oncoming)
         } else {
-            (!charge(budget, p.used)).then_some(Differs::Budget)
+            (p.follower.read_budget && !charge(budget, p.had, p.used)).then_some(Differs::Budget)
         }
     });
     #[cfg(any(test, feature = "testing"))]
@@ -4572,6 +4578,7 @@ fn route_core<W: BotWorld>(
     rng: &mut u64,
 ) -> Option<bool> {
     use super::team::{self, Squad};
+    follower.read_budget = false;
     let (teams, standing, climbers) = (cx.teams, cx.standing, cx.climbers);
     follower.post = view.guard_post.map(|p| p.at);
     let shared = team_objective(view) && !cx.solo.contains(&slot);
@@ -4911,6 +4918,8 @@ struct PlanCx<'a> {
     probes: &'a Probes,
     bodies: &'a [Option<Body>],
     shared: &'a Shared<'a>,
+    /// The plan budget left by the routes walked so far.
+    budget: AtomicU32,
 }
 
 /// Puts `turns`, by slot, in the order the bots take pass 3 in while plans
@@ -4939,7 +4948,7 @@ fn planning<W: BotWorld>(w: &W, n: usize) -> bool {
 }
 
 /// Pass 3's costly parts for every view on the pass's threads
-/// ([`par::map`]), in the views' order, with the cover looks `covers`
+/// ([`par::map`]), given in the views' order, with the cover looks `covers`
 /// pass 2 left them ([`land_covers`]); empty with no graph or world.
 /// Each bot's plan runs its loop turn up to its think over the state the
 /// pass starts with, the game's own hooks left out: the retreat's cover,
@@ -4964,15 +4973,21 @@ fn plan<W: BotWorld>(
         .map_or(0, |s| s + 1)
         .max(shared.teams.len());
     let bodies: Vec<Option<Body>> = (0..slots).map(|s| w.body(s)).collect();
-    let ins: Vec<(usize, &BotView, Option<&CoverStep>, RouteIn)> = views
+    type In<'a> = (usize, &'a BotView, Option<&'a CoverStep>, RouteIn);
+    let mut ins: Vec<(usize, In)> = views
         .iter()
         .enumerate()
         .map(|(i, (slot, view))| {
             let stuck = d.bots.get(slot).is_some_and(|b| b.stuck);
             let input = route_in(w, *slot, view, shared, stuck);
-            (*slot, view, covers.and_then(|c| c.get(i)), input)
+            (*slot, (i, view, covers.and_then(|c| c.get(i)), input))
         })
         .collect();
+    // In the loop's order, for each walk to find what the loop will have
+    // left of the budget by its turn, or close to it.
+    if d.plans_short {
+        plan_turns(&mut ins, &d.paths);
+    }
     let gp = crate::tick_profile::phase("plans/gather");
     let (creases, probes) = (d.creases.borrow(), d.probes.borrow());
     let cx = PlanCx {
@@ -4988,12 +5003,18 @@ fn plan<W: BotWorld>(
         probes: &probes,
         bodies: &bodies,
         shared,
+        budget: AtomicU32::new(PLAN_BUDGET),
     };
     drop(gp);
     let _mp = crate::tick_profile::phase("plans/map");
-    par::map(&ins, |(slot, view, cover, input)| {
-        plan_one::<W>(&cx, *slot, view, *cover, input)
-    })
+    let found = par::map(&ins, |(slot, (i, view, cover, input))| {
+        (*i, plan_one::<W>(&cx, *slot, view, *cover, input))
+    });
+    let mut plans: Vec<Plan> = views.iter().map(|_| Plan::default()).collect();
+    for (i, p) in found {
+        plans[i] = p;
+    }
+    plans
 }
 
 /// [`plan`] for the bot in `slot` from its view `view` and its cover look,
@@ -5058,7 +5079,10 @@ fn plan_one<W: BotWorld>(
         let before = view.clone();
         let mut follower = cx.paths.get(&slot).cloned().unwrap_or_default();
         let gave_up = follower.gave_up;
-        let (mut budget, mut rng) = (PLAN_BUDGET, input.rng);
+        // The loop takes the routes walked before this one before it, so it
+        // has no more left by then: with nothing left here, neither searches.
+        let had = cx.budget.load(Ordering::Relaxed);
+        let (mut budget, mut rng) = (had, input.rng);
         let stalled = route_core::<W>(
             input,
             &mut follower,
@@ -5074,6 +5098,9 @@ fn plan_one<W: BotWorld>(
             &mut budget,
             &mut rng,
         );
+        let used = had - budget;
+        let left = |b: u32| b.saturating_sub(used);
+        cx.budget.update(Ordering::Relaxed, Ordering::Relaxed, left);
         plan.route = Some(RoutePlan {
             input: input.clone(),
             view: before,
@@ -5082,7 +5109,8 @@ fn plan_one<W: BotWorld>(
             follower,
             after: view.clone(),
             rng,
-            used: PLAN_BUDGET - budget,
+            had,
+            used,
             stalled,
         });
     }
@@ -6064,19 +6092,20 @@ mod tests {
         assert_eq!(block(true), [1, 2]);
     }
 
-    /// A run from a live frag, with the tick's plan budget nearly spent. Its
-    /// search opens every node in the frag's reach, more than a search's
-    /// slice here, so a walk made ahead may have used more than is left: it
-    /// is walked again on that, and the budget ends spent, not wrapped.
+    /// A walk made ahead on a full plan budget is taken on less wherever the
+    /// walk here ends as it did, and the budget ends spent, not wrapped: a
+    /// run from a frag, whose search opens every node in the frag's reach,
+    /// more than a search's slice here; a plan done in its first slice; one
+    /// that is not. A bot with its path does not read the budget.
     #[test]
-    fn a_run_from_a_frag_never_overdraws_the_plan_budget() {
-        // A row of nodes 0.3 apart, the frag and the bot in its middle.
-        let nodes: Vec<Vec3> = (0..4000)
+    fn a_walk_made_ahead_stands_on_what_it_used() {
+        // A row of nodes 0.3 apart, the frag and the bot well inside it.
+        let nodes: Vec<Vec3> = (0..6000)
             .map(|i| Vec3::new(0.3 * i as f32, 0.0, 0.0))
             .collect();
-        let edges = (0..4000u32)
+        let edges = (0..6000u32)
             .map(|i| [i.wrapping_sub(1), i + 1])
-            .map(|e| e.into_iter().filter(|&n| n < 4000).collect())
+            .map(|e| e.into_iter().filter(|&n| n < 6000).collect())
             .collect();
         let g = NavGraph::from_parts(nodes, edges);
         let foot = Footing {
@@ -6085,25 +6114,43 @@ mod tests {
             on_ladder: false,
             velocity: Vec3::ZERO,
         };
-        let walk = |budget: &mut u32| {
-            let mut f = Follower::default();
-            let goal = Goal::Clear([600.0, 0.0, 0.0]);
-            let at = [601.0, 0.0, 0.0];
-            f.waypoint(&g, None, goal, at, foot, budget, &mut || 0)
+        let walk = |f: &mut Follower, goal, budget: &mut u32| {
+            let way = f.waypoint(&g, None, goal, [601.0, 0.0, 0.0], foot, budget, &mut || 0);
+            (way, f.searching(), f.asked())
         };
-        let mut full = PLAN_BUDGET;
-        let way = walk(&mut full);
-        let used = PLAN_BUDGET - full;
-        assert!(way.is_some() && used > crate::nav::PLAN_SLICE, "{used}");
-        for spent in [0, 1000, PLAN_BUDGET - used, PLAN_BUDGET - used + 1, 1999] {
-            let left = PLAN_BUDGET - spent;
-            let (mut ahead, mut here) = (left, left);
-            assert_eq!(walk(&mut here), way, "{left} left");
-            assert_eq!(here, left.saturating_sub(used));
-            let taken = charge(&mut ahead, used);
-            assert_eq!(ahead, if taken { here } else { left });
-            assert_eq!(taken, used <= left);
+        for (goal, slices, at_once) in [
+            (Goal::Clear([600.0, 0.0, 0.0]), 1.., true),
+            (Goal::To([900.0, 0.0, 0.0]), 0.., true),
+            (Goal::To([1700.0, 0.0, 0.0]), 1.., false),
+        ] {
+            let mut full = PLAN_BUDGET;
+            let mut f = Follower::default();
+            let way = walk(&mut f, goal, &mut full);
+            let used = PLAN_BUDGET - full;
+            assert_eq!(way.0.is_some(), at_once, "{goal:?}");
+            assert!(slices.contains(&(used / crate::nav::PLAN_SLICE)), "{used}");
+            for left in [0, 1, used - 1, used, used + 1, PLAN_BUDGET] {
+                let (mut ahead, mut here) = (left, left);
+                let same = walk(&mut Follower::default(), goal, &mut here) == way;
+                let taken = charge(&mut ahead, PLAN_BUDGET, used);
+                assert_eq!(taken, used <= left, "{goal:?}: {left} left of {used}");
+                assert!(same || !taken, "{goal:?}: {left} left of {used}");
+                assert_eq!(ahead, if taken { here } else { left });
+            }
+            assert!(f.read_budget);
+            f.read_budget = false;
+            if at_once {
+                let on = walk(&mut f.clone(), goal, &mut 0);
+                assert_eq!(walk(&mut f, goal, &mut full), on);
+                assert!(!f.read_budget && on.0.is_some(), "{goal:?}");
+            }
         }
+        // Off the graph a plan costs nothing, but one with nothing left
+        // still waits its turn.
+        assert!(!charge(&mut 0, PLAN_BUDGET, 0) && charge(&mut 1, PLAN_BUDGET, 0));
+        // A walk cut short by what it had stands on that alone.
+        assert!(charge(&mut 0, 0, 0) && !charge(&mut 1, 0, 0));
+        assert!(charge(&mut 700, 700, 700) && !charge(&mut 701, 700, 700));
     }
 
     /// A bot held up by a still teammate between it and its next node

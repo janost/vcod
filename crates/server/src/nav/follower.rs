@@ -365,6 +365,9 @@ pub struct Follower {
     /// Ticks in a row a plan to one goal was asked for and not yet found,
     /// and the last of them on `clock` ([`Self::asked`]).
     asked: (u32, u32),
+    /// The walk since the caller last cleared it asked for a plan: only
+    /// then did the tick's budget bear on it.
+    pub read_budget: bool,
     /// A point goal's path is walked out; the bot heads at the point itself.
     arrived: bool,
     /// Where the body stood when the path was walked out. Walking at the
@@ -1481,6 +1484,7 @@ impl Follower {
         rand: &mut dyn FnMut() -> i32,
     ) -> Option<Vec<u32>> {
         self.asked = (self.asked() + 1, self.clock);
+        self.read_budget = true;
         if *budget == 0 {
             return None;
         }

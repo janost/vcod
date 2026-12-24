@@ -41,6 +41,7 @@ use cache::{CacheKey, Cancelled};
 pub use cache::{MantleProbe, NavJob, clear_cache, graph_for};
 #[cfg(any(test, feature = "testing"))]
 pub use follower::FollowerState;
+#[cfg(test)]
 pub(crate) use follower::PLAN_SLICE;
 pub(crate) use follower::seg_dist_flat;
 use follower::{
