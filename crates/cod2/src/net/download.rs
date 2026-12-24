@@ -186,7 +186,8 @@ pub enum DownloadEvent {
     /// does with `Could not create %s` (Mac 0x1d59c8): the join goes on
     /// without it.
     Skipped(String),
-    /// The server refused or the transfer failed; the message says why.
+    /// The server refused, or the transfer failed or brought a file that
+    /// is not the listed one; the message says why.
     /// Retail ends the connection with it (`Com_Error`).
     Failed(String),
 }
@@ -429,21 +430,12 @@ impl Downloads {
         {
             Block::Old => Vec::new(),
             Block::Ahead(due) => vec![DownloadEvent::Command(format!("retransdl {due}"))],
-            Block::TooBig(why) => {
+            Block::TooBig(why) | Block::Unwritable(why) => {
                 self.current = None;
                 vec![
                     DownloadEvent::Command("stopdl".into()),
                     DownloadEvent::Failed(why),
                 ]
-            }
-            Block::Unwritable(why) => {
-                self.current = None;
-                let mut out = vec![
-                    DownloadEvent::Command("stopdl".into()),
-                    DownloadEvent::Skipped(why),
-                ];
-                out.extend(self.next_download());
-                out
             }
             Block::Took { block, eof } => {
                 let mut out = vec![DownloadEvent::Command(format!("nextdl {block}"))];
@@ -452,7 +444,12 @@ impl Downloads {
                     let dest = cur.udp.spool.dest().to_path_buf();
                     match cur.udp.spool.finish(cur.want) {
                         Ok(()) => out.push(DownloadEvent::Finished(dest)),
-                        Err(e) => out.push(DownloadEvent::Skipped(format!("{e:#}"))),
+                        // Passed over, the gamestate `donedl` brings would
+                        // list it again, and it would come the same.
+                        Err(e) => {
+                            out.push(DownloadEvent::Failed(format!("{e:#}")));
+                            return out;
+                        }
                     }
                     out.extend(self.next_download());
                 }
@@ -602,6 +599,26 @@ mod tests {
         assert!(evs.contains(&DownloadEvent::Finished(dest.clone())));
         assert_eq!(std::fs::read(dest).unwrap(), iwd);
         assert!(dls.is_done());
+    }
+
+    /// A file that is not the listed one ends the join: asked for again on
+    /// each gamestate, it would come the same for ever.
+    #[test]
+    fn a_file_off_its_checksum_fails_and_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let si = "\\sv_referencedIwds\\1 2 \\sv_referencedIwdNames\\main/z main/y";
+        let mut dls = Downloads::new(dir.path(), si, missing_iwds(si, |_| false));
+        dls.next_download();
+        let iwd = vcod_common::testing::pk3_bytes();
+        dls.on_message(&block(0, Some(iwd.len() as i32), &iwd));
+        let evs = dls.on_message(&block(1, None, &[]));
+        assert_eq!(commands(&evs), ["nextdl 1"]);
+        assert!(
+            matches!(evs.last(), Some(DownloadEvent::Failed(w)) if w.contains("main/z.iwd")),
+            "{evs:?}"
+        );
+        let left = std::fs::read_dir(dir.path().join("main")).unwrap();
+        assert_eq!(left.count(), 0);
     }
 
     /// A stream past its announced size, or an announced size past the

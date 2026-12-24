@@ -104,10 +104,19 @@ fn live_www(
     deny: &'static [&'static str],
     pad: &'static [&'static str],
 ) -> Option<Www> {
+    live_www_into(tempfile::tempdir().unwrap(), sets, deny, pad)
+}
+
+/// [`live_www`] with the client's install at `home`.
+fn live_www_into(
+    home: tempfile::TempDir,
+    sets: &[(&str, &str)],
+    deny: &'static [&'static str],
+    pad: &'static [&'static str],
+) -> Option<Www> {
     use vcod_server::cod4::{Cod4Config, Cod4Server};
     let install = vcod_cod4::testing::cod4_install()?;
     let base = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
     for d in ["main", "zone"] {
         #[cfg(unix)]
         std::os::unix::fs::symlink(install.root().join(d), base.path().join(d)).unwrap();
@@ -253,6 +262,20 @@ fn cod4_live_www_redirect_fetches_over_http_and_joins() {
     }
     assert_eq!(w.progress.last(), Some(&None));
     assert!(w.spawned.is_some());
+}
+
+/// A game folder that takes no file ends the join at once with the reason:
+/// asked for again on each gamestate, it once kept the join going for ever.
+#[test]
+fn cod4_live_a_folder_that_takes_no_file_ends_the_join() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("mods"), b"a file, no folder").unwrap();
+    let Some(w) = live_www_into(home, &[], &[], &[]) else {
+        return;
+    };
+    let why = w.refused.expect("the join went on");
+    assert!(why.contains("Cannot write mods/test/z_test.iwd: "), "{why}");
+    assert!(w.asked.is_empty(), "{:?}", w.asked);
 }
 
 /// An HTTP failure answers `wwwdl fail`; the server sends the

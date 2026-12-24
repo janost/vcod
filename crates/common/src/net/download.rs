@@ -324,6 +324,11 @@ pub fn check_archive(path: &Path) -> anyhow::Result<()> {
     ))?)
 }
 
+/// What a player is told of a file the system would not write.
+pub fn cannot_write(remote: &str, e: &anyhow::Error) -> String {
+    format!("Cannot write {remote}: {}", e.root_cause())
+}
+
 /// One transfer, spooled into `<dest>.tmp` until the EOF block validates it
 /// and renames it into place. Dropped unfinished, it removes its spool.
 pub struct Download {
@@ -466,7 +471,7 @@ pub enum Block {
     /// More than the announced size, or an announced size past the cap:
     /// `stopdl`, and the transfer fails.
     TooBig(String),
-    /// The spool would not take it: `stopdl`, and the file is passed over.
+    /// The spool would not take it: `stopdl`, and the transfer fails.
     Unwritable(String),
 }
 
@@ -499,7 +504,7 @@ impl UdpFile {
             ));
         }
         if let Err(e) = self.spool.accept_block(data) {
-            return Block::Unwritable(format!("{e:#}"));
+            return Block::Unwritable(cannot_write(&self.spool.remote, &e));
         }
         self.block += 1;
         Block::Took {

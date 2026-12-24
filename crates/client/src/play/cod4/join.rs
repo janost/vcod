@@ -311,7 +311,6 @@ fn download_round(
                     }));
                     fetched.insert(name);
                 }
-                DownloadEvent::Skipped(why) => log::warn!("cod4: {why}"),
                 DownloadEvent::Failed(why) => {
                     fetch.report(None);
                     return Err(vcod_cod4::net::conn::Refused(why).into());
