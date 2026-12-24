@@ -63,6 +63,8 @@ const SPAWN_FRAME_MS: i32 = 100;
 const SNAPFLAG_SERVERCOUNT: u8 = 4;
 /// `SV_CheckTimeouts`' stale calls before the drop (0x8175830).
 const TIMEOUT_CALLS: u32 = 5;
+/// A map's zone, parsed and walked.
+type LoadedMap = (vcod_cod4::map::Map, vcod_cod4::walk::Walked);
 /// The zones `com_startup` loads ahead of the map's (`HUD_ZONES` plus
 /// `ui_mp`), in load order.
 pub const COMMON_ZONES: [&str; 5] = [
@@ -628,12 +630,16 @@ impl Cod4Server {
         let fs_game = self.game.cvars().get("fs_game").to_ascii_lowercase();
         self.game.cvars_mut().set("fs_game", &fs_game);
         self.game.install = install.map(|i| i.clone().with_fs_game(Some(&fs_game)));
-        self.load_level(Default::default())
+        self.load_level(Default::default(), None)
     }
 
     /// [`Self::load`]'s spawn over the kept install, the last level's
-    /// `carry` handed to the new one.
-    fn load_level(&mut self, carry: crate::game::script::Carry) -> anyhow::Result<()> {
+    /// `carry` handed to the new one; `zone` is the map's when already read.
+    fn load_level(
+        &mut self,
+        carry: crate::game::script::Carry,
+        zone: Option<LoadedMap>,
+    ) -> anyhow::Result<()> {
         use anyhow::Context;
         self.game.killed = false;
         self.shutdown_game_log();
@@ -677,8 +683,11 @@ impl Cod4Server {
             }
         }
         let mut zones = self.game.common.clone();
-        let (map, walked) = vcod_cod4::map::Map::load(install, lang, &self.game.cfg.map)
-            .with_context(|| format!("loading {}", self.game.cfg.map))?;
+        let (map, walked) = match zone {
+            Some(zone) => zone,
+            None => vcod_cod4::map::Map::load(install, lang, &self.game.cfg.map)
+                .with_context(|| format!("loading {}", self.game.cfg.map))?,
+        };
         zones.push(Arc::new(walked.assets));
         self.game.zones = zones;
         // The engine's `default_mp.cfg` under the command line's sets, as
