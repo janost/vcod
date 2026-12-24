@@ -157,7 +157,7 @@ fn game(
                     driven.push(v);
                 }
             }
-            // `uo_bots_fight_and_sprint_in_tdm`'s stall, for drivers.
+            // `bot_match`'s stall, for drivers.
             let h = spells.entry(slot).or_default();
             match body.filter(|b| b.seat.is_some_and(|s| s.1 == 1)) {
                 Some(b) if !b.engaged && !b.crew_wait => {

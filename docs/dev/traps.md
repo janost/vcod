@@ -1870,8 +1870,8 @@ otherwise.
   mp_cassino's lane and on its raised road against the walls to the 5 s
   of contact. Backing to a waypoint behind,
   steered by the back, a look-ahead cut short at a bend, and braking into
-  bends at speed were measured and not kept; the braking moved the UO
-  bots gate's seed 17 into the roof dent fall. Measured
+  bends at speed were measured and not kept; the braking moved a seeded
+  mp_cassino match into the roof dent fall. Measured
   again later, the braking, a brake on tight nodes ahead and a shut-out
   widened to 50 degrees off the nose cut no contact clocks.
 - A hull whose probe strikes an underside (normal straight down) stands
