@@ -808,7 +808,7 @@ play, they are in no gate.
   carrier's escort changes goal with him by design, so neither line counts
   its goal changes, alone or as another bot's partner.
 - `bot_match` prints one `<map> seed N: fall <start|death> x y z` line
-  per `MOD_FALLING` death (CoD1 and UO). The spot is the body's last
+  per `MOD_FALLING` death. The spot is the body's last
   position on the ground or a ladder, so where the fall began (`start`);
   with none on record it is the death position (`death`). `ship_stalls`
   prints its `fell [from] -> [to]` lines, the spell's start. The
