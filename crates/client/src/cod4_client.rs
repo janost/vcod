@@ -2106,17 +2106,7 @@ impl Cod4Client {
             .iter()
             .filter_map(|d| Some((d.number, d.body.as_ref()?)))
             .collect();
-        // Once a gamestate: a capture's gamestates do not move the count,
-        // so its sequence and feed tell them apart.
-        let count = self.session.gamestate_count();
-        if let Some(gs) = self.session.gamestate() {
-            let at = (count, gs.server_command_sequence, gs.checksum_feed);
-            if self.players.lean_gamestate != Some(at) {
-                self.players.lean =
-                    crate::play::cod4_predict::lean_from_mirror(|i| gs.configstring(i));
-                self.players.lean_gamestate = Some(at);
-            }
-        }
+        self.players.lean = self.session.lean_dvars();
         // Each gunner's gun as drawn: its model's two tags at the bind, its
         // skeleton and its tree's locals, and its weapon's column step. The
         // gun our view mans turns by the view (0x446810).

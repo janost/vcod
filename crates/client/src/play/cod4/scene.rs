@@ -19,7 +19,7 @@ use super::{
     MAX_MODELS, SOLID_BMODEL, Source, client_perks, client_team, client_u32, ent_f32, ent_u32,
     ps_f32, vec3, weapon_list,
 };
-use crate::play::cod4_predict::{self, Solid};
+use crate::play::cod4_predict::{self, MirrorDvars, Solid};
 use crate::play::cod4_third_person::{self, ThirdPerson};
 use crate::play::{cod4_kick, cod4_physics};
 
@@ -149,6 +149,11 @@ impl Cod4Session {
         // The source alone, so the predictor can be stepped beside it.
         let c = source_client(&self.source);
         let gs = c.gamestate.as_ref()?;
+        let mirror = match self.mirror {
+            Some(m) if m.version == gs.mirror_version => m,
+            _ => MirrorDvars::read(gs, self.world.as_deref()),
+        };
+        self.mirror = Some(mirror);
         let time = self.cg_time?;
         // `cg.snap`: the newest at or before the time (the first when the
         // time is before them all); `cg.nextSnap` the first after it, or
@@ -402,13 +407,6 @@ impl Cod4Session {
                     clip: &w.clip,
                     solids: &solids,
                 };
-                let rules = vcod_cod4::pmove::Rules {
-                    // The server's slowed walk under a concussion
-                    // (cod4-combat.md 10.8).
-                    shock_slows: w.shock_slows(|i| gs.configstring(i)),
-                    mantle_anims: w.mantle,
-                    ..cod4_predict::rules_from_mirror(|i| gs.configstring(i))
-                };
                 let weapon = |n: u32| {
                     weapon_name(&weapons, n)
                         .and_then(|name| w.weapon_move(name))
@@ -426,7 +424,7 @@ impl Cod4Session {
                     &cmds,
                     frame.as_ref(),
                     &world,
-                    rules,
+                    mirror.rules,
                     &weapon,
                     self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs),
                     self.now_ms,
@@ -514,13 +512,10 @@ impl Cod4Session {
             let other = u("otherFlags");
             self.kick.check_respawn(u("clientNum"), new.ps.stats[4]);
             self.kick.step(render_time, def.as_ref(), frac, other);
-            // Read only on a frame with a new event to land.
-            let heights = if self.fired.len() > self.kick_seen {
-                let r = cod4_predict::rules_from_mirror(|i| gs.configstring(i));
-                (r.fall_damage_min_height, r.fall_damage_max_height)
-            } else {
-                Default::default()
-            };
+            let heights = (
+                mirror.rules.fall_damage_min_height,
+                mirror.rules.fall_damage_max_height,
+            );
             for fd in self.fired.iter().skip(self.kick_seen) {
                 if fd.entity.is_some() {
                     continue;

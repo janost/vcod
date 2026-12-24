@@ -32,7 +32,7 @@ use crate::play::clock::ServerClock;
 use crate::play::cod4_input::Cod4Input;
 use crate::play::cod4_kick;
 use crate::play::cod4_menus::ScriptMenus;
-use crate::play::cod4_predict::{self, Cod4Predictor, Cod4World, Ring, Solid};
+use crate::play::cod4_predict::{self, Cod4Predictor, Cod4World, MirrorDvars, Ring, Solid};
 use crate::play::cod4_profile;
 use crate::play::cod4_third_person;
 use std::collections::VecDeque;
@@ -260,6 +260,9 @@ pub struct Cod4Session {
     commands: Vec<Vec<u8>>,
     /// What prediction moves through; `None` draws the snapshots.
     world: Option<Arc<Cod4World>>,
+    /// The server's mirrored dvars as the last [`Self::scene`] read them
+    /// (over `world`'s shellshock records).
+    mirror: Option<MirrorDvars>,
     pub predictor: Cod4Predictor,
     /// A live session's cmds as sent, oldest first, at most `CMD_BACKUP`
     /// (a capture's are its source's).
@@ -417,6 +420,7 @@ impl Cod4Session {
             cmd_seq: 0,
             commands: Vec::new(),
             world: None,
+            mirror: None,
             predictor: Cod4Predictor::default(),
             sent_cmds: VecDeque::new(),
             snap_at_ms: 0.0,
@@ -547,6 +551,7 @@ impl Cod4Session {
     /// is predicted.
     pub fn set_world(&mut self, world: Arc<Cod4World>) {
         self.world = Some(world);
+        self.mirror = None;
         self.predictor.reset();
         self.restart_dynents();
     }
@@ -562,6 +567,11 @@ impl Cod4Session {
             .world
             .as_ref()
             .map(|w| vcod_cod4::dynent::DynEnts::new(w.dynents.clone()));
+    }
+
+    /// The server's lean dvars the last scene read, 1.7's defaults before.
+    pub fn lean_dvars(&self) -> vcod_common::playerpose::LeanDvars {
+        self.mirror.map_or_else(Default::default, |m| m.lean)
     }
 
     /// The prediction world, when one was handed in.

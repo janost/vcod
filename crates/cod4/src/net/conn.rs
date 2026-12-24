@@ -1499,8 +1499,7 @@ pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Pars
             .and_then(|n| n.parse::<u16>().ok())
             .filter(|&i| u32::from(i) < gs.dialect.max_configstrings())
         {
-            gs.configstrings
-                .insert(i, rest.get(at + 1..).unwrap_or(&[]).to_vec());
+            gs.set_configstring(i, rest.get(at + 1..).unwrap_or(&[]).to_vec());
         }
     }
 }
