@@ -2334,8 +2334,8 @@ impl AudioSystem {
             };
             let occluded = match world {
                 Some(w) => {
-                    self.occlusion
-                        .compute(&self.table.spatial_positions(), self.listener.pos, w)
+                    let voices = self.table.spatial_positions();
+                    self.occlusion.compute(&voices, self.listener.pos, w, ms)
                 }
                 None => {
                     self.occlusion.reset();
