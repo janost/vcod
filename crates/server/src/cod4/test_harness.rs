@@ -76,7 +76,7 @@ pub(super) struct Probe {
     pub(super) ack: i32,
     commands: Vec<Vec<u8>>,
     commands_acked: i32,
-    last_cmd: UserCmd,
+    pub(super) last_cmd: UserCmd,
     pub(super) lines: Vec<Line>,
     /// The server time it connects at and the one its retail twin's
     /// first snapshot reads: no cmd goes out before it.

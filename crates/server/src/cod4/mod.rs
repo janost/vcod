@@ -2179,6 +2179,8 @@ mod disconnect_tests;
 #[cfg(test)]
 mod download_tests;
 #[cfg(test)]
+mod dvar_tests;
+#[cfg(test)]
 mod gamelog_tests;
 #[cfg(test)]
 mod gametype_tests;

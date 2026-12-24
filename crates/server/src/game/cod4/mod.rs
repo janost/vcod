@@ -25,6 +25,7 @@ pub mod bullet;
 pub mod clip;
 pub mod combat;
 pub mod corpse;
+mod dvars;
 pub mod entity_damage;
 pub mod item;
 pub mod level;
@@ -1141,6 +1142,7 @@ pub fn load_with(
     let assets: Rc<dyn AssetSource> = zones.source.clone();
     cvars.set("g_gametype", gametype);
     cvars.set("mapname", map);
+    dvars::register(&mut cvars);
     // 1.7's mirror block: the engine's mirrored dvars, then the scripts'
     // `makeDvarServerInfo`.
     if fresh_mirror {

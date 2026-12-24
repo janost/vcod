@@ -595,7 +595,13 @@ impl Cod4Bots {
             return;
         };
         if self.driver.nav.is_none() {
-            let rules = level.rules;
+            // The walks jump under CoD1's pmove, which reads no dvar, so Old
+            // School's `jump_height` 64 finds no new edge; only the mantle
+            // probe reads these, and a kept graph's key does not name them.
+            let rules = vcod_cod4::pmove::Rules {
+                mantle_anims: level.rules.mantle_anims,
+                ..Default::default()
+            };
             let job = self.driver.nav_job.get_or_insert_with(|| {
                 crate::nav::with_falls(FALLS, || {
                     NavJob::start_opts(
