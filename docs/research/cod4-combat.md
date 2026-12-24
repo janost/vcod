@@ -1637,8 +1637,10 @@ zone only names that xmodel (`,fx_me_brick_01`, a reference into another
 zone); common_mp holds it, one collision surface of 12 triangles.
 mp_crash places 219. VERIFIED (the zones). `ClipMap::from_zones` takes a
 comma model from the zones loaded before the map's, and every walk keeps
-an xmodel's collision (`XModel::coll`). Trap: from the map zone alone the
-bricks clip nothing and the frag flies past the wall.
+an xmodel's collision (`XModel::coll`). The client's prediction world is
+built the same way, so its drawn rounds stop there too
+(`a_round_meets_a_static_model_of_another_zone`). Trap: from the map zone
+alone the bricks clip nothing and the frag flies past the wall.
 
 Arithmetic, VERIFIED (the disassembly):
 

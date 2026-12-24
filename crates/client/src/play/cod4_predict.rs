@@ -89,11 +89,12 @@ pub struct Cod4World {
 }
 
 impl Cod4World {
-    /// The clip map of `map` (a walked map zone) and the weapons of
-    /// `zones`, the first naming one winning; the mantle clips are read
+    /// The clip map of `map` (a walked map zone), the models it only names
+    /// out of `zones`, and the weapons of `zones`, the first naming one
+    /// winning; the mantle clips are read
     /// out of `zones` ([`vcod_cod4::pmove::mantle::install`]).
     pub fn from_assets(map: &Assets, zones: &[&Assets]) -> Result<Cod4World> {
-        let clip = Arc::new(ClipMap::from_assets(map)?);
+        let clip = Arc::new(ClipMap::from_zones(map, zones)?);
         let mantle = vcod_cod4::pmove::mantle::install(zones);
         let mut weapons = HashMap::new();
         let mut primaries = HashSet::new();
