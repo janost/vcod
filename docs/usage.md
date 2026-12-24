@@ -524,7 +524,9 @@ The same goes for a file marked read-only.
 - Esc goes back.
 - Click Source to cycle Local, Internet and Favorites, and Game Type to
   cycle All and the installed game types; right-click steps either back.
-  Internet lists `master.cod.pm`'s servers for the install's game.
+  Internet lists `master.cod.pm`'s servers for the install's game. The
+  last list stays up until the new one comes; the refresh line says when
+  no answer came.
 - A bind: click or Enter, then press the new key (Esc cancels, Backspace
   clears); a third key replaces both old ones.
 - A text field: click to type; Enter or Esc finishes, Tab and the up and

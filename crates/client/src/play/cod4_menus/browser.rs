@@ -21,7 +21,7 @@ use vcod_cod4::net::browser::{
 use vcod_common::files;
 use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS};
 
-use crate::frontend::scan::{MASTER_TIMEOUT, Reply, ServerScan};
+use crate::frontend::scan::{MASTER_TIMEOUT, NOBODY_LOCAL, REFRESH_FAILED, Reply, ServerScan};
 
 /// `CL_UpdateVisiblePings` (0x4703c0) stops once nothing was sent and
 /// 2000 ms passed since the newest ping went out.
@@ -106,6 +106,8 @@ pub struct Browser {
     /// When the master asked by the last Internet refresh is given up;
     /// `None` once it answered.
     master_due: Option<Instant>,
+    /// What the refresh line says of a refresh that listed nothing.
+    trouble: Option<&'static str>,
     /// The status popup's server, its answer, and when it was asked.
     pub status: Option<(SocketAddrV4, Option<Status>)>,
     status_sent: Option<Instant>,
@@ -132,6 +134,7 @@ impl Default for Browser {
             save_told: false,
             failure: None,
             master_due: None,
+            trouble: None,
             status: None,
             status_sent: None,
         }
@@ -190,6 +193,7 @@ impl Browser {
             (s.rec.ping, s.sent) = (NO_PING, None);
         }
         self.master_due = None;
+        self.trouble = None;
         if !full {
             return;
         }
@@ -238,6 +242,7 @@ impl Browser {
         if self.master_due.is_some_and(|t| now >= t) {
             self.master_due = None;
             self.failure = Some(crate::frontend::scan::NO_MASTER.into());
+            self.trouble = Some(REFRESH_FAILED);
         }
         self.status_resend(now);
         if !self.refreshing {
@@ -288,6 +293,9 @@ impl Browser {
         self.refreshing = false;
         if self.source == Source::Favorites {
             self.save();
+        }
+        if self.source == Source::Local && self.lists[0].is_empty() {
+            self.trouble = Some(NOBODY_LOCAL);
         }
     }
 
@@ -882,6 +890,8 @@ impl ScriptMenus {
                         .filter(|s| s.sent.is_some())
                         .count();
                     message("EXE_GETTINGINFOFORSERVERS").replace("&&1", &format!("{sent}/{total}"))
+                } else if let Some(why) = b.trouble.filter(|_| b.source as usize == src) {
+                    why.into()
                 } else {
                     let when = self
                         .dvar(&format!("ui_lastServerRefresh_{src}"))
@@ -1340,12 +1350,29 @@ mod tests {
         b.pump(t0 + MASTER_TIMEOUT);
         let told = b.take_failure();
         assert_eq!(told.as_deref(), Some(crate::frontend::scan::NO_MASTER));
+        assert_eq!(b.trouble, Some(REFRESH_FAILED));
         b.pump(t0 + MASTER_TIMEOUT * 2);
         assert_eq!(b.take_failure(), None);
         b.master_due = Some(t0);
         b.stop();
         b.pump(t0 + MASTER_TIMEOUT);
         assert_eq!(b.take_failure(), None);
+    }
+
+    /// The refresh line of a Local refresh nobody answers says so, on Local
+    /// alone and until the next refresh.
+    #[test]
+    fn an_empty_network_is_told() {
+        let mut m = ScriptMenus::new(Join::default());
+        m.browser.lan_targets.clear();
+        m.set_dvar("ui_netSource", "0");
+        let line = |m: &ScriptMenus| m.browser_owner_text(UI_SERVERREFRESHDATE).unwrap();
+        m.refresh(Source::Local, true);
+        assert_ne!(line(&m), NOBODY_LOCAL);
+        m.pump_browser(browser_now() + PING_WAIT * 2);
+        assert_eq!(line(&m), NOBODY_LOCAL);
+        m.set_dvar("ui_netSource", "1");
+        assert_ne!(line(&m), NOBODY_LOCAL);
     }
 
     /// A cache that is no CoD4 cache, or that cannot be read, keeps its

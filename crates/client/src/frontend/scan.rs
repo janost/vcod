@@ -25,6 +25,11 @@ pub const NO_MASTER: &str = "The server list did not answer. Check your internet
 pub const NO_SOCKET: &str = "The server browser cannot use the network. Check that your firewall \
                              lets vcod through and refresh again.";
 
+/// The refresh line after a refresh that got no answer.
+pub const REFRESH_FAILED: &str = "No answer. Check your connection, then refresh again.";
+/// The refresh line of a Local refresh that nobody answers.
+pub const NOBODY_LOCAL: &str = "No server on your network. Click Source for Internet.";
+
 /// What the player is told when a changed favourites list was not written.
 pub fn unsaved_favourites(why: &str) -> String {
     format!(

@@ -61,8 +61,8 @@ const MENU_LIST: &str = "ui_mp/menus.txt";
 /// `ui_mp/wm_quickmessage.menu` ships.
 const INGAME_LIST: &str = "ui_mp/ingame.txt";
 
-/// The stock menus vcod cannot run yet; `open` refuses them with a console
-/// line instead of drawing controls that do nothing. Any other menu the
+/// The stock menus vcod does not run; a click that opens one tells the
+/// player why ([`script::refusal`]) in place of controls that do nothing. Any other menu the
 /// list loads, a mod's included, opens.
 const UNSUPPORTED: [&str; 7] = [
     "single_popmenu",
