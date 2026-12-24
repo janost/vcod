@@ -1,6 +1,8 @@
 //! The view and the entities to draw ([`Scene`]), lerped between the two
 //! newest snapshots, and what posing a body needs ([`BodyView`]).
 
+use std::sync::Arc;
+
 use glam::Vec3;
 use vcod_cod2::player::{BodyFrame, Character, eflags as cod2_eflags};
 use vcod_cod2::trajectory::{self as tr2, Trajectory2};
@@ -19,19 +21,17 @@ use super::{
     MAX_MODELS, SOLID_BMODEL, Source, client_perks, client_team, client_u32, ent_f32, ent_u32,
     ps_f32, vec3, weapon_list,
 };
-use crate::play::cod4_predict::{self, Solid};
+use crate::play::cod4_predict::{self, MirrorDvars, Solid};
 use crate::play::cod4_third_person::{self, ThirdPerson};
 use crate::play::{cod4_kick, cod4_physics};
 
 /// What an entity draws as.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Visual {
-    /// An xmodel by name (its box when no zone holds it).
+    /// An xmodel by name.
     Model(String),
     /// Inline brush model `*N`.
     Submodel(usize),
-    /// Nothing the client could name: its type's box.
-    Box,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,6 +149,11 @@ impl Cod4Session {
         // The source alone, so the predictor can be stepped beside it.
         let c = source_client(&self.source);
         let gs = c.gamestate.as_ref()?;
+        let mirror = match self.mirror {
+            Some(m) if m.version == gs.mirror_version => m,
+            _ => MirrorDvars::read(gs, self.world.as_deref()),
+        };
+        self.mirror = Some(mirror);
         let time = self.cg_time?;
         // `cg.snap`: the newest at or before the time (the first when the
         // time is before them all); `cg.nextSnap` the first after it, or
@@ -319,9 +324,9 @@ impl Cod4Session {
         // (`otherFlags` 2) nor a linked body, is the snapshot's playerstate
         // with our cmds replayed on it (cod4-client-view.md 5).
         if let Some(w) = &self.world {
-            let list = weapons.join(" ");
-            if self.level_defs.as_ref().is_none_or(|(l, _)| *l != list) {
-                self.level_defs = Some((list, w.level_defs(&weapons)));
+            let kept = self.level_defs.as_ref();
+            if kept.is_none_or(|(l, _)| !Arc::ptr_eq(l, &weapons)) {
+                self.level_defs = Some((weapons.clone(), w.level_defs(&weapons)));
             }
         }
         // A part whose entity left the snapshot is gone with it.
@@ -402,13 +407,6 @@ impl Cod4Session {
                     clip: &w.clip,
                     solids: &solids,
                 };
-                let rules = vcod_cod4::pmove::Rules {
-                    // The server's slowed walk under a concussion
-                    // (cod4-combat.md 10.8).
-                    shock_slows: w.shock_slows(|i| gs.configstring(i)),
-                    mantle_anims: w.mantle,
-                    ..cod4_predict::rules_from_mirror(|i| gs.configstring(i))
-                };
                 let weapon = |n: u32| {
                     weapon_name(&weapons, n)
                         .and_then(|name| w.weapon_move(name))
@@ -426,7 +424,7 @@ impl Cod4Session {
                     &cmds,
                     frame.as_ref(),
                     &world,
-                    rules,
+                    mirror.rules,
                     &weapon,
                     self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs),
                     self.now_ms,
@@ -457,7 +455,7 @@ impl Cod4Session {
             false => None,
         };
         if let Some(p) = &predicted {
-            let ring = cod4_predict::Ring::of(&p.ps);
+            let ring = cod4_predict::Ring::of(&p.ps, new.ps.stats[4]);
             let from = self.fired.len();
             if let Some(old) = &self.ps_ring {
                 for k in cod4_predict::new_events(&ring, old) {
@@ -514,13 +512,10 @@ impl Cod4Session {
             let other = u("otherFlags");
             self.kick.check_respawn(u("clientNum"), new.ps.stats[4]);
             self.kick.step(render_time, def.as_ref(), frac, other);
-            // Read only on a frame with a new event to land.
-            let heights = if self.fired.len() > self.kick_seen {
-                let r = cod4_predict::rules_from_mirror(|i| gs.configstring(i));
-                (r.fall_damage_min_height, r.fall_damage_max_height)
-            } else {
-                Default::default()
-            };
+            let heights = (
+                mirror.rules.fall_damage_min_height,
+                mirror.rules.fall_damage_max_height,
+            );
             for fd in self.fired.iter().skip(self.kick_seen) {
                 if fd.entity.is_some() {
                     continue;
@@ -860,7 +855,7 @@ fn body_model(gs: &Gamestate, snap: &Snapshot, client: u32) -> Option<String> {
 }
 
 /// What `e` draws as; `None` for what is never drawn (event entities, an
-/// entity with no model, a missile's or item's that has none).
+/// entity, a body, a missile or an item with no model).
 pub(super) fn visual(
     gs: &Gamestate,
     snap: &Snapshot,
@@ -872,7 +867,7 @@ pub(super) fn visual(
     Some(match e.etype() {
         ET_PLAYER | ET_PLAYER_CORPSE => {
             let client = ent_u32(e, "clientNum");
-            body_model(gs, snap, client).map_or(Visual::Box, Visual::Model)
+            Visual::Model(body_model(gs, snap, client)?)
         }
         ET_SCRIPTMOVER if ent_u32(e, "solid") == SOLID_BMODEL => {
             (index > 0).then_some(Visual::Submodel(index as usize))?
@@ -881,15 +876,8 @@ pub(super) fn visual(
         // (`CG_ProcessEntity`).
         ET_SCRIPTMOVER | ET_GENERAL | ET_PLANE | ET_MG42 => Visual::Model(model_cs(gs, index)?),
         // A helicopter's model rides `un2`, its `index` 0
-        // (`play-1.7-hardpoint.txt`, cod4-gsc.md 3.2); a vcod-server from
-        // before that capture sent it in `index`.
-        ET_HELICOPTER => {
-            let model = match ent_u32(e, "un2") {
-                0 => index,
-                m => m,
-            };
-            Visual::Model(model_cs(gs, model)?)
-        }
+        // (`play-1.7-hardpoint.txt`, cod4-gsc.md 3.2).
+        ET_HELICOPTER => Visual::Model(model_cs(gs, ent_u32(e, "un2"))?),
         // An item's `index` is its weapon plus 128 times its camo (the kill
         // capture's dropped M16, cod4-netfields.md 10); the client draws
         // `worldModel[index >> 7]` (`iw3mp.exe` 0x4328bf..0x4328e7,

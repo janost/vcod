@@ -637,29 +637,6 @@ fn a_www_redirect_falls_back_to_udp_after_fail() {
     assert_eq!(p.finished, vec![dest.path().join("main/zzz_test.iwd")]);
 }
 
-/// `SV_Heartbeat_f` on a first client, as retail's master log shows
-/// (17.6): under `dedicated 2` the frame after the connect beats.
-#[test]
-fn a_first_client_forces_a_heartbeat() {
-    let mut h = Harness::new(4, &[]);
-    h.sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
-    let master = SocketAddr::from(([127, 0, 0, 1], 20710));
-    let beats = |h: &mut Harness| -> usize {
-        h.sv.take_outgoing()
-            .into_iter()
-            .filter(|(to, p)| *to == master && p[4..].starts_with(b"heartbeat"))
-            .count()
-    };
-    h.sv.set_cvar("dedicated", "2");
-    h.frames(1);
-    assert_eq!(beats(&mut h), 1);
-    h.frames(40);
-    assert_eq!(beats(&mut h), 0);
-    let _p = h.join(LAN, "\\name\\hb");
-    h.frames(1);
-    assert_eq!(beats(&mut h), 1);
-}
-
 /// vcod's `sv_master2`, which retail CoD2 lacks: it beats beside the
 /// default master, on the CoD2 port.
 #[test]

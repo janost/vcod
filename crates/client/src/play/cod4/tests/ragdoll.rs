@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 
 use vcod_cod2::player::{Character, eflags as cod2_eflags};
-use vcod_cod4::net::conn::Cp;
 
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
@@ -48,7 +47,7 @@ fn cod4_live_corpses_keep_their_models_and_go_stale() {
             team: Some("spectator".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("watcher", join)).unwrap();
         if let Some(w) = world {
             s.set_world(w);
         }
@@ -333,7 +332,7 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
             team: Some("spectator".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("watcher", join)).unwrap();
         s.set_world(world.clone());
         let mut watches = [1, 6].map(|every| Watch::new(every, &world));
         let mut loaded = None;
@@ -550,7 +549,7 @@ fn cod4_live_a_blown_up_cars_parts_fly_and_come_to_rest() {
             team: Some("spectator".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("watcher", join)).unwrap();
         s.set_world(world.clone());
         let mut parts: BTreeMap<u32, Seen> = BTreeMap::new();
         // At 22 s a round slanting down onto the first resting part
@@ -724,7 +723,7 @@ fn cod4_live_a_frag_flings_the_maps_clutter_and_breaks_a_plate() {
             team: Some("spectator".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("watcher", join)).unwrap();
         s.set_world(world.clone());
         let mut most_awake = 0;
         let mut drawn = Vec::new();

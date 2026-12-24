@@ -3238,7 +3238,7 @@ mod tests {
     }
 
     /// Hemmed in at a back corner, a turn in place rolls on ahead when the
-    /// way ahead is clear (seed 1 of `uo_bots_fight_and_sprint_in_tdm`).
+    /// way ahead is clear.
     #[test]
     fn a_turn_held_from_behind_rolls_on_ahead() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3386,8 +3386,7 @@ mod tests {
     }
 
     /// A gunner with nobody to shoot gets out of a hull that makes no
-    /// headway with its driver, not after him (seed 45 of
-    /// `uo_bots_fight_and_sprint_in_tdm`).
+    /// headway with its driver, not after him.
     #[test]
     fn a_gunner_leaves_a_ride_that_makes_no_headway() {
         let mut bot = Bot::new("allies", false, 1);

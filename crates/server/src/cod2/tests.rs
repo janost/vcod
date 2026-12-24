@@ -470,8 +470,9 @@ fn a_cod2_message_past_the_command_cap_runs_nothing() {
 }
 
 /// `heartbeat COD-2` to cod.pm's CoD2 port at `dedicated 2` only, every
-/// three minutes, and the flatline on `quit`; a loopback fake stands in
-/// for the master.
+/// three minutes, at once on a first client (`SV_Heartbeat_f`, retail's
+/// master log; cod2-protocol.md 17.6), and the flatline on `quit`; a
+/// loopback fake stands in for the master.
 #[test]
 fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     let now = Instant::now();
@@ -495,6 +496,12 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     sv.push_console("heartbeat");
     sv.drain_console(now);
     assert!(beats(&mut sv, 1).is_empty());
+    // The status goes a second after the beat, no other beat does.
+    for _ in 0..40 {
+        assert!(!(beats(&mut sv, 1).iter()).any(|b| b.starts_with("heartbeat")));
+    }
+    connect(&mut sv, now);
+    assert_eq!(beats(&mut sv, 1), ["heartbeat COD-2\n"]);
     let frames = (crate::master::HEARTBEAT_MS / FRAME_MS) as u32;
     assert_eq!(beats(&mut sv, frames), ["heartbeat COD-2\n"]);
     sv.push_console("quit");
@@ -1630,4 +1637,73 @@ fn a_cod2_name_cannot_start_a_line_of_the_log() {
     assert!(sv.client_command(0, seq, text.into()));
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
+}
+
+/// `SV_Shutdown` on a bare server: a client off the LAN whose next message
+/// is a second away reads all of its last one, fragments too, and a server
+/// at `dedicated 2` flatlines. After `killserver` nothing answers or beats.
+#[test]
+fn a_cod2_shutdown_reaches_every_client_and_the_master() {
+    for (line, reason) in [
+        ("quit", "EXE_SERVERQUIT"),
+        ("killserver", "EXE_SERVERKILLED"),
+    ] {
+        let now = Instant::now();
+        let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+        sv.load(None).unwrap();
+        let mut cl = connect(&mut sv, now);
+        run(&mut sv, &mut cl, None, 2);
+        for i in 0..8 {
+            sv.send_server_command(0, &format!("v probe_{i} \"{}\"", "x".repeat(700)));
+        }
+        let svs = sv.core.sv_time_ms;
+        let c = sv.core.clients[0].as_mut().unwrap();
+        c.lan = false;
+        c.link.next_message_ms = svs + 1000;
+        sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
+        sv.set_cvar("dedicated", "2");
+        sv.push_console(line);
+        sv.drain_console(now);
+        assert_eq!(sv.quit_requested(), line == "quit");
+        let (to_client, rest): (Vec<_>, Vec<_>) =
+            (sv.take_outgoing().into_iter()).partition(|(to, _)| *to == addr());
+        assert!(to_client.len() > 1, "{line}: one packet, no fragments");
+        for (_, pkt) in to_client {
+            cl.receive(&pkt).unwrap();
+        }
+        let last = cl.parser.server_command(cl.parser.server_command_sequence);
+        assert_eq!(last, format!("w \"{reason}\"").as_bytes());
+        assert_eq!(rest.len(), 1, "{line}");
+        assert!(rest[0].1.ends_with(b"heartbeat flatline\n"), "{line}");
+        sv.push_console("heartbeat");
+        sv.drain_console(now);
+        sv.tick_frames(now, 40);
+        sv.handle_packet(addr(), &oob::getinfo("x"), now);
+        assert!(sv.take_outgoing().is_empty(), "{line}: still talking");
+    }
+}
+
+/// A panic in a command run over rcon counts as a level panic: it is
+/// answered, and the map loads again through the console; one inside a load
+/// loads the last map that ran, under its gametype (`engine::contain`).
+#[test]
+fn a_panic_over_cod2_rcon_loads_the_map_again() {
+    use crate::engine::contain::{self, inject};
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.set_cvar("rcon_password", "pw");
+    sv.load(None).unwrap();
+    contain::enable();
+    inject::arm(inject::Site::Console);
+    let rcon = oob::packet("rcon pw map_restart");
+    sv.handle_packet(addr(), &rcon, now);
+    assert_eq!(sv.take_outgoing().len(), 1, "an answer");
+    assert_eq!(sv.core.console, ["map mp_toujane"]);
+    assert_eq!(sv.core.panics.recent.count(), 1);
+    sv.core.console.clear();
+    sv.core.loads.up("mp_carentan", "tdm");
+    inject::arm(inject::Site::Console);
+    sv.handle_packet(addr(), &rcon, now + Duration::from_secs(1));
+    assert_eq!(sv.core.console, ["g_gametype tdm", "map mp_carentan"]);
+    assert!(sv.fatal().is_none());
 }

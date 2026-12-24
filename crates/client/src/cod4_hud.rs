@@ -250,6 +250,13 @@ impl Cod4Hud {
             }
         }
         for text in s.take_commands() {
+            // `CG_MapRestart` of a restart that keeps nothing (iw3mp.exe
+            // 0x44b509..0x44b52d); an `n` keeps the scores.
+            if text.split(|&b| b == b' ').next() == Some(b"B".as_slice()) {
+                self.scores = None;
+                self.team_scores = [0; 4];
+                continue;
+            }
             let Some(cmd) = Command::parse(&text) else {
                 continue;
             };
@@ -257,7 +264,7 @@ impl Cod4Hud {
                 Command::Chat(t) => {
                     let t = self.message(&t).replace('\u{15}', "");
                     // Mute Players' pick (`play::cod4_menus`).
-                    if s.menus.chat_muted(&t) {
+                    if s.menus.chat_muted(&t, &s.players()) {
                         continue;
                     }
                     for l in wrap_chat(&t) {
@@ -306,6 +313,7 @@ impl Cod4Hud {
                 // `G` and `H` (`iw3mp.exe` 0x44c38a, 0x44c3ac): what the
                 // bars read between `score` replies.
                 Command::TeamScore { team, score } => self.team_scores[team & 3] = score,
+                Command::Unmute(n) => s.menus.unmute(n),
                 Command::LocalSound(i) | Command::StopLocalSound(i) => {
                     let start = matches!(cmd, Command::LocalSound(_));
                     let alias = self.configstring(s, crate::cod4_audio::CS_SOUND_ALIASES + i);

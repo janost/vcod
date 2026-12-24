@@ -377,7 +377,8 @@ pub(crate) fn dead_yaw(
 
 /// The three effects a suicide has, for the two callers that need them: the
 /// `suicide` builtin and `Cmd_Kill_f`. Writes the vitals, queues the sim's
-/// `Damaged` op and returns the `CodeCallback_PlayerKilled` argument vector,
+/// `Damaged` op and returns `CodeCallback_PlayerKilled`'s arguments, the two
+/// CoD2 adds among them,
 /// leaving only the invocation to the caller: a builtin spawns the thread
 /// so it runs before its own next instruction, while the client command has
 /// nothing waiting on it and starts one.
@@ -409,7 +410,7 @@ pub fn suicide_effects(host: &mut GameHost, cx: &mut Cx, slot: usize) -> Option<
     drop_cooking_grenade(host, cx, slot);
     let me = Value::Entity(host.ents.handle(slot as u32)?);
     let none = Value::String(cx.intern_exact("none"));
-    Some(vec![
+    let args = vec![
         me,
         me,
         Value::Int(100000),
@@ -417,7 +418,11 @@ pub fn suicide_effects(host: &mut GameHost, cx: &mut Cx, slot: usize) -> Option<
         none,
         Value::Undefined,
         none,
-    ])
+    ];
+    Some(match host.as_cod2() {
+        Some(_) => super::cod2::suicide_args(host, slot, args),
+        None => host.callback_args("CodeCallback_PlayerKilled", args),
+    })
 }
 
 /// `self suicide()` (`.so` 0x45358): the kill a player asks for. Retail
@@ -437,7 +442,6 @@ pub fn suicide(
     };
     notify_death(cx, recv, args[1]);
     let killed = cx.func_ref(CALLBACK_SETUP, "CodeCallback_PlayerKilled");
-    let args = host.callback_args("CodeCallback_PlayerKilled", args);
     cx.spawn_then(killed, recv, args, slot as u32);
     Ok(Value::Undefined)
 }

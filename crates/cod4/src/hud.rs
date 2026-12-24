@@ -212,6 +212,8 @@ pub enum Command {
     LocalSound(u16),
     /// `k <index>`: `stopLocalSound` of the same alias (0x44bd10).
     StopLocalSound(u16),
+    /// `K <n>`: client `n` left, its mute goes (`iw3mp.exe` 0x44c367).
+    Unmute(u32),
 }
 
 impl Command {
@@ -254,6 +256,10 @@ impl Command {
                     true => Command::LocalSound(index),
                     false => Command::StopLocalSound(index),
                 }
+            }
+            'K' => {
+                let n = u32::try_from(atoi(&arg(1))).ok();
+                Command::Unmute(n.filter(|&n| args.len() == 2 && n < 64)?)
             }
             'G' => Command::TeamScore {
                 team: 1,
@@ -1258,6 +1264,8 @@ mod tests {
         );
         assert_eq!(Command::parse(b"s 1"), Some(Command::LocalSound(1)));
         assert_eq!(Command::parse(b"k 256"), Some(Command::StopLocalSound(256)));
+        assert_eq!(Command::parse(b"K 63"), Some(Command::Unmute(63)));
+        assert_eq!(Command::parse(b"K 64"), None);
         // `CG_LocalSound` refuses an index past 256 and a third argument.
         assert_eq!(Command::parse(b"s 257"), None);
         assert_eq!(Command::parse(b"s 1 2"), None);

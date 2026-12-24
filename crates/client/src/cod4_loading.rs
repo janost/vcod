@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use crate::cod4_fly::ServerPath;
 use crate::cod4_hud::Cod4Hud;
 use crate::hud::HudQuad;
-use crate::play::cod4::Cod4Session;
+use crate::play::cod4::{Cod4Session, Connect};
 use vcod_cod4::net::conn::JoinNote;
 
 /// `connstate_t` as far as the screen tells them apart.
@@ -142,7 +142,7 @@ impl LoadProgress {
     }
 }
 
-/// `Cod4Session::connect_password` for the worker: past it the gamestate
+/// [`Cod4Session::connect`] for the worker: past it the gamestate
 /// has come. A download's progress goes to [`LoadProgress::set_download`]
 /// through `Fetch::progress`.
 fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<Cod4Session> {
@@ -154,24 +154,25 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
         }
         None => p.clear_download(),
     };
-    let s = Cod4Session::connect_password(
+    let s = Cod4Session::connect(
         a.addr,
-        &a.name,
-        &a.password,
-        vcod_cod4::net::conn::Cp::Iwds(a.game_dir.join("main")),
-        a.join.clone(),
-        Some(crate::play::cod4::Fetch {
-            root: &a.game_dir,
-            allow: a.allow_download,
-            www: a.www_download,
-            progress: Some(&mut report),
-            cancel: Some(cancel.clone()),
-            notes: Some({
-                let p = p.clone();
-                Arc::new(move |n| p.note(n))
+        Connect {
+            password: &a.password,
+            downloads: Some(crate::play::cod4::Fetch {
+                root: &a.game_dir,
+                allow: a.allow_download,
+                www: a.www_download,
+                progress: Some(&mut report),
+                cancel: Some(cancel.clone()),
+                notes: Some({
+                    let p = p.clone();
+                    Arc::new(move |n| p.note(n))
+                }),
+                max_packets: a.max_packets,
             }),
-            max_packets: a.max_packets,
-        }),
+            cp: vcod_cod4::net::conn::Cp::Iwds(a.game_dir.join("main")),
+            ..Connect::new(&a.name, a.join.clone())
+        },
     )
     .map_err(|e| crate::play::cod4::localize_refusal(e, &a.game_dir))?;
     p.clear_download();
@@ -196,6 +197,36 @@ pub(crate) struct MapLoaded {
     pub name: String,
     pub hud: crate::cod4_hud::LevelZones,
     pub fs: vcod_common::pk3::Pk3Fs,
+}
+
+impl MapLoaded {
+    /// The window thread's half: the client takes the level's parts, `fs`
+    /// its search path and `r` its world, in place of the last level's.
+    /// Returns the world and its materials, for a renderer made later.
+    /// [`crate::cod4_client::Cod4Client::prewarm`] comes next.
+    pub(crate) fn enter(
+        self,
+        c: &mut crate::cod4_client::Cod4Client,
+        fs: &mut vcod_common::pk3::Pk3Fs,
+        mut r: Option<&mut crate::renderer::Renderer>,
+        fx: &mut crate::fx::sim::FxSystem,
+    ) -> Result<(
+        vcod_common::mapworld::MapWorld,
+        vcod_common::material::MaterialLib,
+    )> {
+        let m = self.map;
+        c.install_hud(self.hud);
+        crate::cod4_fly::swap_fs(fs, self.fs, r.as_deref_mut());
+        c.new_map(
+            m.models, m.parts, m.weapons, m.bodies, m.av, m.world, m.look,
+        );
+        if let Some(r) = r {
+            r.set_material_lib(m.materials.clone());
+            crate::fatal::contained(&self.name, || r.load_world(&m.bsp, fs))?;
+        }
+        fx.clear();
+        Ok((m.bsp, m.materials))
+    }
 }
 
 /// The join or map change in flight and the screen's fonts.

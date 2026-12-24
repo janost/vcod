@@ -1226,8 +1226,11 @@ pub(crate) fn pm_weapon(
     };
     binoculars(ps, ws, c, defs);
     // The offhand keys: select the offhand the cmd names, then start a
-    // throw with the first held grenade of the key's class.
-    if !(state::OFFHAND_INIT..=state::OFFHAND_START).contains(&ws.state) && !in_binoculars(ws.state)
+    // throw with the first held grenade of the key's class. Disabled
+    // weapons read neither (0x80efd0d).
+    if ps.pm_flags & wpf::DISABLED == 0
+        && !(state::OFFHAND_INIT..=state::OFFHAND_START).contains(&ws.state)
+        && !in_binoculars(ws.state)
     {
         if ws.holds(c.cmd.off_hand_index) {
             ws.offhand = c.cmd.off_hand_index;
@@ -2251,6 +2254,26 @@ mod tests {
         run(&mut ps, &mut ws, &defs, 0, 1000, &mut old);
         assert_eq!(ws.state, state::READY);
         assert_eq!(ps.pm_flags & wpf::OFFHAND, 0);
+    }
+
+    /// A script's `disableWeapon` puts the gun away as the rungs do, and the
+    /// frag key is not read (0x80efd0d); back on, it brings the frag up.
+    #[test]
+    fn disabled_weapons_put_the_gun_away_and_bring_no_frag_up() {
+        let defs = table();
+        let mut ps = PlayerState {
+            pm_flags: wpf::DISABLED,
+            ..Default::default()
+        };
+        let mut ws = holding(2);
+        let mut old = UserCmd2::default();
+        run(&mut ps, &mut ws, &defs, 0, 500, &mut old);
+        assert_eq!((ws.weapon, ws.state), (0, state::READY));
+        let evs = run(&mut ps, &mut ws, &defs, key::FRAG, 500, &mut old);
+        assert!(evs.is_empty(), "{evs:?}");
+        ps.pm_flags &= !wpf::DISABLED;
+        let evs = run(&mut ps, &mut ws, &defs, key::FRAG, 500, &mut old);
+        assert_eq!(evs, [ev::SWITCH_OFFHAND, ev::PREP_OFFHAND]);
     }
 
     #[test]

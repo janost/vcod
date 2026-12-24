@@ -16,6 +16,7 @@ use vcod_common::ui_menu::{
 use winit::keyboard::KeyCode;
 
 use super::browser::{Filter, Source, Status};
+use super::create::Arena;
 use super::input::exec_key;
 use super::paint::{Painter, truncate_visible};
 use super::script::Trigger;
@@ -50,7 +51,7 @@ impl Ui {
             })
             .collect();
         let on = |n: &str| cvar_float(&self.ui_cvar(n)) != 0.0;
-        self.browser.filter = Filter {
+        let filter = Filter {
             show_full: on("ui_browserShowFull"),
             show_empty: on("ui_browserShowEmpty"),
             show_password: on("ui_browserShowPassword"),
@@ -60,6 +61,10 @@ impl Ui {
                 .checked_sub(1)
                 .map(|i| self.game_types[i].script.clone()),
         };
+        if filter != self.browser.filter {
+            self.browser.filter = filter;
+            self.tops[FEEDER_SERVERS] = 0;
+        }
         // A console `set` or the config picked another source.
         let source = Source::from_cvar(&self.ui_cvar("ui_netSource"));
         if source != self.browser.source {
@@ -71,10 +76,27 @@ impl Ui {
         }
         self.browser.max_ping = shell.cvar_f32("cl_maxPing") as u32;
         self.browser.poll(now);
+        self.poll_favorite();
+        self.clamp_server_list();
         if let Some(q) = &mut self.status {
             q.poll(now);
         }
         self.repeat_arrow(now);
+    }
+
+    /// A server list that got shorter keeps a first row its scroll bar can
+    /// reach.
+    fn clamp_server_list(&mut self) {
+        let top = self.tops[FEEDER_SERVERS];
+        if top == 0 {
+            return;
+        }
+        let list = (self.menus.iter().flat_map(|m| &m.items))
+            .find(|i| i.kind == ITEM_TYPE_LISTBOX && i.feeder == Some(FEEDER_SERVERS));
+        if let Some(item) = list {
+            let max = listbox::max_scroll(item, self.browser.row_count());
+            self.tops[FEEDER_SERVERS] = top.min(max);
+        }
     }
 
     /// A held scroll bar arrow steps its list on `Scroll_ListBox_AutoFunc`'s
@@ -331,20 +353,13 @@ impl Ui {
         );
     }
 
-    /// A server list cell ([`browser::column_cell`]). CoD2's map column
-    /// (`UI_FeederItemText` column 3, Mac 0x152e8a) prints the `longname`
-    /// of the `.arena` entry whose `map` is the server's `mapname` in any
-    /// case, the `mapname` when none is.
+    /// A server list cell ([`browser::column_cell`]); the map column prints
+    /// [`browser::Browser::map_name`] (`UI_FeederItemText` column 3, Mac
+    /// 0x152e8a).
     pub(super) fn list_cell(&self, s: &browser::Server, kind: browser::Column) -> browser::Cell {
-        if kind == browser::Column::Map
-            && self.browser.columns.len() == browser::COLUMNS_V118.len()
-            && let Some(a) = s.info.as_ref().and_then(|i| {
-                self.arenas
-                    .iter()
-                    .find(|a| a.map.eq_ignore_ascii_case(&i.mapname))
-            })
-        {
-            return browser::Cell::Text(a.long_name.clone());
+        if kind == browser::Column::Map {
+            let map = s.info.as_ref().map_or("", |i| &i.mapname);
+            return browser::Cell::Text(self.browser.map_name(map).into());
         }
         browser::column_cell(s, kind)
     }
@@ -390,14 +405,21 @@ impl Ui {
     }
 }
 
-/// The server list's layout off its list box: 1.5's `joinserver.menu`
-/// lists nine columns to 1.1's six.
-pub(super) fn server_columns(menus: &[UiMenu]) -> &'static [browser::Column] {
-    (menus.iter().flat_map(|m| &m.items))
+/// The server list's layout off its list box (1.5's `joinserver.menu` lists
+/// nine columns to 1.1's six), and CoD2's map names off the arenas.
+pub(super) fn lay_out(browser: &mut browser::Browser, menus: &[UiMenu], arenas: &[Arena]) {
+    browser.columns = (menus.iter().flat_map(|m| &m.items))
         .find(|i| i.feeder == Some(FEEDER_SERVERS) && !i.columns.is_empty())
         .map_or(&browser::COLUMNS_V1, |i| {
             browser::columns_for(i.columns.len())
-        })
+        });
+    browser.map_names.clear();
+    if browser.columns.len() == browser::COLUMNS_V118.len() {
+        for a in arenas {
+            let name = browser.map_names.entry(a.map.to_ascii_lowercase());
+            name.or_insert_with(|| a.long_name.clone());
+        }
+    }
 }
 
 /// Rows a list box shows whole: Q3 stops at the last that fits.
@@ -622,6 +644,79 @@ mod tests {
             at("ui_mp/assets/punkbusterlogo"),
             ([542.0, 152.5], [556.0, 166.5])
         );
+    }
+
+    /// A filter that shortens a scrolled list shows it from the top, and a
+    /// Quick Refresh starts there; the last scroll step stays reachable.
+    #[test]
+    fn a_shortened_server_list_shows_its_rows() {
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "joinserver" rect 0 0 640 480
+              itemDef { name serverlist rect 9 145 620 302 type 6 elementheight 15
+                feeder 2 visible 1
+                columns 9 2 20 20  22 14 14  41 40 40  306 40 20  420 5 10
+                          484 20 10  528 14 14  548 20 10  568 20 20 } } }"#,
+        );
+        ui.browser.lan_targets.clear();
+        for i in 0..100u8 {
+            let mut s = browser::Server::new(SocketAddrV4::new([10, 0, 0, i].into(), 28960));
+            s.info = Some(vcod_common::net::master::ServerInfo {
+                hostname: format!("host{i}"),
+                clients: u32::from(i < 5),
+                max_clients: 9,
+                ..Default::default()
+            });
+            s.ping = Some(30);
+            ui.browser.lists[0].push(s);
+        }
+        let mut shell = Shell::new();
+        for on in ["Full", "Empty", "Password", "NoPassword"] {
+            shell.execute(&format!("set ui_browserShow{on} 1"));
+        }
+        let now = Instant::now();
+        ui.frame(now, &shell);
+        ui.open_menu("joinserver", &shell, &mut Vec::new());
+        let last = listbox::max_scroll(&ui.menus[0].items[0], 100);
+        ui.tops[FEEDER_SERVERS] = last;
+        ui.frame(now, &shell);
+        assert_eq!(ui.tops[FEEDER_SERVERS], last);
+        shell.execute("set ui_browserShowEmpty 0");
+        ui.frame(now, &shell);
+        assert_eq!((ui.browser.row_count(), ui.tops[FEEDER_SERVERS]), (5, 0));
+
+        shell.execute("set ui_browserShowEmpty 1");
+        ui.frame(now, &shell);
+        ui.tops[FEEDER_SERVERS] = 80;
+        ui.browser.lists[0].truncate(40);
+        ui.frame(now, &shell);
+        let item = &ui.menus[0].items[0];
+        assert_eq!(ui.tops[FEEDER_SERVERS], listbox::max_scroll(item, 40));
+        ui.ui_script(&["RefreshFilter".into()], &mut Vec::new());
+        assert_eq!(ui.tops[FEEDER_SERVERS], 0);
+    }
+
+    /// New Favorite with a host name says that it looks the name up, then
+    /// how it went.
+    #[test]
+    fn a_favourite_by_host_name_is_looked_up() {
+        let mut ui = ui_with_menu("{ }");
+        ui.browser.lan_targets.clear();
+        // No name holds a NUL, so no name server is asked.
+        for (addr, ends) in [
+            ("localhost:29661", "@EXE_FAVORITEADDED"),
+            ("no\0where", "@EXE_BADSERVERADDRESS"),
+        ] {
+            ui.add_favorite("Home", addr);
+            assert_eq!(ui.fav_message, format!("Looking up {addr}..."));
+            let until = Instant::now() + std::time::Duration::from_secs(20);
+            while ui.fav_lookup.is_some() && Instant::now() < until {
+                ui.frame(Instant::now(), &Shell::new());
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(ui.fav_message, ends);
+        }
+        let home = "127.0.0.1:29661".parse().unwrap();
+        assert_eq!(ui.browser.listed(Source::Favorites), [home]);
     }
 
     #[test]

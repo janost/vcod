@@ -882,21 +882,20 @@ fn serve<G: GameModule>(
         if trace {
             stats.add(now.elapsed(), late, frames);
         }
-        // A level load that failed with the level already torn down: there is
-        // no script to end the level and no table for a client to pull
-        // (`Server::take_fatal` says how far that follows retail). Or the
-        // level panicked too often to load it again (`engine::contain`).
-        if let Some(e) = server.fatal() {
-            log::error!("{e:#}");
-            std::process::exit(1);
-        }
+        // No map loads any more, or the level panicked too often to load it
+        // again (`engine::contain`): the server is shut down by now.
+        let fatal = server.fatal();
         for (to, pkt) in server.take_outgoing() {
             send(to, &pkt);
         }
         G::frame_sent(server, Instant::now());
         if server.quit_requested() {
-            vcod_server::tick_trace::finish().context("writing VCOD_TICK_TRACE")?;
-            return Ok(());
+            let traced = vcod_server::tick_trace::finish().context("writing VCOD_TICK_TRACE");
+            if let Some(e) = fatal {
+                log::error!("{e:#}");
+                std::process::exit(1);
+            }
+            return traced;
         }
         schedule.ran(frames);
         if trace && stats.due() {

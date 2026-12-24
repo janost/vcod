@@ -383,15 +383,9 @@ impl ScriptRuntime {
         // `player_die`'s "death" ahead of the callback, as the builtin's.
         let death = self.vm.with_cx(|cx| cx.intern_folded("death"));
         self.vm.notify(Target::Entity(id), death, &args[1..2]);
-        if let Err(e) = self.start_with_args(
-            CALLBACK_SETUP,
-            "CodeCallback_PlayerKilled",
-            Some(Target::Entity(id)),
-            args,
-        ) {
-            log::error!("gsc: {e:#}");
-        }
+        let killed = (self.vm).func_ref(CALLBACK_SETUP, "CodeCallback_PlayerKilled");
         let host = &mut self.host;
+        (self.vm).start_thread(host, killed, Some(Target::Entity(id)), args);
         self.vm.with_cx(|cx| host.player_die_walk(cx, slot));
         true
     }

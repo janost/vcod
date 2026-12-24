@@ -1320,7 +1320,7 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
   `pickupPrints`' lines, the item's second slot (vcod's items carry one
   weapon) and `Touch_Item`'s `offhandClass` test (0x8052526, called at
   0x80921c2), which a dropped primary always passes.
-- `cod4_damage_survives_every_transition` stalled with these rules at
+- The damage soak (10.7) stalled with these rules at
   `KillInKillcam(1)`'s check: the shooter, killed there, never left its
   killcam. The cause was the script VM's notify index, not the
   touch. Its `waittill` pushed the waiter's entry before parking the
@@ -1637,8 +1637,10 @@ zone only names that xmodel (`,fx_me_brick_01`, a reference into another
 zone); common_mp holds it, one collision surface of 12 triangles.
 mp_crash places 219. VERIFIED (the zones). `ClipMap::from_zones` takes a
 comma model from the zones loaded before the map's, and every walk keeps
-an xmodel's collision (`XModel::coll`). Trap: from the map zone alone the
-bricks clip nothing and the frag flies past the wall.
+an xmodel's collision (`XModel::coll`). The client's prediction world is
+built the same way, so its drawn rounds stop there too
+(`a_round_meets_a_static_model_of_another_zone`). Trap: from the map zone
+alone the bricks clip nothing and the frag flies past the wall.
 
 Arithmetic, VERIFIED (the disassembly):
 
@@ -2153,11 +2155,11 @@ back, a cooked frag held past its fuse, melee kills each way, a firefight
 both fire in, a `kill` while the other watches its killcam, a `disconnect`
 then a new join (next free slot, the old one still a zombie). After each
 step both stand 150 units apart and fire at each other's head box. Every
-round hurts on every step, with the cmds on the server's clock and 120 ms
-behind it (each shot rewound, section 9). VERIFIED (the gates
-`cod4_damage_survives_every_transition` and `..._on_a_lagged_link`).
+round hurts on every step, with the cmds 120 ms behind the server's clock
+(each shot rewound, section 9). VERIFIED (the gate
+`cod4_damage_survives_every_transition_on_a_lagged_link`).
 Every stock map poses both teams' heads with each class's body (urban,
-desert, woodland). VERIFIED (`cod4_every_map_poses_both_teams`, ignored:
+desert, woodland), with no script error. VERIFIED (`cod4_every_map_poses_both_teams`, ignored:
 21 map loads, 29 s of test in release on 2026-11-18).
 
 Two steps follow the stock script's rules. The team menu's answer and the
@@ -2176,7 +2178,8 @@ for `postRoundTime`, puts everyone in the intermission (`pm_type` 5) and
 script). That queues `map_rotate`, which spawns the next map or restarts
 the level (cod4-map-cycle.md 3). On ours a 1-minute `scr_war_timelimit`
 match rotates and both players hurt each other on the next level.
-VERIFIED (`cod4_damage_survives_the_time_limit` and `..._restarted`).
+VERIFIED (`cod4_ranked_match_ends_with_the_scoreboard_and_rotates` and
+`cod4_damage_survives_the_time_limit_restarted`).
 `war`'s default limit is 10 minutes, so any session that long reaches it.
 
 ### 10.8 The flashbang and the concussion grenade

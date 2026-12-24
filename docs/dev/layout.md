@@ -177,9 +177,9 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     `DownloadWire`; each game keeps its first write (CoD1's in
     `crate::download`).
   - `link.rs` the LAN test, rates, pacing, ping. `archive.rs` the killcam
-    ring. `rotation.rs` `map_rotate`'s walk. `challenge.rs` the challenge
-    table. `ratelimit.rs` the query limiter. `bans.rs` `ban.txt` and the temporary bans. `gamelog.rs`
-    `games_mp.log`.
+    ring. `rotation.rs` `map_rotate`'s walk and what follows a failed load.
+    `challenge.rs` the challenge table. `ratelimit.rs` the query limiter.
+    `bans.rs` `ban.txt` and the temporary bans. `gamelog.rs` `games_mp.log`.
 - CoD1: `server.rs` (the types, construction, the packet entry and the
   test helpers several seams share), `server/cod1_game.rs` (`Cod1Game`),
   `server/cod1_frame.rs`, `spectate.rs` (usercmds in, playerstate out),
@@ -365,7 +365,7 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   boxes and the browser's poll, `paint.rs` the `Painter` and drawing.
   `scan.rs` is the socket, master query and LAN broadcast
   both server browsers (this one and CoD4's `play/cod4_menus/browser.rs`)
-  run on; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
+  run on, and `Lookup`, a host name's address off the window's thread; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
   share.
 - `play/`: join, input, cmd clock, prediction, events, the replay and
   loopback gates, the client rigs the soaks and the sweep play through

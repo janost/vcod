@@ -2688,7 +2688,8 @@ numbers.
 
 vcod's shared builtins raise every event in 1.1's numbering (`playFxOnTag`,
 `playSound`, a turret's fire, a missile's bounce), on temp entities and in
-entity rings alike. `cod2_wire::event_to_cod2` maps one to CoD2's table (13,
+entity rings alike. `playSound` is a broadcast temp entity on CoD2, never a
+ring's event (0x8111d2c; cod2-gsc-diff.md 5.2.1). `cod2_wire::event_to_cod2` maps one to CoD2's table (13,
 "Events"): the per-surface blocks and 139..143 sit at the same numbers in both
 (VERIFIED, the two tables), the small and large bullet hits go by cod2-efx.md
 6.2, every other event by its `EV_*` name; an event CoD2 lacks goes out as
@@ -4634,7 +4635,7 @@ behind the heartbeat, where retail sends both together.
 `the_master_gets_a_status_every_ten_minutes` gates it against a loopback
 address only. `SV_Heartbeat_f`'s forced beat on a first or full server and on
 the last client's drop are the connect's and `drop_client`'s calls into it;
-`a_first_client_forces_a_heartbeat` gates the first.
+`a_cod2_server_heartbeats_only_at_dedicated_2` gates the first.
 
 ### 17.7 Bans
 

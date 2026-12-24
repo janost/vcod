@@ -228,7 +228,7 @@ impl Cod4Session {
         let mut s = Self::new(Source::Demo(Box::new(d)));
         s.gamestates = n;
         s.level_gamestates = n;
-        s.loaded_map = s.map_name();
+        s.set_loaded();
         Ok(s)
     }
 

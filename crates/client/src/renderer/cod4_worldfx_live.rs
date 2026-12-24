@@ -13,7 +13,7 @@
 
 use super::*;
 use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
-use crate::play::cod4::Cod4Session;
+use crate::play::cod4::{Cod4Session, Connect};
 use crate::play::input::Action;
 use glam::Vec3;
 use std::time::{Duration, Instant};
@@ -211,7 +211,7 @@ fn play(
         team: Some("allies".into()),
         class: Some("assault_mp,0".into()),
     };
-    let mut s = Cod4Session::connect(addr, "joiner", vcod_cod4::net::conn::Cp::Bare, join).unwrap();
+    let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
     let t0 = clk_now();
     while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(90) {
         s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -393,7 +393,7 @@ fn cod4_live_bloc_vision_set_glows() {
     let out = seen.clone();
     let ran = session("mp_bloc", move |l| {
         // the set is the map's once the prematch ends
-        let glow = l.r.level_look.as_ref().and_then(|k| k.glow);
+        let glow = l.r.level.look.as_ref().and_then(|k| k.glow);
         if glow.is_none() || l.t < 3.0 {
             return l.t > 40.0;
         }

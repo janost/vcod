@@ -15,7 +15,7 @@ use super::{
     client_name, client_perks, ent_f32, ent_u32, ps_f32, vec3, weapon_list,
 };
 use crate::play::cod4_input::Cod4Input;
-use crate::play::cod4_predict::Ring;
+use crate::play::cod4_predict::{Ring, new_events};
 
 /// One event fired this step.
 #[derive(Clone, Debug, PartialEq)]
@@ -183,7 +183,8 @@ pub(super) fn source_client(source: &Source) -> &Client {
 
 /// One snapshot's events against the state the last one left: the
 /// playerstate ring past `ps_ring` unless the frame predicts it
-/// (`predicted`: the predicted ring fires instead, [`Cod4Session::scene`]),
+/// (`predicted`: the predicted ring fires instead, [`Cod4Session::scene`])
+/// or the view went to another client or spawn ([`new_events`]),
 /// each entity's ring past its last `eventSequence` (an entity entering
 /// starts its count), and each event entity that was not in the last
 /// snapshot.
@@ -198,67 +199,49 @@ fn walk_snapshot(
     let mut fired = Vec::new();
     let mut lines = Vec::new();
     let t = s.server_time.raw();
-    // `ev(k)` is ring slot `k`'s event and parm.
-    let ring =
-        |seq_from: u32, seq_to: u32, ev: &dyn Fn(u32) -> (u32, u32), ent: Option<&EntityState>| {
-            let mut out = Vec::new();
-            // At most the ring's four.
-            let from = seq_from.max(seq_to.saturating_sub(4));
-            for q in from..seq_to {
-                let (id, parm) = ev(q & 3);
-                if let Some(name) = event_name(id).filter(|_| id != 0) {
-                    out.push(Fired {
-                        id,
-                        name,
-                        entity: ent.map(EntityState::number),
-                        server_time: t,
-                        parm,
-                        origin: ent.map_or_else(
-                            || vec3(|k| ps_f32(&s.ps, &format!("origin[{k}]"))),
-                            origin_of,
-                        ),
-                        state: ent.copied(),
-                        weapon: ent.map_or(s.ps.word(vcod_cod4::ps_word!("weapon")), |e| {
-                            ent_u32(e, "weapon")
-                        }),
-                        perks: client_perks(
-                            s,
-                            ent.map_or(s.ps.word(vcod_cod4::ps_word!("clientNum")), |e| {
-                                ent_u32(e, "clientNum")
-                            }),
-                        ),
-                        aim: None,
-                        ps_eflags: s.ps.word(vcod_cod4::ps_word!("eFlags")),
-                    });
-                }
-            }
-            out
-        };
-    let seq = s.ps.word(vcod_cod4::ps_word!("eventSequence")) & 0xff;
-    let get = |n: String| s.ps.get(&n).unwrap_or(0);
+    // One ring slot's event and parm, of `ent`'s ring or the playerstate's.
+    let slot = |(id, parm): (u32, u32), ent: Option<&EntityState>| {
+        let name = event_name(id).filter(|_| id != 0)?;
+        Some(Fired {
+            id,
+            name,
+            entity: ent.map(EntityState::number),
+            server_time: t,
+            parm,
+            origin: ent.map_or_else(
+                || vec3(|k| ps_f32(&s.ps, &format!("origin[{k}]"))),
+                origin_of,
+            ),
+            state: ent.copied(),
+            weapon: ent.map_or(s.ps.word(vcod_cod4::ps_word!("weapon")), |e| {
+                ent_u32(e, "weapon")
+            }),
+            perks: client_perks(
+                s,
+                ent.map_or(s.ps.word(vcod_cod4::ps_word!("clientNum")), |e| {
+                    ent_u32(e, "clientNum")
+                }),
+            ),
+            aim: None,
+            ps_eflags: s.ps.word(vcod_cod4::ps_word!("eFlags")),
+        })
+    };
+    let ring = Ring::of_wire(&s.ps);
     let mut own_ring = ps_ring;
-    // A predicted view with no ring yet (no scene since the gamestate)
-    // starts from the snapshot's, so the first predicted frame fires what
-    // its cmds raised past it instead of taking them as the baseline.
-    if !predicted || ps_ring.is_none() {
-        if let Some(prev) = ps_ring.map(|r| r.sequence as u32) {
-            let to = if seq < prev { seq + 256 } else { seq };
-            let ev = |k: u32| (get(format!("events[{k}]")), get(format!("eventParms[{k}]")));
-            fired.extend(ring(prev, to, &ev, None));
-        }
-        own_ring = Some(Ring {
-            sequence: seq as i32,
-            events: std::array::from_fn(|k| get(format!("events[{k}]"))),
-        });
+    // A predicted view with no ring of this life yet (no scene since the
+    // gamestate, or a followed view before) starts from the snapshot's, so
+    // the first predicted frame fires what its cmds raised past it.
+    if !predicted || ps_ring.is_none_or(|old| old.owner != ring.owner) {
+        let parms = vcod_cod4::ps_word!(4 "eventParms");
+        let new = ps_ring.map_or_else(Vec::new, |old| new_events(&ring, &old));
+        fired.extend(
+            new.into_iter()
+                .filter_map(|k| slot((ring.events[k], s.ps.word(parms[k])), None)),
+        );
+        own_ring = Some(ring);
     }
     let mut new_rings = HashMap::new();
     let mut new_temps = HashSet::new();
-    let names: HashMap<u32, String> = s
-        .clients
-        .iter()
-        .map(|cl| (cl.0[0], client_name(cl)))
-        .collect();
-    let weapons = c.gamestate.as_ref().map(weapon_list).unwrap_or_default();
     for e in &s.entities {
         let n = e.number();
         if e.etype() >= ET_EVENTS {
@@ -284,11 +267,10 @@ fn walk_snapshot(
             }
             if id == EV_OBITUARY {
                 let who = |k: u32| {
-                    names
-                        .get(&k)
-                        .cloned()
-                        .unwrap_or_else(|| format!("entity {k}"))
+                    let client = s.clients.iter().find(|cl| cl.0[0] == k);
+                    client.map_or_else(|| format!("entity {k}"), client_name)
                 };
+                let weapons = c.gamestate.as_ref().map(weapon_list).unwrap_or_default();
                 let victim = ent_u32(e, "otherEntityNum");
                 let attacker = ent_u32(e, "attackerEntityNum");
                 let weapon = weapon_name(&weapons, ent_u32(e, "eventParm")).unwrap_or_default();
@@ -316,13 +298,14 @@ fn walk_snapshot(
         };
         if let Some(prev) = rings.get(&n).copied().or(entering) {
             let to = if seq < prev { seq + 256 } else { seq };
-            let ev = |k: u32| {
-                (
+            // At most the ring's four.
+            for k in (prev.max(to.saturating_sub(4))..to).map(|q| q & 3) {
+                let ev = (
                     ent_u32(e, &format!("events[{k}]")),
                     ent_u32(e, &format!("eventParms[{k}]")),
-                )
-            };
-            fired.extend(ring(prev, to, &ev, Some(e)));
+                );
+                fired.extend(slot(ev, Some(e)));
+            }
         }
     }
     (fired, lines, own_ring, new_rings, new_temps)
@@ -346,4 +329,56 @@ pub fn yaw_at(e: &EntityState, time: i32) -> f32 {
 /// `e`'s angles at `time` off its angle trajectory.
 pub fn angles_at(e: &EntityState, time: i32) -> Vec3 {
     trajectory(e, "apos").evaluate_f32(time)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vcod_common::net::Msec;
+
+    /// The view going to another client, or to another spawn of the same
+    /// one, fires nothing of the ring it finds there; the next new event
+    /// fires once.
+    #[test]
+    fn a_new_view_starts_from_the_ring_it_finds() {
+        let fire = (1..)
+            .find(|&id| event_name(id) == Some("EV_FIRE_WEAPON"))
+            .unwrap();
+        let snap = |client: u32, spawn: i32, seq: u32| {
+            let mut ps = vcod_cod4::net::delta::PlayerState::default();
+            ps.words[vcod_cod4::ps_word!("clientNum")] = client;
+            ps.words[vcod_cod4::ps_word!("eventSequence")] = seq;
+            for w in vcod_cod4::ps_word!(4 "events") {
+                ps.words[w] = fire;
+            }
+            ps.stats[4] = spawn;
+            Snapshot {
+                message_num: 0,
+                server_time: Msec::from_raw(0),
+                delta_num: 0,
+                base: None,
+                snap_flags: 0,
+                ps,
+                entities: Vec::new(),
+                clients: Vec::new(),
+                wire: Default::default(),
+            }
+        };
+        let c = Client::new();
+        let mut ring = None;
+        let mut walk = |s: Snapshot, predicted| {
+            let (fired, _, r, ..) =
+                walk_snapshot(&c, &s, ring, predicted, &HashMap::new(), &HashSet::new());
+            ring = r;
+            (fired.len(), r.unwrap().sequence)
+        };
+        assert_eq!(walk(snap(0, 1, 57), false), (0, 57));
+        assert_eq!(walk(snap(1, 3, 120), false), (0, 120));
+        assert_eq!(walk(snap(1, 3, 121), false), (1, 121));
+        assert_eq!(walk(snap(1, 4, 124), false), (0, 124));
+        // Back to our own predicted life: its ring is the baseline, and
+        // only the prediction moves it from there.
+        assert_eq!(walk(snap(0, 1, 59), true), (0, 59));
+        assert_eq!(walk(snap(0, 1, 60), true), (0, 59));
+    }
 }

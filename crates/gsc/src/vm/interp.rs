@@ -28,15 +28,10 @@ use super::{Cx, ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
 /// embedder has no way to satisfy correctly from outside the scheduler.
 #[derive(Debug)]
 pub(crate) struct Frame {
-    pub func: FuncRef,
-    /// The installed function `func` resolves to, cached at frame creation
-    /// so `step_frames`'s hot loop reads it straight off the frame instead
-    /// of hitting `Vm::functions` on every single instruction. Every path
-    /// that produces a `Frame` goes through `make_frame`, which sets this;
-    /// a suspended frame just carries it along in `Thread::frames` across
-    /// the wait, unchanged, rather than being rebuilt on resume. `func`
-    /// stays alongside it, unresolved, for error attribution: a
-    /// `ScriptError` names the file/function by `Atom`, not by the `Rc`.
+    /// The installed function the frame runs, held here so `step_frames`'s
+    /// hot loop reads it straight off the frame instead of hitting
+    /// `Vm::functions` on every single instruction. A suspended frame
+    /// carries it along in `Thread::frames` across the wait.
     pub func_rc: Rc<Function>,
     pub ip: u32,
     pub locals: Vec<Value>,
@@ -57,6 +52,17 @@ pub(crate) struct Frame {
 }
 
 impl Frame {
+    /// `kind` at the op this frame last ran.
+    pub(crate) fn error(&self, kind: ErrorKind) -> ScriptError {
+        let func = &self.func_rc;
+        ScriptError {
+            file: func.file,
+            func: func.name,
+            line: func.lines[(self.ip as usize).saturating_sub(1)],
+            kind,
+        }
+    }
+
     /// Pushes onto the operand stack from outside the op loop: a call's
     /// value landing on its caller.
     pub(crate) fn push(&mut self, v: Value) {
@@ -296,17 +302,23 @@ pub(crate) const MAX_STRING_LEN: usize = 8192;
 
 /// vcod's ceiling on a level's script variables: every struct and array
 /// the last sweep kept or allocated since, with their fields and elements
-/// ([`crate::heap::Heap::vars`]), plus the live threads, so the garbage of
-/// the frames since the sweep counts too. Past it the allocating thread
-/// ends with `ErrorKind::TooManyVariables`, where retail's fixed pool
-/// raises `exceeded maximum number of script variables`
-/// (cod11-gsc-language.md, "Runtime errors below developer 1"). A stock
-/// CoD4 round with 12 bots allocates about 17,000 a minute
-/// (cod2-gsc-diff.md 3.7).
-pub(crate) const MAX_VARIABLES: u64 = 64_000_000;
+/// ([`crate::heap::Heap::vars`]), plus the live threads
+/// ([`THREAD_VARIABLES`]), so the garbage of the frames since the sweep
+/// counts too. Past it the allocating thread ends with
+/// `ErrorKind::TooManyVariables`, where retail's fixed pool raises
+/// `exceeded maximum number of script variables` (cod11-gsc-language.md,
+/// "Runtime errors below developer 1"). The fullest stock level measured
+/// reached 278,913 (cod2-gsc-diff.md 3.7).
+pub(crate) const MAX_VARIABLES: u64 = 8_000_000;
 
-/// The same ceiling on the interned strings' bytes: the permanent ones,
-/// the temporary ones the last sweep kept and those built since.
+/// What a live thread counts as against [`MAX_VARIABLES`]: its frame, its
+/// locals and its place in the scheduler take some 600 bytes, eight small
+/// variables' worth.
+pub(crate) const THREAD_VARIABLES: u64 = 8;
+
+/// The same ceiling on the interned strings' memory
+/// ([`Interner::memory`]): the permanent ones, the temporary ones the last
+/// sweep kept and those built since.
 pub(crate) const MAX_STRING_BYTES: usize = 256 << 20;
 
 /// `lhs` and `rhs` joined, or a script error past [`MAX_STRING_LEN`].
@@ -320,7 +332,7 @@ fn concat(lhs: &str, rhs: &str) -> Result<String, ErrorKind> {
 /// `s` interned as a temporary string, unless the interner already holds
 /// `max_bytes`.
 fn intern_within(interner: &mut Interner, max_bytes: usize, s: &str) -> Result<Value, ErrorKind> {
-    if interner.bytes() + s.len() > max_bytes && interner.lookup_exact(s).is_none() {
+    if interner.memory() + s.len() > max_bytes && interner.lookup_exact(s).is_none() {
         return Err(ErrorKind::TooManyVariables);
     }
     Ok(Value::String(interner.intern_temp(s)))
@@ -631,12 +643,11 @@ impl Vm {
     /// ([`crate::heap::Heap::share`]).
     pub(crate) fn make_frame(
         &mut self,
-        func: FuncRef,
         func_rc: Rc<Function>,
         recv: Option<Target>,
         args: Vec<Value>,
     ) -> Frame {
-        self.make_frame_from(func, func_rc, recv, &args)
+        self.make_frame_from(func_rc, recv, &args)
     }
 
     /// [`Self::make_frame`] off a slice: a call's arguments read in place
@@ -644,7 +655,6 @@ impl Vm {
     /// returned frame's buffers ([`Vm::recycle_frame`]).
     pub(crate) fn make_frame_from(
         &mut self,
-        func: FuncRef,
         func_rc: Rc<Function>,
         recv: Option<Target>,
         args: &[Value],
@@ -657,7 +667,6 @@ impl Vm {
         let take = args.len().min(func_rc.params as usize);
         locals[..take].copy_from_slice(&args[..take]);
         Frame {
-            func,
             func_rc,
             ip: 0,
             locals,
@@ -703,11 +712,10 @@ impl Vm {
     /// this call returns. `Op::Notify` resolves on the spot too, as
     /// retail's `VM_Notify` does (`probe_endon_late`); `notifies` collects
     /// the notifies builtins queue through `Cx::notify`, for the caller to
-    /// apply once this call returns. `errors` collects any `ScriptError` raised by a
-    /// thread that a threaded call spawns and immediately runs during this
-    /// call (`spawn` recurses into `step_thread`, which recurses back into
-    /// this function on the new thread's own frames): a nested spawn's
-    /// failure does not abort this thread's own execution, only its own.
+    /// apply once this call returns. An error in a thread that a threaded
+    /// call spawns and immediately runs during this call (`spawn` recurses
+    /// into `step_thread`, which recurses back into this function on the new
+    /// thread's own frames) ends that thread, not this one.
     pub(crate) fn step_frames(
         &mut self,
         host: &mut dyn Host,
@@ -715,12 +723,11 @@ impl Vm {
         remaining: &mut u32,
         thread_id: Option<ThreadId>,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
-        errors: &mut Vec<ScriptError>,
     ) -> Result<Step, ScriptError> {
         // Retail's last switch key is a `VM_Execute` local: a step starts
         // without one, and a nested spawn's step leaves this one's alone.
         let outer = std::mem::replace(&mut self.switch_key, Value::Undefined);
-        let r = self.step_frames_inner(host, frames, remaining, thread_id, notifies, errors);
+        let r = self.step_frames_inner(host, frames, remaining, thread_id, notifies);
         self.switch_key = outer;
         r
     }
@@ -732,18 +739,16 @@ impl Vm {
         remaining: &mut u32,
         thread_id: Option<ThreadId>,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
-        errors: &mut Vec<ScriptError>,
     ) -> Result<Step, ScriptError> {
         loop {
-            match self.step_ops(host, frames, remaining, thread_id, notifies, errors) {
+            match self.step_ops(host, frames, remaining, thread_id, notifies) {
                 Err(e) if self.recover_errors && e.kind.recoverable() => {
                     // Retail below `developer 1` (`Scr_Init`'s flag,
                     // coduo_lnxded 0x80aa818) leaves the failed
                     // instruction's results undefined, a conditional jump
                     // not taken, and runs on (cod11-gsc-language.md,
                     // "Runtime errors below developer 1").
-                    self.record_error(&e, true);
-                    errors.push(e);
+                    self.record_error(e, true);
                     let f = frames.last_mut().expect("an error leaves its frame on top");
                     let at = (f.ip as usize).saturating_sub(1);
                     let (pops, pushes) = crate::bytecode::stack_effect(&f.func_rc.code[at]);
@@ -778,7 +783,6 @@ impl Vm {
         remaining: &mut u32,
         thread_id: Option<ThreadId>,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
-        errors: &mut Vec<ScriptError>,
     ) -> Result<Step, ScriptError> {
         // CoD2: ended by a nested spawn's notify (`Vm::set_kill_mid_step`);
         // the thread's entry is gone, so its frames are dropped.
@@ -792,26 +796,12 @@ impl Vm {
         loop {
             let depth = frames.len();
             let fr = frames.last_mut().expect("a frame is running");
-            let exit = self.run_ops(
-                host,
-                fr,
-                depth,
-                remaining,
-                thread_id,
-                notifies,
-                errors,
-                &mut spawns,
-            );
+            let exit = self.run_ops(host, fr, depth, remaining, thread_id, notifies, &mut spawns);
             match exit {
                 Exit::Call(frame) if self.outer_frames as usize + frames.len() >= MAX_FRAMES => {
                     self.recycle_frame(frame);
                     let f = frames.last().expect("a call leaves its caller on top");
-                    return Err(ScriptError {
-                        file: f.func_rc.file,
-                        func: f.func_rc.name,
-                        line: f.func_rc.lines[(f.ip as usize).saturating_sub(1)],
-                        kind: ErrorKind::StackOverflow,
-                    });
+                    return Err(f.error(ErrorKind::StackOverflow));
                 }
                 Exit::Call(frame) => frames.push(frame),
                 Exit::Return(v) => {
@@ -843,12 +833,7 @@ impl Vm {
                 Exit::Step(step) => return Ok(step),
                 Exit::Err(kind) => {
                     let f = frames.last().expect("an error leaves its frame on top");
-                    return Err(ScriptError {
-                        file: f.func_rc.file,
-                        func: f.func_rc.name,
-                        line: f.func_rc.lines[(f.ip as usize).saturating_sub(1)],
-                        kind,
-                    });
+                    return Err(f.error(kind));
                 }
             }
         }
@@ -865,7 +850,6 @@ impl Vm {
     /// and the budget live in locals here and go back to `fr` and
     /// `remaining` on the way out. `depth` is the frame stack's depth with
     /// `fr` on top.
-    #[expect(clippy::too_many_arguments)]
     fn run_ops(
         &mut self,
         host: &mut dyn Host,
@@ -874,7 +858,6 @@ impl Vm {
         remaining: &mut u32,
         thread_id: Option<ThreadId>,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
-        errors: &mut Vec<ScriptError>,
         spawns: &mut Spawns,
     ) -> Exit {
         let Frame {
@@ -939,14 +922,37 @@ impl Vm {
                 }
             };
         }
-        // After an op that may allocate: past the level's ceiling the
-        // thread ends (`MAX_VARIABLES`).
+        // Whether the level is past its ceiling (`MAX_VARIABLES`); past half
+        // of it, one warning names the op that allocated.
+        macro_rules! over_ceiling {
+            () => {
+                self.near_ceiling()
+                    && self.over_ceiling(|| ScriptError {
+                        file: func.file,
+                        func: func.name,
+                        line: func.lines[ip - 1],
+                        kind: ErrorKind::TooManyVariables,
+                    })
+            };
+        }
+        // After an op that may allocate: past the ceiling the thread ends.
         macro_rules! ceiling {
             () => {
-                if self.over_ceiling() {
+                if over_ceiling!() {
                     fail!(ErrorKind::TooManyVariables);
                 }
             };
+        }
+        // `a + b` for any pair but two ints or two floats. A string over the
+        // ceiling fails before it is built, so the check here only warns.
+        macro_rules! add {
+            ($a:expr, $b:expr) => {{
+                let v = tri!(eval_add(&mut self.interner, self.max_string_bytes, $a, $b));
+                if matches!(v, Value::String(_)) {
+                    let _ = over_ceiling!();
+                }
+                v
+            }};
         }
 
         // `LoadField`'s answer for a value it reads without failing:
@@ -1385,8 +1391,7 @@ impl Vm {
                         ceiling!();
                         let args = stack[base..sp].to_vec();
                         sp = base - usize::from(has_recv);
-                        let spent = self
-                            .spawn_nested(host, target, callee, recv, args, depth, left, errors);
+                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
                         left -= spent;
                         #[cfg(test)]
                         {
@@ -1396,7 +1401,7 @@ impl Vm {
                         let v = self.thread_returned.take().filter(|_| self.thread_returns);
                         push!(v.unwrap_or(Value::Undefined));
                     } else {
-                        let frame = self.make_frame_from(target, callee, recv, &stack[base..sp]);
+                        let frame = self.make_frame_from(callee, recv, &stack[base..sp]);
                         sp = base - usize::from(has_recv);
                         #[cfg(test)]
                         {
@@ -1447,8 +1452,8 @@ impl Vm {
                         let (pending, field) = (&mut *pending_spawns, &mut *field_spawns);
                         self.outer_frames += depth as u32;
                         self.pool = Some(left);
-                        spawned |= self
-                            .run_builtin_spawns(host, func, at, notifies, errors, pending, field);
+                        spawned |=
+                            self.run_builtin_spawns(host, func, at, notifies, pending, field);
                         let spent = left - self.pool.take().unwrap_or(0);
                         self.outer_frames -= depth as u32;
                         left -= spent;
@@ -1488,8 +1493,7 @@ impl Vm {
                         }
                         ceiling!();
                         let args = args.to_vec();
-                        let spent = self
-                            .spawn_nested(host, target, callee, recv, args, depth, left, errors);
+                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
                         left -= spent;
                         #[cfg(test)]
                         {
@@ -1499,7 +1503,7 @@ impl Vm {
                         let v = self.thread_returned.take().filter(|_| self.thread_returns);
                         push!(v.unwrap_or(Value::Undefined));
                     } else {
-                        let frame = self.make_frame_from(target, callee, recv, args);
+                        let frame = self.make_frame_from(callee, recv, args);
                         #[cfg(test)]
                         {
                             *stack_effect_check = Some(base_sp as i32 - dbg_pop + dbg_push);
@@ -1515,7 +1519,7 @@ impl Vm {
                     let v = match (a, b) {
                         (Value::Int(x), Value::Int(y)) => Value::Int(x.wrapping_add(y)),
                         (Value::Float(x), Value::Float(y)) => Value::Float(x + y),
-                        _ => tri!(eval_add(&mut self.interner, self.max_string_bytes, a, b)),
+                        _ => add!(a, b),
                     };
                     push!(v);
                 }
@@ -2001,7 +2005,7 @@ impl Vm {
                     let v = match (x, y) {
                         (Value::Int(x), Value::Int(y)) => Value::Int(x.wrapping_add(y)),
                         (Value::Float(x), Value::Float(y)) => Value::Float(x + y),
-                        _ => tri!(eval_add(&mut self.interner, self.max_string_bytes, x, y)),
+                        _ => add!(x, y),
                     };
                     if left > 0 {
                         left -= 1;
@@ -2226,21 +2230,18 @@ impl Vm {
     /// [`Vm::spawn`] from a thread call in a step with `left` instructions
     /// and `depth` frames: the new thread runs on what the step has left and
     /// on top of its frames. The instructions it spent.
-    #[expect(clippy::too_many_arguments)]
     fn spawn_nested(
         &mut self,
         host: &mut dyn Host,
-        target: FuncRef,
         callee: Rc<Function>,
         recv: Option<Target>,
         args: Vec<Value>,
         depth: usize,
         left: u32,
-        errors: &mut Vec<ScriptError>,
     ) -> u32 {
         self.outer_frames += depth as u32;
         self.pool = Some(left);
-        self.spawn(host, target, callee, recv, args, errors);
+        self.spawn(host, callee, recv, args);
         self.outer_frames -= depth as u32;
         left - self.pool.take().unwrap_or(0)
     }
@@ -2256,7 +2257,6 @@ impl Vm {
         func: &Function,
         at: usize,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
-        errors: &mut Vec<ScriptError>,
         pending_spawns: &mut Vec<QueuedSpawn>,
         field_spawns: &mut Vec<QueuedSpawn>,
     ) -> bool {
@@ -2272,12 +2272,11 @@ impl Vm {
                         line: func.lines[at],
                         kind: ErrorKind::StackOverflow,
                     };
-                    self.record_abort(&e);
-                    errors.push(e);
+                    self.record_error(e, false);
                 }
                 Some(f) => {
                     self.reach_all(queued.recv, &queued.args);
-                    self.spawn(host, target, f, queued.recv, queued.args, errors);
+                    self.spawn(host, f, queued.recv, queued.args);
                     spawned = true;
                 }
                 None => {
@@ -2287,8 +2286,7 @@ impl Vm {
                         line: func.lines[at],
                         kind: self.no_such_function("spawn of unknown function", target),
                     };
-                    self.record_abort(&e);
-                    errors.push(e);
+                    self.record_error(e, false);
                 }
             }
             if let Some(token) = queued.then {

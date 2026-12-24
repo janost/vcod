@@ -14,59 +14,54 @@ use vcod_cod4::net::parse::Op;
 use super::{CS_SERVERINFO, Cod4Session, ET_PLAYER, Source, clock_now, info_value};
 use crate::play::cod4_menus::{Join as MenuJoin, ScriptMenus};
 
+/// How [`Cod4Session::connect`] joins.
+#[derive(Default)]
+pub struct Connect<'a> {
+    pub name: &'a str,
+    /// The userinfo's `password`, as the browser's join sends it.
+    pub password: &'a str,
+    pub cp: Cp,
+    /// Answers the team and class menus on their own.
+    pub join: MenuJoin,
+    /// `None` fetches nothing and lets missing files be.
+    pub downloads: Option<Fetch<'a>>,
+    /// The stats the stats packets carry and the file the server's `N`s go
+    /// back to; `None` loads the player's own.
+    pub(crate) profile: Option<(
+        super::cod4_profile::ProfileStats,
+        vcod_cod4::net::stats::Stats,
+    )>,
+}
+
+impl<'a> Connect<'a> {
+    pub fn new(name: &'a str, join: MenuJoin) -> Connect<'a> {
+        Connect {
+            name,
+            join,
+            ..Connect::default()
+        }
+    }
+}
+
 impl Cod4Session {
-    /// Joins `addr` and waits for its gamestate, up to 30 s (the `cp` goes
-    /// once the cgame is up, `Conn::cgame_up`); `join` answers the team and class menus on their own.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn connect(addr: SocketAddr, name: &str, cp: Cp, join: MenuJoin) -> Result<Cod4Session> {
-        Self::connect_with(addr, name, cp, join, None)
-    }
-
-    /// [`Self::connect`], then, with `downloads`, the files the server
-    /// references that the install lacks: fetched into it (over HTTP when
-    /// the server redirects and `cl_wwwDownload` is on) and the gamestate
-    /// `donedl` brings waited for, or with downloads off the join refused
-    /// as retail's `CL_InitDownloads` refuses it (cod4-handshake.md 11). A
-    /// disconnected HTTP fetch (`sv_wwwDlDisconnected`) joins again once it
-    /// lands.
-    pub fn connect_with(
-        addr: SocketAddr,
-        name: &str,
-        cp: Cp,
-        join: MenuJoin,
-        downloads: Option<Fetch<'_>>,
-    ) -> Result<Cod4Session> {
-        Self::connect_password(addr, name, "", cp, join, downloads)
-    }
-
-    /// [`Self::connect_with`] with the userinfo's `password`, as the
-    /// browser's join sends it.
-    pub fn connect_password(
-        addr: SocketAddr,
-        name: &str,
-        password: &str,
-        cp: Cp,
-        join: MenuJoin,
-        downloads: Option<Fetch<'_>>,
-    ) -> Result<Cod4Session> {
-        let profile = super::cod4_profile::ProfileStats::load();
-        Self::connect_profile(addr, name, password, cp, join, downloads, profile)
-    }
-
-    /// [`Self::connect_password`] with `profile`'s stats: the stats
-    /// packets carry them and the server's `N`s go back to its file.
-    pub(crate) fn connect_profile(
-        addr: SocketAddr,
-        name: &str,
-        password: &str,
-        cp: Cp,
-        join: MenuJoin,
-        mut downloads: Option<Fetch<'_>>,
-        mut profile: Option<(
-            super::cod4_profile::ProfileStats,
-            vcod_cod4::net::stats::Stats,
-        )>,
-    ) -> Result<Cod4Session> {
+    /// Joins `addr` as `c` says and waits for its gamestate, up to 30 s (the
+    /// `cp` goes once the cgame is up, `Conn::cgame_up`). With
+    /// [`Connect::downloads`] the files the server references that the
+    /// install lacks are fetched into it (over HTTP when the server
+    /// redirects and `cl_wwwDownload` is on) and the gamestate `donedl`
+    /// brings waited for, or with downloads off the join refused as retail's
+    /// `CL_InitDownloads` refuses it (cod4-handshake.md 11). A disconnected
+    /// HTTP fetch (`sv_wwwDlDisconnected`) joins again once it lands.
+    pub fn connect(addr: SocketAddr, c: Connect<'_>) -> Result<Cod4Session> {
+        let Connect {
+            name,
+            password,
+            cp,
+            join,
+            mut downloads,
+            profile,
+        } = c;
+        let mut profile = profile.or_else(super::cod4_profile::ProfileStats::load);
         let mut fetched = std::collections::HashSet::new();
         let cancel = downloads.as_ref().and_then(|d| d.cancel.clone());
         let notes = downloads.as_ref().and_then(|d| d.notes.clone());
@@ -119,7 +114,7 @@ impl Cod4Session {
                 s.menus.set_stats(stats);
                 s.profile = Some(p);
             }
-            s.loaded_map = s.map_name();
+            s.set_loaded();
             return Ok(s);
         }
         bail!("{addr}: still missing files after 16 reconnects")
@@ -162,7 +157,7 @@ fn new_qport() -> u16 {
     (nanos ^ std::process::id()) as u16 & 0x7fff
 }
 
-/// How [`Cod4Session::connect_with`] fetches what the install lacks.
+/// How [`Cod4Session::connect`] fetches what the install lacks.
 pub struct Fetch<'a> {
     /// The install root the files land in, at their referenced paths.
     pub root: &'a std::path::Path,
@@ -414,7 +409,14 @@ pub fn probe(
         notes: None,
         max_packets: vcod_cod4::net::conn::MAX_PACKETS,
     });
-    let mut s = Cod4Session::connect_with(addr, name, cp, join, fetch)?;
+    let mut s = Cod4Session::connect(
+        addr,
+        Connect {
+            cp,
+            downloads: fetch,
+            ..Connect::new(name, join)
+        },
+    )?;
     println!(
         "cod4: joined {addr}, map {}",
         s.map_name().unwrap_or_default()

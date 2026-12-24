@@ -17,7 +17,8 @@
 #
 # Areas (the ignored gates, testing.md "Ignored tests"):
 #   nav     nav_census at COD_DIR and COD_UO_DIR
-#   bots    bots:: at both, bot_objectives:: at COD_UO_DIR, bot_threads::
+#   bots    bots:: at both (not the bas_round tests, free play:
+#           testing.md "Bots"), bot_objectives:: at COD_UO_DIR, bot_threads::
 #           and its ignored bas test at COD_UO_DIR, cod2::bots:: with
 #           COD2_DIR, cod4::bots:: with COD4_DIR
 #   render  tools/render_gate.sh: the client's tests that draw (needs a
@@ -29,6 +30,8 @@
 # Env:
 #   CARGO_WRAP  a command every cargo run goes through, word split (a
 #               memory-capped scope); default none
+#   VCOD_BOT_THREADS  the threads of a bots' pass in the tests; default 1,
+#               because tests run side by side on every core already
 #   DRY=1       print each step's command instead of running it
 #   LOG         where cargo's output goes; default a temp file, kept on a
 #               failure
@@ -92,7 +95,7 @@ run() {
 		echo "$name: env ${envs[*]} ${wrap[*]} cargo $*"
 		return 0
 	fi
-	env "${envs[@]}" "${wrap[@]}" cargo "$@" >> "$log" 2>&1
+	env VCOD_BOT_THREADS="${VCOD_BOT_THREADS:-1}" "${envs[@]}" "${wrap[@]}" cargo "$@" >> "$log" 2>&1
 }
 
 # check <name> <env...> -- <cargo test args...>: a test step held to the
@@ -171,7 +174,7 @@ for area in "$@"; do
 			;;
 		bots)
 			with COD_DIR "bots" "${bot[@]}" -- "${srv[@]}" --ignored bots::
-			with COD_UO_DIR "bots (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bots::
+			with COD_UO_DIR "bots (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bots:: --skip bas_round
 			with COD_UO_DIR "bot_objectives (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
 			check "bot_threads" "${bot[@]}" -- "${srv[@]}" bot_threads::
 			with COD_UO_DIR "bot_threads (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_threads::

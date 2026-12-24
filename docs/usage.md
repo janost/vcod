@@ -64,8 +64,10 @@ load a third-party map and refuses `--set fs_game`.
 | `--exec-in-game "<line>"` | As `--exec`, after the first frame that draws a game: `--connect ADDR --exec-in-game "record x"` records from the join. |
 | `--exec-after "<secs> <line>"` | A queue of console lines, each `secs` after the one before. |
 
-Start New Server in the menu runs `vcod-server` from beside `vcod` and
-joins it; build both. The client stops that server when it exits: it
+Start New Server in the menu runs `vcod-server` from beside `vcod` and,
+with Dedicated No, joins it; build both. A line over the menu says that it
+starts, and Esc calls it off. A dedicated server that is up, or one that
+stopped, is told with the path of its log. The client stops that server when it exits: it
 sends `quit`, so players get their disconnect, and kills it only if it is
 still up 2 s later. A client that dies takes its server with it (the
 server reads the client's pipe as stdin). vcod has no listen server.
@@ -183,9 +185,10 @@ three minutes, at most one packet a second to a master host:
 | CoD2 | `master.cod.pm:20710` |
 | CoD4 | `master.cod.pm:20810` |
 
-CoD1, UO and CoD2 send a flatline on `quit`, Ctrl-C or, on Windows, the
-console window's X. CoD1 1.5, UO and
-CoD2 also send each master a status every ten minutes, as retail does.
+Every game sends a flatline on `quit`, `killserver`, Ctrl-C or, on
+Windows, the console window's X, and when the server ends on an error.
+CoD1 1.5, UO and CoD2 also send each master a status every ten minutes,
+as retail does.
 
 `sv_master1` replaces the default master and `sv_master2`..`5` add
 more, in every game; each gets the game's master port.
@@ -246,7 +249,7 @@ logged with its sender.
 |---|---|
 | all | `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `kick`, `clientkick`, `banUser`, `banClient`, `unbanUser`, `tempBanUser`, `tempBanClient`, `map`, `devmap`, `map_restart`, `map_rotate`, `set`, `seta`, `heartbeat`, `quit`, `addbot`, `removebot`, `listbots` |
 | CoD1, UO | `killserver`, `cvarlist`, `exec`, `gamecompletestatus`, `scriptusage`, `stringusage`, `setdrawfriend`, `setfriendlyfire`, `setkillcam`, a bare cvar name to read it |
-| CoD2 | `tell`, `onlykick`, `fast_restart`, `sets`, `kickbot`, a bare cvar name |
+| CoD2 | `tell`, `onlykick`, `fast_restart`, `killserver`, `sets`, `kickbot`, a bare cvar name |
 | CoD4 | `tell`, `onlykick` (`kick all` too), `fast_restart`, `killserver`, `sets`, `setu`, `toggle`, `togglep`, `reset`, `setfromdvar`, `vstr`, `exec`, `wait`, `writeconfig`, `dvar_bool`, `dvar_int`, `dvar_float`, `setdvartotime`, `touchfile`, `cmdlist`, `kickbot` |
 
 `devmap` sets `sv_cheats 1` after the load and `map` sets it back.
@@ -270,6 +273,37 @@ file prints `couldn't exec mp_cassino_tdm.cfg` and nothing else
 happens. `map <map> noautoexec` skips it; `map_restart` never runs it.
 A loose file added while the server runs is not seen until the next
 start, and `--vanilla` reads none.
+
+### A map that does not load
+
+Retail stops on a failed load, and a missing map in `sv_mapRotation`
+leaves its players on the last scoreboard. vcod goes on instead, on
+purpose, so that one bad map does not end a public server:
+
+- `map_rotate` skips an entry whose map the server does not have and
+  tries the next. A skipped entry's `gametype` still counts. If the server
+  has none of the maps, the current one restarts.
+- An entry whose map or scripts fail to load is skipped the same way.
+  After three of those in a row the server goes back to the last map that
+  ran, under its gametype.
+- A `map`, `map_restart` or vote that fails keeps the running map where it
+  can, and otherwise goes back to the last map that ran.
+- A panic inside a load, over rcon too, does the same. The fourth panic in
+  a minute ends the server.
+
+The log says each time what failed and what loads instead. At start, and
+whenever `sv_mapRotation` changes, the server also warns about each entry
+it cannot run: `sv_mapRotation entry 26: no map "ship"`. An entry is a
+`map` word with the words before it.
+
+When the last map that ran does not load either, the players are told that
+the server quit, the master gets its flatline, and the process ends.
+
+| Exit code | When |
+|---|---|
+| 0 | `quit`, Ctrl-C, SIGTERM or the console window's X |
+| 1 | A failed start, or no map left to load |
+| 130 | Ctrl-C or SIGTERM before the first map is up, or a second one during the shutdown |
 
 ### Rotation words (UO)
 
@@ -524,7 +558,9 @@ The same goes for a file marked read-only.
 - Esc goes back.
 - Click Source to cycle Local, Internet and Favorites, and Game Type to
   cycle All and the installed game types; right-click steps either back.
-  Internet lists `master.cod.pm`'s servers for the install's game.
+  Internet lists `master.cod.pm`'s servers for the install's game. The
+  last list stays up until the new one comes; the refresh line says when
+  no answer came.
 - A bind: click or Enter, then press the new key (Esc cancels, Backspace
   clears); a third key replaces both old ones.
 - A text field: click to type; Enter or Esc finishes, Tab and the up and
@@ -577,6 +613,8 @@ Client:
   `speex.dll`) beside `vcod.exe`; only that directory and System32 are
   searched. On macOS vcod looks in `/opt/homebrew/lib`, `/usr/local/lib` and
   `/usr/lib`. The library loads the first time voice is sent or heard.
+  With no libspeex or no microphone the talk key says so once and the talk
+  icon stays off.
   The scoreboard marks talkers and muted players, the talker list shows
   at the top left, and Esc's Mute Players menu mutes a player for the
   session. `VCOD_VOICE_INPUT=tone` sends a test tone (below).

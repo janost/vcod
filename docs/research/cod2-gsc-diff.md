@@ -625,7 +625,9 @@ vcod (all three games):
   turns runnable and the next pass runs those first, in the order this one
   would have picked them (`Vm::deferred`), so a `wait 0` spin cannot
   starve the other threads due beside it; the clock moves on to
-  `level.time` as usual. Retail has neither ceiling; a count, not wall time, keeps the replays deterministic.
+  `level.time` as usual. The log names the file, function and line of the
+  thread stepped last (`ErrorKind::PassCap`), once and then as a count
+  every 10 s. Retail has neither ceiling; a count, not wall time, keeps the replays deterministic.
 - A concatenation past 8192 bytes is a script error (`string too long`,
   `interp::MAX_STRING_LEN`); stock scripts build at most 138.
 - Retail counts references and frees a variable at zero (INFERRED,
@@ -636,16 +638,19 @@ vcod (all three games):
   object's script struct and engine fields, the queued notifies) reach, and
   frees the rest for the next allocations (`Heap::collect`), the built
   strings too (below). The level is
-  still capped: past 64,000,000 variables (every struct and array the last
+  still capped: past 8,000,000 variables (every struct and array the last
   sweep kept or allocated since, with their fields and elements,
-  `Heap::vars`, plus the live threads; `interp::MAX_VARIABLES`) or 256 MiB
-  of interned strings (`MAX_STRING_BYTES`), the op that allocates ends its
-  thread with `ErrorKind::TooManyVariables`. Retail's counterpart is its
+  `Heap::vars`, plus eight a live thread; `interp::MAX_VARIABLES`) or 256
+  MiB of interned strings (`MAX_STRING_BYTES`, on `Interner::memory`'s
+  count: four copies of the text and 256 bytes a string), the op that
+  allocates ends its thread with `ErrorKind::TooManyVariables`. At half of
+  either the log warns once, with both counts and the line that allocated.
+  Retail's counterpart is its
   fixed pool's terminal `exceeded maximum number of script variables`
   (cod11-gsc-language.md, "Runtime errors below developer 1"). Measured
   on vcod-server before the sweep, CoD4 `war` on mp_crash with 12 shooting
   bots, one 5.8-minute round: 97,340 variables (37,788 arrays, 3,616
-  structs), 852 threads at most, 379,460 bytes of strings: about 60 hours
+  structs), 852 threads at most, 379,460 bytes of strings: about 8 hours
   to the ceiling for a level that never rotates. VERIFIED, vcod
   measurement 2026-11-19 (`bot_match`, `GAME=cod4`, mp_crash `war`, 12
   bots, `scr_war_timelimit` and `scr_war_scorelimit` 0, 14,400 ticks, seed
@@ -654,10 +659,22 @@ vcod (all three games):
   the slots held at 17,135 and 2,202 from tick 7,200 on and the variables
   ran between 19,000 and 48,000. Both runs printed the same `DIGEST=1`
   line. In both runs the interner's strings grew from 159,483 bytes at
-  tick 1,200 to 630,845 at 14,400, about 43 KB a minute, which reaches
-  `MAX_STRING_BYTES` after about 100 hours. A script allocating in one
-  step reaches the variable ceiling within seconds, since no sweep runs
-  inside a frame.
+  tick 1,200 to 630,845 at 14,400, about 43 KB a minute. A script
+  allocating in one step reaches the variable ceiling within seconds, since
+  no sweep runs inside a frame. VERIFIED, vcod measurement 2026-12-24
+  (`Vm::vars` and `Interner::memory` at every allocating op, their highest
+  value a run): 278,913
+  variables on CoD2 (mp_brecourt `hq`), 157,414 on CoD4 (mp_citystreets
+  `koth`), 93,682 on UO (mp_uo_depot `dom`), 30,219 on 1.1 (mp_rocket
+  `sd`), 18,256 on 1.5 (mp_harbor `sd`); 7.1 MB of strings and 5,188
+  threads at most, both CoD4. Every stock map of 1.1, UO, CoD2 and CoD4 ran
+  with 32 bots for 4,800 ticks, the fullest CoD2 and CoD4 maps with 60 bots
+  for 12,000 in their other gametypes, four 1.5 maps with 32 bots for five
+  minutes. A 1.1 mod that rewrites `tdm` reached 350,318.
+  The resident memory of a script that leaks one kind of thing up to the
+  ceiling, the same day: 1.04 GB for arrays with one string key, 630 MB for
+  structs with one field, 590 MB for waiting threads, 390 MB for array
+  elements under new string keys, 380 MB for arrays with one int key.
 - The growth was strings built with `+`. The 7,465 atoms added after
   tick 1,200 were nearly all `_globallogic`'s `D;` and `K;` `logPrint`
   lines, the `logString` damage lines and every prefix the left-to-right
@@ -895,6 +912,29 @@ under `g_allowVote` 0 or on a `;` in its three arguments and otherwise
 notifies `call_vote` with them, and `Cmd_Vote_f` (0x8100960) notifies
 `vote` with `"yes"` when the first letter is `y` or the second `Y` or `1`
 (Q3's test), else `"no"` (`ScriptRuntime::vote_command`).
+
+### 5.2.1 What a method does to its player
+
+Read off the handlers and their readers in `cod2_lnxded`. VERIFIED (the
+stores):
+
+| method | handler | behaviour |
+|---|---|---|
+| `disableWeapon()`, `enableWeapon()` | 0x80fd286, 0x80fd306 | `ps.pm_flags` 0x4000000 on (0x80fd2fb) and off (0x80fd37b). `PM_Weapon` puts the gun away (cod2-combat.md 1.7), and its offhand check returns at once (0x80efd0d): neither the frag key nor the cmd's offhand is read |
+| `freezeControls(b)` | 0x80fd204 | the bool at `gclient+0x27b4`, which `ClientThink_real` turns into `pm_flags` 0x8000 on every cmd, ahead of its session arms (0x80f5de9) |
+| `pingPlayer()` | 0x80fad52 | `ps.eFlags` 0x400000 and `gclient+0x283c` = `level.time` + 3000; `ClientEndFrame` takes the bit off once that time is reached (0x80f76d3) |
+| `shellShock(s, t)` | 0x81162a2 | `ps+0x5d8`, `+0x5dc`, `+0x5e0`: the 1-based slot, `level.time`, the ms (0x8116396..0x81163bc); on a player with health the forced `shellshock` anim event (0x81163c5..0x81163fc) |
+| `stopShellShock()` | 0x811642a | the three back to 0 |
+| `playSound(s)` | 0x8111d2c | a temp entity of event 179 at `r.currentOrigin`, `svFlags` 8, the alias in `eventParm`, for a player as for anything else |
+| `playSoundAsMaster(s)` | 0x8111d9c | the same with event 180. No stock MP script calls it and vcod has no handler |
+| `suicide()` | 0x80fbbb4 | god and demigod off (0x80fbc20), health 0, `player_die` with 100000 and `MOD_SUICIDE`, which draws the death anim |
+
+`ClientSpawn` (0x80f910e) zeroes the whole `gclient` (0x28a4 bytes,
+0x80f928f) and puts back only `+0x26a8..0x27a8`, the spawn count and the
+teleport and vote bits of `eFlags`. VERIFIED. So all of it ends with the
+life; vcod keeps it in `game::host::ClientLife` and the playerstate, and a
+spawn replaces both. `game::cod2_methods` asks the playerstate, the body or
+the commands after every method the stock scripts call on a player.
 
 ### 5.3 The stock gametypes
 

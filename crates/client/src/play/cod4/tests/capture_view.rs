@@ -613,3 +613,49 @@ fn walker_draws_its_view_weapon() {
     assert!(n.fire_starts >= n.shots, "{n:?}");
     assert_eq!((n.flashes.len(), n.ejects), (n.shots, n.shots));
 }
+
+/// A mirrored dvar the server changes during a level reaches the next
+/// frame's poses and moves.
+#[test]
+fn a_lean_dvar_changed_in_a_level_reaches_the_next_frame() {
+    use crate::play::cod4::Source;
+    use vcod_cod4::hud::{CS_CODINFO, CS_CODINFO_VALUE};
+    use vcod_cod4::net::parse::{Op, Parsed};
+    let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
+    let mut s = Cod4Session::open_capture(&text).unwrap();
+    let mut ms = 0.0;
+    while s.scene().is_none() {
+        ms += 16.0;
+        s.step(ms).unwrap();
+    }
+    let stock = s.lean_dvars();
+    let Source::Capture { session, .. } = &mut s.source else {
+        unreachable!()
+    };
+    let client = &mut session.client;
+    let gs = client.gamestate.as_ref().unwrap();
+    let slot = (CS_CODINFO..CS_CODINFO_VALUE)
+        .find(|&i| gs.configstring(i).is_empty())
+        .unwrap();
+    let seq = gs.server_command_sequence;
+    let d = |k: i32, i: u16, v: &str| Op::ServerCommand {
+        sequence: seq + k,
+        text: format!("d {i} {v}").into_bytes(),
+    };
+    let update = Parsed {
+        ops: vec![
+            d(1, slot, "player_lean_shift_left"),
+            d(2, slot + CS_CODINFO_VALUE - CS_CODINFO, "9"),
+        ],
+        eof_at: 0,
+        exact: true,
+    };
+    vcod_cod4::net::conn::apply_configstrings(client, &mut { seq }, &update);
+    s.scene().unwrap();
+    let want = vcod_common::playerpose::LeanDvars {
+        shift_left: 9.0,
+        ..stock
+    };
+    assert_ne!(stock, want);
+    assert_eq!(s.lean_dvars(), want);
+}

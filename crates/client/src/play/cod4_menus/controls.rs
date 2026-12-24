@@ -25,6 +25,7 @@ use crate::frontend::item_rules::{
 };
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::format_g;
+use std::sync::Arc;
 
 /// The CoD4 dvars an option control sets and the vcod cvar each is: the
 /// mouse's (`lib.rs`'s `mouse_frame`), `r_gamma` (the gamma pass),
@@ -216,6 +217,7 @@ impl ScriptMenus {
     /// The call vote's lists, once the zones load.
     pub fn set_lists(&mut self, lists: Lists) {
         self.lists = lists;
+        self.browser.dirty = true;
     }
 
     /// The vcod cvar a CoD4 dvar is, `None` for one vcod has none for.
@@ -306,8 +308,7 @@ impl ScriptMenus {
 
     /// A menu just opened: each greyed option logged once, and each list
     /// box's first row picked (`UI_FeederSelection`).
-    pub(super) fn opened_controls(&mut self, gs: &Gamestate) {
-        let _ = gs;
+    pub(super) fn opened_controls(&mut self) {
         let Some(open) = &self.open else {
             return;
         };
@@ -344,7 +345,7 @@ impl ScriptMenus {
         let Some(layout) = open.layout.as_mut() else {
             return;
         };
-        for it in layout
+        for it in Arc::make_mut(layout)
             .items
             .iter_mut()
             .filter(|it| it.name.eq_ignore_ascii_case(name))
@@ -363,8 +364,7 @@ impl ScriptMenus {
 
     /// `Item_HandleKey` for the focused item `i`; true when it took the
     /// key. MOUSE1 reaches it only with the cursor on the item.
-    pub(super) fn item_key(&mut self, i: usize, key: ItemKey, gs: &Gamestate) -> bool {
-        let _ = gs;
+    pub(super) fn item_key(&mut self, i: usize, key: ItemKey) -> bool {
         let Some(it) = self.item(i).cloned() else {
             return false;
         };
@@ -472,16 +472,16 @@ impl ScriptMenus {
         gs: &Gamestate,
         out: &mut Vec<String>,
     ) {
-        let Some(it) = self.item(i).cloned() else {
+        let Some(layout) = self.open.as_ref().and_then(|o| o.layout.clone()) else {
             return;
         };
-        let Some(layout) = self.open.as_ref().and_then(|o| o.layout.clone()) else {
+        let Some(it) = layout.items.get(i) else {
             return;
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
         let c = self.cursor(size);
         match it.kind {
-            ITEM_TYPE_SLIDER if !self.greyed(&it) => {
+            ITEM_TYPE_SLIDER if !self.greyed(it) => {
                 self.drag(i, size);
                 self.capture = Some(i);
             }
@@ -489,7 +489,7 @@ impl ScriptMenus {
                 let TypeData::ListBox(lb) = &it.type_data else {
                     return;
                 };
-                let (r, align) = self.rect(&it, &layout);
+                let (r, align) = self.rect(it, &layout);
                 if let Some(bar) = self.scroll_bar(i) {
                     let hit = |y: f32, h: f32| {
                         super::contains(placed(&sp, ([bar.x, y, SCROLL, h], align)), c)
@@ -544,12 +544,12 @@ impl ScriptMenus {
                             .map(|o| o.name.clone())
                             .unwrap_or_default();
                         let cmds = vcod_cod4::scriptmenu::Cmd::parse(script);
-                        self.run(&name, Some(i), &cmds, gs, out, 0);
+                        self.run(&name, &cmds, gs, out, 0);
                     }
                 }
             }
             _ => {
-                self.item_key(i, ItemKey::Mouse1, gs);
+                self.item_key(i, ItemKey::Mouse1);
             }
         }
     }
@@ -558,19 +558,19 @@ impl ScriptMenus {
     /// (`Scroll_Slider_SetThumbPos`), a list's first row (the thumb's
     /// centre under the cursor, cod4-hud.md 12.6).
     pub(super) fn drag(&mut self, i: usize, size: (f32, f32)) {
-        let Some(it) = self.item(i).cloned() else {
+        let Some(layout) = self.open.as_ref().and_then(|o| o.layout.clone()) else {
             return;
         };
-        let Some(layout) = self.open.as_ref().and_then(|o| o.layout.clone()) else {
+        let Some(it) = layout.items.get(i) else {
             return;
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
         let c = self.cursor(size);
-        let (r, align) = self.rect(&it, &layout);
+        let (r, align) = self.rect(it, &layout);
         match it.kind {
             ITEM_TYPE_SLIDER => {
                 let (TypeData::Edit(e), Some(s), Some(d)) =
-                    (&it.type_data, self.slider(&it, &layout), it.dvar.as_deref())
+                    (&it.type_data, self.slider(it, &layout), it.dvar.as_deref())
                 else {
                     return;
                 };
@@ -579,7 +579,10 @@ impl ScriptMenus {
                     ([s.x + THUMB_INSET, s.y, THUMB_TRAVEL, SLIDER_H], align),
                 );
                 let frac = ((c[0] - x) / w).clamp(0.0, 1.0);
-                self.set_dvar(d, &format_g(slider_value(frac, e.min, e.max)));
+                let v = format_g(slider_value(frac, e.min, e.max));
+                if self.dvar(d).as_deref() != Some(v.as_str()) {
+                    self.set_dvar(d, &v);
+                }
             }
             ITEM_TYPE_LISTBOX => {
                 let Some(bar) = self.scroll_bar(i) else {
@@ -753,7 +756,7 @@ impl ScriptMenus {
                     .as_ref()
                     .map(|o| o.name.clone())
                     .unwrap_or_default();
-                self.run(&name, Some(i), &it.on_accept, gs, out, 0);
+                self.run(&name, &it.on_accept, gs, out, 0);
                 true
             }
             _ => {
@@ -1074,8 +1077,7 @@ impl ScriptMenus {
     /// %s %s` 0x6eafdc, `callvote g_gametype %s` 0x6eb01c, `callvote kick
     /// "%s"` 0x6eb1d8, `callvote tempBanUser "%s"` 0x6eb1f8), and
     /// `mutePlayer`.
-    pub(super) fn ui_script(&mut self, name: &str, args: &[String], gs: &Gamestate) {
-        let _ = gs;
+    pub(super) fn ui_script(&mut self, name: &str, args: &[String]) {
         let map = || {
             let at = atoi(&self.dvar("ui_currentNetMap").unwrap_or_default());
             usize::try_from(at)
@@ -1135,13 +1137,17 @@ impl ScriptMenus {
     /// bytes out, is a muted player's whole cleaned name, after any team or
     /// dead prefix (a blank, `)` or `]` before it). A speaker that is
     /// another player's whole name is that player's. vcod's own rule:
-    /// retail's mute holds the voice back only.
-    pub fn chat_muted(&self, line: &str) -> bool {
+    /// retail's mute holds the voice back only. `players` are the newest
+    /// snapshot's, by the names they have now.
+    pub fn chat_muted(&self, line: &str, players: &[(u32, String)]) -> bool {
+        if self.muted.is_empty() {
+            return false;
+        }
         let line = clean(line);
         let Some((speaker, _)) = line.split_once(": ") else {
             return false;
         };
-        let names: Vec<(u32, String)> = (self.host.players.iter())
+        let names: Vec<(u32, String)> = (players.iter())
             .map(|(n, name)| (*n, clean(name)))
             .collect();
         if let Some((n, _)) = names.iter().find(|(_, name)| name == speaker) {
@@ -1251,14 +1257,26 @@ mod tests {
     #[test]
     fn a_mute_matches_the_whole_name() {
         let mut m = crate::play::cod4_menus::ScriptMenus::default();
-        m.host.players = vec![(0, "a".into()), (1, "Anna".into()), (2, "^1b^7a".into())];
+        let mut players = vec![(0, "a".into()), (1, "Anna".into()), (2, "^1b^7a".into())];
         m.muted.insert(0);
-        assert!(m.chat_muted("a: hi"));
-        assert!(m.chat_muted("\u{15}\u{15}^9a^7: ^7hi"));
-        assert!(m.chat_muted("(Team) a: hi"));
-        assert!(m.chat_muted("[DEAD] a: hi"));
-        assert!(!m.chat_muted("Anna: hi"));
-        assert!(!m.chat_muted("^1b^7a: hi"), "another player's whole name");
+        assert!(m.chat_muted("a: hi", &players));
+        assert!(m.chat_muted("\u{15}\u{15}^9a^7: ^7hi", &players));
+        assert!(m.chat_muted("(Team) a: hi", &players));
+        assert!(m.chat_muted("[DEAD] a: hi", &players));
+        assert!(!m.chat_muted("Anna: hi", &players));
+        assert!(
+            !m.chat_muted("^1b^7a: hi", &players),
+            "another player's whole name"
+        );
+        players[0].1 = "Zed".into();
+        assert!(m.chat_muted("Zed: hi", &players), "a new name stays muted");
+        assert!(!m.chat_muted("a: hi", &players));
+        // The server's `K`: another client's slot, then the muted one's.
+        m.unmute(1);
+        assert!(m.is_muted(0) && m.take_console().is_empty());
+        m.unmute(0);
+        assert!(!m.is_muted(0));
+        assert_eq!(m.take_console(), ["unmuteplayer 0"]);
     }
 
     #[test]
