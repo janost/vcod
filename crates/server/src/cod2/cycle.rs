@@ -376,16 +376,14 @@ impl Cod2Server {
 
     /// `map` / `devmap` (`SV_Map_f` 0x808bd46): the lowered name's
     /// `.d3dbsp` must read, then `SV_SpawnServer`, then `sv_cheats` 1 for
-    /// `devmap` and 0 for `map`. VERIFIED.
+    /// `devmap` and 0 for `map`. VERIFIED. vcod asks for the map's script
+    /// too, whose lack would end the level with none to follow.
     pub(super) fn map_command(&mut self, name: &str, devmap: bool) -> anyhow::Result<()> {
         let map = name.to_ascii_lowercase();
         let path = format!("maps/mp/{map}.d3dbsp");
-        if !self
-            .game
-            .fs
-            .as_ref()
-            .is_some_and(|fs| fs.read(&path).is_some())
-        {
+        if !self.game.fs.as_ref().is_some_and(|fs| {
+            fs.read(&path).is_some() && fs.contains(&format!("maps/mp/{map}.gsc"))
+        }) {
             log::info!("Can't find map {path}");
             return Ok(());
         }

@@ -1082,7 +1082,10 @@ Map commands:
 - `map` / `devmap` (`SV_Map_f` 0x8083c68, map-cycle doc 5.3): a missing map
   prints `Can't find map %s\n` (0x80d3903) with the path tried:
   `maps/mp/%s.bsp`, `maps/%s.bsp` for an `mp/` argument, `maps/mp/.bsp` for
-  none. VERIFIED.
+  none. VERIFIED. So the 33 single-player maps of `maps/` are missing too,
+  `ship` at the end of the stock `server.cfg`'s rotation among them. vcod
+  looks there with `Pk3Fs::resolve_mp_map`, and keeps the running level as
+  well when `maps/mp/<map>.gsc` is not in the paks.
 - `sv_cheats` is set after the load (0x8083dac..0x8083dd1): `"1"` for
   `devmap`, `"0"` (0x80d392c) for `map`. VERIFIED (probe: after `devmap
   mp/mp_carentan` then `map mp_harbor` both gamestates carried `sv_cheats\1`,

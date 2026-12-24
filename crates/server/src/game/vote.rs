@@ -396,7 +396,7 @@ impl GameHost {
         }
         self.fs
             .as_ref()
-            .is_some_and(|fs| fs.resolve_map(name).is_some())
+            .is_some_and(|fs| fs.resolve_mp_map(name).is_some())
     }
 
     /// The kick target: by cleaned name (`kick`, `tempBanUser`, the last
