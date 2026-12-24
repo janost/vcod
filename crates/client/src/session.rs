@@ -371,7 +371,8 @@ impl Session {
         match self {
             Session::Cod4(c) => c.session.disconnect(),
             Session::Cod2(c) => c.shutdown(),
-            Session::Cod1 | Session::Cod4Menu(_) => {}
+            Session::Cod4Menu(f) => f.save_stats(true),
+            Session::Cod1 => {}
         }
     }
 

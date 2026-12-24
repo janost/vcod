@@ -243,8 +243,18 @@ impl Connecting {
     }
 }
 
-impl Drop for Connecting {
-    fn drop(&mut self) {
+impl Connecting {
+    /// The quit's drop: the process ends next, so the thread gets `wait`
+    /// to say its `disconnect`.
+    pub fn leave(self, wait: Duration) {
+        self.call_off();
+        let until = Instant::now() + wait;
+        while !self.job.is_finished() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn call_off(&self) {
         self.cancel.store(true, Ordering::Relaxed);
         if let Ok(mut slot) = self.handoff.lock() {
             if let Handoff::Done(Ok(s)) = &mut *slot {
@@ -252,6 +262,12 @@ impl Drop for Connecting {
             }
             *slot = Handoff::Abandoned;
         }
+    }
+}
+
+impl Drop for Connecting {
+    fn drop(&mut self) {
+        self.call_off();
     }
 }
 
