@@ -330,7 +330,7 @@ mod tests {
         }
         let mut seen: Vec<OwnerDraw> = Vec::new();
         let mut shell = Shell::new();
-        shell.use_cod4_binds();
+        shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         replay_in("play-1.7-walk.txt", true, |hud, s, now| {
             let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
