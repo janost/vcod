@@ -1019,7 +1019,8 @@ mod tests {
                 let path = |i: usize, name: &str| {
                     let ok = if let Some(n) = name.strip_prefix("nav::") {
                         // What `nav.rs` has from elsewhere is checked there.
-                        let nav_module = |n| from.get(n).is_none_or(|m| hashed(&format!("nav/{m}")));
+                        let nav_module =
+                            |n| from.get(n).is_none_or(|m| hashed(&format!("nav/{m}")));
                         listed(n).into_iter().all(nav_module)
                     } else {
                         let dirs = name
