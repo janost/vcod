@@ -61,13 +61,13 @@ pub(crate) use fight::HURT_MS;
 use fight::{PITCH_MOST, Target};
 #[cfg(any(test, feature = "testing"))]
 pub(crate) use grenade::FragBlock;
-#[cfg(test)]
-pub(crate) use grenade::flight;
 pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
     MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, away, fuse_window, lob_counted, mate_in_blast,
 };
 use grenade::{GRENADE_MIN, GRENADE_RANGE, ProbedLob, Stage, ThrowFor};
+#[cfg(test)]
+pub(crate) use grenade::{flight, lob_unpruned};
 use menus::WEAPON_MENUS;
 pub(crate) use menus::{WEAPON_MENUS_UO, WeaponMenu, menu_weapons};
 #[cfg(any(test, feature = "testing"))]

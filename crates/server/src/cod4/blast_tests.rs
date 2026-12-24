@@ -1587,7 +1587,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
                 .trunc();
             let mut throw = crate::bots::cod4::frag_lob(&ps, &def, Vec::new());
             throw.fuse_ms = def.fuse_time;
-            let path = crate::bots::flight(&trace, &throw, from, velocity, None)
+            let path = crate::bots::flight(&trace, &throw, from, velocity, None, None)
                 .expect("a flight")
                 .path;
             let id =

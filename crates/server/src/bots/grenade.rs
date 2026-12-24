@@ -662,6 +662,32 @@ const BODY_ARC_S: f32 = 1.5;
 /// cod4-combat.md 10.2).
 const FLOOR_SNAP: f32 = 1.5;
 
+/// A server frame, s.
+const STEP_S: f32 = FRAME_MS as f32 / 1000.0;
+
+/// The last of `frames` in which the free arc from `from` at `velocity`,
+/// stepped as [`flight`] steps it, comes within `reach` of `aim`.
+fn last_by(
+    from: glam::Vec3,
+    velocity: glam::Vec3,
+    frames: usize,
+    aim: glam::Vec3,
+    reach: f32,
+) -> Option<usize> {
+    let (mut at, mut v) = (from, velocity);
+    let mut last = None;
+    for i in 0..frames {
+        let next = at + v * STEP_S - glam::Vec3::Z * 400.0 * STEP_S * STEP_S;
+        let leg = next - at;
+        let along = ((aim - at).dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        if (at + leg * along).distance(aim) <= reach {
+            last = Some(i);
+        }
+        (at, v.z) = (next, v.z - 800.0 * STEP_S);
+    }
+    last
+}
+
 /// Where a frag thrown from `from` at `velocity` stands after each server
 /// frame of [`Lob::fuse_ms`], and on to [`Lob::aim_ms`] until it lands:
 /// `G_RunMissile`'s step under
@@ -676,21 +702,27 @@ const FLOOR_SNAP: f32 = 1.5;
 /// None when it meets a body before it lands, in its first [`BODY_ARC_S`],
 /// goes out on a `gone` surface, or comes within [`Lob::radius`] of the
 /// thrower on a frame of `clear` (a [`lob`]'s window, where that throw is
-/// lost anyway).
+/// lost anyway); and with `aim`, as soon as it can only land farther than
+/// [`LOB_MISS`] from it.
 pub(crate) fn flight(
     trace: &FragTrace<'_>,
     throw: &Lob,
     from: glam::Vec3,
     velocity: glam::Vec3,
     clear: Option<std::ops::RangeInclusive<usize>>,
+    aim: Option<glam::Vec3>,
 ) -> Option<Flight> {
     use glam::Vec3;
-    const STEP_S: f32 = FRAME_MS as f32 / 1000.0;
     let frames_of = |ms: i32| (ms.max(0) as u32).div_ceil(FRAME_MS as u32).max(1) as usize;
     let (fuse, frames) = (
         frames_of(throw.fuse_ms),
         frames_of(throw.fuse_ms.max(throw.aim_ms)),
     );
+    // The frames in which the arc is by the aim, up to the last.
+    let by_aim = match aim {
+        Some(aim) => last_by(from, velocity, frames, aim, LOB_MISS + FLOOR_SNAP + 1.0)? + 1,
+        None => frames,
+    };
     let mut out = Vec::with_capacity(frames);
     let mut landed = None;
     let (mut at, mut v) = (from, velocity);
@@ -705,6 +737,16 @@ pub(crate) fn flight(
         }
         if i >= fuse && landed.is_some() {
             break;
+        }
+        // Off the aim for good, unless the frag went off by it in the air.
+        if i >= by_aim && landed.is_none() {
+            let burst = clear.as_ref().and_then(|w| out.get(*w.end()));
+            if !burst
+                .zip(aim)
+                .is_some_and(|(b, aim)| aim.distance(*b) < LOB_MISS)
+            {
+                return None;
+            }
         }
         let next = at + v * STEP_S - Vec3::Z * 400.0 * STEP_S * STEP_S;
         let mut tr = trace(at, next);
@@ -732,6 +774,9 @@ pub(crate) fn flight(
             continue;
         }
         if tr.surface_flags & throw.gone != 0 {
+            return None;
+        }
+        if landed.is_none() && aim.is_some_and(|aim| stop.distance(aim) >= LOB_MISS) {
             return None;
         }
         landed.get_or_insert(stop);
@@ -793,33 +838,60 @@ pub(crate) fn fuse_window(fuse_ms: i32, cooks: bool, left_ms: i32) -> (i32, i32)
 pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Option<[f32; 2]> {
     let to = target - throw.from;
     let yaw = to.y.atan2(to.x).to_degrees();
-    let (early, late) = window(throw);
-    // Where a throw `up` degrees over the flat lands; None when it is not
-    // clear.
-    let fly = |up: f32| {
-        let Flight { path, landed } = flight(
-            trace,
-            throw,
-            throw.from,
-            launch(throw, up, yaw),
-            Some(early..=late),
-        )?;
-        let last = late.min(path.len() - 1);
-        let clear =
-            (early.min(last)..=last).all(|i| path[i].distance(throw.thrower) > throw.radius);
-        clear.then_some(landed.unwrap_or(path[last]))
-    };
+    let fly = |up: f32| landing(trace, throw, up, yaw, None);
     // The pitches within the miss, nearest first (the lower on a tie); the
     // first whose neighbours are clear too. Only those are flown.
     let mut near: Vec<(f32, f32)> = (-2..=17)
         .map(|i| i as f32 * 5.0)
-        .filter_map(|up| Some((up, fly(up)?.distance(target))))
+        .filter_map(|up| {
+            let at = landing(trace, throw, up, yaw, Some(target))?;
+            Some((up, at.distance(target)))
+        })
         .filter(|&(_, miss)| miss < LOB_MISS)
         .collect();
     near.sort_by(|a, b| a.1.total_cmp(&b.1));
     (near.into_iter())
         .find(|&(up, _)| fly(up - LOB_SLACK).is_some() && fly(up + LOB_SLACK).is_some())
         .map(|(up, _)| [-up, yaw])
+}
+
+/// [`lob`]'s answer with every pitch flown to its end, near `target` or
+/// not: what the pruned search has to find.
+#[cfg(test)]
+pub(crate) fn lob_unpruned(
+    trace: &FragTrace<'_>,
+    throw: &Lob,
+    target: glam::Vec3,
+) -> Option<[f32; 2]> {
+    let to = target - throw.from;
+    let yaw = to.y.atan2(to.x).to_degrees();
+    let fly = |up: f32| landing(trace, throw, up, yaw, None);
+    let mut near: Vec<(f32, f32)> = (-2..=17)
+        .map(|i| i as f32 * 5.0)
+        .filter_map(|up| Some((fly(up)?.distance(target), up)))
+        .filter(|n| n.0 < LOB_MISS && fly(n.1 - LOB_SLACK).is_some())
+        .filter(|n| fly(n.1 + LOB_SLACK).is_some())
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    near.first().map(|n| [-n.1, yaw])
+}
+
+/// Where `throw`'s frag lands, let go `up` degrees over the flat along
+/// `yaw`; None when it is not clear, or with `aim` too when it lands
+/// outside [`LOB_MISS`] of it.
+fn landing(
+    trace: &FragTrace<'_>,
+    throw: &Lob,
+    up: f32,
+    yaw: f32,
+    aim: Option<glam::Vec3>,
+) -> Option<glam::Vec3> {
+    let (early, late) = window(throw);
+    let v = launch(throw, up, yaw);
+    let Flight { path, landed } = flight(trace, throw, throw.from, v, Some(early..=late), aim)?;
+    let last = late.min(path.len() - 1);
+    let clear = (early.min(last)..=last).all(|i| path[i].distance(throw.thrower) > throw.radius);
+    clear.then_some(landed.unwrap_or(path[last]))
 }
 
 /// The first and the last frame `throw`'s frag may go off on, between which
@@ -875,7 +947,15 @@ pub(crate) fn away(
     let (early, late) = window(throw);
     // How near the thrower the frag may go off, and where it does.
     let fly = |up: f32, yaw: f32| {
-        let path = flight(&counted, throw, throw.from, launch(throw, up, yaw), None)?.path;
+        let path = flight(
+            &counted,
+            throw,
+            throw.from,
+            launch(throw, up, yaw),
+            None,
+            None,
+        )?
+        .path;
         let last = late.min(path.len() - 1);
         let near = (early.min(last)..=last)
             .map(|i| path[i].distance(throw.thrower))
@@ -1947,6 +2027,7 @@ mod tests {
             throw.from,
             Vec3::new(940.0, 0.0, 120.0),
             None,
+            None,
         )
         .unwrap())
         .path;
@@ -1959,7 +2040,7 @@ mod tests {
         // Flown for a lob's window, it is given up there.
         let window = Some(path.len() - 1..=69);
         let v = Vec3::new(940.0, 0.0, 120.0);
-        assert!(flight(&shot(&w), &throw, throw.from, v, window).is_none());
+        assert!(flight(&shot(&w), &throw, throw.from, v, window, None).is_none());
     }
 
     /// A target just behind cover too tall to lob over takes no frag: a
@@ -2029,7 +2110,7 @@ mod tests {
             let w = vcod_common::collision::test_world(walls);
             let at = away(&shot(&w), &throw, 180.0, by_mate, &mut 0).expect("a throw");
             let launch = launch(&throw, -at[0], at[1]);
-            let path = flight(&shot(&w), &throw, throw.from, launch, None).unwrap();
+            let path = flight(&shot(&w), &throw, throw.from, launch, None, None).unwrap();
             (at, path.path.last().unwrap().length())
         };
         let none = |_: Vec3| false;
@@ -2054,7 +2135,7 @@ mod tests {
         let (at, _) = find(&boxed.map(|(x, y)| wall(x, y)), &far);
         let launch = launch(&throw, -at[0], at[1]);
         let w = vcod_common::collision::test_world(&boxed.map(|(x, y)| wall(x, y)));
-        let path = flight(&shot(&w), &throw, throw.from, launch, None).unwrap();
+        let path = flight(&shot(&w), &throw, throw.from, launch, None, None).unwrap();
         assert!(!far(*path.path.last().unwrap()), "{at:?} goes off by them");
     }
 
@@ -2092,7 +2173,7 @@ mod tests {
         let moving = throw(Vec3::X * -150.0);
         let lands = |at: [f32; 2]| {
             let v = launch(&moving, -at[0], at[1]);
-            let f = flight(&shot(&w), &moving, moving.from, v, None).unwrap();
+            let f = flight(&shot(&w), &moving, moving.from, v, None, None).unwrap();
             f.landed.unwrap().distance(target)
         };
         let [still, back] = [throw(Vec3::ZERO), throw(Vec3::X * -150.0)]
