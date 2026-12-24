@@ -158,7 +158,8 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   `ci.yml` sees the `schedule` event, so `ci.yml` takes a scheduled run
   under its own name only as the weekly advisory scan. It runs `ci.yml`
   first and publishes only a green tip, fails the Linux build if a strong
-  glibc symbol passes README's floor, and ships `THIRD-PARTY-LICENSES`
+  glibc symbol passes README's floor and the Windows one if a program
+  needs the Visual C++ runtime DLL, and ships `THIRD-PARTY-LICENSES`
   (`tools/third_party_licenses.py`) and `SHA256SUMS`.
 - Each crate's integration tests are one binary named after the crate
   (`--test common`, `--test cod2`, `--test cod4`, `--test gsc`, `--test

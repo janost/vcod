@@ -57,7 +57,11 @@ jobs:
         shell: bash
         run: echo "VCOD_GIT_SHA=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
 
+      # crt-static: Windows does not ship the Visual C++ runtime DLL. Cargo
+      # reads that variable for the Windows target alone.
       - name: Build
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --workspace --locked --target ${{ inputs.target }}
 
       # The floor README.md states. libm and libc symbols bind to the newest
@@ -73,6 +77,22 @@ jobs:
           echo "newest glibc symbol version: $newest (floor $floor)"
           [ "$(printf '%s\n' "$newest" "$floor" | sort -V | tail -1)" = "$floor" ] ||
             { echo "::error::the binaries need glibc $newest, above the $floor floor"; exit 1; }
+
+      # The runner has Visual Studio, so running the programs proves nothing.
+      - name: No Visual C++ runtime DLL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          rustup component add llvm-tools
+          objdump="$(rustc --print sysroot)/lib/rustlib/${{ inputs.target }}/bin/llvm-objdump.exe"
+          for bin in vcod vcod-server; do
+            dlls=$("$objdump" -p "target/${{ inputs.target }}/release/$bin.exe" | grep 'DLL Name')
+            printf '%s:\n%s\n' "$bin.exe" "$dlls"
+            if grep -qiE 'vcruntime|msvcp' <<< "$dlls"; then
+              echo "::error::$bin.exe needs the Visual C++ runtime DLL"
+              exit 1
+            fi
+          done
 
       - name: Stage
         shell: bash
