@@ -140,14 +140,16 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   the suite on Windows too: code behind `cfg(windows)` or `cfg(target_os =
   "macos")` meets no lint anywhere else. `macos.yml` does the same on macOS
   once a day at 03:00 UTC, or by hand: GitHub drops a job that finds no free
-  macOS runner, which turned every push red. A second Linux step runs the client's
-  render tests on lavapipe with `VCOD_REQUIRE_GPU=1`: a headless test takes
-  its adapter through `renderer::headless::test_adapter`, so one that finds
-  none fails there. Lavapipe is installed in that step only: with it present
-  the main suite drew on it too, and the client test binary died on SIGSEGV.
-  The step itself dies the same way in most runs, so it is
-  `continue-on-error` and its result says nothing: read its log, and trust
-  `tools/render_gate.sh`, which draws the same tests on lavapipe.
+  macOS runner, which turned every push red. A second Linux step runs
+  `tools/render_gate.sh` on lavapipe, one test at a time and with no install:
+  a headless test takes its adapter through
+  `renderer::headless::test_adapter`, so one that finds none fails there.
+  Lavapipe is installed in that step only: with it present the main suite
+  draws on it too, several tests at once, and the image's Vulkan loader
+  (`libvulkan.so.1`) dies on SIGSEGV while they open and close their
+  instances. A failed test turns the step red. A SIGSEGV leaves the warning
+  "the Vulkan loader or driver crashed" on the run instead, and that run's
+  render tests prove nothing.
 - `nightly.yml` rebuilds the rolling `nightly` release from master every day
   at 05:00 UTC (06:00 CET), skipping the build when the `nightly` tag is
   already at master's tip. `workflow_dispatch` forces one. When the macOS

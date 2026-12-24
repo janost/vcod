@@ -78,19 +78,30 @@ jobs:
       - name: Test
         run: cargo test --workspace --lib --bins --tests --locked
 
-      # The client's render tests on Mesa's lavapipe, which VCOD_REQUIRE_GPU
-      # fails if no adapter turns up rather than letting them skip. Installed
-      # only here: with lavapipe present the Test step above drew on it too,
-      # and the client test binary died once on SIGSEGV (run 44414790151).
-      # continue-on-error stays until that crash is understood.
+      # The client's tests that draw, on Mesa's lavapipe. One at a time: the
+      # image's Vulkan loader crashes (create_bind_group_layout,
+      # set_object_name) while other tests open and close their instances.
+      # Installed only here, as the Test step would draw on it too. No drawing
+      # code of vcod is unsafe, so a SIGSEGV is the loader's or the driver's:
+      # it does not turn master red, but leaves a warning on the run, since
+      # the tests after it did not run.
       - name: Render tests on lavapipe
-        continue-on-error: true
+        shell: bash
         env:
-          WGPU_BACKEND: vulkan
-          VCOD_REQUIRE_GPU: "1"
+          LVP_ICD: /usr/share/vulkan/icd.d/lvp_icd.json
+          VCOD_REQUIRE_INSTALL: ""
+          LIVE_JOBS: 1
+          RUST_TEST_THREADS: 1
         run: |
           sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends mesa-vulkan-drivers
-          cargo test -p vcod --lib --locked
+          log=$RUNNER_TEMP/render.log
+          status=0
+          tools/render_gate.sh 2>&1 | tee "$log" || status=$?
+          if ((status != 0)) && grep -q 'signal: 11, SIGSEGV' "$log" && ! grep -q '^test .*FAILED' "$log"; then
+            echo "::warning title=Render tests::the Vulkan loader or driver crashed, so the render tests did not finish"
+            exit 0
+          fi
+          exit $status
 
   # The nightly ships Windows binaries; this compiles them, tests included,
   # before a merge rather than after. Skipped when nightly.yml calls this
