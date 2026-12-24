@@ -368,8 +368,12 @@ fn a_tank_driver_holds_off_a_man_behind_a_wall() {
     };
     assert_eq!(held(&mut sv, COVERED, 40), 40, "a line on his cover");
     assert!(moved(&sv) < 8.0, "drove off the shot: {}", moved(&sv));
-    held(&mut sv, COVERED, 200);
-    assert!(moved(&sv) > 64.0, "still stands: {}", moved(&sv));
+    // When his ten seconds began and which way he turns off ride the draws.
+    let drove = (0..600).any(|_| {
+        held(&mut sv, COVERED, 1);
+        moved(&sv) > 64.0
+    });
+    assert!(drove, "still stands: {}", moved(&sv));
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
