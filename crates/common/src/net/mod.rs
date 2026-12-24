@@ -79,7 +79,8 @@ pub trait Transport {
     fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize>;
     fn send(&mut self, data: &[u8]);
     /// The server's address, where there is one: what decides whether the
-    /// CD key goes to the authorize server ([`cdkey::authorizes`]).
+    /// CD key goes to the authorize server ([`cdkey::authorizes`]) and
+    /// whether a download may come from the player's own network.
     fn server_addr(&self) -> Option<std::net::SocketAddr> {
         None
     }
@@ -1561,12 +1562,13 @@ impl<T: Transport> NetClient<T> {
             self.queued_download = Some(remote);
             return Ok(true);
         }
+        let from = self.transport.server_addr().map(|a| a.ip());
         let dl = self.download.as_mut().unwrap();
         dl.size = size as u32;
         let fetch = dl
             .spool()
             .map_err(anyhow::Error::from)
-            .and_then(|f| http::Fetch::spawn(&url, f, MAX_DOWNLOAD_SIZE as u64));
+            .and_then(|f| http::Fetch::spawn(&url, f, MAX_DOWNLOAD_SIZE as u64, from));
         let fetch = match fetch {
             Ok(f) => f,
             Err(e) => {
@@ -2146,6 +2148,10 @@ mod tests {
     }
 
     impl Transport for FakeTransport {
+        // Loopback, so a redirect may go to a test's own web server.
+        fn server_addr(&self) -> Option<std::net::SocketAddr> {
+            Some(([127, 0, 0, 1], 28960).into())
+        }
         fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize> {
             let pkt = self.incoming.pop_front()?;
             buf[..pkt.len()].copy_from_slice(&pkt);

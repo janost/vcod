@@ -5,6 +5,7 @@
 //! 0x1d59c8, 0x14d784).
 
 use std::collections::VecDeque;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use vcod_common::game_dir::plain_component;
@@ -223,6 +224,7 @@ pub struct Downloads {
     /// Whether anything was asked for: `donedl` is owed at the end.
     started: bool,
     www: bool,
+    server: Option<IpAddr>,
 }
 
 impl Downloads {
@@ -236,7 +238,15 @@ impl Downloads {
             systeminfo: systeminfo.to_string(),
             started: false,
             www: false,
+            server: None,
         }
+    }
+
+    /// The game server's address: only one on a private network may
+    /// redirect to such an address (`http::Fetch::spawn`).
+    pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
+        self.server = server;
+        self
     }
 
     /// Fetch a www redirect over HTTP (`cl_wwwDownload`).
@@ -360,7 +370,12 @@ impl Downloads {
                 .spool()
                 .map_err(anyhow::Error::from)
                 .and_then(|f| {
-                    vcod_common::net::http::Fetch::spawn(url, f, u64::from(MAX_DOWNLOAD_SIZE))
+                    vcod_common::net::http::Fetch::spawn(
+                        url,
+                        f,
+                        u64::from(MAX_DOWNLOAD_SIZE),
+                        self.server,
+                    )
                 }),
             (true, _) => Err(anyhow::anyhow!("{url} announced {size} bytes")),
             (false, _) => Err(anyhow::anyhow!("cl_wwwDownload is off")),
@@ -703,7 +718,9 @@ mod tests {
         });
         let sum = iwd_sum(&iwd);
         let si = format!("\\sv_referencedIwds\\{sum} \\sv_referencedIwdNames\\main/z");
-        let mut dls = Downloads::new(dir.path(), &si, missing_iwds(&si, |_| false)).with_www(true);
+        let mut dls = Downloads::new(dir.path(), &si, missing_iwds(&si, |_| false))
+            .with_www(true)
+            .with_server(Some([127, 0, 0, 1].into()));
         dls.next_download();
         let evs = dls.on_message(&DownloadMsg::Redirect {
             url: format!("http://127.0.0.1:{port}/main/z.iwd"),

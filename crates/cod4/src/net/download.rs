@@ -5,6 +5,7 @@
 //! queue runs over the side channel's `cmd 5` ([`XDownloadMsg`], [`XAsk`];
 //! docs/research/cod4x-protocol.md 7.2).
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
@@ -501,6 +502,8 @@ pub struct Downloads {
     /// The wire the asks go out on: 1.7's reliable commands or CoD4x's
     /// side channel.
     dialect: Dialect,
+    /// The game server's address ([`Downloads::with_server`]).
+    server: Option<IpAddr>,
 }
 
 impl Downloads {
@@ -514,7 +517,15 @@ impl Downloads {
             disconnected: false,
             refetch: false,
             dialect: Dialect::V17,
+            server: None,
         }
+    }
+
+    /// The game server's address: only one on a private network may
+    /// redirect to such an address (`http::Fetch::spawn`).
+    pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
+        self.server = server;
+        self
     }
 
     /// The wire the asks go out on ([`DownloadEvent::Side`] on CoD4x 21).
@@ -652,14 +663,14 @@ impl Downloads {
             }
             Err(e) => {
                 log::warn!(
-                    "cod4: Download failure while getting '{}': {e}",
+                    "cod4: Download failure while getting '{}': {e:#}",
                     cur.wanted.remote
                 );
                 if self.disconnected {
                     self.queue.clear();
                     self.started = false;
                     return vec![DownloadEvent::Failed(format!(
-                        "Download failure while getting '{}'",
+                        "Download failure while getting '{}': {e:#}",
                         cur.wanted.remote
                     ))];
                 }
@@ -892,7 +903,7 @@ impl Downloads {
                 .spool
                 .spool()
                 .map_err(anyhow::Error::from)
-                .and_then(|f| Fetch::spawn_timed(&url, f, cur.limit(), WWW_TIMEOUT))
+                .and_then(|f| Fetch::spawn_timed(&url, f, cur.limit(), self.server, WWW_TIMEOUT))
         } else {
             Err(anyhow::anyhow!("cl_wwwDownload is off"))
         };
@@ -1111,7 +1122,7 @@ mod tests {
             checksum: None,
             size: Some(body.len() as i64),
         };
-        let mut dls = Downloads::new(&root, vec![wanted]);
+        let mut dls = Downloads::new(&root, vec![wanted]).with_server(Some([127, 0, 0, 1].into()));
         assert_eq!(
             dls.next_download(),
             [DownloadEvent::Command(
@@ -1463,7 +1474,9 @@ mod tests {
             checksum: None,
             size: Some(9),
         };
-        let mut dls = Downloads::new(tmp.path(), vec![wanted]).with_dialect(Dialect::X21);
+        let mut dls = Downloads::new(tmp.path(), vec![wanted])
+            .with_dialect(Dialect::X21)
+            .with_server(Some([127, 0, 0, 1].into()));
         let side = |a| DownloadEvent::Side(a);
         let begin = || side(XAsk::Begin("mods/x/mod.ff".into()));
         assert_eq!(dls.next_download(), [begin()]);
