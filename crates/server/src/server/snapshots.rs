@@ -13,7 +13,7 @@ pub(super) fn fog_cull_of(p: &Cod1Wire, configstrings: &[String]) -> Option<f32>
 
 /// A teammate's link as the compass cull reads it, built once a frame: the
 /// compass pass changes nothing it is built from.
-type FriendLink = (vcod_common::mapworld::LinkClusters, [f32; 3], [f32; 3]);
+type FriendLink = crate::world::EntityLink;
 
 /// `ClientEndFrame`'s call of `G_GetNonPVSFriendlyInfo` for `slot`
 /// (`crate::compass`): `None` when its session takes no end frame that
@@ -404,6 +404,8 @@ impl Server {
 
         Cod1Snapshots {
             live,
+            live_cull: None,
+            replay_culls: BTreeMap::new(),
             teams,
             follow_frames,
             sources,
@@ -446,7 +448,7 @@ impl Server {
     /// delta against the frame it last acked when one is still in its
     /// ring, uncompressed otherwise, culled to what it can see, then its
     /// download's blocks.
-    pub(super) fn send_client_snapshot(&mut self, slot: usize, snaps: &Cod1Snapshots) {
+    pub(super) fn send_client_snapshot(&mut self, slot: usize, snaps: &mut Cod1Snapshots) {
         match &self.core.clients[slot] {
             None => return self.send_zombie(slot, snaps.max_rate),
             Some(c) if c.sim.is_none() => return self.send_unentered(slot, snaps),
@@ -457,6 +459,8 @@ impl Server {
         let collision_vis = self.game.world.as_ref().map(|w| &w.vis);
         let Cod1Snapshots {
             live,
+            live_cull,
+            replay_culls,
             teams,
             follow_frames,
             sources,
@@ -490,13 +494,23 @@ impl Server {
             // the list is per client rather than one list cloned into every
             // frame (docs/protocol-1.1.md, "Which entities a client is sent").
             let eye = follow_frame.map_or_else(|| sim.eye_origin(), |f| f.eye);
-            let (world, shift) = match sources[slot] {
-                Some((index, shift)) => (&self.game.archive.frame(index).unwrap().world, shift),
-                None => (live, 0),
+            let (world, links, shift) = match sources[slot] {
+                Some((index, shift)) => (
+                    &self.game.archive.frame(index).unwrap().world,
+                    replay_culls.entry(index).or_default(),
+                    shift,
+                ),
+                None => (&*live, live_cull, 0),
             };
             let cull = crate::tick_profile::phase("messages/snapshot/cull");
-            let visible =
-                world.entities_for(client_num, eye, collision_vis, shift, self.game.proto);
+            let visible = world.entities_for(
+                links,
+                client_num,
+                eye,
+                collision_vis,
+                shift,
+                self.game.proto,
+            );
             let roster = world.roster.clone();
             drop(cull);
 
@@ -600,7 +614,7 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
             let base_num = base.map(|b| b.message_num);
             c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
             c.record_frame(frame);
-            write_download(c, &mut w, svs_ms, rate, &open, www.as_ref());
+            write_download(c, &mut w, svs_ms, rate, open, www.as_ref());
 
             let ops = w.into_ops();
 

@@ -64,37 +64,80 @@ pub struct WorldFrame {
     pub links: BTreeMap<u32, ([f32; 3], [f32; 3])>,
 }
 
+/// One entity's half of the snapshot cull, the same for every viewer.
+enum Cull {
+    Sent,
+    Unsent,
+    Link(crate::world::EntityLink),
+}
+
+/// Where a [`WorldFrame`]'s entities stand in the map, `SV_LinkEntity`'s
+/// clusters: worked out for the first viewer of a snapshot round and read by
+/// the rest. It lives for that round alone and belongs to that one frame, so
+/// no move, free or map change can outdate it; the archive keeps none (1200
+/// frames of them would take tens of MB).
+pub struct FrameCull {
+    /// By [`WorldFrame::culled`]'s order.
+    culled: Vec<Cull>,
+    /// By [`WorldFrame::temps`]' order.
+    temps: Vec<Cull>,
+}
+
 impl WorldFrame {
+    /// Every entity's half of the cull ([`FrameCull`]), at the frame's time.
+    fn cull(&self, vis: Option<&Visibility>, p: &Cod1Wire) -> FrameCull {
+        let link = |e: &msg::EntityState| match vis {
+            Some(vis) => Cull::Link(match self.links.get(&e.number) {
+                Some(&(lo, hi)) => (vis.link_clusters(lo, hi), lo, hi),
+                None => crate::world::entity_link(vis, e, self.time, p),
+            }),
+            None => Cull::Sent,
+        };
+        // A UO sound blend goes wherever its vehicle would.
+        let of = |e: &msg::EntityState| match crate::game::wire::sound_blend_vehicle(p, e) {
+            Some(v) if self.broadcast.contains_key(&v) => Cull::Sent,
+            Some(v) => (self.culled.get(&v)).map_or(Cull::Unsent, |v| link(&v.cull)),
+            None => link(e),
+        };
+        FrameCull {
+            culled: self.culled.values().map(|e| of(&e.cull)).collect(),
+            temps: (self.temps.iter())
+                .map(|(scope, e)| match scope {
+                    Scope::Broadcast => Cull::Sent,
+                    _ => of(&e.cull),
+                })
+                .collect(),
+        }
+    }
+
     /// The entity list of a snapshot whose `ps.clientNum` is `client_num` and
     /// whose eye is `eye`: that client's own entity left out, the
     /// single-client scopes tested against it, the rest culled from the eye
     /// unless broadcast; nothing at all from an eye in a solid leaf. `shift`
     /// is added to every non-zero time a replayed entity carries
-    /// (0x808f130's archive arm).
+    /// (0x808f130's archive arm). `cull` is this frame's own, `None` until
+    /// the round's first viewer fills it.
     pub fn entities_for(
         &self,
+        cull: &mut Option<FrameCull>,
         client_num: usize,
         eye: [f32; 3],
         vis: Option<&Visibility>,
         shift: i32,
         p: &Cod1Wire,
     ) -> BTreeMap<u32, Rc<msg::EntityState>> {
-        let viewer = vis.map(|v| crate::world::Viewer::at(v, eye));
-        if viewer.is_some_and(|v| v.sees_nothing()) {
+        let viewer = vis.map(|v| (v, crate::world::Viewer::at(v, eye)));
+        if viewer.is_some_and(|(_, v)| v.sees_nothing()) {
             return BTreeMap::new();
         }
-        let culled_seen = |e: &msg::EntityState| match (vis, &viewer) {
-            (Some(v), Some(from)) => match self.links.get(&e.number) {
-                Some(&b) => crate::world::box_seen(v, from, b, self.fog),
-                None => crate::world::entity_seen(v, from, e, self.time, p, self.fog),
-            },
-            _ => true,
-        };
-        // A UO sound blend goes wherever its vehicle would.
-        let seen = |e: &msg::EntityState| match crate::game::wire::sound_blend_vehicle(p, e) {
-            Some(v) if self.broadcast.contains_key(&v) => true,
-            Some(v) => self.culled.get(&v).is_some_and(|v| culled_seen(&v.cull)),
-            None => culled_seen(e),
+        let cull = cull.get_or_insert_with(|| self.cull(vis, p));
+        let seen = |c: &Cull| match (c, &viewer) {
+            // An entity touching no cluster is not sent, on 1.1 too.
+            (Cull::Link(l), Some((vis, v))) => {
+                crate::world::link_in_view(vis, || *v, l, false, self.fog)
+            }
+            (Cull::Link(_), None) | (Cull::Sent, _) => true,
+            (Cull::Unsent, _) => false,
         };
         let times = (shift != 0).then(|| entity_time_fields(p));
         // The shifted times and the fields the protocol renumbers are apart,
@@ -109,13 +152,13 @@ impl WorldFrame {
             None => e.wire.clone(),
         };
         let mut out = BTreeMap::new();
-        for (n, e) in &self.culled {
-            if *n != client_num as u32 && seen(&e.cull) {
+        for ((n, e), c) in self.culled.iter().zip(&cull.culled) {
+            if *n != client_num as u32 && seen(c) {
                 out.insert(*n, take(e));
             }
         }
-        for (scope, e) in &self.temps {
-            if scope.admits(client_num) && (*scope == Scope::Broadcast || seen(&e.cull)) {
+        for ((scope, e), c) in self.temps.iter().zip(&cull.temps) {
+            if scope.admits(client_num) && seen(c) {
                 out.insert(e.cull.number, take(e));
             }
         }
@@ -447,7 +490,7 @@ mod tests {
         w.culled.insert(2, entity(2, 0.0));
         w.temps.push((Scope::Only(1), entity(958, 0.0)));
         w.temps.push((Scope::AllBut(1), entity(959, 0.0)));
-        let got = w.entities_for(1, [0.0; 3], None, 9000, P);
+        let got = w.entities_for(&mut None, 1, [0.0; 3], None, 9000, P);
         assert_eq!(got.keys().copied().collect::<Vec<_>>(), [2, 80, 958]);
         assert_eq!(got[&80].fields[tr], 10_000);
         assert_eq!(got[&2].fields[tr], 0);
@@ -458,9 +501,57 @@ mod tests {
         let mut w = WorldFrame::default();
         w.culled.insert(80, entity(80, 1.0));
         w.temps.push((Scope::Broadcast, entity(958, 0.0)));
-        let got = w.entities_for(1, [0.0; 3], None, 0, P);
+        let got = w.entities_for(&mut None, 1, [0.0; 3], None, 0, P);
         assert!(Rc::ptr_eq(&got[&80], &w.culled[&80].wire));
         assert!(Rc::ptr_eq(&got[&958], &w.temps[0].1.wire));
+    }
+
+    /// The links the first viewer worked out serve the ones after it: each
+    /// reads the list it reads off links of its own, the door off its last
+    /// link's box and the sound blend off its vehicle.
+    #[test]
+    fn every_viewer_of_a_round_reads_the_same_links() {
+        use vcod_common::net::protocol::PROTOCOL_V22 as UO;
+        let at = |n: u32, x: f32, etype: i32| {
+            let mut e = msg::EntityState::null(&UO);
+            e.number = n;
+            e.set(&UO, EsField::POS_TR_BASE[0], x.to_bits() as i32);
+            e.set(&UO, EsField::EType, etype);
+            e
+        };
+        let mut w = WorldFrame::default();
+        let mut put = |e: msg::EntityState| w.culled.insert(e.number, FrameEntity::new(e, &UO));
+        put(at(1, 100.0, 1));
+        put(at(2, -100.0, 1));
+        // A door whose state stands in one half and whose link in the other.
+        put(at(70, 100.0, 4));
+        put(at(71, -100.0, 0));
+        // `ET_SOUND_BLEND_V22` over [`crate::game::wire::ET_RAW`], in the
+        // half its vehicle is not in.
+        let blend = vcod_common::net::flags::ET_SOUND_BLEND_V22 | crate::game::wire::ET_RAW;
+        let mut e = at(72, 100.0, blend);
+        e.set(&UO, EsField::OtherEntityNum, 71);
+        put(e);
+        w.links
+            .insert(70, ([-110.0, -10.0, -10.0], [-90.0, 10.0, 10.0]));
+        w.temps
+            .push((Scope::AllBut(2), FrameEntity::new(at(900, 100.0, 40), &UO)));
+        w.temps
+            .push((Scope::Broadcast, FrameEntity::new(at(901, 100.0, 40), &UO)));
+        let vis = Visibility::two_halves();
+        let mut round = None;
+        let mut list = |client: usize, x: f32| {
+            let eye = [x, 0.0, 0.0];
+            let got = w.entities_for(&mut round, client, eye, Some(&vis), 0, &UO);
+            let alone = w.entities_for(&mut None, client, eye, Some(&vis), 0, &UO);
+            assert_eq!(got, alone);
+            got.into_keys().collect::<Vec<_>>()
+        };
+        assert_eq!(list(1, 100.0), [900, 901]);
+        assert_eq!(list(2, 100.0), [1, 901]);
+        assert_eq!(list(2, -100.0), [70, 71, 72, 901]);
+        assert_eq!(list(3, -100.0), [2, 70, 71, 72, 901]);
+        assert_eq!(list(3, 100.0), [1, 900, 901]);
     }
 
     #[test]
@@ -483,7 +574,7 @@ mod tests {
         let mut want = e;
         shift_times(&mut want.fields, &entity_time_fields(&UO), 9000);
         crate::game::wire::entity_to_protocol(&UO, &mut want);
-        let got = w.entities_for(1, [0.0; 3], None, 9000, &UO);
+        let got = w.entities_for(&mut None, 1, [0.0; 3], None, 9000, &UO);
         assert_eq!(got[&80].fields, want.fields);
         assert_ne!(w.culled[&80].cull, w.culled[&80].wire);
     }
