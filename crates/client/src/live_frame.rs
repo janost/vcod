@@ -225,7 +225,6 @@ impl App {
             ps: newest.map(|s| &s.ps),
             entities: newest.map_or(&no_entities, |s| &s.entities),
             predicted: predicted.as_ref().filter(|_| local_player).map(|v| &v.pred),
-            local_player,
             weapons,
             localized: &self.localized,
             view_yaw: cam.yaw.to_degrees(),

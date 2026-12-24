@@ -27,7 +27,7 @@ use crate::play::input::{EF_CROUCH, EF_PRONE};
 use vcod_common::localize::Localized;
 use vcod_common::net::NetEvent;
 use vcod_common::net::events::GameEvent;
-use vcod_common::net::flags::{EF_VOTED, PM_DEAD, PMF_FOLLOW, PMF_PRONE_BLOCKED};
+use vcod_common::net::flags::{EF_VOTED, PM_DEAD, PMF_FOLLOW, PMF_PRONE_BLOCKED, TEAM_SPECTATOR};
 use vcod_common::net::msg::{
     ClientState, CsField, EntityState, EsField, HudElem, PlayerState, PsField,
 };
@@ -176,9 +176,6 @@ pub struct HudFrame<'a> {
     /// Our replay while predicting; its weapon, ammo, spread and stance stand
     /// in for the snapshot's.
     pub predicted: Option<&'a Predicted>,
-    /// `ps` is ours and alive (`pm_type` 0 or 1). vcod's status header is
-    /// drawn otherwise.
-    pub local_player: bool,
     /// Configstring 7's defs, index = weapon number.
     pub weapons: &'a [Option<WeaponDef>],
     pub localized: &'a Localized,
@@ -634,16 +631,19 @@ impl Hud {
         if let Some(field) = self.chat_field.as_ref().filter(|_| board_down) {
             chat::field(field, &self.fonts, f.localized, &v.left(), &mut out);
         }
-        // The scoreboard reuses the parsed gametype; its last `b` reply
-        // overrides CS 5/6 (status.rs).
-        let status = status::read_status(
-            f.configstrings,
-            &f.protocol.cs,
-            f.server_time,
-            self.scoreboard.totals(),
-        );
-        // vcod's own header, which retail does not draw: spectators only.
-        if !f.local_player {
+        // vcod's own header, which retail does not draw. The client's team
+        // gates it: the drawn playerstate is another player's in a killcam.
+        let spectator = f
+            .own_client
+            .and_then(|n| f.clients.get(&n))
+            .is_some_and(|c| c.get(f.protocol, CsField::Team) == TEAM_SPECTATOR);
+        if spectator && !intermission {
+            let status = status::read_status(
+                f.configstrings,
+                &f.protocol.cs,
+                f.server_time,
+                self.scoreboard.totals(),
+            );
             status::build(&status, &self.fonts.big, f.screen_w, &mut out);
         }
         out.extend(board);
@@ -1282,7 +1282,6 @@ mod tests {
             ps: Some(ps),
             entities: &NO_ENTITIES,
             predicted,
-            local_player: true,
             weapons: &[],
             localized: loc,
             view_yaw: 0.0,
@@ -1470,13 +1469,15 @@ mod tests {
         let mut cs = vec![String::new(); hudelem::CS_SHADERS_V1 + 2];
         // A name nothing else draws: the scoreboard and header draw `white`.
         cs[hudelem::CS_SHADERS_V1 + 1] = "hudelem_bar".into();
-        let (loc, clients) = (Localized::default(), BTreeMap::new());
-        let pm_type = PlayerState::field_index(&PROTOCOL_V1, "pm_type").expect("pm_type");
-        let mut drawn = |pm: i32, local_player: bool| -> Vec<String> {
-            ps.fields[pm_type] = pm;
+        let loc = Localized::default();
+        let field = |n: &str| PlayerState::field_index(&PROTOCOL_V1, n).expect(n);
+        let mut drawn = |pm: i32, pm_flags: i32, team: i32| -> Vec<String> {
+            ps.fields[field("pm_type")] = pm;
+            ps.fields[field("pm_flags")] = pm_flags;
+            let clients = BTreeMap::from([(4, ClientState::named(&PROTOCOL_V1, 4, team, "Me"))]);
             let f = HudFrame {
                 configstrings: &cs,
-                local_player,
+                own_client: Some(4),
                 ..frame(&ps, None, &loc, &clients)
             };
             hud.build(&f).into_iter().map(|q| q.texture).collect()
@@ -1486,17 +1487,26 @@ mod tests {
 
         // A free-flying spectator: hudelems only. The intermission: neither.
         let bar = |t: &[String]| t.iter().any(|t| t == "hudelem_bar");
-        let t = drawn(4, false);
-        assert!(bar(&t) && !native(&t));
-        let t = drawn(5, false);
-        assert!(!bar(&t) && !native(&t));
+        let t = drawn(4, 0, TEAM_SPECTATOR);
+        assert!(bar(&t) && !native(&t) && t.contains(&header));
+        let t = drawn(5, 0, TEAM_SPECTATOR);
+        assert!(!bar(&t) && !native(&t) && !t.contains(&header));
         // Following: the target's HUD, and vcod's header.
-        let following = drawn(0, false);
+        let following = drawn(0, PMF_FOLLOW, TEAM_SPECTATOR);
         assert!(native(&following) && following.contains(&header));
-        // Our own, alive and dead.
-        let own = drawn(0, true);
-        assert!(native(&own) && !own.contains(&header));
-        assert!(native(&drawn(6, false)), "dead");
+        // A player has no header alive, dead or in his killcam.
+        for (pm, pm_flags) in [(0, 0), (6, 0), (0, PMF_FOLLOW)] {
+            let own = drawn(pm, pm_flags, 1);
+            assert!(native(&own) && !own.contains(&header), "pm_type {pm}");
+        }
+        assert!(!drawn(5, 0, 1).contains(&header));
+        // Loading: no snapshot yet.
+        let clients = BTreeMap::new();
+        let loading = HudFrame {
+            ps: None,
+            ..frame(&ps, None, &loc, &clients)
+        };
+        assert!(hud.build(&loading).iter().all(|q| q.texture != header));
     }
 
     /// A retail 1.1 client drew a level and a client hudelem alive and
@@ -1641,7 +1651,6 @@ mod tests {
             let f = HudFrame {
                 cvar: &cvar,
                 bound_key: &|c| (c == "toggle cl_run").then(|| "SHIFT".into()),
-                local_player: false,
                 ..frame(&ps, None, &loc, &clients)
             };
             let quads = hud.build(&f);
@@ -1673,7 +1682,6 @@ mod tests {
         let mut drawn = |status: bool| -> Vec<String> {
             let f = HudFrame {
                 configstrings: &cs,
-                local_player: true,
                 draw: DrawToggles {
                     crosshair: true,
                     status,

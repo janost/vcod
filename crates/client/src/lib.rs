@@ -2507,7 +2507,6 @@ fn loading_frame(
             ps: None,
             entities: &BTreeMap::new(),
             predicted: None,
-            local_player: false,
             weapons: &[],
             localized,
             view_yaw: 0.0,
