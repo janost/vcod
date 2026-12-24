@@ -187,14 +187,11 @@ impl Cod4World {
     /// `weapon_files_on_disk` does (cod4-fastfile.md 13): every weapon the
     /// zones carry and every file there; a missing or broken file takes
     /// `defaultweapon_mp`'s under its own name, and the zone's struct
-    /// stays only when that fails too. Returns the files read, which the
-    /// HUD takes too (`HudAssets::overlay_weapon_files`).
-    pub fn overlay_weapon_files(
-        &mut self,
-        fs: &vcod_common::pk3::Pk3Fs,
-    ) -> Vec<(String, vcod_cod4::weapon_file::TextWeapon)> {
-        let files = vcod_cod4::weapon_file::load_overlay(fs, fs, self.defs.keys().cloned());
-        for (name, t) in &files {
+    /// stays only when that fails too. `files` are
+    /// `weapon_file::load_overlay`'s, which the HUD and the sounds take
+    /// too.
+    pub fn overlay_weapon_files(&mut self, files: &[(String, vcod_cod4::weapon_file::TextWeapon)]) {
+        for (name, t) in files {
             let name = name.clone();
             let w = &t.weapon;
             let Some(def) = WeaponDef::of(w) else {
@@ -214,7 +211,6 @@ impl Cod4World {
             }
             self.defs.insert(name, (def, refs));
         }
-        files
     }
 
     /// A weapon's move scales by its name in any case.
@@ -1482,7 +1478,9 @@ fn cod4_weapon_files_replace_the_zone_defs_under_a_mod() {
     let mut world = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
     let zone = world.defs.clone();
     let fs = crate::cod4_fly::open_fs(install.root(), g, Some("mp_crash")).unwrap();
-    let n = world.overlay_weapon_files(&fs).len();
+    let files = vcod_cod4::weapon_file::load_overlay(&fs, &fs, zone.keys().cloned());
+    world.overlay_weapon_files(&files);
+    let n = files.len();
     assert!(n >= zone.len(), "{n} of {} weapons", zone.len());
     // 0.065 s: 64 in the zone, 65 off the file and on retail under a mod.
     let fire = |defs: &HashMap<String, (WeaponDef, [String; 3])>| {

@@ -719,6 +719,14 @@ The 85 stock zones pass unchanged.
   file as off the zone. VERIFIED (`cod4_weapon_files_replace_the_zone_defs_under_a_mod`:
   under ModWarfare, which carries no weapon files, `main/`'s stock files
   give the zone's defs, and the HUD's slots match prediction's).
+- The same files give the client's weapon sounds, `impactType`, the
+  penetration row of `penetrateType`, `explosionRadius`, `clipOnly`, the
+  bounce sounds and the night vision anims' presence
+  (`cod4_audio::weapons_from`), so a mod's gun sounds and pierces as on its
+  server. VERIFIED (`a_mods_weapon_file_gives_the_sounds_and_the_impact`).
+- Not done: a weapon file's effect names and view and world models. The
+  parser keeps no effect names, so an overlaid weapon plays its zone
+  weapon's effects, and the view weapon's rig comes off the zone's def.
 - Downloads: `cod4-handshake.md` 11.
 - Not done: the HUD's other map-dependent
   assets on a map change under one `fs_game`.

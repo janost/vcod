@@ -8,8 +8,10 @@ use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use vcod_cod4::assets::Assets;
+use vcod_cod4::assets::weapon::Weapon;
 use vcod_cod4::map::stub_name;
 use vcod_cod4::sound::{Alias, ChannelDef, SURFACES, SoundSet};
+use vcod_cod4::weapon_file::TextWeapon;
 
 use crate::audio::alias::{AliasRow, AliasTable, Channel, MAX_PROBABILITY, MasterSlave};
 use crate::audio::cod2::{PROBABILITY_SCALE, VfCurve};
@@ -81,6 +83,34 @@ pub struct WeaponAv {
 }
 
 impl WeaponAv {
+    /// `w`'s fields over `table`, the penetration depths by
+    /// `penetrateType`.
+    fn of(w: &Weapon, table: &[[f32; 29]], effects: HashMap<&'static str, String>) -> WeaponAv {
+        let word = |at: usize| {
+            w.raw
+                .get(at..at + 4)
+                .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()))
+        };
+        WeaponAv {
+            sounds: w.sounds.clone(),
+            bounce: w.bounce_sounds.clone(),
+            impact_type: word(IMPACT_TYPE),
+            effects,
+            quiet_empty: [1280, 1288].iter().any(|&o| word(o) != 0),
+            penetration: table
+                .get(word(PENETRATE_TYPE) as usize)
+                .copied()
+                .unwrap_or_default(),
+            explosion_radius: word(EXPLOSION_RADIUS) as i32 as f32,
+            night_vision_anims: NIGHT_VISION_ANIMS.map(|k| {
+                w.xanims
+                    .get(k)
+                    .and_then(Option::as_deref)
+                    .is_some_and(|a| !a.is_empty())
+            }),
+        }
+    }
+
     fn sound(&self, field: &str) -> Option<&str> {
         self.sounds
             .get(field)
@@ -126,8 +156,13 @@ pub fn penetration_table(text: &str) -> Option<[[f32; 29]; 4]> {
     Some(t)
 }
 
-/// The weapons `zones` define, the first zone holding one winning.
-pub fn weapons_from(zones: &[&Assets]) -> HashMap<String, WeaponAv> {
+/// The weapons `zones` define, the first zone holding one winning, each in
+/// `files` (`weapon_file::load_overlay`'s) in place of the zone's. A file
+/// carries no effect names, so an overlaid weapon keeps its zone's.
+pub fn weapons_from(
+    zones: &[&Assets],
+    files: &[(String, TextWeapon)],
+) -> HashMap<String, WeaponAv> {
     let table = zones
         .iter()
         .flat_map(|a| &a.raw_files)
@@ -145,39 +180,18 @@ pub fn weapons_from(zones: &[&Assets]) -> HashMap<String, WeaponAv> {
                 .iter()
                 .map(|(k, id)| (*k, stub_name(&a.fx[id.index()].name).to_string()))
                 .collect();
-            let impact_type = w
-                .raw
-                .get(IMPACT_TYPE..IMPACT_TYPE + 4)
-                .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
-            out.insert(
-                w.name.clone(),
-                WeaponAv {
-                    sounds: w.sounds.clone(),
-                    bounce: w.bounce_sounds.clone(),
-                    impact_type,
-                    effects,
-                    quiet_empty: [1280, 1288]
-                        .iter()
-                        .any(|&o| w.raw.get(o..o + 4).is_some_and(|b| b != [0; 4])),
-                    penetration: w
-                        .raw
-                        .get(PENETRATE_TYPE..PENETRATE_TYPE + 4)
-                        .and_then(|b| table.get(u32::from_le_bytes(b.try_into().unwrap()) as usize))
-                        .copied()
-                        .unwrap_or_default(),
-                    explosion_radius: w
-                        .raw
-                        .get(EXPLOSION_RADIUS..EXPLOSION_RADIUS + 4)
-                        .map_or(0.0, |b| i32::from_le_bytes(b.try_into().unwrap()) as f32),
-                    night_vision_anims: NIGHT_VISION_ANIMS.map(|k| {
-                        w.xanims
-                            .get(k)
-                            .and_then(Option::as_deref)
-                            .is_some_and(|a| !a.is_empty())
-                    }),
-                },
-            );
+            out.insert(w.name.clone(), WeaponAv::of(w, &table, effects));
         }
+    }
+    let spelled: HashMap<String, String> = out
+        .keys()
+        .map(|n| (n.to_ascii_lowercase(), n.clone()))
+        .collect();
+    for (name, t) in files {
+        let av = out
+            .entry(spelled.get(name).unwrap_or(name).clone())
+            .or_default();
+        *av = WeaponAv::of(&t.weapon, &table, std::mem::take(&mut av.effects));
     }
     out
 }
@@ -859,6 +873,40 @@ pub fn ambient_alias(cs: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
+
+    /// A mod's weapon file gives the weapon's sounds and impact in place of
+    /// the zone's; the effects, which a file does not carry over, stay.
+    #[test]
+    fn a_mods_weapon_file_gives_the_sounds_and_the_impact() {
+        use vcod_cod4::assets::{Id, fx::Fx};
+        let file = |sound: &str, impact: &str| {
+            let text =
+                format!("WEAPONFILE\\fireSound\\{sound}\\impactType\\{impact}\\explosionRadius\\7");
+            vcod_cod4::weapon_file::parse("ak47_mp", text.as_bytes(), &[]).unwrap()
+        };
+        let mut zone = Assets::default();
+        zone.fx.push(Fx {
+            name: "muzzleflashes/ak47".into(),
+            flags: 0,
+            msec_looping_life: 0,
+            looping: 0,
+            one_shot: 0,
+            emission: 0,
+            elems: Vec::new(),
+        });
+        let mut w = file("weap_ak47_fire", "bullet_small").weapon;
+        w.effects.insert("worldFlashEffect", Id::new(0));
+        zone.weapons.push(w);
+        let of = |files: &[(String, TextWeapon)]| {
+            let w = weapons_from(&[&zone], files).remove("ak47_mp").unwrap();
+            let sound = w.sound("fireSound").unwrap().to_string();
+            assert_eq!(w.effects["worldFlashEffect"], "muzzleflashes/ak47");
+            (sound, w.impact_type)
+        };
+        assert_eq!(of(&[]), ("weap_ak47_fire".into(), 1));
+        let files = [("ak47_mp".into(), file("my_fire", "shotgun"))];
+        assert_eq!(of(&files), ("my_fire".into(), 4));
+    }
 
     /// The whizby window: 64 clear of both ends, 140 from the line.
     #[test]
