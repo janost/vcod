@@ -31,6 +31,7 @@ fn named(root: &Path, dir: &Path, out: &mut Vec<String>) {
             continue;
         }
         let rel = path.strip_prefix(root).unwrap().to_string_lossy();
+        let rel = rel.replace('\\', "/"); // ALLOWED's, on Windows too
         if !rel.ends_with(".rs") || is_test_file(&rel) || ALLOWED.contains(&&*rel) {
             continue;
         }
