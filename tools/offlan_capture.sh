@@ -28,7 +28,7 @@ if [ -z "${OFFLAN_INNER:-}" ]; then
 fi
 offlan_inner
 trap 'exit 143' TERM INT
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 KIND=$1; OUT=$(realpath -m "$2"); shift 2
 PAIRS=("$@"); [ ${#PAIRS[@]} -eq 0 ] && PAIRS=(5000:20 25000:10 1000:30)
 mkdir -p "$OUT"

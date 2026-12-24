@@ -59,6 +59,10 @@ jobs:
       - name: Format
         run: cargo fmt --all --check
 
+      # shellcheck comes with the runner's image.
+      - name: Tools
+        run: tools/lint_tools.sh
+
       - name: Clippy
         run: cargo clippy --workspace --all-targets --features vcod/testing --locked -- -D warnings
 

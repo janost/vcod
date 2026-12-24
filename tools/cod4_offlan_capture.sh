@@ -31,7 +31,7 @@ if [ -z "${OFFLAN_INNER:-}" ]; then
 fi
 offlan_inner
 trap 'exit 143' TERM INT
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 KIND=$1; OUT=$(realpath -m "$2"); shift 2
 PAIRS=("$@"); [ ${#PAIRS[@]} -eq 0 ] && PAIRS=(20:20 40:20 30:20 40:30 20:30)
 SECS=${OFFLAN_SECS:-12}

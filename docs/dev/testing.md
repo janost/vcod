@@ -208,8 +208,9 @@ matches retail.
 
 ## The gate runner
 
-`tools/gate.sh [area...]` runs fmt, `tools/feature_drift.sh`, both clippys
-and the suite at each install the environment names: `COD_DIR` (1.1) with `COD2_DIR` and `COD4_DIR`,
+`tools/gate.sh [area...]` runs fmt, `tools/feature_drift.sh`,
+`tools/lint_tools.sh`, both clippys and the suite at each install the
+environment names: `COD_DIR` (1.1) with `COD2_DIR` and `COD4_DIR`,
 then the server suite again at `COD_UO_DIR` (a stock-only UO tree) with
 `COD4_DIR` unset. It sets `VCOD_REQUIRE_INSTALL` to match, so no install
 test can skip. Each area adds the ignored gates of one row group below:
@@ -230,6 +231,10 @@ member's own dependency takes the workspace's features on its
 `[workspace.dependencies]` line; a crate no member names is pinned in
 `crates/workspace-hack/Cargo.toml`, which `vcod-common` depends on. Run it
 after a dependency change.
+
+`tools/lint_tools.sh` runs shellcheck over the shell scripts of `tools/`
+(without it, only a parse; CI has it), compiles the Python ones and runs
+their unit tests. Under a second; run it after a change to a script.
 
 ## Other tools
 
