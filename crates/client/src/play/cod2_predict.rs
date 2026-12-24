@@ -62,9 +62,8 @@ pub const CMD_BACKUP: usize = 128;
 /// and the snapshot's copy is skipped: the move's, and `PM_Weapon`'s
 /// (the shots, reloads, switches, offhands and binoculars) now that the
 /// weapon is predicted, so a shot's sound, flash and kick play with its
-/// predicted anim. Left to the snapshot: `EV_RESET_ADS` (149, which
-/// retail's stance code also raises and vcod's does not, cod2-movement.md
-/// 17.3) and the grenade suicide (197, the server's kill).
+/// predicted anim. Left to the snapshot: `EV_RESET_ADS` (149, which draws
+/// and plays nothing) and the grenade suicide (197, the server's kill).
 pub fn predicted_event(event: i32) -> bool {
     use vcod_cod2::pmove::weapon::ev as wev;
     (ev::FOOTSTEP_RUN..=ev::STEP_VIEW).contains(&event)

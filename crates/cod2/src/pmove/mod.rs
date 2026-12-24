@@ -11,9 +11,9 @@
 //! ([`fpu`]). The Windows client's MSVC build keeps intermediates, so a
 //! client replay of a server capture will correct in the last bits.
 //!
-//! The weapon half (`PM_Weapon`, the
-//! sight flag and lerp, the aim spread) is [`weapon`], which the caller runs
-//! beside the step; the legs and torso anims are [`anim`].
+//! The weapon half (`PM_Weapon`, the sight flag and lerp, the aim spread)
+//! is [`weapon`], which the step runs when the caller hands it an [`Arm`];
+//! the legs and torso anims are [`anim`].
 
 pub mod aim;
 pub mod anim;
@@ -331,10 +331,6 @@ pub struct PlayerState {
     /// ps+0x44: the cmd time of the last `EV_FOLIAGE_SOUND`, 0 once the body
     /// slowed past the reset interval ([`foliage_sound`]).
     pub foliage_sound_time: i32,
-    /// A prone move cut the melee's start or the binoculars off
-    /// ([`prone_move_interrupts`]): `PM_Weapon` owes the `WeaponState` half
-    /// of the interrupt. Not on the wire.
-    pub weapon_interrupt: bool,
 }
 
 impl Default for PlayerState {
@@ -389,7 +385,6 @@ impl Default for PlayerState {
             anim_movetype: 0,
             anim_strafing: 0,
             foliage_sound_time: 0,
-            weapon_interrupt: false,
         }
     }
 }
@@ -518,11 +513,21 @@ pub struct Tr {
 /// `pml_t` (STABS, 124 bytes) over CoD2's trace.
 pub(crate) type Pml = vcod_common::pmshared::Pml<Tr>;
 
+/// The weapon a step carries: `PmoveSingle` runs [`weapon`]'s functions on
+/// it, each on the cmd as the step has masked it by then.
+pub struct Arm<'a> {
+    pub ws: &'a mut weapon::WeaponState,
+    pub defs: &'a dyn weapon::Weapons,
+    /// `None` picks no anim and raises no torso event.
+    pub anims: Option<weapon::WeaponAnims<'a>>,
+}
+
 /// `pmove_t`: one cmd's move over `world`. `oldcmd` is the cmd before
 /// (`Pmove` copies `cmd` into it after each chopped step); `tracemask` is
 /// the caller's (`MASK_PLAYERSOLID`, `MASK_DEADSOLID` or `MASK_SPECTATOR`)
 /// and loses the bodies once a trace starts in one; `move_scale` is the
-/// held weapon's `moveSpeedScale` (`WeaponDef` +0x264), 0 for none.
+/// held weapon's `moveSpeedScale` (`WeaponDef` +0x264), 0 for none. With an
+/// `arm` each step sets `move_scale` and `anim` off the weapon it starts on.
 pub struct Pmove<'a> {
     pub ps: &'a mut PlayerState,
     pub cmd: UserCmd2,
@@ -533,9 +538,10 @@ pub struct Pmove<'a> {
     pub move_scale: f32,
     pub touch: TouchList,
     pub prone_change: bool,
-    /// The anim script and the held weapon's anim conditions; `None` picks no
-    /// anim ([`anim`]).
-    pub anim: Option<AnimInput<'a>>,
+    pub arm: Option<Arm<'a>>,
+    /// The anim script and the held weapon's anim conditions, off the `arm`;
+    /// `None` picks no anim ([`anim`]).
+    pub(crate) anim: Option<AnimInput<'a>>,
     /// The horizontal speed `PM_Footsteps` measured (`pmove_t` +0xdc).
     pub(crate) xyspeed: f32,
     pub(crate) mins: Vec3,
@@ -567,6 +573,7 @@ impl<'a> Pmove<'a> {
             touch: TouchList::default(),
             prone_change: false,
             anim: None,
+            arm: None,
             xyspeed: 0.0,
             mins,
             maxs,
@@ -658,22 +665,8 @@ pub fn player_step(
     rules: Rules,
     move_scale: f32,
 ) -> Vec<u32> {
-    player_step_anim(ps, cmd, oldcmd, world, rules, move_scale, None)
-}
-
-/// [`player_step`] that also picks the legs and torso anims off `anim`.
-pub fn player_step_anim(
-    ps: &mut PlayerState,
-    cmd: &UserCmd2,
-    oldcmd: &mut UserCmd2,
-    world: MoveWorld,
-    rules: Rules,
-    move_scale: f32,
-    anim: Option<AnimInput>,
-) -> Vec<u32> {
     let mut pm = Pmove::new(ps, *cmd, *oldcmd, world, rules);
     pm.move_scale = move_scale;
-    pm.anim = anim;
     pmove(&mut pm);
     *oldcmd = *cmd;
     pm.touch.into_vec()
@@ -691,24 +684,62 @@ fn grew(now: i8, before: i8) -> bool {
 /// `PM_InteruptWeaponWithProneMove` (0x80ed2de): whether a prone move leaves
 /// the sight. Firing, the melee's relax and the offhand states keep it; the
 /// melee's start and the binoculars are cut off first by the weapon
-/// interrupt (0x80ef946), whose playerstate half runs here and whose
-/// `WeaponState` half `PM_Weapon` owes through `weapon_interrupt`.
-fn prone_move_interrupts(ps: &mut PlayerState) -> bool {
+/// interrupt (0x80ef946).
+fn prone_move_interrupts(pm: &mut Pmove) -> bool {
     use weapon::state;
-    match ps.weapon_state {
+    match pm.ps.weapon_state {
         state::READY..=state::DROPPING | state::RECHAMBERING..=state::RELOAD_END => true,
         state::FIRING | state::MELEE_RELAX..=state::OFFHAND => false,
         s => {
-            weapon::interrupt_flags(ps, s);
-            ps.weapon_state = state::READY;
-            ps.weapon_interrupt = true;
+            match &mut pm.arm {
+                Some(arm) => weapon::interrupt(pm.ps, arm.ws),
+                None => weapon::interrupt_flags(pm.ps, s),
+            }
+            pm.ps.weapon_state = state::READY;
             true
         }
     }
 }
 
+/// Runs `f` on the step's weapon, if it carries one.
+fn with_arm(
+    pm: &mut Pmove,
+    pml: &Pml,
+    f: impl FnOnce(&mut PlayerState, &mut weapon::WeaponState, &weapon::WeaponCmd, &dyn weapon::Weapons),
+) {
+    let Some(arm) = &mut pm.arm else {
+        return;
+    };
+    let c = weapon::WeaponCmd {
+        cmd: &pm.cmd,
+        oldcmd: &pm.oldcmd,
+        msec: pml.msec,
+        ads_exit_delay: 0,
+        prone_change: pm.prone_change,
+        anim: arm.anims,
+    };
+    f(pm.ps, arm.ws, &c, arm.defs);
+    pm.ps.weapon_state = arm.ws.state;
+}
+
+/// `PM_UpdateAimDownSightFlag`, then the sighted walk: the pair every arm of
+/// the step but the intermission's runs.
+fn sight(pm: &mut Pmove, pml: &Pml) {
+    with_arm(pm, pml, weapon::update_sight_flag);
+    sight_walk(pm);
+}
+
 /// `PmoveSingle` (0x80e8934).
 pub(crate) fn pmove_single(pm: &mut Pmove) {
+    if let Some(arm) = &pm.arm {
+        // `BG_AnimUpdatePlayerStateConditions` (0x80d9a1c, called first).
+        pm.anim = arm.anims.map(|a| AnimInput {
+            pick: Some(a.pick),
+            ..weapon::anim_input(a.table, pm.ps, arm.ws, arm.defs)
+        });
+        pm.move_scale = weapon::move_scale(arm.defs, arm.ws.weapon);
+        pm.ps.weapon_state = arm.ws.state;
+    }
     if pm.ps.pm_flags & pmf::FROZEN != 0 {
         pm.cmd.buttons &= button::PRONE | button::CROUCH | button::STANCE_HELD;
         pm.cmd.forward_move = 0;
@@ -716,7 +747,9 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
         pm.ps.velocity = Vec3::ZERO;
     }
     if pm.cmd.buttons & button::TALK != 0 {
-        pm.cmd.buttons &= button::TALK | button::PRONE | button::CROUCH | button::STANCE_HELD;
+        // 0x43300: the sight key goes on, unlike a frozen player's.
+        pm.cmd.buttons &=
+            button::TALK | button::PRONE | button::CROUCH | button::STANCE_HELD | button::ADS;
         pm.cmd.forward_move = 0;
         pm.cmd.right_move = 0;
     }
@@ -731,7 +764,7 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
     } else if grew(pm.cmd.forward_move, pm.oldcmd.forward_move)
         || grew(pm.cmd.right_move, pm.oldcmd.right_move)
     {
-        if prone_move_interrupts(pm.ps) {
+        if prone_move_interrupts(pm) {
             pm.ps.pm_flags &= !pmf::PRONE_SIGHT;
             pm.ps.add_event(weapon::ev::RESET_ADS, 0);
             pm.ps.pm_flags &= !pmf::SIGHT;
@@ -757,6 +790,9 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
     } else {
         pm.ps.e_flags &= !ef::TALK;
     }
+    if let Some(arm) = &pm.arm {
+        weapon::update_firing_flag(pm.ps, arm.ws, &pm.cmd, arm.defs);
+    }
     if pm.ps.pm_type < pm_type::DEAD
         && pm.cmd.buttons & (button::ATTACK | weapon::key::BINOCULARS) == 0
     {
@@ -773,6 +809,7 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
     };
     pm.ps.command_time = pm.cmd.server_time;
 
+    with_arm(pm, &pml, weapon::adjust_aim_spread);
     stance::update_view_angles(pm, pml.msec as f32);
     let [f, r, u] = vcod_common::x87::angle_vectors(Vec3::from_array(pm.ps.view_angles));
     (pml.forward, pml.right, pml.up) = (f, r, u);
@@ -791,22 +828,34 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
 
     pm.ps.mantle.flags &= !mantle::flag::HINT;
     match pm.ps.pm_type {
-        pm_type::NORMAL_LINKED | pm_type::DEAD_LINKED => linked(pm, &mut pml),
+        pm_type::NORMAL_LINKED | pm_type::DEAD_LINKED => {
+            linked(pm, &mut pml);
+            with_arm(pm, &pml, weapon::pm_weapon);
+        }
         pm_type::NOCLIP | pm_type::UFO => {
             leave_ladder(pm.ps);
-            sight_walk(pm);
+            sight(pm, &pml);
             moves::noclip_move(pm, &mut pml);
             drop_timers(pm.ps, &pml);
+            with_arm(pm, &pml, weapon::update_sight_lerp);
         }
         pm_type::SPECTATOR => {
             leave_ladder(pm.ps);
-            sight_walk(pm);
+            sight(pm, &pml);
             stance::check_duck(pm, &mut pml);
             moves::fly_move(pm, &mut pml);
             drop_timers(pm.ps, &pml);
+            with_arm(pm, &pml, weapon::update_sight_lerp);
         }
-        pm_type::INTERMISSION => leave_ladder(pm.ps),
-        _ if pm.ps.e_flags & ef::TURRET != 0 => linked(pm, &mut pml),
+        pm_type::INTERMISSION => {
+            leave_ladder(pm.ps);
+            with_arm(pm, &pml, weapon::update_sight_flag);
+            with_arm(pm, &pml, weapon::update_sight_lerp);
+        }
+        _ if pm.ps.e_flags & ef::TURRET != 0 => {
+            linked(pm, &mut pml);
+            with_arm(pm, &pml, |ps, ws, _, _| weapon::interrupt(ps, ws));
+        }
         _ => {
             if pm.ps.pm_flags & pmf::MANTLE == 0 {
                 stance::check_duck(pm, &mut pml);
@@ -820,12 +869,13 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
                 pm.ps.ground_entity_num = ENTITYNUM_NONE;
                 pml.ground_plane = false;
                 pml.walking = false;
-                sight_walk(pm);
+                sight(pm, &pml);
                 stance::check_duck(pm, &mut pml);
                 mantle::mantle_move(pm, &pml);
+                with_arm(pm, &pml, weapon::pm_weapon);
                 return;
             }
-            sight_walk(pm);
+            sight(pm, &pml);
             stance::update_prone_pitch(pm, &pml);
             if pm.ps.pm_type == pm_type::DEAD {
                 moves::dead_move(pm.ps, &pml);
@@ -841,6 +891,7 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
             }
             ground::ground_trace(pm, &mut pml);
             footsteps::footsteps(pm, &pml);
+            with_arm(pm, &pml, weapon::pm_weapon);
             foliage_sound(pm);
             tail(pm.ps, &pml);
         }
@@ -860,7 +911,7 @@ const FOLIAGE_RESET_MS: i32 = 500;
 const FOLIAGE_BOX_Z: f32 = f32::from_bits(0x3f66_6666);
 
 /// `PM_FoliageSounds` (lnxded 0x80e6784, inlined in the Mac's
-/// `PmoveSingle`), after `PM_Footsteps`: at `xyspeed` 40 or more, once the
+/// `PmoveSingle`), after `PM_Weapon`: at `xyspeed` 40 or more, once the
 /// interval (1500 ms at 40 down to 500 at 180, truncated) has passed since
 /// the last, a box of the body's shrunk to 0.75 (0.9 tall) that starts in
 /// foliage (contents 2) raises `EV_FOLIAGE_SOUND`. Slower, the timer goes to
@@ -892,8 +943,8 @@ fn foliage_sound(pm: &mut Pmove) {
     }
 }
 
-/// A linked player (`pm_type` 1, 7) or a gunner: off the ground, still, the
-/// duck and the timers only.
+/// A linked player (`pm_type` 1, 7) or a gunner up to the weapon: off the
+/// ground, still, the duck and the timers only.
 fn linked(pm: &mut Pmove, pml: &mut Pml) {
     leave_ladder(pm.ps);
     pm.ps.ground_entity_num = ENTITYNUM_NONE;
@@ -901,7 +952,7 @@ fn linked(pm: &mut Pmove, pml: &mut Pml) {
     pml.almost_ground_plane = false;
     pml.walking = false;
     pm.ps.velocity = Vec3::ZERO;
-    sight_walk(pm);
+    sight(pm, pml);
     stance::check_duck(pm, pml);
     drop_timers(pm.ps, pml);
     footsteps::footsteps(pm, pml);

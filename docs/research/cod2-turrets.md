@@ -155,8 +155,8 @@ VERIFIED, `PmoveSingle` 0x80e8b56..: `eFlags & 0x40` (`EF_FIRING`) is
 cleared, then set when `pm_type` is not 5, `pm_flags & 0x1000` is clear,
 `weaponstate` is 0 or 3, `PM_WeaponAmmoAvailable` (the held weapon's clip,
 0x80ed5fc) and the cmd holds attack. A gunner's carried rifle counts, and
-the anim script's `mounted mg42, firing` reads the bit. vcod-server calls
-`pmove::weapon::update_firing_flag` before each cmd's move. VERIFIED
+the anim script's `mounted mg42, firing` reads the bit. vcod's step runs
+`pmove::weapon::update_firing_flag` at the same point. VERIFIED
 (capture): the gunner's `eFlags` reads 0x342 on every frame the trigger is
 held.
 
@@ -362,8 +362,8 @@ so play never meets this. INFERRED.
   17..22, `weaponTime`, `weaponDelay` and `weaponstate` 0 and
   `PM_StartWeaponAnim(ps, 0)`. So the toggle flips every cmd on a gun, and
   a snapshot shows its parity. VERIFIED, the calls and the stores, and the
-  capture's 0x200 now matching in every row. vcod:
-  `vcod_cod2::pmove::weapon::pm_weapon`'s mounted return.
+  capture's 0x200 now matching in every row. vcod: `pmove_single`'s
+  mounted arm.
 
 ## 12. The gunner's crosshair and the gun's tracers
 
@@ -480,7 +480,7 @@ after it):
   `pm_type` 6 takes as 0 does, runs the mounted reset (0x80f0946) in place
   of `PM_Weapon` while `eFlags & 0x300`, so the weapon stays in hand (it
   goes to 0 the next frame) and the firing test still finds rounds.
-  vcod's `pm_weapon` takes the mounted reset first on `pm_type` 0 and 6.
+  vcod's `pmove_single` takes the mounted arm on `pm_type` 0 and 6.
 - The gun keeps `eFlags` 0x40 that frame and `loopSound` goes to 0: no
   store in `G_ClientStopUsingTurret` (lnxded 0x810b9a4) touches the gun's
   `eFlags`, VERIFIED, and its next `turret_think` clears it (10600). vcod

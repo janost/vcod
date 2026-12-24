@@ -652,37 +652,176 @@ fn a_prone_move_leaves_the_sight_unless_the_weapon_is_busy() {
     // One cmd that starts the forward key, from `weaponstate` `s`.
     let step = |s: i32| {
         let mut ps = prone.clone();
-        ps.weapon_state = s;
+        let mut ws = rifle_up();
+        (ws.state, ws.weapon_time, ws.pos_frac) = (s, 500, 1.0);
         ps.pm_flags |= pmf::SIGHT | pmf::PRONE_SIGHT;
         let seq = ps.event_sequence;
         let mut old = cmd(ps.command_time, button::PRONE, 0, 0);
-        let c = cmd(ps.command_time + 50, button::PRONE, 127, 0);
-        player_step(
+        old.weapon = 1;
+        let c = UserCmd2 {
+            weapon: 1,
+            ..cmd(ps.command_time + 50, button::PRONE, 127, 0)
+        };
+        weapon::armed_step(
             &mut ps,
+            &mut ws,
             &c,
             &mut old,
             MoveWorld::bare(&w),
             Rules::default(),
-            0.0,
+            &rifle(),
         );
         let evs: Vec<i32> = (seq..ps.event_sequence)
             .map(|i| ps.events[(i & 3) as usize])
             .collect();
-        (ps, evs)
+        (ps, ws, evs)
     };
     // Ready: `PM_ExitAimDownSight`'s event, both sight flags off.
-    let (ps, evs) = step(state::READY);
+    let (ps, _, evs) = step(state::READY);
     assert_eq!(evs, [wev::RESET_ADS]);
     assert_eq!(ps.pm_flags & (pmf::SIGHT | pmf::PRONE_SIGHT), 0);
-    assert!(!ps.weapon_interrupt);
     // Firing keeps the sight and raises nothing.
-    let (ps, evs) = step(state::FIRING);
+    let (ps, _, evs) = step(state::FIRING);
     assert!(evs.is_empty());
     assert_ne!(ps.pm_flags & pmf::PRONE_SIGHT, 0);
-    // The binoculars are cut off first, the weapon's half owed.
-    let (ps, evs) = step(state::BINOCULARS_HOLD);
+    // The binoculars are cut off first.
+    let (_, ws, evs) = step(state::BINOCULARS_HOLD);
     assert_eq!(evs, [wev::RESET_ADS, wev::BINOCULAR_EXIT, wev::RESET_ADS]);
-    assert_eq!((ps.weapon_state, ps.weapon_interrupt), (state::READY, true));
+    assert_eq!((ws.state, ws.weapon_time), (state::READY, 0));
+    assert_eq!(ws.pos_frac, 0.0);
+}
+
+/// An aimed rifle as weapon 1.
+fn rifle() -> Vec<Option<weapon::WeaponParams>> {
+    vec![
+        None,
+        Some(weapon::WeaponParams {
+            ammo_index: 1,
+            clip_index: 1,
+            clip_size: 30,
+            fire_time: 100,
+            aim_down_sight: true,
+            ads_in_rate: 0.004,
+            ads_out_rate: 0.004,
+            hip_spread_decay_rate: 2.0,
+            hip_spread_prone_decay: 1.0,
+            hip_spread_move_add: 5.0,
+            ..Default::default()
+        }),
+    ]
+}
+
+fn rifle_up() -> weapon::WeaponState {
+    let mut ws = weapon::WeaponState {
+        weapon: 1,
+        held: 0b10,
+        ..Default::default()
+    };
+    ws.clip[1] = 30;
+    ws
+}
+
+/// `n` cmds of `ms` with the rifle, each against the raw cmd before it.
+fn run_armed(
+    ps: &mut PlayerState,
+    ws: &mut weapon::WeaponState,
+    w: &CollisionWorld,
+    (n, ms): (usize, i32),
+    buttons: i32,
+    forward: i8,
+) {
+    let mut old = cmd(ps.command_time, 0, forward, 0);
+    old.weapon = 1;
+    for _ in 0..n {
+        let c = UserCmd2 {
+            weapon: 1,
+            ..cmd(ps.command_time + ms, buttons, forward, 0)
+        };
+        let world = MoveWorld::bare(w);
+        weapon::armed_step(ps, ws, &c, &mut old, world, Rules::default(), &rifle());
+    }
+}
+
+/// The sight flag and the spread read the cmd the prone sight zeroed
+/// (0x80e8b64 before 0x80e8d17 and 0x80ecb42): the held key neither drops
+/// the sight nor opens the spread.
+#[test]
+fn a_prone_player_aims_with_the_forward_key_held() {
+    let w = world(&[]);
+    let mut ps = standing(&w);
+    run(&mut ps, &w, 14, button::PRONE, 0);
+    let mut ws = rifle_up();
+    run_armed(&mut ps, &mut ws, &w, (4, 50), button::PRONE, 127);
+    assert_ne!(ps.velocity, Vec3::ZERO, "crawling at first");
+    run_armed(
+        &mut ps,
+        &mut ws,
+        &w,
+        (10, 50),
+        button::PRONE | button::ADS,
+        127,
+    );
+    assert_ne!(ps.pm_flags & pmf::SIGHT, 0);
+    assert_eq!(ps.velocity, Vec3::ZERO);
+    assert_eq!(ws.pos_frac, 1.0);
+    assert!(ps.aim_spread_scale < 255.0, "{}", ps.aim_spread_scale);
+}
+
+/// The weapon runs on the masked buttons: a talking or a frozen player
+/// fires nothing, the same cmds without either do; a linked player fires
+/// (0x80e907b).
+#[test]
+fn a_talking_or_frozen_player_does_not_fire() {
+    let w = world(&[]);
+    let fired = |pm_type, pm_flags, buttons| {
+        let mut ps = standing(&w);
+        ps.pm_type = pm_type;
+        ps.pm_flags |= pm_flags;
+        let mut ws = rifle_up();
+        let keys = button::ATTACK | buttons;
+        run_armed(&mut ps, &mut ws, &w, (10, 50), keys, 0);
+        (30 - ws.clip[1], ps.e_flags & ef::FIRING != 0)
+    };
+    assert_eq!(fired(pm_type::NORMAL, 0, 0), (5, true));
+    assert_eq!(fired(pm_type::NORMAL_LINKED, 0, 0), (5, true));
+    assert_eq!(fired(pm_type::NORMAL, 0, button::TALK), (0, false));
+    assert_eq!(fired(pm_type::NORMAL, pmf::FROZEN, 0), (0, false));
+}
+
+/// The weapon runs once a chopped step, so a long cmd takes its whole
+/// length off the timers.
+#[test]
+fn a_long_cmd_runs_the_weapon_for_all_of_it() {
+    let w = world(&[]);
+    let mut ps = standing(&w);
+    let mut ws = rifle_up();
+    (ws.state, ws.weapon_time) = (weapon::state::FIRING, 500);
+    run_armed(&mut ps, &mut ws, &w, (1, 450), 0, 0);
+    assert_eq!(ws.weapon_time, 50);
+}
+
+/// The mounted arm interrupts in place of `PM_Weapon` (0x80e9138): every
+/// step readies the weapon and restarts anim 0, so the toggle flips cmd by
+/// cmd and no round leaves the hands. A linked gunner's is left alone.
+#[test]
+fn a_gunner_restarts_the_idle_every_step() {
+    let w = world(&[]);
+    let mut ps = standing(&w);
+    ps.e_flags |= ef::TURRET;
+    let mut ws = rifle_up();
+    ws.weapon_time = 300;
+    let mut toggles = Vec::new();
+    for _ in 0..3 {
+        run_armed(&mut ps, &mut ws, &w, (1, 50), button::ATTACK, 0);
+        toggles.push(ws.weap_anim);
+    }
+    assert_eq!(toggles, [0x200, 0, 0x200]);
+    assert_eq!((ws.state, ws.weapon_time), (weapon::state::READY, 0));
+    ps.pm_type = pm_type::NORMAL_LINKED;
+    ws.weapon_time = 300;
+    run_armed(&mut ps, &mut ws, &w, (3, 50), button::ATTACK, 0);
+    assert_eq!((ws.weap_anim, ws.weapon_time), (0x200, 300));
+    assert_eq!(ws.clip[1], 30);
 }
 
 /// A server's playerstate with a turret clamp base, a prone heading or a
