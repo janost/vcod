@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
-use vcod_common::net::msg::{NULL_USERCMD, UserCmd, WBUTTON_IN_FLAME_V22};
+use vcod_common::net::msg::{NULL_USERCMD, PsField, UserCmd, WBUTTON_IN_FLAME_V22};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::weapon::WeaponDef;
@@ -91,7 +91,7 @@ impl FlameProbe {
             * 1000.0;
         let dt = (ms - self.last_ms).max(0.0) as f32;
         self.last_ms = ms;
-        let own = snap.ps.field_i32(p, "clientNum");
+        let own = snap.ps.get(p, PsField::ClientNum);
         let muzzles = match (&mut self.scene, fs) {
             (Some((r, scene)), Some(fs)) => {
                 let view = || SnapView { snap, own: None };
@@ -115,14 +115,12 @@ impl FlameProbe {
         let firing = nozzles(p, snap, own, &self.weapons, &muzzles);
         let origin = Vec3::from(snap.ps.origin(p));
         let world = self.world.as_deref();
-        let v = |n: &str| {
-            Vec3::from_array([0, 1, 2].map(|i| snap.ps.field_f32(p, &format!("{n}[{i}]"))))
-        };
+        let v = |f: [PsField; 3]| Vec3::from_array(f.map(|f| snap.ps.get_f32(p, f)));
         let victim = u32::try_from(own).ok().map(|client| Victim {
             client,
             origin,
-            mins: v("mins"),
-            maxs: v("maxs"),
+            mins: v(PsField::MINS),
+            maxs: v(PsField::MAXS),
         });
         let bodies = victim
             .map(|v| {

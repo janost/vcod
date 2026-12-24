@@ -3,6 +3,7 @@
 use super::fixture::{PLAYERSTATE_FIXTURE_DIR, cmd_fields, serverinfo_key, write_fixture_file};
 use super::*;
 use vcod_common::net::Msec;
+use vcod_common::net::msg::{EsField, PsField};
 
 /// The target's feet under `client-probes/probe_bump`'s `probe_teleport 1`; the
 /// walker is placed [`BUMP_BACK`] units behind along -x, both facing +x.
@@ -151,13 +152,13 @@ impl BumpTarget {
     pub(super) fn step(&mut self, now: Instant, snap: &net::snapshot::Snapshot) {
         let p = wire();
         let first = *self.first.get_or_insert(now);
-        let me = snap.ps.field_i32(p, "clientNum") as u32;
+        let me = snap.ps.get(p, PsField::ClientNum) as u32;
         let o = snap.ps.origin(p);
         if self.started.is_none() {
             let mark = [o[0] - BUMP_BACK, o[1], o[2]];
             let walker = snap.entities.iter().any(|(&n, e)| {
                 n != me
-                    && e.field_i32(p, "eType") == crate::entities::ET_PLAYER
+                    && e.get(p, EsField::EType) == crate::entities::ET_PLAYER
                     && horiz_dist(e.origin(p), mark) <= 30.0
             });
             if walker || now.duration_since(first) >= BUMP_TARGET_WAIT {
@@ -191,27 +192,27 @@ impl BumpTarget {
             return;
         }
         self.traced = Some(snap.message_num);
-        let i = |n: &str| snap.ps.field_i32(p, n);
-        let f = |n: &str| snap.ps.field_f32(p, n);
-        let moving = f("velocity[0]").hypot(f("velocity[1]")) > 1.0;
+        let i = |n: PsField| snap.ps.get(p, n);
+        let f = |n: PsField| snap.ps.get_f32(p, n);
+        let moving = f(PsField::Velocity0).hypot(f(PsField::Velocity1)) > 1.0;
         if moving
-            || i("pm_time") != 0
-            || i("pm_flags") & vcod_common::pmove::PMF_TIME_KNOCKBACK != 0
+            || i(PsField::PmTime) != 0
+            || i(PsField::PmFlags) & vcod_common::pmove::PMF_TIME_KNOCKBACK != 0
         {
             println!(
                 "BUMPT: !snap msg={} t={} ct={} origin={},{},{} vel={},{},{} ground={} pm_flags={} pm_time={}",
                 snap.message_num,
                 snap.server_time,
-                i("commandTime"),
+                i(PsField::CommandTime),
                 o[0],
                 o[1],
                 o[2],
-                f("velocity[0]"),
-                f("velocity[1]"),
-                f("velocity[2]"),
-                i("groundEntityNum"),
-                i("pm_flags"),
-                i("pm_time"),
+                f(PsField::Velocity0),
+                f(PsField::Velocity1),
+                f(PsField::Velocity2),
+                i(PsField::GroundEntityNum),
+                i(PsField::PmFlags),
+                i(PsField::PmTime),
             );
         }
     }
@@ -515,15 +516,15 @@ impl BumpProbe {
         let p = wire();
         snap.entities
             .iter()
-            .filter(|&(&n, e)| n != me && e.field_i32(p, "eType") == crate::entities::ET_PLAYER)
-            .map(|(&n, e)| (e.origin(p), n, e.field_i32(p, "solid")))
+            .filter(|&(&n, e)| n != me && e.get(p, EsField::EType) == crate::entities::ET_PLAYER)
+            .map(|(&n, e)| (e.origin(p), n, e.get(p, EsField::Solid)))
             .min_by(|a, b| horiz_dist(a.0, spot).total_cmp(&horiz_dist(b.0, spot)))
     }
 
     fn snap_line(&self, snap: &net::snapshot::Snapshot) -> String {
         let p = wire();
-        let i = |n: &str| snap.ps.field_i32(p, n);
-        let f = |n: &str| snap.ps.field_f32(p, n);
+        let i = |n: PsField| snap.ps.get(p, n);
+        let f = |n: PsField| snap.ps.get_f32(p, n);
         let target = match self.target {
             Some((o, n, solid)) => {
                 let e = &snap.entities[&n];
@@ -532,10 +533,10 @@ impl BumpProbe {
                     o[0],
                     o[1],
                     o[2],
-                    e.field_f32(p, "pos.trDelta[0]"),
-                    e.field_f32(p, "pos.trDelta[1]"),
-                    e.field_f32(p, "pos.trDelta[2]"),
-                    e.field_i32(p, "groundEntityNum"),
+                    e.get_f32(p, EsField::PosTrDelta0),
+                    e.get_f32(p, EsField::PosTrDelta1),
+                    e.get_f32(p, EsField::PosTrDelta2),
+                    e.get(p, EsField::GroundEntityNum),
                 )
             }
             None => "target=none".to_string(),
@@ -544,20 +545,20 @@ impl BumpProbe {
             "!snap msg={} t={} ct={} origin={},{},{} vel={},{},{} ground={} pm_type={} pm_flags={} pm_time={} jump_peak={} speed={} stance={} {target}",
             snap.message_num,
             snap.server_time,
-            i("commandTime"),
+            i(PsField::CommandTime),
             self.origin[0],
             self.origin[1],
             self.origin[2],
-            f("velocity[0]"),
-            f("velocity[1]"),
-            f("velocity[2]"),
-            i("groundEntityNum"),
-            i("pm_type"),
-            i("pm_flags"),
-            i("pm_time"),
-            f("fJumpPeak"),
-            i("speed"),
-            BumpStance::of_pm_flags(i("pm_flags")).label(),
+            f(PsField::Velocity0),
+            f(PsField::Velocity1),
+            f(PsField::Velocity2),
+            i(PsField::GroundEntityNum),
+            i(PsField::PmType),
+            i(PsField::PmFlags),
+            i(PsField::PmTime),
+            f(PsField::FJumpPeak),
+            i(PsField::Speed),
+            BumpStance::of_pm_flags(i(PsField::PmFlags)).label(),
         )
     }
 
@@ -566,14 +567,14 @@ impl BumpProbe {
         let p = wire();
         let phase_started = *self.phase_started.get_or_insert(now);
         let in_phase = now.duration_since(phase_started);
-        let me = snap.ps.field_i32(p, "clientNum") as u32;
+        let me = snap.ps.get(p, PsField::ClientNum) as u32;
         self.origin = snap.ps.origin(p);
         self.vel = [
-            snap.ps.field_f32(p, "velocity[0]"),
-            snap.ps.field_f32(p, "velocity[1]"),
-            snap.ps.field_f32(p, "velocity[2]"),
+            snap.ps.get_f32(p, PsField::Velocity0),
+            snap.ps.get_f32(p, PsField::Velocity1),
+            snap.ps.get_f32(p, PsField::Velocity2),
         ];
-        self.ground = snap.ps.field_i32(p, "groundEntityNum");
+        self.ground = snap.ps.get(p, PsField::GroundEntityNum);
         self.msg = snap.message_num;
         self.target = Self::read_target(snap, me, self.spot);
 
@@ -582,7 +583,7 @@ impl BumpProbe {
             let line = self.snap_line(snap);
             self.lines.push(line);
         }
-        if snap.ps.field_i32(p, "pm_type") == PM_DEAD {
+        if snap.ps.get(p, PsField::PmType) == PM_DEAD {
             self.notes
                 .push(format!("# BROKEN died in {}", self.label()));
             self.enter(now, BumpPhase::Done);

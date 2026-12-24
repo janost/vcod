@@ -245,8 +245,7 @@ impl Loader {
     ) -> Loader {
         let typed = server.clone();
         Self::start_job(Status::named(server), game_dir, move |p, flag| {
-            let at = vcod_common::net::master::parse_address(&typed)
-                .ok_or_else(|| anyhow::anyhow!("cannot resolve {typed}"))?;
+            let at = vcod_common::net::master::resolve(&typed)?;
             join(args(SocketAddr::V4(at)), p, flag)
         })
     }
@@ -338,6 +337,7 @@ impl<T: Send + 'static> Loader<T> {
         });
         let dir = game_dir.join("main");
         let hud = std::thread::spawn(move || {
+            vcod_common::contain::job();
             let mut h = Cod4Hud::default();
             h.load_connect(&dir);
             h
@@ -369,7 +369,10 @@ impl<T: Send + 'static> Loader<T> {
         let job = self.job.take()?;
         Some(
             job.join()
-                .map_err(|_| anyhow::anyhow!("cod4: the join's thread panicked"))
+                .map_err(|p| {
+                    let why = vcod_common::contain::message(&*p);
+                    anyhow::anyhow!("vcod error: {}", crate::fatal::popup_text(&why))
+                })
                 .and_then(|r| r),
         )
     }
@@ -399,6 +402,7 @@ fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<Joine
     let t0 = std::time::Instant::now();
     let dir = a.game_dir.clone();
     let stock = std::thread::spawn(move || {
+        vcod_common::contain::job();
         let t0 = std::time::Instant::now();
         let z = crate::cod4_fly::walk_stock(&dir);
         vcod_common::laps::span(t0, || "cod4 stock zones".into());

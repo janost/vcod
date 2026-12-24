@@ -24,6 +24,7 @@
 
 use crate::game::combat::Parties;
 use glam::Vec3;
+use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::pmove::weapon::{WEAPTYPE_GRENADE, WeaponDef};
 use vcod_common::pmove::cmd::EventRing;
@@ -33,8 +34,12 @@ use vcod_gsc::{EntId, Value};
 
 use super::clip::Cod4Clip;
 use super::combat::{BULLET_PRIORITY, WEAPTYPE_PROJECTILE};
-use super::level::{Cod4Level, PsExt, ps};
+use super::level::{Cod4Level, PsExt, ps, ring_words, write_ring};
 use super::radius::{self, Blast4, MASK_RADIUS_LOS, NO_CONE, RADIUS_DFLAGS, Victim};
+
+/// `ET_GENERAL`, a burst.
+const ET_GENERAL: u32 = 0;
+const ET_MISSILE: u32 = 4;
 
 /// `trType`: still, straight (the spin) and the arc.
 pub const TR_STATIONARY: u32 = 0;
@@ -1698,60 +1703,45 @@ impl Cod4Level {
         for m in c4.missiles.iter().filter(|m| live(m.id)) {
             let mut e = EntityState::default();
             e.0[0] = m.id.0;
-            e.0[1] = 4;
-            let table = EntityState::table(4);
-            let mut set = |name: &str, v: u32| {
-                if let Some(f) = table.iter().find(|f| f.name == name) {
-                    e.0[f.word()] = v;
-                }
-            };
-            set("lerp.pos.trType", m.pos.tr_type);
-            set("lerp.pos.trTime", m.pos.time as u32);
-            set("lerp.apos.trType", m.apos.tr_type);
-            set("lerp.apos.trTime", m.apos.time as u32);
+            e.0[1] = ET_MISSILE;
+            e.0[es_word!(ET_MISSILE, "lerp.pos.trType")] = m.pos.tr_type;
+            e.0[es_word!(ET_MISSILE, "lerp.pos.trTime")] = m.pos.time as u32;
+            e.0[es_word!(ET_MISSILE, "lerp.apos.trType")] = m.apos.tr_type;
+            e.0[es_word!(ET_MISSILE, "lerp.apos.trTime")] = m.apos.time as u32;
             for k in 0..3 {
-                set(&format!("lerp.pos.trBase[{k}]"), m.pos.base[k].to_bits());
-                set(&format!("lerp.pos.trDelta[{k}]"), m.pos.delta[k].to_bits());
-                set(&format!("lerp.apos.trBase[{k}]"), m.apos.base[k].to_bits());
-                set(
-                    &format!("lerp.apos.trDelta[{k}]"),
-                    m.apos.delta[k].to_bits(),
-                );
+                e.0[es_word!(ET_MISSILE, 3 "lerp.pos.trBase")[k]] = m.pos.base[k].to_bits();
+                e.0[es_word!(ET_MISSILE, 3 "lerp.pos.trDelta")[k]] = m.pos.delta[k].to_bits();
+                e.0[es_word!(ET_MISSILE, 3 "lerp.apos.trBase")[k]] = m.apos.base[k].to_bits();
+                e.0[es_word!(ET_MISSILE, 3 "lerp.apos.trDelta")[k]] = m.apos.delta[k].to_bits();
             }
-            set("lerp.u.missile.launchTime", m.launch_time as u32);
-            set("lerp.eFlags", m.e_flags);
-            set("groundEntityNum", m.ground);
-            set("surfType", m.surf_type);
-            set("weapon", m.weapon);
+            e.0[es_word!(ET_MISSILE, "lerp.u.missile.launchTime")] = m.launch_time as u32;
+            e.0[es_word!(ET_MISSILE, "lerp.eFlags")] = m.e_flags;
+            e.0[es_word!(ET_MISSILE, "groundEntityNum")] = m.ground;
+            e.0[es_word!(ET_MISSILE, "surfType")] = m.surf_type;
+            e.0[es_word!(ET_MISSILE, "weapon")] = m.weapon;
             if m.pickup {
-                set("index", m.weapon);
-                set("clientNum", 64);
+                e.0[es_word!(ET_MISSILE, "index")] = m.weapon;
+                e.0[es_word!(ET_MISSILE, "clientNum")] = 64;
             }
-            m.events.write(&mut |name, v| set(name, v as u32));
+            write_ring(&mut e, const { ring_words(ET_MISSILE) }, &m.events);
             out.push(e);
         }
         for b in &c4.bursts {
             let mut e = EntityState::default();
             e.0[0] = b.id.0;
-            e.0[1] = 0;
-            let table = EntityState::table(0);
-            let mut set = |name: &str, v: u32| {
-                if let Some(f) = table.iter().find(|f| f.name == name) {
-                    e.0[f.word()] = v;
-                }
-            };
+            e.0[1] = ET_GENERAL;
             for k in 0..3 {
-                set(&format!("lerp.pos.trBase[{k}]"), b.origin[k].to_bits());
+                e.0[es_word!(ET_GENERAL, 3 "lerp.pos.trBase")[k]] = b.origin[k].to_bits();
             }
-            set("lerp.eFlags", b.e_flags);
-            set("weapon", b.weapon);
-            set("surfType", b.surf_type);
-            set("eventSequence", 1);
-            set("events[0]", b.event);
-            set("eventParms[0]", b.parm);
+            e.0[es_word!(ET_GENERAL, "lerp.eFlags")] = b.e_flags;
+            e.0[es_word!(ET_GENERAL, "weapon")] = b.weapon;
+            e.0[es_word!(ET_GENERAL, "surfType")] = b.surf_type;
+            e.0[es_word!(ET_GENERAL, "eventSequence")] = 1;
+            e.0[es_word!(ET_GENERAL, "events[0]")] = b.event;
+            e.0[es_word!(ET_GENERAL, "eventParms[0]")] = b.parm;
             if let Some(until) = b.smoke_until {
-                set("lerp.u.anonymous.data[0]", b.time as u32);
-                set("time2", until as u32);
+                e.0[es_word!(ET_GENERAL, "lerp.u.anonymous.data[0]")] = b.time as u32;
+                e.0[es_word!(ET_GENERAL, "time2")] = until as u32;
             }
             out.push(e);
         }

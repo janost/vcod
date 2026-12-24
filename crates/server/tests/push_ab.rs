@@ -169,7 +169,7 @@ fn run_ours() -> Option<Ours> {
             let p = &PROTOCOL_V1;
             for (num, e) in &s.entities {
                 if e.field_i32(p, "eType") == ET_ITEM {
-                    let pos = Trajectory::read(e, p, "pos");
+                    let pos = Trajectory::read(e, p, Trajectory::POS);
                     items.entry(*num).or_default().insert(
                         s.server_time.raw(),
                         (e.field_i32(p, "groundEntityNum"), pos.base.into()),

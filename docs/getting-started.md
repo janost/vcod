@@ -151,16 +151,27 @@ line and quit at its end:
 vcod --exec "set nextdemo quit" --exec "demo mydemo"
 ```
 
+### Send an error log
+
+vcod adds an entry to `vcod-error.log` for each start that fails, each crash
+and each error that ends a game: the time, the version, the error, the game,
+map, last server and graphics card, and the last 30 console lines, without
+those that name a password, rcon or a CD key. The file is beside the
+executable, or, when that folder is read-only (`Program Files` on Windows),
+in `%APPDATA%\vcod` (`~/.config/vcod` on Linux and macOS), else in the
+temp folder. It keeps the newest 256 KB. Read it before you send it: chat and
+player names are in it.
+
 ### Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
-| vcod closes at start with nothing to read (a double-click, a launcher) | It writes the error to `vcod-error.log` beside the executable. |
-| A game ends in the main menu with `vcod error: ...` or `loading <map> failed: ...` | vcod hit a bug, or a map file it cannot read, and left the server. `vcod-error.log` beside the executable has the details for a bug report. |
-| `no main/ in <dir>`, `cannot open game data in <dir>` or `cannot read mod dir <dir>` | The install was not found where the message says it looked. Pass `--game-dir` or set `COD_DIR` to the directory that holds `main/` (`zone/` for CoD4). |
-| `--walk and --list are CoD1 only` | Those modes read CoD1 maps only, or the game was misdetected. Pass `--game cod1`, `cod2` or `cod4`. |
-| `<flag> is Cod1 only; this is Cod4` (server) | The flag does nothing on the detected game. Drop it, or pass the right `--game`. |
-| `map '<name>' not found; similar: ...` | Map names are case-insensitive; `vcod --list` prints every CoD1 map in the search path. |
+| vcod closes at start (a double-click, a launcher) | A box says why. The same text is in `vcod-error.log`, see [Send an error log](#send-an-error-log). |
+| A game ends in the main menu with `vcod error: ...` or `loading <map> failed: ...` | vcod hit a bug, or a map file it cannot read, and left the server. [`vcod-error.log`](#send-an-error-log) has the details for a bug report. |
+| `No Call of Duty found in <dir>` | The install is not where the message says vcod looked. Pass `--game-dir` or set `COD_DIR` to the directory that holds `main/` (`zone/` for CoD4). |
+| `This looks like <game> with another patch` | vcod speaks to one patch of each game (two of CoD1). Install that patch; the text in brackets says what gave the other one away. |
+| `--<flag> works with <games> only; this folder holds <game>` | The flag does nothing on the detected game. Drop it, or pass the right `--game`. |
+| `map '<name>' not found; similar: ...` | UO's maps need `--mod-dir uo`. Map names are case-insensitive; `vcod --list` prints every CoD1 map in the search path. |
 | `This is a United Offensive server: run vcod with --mod-dir uo` | Add `--mod-dir uo` (UO install). The reverse message means drop it. |
 | A third-party pak breaks a map or the menus (CoD1, UO) | `--vanilla` on either binary loads only the patch's stock paks. |
 | A server rejects the CD key | See [usage.md, CD keys](usage.md#cd-keys). LAN servers and vcod-server never ask. |

@@ -8,7 +8,7 @@
 
 use std::time::Instant;
 use vcod_common::net;
-use vcod_common::net::msg::{NULL_USERCMD, UserCmd, WBUTTON_SHELLSHOCK};
+use vcod_common::net::msg::{NULL_USERCMD, PsField, UserCmd, WBUTTON_SHELLSHOCK};
 use vcod_common::net::snapshot::Snapshot;
 
 /// `probe_shock.gsc`'s mark, `probe_legs`'s floor spot.
@@ -89,11 +89,11 @@ impl ShockProbe {
     /// passed.
     pub fn observe(&mut self, now: Instant, s: &Snapshot) -> bool {
         let p = crate::probe::wire();
-        let f = |name: &str| s.ps.field_i32(p, name);
+        let f = |name: PsField| s.ps.get(p, name);
         self.shock = (
             s.server_time.raw(),
-            f("shellshockTime"),
-            f("shellshockDuration"),
+            f(PsField::ShellshockTime),
+            f(PsField::ShellshockDuration),
         );
         let o = s.ps.origin(p);
         let mut pre = Vec::new();
@@ -101,29 +101,29 @@ impl ShockProbe {
             if (o[0] - SHOCK_SPOT[0]).abs() < 0.5 && (o[1] - SHOCK_SPOT[1]).abs() < 0.5 {
                 self.placed = Some((now, s.server_time.raw()));
                 println!("shock: placed at serverTime {}", s.server_time);
-                pre = self.before.past(f("commandTime")).collect();
+                pre = self.before.past(f(PsField::CommandTime)).collect();
             } else {
                 return false;
             }
         }
         if self.seen != Some(s.message_num) {
             self.seen = Some(s.message_num);
-            let v = [0, 1, 2].map(|i| s.ps.field_f32(p, &format!("velocity[{i}]")));
+            let v = [0, 1, 2].map(|i| s.ps.get_f32(p, PsField::VELOCITY[i]));
             self.lines.push(format!(
                 "!snap msg={} t={} ct={} index={} time={} duration={} origin={},{},{} vel={},{},{} pm_flags={}",
                 s.message_num,
                 s.server_time,
-                f("commandTime"),
-                f("shellshockIndex"),
-                f("shellshockTime"),
-                f("shellshockDuration"),
+                f(PsField::CommandTime),
+                f(PsField::ShellshockIndex),
+                f(PsField::ShellshockTime),
+                f(PsField::ShellshockDuration),
                 o[0],
                 o[1],
                 o[2],
                 v[0],
                 v[1],
                 v[2],
-                f("pm_flags"),
+                f(PsField::PmFlags),
             ));
         }
         self.lines.extend(pre);

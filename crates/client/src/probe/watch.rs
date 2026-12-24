@@ -2,6 +2,7 @@
 
 use super::fixture::vec_str;
 use super::*;
+use vcod_common::net::msg::{CsField, EsField, PsField};
 
 /// One trajectory group as one line, `trDuration` included: a bounded type
 /// is only readable with it, and the missile capture's `traj_str` leaves it
@@ -65,7 +66,7 @@ impl ProbeWatch {
             self.misses = 0;
         }
         for (&num, cl) in &s.clients {
-            let mi = cl.field_i32(p, "modelindex");
+            let mi = cl.get(p, CsField::Modelindex);
             if let Some(old) = self.client_models.insert(num, mi)
                 && old != mi
             {
@@ -89,7 +90,7 @@ impl ProbeWatch {
         let mi_of = |cn: i32| {
             s.clients
                 .get(&(cn as u32))
-                .map_or(-1, |c| c.field_i32(p, "modelindex"))
+                .map_or(-1, |c| c.get(p, CsField::Modelindex))
         };
         self.corpses.retain(|&num, &mut (cn, t0)| {
             if s.entities.contains_key(&num) {
@@ -103,8 +104,8 @@ impl ProbeWatch {
             false
         });
         for (&num, ent) in &s.entities {
-            if ent.field_i32(p, "eType") == crate::entities::ET_CORPSE {
-                let cn = ent.field_i32(p, "clientNum");
+            if ent.get(p, EsField::EType) == crate::entities::ET_CORPSE {
+                let cn = ent.get(p, EsField::ClientNum);
                 self.corpses.entry(num).or_insert_with(|| {
                     println!(
                         "corpse {num} appeared clientNum {cn} modelindex {}",
@@ -119,7 +120,7 @@ impl ProbeWatch {
                 // halves of the settle: retail sets 0x800 for 250 ms and
                 // rewrites the ground entity to 1022 when the body lands
                 // (`docs/research/cod11-combat.md` 5.3).
-                let tr = net::trajectory::Trajectory::read(ent, p, "pos");
+                let tr = net::trajectory::Trajectory::read(ent, p, Trajectory::POS);
                 let eval = tr.evaluate_f32(s.server_time.raw());
                 println!(
                     "corpse {num} trType {} trTime {} (age {} ms) base z {:.0} delta {:?} eval z {:.0} eFlags {:#x} groundEntityNum {}",
@@ -129,19 +130,19 @@ impl ProbeWatch {
                     tr.base.z,
                     tr.delta,
                     eval.z,
-                    ent.field_i32(p, "eFlags"),
-                    ent.field_i32(p, "groundEntityNum"),
+                    ent.get(p, EsField::EFlags),
+                    ent.get(p, EsField::GroundEntityNum),
                 );
             }
         }
         for (&num, ent) in &s.entities {
-            let etype = ent.field_i32(p, "eType");
+            let etype = ent.get(p, EsField::EType);
             match resolve_visual(ent, &s.clients, configstrings, p) {
                 EntityVisual::Player { body, .. } if !body.contains("playerbody") => {
                     println!(
                         "entity {num} eType {etype} clientNum {} index {} resolves to {body}",
-                        ent.field_i32(p, "clientNum"),
-                        ent.field_i32(p, "index")
+                        ent.get(p, EsField::ClientNum),
+                        ent.get(p, EsField::Index)
                     );
                 }
                 EntityVisual::Model(m) if etype == ET_GENERAL => {
@@ -154,7 +155,7 @@ impl ProbeWatch {
                         if old_m != m || d > 8.0 {
                             println!(
                                 "entity {num} ET_GENERAL index {}: {old_m} @[{:.0},{:.0},{:.0}] -> {m} @[{:.0},{:.0},{:.0}]",
-                                ent.field_i32(p, "index"),
+                                ent.get(p, EsField::Index),
                                 old_o[0],
                                 old_o[1],
                                 old_o[2],
@@ -183,8 +184,8 @@ impl ProbeWatch {
     ) {
         for (&num, ent) in &s.entities {
             let now = (
-                Trajectory::read(ent, p, "pos"),
-                Trajectory::read(ent, p, "apos"),
+                Trajectory::read(ent, p, Trajectory::POS),
+                Trajectory::read(ent, p, Trajectory::APOS),
             );
             let was = self.trajectories.insert(num, now);
             if was.as_ref() == Some(&now) {
@@ -198,7 +199,7 @@ impl ProbeWatch {
             println!(
                 "entity {num} serverTime {} eType {} pos {} apos {}",
                 s.server_time,
-                ent.field_i32(p, "eType"),
+                ent.get(p, EsField::EType),
                 mover_traj_str(&now.0),
                 mover_traj_str(&now.1)
             );
@@ -215,7 +216,7 @@ impl ProbeWatch {
         p: &'static net::protocol::Cod1Wire,
     ) {
         for (&num, ent) in &s.entities {
-            let ls = ent.field_i32(p, "loopSound");
+            let ls = ent.get(p, EsField::LoopSound);
             let old = self.loop_sounds.insert(num, ls);
             // Starts and stops only; most entities sit at 0.
             if old != Some(ls) && (ls != 0 || old.is_some_and(|o| o != 0)) {
@@ -233,7 +234,7 @@ impl ProbeWatch {
         // Forget entities that left, so a reused slot reports again.
         self.loop_sounds.retain(|n, _| s.entities.contains_key(n));
 
-        let ps_client = s.ps.field_i32(p, "clientNum");
+        let ps_client = s.ps.get(p, PsField::ClientNum);
         // No weapon cache or drawn entities headlessly; fire, reload and
         // whizby cues resolve to nothing.
         let no_weapons = Default::default();
@@ -263,11 +264,11 @@ impl ProbeWatch {
                     "EV_EARTHQUAKE entity {} angles2 {:?} time {} at {}",
                     ev.entity_num,
                     [
-                        es.field_f32(p, "angles2[0]"),
-                        es.field_f32(p, "angles2[1]"),
-                        es.field_f32(p, "angles2[2]"),
+                        es.get_f32(p, EsField::Angles2_0),
+                        es.get_f32(p, EsField::Angles2_1),
+                        es.get_f32(p, EsField::Angles2_2),
                     ],
-                    es.field_i32(p, "time"),
+                    es.get(p, EsField::Time),
                     vec_str(ev.pos),
                 );
             }

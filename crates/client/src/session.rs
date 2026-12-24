@@ -554,6 +554,16 @@ impl Session {
         }
     }
 
+    /// A line of vcod's own (`App::tell_player`) for the message window of
+    /// a CoD2 or CoD4 game; its next frame shows it.
+    pub(crate) fn notice(&mut self, text: String) {
+        match self {
+            Session::Cod2(c) => c.notices.push(text),
+            Session::Cod4(c) => c.hud.notices.push(text),
+            Session::Cod1 | Session::Cod4Menu(_) => {}
+        }
+    }
+
     /// The console lines a CoD4 session's script menus ran (`popup_leavegame`'s
     /// `disconnect`), for the client's console.
     pub(crate) fn take_menu_console(&mut self) -> Vec<String> {

@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use vcod_common::mapworld;
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::trajectory::{TR_LINEAR, Trajectory};
 use vcod_common::{bsp, collision::CollisionWorld};
@@ -226,9 +226,9 @@ pub fn entity_link(
     p: &Cod1Wire,
 ) -> (mapworld::LinkClusters, [f32; 3], [f32; 3]) {
     let (o, angles) = link_pose(e, time, p);
-    let bmodel = (e.field_i32(p, "solid") == vcod_common::net::flags::SOLID_BMODEL)
-        .then(|| e.field_i32(p, "index") as usize);
-    let own = crate::game::wire::link_box(e.field_i32(p, "eType"));
+    let bmodel = (e.get(p, EsField::Solid) == vcod_common::net::flags::SOLID_BMODEL)
+        .then(|| e.get(p, EsField::Index) as usize);
+    let own = crate::game::wire::link_box(e.get(p, EsField::EType));
     link_at(vis, o, angles, bmodel, own)
 }
 
@@ -254,10 +254,10 @@ pub fn link_at(
 /// and 14); anything else at its `trBase`.
 fn link_pose(e: &EntityState, time: i32, p: &Cod1Wire) -> ([f32; 3], [f32; 3]) {
     use vcod_common::net::flags::{ET_MOVER, ET_SCRIPTMOVER};
-    if matches!(e.field_i32(p, "eType"), ET_MOVER | ET_SCRIPTMOVER) {
+    if matches!(e.get(p, EsField::EType), ET_MOVER | ET_SCRIPTMOVER) {
         // The cull's box only; the build's exact pose is `mover::Plan`'s.
-        let at = |group| Trajectory::read(e, p, group).evaluate_f32(time).to_array();
-        return (at("pos"), at("apos"));
+        let at = |words| Trajectory::read(e, p, words).evaluate_f32(time).to_array();
+        return (at(Trajectory::POS), at(Trajectory::APOS));
     }
     (e.origin(p), e.angles(p))
 }
@@ -414,29 +414,25 @@ impl TestEntities {
         // `number` takes part in EntityState equality; stamp it so a built
         // entity compares equal to the same entity read back off the wire.
         e.number = FIRST_TEST_ENT + i as u32;
-        let seti = |e: &mut EntityState, name: &str, v: i32| {
-            if let Some(idx) = EntityState::field_index(p, name) {
-                e.fields[idx] = v;
-            }
-        };
+        let seti = |e: &mut EntityState, f: EsField, v: i32| e.set(p, f, v);
         // pos.trBase and pos.trDelta are `bits: 0` fields: the wire value is
         // an f32 bit pattern, not a raw integer (fields_v1.rs).
-        let setf = |e: &mut EntityState, name: &str, v: f32| {
-            if let Some(idx) = EntityState::field_index(p, name) {
-                e.fields[idx] = v.to_bits() as i32;
-            }
-        };
+        let setf = |e: &mut EntityState, f: EsField, v: f32| e.set_f32(p, f, v);
         // Entities sit 64 units apart along x and drift along y at 100
         // units/s; the trajectory restarts every lap so pos.trTime changes
         // on the wire without pos.trBase itself needing to move.
         let lap = 4000;
         let phase = server_time.rem_euclid(lap);
-        seti(&mut e, "pos.trType", TR_LINEAR);
-        seti(&mut e, "pos.trTime", server_time - phase);
-        setf(&mut e, "pos.trBase[0]", self.around[0] + i as f32 * 64.0);
-        setf(&mut e, "pos.trBase[1]", self.around[1]);
-        setf(&mut e, "pos.trBase[2]", self.around[2]);
-        setf(&mut e, "pos.trDelta[1]", 100.0);
+        seti(&mut e, EsField::PosTrType, TR_LINEAR);
+        seti(&mut e, EsField::PosTrTime, server_time - phase);
+        setf(
+            &mut e,
+            EsField::PosTrBase0,
+            self.around[0] + i as f32 * 64.0,
+        );
+        setf(&mut e, EsField::PosTrBase1, self.around[1]);
+        setf(&mut e, EsField::PosTrBase2, self.around[2]);
+        setf(&mut e, EsField::PosTrDelta1, 100.0);
         e
     }
 

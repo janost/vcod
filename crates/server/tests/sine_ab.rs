@@ -120,8 +120,8 @@ fn run_ours(patch: fn(Vec<u8>) -> Vec<u8>, frames: usize) -> Option<Ours> {
                 if matches!(e.field_i32(p, "eType"), 5) {
                     wire.entry(n).or_insert((
                         ["eType", "solid", "index", "eFlags"].map(|f| e.field_i32(p, f)),
-                        Trajectory::read(e, p, "pos"),
-                        Trajectory::read(e, p, "apos"),
+                        Trajectory::read(e, p, Trajectory::POS),
+                        Trajectory::read(e, p, Trajectory::APOS),
                     ));
                 }
             }

@@ -12,6 +12,7 @@ use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 use vcod_common::net::flags::EF_TELEPORT_BIT;
 use vcod_common::net::msg;
+use vcod_common::net::msg::{EsField, PsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict::{self, Predicted};
@@ -283,14 +284,14 @@ impl Predictor {
         weapons: &[Option<WeaponDef>],
         now_ms: f64,
     ) -> Option<PredictedView> {
-        if !predict::predictable(ps.field_i32(p, "pm_type")) {
+        if !predict::predictable(ps.get(p, PsField::PmType)) {
             self.reset();
             return None;
         }
         // Retail clips each brush model at the snapshot's time, not per cmd
         // (`CG_ClipMoveToEntities`, cgame 0x30028e58).
         movers.0.place(world, movers.1);
-        let world = &MoveWorld::new(world, bodies, ps.field_i32(p, "clientNum") as u32);
+        let world = &MoveWorld::new(world, bodies, ps.get(p, PsField::ClientNum) as u32);
         if now_ms - self.log_ms >= 1000.0 {
             log::debug!("predict: max correction {:.2}u", self.max_correction);
             self.max_correction = 0.0;
@@ -377,8 +378,8 @@ impl Predictor {
         weapons: &[Option<WeaponDef>],
         now_ms: f64,
     ) -> bool {
-        let command_time = ps.field_i32(p, "commandTime");
-        let teleport = ps.field_i32(p, "eFlags") & EF_TELEPORT_BIT != 0;
+        let command_time = ps.get(p, PsField::CommandTime);
+        let teleport = ps.get(p, PsField::EFlags) & EF_TELEPORT_BIT != 0;
         if self.teleport.is_some_and(|t| t != teleport) {
             self.snap();
         }
@@ -633,12 +634,12 @@ pub fn solid_bodies(
 ) -> Vec<Body> {
     let mut out = Vec::new();
     for (&n, e) in entities {
-        let solid = e.field_i32(p, "solid");
-        let etype = e.field_i32(p, "eType");
+        let solid = e.get(p, EsField::Solid);
+        let etype = e.get(p, EsField::EType);
         if n == own || solid == 0 || solid == SOLID_BMODEL || etype == ET_ITEM {
             continue;
         }
-        if e.field_i32(p, "eFlags") & EF_CAPSULE == 0 {
+        if e.get(p, EsField::EFlags) & EF_CAPSULE == 0 {
             log::debug!("predict: solid entity {n} (eType {etype}) is no capsule, skipped");
             continue;
         }

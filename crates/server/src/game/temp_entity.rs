@@ -6,7 +6,7 @@
 //! "Entity numbers"; `docs/research/cod11-hud-protocol.md` section 1 for the
 //! obituary, which is the first of them vcod raised).
 
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_gsc::EntId;
 
@@ -91,45 +91,41 @@ pub struct Quake {
 pub fn build(te: &TempEntity, number: u32, p: &Cod1Wire) -> EntityState {
     let mut e = EntityState::null(p);
     e.number = number;
-    let mut set = |name: &str, v: i32| {
-        if let Some(i) = EntityState::field_index(p, name) {
-            e.fields[i] = v;
-        }
-    };
-    set("eType", ET_EVENTS + te.event);
-    set("eventParm", te.parm);
-    set("surfType", te.surf_type);
-    set("otherEntityNum", te.other as i32);
-    set("attackerEntityNum", te.attacker);
-    set("weapon", te.weapon);
-    set("clientNum", te.client_num);
-    set("_union.scale", te.scale);
+    let mut set = |f: EsField, v: i32| e.set(p, f, v);
+    set(EsField::EType, ET_EVENTS + te.event);
+    set(EsField::EventParm, te.parm);
+    set(EsField::SurfType, te.surf_type);
+    set(EsField::OtherEntityNum, te.other as i32);
+    set(EsField::AttackerEntityNum, te.attacker);
+    set(EsField::Weapon, te.weapon);
+    set(EsField::ClientNum, te.client_num);
+    set(EsField::Scale, te.scale);
     if let Some(q) = te.quake {
-        set("angles2[0]", q.scale.to_bits() as i32);
+        set(EsField::Angles2_0, q.scale.to_bits() as i32);
         // UO's builtin (game.mp.uo 0x6d8dd) stores the ms as a float in
         // `angles2[2]` and leaves `time` alone (coduo-diff.md 19).
         if p.is_uo() {
-            set("angles2[2]", (q.duration_ms as f32).to_bits() as i32);
+            set(EsField::Angles2_2, (q.duration_ms as f32).to_bits() as i32);
         } else {
-            set("time", q.duration_ms);
+            set(EsField::Time, q.duration_ms);
         }
-        set("angles2[1]", q.radius.to_bits() as i32);
+        set(EsField::Angles2_1, q.radius.to_bits() as i32);
     }
     if let Some(o2) = te.origin2 {
         let into = if p.transport.game == vcod_common::game::Game::Cod2
             && te.event == vcod_common::net::event_ids::EV_PLAY_FX
         {
-            "apos.trBase"
+            EsField::APOS_TR_BASE
         } else {
-            "origin2"
+            EsField::ORIGIN2
         };
-        for (axis, v) in o2.iter().enumerate() {
-            set(&format!("{into}[{axis}]"), v.to_bits() as i32);
+        for (f, v) in into.into_iter().zip(o2) {
+            set(f, v.to_bits() as i32);
         }
     }
     for (axis, v) in te.origin.iter().enumerate() {
         set(
-            &format!("pos.trBase[{axis}]"),
+            EsField::POS_TR_BASE[axis],
             (v.trunc() + 0.0).to_bits() as i32,
         );
     }

@@ -16,7 +16,7 @@ use vcod_common::collision::MASK_PLAYERSOLID;
 use vcod_common::model::{self, Model};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::flags::{EF_CROUCH, EF_DEAD, EF_PRONE};
-use vcod_common::net::msg::{ClientState, EntityState, PlayerState};
+use vcod_common::net::msg::{ClientState, CsField, EntityState, EsField, PlayerState, PsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::net::trajectory::{TR_INTERPOLATE, TR_LINEAR_STOP, Trajectory};
@@ -113,30 +113,12 @@ pub(crate) fn split_weapon_list(list: &str) -> Vec<String> {
 /// Offensive, whose `G_DObjUpdate` writes that field instead
 /// (docs/research/coduo-diff.md 22).
 fn dobj_model(ent: &EntityState, p: &Cod1Wire) -> i32 {
-    if EntityState::field_index(p, "xmodel").is_some() {
-        ent.field_i32(p, "xmodel")
+    if EsField::Xmodel.slot(p).is_some() {
+        ent.get(p, EsField::Xmodel)
     } else {
-        ent.field_i32(p, "index")
+        ent.get(p, EsField::Index)
     }
 }
-
-/// A client's six attachment slots' netfield names.
-const ATTACH_MODELS: [&str; 6] = [
-    "attachModelIndex[0]",
-    "attachModelIndex[1]",
-    "attachModelIndex[2]",
-    "attachModelIndex[3]",
-    "attachModelIndex[4]",
-    "attachModelIndex[5]",
-];
-const ATTACH_TAGS: [&str; 6] = [
-    "attachTagIndex[0]",
-    "attachTagIndex[1]",
-    "attachTagIndex[2]",
-    "attachTagIndex[3]",
-    "attachTagIndex[4]",
-    "attachTagIndex[5]",
-];
 
 pub fn resolve_visual(
     ent: &EntityState,
@@ -146,14 +128,14 @@ pub fn resolve_visual(
 ) -> EntityVisual {
     let cs = |i: usize| configstrings.get(i).map(String::as_str).unwrap_or("");
     let (models, tags) = (p.cs.models(), p.cs.tags());
-    let etype = ent.field_i32(p, "eType");
+    let etype = ent.get(p, EsField::EType);
     match etype {
         ET_PLAYER | ET_CORPSE => {
-            let cn = ent.field_i32(p, "clientNum") as u32;
+            let cn = ent.get(p, EsField::ClientNum) as u32;
             let Some(client) = clients.get(&cn) else {
                 return EntityVisual::None;
             };
-            let mi = client.field_i32(p, "modelindex");
+            let mi = client.get(p, CsField::Modelindex);
             let Some(body) = (mi > 0)
                 .then(|| model_name(cs(models + mi as usize)))
                 .flatten()
@@ -161,15 +143,18 @@ pub fn resolve_visual(
                 return EntityVisual::None; // spectators have no body
             };
             let mut attachments = Vec::new();
-            for (model_field, tag_field) in ATTACH_MODELS.into_iter().zip(ATTACH_TAGS) {
-                let am = client.field_i32(p, model_field);
+            let slots = CsField::ATTACH_MODEL_INDEX
+                .into_iter()
+                .zip(CsField::ATTACH_TAG_INDEX);
+            for (model_field, tag_field) in slots {
+                let am = client.get(p, model_field);
                 if am <= 0 {
                     continue;
                 }
                 let Some(m) = model_name(cs(models + am as usize)) else {
                     continue;
                 };
-                let at = client.field_i32(p, tag_field);
+                let at = client.get(p, tag_field);
                 let tag = (at > 0)
                     .then(|| cs(tags + at as usize))
                     .filter(|t| !t.is_empty())
@@ -179,22 +164,23 @@ pub fn resolve_visual(
             EntityVisual::Player { body, attachments }
         }
         ET_MISSILE => {
-            let weapon = ent.field_i32(p, "weapon");
+            let weapon = ent.get(p, EsField::Weapon);
             if weapon <= 0 {
                 return EntityVisual::None;
             }
             EntityVisual::Missile(weapon as usize)
         }
         ET_GENERAL | ET_SCRIPTMOVER | ET_MOVER => {
-            let mi = if etype != ET_MOVER && ent.field_i32(p, "solid") != SOLID_BMODEL {
+            let mi = if etype != ET_MOVER && ent.get(p, EsField::Solid) != SOLID_BMODEL {
                 dobj_model(ent, p)
             } else {
-                ent.field_i32(p, "index")
+                ent.get(p, EsField::Index)
             };
-            if mi <= 0 || (etype == ET_SCRIPTMOVER && ent.field_i32(p, "eFlags") & EF_NODRAW != 0) {
+            if mi <= 0 || (etype == ET_SCRIPTMOVER && ent.get(p, EsField::EFlags) & EF_NODRAW != 0)
+            {
                 return EntityVisual::None;
             }
-            if ent.field_i32(p, "solid") == SOLID_BMODEL {
+            if ent.get(p, EsField::Solid) == SOLID_BMODEL {
                 return EntityVisual::Submodel(mi as usize);
             }
             let s = cs(models + mi as usize);
@@ -207,23 +193,23 @@ pub fn resolve_visual(
             }
         }
         ET_ITEM => {
-            let mi = ent.field_i32(p, "index");
+            let mi = ent.get(p, EsField::Index);
             // `EF_NODRAW`: a taken item's respawn frame, or a script `hide()`
             // (cgame 0x3001ade9; 1.5 0x3001bf89, UO 0x3001e6b8).
-            if mi <= 0 || ent.field_i32(p, "eFlags") & EF_NODRAW != 0 {
+            if mi <= 0 || ent.get(p, EsField::EFlags) & EF_NODRAW != 0 {
                 return EntityVisual::None;
             }
             EntityVisual::Item(mi as usize)
         }
         ET_TURRET => {
             let mi = dobj_model(ent, p);
-            if mi <= 0 || ent.field_i32(p, "eFlags") & EF_NODRAW != 0 {
+            if mi <= 0 || ent.get(p, EsField::EFlags) & EF_NODRAW != 0 {
                 return EntityVisual::None;
             }
             match model_name(cs(models + mi as usize)) {
                 Some(model) => EntityVisual::Turret {
                     model,
-                    weapon: ent.field_i32(p, "weapon").max(0) as usize,
+                    weapon: ent.get(p, EsField::Weapon).max(0) as usize,
                 },
                 None => EntityVisual::None,
             }
@@ -231,8 +217,8 @@ pub fn resolve_visual(
         // A United Offensive vehicle, live or burnt out: its `xmodel`, one
         // DObj callback for both (docs/research/coduo-diff.md, 8, 9, 18).
         ET_VEHICLE_V22 | ET_VEHICLE_CORPSE_V22 if p.et_events > ET_VEHICLE_CORPSE_V22 => {
-            let mi = ent.field_i32(p, "xmodel");
-            if mi <= 0 || ent.field_i32(p, "eFlags") & EF_NODRAW != 0 {
+            let mi = ent.get(p, EsField::Xmodel);
+            if mi <= 0 || ent.get(p, EsField::EFlags) & EF_NODRAW != 0 {
                 return EntityVisual::None;
             }
             match model_name(cs(models + mi as usize)) {
@@ -578,10 +564,10 @@ impl VehicleFrame {
 /// times the steer when `cg.snap`'s player (`snap`, the older of the pair)
 /// drives it unsighted (cgame 0x30020b8b), 0.75 otherwise.
 fn steering_ratio(snap: &PlayerState, num: u32, p: &Cod1Wire) -> f32 {
-    let driving = snap.field_i32(p, "eFlags") & EF_IN_VEHICLE_V22 != 0
-        && snap.field_i32(p, "vehPos") == 1
-        && snap.field_i32(p, "viewlocked_entNum") == num as i32;
-    if driving && snap.field_f32(p, "fWeaponPosFrac") == 0.0 {
+    let driving = snap.get(p, PsField::EFlags) & EF_IN_VEHICLE_V22 != 0
+        && snap.get(p, PsField::VehPos) == 1
+        && snap.get(p, PsField::ViewlockedEntNum) == num as i32;
+    if driving && snap.get_f32(p, PsField::FWeaponPosFrac) == 0.0 {
         vehiclepose::STEERING_RATIO_OWN
     } else {
         vehiclepose::STEERING_RATIO
@@ -591,9 +577,9 @@ fn steering_ratio(snap: &PlayerState, num: u32, p: &Cod1Wire) -> f32 {
 /// Whether `cg.snap`'s player (`snap`, the older of the pair) mans vehicle
 /// `num`'s second gun, whose gun then follows the view (cgame 0x300207c0).
 fn own_gunner(snap: &PlayerState, num: u32, p: &Cod1Wire) -> bool {
-    snap.field_i32(p, "eFlags") & EF_IN_VEHICLE_V22 != 0
-        && snap.field_i32(p, "vehPos") == 2
-        && snap.field_i32(p, "viewlocked_entNum") == num as i32
+    snap.get(p, PsField::EFlags) & EF_IN_VEHICLE_V22 != 0
+        && snap.get(p, PsField::VehPos) == 2
+        && snap.get(p, PsField::ViewlockedEntNum) == num as i32
 }
 
 /// Where a UO rider in seat `surf_type & 7` of `v` draws, and the seat his
@@ -983,13 +969,13 @@ fn update_channels(
 /// the snapped origin the rate is measured from, the flags.
 fn seen(ent: &EntityState, p: &Cod1Wire) -> Seen {
     Seen {
-        client_num: ent.field_i32(p, "clientNum"),
+        client_num: ent.get(p, EsField::ClientNum),
         tr_base: Vec3::new(
-            ent.field_f32(p, "pos.trBase[0]"),
-            ent.field_f32(p, "pos.trBase[1]"),
-            ent.field_f32(p, "pos.trBase[2]"),
+            ent.get_f32(p, EsField::PosTrBase0),
+            ent.get_f32(p, EsField::PosTrBase1),
+            ent.get_f32(p, EsField::PosTrBase2),
         ),
-        eflags: ent.field_i32(p, "eFlags"),
+        eflags: ent.get(p, EsField::EFlags),
     }
 }
 
@@ -1056,7 +1042,10 @@ fn gunner_legs_seconds(
         0,
         at.clock_ms,
     ));
-    let wires = (ent.field_i32(p, "legsAnim"), ent.field_i32(p, "torsoAnim"));
+    let wires = (
+        ent.get(p, EsField::LegsAnim),
+        ent.get(p, EsField::TorsoAnim),
+    );
     let clocks = (&mut legs, &mut torso, &mut window, &mut present);
     step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
     legs.seconds_of(wires.0, at.clock_ms)
@@ -1433,11 +1422,11 @@ pub fn constant_light(cl: u32, origin: Vec3) -> Option<SceneLight> {
 /// `tag_flash` ([`crate::fx::registry::muzzle_fallback`]).
 fn stance_point(ent: &EntityState, p: &Cod1Wire) -> Vec3 {
     let tr_base = Vec3::new(
-        ent.field_f32(p, "pos.trBase[0]"),
-        ent.field_f32(p, "pos.trBase[1]"),
-        ent.field_f32(p, "pos.trBase[2]"),
+        ent.get_f32(p, EsField::PosTrBase0),
+        ent.get_f32(p, EsField::PosTrBase1),
+        ent.get_f32(p, EsField::PosTrBase2),
     );
-    crate::fx::registry::muzzle_fallback(tr_base, ent.field_i32(p, "eFlags"))
+    crate::fx::registry::muzzle_fallback(tr_base, ent.get(p, EsField::EFlags))
 }
 
 /// What [`stale_shot_points`] reads of the frame.
@@ -1571,7 +1560,7 @@ struct LerpFrom<'a> {
 fn light_origin(etype: i32, ent: &EntityState, p: &Cod1Wire, lerped: Vec3, drawn: Vec3) -> Vec3 {
     match etype {
         ET_PLAYER | ET_CORPSE => {
-            let eflags = ent.field_i32(p, "eFlags");
+            let eflags = ent.get(p, EsField::EFlags);
             let stance = if eflags & EF_PRONE != 0 {
                 12.0
             } else if eflags & EF_CROUCH != 0 {
@@ -1579,7 +1568,7 @@ fn light_origin(etype: i32, ent: &EntityState, p: &Cod1Wire, lerped: Vec3, drawn
             } else {
                 32.0
             };
-            lerped + Vec3::Z * (ent.field_f32(p, "fTorsoHeight") + stance)
+            lerped + Vec3::Z * (ent.get_f32(p, EsField::FTorsoHeight) + stance)
         }
         ET_TURRET => lerped + Vec3::Z * 32.0,
         _ => drawn,
@@ -1605,19 +1594,19 @@ fn lerp_pos_angles(
 ) -> (Vec3, Vec3) {
     let prev = from.snap.entity(num);
     let cur = prev.unwrap_or(ent);
-    let pos_tr = Trajectory::read(cur, p, "pos");
+    let pos_tr = Trajectory::read(cur, p, Trajectory::POS);
     let interpolates =
         pos_tr.tr_type == TR_INTERPOLATE || (pos_tr.tr_type == TR_LINEAR_STOP && num < MAX_CLIENTS);
     if !interpolates {
         let pos = from.movers.carry(
             pos_tr.evaluate_f32(render_time),
-            cur.field_i32(p, "groundEntityNum"),
+            cur.get(p, EsField::GroundEntityNum),
             from.snap.snap.server_time.raw(),
             render_time,
         );
         return (
             pos,
-            Trajectory::read(cur, p, "apos").evaluate_f32(render_time),
+            Trajectory::read(cur, p, Trajectory::APOS).evaluate_f32(render_time),
         );
     }
     let ob = Vec3::from(ent.origin(p));
@@ -1667,11 +1656,11 @@ fn place_body(
     clips: &mut HashMap<String, Option<Arc<XAnim>>>,
     fs: &dyn AssetSource,
 ) -> Option<(GunnerPlacement, f32)> {
-    if ent.field_i32(p, "eFlags") & turret::EF_MOUNTED == 0 {
+    if ent.get(p, EsField::EFlags) & turret::EF_MOUNTED == 0 {
         return None;
     }
     // Entity numbers under 64 are clients, 1023 is none (0x300279c0).
-    let gun = u32::try_from(ent.field_i32(p, "otherEntityNum"))
+    let gun = u32::try_from(ent.get(p, EsField::OtherEntityNum))
         .ok()
         .filter(|n| (64..1023).contains(n))?;
     let gun = guns.get(&gun)?;
@@ -1679,7 +1668,7 @@ fn place_body(
         GunnerRule::Cod1,
         anims,
         |n| load_clip(clips, fs, n),
-        ent.field_i32(p, "legsAnim"),
+        ent.get(p, EsField::LegsAnim),
         gun.tag_weapon?,
         (gun.pos, gun.rot),
         pos,
@@ -1768,15 +1757,15 @@ pub fn build_instances(
     // split once per frame, shared by the ET_ITEM and held-weapon lookups
     let weapon_names = split_weapon_list(configstrings.get(7).map(String::as_str).unwrap_or(""));
 
-    let ps_int = |name: &str| b.snap.ps.field_i32(p, name);
+    let ps_int = |name: PsField| b.snap.ps.get(p, name);
     let uo = p.is_uo();
     let rules = MoveRules::for_protocol(p);
     // 1.5's turret controller (0x3001c2b0) tests `eFlags` and
     // `viewlocked_entNum` but not `viewlocked`, as UO's does.
     let ridden = turret::ridden(
-        ps_int("eFlags"),
-        ps_int("viewlocked"),
-        ps_int("viewlocked_entNum"),
+        ps_int(PsField::EFlags),
+        ps_int(PsField::Viewlocked),
+        ps_int(PsField::ViewlockedEntNum),
         !p.is_v1(),
     );
     let from = LerpFrom {
@@ -1851,7 +1840,7 @@ pub fn build_instances(
     );
     // `b.ps`'s owner is always `skip_num`, so its weapon never reaches the
     // insert in the `Player` arm above.
-    let ps_weapon = b.snap.ps.field_i32(p, "weapon");
+    let ps_weapon = b.snap.ps.get(p, PsField::Weapon);
     if let Some(path) = resolve_weapon_flash(weapon_cache, fs, &weapon_names, ps_weapon) {
         out.weapon_flash
             .entry(ps_weapon)
@@ -1978,15 +1967,14 @@ fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
         };
         let prev = a.entity(num);
         let (pos, angles) = lerp_pos_angles(num, ent, from, f, render_time, p);
-        let a2 =
-            |e: &EntityState| ["angles2[0]", "angles2[1]", "angles2[2]"].map(|n| e.field_f32(p, n));
-        let eflags = |e: &EntityState| e.field_i32(p, "eFlags");
+        let a2 = |e: &EntityState| EsField::ANGLES2.map(|n| e.get_f32(p, n));
+        let eflags = |e: &EntityState| e.get(p, EsField::EFlags);
         let from = prev.filter(|ea| turret::interpolates(eflags(ea), eflags(ent)));
         let mut barrel = turret::barrel(from.map(a2), a2(ent), f);
         // 1.5's and UO's ridden gun turns with the view, inside its arcs
         // (1.5 0x3001c2b0, UO 0x3001e9f0).
         let uo_gun = (!p.is_v1() && ridden == Some(num)).then(|| {
-            let arcs = |e: &EntityState| turret::UoArcs::FIELDS.map(|n| e.field_f32(p, n));
+            let arcs = |e: &EntityState| turret::UoArcs::FIELDS.map(|n| e.get_f32(p, n));
             let arcs = turret::UoArcs::lerp(arcs(prev.unwrap_or(ent)), arcs(ent), f);
             ([angles.x, angles.y], arcs)
         });
@@ -2066,10 +2054,10 @@ fn vehicle_frames(fr: &Frame, c: &mut Caches, out: &mut BuiltScene) -> HashMap<u
             four_wheel: v.pose.kind == vehiclepose::KIND_FOUR_WHEEL,
             forward: v.rot * Vec3::X,
             up: v.rot * Vec3::Z,
-            reach: ent.field_i32(p, "time2") as f32 / 1000.0,
+            reach: ent.get(p, EsField::Time2) as f32 / 1000.0,
             points: vehiclepose::wheel_points(&rig.skeleton, &v.worlds, (v.pos, v.rot)),
-            collmap: (ent.field_i32(p, "solid") == vcod_common::net::flags::SOLID_BMODEL)
-                .then(|| ent.field_i32(p, "index"))
+            collmap: (ent.get(p, EsField::Solid) == vcod_common::net::flags::SOLID_BMODEL)
+                .then(|| ent.get(p, EsField::Index))
                 .filter(|&i| i > 0)
                 .map(|i| (i as usize, pos, angles)),
         });
@@ -2103,7 +2091,7 @@ fn draw_entity(
     // The body the camera is inside is posed, for the tags `playFxOnTag`
     // reads, and never drawn (cgame 0x30028210's `renderfx` 2).
     let hidden = num as i32 == skip_num;
-    let etype = ent.field_i32(p, "eType");
+    let etype = ent.get(p, EsField::EType);
     if hidden && etype != ET_PLAYER {
         return;
     }
@@ -2113,13 +2101,13 @@ fn draw_entity(
     // to the visual cached while the corpse (or the player it copies) was
     // still resolvable, instead of dropping the body with it.
     if matches!(visual, EntityVisual::None) && etype == ET_CORPSE {
-        let cn = ent.field_i32(p, "clientNum") as u32;
+        let cn = ent.get(p, EsField::ClientNum) as u32;
         if let Some(st) = states.get(&num).or_else(|| states.get(&cn)) {
             visual = st.visual.clone();
         }
     }
     // every entity's constantLight, drawn or not (0x3001d5f0)
-    let cl = ent.field_i32(p, "constantLight") as u32;
+    let cl = ent.get(p, EsField::ConstantLight) as u32;
     if cl == 0 && matches!(visual, EntityVisual::None) {
         return;
     }
@@ -2161,7 +2149,7 @@ fn draw_entity(
     // `CG_Player` (0x30028210) draws no player with `EF_NODRAW` or
     // `EF_DEAD`: what a death leaves lying is the corpse `cloneplayer`
     // makes. Its events still sound from where it stands.
-    if etype == ET_PLAYER && ent.field_i32(p, "eFlags") & (EF_DEAD | EF_NODRAW) != 0 {
+    if etype == ET_PLAYER && ent.get(p, EsField::EFlags) & (EF_DEAD | EF_NODRAW) != 0 {
         return;
     }
     if !hidden && etype == ET_PLAYER && matches!(visual, EntityVisual::Player { .. }) {
@@ -2362,19 +2350,19 @@ fn place_entity(
     let mut rider = None;
     if etype == ET_PLAYER
         && p.et_events > ET_VEHICLE_CORPSE_V22
-        && ent.field_i32(p, "eFlags") & EF_IN_VEHICLE_V22 != 0
+        && ent.get(p, EsField::EFlags) & EF_IN_VEHICLE_V22 != 0
         && let Some(v) = mounts
             .vehicles
-            .get(&(ent.field_i32(p, "otherEntityNum") as u32))
+            .get(&(ent.get(p, EsField::OtherEntityNum) as u32))
         && let Some(rig) = vehicle_rigs.get(&v.model).and_then(Option::as_ref)
     {
-        let surf_type = ent.field_i32(p, "surfType");
+        let surf_type = ent.get(p, EsField::SurfType);
         // The view's own body comes here only when its seat hides it
         // (`play::seat::own_body_drawn`).
         seat_hidden =
             hidden || !vehiclepose::seat_drawn(v.pose.kind, vehiclepose::rider_seat(surf_type));
         if let Some((at, r, seat)) =
-            rider_frame(&rig.skeleton, v, surf_type, ent.field_i32(p, "weapon"))
+            rider_frame(&rig.skeleton, v, surf_type, ent.get(p, EsField::Weapon))
         {
             if !seat_hidden {
                 pos = at;
@@ -2446,12 +2434,12 @@ fn draw_player(
     // so a weapon switch changes the assembly key like a gear change.
     // A gunner's is not drawn (0x30004eb0 zeroes it on `eFlags & 0xc000`),
     // nor a UO rider's but in the seat that holds a weapon (0x300058f0).
-    let weapon_index = if ent.field_i32(p, "eFlags") & turret::EF_MOUNTED != 0
-        || seat_unarmed(ent.field_i32(p, "eFlags"), ent.field_i32(p, "surfType"))
+    let weapon_index = if ent.get(p, EsField::EFlags) & turret::EF_MOUNTED != 0
+        || seat_unarmed(ent.get(p, EsField::EFlags), ent.get(p, EsField::SurfType))
     {
         0
     } else {
-        ent.field_i32(p, "weapon")
+        ent.get(p, EsField::Weapon)
     };
     let held_weapon =
         resolve_held_weapon(weapon_cache, warned_items, fs, weapon_names, weapon_index);
@@ -2507,7 +2495,10 @@ fn draw_player(
         };
     }
     st.visual = roster_visual;
-    let (legs_wire, torso_wire) = (ent.field_i32(p, "legsAnim"), ent.field_i32(p, "torsoAnim"));
+    let (legs_wire, torso_wire) = (
+        ent.get(p, EsField::LegsAnim),
+        ent.get(p, EsField::TorsoAnim),
+    );
     stats.anim_restarts +=
         u64::from(legs_wire != st.legs.anim()) + u64::from(torso_wire != st.torso.anim());
 
@@ -2643,20 +2634,20 @@ fn step_player_pose(
         angles,
         ..
     } = *e;
-    let lerp_field = |name: &str| {
-        let vb = ent.field_f32(p, name);
+    let lerp_field = |name: EsField| {
+        let vb = ent.get_f32(p, name);
         match prev {
             Some(ea) => {
-                let va = ea.field_f32(p, name);
+                let va = ea.get_f32(p, name);
                 va + (vb - va) * f
             }
             None => vb,
         }
     };
-    let pitch = lerp_field("fTorsoPitch");
-    let waist_pitch = lerp_field("fWaistPitch");
-    let lean = lerp_field("leanf");
-    let eflags = ent.field_i32(p, "eFlags");
+    let pitch = lerp_field(EsField::FTorsoPitch);
+    let waist_pitch = lerp_field(EsField::FWaistPitch);
+    let lean = lerp_field(EsField::Leanf);
+    let eflags = ent.get(p, EsField::EFlags);
 
     let at = Times {
         clock_ms: render_time,
@@ -2679,10 +2670,10 @@ fn step_player_pose(
         // the legs, torso and torso pitch after the lerped
         // view every frame, then reads the legs anim's
         // record, as the server's `BG_PlayerAnimation` does.
-        let surf_type = ent.field_i32(p, "surfType");
+        let surf_type = ent.get(p, EsField::SurfType);
         let input = BodyInput {
             view: angles.to_array(),
-            movement_dir: ent.field_f32(p, "angles2[1]"),
+            movement_dir: ent.get_f32(p, EsField::Angles2_1),
             eflags,
             legs: anims.record(legs_wire),
             // UO's updater reads the seat off `surfType`;
@@ -2692,7 +2683,7 @@ fn step_player_pose(
                 SeatWeapon::of(
                     surf_type >> 3 & 7,
                     vehiclepose::rider_seat(surf_type),
-                    ent.field_i32(p, "weapon"),
+                    ent.get(p, EsField::Weapon),
                     rider.as_ref().map_or(0.0, |s| s.angles[1]),
                 )
             } else {
@@ -2703,7 +2694,7 @@ fn step_player_pose(
         st.body.update_conditions(&input);
         let slope = BodySlope {
             lean,
-            torso_height: lerp_field("fTorsoHeight"),
+            torso_height: lerp_field(EsField::FTorsoHeight),
             torso_pitch: pitch,
             waist_pitch,
         };
@@ -2851,7 +2842,7 @@ fn draw_turret(
         renderer,
         ..
     } = c;
-    let ps_int = |name: &str| b.snap.ps.field_i32(p, name);
+    let ps_int = |name: PsField| b.snap.ps.get(p, name);
     let (Some(rig), Some(gun)) = (
         resolve_turret_rig(turret_rigs, parts, renderer, fs, &model),
         mounts.guns.get(&num),
@@ -2869,11 +2860,11 @@ fn draw_turret(
     });
     let rides = ridden == Some(num);
     let movetype = if uo {
-        ent.field_i32(p, "animMovetype")
+        ent.get(p, EsField::AnimMovetype)
     } else {
         0
     };
-    let slot = turret::gun_anim(rides, ent.field_i32(p, "eFlags"), movetype);
+    let slot = turret::gun_anim(rides, ent.get(p, EsField::EFlags), movetype);
     let st = turret_anims.entry(num).or_insert_with(|| TurretAnim {
         clock: turret::GunClock::new(slot, render_time),
         last_seen_ms: render_time,
@@ -2928,7 +2919,7 @@ fn draw_turret(
         && let Some((eye, _)) = tag("tag_player")
     {
         // `viewlocked` 2 is a frame that fired (0x30034a18).
-        let jitter = (ps_int("viewlocked") == 2)
+        let jitter = (ps_int(PsField::Viewlocked) == 2)
             .then(|| def.map_or([0.0; 2], |d| [d.vert_view_jitter, d.horiz_view_jitter]));
         let view = view.unwrap_or([base[0], base[1], 0.0]);
         out.turret_eye = Some(turret::v15_eye(eye, view, *base, arcs, jitter, shake));
@@ -2938,8 +2929,8 @@ fn draw_turret(
     {
         // `cg.snap` fires and the gun is not overheated.
         let fires = crate::play::seat::gunner_shakes(
-            a.snap.ps.field_i32(p, "eFlags"),
-            a.entity(num).map_or(0, |e| e.field_i32(p, "animMovetype")),
+            a.snap.ps.get(p, PsField::EFlags),
+            a.entity(num).map_or(0, |e| e.get(p, EsField::AnimMovetype)),
         );
         let view = view.unwrap_or([base[0], base[1], 0.0]);
         out.turret_eye = Some(turret::uo_eye(
@@ -2956,7 +2947,7 @@ fn draw_turret(
         pitch += barrel[0];
         yaw += barrel[1];
         // `viewlocked` 2 is a frame that fired.
-        if ps_int("viewlocked") == 2 {
+        if ps_int(PsField::Viewlocked) == 2 {
             pitch += turret::rand_shake(shake);
             yaw += turret::rand_shake(shake);
         }

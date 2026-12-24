@@ -7,6 +7,7 @@ use super::fixture::{
 use super::hit::keep_sample;
 use super::*;
 use vcod_common::net::flags::PM_INTERMISSION;
+use vcod_common::net::msg::PsField;
 
 /// Directory the map-cycle captures land in. They pin what the wire does
 /// across a map change and a round restart, which no playerstate fixture holds.
@@ -33,27 +34,27 @@ struct NetchanSample {
 impl NetchanSample {
     fn take(elapsed_ms: u128, snap: &net::snapshot::Snapshot) -> NetchanSample {
         let p = wire();
-        let f = |n: &str| snap.ps.field_i32(p, n);
+        let f = |n: PsField| snap.ps.get(p, n);
         NetchanSample {
             elapsed_ms,
             server_time: snap.server_time.raw(),
-            pm_type: f("pm_type"),
-            e_flags: f("eFlags"),
+            pm_type: f(PsField::PmType),
+            e_flags: f(PsField::EFlags),
             health: snap.ps.health(),
-            damage_event: f("damageEvent"),
-            weapon: f("weapon"),
+            damage_event: f(PsField::DamageEvent),
+            weapon: f(PsField::Weapon),
             clip: nonzero_pairs(&snap.ps.arrays.ammoclip),
-            event_sequence: f("eventSequence"),
+            event_sequence: f(PsField::EventSequence),
             events: [
-                ev_v1(f("events[0]")),
-                ev_v1(f("events[1]")),
-                ev_v1(f("events[2]")),
-                ev_v1(f("events[3]")),
+                ev_v1(f(PsField::Events0)),
+                ev_v1(f(PsField::Events1)),
+                ev_v1(f(PsField::Events2)),
+                ev_v1(f(PsField::Events3)),
             ],
             viewangles: [
-                snap.ps.field_f32(p, "viewangles[0]"),
-                snap.ps.field_f32(p, "viewangles[1]"),
-                snap.ps.field_f32(p, "viewangles[2]"),
+                snap.ps.get_f32(p, PsField::Viewangles0),
+                snap.ps.get_f32(p, PsField::Viewangles1),
+                snap.ps.get_f32(p, PsField::Viewangles2),
             ],
             origin: snap.ps.origin(p),
         }

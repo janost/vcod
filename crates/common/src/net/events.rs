@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use crate::net::flags::{EF_CORPSE_FRESH, EF_TELEPORT_BIT, ET_CORPSE, ET_GENERAL, ET_MISSILE};
-use crate::net::msg::EntityState;
+use crate::net::msg::{EntityState, EsField, PsField};
 use crate::net::protocol::Cod1Wire;
 use crate::net::snapshot::Snapshot;
 
@@ -12,15 +12,6 @@ use crate::net::snapshot::Snapshot;
 /// CoD 1.1 MP, not Q3's 13 (CoDExtended shared.h:445; section 1); 16 on
 /// United Offensive ([`Cod1Wire::et_events`]).
 pub const ET_EVENTS: i32 = 12;
-/// The event ring's netfield names by slot, entity and playerstate alike.
-pub const EVENT_SLOTS: [&str; 4] = ["events[0]", "events[1]", "events[2]", "events[3]"];
-pub const EVENT_PARM_SLOTS: [&str; 4] = [
-    "eventParms[0]",
-    "eventParms[1]",
-    "eventParms[2]",
-    "eventParms[3]",
-];
-
 /// Slots in an entity's or the playerstate's event ring.
 pub const EVENT_RING: i32 = 4;
 
@@ -224,17 +215,17 @@ impl EventTracker {
         let mut out = Vec::new();
 
         for (&num, es) in &snap.entities {
-            let etype = es.field_i32(p, "eType");
+            let etype = es.get(p, EsField::EType);
             if let Some(event) = p.event_of(etype) {
-                let key = (etype, es.field_i32(p, "eventParm"));
+                let key = (etype, es.get(p, EsField::EventParm));
                 if self.fired.get(&num) != Some(&key) {
                     self.fired.insert(num, key);
                     out.push((None, Self::event_from(es, p, num, event, key.1)));
                 }
                 continue;
             }
-            let cur = es.field_i32(p, "eventSequence");
-            let eflags = es.field_i32(p, "eFlags");
+            let cur = es.get(p, EsField::EventSequence);
+            let eflags = es.get(p, EsField::EFlags);
             let teleport = eflags & EF_TELEPORT_BIT;
             let prev = match self.seq.insert(num, (cur, teleport)) {
                 Some((prev, t)) if t == teleport => prev,
@@ -245,8 +236,8 @@ impl EventTracker {
             let diff = seq_diff(cur, prev).min(EVENT_RING);
             for i in (cur - diff)..cur {
                 let slot = (i & 3) as usize;
-                let ev = (p.event_to_v1)(es.field_i32(p, EVENT_SLOTS[slot]));
-                let parm = es.field_i32(p, EVENT_PARM_SLOTS[slot]);
+                let ev = (p.event_to_v1)(es.get(p, EsField::EVENTS[slot]));
+                let parm = es.get(p, EsField::EVENT_PARMS[slot]);
                 out.push((None, Self::event_from(es, p, num, ev, parm)));
             }
         }
@@ -255,8 +246,8 @@ impl EventTracker {
         self.fired.retain(|n, _| snap.entities.contains_key(n));
 
         // playerState ring; entity_num u32::MAX marks the view.
-        let cur = snap.ps.field_i32(p, "eventSequence");
-        let events: [i32; 4] = std::array::from_fn(|slot| snap.ps.field_i32(p, EVENT_SLOTS[slot]));
+        let cur = snap.ps.get(p, PsField::EventSequence);
+        let events = PsField::EVENTS.map(|f| snap.ps.get(p, f));
         if let Some((prev, old)) = self.ps_prev.replace((cur, events)) {
             for i in (cur - EVENT_RING)..cur {
                 let slot = (i & 3) as usize;
@@ -267,10 +258,10 @@ impl EventTracker {
                     Some(i & 0xff),
                     GameEvent {
                         event: (p.event_to_v1)(events[slot]),
-                        parm: snap.ps.field_i32(p, EVENT_PARM_SLOTS[slot]),
+                        parm: snap.ps.get(p, PsField::EVENT_PARMS[slot]),
                         entity_num: u32::MAX,
-                        client_num: snap.ps.field_i32(p, "clientNum"),
-                        weapon: snap.ps.field_i32(p, "weapon"),
+                        client_num: snap.ps.get(p, PsField::ClientNum),
+                        weapon: snap.ps.get(p, PsField::Weapon),
                         surf_type: 0,
                         pos: snap.ps.origin(p),
                         dir: [0.0; 3],
@@ -278,7 +269,7 @@ impl EventTracker {
                         other_entity_num: u32::MAX,
                         attacker_entity_num: -1,
                         e_type: crate::net::flags::ET_PLAYER,
-                        eflags: snap.ps.field_i32(p, "eFlags"),
+                        eflags: snap.ps.get(p, PsField::EFlags),
                     },
                 ));
             }
@@ -291,20 +282,20 @@ impl EventTracker {
             event,
             parm,
             entity_num: num,
-            client_num: es.field_i32(p, "clientNum"),
-            weapon: es.field_i32(p, "weapon"),
-            surf_type: es.field_i32(p, "surfType"),
+            client_num: es.get(p, EsField::ClientNum),
+            weapon: es.get(p, EsField::Weapon),
+            surf_type: es.get(p, EsField::SurfType),
             pos: es.origin(p),
             dir: [
-                es.field_f32(p, "origin2[0]"),
-                es.field_f32(p, "origin2[1]"),
-                es.field_f32(p, "origin2[2]"),
+                es.get_f32(p, EsField::Origin2_0),
+                es.get_f32(p, EsField::Origin2_1),
+                es.get_f32(p, EsField::Origin2_2),
             ],
-            scale: es.field_i32(p, "_union.scale"),
-            other_entity_num: es.field_i32(p, "otherEntityNum") as u32,
-            attacker_entity_num: es.field_i32(p, "attackerEntityNum"),
-            e_type: es.field_i32(p, "eType"),
-            eflags: es.field_i32(p, "eFlags"),
+            scale: es.get(p, EsField::Scale),
+            other_entity_num: es.get(p, EsField::OtherEntityNum) as u32,
+            attacker_entity_num: es.get(p, EsField::AttackerEntityNum),
+            e_type: es.get(p, EsField::EType),
+            eflags: es.get(p, EsField::EFlags),
         }
     }
 }

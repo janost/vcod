@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use glam::Vec3;
 use vcod_common::net::flags::{EF_NODRAW, ET_MISSILE, ET_SOUND_BLEND_V22, PM_INTERMISSION};
+use vcod_common::net::msg::{EsField, PsField};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::net::trajectory::Trajectory;
@@ -71,32 +72,32 @@ pub fn sources(
     configstrings: &[String],
     entity_pos: &HashMap<u32, Vec3>,
 ) -> Vec<BlendSource> {
-    let intermission = a.ps.field_i32(p, "pm_type") == PM_INTERMISSION;
+    let intermission = a.ps.get(p, PsField::PmType) == PM_INTERMISSION;
     let mut out = Vec::new();
     for (&num, e) in &a.entities {
-        if e.field_i32(p, "eType") != ET_SOUND_BLEND_V22 {
+        if e.get(p, EsField::EType) != ET_SOUND_BLEND_V22 {
             continue;
         }
-        let owner = e.field_i32(p, "otherEntityNum") as u32;
+        let owner = e.get(p, EsField::OtherEntityNum) as u32;
         if intermission && owner != ENTITYNUM_NONE {
             continue;
         }
-        let alias = |field: &str| -> Option<String> {
-            let off = e.field_i32(p, field);
+        let alias = |field: EsField| -> Option<String> {
+            let off = e.get(p, field);
             if off == 0 {
                 return None;
             }
             let name = configstrings.get(cs_sounds + usize::try_from(off).ok()?)?;
             (!name.is_empty()).then(|| name.clone())
         };
-        let (Some(first), Some(second)) = (alias("eventParm"), alias("_union.scale")) else {
+        let (Some(first), Some(second)) = (alias(EsField::EventParm), alias(EsField::Scale)) else {
             continue;
         };
-        let cur = e.field_f32(p, "angles2[1]");
+        let cur = e.get_f32(p, EsField::Angles2_1);
         let next = b
             .entities
             .get(&num)
-            .map_or(cur, |n| n.field_f32(p, "angles2[1]"));
+            .map_or(cur, |n| n.get_f32(p, EsField::Angles2_1));
         let (blend, pitch_scale) = split(lerp_blend(cur, next, frac));
         let pos = match owner {
             ENTITYNUM_NONE => entity_pos.get(&num).copied(),
@@ -163,10 +164,10 @@ pub fn shell_sources(
 ) -> Vec<BlendSource> {
     let mut out = Vec::new();
     for (&num, e) in &a.entities {
-        if e.field_i32(p, "eType") != ET_MISSILE || e.field_i32(p, "eFlags") & EF_NODRAW != 0 {
+        if e.get(p, EsField::EType) != ET_MISSILE || e.get(p, EsField::EFlags) & EF_NODRAW != 0 {
             continue;
         }
-        let Some(pair) = usize::try_from(e.field_i32(p, "weapon"))
+        let Some(pair) = usize::try_from(e.get(p, EsField::Weapon))
             .ok()
             .and_then(|w| weapons.get(w)?.as_ref())
             .and_then(|d| d.sounds.projectile_blend.clone())
@@ -177,7 +178,7 @@ pub fn shell_sources(
             .get(&num)
             .copied()
             .unwrap_or_else(|| Vec3::from(e.origin(p)));
-        let vel = Trajectory::read(e, p, "pos").delta;
+        let vel = Trajectory::read(e, p, Trajectory::POS).delta;
         out.push(BlendSource {
             entity: num,
             aliases: pair,

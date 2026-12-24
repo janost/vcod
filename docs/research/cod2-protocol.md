@@ -2609,7 +2609,7 @@ otherwise.
   an item's none; a mover's `trType`s through `cod2_wire::tr_type_to_cod2`
   (15.9). An item's `index` stays the weapon's configstring 7 index (12.1). A
   looped effect's id rides `scale`, which the builder's `_union.scale` reaches
-  through `EntityState::field_index`'s fallback (cod2-efx.md 6.6).
+  through `net/cod1/fields.rs`'s fallback (cod2-efx.md 6.6).
 - The cull is `crate::world::in_snapshot` under 1.5's rule (areas connected,
   then the clusters of the link box against the eye's PVS row; broadcast
   entities always), over `MapWorld::visibility` of the d3dbsp, from the
@@ -3822,8 +3822,8 @@ renumbering layer reintroduces:
   explodes, which survive it. VERIFIED, `event_to_cod2` over all 198. The ring
   goes out as built.
 - `_union.scale`, a looped effect's id: the 1.1 builder's name for the word
-  CoD2's table calls `scale`. `EntityState::field_index` falls back from
-  `_union.` names, so it goes out (cod2-efx.md 6.6).
+  CoD2's table calls `scale`. `net/cod1/fields.rs` falls back from it, so
+  it goes out (cod2-efx.md 6.6).
 - An item's 1.1 `eFlags` 16 was dropped by the list, which happened to be
   retail's: every item in the `cod2-wire` captures (934 states) carries
   `eFlags` 0. VERIFIED live. The builder writes 0

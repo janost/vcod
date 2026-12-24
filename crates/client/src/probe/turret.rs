@@ -7,6 +7,7 @@ use super::fixture::{
 };
 use super::hit::EV_BULLET_HIT_LARGE;
 use super::*;
+use vcod_common::net::msg::{EsField, PsField};
 
 /// Where the turret capture lives.
 static TURRET_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
@@ -194,44 +195,44 @@ fn turret_strafe_stop(bearing: f32, dist: f32) -> StrafeStop {
 /// `exact=` and `velocity=` carry the origin and velocity at full precision.
 fn turret_trace_line(ms: u128, snap: &net::snapshot::Snapshot) -> String {
     let p = wire();
-    let f = |n: &str| snap.ps.field_i32(p, n);
+    let f = |n: PsField| snap.ps.get(p, n);
     format!(
         "!trace ms={ms} serverTime={} ct={} pm_type={} pm_flags={} eFlags={} groundEntityNum={} \
 origin={} viewangles={} delta_angles={},{},{} viewlocked={} viewlocked_entNum={} gunfx={} \
 hint={}:{}:{} weapon={} legsAnim={} torsoAnim={} eventSequence={} events={},{},{},{} \
 eventParms={},{},{},{} exact={} velocity={}",
         snap.server_time,
-        f("commandTime"),
-        f("pm_type"),
-        f("pm_flags"),
-        f("eFlags"),
-        f("groundEntityNum"),
+        f(PsField::CommandTime),
+        f(PsField::PmType),
+        f(PsField::PmFlags),
+        f(PsField::EFlags),
+        f(PsField::GroundEntityNum),
         vec_str(snap.ps.origin(p)),
         vec_str(snap.ps.viewangles(p)),
-        f("delta_angles[0]"),
-        f("delta_angles[1]"),
-        f("delta_angles[2]"),
-        f("viewlocked"),
-        f("viewlocked_entNum"),
-        f("gunfx"),
-        f("serverCursorHint"),
-        f("serverCursorHintVal"),
-        f("serverCursorHintString"),
-        f("weapon"),
-        f("legsAnim"),
-        f("torsoAnim"),
-        f("eventSequence"),
-        ev_v1(f("events[0]")),
-        ev_v1(f("events[1]")),
-        ev_v1(f("events[2]")),
-        ev_v1(f("events[3]")),
-        f("eventParms[0]"),
-        f("eventParms[1]"),
-        f("eventParms[2]"),
-        f("eventParms[3]"),
+        f(PsField::DeltaAngles0),
+        f(PsField::DeltaAngles1),
+        f(PsField::DeltaAngles2),
+        f(PsField::Viewlocked),
+        f(PsField::ViewlockedEntNum),
+        f(PsField::Gunfx),
+        f(PsField::ServerCursorHint),
+        f(PsField::ServerCursorHintVal),
+        f(PsField::ServerCursorHintString),
+        f(PsField::Weapon),
+        f(PsField::LegsAnim),
+        f(PsField::TorsoAnim),
+        f(PsField::EventSequence),
+        ev_v1(f(PsField::Events0)),
+        ev_v1(f(PsField::Events1)),
+        ev_v1(f(PsField::Events2)),
+        ev_v1(f(PsField::Events3)),
+        f(PsField::EventParms0),
+        f(PsField::EventParms1),
+        f(PsField::EventParms2),
+        f(PsField::EventParms3),
         vec_exact(snap.ps.origin(p)),
         vec_exact(std::array::from_fn(|i| {
-            snap.ps.field_f32(p, &format!("velocity[{i}]"))
+            snap.ps.get_f32(p, PsField::VELOCITY[i])
         })),
     )
 }
@@ -240,27 +241,27 @@ eventParms={},{},{},{} exact={} velocity={}",
 /// snapshot can be told from a changed one.
 fn turret_entity_fields(e: &net::msg::EntityState) -> String {
     let p = wire();
-    let g = |n: &str| e.field_i32(p, n);
+    let g = |n: EsField| e.get(p, n);
     format!(
         "eFlags={} angles2={} loopSound={} otherEntityNum={} eventSequence={} \
 events={},{},{},{} eventParms={},{},{},{}",
-        g("eFlags"),
+        g(EsField::EFlags),
         vec_str([
-            e.field_f32(p, "angles2[0]"),
-            e.field_f32(p, "angles2[1]"),
-            e.field_f32(p, "angles2[2]"),
+            e.get_f32(p, EsField::Angles2_0),
+            e.get_f32(p, EsField::Angles2_1),
+            e.get_f32(p, EsField::Angles2_2),
         ]),
-        g("loopSound"),
-        g("otherEntityNum"),
-        g("eventSequence"),
-        ev_v1(g("events[0]")),
-        ev_v1(g("events[1]")),
-        ev_v1(g("events[2]")),
-        ev_v1(g("events[3]")),
-        g("eventParms[0]"),
-        g("eventParms[1]"),
-        g("eventParms[2]"),
-        g("eventParms[3]"),
+        g(EsField::LoopSound),
+        g(EsField::OtherEntityNum),
+        g(EsField::EventSequence),
+        ev_v1(g(EsField::Events0)),
+        ev_v1(g(EsField::Events1)),
+        ev_v1(g(EsField::Events2)),
+        ev_v1(g(EsField::Events3)),
+        g(EsField::EventParms0),
+        g(EsField::EventParms1),
+        g(EsField::EventParms2),
+        g(EsField::EventParms3),
     )
 }
 
@@ -529,7 +530,7 @@ impl TurretProbe {
             let num = snap
                 .entities
                 .iter()
-                .filter(|(_, e)| e.field_i32(p, "eType") == ET_TURRET)
+                .filter(|(_, e)| e.get(p, EsField::EType) == ET_TURRET)
                 .map(|(&n, e)| (n, dist(e.origin(p), gun_origin)))
                 .filter(|&(_, d)| d <= TURRET_NUM_RADIUS)
                 .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -541,7 +542,7 @@ impl TurretProbe {
         }
         let gun_num = self.gun.as_ref().and_then(|g| g.num);
 
-        if snap.ps.field_i32(p, "pm_type") == PM_DEAD {
+        if snap.ps.get(p, PsField::PmType) == PM_DEAD {
             self.notes
                 .push(format!("# BROKEN died in {}", self.phase.label()));
             self.enter(now, TurretPhase::Done, snap);
@@ -549,7 +550,7 @@ impl TurretProbe {
         }
 
         let origin = snap.ps.origin(p);
-        let h = snap.ps.field_f32(p, "viewHeightCurrent");
+        let h = snap.ps.get_f32(p, PsField::ViewHeightCurrent);
         let eye = [
             origin[0],
             origin[1],
@@ -560,11 +561,11 @@ impl TurretProbe {
             eye,
             [gun_origin[0], gun_origin[1], gun_origin[2] + TURRET_AIM_Z],
         )));
-        let me = snap.ps.field_i32(p, "clientNum") as u32;
+        let me = snap.ps.get(p, PsField::ClientNum) as u32;
         self.target_aim = snap
             .entities
             .iter()
-            .filter(|&(&n, e)| n != me && e.field_i32(p, "eType") == crate::entities::ET_PLAYER)
+            .filter(|&(&n, e)| n != me && e.get(p, EsField::EType) == crate::entities::ET_PLAYER)
             .map(|(_, e)| e.origin(p))
             .min_by(|a, b| dist(*a, eye).total_cmp(&dist(*b, eye)))
             .map(|o| wrap(aim_at(eye, [o[0], o[1], o[2] + EYE_HEIGHT])));
@@ -595,7 +596,7 @@ impl TurretProbe {
         }
         let v = snap.ps.viewangles(p);
         self.held_view = Some(wrap((deg_to_short(v[1]), deg_to_short(v[0]))));
-        self.viewlocked = snap.ps.field_i32(p, "viewlocked");
+        self.viewlocked = snap.ps.get(p, PsField::Viewlocked);
 
         if self.traced != Some(snap.message_num) {
             self.traced = Some(snap.message_num);
@@ -604,10 +605,10 @@ impl TurretProbe {
             self.turret_line(ms, snap);
             if matches!(self.phase, TurretPhase::Fire | TurretPhase::Target) {
                 for (&n, e) in snap.entities.iter().filter(|&(&n, e)| {
-                    n != me && e.field_i32(p, "eType") == crate::entities::ET_PLAYER
+                    n != me && e.get(p, EsField::EType) == crate::entities::ET_PLAYER
                 }) {
-                    let f = |name: &str| e.field_f32(p, name);
-                    let i = |name: &str| e.field_i32(p, name);
+                    let f = |name: EsField| e.get_f32(p, name);
+                    let i = |name: EsField| e.get(p, name);
                     self.lines.push((
                         self.phase,
                         ms,
@@ -615,19 +616,19 @@ impl TurretProbe {
                             "!victim ms={ms} num={n} trTime={} trBase={:.3},{:.3},{:.3} \
                              trDelta={:.3},{:.3},{:.3} yaw={:.3} legsAnim={} torsoAnim={} \
                              eFlags={} solid={} eventSequence={}",
-                            i("pos.trTime"),
-                            f("pos.trBase[0]"),
-                            f("pos.trBase[1]"),
-                            f("pos.trBase[2]"),
-                            f("pos.trDelta[0]"),
-                            f("pos.trDelta[1]"),
-                            f("pos.trDelta[2]"),
-                            f("apos.trBase[1]"),
-                            i("legsAnim"),
-                            i("torsoAnim"),
-                            i("eFlags"),
-                            i("solid"),
-                            i("eventSequence"),
+                            i(EsField::PosTrTime),
+                            f(EsField::PosTrBase0),
+                            f(EsField::PosTrBase1),
+                            f(EsField::PosTrBase2),
+                            f(EsField::PosTrDelta0),
+                            f(EsField::PosTrDelta1),
+                            f(EsField::PosTrDelta2),
+                            f(EsField::AposTrBase1),
+                            i(EsField::LegsAnim),
+                            i(EsField::TorsoAnim),
+                            i(EsField::EFlags),
+                            i(EsField::Solid),
+                            i(EsField::EventSequence),
                         ),
                     ));
                 }
