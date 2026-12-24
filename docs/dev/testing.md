@@ -733,7 +733,8 @@ only yardstick.
   killed, then a `sab escort` line a team: its bot-ticks dealt as the
   carrier's escort and those within 500 u of him (both 0, as no deal
   reaches `sab`), its ticks carrying the bomb and those with a teammate
-  within 500 u, and the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants, defuses,
+  within 500 u, and the ticks from each plant's pickup to it) and `bas`
+  (bases breached and killed, plants, defuses,
   then a `bas room` line a team: the ticks a base of the other side lay
   breached with no charge, its playing bot-ticks within 500 u of that
   base's charge spot and the ticks with two or more there; the same at a

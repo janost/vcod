@@ -158,14 +158,13 @@ pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
 }
 
 /// Whether `takers_in` may deal a bot its mode's arm is on for: never a
-/// player's escort, whose goal comes before the part, so nobody would play
-/// it; on `bas`
-/// those `uo_target` sends at the charge: for a defuse the defend half, any
-/// bot near it, or all with none of the other side's bases left, each only
-/// while its run and the hold fit in the time left (a kept defuser that
-/// falls behind hands the defuse on); for a plant the attack half. Nor a
-/// tank's driver with a base to shell ([`tank_base`]), which comes before
-/// the part too.
+/// player's escort, whose goal comes before the part, so nobody would play it;
+/// on `bas` those `uo_target` sends at the charge: for a defuse the defend
+/// half, any bot near it, or all with none of the other side's bases left,
+/// each only while its run and the hold fit in the time left (a kept defuser
+/// that falls behind hands the defuse on); for a plant the attack half. Nor a
+/// tank's driver with a base to shell ([`tank_base`]), which comes before the
+/// part too.
 fn dealable(v: &BotView) -> bool {
     if v.follow.is_some() {
         return false;
@@ -266,8 +265,9 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
 /// [`deal_takers`] past its reads of the world: per side (axis 0, allies
 /// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
 /// may deal ([`dealable`]), are dealt against the want the first one's view
-/// reads ([`want_dom`] with `dom_takers` a flag, [`want_bas`]), and each one's [`BotView::take_part`] set
-/// to the part it plays. A new round, or no want, clears the side.
+/// reads ([`want_dom`] with `dom_takers` a flag, [`want_bas`]), and each
+/// one's [`BotView::take_part`] set to the part it plays. A new round, or no
+/// want, clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
