@@ -224,6 +224,7 @@ impl Server {
         self.game.fs = Some(fs.clone());
         let map = self.game.cfg.map.clone();
         self.exec_map_cfg(&map);
+        self.change_max_clients();
         self.load_scripts_with(fs, None, crate::game::script::Carry::default(), false)?;
         // Configstring 0 from the cvar table the scripts now own, as the
         // first frame's flush would write it.

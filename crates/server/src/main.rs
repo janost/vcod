@@ -153,11 +153,12 @@ fn main() -> Result<()> {
     // Only tests and gates read the script log.
     vcod_server::game::host::KEEP_SCRIPT_LOG.store(false, std::sync::atomic::Ordering::Relaxed);
     let matches = Args::command().get_matches();
-    let args = Args::from_arg_matches(&matches)?;
+    let mut args = Args::from_arg_matches(&matches)?;
     let game = Game::resolve(args.game, &args.game_dir);
     // Everything that can fail without the game's data fails here, before
     // a level loads for seconds.
     check_game_flags(&matches, game)?;
+    set_max_clients(&mut args)?;
     check_args(&args)?;
     vcod_server::nav::set_disk_cache(nav_cache_dir(&args));
     if game == Game::Cod1 {
@@ -295,6 +296,19 @@ impl Args {
     fn bots_fire(&self) -> bool {
         self.bots_shoot || !self.bots_peaceful
     }
+}
+
+/// `--set sv_maxclients=` over `--max-clients`, held to the same range.
+fn set_max_clients(args: &mut Args) -> Result<()> {
+    if let Some(v) = last_set(&args.set, "sv_maxclients") {
+        args.max_clients = v
+            .trim()
+            .parse()
+            .ok()
+            .filter(|n| (1..=64).contains(n))
+            .with_context(|| format!("--set sv_maxclients={v}: {v} is not in 1..=64"))?;
+    }
+    Ok(())
 }
 
 /// The argument checks that need no game data.
@@ -1052,6 +1066,24 @@ mod tests {
         assert!(heartbeats(&sets(&["Dedicated=2"])));
         assert!(!heartbeats(&sets(&["dedicated=2", "dedicated=1"])));
         assert!(!heartbeats(&sets(&["dedicated=yes"])));
+    }
+
+    /// `--set sv_maxclients` is `--max-clients`, under the same range and
+    /// ahead of the bots' check.
+    #[test]
+    fn a_set_sv_maxclients_is_the_slot_count() {
+        let start = |set: &str, bots: &str| {
+            let argv = ["x", "--max-clients", "4", "--set", set, "--bots", bots];
+            let mut a = parse(&argv).1;
+            set_max_clients(&mut a)?;
+            check_args(&a).map(|()| a.max_clients)
+        };
+        assert_eq!(start("sv_maxclients=20", "10").unwrap(), 20);
+        assert!(start("sv_maxclients=2", "3").is_err());
+        for bad in ["0", "65", "x"] {
+            let e = start(&format!("sv_maxclients={bad}"), "0").unwrap_err();
+            assert!(e.to_string().contains("not in 1..=64"), "{e}");
+        }
     }
 
     /// A start with no script for its gametype ends with the names the

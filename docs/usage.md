@@ -304,7 +304,8 @@ games. The guide is [bots.md](bots.md).
   `g_motd` reaches the client as configstring 14 (UO 15), which no retail
   client draws.
 - `sv_maxclients` is latched: `/rcon set sv_maxclients 32` then `/rcon
-  map_restart`.
+  map_restart`. Everyone keeps his slot: a value under the highest slot in
+  use is raised to it. `--set sv_maxclients=32` is `--max-clients 32`.
 - `g_gametype` is latched too: `/rcon set g_gametype sd` then `/rcon
   map_restart` or `/rcon map`. A restart the gametype script asks to keep its
   persistence for (S&D's round restart) runs the old gametype again and

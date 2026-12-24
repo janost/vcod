@@ -213,6 +213,14 @@ Other sections cite these as "doc 3, step N".
 11. `sv_running` is read again (`0x808a445`): zero takes `0x806dca0` and
     `0x8089df0`, non-zero takes `0x806e7e8` and, when
     `sv_maxclients->modified` is set, `0x8089f04` (`0x808a442..0x808a483`).
+    VERIFIED (the decompile): `0x8089f04` counts up to the highest slot in a
+    state above 1 (`CS_ZOMBIE`), takes the latched value with a `Cvar_Get`,
+    raises it to that count or cuts it to 64 with a `Cvar_Set`, and when the
+    value moved allocates the client array again and copies the counted
+    slots back. So no client in use is cut. INFERRED: its name is Q3's
+    `SV_ChangeMaxClients`. vcod's (`Server::change_max_clients`, the first
+    load's too) counts a zombie's slot as well: retail frees it with the
+    drop's reason still unsent.
 12. The snapshot entity and per-client snapshot rings are allocated from two
     sizes derived from `0x83b67b0` and `0x83b67b4` (`0x808a485..0x808a4c8`),
     and six counters at `0x83b67c8`, `0x83b67cc` and `0x83b67d8..0x83b67e4`
