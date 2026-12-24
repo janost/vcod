@@ -1043,7 +1043,7 @@ mod tests {
 
     fn ui() -> Option<(Ui, Localized)> {
         let fs = vcod_common::testing::stock_fs()?;
-        Some((Ui::new(&fs, "0"), Localized::load(&fs)))
+        Some((Ui::new(&fs, "0"), Localized::load(&fs, "english")))
     }
 
     /// Runs the console commands a menu asked for, as `lib.rs` does.

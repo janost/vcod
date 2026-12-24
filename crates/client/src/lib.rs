@@ -133,6 +133,12 @@ const TITLE: &str = concat!("vcod ", env!("VCOD_VERSION"));
 /// The GPU backend the renderer picked, once it has one.
 static BACKEND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+/// The localized strings off `fs` in the player's language.
+fn load_strings(fs: &Pk3Fs, shell: &console::shell::Shell) -> vcod_common::localize::Localized {
+    let chosen = shell.cvar("cl_language").unwrap_or("");
+    vcod_common::localize::Localized::load(fs, vcod_common::ui_menu::language_of(chosen))
+}
+
 /// The language check (CoDMP.exe 0x4a9b10) at start-up and each
 /// `vid_restart`: `cl_languagesavailable`, and a `cl_language` whose strings
 /// load (front-end doc 1). CoD 1 only.
@@ -2273,6 +2279,7 @@ fn reopen_fs(
     game: Option<&std::path::Path>,
     pure: Option<&[i32]>,
     fs: &mut Pk3Fs,
+    shell: &console::shell::Shell,
     localized: &mut vcod_common::localize::Localized,
     hud: &mut Option<hud::Hud>,
     audio: &mut audio::AudioSystem,
@@ -2286,7 +2293,7 @@ fn reopen_fs(
     };
     new.keep_fake_checksum(fs);
     *fs = new;
-    *localized = vcod_common::localize::Localized::load(fs);
+    *localized = load_strings(fs, shell);
     match hud {
         Some(h) => {
             if let Err(e) = h.reopen(fs) {
@@ -2801,7 +2808,7 @@ impl App {
             Game::Cod4 => frontend::Ui::without_menus(&fs),
             _ => new_ui(&fs, &args.game_dir, &args.mod_dir, &language),
         };
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         App {
             title: version_tag(),
             world: None,
@@ -3796,6 +3803,10 @@ impl App {
             self.switch_fs_game(self.fs_game_cvar());
         }
         check_language(&mut self.shell, &self.fs);
+        // `cl_language` is latched: a new one takes effect here
+        if self.fs.game() == vcod_common::game::Game::Cod1 {
+            self.localized = load_strings(&self.fs, &self.shell);
+        }
         self.vid_restart_ui();
         self.ignore_hw_gamma = ignore_hw_gamma(&self.shell);
         // Retail's `vid_restart` reloads every image; vcod rebuilds only
@@ -4083,7 +4094,7 @@ impl App {
             self.hud = hud::Hud::new(&self.fs)
                 .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
                 .ok();
-            self.localized = vcod_common::localize::Localized::load(&self.fs);
+            self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
@@ -4256,7 +4267,7 @@ impl App {
             self.hud = hud::Hud::new(&self.fs)
                 .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
                 .ok();
-            self.localized = vcod_common::localize::Localized::load(&self.fs);
+            self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
@@ -4472,6 +4483,7 @@ impl App {
             game.as_deref(),
             None,
             &mut self.fs,
+            &self.shell,
             &mut self.localized,
             &mut self.hud,
             &mut self.audio,
@@ -4565,6 +4577,7 @@ impl App {
                 game.as_deref(),
                 self.fs_pure.as_deref(),
                 &mut self.fs,
+                &self.shell,
                 &mut self.localized,
                 &mut self.hud,
                 &mut self.audio,
@@ -5597,7 +5610,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::game_fs() else {
             return;
         };
-        let l = vcod_common::localize::Localized::load(&fs);
+        let l = vcod_common::localize::Localized::load(&fs, "english");
         assert_eq!(
             l.message(&couldnt_load("mp_nowhere")),
             "Couldn't load maps/mp/mp_nowhere.bsp"
@@ -5946,7 +5959,7 @@ mod tests {
             );
             audio.on_gamestate("mp_mod");
             Reopened {
-                localized: vcod_common::localize::Localized::load(fs),
+                localized: vcod_common::localize::Localized::load(fs, "english"),
                 hud: hud::Hud::new(fs).ok(),
                 audio,
                 fx: fx::sim::FxSystem::new(),
@@ -5960,6 +5973,7 @@ mod tests {
                 None,
                 None,
                 fs,
+                &console::shell::Shell::new(),
                 &mut self.localized,
                 &mut self.hud,
                 &mut self.audio,

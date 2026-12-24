@@ -1670,7 +1670,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::stock_fs_11() else {
             return;
         };
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let t = jiff::civil::date(2026, 10, 11).at(9, 5, 0, 0);
         assert_eq!(refresh_date(t, &loc), "Oct 11, 2026   9:05");
         let t = jiff::civil::date(2026, 6, 1).at(23, 59, 0, 0);
@@ -1684,7 +1684,7 @@ mod tests {
     fn the_refresh_date_lives_in_a_cvar() {
         let Some(mut ui) = ui() else { return };
         let fs = vcod_common::testing::stock_fs_11().unwrap();
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let mut shell = Shell::new();
         ui.browser.source = Source::Local;
         ui.browser.refresh();

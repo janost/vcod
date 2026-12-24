@@ -59,7 +59,7 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
         r.load_world(&m.bsp, &fs)?;
     }
     let shell = crate::console::shell::Shell::new();
-    let localized = vcod_common::localize::Localized::load(&fs);
+    let localized = vcod_common::localize::Localized::load(&fs, "english");
     let ui = crate::frontend::Ui::without_menus(&fs);
     let mut audio = AudioSystem::with_aliases(
         &fs,

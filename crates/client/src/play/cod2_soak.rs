@@ -72,7 +72,7 @@ pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
     let (mut r, errors) = Renderer::headless_sized(&fs, false, 1, (320, 240))
         .context("the soak draws: no adapter (set VK_DRIVER_FILES for lavapipe)")?;
     r.load_world(&bsp, &fs)?;
-    let localized = vcod_common::localize::Localized::load(&fs);
+    let localized = vcod_common::localize::Localized::load(&fs, "english");
     let ui = Ui::new(&fs, shell.cvar("cl_language").unwrap_or(""));
     let mut audio = AudioSystem::new(
         &fs,
