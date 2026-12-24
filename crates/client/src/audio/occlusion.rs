@@ -150,7 +150,8 @@ mod tests {
         let hidden = Vec3::new(64.0, 0.0, 48.0);
         let mut at = |pos| o.compute(&[(7u64, pos)], listener, &world, STEP_MS)[&7];
         assert_eq!(at(open), 1.0);
-        // Wall slides onto the path: by the next trace the mix has begun moving toward the muffled target, without snapping to it.
+        // Wall slides onto the path: by the next trace the mix has begun
+        // moving toward the muffled target, without snapping to it.
         let mut moved = 1.0;
         for _ in 0..STAGGER + 1 {
             moved = at(hidden);

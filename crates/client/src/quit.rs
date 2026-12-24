@@ -1,5 +1,6 @@
 //! SIGINT, SIGTERM and SIGHUP (Ctrl-C and the console window's X on
-//! Windows, which tells a program with windows no log-off) as a quit request, so an online client leaves through `NetClient::disconnect`
+//! Windows, which tells a program with windows no log-off) as a quit
+//! request, so an online client leaves through `NetClient::disconnect`
 //! instead of holding its server slot until `sv_timeout`.
 
 use std::sync::atomic::{AtomicBool, Ordering};

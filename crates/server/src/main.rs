@@ -232,9 +232,9 @@ fn main() -> Result<()> {
     serve(&mut server, net, console, trace, interrupt)
 }
 
-/// Ctrl-C, SIGTERM and on Windows the console window's X. Before the frame loop runs one restores the
-/// terminal and exits; in the loop the first runs `quit`, so the masters
-/// get their flatline, and a second exits at once.
+/// Ctrl-C, SIGTERM, the console window's X on Windows: before the frame
+/// loop one restores the terminal and exits; in it the first runs `quit`,
+/// for the masters' flatline, and a second exits at once.
 struct Interrupt {
     hit: std::sync::Arc<std::sync::atomic::AtomicBool>,
     serving: std::sync::Arc<std::sync::atomic::AtomicBool>,
