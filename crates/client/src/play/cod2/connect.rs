@@ -559,23 +559,26 @@ mod tests {
         }
     }
 
+    /// How long a connect goes on by itself, and what counts as at once: a
+    /// CI machine once stood still for 13 s.
+    const LONG: Duration = Duration::from_secs(120);
+    const SOON: Duration = Duration::from_secs(40);
+
     fn silent() -> (UdpSocket, String) {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        server
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+        server.set_read_timeout(Some(LONG)).unwrap();
         let addr = server.local_addr().unwrap().to_string();
         (server, addr)
     }
 
     fn join(addr: &str) -> Connecting {
-        Cod2Session::connect_in_background(addr, ConnectOpts::default(), Duration::from_secs(5))
+        Cod2Session::connect_in_background(addr, ConnectOpts::default(), LONG)
     }
 
-    /// Whether the connect's thread ends within `ms`.
-    fn ends_in(job: &std::thread::JoinHandle<()>, ms: u64) -> bool {
+    /// Whether the connect's thread ends within `wait`.
+    fn ends_in(job: &std::thread::JoinHandle<()>, wait: Duration) -> bool {
         let t0 = Instant::now();
-        while !job.is_finished() && t0.elapsed() < Duration::from_millis(ms) {
+        while !job.is_finished() && t0.elapsed() < wait {
             std::thread::sleep(Duration::from_millis(1));
         }
         job.is_finished()
@@ -594,8 +597,7 @@ mod tests {
         let c = join(&addr);
         let from = packet(&server, "getchallenge");
         let job = esc(c);
-        // Well short of the 5 s it would go on asking.
-        assert!(ends_in(&job, 900), "the handshake went on");
+        assert!(ends_in(&job, SOON), "the handshake went on");
         let _ = server.send_to(&oob::packet("challengeResponse 9"), from);
         server
             .set_read_timeout(Some(Duration::from_millis(200)))
@@ -612,8 +614,8 @@ mod tests {
         let c = join(&addr);
         let from = packet(&server, "getchallenge");
         let t0 = Instant::now();
-        c.leave(Duration::from_secs(4));
-        assert!(t0.elapsed() < Duration::from_secs(2), "nothing to wait for");
+        c.leave(LONG);
+        assert!(t0.elapsed() < SOON, "nothing to wait for");
         let c = join(&addr);
         let again = packet(&server, "getchallenge");
         assert_ne!(from, again);
@@ -625,7 +627,7 @@ mod tests {
         c.leave(Duration::from_millis(300));
         let waited = t0.elapsed();
         assert!(waited >= Duration::from_millis(300), "{waited:?}");
-        assert!(waited < Duration::from_secs(2), "{waited:?}");
+        assert!(waited < SOON, "{waited:?}");
     }
 
     /// Esc with `connect` sent: the server may hold a slot, so the thread
@@ -642,13 +644,16 @@ mod tests {
         packet(&server, "connect");
         let job = esc(c);
         // Past its next resend.
-        assert!(!ends_in(&job, 1200), "it left a slot behind");
+        assert!(
+            !ends_in(&job, Duration::from_millis(1200)),
+            "it left a slot behind"
+        );
         server
             .set_read_timeout(Some(Duration::from_millis(1)))
             .unwrap();
         let more = server.recv_from(&mut [0u8; 2048]);
         assert!(more.is_err(), "another connect after the cancel");
         let _newer = join(&addr);
-        assert!(ends_in(&job, 900), "two connects on one qport");
+        assert!(ends_in(&job, SOON), "two connects on one qport");
     }
 }

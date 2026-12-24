@@ -106,6 +106,18 @@ fn opened(dir: &Path, fs: anyhow::Result<Pk3Fs>) -> Pk3Fs {
     fs
 }
 
+/// The shortest of three runs of `f`, for a check that work is not
+/// quadratic: a machine that stands still for seconds spoils one run, not
+/// all of them.
+pub fn fastest(mut f: impl FnMut()) -> std::time::Duration {
+    let run = |_| {
+        let start = std::time::Instant::now();
+        f();
+        start.elapsed()
+    };
+    (0..3).map(run).min().expect("three runs")
+}
+
 /// `$COD_DIR` once checked as [`install_root`] does, else the test binary's
 /// directory, which never holds the game.
 pub fn game_dir() -> PathBuf {
