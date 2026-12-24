@@ -4686,6 +4686,8 @@ impl App {
         };
         if let Some(map) = c.session.take_map_change() {
             vcod_common::laps::begin_load(format!("cod4 map change {map}"));
+            // The client's frame, which ends them, waits for the load.
+            self.audio.stop_all();
             c.start_map_load(&self.game_dir, map);
         }
         let Some(done) = c.take_map_load() else {

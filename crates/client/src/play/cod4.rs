@@ -281,10 +281,11 @@ pub struct Cod4Session {
     /// the last level's snapshots give no clock.
     gamestate_snaps: usize,
     /// Gamestates read since the join, and the count the level last took
-    /// ([`Self::take_map_change`]); the map the world was loaded for.
+    /// ([`Self::take_map_change`]); the map the world was loaded for, with
+    /// the names it was loaded with.
     gamestates: u32,
     level_gamestates: u32,
-    loaded_map: Option<String>,
+    loaded: Option<(String, EntityAssets)>,
     /// `cl_timeout`: no message this long (six frames in a row) drops the
     /// session.
     pub timeout: Duration,
@@ -431,7 +432,7 @@ impl Cod4Session {
             gamestate_snaps: 0,
             gamestates: 0,
             level_gamestates: 0,
-            loaded_map: None,
+            loaded: None,
             ran_dry: None,
             timeout: TIMEOUT,
             timeout_frames: 0,
@@ -514,9 +515,15 @@ impl Cod4Session {
         self.gamestates += 1;
     }
 
-    /// The map a new gamestate names when it is not the loaded one, once:
-    /// the caller loads it (a map change, `loadingnewmap`, then the
-    /// gamestate; cod4-map-cycle.md 6). Any new gamestate starts the
+    /// The level is loaded, or about to be, for this gamestate.
+    fn set_loaded(&mut self) {
+        self.loaded = self.map_name().map(|m| (m, self.entity_assets()));
+    }
+
+    /// The map a new gamestate names when it is not the loaded one, or
+    /// names models or weapons the load did not (a new gametype), once: the
+    /// caller loads it (a map change, `loadingnewmap`, then the gamestate;
+    /// cod4-map-cycle.md 6). Any new gamestate starts the
     /// level's own state over, the way `CL_ParseGamestate` restarts the
     /// cgame.
     pub fn take_map_change(&mut self) -> Option<String> {
@@ -538,12 +545,15 @@ impl Cod4Session {
         self.predictor.reset();
         self.restart_dynents();
         let map = self.map_name()?;
-        if self.loaded_map.as_deref() == Some(map.as_str()) {
-            log::info!("cod4: new gamestate for {map}, the map stays loaded");
-            return None;
-        }
-        log::info!("cod4: map change {:?} -> {map}", self.loaded_map);
-        self.loaded_map = Some(map.clone());
+        let from = match &self.loaded {
+            Some((m, held)) if *m == map && held.holds(&self.entity_assets()) => {
+                log::info!("cod4: new gamestate for {map}, the map stays loaded");
+                return None;
+            }
+            old => old.as_ref().map(|(m, _)| m),
+        };
+        log::info!("cod4: map change {from:?} -> {map}");
+        self.set_loaded();
         Some(map)
     }
 
@@ -916,6 +926,9 @@ impl Cod4Session {
             }
         }
         if new.iter().any(|t| is_map_restart(t)) {
+            // The next snapshot's events are the baseline (0x79446c, set at
+            // 0x44b446; cod4-client-view.md 5.4).
+            self.ps_ring = None;
             self.restart_dynents();
         }
         if self.is_live() {

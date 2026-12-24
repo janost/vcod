@@ -628,10 +628,12 @@ jemalloc heap profile at each load (`LD_PRELOAD` jemalloc,
 through `mallctl` when the process has one, `cod4_sweep::jemalloc_dump`),
 read with `jeprof --base` level 2 against level 12.
 
-A rotation to another gametype on one map keeps the map loaded
-(`Cod4Session::take_map_change`), so `Cod4Players` and its rigs live over
-every level of one map; a map change starts them over
-(`Cod4Client::new_map`).
+When this was measured, a rotation to another gametype on one map kept the
+map loaded, so `Cod4Players` and its rigs lived over every level of one
+map. Now a gametype that names models of its own loads the map again
+(`Cod4Session::take_map_change`), and a load starts them over
+(`Cod4Client::new_map`): the rig rows below bound a longer life than play
+gives them.
 
 mp_crash, live heap at a load (MB, jemalloc's sampled profile):
 

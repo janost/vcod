@@ -1452,11 +1452,14 @@ mod tests {
     /// its loop, and each one's voices, its secondaries' too, stop on that
     /// frame's reap, the deleted first; the fourth's ring on. 1.7's server
     /// has no `stopSounds`, so no stock path sends `EV_STOPSOUNDS`
-    /// (cod4-sound.md 4). Needs `COD4_DIR` and an adapter with BC
-    /// textures (lavapipe will do).
+    /// (cod4-sound.md 4). Then a `fast_restart` ends the round's sounds,
+    /// marks and particles (`CG_MapRestart`, cod4-world.md 13.7). Needs
+    /// `COD4_DIR` and an adapter with BC textures (lavapipe will do).
     #[test]
     fn cod4_live_entity_loops_stop_when_their_entity_goes() {
-        use vcod_server::cod4::{Cod4Config, Cod4Server};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
+        use vcod_server::engine::GameModule;
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
@@ -1479,8 +1482,22 @@ mod tests {
             vcod_common::manifest_path!("/../cod4/tests/fixtures/gsc/loop_stop").into(),
         );
         sv.load(Some(&install)).unwrap();
-        let Some(frames) = run_held(&mut sv, move |addr| hear_loops(&root, addr), |_, _, _| true)
-        else {
+        let over = Arc::new(AtomicBool::new(false));
+        let restart = over.clone();
+        let mut asked = false;
+        let Some(frames) = run_held(
+            &mut sv,
+            move |addr| hear_loops(&root, addr, &over),
+            move |sv, now, next| {
+                if !asked && restart.load(Ordering::Relaxed) {
+                    asked = true;
+                    sv.core.console.push_back("fast_restart".into());
+                    Cod4Game::drain_console(sv, now);
+                    *next = now;
+                }
+                true
+            },
+        ) else {
             return;
         };
         // The frame each group was last heard on.
@@ -1687,8 +1704,13 @@ mod tests {
     /// The client's half of
     /// [`cod4_live_entity_loops_stop_when_their_entity_goes`]: each frame's
     /// looping voices by alias, from the probe's loops on; `None` without
-    /// an adapter.
-    fn hear_loops(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Vec<Vec<String>>> {
+    /// an adapter. `over` asks for the round's restart, which it then
+    /// checks.
+    fn hear_loops(
+        root: &std::path::Path,
+        addr: std::net::SocketAddr,
+        over: &std::sync::atomic::AtomicBool,
+    ) -> Option<Vec<Vec<String>>> {
         use crate::audio::{AudioOpts, AudioSystem, bank};
         use crate::play::cod4::Cod4Session;
         use crate::renderer::Renderer;
@@ -1746,8 +1768,34 @@ mod tests {
         let mut frames: Vec<Vec<String>> = Vec::new();
         let start = clk_now();
         let mut last = start;
-        // Past the probe's last step (9 s after the spawn) and a second.
-        while clk_since(start) < Duration::from_secs(12) {
+        // The round's leavings: a voice, and the restarts before it.
+        let mut left = None;
+        loop {
+            // Past the probe's last step (9 s after the spawn) and a second.
+            if clk_since(start) >= Duration::from_secs(12) && left.is_none() {
+                let floor = {
+                    let clip = &c.session.world().unwrap().clip;
+                    let down = cam.pos - Vec3::Z * 200.0;
+                    let t = clip.trace(cam.pos, down, Vec3::ZERO, Vec3::ZERO, 1);
+                    cam.pos.lerp(down, t.fraction)
+                };
+                let hole = crate::marks::MarkRequest {
+                    shader: "white".into(),
+                    origin: floor,
+                    dir: Vec3::Z,
+                    orientation: 0.0,
+                    rgba: [1.0; 4],
+                    alpha_fade: true,
+                    radius: 8.0,
+                    life_ms: 60_000,
+                };
+                r.set_marks(&fs, &[hole], &[], clk_since(start).as_secs_f64(), true);
+                assert!(r.mark_count() > 0, "no mark at {floor}");
+                let voice = audio.play_local(&fs, "mp_level_up").unwrap();
+                left = Some((voice, c.session.restarts));
+                over.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            assert!(clk_since(start) < Duration::from_secs(20), "no restart");
             let now = clk_now();
             let dt = now.duration_since(last).as_secs_f32();
             last = now;
@@ -1765,6 +1813,16 @@ mod tests {
             };
             c.pump(&mut cx, &mut cam);
             c.session.take_commands();
+            if let Some((voice, before)) = left {
+                if c.session.restarts == before {
+                    assert!(audio.voice_source(voice).is_some(), "ended by itself");
+                    clk_sleep(Duration::from_millis(16));
+                    continue;
+                }
+                assert!(audio.voice_source(voice).is_none(), "the round's voice");
+                assert_eq!(r.mark_count(), 0, "the round's marks");
+                break;
+            }
             let (f, rt, u) = crate::camera::basis(cam.yaw, cam.pitch);
             audio.set_listener(cam.pos, f, rt, u, u32::MAX);
             let looping: Vec<String> = audio

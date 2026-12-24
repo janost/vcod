@@ -29,7 +29,7 @@ use crate::cod4_zones::{ZONES, ZoneCache};
 /// A watched session's sounds and effects.
 pub type Av = (Cod4Sounds, Cod4Effects);
 /// Each entity model's surfaces' `XSurface.partBits`, by model name, in
-/// its LOD's surface order.
+/// its LOD's surface order; an empty entry for a model without a mesh.
 pub type Parts = HashMap<String, Vec<[u32; 4]>>;
 /// `(path, bytes)` files for the search path's overlay.
 pub type OverlayFiles = Vec<(String, Vec<u8>)>;
@@ -126,6 +126,17 @@ use vcod_cod4::net::flags::WEAPCLASS_TURRET;
 pub struct EntityAssets {
     pub models: Vec<String>,
     pub weapons: Vec<String>,
+}
+
+impl EntityAssets {
+    /// Every name of `other` is in here.
+    pub fn holds(&self, other: &EntityAssets) -> bool {
+        let all = |have: &[String], want: &[String]| {
+            let have: std::collections::HashSet<&String> = have.iter().collect();
+            want.iter().all(|n| have.contains(n))
+        };
+        all(&self.models, &other.models) && all(&self.weapons, &other.weapons)
+    }
 }
 
 /// The search path images load from: the install's `main/*.iwd`, and
@@ -1173,6 +1184,7 @@ fn entity_models(
             }
         }
     }
+    let mut missing = std::collections::HashSet::new();
     for name in wanted {
         if name.is_empty() || models.contains_key(&name) {
             continue;
@@ -1183,6 +1195,7 @@ fn entity_models(
         });
         let Some((a, x)) = found else {
             log::debug!("cod4: no zone holds xmodel {name}");
+            missing.insert(name);
             continue;
         };
         let skinned = vcod_cod4::anim::model_parts(a, x, [0; 4], |id| {
@@ -1196,14 +1209,17 @@ fn entity_models(
                 }
                 models.insert(name, model);
             }
-            Ok(None) => {}
+            Ok(None) => {
+                parts.insert(name, Vec::new());
+            }
             Err(e) => log::warn!("cod4: xmodel {name}: {e:#}"),
         }
     }
     log::info!(
-        "cod4: {} entity models, {} weapons",
+        "cod4: {} entity models, {} weapons, {} models in no zone",
         models.len(),
-        weapons.len()
+        weapons.len(),
+        missing.len()
     );
     (models, weapons, parts)
 }

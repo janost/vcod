@@ -26,12 +26,10 @@ use crate::play::{cod4_kick, cod4_physics};
 /// What an entity draws as.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Visual {
-    /// An xmodel by name (its box when no zone holds it).
+    /// An xmodel by name.
     Model(String),
     /// Inline brush model `*N`.
     Submodel(usize),
-    /// Nothing the client could name: its type's box.
-    Box,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -855,7 +853,7 @@ fn body_model(gs: &Gamestate, snap: &Snapshot, client: u32) -> Option<String> {
 }
 
 /// What `e` draws as; `None` for what is never drawn (event entities, an
-/// entity with no model, a missile's or item's that has none).
+/// entity, a body, a missile or an item with no model).
 pub(super) fn visual(
     gs: &Gamestate,
     snap: &Snapshot,
@@ -867,7 +865,7 @@ pub(super) fn visual(
     Some(match e.etype() {
         ET_PLAYER | ET_PLAYER_CORPSE => {
             let client = ent_u32(e, "clientNum");
-            body_model(gs, snap, client).map_or(Visual::Box, Visual::Model)
+            Visual::Model(body_model(gs, snap, client)?)
         }
         ET_SCRIPTMOVER if ent_u32(e, "solid") == SOLID_BMODEL => {
             (index > 0).then_some(Visual::Submodel(index as usize))?
