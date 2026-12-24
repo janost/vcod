@@ -527,7 +527,7 @@ fn the_zones_hold_the_flashbang_and_concussion_records() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let w = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
+    let w = crate::play::cod4::live::crash_world().unwrap();
     let flash = w.shock("flashbang").unwrap();
     assert_eq!(flash.screen, ScreenType::Flashed);
     assert!(!flash.movement && !flash.look);

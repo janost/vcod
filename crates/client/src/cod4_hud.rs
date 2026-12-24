@@ -519,9 +519,8 @@ pub(crate) mod tests {
     ) -> (Cod4Hud, Cod4Session) {
         let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
         let mut s = Cod4Session::open_capture(&text).unwrap();
-        if let (true, Some(install)) = (world, vcod_cod4::testing::cod4_install()) {
-            let w = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
-            s.set_world(std::sync::Arc::new(w));
+        if let Some(w) = world.then(crate::play::cod4::live::crash_world).flatten() {
+            s.set_world(w);
         }
         let mut hud = Cod4Hud::default();
         if let Some(install) = vcod_cod4::testing::cod4_install() {
