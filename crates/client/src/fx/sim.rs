@@ -2167,6 +2167,11 @@ impl FxSystem {
         sounds
     }
 
+    /// What the last [`Self::spawn`] took of its [`MAX_SPAWN_BUDGET`].
+    pub(crate) fn last_cost(&self) -> usize {
+        MAX_SPAWN_BUDGET - self.budget
+    }
+
     fn drop_oldest_pending(&mut self) {
         drop_oldest(&mut self.chains, MAX_PENDING);
         drop_oldest(&mut self.marks, MAX_PENDING);

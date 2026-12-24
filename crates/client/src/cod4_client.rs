@@ -1336,7 +1336,7 @@ impl Cod4Client {
         self.sound_and_fx_with(cx, fired, now_ms, &mut dynents, &mut physics, &tags);
         self.play_fx_bodies(cx.fx, &mut physics);
         if let Some(w) = self.session.world() {
-            physics.run_loops(w, self.render_time);
+            physics.run_loops(&w.parts, self.render_time);
         }
         self.play_impacts(cx, &mut dynents, &mut physics);
         self.session.dynents = dynents;
@@ -1364,7 +1364,7 @@ impl Cod4Client {
             let (pos, axis) = p.at.frame();
             let frame = vcod_cod4::fx_phys::EffectFrame::of_axis(pos.into(), &axis.map(Into::into));
             let rand = &mut self.session.crt_rand;
-            physics.play_fx(&w, effect, &frame, self.render_time, rand);
+            physics.play_fx(&w.parts, effect, &frame, self.render_time, rand);
         }
     }
 
