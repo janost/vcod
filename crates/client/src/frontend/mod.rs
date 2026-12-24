@@ -272,6 +272,8 @@ pub struct Ui {
     in_game: bool,
     /// `ui_favorite_message`, which `fav_message_popmenu` shows.
     fav_message: String,
+    /// New Favorite's name and the address being looked up for it.
+    fav_lookup: Option<(String, scan::Lookup)>,
     /// The server info popup's `getstatus`.
     status: Option<StatusQuery>,
     /// [`UI_CVARS`] as the shell had them last frame (lower-case names).

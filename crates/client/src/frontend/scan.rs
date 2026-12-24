@@ -7,12 +7,14 @@
 //! protocol filter, sort and cache codec (cod11-front-end.md "Master
 //! query", "Local servers"; cod4-handshake.md 12).
 
-use std::net::{SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
+use std::net::{SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::mpsc;
 use std::time::Duration;
 
 use vcod_common::net::connectionless::{build_oob, parse_oob};
-use vcod_common::net::master::{GETINFO, LAN_ROUNDS, getservers, master_send_allowed};
+use vcod_common::net::master::{
+    GETINFO, LAN_ROUNDS, getservers, master_send_allowed, parse_address,
+};
 
 /// How long the master gets before a refresh stops waiting on it. vcod's
 /// own: retail waits for as long as the refresh runs.
@@ -38,6 +40,40 @@ pub fn unsaved_favourites(why: &str) -> String {
     )
 }
 
+/// A server's name looked up on a helper thread, as a slow name server
+/// would stop the window.
+pub struct Lookup {
+    /// The address as it was typed.
+    pub name: String,
+    found: mpsc::Receiver<Option<SocketAddrV4>>,
+}
+
+impl Lookup {
+    pub fn start(name: &str) -> Lookup {
+        let (tx, found) = mpsc::channel();
+        let name = name.to_string();
+        let asked = name.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(parse_address(&asked));
+        });
+        Lookup { name, found }
+    }
+
+    /// The answer once it came: the address, or `None` for an unknown name.
+    pub fn poll(&self) -> Option<Option<SocketAddrV4>> {
+        match self.found.try_recv() {
+            Ok(to) => Some(to),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(None),
+        }
+    }
+
+    /// What the player reads meanwhile.
+    pub fn line(&self) -> String {
+        format!("Looking up {}...", self.name.trim())
+    }
+}
+
 /// A connectionless reply the scan's socket read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
@@ -58,9 +94,7 @@ pub struct ServerScan {
     /// refresh and closes it when the refresh ends).
     lazy: bool,
     socket: Option<UdpSocket>,
-    resolve: Option<mpsc::Receiver<Option<SocketAddr>>>,
-    /// The master's name as the last [`Self::ask_master`] gave it.
-    host: String,
+    resolve: Option<Lookup>,
     /// The master's resolved address, waiting on the rate limit until its
     /// `getservers` goes.
     due: Option<SocketAddr>,
@@ -87,7 +121,6 @@ impl ServerScan {
             lazy: false,
             socket: None,
             resolve: None,
-            host: String::new(),
             due: None,
             master: None,
         }
@@ -162,17 +195,7 @@ impl ServerScan {
     /// Starts resolving the master `host` on a helper thread; the last
     /// master's answers are no longer taken.
     pub fn ask_master(&mut self, host: &str, port: u16) {
-        let (tx, rx) = mpsc::channel();
-        let name = host.to_string();
-        std::thread::spawn(move || {
-            let addr = (name.as_str(), port)
-                .to_socket_addrs()
-                .ok()
-                .and_then(|mut a| a.find(SocketAddr::is_ipv4));
-            let _ = tx.send(addr);
-        });
-        self.host = host.to_string();
-        self.resolve = Some(rx);
+        self.resolve = Some(Lookup::start(&format!("{host}:{port}")));
         self.master = None;
     }
 
@@ -204,16 +227,16 @@ impl ServerScan {
     /// last second. One a refresh: a list in several packets is not asked
     /// again. False when the name did not resolve.
     pub fn poll_master(&mut self, protocol: Option<u32>) -> bool {
-        if let Some(rx) = &self.resolve
-            && let Ok(addr) = rx.try_recv()
+        if let Some(lookup) = &self.resolve
+            && let Some(addr) = lookup.poll()
         {
+            if addr.is_none() {
+                log::debug!("{}: cannot resolve {}", self.tag, lookup.name);
+            }
             self.resolve = None;
-            match addr {
-                Some(addr) => self.due = Some(addr),
-                None => {
-                    log::debug!("{}: cannot resolve {}", self.tag, self.host);
-                    return false;
-                }
+            self.due = addr.map(SocketAddr::V4);
+            if addr.is_none() {
+                return false;
             }
         }
         // A lazy scan consults the rate limit before it opens a socket; the

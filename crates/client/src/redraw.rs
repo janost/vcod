@@ -983,7 +983,8 @@ impl App {
             self.ui.set_screen(w, h);
             hud_quads.extend(self.ui.build(w, h, &self.localized, &self.shell));
         }
-        hud_quads.extend(self.session.cod4_front_quads(r.screen_size()));
+        hud_quads.extend(self.session.cod4_front_quads(size));
+        hud_quads.extend(self.wait_quads(size));
         self.console.drain_log();
         let full = self.console_alone();
         self.console
@@ -998,6 +999,18 @@ impl App {
         frame_digest::hud(&hud_quads);
         r.set_hud_quads(&self.fs, hud_quads);
         drop(ui_span);
+    }
+
+    /// [`Self::wait_line`] on a black strip across a window of `size`.
+    pub(crate) fn wait_quads(&self, (w, h): (f32, f32)) -> Vec<hud::HudQuad> {
+        let Some(line) = self.wait_line() else {
+            return Vec::new();
+        };
+        let y = 240.0 * h / 480.0;
+        let strip = [0.0, y - 18.0 * h / 480.0, w, 28.0 * h / 480.0];
+        let mut quads = vec![hud::HudQuad::rect(strip, [0.0, 0.0, 0.0, 0.85], "white")];
+        quads.extend(self.console.screen_text(&line, 24.0, 240.0, w, h));
+        quads
     }
 
     /// The CoD2 connect screen on a window of `size`: the address and the

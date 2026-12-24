@@ -171,6 +171,7 @@ impl Ui {
             options: options::State::default(),
             in_game: false,
             fav_message: String::new(),
+            fav_lookup: None,
             status: None,
             cvars: HashMap::new(),
             mod_root: None,

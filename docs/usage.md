@@ -64,8 +64,10 @@ load a third-party map and refuses `--set fs_game`.
 | `--exec-in-game "<line>"` | As `--exec`, after the first frame that draws a game: `--connect ADDR --exec-in-game "record x"` records from the join. |
 | `--exec-after "<secs> <line>"` | A queue of console lines, each `secs` after the one before. |
 
-Start New Server in the menu runs `vcod-server` from beside `vcod` and
-joins it; build both. The client stops that server when it exits: it
+Start New Server in the menu runs `vcod-server` from beside `vcod` and,
+with Dedicated No, joins it; build both. A line over the menu says that it
+starts, and Esc calls it off. A dedicated server that is up, or one that
+stopped, is told with the path of its log. The client stops that server when it exits: it
 sends `quit`, so players get their disconnect, and kills it only if it is
 still up 2 s later. A client that dies takes its server with it (the
 server reads the client's pipe as stdin). vcod has no listen server.

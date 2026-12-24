@@ -20,10 +20,12 @@ use vcod_cod4::net::browser::{
     Status, info_protocol, parse_servers_response,
 };
 use vcod_common::files;
-use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS};
+use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS, is_host_name, parse_address};
 
 use super::controls::list_rows;
-use crate::frontend::scan::{MASTER_TIMEOUT, NOBODY_LOCAL, REFRESH_FAILED, Reply, ServerScan};
+use crate::frontend::scan::{
+    Lookup, MASTER_TIMEOUT, NOBODY_LOCAL, REFRESH_FAILED, Reply, ServerScan,
+};
 
 /// `CL_UpdateVisiblePings` (0x4703c0) stops once nothing was sent and
 /// 2000 ms passed since the newest ping went out.
@@ -110,6 +112,8 @@ pub struct Browser {
     master_due: Option<Instant>,
     /// What the refresh line says of a refresh that listed nothing.
     trouble: Option<&'static str>,
+    /// New Favorite's host name being looked up.
+    lookup: Option<Lookup>,
     /// The status popup's server, its answer, and when it was asked.
     pub status: Option<(SocketAddrV4, Option<Status>)>,
     status_sent: Option<Instant>,
@@ -141,6 +145,7 @@ impl Default for Browser {
             failure: None,
             master_due: None,
             trouble: None,
+            lookup: None,
             status: None,
             status_sent: None,
             status_new: false,
@@ -633,6 +638,13 @@ impl ScriptMenus {
         if self.browser.status.is_some() && !self.is_open(STATUS_MENU) {
             self.browser.status = None;
             self.display.status.clear();
+        }
+        if let Some(to) = self.browser.lookup.as_ref().and_then(|l| l.poll()) {
+            self.browser.lookup = None;
+            self.create_favorite(to);
+            if self.net_source() == Source::Favorites {
+                self.refresh(Source::Favorites, true);
+            }
         }
         self.browser.pump(now);
         if std::mem::take(&mut self.browser.status_new) {
@@ -1129,17 +1141,16 @@ impl ScriptMenus {
             "createfavorite" => {
                 if src == Source::Favorites {
                     let text = self.dvar("ui_favoriteAddress").unwrap_or_default();
-                    let r = if text.trim().is_empty() {
-                        None
+                    self.browser.lookup = None;
+                    if text.trim().is_empty() {
+                        self.set_dvar("ui_favorite_message", "@EXE_FAVORITEADDRESSEMPTY");
+                    } else if is_host_name(&text) {
+                        // Retail waits for the name.
+                        let lookup = Lookup::start(&text);
+                        self.set_dvar("ui_favorite_message", &lookup.line());
+                        self.browser.lookup = Some(lookup);
                     } else {
-                        Some(self.browser.add_favorite(
-                            vcod_common::net::master::parse_address(&text),
-                            "default",
-                        ))
-                    };
-                    match r {
-                        Some(r) => self.favorite_message(r),
-                        None => self.set_dvar("ui_favorite_message", "@EXE_FAVORITEADDRESSEMPTY"),
+                        self.create_favorite(parse_address(&text));
                     }
                     self.refresh(src, true);
                 }
@@ -1163,6 +1174,11 @@ impl ScriptMenus {
             _ => return false,
         }
         true
+    }
+
+    fn create_favorite(&mut self, to: Option<SocketAddrV4>) {
+        let r = self.browser.add_favorite(to, "default");
+        self.favorite_message(r);
     }
 
     fn favorite_message(&mut self, r: AddFavorite) {
@@ -1570,6 +1586,28 @@ mod tests {
         m.set_dvar("ui_browserShowDedicated", "1");
         m.build_display();
         assert_eq!(m.list_state(0), (0, NO_ROW));
+    }
+
+    /// New Favorite with a host name says that it looks the name up, then
+    /// how it went.
+    #[test]
+    fn a_favourite_by_host_name_is_looked_up() {
+        let mut m = favourites(0);
+        // No name holds a NUL, so no name server is asked.
+        for (addr, ends) in [
+            ("localhost:29661", "@EXE_FAVORITEADDED"),
+            ("no\0where", "@EXE_BADSERVERADDRESS"),
+        ] {
+            m.set_dvar("ui_favoriteAddress", addr);
+            script(&mut m, "createfavorite", &[]);
+            let message = |m: &ScriptMenus| m.dvar("ui_favorite_message").unwrap();
+            assert_eq!(message(&m), format!("Looking up {addr}..."));
+            assert!(pump_until(&mut m, |m| m.browser.lookup.is_none()));
+            assert_eq!(message(&m), ends);
+        }
+        let home = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 29661);
+        assert_eq!(m.browser.lists[2].len(), 1);
+        assert_eq!(m.browser.lists[2][0].rec.addr, home);
     }
 
     /// The rows are built again only for a server or a filter that changed,

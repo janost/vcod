@@ -410,6 +410,7 @@ impl App {
     /// `cod4_join_frame` hands the game over or [`Self::cod4_join_failed`]
     /// brings the menu back.
     pub(crate) fn connect_cod4(&mut self, addr: String, password: String) {
+        self.lookup = None;
         if matches!(self.session, Session::Cod4(_)) {
             self.disconnect(None);
         }
@@ -526,7 +527,7 @@ impl App {
     /// with `why` when there is one. A server Start New Server launched
     /// for the join stops.
     fn cod4_back_to_menu(&mut self, why: Option<&str>) {
-        self.server_process = self.server_process.take().filter(|s| !s.joined);
+        self.stop_joined_server();
         let error = why.map(|w| (w, false));
         if matches!(self.session, Session::Cod4(_)) {
             self.leave_cod4_game(error);
@@ -573,9 +574,7 @@ impl App {
     /// A CoD4 game the server ended: [`Self::disconnect`]'s steps, with the
     /// reason titled as the server's notice when `error` says so.
     pub(crate) fn leave_cod4_game(&mut self, error: Option<(&str, bool)>) {
-        if self.server_process.as_ref().is_some_and(|s| s.joined) {
-            self.server_process = None;
-        }
+        self.stop_joined_server();
         self.config.flush(&self.shell);
         self.shell.forget_server_cvars();
         self.unload_world();
@@ -643,7 +642,10 @@ impl App {
         cvars: Vec<(String, String)>,
     ) {
         use crate::frontend::create;
-        self.server_process = None;
+        if self.server_starting() {
+            return;
+        }
+        self.stop_server();
         let req = create::StartServer {
             map,
             gametype,
@@ -661,7 +663,7 @@ impl App {
             args.extend(["--game".into(), "cod4".into()]);
             let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            create::ServerProcess::spawn(&exe, &args, port, log, dedicated == 0)
+            create::ServerProcess::spawn(&exe, &args, &req.map, port, log, dedicated == 0)
         })();
         match launched {
             Ok(server) => {

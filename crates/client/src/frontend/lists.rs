@@ -76,6 +76,7 @@ impl Ui {
         }
         self.browser.max_ping = shell.cvar_f32("cl_maxPing") as u32;
         self.browser.poll(now);
+        self.poll_favorite();
         self.clamp_server_list();
         if let Some(q) = &mut self.status {
             q.poll(now);
@@ -692,6 +693,30 @@ mod tests {
         assert_eq!(ui.tops[FEEDER_SERVERS], listbox::max_scroll(item, 40));
         ui.ui_script(&["RefreshFilter".into()], &mut Vec::new());
         assert_eq!(ui.tops[FEEDER_SERVERS], 0);
+    }
+
+    /// New Favorite with a host name says that it looks the name up, then
+    /// how it went.
+    #[test]
+    fn a_favourite_by_host_name_is_looked_up() {
+        let mut ui = ui_with_menu("{ }");
+        ui.browser.lan_targets.clear();
+        // No name holds a NUL, so no name server is asked.
+        for (addr, ends) in [
+            ("localhost:29661", "@EXE_FAVORITEADDED"),
+            ("no\0where", "@EXE_BADSERVERADDRESS"),
+        ] {
+            ui.add_favorite("Home", addr);
+            assert_eq!(ui.fav_message, format!("Looking up {addr}..."));
+            let until = Instant::now() + std::time::Duration::from_secs(20);
+            while ui.fav_lookup.is_some() && Instant::now() < until {
+                ui.frame(Instant::now(), &Shell::new());
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!(ui.fav_message, ends);
+        }
+        let home = "127.0.0.1:29661".parse().unwrap();
+        assert_eq!(ui.browser.listed(Source::Favorites), [home]);
     }
 
     #[test]

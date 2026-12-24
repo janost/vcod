@@ -7,10 +7,12 @@
 use std::time::Instant;
 
 use vcod_common::net::cdkey;
+use vcod_common::net::master::is_host_name;
 use vcod_common::ui_menu::{self, FEEDER_MODS, FEEDER_SERVERS, FEEDER_SERVERSTATUS};
 
 use super::browser::{AddFavorite, Source};
 use super::paint::fill;
+use super::scan::Lookup;
 use super::status::StatusQuery;
 use super::{UIMENU_SCRIPT_POPUP, UNSUPPORTED, Ui, UiEffect, profiles};
 use crate::console::shell::{Origin, Shell, is_local};
@@ -429,8 +431,16 @@ impl Ui {
 
     /// The favourite checks `addFavorite` and `createFavorite` share
     /// (ui_mp_x86.dll 0x4000a4a0), leaving the outcome in
-    /// `ui_favorite_message`.
+    /// `ui_favorite_message`. A host name is looked up first
+    /// ([`Self::poll_favorite`]); retail waits for it.
     pub(super) fn add_favorite(&mut self, name: &str, addr: &str) {
+        self.fav_lookup = None;
+        if !name.is_empty() && is_host_name(addr) {
+            let lookup = Lookup::start(addr);
+            self.fav_message = lookup.line();
+            self.fav_lookup = Some((name.to_string(), lookup));
+            return;
+        }
         let key = if name.is_empty() {
             "@EXE_FAVORITENAMEEMPTY"
         } else if addr.is_empty() {
@@ -444,6 +454,19 @@ impl Ui {
             }
         };
         self.fav_message = key.to_string();
+    }
+
+    /// Adds the favourite whose host name was looked up.
+    pub(super) fn poll_favorite(&mut self) {
+        let answer = self.fav_lookup.as_ref().and_then(|(_, l)| l.poll());
+        let Some(to) = answer else {
+            return;
+        };
+        let (name, _) = self.fav_lookup.take().unwrap();
+        match to {
+            Some(to) => self.add_favorite(&name, &to.to_string()),
+            None => self.fav_message = "@EXE_BADSERVERADDRESS".into(),
+        }
     }
 
     /// Whether `script` opens a menu that vcod cannot show, which tells the
