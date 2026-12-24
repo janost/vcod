@@ -15,7 +15,7 @@ pub const CHAT_TIME_MS: i32 = 12000;
 const FADE_MS: i32 = 200;
 /// Visible characters before a line wraps; colour codes do not count.
 const WRAP: usize = 90;
-/// The cgame copies 0x95 bytes of the localized line.
+/// The cgame copies 0x95 bytes of the localized line, a `char` each here.
 const MAX_LINE: usize = 149;
 /// Text scale of font 0 (0x3e555555).
 const SCALE: f32 = 0.208_333_33;
@@ -107,14 +107,11 @@ impl Chat {
             self.tail = 0;
             return;
         };
-        let mut text: String = text.chars().filter(|&c| c != '\u{19}').collect();
-        if text.len() > MAX_LINE {
-            let mut end = MAX_LINE;
-            while !text.is_char_boundary(end) {
-                end -= 1;
-            }
-            text.truncate(end);
-        }
+        let text: String = text
+            .chars()
+            .take(MAX_LINE)
+            .filter(|&c| c != '\u{19}')
+            .collect();
         for line in wrap(&text, self.rules.uo) {
             self.slots[self.head.rem_euclid(h) as usize] = (line, now_ms);
             self.head += 1;
@@ -438,6 +435,17 @@ mod tests {
         let lines = wrap(&x95, true);
         assert_eq!(lines, [x95[..90].to_string(), "^\u{ff}^7xxxxx".into()]);
         assert_eq!(wrap(&x95, false)[1], "^7xxxxx");
+    }
+
+    /// A `char` is a byte of retail's line, whatever UTF-8 makes of it.
+    #[test]
+    fn a_line_past_ascii_keeps_its_149_characters() {
+        let mut c = Chat::new();
+        c.push(&"\u{e0}".repeat(200), 0);
+        let held = texts(&mut c);
+        assert_eq!(held.len(), 2);
+        let kept = held.concat().matches('\u{e0}').count();
+        assert_eq!(kept, MAX_LINE);
     }
 
     #[test]
