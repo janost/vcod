@@ -139,8 +139,8 @@ impl NavGraph {
     /// Floods the grid from `seeds` (feet origins, typically every spawn
     /// point of the map) and keeps an edge only where a standing run, one
     /// usercmd per 50 ms through the shared cmd step under `rules`,
-    /// arrives. No node stands where a body would touch one of `hazards`.
-    /// The flood also reaches [`MARGIN`] past each of `cover`
+    /// arrives. No node stands in one of `hazards` or on its brink
+    /// ([`deadly`]). The flood also reaches [`MARGIN`] past each of `cover`
     /// ([`crate::world::World::nav_cover`]), which leaves the pitch alone,
     /// and into each of `goals` ([`Self::flood_goals`]). With `mantle`, the
     /// mantle edges it finds ([`Self::link_mantles`]) and the floors past
@@ -464,7 +464,10 @@ impl NavGraph {
                 let c = self.column(q);
                 let b = match self.find(c, q.z) {
                     Some(b) => b,
-                    None if inside(q) && !hazard(hazards, q) && self.nodes.len() < MAX_NODES => {
+                    None if inside(q)
+                        && !deadly(world, hazards, q)
+                        && self.nodes.len() < MAX_NODES =>
+                    {
                         let b = self.add(c, q);
                         new.push(b);
                         b
@@ -572,7 +575,7 @@ impl NavGraph {
                         Some(m) => m,
                         None if self.nodes.len() < MAX_NODES
                             && inside(to)
-                            && !hazard(hazards, to) =>
+                            && !deadly(world, hazards, to) =>
                         {
                             let m = self.add(c, to);
                             next.push(m);
@@ -599,7 +602,10 @@ impl NavGraph {
                 // Then the rest is a floor of its own.
                 let m = match self.find(c, to.z) {
                     Some(m) if (self.nodes[m as usize].z - to.z).abs() < ARRIVE => m,
-                    _ if self.nodes.len() < MAX_NODES && inside(to) && !hazard(hazards, to) => {
+                    _ if self.nodes.len() < MAX_NODES
+                        && inside(to)
+                        && !deadly(world, hazards, to) =>
+                    {
                         let m = self.add(c, to);
                         next.push(m);
                         m
@@ -660,7 +666,7 @@ impl NavGraph {
             }
             let mid = (Vec3::from(lo) + Vec3::from(hi)) * 0.5;
             let Some(p) = settle(world, mid, 0.0).filter(|&p| {
-                in_zone(p, lo, hi) && stands(world, p) && inside(p) && !hazard(hazards, p)
+                in_zone(p, lo, hi) && stands(world, p) && inside(p) && !deadly(world, hazards, p)
             }) else {
                 continue;
             };
@@ -805,7 +811,10 @@ impl NavGraph {
                             recheck.push((n, m));
                         }
                     }
-                    _ if self.nodes.len() < MAX_NODES && inside(q) && !hazard(hazards, q) => {
+                    _ if self.nodes.len() < MAX_NODES
+                        && inside(q)
+                        && !deadly(world, hazards, q) =>
+                    {
                         let m = self.add(c, q);
                         self.link_crouched(n, m, jumped, crouched);
                         fresh.push(m);
@@ -1265,7 +1274,9 @@ impl NavGraph {
             rung(world, lo, hi, n).map(|r| (r, ladder_exits(world, r.1, n)))
         });
         let mut ends = Vec::new();
-        let safe = |r: &(Vec3, Vec3, bool, bool)| !hazard(hazards, r.0) && !hazard(hazards, r.1);
+        let safe = |r: &(Vec3, Vec3, bool, bool)| {
+            !deadly(world, hazards, r.0) && !deadly(world, hazards, r.1)
+        };
         for ((foot, head, up, down), exits) in rungs.into_iter().flatten().filter(|(r, _)| safe(r))
         {
             let f = self.add(self.column(foot), foot);
@@ -1283,7 +1294,10 @@ impl NavGraph {
             if exits.is_empty() {
                 ends.push(h);
             }
-            for (exit, back) in exits.into_iter().filter(|&(e, _)| !hazard(hazards, e)) {
+            for (exit, back) in exits
+                .into_iter()
+                .filter(|&(e, _)| !deadly(world, hazards, e))
+            {
                 let e = self.add(self.column(exit), exit);
                 self.link(h, e);
                 if back {
@@ -1481,6 +1495,45 @@ fn perched(world: &CollisionWorld, p: Vec3) -> bool {
     t.fraction < 1.0
         && t.surface_flags & vcod_common::collision::SURF_LADDER != 0
         && !footed(world, p)
+}
+
+/// How far aside of a node [`deadly`] stands a body: a bot that stops on a
+/// node coasts some 20 units past it. With 12 to 24 as few drowned.
+const BRINK: f32 = 16.0;
+
+/// Whether no node may stand at `q`: a standing body there touches one of
+/// `hazards`, or one [`BRINK`] units aside comes to rest in one. On
+/// mp_sicily's quays a node's body hung over the sea by its box's rim, and
+/// on the banks beside them the floor falls off too steep to stand on: bots
+/// that stopped or turned there fell or slid in.
+fn deadly(world: &CollisionWorld, hazards: &[BrushHull], q: Vec3) -> bool {
+    use vcod_common::pmove::STEPSIZE;
+    if hazard(hazards, q) {
+        return true;
+    }
+    let ways = || {
+        (0..8).map(|i| {
+            let a = (i as f32 * 45.0).to_radians();
+            Vec3::new(a.cos(), a.sin(), 0.0)
+        })
+    };
+    // Cheap first: a floor more than a step down in one within a slide's
+    // reach, however little the fall.
+    let near = || {
+        ways().any(|dir| {
+            [32.0, 48.0].iter().any(|&r| {
+                let top = q + dir * r + Vec3::Z * STEPSIZE;
+                let down = top - Vec3::Z * (STEPSIZE + falls().min);
+                let t = world.point_trace(top, down, MASK_PLAYERSOLID, false);
+                t.endpos.z < q.z - STEPSIZE && hazard(hazards, t.endpos)
+            })
+        })
+    };
+    !hazards.is_empty()
+        && near()
+        && ways().any(|dir| {
+            settle(world, q + dir * BRINK, 0.0).is_some_and(|rest| hazard(hazards, rest))
+        })
 }
 
 /// Whether a standing body fits at `p`: a crouched jump's rest on a
@@ -1895,6 +1948,30 @@ pub(super) mod tests {
         assert!(!g.linked(north, ledge), "from the north");
         assert!(g.linked(west, ledge), "from the west");
         assert!(g.has(west, ledge, |k| k.risky), "missed from 4 units south");
+    }
+
+    /// mp_sicily's sea kills at a touch, 80 under its quays: no node stands on
+    /// a quay's lip, on a mooring post or on the bank beside, too steep a step
+    /// off, and nodes stand on the quay behind.
+    #[test]
+    fn no_node_stands_on_the_brink_of_deadly_water() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let entry = fs.resolve_map("mp_sicily").unwrap();
+        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        let brink = |p: [f32; 3]| deadly(&world.collision, &world.hazards, p.into());
+        for p in [
+            [910.0, 1102.0, 632.125],
+            [-6912.0, 3936.0, 640.125],
+            [668.0, 767.0, 610.0],
+        ] {
+            assert!(brink(p), "{p:?}");
+        }
+        for p in [[862.0, 1056.0, 632.125], [720.0, 912.0, 640.125]] {
+            assert!(!brink(p), "{p:?}");
+        }
     }
 
     /// mp_ship's mast hatch: the climb's head stands on the ladder plate's

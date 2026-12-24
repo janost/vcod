@@ -2403,3 +2403,35 @@ fn an_item_notified_thread_runs_before_the_frames_waits() {
         .collect();
     assert_eq!(seen, vec!["seen 100"]);
 }
+
+/// A health pack or a gun in a brush that kills is none to a bot, one beside
+/// it is.
+#[test]
+fn an_item_in_a_hazard_is_left_lying() {
+    let mut rt = ScriptRuntime::for_test("main() {}");
+    rt.host.weapons = Rc::new(crate::game::pickup::tests_table());
+    let side = |n: glam::Vec3| (n, 64.0);
+    let (x, y, z) = (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z);
+    rt.host.world = Some(Rc::new(crate::world::World {
+        collision: vcod_common::collision::test_world(&[]),
+        vis: vcod_common::mapworld::Visibility::none(),
+        spawn: ([0.0, 0.0, 64.0], 0.0),
+        spawn_points: Vec::new(),
+        spawns: Vec::new(),
+        hazards: vec![crate::game::hulls::BrushHull {
+            planes: [x, -x, y, -y, z, -z].map(side).to_vec(),
+        }],
+        rubble: Vec::new(),
+        nav_cover: Vec::new(),
+        nav_goals: Vec::new(),
+        prop_areas: None,
+    }));
+    let clear = [200.0, 0.0, 0.0];
+    for at in [[0.0; 3], clear] {
+        rt.place_item("item_health", at, 0);
+        rt.place_item("mpweapon_m1garand", at, 0);
+    }
+    assert_eq!(rt.health_items(), vec![clear]);
+    let guns: Vec<[f32; 3]> = rt.weapon_items().iter().map(|i| i.1).collect();
+    assert_eq!(guns, vec![clear]);
+}
