@@ -22,6 +22,19 @@ pub(crate) fn crash_world() -> Option<Arc<Cod4World>> {
         .clone()
 }
 
+/// mp_crash's weapons' sound and effect fields, loaded once.
+pub(crate) fn crash_weapons() -> Option<Arc<HashMap<String, crate::cod4_audio::WeaponAv>>> {
+    static WEAPONS: std::sync::OnceLock<Option<Arc<HashMap<String, crate::cod4_audio::WeaponAv>>>> =
+        std::sync::OnceLock::new();
+    WEAPONS
+        .get_or_init(|| {
+            let install = vcod_cod4::testing::cod4_install()?;
+            let ((sounds, _), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+            Some(sounds.weapons)
+        })
+        .clone()
+}
+
 /// A 60 Hz frame grid for a live test's loop: [`FrameClock::wait`]
 /// sleeps to the next 16 ms mark, so a frame's own work does not
 /// stretch the frame as a fixed sleep after it would.
@@ -83,6 +96,8 @@ pub(crate) enum Ctl {
     AddBot(std::sync::mpsc::Sender<String>),
     /// A line for the server console.
     Console(String),
+    /// The server writes a dvar itself, past the console's refusals.
+    Dvar(&'static str, &'static str),
     /// Slot 0 takes the damage along the direction (none: from no
     /// direction), without knockback and his health left alone.
     Hurt(i32, Option<[f32; 3]>),
@@ -268,6 +283,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
                 let l = sv.game.level.as_mut().unwrap();
                 l.hurt_for_test(0, damage, dir);
             }
+            Ok(Ctl::Dvar(name, value)) => sv.set_cvar(name, value),
             Ok(Ctl::Console(line)) => {
                 use vcod_server::engine::GameModule;
                 sv.core.console.push_back(line);

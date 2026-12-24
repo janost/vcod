@@ -311,6 +311,11 @@ impl Hud {
         self.game_messages.push(text, now_ms);
     }
 
+    #[cfg(test)]
+    pub fn no_game_messages(&self) -> bool {
+        self.game_messages.is_empty()
+    }
+
     /// `cg_gameMessageWidth` and `cg_gameBoldMessageWidth`, read as the
     /// cgame's vmCvar integers each frame, for a window `vid_width` px wide
     /// ([`messages::line_width`]).

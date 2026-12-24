@@ -2346,10 +2346,9 @@ mod tests {
     #[test]
     fn the_penetration_walk_holds_on_mp_crash() {
         use crate::play::cod4_predict::{Solid, SolidKind};
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some(world) = crate::play::cod4::live::crash_world() else {
             return;
         };
-        let world = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
         let solids = [
             Solid {
                 number: 3,

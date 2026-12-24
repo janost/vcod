@@ -167,6 +167,7 @@ impl Ui {
             tops: super::listbox::Tops::default(),
             last_click: None,
             error: String::new(),
+            told: false,
             options: options::State::default(),
             in_game: false,
             fav_message: String::new(),
@@ -410,6 +411,30 @@ mod tests {
         assert_eq!(ui.menus[*ui.open.last().unwrap()].name, "quit_popmenu");
         let out = click_item(&mut ui, "quit_popmenu", "@MENU_YES", &shell);
         assert!(out.contains(&UiEffect::Command("quit".into())));
+    }
+
+    /// A failure told over the browser goes back to the browser; a drop's
+    /// popup after it opens the main menu as ever.
+    #[test]
+    fn a_told_failure_keeps_the_menu_under_it() {
+        let Some(mut ui) = ui() else { return };
+        let shell = Shell::new();
+        let names = |ui: &Ui| -> Vec<String> {
+            ui.open.iter().map(|&m| ui.menus[m].name.clone()).collect()
+        };
+        let mut out = Vec::new();
+        ui.open_main(&shell, &mut out);
+        ui.open_menu("joinserver", &shell, &mut out);
+        let under = names(&ui);
+        assert!(ui.tell("no list", &shell, &mut out));
+        assert!(!ui.tell("another", &shell, &mut out), "one at a time");
+        assert_eq!(names(&ui).last().unwrap(), "error_popmenu");
+        ui.key(KeyCode::Escape, &shell);
+        assert_eq!(names(&ui), under);
+        assert!(ui.tell("no list", &shell, &mut out));
+        ui.show_error("Server timed out", &shell, &mut out);
+        ui.key(KeyCode::Escape, &shell);
+        assert_eq!(names(&ui).last().unwrap(), "main");
     }
 
     #[test]

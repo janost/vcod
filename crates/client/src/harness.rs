@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 /// How many live CoD4 servers this test binary runs at once: each holds
-/// a loaded map, a client and its session, about 2.5 GB at the peak
+/// a loaded map, a client and its session, up to 0.8 GB at the peak
 /// (docs/dev/testing.md, "CoD4 live tests"). `VCOD_LIVE_SLOTS` sets it.
 #[cfg(test)]
 fn live_slots() -> usize {
@@ -15,7 +15,7 @@ fn live_slots() -> usize {
         std::env::var("VCOD_LIVE_SLOTS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(3)
+            .unwrap_or(5)
             .max(1)
     })
 }
@@ -56,11 +56,23 @@ pub(crate) fn live_slot() -> LiveSlot {
 impl Drop for LiveSlot {
     fn drop(&mut self) {
         if self.0 {
+            // The session's freed heap goes back before the next one's
+            // comes: glibc keeps it, 2 GB by the run's end.
+            vcod_common::laps::trim_heap();
             HOLDS.set(false);
             *LIVE.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
             LIVE.1.notify_one();
         }
     }
+}
+
+/// Held by a test whose client loads a whole level itself, about 1.2 GB
+/// at the peak, where the others share `crash_world`: one at a time.
+/// Taken before [`live_slot`].
+#[cfg(test)]
+pub(crate) fn level_load() -> std::sync::MutexGuard<'static, ()> {
+    static LEVEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LEVEL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Now on this thread's `sim` clock, else the wall clock.

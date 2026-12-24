@@ -201,6 +201,9 @@ pub(crate) struct Cod4Hud {
     invalid_cmd: Option<(u8, i32)>,
     /// The cursor hint's fade (cod4-hud.md 20).
     hint: hints::CursorHint,
+    /// vcod's own lines for the game message window
+    /// (`App::tell_player`), pushed by the next [`Self::update`].
+    pub(crate) notices: Vec<String>,
 }
 
 impl Cod4Hud {
@@ -234,6 +237,16 @@ impl Cod4Hud {
         if self.level_gamestates != s.gamestate_count() {
             self.level_gamestates = s.gamestate_count();
             self.new_level();
+        }
+        for text in std::mem::take(&mut self.notices) {
+            for l in wrap_chat(&text) {
+                push_line(
+                    &mut self.windows[0],
+                    vec![Piece::Text(l)],
+                    now,
+                    MSG_LINES[0],
+                );
+            }
         }
         for text in s.take_commands() {
             let Some(cmd) = Command::parse(&text) else {
@@ -519,9 +532,8 @@ pub(crate) mod tests {
     ) -> (Cod4Hud, Cod4Session) {
         let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
         let mut s = Cod4Session::open_capture(&text).unwrap();
-        if let (true, Some(install)) = (world, vcod_cod4::testing::cod4_install()) {
-            let w = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
-            s.set_world(std::sync::Arc::new(w));
+        if let Some(w) = world.then(crate::play::cod4::live::crash_world).flatten() {
+            s.set_world(w);
         }
         let mut hud = Cod4Hud::default();
         if let Some(install) = vcod_cod4::testing::cod4_install() {

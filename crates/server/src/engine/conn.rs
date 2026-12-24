@@ -8,6 +8,7 @@
 //! their own addresses (cod2-protocol.md 2, 3.4, 17; cod4-handshake.md 3,
 //! 15); what differs is a [`ConnGame`] hook. CoD1's server keeps its own.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::time::Instant;
 
@@ -19,6 +20,7 @@ use super::commands;
 use super::link;
 use super::slot::{Conn, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
+use crate::cvars::Cvars;
 use crate::game::script::ScriptRuntime;
 use crate::rcon::{Redirect, Verdict};
 
@@ -31,6 +33,11 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
 
     /// An engine dvar's value.
     fn cvar<'a>(e: &'a Engine<Self>, name: &str) -> &'a str;
+    /// The one dvar table, the level's while one runs.
+    fn dvars(e: &Engine<Self>) -> &Cvars;
+    fn dvars_mut(e: &mut Engine<Self>) -> &mut Cvars;
+    /// A write no flag holds, and what the engine keeps of it.
+    fn set_dvar(e: &mut Engine<Self>, name: &str, value: &str);
     /// `type 0` of `SV_AddServerCommand`, read off a command's letter.
     fn ignorable(text: &str) -> bool;
     /// Whether `SV_AddServerCommand` adds to this client's ring.
@@ -575,15 +582,18 @@ impl<G: ConnGame> Engine<G> {
 
     /// `Cbuf_Execute` over the queued console lines (`quit` from Ctrl-C),
     /// each split on `;` as `Cbuf_ExecuteText` does (a passed `g_gametype`
-    /// vote queues `g_gametype tdm; map_restart`), their prints logged.
+    /// vote queues `g_gametype tdm; map_restart`), their prints logged. A
+    /// line queued meanwhile waits for the next frame.
     pub(crate) fn run_console(&mut self) {
-        let lines: Vec<String> = std::mem::take(&mut self.core.console)
+        self.core.execs = 0;
+        let mut lines: VecDeque<String> = std::mem::take(&mut self.core.console)
             .iter()
             .flat_map(|l| crate::console::split_commands(l))
             .collect();
-        for line in lines {
+        while let Some(line) = lines.pop_front() {
             let mut out = Redirect::default();
             G::exec(self, &line, &mut out);
+            self.insert_lines(&mut lines);
             for p in out.finish() {
                 let text = p.trim_start_matches("print\n");
                 if !text.is_empty() {
@@ -591,6 +601,78 @@ impl<G: ConnGame> Engine<G> {
                 }
             }
         }
+    }
+
+    /// One line as rcon runs it: what it execs runs before the redirect
+    /// ends, all of it into `out`.
+    pub(crate) fn run_line(&mut self, line: &str, out: &mut Redirect) {
+        self.core.execs = 0;
+        let mut lines = VecDeque::from([line.to_string()]);
+        while let Some(line) = lines.pop_front() {
+            G::exec(self, &line, out);
+            self.insert_lines(&mut lines);
+        }
+    }
+
+    /// What the line just run put ahead of `lines`; after a `wait` they
+    /// all go back ahead of the console's queue.
+    fn insert_lines(&mut self, lines: &mut VecDeque<String>) {
+        for l in self.core.inserted.drain(..).rev() {
+            lines.push_front(l);
+        }
+        if std::mem::take(&mut self.core.console_waits) {
+            for l in lines.drain(..).rev() {
+                self.core.console.push_front(l);
+            }
+        }
+    }
+
+    /// A console write of a dvar (CoD2 0x80b2afa, cod2-protocol.md
+    /// 15.4.1.2; CoD4 0x819ff1e, cod4-handshake.md 14.5), unless the live
+    /// table refuses it ([`Cvars::dvar_refusal`]) or the dvar latches, when
+    /// the value waits for the next load. A file root
+    /// ([`crate::cvars::FILE_ROOTS`]) is refused even with no row to carry
+    /// its flag. False when refused.
+    pub(crate) fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) -> bool {
+        if let Some(msg) = G::dvars(self).dvar_refusal(name, value) {
+            out.print(&msg);
+            return false;
+        }
+        if crate::cvars::is_file_root(name) {
+            out.print(&format!("{name} is write protected.\n"));
+            return false;
+        }
+        match G::dvars_mut(self).dvar_latch(name, value) {
+            Some(msg) => out.print(&msg.unwrap_or_default()),
+            None => G::set_dvar(self, name, value),
+        }
+        true
+    }
+
+    /// `SV_ChangeMaxClients` at a spawn (CoD2 0x8092eee, cod2-protocol.md
+    /// 15.4.1.3): a latched `sv_maxclients` goes live and its modified byte
+    /// is cleared; one under the highest slot `held`, plus one, is raised to
+    /// that count, which sets the byte again, so no client in reach is cut.
+    /// A new value keeps the first count slots. Returns the slots there are.
+    pub(crate) fn change_max_clients(&mut self, held: impl Fn(&G::Client) -> bool) -> usize {
+        let count = (self.core.clients.iter())
+            .rposition(|c| c.as_ref().is_some_and(&held))
+            .map_or(1, |i| i + 1);
+        let atoi = vcod_common::text::atoi;
+        let dvars = G::dvars_mut(self);
+        let old = atoi(dvars.get("sv_maxclients"));
+        dvars.apply_latched_of(&["sv_maxclients"]);
+        dvars.clear_modified("sv_maxclients");
+        if atoi(dvars.get("sv_maxclients")) < count as i32 {
+            dvars.set("sv_maxclients", &count.to_string());
+        }
+        let n = atoi(dvars.get("sv_maxclients"));
+        if n != old {
+            self.core.clients.truncate(count);
+        }
+        let n = (n.max(1) as usize).min(crate::server::MAX_CLIENTS);
+        self.core.clients.resize_with(n, || None);
+        n
     }
 
     /// `SVC_Info`, its keys in their order (cod2-protocol.md 1.4,
@@ -686,7 +768,7 @@ impl<G: ConnGame> Engine<G> {
                 out.print(verdict.login_refusal(args).unwrap_or_default())
             }
             Verdict::Run(None) => {}
-            Verdict::Run(Some(line)) => G::exec(self, &line, &mut out),
+            Verdict::Run(Some(line)) => self.run_line(&line, &mut out),
         }
         if !G::answers(self) {
             return;

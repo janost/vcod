@@ -89,3 +89,69 @@ impl ZoneCache {
         self.zones.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
+
+/// A walk that found nothing.
+#[cfg(test)]
+pub(crate) fn empty_walk() -> Walked {
+    Walked {
+        assets: Assets::default(),
+        list: Vec::new(),
+        stats: Default::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A zone file is walked once while it stands: again when its length
+    /// or its modification time changed, apart with and without its bulk
+    /// arrays, after [`ZoneCache::keep`] dropped it, and each time with
+    /// the cache off.
+    #[test]
+    fn a_zone_is_walked_once_until_it_changes_or_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let [a, b] = ["a.ff", "b.ff"].map(|n| dir.path().join(n));
+        std::fs::write(&a, "zone").unwrap();
+        std::fs::write(&b, "zone").unwrap();
+        let walks = std::cell::Cell::new(0);
+        let get = |c: &ZoneCache, path: &Path, bulk: bool| {
+            let before = walks.get();
+            let zone = c
+                .walked(path, bulk, || {
+                    walks.set(before + 1);
+                    Ok(empty_walk())
+                })
+                .unwrap();
+            (zone, walks.get() > before)
+        };
+        let c = ZoneCache::new(true);
+        let (first, walked) = get(&c, &a, true);
+        assert!(walked);
+        let (again, walked) = get(&c, &a, true);
+        assert!(!walked && Arc::ptr_eq(&first, &again));
+        assert!(get(&c, &a, false).1, "without the bulk arrays");
+        assert!(!get(&c, &a, true).1, "both walks are kept");
+
+        let (other, walked) = get(&c, &b, true);
+        assert!(walked, "another file");
+        c.keep(&[&other]);
+        assert!(!get(&c, &b, true).1);
+        assert!(get(&c, &a, true).1, "dropped by the other's load");
+
+        let stamp = |t| {
+            let f = std::fs::File::options().write(true).open(&a).unwrap();
+            f.set_modified(t).unwrap();
+        };
+        let written = std::fs::metadata(&a).unwrap().modified().unwrap();
+        std::fs::write(&a, "longer").unwrap();
+        stamp(written);
+        assert!(get(&c, &a, true).1, "another length");
+        stamp(SystemTime::UNIX_EPOCH);
+        assert!(get(&c, &a, true).1, "another modification time");
+        assert!(!get(&c, &a, true).1);
+
+        let off = ZoneCache::new(false);
+        assert!(get(&off, &a, true).1 && get(&off, &a, true).1);
+    }
+}

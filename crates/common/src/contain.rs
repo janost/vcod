@@ -14,6 +14,8 @@ thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
     /// Boundaries this thread is inside of.
     static DEPTH: Cell<u32> = const { Cell::new(0) };
+    /// This thread makes something its starter does without ([`job`]).
+    static JOB: Cell<bool> = const { Cell::new(false) };
     /// Inside a boundary whose panics are not logged just now.
     static QUIET: Cell<bool> = const { Cell::new(false) };
 }
@@ -35,6 +37,17 @@ pub fn catching() -> bool {
 /// Whether a panic hook logs a caught panic.
 pub fn loud() -> bool {
     !QUIET.get()
+}
+
+/// Marks this thread as a background job whose panic costs only what it
+/// makes: its starter drops the `join`'s error.
+pub fn job() {
+    JOB.set(true);
+}
+
+/// Whether this thread is a [`job`].
+pub fn in_job() -> bool {
+    JOB.get()
 }
 
 /// Marks `f` as a scope whose panics are caught, for a thread that catches
@@ -67,6 +80,30 @@ pub fn message(p: &(dyn Any + Send)) -> String {
         .unwrap_or_else(|| "a non-text panic".into())
 }
 
+/// The stack of the calling thread, for a panic hook that logs the panic.
+/// A release build holds no function names: `tools/symbolize.py` reads them
+/// off the build's symbols from the addresses and the image's base.
+pub fn stack() -> String {
+    format!(
+        "stack backtrace (image base {:p}):\n{:#}",
+        image_base(),
+        std::backtrace::Backtrace::force_capture()
+    )
+}
+
+/// Where the program is loaded, by the symbol its linker defines there.
+#[allow(unsafe_code)]
+fn image_base() -> *const u8 {
+    unsafe extern "C" {
+        #[cfg_attr(windows, link_name = "__ImageBase")]
+        #[cfg_attr(target_vendor = "apple", link_name = "_mh_execute_header")]
+        #[cfg_attr(not(any(windows, target_vendor = "apple")), link_name = "__ehdr_start")]
+        // SAFETY: every linker defines it, and only its address is taken.
+        safe static BASE: u8;
+    }
+    &raw const BASE
+}
+
 /// When the panics of the last [`PANIC_WINDOW`] came.
 #[derive(Default)]
 pub struct Recent(VecDeque<Instant>);
@@ -94,6 +131,19 @@ impl Recent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stack_names_its_callers_and_the_image_base() {
+        let s = stack();
+        assert!(s.contains("a_stack_names_its_callers"), "{s}");
+        let base = image_base() as usize;
+        assert!(s.contains(&format!("image base {base:#x}")), "{s}");
+        let here = stack as *const () as usize;
+        assert!(
+            (base..base + (1 << 30)).contains(&here),
+            "{base:x} {here:x}"
+        );
+    }
 
     #[test]
     fn the_fourth_panic_in_a_minute_is_one_too_many() {

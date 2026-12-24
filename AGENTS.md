@@ -108,6 +108,8 @@ limitation lists), `docs/getting-started.md`, `docs/usage.md` (flags),
 - Before a merge, grep AGENTS.md, README.md and `docs/` (research aside) for
   each flag, cvar and behaviour the branch changed, and fix the hits on the
   branch. The README stays short. What bots do goes into `docs/bots.md` only.
+- A failure that follows a player's action is shown on screen
+  (`App::tell_player`): what happened, then what to do.
 - Pixel and by-ear checks (aim sign, lean direction, shading, sound) belong
   to the human. Report them as pending.
 
@@ -134,7 +136,8 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --features vcod/testing -- -D warnings
 cargo clippy -p vcod-common -p vcod-cod4 -p vcod-server -p vcod --lib --bins -- -D warnings
 cargo test --workspace --lib --bins --tests
-cargo deny check   # after a dependency change
+cargo deny check      # after a dependency change
+tools/lint_tools.sh   # after a change under tools/
 ```
 
 - `COD_DIR`, `COD2_DIR` and `COD4_DIR` are absolute. Unset, the install tests

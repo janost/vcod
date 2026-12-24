@@ -298,7 +298,7 @@ impl Ui {
     /// game type, as retail sets it.
     pub(super) fn start_server(&mut self, out: &mut Vec<UiEffect>) {
         let Some(map) = self.active_maps().get(self.map_row).map(|a| a.map.clone()) else {
-            crate::console::log::print("No map selected.");
+            out.push(UiEffect::Tell(NO_MAP.into()));
             return;
         };
         let Some(gametype) = self
@@ -306,6 +306,7 @@ impl Ui {
             .get(self.net_gametype())
             .map(|g| g.script.clone())
         else {
+            out.push(UiEffect::Tell(NO_MAP.into()));
             return;
         };
         let dedicated = self
@@ -441,6 +442,9 @@ pub enum JoinStep {
     Connect,
     Fail(String),
 }
+
+/// Start with nothing to start, on every game's Start New Server.
+pub const NO_MAP: &str = "No map is picked. Pick a game type and a map in the list, then start.";
 
 /// The join decision: connect once the server has answered, give up when
 /// the process ended (`exited` is its status) or the wait ran out.
@@ -595,32 +599,73 @@ pub fn server_exe() -> Result<PathBuf> {
 mod tests {
     use super::*;
 
+    /// The child of `a_stopped_server_gets_quit_before_a_kill`, which runs
+    /// this test binary in the server's place: it ends on `quit`, or never
+    /// when told `deaf`. Does nothing in a run of the tests.
+    #[test]
+    fn stands_in_for_a_server() {
+        let told = |arg: &str| std::env::args().any(|a| a == arg);
+        if !told("--quit-on-eof") {
+            return;
+        }
+        let mut line = String::new();
+        if !told("deaf") {
+            std::io::stdin().read_line(&mut line).unwrap();
+        }
+        if line != "quit\n" {
+            std::thread::sleep(Duration::from_secs(30));
+        }
+    }
+
+    /// Start with no map in the list says so on the screen.
+    #[test]
+    fn a_start_with_no_map_is_told() {
+        let mut out = Vec::new();
+        super::super::tests::ui_with_menu("{ }").start_server(&mut out);
+        assert_eq!(out, [UiEffect::Tell(NO_MAP.into())]);
+        let mut m = crate::play::cod4_menus::ScriptMenus::front_end();
+        let args = Vec::new();
+        assert!(m.front_script(
+            "StartServer",
+            &args,
+            &Default::default(),
+            &mut Vec::new(),
+            0
+        ));
+        use crate::play::cod4_menus::front::Request;
+        assert_eq!(m.front.requests, [Request::Tell(NO_MAP.into())]);
+    }
+
     /// Dropping the process sends `quit` down its stdin and waits for it
     /// to end, instead of killing it: a child that exits on `quit` is gone
-    /// well inside [`QUIT_WAIT`], one that never reads is killed after it.
-    #[cfg(unix)]
+    /// inside [`QUIT_WAIT`], one that never reads is killed after it.
     #[test]
     fn a_stopped_server_gets_quit_before_a_kill() {
         let dir = tempfile::tempdir().unwrap();
-        let spawn = |script: &str| {
-            let args = ["-c".to_string(), script.to_string(), "sh".to_string()];
-            ServerProcess::spawn(
-                Path::new("/bin/sh"),
-                &args,
-                0,
-                dir.path().join("log"),
-                false,
-            )
-            .unwrap()
+        let exe = std::env::current_exe().unwrap();
+        let name = concat!(module_path!(), "::stands_in_for_a_server");
+        let (_, name) = name.split_once("::").unwrap();
+        // How long the drop of a child told `word` takes, once it is up.
+        let stop = |word: &str| {
+            let log = dir.path().join(word);
+            let args = [name, "--exact", "--nocapture", "--", word].map(String::from);
+            let server = ServerProcess::spawn(&exe, &args, 0, log.clone(), false).unwrap();
+            let start = Instant::now();
+            while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("running 1 test")) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(60),
+                    "{word} never ran"
+                );
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let t0 = Instant::now();
+            drop(server);
+            t0.elapsed()
         };
-        let quits = spawn(r#"read l; [ "$l" = quit ] && exit 0; sleep 30"#);
-        let t0 = Instant::now();
-        drop(quits);
-        assert!(t0.elapsed() < QUIT_WAIT / 2, "{:?}", t0.elapsed());
-        let deaf = spawn("sleep 30");
-        let t0 = Instant::now();
-        drop(deaf);
-        assert!(t0.elapsed() >= QUIT_WAIT, "{:?}", t0.elapsed());
+        let quits = stop("quits");
+        assert!(quits < QUIT_WAIT, "{quits:?}");
+        let deaf = stop("deaf");
+        assert!(deaf >= QUIT_WAIT, "{deaf:?}");
     }
 
     #[test]

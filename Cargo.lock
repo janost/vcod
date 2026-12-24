@@ -2599,6 +2599,7 @@ dependencies = [
  "tempfile",
  "vcod-common",
  "vcod-workspace-hack",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

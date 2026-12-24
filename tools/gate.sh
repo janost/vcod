@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # gate.sh [area...]: what a branch passes before it merges, assembled from
-# docs/dev/testing.md. fmt, the feature check (tools/feature_drift.sh) and
-# both clippys, then the workspace suite once per install the environment
-# names, then the ignored gates of each area.
+# docs/dev/testing.md. fmt, the feature check (tools/feature_drift.sh), the
+# scripts' own checks (tools/lint_tools.sh) and both clippys, then the
+# workspace suite once per install the environment names, then the ignored
+# gates of each area.
 #
 # Installs (each optional; absolute paths, docs/dev/testing.md):
 #   COD_DIR       CoD1 1.1: the workspace suite runs here, with COD2_DIR
@@ -105,8 +106,8 @@ check() {
 	local results passed
 	results=$(tail -n +"$((from + 1))" "$log" | grep "^test result")
 	passed=$(echo "$results" | awk '{s += $4} END {print s + 0}')
-	if ((st != 0)) || ! echo "$results" | grep -q "test result: ok" \
-		|| echo "$results" | grep -q FAILED || ((passed == 0)); then
+	if ((st != 0)) || ! grep -q "test result: ok" <<< "$results" \
+		|| grep -q FAILED <<< "$results" || ((passed == 0)); then
 		fail "$name"
 	fi
 	echo "$name: $passed passed"
@@ -131,8 +132,10 @@ base=(VCOD_REQUIRE_INSTALL="$require")
 run fmt -- fmt --all --check || fail fmt
 if [[ ${DRY:-} == 1 ]]; then
 	echo "feature-drift: tools/feature_drift.sh"
+	echo "tools: tools/lint_tools.sh"
 else
 	tools/feature_drift.sh >> "$log" 2>&1 || fail feature-drift
+	tools/lint_tools.sh >> "$log" 2>&1 || fail tools
 fi
 run clippy -- clippy --workspace --all-targets --features vcod/testing -- -D warnings || fail clippy
 # The crates with a `testing` feature, built without it as a release is.
@@ -140,25 +143,41 @@ run clippy-release -- clippy -p vcod-common -p vcod-cod4 -p vcod-server -p vcod 
 	fail clippy-release
 [[ ${DRY:-} == 1 ]] || echo "fmt, clippy: ok"
 check suite "${base[@]}" -- test --workspace --lib --bins --tests --no-fail-fast
-uo=(COD_DIR="${COD_UO_DIR:-}" COD4_DIR= VCOD_REQUIRE_INSTALL=cod1,uo)
+uo=(COD_DIR="${COD_UO_DIR:-}" COD4_DIR= VCOD_REQUIRE_INSTALL="cod1,uo")
 [[ -n ${COD_UO_DIR:-} ]] && check "suite (UO)" "${uo[@]}" -- test -p vcod-server --lib --bins --tests --no-fail-fast
 
 srv=(test -p vcod-server --test server --)
+# Each bot and nav test holds a server with its map and nav graph, up to
+# 1.2 GB: as many at once as the memory limit of this shell holds, at most 8.
+# Under CARGO_WRAP the limit is the wrapper's, and so is the thread count.
+bot=("${base[@]}") bot_uo=("${uo[@]}")
+if ((${#wrap[@]} == 0)); then
+	mb=$(cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup 2>/dev/null)/memory.max" 2>/dev/null)
+	if [[ $mb =~ ^[0-9]+$ ]]; then
+		mb=$((mb / 1048576))
+	else
+		mb=$(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
+	fi
+	n=${RUST_TEST_THREADS:-8}
+	((n <= 8)) || n=8
+	((n <= ${mb:-9600} / 1200)) || n=$((mb < 1200 ? 1 : mb / 1200))
+	bot+=(RUST_TEST_THREADS="$n") bot_uo+=(RUST_TEST_THREADS="$n")
+fi
 for area in "$@"; do
 	case $area in
 		nav)
-			with COD_DIR "nav_census" "${base[@]}" -- "${srv[@]}" --ignored nav_census::
-			with COD_UO_DIR "nav_census (UO)" "${uo[@]}" -- "${srv[@]}" --ignored nav_census::
+			with COD_DIR "nav_census" "${bot[@]}" -- "${srv[@]}" --ignored nav_census::
+			with COD_UO_DIR "nav_census (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored nav_census::
 			;;
 		bots)
-			with COD_DIR "bots" "${base[@]}" -- "${srv[@]}" --ignored bots::
-			with COD_UO_DIR "bots (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bots::
-			with COD_UO_DIR "bot_objectives (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
-			check "bot_threads" "${base[@]}" -- "${srv[@]}" bot_threads::
-			with COD_UO_DIR "bot_threads (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_threads::
-			with COD2_DIR "cod2 bots" "${base[@]}" -- \
+			with COD_DIR "bots" "${bot[@]}" -- "${srv[@]}" --ignored bots::
+			with COD_UO_DIR "bots (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bots::
+			with COD_UO_DIR "bot_objectives (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
+			check "bot_threads" "${bot[@]}" -- "${srv[@]}" bot_threads::
+			with COD_UO_DIR "bot_threads (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_threads::
+			with COD2_DIR "cod2 bots" "${bot[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod2::bots::
-			with COD4_DIR "cod4 bots" "${base[@]}" -- \
+			with COD4_DIR "cod4 bots" "${bot[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod4::bots::
 			;;
 		render)

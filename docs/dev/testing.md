@@ -135,17 +135,21 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
 - `ci.yml` runs on ubuntu with no game data, so no pak test and no A/B gate
   runs there; they run only on a machine with an install, save the taped
   replays ([Trace tapes](#trace-tapes)). It pins the
-  toolchain (`RUST_TOOLCHAIN`, bumped on purpose), passes `--locked`, and
-  also checks the workspace on Windows and the 1.95 MSRV, and runs the suite
-  on Windows. `macos.yml` does the same on macOS once a day at 03:00 UTC, or
-  by hand: GitHub drops a job that finds no free macOS runner, which turned
-  every push red. A second Linux step runs the client's
-  render tests on lavapipe with `VCOD_REQUIRE_GPU=1`: a headless test takes
-  its adapter through `renderer::headless::test_adapter`, so one that finds
-  none fails there. Lavapipe is installed in that step only: with it present
-  the main suite drew on it too, and the client test binary died once on
-  SIGSEGV, so the lavapipe step is `continue-on-error` until that crash is
-  understood.
+  toolchain (`RUST_TOOLCHAIN`, bumped on purpose), passes `--locked`, checks
+  the scripts (`tools/lint_tools.sh`) and the 1.95 MSRV, and runs clippy and
+  the suite on Windows too: code behind `cfg(windows)` or `cfg(target_os =
+  "macos")` meets no lint anywhere else. `macos.yml` does the same on macOS
+  once a day at 03:00 UTC, or by hand: GitHub drops a job that finds no free
+  macOS runner, which turned every push red. A second Linux step runs
+  `tools/render_gate.sh` on lavapipe, one test at a time and with no install:
+  a headless test takes its adapter through
+  `renderer::headless::test_adapter`, so one that finds none fails there.
+  Lavapipe is installed in that step only: with it present the main suite
+  draws on it too, several tests at once, and the image's Vulkan loader
+  (`libvulkan.so.1`) dies on SIGSEGV while they open and close their
+  instances. A failed test turns the step red. A SIGSEGV leaves the warning
+  "the Vulkan loader or driver crashed" on the run instead, and that run's
+  render tests prove nothing.
 - `nightly.yml` rebuilds the rolling `nightly` release from master every day
   at 05:00 UTC (06:00 CET), skipping the build when the `nightly` tag is
   already at master's tip. `workflow_dispatch` forces one. When the macOS
@@ -157,8 +161,11 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   `ci.yml` sees the `schedule` event, so `ci.yml` takes a scheduled run
   under its own name only as the weekly advisory scan. It runs `ci.yml`
   first and publishes only a green tip, fails the Linux build if a strong
-  glibc symbol passes README's floor, and ships `THIRD-PARTY-LICENSES`
-  (`tools/third_party_licenses.py`) and `SHA256SUMS`.
+  glibc symbol passes README's floor and the Windows one if a program
+  needs the Visual C++ runtime DLL, and ships `THIRD-PARTY-LICENSES`
+  (`tools/third_party_licenses.py`) and `SHA256SUMS`. The function names of
+  a build are not in its archive but in the run's `symbols-<platform>`
+  artifact ([running.md](running.md#crash-reports)).
 - Each crate's integration tests are one binary named after the crate
   (`--test common`, `--test cod2`, `--test cod4`, `--test gsc`, `--test
   server`; `tests/main.rs`). A file's tests filter by its name (`--
@@ -207,8 +214,9 @@ matches retail.
 
 ## The gate runner
 
-`tools/gate.sh [area...]` runs fmt, `tools/feature_drift.sh`, both clippys
-and the suite at each install the environment names: `COD_DIR` (1.1) with `COD2_DIR` and `COD4_DIR`,
+`tools/gate.sh [area...]` runs fmt, `tools/feature_drift.sh`,
+`tools/lint_tools.sh`, both clippys and the suite at each install the
+environment names: `COD_DIR` (1.1) with `COD2_DIR` and `COD4_DIR`,
 then the server suite again at `COD_UO_DIR` (a stock-only UO tree) with
 `COD4_DIR` unset. It sets `VCOD_REQUIRE_INSTALL` to match, so no install
 test can skip. Each area adds the ignored gates of one row group below:
@@ -218,7 +226,9 @@ tests: a binary that crashed prints no such line. An area with none of its
 installs set exits 2 at once, and one with some of them lists the steps it
 skipped. `CARGO_WRAP`
 puts each cargo run under a wrapper (a memory-capped scope), `DRY=1`
-prints the commands.
+prints the commands. The `nav` and `bots` steps run at most 8 tests at once,
+fewer when the shell's cgroup has a memory limit: each test holds a server
+with its map and nav graph, up to 1.2 GB.
 
 `tools/feature_drift.sh` fails when `cargo tree -p <member>` resolves a
 third-party crate with other features than `cargo tree --workspace`: each
@@ -227,6 +237,10 @@ member's own dependency takes the workspace's features on its
 `[workspace.dependencies]` line; a crate no member names is pinned in
 `crates/workspace-hack/Cargo.toml`, which `vcod-common` depends on. Run it
 after a dependency change.
+
+`tools/lint_tools.sh` runs shellcheck over the shell scripts of `tools/`
+(without it, only a parse; CI has it), compiles the Python ones and runs
+their unit tests. Under a second; run it after a change to a script.
 
 ## Other tools
 
@@ -526,9 +540,17 @@ joins and war pairs on it are `play/cod4/live.rs`).
   confirm, `live_streaks::selector_attack`) is pressed again until its
   effect shows, or one lost packet hangs the test to its limit.
 - A test takes one of `harness::live_slot`'s slots before it
-  builds its server, three unless `VCOD_LIVE_SLOTS` says more, so a run at
-  any `--test-threads` holds at most three maps at about 2.5 GB each. The
-  107 of them ran in 90 s at 8 test threads under heavy.sh's 14 GB cap.
+  builds its server, five unless `VCOD_LIVE_SLOTS` says otherwise, so a run
+  at any `--test-threads` holds at most five sessions at up to 0.8 GB each.
+  Against three slots, five took 8 to 33% off the client suite's time at
+  the same peak: the other test threads wait for one.
+- mp_crash's prediction world and weapon table and each map's HUD zones
+  are read once a run (`play::cod4::live`'s `crash_world` and
+  `crash_weapons`, `Cod4Hud::load`): a test takes those before a load of
+  its own. One whose client loads a whole level itself, 1.2 GB at the peak,
+  holds `harness::level_load`, so they run one at a time. A slot let go
+  trims the heap, or glibc keeps 2 GB of the sessions' freed memory. The
+  whole client suite at 8 test threads peaks at about 5 GB.
 - Run the CoD4 client tests once. Two such test binaries side by side under
   one memory cap (a 1.1 and a UO pass of the same suite, both with
   `COD4_DIR` set) swap and crawl for an hour instead of failing. Leave

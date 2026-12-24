@@ -1202,7 +1202,7 @@ What changed:
    corpse costs 12.9 us a frame for that pose (the death anim's locals
    and `worlds_of`) and 6.2 us for `Ragdolls::feed` and the skin lookup
    (19.1 us in all) at 4 ms frames, 19.9 and 8.8 us at 100 ms ones, six
-   corpses over 32 s of `cod4_live_ragdolls_hold_still` (test profile,
+   corpses over 32 s of a live server's killed bots (test profile,
    opt-level 1, lavapipe not involved; a temporary timer around the two
    calls, removed). Six corpses cost 0.1 ms of a 6-7 ms frame, so
    nothing is cut: the pose is the input of the feed and cannot be
@@ -1590,10 +1590,10 @@ zones; the join's stock walk fills it during the handshake. The level's
 `Cod4Source` shares the same `Arc`s, and `Map::from_assets` runs each load
 as before (the load mutates its `Map`). The `_load` zone is walked each
 time. Gate `a_map_loaded_again_reuses_its_walks_and_builds_the_same_level`:
-mp_crash loaded twice through one cache digests the same world, materials,
-spawn, sound files and ambient as a load through none, its second load
-walks neither its zone nor `common_mp`, and an mp_crossfire load drops
-mp_crash's zone and keeps `common_mp`. VERIFIED (ours).
+mp_crash loaded twice through one cache builds the same draw lists, entity
+text, material names, spawn, sound files and ambient, its second load
+walks neither its zone nor `common_mp`, and a load drops another map's
+zone. `cod4_zones`' own test holds the key. VERIFIED (ours).
 
 `client_tools cod4_load_profile` (release, this box loaded by other jobs,
 `VCOD_PROFILE_MAPS="mp_crash mp_crash mp_crossfire mp_crossfire"`, the

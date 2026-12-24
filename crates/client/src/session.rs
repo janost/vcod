@@ -371,7 +371,8 @@ impl Session {
         match self {
             Session::Cod4(c) => c.session.disconnect(),
             Session::Cod2(c) => c.shutdown(),
-            Session::Cod1 | Session::Cod4Menu(_) => {}
+            Session::Cod4Menu(f) => f.save_stats(true),
+            Session::Cod1 => {}
         }
     }
 
@@ -551,6 +552,16 @@ impl Session {
                 .as_deref_mut()
                 .map_or(Vec::new(), |s| s.take_prints()),
             Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => Vec::new(),
+        }
+    }
+
+    /// A line of vcod's own (`App::tell_player`) for the message window of
+    /// a CoD2 or CoD4 game; its next frame shows it.
+    pub(crate) fn notice(&mut self, text: String) {
+        match self {
+            Session::Cod2(c) => c.notices.push(text),
+            Session::Cod4(c) => c.hud.notices.push(text),
+            Session::Cod1 | Session::Cod4Menu(_) => {}
         }
     }
 

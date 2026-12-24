@@ -27,7 +27,7 @@ for src in crates/gsc/tests/fixtures/semantics/probe_*.gsc; do
     # `: (file` on the next line, so the message is the line after the
     # header either way.
     echo "$out" | grep '^PROBE ' || true
-    if echo "$out" | grep -q '^PROBE_FATAL'; then
+    if grep -q '^PROBE_FATAL' <<< "$out"; then
         echo "$out" | awk '/^PROBE_ERR \*+ script runtime error/ {
             getline; sub(/^PROBE_ERR /, ""); sub(/: \(file .*/, "")
             print "PROBE_FATAL " $0; exit }'

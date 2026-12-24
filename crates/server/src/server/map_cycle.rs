@@ -157,6 +157,8 @@ impl Server {
         self.game.module.weapon_changes.clear();
         // Step 9.
         self.core.checksum_feed = (self.rand() << 16) ^ self.rand() ^ self.core.sv_time_ms;
+        // Step 11.
+        self.change_max_clients();
         // Step 13.
         self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
         // Step 15's `Cvar_Set("mapname", ...)` and the collision with it.
@@ -232,6 +234,27 @@ impl Server {
         // The masters hear of the new map on the next frame (0x808a915).
         self.core.masters.force();
         Ok(())
+    }
+
+    /// `SV_ChangeMaxClients` (1.1d 0x8089f04, map-cycle doc 3 step 11): the
+    /// slots `sv_maxclients` waits with, 64 at most and never under the
+    /// highest slot in use, which the cvar is then raised to. So no client
+    /// is cut. A zombie holds its slot too, which retail frees with the
+    /// drop's reason still unsent.
+    pub(super) fn change_max_clients(&mut self) {
+        let held = |slots: &[Option<Client>]| slots.iter().rposition(Option::is_some);
+        let count = held(&self.core.clients)
+            .max(held(&self.game.zombies))
+            .map_or(1, |i| i + 1);
+        let waiting = self.pending_cvar("sv_maxclients", &self.game.cfg.max_clients.to_string());
+        let waiting = vcod_common::text::atoi(&waiting);
+        let n = waiting.clamp(count as i32, MAX_CLIENTS as i32);
+        self.core.clients.resize_with(n as usize, || None);
+        self.game.zombies.resize_with(n as usize, || None);
+        self.game.cfg.max_clients = n as usize;
+        if n != waiting {
+            self.set_cvar("sv_maxclients", &n.to_string());
+        }
     }
 
     /// What the outgoing level asked to keep and the two tables it names
@@ -1215,17 +1238,18 @@ mod tests {
             "the failed map load moved off"
         );
 
-        // The rotation's `gametype` token names a gametype with no script,
-        // and the `map` token behind it escalates to a spawn whose
+        // The rotation's `gametype` token names a script that does not
+        // compile, and the `map` token behind it escalates to a spawn whose
         // `load_scripts_with` fails with the level already gone.
         now += Duration::from_millis(50);
-        sv.set_cvar("sv_mapRotation", "gametype nosuch map mp_carentan");
+        sv.overlay_script("maps/mp/gametypes/broken", "main() { level.x = ; }");
+        sv.set_cvar("sv_mapRotation", "gametype broken map mp_carentan");
         sv.push_console("map_rotate");
         sv.tick(now);
         let e = sv
             .take_fatal()
-            .expect("a gametype with no script was survivable");
-        assert!(format!("{e:#}").contains("nosuch"), "{e:#}");
+            .expect("a gametype that does not compile was survivable");
+        assert!(format!("{e:#}").contains("broken"), "{e:#}");
         assert!(sv.take_fatal().is_none(), "the failure was reported twice");
     }
 
@@ -1413,6 +1437,7 @@ mod tests {
         sv.set_cvar("sv_maxclients", "8");
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
         assert_eq!(sv.script_cvar("sv_maxclients").as_deref(), Some("8"));
+        assert_eq!(sv.core.clients.len(), 8);
 
         let before = sv.game.server_id;
         sv.push_console("map_restart");
@@ -1422,6 +1447,106 @@ mod tests {
             console::next_restart_id(before),
             "the override escalated a restart to a spawn"
         );
+    }
+
+    /// `Scr_IsValidGameType` at a load: a `g_gametype` with no script, or
+    /// one of the `_` helpers, runs `dm`, whatever loads the level.
+    #[test]
+    fn a_gametype_with_no_script_loads_dm() {
+        for (mut sv, _) in each_build(None) {
+            let build = sv.protocol().transport.version;
+            let mut now = Instant::now();
+            for lines in [
+                &["g_gametype bogus", "map_restart"][..],
+                &["g_gametype _teams", "map mp_carentan"],
+                &["g_gametype _teams", "map mp_harbor"],
+                &[
+                    "set sv_mapRotation \"gametype bogus map mp_carentan\"",
+                    "map_rotate",
+                ],
+            ] {
+                sv.force_gametype("tdm");
+                now += Duration::from_millis(50);
+                sv.tick(now);
+                for line in lines {
+                    sv.push_console(line);
+                }
+                now += Duration::from_millis(50);
+                sv.tick(now);
+                let fatal = sv.take_fatal();
+                assert!(fatal.is_none(), "{build} {lines:?}: {fatal:?}");
+                assert!(sv.game.module.script.is_some(), "{build} {lines:?}");
+                assert_eq!(
+                    (sv.live_gametype(), sv.game.cfg.gametype.as_str()),
+                    ("dm".into(), "dm"),
+                    "{build} {lines:?}"
+                );
+            }
+            // A 1.1 persisting restart loads by the game's copy.
+            sv.game.gametype_copy = Some("bogus".into());
+            sv.force_gametype("bogus");
+            let rt = sv.game.module.script.as_mut().unwrap();
+            rt.host.save_persist = true;
+            sv.game.last_spawn_tick = None;
+            sv.map_restart().expect("the restart failed");
+            assert_eq!(sv.live_gametype(), "dm", "{build}");
+        }
+    }
+
+    /// `SV_ChangeMaxClients` (map-cycle doc 3 step 11): the spawn after a
+    /// `set sv_maxclients` has that many slots, with everyone still in his
+    /// own; one under the highest slot in use keeps the slots up to it, a
+    /// leaver's too until his drop is out.
+    #[test]
+    fn a_set_sv_maxclients_resizes_the_slots_at_the_restart() {
+        for (mut sv, _) in each_build(None) {
+            let build = sv.protocol().transport.version;
+            let mut now = Instant::now();
+            let restart = |sv: &mut Server, n: &str, now: &mut Instant| {
+                *now += Duration::from_millis(50);
+                sv.push_console(&format!("set sv_maxclients {n}"));
+                sv.push_console("map_restart");
+                sv.tick(*now);
+                sv.take_outgoing();
+            };
+            let shown = |sv: &mut Server| {
+                let info = sv.svc_info("x").unwrap().replace("infoResponse\n", "");
+                let of = |s: &str| info_value_for_key(s, "sv_maxclients").unwrap().to_string();
+                (of(&info), of(&sv.core.configstrings[0]))
+            };
+            let join = |sv: &mut Server, i: u16, now: Instant| {
+                let c = challenge_for(sv, addr(100 + i), now);
+                let version = sv.game.proto.transport.version;
+                sv.handle_packet(addr(100 + i), &connect_pkt(c, QPORT + i, version), now);
+                reply_text(sv)
+            };
+            assert_eq!(join(&mut sv, 0, now).0, "connectResponse", "{build}");
+            sv.push_console("addbot allies");
+            sv.tick(now);
+            restart(&mut sv, "8", &mut now);
+            assert_eq!(sv.core.clients.len(), 8, "{build}");
+            assert_eq!(shown(&mut sv), ("8".into(), "8".into()), "{build}");
+            assert!(sv.core.clients[1].as_ref().unwrap().is_bot, "{build}");
+            for i in 1..7 {
+                assert_eq!(join(&mut sv, i, now).0, "connectResponse", "{build} {i}");
+            }
+            let (_, refused) = join(&mut sv, 7, now);
+            assert_eq!(refused, "EXE_SERVERISFULL", "{build}");
+
+            for slot in [2, 4, 5, 6, 7] {
+                sv.drop_client(slot, "EXE_PLAYERKICKED");
+            }
+            restart(&mut sv, "2", &mut now);
+            assert_eq!(sv.core.clients.len(), 8, "{build}: a zombie cut");
+            sv.game.zombies.iter_mut().for_each(|z| *z = None);
+            restart(&mut sv, "2", &mut now);
+            assert_eq!(sv.core.clients.len(), 4, "{build}");
+            assert_eq!(shown(&mut sv), ("4".into(), "4".into()), "{build}");
+            assert_eq!(sv.client_count(), 3, "{build}");
+            restart(&mut sv, "99", &mut now);
+            assert_eq!(sv.core.clients.len(), 64, "{build}");
+            assert_eq!(shown(&mut sv), ("64".into(), "64".into()), "{build}");
+        }
     }
 
     /// Doc section 4 step 1: a second restart inside one frame is a no-op,

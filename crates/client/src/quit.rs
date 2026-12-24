@@ -1,5 +1,6 @@
-//! SIGINT, SIGTERM and SIGHUP (Ctrl-C and console close on Windows) as a
-//! quit request, so an online client leaves through `NetClient::disconnect`
+//! SIGINT, SIGTERM and SIGHUP (Ctrl-C and the console window's X on
+//! Windows, which tells a program with windows no log-off) as a quit
+//! request, so an online client leaves through `NetClient::disconnect`
 //! instead of holding its server slot until `sv_timeout`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,13 @@ pub fn install() {
             std::process::exit(130);
         }
     });
+    let closed = vcod_common::os::on_console_close(|| {
+        REQUESTED.store(true, Ordering::Relaxed);
+        true
+    });
+    if let Err(e) = closed {
+        log::warn!("no console close handler: {e}");
+    }
     if let Err(e) = installed {
         log::warn!("no quit signal handler: {e}");
     }

@@ -284,80 +284,6 @@ fn spectator_capture_plays_its_sounds_and_effects() {
     );
 }
 
-/// The walker's shots flash on its rifle's `tag_flash` and eject from
-/// its `tag_brass`, off the posed body (cod4-effects.md 10).
-#[test]
-fn spectator_capture_flashes_on_the_weapon_tags() {
-    use crate::fx::sim::SpawnAt;
-    use crate::play::cod4_players::Cod4Players;
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
-    let mut s = Cod4Session::open_capture(&text).unwrap();
-    let (_, models, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
-    let ((_, mut effects), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
-    let mut players = Cod4Players::default();
-    let (mut flashes, mut ejects) = (Vec::new(), 0);
-    let mut ms = 0.0;
-    while !s.finished() {
-        ms += 1000.0 / 60.0;
-        s.step(ms).unwrap();
-        let fired = s.take_fired();
-        let Some(scene) = s.scene() else { continue };
-        let gs = s.gamestate().unwrap();
-        let weapons = weapon_list(gs);
-        let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
-        for f in fired.iter().filter(|f| f.name == "EV_FIRE_WEAPON") {
-            let body = scene.entities.iter().find(|d| Some(d.number) == f.entity);
-            for p in effects.plays(f, &weapons, &cs, &players.tags, None) {
-                let k = p.key;
-                match p.at {
-                    SpawnAt::Oriented { pos, axis } if k.starts_with("muzzleflashes/") => {
-                        flashes.push((pos, axis[0], body.map(|b| (b.origin, b.angles.y))))
-                    }
-                    SpawnAt::Oriented { .. } if k.starts_with("shellejects/") => ejects += 1,
-                    _ => {}
-                }
-            }
-        }
-        let views: Vec<(u32, &BodyView)> = scene
-            .entities
-            .iter()
-            .filter_map(|d| Some((d.number, d.body.as_ref()?)))
-            .collect();
-        players.posed(
-            &src,
-            &models,
-            &views,
-            &[],
-            scene.render_time,
-            scene.server_time,
-        );
-    }
-    println!(
-        "{} flashes on the tag, {ejects} ejects: {flashes:?}",
-        flashes.len()
-    );
-    // All 18 of the walker's shots, its rifle posed in each.
-    assert_eq!(flashes.len(), 18);
-    assert_eq!(ejects, 18);
-    for (pos, forward, body) in flashes {
-        let (origin, yaw) = body.unwrap();
-        let off = pos - origin;
-        // Out at the muzzle, ahead of the body along its yaw, below
-        // the old 56-unit guess at the eye.
-        let ahead = glam::Vec2::new(yaw.to_radians().cos(), yaw.to_radians().sin());
-        assert!(off.truncate().dot(ahead) > 15.0, "{off:?} yaw {yaw}");
-        assert!((10.0..60.0).contains(&off.z), "{off:?}");
-        assert!(
-            forward.truncate().normalize().dot(ahead) > 0.7,
-            "{forward:?} {yaw}"
-        );
-    }
-}
-
 /// A body held unposed (cod4-client-perf.md 51) and posed later for its
 /// tags and head gives the bits a body posed with the draw does, every
 /// frame of the capture, and draws nothing.
@@ -415,15 +341,16 @@ fn held_bodies_pose_their_tags_as_drawn_ones_do() {
     assert!(tagged > 100, "{tagged}");
 }
 
-/// The walker's flashes and ejects ride its rifle's tags while they
-/// play (cod4-effects.md 10): each play names the walker's
-/// `tag_flash` / `tag_brass` bolt, and through the fx system the
+/// The walker's flashes and ejects start on its rifle's `tag_flash` and
+/// `tag_brass`, off the posed body, and ride them while they play
+/// (cod4-effects.md 10): each flash sits out at the muzzle along the
+/// body's yaw, each play names its tag's bolt, and through the fx system the
 /// flash's elements that move with the effect stay on the tag as the
 /// body moves on, frame after frame.
 #[test]
 fn spectator_capture_flashes_follow_the_tag() {
     use crate::cod4_fx::slot;
-    use crate::fx::sim::{FxSystem, TagBolt};
+    use crate::fx::sim::{FxSystem, SpawnAt, TagBolt};
     use crate::play::cod4_players::Cod4Players;
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
@@ -440,6 +367,8 @@ fn spectator_capture_flashes_follow_the_tag() {
     }
     let mut players = Cod4Players::default();
     let (mut bolted, mut walker) = (Vec::new(), None);
+    // Each flash's place and forward, and the walker's origin and yaw.
+    let mut flashes = Vec::new();
     // Over the frames a flash rides the tag, the farthest the nearest
     // sprite sat from the tag's pose this frame, and the frames.
     let (mut worst, mut riding) = (0f32, 0);
@@ -456,8 +385,16 @@ fn spectator_capture_flashes_follow_the_tag() {
         let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
         for f in fired.iter().filter(|f| f.name == "EV_FIRE_WEAPON") {
             walker = f.entity;
+            let body = scene.entities.iter().find(|d| Some(d.number) == f.entity);
             for p in effects.plays(f, &weapons, &cs, &players.tags, None) {
-                bolted.push(p.bolt);
+                let kind = p.key.split('/').next().unwrap().to_string();
+                if let SpawnAt::Oriented { pos, axis } = p.at
+                    && kind == "muzzleflashes"
+                {
+                    let body = body.unwrap();
+                    flashes.push((pos, axis[0], body.origin, body.angles.y));
+                }
+                bolted.push((kind, p.bolt));
                 effects.start(&mut fx, &fs, &p, now, None);
             }
         }
@@ -512,8 +449,23 @@ fn spectator_capture_flashes_follow_the_tag() {
         entity: walker.unwrap(),
         slot: slot::BRASS,
     });
-    assert_eq!(bolted.iter().filter(|b| **b == flash).count(), 18);
-    assert_eq!(bolted.iter().filter(|b| **b == brass).count(), 18);
+    // All 18 of the walker's shots, its rifle posed in each.
+    let count = |kind: &str, bolt| bolted.iter().filter(|b| b.0 == kind && b.1 == bolt).count();
+    assert_eq!(count("muzzleflashes", flash), 18, "{bolted:?}");
+    assert_eq!(count("shellejects", brass), 18, "{bolted:?}");
+    assert_eq!(flashes.len(), 18);
+    for (pos, forward, origin, yaw) in flashes {
+        let off = pos - origin;
+        // Out at the muzzle, ahead of the body along its yaw, below
+        // the old 56-unit guess at the eye.
+        let ahead = glam::Vec2::new(yaw.to_radians().cos(), yaw.to_radians().sin());
+        assert!(off.truncate().dot(ahead) > 15.0, "{off:?} yaw {yaw}");
+        assert!((10.0..60.0).contains(&off.z), "{off:?}");
+        assert!(
+            forward.truncate().normalize().dot(ahead) > 0.7,
+            "{forward:?} {yaw}"
+        );
+    }
     assert!(riding >= 18, "{riding}");
     assert!(worst < 12.0, "{worst}");
 }

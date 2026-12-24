@@ -667,7 +667,10 @@ impl Renderer {
             force_fallback_adapter: false,
             apply_limit_buckets: false,
         }))
-        .context("no GPU adapter found; is a Vulkan (or DX12/Metal) driver installed?")?;
+        .context(
+            "No graphics card found that vcod can use. Install or update the graphics driver \
+             (Vulkan, or DirectX 12 on Windows, or Metal on macOS).",
+        )?;
         // Named in the log for bug reports.
         let info = adapter.get_info();
         log::info!(

@@ -154,11 +154,12 @@ fn main() -> Result<()> {
     // Only tests and gates read the script log.
     vcod_server::game::host::KEEP_SCRIPT_LOG.store(false, std::sync::atomic::Ordering::Relaxed);
     let matches = Args::command().get_matches();
-    let args = Args::from_arg_matches(&matches)?;
+    let mut args = Args::from_arg_matches(&matches)?;
     let game = Game::resolve(args.game, &args.game_dir);
     // Everything that can fail without the game's data fails here, before
     // a level loads for seconds.
-    check_game_flags(&matches, game)?;
+    vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
+    set_max_clients(&mut args)?;
     check_args(&args)?;
     vcod_server::nav::set_disk_cache(nav_cache_dir(&args));
     if game == Game::Cod1 {
@@ -189,7 +190,7 @@ fn main() -> Result<()> {
         // A boundary catches it and the server runs on (`engine::contain`).
         if vcod_common::contain::catching() {
             if vcod_common::contain::loud() {
-                log::error!("{info}");
+                log::error!("{info}\n{}", vcod_common::contain::stack());
             }
             return;
         }
@@ -197,6 +198,7 @@ fn main() -> Result<()> {
         vcod_server::tty_console::restore();
         eprintln!("vcod-server {} panicked", vcod_server::VERSION);
         default_panic(info);
+        eprintln!("{}", vcod_common::contain::stack());
     }));
     let trace = args.trace;
     // Ahead of the console, which may put the terminal in raw mode.
@@ -232,9 +234,9 @@ fn main() -> Result<()> {
     serve(&mut server, net, console, trace, interrupt)
 }
 
-/// Ctrl-C and SIGTERM. Before the frame loop runs one restores the
-/// terminal and exits; in the loop the first runs `quit`, so the masters
-/// get their flatline, and a second exits at once.
+/// Ctrl-C, SIGTERM, the console window's X on Windows: before the frame
+/// loop one restores the terminal and exits; in it the first runs `quit`,
+/// for the masters' flatline, and a second exits at once.
 struct Interrupt {
     hit: std::sync::Arc<std::sync::atomic::AtomicBool>,
     serving: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -254,6 +256,15 @@ impl Interrupt {
             }
         })
         .context("installing the Ctrl-C handler")?;
+        // A load has nothing to save: false lets Windows end it.
+        let (h, s) = (hit.clone(), serving.clone());
+        vcod_common::os::on_console_close(move || {
+            s.load(Ordering::Relaxed) && {
+                h.store(true, Ordering::Relaxed);
+                true
+            }
+        })
+        .context("installing the console close handler")?;
         Ok(Interrupt { hit, serving })
     }
 }
@@ -273,22 +284,14 @@ const GAME_FLAGS: [(&str, &[Game]); 6] = [
     ("script_dir", &[Game::Cod4]),
 ];
 
-/// Refuses a flag `game` would accept and ignore.
-fn check_game_flags(matches: &ArgMatches, game: Game) -> Result<()> {
-    for (id, games) in GAME_FLAGS {
-        // `--mod-dir main` names the default, which every game reads.
-        let default =
-            id == "mod_dir" && matches.get_one::<String>(id).map(String::as_str) == Some("main");
-        if !games.contains(&game) && from_command_line(matches, id) && !default {
-            let names: Vec<String> = games.iter().map(|g| format!("{g:?}")).collect();
-            bail!(
-                "--{} is {} only; this is {game:?}",
-                id.replace('_', "-"),
-                names.join(" and ")
-            );
-        }
+/// The flags given, for `check_flags`: `--mod-dir main` names the default,
+/// which every game reads.
+fn given(matches: &ArgMatches) -> impl Fn(&str) -> bool {
+    |id| {
+        from_command_line(matches, id)
+            && !(id == "mod_dir"
+                && matches.get_one::<String>(id).map(String::as_str) == Some("main"))
     }
-    Ok(())
 }
 
 impl Args {
@@ -296,6 +299,19 @@ impl Args {
     fn bots_fire(&self) -> bool {
         self.bots_shoot || !self.bots_peaceful
     }
+}
+
+/// `--set sv_maxclients=` over `--max-clients`, held to the same range.
+fn set_max_clients(args: &mut Args) -> Result<()> {
+    if let Some(v) = last_set(&args.set, "sv_maxclients") {
+        args.max_clients = v
+            .trim()
+            .parse()
+            .ok()
+            .filter(|n| (1..=64).contains(n))
+            .with_context(|| format!("--set sv_maxclients={v}: {v} is not in 1..=64"))?;
+    }
+    Ok(())
 }
 
 /// The argument checks that need no game data.
@@ -431,6 +447,8 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
         }
     })?;
     let (gametype, overlay) = gametype_overlay(&args)?;
+    let stem = overlay.as_ref().map(|(stem, _)| stem.as_str());
+    check_gametype(&fs, &args.set, &gametype, stem)?;
     let protocol = protocol(&args.set, &fs)?;
     // Retail drops the load and idles (xmodel-v14-format.md 5.3.2.1); vcod
     // ends a start that would have no level, as on a missing map.
@@ -508,15 +526,33 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
     Ok((server, (sock, packets)))
 }
 
+/// CoD2's search path: `--mod-dir`'s iwds, and over them those of the
+/// `fs_game` folder, as retail's `+set fs_game` layers it.
+fn cod2_search_path(args: &Args) -> Result<Pk3Fs> {
+    let base = args.game_dir.join(&args.mod_dir);
+    let game = match last_set(&args.set, "fs_game") {
+        None | Some("") => None,
+        Some(g) => {
+            let dir = vcod_common::game_dir::confined(&args.game_dir, g)
+                .with_context(|| format!("fs_game {g:?} does not name a folder in the game dir"))?;
+            if !dir.is_dir() {
+                log::warn!("fs_game: no folder {}, no mod loads", dir.display());
+            }
+            Some(dir).filter(|d| *d != base)
+        }
+    };
+    Pk3Fs::open_iwd(&base, game.as_deref())
+        .with_context(|| format!("opening the iwds in {}", args.game_dir.display()))
+}
+
 /// `--game cod2`: the CoD2 engine (`vcod_server::cod2`) over the
 /// install's iwds, the level loaded, listening.
 fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Server, Net)> {
-    let fs = std::rc::Rc::new(
-        Pk3Fs::open_iwd(&args.game_dir.join(&args.mod_dir), None)
-            .with_context(|| format!("opening the iwds in {}", args.game_dir.display()))?,
-    );
+    let fs = std::rc::Rc::new(cod2_search_path(&args)?);
     let seed = wall_seed();
     let (gametype, overlay) = gametype_overlay(&args)?;
+    let stem = overlay.as_ref().map(|(stem, _)| stem.as_str());
+    check_gametype(&fs, &args.set, &gametype, stem)?;
     let mut server = vcod_server::cod2::Cod2Server::new(
         vcod_server::cod2::Cod2Config {
             map: args.map.clone(),
@@ -572,7 +608,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     let mut server = vcod_server::cod4::Cod4Server::new(
         vcod_server::cod4::Cod4Config {
             map: args.map.clone(),
-            gametype,
+            gametype: gametype.clone(),
             hostname: args.hostname.clone(),
             max_clients: args.max_clients,
         },
@@ -594,6 +630,11 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
         server.set_script_overrides(dir.clone());
     }
     server.load(Some(&install)).context("loading the level")?;
+    // The zones that name the gametypes come with the load.
+    let gametype = last_set(&args.set, "g_gametype").unwrap_or(&gametype);
+    if let Some(have) = server.gametypes_without(gametype) {
+        return Err(no_such_gametype(gametype, &have));
+    }
     if args.bots > 0 {
         server.add_bots(args.bots, args.bots_fire());
     }
@@ -610,6 +651,37 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     log::info!("vcod-server: CoD4 1.7 {} on udp/{}", args.map, args.port);
     master_hint(&args.set);
     Ok((server, (sock, packets)))
+}
+
+/// Refuses a start whose `g_gametype` names no script the paks or iwds
+/// hold: `--gametype`, or a `--set g_gametype=` over it. A running server
+/// falls back to `dm` instead.
+fn check_gametype(
+    fs: &Pk3Fs,
+    sets: &[String],
+    gametype: &str,
+    overlay: Option<&str>,
+) -> Result<()> {
+    use vcod_server::engine::gametype::{DIR, is_valid, names};
+    let gametype = last_set(sets, "g_gametype").unwrap_or(gametype);
+    let valid = is_valid(gametype, |path| {
+        overlay.is_some_and(|stem| path.eq_ignore_ascii_case(&format!("{DIR}{stem}")))
+            || fs.contains(&format!("{path}.gsc"))
+    });
+    if !valid {
+        return Err(no_such_gametype(
+            gametype,
+            &names(&fs.file_list(DIR, ".gsc")),
+        ));
+    }
+    Ok(())
+}
+
+fn no_such_gametype(gametype: &str, have: &[String]) -> anyhow::Error {
+    anyhow::anyhow!(
+        "no such gametype {gametype:?}; this install has {}",
+        have.join(", ")
+    )
 }
 
 /// `--gametype-script <file>`: the gametype to run, `<stem>`, and the
@@ -1015,6 +1087,71 @@ mod tests {
         assert!(!heartbeats(&sets(&["dedicated=yes"])));
     }
 
+    /// `--set sv_maxclients` is `--max-clients`, under the same range and
+    /// ahead of the bots' check.
+    #[test]
+    fn a_set_sv_maxclients_is_the_slot_count() {
+        let start = |set: &str, bots: &str| {
+            let argv = ["x", "--max-clients", "4", "--set", set, "--bots", bots];
+            let mut a = parse(&argv).1;
+            set_max_clients(&mut a)?;
+            check_args(&a).map(|()| a.max_clients)
+        };
+        assert_eq!(start("sv_maxclients=20", "10").unwrap(), 20);
+        assert!(start("sv_maxclients=2", "3").is_err());
+        for bad in ["0", "65", "x"] {
+            let e = start(&format!("sv_maxclients={bad}"), "0").unwrap_err();
+            assert!(e.to_string().contains("not in 1..=64"), "{e}");
+        }
+    }
+
+    /// `--set fs_game=mods/t` puts the folder's iwds over `main`'s; none,
+    /// an empty one, `main` itself and a missing folder leave `main` alone,
+    /// and a name that leaves the game dir is refused.
+    #[test]
+    fn cod2_layers_the_fs_game_folder_over_main() {
+        let root = tempfile::tempdir().unwrap();
+        for (dir, name) in [("main", "iw_00.iwd"), ("mods/t", "z_t.iwd")] {
+            let dir = root.path().join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let iwd = vcod_common::testing::pk3_with(&[("a.gsc", name.as_bytes())]);
+            std::fs::write(dir.join(name), iwd).unwrap();
+        }
+        let game_dir = root.path().to_str().unwrap();
+        let paks = |sets: &[&str]| {
+            let mut argv = vec!["x", "--game-dir", game_dir];
+            argv.extend(sets.iter().flat_map(|s| ["--set", *s]));
+            let fs = cod2_search_path(&parse(&argv).1)?;
+            Ok::<_, anyhow::Error>(fs.paks().map(|p| p.qualified_name()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            paks(&["fs_game=mods/t"]).unwrap(),
+            ["mods/t/z_t", "main/iw_00"]
+        );
+        for set in ["a=b", "fs_game=", "fs_game=main", "fs_game=mods/none"] {
+            assert_eq!(paks(&[set]).unwrap(), ["main/iw_00"], "{set}");
+        }
+        assert!(paks(&["fs_game=../t"]).is_err());
+    }
+
+    /// A start with no script for its gametype ends with the names the
+    /// install has; `--set g_gametype` wins over `--gametype`, and the
+    /// `--gametype-script` one counts.
+    #[test]
+    fn a_start_with_no_such_gametype_is_refused() {
+        let mut fs = Pk3Fs::empty();
+        for name in ["dm", "tdm", "_teams"] {
+            fs.overlay(&format!("maps/mp/gametypes/{name}.gsc"), Vec::new());
+        }
+        let set = ["g_gametype=bogus".to_string()];
+        assert!(check_gametype(&fs, &[], "TDM", None).is_ok());
+        assert!(check_gametype(&fs, &[], "probe", Some("probe")).is_ok());
+        let e = check_gametype(&fs, &set, "tdm", None).unwrap_err();
+        let want = "no such gametype \"bogus\"; this install has dm, tdm";
+        assert_eq!(e.to_string(), want);
+        assert!(check_gametype(&fs, &[], "_teams", None).is_err());
+    }
+
     fn parse(argv: &[&str]) -> (ArgMatches, Args) {
         let m = Args::command()
             .try_get_matches_from(std::iter::once("vcod-server").chain(argv.iter().copied()))
@@ -1027,14 +1164,24 @@ mod tests {
     /// default is not a flag given.
     #[test]
     fn flags_for_another_game_are_refused() {
+        let check_game_flags =
+            |m: &ArgMatches, g| vcod_common::game::check_flags(&GAME_FLAGS, g, given(m));
         let (m, _) = parse(&["mp_crash", "--vanilla", "--mod-dir", "uo"]);
         assert!(check_game_flags(&m, Game::Cod1).is_ok());
         let e = check_game_flags(&m, Game::Cod4).unwrap_err().to_string();
-        assert_eq!(e, "--vanilla is Cod1 only; this is Cod4");
+        assert_eq!(
+            e,
+            "--vanilla works with Call of Duty 1 and United Offensive only; this folder holds \
+             Call of Duty 4."
+        );
         let (m, _) = parse(&["mp_crash", "--mod-dir", "uo"]);
         assert!(check_game_flags(&m, Game::Cod2).is_ok());
         let e = check_game_flags(&m, Game::Cod4).unwrap_err().to_string();
-        assert_eq!(e, "--mod-dir is Cod1 and Cod2 only; this is Cod4");
+        assert_eq!(
+            e,
+            "--mod-dir works with Call of Duty 1, United Offensive and Call of Duty 2 only; this \
+             folder holds Call of Duty 4."
+        );
         // Start New Server passes the default on every game.
         let (m, _) = parse(&["mp_crash", "--mod-dir", "main"]);
         assert!(check_game_flags(&m, Game::Cod4).is_ok());

@@ -59,7 +59,7 @@ impl Cod2Server {
             log::warn!("default_mp.cfg not in the iwds; stock scr_* defaults lost");
             return;
         };
-        let n = self.game.cvars.exec_cfg(&raw.text());
+        let n = self.game.cvars_mut().exec_cfg(&raw.text());
         log::debug!("default_mp.cfg: {n} dvars set");
         let gametype = self.game.cfg.gametype.clone();
         self.set_cvar("g_gametype", &gametype);
@@ -84,18 +84,14 @@ impl Cod2Server {
         self.set_gametype();
         let p = crate::tick_profile::phase("load/carry");
         let (carry, rigs) = match self.game.level.as_ref() {
-            Some(level) => {
-                // One dvar table on retail: what the script set stays set.
-                self.game.cvars = level.rt.host.cvars.clone();
-                (
-                    level.take_carry(false),
-                    level.carried_rigs(self.game.fs.as_ref()),
-                )
-            }
+            Some(level) => (
+                level.take_carry(false),
+                level.carried_rigs(self.game.fs.as_ref()),
+            ),
             None => Default::default(),
         };
         drop(p);
-        let gametype = self.game.cvars.get("g_gametype").to_string();
+        let gametype = self.game.cvars().get("g_gametype").to_string();
         let line = format!("loadingnewmap\n{map}\n{gametype}");
         let to: Vec<_> = self
             .core
@@ -120,10 +116,10 @@ impl Cod2Server {
         }
         let new_map = self.game.cfg.map != map;
         self.game.cfg.map = map.to_string();
-        self.game.cvars.set("mapname", map);
+        self.game.cvars_mut().set("mapname", map);
         self.shutdown_game_log();
         let p = crate::tick_profile::phase("load/drop level");
-        self.game.retired = self.game.level.take();
+        self.game.retire_level();
         drop(p);
         self.core.configstrings = vec![String::new(); vcod_cod2::net::ops::MAX_CONFIGSTRINGS];
         self.game.baselines.clear();
@@ -174,9 +170,9 @@ impl Cod2Server {
             return self.spawn_server(&map);
         }
         self.set_gametype();
+        let resized = self.game.cvars().modified("sv_maxclients");
         let level = self.game.level.as_mut().expect("a level");
-        self.game.cvars = level.rt.host.cvars.clone();
-        if self.game.cvars.modified("sv_maxclients") {
+        if resized {
             level.rt.host.save_persist = false;
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
@@ -189,7 +185,7 @@ impl Cod2Server {
         self.set_server_id(crate::engine::conn::restart_server_id(self.game.server_id));
         self.game.snap_flags ^= 4;
         self.shutdown_game_log();
-        self.game.retired = self.game.level.take();
+        self.game.retire_level();
         let fs = self.game.fs.clone();
         self.load_level(
             fs,
@@ -240,57 +236,30 @@ impl Cod2Server {
     /// gametype, else `g_gametype`'s lowered goes; one with no script
     /// prints retail's line and `dm` goes (cod2-protocol.md 15.4.1.3).
     pub(super) fn set_gametype(&mut self) {
-        self.game.cvars.apply_latched_of(&["g_gametype"]);
-        let persist = match self.game.level.as_mut() {
-            Some(level) => {
-                level.rt.host.cvars.apply_latched_of(&["g_gametype"]);
-                level.save_persist()
-            }
-            None => false,
-        };
+        self.game.cvars_mut().apply_latched_of(&["g_gametype"]);
+        let persist = self.game.level.as_ref().is_some_and(|l| l.save_persist());
         let mut gametype = if persist {
             self.game.cfg.gametype.clone()
         } else {
-            self.live_cvars().get("g_gametype").to_string()
+            self.game.cvars().get("g_gametype").to_string()
         }
         .to_ascii_lowercase();
-        if !self.gametype_script_exists(&gametype) {
-            log::info!("g_gametype {gametype} is not a valid gametype, defaulting to dm");
-            gametype = "dm".into();
+        if !self.gametype_valid(&gametype) {
+            use crate::engine::gametype::{DIR, FALLBACK, fall_back, names};
+            let files = self.game.fs.as_ref().map(|fs| fs.file_list(DIR, ".gsc"));
+            fall_back(&gametype, &names(&files.unwrap_or_default()));
+            gametype = FALLBACK.into();
         }
         self.set_cvar("g_gametype", &gametype);
     }
 
-    /// `SV_ChangeMaxClients` (0x8092eee) at a spawn: the highest slot below
-    /// `sv_maxclients` in use past `CS_ZOMBIE`, plus one, is the count;
-    /// `SV_BoundMaxClients` (0x8092d92) takes a latched value, clears the
-    /// modified byte and lifts the dvar to the count, which sets it again,
-    /// so no client in reach is cut. A new value keeps the first count
-    /// slots (cod2-protocol.md 15.4.1.3, 15.4.1.4).
-    pub(super) fn change_max_clients(&mut self) {
-        let old = atoi(self.game.cvars.get("sv_maxclients"));
-        let count = self
-            .core
-            .clients
-            .iter()
-            .rposition(|c| c.as_ref().is_some_and(|c| c.state != State::Zombie))
-            .map_or(1, |i| i + 1);
-        self.game.cvars.apply_latched_of(&["sv_maxclients"]);
-        self.game.cvars.clear_modified("sv_maxclients");
-        let n = atoi(self.game.cvars.get("sv_maxclients"));
-        if n < count as i32 {
-            self.game.cvars.set("sv_maxclients", &count.to_string());
-        }
-        let n = atoi(self.game.cvars.get("sv_maxclients"));
-        if n != old {
-            self.core.clients.truncate(count);
-        }
-        // Retail keeps the slots past an unchanged value, which its loops
-        // never reach, and segfaults when a script raises it over them.
+    /// [`Self::change_max_clients`] keeping what retail does, the slots past
+    /// `CS_ZOMBIE`. Retail also keeps the slots past an unchanged value,
+    /// which its loops never reach, and segfaults when a script raises it
+    /// over them (cod2-protocol.md 15.4.1.4).
+    pub(super) fn resize_slots(&mut self) {
+        self.game.cfg.max_clients = self.change_max_clients(|c| c.state != State::Zombie);
         self.game.past_maxclients.clear();
-        let n = (n.max(1) as usize).min(crate::server::MAX_CLIENTS);
-        self.core.clients.resize_with(n, || None);
-        self.game.cfg.max_clients = n;
     }
 
     /// The engine's loops read the live `sv_maxclients`, not the array's
@@ -302,7 +271,7 @@ impl Cod2Server {
     pub(super) fn follow_maxclients(&mut self) {
         let len = self.core.clients.len();
         let array = len + self.game.past_maxclients.len();
-        let n = atoi(self.live_cvars().get("sv_maxclients"));
+        let n = atoi(self.game.cvars().get("sv_maxclients"));
         let n = (n.max(1) as usize).min(array);
         if n < len {
             self.forget_brains_from(n);
@@ -330,18 +299,17 @@ impl Cod2Server {
         }
     }
 
-    /// Whether `gametype`'s script reads: `maps/mp/gametypes/<g>.gsc` in
-    /// the search path or the configured overlay. True on a bare server.
-    fn gametype_script_exists(&self, gametype: &str) -> bool {
-        let stem = format!("maps/mp/gametypes/{}", gametype.to_ascii_lowercase());
-        let overlay = (self.game.cfg.gametype_script.as_ref())
-            .is_some_and(|(s, _)| s.eq_ignore_ascii_case(&stem));
-        overlay
-            || self
-                .game
-                .fs
-                .as_ref()
-                .is_none_or(|fs| fs.contains(&format!("{stem}.gsc")))
+    /// Whether `gametype`'s script is in the search path or the configured
+    /// overlay. True on a bare server.
+    fn gametype_valid(&self, gametype: &str) -> bool {
+        let Some(fs) = self.game.fs.as_ref() else {
+            return true;
+        };
+        crate::engine::gametype::is_valid(gametype, |path| {
+            (self.game.cfg.gametype_script.as_ref())
+                .is_some_and(|(s, _)| s.eq_ignore_ascii_case(path))
+                || fs.contains(&format!("{path}.gsc"))
+        })
     }
 
     /// A map cycle command's result: logged, and with the level torn down
@@ -361,12 +329,12 @@ impl Cod2Server {
     /// of its map, else a `fast_restart`.
     pub(super) fn map_rotate(&mut self) -> anyhow::Result<()> {
         let r = rotate(
-            self.game.cvars.get("sv_mapRotation"),
-            self.game.cvars.get("sv_mapRotationCurrent"),
+            self.game.cvars().get("sv_mapRotation"),
+            self.game.cvars().get("sv_mapRotationCurrent"),
         );
         self.set_cvar("sv_mapRotationCurrent", &r.rest);
         if let Some(g) = &r.gametype {
-            if !g.eq_ignore_ascii_case(self.game.cvars.get("g_gametype"))
+            if !g.eq_ignore_ascii_case(self.game.cvars().get("g_gametype"))
                 && let Some(level) = self.game.level.as_mut()
             {
                 level.rt.host.save_persist = false;
@@ -460,7 +428,7 @@ impl Cod2Server {
                 format!("maps/mp/gametypes/{}", self.game.cfg.gametype) == *stem
             });
         // `G_InitGame`'s open, at the new `level.time` (cod11-map-cycle.md 9).
-        let game = match self.game.cvars.get("fs_game") {
+        let game = match self.game.boot_cvars.get("fs_game") {
             "" => fs
                 .dirs()
                 .last()
@@ -472,32 +440,26 @@ impl Cod2Server {
         // clear a script's serverinfo mark walking the sorted list from the
         // first dvar registered, `sv_cheats` (cod2-protocol.md 15.4.1.5).
         self.game
-            .cvars
+            .boot_cvars
             .clear_flags_from("sv_cheats", crate::cvars::flag::SCRIPT_SERVERINFO);
         let info = self.serverinfo();
         self.game
             .game_log
-            .init(&self.game.cvars, &game, &info, self.core.sv_time_ms);
+            .init(&self.game.boot_cvars, &game, &info, self.core.sv_time_ms);
         // `G_InitGame`'s `srand` and the script's generator share one seed:
         // retail's wall clock in ms, here a draw (cod2-combat.md 9.6).
         init.carry.seed = Some(u64::from(self.game_seed()));
-        // One dvar table on retail: `G_InitGame` registers into the
-        // engine's, which the level copies.
-        crate::game::cod2::register_game_dvars(&mut self.game.cvars);
         let mut level = Cod2Level::load_level(
             fs,
             parts,
             &self.game.cfg.map,
             &self.game.cfg.gametype,
-            self.game.cvars.clone(),
+            // A copy, so that a load that fails leaves the table.
+            self.game.boot_cvars.clone(),
             self.core.sv_time_ms,
             Cod2Init { overlay, ..init },
         )
         .context("loading the level")?;
-        // The level's copy took the latched values (a `fast_restart`'s).
-        self.game
-            .cvars
-            .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
         laps.lap("level");
         let p = crate::tick_profile::phase("load/spawn frames");
         for _ in 0..super::SPAWN_FRAMES {
@@ -511,6 +473,7 @@ impl Cod2Server {
         for e in level.rt.aborts() {
             log::warn!("cod2 script: {e}");
         }
+        self.game.boot_cvars = Default::default();
         self.game.level = Some(level);
         Ok(())
     }

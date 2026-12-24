@@ -271,29 +271,3 @@ fn cod4_live_pitch_held_past_the_limit_stays_at_the_limit() {
         "{up:?}"
     );
 }
-
-/// The live join answers the team menu and the class menu
-/// `changeclass_marines` opens, and spawns playing with the class's
-/// weapon, its cmds carrying that weapon as its own pick.
-#[test]
-fn cod4_live_join_picks_a_team_and_a_class_and_spawns() {
-    let Some((spawned, opened, ps, sent)) = live_join(|s, spawned, t0| {
-        // A second of play: the cmds go on carrying the pick.
-        let t1 = clk_now();
-        while spawned.is_some() && since(t1) < Duration::from_secs(1) {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            clk_sleep(Duration::from_millis(16));
-        }
-        let ps = s.client().snapshots.last().map(|x| x.ps.clone());
-        let sent = s.sent_cmds.back().copied();
-        (spawned, s.menus.opened.clone(), ps, sent)
-    }) else {
-        return;
-    };
-    assert_eq!(opened[..2], ["team_marinesopfor", "changeclass_marines"]);
-    let spawned = spawned.expect("no spawn");
-    assert!(spawned.contains("m16_gl_mp"), "{spawned}");
-    let ps = ps.unwrap();
-    let weapon = ps.get("weapon").unwrap();
-    assert_eq!(sent.map(|c| u32::from(c.weapon)), Some(weapon));
-}

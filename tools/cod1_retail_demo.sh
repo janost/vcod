@@ -71,7 +71,7 @@ fi
 NAME=$(basename "$DEMO" .dm_$N)
 DEMO=$(cd "$(dirname "$DEMO")" && pwd)/$NAME.dm_$N
 
-WINE_GAME=$WG COD1_WINE_DIR= COD15_WINE_DIR= CODUO_WINE_DIR= SECS=${SECS:-180} DEMOS=$DEMO "$HERE/cod4_wine/run.sh" \
+WINE_GAME=$WG COD1_WINE_DIR='' COD15_WINE_DIR='' CODUO_WINE_DIR='' SECS=${SECS:-180} DEMOS=$DEMO "$HERE/cod4_wine/run.sh" \
 	+set developer 1 +set timedemo 1 +set nextdemo quit +demo "$NAME" > "$W/wine.log" 2>&1
 LOG=$REPO/tmp/$STATE/run/console_mp.log
 cp "$LOG" "$W/console_mp.log" 2> /dev/null || { echo "${0##*/}: no console log ($W/wine.log)" >&2; exit 1; }

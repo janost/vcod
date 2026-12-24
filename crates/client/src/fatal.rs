@@ -1,43 +1,160 @@
-//! A fatal error or panic also goes to `vcod-error.log` beside the
-//! executable: a double-clicked vcod whose console closes with it, or a
-//! launcher entry with none, still leaves the message to read. A panic that
-//! costs only the game (`App::guarded`, [`contained`]) goes there too.
+//! What a failed start and a crash leave for the player: an entry in
+//! `vcod-error.log`, which he can send, and a box when no terminal shows
+//! the error ([`end`]). A panic that costs only the game (`App::guarded`,
+//! [`contained`]) is an entry too, as its popup names the file; one in a
+//! background job (`contain::job`) is only a console line.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The log's name, beside the executable.
+use vcod_common::{contain, files};
+
+use crate::{TITLE, console, dialog};
+
 const NAME: &str = "vcod-error.log";
 
-/// Writes `msg` under `title` (the version line) to the log in `dir`, and
-/// returns the path written: over the last run's, or after what this run
-/// wrote (`append`).
-fn write_in(dir: &Path, title: &str, msg: &str, append: bool) -> Option<PathBuf> {
-    use std::io::Write;
-    let path = dir.join(NAME);
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .append(append)
-        .truncate(!append)
-        .open(&path)
-        .ok()?;
-    file.write_all(format!("{title}\n{msg}\n").as_bytes())
-        .ok()?;
-    Some(path)
+/// The most the log grows to; the oldest text goes first.
+const MAX_LOG: usize = 256 * 1024;
+
+/// What an entry says of the game: which it is, the window's title, which
+/// names the map, and the last server.
+pub struct Playing {
+    pub game: &'static str,
+    pub title: String,
+    pub server: String,
 }
 
-/// Records a fatal `msg` beside the executable and says where on stderr.
-/// A directory it cannot write to (an install under Program Files) leaves
-/// stderr alone.
-pub fn record(title: &str, msg: &str) {
-    static WROTE: AtomicBool = AtomicBool::new(false);
-    let append = WROTE.swap(true, Ordering::Relaxed);
-    let dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    if let Some(path) = dir.and_then(|d| write_in(&d, title, msg, append)) {
-        eprintln!("(also written to {})", path.display());
+static PLAYING: Mutex<Playing> = Mutex::new(Playing {
+    game: "",
+    title: String::new(),
+    server: String::new(),
+});
+
+/// The log the last entry went to.
+static WRITTEN: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// A script or a probe started vcod: no box, which would wait for a click.
+static SCRIPTED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_scripted() {
+    SCRIPTED.store(true, Ordering::Relaxed);
+}
+
+/// Changes what the entries to come say of the game.
+pub fn playing(change: impl FnOnce(&mut Playing)) {
+    change(&mut PLAYING.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// Where the log goes, the first that takes it: beside the executable, then
+/// vcod's config folder (an install under Program Files), then the temp one.
+fn dirs() -> Vec<PathBuf> {
+    let exe = std::env::current_exe().ok();
+    let beside = exe.and_then(|e| e.parent().map(Path::to_path_buf));
+    let config = vcod_common::game_dir::user_config_dir();
+    let temp = Some(std::env::temp_dir());
+    [beside, config, temp].into_iter().flatten().collect()
+}
+
+/// Adds `entry` to the log in the first of `dirs` that takes it.
+fn write_in(dirs: &[PathBuf], entry: &str) -> Option<PathBuf> {
+    dirs.iter().find_map(|dir| {
+        let path = dir.join(NAME);
+        let mut log = files::read_if_any(&path).ok()?.unwrap_or_default();
+        log.extend_from_slice(entry.as_bytes());
+        let over = log.len().saturating_sub(MAX_LOG);
+        let cut = log[over..].iter().position(|&b| b == b'\n');
+        let from = if over == 0 { 0 } else { over + cut? + 1 };
+        std::fs::create_dir_all(dir).ok()?;
+        files::write_whole(&path, &log[from..]).ok()?;
+        Some(path)
+    })
+}
+
+/// An entry: when, which vcod, `msg`, and what a bug report needs with it.
+/// Locks are only tried, as the panic may hold one.
+fn entry(msg: &str) -> String {
+    let now = jiff::ZonedDateTime::now().strftime("%Y-%m-%d %H:%M:%S %:z");
+    let playing = PLAYING.try_lock().map(|p| {
+        format!(
+            "Game: {}\nWindow: {}\nLast server: {}",
+            p.game, p.title, p.server
+        )
+    });
+    let playing = playing.unwrap_or_default();
+    let gpu = crate::frontend::GPU_INFO.get();
+    let gpu = gpu.map_or("not opened".to_string(), |g| {
+        format!("{} ({} {})", g.renderer, g.vendor, g.version)
+    });
+    let mut s = format!("[{now}] {TITLE}\n{msg}\n{playing}\nGPU: {gpu}\nConsole:\n");
+    for line in console::log::last_lines().iter().filter(|l| !secret(l)) {
+        s.push_str(&format!("  {}\n", vcod_common::net::strip_colors(line)));
+    }
+    s.push('\n');
+    s
+}
+
+/// Whether a console line may show a password or a CD key: the player sends
+/// this file to others.
+fn secret(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    ["password", "rcon", "cdkey"]
+        .iter()
+        .any(|w| line.contains(w))
+}
+
+/// Writes `msg` to the log and says where on stderr.
+fn record(msg: &str) {
+    let path = write_in(&dirs(), &entry(msg));
+    match &path {
+        Some(p) => eprintln!("(also written to {})", p.display()),
+        None => eprintln!("({NAME} cannot be written anywhere)"),
+    }
+    if let Ok(mut w) = WRITTEN.try_lock() {
+        *w = path;
+    }
+}
+
+/// Where the last entry is, as a message names it: the file's name when it
+/// is beside the executable.
+fn log_name() -> String {
+    let written = WRITTEN.try_lock().ok().and_then(|w| w.clone());
+    match written {
+        Some(p) if Some(&p) != dirs().first().map(|d| d.join(NAME)).as_ref() => {
+            p.display().to_string()
+        }
+        _ => NAME.to_string(),
+    }
+}
+
+/// The panic hook. A panic that a boundary or a thread's `join` takes does
+/// not say that vcod crashed.
+pub fn install_hook() {
+    let main = std::thread::current().id();
+    let default_panic = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if contain::in_job() {
+            log::error!("a background job failed: {info}");
+            return;
+        }
+        let entry = format!("{info}\n{}", contain::stack());
+        if contain::catching() || std::thread::current().id() != main {
+            record(&entry);
+            log::error!("{info}");
+            return;
+        }
+        eprintln!("{TITLE} panicked");
+        default_panic(info);
+        record(&entry);
+    }));
+}
+
+/// vcod ends on `msg`: the log gets it, and the player reads `shown` in a
+/// box when he started vcod with no terminal to read it in.
+pub fn end(msg: &str, shown: &str) {
+    record(msg);
+    if !SCRIPTED.load(Ordering::Relaxed) && dialog::wanted() {
+        dialog::show(&format!("{shown}\n\nThis is also in {}", log_name()));
     }
 }
 
@@ -46,18 +163,20 @@ pub fn record(title: &str, msg: &str) {
 pub fn popup_text(panic: &str) -> String {
     let line = panic.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
     let line: String = line.chars().filter(|c| !c.is_control()).take(200).collect();
-    format!("{line}, see {NAME}")
+    format!("{line}, see {}", log_name())
 }
 
 /// `f`, a load of `what` off files a server or a pak brought: a panic in it
 /// is an error like any other, which ends the game and not the client.
 pub fn contained<T>(what: &str, f: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        inject::fire(inject::Site::Load);
-        f()
-    }))
+    contain::caught_scope(|| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            inject::fire(inject::Site::Load);
+            f()
+        }))
+    })
     .unwrap_or_else(|p| {
-        let why = popup_text(&vcod_common::contain::message(&*p));
+        let why = popup_text(&contain::message(&*p));
         Err(anyhow::anyhow!("loading {what} failed: {why}"))
     })
 }
@@ -121,19 +240,49 @@ mod tests {
         assert!(super::contained("mp_x", || Ok(())).is_ok(), "once");
     }
 
+    /// Two entries are both kept, a folder that takes no file is passed over
+    /// for the next, and the log keeps its newest text when it is full.
     #[test]
-    fn the_log_holds_the_version_and_the_message() {
-        let dir = std::env::temp_dir().join(format!("vcod-fatal-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = super::write_in(&dir, "vcod 0.1.0", "Error: no GPU adapter found", false);
-        let path = path.unwrap();
+    fn the_log_keeps_its_entries_and_finds_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file in the folder's place: no file goes in, for root too.
+        let blocked = dir.path().join("blocked");
+        std::fs::write(&blocked, "").unwrap();
+        let config = dir.path().join("config/vcod");
+        let dirs = [blocked.clone(), config.clone(), dir.path().to_path_buf()];
+        let path = super::write_in(&dirs, "first\n").unwrap();
+        assert_eq!(path, config.join(super::NAME), "made, and written to");
+        super::write_in(&dirs, "second\n").unwrap();
         let read = || std::fs::read_to_string(&path).unwrap();
-        assert_eq!(read(), "vcod 0.1.0\nError: no GPU adapter found\n");
-        super::write_in(&dir, "vcod 0.1.0", "a second one", true).unwrap();
-        assert!(read().starts_with("vcod 0.1.0\nError: no GPU"), "both kept");
-        assert!(read().ends_with("a second one\n"));
-        super::write_in(&dir, "vcod 0.1.0", "the next run", false).unwrap();
-        assert_eq!(read(), "vcod 0.1.0\nthe next run\n");
-        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(read(), "first\nsecond\n");
+        super::write_in(&dirs, &"0123456789abcde\n".repeat(20_000)).unwrap();
+        let log = read();
+        assert!(log.len() <= super::MAX_LOG && log.len() > super::MAX_LOG - 32);
+        assert!(log.starts_with("0123") && log.ends_with("abcde\n"));
+        assert_eq!(super::write_in(&[blocked], "x"), None);
+    }
+
+    /// An entry says what was played and shows the console, but no line that
+    /// may hold a password.
+    #[test]
+    fn an_entry_has_its_context_and_no_password() {
+        super::playing(|p| p.game = "Call of Duty 2");
+        for line in [
+            "]rcon login hunter2",
+            "]set g_Password hunter2",
+            "^1loaded it",
+        ] {
+            crate::console::log::print(line);
+        }
+        let e = super::entry("Error: a lump");
+        assert!(
+            e.contains("Error: a lump\nGame: Call of Duty 2\nWindow: "),
+            "{e}"
+        );
+        assert!(
+            e.contains(crate::TITLE) && e.contains("\n  loaded it\n"),
+            "{e}"
+        );
+        assert!(!e.contains("hunter2"), "{e}");
     }
 }

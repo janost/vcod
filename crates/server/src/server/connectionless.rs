@@ -374,10 +374,9 @@ impl Server {
     fn svc_remote_command(&mut self, from: SocketAddr, raw: &[u8], read: Instant, now: Instant) {
         use crate::rcon::Verdict;
         let args = crate::game::say::tokenize(&oob_line(raw));
-        let verdict = self
-            .core
-            .rcon
-            .check(&self.game.rcon_password, &args, from.ip(), read);
+        let password =
+            (self.level_cvar("rconPassword")).unwrap_or_else(|| self.game.rcon_password.clone());
+        let verdict = (self.core.rcon).check(&password, &args, from.ip(), read);
         match crate::rcon::log_line(&verdict, from, &args) {
             Some(line) => log::info!("{line}"),
             None => return,
@@ -387,6 +386,7 @@ impl Server {
             Verdict::NoPassword => self.print(crate::rcon::NO_PASSWORD),
             Verdict::BadPassword => self.print(crate::rcon::BAD_PASSWORD),
             Verdict::Run(Some(line)) => {
+                self.core.execs = 0;
                 self.exec_console_line(&line, now);
             }
             Verdict::Run(None) | Verdict::Limited => {}

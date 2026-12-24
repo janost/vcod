@@ -1,17 +1,20 @@
 //! Lazy decoded-sound cache; a failure caches as `None`. Streamed aliases
-//! bypass it through [`SoundBank::read_stream`].
+//! open through [`SoundBank::open_stream`], which keeps only the failures.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use vcod_common::asset_source::AssetSource;
 
 use kira::sound::static_sound::StaticSoundData;
 
-use crate::audio::stream::Resampler;
+use crate::audio::stream::{self, FileDecoder, Resampled, Resampler};
 
 #[derive(Default)]
 pub struct SoundBank {
     cache: HashMap<String, Option<StaticSoundData>>,
+    /// Streamed files that did not open, lower-cased: the ambient and the
+    /// loops ask again every frame.
+    bad_streams: HashSet<String>,
     /// Read or decode failures, counted once per file.
     pub failures: u64,
     /// The mixer rate `mss_khz` picked ([`mixer_rate`]); a file above it
@@ -111,6 +114,29 @@ impl SoundBank {
             self.cache.insert(key.clone(), decoded);
         }
         self.cache.get(&key).and_then(Option::as_ref)
+    }
+
+    /// A streamed alias's file opened at the bank's rate; `None` when it is
+    /// missing or fails to decode, warned about and counted once.
+    pub fn open_stream(
+        &mut self,
+        fs: &dyn AssetSource,
+        file: &str,
+    ) -> Option<Resampled<FileDecoder>> {
+        let key = file.to_ascii_lowercase();
+        if self.bad_streams.contains(&key) {
+            return None;
+        }
+        let opened = Self::read_stream(fs, file).and_then(|bytes| {
+            stream::open(bytes, self.rate)
+                .inspect_err(|e| log::warn!("audio: stream {file}: decode failed: {e}"))
+                .ok()
+        });
+        if opened.is_none() {
+            self.failures += 1;
+            self.bad_streams.insert(key);
+        }
+        opened
     }
 
     /// Raw bytes for a streamed alias; nothing is cached and a missing file
