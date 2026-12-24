@@ -16,6 +16,7 @@ pub mod core;
 pub mod download;
 pub mod game;
 pub mod gamelog;
+pub mod gametype;
 pub mod link;
 pub mod ratelimit;
 pub mod rotation;

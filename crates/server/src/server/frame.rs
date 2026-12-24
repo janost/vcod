@@ -306,6 +306,7 @@ impl Server {
 mod tests {
     use super::*;
     use crate::server::tests::*;
+    use vcod_common::net::trajectory::Trajectory;
 
     /// `probe_startclock` on retail: the script clock starts on the load's
     /// `level.time`, the settle frames walk it 100 ms at a time, and a thread
@@ -623,7 +624,7 @@ mod tests {
             .entities(sv.game.proto)
             .next()
             .expect("the release threw nothing");
-        let traj = vcod_common::net::trajectory::Trajectory::read(&e, sv.game.proto, "pos");
+        let traj = Trajectory::read(&e, sv.game.proto, Trajectory::POS);
         assert_eq!(traj.tr_time, sv.core.sv_time_ms - FRAME_MS);
         assert_eq!(
             [traj.base.x, traj.base.y],
@@ -701,7 +702,7 @@ mod tests {
             .entities(sv.game.proto)
             .next()
             .expect("the death dropped no grenade");
-        let traj = vcod_common::net::trajectory::Trajectory::read(&e, sv.game.proto, "pos");
+        let traj = Trajectory::read(&e, sv.game.proto, Trajectory::POS);
         assert_eq!(
             traj.base,
             snapped + glam::Vec3::Z * 40.0,

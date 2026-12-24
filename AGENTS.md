@@ -108,6 +108,8 @@ limitation lists), `docs/getting-started.md`, `docs/usage.md` (flags),
 - Before a merge, grep AGENTS.md, README.md and `docs/` (research aside) for
   each flag, cvar and behaviour the branch changed, and fix the hits on the
   branch. The README stays short. What bots do goes into `docs/bots.md` only.
+- A failure that follows a player's action is shown on screen
+  (`App::tell_player`): what happened, then what to do.
 - Pixel and by-ear checks (aim sign, lean direction, shading, sound) belong
   to the human. Report them as pending.
 

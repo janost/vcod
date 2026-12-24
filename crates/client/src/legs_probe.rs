@@ -18,7 +18,7 @@
 use std::time::Instant;
 use vcod_common::net;
 use vcod_common::net::msg::{
-    BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd, WBUTTON_CROUCH, WBUTTON_RELOAD,
+    BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, PsField, UserCmd, WBUTTON_CROUCH, WBUTTON_RELOAD,
 };
 use vcod_common::net::snapshot::Snapshot;
 
@@ -449,11 +449,14 @@ impl LegsProbe {
         {
             self.placed = Some((now, s.server_time.raw()));
             println!("legs: placed at serverTime {}", s.server_time);
-            pre = self.before.past(s.ps.field_i32(p, "commandTime")).collect();
+            pre = self
+                .before
+                .past(s.ps.get(p, PsField::CommandTime))
+                .collect();
         }
         if self.seen != Some(s.message_num) {
             self.seen = Some(s.message_num);
-            let v = [0, 1, 2].map(|i| s.ps.field_f32(p, &format!("velocity[{i}]")));
+            let v = [0, 1, 2].map(|i| s.ps.get_f32(p, PsField::VELOCITY[i]));
             let (head, label) = match self.placed {
                 Some(_) => ("!snap", self.step(now).map_or("end", |st| st.label)),
                 None => ("!psnap", "join"),
@@ -462,26 +465,26 @@ impl LegsProbe {
                 "{head} msg={} t={} ct={} step={label} origin={},{},{} vel={},{},{} legs={} torso={} movementDir={} pm_flags={} view={},{} weaponstate={} weapAnim={} pm_type={} delta={},{} legsTimer={} torsoTimer={}",
                 s.message_num,
                 s.server_time,
-                s.ps.field_i32(p, "commandTime"),
+                s.ps.get(p, PsField::CommandTime),
                 o[0],
                 o[1],
                 o[2],
                 v[0],
                 v[1],
                 v[2],
-                s.ps.field_i32(p, "legsAnim"),
-                s.ps.field_i32(p, "torsoAnim"),
-                s.ps.field_i32(p, "movementDir"),
-                s.ps.field_i32(p, "pm_flags"),
+                s.ps.get(p, PsField::LegsAnim),
+                s.ps.get(p, PsField::TorsoAnim),
+                s.ps.get(p, PsField::MovementDir),
+                s.ps.get(p, PsField::PmFlags),
                 s.ps.viewangles(p)[0],
                 s.ps.viewangles(p)[1],
-                s.ps.field_i32(p, "weaponstate"),
-                s.ps.field_i32(p, "weapAnim"),
-                s.ps.field_i32(p, "pm_type"),
-                s.ps.field_i32(p, "delta_angles[0]"),
-                s.ps.field_i32(p, "delta_angles[1]"),
-                s.ps.field_i32(p, "legsTimer"),
-                s.ps.field_i32(p, "torsoTimer"),
+                s.ps.get(p, PsField::Weaponstate),
+                s.ps.get(p, PsField::WeapAnim),
+                s.ps.get(p, PsField::PmType),
+                s.ps.get(p, PsField::DeltaAngles0),
+                s.ps.get(p, PsField::DeltaAngles1),
+                s.ps.get(p, PsField::LegsTimer),
+                s.ps.get(p, PsField::TorsoTimer),
             ));
         }
         self.lines.extend(pre);

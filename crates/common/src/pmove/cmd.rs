@@ -6,7 +6,8 @@
 
 use super::{MAX_FRAME_MS, MoveRules, PlayerState, PmEvent, PmInput, weapon};
 use crate::movetrace::MoveWorld;
-use crate::net::msg::{self, UserCmd};
+use crate::net::msg::{self, EsField, PsField, UserCmd};
+use crate::net::protocol::Cod1Wire;
 use crate::weapon::WeaponDef;
 
 /// ANGLE2SHORT units per degree.
@@ -187,13 +188,21 @@ impl EventRing {
         *self = EventRing::default();
     }
 
-    /// `eventSequence` and the four slots, through whatever setter the
-    /// caller writes its entity or playerstate fields with.
-    pub fn write(&self, set: &mut impl FnMut(&str, i32)) {
-        set("eventSequence", self.seq & 0xff);
-        for (i, (ev, parm)) in self.events.iter().zip(&self.parms).enumerate() {
-            set(&format!("events[{i}]"), *ev);
-            set(&format!("eventParms[{i}]"), *parm);
+    /// `eventSequence` and the four slots onto an entity.
+    pub fn write_entity(&self, p: &Cod1Wire, es: &mut msg::EntityState) {
+        es.set(p, EsField::EventSequence, self.seq & 0xff);
+        for i in 0..4 {
+            es.set(p, EsField::EVENTS[i], self.events[i]);
+            es.set(p, EsField::EVENT_PARMS[i], self.parms[i]);
+        }
+    }
+
+    /// [`EventRing::write_entity`] onto a playerstate.
+    pub fn write_player(&self, p: &Cod1Wire, ps: &mut msg::PlayerState) {
+        ps.set(p, PsField::EventSequence, self.seq & 0xff);
+        for i in 0..4 {
+            ps.set(p, PsField::EVENTS[i], self.events[i]);
+            ps.set(p, PsField::EVENT_PARMS[i], self.parms[i]);
         }
     }
 }

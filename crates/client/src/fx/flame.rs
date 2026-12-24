@@ -28,6 +28,7 @@
 
 use std::collections::HashMap;
 use vcod_common::clipmap::SURF_NOIMPACT;
+use vcod_common::net::msg::{EsField, PsField};
 
 use glam::{Vec2, Vec3};
 use vcod_common::collision::{
@@ -1564,10 +1565,7 @@ pub fn nozzles(
                 dir,
                 own_view,
                 ps_velocity: match own_view {
-                    true => Vec3::from_array(
-                        ["velocity[0]", "velocity[1]", "velocity[2]"]
-                            .map(|f| snap.ps.field_f32(p, f)),
-                    ),
+                    true => Vec3::from_array(PsField::VELOCITY.map(|f| snap.ps.get_f32(p, f))),
                     false => Vec3::ZERO,
                 },
             });
@@ -1575,16 +1573,16 @@ pub fn nozzles(
     };
     let ridden = u32::try_from(ps_client).ok();
     if let Some(own) = ridden
-        && snap.ps.field_i32(p, "eFlags") & EF_FIRING != 0
-        && gas(snap.ps.field_i32(p, "weapon"))
+        && snap.ps.get(p, PsField::EFlags) & EF_FIRING != 0
+        && gas(snap.ps.get(p, PsField::Weapon))
     {
         add(own, own, true);
     }
     for (&num, ent) in &snap.entities {
         if Some(num) != ridden
-            && ent.field_i32(p, "eType") == ET_PLAYER
-            && ent.field_i32(p, "eFlags") & EF_FIRING != 0
-            && gas(ent.field_i32(p, "weapon"))
+            && ent.get(p, EsField::EType) == ET_PLAYER
+            && ent.get(p, EsField::EFlags) & EF_FIRING != 0
+            && gas(ent.get(p, EsField::Weapon))
         {
             add(num, num, false);
         }

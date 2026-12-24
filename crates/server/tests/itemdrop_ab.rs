@@ -693,8 +693,8 @@ fn run_ours_late(
                     client_num: i("clientNum"),
                     eflags: i("eFlags"),
                     ground: i("groundEntityNum"),
-                    pos: Trajectory::read(e, p, "pos"),
-                    apos: Trajectory::read(e, p, "apos"),
+                    pos: Trajectory::read(e, p, Trajectory::POS),
+                    apos: Trajectory::read(e, p, Trajectory::APOS),
                     seq: i("eventSequence"),
                     // In 1.1's numbering, as the probe client prints them.
                     events: ["events[0]", "events[1]", "events[2]", "events[3]"]

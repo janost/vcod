@@ -55,7 +55,7 @@ load a third-party map and refuses `--set fs_game`.
 | `--class <response>` | CoD4: answer the class menu, e.g. `assault_mp,0`, once per level. |
 | `--fs-game mods/<name>` | CoD4: load a map under a mod. A joined server's `fs_game` wins. |
 | `--debug-overlay` | Start with the F3 overlay up. |
-| `--pos "x y z yaw [pitch]"` | Fly mode: start there instead of at the first spawn, in the F3 camera line's order and degrees. |
+| `--pos "x y z yaw [pitch]"` | Fly mode (needs a map): start there instead of at the first spawn, in the F3 camera line's order and degrees. |
 | `--rtx-on` | Turn on every beyond-retail extra for this run, unsaved: `vc_bicubic`, `vc_bloom`, `vc_shadows`, `vc_ssao`, `vc_sunShafts`, `vc_softParticles`, `vc_hdr`, `vc_grade`, `vc_vignette`, `vc_grain`. No rays are traced. |
 | `--no-audio` | Run silent. |
 | `--volume <0..1>` | Master volume (`mss_volume`, default 0.8, kept in the config). |
@@ -119,7 +119,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--port <n>` | UDP port, default 28960. Binds every interface, or the address in `--set net_ip=<ip>`. |
 | `--hostname <name>` | `sv_hostname`, default `vcod`. |
 | `--max-clients <n>` | `sv_maxclients`, default 8, 1 to 64. Bots count: more `--bots` than slots is refused. |
-| `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). |
+| `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). A name the install has no script for ends the start with the list it has. |
 | `--set NAME=VALUE` | Retail's `+set`, repeatable. |
 | `--bots <n>`, `--bots-peaceful` | Start with `n` bots, which fight; with `--bots-peaceful` they never fire ([bots.md](bots.md)). |
 | `--ban-file <path>` | Keep `banUser`/`banClient` bans across runs. |
@@ -304,18 +304,25 @@ games. The guide is [bots.md](bots.md).
   `g_motd` reaches the client as configstring 14 (UO 15), which no retail
   client draws.
 - `sv_maxclients` is latched: `/rcon set sv_maxclients 32` then `/rcon
-  map_restart`.
+  map_restart`. Everyone keeps his slot: a value under the highest slot in
+  use is raised to it. `--set sv_maxclients=32` is `--max-clients 32`.
 - `g_gametype` is latched too: `/rcon set g_gametype sd` then `/rcon
   map_restart` or `/rcon map`. A restart the gametype script asks to keep its
   persistence for (S&D's round restart) runs the old gametype again and
   leaves the `set` waiting. On 1.5 and UO that restart, or a map change
-  under the same request, drops the `set`, as retail does.
+  under the same request, drops the `set`, as retail does. A name with no
+  script loads `dm` and logs the names there are, from the console and
+  from `sv_mapRotation` alike.
 - On CoD2 both latch the same way, and `fast_restart` takes them too,
   keeping the running gametype. A `fast_restart` that takes
   `sv_maxclients` stops using the slots past it, and the next restart
   resizes them; a client in a slot past the new count is cut. The console
   refuses a read-only, write-protected or (without `sv_cheats`) cheat cvar
   with retail's line, `dedicated is read only.` and kin.
+- CoD4's console latches and refuses the same way; `fast_restart` loads the
+  map again when `g_gametype` or `sv_maxclients` changed.
+- One command runs at most 64 `exec`s and `vstr`s, so a config that execs
+  itself ends with a line in the log.
 
 ## Controls
 
@@ -323,8 +330,9 @@ Click to capture the mouse, Esc to release it.
 
 ### Playing
 
-A first start takes the game's own `default_mp.cfg` binds, but for two
-keys. The sight on the right mouse button is held (`+speed`) on CoD1 and
+A first start takes over the keys of your retail config, if there is one
+([Console](#console)), else the game's own `default_mp.cfg` binds, but
+for two keys. The sight on the right mouse button is held (`+speed`) on CoD1 and
 UO, where `/bind MOUSE2 "toggle cl_run"` makes it a toggle. UO's G
 (`mp_quickmap`) is free, as vcod has no such command. Once `vcod_mp.cfg` is
 there its keys stay as they are; Reset Controls in the options takes the
@@ -453,10 +461,17 @@ each cvar still at an old vcod default (`r_aaSamples 4`, `name vcod`)
 reset to the current one; any other value stays. To keep an old
 default, set it again (`/set r_aaSamples 4`).
 
+On the first start, with no `vcod_mp.cfg` there, vcod takes your keys, name,
+mouse settings, volume and crosshair from the retail game's own
+`config_mp.cfg` beside it (UO: `uoconfig_mp.cfg`; CoD2: also for a profile
+you pick later) and says so in the console. Video settings, `rate` and
+`com_maxfps` stay at vcod's defaults. On CoD4 the profile's whole
+`config_mp.cfg` is read. The retail file is never written.
+
 A change is written within a second, and before vcod leaves a game, loads
 another profile or quits. The file is replaced whole, so a full disk or a
 crash leaves the old one. A config that is there but cannot be read is
-never written over: the console says so, and that run's changes are lost.
+never written over: a message says so, and that run's changes are lost.
 The same goes for a file marked read-only.
 
 ## Window and fullscreen
@@ -565,7 +580,8 @@ Client:
   at the top left, and Esc's Mute Players menu mutes a player for the
   session. `VCOD_VOICE_INPUT=tone` sends a test tone (below).
 - `vcod <map>` flies a map.
-- Other modes (`--walk`, `--list`) exit with an error.
+- A flag that CoD2 does not read (`--walk`, `--list`, `--vanilla`) is
+  refused at start.
 
 Server (`vcod-server <map> --game cod2`, or a CoD2 install):
 

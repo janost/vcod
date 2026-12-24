@@ -4,6 +4,7 @@
 
 use super::join::SPAWN_SETTLE;
 use super::*;
+use vcod_common::net::msg::PsField;
 
 /// `save_fixture` writes gamestate.bin; `save_snapshots` writes snapshots.bin
 /// only and sends the gamestate capture to tmp/, so the pinned gamestate is
@@ -422,7 +423,7 @@ pub(super) fn write_playerstate_fixture(
     }
 
     out.push_str("[entity]\n");
-    let self_num = snap.ps.field_i32(p, "clientNum") as u32;
+    let self_num = snap.ps.get(p, PsField::ClientNum) as u32;
     let self_ent = snap.entities.get(&self_num);
     match self_ent {
         Some(ent) => {

@@ -19,6 +19,7 @@ use crate::game::host::{GameHost, SimOp, WeaponOp};
 use crate::game::say::SayMode;
 use crate::game::slot::ClientSlot;
 use crate::game::vote::ComplaintParties;
+use vcod_common::net::msg::EsField;
 use vcod_common::pmove;
 use vcod_gsc::{Cx, ErrorKind, Host, Target, Value};
 
@@ -452,11 +453,7 @@ pub fn clone_player(
     let field = cx.intern_folded("origin");
     if let Value::Vector(at) = host.get_field(cx, entity_receiver(recv)?, field) {
         for (axis, v) in at.into_iter().enumerate() {
-            if let Some(i) =
-                vcod_common::net::msg::EntityState::field_index(p, &format!("pos.trBase[{axis}]"))
-            {
-                state.fields[i] = v.to_bits() as i32;
-            }
+            state.set_f32(p, EsField::POS_TR_BASE[axis], v);
         }
     }
     let now = host.level_time_ms;

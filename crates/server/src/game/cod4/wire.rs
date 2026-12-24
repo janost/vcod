@@ -8,6 +8,7 @@
 use vcod_cod4::net::delta::{EntityState, HudElem, MAX_HUDELEMS};
 use vcod_cod4::net::fields::HUDELEM;
 use vcod_common::net::msg;
+use vcod_common::net::msg::EsField;
 
 /// CoD2's field name and CoD4's for the same word.
 fn cod4_name(cod2: &str) -> Option<String> {
@@ -92,7 +93,7 @@ fn host_words() -> &'static HostWords {
             })
             .collect();
         HostWords {
-            etype: msg::EntityState::field_index(p, "eType"),
+            etype: EsField::EType.slot(p),
             by_type,
         }
     })

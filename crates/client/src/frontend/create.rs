@@ -298,7 +298,7 @@ impl Ui {
     /// game type, as retail sets it.
     pub(super) fn start_server(&mut self, out: &mut Vec<UiEffect>) {
         let Some(map) = self.active_maps().get(self.map_row).map(|a| a.map.clone()) else {
-            crate::console::log::print("No map selected.");
+            out.push(UiEffect::Tell(NO_MAP.into()));
             return;
         };
         let Some(gametype) = self
@@ -306,6 +306,7 @@ impl Ui {
             .get(self.net_gametype())
             .map(|g| g.script.clone())
         else {
+            out.push(UiEffect::Tell(NO_MAP.into()));
             return;
         };
         let dedicated = self
@@ -441,6 +442,9 @@ pub enum JoinStep {
     Connect,
     Fail(String),
 }
+
+/// Start with nothing to start, on every game's Start New Server.
+pub const NO_MAP: &str = "No map is picked. Pick a game type and a map in the list, then start.";
 
 /// The join decision: connect once the server has answered, give up when
 /// the process ended (`exited` is its status) or the wait ran out.
@@ -611,6 +615,25 @@ mod tests {
         if line != "quit\n" {
             std::thread::sleep(Duration::from_secs(30));
         }
+    }
+
+    /// Start with no map in the list says so on the screen.
+    #[test]
+    fn a_start_with_no_map_is_told() {
+        let mut out = Vec::new();
+        super::super::tests::ui_with_menu("{ }").start_server(&mut out);
+        assert_eq!(out, [UiEffect::Tell(NO_MAP.into())]);
+        let mut m = crate::play::cod4_menus::ScriptMenus::front_end();
+        let args = Vec::new();
+        assert!(m.front_script(
+            "StartServer",
+            &args,
+            &Default::default(),
+            &mut Vec::new(),
+            0
+        ));
+        use crate::play::cod4_menus::front::Request;
+        assert_eq!(m.front.requests, [Request::Tell(NO_MAP.into())]);
     }
 
     /// Dropping the process sends `quit` down its stdin and waits for it

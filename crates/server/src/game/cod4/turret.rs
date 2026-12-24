@@ -12,11 +12,12 @@
 use std::collections::BTreeMap;
 
 use glam::Vec3;
+use vcod_cod4::es_word;
 use vcod_cod4::net::delta::{ENTITYNUM_NONE, EntityState, PlayerState as PlayerState4};
 use vcod_cod4::pmove::{self, ef, pmf};
 use vcod_gsc::{EntId, Value};
 
-use super::level::{Cod4Level, PsExt, ps};
+use super::level::{Cod4Level, PsExt, ps, ring_words, write_ring};
 use crate::game::turret::{TurretRecord, TurretStance};
 use vcod_common::pmove::Stance;
 use vcod_common::x87::F80;
@@ -654,24 +655,16 @@ impl Cod4Level {
             let mut t = EntityState::default();
             t.0[0] = id.0;
             t.0[1] = ET_MG42;
-            let mut set = |name: &str, v: u32| {
-                if let Some(f) = EntityState::table(ET_MG42).iter().find(|f| f.name == name) {
-                    t.0[f.word()] = v;
-                }
-            };
             for k in 0..3 {
-                set(&format!("lerp.pos.trBase[{k}]"), pos[k]);
-                set(&format!("lerp.apos.trBase[{k}]"), apos[k]);
-                set(
-                    &format!("lerp.u.anonymous.data[{k}]"),
-                    rec.angles2[k].to_bits(),
-                );
+                t.0[es_word!(ET_MG42, 3 "lerp.pos.trBase")[k]] = pos[k];
+                t.0[es_word!(ET_MG42, 3 "lerp.apos.trBase")[k]] = apos[k];
+                t.0[es_word!(ET_MG42, 3 "lerp.u.anonymous.data")[k]] = rec.angles2[k].to_bits();
             }
-            set("lerp.apos.trType", apos_type);
-            set("index", index);
-            set("weapon", weapon);
+            t.0[es_word!(ET_MG42, "lerp.apos.trType")] = apos_type;
+            t.0[es_word!(ET_MG42, "index")] = index;
+            t.0[es_word!(ET_MG42, "weapon")] = weapon;
             if let Some(owner) = rec.owner {
-                set("otherEntityNum", owner as u32);
+                t.0[es_word!(ET_MG42, "otherEntityNum")] = owner as u32;
             }
             let mut flags = 0;
             if rec.teleport_bit {
@@ -680,9 +673,9 @@ impl Cod4Level {
             if rec.firing {
                 flags |= ef::FIRING;
             }
-            set("lerp.eFlags", flags);
+            t.0[es_word!(ET_MG42, "lerp.eFlags")] = flags;
             if let Some(ev) = self.gun_events.get(&id) {
-                ev.write(&mut |name, v| set(name, v as u32));
+                write_ring(&mut t, const { ring_words(ET_MG42) }, ev);
             }
             *e = t;
         }

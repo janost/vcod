@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 use super::combat::WEAPTYPE_PROJECTILE;
 use glam::{Quat, Vec3};
+use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
 use vcod_common::turretpose::angles_quat;
 use vcod_gsc::{EntId, Value};
@@ -20,7 +21,7 @@ use vcod_gsc::{EntId, Value};
 use super::Cod4HostState;
 use super::clip::Cod4Clip;
 use super::combat::{BULLET_PRIORITY, BULLET_RANGE};
-use super::level::Cod4Level;
+use super::level::{Cod4Level, ring_words, write_ring};
 
 mod flight;
 
@@ -905,34 +906,26 @@ impl Heli4 {
         let mut e = EntityState::default();
         e.0[0] = self.id.0;
         e.0[1] = ET_HELICOPTER;
-        let table = EntityState::table(ET_HELICOPTER);
-        let mut set = |name: &str, v: u32| {
-            if let Some(f) = table.iter().find(|f| f.name == name) {
-                e.0[f.word()] = v;
-            }
-        };
-        set("lerp.pos.trType", TR_INTERPOLATE);
-        set("lerp.apos.trType", TR_INTERPOLATE);
+        e.0[es_word!(ET_HELICOPTER, "lerp.pos.trType")] = TR_INTERPOLATE;
+        e.0[es_word!(ET_HELICOPTER, "lerp.apos.trType")] = TR_INTERPOLATE;
         // No velocity rides `pos.trDelta`: 1.7 sends it 0 throughout.
         for k in 0..3 {
-            set(&format!("lerp.pos.trBase[{k}]"), self.origin[k].to_bits());
-            set(&format!("lerp.apos.trBase[{k}]"), self.angles[k].to_bits());
+            e.0[es_word!(ET_HELICOPTER, 3 "lerp.pos.trBase")[k]] = self.origin[k].to_bits();
+            e.0[es_word!(ET_HELICOPTER, 3 "lerp.apos.trBase")[k]] = self.angles[k].to_bits();
         }
-        set("lerp.u.vehicle.teamAndOwnerIndex", self.team_owner);
-        set("lerp.u.vehicle.gunPitch", self.gun_pitch.to_bits());
-        set("lerp.u.vehicle.gunYaw", self.gun_yaw.to_bits());
-        set("un1.helicopterStage", self.stage);
-        set("weapon", self.weapon);
-        set("un2", self.model_index);
+        e.0[es_word!(ET_HELICOPTER, "lerp.u.vehicle.teamAndOwnerIndex")] = self.team_owner;
+        e.0[es_word!(ET_HELICOPTER, "lerp.u.vehicle.gunPitch")] = self.gun_pitch.to_bits();
+        e.0[es_word!(ET_HELICOPTER, "lerp.u.vehicle.gunYaw")] = self.gun_yaw.to_bits();
+        e.0[es_word!(ET_HELICOPTER, "un1.helicopterStage")] = self.stage;
+        e.0[es_word!(ET_HELICOPTER, "weapon")] = self.weapon;
+        e.0[es_word!(ET_HELICOPTER, "un2")] = self.model_index;
         // The think's store, so 0 until the first think has run.
         if self.thought {
-            set(
-                "time2",
-                (self.info.suspension_travel * 1000.0) as i32 as u32,
-            );
+            e.0[es_word!(ET_HELICOPTER, "time2")] =
+                (self.info.suspension_travel * 1000.0) as i32 as u32;
         }
-        set("loopSound", loop_sound as u32);
-        ring.write(&mut |name, v| set(name, v as u32));
+        e.0[es_word!(ET_HELICOPTER, "loopSound")] = loop_sound as u32;
+        write_ring(&mut e, const { ring_words(ET_HELICOPTER) }, ring);
         e
     }
 }

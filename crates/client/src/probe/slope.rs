@@ -4,6 +4,7 @@ use super::fixture::{
     PLAYERSTATE_FIXTURE_DIR, cmd_fields, serverinfo_key, tagged_name, write_fixture_file,
 };
 use super::*;
+use vcod_common::net::msg::{EsField, PsField};
 
 /// What `--probe-slope` counts over the route walk, per second and for the
 /// run: snapshots with `groundEntityNum` 1023, reversals of the sight ramp
@@ -60,8 +61,8 @@ impl SlopeStats {
         }
         self.seen = Some(snap.message_num);
         let p = wire();
-        let air = snap.ps.field_i32(p, "groundEntityNum") == net::protocol::ENTITYNUM_NONE as i32;
-        let frac = snap.ps.field_f32(p, "fWeaponPosFrac");
+        let air = snap.ps.get(p, PsField::GroundEntityNum) == net::protocol::ENTITYNUM_NONE as i32;
+        let frac = snap.ps.get_f32(p, PsField::FWeaponPosFrac);
         // A reversal is the ramp turning around: rising to falling or back.
         let adsrev = match self.prev_frac {
             Some(prev) if frac < prev && self.rising => {
@@ -78,24 +79,22 @@ impl SlopeStats {
         // The ring is written below the sequence (`docs/protocol-1.1.md`);
         // 8 bits on the wire, so the gain is taken modulo 256 and capped at
         // the four slots that can still be read.
-        let seq = snap.ps.field_i32(p, "eventSequence");
+        let seq = snap.ps.get(p, PsField::EventSequence);
         let mut parms = Vec::new();
         if let Some(prev) = self.prev_seq {
             let gained = ((seq - prev) & 0xff).min(4);
             for i in (seq - gained)..seq {
                 let slot = (i & 3) as usize;
-                if ev_v1(snap.ps.field_i32(p, &format!("events[{slot}]")))
-                    == net::event_ids::EV_STEP_VIEW
-                {
-                    parms.push(snap.ps.field_i32(p, &format!("eventParms[{slot}]")) - 128);
+                if ev_v1(snap.ps.get(p, PsField::EVENTS[slot])) == net::event_ids::EV_STEP_VIEW {
+                    parms.push(snap.ps.get(p, PsField::EVENT_PARMS[slot]) - 128);
                 }
             }
         }
         self.prev_seq = Some(seq);
         let speed = snap
             .ps
-            .field_f32(p, "velocity[0]")
-            .hypot(snap.ps.field_f32(p, "velocity[1]"));
+            .get_f32(p, PsField::Velocity0)
+            .hypot(snap.ps.get_f32(p, PsField::Velocity1));
         self.second.add(air, adsrev, &parms, speed);
         self.run.add(air, adsrev, &parms, speed);
         let due = self
@@ -156,16 +155,16 @@ impl SlopeCapture {
     /// A snapshot before the capture opens, under [`Self::wait_log`].
     pub(super) fn observe_wait(&mut self, snap: &net::snapshot::Snapshot) {
         let p = wire();
-        let i = |n: &str| snap.ps.field_i32(p, n);
+        let i = |n: PsField| snap.ps.get(p, n);
         if !self.wait_log
             || self.recording()
             || self.wait_seen == Some(snap.message_num)
-            || (self.wait_seen.is_none() && i("pm_type") != PM_NORMAL)
+            || (self.wait_seen.is_none() && i(PsField::PmType) != PM_NORMAL)
         {
             return;
         }
         if self.wait_seen.is_none() {
-            let ct = i("commandTime");
+            let ct = i(PsField::CommandTime);
             let past: Vec<String> = self
                 .before
                 .iter()
@@ -175,20 +174,20 @@ impl SlopeCapture {
             self.wait.extend(past);
         }
         self.wait_seen = Some(snap.message_num);
-        let f = |n: &str| snap.ps.field_f32(p, n);
+        let f = |n: PsField| snap.ps.get_f32(p, n);
         self.wait.push(format!(
             "!wsnap msg={} t={} ct={} origin={},{},{} vel={},{},{} ground={} pm_flags={}",
             snap.message_num,
             snap.server_time,
-            i("commandTime"),
-            f("origin[0]"),
-            f("origin[1]"),
-            f("origin[2]"),
-            f("velocity[0]"),
-            f("velocity[1]"),
-            f("velocity[2]"),
-            i("groundEntityNum"),
-            i("pm_flags"),
+            i(PsField::CommandTime),
+            f(PsField::Origin0),
+            f(PsField::Origin1),
+            f(PsField::Origin2),
+            f(PsField::Velocity0),
+            f(PsField::Velocity1),
+            f(PsField::Velocity2),
+            i(PsField::GroundEntityNum),
+            i(PsField::PmFlags),
         ));
     }
 
@@ -218,18 +217,18 @@ impl SlopeCapture {
         // A seat is `pm_type` 1, the link (docs/research/coduo-vehicles.md).
         if !self.every_state
             && !matches!(
-                snap.ps.field_i32(p, "pm_type"),
+                snap.ps.get(p, PsField::PmType),
                 PM_NORMAL | net::flags::PM_NORMAL_LINKED
             )
         {
             return;
         }
         self.seen = Some(snap.message_num);
-        let f = |n: &str| snap.ps.field_f32(p, n);
-        let i = |n: &str| snap.ps.field_i32(p, n);
+        let f = |n: PsField| snap.ps.get_f32(p, n);
+        let i = |n: PsField| snap.ps.get(p, n);
         // The step events this snapshot brought, the way `SlopeStats` reads
         // the ring.
-        let seq = i("eventSequence");
+        let seq = i(PsField::EventSequence);
         let mut steps = Vec::new();
         let mut events = Vec::new();
         if let Some(prev) = self.prev_seq {
@@ -237,8 +236,8 @@ impl SlopeCapture {
             for k in (seq - gained)..seq {
                 let slot = (k & 3) as usize;
                 let (ev, parm) = (
-                    ev_v1(i(&format!("events[{slot}]"))),
-                    i(&format!("eventParms[{slot}]")),
+                    ev_v1(i(PsField::EVENTS[slot])),
+                    i(PsField::EVENT_PARMS[slot]),
                 );
                 if ev == net::event_ids::EV_STEP_VIEW {
                     steps.push((parm - 128).to_string());
@@ -253,35 +252,35 @@ impl SlopeCapture {
              eflags={} vh={} pdir={} pdirpitch={} ptorso={} torso={},{},{} mdir={} ev={}",
             snap.message_num,
             snap.server_time,
-            i("commandTime"),
-            f("origin[0]"),
-            f("origin[1]"),
-            f("origin[2]"),
-            f("velocity[0]"),
-            f("velocity[1]"),
-            f("velocity[2]"),
-            i("groundEntityNum"),
-            f("viewangles[0]"),
-            f("viewangles[1]"),
-            f("viewangles[2]"),
-            f("fWeaponPosFrac"),
-            i("delta_angles[0]"),
-            i("delta_angles[1]"),
-            i("delta_angles[2]"),
-            i("pm_flags"),
+            i(PsField::CommandTime),
+            f(PsField::Origin0),
+            f(PsField::Origin1),
+            f(PsField::Origin2),
+            f(PsField::Velocity0),
+            f(PsField::Velocity1),
+            f(PsField::Velocity2),
+            i(PsField::GroundEntityNum),
+            f(PsField::Viewangles0),
+            f(PsField::Viewangles1),
+            f(PsField::Viewangles2),
+            f(PsField::FWeaponPosFrac),
+            i(PsField::DeltaAngles0),
+            i(PsField::DeltaAngles1),
+            i(PsField::DeltaAngles2),
+            i(PsField::PmFlags),
             steps.join(","),
-            f("leanf"),
-            i("weapon"),
-            i("weaponstate"),
-            i("eFlags"),
-            f("viewHeightCurrent"),
-            f("proneDirection"),
-            f("proneDirectionPitch"),
-            f("proneTorsoPitch"),
-            f("fTorsoHeight"),
-            f("fTorsoPitch"),
-            f("fWaistPitch"),
-            i("movementDir"),
+            f(PsField::Leanf),
+            i(PsField::Weapon),
+            i(PsField::Weaponstate),
+            i(PsField::EFlags),
+            f(PsField::ViewHeightCurrent),
+            f(PsField::ProneDirection),
+            f(PsField::ProneDirectionPitch),
+            f(PsField::ProneTorsoPitch),
+            f(PsField::FTorsoHeight),
+            f(PsField::FTorsoPitch),
+            f(PsField::FWaistPitch),
+            i(PsField::MovementDir),
             events.join(","),
         );
         // The whole playerstate as decoded, so a replay can rebuild every
@@ -305,8 +304,8 @@ impl SlopeCapture {
         // The seat's vehicle angles, which the seated view clamps read.
         let vang = snap
             .entities
-            .get(&(i("viewlocked_entNum") as u32))
-            .filter(|_| i("eFlags") & net::flags::EF_IN_VEHICLE_V22 != 0)
+            .get(&(i(PsField::ViewlockedEntNum) as u32))
+            .filter(|_| i(PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22 != 0)
             .map(|e| {
                 let a = e.angles(p);
                 format!(" vang={},{},{}", a[0], a[1], a[2])
@@ -316,8 +315,8 @@ impl SlopeCapture {
         // name, for the server's drive replay.
         let veh = snap
             .entities
-            .get(&(i("viewlocked_entNum") as u32))
-            .filter(|_| i("eFlags") & net::flags::EF_IN_VEHICLE_V22 != 0)
+            .get(&(i(PsField::ViewlockedEntNum) as u32))
+            .filter(|_| i(PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22 != 0)
             .map(|e| {
                 let fields: Vec<String> = p
                     .entity_fields
@@ -336,7 +335,7 @@ impl SlopeCapture {
             .entities
             .iter()
             .filter(|(_, e)| {
-                p.event_of(e.field_i32(p, "eType"))
+                p.event_of(e.get(p, EsField::EType))
                     .map(nearest_v1)
                     .is_some_and(|ev| {
                         ev == net::event_ids::EV_BULLET_HIT_SMALL
@@ -344,7 +343,7 @@ impl SlopeCapture {
                     })
             })
             .map(|(num, e)| {
-                let at = vcod_common::net::trajectory::Trajectory::read(e, p, "pos").base;
+                let at = vcod_common::net::trajectory::Trajectory::read(e, p, Trajectory::POS).base;
                 format!("{num}:{},{},{}", at.x, at.y, at.z)
             })
             .collect();

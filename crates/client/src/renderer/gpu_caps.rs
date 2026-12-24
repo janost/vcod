@@ -53,7 +53,8 @@ pub(crate) fn check_adapter(adapter: &wgpu::Adapter) -> Result<(), String> {
     }
     let info = adapter.get_info();
     Err(format!(
-        "GPU '{}' ({:?}) lacks what vcod's renderer requires: {}",
+        "Your graphics card {} cannot run vcod: it lacks functions vcod needs. Update the \
+         graphics driver; if that does not help, the card is too old. Details: {:?}, {}",
         info.name,
         info.backend,
         missing.join(", ")

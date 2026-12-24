@@ -174,8 +174,8 @@ fn ours_sample(e: &EntityState, rel_ms: i32, server_time: i32) -> MissileSample 
         rel_ms,
         server_time,
         e_type: e.field_i32(p, "eType"),
-        pos: Trajectory::read(e, p, "pos"),
-        apos: Trajectory::read(e, p, "apos"),
+        pos: Trajectory::read(e, p, Trajectory::POS),
+        apos: Trajectory::read(e, p, Trajectory::APOS),
         events: [
             ev("events", 0),
             ev("events", 1),

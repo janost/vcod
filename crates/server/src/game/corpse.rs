@@ -8,7 +8,7 @@
 //! run it each frame.
 
 use glam::{DVec3, Vec3};
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 
 use super::bodies::{Body, Cod2Corpse};
@@ -130,11 +130,11 @@ pub fn launch(
         velocity.z,
     );
     let e = &mut body.state;
-    put(e, p, "pos.trType", fall);
-    put(e, p, "pos.trTime", now_ms);
-    put_vec(e, p, "pos.trBase", origin);
-    put_vec(e, p, "pos.trDelta", capped);
-    put(e, p, "groundEntityNum", 1023);
+    e.set(p, EsField::PosTrType, fall);
+    e.set(p, EsField::PosTrTime, now_ms);
+    put_vec(e, p, EsField::POS_TR_BASE, origin);
+    put_vec(e, p, EsField::POS_TR_DELTA, capped);
+    e.set(p, EsField::GroundEntityNum, 1023);
     body.cod2 = Some(Cod2Corpse {
         origin,
         maxs,
@@ -173,16 +173,17 @@ pub fn step(
         return Moved::Kept;
     };
     let e = &mut body.state;
-    let tr_type = field(e, p, "pos.trType");
+    let tr_type = e.get(p, EsField::PosTrType);
     let kinds = world.kinds(tr_type);
     let goal = if tr_type == kinds.fall {
-        let t = (now_ms - field(e, p, "pos.trTime")) as f32 * 0.001;
-        let mut at = field_vec(e, p, "pos.trBase") + field_vec(e, p, "pos.trDelta") * t;
+        let t = (now_ms - e.get(p, EsField::PosTrTime)) as f32 * 0.001;
+        let mut at =
+            field_vec(e, p, EsField::POS_TR_BASE) + field_vec(e, p, EsField::POS_TR_DELTA) * t;
         at.z -= HALF_GRAVITY * t * t;
         Goal::Fall(at)
     } else if root.as_dvec3().length_squared() > 1.0 {
-        let angles = field_vec(e, p, "apos.trBase");
-        let (to, pace) = world.drag(field_vec(e, p, "pos.trBase"), angles, root);
+        let angles = field_vec(e, p, EsField::APOS_TR_BASE);
+        let (to, pace) = world.drag(field_vec(e, p, EsField::POS_TR_BASE), angles, root);
         Goal::Drag { to, pace }
     } else {
         return Moved::Kept;
@@ -210,27 +211,27 @@ pub fn step(
                 }
                 None => sweep,
             };
-            put_vec(e, p, "pos.trDelta", Vec3::ZERO);
+            put_vec(e, p, EsField::POS_TR_DELTA, Vec3::ZERO);
             if sweep.embedded || sweep.normal.z > 0.0 {
                 settle(e, p, kinds.rest, corpse.origin);
-                put(e, p, "groundEntityNum", sweep.ground);
+                e.set(p, EsField::GroundEntityNum, sweep.ground);
                 if !sweep.embedded {
-                    let angles = field_vec(e, p, "apos.trBase").to_array();
+                    let angles = field_vec(e, p, EsField::APOS_TR_BASE).to_array();
                     let on = super::spawn::align_to_surface(angles, sweep.normal.to_array(), false);
-                    put_vec(e, p, "apos.trBase", Vec3::from(on));
+                    put_vec(e, p, EsField::APOS_TR_BASE, Vec3::from(on));
                 }
             } else {
                 corpse.origin += sweep.normal;
-                put_vec(e, p, "pos.trBase", corpse.origin);
-                put(e, p, "pos.trTime", now_ms);
+                put_vec(e, p, EsField::POS_TR_BASE, corpse.origin);
+                e.set(p, EsField::PosTrTime, now_ms);
             }
         }
     } else if let Goal::Drag { pace, .. } = goal {
         settle(e, p, kinds.rest, corpse.origin);
         if world.clear(corpse.origin, to - Vec3::Z, maxs) {
-            put(e, p, "pos.trType", kinds.fall);
-            put_vec(e, p, "pos.trDelta", pace);
-            put(e, p, "pos.trTime", now_ms);
+            e.set(p, EsField::PosTrType, kinds.fall);
+            put_vec(e, p, EsField::POS_TR_DELTA, pace);
+            e.set(p, EsField::PosTrTime, now_ms);
         }
     }
     body.cod2 = Some(corpse);
@@ -239,10 +240,10 @@ pub fn step(
 
 /// The clone at rest at `at`: `rest`, no time, no velocity.
 fn settle(e: &mut EntityState, p: &Cod1Wire, rest: i32, at: Vec3) {
-    put(e, p, "pos.trType", rest);
-    put(e, p, "pos.trTime", 0);
-    put_vec(e, p, "pos.trBase", at);
-    put_vec(e, p, "pos.trDelta", Vec3::ZERO);
+    e.set(p, EsField::PosTrType, rest);
+    e.set(p, EsField::PosTrTime, 0);
+    put_vec(e, p, EsField::POS_TR_BASE, at);
+    put_vec(e, p, EsField::POS_TR_DELTA, Vec3::ZERO);
 }
 
 /// `AngleVectors` of the clone's angles: its forward and its left (the
@@ -254,27 +255,13 @@ fn facing(angles: Vec3) -> (DVec3, DVec3) {
     (unit(forward), unit(-right))
 }
 
-/// A field of the clone's entity by its netfield name, 0 where the
-/// protocol has none.
-pub fn field(e: &EntityState, p: &Cod1Wire, name: &str) -> i32 {
-    EntityState::field_index(p, name).map_or(0, |i| e.fields[i])
+/// A float vector field ([`EsField::POS_TR_BASE`] and kin).
+pub fn field_vec(e: &EntityState, p: &Cod1Wire, f: [EsField; 3]) -> Vec3 {
+    Vec3::from_array(f.map(|f| e.get_f32(p, f)))
 }
 
-pub fn put(e: &mut EntityState, p: &Cod1Wire, name: &str, v: i32) {
-    if let Some(i) = EntityState::field_index(p, name) {
-        e.fields[i] = v;
-    }
-}
-
-/// A float vector field (`pos.trBase` and kin) by its `[0]`..`[2]` names.
-pub fn field_vec(e: &EntityState, p: &Cod1Wire, name: &str) -> Vec3 {
-    Vec3::from_array(std::array::from_fn(|k| {
-        f32::from_bits(field(e, p, &format!("{name}[{k}]")) as u32)
-    }))
-}
-
-pub fn put_vec(e: &mut EntityState, p: &Cod1Wire, name: &str, v: Vec3) {
-    for (k, x) in v.to_array().into_iter().enumerate() {
-        put(e, p, &format!("{name}[{k}]"), x.to_bits() as i32);
+pub fn put_vec(e: &mut EntityState, p: &Cod1Wire, f: [EsField; 3], v: Vec3) {
+    for (f, x) in f.into_iter().zip(v.to_array()) {
+        e.set_f32(p, f, x);
     }
 }

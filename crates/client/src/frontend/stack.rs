@@ -21,6 +21,9 @@ use crate::console::shell::Shell;
 const MAX_OPENING: u32 = 16;
 const MAX_OPENS: u32 = 64;
 
+/// The popup that shows `com_errorMessage`.
+const ERROR_POPUP: &str = "error_popmenu";
+
 impl Ui {
     /// Whether a menu is up and taking input.
     pub fn active(&self) -> bool {
@@ -93,7 +96,7 @@ impl Ui {
     pub fn set_active_main(&mut self, shell: &Shell, out: &mut Vec<UiEffect>) {
         self.open_main(shell, out);
         if !self.error.is_empty() && !self.error.eq_ignore_ascii_case(";") {
-            self.open_menu("error_popmenu", shell, out);
+            self.open_menu(ERROR_POPUP, shell, out);
         }
     }
 
@@ -126,11 +129,42 @@ impl Ui {
     /// it, as `Com_Error` leaves retail.
     pub fn show_error(&mut self, message: &str, shell: &Shell, out: &mut Vec<UiEffect>) {
         self.error = message.to_string();
+        self.told = false;
         self.server_cvars.clear();
         self.in_game = false;
         self.active_type = UIMENU_MAIN;
         self.open_menu("main", shell, out);
-        self.open_menu("error_popmenu", shell, out);
+        self.open_menu(ERROR_POPUP, shell, out);
+    }
+
+    /// `message` in `error_popmenu` over the menu that is up, or the main
+    /// menu with none, which the popup goes back to. False with no such
+    /// menu loaded, or while it shows another message.
+    pub fn tell(&mut self, message: &str, shell: &Shell, out: &mut Vec<UiEffect>) -> bool {
+        let Some(popup) = self.find(ERROR_POPUP).filter(|&m| !self.on_stack(m)) else {
+            return false;
+        };
+        if !self.active() {
+            self.open_main(shell, out);
+        }
+        self.error = message.to_string();
+        self.told = self.active();
+        self.open_menu(&self.menus[popup].name.clone(), shell, out);
+        true
+    }
+
+    /// The popup's `open main` (its Exit and Esc) after a [`Self::tell`]:
+    /// left out, once, so that the menu under it stays.
+    pub(super) fn keeps_menu(&mut self, from: usize, opens: &str) -> bool {
+        self.menus[from].name.eq_ignore_ascii_case(ERROR_POPUP)
+            && opens.eq_ignore_ascii_case("main")
+            && std::mem::take(&mut self.told)
+    }
+
+    /// The main menu with its pages is up, over a game or with none; not a
+    /// server's script menu.
+    pub fn players_menu(&self) -> bool {
+        self.active() && matches!(self.active_type, UIMENU_MAIN | UIMENU_INGAME)
     }
 
     /// The server's client cvars (`v` and the 140/204 mirror) the script

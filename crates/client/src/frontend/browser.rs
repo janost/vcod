@@ -199,6 +199,12 @@ pub struct Browser {
     /// The game's server cache and its layout; `None` keeps favourites in
     /// memory only, as does a file that is not a cache of that layout.
     cache: Option<(PathBuf, Layout)>,
+    /// The file found in the cache's place that is none.
+    bad_cache: Option<PathBuf>,
+    /// The player knows that favourites are not saved, once a run.
+    save_told: bool,
+    /// What to tell the player ([`Browser::take_failure`]).
+    failure: Option<String>,
     /// The cached favourites as read, by address: a save writes their
     /// bytes back with what this run learnt.
     cached: std::collections::HashMap<SocketAddrV4, Entry>,
@@ -235,6 +241,9 @@ impl Default for Browser {
                 .map(|&p| SocketAddrV4::new(Ipv4Addr::BROADCAST, p))
                 .collect(),
             cache: None,
+            bad_cache: None,
+            save_told: false,
+            failure: None,
             cached: Default::default(),
             foreign: Vec::new(),
             overflow: Vec::new(),
@@ -282,6 +291,7 @@ impl Browser {
                 "browser: {} is not a {layout:?} server cache; favourites stay in memory",
                 cache.display()
             );
+            b.bad_cache = Some(cache);
             return b;
         };
         for e in entries {
@@ -351,8 +361,10 @@ impl Browser {
     /// for Internet, a broadcast for Local; favourites are pinged again.
     pub fn refresh(&mut self) {
         self.stamp();
+        self.failure = None;
         if !self.scan.reopen() {
             self.status = Status::Failed;
+            self.failure = Some(super::scan::NO_SOCKET.into());
             return;
         }
         let now = Instant::now();
@@ -422,6 +434,7 @@ impl Browser {
         }
         self.stamp();
         if !self.scan.reopen() {
+            self.failure = Some(super::scan::NO_SOCKET.into());
             return;
         }
         self.reset_pings();
@@ -467,10 +480,23 @@ impl Browser {
         }
     }
 
+    /// What went wrong since the last call, for `App::tell_player`.
+    pub fn take_failure(&mut self) -> Option<String> {
+        self.failure.take()
+    }
+
+    /// The favourites did not reach the disk: told once a run.
+    fn save_failed(&mut self, why: &str) {
+        if !std::mem::replace(&mut self.save_told, true) {
+            self.failure = Some(super::scan::unsaved_favourites(why));
+        }
+    }
+
     /// Reads replies and sends the next pings; once a frame.
     pub fn poll(&mut self, now: Instant) {
         if !self.scan.poll_master(self.master_query.map(|q| q.protocol)) {
             self.status = Status::Failed;
+            self.failure = Some(super::scan::NO_MASTER.into());
             self.scan.close();
         }
         if !self.scan.is_open() {
@@ -525,7 +551,7 @@ impl Browser {
         }
         let since = self.started.map_or(Duration::ZERO, |t| now - t);
         if self.status == Status::Master && since > MASTER_TIMEOUT {
-            log::warn!("browser: no answer from the master");
+            self.failure = Some(super::scan::NO_MASTER.into());
             self.status = Status::Failed;
             self.scan.close();
             return;
@@ -738,14 +764,26 @@ impl Browser {
                 e
             })
             .collect();
-        self.write(|old| server_cache::write_internet(*layout, old, &entries, &self.overflow));
+        let new = |old: Option<&[u8]>| {
+            server_cache::write_internet(*layout, old, &entries, &self.overflow)
+        };
+        // The next refresh brings the list again: nothing of the player's.
+        if let Err(e) = self.write(new) {
+            log::debug!("browser: the Internet list is not saved: {e}");
+        }
     }
 
     /// Writes the favourites into the server cache, keeping the rest of
     /// the file. A file that changed into something not a cache, or cannot
     /// be read, is left alone; the new one goes in whole or not at all.
-    fn save(&self) {
+    fn save(&mut self) {
         let Some((_, layout)) = &self.cache else {
+            if let Some(path) = &self.bad_cache {
+                self.save_failed(&format!(
+                    "{} is no server list of this game",
+                    path.display()
+                ));
+            }
             return;
         };
         let mut entries: Vec<Entry> = self.lists[Source::Favorites as usize]
@@ -762,37 +800,25 @@ impl Browser {
             })
             .collect();
         entries.extend(self.foreign.iter().cloned());
-        self.write(|old| server_cache::write_favorites(*layout, old, &entries));
+        let new = |old: Option<&[u8]>| server_cache::write_favorites(*layout, old, &entries);
+        if let Err(e) = self.write(new) {
+            self.save_failed(&e);
+        }
     }
 
     /// Writes the cache file through `update`, which takes what it holds
     /// (`None` for no file) and gives the new bytes, or `None` for a file
-    /// that is not a cache of the layout.
-    fn write(&self, update: impl FnOnce(Option<&[u8]>) -> Option<Vec<u8>>) {
-        let Some((path, layout)) = &self.cache else {
-            return;
+    /// that is not a cache of the layout. An error is why it was not written.
+    fn write(&self, update: impl FnOnce(Option<&[u8]>) -> Option<Vec<u8>>) -> Result<(), String> {
+        let Some((path, _)) = &self.cache else {
+            return Ok(());
         };
-        let old = match std::fs::read(path) {
-            Ok(bytes) => Some(bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => {
-                log::warn!(
-                    "browser: cannot read {}: {e}; not writing it",
-                    path.display()
-                );
-                return;
-            }
-        };
-        let Some(bytes) = update(old.as_deref()) else {
-            log::warn!(
-                "browser: {} is no longer a {layout:?} server cache; not writing it",
-                path.display()
-            );
-            return;
-        };
-        if let Err(e) = files::write_whole(path, &bytes) {
-            log::warn!("browser: cannot write {}: {e}", path.display());
-        }
+        let old =
+            files::read_if_any(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let bytes = update(old.as_deref())
+            .ok_or_else(|| format!("{} is no server list of this game", path.display()))?;
+        files::write_whole(path, &bytes)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))
     }
 }
 
@@ -1470,6 +1496,13 @@ mod tests {
         let mut b = Browser::with_cache(path.clone(), Layout::Cod11);
         assert_eq!(b.add_favorite("Away", "10.0.0.2"), AddFavorite::Added);
         assert_eq!(std::fs::read(&path).unwrap(), b"not a cache");
+        let told = b.take_failure().unwrap();
+        assert!(
+            told.starts_with("Your favourites are not saved: "),
+            "{told}"
+        );
+        b.add_favorite("Far", "10.0.0.3");
+        assert_eq!(b.take_failure(), None, "told once a run");
     }
 
     /// The Internet list goes into the cache at the end of its refresh and
@@ -1513,6 +1546,28 @@ mod tests {
             assert_eq!(info.hardware, if layout == Layout::Cod11 { 0 } else { 2 });
             assert!(net[1].info.is_none() && net[1].ping.is_none());
         }
+    }
+
+    /// A master that never answers is told once, not left as an empty list.
+    #[test]
+    fn a_silent_master_is_told() {
+        let mut b = Browser {
+            master_query: None,
+            source: Source::Internet,
+            ..Browser::default()
+        };
+        let t0 = Instant::now();
+        assert!(b.scan.reopen());
+        (b.status, b.started) = (Status::Master, Some(t0));
+        b.poll(t0 + MASTER_TIMEOUT);
+        assert_eq!(b.take_failure(), None);
+        b.poll(t0 + MASTER_TIMEOUT * 2);
+        assert_eq!(
+            b.take_failure().as_deref(),
+            Some(super::super::scan::NO_MASTER)
+        );
+        b.poll(t0 + MASTER_TIMEOUT * 3);
+        assert_eq!(b.take_failure(), None);
     }
 
     /// With no master an Internet refresh asks nobody and ends at once.

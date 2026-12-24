@@ -14,6 +14,8 @@ thread_local! {
     static ON: Cell<bool> = const { Cell::new(false) };
     /// Boundaries this thread is inside of.
     static DEPTH: Cell<u32> = const { Cell::new(0) };
+    /// This thread makes something its starter does without ([`job`]).
+    static JOB: Cell<bool> = const { Cell::new(false) };
     /// Inside a boundary whose panics are not logged just now.
     static QUIET: Cell<bool> = const { Cell::new(false) };
 }
@@ -35,6 +37,17 @@ pub fn catching() -> bool {
 /// Whether a panic hook logs a caught panic.
 pub fn loud() -> bool {
     !QUIET.get()
+}
+
+/// Marks this thread as a background job whose panic costs only what it
+/// makes: its starter drops the `join`'s error.
+pub fn job() {
+    JOB.set(true);
+}
+
+/// Whether this thread is a [`job`].
+pub fn in_job() -> bool {
+    JOB.get()
 }
 
 /// Marks `f` as a scope whose panics are caught, for a thread that catches

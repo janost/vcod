@@ -9,6 +9,7 @@
 use super::args::{int, noop};
 use crate::game::slot::ClientSlot;
 use vcod_cod4::pmove::anim::EventAnim;
+use vcod_common::net::msg::EsField;
 use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
 use super::Builtin;
@@ -74,14 +75,13 @@ fn start_ragdoll(
     let id = super::entity::entity_receiver(recv)?;
     let p = &crate::game::cod4::COD4_HOST_PROTO;
     if let Some(b) = host.bodies.body_mut(id.0) {
-        for name in ["pos.trType", "apos.trType"] {
-            if let Some(i) = vcod_common::net::msg::EntityState::field_index(p, name) {
-                b.state.fields[i] = match b.state.fields[i] {
-                    1 => TR_RAGDOLL_INTERPOLATE,
-                    5 => TR_RAGDOLL_GRAVITY,
-                    _ => TR_RAGDOLL,
-                };
-            }
+        for f in [EsField::PosTrType, EsField::AposTrType] {
+            let ragdoll = match b.state.get(p, f) {
+                1 => TR_RAGDOLL_INTERPOLATE,
+                5 => TR_RAGDOLL_GRAVITY,
+                _ => TR_RAGDOLL,
+            };
+            b.state.set(p, f, ragdoll);
         }
     }
     Ok(Value::Undefined)
@@ -100,7 +100,7 @@ fn is_ragdoll(
     let tr = host
         .bodies
         .body_mut(id.0)
-        .map_or(0, |b| b.state.field_i32(p, "pos.trType"));
+        .map_or(0, |b| b.state.get(p, EsField::PosTrType));
     Ok(Value::Int(
         (TR_RAGDOLL..=TR_RAGDOLL_INTERPOLATE).contains(&tr) as i32,
     ))
@@ -683,19 +683,15 @@ fn clone_player(
         return Ok(Value::Undefined);
     };
     let mut e = vcod_common::net::msg::EntityState::null(p);
-    let mut set = |name: &str, v: i32| {
-        if let Some(i) = vcod_common::net::msg::EntityState::field_index(p, name) {
-            e.fields[i] = v;
-        }
-    };
-    set("eType", vcod_common::net::flags::ET_CORPSE);
-    set("clientNum", slot as i32);
+    let mut set = |f: EsField, v: i32| e.set(p, f, v);
+    set(EsField::EType, vcod_common::net::flags::ET_CORPSE);
+    set(EsField::ClientNum, slot as i32);
     // `EF_DEAD` and the fresh corpse's 0x80000 over the body's own (the
     // kill capture's 0xa0002 off the target's 0x2, VERIFIED live).
-    set("eFlags", (c.e_flags | 0xa_0000) as i32);
-    set("legsAnim", c.legs_anim as i32);
-    set("torsoAnim", c.torso_anim as i32);
-    set("apos.trBase[1]", c.yaw.to_bits() as i32);
+    set(EsField::EFlags, (c.e_flags | 0xa_0000) as i32);
+    set(EsField::LegsAnim, c.legs_anim as i32);
+    set(EsField::TorsoAnim, c.torso_anim as i32);
+    set(EsField::AposTrBase1, c.yaw.to_bits() as i32);
     let now = host.level_time_ms;
     let number = host
         .bodies

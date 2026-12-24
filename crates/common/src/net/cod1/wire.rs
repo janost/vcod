@@ -2,7 +2,7 @@
 //! tables, the configstring layout and the maps between each protocol's
 //! numbering and 1.1's.
 
-use super::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+use super::{CsField, EsField, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22, PsField};
 use crate::game::Game;
 use crate::net::codec::NetField;
 use crate::net::msg::MsgWriter;
@@ -36,6 +36,11 @@ pub struct Cod1Wire {
     pub vehicle_field_slots: &'static [u8],
     pub player_fields: &'static [NetField],
     pub client_fields: &'static [NetField],
+    /// Each field's slot in the table above it is named for
+    /// (`EsField::slots(entity_fields)` and so on; `slots_match_the_tables`).
+    pub entity_slots: [u8; EsField::COUNT],
+    pub player_slots: [u8; PsField::COUNT],
+    pub client_slots: [u8; CsField::COUNT],
     /// Rewrites a decoded `pm_flags` into 1.1's bit layout, the one the rest
     /// of vcod reads ([`crate::net::flags`]).
     pub pm_flags_to_v1: fn(i32) -> i32,

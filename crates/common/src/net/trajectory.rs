@@ -10,6 +10,7 @@
 
 use super::msg::EntityState;
 use super::protocol::Cod1Wire;
+use crate::net::msg::EsField;
 use crate::x87;
 use glam::Vec3;
 
@@ -60,57 +61,35 @@ pub struct Trajectory {
     pub delta: Vec3,
 }
 
-/// A trajectory's nine words in [`Trajectory::read`]'s order.
-const WORDS: [&str; 9] = [
-    "trType",
-    "trTime",
-    "trDuration",
-    "trBase[0]",
-    "trBase[1]",
-    "trBase[2]",
-    "trDelta[0]",
-    "trDelta[1]",
-    "trDelta[2]",
-];
-
-/// [`WORDS`] under `pos.` and `apos.`, spelled out so a read builds no name.
-fn names(prefix: &str) -> Option<&'static [&'static str; 9]> {
-    const POS: [&str; 9] = [
-        "pos.trType",
-        "pos.trTime",
-        "pos.trDuration",
-        "pos.trBase[0]",
-        "pos.trBase[1]",
-        "pos.trBase[2]",
-        "pos.trDelta[0]",
-        "pos.trDelta[1]",
-        "pos.trDelta[2]",
-    ];
-    const APOS: [&str; 9] = [
-        "apos.trType",
-        "apos.trTime",
-        "apos.trDuration",
-        "apos.trBase[0]",
-        "apos.trBase[1]",
-        "apos.trBase[2]",
-        "apos.trDelta[0]",
-        "apos.trDelta[1]",
-        "apos.trDelta[2]",
-    ];
-    match prefix {
-        "pos" => Some(&POS),
-        "apos" => Some(&APOS),
-        _ => None,
-    }
-}
-
 impl Trajectory {
-    /// `prefix` is `"pos"` or `"apos"`.
-    pub fn read(ent: &EntityState, p: &Cod1Wire, prefix: &str) -> Trajectory {
-        let at = |k: usize| match names(prefix) {
-            Some(n) => ent.field_i32(p, n[k]),
-            None => ent.field_i32(p, &format!("{prefix}.{}", WORDS[k])),
-        };
+    /// The words of `es.pos`, in [`Trajectory::read`]'s order.
+    pub const POS: [EsField; 9] = [
+        EsField::PosTrType,
+        EsField::PosTrTime,
+        EsField::PosTrDuration,
+        EsField::PosTrBase0,
+        EsField::PosTrBase1,
+        EsField::PosTrBase2,
+        EsField::PosTrDelta0,
+        EsField::PosTrDelta1,
+        EsField::PosTrDelta2,
+    ];
+    /// The same of `es.apos`.
+    pub const APOS: [EsField; 9] = [
+        EsField::AposTrType,
+        EsField::AposTrTime,
+        EsField::AposTrDuration,
+        EsField::AposTrBase0,
+        EsField::AposTrBase1,
+        EsField::AposTrBase2,
+        EsField::AposTrDelta0,
+        EsField::AposTrDelta1,
+        EsField::AposTrDelta2,
+    ];
+
+    /// `words` is [`Trajectory::POS`] or [`Trajectory::APOS`].
+    pub fn read(ent: &EntityState, p: &Cod1Wire, words: [EsField; 9]) -> Trajectory {
+        let at = |k: usize| ent.get(p, words[k]);
         let f = |k: usize| f32::from_bits(at(k) as u32);
         Trajectory {
             tr_type: at(0),
@@ -285,11 +264,11 @@ impl Trajectory {
         (-phase * 0.5 * dt * dt * dir + a).as_vec3()
     }
 
-    /// The inverse of [`Trajectory::read`]: every word of the `prefix` trajectory.
-    pub fn write(&self, ent: &mut EntityState, p: &Cod1Wire, prefix: &str) {
+    /// The inverse of [`Trajectory::read`]: every word of the trajectory.
+    pub fn write(&self, ent: &mut EntityState, p: &Cod1Wire, words: [EsField; 9]) {
         let [bx, by, bz] = self.base.to_array().map(f32::to_bits);
         let [dx, dy, dz] = self.delta.to_array().map(f32::to_bits);
-        let words = [
+        let values = [
             self.tr_type,
             self.tr_time,
             self.tr_duration,
@@ -300,14 +279,8 @@ impl Trajectory {
             dy as i32,
             dz as i32,
         ];
-        for (k, v) in words.into_iter().enumerate() {
-            let i = match names(prefix) {
-                Some(n) => EntityState::field_index(p, n[k]),
-                None => EntityState::field_index(p, &format!("{prefix}.{}", WORDS[k])),
-            };
-            if let Some(i) = i {
-                ent.fields[i] = v;
-            }
+        for (f, v) in words.into_iter().zip(values) {
+            ent.set(p, f, v);
         }
     }
 }
@@ -439,8 +412,8 @@ mod tests {
             delta: Vec3::new(400.0, 0.0, 300.0),
         };
         let mut e = EntityState::null(p);
-        t.write(&mut e, p, "pos");
-        assert_eq!(Trajectory::read(&e, p, "pos"), t);
+        t.write(&mut e, p, Trajectory::POS);
+        assert_eq!(Trajectory::read(&e, p, Trajectory::POS), t);
         assert_eq!(e.field_i32(p, "pos.trType"), TR_GRAVITY);
     }
 }

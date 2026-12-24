@@ -102,6 +102,34 @@ const CS_ATTACH: [[usize; 2]; 6] = {
     words
 };
 
+/// The event ring's words in an `etype` entity: `eventSequence`, the four
+/// `events` and the four `eventParms`. Call it in a `const` block.
+pub(super) const fn ring_words(etype: u32) -> (usize, [usize; 4], [usize; 4]) {
+    use vcod_cod4::net::delta::{word_at, word_named};
+    let table = vcod_cod4::net::fields::ENTITY_BY_TYPE[etype as usize];
+    let (mut events, mut parms) = ([0; 4], [0; 4]);
+    let mut k = 0;
+    while k < 4 {
+        events[k] = word_at(table, "events", k);
+        parms[k] = word_at(table, "eventParms", k);
+        k += 1;
+    }
+    (word_named(table, "eventSequence"), events, parms)
+}
+
+/// `ring` onto the entity whose eType `words` are ([`ring_words`]).
+pub(super) fn write_ring(
+    e: &mut EntityState,
+    (seq, events, parms): (usize, [usize; 4], [usize; 4]),
+    ring: &EventRing,
+) {
+    e.0[seq] = (ring.seq & 0xff) as u32;
+    for k in 0..4 {
+        e.0[events[k]] = ring.events[k] as u32;
+        e.0[parms[k]] = ring.parms[k] as u32;
+    }
+}
+
 fn ent_word(etype: u32, name: &str) -> Option<usize> {
     EntityState::table(etype)
         .iter()
@@ -262,12 +290,8 @@ impl BodyEvents {
 
     /// The ring onto the body's entity.
     fn write(&self, e: &mut EntityState) {
-        let mut set = |name: &str, v: u32| {
-            if let Some(w) = ent_word(1, name) {
-                e.0[w] = v;
-            }
-        };
-        self.ring.write(&mut |name, v| set(name, v as u32));
+        // `eType` 1, `ET_PLAYER`.
+        write_ring(e, const { ring_words(1) }, &self.ring);
     }
 }
 

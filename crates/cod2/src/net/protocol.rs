@@ -9,6 +9,7 @@
 //! sit in, built in CoD2's numbers, until the engine takes `EntityState2`.
 
 use vcod_common::game::Game;
+use vcod_common::net::cod1::{CsField, EsField, PsField};
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::protocol::{
     Cod1Wire, CsLayout, CsRange, CursorHints, FieldCodec, HudWire, NetField, NetchanParams,
@@ -136,6 +137,9 @@ static COD1_SHIM_118: Cod1Wire = Cod1Wire {
     vehicle_field_slots: &[],
     player_fields: PROTOCOL_118.player_fields,
     client_fields: PROTOCOL_118.client_fields,
+    entity_slots: EsField::slots(PROTOCOL_118.entity_fields),
+    player_slots: PsField::slots(PROTOCOL_118.player_fields),
+    client_slots: CsField::slots(PROTOCOL_118.client_fields),
     pm_flags_to_v1: |f| f,
     pm_flags_from_v1: |f| f,
     map_restart_command: PROTOCOL_118.map_restart_command,
@@ -233,6 +237,27 @@ pub fn shader_slot(index: i32) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The shim's slots are 118's tables', by the names CoD1's enums give:
+    /// CoD2 lacks some of them, and spells `_union.scale` `scale`.
+    #[test]
+    fn the_shim_s_slots_match_118_s_tables() {
+        use vcod_common::net::msg::{ClientState, EntityState, PlayerState};
+        let p = PROTOCOL_118.as_cod1_shim();
+        for &f in EsField::ALL {
+            assert_eq!(f.slot(p), EntityState::field_index(p, f.name()), "{f:?}");
+        }
+        for &f in PsField::ALL {
+            assert_eq!(f.slot(p), PlayerState::field_index(p, f.name()), "{f:?}");
+        }
+        for &f in CsField::ALL {
+            assert_eq!(f.slot(p), ClientState::field_index(p, f.name()), "{f:?}");
+        }
+        assert_eq!(
+            p.entity_fields[EsField::Scale.slot(p).unwrap()].name,
+            "scale"
+        );
+    }
 
     #[test]
     fn layout_matches_the_live_gamestate() {
