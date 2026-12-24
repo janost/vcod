@@ -537,6 +537,16 @@ impl Mode {
     fn keeps_sounds_on_vid_restart(&self) -> bool {
         matches!(self, Mode::Fly(_) | Mode::Walk { .. })
     }
+
+    /// No game's frame runs, so nothing in it steps the audio: the menus,
+    /// and a CoD1 server still connecting or loading.
+    fn menu_sounds(&self) -> bool {
+        match self {
+            Mode::Idle => true,
+            Mode::Online { phase, .. } => !matches!(phase, Phase::Live(_)),
+            Mode::Fly(_) | Mode::Cod2(_) | Mode::Walk { .. } => false,
+        }
+    }
 }
 
 /// The walk-mode arsenal, picked by `weaponslot N` and the weapon cycle:
@@ -5504,6 +5514,16 @@ mod tests {
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
         App::new(&args, game, fs, shell, config, audio)
+    }
+
+    /// The frame steps the audio itself where no game's does: in the menu
+    /// and while a CoD1 server connects or loads.
+    #[test]
+    fn the_menu_and_the_connect_screen_step_the_audio() {
+        assert!(Mode::Idle.menu_sounds());
+        let (app, _server) = app_in_game();
+        assert!(app.mode.menu_sounds(), "connecting");
+        assert!(!Mode::Fly(FlyCamera::new(Vec3::ZERO, 0.0)).menu_sounds());
     }
 
     /// [`bare_app`] in a CoD1 game of the server returned, which answered

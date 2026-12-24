@@ -589,6 +589,9 @@ impl AudioSystem {
         self.last_pick.clear();
         self.pick_counts.clear();
         self.weapon_sounds.clear();
+        // Not in `stop_all`, which a `soundFade` to 0 runs inside a level.
+        self.env = cod2::EnvEffects::default();
+        self.subtitles.clear();
         log::info!("audio: {} aliases apply on {map}", self.aliases.len());
     }
 
@@ -4206,6 +4209,22 @@ mod tests {
         a.set_cod2_ambient(&fs, "n\\amb_a\\t\\6000", Some("amb_a"), 0);
         assert_eq!(a.table.volume(second), None);
         assert_eq!(a.table.len(), 1);
+    }
+
+    /// A script's `setReverb` room ends with its level: nothing on the next
+    /// one, or in the menu, switches its slot off.
+    #[test]
+    fn a_scripts_reverb_ends_with_its_level() {
+        let none = HashMap::new();
+        let mut a = cod2_silent("name,file\n");
+        a.set_environment(1, "hangar", 1.0, 0.5, 0);
+        a.step(&none, &none, None);
+        std::thread::sleep(Duration::from_millis(2));
+        a.step(&none, &none, None);
+        assert_eq!(a.room_wet, 0.5);
+        a.on_gamestate("mp_toujane");
+        a.step(&none, &none, None);
+        assert_eq!(a.room_wet, 0.0);
     }
 
     /// A started CoD2 row with a `subtitle` cell queues its key for the

@@ -116,6 +116,11 @@ impl App {
             aspect,
             widescreen,
         };
+        // The menu's and the connect screen's sounds; a game's frame steps
+        // its own.
+        if self.mode.menu_sounds() {
+            self.audio.step(&HashMap::new(), &HashMap::new(), None);
+        }
         let (mut frame, vm) = match &mut self.mode {
             Mode::Idle => (
                 renderer::Frame {
