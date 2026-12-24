@@ -3843,13 +3843,25 @@ impl App {
         file: &str,
         origin: console::shell::Origin,
     ) {
+        self.exec_nested(event_loop, file, origin);
+        if self.exec_depth == 0 {
+            self.shell.execs_done();
+        }
+    }
+
+    fn exec_nested(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        file: &str,
+        origin: console::shell::Origin,
+    ) {
         let text = exec_text(&self.fs, self.config_path.parent(), file);
         let Some(text) = text else {
             console::log::print(&format!("couldn't exec {file}"));
             return;
         };
         if self.exec_depth >= console::shell::EXEC_DEPTH {
-            log::warn!("exec {file}: too deep, skipped");
+            self.shell.execs_too_deep(file);
             return;
         }
         console::log::print(&format!("execing {file}"));

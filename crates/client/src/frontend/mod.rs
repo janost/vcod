@@ -318,6 +318,11 @@ pub struct Ui {
     /// Nested [`Ui::open_menu`] calls: an `open` reached from a menu's
     /// own `onOpen` or `mouseEnter`.
     opening: u32,
+    /// Nested [`Ui::run`] calls.
+    running: u32,
+    /// How many more menus the input or event at hand may open
+    /// ([`stack::MAX_OPENS`]).
+    opens_left: u32,
     /// A key reached the UI with no focused menu: `_UI_KeyEvent`
     /// (0x4000d6f0) took the UI down and left the menus on the stack,
     /// still flagged visible, until a menu opens again.

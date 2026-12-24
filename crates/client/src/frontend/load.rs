@@ -199,6 +199,8 @@ impl Ui {
             assets,
             closing: Vec::new(),
             opening: 0,
+            running: 0,
+            opens_left: 0,
             text_rects: RefCell::default(),
             real_time: 0,
             clock: None,

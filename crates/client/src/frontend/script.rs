@@ -133,6 +133,8 @@ impl Ui {
         shell: &Shell,
         out: &mut Vec<UiEffect>,
     ) {
+        self.start_budget();
+        self.running += 1;
         let origin = self.origin(menu, trigger);
         for cmd in ui_menu::script_commands(script) {
             let arg = |i: usize| cmd.get(i).map(String::as_str).unwrap_or("");
@@ -220,6 +222,7 @@ impl Ui {
                 _ => {}
             }
         }
+        self.running -= 1;
     }
 
     /// CoD2's `openMenuOnDvar`, `openMenuOnDvarNot`, `closeMenuOnDvar` and

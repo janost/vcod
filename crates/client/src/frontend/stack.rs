@@ -16,6 +16,11 @@ use super::{
 };
 use crate::console::shell::Shell;
 
+/// How deep menus open menus, and how many one input or event opens. Retail
+/// recurses forever on a menu that opens itself.
+const MAX_OPENING: u32 = 16;
+const MAX_OPENS: u32 = 64;
+
 impl Ui {
     /// Whether a menu is up and taking input.
     pub fn active(&self) -> bool {
@@ -299,19 +304,30 @@ impl Ui {
     /// takes the focus, its `onOpen` runs, then `Display_MouseMove` at the
     /// cursor.
     pub(super) fn open_menu(&mut self, name: &str, shell: &Shell, out: &mut Vec<UiEffect>) {
-        // Retail recurses forever on a menu that opens itself; vcod stops.
-        const MAX_OPENING: u32 = 16;
+        self.start_budget();
         let Some(m) = self.find(name).filter(|_| !unsupported(name)) else {
             crate::console::log::print(&format!("The {name} menu is not in vcod yet."));
             return;
         };
-        if self.opening >= MAX_OPENING {
-            log::warn!("menu {name}: opened {MAX_OPENING} deep, not opened");
+        if self.opens_left == 0 {
+            return;
+        }
+        self.opens_left -= 1;
+        if self.opens_left == 0 || self.opening >= MAX_OPENING {
+            log::warn!("menu {name}: too many menus opened at once, no more");
+            self.opens_left = 0;
             return;
         }
         self.opening += 1;
         self.open_menu_at(m, shell, out);
         self.opening -= 1;
+    }
+
+    /// A new count of opens, unless a menu or a script is running already.
+    pub(super) fn start_budget(&mut self) {
+        if self.opening == 0 && self.running == 0 {
+            self.opens_left = MAX_OPENS;
+        }
     }
 
     fn open_menu_at(&mut self, m: usize, shell: &Shell, out: &mut Vec<UiEffect>) {
@@ -421,6 +437,30 @@ mod tests {
         ui.error = ";".into();
         ui.set_active_main(&shell, &mut Vec::new());
         assert_eq!(names(&ui), ["main"]);
+    }
+
+    /// A menu that opens itself four times over, from its script or from an
+    /// item under the cursor, ends after its count of opens.
+    #[test]
+    fn a_menu_that_opens_itself_over_and_over_ends() {
+        let opens = "open a; play x; open a; open b; open b; close b; open a";
+        let mut ui = ui_with_menu(&format!(
+            r#"{{ menuDef {{ name "a" rect 0 0 640 480 onOpen {{ {opens} }} onClose {{ {opens} }}
+            itemDef {{ name i rect 0 0 640 480 type 0 visible 1
+                mouseEnter {{ {opens} }} mouseExit {{ {opens} }} }} }}
+            menuDef {{ name "b" rect 0 0 640 480 onOpen {{ {opens} }} onClose {{ {opens} }} }} }}"#
+        ));
+        let shell = Shell::new();
+        let mut out = Vec::new();
+        ui.open_menu("a", &shell, &mut out);
+        let plays = out.len();
+        assert!((1..=2 * MAX_OPENS as usize).contains(&plays), "{plays}");
+        // the next event has a count of its own
+        out.clear();
+        ui.close_every_menu(&shell, &mut out);
+        ui.open_menu("a", &shell, &mut out);
+        assert!(out.len() >= plays, "{}", out.len());
+        assert!(ui.open.contains(&ui.find("a").unwrap()));
     }
 
     #[test]

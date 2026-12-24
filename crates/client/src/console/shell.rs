@@ -589,6 +589,9 @@ const COD4_OPTION_DVARS: [(&str, &str, u32); 58] = [
 /// `r_aspectRatio`'s names (iw3mp.exe 0x71c5f0), its enum's order.
 pub const COD4_ASPECT_RATIOS: [&str; 4] = ["auto", "standard", "wide 16:10", "wide 16:9"];
 
+/// How many files one command or config may exec, whatever their nesting.
+const MAX_EXECS: u32 = 64;
+
 /// How deep `exec` nests before a file that execs itself is skipped.
 pub const EXEC_DEPTH: u8 = 8;
 
@@ -643,6 +646,8 @@ pub struct Shell {
     /// Whether the last write to `nextdemo`, a command line, was the
     /// server's or a menu's own.
     nextdemo_sent: bool,
+    /// What is left of [`MAX_EXECS`] until [`Self::execs_done`].
+    execs_left: u32,
     /// CoD2's enum dvars' domains ([`Shell::set_enum_domain`]), keyed like
     /// `cvars`.
     enums: Counted<BTreeMap<String, Vec<String>>>,
@@ -705,6 +710,7 @@ impl Shell {
             run_only: BTreeMap::new(),
             refused: Default::default(),
             nextdemo_sent: false,
+            execs_left: MAX_EXECS,
             enums: Counted::default(),
             commands: 0,
         };
@@ -1522,7 +1528,19 @@ impl Shell {
     ) -> Vec<Effect> {
         let mut out = Vec::new();
         self.run_execs_into(effects, read, 0, &mut out);
+        self.execs_done();
         out
+    }
+
+    /// `file` nests past [`EXEC_DEPTH`]: no more until [`Self::execs_done`].
+    pub fn execs_too_deep(&mut self, file: &str) {
+        log::warn!("exec {file}: too deep, skipped");
+        self.execs_left = 0;
+    }
+
+    /// The outermost `exec` ended: the next one has [`MAX_EXECS`] again.
+    pub fn execs_done(&mut self) {
+        self.execs_left = MAX_EXECS;
     }
 
     fn run_execs_into(
@@ -1536,7 +1554,7 @@ impl Shell {
             match effect {
                 Effect::Exec { file, origin } => match read(&file) {
                     None => out.push(Effect::Print(format!("couldn't exec {file}"))),
-                    Some(_) if depth >= EXEC_DEPTH => log::warn!("exec {file}: too deep, skipped"),
+                    Some(_) if depth >= EXEC_DEPTH => self.execs_too_deep(&file),
                     Some(text) => {
                         out.push(Effect::Print(format!("execing {file}")));
                         let more =
@@ -1735,11 +1753,19 @@ impl Shell {
                 }
                 _ => print(out, "usage: setfromcvar <variable> <variablein>".into()),
             },
+            // Spent: no effect, so the rest of the file runs on in one go.
+            "exec" if self.execs_left == 0 => {}
             "exec" => match arg(1) {
-                Some(file) => out.push(Effect::Exec {
-                    file: file.to_string(),
-                    origin: origin.file(),
-                }),
+                Some(file) => {
+                    self.execs_left -= 1;
+                    if self.execs_left == 0 {
+                        log::warn!("exec {file}: {MAX_EXECS} files at once, no more");
+                    }
+                    out.push(Effect::Exec {
+                        file: file.to_string(),
+                        origin: origin.file(),
+                    });
+                }
                 None => print(out, "exec <filename> : execute a script file".into()),
             },
             "vid_restart" => out.push(Effect::VidRestart),
@@ -2240,6 +2266,27 @@ mod tests {
             assert_eq!(s.execute_as("+TALK; -talk", origin), [talk(false)]);
         }
         assert_eq!(s.execute("+talk"), [talk(true)]);
+    }
+
+    /// Files that exec each other eight times over end within [`MAX_EXECS`]
+    /// reads, the lines that exec nothing all run, and the next command
+    /// execs again.
+    #[test]
+    fn configs_that_exec_each_other_end() {
+        let mut s = Shell::new();
+        for _ in 0..2 {
+            let mut reads = 0;
+            let mut read = |_: &str| {
+                reads += 1;
+                Some(format!("{}toggle ran", "exec x\n".repeat(8)).into_bytes())
+            };
+            let first = s.execute("exec x; set last 1");
+            s.run_execs(first, &mut read);
+            assert!((8..=MAX_EXECS).contains(&reads), "{reads}");
+            assert_eq!(s.cvar("last"), Some("1"));
+            assert!(s.cvar("ran").is_some());
+            s.execute("set last 0");
+        }
     }
 
     /// `nextdemo` runs as whoever wrote it last: the player's own line keeps
