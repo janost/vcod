@@ -119,6 +119,38 @@ fn a_round_fires_a_damage_trigger() {
     assert_no_script_errors(&mut f);
 }
 
+/// A script's `setCvar` changes the movement on the next frame: a jump
+/// goes as high as the clients, which read the mirror, predict.
+#[test]
+fn a_jump_goes_as_high_as_the_dvar_says() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    let stock = vcod_cod2::pmove::Rules {
+        mantle_anims: f.level.rules.mantle_anims,
+        ..Default::default()
+    };
+    assert_eq!(f.level.rules, stock, "the registered defaults");
+    f.face_off();
+    let mut rise = |height: &str| {
+        f.level.rt.host.cvars.set("jump_height", height);
+        f.frames(30);
+        let z = |f: &super::cod2_fight::Fight| f.level.players[0].as_ref().unwrap().ps.origin.z;
+        let from = z(&f);
+        f.buttons[0] = vcod_cod2::pmove::button::JUMP;
+        f.frame();
+        f.buttons[0] = 0;
+        let mut top = z(&f);
+        for _ in 0..20 {
+            f.frame();
+            top = top.max(z(&f));
+        }
+        top - from
+    };
+    assert!((30.0..39.5).contains(&rise("39")));
+    assert!((85.0..100.5).contains(&rise("100")));
+}
+
 /// A `script_model` with collision between the shooter and the victim
 /// stops the round, which leaves its impact on it. Nothing in CoD2 MP gives
 /// a script model `takedamage` (only `ClientEndFrame`, `player_die` and

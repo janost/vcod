@@ -466,6 +466,7 @@ impl Cod2Client {
             s.gun_kick(),
             s.predicting(),
             s.land_gun(),
+            s.rules().bob,
         );
         s.input.shellshock = out.shock.slowed;
         audio.set_shellshock(cx.fs, &out.shock.sound);

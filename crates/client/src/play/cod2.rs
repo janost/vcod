@@ -293,7 +293,7 @@ pub struct Cod2Session {
     /// by [`Self::take_menu_commands`].
     menu_commands: Vec<Vec<String>>,
     /// The newest snapshot's `delta_angles`, to turn the view by a change.
-    last_delta: Option<[i32; 3]>,
+    last_delta: Option<(i32, [i32; 3])>,
     /// Each snapshot's events as it becomes current, their sounds
     /// (`play::cod2_sound`) and their effects with the looping ones
     /// (`play::cod2_fx`).
@@ -322,6 +322,8 @@ pub struct Cod2Session {
     /// Every cmd built, oldest first, at most [`CMD_BACKUP`].
     sent: VecDeque<UserCmd2>,
     predictor: Cod2Predictor,
+    /// The [`NetView::mirror_writes`] the predictor's rules were read at.
+    rules_for: u32,
     /// Whether the prediction clips other bodies; the probe's
     /// `VCOD_PROBE_NO_BODIES` turns it off to measure what they change.
     pub predict_bodies: bool,
@@ -346,18 +348,35 @@ pub struct Cod2Session {
     /// This frame's view jitter on a firing gun, pitch and yaw degrees.
     jitter: [f32; 2],
     jitter_rng: crate::fx::sim::Rng,
-    /// The own body's view kick and gun spring, and the gamestate and
-    /// client they run for.
-    recoil: Cod2Recoil,
-    recoil_for: (u32, i32),
-    /// The own body's last landing and this frame's dips of the eye and
-    /// the gun (`play::cod2_view::Land`).
-    land: crate::play::cod2_view::Land,
+    life: Life,
+    /// This frame's landing dips of the eye and the gun, and its step's
+    /// offset of the eye.
     land_dips: (f32, f32),
-    /// The own view's last step and this frame's offset of the eye
-    /// (`play::cod2_view::Step`).
-    step: crate::play::cod2_view::Step,
     step_dip: f32,
+}
+
+/// What the own view carries through one life, replaced whole by the next's
+/// (`CG_Respawn`, Mac 0x1e3c56).
+#[derive(Default)]
+struct Life {
+    /// The gamestate and the `cod2_input::spawn_key`.
+    of: Option<(u32, (i32, i32))>,
+    /// The view kick and the gun spring.
+    recoil: Cod2Recoil,
+    /// The last landing and the last step.
+    land: crate::play::cod2_view::Land,
+    step: crate::play::cod2_view::Step,
+}
+
+impl Life {
+    fn check_respawn(&mut self, of: (u32, (i32, i32))) {
+        if self.of != Some(of) {
+            *self = Life {
+                of: Some(of),
+                ..Life::default()
+            };
+        }
+    }
 }
 
 /// What `--net-probe` prints of the prediction each second.
@@ -436,6 +455,7 @@ impl Cod2Session {
             cmd_clock: CmdClock::default(),
             sent: VecDeque::new(),
             predictor: Cod2Predictor::default(),
+            rules_for: 0,
             predict_bodies: true,
             world: None,
             world_failed: None,
@@ -446,11 +466,8 @@ impl Cod2Session {
             gun_tags: HashMap::new(),
             jitter: [0.0; 2],
             jitter_rng: crate::fx::sim::Rng::new(0x6a69_7474),
-            recoil: Cod2Recoil::default(),
-            recoil_for: (0, -1),
-            land: Default::default(),
+            life: Life::default(),
             land_dips: (0.0, 0.0),
-            step: Default::default(),
             step_dip: 0.0,
         }
     }
@@ -714,6 +731,11 @@ impl Cod2Session {
             self.snap_at = clock_now();
         }
         self.view.update(&self.client.parser, &p);
+        if self.rules_for != self.view.mirror_writes {
+            self.rules_for = self.view.mirror_writes;
+            self.predictor
+                .read_mirror(|i| self.view.configstrings.get(i).as_bytes());
+        }
         self.meter.message(clock_now());
         if p.snapshot.is_some()
             && let Some(s) = &self.view.snap
@@ -1131,7 +1153,12 @@ impl Cod2Session {
     pub fn view(&self) -> Option<(Vec3, [f32; 3])> {
         let (p, _) = self.predicted.as_ref()?;
         let dips = (self.land_dips.0, self.step_dip);
-        let mut eye = crate::play::cod2_predict::first_person_eye(&p.drawn, p.origin, dips);
+        let mut eye = crate::play::cod2_predict::first_person_eye(
+            &p.drawn,
+            p.origin,
+            &self.rules().bob,
+            dips,
+        );
         if p.drawn.e_flags & EF_TURRET_STANCE as u32 != 0
             && let Some(at) = self.gunner_eye(p.drawn.view_angles)
         {
@@ -1174,7 +1201,7 @@ impl Cod2Session {
         }
         let ps = crate::play::cod2_predict::interpolated(f);
         let dips = (self.land_dips.0, self.step_dip);
-        crate::play::cod2_predict::first_person_eye(&ps, ps.origin, dips)
+        crate::play::cod2_predict::first_person_eye(&ps, ps.origin, &self.rules().bob, dips)
     }
 
     /// A gunner sees from the gun's `tag_player` (`CG_CalcViewValues`,
@@ -1387,7 +1414,7 @@ impl Cod2Session {
         let Some(snap) = &self.view.snap else {
             return cmd;
         };
-        let kick = self.recoil.view_kick();
+        let kick = self.life.recoil.view_kick();
         for (i, v) in view.iter().enumerate() {
             cmd.angles[i] = (angle_to_short(*v + kick[i]) - snap.ps.delta_angles[i]) & 0xffff;
         }
@@ -1519,10 +1546,7 @@ impl Cod2Session {
     /// One frame of a spectator or a player: read the server, run the
     /// client clock, build the frame's cmds from [`Self::input`] and the
     /// camera's view, send what is due, predict, then put the camera at the
-    /// predicted eye (or, unpredicted, the lerped one). The first snapshot
-    /// of a level turns the camera to the server's view, and a
-    /// `delta_angles` change (a spawn, the pitch cap) turns it by the
-    /// change, as the client's view angles ride `delta_angles`.
+    /// predicted eye (or, unpredicted, the lerped one).
     pub fn fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
         if self.demo.is_some() {
             return self.demo_fly(cam);
@@ -1530,22 +1554,7 @@ impl Cod2Session {
         self.poll(Some(fs));
         self.advance_clock();
         self.process_snapshots();
-        if let Some(s) = &self.view.snap {
-            let delta = s.ps.delta_angles;
-            if self.aimed_for != self.view.gamestates {
-                self.aimed_for = self.view.gamestates;
-                let [pitch, yaw, _] = s.ps.viewangles;
-                cam.pitch = -pitch.to_radians();
-                cam.yaw = yaw.to_radians();
-            } else if let Some(old) = self.last_delta
-                && old != delta
-            {
-                cam.pitch -= short_to_angle(delta[0] - old[0]).to_radians();
-                cam.yaw += short_to_angle(delta[1] - old[1]).to_radians();
-            }
-            self.last_delta = Some(delta);
-            self.input.sync(&s.ps.raw);
-        }
+        self.turn_to_snapshot(cam);
         let view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()];
         let mut draw_cmd = None;
         if self.settled() && !self.cp_owed && self.view.snap.is_some() {
@@ -1597,6 +1606,34 @@ impl Cod2Session {
         if log_due {
             self.last_log = clock_now();
         }
+    }
+
+    /// Turns the camera, whose angles the cmds carry, as the newest
+    /// snapshot asks: to the server's view on a level's first and on the
+    /// first own playerstate after a followed one's, whose view turned the
+    /// camera past the last cmd the server read; else by the change of
+    /// `delta_angles` (a spawn, the pitch cap).
+    fn turn_to_snapshot(&mut self, cam: &mut FlyCamera) {
+        let Some(s) = &self.view.snap else {
+            return;
+        };
+        let (num, delta) = (s.ps.client_num, s.ps.delta_angles);
+        let own = s.ps.followed().is_none();
+        let back = own && self.last_delta.is_some_and(|(n, _)| n != num);
+        if self.aimed_for != self.view.gamestates || back {
+            self.aimed_for = self.view.gamestates;
+            let [pitch, yaw, _] = s.ps.viewangles;
+            cam.pitch = -pitch.to_radians();
+            cam.yaw = yaw.to_radians();
+        } else if let Some((_, old)) = self.last_delta
+            && own
+            && old != delta
+        {
+            cam.pitch -= short_to_angle(delta[0] - old[0]).to_radians();
+            cam.yaw += short_to_angle(delta[1] - old[1]).to_radians();
+        }
+        self.last_delta = Some((num, delta));
+        self.input.sync(&s.ps.raw);
     }
 
     /// Predicts the local body for this frame, `draw_cmd` the cmd being
@@ -1729,35 +1766,35 @@ impl Cod2Session {
             f.snap = snap;
         }
         let ps = &f.snap.ps;
-        let owner = (self.view.gamestates, ps.client_num);
-        if self.recoil_for != owner {
-            self.recoil_for = owner;
-            self.recoil.reset();
-            self.land = Default::default();
-            self.step = Default::default();
-        }
+        let life = super::cod2_input::spawn_key(&ps.raw);
+        self.life.check_respawn((self.view.gamestates, life));
         let rules = &self.predictor.rules;
         let fall = (rules.fall_damage_min_height, rules.fall_damage_max_height);
         for e in events.iter().filter(|e| e.entity as i32 == ps.client_num) {
             if let Some(c) = crate::play::cod2_view::land_change(e.event, e.parm, fall) {
-                self.land.land(c, f.time_ms);
+                self.life.land.land(c, f.time_ms);
             }
             if e.event == vcod_cod2::net::events::EV_STEP_VIEW && self.demo.is_none() {
-                self.step.step(e.parm, f.time_ms);
+                self.life.step.step(e.parm, f.time_ms);
             }
         }
-        let eye = self.land.eye(f.time_ms);
-        self.land_dips = (eye, self.land.gun(f.time_ms));
-        self.step_dip = self.step.eye(f.time_ms);
+        let eye = self.life.land.eye(f.time_ms);
+        self.land_dips = (eye, self.life.land.gun(f.time_ms));
+        self.step_dip = self.life.step.eye(f.time_ms);
         let weapon = crate::play::cod2_recoil::kick_weapon(ps);
         let def = self.weapons.get(weapon).map(|w| &w.kick);
-        self.recoil.frame(events, ps, def, f.time_ms);
+        self.life.recoil.frame(events, ps, def, f.time_ms);
+    }
+
+    /// The movement dvars as the server set them.
+    pub fn rules(&self) -> &vcod_cod2::pmove::Rules {
+        &self.predictor.rules
     }
 
     /// The gun spring's pitch and yaw, degrees, which turn the view weapon
     /// (`play::cod2_gun::GunInput::recoil`).
     pub fn gun_kick(&self) -> [f32; 2] {
-        self.recoil.gun_kick()
+        self.life.recoil.gun_kick()
     }
 
     /// This frame's landing drop of the view weapon on its world z
@@ -2107,6 +2144,80 @@ mod tests {
         s.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs("mp_x"));
         s.ensure_world(&fs);
         assert!(s.world.as_ref().is_some_and(|(m, _)| m == "mp_x"));
+    }
+
+    /// The spawn after a killcam faces the spawn's way: the camera turned
+    /// with the followed player since the last cmd the server read, which
+    /// the new `delta_angles` do not hold. The own view's next change of
+    /// them turns it by the change.
+    #[test]
+    fn the_own_view_after_a_followed_one_faces_the_servers_way() {
+        use vcod_cod2::net::view::PlayerView;
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
+        let mut show = |num: i32, yaw: f32, delta: i32, turned: f32| {
+            let ps = PlayerView {
+                client_num: num,
+                own_client_num: 0,
+                viewangles: [0.0, yaw, 0.0],
+                delta_angles: [0, delta, 0],
+                ..PlayerView::new(&Default::default(), 0)
+            };
+            s.view.snap = Some(vcod_cod2::net::SnapshotView {
+                message_num: 0,
+                server_time: vcod_common::net::Msec::ZERO,
+                snap_flags: 0,
+                ps,
+                entities: Vec::new(),
+                clients: Vec::new(),
+            });
+            s.view.gamestates = 1;
+            cam.yaw += turned.to_radians();
+            s.turn_to_snapshot(&mut cam);
+            cam.yaw.to_degrees()
+        };
+        show(0, 10.0, 0, 0.0);
+        show(3, 200.0, 4000, 0.0);
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} against {b}");
+        near(show(0, 90.0, 9000, 35.0), 90.0);
+        near(show(0, 90.0, 9000 + 0x2000, 1.0), 136.0);
+    }
+
+    /// The same client's next life starts with no kick left of the last.
+    #[test]
+    fn a_respawn_starts_without_the_last_lifes_recoil() {
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        s.life.check_respawn((1, (0, 1)));
+        s.life.recoil = crate::play::cod2_recoil::kicked();
+        s.life.check_respawn((1, (0, 1)));
+        assert_ne!(s.life.recoil.view_kick(), [0.0; 3]);
+        s.life.check_respawn((1, (0, 2)));
+        assert_eq!(s.gun_kick(), [0.0; 2]);
+        assert_eq!(s.life.recoil.view_kick(), [0.0; 3]);
+    }
+
+    /// A change to a mirror slot reaches the prediction's movement dvars.
+    #[test]
+    fn a_mirrored_movement_dvar_changes_the_prediction() {
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        s.view.configstrings =
+            vcod_cod2::net::ConfigStrings::from_gamestate(&vcod_cod2::net::Gamestate2 {
+                server_command_sequence: 0,
+                configstrings: Default::default(),
+                baselines: Default::default(),
+                client_num: 0,
+                checksum_feed: 0,
+            });
+        let mut say = |line: &str| {
+            s.on_message(vcod_cod2::net::Parsed {
+                commands: vec![(1, line.as_bytes().to_vec())],
+                ..Default::default()
+            });
+            s.rules().jump_height
+        };
+        assert_eq!(say("d 142 jump_height"), 39.0);
+        assert_eq!(say("d 238 64"), 64.0);
+        assert_eq!(say("d 238 39"), 39.0);
     }
 
     /// A front-end connect dropped once vcod-server holds its slot and has
@@ -2517,8 +2628,8 @@ mod tests {
             still.angles,
             [angle_to_short(10.0), angle_to_short(20.0), 0]
         );
-        s.recoil = crate::play::cod2_recoil::kicked();
-        let kick = s.recoil.view_kick();
+        s.life.recoil = crate::play::cod2_recoil::kicked();
+        let kick = s.life.recoil.view_kick();
         assert!(kick[0] < -0.5, "the view kicked up, {kick:?}");
         let cmd = s.play_cmd(1000, [10.0, 20.0]);
         assert_eq!(

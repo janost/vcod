@@ -378,11 +378,16 @@ impl Cod2Bots {
     pub(crate) fn nav_tick(&mut self, level: &Cod2Level, map: &str) {
         if self.driver.nav.is_none() {
             let job = self.driver.nav_job.get_or_insert_with(|| {
+                // A kept graph's key does not name the movement dvars.
+                let rules = vcod_cod2::pmove::Rules {
+                    mantle_anims: level.rules.mantle_anims,
+                    ..Default::default()
+                };
                 NavJob::start_opts(
                     map,
                     &level.world,
                     GRAPH_RULES,
-                    Some(mantle_probe(level.rules)),
+                    Some(mantle_probe(rules)),
                     None,
                     LIP,
                 )

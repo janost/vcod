@@ -25,7 +25,7 @@ use crate::net::UserCmd2;
 use crate::pmove::aim::diff_track;
 use crate::pmove::anim::{self, AnimInput, AnimTable, Event};
 use crate::pmove::fpu::angle_subtract;
-use crate::pmove::{PlayerState, button, ef, pm_type, pmf};
+use crate::pmove::{Arm, Breath, PlayerState, Pmove, Rules, button, ef, pm_type, pmf};
 use crate::weapon::WeaponDef;
 
 /// `weaponstate` (ps+0xd8), as `PM_Weapon` numbers them.
@@ -117,29 +117,6 @@ pub mod wpf {
     pub const BINOCULARS: u32 = 0x2_0000;
     /// The breath is held (0x80ecf6c sets it, 0x80ecf84 clears it).
     pub const HOLD_BREATH: u32 = 0x4000;
-}
-
-/// The `player_breath_*` dvars the breath hold reads (registered 0x1180,
-/// mirrored to the client), at their defaults: seconds and rates per second.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Breath {
-    pub hold_time: f32,
-    pub gasp_time: f32,
-    pub fire_delay: f32,
-    pub gasp_scale: f32,
-    pub hold_lerp: f32,
-    pub gasp_lerp: f32,
-}
-
-impl Breath {
-    pub const DEFAULT: Breath = Breath {
-        hold_time: 4.5,
-        gasp_time: 1.0,
-        fire_delay: 0.0,
-        gasp_scale: 4.5,
-        hold_lerp: 4.0,
-        gasp_lerp: 6.0,
-    };
 }
 
 /// `(int)(1000.0 * seconds)` under the truncating control word, the product
@@ -558,8 +535,7 @@ pub struct WeaponCmd<'a> {
     pub oldcmd: &'a UserCmd2,
     /// `pml.msec`.
     pub msec: i32,
-    /// `player_adsExitDelay` (0 by default).
-    pub ads_exit_delay: i32,
+    pub rules: &'a Rules,
     /// `pmove_t` +0xe0: the move's `PM_CheckDuck` went into or out of
     /// prone, which restarts a reload's torso anim.
     pub prone_change: bool,
@@ -638,9 +614,7 @@ fn idle_anim(ps: &PlayerState, ws: &mut WeaponState) {
 /// The weapon interrupt's playerstate half (lnxded 0x80ef946, Mac
 /// 0x7cbb2): `pm_flags` 0x10 and 0x800 off and, from `state` 17..22, the
 /// binoculars left at once (`PM_ExitBinocularsQuick` 0x80effda): the sight
-/// reset, `pm_flags` 0x20000 off and the exit event. A prone move runs it
-/// ahead of the move's events and owes `PM_Weapon` [`interrupt_weapon`]
-/// (cod2-movement.md 17.3).
+/// reset, `pm_flags` 0x20000 off and the exit event.
 pub(crate) fn interrupt_flags(ps: &mut PlayerState, state: i32) {
     ps.pm_flags &= !(wpf::OFFHAND | pmf::PRONE_SIGHT);
     if in_binoculars(state) {
@@ -663,18 +637,16 @@ fn interrupt_weapon(ps: &PlayerState, ws: &mut WeaponState) {
     start_anim(ps, ws, 0);
 }
 
-/// The interrupt (0x80ef946) whole. `PmoveSingle`'s mounted arm runs it
-/// where the others run `PM_Weapon` (lnxded 0x80e8934 calls 0x80f0946,
-/// which is 0x80ef946), every step on a gun, so `weapAnim`'s toggle flips
-/// each cmd. VERIFIED, the calls and the stores, and the gunner's capture
-/// (cod2-turrets.md 11).
-fn interrupt(ps: &mut PlayerState, ws: &mut WeaponState) {
+/// The interrupt (0x80ef946) whole: a prone move's (cod2-movement.md 17.3)
+/// and, every step on a gun, the mounted arm's in place of `PM_Weapon`
+/// (0x80e9138), which flips `weapAnim`'s toggle (cod2-turrets.md 11).
+pub(crate) fn interrupt(ps: &mut PlayerState, ws: &mut WeaponState) {
     interrupt_flags(ps, ws.state);
     interrupt_weapon(ps, ws);
 }
 
 /// `PM_ExitAimDownSight` (0x80ecc72).
-fn exit_sight(ps: &mut PlayerState) {
+pub(crate) fn exit_sight(ps: &mut PlayerState) {
     ps.add_event(ev::RESET_ADS, 0);
     ps.pm_flags &= !pmf::SIGHT;
 }
@@ -697,7 +669,7 @@ pub(crate) fn view_weapon(ps: &PlayerState, ws: &WeaponState, defs: &dyn Weapons
 /// respawn hold, with the weapon ready or firing and rounds in its clip
 /// (`PM_WeaponAmmoAvailable`). A gunner's carried rifle counts: the flag
 /// is the mounted body's firing anim (cod2-turrets.md 6). VERIFIED.
-pub fn update_firing_flag(
+pub(crate) fn update_firing_flag(
     ps: &mut PlayerState,
     ws: &WeaponState,
     cmd: &UserCmd2,
@@ -720,13 +692,13 @@ pub fn update_firing_flag(
 /// sight key on a weapon with `aimDownSight`, alive, not raising, dropping,
 /// meleeing or on an offhand. Prone it takes 0x840, and only on the key's
 /// press or a still body.
-pub fn update_sight_flag(
+pub(crate) fn update_sight_flag(
     ps: &mut PlayerState,
-    ws: &WeaponState,
-    cmd: &UserCmd2,
-    oldcmd: &UserCmd2,
+    ws: &mut WeaponState,
+    c: &WeaponCmd,
     defs: &dyn Weapons,
 ) {
+    let (cmd, oldcmd) = (c.cmd, c.oldcmd);
     let before = ps.pm_flags;
     ps.pm_flags &= !pmf::SIGHT;
     if !matches!(ps.pm_type, pm_type::NORMAL | pm_type::NORMAL_LINKED) {
@@ -755,7 +727,12 @@ pub fn update_sight_flag(
 /// `1 / adsTransInTime` a ms while sighted, back at `1 / adsTransOutTime`,
 /// held at the hip through a reload past `adsReloadTransTime` (not done:
 /// the time is not carried) and a rechamber unless `rechamberWhileAds`.
-fn update_sight_lerp(ps: &PlayerState, ws: &mut WeaponState, c: &WeaponCmd, defs: &dyn Weapons) {
+pub(crate) fn update_sight_lerp(
+    ps: &mut PlayerState,
+    ws: &mut WeaponState,
+    c: &WeaponCmd,
+    defs: &dyn Weapons,
+) {
     let Some(w) = defs.get(view_weapon(ps, ws, defs)) else {
         ws.pos_frac = 0.0;
         ws.ads_delay_time = 0;
@@ -789,9 +766,9 @@ fn update_sight_lerp(ps: &PlayerState, ws: &mut WeaponState, c: &WeaponCmd, defs
         }
         return;
     }
-    if ws.pos_frac == 1.0 && c.ads_exit_delay > 0 {
+    if ws.pos_frac == 1.0 && c.rules.ads_exit_delay > 0 {
         if ws.ads_delay_time == 0 {
-            ws.ads_delay_time = c.ads_exit_delay + c.cmd.server_time;
+            ws.ads_delay_time = c.rules.ads_exit_delay + c.cmd.server_time;
         }
         if c.cmd.server_time < ws.ads_delay_time {
             return;
@@ -821,13 +798,13 @@ fn breath_weapon(ps: &PlayerState, ws: &WeaponState, defs: &dyn Weapons) -> bool
 /// gasp time), and `holdBreathScale` tracks 0 while held, else
 /// `1 + (gasp_scale - 1) * timer / (hold + gasp)`, both scaled by
 /// `fWeaponPosFrac`. VERIFIED (cod2-movement.md 18).
-pub fn update_hold_breath(
+fn update_hold_breath(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
     c: &WeaponCmd,
     defs: &dyn Weapons,
-    b: &Breath,
 ) {
+    let b = &c.rules.breath;
     let hold = breath_ms(b.hold_time);
     let gasp = breath_ms(b.gasp_time);
     if hold < 1 {
@@ -875,17 +852,13 @@ fn breath_on_fire(ps: &mut PlayerState, ws: &mut WeaponState, defs: &dyn Weapons
     ps.pm_flags &= !wpf::HOLD_BREATH;
 }
 
-/// `bg_aimSpreadMoveSpeedThreshold`'s default (`Dvar_RegisterFloat`,
-/// 0x41300000).
-const MOVE_SPREAD_THRESHOLD: f32 = 11.0;
-
 /// `PM_AdjustAimSpreadScale` (0x80ee9ee): `aimSpreadScale` (0..255) decays
 /// by `hipSpreadDecayRate` (halved in the air, scaled crouched or prone)
 /// and grows by the turn, the move and the air; down the sight it only
 /// decays. VERIFIED, constants rodata 0x8155764..0x8155774.
-pub fn adjust_aim_spread(
+pub(crate) fn adjust_aim_spread(
     ps: &mut PlayerState,
-    ws: &WeaponState,
+    ws: &mut WeaponState,
     c: &WeaponCmd,
     defs: &dyn Weapons,
 ) {
@@ -919,7 +892,7 @@ pub fn adjust_aim_spread(
                 let moving = c.cmd.forward_move != 0 || c.cmd.right_move != 0;
                 if w.hip_spread_move_add != 0.0
                     && moving
-                    && ps.velocity.truncate().length() > MOVE_SPREAD_THRESHOLD
+                    && ps.velocity.truncate().length() > c.rules.aim_spread_move_threshold
                 {
                     add += w.hip_spread_move_add;
                 }
@@ -1172,19 +1145,12 @@ fn begin_change(
 
 /// `PM_Weapon` for one step of `c.msec` (see the module header for what is
 /// left out).
-pub fn pm_weapon(ps: &mut PlayerState, ws: &mut WeaponState, c: &WeaponCmd, defs: &dyn Weapons) {
-    // The interrupt `PmoveSingle` took ahead of the move (0x80ef946):
-    // its playerstate half ran there, before the move's events.
-    if std::mem::take(&mut ps.weapon_interrupt) {
-        interrupt_weapon(ps, ws);
-    }
-    // `PmoveSingle`'s default arm (`pm_type` 0 and 6) takes the mounted
-    // interrupt in place of `PM_Weapon`, so a gunner killed on the gun keeps
-    // his weapon until his release (cod2-turrets.md 14.1).
-    if ps.e_flags & ef::TURRET != 0 && matches!(ps.pm_type, pm_type::NORMAL | pm_type::DEAD) {
-        interrupt(ps, ws);
-        return;
-    }
+pub(crate) fn pm_weapon(
+    ps: &mut PlayerState,
+    ws: &mut WeaponState,
+    c: &WeaponCmd,
+    defs: &dyn Weapons,
+) {
     if ps.pm_flags & pmf::RESPAWNED != 0 {
         return;
     }
@@ -1192,12 +1158,12 @@ pub fn pm_weapon(ps: &mut PlayerState, ws: &mut WeaponState, c: &WeaponCmd, defs
         ws.weapon = 0;
         return;
     }
+    // A linked gunner (0x80f06ae): the mounted arm never gets here.
     if ps.e_flags & ef::TURRET != 0 {
-        interrupt(ps, ws);
         return;
     }
     update_sight_lerp(ps, ws, c, defs);
-    update_hold_breath(ps, ws, c, defs, &Breath::DEFAULT);
+    update_hold_breath(ps, ws, c, defs);
     let (buttons, oldbuttons) = (c.cmd.buttons, c.oldcmd.buttons);
     let attack = buttons & button::ATTACK != 0;
     let msec = c.msec;
@@ -1709,7 +1675,7 @@ pub fn binoculars(ps: &mut PlayerState, ws: &mut WeaponState, c: &WeaponCmd, def
             let out = defs.get(ws.weapon).map_or(0, |w| w.ads_trans_out_time);
             exit_sight(ps);
             ws.weapon_time = 0;
-            ws.weapon_delay = out + c.ads_exit_delay;
+            ws.weapon_delay = out + c.rules.ads_exit_delay;
             ws.state = state::BINOCULARS_ADS_EXIT;
         }
         return;
@@ -1725,7 +1691,8 @@ pub fn binoculars(ps: &mut PlayerState, ws: &mut WeaponState, c: &WeaponCmd, def
     } else {
         let binoc = binocular_weapon(defs);
         ws.state = state::BINOCULARS_DROP;
-        ws.weapon_time = defs.get(binoc).map_or(0, |b| b.ads_trans_out_time) + c.ads_exit_delay;
+        ws.weapon_time =
+            defs.get(binoc).map_or(0, |b| b.ads_trans_out_time) + c.rules.ads_exit_delay;
         ws.weapon_delay = 0;
         ps.add_event(ev::BINOCULAR_DROP, 0);
         start_anim(ps, ws, 0);
@@ -1899,7 +1866,7 @@ fn fire(
         },
         0,
     );
-    breath_on_fire(ps, ws, defs, &Breath::DEFAULT);
+    breath_on_fire(ps, ws, defs, &c.rules.breath);
     // 0x80ef50a: the hip's spread grows per shot.
     if ws.pos_frac != 1.0 {
         ps.aim_spread_scale = (ps.aim_spread_scale + 255.0 * w.hip_spread_fire_add).min(255.0);
@@ -1946,20 +1913,18 @@ pub fn table_of(names: &[&str], defs: &[Option<&WeaponDef>]) -> Vec<Option<Weapo
     out
 }
 
-/// One cmd of `PmoveSingle` with its weapon half: `EF_FIRING`, the sight flag and the aim spread,
-/// the move at the held weapon's `moveSpeedScale`, then `PM_Weapon` and
+/// One cmd of `Pmove` with the weapon `ws` in hand ([`Arm`]), then
 /// `ClientEvents`' zeroing of a thrown grenade's fuse (cod2-combat.md 2.6).
-/// Only a living or dead body runs the weapon. The client predicts with
-/// it and the movement A/B replays retail's captures through it, both
-/// without the anim script; vcod-server's `client_think` (`game::cod2`)
-/// runs [`armed_step_with`].
+/// The client predicts with it and the movement A/B replays retail's
+/// captures through it, both without the anim script; vcod-server's
+/// `client_think` (`game::cod2`) runs [`armed_step_with`].
 pub fn armed_step(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
     cmd: &UserCmd2,
     oldcmd: &mut UserCmd2,
     world: vcod_common::movetrace::MoveWorld,
-    rules: crate::pmove::Rules,
+    rules: Rules,
     defs: &dyn Weapons,
 ) {
     let hooks = StepHooks::default();
@@ -1970,11 +1935,9 @@ pub fn armed_step(
 /// prediction; `Default` is the prediction's.
 #[derive(Clone, Copy, Default)]
 pub struct StepHooks<'a> {
-    /// The anim script and the game's `rand()` its clause picks draw off:
-    /// the move's conditions (`BG_AnimUpdatePlayerStateConditions`, Mac
-    /// 0x182666, before each step) and `PM_Weapon`'s torso events read
-    /// them (cod2-combat.md 9.6).
-    pub anims: Option<(&'a AnimTable, &'a dyn Fn(usize) -> usize)>,
+    /// The anim script and the game's `rand()` its clause picks draw off
+    /// (cod2-combat.md 9.6).
+    pub anims: Option<WeaponAnims<'a>>,
     /// The caller runs `ClientEvents` itself, whose throw takes the fuse
     /// (`game::cod2_combat`); without it the step zeroes the fuse on a
     /// `USE_OFFHAND` as `ClientEvents` leaves it.
@@ -1989,55 +1952,23 @@ pub fn armed_step_with(
     cmd: &UserCmd2,
     oldcmd: &mut UserCmd2,
     world: vcod_common::movetrace::MoveWorld,
-    rules: crate::pmove::Rules,
+    rules: Rules,
     defs: &dyn Weapons,
     hooks: StepHooks,
 ) {
-    let old = *oldcmd;
-    let armed = matches!(
-        ps.pm_type,
-        pm_type::NORMAL | pm_type::NORMAL_LINKED | pm_type::DEAD | pm_type::DEAD_LINKED
-    );
-    let msec = if armed {
-        (cmd.server_time - ps.command_time).clamp(0, 200)
-    } else {
-        0
-    };
-    let wc = WeaponCmd {
-        cmd,
-        oldcmd: &old,
-        msec,
-        ads_exit_delay: 0,
-        prone_change: false,
-        anim: None,
-    };
-    update_firing_flag(ps, ws, cmd, defs);
-    if msec > 0 {
-        update_sight_flag(ps, ws, cmd, &old, defs);
-        adjust_aim_spread(ps, ws, &wc, defs);
-    }
-    // `PM_CmdScale_Walk` (0x80e1c58) scales by the held weapon.
-    let scale = move_scale(defs, ws.weapon);
-    let anim = hooks.anims.map(|(table, pick)| AnimInput {
-        pick: Some(pick),
-        ..anim_input(table, ps, ws, defs)
+    let seq = ps.event_sequence;
+    let mut pm = Pmove::new(ps, *cmd, *oldcmd, world, rules);
+    pm.arm = Some(Arm {
+        ws,
+        defs,
+        anims: hooks.anims,
     });
-    let prone = ps.view_height_target == crate::pmove::VIEW_PRONE;
-    crate::pmove::player_step_anim(ps, cmd, oldcmd, world, rules, scale, anim);
-    if msec > 0 {
-        let wc = WeaponCmd {
-            prone_change: prone != (ps.view_height_target == crate::pmove::VIEW_PRONE),
-            anim: hooks.anims.map(|(table, pick)| WeaponAnims { table, pick }),
-            ..wc
-        };
-        let seq = ps.event_sequence;
-        pm_weapon(ps, ws, &wc, defs);
-        ps.weapon_state = ws.state;
-        let thrown =
-            (seq..ps.event_sequence).any(|i| ps.events[(i & 3) as usize] == ev::USE_OFFHAND);
-        if thrown && !hooks.client_events {
-            ws.grenade_time_left = 0;
-        }
+    crate::pmove::pmove(&mut pm);
+    *oldcmd = *cmd;
+    let thrown = (seq.max(ps.event_sequence - 4)..ps.event_sequence)
+        .any(|i| ps.events[(i & 3) as usize] == ev::USE_OFFHAND);
+    if thrown && !hooks.client_events {
+        ws.grenade_time_left = 0;
     }
 }
 
@@ -2126,7 +2057,7 @@ mod tests {
                 cmd: &cmd,
                 oldcmd: old,
                 msec: 50,
-                ads_exit_delay: 0,
+                rules: &Rules::default(),
                 prone_change: false,
                 anim: None,
             };
@@ -2349,7 +2280,7 @@ mod tests {
                     cmd: &cmd,
                     oldcmd: &old,
                     msec: 50,
-                    ads_exit_delay: 0,
+                    rules: &Rules::default(),
                     prone_change: false,
                     anim: None,
                 };
@@ -2468,28 +2399,6 @@ mod tests {
         assert_eq!(evs, [ev::RESET_ADS, ev::BINOCULAR_EXIT]);
         assert_eq!((ws.state, ws.weapon_time), (state::READY, 1));
         assert_eq!(ps.pm_flags & wpf::BINOCULARS, 0);
-        assert_eq!(ws.clip[2], 30);
-    }
-
-    /// On a gun every step readies the weapon and restarts anim 0, so the
-    /// toggle flips cmd by cmd and no round leaves the hands.
-    #[test]
-    fn a_gunner_restarts_the_idle_every_step() {
-        let defs = with_binoculars();
-        let mut ps = PlayerState {
-            e_flags: 0x300,
-            ..Default::default()
-        };
-        let mut ws = holding(2);
-        ws.weapon_time = 300;
-        let mut old = UserCmd2::default();
-        let mut toggles = Vec::new();
-        for _ in 0..3 {
-            run(&mut ps, &mut ws, &defs, button::ATTACK, 50, &mut old);
-            toggles.push(ws.weap_anim);
-        }
-        assert_eq!(toggles, [0x200, 0, 0x200]);
-        assert_eq!((ws.state, ws.weapon_time), (state::READY, 0));
         assert_eq!(ws.clip[2], 30);
     }
 }
