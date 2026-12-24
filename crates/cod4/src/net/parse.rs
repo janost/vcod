@@ -69,10 +69,9 @@ impl std::fmt::Display for Illegible {
 
 impl std::error::Error for Illegible {}
 
-/// `MSG_ReadString`: the bytes up to the NUL, as they are, no `%` or 0x92
-/// mapping (INFERRED, no 1.7 address recorded).
-/// [`super::download::DownloadMsg::read`] maps 0x92 through CoD2's reader
-/// instead; which one 1.7 does is unread.
+/// A string's bytes up to the NUL, as they are. 1.7's `MSG_ReadString`
+/// (`iw3mp.exe` 0x5057a0) reads 0x92 as `'` (cod4-handshake.md 4), as
+/// [`super::download::DownloadMsg::read`] does through CoD2's reader.
 pub fn read_raw_string(r: &mut MsgReader) -> Vec<u8> {
     read_string_capped(r, usize::MAX)
 }

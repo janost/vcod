@@ -229,6 +229,35 @@ fn moves_packet(
         .unwrap()
 }
 
+/// The client keys its messages on its copy of the last server command,
+/// in which a 0x92 reads `'`: a name with that byte (a Windows apostrophe)
+/// in a line to everyone leaves its moves readable.
+#[test]
+fn a_cod2_clients_moves_read_after_a_command_with_byte_0x92() {
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(None).unwrap();
+    let mut cl = connect(&mut sv, now);
+    run(&mut sv, &mut cl, None, 2);
+    let last_cmd = |sv: &Cod2Server| sv.core.clients[0].as_ref().unwrap().last_cmd_time;
+
+    let other = SocketAddr::from(([127, 0, 0, 1], 28999));
+    sv.handle_packet(other, &oob::getchallenge(None), now);
+    let challenge = sv.core.challenges.open(other).unwrap();
+    sv.handle_packet(other, &oob::connect("\\name\\a\u{92}b", challenge, 77), now);
+    sv.take_outgoing();
+    let ui = &sv.core.clients[1].as_ref().unwrap().link.userinfo;
+    assert!(ui.starts_with("\\name\\a'b\\"), "the connect line: {ui:?}");
+    // `run` does not know the second client's messages.
+    sv.core.clients[1] = None;
+    // A packet is short: the byte sits where its key walk still gets to.
+    sv.send_to_all("e \"\u{92}\"");
+    let before = last_cmd(&sv);
+    run(&mut sv, &mut cl, None, 1);
+    assert_eq!(cl.parser.server_command_sequence, 1);
+    assert_eq!(last_cmd(&sv) - before, 20 * FRAME_MS);
+}
+
 /// A message whose reliableAcknowledge is i32::MIN, or a `clc_move` whose
 /// messageAcknowledge is, is dropped: the server takes neither ack nor a
 /// delta base from it and its next frames go out as before. The first is

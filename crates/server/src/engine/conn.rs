@@ -15,6 +15,7 @@ use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::netchan::ClientMessage;
 use vcod_common::net::protocol::{SnapshotHead, WireGame};
 
+use super::commands;
 use super::link;
 use super::slot::{Conn, PACKET_BACKUP, State};
 use super::{Engine, EngineCore, GameModule};
@@ -133,6 +134,18 @@ pub fn console_args(args: &[String]) -> String {
         }
         None => text,
     }
+}
+
+/// The line `SV_ConnectionlessPacket` tokenizes (`MSG_ReadStringLine`,
+/// cod4_lnxded 0x8130f72): up to a NUL or newline, one char per byte, 0x92
+/// as `'`.
+pub fn oob_line(payload: &[u8]) -> String {
+    payload
+        .iter()
+        .take_while(|&&b| b != 0 && b != b'\n')
+        .take(commands::CLIENT_STRING)
+        .map(|&b| if b == 0x92 { '\'' } else { char::from(b) })
+        .collect()
 }
 
 /// What [`incoming`] made of a netchan packet.
@@ -364,9 +377,10 @@ impl<G: ConnGame> Engine<G> {
         if !G::takes_commands(c) {
             return;
         }
+        let text: &str = &commands::client_copy(text);
         log::trace!("to client {slot}: {text:?}");
         let active = c.state == State::Active;
-        if !super::commands::add(
+        if !commands::add(
             &mut c.link,
             &mut c.reliable_kept,
             active,

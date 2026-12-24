@@ -473,7 +473,11 @@ vcod's server holds each client and server command as a Latin-1 `String`, one
 char per wire byte. Its two scrambles and the usercmd key walk those bytes
 (`text::latin1_bytes`), never the string's UTF-8, so a command with a byte
 over 127 keys as the client holds it. CoD4's server does the same and writes
-its server commands one byte per char.
+its server commands one byte per char. A server command goes into the ring as
+the client's copy, 0x92 as `'` and cut at 1023 bytes
+(`engine::commands::client_copy`), and the connectionless line reads 0x92 the
+same way (`engine::conn::oob_line`): a raw 0x92 in the ring made every message
+of every client undecodable until the next command.
 
 ## 3. Server to client messages
 

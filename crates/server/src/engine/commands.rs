@@ -5,6 +5,8 @@
 //! letters any later command replaces per game ([`Rules`]). Each game reads
 //! a command's type off its letter, which differs between them.
 
+use std::borrow::Cow;
+
 use super::slot::Link;
 
 /// What one game's `SV_AddServerCommand` differs in.
@@ -42,6 +44,22 @@ pub enum Queued {
     /// Queueing would overwrite a slot the client has not acked; nothing
     /// was written, the caller drops the client.
     Overflow,
+}
+
+/// What `MSG_ReadString` keeps of a string: its 1024 less the NUL.
+pub const CLIENT_STRING: usize = 1023;
+
+/// `text` as a CoD2 or CoD4 client holds it once `MSG_ReadString` read it:
+/// 0x92 as `'`, cut to its buffer (cod2-protocol.md 2.4, cod4-handshake.md
+/// 4). The ring must hold that copy, one char per byte: the client keys its
+/// messages on it. [`vcod_common::net::codec::client_read_string`] is
+/// CoD1's.
+pub fn client_copy(text: &str) -> Cow<'_, str> {
+    if text.len() <= CLIENT_STRING && !text.contains('\u{92}') {
+        return Cow::Borrowed(text);
+    }
+    let kept = text.chars().take(CLIENT_STRING);
+    Cow::Owned(kept.map(|c| if c == '\u{92}' { '\'' } else { c }).collect())
 }
 
 /// [`queue`] under [`COD2`], for CoD2 and CoD4: false on
@@ -176,6 +194,13 @@ fn edit_unsent<F>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_client_holds_a_command_as_it_read_it() {
+        assert_eq!(client_copy("e \"a\u{92}b\u{e9}\""), "e \"a'b\u{e9}\"");
+        assert!(matches!(client_copy("e \"ab\""), Cow::Borrowed(_)));
+        assert_eq!(client_copy(&"\u{e9}".repeat(1100)), "\u{e9}".repeat(1023));
+    }
 
     #[test]
     fn what_supersedes_what() {

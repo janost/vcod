@@ -8,6 +8,7 @@ use std::time::Instant;
 use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
 
 use super::{Cod4Server, State};
+use crate::engine::conn;
 use crate::rcon::Redirect;
 
 /// The engine dvars the info strings read, at the values the 1.7 captures
@@ -332,19 +333,9 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("stopspeed", "100"),
 ];
 
-/// The line `SV_ConnectionlessPacket` tokenizes: up to a NUL or newline.
-fn line(payload: &[u8]) -> String {
-    payload
-        .iter()
-        .take_while(|&&b| b != 0 && b != b'\n')
-        .take(1023)
-        .map(|&b| char::from(b))
-        .collect()
-}
-
 impl Cod4Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
-        let text = line(payload);
+        let text = conn::oob_line(payload);
         let args = crate::game::say::tokenize(&text);
         let Some(cmd) = args.first() else {
             return;

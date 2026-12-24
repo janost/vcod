@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use super::{Cod2Server, State};
 use crate::cvars::Domain;
+use crate::engine::conn;
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
 
@@ -255,17 +256,6 @@ pub(super) const SYSTEMINFO: &[&str] = &[
     "timescale",
 ];
 
-/// The line `SV_ConnectionlessPacket` tokenizes: up to a NUL or newline,
-/// one char per byte.
-fn line(payload: &[u8]) -> String {
-    payload
-        .iter()
-        .take_while(|&&b| b != 0 && b != b'\n')
-        .take(1023)
-        .map(|&b| char::from(b))
-        .collect()
-}
-
 impl Cod2Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
         // `v` and the binary rest past its line (`SV_VoicePacket`, 1.7).
@@ -273,7 +263,7 @@ impl Cod2Server {
             self.voice_packet(from, body);
             return;
         }
-        let text = line(payload);
+        let text = conn::oob_line(payload);
         let args = crate::game::say::tokenize(&text);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
