@@ -5,7 +5,7 @@
 
 use anyhow::{Context, bail};
 use std::fs::File;
-use std::io::Write;
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use super::protocol::Cod1Wire;
@@ -284,6 +284,58 @@ pub fn listed_checksum(systeminfo: &str, remote: &str) -> Option<i32> {
 /// pak is under 300 MiB.
 pub const MAX_DOWNLOAD_SIZE: u32 = 512 << 20;
 
+/// The most a downloaded pak may hold inflated. The largest archive of the
+/// four games and of 28 third-party paks holds 619 MB (CoD1's `pak4.pk3`,
+/// 3.7 times its packed size).
+pub const MAX_INFLATED_SIZE: u64 = 4 << 30;
+
+/// Refuses a downloaded pak made to inflate without end: entries that share
+/// their compressed bytes, or more than [`MAX_INFLATED_SIZE`] in all. The
+/// sizes are the central directory's (local headers may leave them to a data
+/// descriptor), and a read stops an entry at its size there. An entry whose
+/// local header does not read is no entry a load can read, so it counts for
+/// nothing.
+pub fn refuse_zip_bomb<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> anyhow::Result<()> {
+    let mut total = 0u64;
+    let mut spans = Vec::with_capacity(zip.len());
+    for i in 0..zip.len() {
+        let Ok(f) = zip.by_index_raw(i) else {
+            continue;
+        };
+        total = total.saturating_add(f.size());
+        if let Some(start) = f.data_start().filter(|_| f.compressed_size() > 0) {
+            spans.push((start, start.saturating_add(f.compressed_size())));
+        }
+    }
+    if total > MAX_INFLATED_SIZE {
+        bail!("it unpacks to {total} bytes, over {MAX_INFLATED_SIZE}");
+    }
+    spans.sort_unstable();
+    if spans.windows(2).any(|w| w[1].0 < w[0].1) {
+        bail!("its files share the same compressed bytes");
+    }
+    Ok(())
+}
+
+/// The zip at `path`, opened and past [`refuse_zip_bomb`].
+pub fn check_archive(path: &Path) -> anyhow::Result<()> {
+    refuse_zip_bomb(&mut zip::ZipArchive::new(std::io::BufReader::new(
+        File::open(path)?,
+    ))?)
+}
+
+/// The block a 16-bit wire number names: the one nearest `due`, the block
+/// expected next. Below 0 it is the www redirect's -1, which no server sends
+/// once blocks run.
+pub fn full_block(wire: i16, due: i32) -> i32 {
+    due + i32::from(wire.wrapping_sub(due as i16))
+}
+
+/// What a player is told of a file the system would not write.
+pub fn cannot_write(remote: &str, e: &anyhow::Error) -> String {
+    format!("Cannot write {remote}: {}", e.root_cause())
+}
+
 /// One transfer, spooled into `<dest>.tmp` until the EOF block validates it
 /// and renames it into place. Dropped unfinished, it removes its spool.
 pub struct Download {
@@ -294,7 +346,7 @@ pub struct Download {
     /// `None` once [`Self::finish`] closed it.
     file: Option<File>,
     /// Next block accepted; retransmits are ignored.
-    pub next_block: u16,
+    pub next_block: u32,
     /// From block 0; 0 until then.
     pub size: u32,
     pub received: u64,
@@ -356,20 +408,17 @@ impl Download {
             .write_all(data)
             .with_context(|| format!("cannot write {}", self.tmp.display()))?;
         self.received += data.len() as u64;
-        self.next_block = self.next_block.wrapping_add(1);
+        self.next_block += 1;
         Ok(())
     }
 
-    /// Validate the spooled file as a zip and, when the server lists one,
+    /// Validate the spooled file as a zip ([`check_archive`]) and, when the server lists one,
     /// its checksum against `want` (`sv_referencedPaks`), then rename it into
     /// place. A file that fails is deleted so a bad transfer never poisons
     /// the search path; a wrong checksum comes back as [`WrongChecksum`].
     pub fn finish(mut self, want: Option<i32>) -> anyhow::Result<()> {
         self.file = None;
-        let checked = File::open(&self.tmp)
-            .map_err(anyhow::Error::from)
-            .and_then(|f| zip::ZipArchive::new(f).map_err(anyhow::Error::from));
-        if let Err(e) = checked {
+        if let Err(e) = check_archive(&self.tmp) {
             bail!("{} is not a valid pk3: {e}", self.remote);
         }
         if let Some(want) = want {
@@ -429,7 +478,7 @@ pub enum Block {
     /// More than the announced size, or an announced size past the cap:
     /// `stopdl`, and the transfer fails.
     TooBig(String),
-    /// The spool would not take it: `stopdl`, and the file is passed over.
+    /// The spool would not take it: `stopdl`, and the transfer fails.
     Unwritable(String),
 }
 
@@ -462,7 +511,7 @@ impl UdpFile {
             ));
         }
         if let Err(e) = self.spool.accept_block(data) {
-            return Block::Unwritable(format!("{e:#}"));
+            return Block::Unwritable(cannot_write(&self.spool.remote, &e));
         }
         self.block += 1;
         Block::Took {
@@ -766,6 +815,39 @@ mod tests {
         );
     }
 
+    /// A pak that names one compressed block twice, or declares more than
+    /// the cap, is refused and its spool goes; the same pak without the
+    /// trick lands.
+    #[test]
+    fn finish_rejects_a_zip_bomb() {
+        let finish = |zip: &[u8]| {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut dl = Download::create("main/b.pk3", &tmp.path().join("main/b.pk3")).unwrap();
+            dl.accept_block(zip).unwrap();
+            let done = dl.finish(None).map_err(|e| e.to_string());
+            let left = std::fs::read_dir(tmp.path().join("main")).unwrap().count();
+            (done, left)
+        };
+        let fair = crate::testing::pk3_with(&[("a.shader", b"x"), ("b.shader", b"x")]);
+        assert_eq!(finish(&fair), (Ok(()), 1));
+        let mut huge = fair;
+        for at in crate::testing::central_entries(&huge) {
+            huge[at + 24..at + 28].copy_from_slice(&0x9000_0000u32.to_le_bytes());
+        }
+        for (bomb, why) in [
+            (
+                crate::testing::zip_bomb(),
+                "share the same compressed bytes",
+            ),
+            (huge, "unpacks to"),
+        ] {
+            let (done, left) = finish(&bomb);
+            let e = done.unwrap_err();
+            assert!(e.contains("main/b.pk3") && e.contains(why), "{e}");
+            assert_eq!(left, 0, "{why}: something was left behind");
+        }
+    }
+
     #[test]
     fn finish_rejects_a_pak_whose_checksum_the_server_does_not_list() {
         let tmp = tempfile::tempdir().unwrap();
@@ -821,6 +903,24 @@ mod tests {
             matches!(f.take(0, Some(11), b"", 10), Block::TooBig(_)),
             "past the cap"
         );
+    }
+
+    #[test]
+    fn a_block_number_counts_on_past_its_16_bits() {
+        for (wire, due, full) in [
+            (-1, 0, -1),
+            (0, 0, 0),
+            (0, 5, 0),
+            (i16::MIN, 32768, 32768),
+            (32767, 32768, 32767),
+            (-1, 65535, 65535),
+            (-1, 65534, 65535),
+            (0, 65536, 65536),
+            (0, 65535, 65536),
+            (-1, 65536, 65535),
+        ] {
+            assert_eq!(full_block(wire, due), full, "{wire} with {due} due");
+        }
     }
 
     #[test]

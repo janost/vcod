@@ -313,7 +313,7 @@ fn tank_bots_lay_their_guns_on_an_enemy() {
 /// A tank's driver has a line on a man in the open, and none on one behind
 /// mp_cassino's low wall, his head in sight over it: the shells would strike
 /// the wall 100 short of him, within their splash of him, and take nothing
-/// off him. The tank stands for the shot 10 s and drives on.
+/// off him. The tank stands for the shot 10 s, then the driver goes on.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs two bots 35 s of game time, ~7 s; run with --ignored"]
 fn a_tank_driver_holds_off_a_man_behind_a_wall() {
@@ -368,8 +368,14 @@ fn a_tank_driver_holds_off_a_man_behind_a_wall() {
     };
     assert_eq!(held(&mut sv, COVERED, 40), 40, "a line on his cover");
     assert!(moved(&sv) < 8.0, "drove off the shot: {}", moved(&sv));
-    held(&mut sv, COVERED, 200);
-    assert!(moved(&sv) > 64.0, "still stands: {}", moved(&sv));
+    // Where he goes then rides the draws: off in the tank, or out of it
+    // where the way turns the hull into the hill.
+    let left = (0..600).any(|_| {
+        held(&mut sv, COVERED, 1);
+        let on_foot = sv.bot_body(driver).is_some_and(|b| b.seat.is_none());
+        on_foot || moved(&sv) > 64.0
+    });
+    assert!(left, "still stands: {}", moved(&sv));
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 

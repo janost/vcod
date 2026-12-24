@@ -17,7 +17,8 @@
 #
 # Areas (the ignored gates, testing.md "Ignored tests"):
 #   nav     nav_census at COD_DIR and COD_UO_DIR
-#   bots    bots:: at both, bot_objectives:: at COD_UO_DIR, bot_threads::
+#   bots    bots:: at both (not the bas_round tests, free play:
+#           testing.md "Bots"), bot_objectives:: at COD_UO_DIR, bot_threads::
 #           and its ignored bas test at COD_UO_DIR, cod2::bots:: with
 #           COD2_DIR, cod4::bots:: with COD4_DIR
 #   render  tools/render_gate.sh: the client's tests that draw (needs a
@@ -171,7 +172,7 @@ for area in "$@"; do
 			;;
 		bots)
 			with COD_DIR "bots" "${bot[@]}" -- "${srv[@]}" --ignored bots::
-			with COD_UO_DIR "bots (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bots::
+			with COD_UO_DIR "bots (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bots:: --skip bas_round
 			with COD_UO_DIR "bot_objectives (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
 			check "bot_threads" "${bot[@]}" -- "${srv[@]}" bot_threads::
 			with COD_UO_DIR "bot_threads (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_threads::

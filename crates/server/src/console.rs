@@ -296,7 +296,7 @@ pub struct Rotation {
 
 impl Rotation {
     /// `SV_MapRotate_f`'s loop (doc 5.2) through
-    /// [`crate::engine::rotation::rotate`]: returns the map to load, or
+    /// [`crate::engine::rotation::next_map`]: returns the map to load, or
     /// `Restart` when the rotation names none. A `gametype` token writes
     /// `gametype` and the caller clears its stashed `savePersist` when the
     /// token differs from the live value.
@@ -305,9 +305,10 @@ impl Rotation {
         full: &str,
         gametype: &mut String,
         keywords: crate::engine::rotation::Keywords,
+        exists: impl Fn(&str) -> bool,
     ) -> Rotate {
-        use crate::engine::rotation::{self, End, Words};
-        let mut walk = rotation::rotate(full, &mut self.current, Words::Cod1, keywords);
+        use crate::engine::rotation::{End, Words, next_map};
+        let mut walk = next_map(full, &mut self.current, Words::Cod1, keywords, exists);
         let noautoexec = walk.noautoexec();
         self.uo.append(&mut walk.uo);
         if let Some(g) = walk.gametype {
@@ -425,7 +426,7 @@ mod tests {
         let mut gt = "dm".to_string();
         let full = "gametype tdm map mp_carentan map mp_brecourt";
         assert_eq!(
-            r.rotate(full, &mut gt, Base),
+            r.rotate(full, &mut gt, Base, |_| true),
             Rotate::Map {
                 map: "mp_carentan".into(),
                 noautoexec: false
@@ -433,7 +434,7 @@ mod tests {
         );
         assert_eq!(gt, "tdm");
         assert_eq!(
-            r.rotate(full, &mut gt, Base),
+            r.rotate(full, &mut gt, Base, |_| true),
             Rotate::Map {
                 map: "mp_brecourt".into(),
                 noautoexec: false
@@ -441,7 +442,7 @@ mod tests {
         );
         // The queue is empty: refill once from the full list.
         assert_eq!(
-            r.rotate(full, &mut gt, Base),
+            r.rotate(full, &mut gt, Base, |_| true),
             Rotate::Map {
                 map: "mp_carentan".into(),
                 noautoexec: false
@@ -453,8 +454,11 @@ mod tests {
     fn map_rotate_without_a_map_falls_back_to_restart() {
         let mut r = Rotation::default();
         let mut gt = "dm".to_string();
-        assert_eq!(r.rotate("", &mut gt, Base), Rotate::Restart);
-        assert_eq!(r.rotate("gametype tdm", &mut gt, Base), Rotate::Restart);
+        assert_eq!(r.rotate("", &mut gt, Base, |_| true), Rotate::Restart);
+        assert_eq!(
+            r.rotate("gametype tdm", &mut gt, Base, |_| true),
+            Rotate::Restart
+        );
         assert_eq!(gt, "tdm");
     }
 
@@ -463,7 +467,7 @@ mod tests {
         let mut r = Rotation::default();
         let mut gt = "dm".to_string();
         assert_eq!(
-            r.rotate("bogus map mp_ship", &mut gt, Base),
+            r.rotate("bogus map mp_ship", &mut gt, Base, |_| true),
             Rotate::Map {
                 map: "mp_ship".into(),
                 noautoexec: false

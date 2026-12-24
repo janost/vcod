@@ -1347,7 +1347,7 @@ impl ClientSim {
     /// `ps.eFlags`: [`Self::eflags`] and, on a live player's word only, the
     /// stance bits; a spectator and the intermission camera carry the base
     /// and the teleport bit alone.
-    fn ps_eflags(&self) -> i32 {
+    pub(crate) fn ps_eflags(&self) -> i32 {
         if self.pm_type != PmType::Normal {
             return self.eflags();
         }

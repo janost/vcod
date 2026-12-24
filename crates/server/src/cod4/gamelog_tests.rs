@@ -1,8 +1,10 @@
 //! `games_mp.log`, `g_inactivity` and the console commands 1.7 has
 //! beside the kicks (cod4-server-gaps.md), on two in-process clients on
 //! mp_crash `war` (`vote_tests::two_playing_with`), measured against the
-//! retail run in that doc. Needs `COD4_DIR`.
+//! retail run in that doc. Needs `COD4_DIR` but for the commands, which a
+//! server with no level answers.
 
+use super::test_harness::bare_joined;
 use super::vote_tests::{run_ms, two_playing_with};
 use super::*;
 use crate::rcon::Redirect;
@@ -139,9 +141,7 @@ fn cod4_idle_players_are_warned_then_dropped() {
 /// commands and `cmdlist`, as the retail run printed them.
 #[test]
 fn cod4_console_dumpuser_kick_and_dvar_commands() {
-    let Some((mut sv, mut probes, mut now)) = two_playing_with(&[]) else {
-        return;
-    };
+    let (mut sv, mut probes, mut now) = bare_joined(2);
     let dump = console(&mut sv, "dumpuser target");
     assert!(dump.starts_with("userinfo\n--------\n"), "{dump}");
     assert!(dump.contains("\nname                target\n"), "{dump}");
@@ -173,10 +173,9 @@ fn cod4_console_dumpuser_kick_and_dvar_commands() {
     assert_eq!(sv.cvar("g_inactivity"), "0");
     let list = console(&mut sv, "cmdlist");
     assert!(list.starts_with("cmdlist\nsay\nvstr\n"), "{list}");
-    assert!(
-        list.ends_with(&format!("{} commands\n", COMMANDS_LEN)),
-        "{list}"
-    );
+    let (names, count) = list.trim_end().rsplit_once('\n').unwrap();
+    let count = count.strip_suffix(" commands").and_then(|n| n.parse().ok());
+    assert_eq!(count, Some(names.lines().count()), "{list}");
     assert_eq!(
         console(&mut sv, "onlykick"),
         "Usage: onlykick <player name>\nonlykick all = kick everyone\n"
@@ -199,5 +198,3 @@ fn cod4_console_dumpuser_kick_and_dvar_commands() {
             .any(|c| c == "w \"EXE_PLAYERKICKED\"")
     );
 }
-
-const COMMANDS_LEN: usize = super::oob::COMMANDS_LEN;

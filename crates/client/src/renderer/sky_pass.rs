@@ -340,6 +340,6 @@ pub(super) fn build_sun_sprite(
 impl Renderer {
     /// Name of the map's active sky block, for the F3 `sky` field.
     pub fn sky_name(&self) -> Option<&str> {
-        self.sky.as_ref().map(|s| s.name.as_str())
+        self.level.sky.as_ref().map(|s| s.name.as_str())
     }
 }

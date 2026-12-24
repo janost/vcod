@@ -770,7 +770,8 @@ fn a_mod_folder_s_iwds_run_on_the_server_and_are_offered() {
 
 /// A `map_restart` or a `fast_restart` takes the level's map parts instead
 /// of reading them again, and still references the iwds a fresh load
-/// does; another map reads its own.
+/// does; another map reads its own ahead of the teardown, and references
+/// what it does as a server's first.
 #[test]
 fn a_reload_of_the_map_reuses_its_parts_and_references_the_same_iwds() {
     let Some(mut rig) = Rig::new("mp_toujane", "dm", &[]) else {
@@ -789,6 +790,8 @@ fn a_reload_of_the_map_reuses_its_parts_and_references_the_same_iwds() {
     rig.console("map mp_carentan");
     rig.run(1.0);
     assert!(!Rc::ptr_eq(&first, &parts(&rig)));
+    let alone = Rig::new("mp_carentan", "dm", &[]).unwrap();
+    assert_eq!(rig.sv.game.iwds.referenced, alone.sv.game.iwds.referenced);
 }
 
 /// A map change resumes the gametype's compile from the last level's
@@ -1043,10 +1046,9 @@ fn a_voted_map_change_keeps_a_slow_loading_client() {
 /// A gametype with no script reads `dm` at the next load
 /// (`SV_SetGametype`, cod2-protocol.md 15.4.1.3): a `fast_restart` keeps
 /// the running script, a `map_restart` loads `dm`. One whose script fails
-/// to compile after the teardown leaves the fatal the loop ends the
-/// process on.
+/// to compile after the teardown gives way to the last one that ran.
 #[test]
-fn a_gametype_with_no_script_loads_dm_and_a_failed_load_reports_fatal() {
+fn a_gametype_with_no_script_or_a_broken_one_loads_dm() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
@@ -1055,7 +1057,6 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_reports_fatal() {
     cfg.gametype = "tdm".into();
     let mut sv = Cod2Server::new(cfg, 7, Instant::now());
     sv.load(Some(fs)).unwrap();
-    let fatal = |sv: &mut Cod2Server| <Cod2Game as crate::engine::GameModule>::take_fatal(sv);
     // The console's set latches; the restart takes it.
     sv.push_console("g_gametype bogus");
     sv.push_console("fast_restart");
@@ -1069,8 +1070,6 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_reports_fatal() {
     sv.drain_console(Instant::now());
     assert_eq!(sv.game.server_id, 33);
     assert_eq!(sv.game.cfg.gametype, "dm");
-    assert!(fatal(&mut sv).is_none());
-
     sv.game.cfg.gametype_script = Some((
         "maps/mp/gametypes/broken".into(),
         "main() { level.x = ; }\n".into(),
@@ -1078,6 +1077,104 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_reports_fatal() {
     sv.push_console("g_gametype broken");
     sv.push_console("map_restart");
     sv.drain_console(Instant::now());
-    assert!(sv.game.level.is_none());
-    assert!(fatal(&mut sv).is_some(), "no fatal");
+    assert!(sv.game.level.is_some());
+    assert_eq!(sv.game.cfg.gametype, "dm");
+    assert!(sv.fatal().is_none());
+}
+
+/// A rotation goes past bad entries, its client and the dvars kept; one of
+/// only bad ones ends on the map that ran, and with none left the client is
+/// told and the log closed (cod11-map-cycle.md 5.4.1).
+#[test]
+fn a_cod2_rotation_goes_past_bad_entries() {
+    let Some(mut fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let mut bad = fs.read("maps/mp/mp_toujane.d3dbsp").unwrap();
+    bad.truncate(100);
+    fs.overlay("maps/mp/mp_bad.d3dbsp", bad);
+    fs.overlay("maps/mp/mp_bad.gsc", b"main() {}".to_vec());
+    let home = tempfile::tempdir().unwrap();
+    let now = Instant::now();
+    let broken = "main() { level.x = ; }\n";
+    let mut cfg = super::tests::cfg("mp_toujane");
+    cfg.gametype_script = Some(("maps/mp/gametypes/broken".into(), broken.into()));
+    let mut sv = Cod2Server::new(cfg, 7, now);
+    sv.set_cvar("rcon_password", "hunter2");
+    sv.set_cvar("fs_homepath", &home.path().display().to_string());
+    sv.load(Some(Rc::new(fs))).unwrap();
+    super::tests::connect(&mut sv, now);
+    for (rotation, map, gametype) in [
+        ("map nosuch map mp_bad map mp_carentan", "mp_carentan", "dm"),
+        ("map nosuch", "mp_carentan", "dm"),
+        ("map mp_bad", "mp_carentan", "dm"),
+        (
+            "gametype broken map mp_toujane gametype tdm map mp_toujane",
+            "mp_toujane",
+            "tdm",
+        ),
+        ("gametype broken map mp_carentan", "mp_toujane", "tdm"),
+    ] {
+        let id = sv.server_id();
+        sv.set_cvar("sv_mapRotation", rotation);
+        sv.set_cvar("sv_mapRotationCurrent", "");
+        sv.push_console("map_rotate");
+        sv.exec_console(now);
+        assert_eq!(sv.core.loads.checked, rotation, "its bad entries named");
+        assert!(sv.fatal().is_none(), "{rotation}");
+        assert!(sv.game.level.is_some(), "{rotation}");
+        assert_ne!(sv.server_id(), id, "{rotation}: the old level sits on");
+        assert_eq!(sv.game.cfg.map, map, "{rotation}");
+        assert_eq!(sv.game.cfg.gametype, gametype, "{rotation}");
+        assert_eq!(sv.client_count(), 1, "{rotation}");
+        assert_eq!(sv.cvar("rcon_password"), "hunter2", "{rotation}");
+    }
+
+    sv.game.cfg.gametype_script = Some(("maps/mp/gametypes/tdm".into(), broken.into()));
+    sv.push_console("map_restart");
+    sv.drain_console(now);
+    sv.take_outgoing();
+    let why = sv.fatal().expect("no map is left");
+    assert!(
+        format!("{why:#}").contains("mp_toujane failed to load"),
+        "{why:#}"
+    );
+    assert!(sv.quit_requested());
+    let told = sv.take_outgoing();
+    assert!(told.iter().any(|(to, _)| *to == super::tests::addr()));
+    let log = std::fs::read_to_string(home.path().join("main/games_mp.log")).unwrap();
+    let last = log.lines().rev().nth(1).unwrap();
+    assert!(last.ends_with("ShutdownGame:"), "{log}");
+}
+
+/// A player in the world when no map is left reads the server's reason: the
+/// tick that follows the failed load runs no frame, whose configstrings
+/// would overflow his command ring and drop him for that.
+#[test]
+fn a_cod2_player_reads_why_the_server_ended() {
+    let Some(mut rig) = Rig::new("mp_toujane", "dm", &[]) else {
+        return;
+    };
+    rig.run(4.0);
+    rig.sv.game.cfg.gametype_script = Some((
+        "maps/mp/gametypes/dm".into(),
+        "main() { level.x = ; }".into(),
+    ));
+    rig.sv.push_console("map_restart");
+    rig.sv.exec_console(rig.now);
+    rig.sv.tick_frames(rig.now, 1);
+    assert!(rig.sv.fatal().is_some());
+    let sent = rig.sv.take_outgoing();
+    for p in &mut rig.players {
+        for (_, pkt) in sent.iter().filter(|(to, _)| *to == p.addr) {
+            if oob::payload(pkt).is_none() {
+                p.cl.receive(pkt).unwrap();
+            }
+        }
+        let last = p.cl.parser.server_command_sequence;
+        assert_eq!(
+            latin1(p.cl.parser.server_command(last)),
+            "w \"EXE_SERVERQUIT\""
+        );
+    }
 }

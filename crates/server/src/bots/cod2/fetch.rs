@@ -226,36 +226,14 @@ mod tests {
     /// and takes it with the use key. Needs `COD2_DIR`.
     #[test]
     fn a_dry_bot_fetches_a_dropped_gun() {
+        use crate::bots::cod2::rig::Cod2Rig;
         use glam::Vec3;
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, true)[0];
-        sv.bots_mut().unwrap().wait_for_graph();
-        let at = |t: u64| now + std::time::Duration::from_millis(50 * t);
-        let mut tick = 0;
-        while tick < 200 && !sv.level().unwrap().playing(slot) {
-            tick += 1;
-            sv.tick_frames(at(tick), 1);
-        }
-        for _ in 0..20 {
-            tick += 1;
-            sv.tick_frames(at(tick), 1);
-        }
-        let level = sv.level_mut().unwrap();
+        let slot = rig.slots[0];
+        rig.play_in(slot);
+        let level = rig.sv.level_mut().unwrap();
         let p = level.players[slot].as_ref().unwrap();
         let (origin, held) = (p.ps.origin, p.ws.held);
         let defs = level.combat.weapons.clone();
@@ -286,10 +264,9 @@ mod tests {
         });
         let mut fetched = false;
         for _ in 0..200 {
-            tick += 1;
-            sv.tick_frames(at(tick), 1);
-            fetched |= sv.bots_mut().unwrap().fetching(slot);
-            let p = sv.level().unwrap().players[slot].as_ref().unwrap();
+            rig.step();
+            fetched |= rig.sv.bots_mut().unwrap().fetching(slot);
+            let p = rig.sv.level().unwrap().players[slot].as_ref().unwrap();
             if p.ws.held >> other & 1 == 1 {
                 assert!(fetched);
                 return;

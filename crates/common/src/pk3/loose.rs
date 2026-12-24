@@ -194,6 +194,13 @@ impl Loose {
         self.files.keys().filter(|k| self.readable(k).is_some())
     }
 
+    /// Every read takes the same loose file, or none, on `other`.
+    pub fn reads_same(&self, other: &Loose) -> bool {
+        let path = |l: &Loose, k: &str| l.readable(k).map(|f| f.path.clone());
+        let mut keys = self.keys().chain(other.keys());
+        keys.all(|k| path(self, k) == path(other, k))
+    }
+
     /// Whether `FS_ListFilteredFiles` lists the directories for `ext`: on
     /// an unpure path, and on a pure CoD1 one for saved games (CoDMP.exe
     /// 0x42b59c, CoDUOMP.exe 0x42f194; CoD2MP_s.exe 0x423d60 and iw3mp.exe

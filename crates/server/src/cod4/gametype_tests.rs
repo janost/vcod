@@ -363,14 +363,13 @@ fn a_weapon_on_the_same_ammo_slot_takes_the_stock_only() {
 
 /// A gametype with no script runs `dm` (`SV_SetGametype` 0x817bffc), from a
 /// restart or the rotation. One whose script does not compile fails with the
-/// level gone: the fatal is kept for the loop, the cvar table (`+set`s,
-/// rcon's password) survives, and a good map loads over it.
+/// level gone: the last gametype that ran loads, and the cvar table (`+set`s,
+/// rcon's password) survives.
 #[test]
 fn a_gametype_with_no_script_loads_dm_and_a_failed_load_keeps_the_cvars() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
         return;
     };
-    let fatal = |sv: &mut Cod4Server| <Cod4Game as crate::engine::GameModule>::take_fatal(sv);
     let script = |sv: &Cod4Server| sv.game.cfg.gametype.clone();
     sv.set_cvar("rcon_password", "hunter2");
     for lines in [
@@ -385,7 +384,7 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_keeps_the_cvars() {
             sv.push_console(line);
         }
         run(&mut sv, &mut now, 100);
-        assert!(fatal(&mut sv).is_none(), "{lines:?}");
+        assert!(sv.fatal().is_none(), "{lines:?}");
         assert!(sv.game.level.is_some(), "{lines:?}");
         assert_eq!(
             (script(&sv).as_str(), sv.cvar("g_gametype")),
@@ -402,13 +401,77 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_keeps_the_cvars() {
     sv.push_console("g_gametype broken");
     sv.push_console("map_restart");
     run(&mut sv, &mut now, 100);
-    assert!(sv.game.level.is_none());
-    assert!(fatal(&mut sv).is_some(), "no fatal");
+    assert!(sv.fatal().is_none());
+    assert!(sv.game.level.is_some());
+    assert_eq!((script(&sv).as_str(), sv.cvar("g_gametype")), ("dm", "dm"));
     assert_eq!(sv.game.cvars().get("rcon_password"), "hunter2");
     assert_eq!(sv.game.cvars().get("sv_pure"), "0");
-    sv.set_cvar("g_gametype", "war");
-    sv.push_console("map mp_crash");
-    run(&mut sv, &mut now, 100);
-    assert!(sv.game.level.is_some());
-    assert_eq!(sv.game.cvars().get("rcon_password"), "hunter2");
+}
+
+/// A rotation goes past bad entries, its client kept; one of only bad ones
+/// ends on the map that ran, and with none left the client is told and the
+/// cvars survive (cod11-map-cycle.md 5.4.1).
+#[test]
+#[cfg(unix)]
+fn a_cod4_rotation_goes_past_bad_entries() {
+    let Some(stock) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for d in ["zone", "main"] {
+        std::os::unix::fs::symlink(stock.root().join(d), root.join(d)).unwrap();
+    }
+    let bad = root.join("usermaps/mp_bad");
+    std::fs::create_dir_all(&bad).unwrap();
+    let zone = std::fs::read(stock.zone("english", "mp_crash")).unwrap();
+    std::fs::write(bad.join("mp_bad.ff"), &zone[..100_000]).unwrap();
+    let scripts = root.join("scripts/maps/mp/gametypes");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let broken = "main() { level.x = ; }\n";
+    std::fs::write(scripts.join("broken.gsc"), broken).unwrap();
+
+    let mut sv = Cod4Server::new(test_harness::test_cfg("mp_crash", "war"), 7);
+    sv.set_cvar("sv_pure", "0");
+    sv.set_cvar("rcon_password", "hunter2");
+    sv.set_script_overrides(root.join("scripts"));
+    sv.load(Install::at(root).as_ref()).unwrap();
+    let mut now = Instant::now();
+    let mut p = test_harness::Probe::new("rotation", 0, 28995, 0, &[]);
+    p.join(&mut sv, now);
+    for (rotation, gametype) in [
+        ("gametype dm map nosuch map mp_bad map mp_crash", "dm"),
+        ("map nosuch", "dm"),
+        ("map mp_bad", "dm"),
+        (
+            "gametype broken map mp_crash gametype war map mp_crash",
+            "war",
+        ),
+        ("gametype broken map mp_crash", "war"),
+    ] {
+        let id = sv.server_id();
+        sv.set_cvar("sv_mapRotation", rotation);
+        sv.set_cvar("sv_mapRotationCurrent", "");
+        sv.push_console("map_rotate");
+        run(&mut sv, &mut now, 100);
+        assert!(sv.fatal().is_none(), "{rotation}");
+        assert!(sv.game.level.is_some(), "{rotation}");
+        assert_ne!(sv.server_id(), id, "{rotation}: the old level sits on");
+        assert_eq!(sv.game.cfg.map, "mp_crash", "{rotation}");
+        assert_eq!(sv.game.cfg.gametype, gametype, "{rotation}");
+        assert_eq!(sv.client_count(), 1, "{rotation}");
+    }
+
+    std::fs::write(scripts.join("war.gsc"), broken).unwrap();
+    sv.push_console("map_restart");
+    sv.run_console();
+    sv.take_outgoing();
+    let why = sv.fatal().expect("no map is left");
+    assert!(
+        format!("{why:#}").contains("mp_crash failed to load"),
+        "{why:#}"
+    );
+    assert!(sv.quit_requested());
+    assert!(sv.take_outgoing().iter().any(|(to, _)| *to == p.addr));
+    assert_eq!(sv.cvar("rcon_password"), "hunter2");
 }

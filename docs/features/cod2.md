@@ -38,7 +38,8 @@ rects placed by their screen alignment
   `cl_wwwDownload`) into `main/` or the server's `fs_game` (`mods/x`
   too), with progress on the connect screen, then reopens the search path
   over them (cod2-protocol.md 17.5). A refused download or a map that will not load
-  returns to the menu with retail's message.
+  returns to the menu with retail's message. Redirects and paks are
+  checked as CoD1's.
 - Reads loose files beside the iwds, each directory's under its own iwds,
   as 1.3 does on an unpure server ([cod2-iwi-iwd.md](../research/cod2-iwi-iwd.md) 1).
 - Shows the server's script menus (server info, team, weapon, Esc's
@@ -288,7 +289,8 @@ player; a gunner killed on the gun lets it go.
 **Map cycle** ([cod2-map-cycle.md](../research/cod2-map-cycle.md)).
 `map`, `devmap`, `map_restart`, `fast_restart` and `map_rotate` over
 `sv_mapRotation`, the script's `map_restart(persist)` and `exitLevel`.
-Joined clients follow.
+Joined clients follow. A map that is missing or does not load is passed
+over ([usage.md](../usage.md)).
 
 **Client commands and rcon** (cod2-protocol.md 3.4.2, 17.7):
 
@@ -306,8 +308,8 @@ Joined clients follow.
   retail runs for anybody.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `kick`, `clientkick`, `tempBan*` (for `sv_kickBanTime`), `banUser`,
-  `banClient`, `unbanUser` into `ban.txt` (`--ban-file` keeps it), and
-  the map commands. Each runs from stdin too (cod2-protocol.md 17.8).
+  `banClient`, `unbanUser` into `ban.txt` (`--ban-file` keeps it),
+  `killserver` and the map commands. Each runs from stdin too (cod2-protocol.md 17.8).
 
 ### Bots
 

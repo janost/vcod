@@ -438,6 +438,7 @@ impl Server {
             .game_log
             .init(rt.cvars(), &game, &info, self.core.sv_time_ms);
         self.game.module.script = Some(rt);
+        (self.core.loads).up(&self.game.cfg.map, &self.game.cfg.gametype);
         self.refresh_fall_heights();
         self.sync_sent_configstrings();
         // `SV_SpawnServer` and `SV_MapRestart` both clear it, the flag
@@ -447,7 +448,7 @@ impl Server {
     }
 
     /// `Scr_IsValidGameType`, asked of the overlaid script and the paks.
-    fn gametype_valid(&self, fs: &vcod_common::pk3::Pk3Fs, gametype: &str) -> bool {
+    pub(super) fn gametype_valid(&self, fs: &vcod_common::pk3::Pk3Fs, gametype: &str) -> bool {
         crate::engine::gametype::is_valid(gametype, |path| {
             (self.game.module.script_overlay.as_ref())
                 .is_some_and(|(p, _)| p.eq_ignore_ascii_case(path))

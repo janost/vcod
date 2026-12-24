@@ -166,9 +166,8 @@ boundary), `default_mp.cfg` is exec'd at startup
 gametype, and `--gametype-script` overlays a gametype off disk as on CoD1.
 A gametype with no script, a latched one included, reads `dm` at the next
 load, as retail's `SV_SetGametype` does (cod2-protocol.md 15.4.1.3). A load
-that fails after the teardown ends the process
-(`GameModule::take_fatal`), where retail raises `Com_Error`. vcod's
-choice, as CoD1's (`cod11-map-cycle.md`).
+that fails, on which retail raises `Com_Error`, goes on to another map, on
+purpose (cod11-map-cycle.md 5.4.1).
 
 The in-process gates (`crates/server/src/cod2/cycle_tests.rs`, `COD2_DIR`)
 run two vcod clients through section 2's sequences and assert the ids,

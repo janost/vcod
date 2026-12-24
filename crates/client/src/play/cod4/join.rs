@@ -119,7 +119,7 @@ impl Cod4Session {
                 s.menus.set_stats(stats);
                 s.profile = Some(p);
             }
-            s.loaded_map = s.map_name();
+            s.set_loaded();
             return Ok(s);
         }
         bail!("{addr}: still missing files after 16 reconnects")
@@ -269,7 +269,8 @@ fn download_round(
     use vcod_cod4::net::download::{DownloadEvent, Downloads, XAsk};
     let mut dls = Downloads::new(fetch.root, wanted)
         .with_www(fetch.www)
-        .with_dialect(conn.client.dialect);
+        .with_dialect(conn.client.dialect)
+        .with_server(Some(conn.server().ip()));
     conn.set_max_packets(fetch.max_packets);
     let mut events = dls.next_download();
     let mut waiting = false;
@@ -310,7 +311,6 @@ fn download_round(
                     }));
                     fetched.insert(name);
                 }
-                DownloadEvent::Skipped(why) => log::warn!("cod4: {why}"),
                 DownloadEvent::Failed(why) => {
                     fetch.report(None);
                     return Err(vcod_cod4::net::conn::Refused(why).into());

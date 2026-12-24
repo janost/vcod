@@ -1174,11 +1174,6 @@ pub(super) struct DynamicPass {
     /// and view model through their own model lighting blocks
     /// (cod4-world.md 3.3).
     pub(super) cod4_light: Option<Cod4EntityLight>,
-    /// This frame's fx lights, for the entity pick.
-    pub(super) scene_lights: Vec<SceneLight>,
-    /// The cgame's own scene lights this frame (`constantLight`,
-    /// `projectileDLight`), queued before the fx lights.
-    pub(super) entity_scene_lights: Vec<SceneLight>,
     pub(super) materials: EntityMaterials,
     /// Each skin's image in the tables' buckets, uploaded once a map for
     /// every LOD and model that binds it; [`Renderer::unload_world`]
@@ -1319,7 +1314,7 @@ impl Renderer {
     /// The cgame's scene lights for this frame (`entities::BuiltScene`);
     /// entity picks see them before the fx lights.
     pub fn set_entity_lights(&mut self, lights: Vec<SceneLight>) {
-        self.dynamic.entity_scene_lights = lights;
+        self.level.entity_scene_lights = lights;
     }
 
     /// Slice order is draw order (hands, then the gun). Replaces anything set before.
@@ -1477,7 +1472,8 @@ impl Renderer {
     /// `skins` decoded on every core ahead of a batch of uploads: CoD2's
     /// and CoD4's colour, normal and specular maps into
     /// [`Self::model_images`], CoD1's skin images decoded and mipped into
-    /// [`Self::prepared_skins`].
+    /// [`Self::prepared_skins`], up to [`assets::DECODED_BUDGET`] bytes of
+    /// them: the rest decode as they upload ([`Self::skin_image`]).
     pub(super) fn prepare_skins(&mut self, fs: &Pk3Fs, skins: &[String]) {
         if fs.game() == vcod_common::game::Game::Cod2 {
             self.prefetch_skins(fs, skins.iter());
@@ -1493,11 +1489,22 @@ impl Renderer {
             .collect();
         let (lib, images) = (&self.shader_lib, &self.model_images);
         let (textures, gamma) = (self.textures, self.image_gamma);
-        let prepared = vcod_common::laps::par_map(&fresh, |skin| {
-            prepare_skin(fs, lib, images, &textures, gamma.as_ref(), skin)
-        });
-        for (skin, p) in fresh.into_iter().zip(prepared) {
-            self.prepared_skins.insert(skin.clone(), p);
+        let bytes = |(img, levels): &PreparedImage| {
+            assets::image_bytes(img) + levels.iter().map(Vec::len).sum::<usize>()
+        };
+        let mut held: usize = self.prepared_skins.values().map(bytes).sum();
+        let size = |s: &&String| assets::decoded_size(fs, &assets::skin_image_path(fs, s));
+        for run in assets::decode_chunks(&fresh, size) {
+            if held >= assets::DECODED_BUDGET {
+                break;
+            }
+            let prepared = vcod_common::laps::par_map(run, |skin| {
+                prepare_skin(fs, lib, images, &textures, gamma.as_ref(), skin)
+            });
+            for (skin, p) in run.iter().zip(prepared) {
+                held += bytes(&p);
+                self.prepared_skins.insert(skin.to_string(), p);
+            }
         }
     }
 
@@ -1932,8 +1939,11 @@ impl Renderer {
                 });
             }
         } else if let Some(lighting) = d.lighting.as_mut() {
-            let scene =
-                model_scene_lights(&d.scene_lights, &d.entity_scene_lights, self.dynamic_light);
+            let scene = model_scene_lights(
+                &self.level.scene_lights,
+                &self.level.entity_scene_lights,
+                self.dynamic_light,
+            );
             for ((model, raw), origin) in d.instances.iter_mut().zip(&d.light_origins) {
                 // retail picks only for a model with a lit surface (0x50e3e0)
                 if !d.models[*model].lit {
@@ -2211,8 +2221,6 @@ pub(super) fn create_dynamic_pass(
         lighting: None,
         cod2_light: None,
         cod4_light: None,
-        scene_lights: Vec::new(),
-        entity_scene_lights: Vec::new(),
         materials,
         skin_images: HashMap::new(),
         pool: GeometryPool::new(device, START_VERTS, START_INDICES),

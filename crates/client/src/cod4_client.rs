@@ -6,12 +6,12 @@
 //!
 //! A player or corpse is posed (`play::cod4_players`), a mounted gun or a
 //! vehicle by `cod4_vehicles`; any other entity whose xmodel a zone holds
-//! draws in its bind pose, one with none its type's box.
+//! draws in its bind pose, one with none nothing.
 
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
-use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};
+use vcod_common::model::Model;
 use vcod_common::pmove::angle_normalize180;
 use vcod_common::turretpose::angles_quat;
 
@@ -26,8 +26,7 @@ use crate::cod4_vehicles::Cod4Vehicles;
 use crate::cod4_viewmodel::{Cod4View, tag_to_world};
 use crate::console;
 use crate::play::cod4::{
-    BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_ITEM, ET_MISSILE, ET_PLAYER, ET_PLAYER_CORPSE,
-    Fired, Scene, Visual, weapon_list,
+    BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, weapon_list,
 };
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::quake::Quakes;
@@ -38,6 +37,29 @@ use vcod_common::asset_source::AssetSource;
 
 /// A window size, fov, aspect and HUD placement, as logged.
 type LoggedScreen = (f32, f32, f32, f32, crate::hud::cod2elem::ScreenPlacement);
+
+/// What was looked up off the level's parts and uploaded to this renderer:
+/// a new level or a new renderer starts it over.
+#[derive(Default)]
+struct Found {
+    /// Each model's handle by name, `None` for one that did not upload.
+    uploaded: HashMap<String, Option<ModelHandle>>,
+    /// Each dynamic entity's entry of `uploaded`, once looked up.
+    dynents: HashMap<u32, Option<ModelHandle>>,
+    /// The impact sounds' aliases by slot.
+    impact_aliases: Option<Vec<Option<String>>>,
+    /// The xmodels asked for that no zone holds, each warned of.
+    unknown: HashSet<String>,
+}
+
+/// What began since the round did: a map restart starts it over.
+#[derive(Default)]
+struct Round {
+    /// The voices `playLocalSound` started, by alias, for `stopLocalSound`.
+    local_voices: HashMap<String, crate::audio::voices::VoiceId>,
+    /// The missiles whose `projTrailEffect` is playing (the trail flag).
+    trails_made: HashSet<u32>,
+}
 
 pub(crate) struct Cod4Client {
     pub(crate) session: Cod4Session,
@@ -58,10 +80,7 @@ pub(crate) struct Cod4Client {
     /// `models`' surfaces' `partBits` (`Cod4Map::parts`).
     parts: crate::cod4_fly::Parts,
     weapons: HashMap<String, WeaponModels>,
-    uploaded: HashMap<String, Option<ModelHandle>>,
-    /// Per dynamic entity of the world at this address, its model's entry
-    /// of `uploaded` once looked up.
-    dynent_handles: (usize, Vec<Option<Option<ModelHandle>>>),
+    found: Found,
     /// The camera's (pitch, yaw) as the last pump left it: live, the
     /// mouse's turn since then is what moves the cmd's view.
     cam_left: Option<(f32, f32)>,
@@ -95,6 +114,7 @@ pub(crate) struct Cod4Client {
     sounds: Option<Cod4Sounds>,
     effects: Option<Cod4Effects>,
     quakes: Quakes,
+    round: Round,
     /// The view weapon (`cod4_viewmodel`), this frame's draw of it for
     /// [`Self::take_view`], the fov the frame draws at, and the drawn
     /// view's client with its gun's tags in the world.
@@ -119,13 +139,10 @@ pub(crate) struct Cod4Client {
     /// The bodies' tags and `turret_tags` together, as the last draw left
     /// them: where the others' shots flash and leave from.
     weapon_tags: HashMap<u32, WeaponTags>,
-    /// [`Cod4Session::restarts`] as the ragdolls last saw it.
-    ragdoll_restarts: u32,
+    /// [`Cod4Session::restarts`] as [`Self::map_restart`] last saw it.
+    restarts: u32,
     /// The zones' script menus went to the session.
     menus_loaded: bool,
-    /// The impact sound handles by slot, for the world (by its address)
-    /// they were looked up for.
-    impact_aliases: Option<(usize, Vec<Option<String>>)>,
     /// The fog and vision set its configstrings name.
     look: crate::cod4_look::Cod4Look,
     /// The drawn snapshot's shellshock (`play::cod4_shock`): its latches,
@@ -146,10 +163,6 @@ pub(crate) struct Cod4Client {
     overhead: (Vec<crate::cod4_names::Name>, crate::cod4_names::Dvars),
     turn: crate::play::shock::TurnCap,
     perf_drive: crate::cod4_perf_drive::PerfDrive,
-    /// The voices `playLocalSound` started, by alias, for `stopLocalSound`.
-    local_voices: HashMap<String, crate::audio::voices::VoiceId>,
-    /// The missiles whose `projTrailEffect` is playing (the trail flag).
-    trails_made: HashSet<u32>,
     /// The depth of field the sight eases from frame to frame
     /// (`cod4_dof`), and this frame's gun's `adsDofStart` and `adsDofEnd`.
     dof: crate::cod4_dof::ViewDof,
@@ -277,8 +290,7 @@ impl Cod4Client {
             models,
             parts,
             weapons,
-            uploaded: HashMap::new(),
-            dynent_handles: (0, Vec::new()),
+            found: Found::default(),
             cam_left: None,
             bodies,
             players,
@@ -295,6 +307,7 @@ impl Cod4Client {
             sounds,
             effects,
             quakes: Quakes::default(),
+            round: Round::default(),
             view_weapon: Cod4View::default(),
             vm: None,
             fov: None,
@@ -306,9 +319,8 @@ impl Cod4Client {
             gun_trees: HashMap::new(),
             gun_trees_ms: None,
             weapon_tags: HashMap::new(),
-            ragdoll_restarts: 0,
+            restarts: 0,
             menus_loaded: false,
-            impact_aliases: None,
             look,
             shock: Default::default(),
             shock_kick: [0.0, 0.0],
@@ -320,8 +332,6 @@ impl Cod4Client {
             overhead: Default::default(),
             turn: Default::default(),
             perf_drive: crate::cod4_perf_drive::PerfDrive::from_env(),
-            local_voices: HashMap::new(),
-            trails_made: HashSet::new(),
             dof: Default::default(),
             ads_dof: None,
             voice: None,
@@ -341,7 +351,7 @@ impl Cod4Client {
             game_dir.to_path_buf(),
             map,
             self.session.gametype(),
-            self.session.fs_game(),
+            self.session.server_path(),
             self.session.entity_assets(),
         );
         self.map_load = Some((l, Instant::now()));
@@ -352,6 +362,12 @@ impl Cod4Client {
         let done = self.map_load.as_mut()?.0.poll()?;
         self.map_load = None;
         Some(done)
+    }
+
+    /// A map change is loading; nothing reads the session until it lands.
+    #[cfg(all(feature = "testing", not(test)))]
+    pub(crate) fn map_loading(&self) -> bool {
+        self.map_load.is_some()
     }
 
     /// The loading screen while a map change loads.
@@ -383,6 +399,8 @@ impl Cod4Client {
             self.session.set_world(w);
         }
         self.players = Cod4Players::default();
+        self.round = Round::default();
+        self.view_weapon = Cod4View::default();
         self.turret_tags.clear();
         self.weapon_tags.clear();
         // The level's start clears the friendly names' sightings (the
@@ -653,6 +671,7 @@ impl Cod4Client {
         if let Err(e) = self.session.step(now) {
             log::warn!("cod4: {e:#}");
         }
+        self.map_restart(cx);
         if self.session.is_live() {
             self.voice_frame(cx);
         }
@@ -853,7 +872,7 @@ impl Cod4Client {
         let mut names: Vec<&String> = self
             .models
             .keys()
-            .filter(|n| !self.uploaded.contains_key(*n))
+            .filter(|n| !self.found.uploaded.contains_key(*n))
             .collect();
         names.sort();
         let models: Vec<&Model> = names.iter().map(|n| &self.models[*n]).collect();
@@ -864,7 +883,7 @@ impl Cod4Client {
             }
         }
         let names: Vec<String> = names.into_iter().cloned().collect();
-        self.uploaded.extend(names.into_iter().zip(handles));
+        self.found.uploaded.extend(names.into_iter().zip(handles));
         laps.lap("models");
         laps.finish();
     }
@@ -885,9 +904,7 @@ impl Cod4Client {
         let (Some(dir), Some(map)) = (cx.fs.dirs().first(), self.session.map_name()) else {
             return;
         };
-        let reloaded = self
-            .hud
-            .load_under(dir, &map, self.session.fs_game().as_deref());
+        let reloaded = self.hud.load_under(dir, &map, &self.session.server_path());
         if (reloaded || !self.menus_loaded)
             && let Some((defs, tables)) = self.hud.script_menus()
         {
@@ -904,6 +921,25 @@ impl Cod4Client {
                 self.session.menus.set_lists(l.clone());
             }
         }
+    }
+
+    /// `CG_MapRestart` (iw3mp.exe 0x44b350, cod4-world.md 13.7), when an
+    /// `n`, a `B` or a gamestate came since the last frame: the effects, the
+    /// marks and every sound of the round end. The ambient, the loops and
+    /// the createfx effects start again with this frame's.
+    fn map_restart(&mut self, cx: &mut ClientFrame) {
+        if self.restarts == self.session.restarts {
+            return;
+        }
+        self.restarts = self.session.restarts;
+        self.players.restart_ragdolls();
+        self.round = Round::default();
+        if let Some(e) = &mut self.effects {
+            e.restart();
+        }
+        cx.fx.clear();
+        cx.r.clear_marks();
+        cx.audio.stop_all();
     }
 
     /// Voice chat's frame: `+talk`'s frames encoded onto the session's
@@ -967,9 +1003,9 @@ impl Cod4Client {
         for (alias, start) in self.hud.take_local_sounds() {
             if start {
                 if let Some(id) = cx.audio.play_local(cx.fs, &alias) {
-                    self.local_voices.insert(alias, id);
+                    self.round.local_voices.insert(alias, id);
                 }
-            } else if let Some(id) = self.local_voices.remove(&alias) {
+            } else if let Some(id) = self.round.local_voices.remove(&alias) {
                 cx.audio.stop(id);
             }
         }
@@ -1044,7 +1080,8 @@ impl Cod4Client {
         }
         // `CG_Missile`: a drawn missile's `projTrailEffect` on its
         // `tag_fx`, once an entity (the trail flag; cod4-effects.md 16).
-        self.trails_made
+        self.round
+            .trails_made
             .retain(|n| scene.entities.iter().any(|d| d.number == *n));
         for d in &scene.entities {
             let Visual::Model(name) = &d.visual else {
@@ -1063,7 +1100,7 @@ impl Cod4Client {
             let Some((b, pose)) = self.vehicles.bolt(d.number, "tag_fx") else {
                 continue;
             };
-            if !self.trails_made.insert(d.number) {
+            if !self.round.trails_made.insert(d.number) {
                 continue;
             }
             let trail = trail.clone();
@@ -1352,10 +1389,6 @@ impl Cod4Client {
     /// pool of 512 (0x5b6aa0): worlds 0 and 1 the session's, 2 the
     /// corpses'.
     fn share_body_pool(&mut self) {
-        if self.ragdoll_restarts != self.session.restarts {
-            self.ragdoll_restarts = self.session.restarts;
-            self.players.restart_ragdolls();
-        }
         let w0 = self.session.dynents.as_ref().map_or(0, |d| d.pw.bodies());
         let w1 = self.session.physics.pw.bodies();
         let w2 = self.players.ragdoll_bodies();
@@ -1386,15 +1419,9 @@ impl Cod4Client {
         let Some(w) = self.session.world() else {
             return;
         };
-        let key = std::sync::Arc::as_ptr(w) as usize;
-        if self.impact_aliases.as_ref().is_none_or(|(k, _)| *k != key) {
-            let a =
-                vcod_cod4::ode::obj::impact_aliases(&w.impact_prefixes, |n| cx.audio.has_alias(n));
-            self.impact_aliases = Some((key, a));
-        }
-        let Some((_, aliases)) = &self.impact_aliases else {
-            return;
-        };
+        let aliases = self.found.impact_aliases.get_or_insert_with(|| {
+            vcod_cod4::ode::obj::impact_aliases(&w.impact_prefixes, |n| cx.audio.has_alias(n))
+        });
         for i in impacts.iter().take(IMPACT_QUEUE) {
             if let Some(Some(alias)) = aliases.get(i.slot) {
                 let pos = glam::Vec3::from(i.pos);
@@ -1834,24 +1861,20 @@ impl Cod4Client {
         let Some(w) = self.session.world().cloned().filter(|_| !no_dynents()) else {
             return;
         };
-        let at = std::sync::Arc::as_ptr(&w) as usize;
-        if self.dynent_handles.0 != at {
-            self.dynent_handles = (at, vec![None; w.dynents.len()]);
-        }
         for &(i, origin, rot) in &scene.dynents {
-            let handle = match self.dynent_handles.1[i as usize] {
-                Some(h) => h,
+            let handle = match self.found.dynents.get(&i) {
+                Some(h) => *h,
                 None => {
                     let name = &w.dynents[i as usize].model;
                     // Checked first: a model clone for an uploaded name is only dropped.
-                    let h = match self.uploaded.get(name) {
+                    let h = match self.found.uploaded.get(name) {
                         Some(h) => *h,
                         None => {
                             let model = self.models.get(name).cloned();
                             self.upload(cx, name, || model)
                         }
                     };
-                    self.dynent_handles.1[i as usize] = Some(h);
+                    self.found.dynents.insert(i, h);
                     h
                 }
             };
@@ -1961,20 +1984,8 @@ impl Cod4Client {
                 submodels.push((n, if still { Mat4::IDENTITY } else { pose }));
                 continue;
             }
-            let (handle, transform, bones) = match self.handle(cx, d) {
-                Some(h) => (h, pose * lie_down(d), bones),
-                None => {
-                    let (lo, hi) = box_of(d.etype);
-                    let Some(h) = self.upload(cx, BOX, || Some(cube())) else {
-                        continue;
-                    };
-                    let scale = Mat4::from_scale_rotation_translation(
-                        hi - lo,
-                        Quat::IDENTITY,
-                        (lo + hi) * 0.5,
-                    );
-                    (h, pose * scale, None)
-                }
+            let Some(handle) = self.handle(cx, d) else {
+                continue;
             };
             #[cfg(test)]
             self.drawn_names.borrow_mut().push((
@@ -1985,7 +1996,7 @@ impl Cod4Client {
             ));
             instances.push(DynamicModelInstance {
                 model: handle,
-                transform,
+                transform: pose * lie_down(d),
                 bones,
                 light_origin: light_origin(d),
                 shader_time: None,
@@ -1996,7 +2007,7 @@ impl Cod4Client {
         // 0x498380), off the zones' xmodels.
         let phys = self.session.physics.fx_models(scene.render_time);
         for m in cx.fx.models(cx.time).into_iter().chain(phys) {
-            let handle = match self.uploaded.get(&m.model) {
+            let handle = match self.found.uploaded.get(&m.model) {
                 Some(h) => *h,
                 None => {
                     let model = self.models.get(&m.model).cloned();
@@ -2106,17 +2117,7 @@ impl Cod4Client {
             .iter()
             .filter_map(|d| Some((d.number, d.body.as_ref()?)))
             .collect();
-        // Once a gamestate: a capture's gamestates do not move the count,
-        // so its sequence and feed tell them apart.
-        let count = self.session.gamestate_count();
-        if let Some(gs) = self.session.gamestate() {
-            let at = (count, gs.server_command_sequence, gs.checksum_feed);
-            if self.players.lean_gamestate != Some(at) {
-                self.players.lean =
-                    crate::play::cod4_predict::lean_from_mirror(|i| gs.configstring(i));
-                self.players.lean_gamestate = Some(at);
-            }
-        }
+        self.players.lean = self.session.lean_dvars();
         // Each gunner's gun as drawn: its model's two tags at the bind, its
         // skeleton and its tree's locals, and its weapon's column step. The
         // gun our view mans turns by the view (0x446810).
@@ -2283,10 +2284,17 @@ impl Cod4Client {
             .get(&name)
             .filter(|p| p.iter().any(hides))
             .map(|p| p.iter().map(|p| !hides(p)).collect());
-        let full = match self.uploaded.get(&name) {
+        let full = match self.found.uploaded.get(&name) {
             Some(h) => (*h)?,
             None => {
                 let model = self.models.get(&name).cloned();
+                // A model a zone holds without a mesh has its `parts` entry.
+                if model.is_none()
+                    && !self.parts.contains_key(&name)
+                    && self.found.unknown.insert(name.clone())
+                {
+                    log::warn!("cod4: no zone holds xmodel {name}, it is not drawn");
+                }
                 self.upload(cx, &name, || model)?
             }
         };
@@ -2295,12 +2303,12 @@ impl Cod4Client {
         };
         let [a, b, c, e] = d.part_bits;
         let key = format!("{name}#{a:08x}{b:08x}{c:08x}{e:08x}");
-        if let Some(h) = self.uploaded.get(&key) {
+        if let Some(h) = self.found.uploaded.get(&key) {
             return *h;
         }
         let h =
             cx.r.dynamic_model_hiding(full, self.models.get(&name)?, &keep);
-        self.uploaded.insert(key, h);
+        self.found.uploaded.insert(key, h);
         h
     }
 
@@ -2310,20 +2318,21 @@ impl Cod4Client {
         name: &str,
         model: impl FnOnce() -> Option<Model>,
     ) -> Option<ModelHandle> {
-        if let Some(h) = self.uploaded.get(name) {
+        if let Some(h) = self.found.uploaded.get(name) {
             return *h;
         }
         let h = model().and_then(|m| upload(cx.r, cx.fs, &m));
-        self.uploaded.insert(name.to_string(), h);
+        self.found.uploaded.insert(name.to_string(), h);
         h
     }
 
     /// A new map or renderer: every handle is gone.
     pub(crate) fn reset_render(&mut self) {
-        self.uploaded.clear();
-        self.dynent_handles = (0, Vec::new());
-        // The view weapon's models go to the new renderer on its next frame.
+        self.found = Found::default();
+        // The view weapon's models go to the new renderer on its next
+        // frame, and the fog with it.
         self.view_weapon.clear();
+        self.look.resend_fog();
     }
 
     /// `+scores` / `-scores`: the board shows, and a live session asks
@@ -2521,7 +2530,7 @@ impl Cod4Client {
     /// or held.
     #[cfg(test)]
     pub(crate) fn uploads(&self) -> (BTreeSet<String>, usize) {
-        (self.uploaded.keys().cloned().collect(), self.drawn.2)
+        (self.found.uploaded.keys().cloned().collect(), self.drawn.2)
     }
 
     /// Whether the level's script menus reached the session.
@@ -2591,7 +2600,7 @@ fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
         };
         set.extend(m.shaders.iter().map(|s| &**s));
     }
-    sprites.insert(crate::fx::sim::TRACER_SHADER);
+    sprites.insert(crate::fx::cod2_tracer::COD4.material);
     cx.r.prewarm_marks(cx.fs, marks);
     cx.r.prewarm_fx(cx.fs, sprites);
     for (k, v) in all {
@@ -2610,8 +2619,6 @@ fn upload(r: &mut Renderer, fs: &vcod_common::pk3::Pk3Fs, m: &Model) -> Option<M
 /// The impact sounds 0x5c8db0 queues between two of 0x5c6020's plays
 /// (`cmp eax,0x20` at 0x5c8dc0): one past them is dropped.
 const IMPACT_QUEUE: usize = 32;
-
-const BOX: &str = "<box>";
 
 /// The vehicles' state for a map, its rotor clip out of `bodies`.
 fn vehicles(bodies: Option<&BodySource>) -> Cod4Vehicles {
@@ -2641,89 +2648,6 @@ fn light_origin(d: &Drawn) -> Vec3 {
         _ => 4.0,
     };
     d.origin + Vec3::Z * up
-}
-
-/// A type's box when it has no model: a standing player's bounds, a body
-/// on the ground, a weapon, a grenade.
-fn box_of(etype: u32) -> (Vec3, Vec3) {
-    let (lo, hi) = match etype {
-        ET_PLAYER => ([-15.0, -15.0, 0.0], [15.0, 15.0, 70.0]),
-        ET_PLAYER_CORPSE => ([-36.0, -15.0, 0.0], [36.0, 15.0, 12.0]),
-        ET_ITEM => ([-16.0, -3.0, 0.0], [16.0, 3.0, 6.0]),
-        ET_MISSILE => ([-3.0, -3.0, -3.0], [3.0, 3.0, 3.0]),
-        _ => ([-8.0, -8.0, -8.0], [8.0, 8.0, 8.0]),
-    };
-    (Vec3::from(lo), Vec3::from(hi))
-}
-
-fn one_bone(name: &str) -> Bone {
-    Bone {
-        name: name.to_string(),
-        parent: -1,
-        pos: Vec3::ZERO,
-        rot: Quat::IDENTITY,
-        local_pos: Vec3::ZERO,
-        local_rot: Quat::IDENTITY,
-        hit_mins: Vec3::ZERO,
-        hit_maxs: Vec3::ZERO,
-        hit_location: 0,
-    }
-}
-
-fn vertex(pos: [f32; 3], normal: [f32; 3], uv: [f32; 2], color: [u8; 4]) -> Vertex {
-    Vertex {
-        pos,
-        normal,
-        uv,
-        bone_indices: [0; 4],
-        bone_weights: [1.0, 0.0, 0.0, 0.0],
-        color,
-        tangent: [0.0; 3],
-        binormal: [0.0; 3],
-    }
-}
-
-/// The unit cube about the origin, one material with no colour map (drawn
-/// with the default image).
-fn cube() -> Model {
-    let mut verts = Vec::new();
-    let mut indices = Vec::new();
-    for axis in 0..3 {
-        for sign in [-1.0f32, 1.0] {
-            let mut n = [0.0; 3];
-            n[axis] = sign;
-            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-            let base = verts.len() as u16;
-            for (a, b) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
-                let mut p = [0.0; 3];
-                p[axis] = 0.5 * sign;
-                p[u] = a;
-                p[v] = b;
-                verts.push(vertex(p, n, [a + 0.5, b + 0.5], [255; 4]));
-            }
-            let quad = if sign > 0.0 {
-                [0, 1, 2, 0, 2, 3]
-            } else {
-                [0, 2, 1, 0, 3, 2]
-            };
-            indices.extend(quad.map(|k| base + k));
-        }
-    }
-    Model {
-        name: BOX.to_string(),
-        bones: vec![one_bone("tag_origin")],
-        lods: vec![Lod {
-            name: BOX.to_string(),
-            dist: 0.0,
-            surfaces: vec![Surface {
-                verts,
-                indices,
-                material: 0,
-            }],
-            materials: vec!["$box".to_string()],
-        }],
-        collision: Vec::new(),
-    }
 }
 
 /// The session's weapon list, once a gamestate came.
@@ -3247,7 +3171,9 @@ mod new_map_tests {
             None,
             Default::default(),
         );
-        c.uploaded.insert("xmodel/old".into(), None);
+        c.found.uploaded.insert("xmodel/old".into(), None);
+        c.found.impact_aliases = Some(vec![Some("old".into())]);
+        c.view_weapon.miss_for_test();
         c.menus_loaded = true;
         c.cam_left = Some((10.0, 20.0));
         c.view_tags = Some((3, Default::default()));
@@ -3261,7 +3187,9 @@ mod new_map_tests {
             None,
             Default::default(),
         );
-        assert!(c.uploaded.is_empty(), "the last map's handles");
+        assert!(c.found.uploaded.is_empty(), "the last map's handles");
+        assert_eq!(c.found.impact_aliases, None);
+        assert_eq!(c.view_weapon.rigs(), 0, "the last map's view weapons");
         assert!(!c.menus_loaded, "the zones' menus load again");
         assert_eq!(c.cam_left, None);
         assert!(c.view_tags.is_none());
@@ -3270,6 +3198,64 @@ mod new_map_tests {
             c.session.legs_movetypes.is_none(),
             "no bodies, no movetypes"
         );
+    }
+
+    /// Entities whose xmodel no zone holds draw nothing, each name warned
+    /// of once.
+    #[test]
+    fn an_entity_without_a_model_draws_nothing() {
+        let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let shell = crate::console::shell::Shell::new();
+        let localized = vcod_common::localize::Localized::load(&fs);
+        let ui = crate::frontend::Ui::without_menus(&fs);
+        let mut audio = crate::audio::AudioSystem::with_aliases(
+            &fs,
+            crate::audio::AudioOpts {
+                enabled: false,
+                volume: 1.0,
+                rate: 44100,
+            },
+            Default::default(),
+        );
+        let mut fx = crate::fx::sim::FxSystem::new();
+        let mut c = Cod4Client::new(
+            Cod4Session::open_capture(&text).unwrap(),
+            HashMap::new(),
+            Default::default(),
+            HashMap::new(),
+            None,
+            None,
+            None,
+            Default::default(),
+        );
+        let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
+        let mut named = HashSet::new();
+        for i in 0..600 {
+            let mut cx = ClientFrame {
+                fs: &fs,
+                shell: &shell,
+                localized: &localized,
+                audio: &mut audio,
+                fx: &mut fx,
+                ui: &ui,
+                r: &mut r,
+                console_open: false,
+                time: f64::from(i) * 0.05,
+                dt: 0.05,
+            };
+            c.pump(&mut cx, &mut cam);
+            assert_eq!(c.drawn.0, 0, "drew {:?}", c.drawn_names.borrow());
+            named.extend(c.found.unknown.iter().cloned());
+        }
+        assert!(
+            named.iter().any(|n| n.starts_with("body_mp_")),
+            "asked for {named:?}"
+        );
+        assert_eq!(c.found.unknown, named);
     }
 
     /// A map change loading under the loading screen is out of the game

@@ -1131,11 +1131,31 @@ impl Cod4View {
         Some((k.weapon.as_str(), self.trees.get(&w)?.anim))
     }
 
-    /// Drops the drawn rig and the trees (a free spectator, a new map).
+    /// Drops the drawn rig and the trees (a free spectator, a new
+    /// renderer); a new map takes a new [`Cod4View`].
     pub fn clear(&mut self) {
         self.current = None;
         self.trees.clear();
         self.last_weapon = None;
+    }
+
+    /// Keeps a gun whose model was missing, as a frame that asked for it
+    /// does.
+    #[cfg(test)]
+    pub(crate) fn miss_for_test(&mut self) {
+        let key = RigKey {
+            weapon: "ak47_mp".into(),
+            hands: String::new(),
+            camo: 0,
+            rocket: false,
+            knife: false,
+        };
+        self.rigs.insert(key, None);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rigs(&self) -> usize {
+        self.rigs.len()
     }
 
     fn rig(
