@@ -107,6 +107,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 use vcod_common::asset_source::{AssetSource, RawFile};
+use vcod_common::game_dir::resolve_ci;
 use vcod_common::net::Msec;
 use vcod_common::net::msg::PsField;
 use vcod_common::text::atoi_msvc;
@@ -131,6 +132,12 @@ const TITLE: &str = concat!("vcod ", env!("VCOD_VERSION"));
 
 /// The GPU backend the renderer picked, once it has one.
 static BACKEND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The localized strings off `fs` in the player's language.
+fn load_strings(fs: &Pk3Fs, shell: &console::shell::Shell) -> vcod_common::localize::Localized {
+    let chosen = shell.cvar("cl_language").unwrap_or("");
+    vcod_common::localize::Localized::load(fs, vcod_common::ui_menu::language_of(chosen))
+}
 
 /// The language check (CoDMP.exe 0x4a9b10) at start-up and each
 /// `vid_restart`: `cl_languagesavailable`, and a `cl_language` whose strings
@@ -900,7 +907,7 @@ fn run() -> Result<()> {
     frame_digest::init();
     frame_prof::init();
     let matches = Args::command().get_matches();
-    let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     log::info!("{TITLE}{}", if args.vanilla { " (vanilla)" } else { "" });
     fatal::install_hook();
     // Flags no player gives by hand.
@@ -910,6 +917,7 @@ fn run() -> Result<()> {
     quit::install();
     use vcod_common::game::Game;
     let game = Game::resolve(args.game, &args.game_dir);
+    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &args.mod_dir);
     fatal::playing(|p| p.game = game.title());
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
@@ -979,7 +987,7 @@ fn run() -> Result<()> {
         && let Some(addr) = &args.net_probe
     {
         let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
-        let cp = vcod_cod4::net::conn::Cp::Iwds(args.game_dir.join("main"));
+        let cp = vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&args.game_dir));
         // Headless, a team that plays takes a class even with none named.
         let team = args.team.clone().or(args.probe.probe_team.clone());
         let class = args.class.clone().or_else(|| {
@@ -1059,6 +1067,7 @@ fn run() -> Result<()> {
         cod4_fly::open_fs(&args.game_dir, args.fs_game.as_deref(), args.map.as_deref())
     } else if cod2 {
         vcod_cod2::model::register();
+        vcod_common::iwi::load_wavelet_tables(&args.game_dir);
         vcod_common::asset_source::open_game_fs(game, &dir, None)
     } else {
         Pk3Fs::open_search(&dir, None, None, args.vanilla)
@@ -1874,7 +1883,7 @@ fn demo_dirs(
     let mut dirs: Vec<_> = fs_game
         .iter()
         .chain(&fs_game_cvar)
-        .map(|g| game_dir.join(g))
+        .map(|g| resolve_ci(game_dir, g.as_ref()))
         .chain([base])
         .map(|d| d.join("demos"))
         .collect();
@@ -2107,14 +2116,14 @@ fn start_loading(
         });
     }
     // The pak candidates in search order; `MapLoader` caps them.
-    let exists = |rel: &std::path::Path| game_dir.join(rel).exists();
+    let exists = |rel: &std::path::Path| resolve_ci(game_dir, rel).exists();
     // The base dir's own base under it (`main/` under `uo/`), then the rest.
     let dir_paths: Vec<std::path::PathBuf> = dirs
         .iter()
         .enumerate()
         .flat_map(|(i, d)| match i {
-            0 => vcod_common::pk3::base_dirs(&game_dir.join(d)),
-            _ => vec![game_dir.join(d)],
+            0 => vcod_common::pk3::base_dirs(&resolve_ci(game_dir, d.as_ref())),
+            _ => vec![resolve_ci(game_dir, d.as_ref())],
         })
         .collect();
     let mut paks =
@@ -2161,7 +2170,7 @@ fn start_loading(
     let candidates = if allow_download {
         net::download::candidates_for_map(&systeminfo, proto, &map, dirs, have, exists)
             .into_iter()
-            .map(|(name, rel)| (format!("{name}.pk3"), game_dir.join(rel)))
+            .map(|(name, rel)| (format!("{name}.pk3"), resolve_ci(game_dir, &rel)))
             .collect()
     } else {
         // `CL_InitDownloads` with autodownload off: warn, then load what is
@@ -2244,8 +2253,8 @@ fn search_dirs(
     fs_game: &Option<String>,
 ) -> (std::path::PathBuf, Option<std::path::PathBuf>) {
     (
-        game_dir.join(mod_dir),
-        fs_game.as_ref().map(|g| game_dir.join(g)),
+        resolve_ci(game_dir, mod_dir.as_ref()),
+        fs_game.as_ref().map(|g| resolve_ci(game_dir, g.as_ref())),
     )
 }
 
@@ -2270,6 +2279,7 @@ fn reopen_fs(
     game: Option<&std::path::Path>,
     pure: Option<&[i32]>,
     fs: &mut Pk3Fs,
+    shell: &console::shell::Shell,
     localized: &mut vcod_common::localize::Localized,
     hud: &mut Option<hud::Hud>,
     audio: &mut audio::AudioSystem,
@@ -2283,7 +2293,7 @@ fn reopen_fs(
     };
     new.keep_fake_checksum(fs);
     *fs = new;
-    *localized = vcod_common::localize::Localized::load(fs);
+    *localized = load_strings(fs, shell);
     match hud {
         Some(h) => {
             if let Err(e) = h.reopen(fs) {
@@ -2800,7 +2810,7 @@ impl App {
             Game::Cod4 => frontend::Ui::without_menus(&fs),
             _ => new_ui(&fs, &args.game_dir, &args.mod_dir, &language),
         };
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         App {
             title: version_tag(),
             world: None,
@@ -3848,6 +3858,10 @@ impl App {
             self.switch_fs_game(self.fs_game_cvar());
         }
         check_language(&mut self.shell, &self.fs);
+        // `cl_language` is latched: a new one takes effect here
+        if self.fs.game() == vcod_common::game::Game::Cod1 {
+            self.localized = load_strings(&self.fs, &self.shell);
+        }
         self.vid_restart_ui();
         self.ignore_hw_gamma = ignore_hw_gamma(&self.shell);
         // Retail's `vid_restart` reloads every image; vcod rebuilds only
@@ -4135,7 +4149,7 @@ impl App {
             self.hud = hud::Hud::new(&self.fs)
                 .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
                 .ok();
-            self.localized = vcod_common::localize::Localized::load(&self.fs);
+            self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
@@ -4327,7 +4341,7 @@ impl App {
             self.hud = hud::Hud::new(&self.fs)
                 .map_err(|e| log::warn!("hud: {e}, disabling the on-screen HUD"))
                 .ok();
-            self.localized = vcod_common::localize::Localized::load(&self.fs);
+            self.localized = load_strings(&self.fs, &self.shell);
         }
         self.unload_world();
         self.ui.close_all();
@@ -4517,7 +4531,7 @@ impl App {
     /// under `fs_game`, else the base game's.
     fn gamedir(&self) -> std::path::PathBuf {
         let game = self.fs_game.as_deref().unwrap_or(&self.mod_dir);
-        self.game_dir.join(game)
+        resolve_ci(&self.game_dir, game.as_ref())
     }
 
     /// The `fs_game` cvar as the directory to layer over `mod_dir`: the
@@ -4544,6 +4558,7 @@ impl App {
             game.as_deref(),
             None,
             &mut self.fs,
+            &self.shell,
             &mut self.localized,
             &mut self.hud,
             &mut self.audio,
@@ -4637,6 +4652,7 @@ impl App {
                 game.as_deref(),
                 self.fs_pure.as_deref(),
                 &mut self.fs,
+                &self.shell,
                 &mut self.localized,
                 &mut self.hud,
                 &mut self.audio,
@@ -5629,7 +5645,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::game_fs() else {
             return;
         };
-        let l = vcod_common::localize::Localized::load(&fs);
+        let l = vcod_common::localize::Localized::load(&fs, "english");
         assert_eq!(
             l.message(&couldnt_load("mp_nowhere")),
             "Couldn't load maps/mp/mp_nowhere.bsp"
@@ -6046,7 +6062,7 @@ mod tests {
             );
             audio.on_gamestate("mp_mod");
             Reopened {
-                localized: vcod_common::localize::Localized::load(fs),
+                localized: vcod_common::localize::Localized::load(fs, "english"),
                 hud: hud::Hud::new(fs).ok(),
                 audio,
                 fx: fx::sim::FxSystem::new(),
@@ -6060,6 +6076,7 @@ mod tests {
                 None,
                 None,
                 fs,
+                &console::shell::Shell::new(),
                 &mut self.localized,
                 &mut self.hud,
                 &mut self.audio,

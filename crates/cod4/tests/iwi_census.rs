@@ -43,7 +43,7 @@ fn every_stock_iwi_decodes() {
                             );
                         }
                         anyhow::ensure!(iwi.read_ends[0] == data.len(), "trailing bytes");
-                        let _ = iwi.to_image();
+                        let _ = iwi.into_image();
                         Ok((data[4], h.is_cube()))
                     });
                     match r {

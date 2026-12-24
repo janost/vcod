@@ -55,12 +55,11 @@ pub fn check_install(
         crate::game::Game::Cod4 => "zone",
         _ => mod_dir,
     };
-    let dir = root.join(sub);
-    if dir.is_dir() {
+    if resolve_dir(root, sub).is_some() {
         return Ok(());
     }
     let root = root.display();
-    if sub == mod_dir && mod_dir != "main" {
+    if sub == mod_dir && !mod_dir.eq_ignore_ascii_case("main") {
         anyhow::bail!(
             "No {mod_dir} folder in {root} ({chosen}). --mod-dir names a folder of the game: uo \
              for United Offensive."
@@ -83,11 +82,7 @@ pub fn wrong_patch(game: &str, patch: &str, why: &str) -> String {
 /// CoD1's check is `net::protocol::patch_warning_of`, over the paks.
 pub fn patch_warning(root: &Path, game: crate::game::Game) -> Option<String> {
     use crate::game::Game;
-    let find = |dir: &Path, name: &str| {
-        let mut files = std::fs::read_dir(dir).into_iter().flatten().flatten();
-        files.find(|e| e.file_name().eq_ignore_ascii_case(name))
-    };
-    let pak = |name: &str| match find(&root.join("main"), name) {
+    let pak = |name: &str| match find_ci(&main_dir(root), name) {
         Some(_) => None,
         None => Some(format!("main/{name} is missing")),
     };
@@ -95,7 +90,7 @@ pub fn patch_warning(root: &Path, game: crate::game::Game) -> Option<String> {
         Game::Cod1 => return None,
         Game::Cod2 => ("1.3", pak("iw_15.iwd")?),
         Game::Cod4 => {
-            let exe = find(root, "iw3mp.exe").and_then(|e| std::fs::read(e.path()).ok());
+            let exe = find_ci(root, "iw3mp.exe").and_then(|e| std::fs::read(root.join(e)).ok());
             // A server's folder may hold no exe.
             let why = match exe.as_deref().and_then(cod4_patch) {
                 Some(b"1.7") => return None,
@@ -120,13 +115,127 @@ fn cod4_patch(exe: &[u8]) -> Option<&[u8]> {
 /// The hint for a map that was not found under `main/` while `root`
 /// holds United Offensive's paks beside it.
 pub fn uo_map_hint(root: &Path, mod_dir: &str) -> Option<&'static str> {
-    let uo_paks = std::fs::read_dir(root.join("uo")).ok()?.flatten().any(|e| {
-        e.file_name()
-            .to_string_lossy()
-            .to_ascii_lowercase()
-            .starts_with("pakuo")
-    });
-    (mod_dir == "main" && uo_paks).then_some("United Offensive maps need --mod-dir uo")
+    let uo_paks = std::fs::read_dir(resolve_dir(root, "uo")?)
+        .ok()?
+        .flatten()
+        .any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .starts_with("pakuo")
+        });
+    (mod_dir.eq_ignore_ascii_case("main") && uo_paks)
+        .then_some("United Offensive maps need --mod-dir uo")
+}
+
+/// `base/rel` with each component of `rel` matched case-blind where the
+/// exact name is missing; `None` when a component is not there.
+pub fn resolve_dir(base: &Path, rel: &str) -> Option<PathBuf> {
+    let mut at = base.to_path_buf();
+    for part in rel.split(['/', '\\']).filter(|p| !p.is_empty()) {
+        if part == "." || part == ".." {
+            return None;
+        }
+        let name = find_ci(&at, part)?;
+        at.push(name);
+    }
+    at.is_dir().then_some(at)
+}
+
+/// `rel` under `base` with each component that exists on disk, matched
+/// case-blind, spelled as it is there, and the rest as given: where a
+/// server's `mods/modwarfare/z.iwd` lands in an install holding
+/// `Mods/ModWarfare/`.
+pub fn resolve_ci(base: &Path, rel: &Path) -> PathBuf {
+    let mut at = base.to_path_buf();
+    let mut found = true;
+    for part in rel.iter() {
+        let name = part
+            .to_str()
+            .filter(|_| found)
+            .and_then(|p| find_ci(&at, p));
+        found = name.is_some();
+        at.push(name.unwrap_or_else(|| part.to_os_string()));
+    }
+    at
+}
+
+/// The entry of `dir` named `name`, exactly or else case-blind, spelled as
+/// the listing has it: on a case-folding file system `mods` exists too,
+/// under the wrong name.
+pub fn find_ci(dir: &Path, name: &str) -> Option<std::ffi::OsString> {
+    let Ok(list) = std::fs::read_dir(dir) else {
+        return dir.join(name).exists().then(|| name.into());
+    };
+    let mut hit = None;
+    for n in list.filter_map(|e| e.ok()).map(|e| e.file_name()) {
+        match n.to_str() {
+            Some(s) if s == name => return Some(n),
+            Some(s) if s.eq_ignore_ascii_case(name) => {
+                hit.get_or_insert(n);
+            }
+            _ => {}
+        }
+    }
+    hit
+}
+
+/// The install's `main/` as it is on disk.
+pub fn main_dir(root: &Path) -> PathBuf {
+    resolve_ci(root, Path::new("main"))
+}
+
+/// A folder of the install, `main` or `mods/x`, as it is spelled on disk
+/// ([`resolve_ci`]).
+pub fn spelled(root: &Path, dir: &str) -> String {
+    let at = resolve_ci(root, Path::new(dir));
+    at.strip_prefix(root).map_or_else(|_| dir.into(), slashed)
+}
+
+fn slashed(rel: &Path) -> String {
+    let parts: Vec<_> = rel.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
+}
+
+/// The `fs_game` a server starts with, `name`, as it is spelled on disk;
+/// an error that names the mods beside it when there is no such folder.
+pub fn mod_folder(root: &Path, name: &str) -> anyhow::Result<String> {
+    let Some(rel) = confined_rel_path(name) else {
+        anyhow::bail!("fs_game {name:?} does not name a folder in the game dir");
+    };
+    if let Some(dir) = resolve_dir(root, &slashed(&rel)) {
+        return Ok(dir.strip_prefix(root).map_or_else(|_| name.into(), slashed));
+    }
+    let parent = rel.parent().map(slashed).unwrap_or_default();
+    let mut mods: Vec<String> = resolve_dir(root, &parent)
+        .and_then(|p| std::fs::read_dir(p).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| holds_a_mod(&e.path()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.eq_ignore_ascii_case("main"))
+        .collect();
+    mods.sort_unstable();
+    mods.truncate(10);
+    let beside = match (mods.is_empty(), parent.as_str()) {
+        (true, _) => String::new(),
+        (_, "") => format!("; mods there: {}", mods.join(", ")),
+        _ => format!("; {parent}/ holds {}", mods.join(", ")),
+    };
+    anyhow::bail!(
+        "fs_game {name}: no such folder in {}{beside}",
+        root.display()
+    )
+}
+
+/// Whether `dir` holds a pak or a fastfile.
+fn holds_a_mod(dir: &Path) -> bool {
+    let mut files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    files.any(|e| {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        [".pk3", ".iwd", ".ff"].iter().any(|x| name.ends_with(x))
+    })
 }
 
 /// Whether Windows opens the file or directory `part` under that name alone:
@@ -240,6 +349,32 @@ mod tests {
         assert!(check_install(root.path(), Game::Cod1, "main", "x").is_ok());
         let e = check_install(root.path(), Game::Cod1, "uo", "x").unwrap_err();
         assert!(e.to_string().starts_with("No uo folder in "), "{e}");
+    }
+
+    /// A server's `fs_game` with no folder is refused with the mods beside
+    /// it; one that leaves the install is refused too.
+    #[test]
+    fn a_missing_mod_folder_names_the_mods_beside_it() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        for file in [
+            "mods/awe/z.iwd",
+            "mods/rpam/mod.ff",
+            "mods/notes/x.txt",
+            "main/pak0.pk3",
+        ] {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+            std::fs::write(root.join(file), b"").unwrap();
+        }
+        assert_eq!(mod_folder(root, "Mods\\AWE/").unwrap(), "mods/awe");
+        assert_eq!(mod_folder(root, "main").unwrap(), "main");
+        let err = |name: &str| mod_folder(root, name).unwrap_err().to_string();
+        let e = err("mods/aew");
+        assert!(e.starts_with("fs_game mods/aew: no such folder in "), "{e}");
+        assert!(e.ends_with("; mods/ holds awe, rpam"), "{e}");
+        let e = err("aew");
+        assert!(e.ends_with(&root.display().to_string()), "{e}");
+        assert!(err("../x").contains("does not name a folder"));
     }
 
     #[test]

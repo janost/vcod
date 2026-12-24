@@ -35,7 +35,8 @@ Front end:
   switches to one, in a game too (not while a server you started with
   Dedicated No runs, as retail refuses). Menus load from the mod's
   `ui_mp/menus.txt` and `ui_mp/ingame.txt`, each tried under
-  `cl_language`'s directory first (latched until `vid_restart`, as retail).
+  `cl_language`'s directory first (latched until `vid_restart`, as retail),
+  and the texts are in that language.
 - Start New Server runs the stock create server menus (game type, the maps
   `mp/*.arena` lists for it, server and game type settings), then starts
   `vcod-server` from `vcod`'s directory with those settings and the Mods

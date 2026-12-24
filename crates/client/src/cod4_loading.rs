@@ -170,7 +170,7 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
                 }),
                 max_packets: a.max_packets,
             }),
-            cp: vcod_cod4::net::conn::Cp::Iwds(a.game_dir.join("main")),
+            cp: vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&a.game_dir)),
             ..Connect::new(&a.name, a.join.clone())
         },
     )
@@ -414,7 +414,7 @@ impl<T: Send + 'static> Loader<T> {
             test_hold::install(hold);
             f(&p, &flag, &kept)
         });
-        let dir = game_dir.join("main");
+        let dir = vcod_common::game_dir::main_dir(&game_dir);
         let hud = std::thread::spawn(move || {
             vcod_common::contain::job();
             let mut h = Cod4Hud::default();

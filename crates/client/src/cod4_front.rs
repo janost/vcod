@@ -9,12 +9,13 @@
 //! that game comes back here, over `error_popmenu` when the server or the
 //! load said why (`UI_SetActiveMenu(UIMENU_MAIN)`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
+use vcod_common::game_dir::{main_dir, resolve_ci};
 use winit::keyboard::KeyCode;
 
 use anyhow::Context;
@@ -125,7 +126,7 @@ impl Cod4Front {
     pub(crate) fn load(&mut self, fs_game: Option<&str>) -> bool {
         let want = fs_game.map(str::to_string);
         if self.loaded.as_ref() != Some(&want) {
-            self.hud.load_front(&self.root.join("main"), fs_game);
+            self.hud.load_front(&main_dir(&self.root), fs_game);
             self.loaded = Some(want);
             self.sounds = cod4_fly::front_sounds(&self.root, fs_game)
                 .inspect_err(|e| log::warn!("cod4 front end: no sounds: {e:#}"))
@@ -455,8 +456,8 @@ impl App {
     pub(crate) fn cod4_demo_dirs(&self) -> Vec<PathBuf> {
         self.cod4_fs_game()
             .iter()
-            .map(|g| self.game_dir.join(g))
-            .chain([self.game_dir.join("main")])
+            .map(|g| resolve_ci(&self.game_dir, Path::new(g)))
+            .chain([main_dir(&self.game_dir)])
             .map(|d| d.join("demos"))
             .collect()
     }
@@ -729,7 +730,7 @@ impl App {
             .is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(name))
             && !self.config.path().exists();
         if gone {
-            let main = self.game_dir.join("main").join(crate::CONFIG_FILE);
+            let main = main_dir(&self.game_dir).join(crate::CONFIG_FILE);
             self.config.switch(main);
             // Not run, as before: only whether it may be written.
             let _ = self.config.read();

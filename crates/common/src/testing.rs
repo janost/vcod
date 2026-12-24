@@ -137,7 +137,9 @@ pub fn stock_maps_fs() -> Option<Pk3Fs> {
 /// The CoD2 tests assert stock 1.3 (its gametype and map scripts, retail's
 /// `sv_iwdNames`), which a map pack's iwd in `main/` would override.
 pub fn cod2_fs() -> Option<Pk3Fs> {
-    let dir = install_root("COD2_DIR", "cod2", "main")?.join("main");
+    let root = install_root("COD2_DIR", "cod2", "main")?;
+    crate::iwi::load_wavelet_tables(&root);
+    let dir = root.join("main");
     Some(opened(&dir, Pk3Fs::open_iwd_stock(&dir)))
 }
 

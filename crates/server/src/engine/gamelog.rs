@@ -35,7 +35,7 @@ impl GameLog {
             log::warn!("WARNING: Couldn't open logfile: {name} (outside the home path)");
             return None;
         };
-        let path = home.join(&game).join(rel);
+        let path = vcod_common::game_dir::resolve_ci(home, &game).join(rel);
         let file = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)

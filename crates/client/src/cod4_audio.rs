@@ -1613,7 +1613,7 @@ mod tests {
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
         let shell = crate::console::shell::Shell::new();
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let opts = || AudioOpts {
             enabled: false,
@@ -1738,7 +1738,7 @@ mod tests {
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
         let shell = crate::console::shell::Shell::new();
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = AudioSystem::with_aliases(
             &fs,

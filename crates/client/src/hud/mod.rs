@@ -1984,6 +1984,7 @@ mod tests {
             "cgame",
             "REFERENCE YOUKILLED\nLANG_ENGLISH \"You killed %s\"\n\
              REFERENCE TEAMMATE\nLANG_ENGLISH \"TEAMMATE\"\n",
+            "english",
         );
         let ev = |victim: u32, attacker: i32| GameEvent {
             event: EV_OBITUARY,
