@@ -21,8 +21,9 @@ pub struct World {
     /// The same spawns with their side and class, which the bots read for
     /// where the enemy comes from (`crate::nav::SideMeans`).
     pub spawns: Vec<crate::nav::Spawn>,
-    /// The brushes of the triggers that kill whoever walks in: minefields
-    /// and `trigger_hurt`. The navigation graph keeps out of them.
+    /// The brushes of the triggers that kill whoever walks in: minefields,
+    /// deep water and `trigger_hurt`. The navigation graph keeps out of
+    /// them.
     pub hazards: Vec<crate::game::hulls::BrushHull>,
     /// The submodels of the brush entities marked `script_noteworthy
     /// rubble`: United Offensive's `bas.gsc` raises each 1000 units at the
@@ -351,15 +352,16 @@ fn radio_zones(entities: &str) -> Vec<([f32; 3], [f32; 3])> {
 }
 
 /// The brushes of every `trigger_hurt` and every `trigger_multiple` named
-/// `minefield` (`maps/mp/_minefields.gsc` kills whoever stays in one).
+/// `minefield` (`maps/mp/_minefields.gsc` kills whoever stays in one) or
+/// `deepwater` (United Offensive's `_deepwater_gmi.gsc`, at a touch).
 fn hazards(b: &mapworld::MapWorld) -> Vec<crate::game::hulls::BrushHull> {
     let mut hulls = crate::game::hulls::model_brush_hulls(b);
     let mut out = Vec::new();
     for e in bsp::entity_blocks(&b.entities) {
         let class = e.get("classname").map(String::as_str);
-        let minefield = class == Some("trigger_multiple")
-            && e.get("targetname").is_some_and(|t| t == "minefield");
-        if !(minefield || class == Some("trigger_hurt")) {
+        let named = class == Some("trigger_multiple")
+            && (e.get("targetname")).is_some_and(|t| t == "minefield" || t == "deepwater");
+        if !(named || class == Some("trigger_hurt")) {
             continue;
         }
         let model = e

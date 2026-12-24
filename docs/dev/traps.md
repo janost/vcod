@@ -188,7 +188,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `scr_teambalance` moved there and back stayed open, and the bot dead.
 - Nav build: `Prim::Tri` is terrain only, and `under_ground`'s ray counts
   terrain only, or a patch spar overhead makes a ladder foot read as
-  underground. Minefields and `trigger_hurt` brushes are excluded.
+  underground. Minefields, United Offensive's `deepwater` triggers and
+  `trigger_hurt` brushes are excluded. While the deep water was not, half
+  of mp_sicily's nodes lay on the sea bed, and bots walked in and drowned.
 - After a tick that spent the plan budget (`PLAN_BUDGET`), the bots of pass
   3 take their turns, and with them the budget, in `driver::plan_turns`'
   order, not by slot: the longest wait for a plan, then the bots with no
