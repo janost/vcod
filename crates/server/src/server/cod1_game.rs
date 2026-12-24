@@ -128,7 +128,7 @@ pub struct Cod1Game {
     /// purpose, so dev and test runs stay off the master list. `--set
     /// dedicated=2` opts in.
     pub(super) dedicated: i32,
-    /// `rconPassword`; empty refuses every rcon.
+    /// `rconPassword` while no level runs; empty refuses every rcon.
     pub(super) rcon_password: String,
     /// `Cmd_Argv(1)` of the last line tokenized: the challenge of the status
     /// 1.5 and UO push to the master (`Server::master_heartbeat`).
