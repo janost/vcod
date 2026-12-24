@@ -324,6 +324,13 @@ pub fn check_archive(path: &Path) -> anyhow::Result<()> {
     ))?)
 }
 
+/// The block a 16-bit wire number names: the one nearest `due`, the block
+/// expected next. Below 0 it is the www redirect's -1, which no server sends
+/// once blocks run.
+pub fn full_block(wire: i16, due: i32) -> i32 {
+    due + i32::from(wire.wrapping_sub(due as i16))
+}
+
 /// What a player is told of a file the system would not write.
 pub fn cannot_write(remote: &str, e: &anyhow::Error) -> String {
     format!("Cannot write {remote}: {}", e.root_cause())
@@ -339,7 +346,7 @@ pub struct Download {
     /// `None` once [`Self::finish`] closed it.
     file: Option<File>,
     /// Next block accepted; retransmits are ignored.
-    pub next_block: u16,
+    pub next_block: u32,
     /// From block 0; 0 until then.
     pub size: u32,
     pub received: u64,
@@ -401,7 +408,7 @@ impl Download {
             .write_all(data)
             .with_context(|| format!("cannot write {}", self.tmp.display()))?;
         self.received += data.len() as u64;
-        self.next_block = self.next_block.wrapping_add(1);
+        self.next_block += 1;
         Ok(())
     }
 
@@ -896,6 +903,24 @@ mod tests {
             matches!(f.take(0, Some(11), b"", 10), Block::TooBig(_)),
             "past the cap"
         );
+    }
+
+    #[test]
+    fn a_block_number_counts_on_past_its_16_bits() {
+        for (wire, due, full) in [
+            (-1, 0, -1),
+            (0, 0, 0),
+            (0, 5, 0),
+            (i16::MIN, 32768, 32768),
+            (32767, 32768, 32767),
+            (-1, 65535, 65535),
+            (-1, 65534, 65535),
+            (0, 65536, 65536),
+            (0, 65535, 65536),
+            (-1, 65536, 65535),
+        ] {
+            assert_eq!(full_block(wire, due), full, "{wire} with {due} due");
+        }
     }
 
     #[test]

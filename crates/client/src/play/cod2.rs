@@ -1007,6 +1007,7 @@ impl Cod2Session {
                 }
             }
         }
+        self.client.parser.download_due = (self.downloads.as_ref()).map_or(0, Downloads::block_due);
     }
 
     /// The download in flight, for a progress line.

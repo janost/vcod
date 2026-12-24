@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use vcod_common::game_dir::plain_component;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile};
+use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile, full_block};
 pub use vcod_common::pak_checksum::fs_iw_iwd;
 
 use super::ops::Svc;
@@ -38,10 +38,11 @@ pub enum DownloadMsg {
 }
 
 impl DownloadMsg {
-    /// Reads one after its op byte.
-    pub fn read(r: &mut MsgReader) -> DownloadMsg {
-        let block = i32::from(r.read_short());
-        if block == -1 {
+    /// Reads one after its op byte, `due` the block expected next
+    /// ([`full_block`]).
+    pub fn read(r: &mut MsgReader, due: i32) -> DownloadMsg {
+        let block = full_block(r.read_short(), due);
+        if block < 0 {
             let url = super::latin1(&r.read_string_bytes());
             let size = r.read_long();
             let flags = r.read_long();
@@ -258,6 +259,11 @@ impl Downloads {
 
     pub fn is_done(&self) -> bool {
         self.queue.is_empty() && self.current.is_none()
+    }
+
+    /// The block expected next, what [`DownloadMsg::read`] counts from.
+    pub fn block_due(&self) -> i32 {
+        self.current.as_ref().map_or(0, |c| c.udp.block)
     }
 
     /// The file in flight and how much of it landed.
@@ -760,6 +766,28 @@ mod tests {
         assert_eq!(std::fs::read(dest).unwrap(), iwd);
     }
 
+    /// Past 32767 and 65535 the wire's 16-bit block number starts over; the
+    /// blocks are taken and acked with the full number.
+    #[test]
+    fn blocks_count_on_past_16_bits() {
+        let huff = Huffman::new();
+        let si = "\\sv_referencedIwds\\1 \\sv_referencedIwdNames\\main/z";
+        for due in [32767, 65534, 65535] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut dls = Downloads::new(dir.path(), si, missing_iwds(si, |_| false));
+            dls.next_download();
+            let udp = &mut dls.current.as_mut().unwrap().udp;
+            (udp.block, udp.size) = (due, 100);
+            for n in [due, due + 1] {
+                let mut w = MsgWriter::new(&huff);
+                block(n, None, b"abc").write(&mut w);
+                let mut r = MsgReader::from_plain(w.into_ops()[1..].to_vec());
+                let m = DownloadMsg::read(&mut r, dls.block_due());
+                assert_eq!(commands(&dls.on_message(&m)), [format!("nextdl {n}")]);
+            }
+        }
+    }
+
     #[test]
     fn download_messages_read_back_as_written() {
         let huff = Huffman::new();
@@ -785,7 +813,7 @@ mod tests {
             m.write(&mut w);
             let mut r = MsgReader::from_plain(w.into_ops());
             assert_eq!(r.read_byte(), Svc::Download as u8);
-            assert_eq!(DownloadMsg::read(&mut r), m);
+            assert_eq!(DownloadMsg::read(&mut r, 0), m);
         }
     }
 }

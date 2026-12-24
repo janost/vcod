@@ -1416,8 +1416,9 @@ impl<T: Transport> NetClient<T> {
     /// One `svc_download` op (docs/protocol-1.1.md, svc_download). Returns
     /// whether the transfer moved; `Err` means the connection was dropped.
     fn parse_download(&mut self, r: &mut MsgReader) -> Result<bool, ()> {
-        let block = r.read_short() as u16;
-        if block == 0xffff {
+        let due = self.download.as_ref().map_or(0, |d| d.next_block as i32);
+        let block = download::full_block(r.read_short(), due);
+        if block < 0 {
             return self.parse_www_redirect(r);
         }
         let mut size = 0i32;
@@ -1467,7 +1468,7 @@ impl<T: Transport> NetClient<T> {
         if block == 0 {
             dl.size = size as u32;
         }
-        if block != dl.next_block {
+        if block != due {
             return Ok(false); // a retransmit
         }
         if dl.size > MAX_DOWNLOAD_SIZE {
@@ -2485,6 +2486,30 @@ mod tests {
         let gs = crate::testing::fixture("net/gamestate.bin");
         c.handle_message(&gs);
         assert_eq!(c.state(), NetState::Active);
+    }
+
+    /// Past 32767 and 65535 the wire's 16-bit block number starts over; the
+    /// client counts on and acks the full number.
+    #[test]
+    fn download_blocks_count_on_past_16_bits() {
+        for due in [32767u32, 65534, 65535] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut c = active_client();
+            c.begin_download("main/foo.pk3", &tmp.path().join("main/foo.pk3"))
+                .unwrap();
+            let dl = c.download.as_mut().unwrap();
+            (dl.next_block, dl.size) = (due, 100);
+            for block in [due, due + 1] {
+                c.handle_message(&ops_message(|w| {
+                    w.write_byte(SVC_DOWNLOAD);
+                    w.write_short(block as i16);
+                    w.write_short(3);
+                    write_data(w, b"abc");
+                }));
+                assert_eq!(reliable_count(&c, &format!("nextdl {block}")), 1, "{block}");
+            }
+            assert_eq!(c.download_progress(), Some((6, 100)));
+        }
     }
 
     #[test]
