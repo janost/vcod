@@ -371,7 +371,7 @@ Game:
   pmove runs, ladders and jumps, proven under the patch's movement.
 - Objectives: S&D plants and defuses, Retrieval carries and escorts,
   Behind Enemy Lines hunts. Only the two teammates nearest a shot go to
-  it.
+  it, and a bot on its way to one fight keeps to it.
 - S&D attackers enter a site a few seconds apart and look at the spots
   defenders hold.
 - S&D attackers watch the defenders' ways back while one plants and
@@ -398,8 +398,8 @@ Game:
 - They fight from low walls and corners, vary their peeks, hunt a lost
   enemy, back off hurt or dry to reload, fetch a nearby health pack, and
   throw frags at enemies behind cover (never at a teammate with friendly
-  fire on). They run from live frags and wait out of reach for one on
-  their way.
+  fire on). They run from a live frag they notice, remember where it lay
+  until it goes off, and wait out of reach for one on their way.
 - Names drawn without repeats, team balance that moves only dead bots, a
   `vc_bot_minplayers` floor, a skill dial from 0 to 3 with four presets (`vc_bot_skill` or
   `addbot ... skill N`). The `vc_bot_*` cvars apply live.

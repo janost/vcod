@@ -212,7 +212,8 @@ generator, so `vc_bot_names` never changes how a seeded server plays.
 
 The brain is hand-written rules, with no learning and no per-map script,
 and all four games share it. Retail has no bots, so vcod's own seeded
-matches judge a change: it lands only when stalls drop and kills hold.
+matches judge a change: it lands only when they show it doing what it is
+for, with no more stalls or falls and no fewer kills for the deaths.
 
 Each server frame (50 ms) the server fills a view for every bot, and the
 brain answers with one usercmd: move keys, view angles, buttons and the
@@ -248,9 +249,8 @@ Each tick a bot does the first of these that applies:
   slower to spot than a body.
 - It keeps the one it fights while he stays in sight, but turns on an
   enemy who walks into the middle of its view at about its target's range
-  or nearer, and does not swing
-  back and forth between two. Whoever just hit it comes first, and
-  gunfire it hears draws it from any direction.
+  or nearer, and does not swing back and forth between two. Whoever just
+  hit it comes first, and gunfire it hears draws it from any direction.
 - A new target costs a reaction delay. It fires before its aim settles,
   and on CoD1 and CoD2 it aims by where the gun points, pulling sway and
   recoil back late and in part, as a hand does. With a
@@ -306,8 +306,12 @@ Each tick a bot does the first of these that applies:
 - A bot follows its path with the keys a player would press. It takes a
   risky link, a drop or a walk by a gap where a miss hurts, only when every
   other route is 4000 units longer or there is none. It jumps a jump link
-  once, as the simulated body did, and walks on from where it lands. Paths and probes are worked out on up to four threads without
-  changing how any bot moves ([usage.md](usage.md#environment-variables)).
+  once, as the simulated body did, and walks on from where it lands.
+- Paths and probes are worked out on up to four threads without changing
+  how any bot moves ([usage.md](usage.md#environment-variables)). A tick
+  searches only so far, so on a big map with many bots a long path can take
+  several ticks. The bot walks on meanwhile, and the bot that has waited
+  longest is served first.
 - It takes a jump down that is deeper than a jump only where every other
   way (a stair, a plain drop, a ladder) is over 200 units longer, or less
   where its teammates' routes already use that way. It comes to rest before
@@ -409,8 +413,8 @@ Behaviour differs by game, never by map.
   UO's `ctf`, `dom`, `hq` and `bas`.
 - In Retrieval the team escorts the carrier and holds the goal ahead of
   him; of the defenders, the one nearest the goal holds it, until another
-  is well nearer, while the rest go after the carrier. A dropped objective the use key cannot reach is
-  waited for where it goes back.
+  is well nearer, while the rest go after the carrier. A dropped objective
+  the use key cannot reach is waited for where it goes back.
 - In `bas` the defenders keep their side's bases, the one under fire
   first, while the rest attack. At a breached enemy base one attacker
   plants, and up to two more hold the room round the charge. While a
@@ -437,12 +441,13 @@ Behaviour differs by game, never by map.
   with no shell sent it turns its gun to such a base in shot, or drives on.
   A base has 10 s of its own, and then the driver gets out. A jeep's driver
   runs over an enemy on foot in front of it, and backs round toward a route
-  that turns back behind it when the way back is clear. Gunners fire the machine gun and take the driver's seat when it
-  empties (in a jeep only with nobody to shoot; in a hull that has made
-  no ground for seconds they get out instead), and a bot on foot stands
-  still and fires a rocket launcher at an enemy-crewed vehicle. It holds
-  the rocket, and walks on, where something by the muzzle would burst it
-  on the bot itself or a teammate is in its way.
+  that turns back behind it when the way back is clear. Gunners fire the
+  machine gun and take the driver's seat when it empties (in a jeep only
+  with nobody to shoot; in a hull that has made no ground for seconds they
+  get out instead), and a bot on foot stands still and fires a rocket
+  launcher at an enemy-crewed vehicle. It holds the rocket, and walks on,
+  where something by the muzzle would burst it on the bot itself or a
+  teammate is in its way.
 - A bot on foot keeps out of a burning hull's reach until its second
   blast.
 
@@ -458,6 +463,9 @@ Cannot:
   mp_kharkov's and one of mp_ponyri's stand there where the level places
   them.
 - Change seats other than to an empty driver's seat, or use the hatch.
+- Take four of the stock `hq` radios, each on a floor 88 units or more over
+  the ground round it that the graph finds no way up to: one on mp_ponyri,
+  one on mp_sicily and two on mp_uo_stanjel. The bots gather under it.
 - Fetch a rocket launcher outside `bas`.
 - Throw a satchel or call artillery at a `bas` base.
 
@@ -477,8 +485,8 @@ Cannot:
   a scoped bot holds its breath. Frags go through the offhand key. Smoke
   is thrown as cover and blocks every bot's sight, but not a human's
   crosshair names.
-- It mans mounted guns in `dm` and `tdm`,
-  and with every gun dry it takes a loaded one lying near it.
+- It mans mounted guns in `dm` and `tdm`, and with every gun dry it takes
+  a loaded one lying near it.
 
 ### CoD4
 
@@ -516,11 +524,11 @@ Cannot:
 - A bot picks cover against the one enemy it fights; another may still
   see it there. It takes no cover while planting, carrying or holding a
   capture zone, nor within 300 units of the enemy.
-- Cover is a low wall it ducks behind, never a corner it leans round. It swaps between standing and a crouched
-  lean from one peek to the next where the spot has both, and sometimes
-  moves to the next spot while it reloads. Once its enemy is out of
-  sight it holds the spot for a time set by its skill. To chase a lost
-  enemy it heads for a nearby spot that looks onto where he was, and
-  gives up sooner the higher its skill. A teammate held up behind it
-  makes it leave the spot and step aside, still fighting, except by a
-  ladder.
+- Cover is a low wall it ducks behind, never a corner it leans round. It
+  swaps between standing and a crouched lean from one peek to the next
+  where the spot has both, and sometimes moves to the next spot while it
+  reloads. Once its enemy is out of sight it holds the spot for a time set
+  by its skill. To chase a lost enemy it heads for a nearby spot that looks
+  onto where he was, and gives up sooner the higher its skill. A teammate
+  held up behind it makes it leave the spot and step aside, still fighting,
+  except by a ladder.
