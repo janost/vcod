@@ -26,6 +26,36 @@ fn walk_zone(install: &vcod_cod4::install::Install, name: &str) -> Arc<vcod_cod4
     )
 }
 
+/// Every script `src` carries, compiled, and their count.
+fn compile(src: &Rc<vcod_cod4::source::Cod4Source>) -> (vcod_gsc::Vm, usize) {
+    let scripts = src.list("", ".gsc");
+    let mut vm = vcod_gsc::Vm::new();
+    let mut loader = vcod_gsc::Loader::with_dialect(
+        Box::new(Cod4Scripts::new(src.clone(), None)),
+        vcod_gsc::Dialect::Cod4,
+    );
+    loader.set_builtins(BuiltinSet::cod4().table());
+    for e in &scripts {
+        let e = e.trim_end_matches(".gsc");
+        loader
+            .load(&mut vm, e)
+            .unwrap_or_else(|err| panic!("{e}: {err:?}"));
+    }
+    drop(loader);
+    (vm, scripts.len())
+}
+
+/// The scripts of the zones every map loads, compiled: the gametypes and
+/// what they share. `None` without `COD4_DIR`.
+pub(crate) fn base_scripts() -> Option<vcod_gsc::Vm> {
+    let install = vcod_cod4::testing::cod4_install()?;
+    let mut source = vcod_cod4::source::Cod4Source::open(&install).unwrap();
+    for z in BASE_ZONES {
+        source.add_zone(walk_zone(&install, z));
+    }
+    Some(compile(&Rc::new(source)).0)
+}
+
 #[test]
 fn cod4_builtin_census() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -44,24 +74,8 @@ fn cod4_builtin_census() {
     for map in &maps {
         source.add_zone(walk_zone(&install, map));
         let src = Rc::new(source);
-        let scripts: Vec<String> = src
-            .list("", ".gsc")
-            .into_iter()
-            .map(|p| p.trim_end_matches(".gsc").to_string())
-            .collect();
-        files = files.max(scripts.len());
-        let mut vm = vcod_gsc::Vm::new();
-        let mut loader = vcod_gsc::Loader::with_dialect(
-            Box::new(Cod4Scripts::new(src.clone(), None)),
-            vcod_gsc::Dialect::Cod4,
-        );
-        loader.set_builtins(set.table());
-        for e in &scripts {
-            loader
-                .load(&mut vm, e)
-                .unwrap_or_else(|err| panic!("{map} {e}: {err:?}"));
-        }
-        drop(loader);
+        let (vm, scripts) = compile(&src);
+        files = files.max(scripts);
         unknown.extend(set.unknown_calls(&vm));
         missing.extend(set.unimplemented_calls(&vm));
         source = Rc::try_unwrap(src).ok().expect("one owner left");

@@ -64,8 +64,10 @@ load a third-party map and refuses `--set fs_game`.
 | `--exec-in-game "<line>"` | As `--exec`, after the first frame that draws a game: `--connect ADDR --exec-in-game "record x"` records from the join. |
 | `--exec-after "<secs> <line>"` | A queue of console lines, each `secs` after the one before. |
 
-Start New Server in the menu runs `vcod-server` from beside `vcod` and
-joins it; build both. The client stops that server when it exits: it
+Start New Server in the menu runs `vcod-server` from beside `vcod` and,
+with Dedicated No, joins it; build both. A line over the menu says that it
+starts, and Esc calls it off. A dedicated server that is up, or one that
+stopped, is told with the path of its log. The client stops that server when it exits: it
 sends `quit`, so players get their disconnect, and kills it only if it is
 still up 2 s later. A client that dies takes its server with it (the
 server reads the client's pipe as stdin). vcod has no listen server.
@@ -156,7 +158,7 @@ Common ones:
 | `g_password` | Private server, checked at connect, `map_restart` and map change. |
 | `sv_privateClients`, `sv_privatePassword` | Reserve the first N slots for clients that send that password. |
 | `sv_mapRotation` | The map cycle `map_rotate` walks: `gametype <g>` and `map <m>` words, plus UO's three (below). |
-| `fs_game` | Run a mod: its folder in the game dir goes over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). |
+| `fs_game` | Run a mod: its folder in the game dir goes over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). A folder that is not there ends the start with the mods beside it; upper and lower case do not matter. |
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
 | `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
@@ -556,7 +558,9 @@ The same goes for a file marked read-only.
 - Esc goes back.
 - Click Source to cycle Local, Internet and Favorites, and Game Type to
   cycle All and the installed game types; right-click steps either back.
-  Internet lists `master.cod.pm`'s servers for the install's game.
+  Internet lists `master.cod.pm`'s servers for the install's game. The
+  last list stays up until the new one comes; the refresh line says when
+  no answer came.
 - A bind: click or Enter, then press the new key (Esc cancels, Backspace
   clears); a third key replaces both old ones.
 - A text field: click to type; Enter or Esc finishes, Tab and the up and
@@ -609,6 +613,8 @@ Client:
   `speex.dll`) beside `vcod.exe`; only that directory and System32 are
   searched. On macOS vcod looks in `/opt/homebrew/lib`, `/usr/local/lib` and
   `/usr/lib`. The library loads the first time voice is sent or heard.
+  With no libspeex or no microphone the talk key says so once and the talk
+  icon stays off.
   The scoreboard marks talkers and muted players, the talker list shows
   at the top left, and Esc's Mute Players menu mutes a player for the
   session. `VCOD_VOICE_INPUT=tone` sends a test tone (below).

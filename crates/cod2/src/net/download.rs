@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
-use vcod_common::game_dir::plain_component;
+use vcod_common::game_dir::{main_dir, plain_component, resolve_ci};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile, full_block};
 pub use vcod_common::pak_checksum::fs_iw_iwd;
@@ -142,7 +142,7 @@ pub fn safe_iwd_path(remote: &str) -> Option<PathBuf> {
 /// the homepath (one with the wrong checksum, as the search path did not
 /// hold the listed one).
 pub fn local_iwd_name(root: &Path, remote: &str, sum: i32) -> String {
-    match root.join(remote).exists() {
+    match resolve_ci(root, Path::new(remote)).exists() {
         false => remote.to_string(),
         true => {
             let stem = remote.strip_suffix(".iwd").unwrap_or(remote);
@@ -156,8 +156,8 @@ pub fn local_iwd_name(root: &Path, remote: &str, sum: i32) -> String {
 /// looks for on the search path after `CL_SystemInfoChanged` set
 /// `fs_game` and `FS_ConditionalRestart` reopened it.
 pub fn held_checksums(root: &Path, fs_game: Option<&str>) -> Vec<i32> {
-    let dirs: Vec<PathBuf> = std::iter::once(root.join("main"))
-        .chain(fs_game.map(|g| root.join(g)))
+    let dirs: Vec<PathBuf> = std::iter::once(main_dir(root))
+        .chain(fs_game.map(|g| resolve_ci(root, Path::new(g))))
         .filter(|d| d.is_dir())
         .collect();
     let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
@@ -296,7 +296,7 @@ impl Downloads {
                 out.push(DownloadEvent::Skipped(format!("Could not create {local}")));
                 continue;
             };
-            match Download::create(&remote, &self.root.join(rel)) {
+            match Download::create(&remote, &resolve_ci(&self.root, &rel)) {
                 Ok(spool) => {
                     self.current = Some(Current {
                         udp: UdpFile::new(spool),

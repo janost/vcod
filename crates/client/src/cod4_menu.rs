@@ -1681,8 +1681,8 @@ mod tests {
         let toggle = a.translate("MP_PLAYER_TOGGLE_MUTE").to_string();
         click(&mut m, &a, &gs, &toggle);
         assert_eq!(m.take_console(), ["muteplayer 0"]);
-        assert!(m.chat_muted("\u{15}\u{15}^9walker^7: ^7hi"));
-        assert!(!m.chat_muted("probe^7: ^7hi"));
+        assert!(m.chat_muted("\u{15}\u{15}^9walker^7: ^7hi", &m.host.players));
+        assert!(!m.chat_muted("probe^7: ^7hi", &m.host.players));
         m.open_main(&gs);
         click(&mut m, &a, &gs, "Mute Players");
         let names: Vec<String> = texts(&m, &a).into_iter().map(|t| t.0).collect();
@@ -1693,7 +1693,7 @@ mod tests {
         click(&mut m, &a, &gs, "walker");
         click(&mut m, &a, &gs, &toggle);
         assert_eq!(m.take_console(), ["unmuteplayer 0"]);
-        assert!(!m.chat_muted("walker: hi"));
+        assert!(!m.chat_muted("walker: hi", &m.host.players));
     }
 
     /// Mute Players with more players than rows: the list draws a scroll

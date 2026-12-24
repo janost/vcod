@@ -1849,6 +1849,7 @@ mod tests {
              REFERENCE STANCEHINT_STAND\nLANG_ENGLISH \"Press [%s] to stand\"\n\
              REFERENCE STANCEHINT_CROUCH\nLANG_ENGLISH \"Press [%s] to crouch\"\n\
              REFERENCE STANCEHINT_PRONE\nLANG_ENGLISH \"Press [%s] to go prone\"\n",
+            "english",
         );
         // The stock binds.
         let stock = |cmd: &str| {
@@ -2529,8 +2530,13 @@ LANG_ENGLISH "Press USE [%s] to pickup the %s ammo"
 REFERENCE PICKUPHEALTH
 LANG_ENGLISH "Press USE [%s] to pickup health"
 "#,
+            "english",
         );
-        loc.parse_into("weapon", "REFERENCE KAR\nLANG_ENGLISH \"Kar98k\"\n");
+        loc.parse_into(
+            "weapon",
+            "REFERENCE KAR\nLANG_ENGLISH \"Kar98k\"\n",
+            "english",
+        );
         let gun = |name: &str, slot: &str| {
             Some(WeaponDef {
                 display_name: name.into(),

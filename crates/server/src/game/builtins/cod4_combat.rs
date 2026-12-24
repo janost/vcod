@@ -33,6 +33,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("playrumbleonentity", noop),
     ("isonladder", is_on_ladder),
     ("ismantling", is_mantling),
+    ("getstance", get_stance),
     ("getplayerangles", get_player_angles),
     ("getxuid", super::client::get_guid),
     ("radiusdamage", crate::game::cod4::radius::radius_damage),
@@ -1090,6 +1091,27 @@ fn is_mantling(
     Ok(Value::Int(i32::from(
         pm & vcod_cod4::pmove::pmf::MANTLE != 0,
     )))
+}
+
+/// `self getStance()` (0x80c42d2): `"prone"` under `pm_flags` 0x1, else
+/// `"crouch"` under 0x2, else `"stand"`, as the last cmd left them.
+fn get_stance(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Option<Target>,
+    _: &[Value],
+) -> Result<Value, ErrorKind> {
+    use vcod_cod4::pmove::pmf;
+    let slot = client_receiver(host, recv)?.index();
+    let pm = host.cod4().pm_flags.get(slot).copied().unwrap_or(0);
+    let stance = if pm & pmf::PRONE != 0 {
+        "prone"
+    } else if pm & pmf::DUCKED != 0 {
+        "crouch"
+    } else {
+        "stand"
+    };
+    Ok(Value::String(cx.intern_exact(stance)))
 }
 
 #[cfg(test)]

@@ -1,7 +1,5 @@
 //! Voice chat on a live server.
 
-use vcod_cod4::net::conn::Cp;
-
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
@@ -65,9 +63,9 @@ fn cod4_live_voice_reaches_the_team_and_voice_global_the_enemy() {
             team: Some(team.into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut t = Cod4Session::connect(addr, "talker", Cp::Bare, join("allies")).unwrap();
-        let mut m = Cod4Session::connect(addr, "mate", Cp::Bare, join("allies")).unwrap();
-        let mut e = Cod4Session::connect(addr, "enemy", Cp::Bare, join("axis")).unwrap();
+        let mut t = Cod4Session::connect(addr, Connect::new("talker", join("allies"))).unwrap();
+        let mut m = Cod4Session::connect(addr, Connect::new("mate", join("allies"))).unwrap();
+        let mut e = Cod4Session::connect(addr, Connect::new("enemy", join("axis"))).unwrap();
         let speex = Speex::open(RATE);
         let real = speex.is_some();
         let mut chat = VoiceChat::with(RATE, speex, Some(Box::new(Steady(Tone::new(RATE)))));
@@ -260,8 +258,8 @@ fn talk_inside(addr: std::net::SocketAddr) {
         team: Some(team.into()),
         class: Some("assault_mp,0".into()),
     };
-    let mut t = Cod4Session::connect(addr, "talker", Cp::Bare, join("allies")).unwrap();
-    let mut m = Cod4Session::connect(addr, "mate", Cp::Bare, join("allies")).unwrap();
+    let mut t = Cod4Session::connect(addr, Connect::new("talker", join("allies"))).unwrap();
+    let mut m = Cod4Session::connect(addr, Connect::new("mate", join("allies"))).unwrap();
     let t0 = Instant::now();
     let now = || t0.elapsed().as_secs_f64() * 1000.0;
     let step = |c: &mut Cod4Session, ms: f64| {

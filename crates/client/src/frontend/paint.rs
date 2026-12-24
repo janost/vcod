@@ -16,6 +16,7 @@ use vcod_common::ui_menu::{
 
 use super::browser::{Source, Status};
 use super::input::contains;
+use super::scan::{NOBODY_LOCAL, REFRESH_FAILED};
 use super::{
     ITEM_ALIGN_CENTER2, ITEM_TYPE_UPREDITFIELD, ItemState, UI_GLINFO, UI_JOINGAMETYPE,
     UI_NETGAMETYPE, UI_NETMAPCINEMATIC, UI_NETMAPPREVIEW, UI_NETSOURCE, UI_SERVERREFRESHDATE,
@@ -328,10 +329,13 @@ impl Ui {
     /// refresh's progress with the source's list length, else
     /// `EXE_REFRESHTIME` with `ui_lastServerRefresh_<source>`
     /// (`0x400090fa`..`0x4000913b`), empty for a source not refreshed.
+    /// vcod's own: a failed refresh and an empty network say so.
     fn refresh_text(&self, loc: &Localized, shell: &Shell) -> String {
         let (total, _) = self.browser.counts();
         match self.browser.status {
-            Status::Idle | Status::Done | Status::Failed => fill(
+            Status::Failed => REFRESH_FAILED.into(),
+            _ if self.browser.nobody && self.browser.source == Source::Local => NOBODY_LOCAL.into(),
+            Status::Idle | Status::Done => fill(
                 &loc.translate("@EXE_REFRESHTIME"),
                 &[&self
                     .cvar(&refresh_cvar(self.browser.source), shell)
@@ -981,6 +985,7 @@ mod tests {
 
     use std::collections::HashMap;
     use std::net::SocketAddrV4;
+    use std::time::{Duration, Instant};
 
     use super::super::tests::{main_at_start, start_as_text, ui, ui_with_menu};
     use super::super::{UiEffect, browser};
@@ -1670,11 +1675,32 @@ mod tests {
         let Some(fs) = vcod_common::testing::stock_fs_11() else {
             return;
         };
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let t = jiff::civil::date(2026, 10, 11).at(9, 5, 0, 0);
         assert_eq!(refresh_date(t, &loc), "Oct 11, 2026   9:05");
         let t = jiff::civil::date(2026, 6, 1).at(23, 59, 0, 0);
         assert_eq!(refresh_date(t, &loc), "EXE_MONTH_ABV_JUN 1, 2026   23:59");
+    }
+
+    /// A refresh with no answer does not read as one that found nobody.
+    #[test]
+    fn a_failed_refresh_and_an_empty_network_say_so() {
+        let mut ui = super::super::tests::ui_with_menu("{ }");
+        let (loc, shell) = (Localized::default(), Shell::new());
+        ui.browser.lan_targets.clear();
+        ui.browser.refresh();
+        let t0 = Instant::now();
+        ui.browser.poll(t0);
+        assert_ne!(ui.refresh_text(&loc, &shell), NOBODY_LOCAL);
+        ui.browser.poll(t0 + Duration::from_secs(2));
+        assert_eq!(ui.refresh_text(&loc, &shell), NOBODY_LOCAL);
+        ui.browser.source = Source::Internet;
+        assert_ne!(ui.refresh_text(&loc, &shell), NOBODY_LOCAL);
+        ui.browser.source = Source::Local;
+        ui.browser.refresh();
+        assert_ne!(ui.refresh_text(&loc, &shell), NOBODY_LOCAL);
+        ui.browser.status = Status::Failed;
+        assert_eq!(ui.refresh_text(&loc, &shell), REFRESH_FAILED);
     }
 
     /// A refresh dates its source in `ui_lastServerRefresh_<source>`, a
@@ -1684,7 +1710,7 @@ mod tests {
     fn the_refresh_date_lives_in_a_cvar() {
         let Some(mut ui) = ui() else { return };
         let fs = vcod_common::testing::stock_fs_11().unwrap();
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let mut shell = Shell::new();
         ui.browser.source = Source::Local;
         ui.browser.refresh();

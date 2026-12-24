@@ -1358,7 +1358,7 @@ impl Cod4Level {
     /// A player's `setOrigin` (`SetClientOrigin`, INFERRED):
     /// the playerstate's origin (the builtin's unit lift already on it),
     /// the teleport bit flipped, the body relinked there. The shared
-    /// builtin queues it; nothing else of the sim ops is CoD4's.
+    /// builtins queue it and `setPlayerAngles`.
     fn apply_set_origins(&mut self) {
         use crate::game::host::SimOp;
         for (slot, op) in self.rt.take_sim_ops() {
@@ -1375,7 +1375,16 @@ impl Cod4Level {
                     place(&mut p.ps, o, angles, Some(&cmd));
                     continue;
                 }
-                _ => continue,
+                // CoD4's own builtins raise its events, holster and hurt;
+                // `viewKick` no stock script calls, the rest are CoD1's
+                // guns, UO's vehicles and CoD2's shock.
+                SimOp::Damaged { .. }
+                | SimOp::Event { .. }
+                | SimOp::Mount { .. }
+                | SimOp::WeaponDisabled(_)
+                | SimOp::ViewKick { .. }
+                | SimOp::VehiclePain { .. }
+                | SimOp::ShellshockAnim => continue,
             };
             for (k, v) in origin.into_iter().enumerate() {
                 p.ps.setf(ps!(3 "origin")[k], v);
@@ -1622,13 +1631,12 @@ impl Cod4Level {
         let gravity = crate::game::builtins::cvar::atoi(host.cvars.get("g_gravity")) as u32;
         let perks = c4.perks;
         let weap_flags = c4.weap_flags;
-        let frozen = c4.frozen;
         let last_stand = c4.last_stand;
-        let (c4_ping_until, host_time) = (c4.compass_ping_until, host.level_time_ms);
-        let shock = host.clients[slot].shellshock;
+        let life = host.clients[slot].life;
+        let shock = life.shellshock;
+        let pinged = life.ping_until > host.level_time_ms;
         let l = l.clone();
         let shock_pmf = self.rt.host.cod4_mut().clients[slot].shock_pmf.take();
-        let pinged = c4_ping_until > host_time;
         if state == SessionState::Playing {
             self.damage_feedback(slot);
         }
@@ -1660,7 +1668,7 @@ impl Cod4Level {
         ps.set(ps!("weapFlags"), (wf & !0x80) | (weap_flags & 0x80));
         // The frozen flag as `PMF_FROZEN`.
         let pmf = ps.word(ps!("pm_flags"));
-        let mut pmf = if frozen {
+        let mut pmf = if life.frozen {
             pmf | vcod_cod4::pmove::pmf::FROZEN
         } else {
             pmf & !vcod_cod4::pmove::pmf::FROZEN

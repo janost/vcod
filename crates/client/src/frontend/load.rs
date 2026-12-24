@@ -15,7 +15,7 @@ use vcod_common::ui_menu;
 use vcod_common::ui_menu::{MenuFile, UiMenu};
 
 use super::browser::Browser;
-use super::lists::server_columns;
+use super::lists::lay_out;
 use super::{
     INGAME_LIST, ItemState, MENU_LIST, UIMENU_NONE, Ui, UiEffect, browser, cod2, create, options,
 };
@@ -138,7 +138,7 @@ impl Ui {
             Default::default()
         };
         let mut browser = Browser::default();
-        browser.columns = server_columns(&menus);
+        lay_out(&mut browser, &menus, &arenas);
         // The install's own protocol only: 1.1, 1.5, UO 1.51 or CoD2 1.3.
         browser.master_query = Some(browser::MasterQuery::of(match fs.game() {
             vcod_common::game::Game::Cod2 => &vcod_cod2::net::PROTOCOL_118.transport,
@@ -171,6 +171,7 @@ impl Ui {
             options: options::State::default(),
             in_game: false,
             fav_message: String::new(),
+            fav_lookup: None,
             status: None,
             cvars: HashMap::new(),
             mod_root: None,
@@ -274,7 +275,7 @@ impl Ui {
     pub fn set_browser(&mut self, browser: Browser) {
         let master_query = self.browser.master_query;
         self.browser = browser;
-        self.browser.columns = server_columns(&self.menus);
+        lay_out(&mut self.browser, &self.menus, &self.arenas);
         self.browser.master_query = master_query;
     }
 
@@ -302,7 +303,7 @@ impl Ui {
         self.game_types = ui_menu::game_types(fs);
         self.state = item_states(&self.menus);
         self.arenas = create::load_arenas(fs);
-        self.browser.columns = server_columns(&self.menus);
+        lay_out(&mut self.browser, &self.menus, &self.arenas);
         self.open.clear();
         self.hidden.clear();
         self.focus_menu = None;

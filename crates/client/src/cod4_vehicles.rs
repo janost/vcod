@@ -420,7 +420,7 @@ fn pose_of(p: &Placed, bone: usize) -> TagPose {
 mod tests {
     use super::*;
     use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
-    use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE};
+    use crate::play::cod4::{Cod4Session, Connect, ET_HELICOPTER, ET_PLANE};
     use std::time::Duration;
 
     /// What the live test asks of the server's loop.
@@ -702,8 +702,7 @@ mod tests {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s =
-            Cod4Session::connect(addr, "joiner", vcod_cod4::net::conn::Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let t0 = clk_now();
         while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
             s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -724,7 +723,7 @@ mod tests {
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
         let shell = crate::console::shell::Shell::new();
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = AudioSystem::with_aliases(
             &fs,

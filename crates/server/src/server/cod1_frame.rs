@@ -711,7 +711,7 @@ impl Cod1Module {
                     continue;
                 };
                 crate::tick_trace::step!("ClientEndFrame compass slot {slot}");
-                sim.ping = rt.host.clients[slot].ping_until > rt.host.level_time_ms;
+                sim.ping = rt.host.clients[slot].life.ping_until > rt.host.level_time_ms;
                 sim.voted = rt.host.clients[slot].voted;
                 let found = compass_friend(
                     clients,

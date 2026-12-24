@@ -435,27 +435,29 @@ const JOIN_TIMEOUT: Duration = Duration::from_secs(60);
 /// How often the join probe asks again.
 const PROBE_INTERVAL: Duration = Duration::from_millis(250);
 
-/// What Dedicated No does next while its server starts.
+/// What a started server came to.
 #[derive(Debug, PartialEq)]
 pub enum JoinStep {
     Wait,
-    Connect,
+    /// It answered: Dedicated No joins it.
+    Up,
+    /// It ended or never answered, in a player's words.
     Fail(String),
 }
 
 /// Start with nothing to start, on every game's Start New Server.
 pub const NO_MAP: &str = "No map is picked. Pick a game type and a map in the list, then start.";
 
-/// The join decision: connect once the server has answered, give up when
-/// the process ended (`exited` is its status) or the wait ran out.
+/// The step while a server starts: up once it has answered, given up when
+/// the process ended (`exited` says why) or the wait ran out.
 pub fn join_step(answered: bool, exited: Option<String>, waited: Duration) -> JoinStep {
     if answered {
-        JoinStep::Connect
-    } else if let Some(status) = exited {
-        JoinStep::Fail(format!("vcod-server {status}"))
+        JoinStep::Up
+    } else if let Some(why) = exited {
+        JoinStep::Fail(format!("The server stopped: {why}."))
     } else if waited >= JOIN_TIMEOUT {
         JoinStep::Fail(format!(
-            "vcod-server did not answer in {} s",
+            "The server did not answer in {} s.",
             JOIN_TIMEOUT.as_secs()
         ))
     } else {
@@ -463,7 +465,42 @@ pub fn join_step(answered: bool, exited: Option<String>, waited: Duration) -> Jo
     }
 }
 
-/// Dedicated No's wait: a `getinfo` to the child every
+/// The last error of a `vcod-server` log, on one line: a log record of
+/// level `ERROR`, or `main`'s `Error: ` with its last cause.
+fn last_error(log: &str) -> Option<String> {
+    let mut found = None;
+    let mut causes = false;
+    for line in log.lines() {
+        if let Some(top) = line.strip_prefix("Error: ") {
+            found = Some((top.to_string(), None));
+        } else if line == "Caused by:" {
+            causes = found.is_some();
+        } else if causes && line.starts_with("    ") {
+            let cause = line.trim();
+            let cause = match cause.split_once(": ") {
+                Some((n, c)) if n.bytes().all(|b| b.is_ascii_digit()) => c,
+                _ => cause,
+            };
+            if let Some((_, last)) = &mut found {
+                *last = Some(cause.to_string());
+            }
+        } else {
+            causes = false;
+            if let Some((_, text)) = (line.strip_prefix('['))
+                .and_then(|l| l.split_once("] "))
+                .filter(|(head, _)| head.split_whitespace().any(|w| w == "ERROR"))
+            {
+                found = Some((text.to_string(), None));
+            }
+        }
+    }
+    let (top, cause) = found?;
+    let text = cause.map_or(top.clone(), |c| format!("{top}: {c}"));
+    let short: String = text.trim_end_matches('.').chars().take(200).collect();
+    Some(short)
+}
+
+/// The wait for a started server: a `getinfo` to the child every
 /// [`PROBE_INTERVAL`] until an `infoResponse` comes back.
 struct JoinProbe {
     sock: UdpSocket,
@@ -479,34 +516,33 @@ pub struct ServerProcess {
     stdin: Option<std::process::ChildStdin>,
     pub port: u16,
     pub log: PathBuf,
+    pub map: String,
     /// Dedicated No: the client joins it, and leaving the game stops it.
     pub joined: bool,
     probe: Option<JoinProbe>,
 }
 
 impl ServerProcess {
-    /// Starts `exe` with `args`, its output going to `log` (truncated).
-    /// `join` (Dedicated No) arms the `getinfo` probe [`ServerProcess::poll_join`]
-    /// runs.
+    /// Starts `exe` with `args` on `map`, its output going to a new `log`.
+    /// `join`: Dedicated No.
     pub fn spawn(
         exe: &Path,
         args: &[String],
+        map: &str,
         port: u16,
         log: PathBuf,
         join: bool,
     ) -> Result<ServerProcess> {
+        // A server still on its way out keeps writing to the old file.
+        let _ = std::fs::remove_file(&log);
         let out = File::create(&log).with_context(|| format!("creating {}", log.display()))?;
         let err = out.try_clone()?;
-        let probe = if join {
-            let sock = UdpSocket::bind(("127.0.0.1", 0)).context("binding the join probe")?;
-            sock.set_nonblocking(true)?;
-            Some(JoinProbe {
-                sock,
-                started: Instant::now(),
-                last_sent: None,
-            })
-        } else {
-            None
+        let sock = UdpSocket::bind(("127.0.0.1", 0)).context("binding the join probe")?;
+        sock.set_nonblocking(true)?;
+        let probe = JoinProbe {
+            sock,
+            started: Instant::now(),
+            last_sent: None,
         };
         // The server reads its stdin as our pipe: `quit` on it stops it
         // cleanly, and its end, this process gone however it went, too.
@@ -524,8 +560,9 @@ impl ServerProcess {
             stdin,
             port,
             log,
+            map: map.to_string(),
             joined: join,
-            probe,
+            probe: Some(probe),
         })
     }
 
@@ -534,10 +571,39 @@ impl ServerProcess {
         self.child.try_wait().ok().flatten()
     }
 
-    /// One frame of Dedicated No's wait. `None` when there is nothing to
-    /// wait for (a dedicated server, or the join already decided).
-    pub fn poll_join(&mut self, now: Instant) -> Option<JoinStep> {
-        let probe = self.probe.as_mut()?;
+    /// It has not answered yet.
+    pub fn starting(&self) -> bool {
+        self.probe.is_some()
+    }
+
+    /// Why the process ended, once it has: its log's last error, else its
+    /// exit status.
+    fn ended(&mut self) -> Option<String> {
+        let status = self.exited()?;
+        let log = std::fs::read(&self.log).unwrap_or_default();
+        let error = last_error(&String::from_utf8_lossy(&log));
+        Some(error.unwrap_or_else(|| format!("vcod-server {status}")))
+    }
+
+    /// Stops the server while the client goes on: off this thread, as it
+    /// can take [`QUIT_WAIT`]. A client that quits drops it and waits.
+    pub fn stop(self) {
+        std::thread::spawn(move || drop(self));
+    }
+
+    /// One frame of the wait for the server, then of a dedicated one's
+    /// life; the end of one we joined is the game's to tell.
+    pub fn poll(&mut self, now: Instant) -> JoinStep {
+        if self.probe.is_none() {
+            let why = if self.joined { None } else { self.ended() };
+            return why.map_or(JoinStep::Wait, |w| {
+                join_step(false, Some(w), Duration::ZERO)
+            });
+        }
+        let ended = self.ended();
+        let Some(probe) = self.probe.as_mut() else {
+            return JoinStep::Wait;
+        };
         let mut answered = false;
         let mut buf = [0u8; 2048];
         while let Ok(n) = probe.sock.recv(&mut buf) {
@@ -550,12 +616,11 @@ impl ServerProcess {
                 .send_to(b"\xff\xff\xff\xffgetinfo vcod", ("127.0.0.1", self.port));
         }
         let waited = now.saturating_duration_since(probe.started);
-        let exited = self.exited().map(|s| s.to_string());
-        let step = join_step(answered, exited, waited);
+        let step = join_step(answered, ended, waited);
         if step != JoinStep::Wait {
             self.probe = None;
         }
-        Some(step)
+        step
     }
 }
 
@@ -649,7 +714,7 @@ mod tests {
         let stop = |word: &str| {
             let log = dir.path().join(word);
             let args = [name, "--exact", "--nocapture", "--", word].map(String::from);
-            let server = ServerProcess::spawn(&exe, &args, 0, log.clone(), false).unwrap();
+            let server = ServerProcess::spawn(&exe, &args, "m", 0, log.clone(), false).unwrap();
             let start = Instant::now();
             while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("running 1 test")) {
                 assert!(
@@ -748,17 +813,29 @@ mod tests {
     fn dedicated_no_waits_for_the_answer_and_gives_up_on_an_exit_or_the_timeout() {
         let t = Duration::from_secs(1);
         assert_eq!(join_step(false, None, t), JoinStep::Wait);
-        assert_eq!(join_step(true, None, t), JoinStep::Connect);
+        assert_eq!(join_step(true, None, t), JoinStep::Up);
         // An answer that raced the exit still joins; the connect reports it.
-        assert_eq!(join_step(true, Some("exit 1".into()), t), JoinStep::Connect);
+        assert_eq!(join_step(true, Some("exit 1".into()), t), JoinStep::Up);
         assert_eq!(
-            join_step(false, Some("exit status: 1".into()), t),
-            JoinStep::Fail("vcod-server exit status: 1".into())
+            join_step(false, Some("no map".into()), t),
+            JoinStep::Fail("The server stopped: no map.".into())
         );
         assert!(matches!(
             join_step(false, None, JOIN_TIMEOUT),
             JoinStep::Fail(_)
         ));
+    }
+
+    /// The player reads what the log ends on: a level load's `ERROR` line
+    /// or `main`'s error with its cause, not the lines around it.
+    #[test]
+    fn the_last_error_of_the_log_is_told() {
+        let log = "[2026-01-01T00:00:00Z ERROR vcod_server] an old one\n\
+                   [2026-01-01T00:00:00Z INFO  vcod_server] ERROR in a name\n";
+        assert_eq!(last_error(log).as_deref(), Some("an old one"));
+        let main = format!("{log}Error: loading mp_x\n\nCaused by:\n    0: a\n    1: no b\n");
+        assert_eq!(last_error(&main).as_deref(), Some("loading mp_x: no b"));
+        assert_eq!(last_error("all is well"), None);
     }
 
     #[test]

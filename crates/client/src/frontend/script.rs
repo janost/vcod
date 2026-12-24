@@ -7,16 +7,29 @@
 use std::time::Instant;
 
 use vcod_common::net::cdkey;
+use vcod_common::net::master::is_host_name;
 use vcod_common::ui_menu::{self, FEEDER_MODS, FEEDER_SERVERS, FEEDER_SERVERSTATUS};
 
 use super::browser::{AddFavorite, Source};
 use super::paint::fill;
+use super::scan::Lookup;
 use super::status::StatusQuery;
 use super::{UIMENU_SCRIPT_POPUP, UNSUPPORTED, Ui, UiEffect, profiles};
 use crate::console::shell::{Origin, Shell, is_local};
 
 pub(super) fn unsupported(name: &str) -> bool {
     UNSUPPORTED.iter().any(|s| s.eq_ignore_ascii_case(name))
+}
+
+/// What the player reads in place of a menu vcod does not show.
+pub(super) fn refusal(menu: &str) -> &'static str {
+    match menu.to_ascii_lowercase().as_str() {
+        "single_popmenu" | "single_player_menu" => {
+            "vcod plays multiplayer only. Start the single player game with the original program."
+        }
+        "language_restart_popmenu" | "rec_restart_popmenu" => "Restart vcod to use this setting.",
+        _ => "vcod does not have this screen.",
+    }
 }
 
 /// What ran a menu script: the player's click or key, or the UI on its own
@@ -305,7 +318,10 @@ impl Ui {
                 self.browser.refresh();
                 self.tops[FEEDER_SERVERS] = 0;
             }
-            "refreshfilter" => self.browser.requery(),
+            "refreshfilter" => {
+                self.browser.requery();
+                self.tops[FEEDER_SERVERS] = 0;
+            }
             // CoD2's `mutePlayer` (`UI_RunMenuScript`, Mac 0x1548e8): the
             // selected row's client to `CL_MutePlayer`.
             "muteplayer" => {
@@ -415,8 +431,16 @@ impl Ui {
 
     /// The favourite checks `addFavorite` and `createFavorite` share
     /// (ui_mp_x86.dll 0x4000a4a0), leaving the outcome in
-    /// `ui_favorite_message`.
+    /// `ui_favorite_message`. A host name is looked up first
+    /// ([`Self::poll_favorite`]); retail waits for it.
     pub(super) fn add_favorite(&mut self, name: &str, addr: &str) {
+        self.fav_lookup = None;
+        if !name.is_empty() && is_host_name(addr) {
+            let lookup = Lookup::start(addr);
+            self.fav_message = lookup.line();
+            self.fav_lookup = Some((name.to_string(), lookup));
+            return;
+        }
         let key = if name.is_empty() {
             "@EXE_FAVORITENAMEEMPTY"
         } else if addr.is_empty() {
@@ -432,15 +456,36 @@ impl Ui {
         self.fav_message = key.to_string();
     }
 
-    /// The first menu `script` opens that vcod cannot show. A button whose
-    /// script would close its own menu first and then open such a menu is
-    /// refused whole, so the screen does not go blank.
-    pub(super) fn refused(&self, script: &[String]) -> Option<String> {
-        ui_menu::script_commands(script)
-            .into_iter()
-            .filter(|c| c.len() > 1 && c[0].eq_ignore_ascii_case("open"))
-            .map(|c| c[1].clone())
-            .find(|name| unsupported(name) || self.find(name).is_none())
+    /// Adds the favourite whose host name was looked up.
+    pub(super) fn poll_favorite(&mut self) {
+        let answer = self.fav_lookup.as_ref().and_then(|(_, l)| l.poll());
+        let Some(to) = answer else {
+            return;
+        };
+        let (name, _) = self.fav_lookup.take().unwrap();
+        match to {
+            Some(to) => self.add_favorite(&name, &to.to_string()),
+            None => self.fav_message = "@EXE_BADSERVERADDRESS".into(),
+        }
+    }
+
+    /// Whether `script` opens a menu that vcod cannot show, which tells the
+    /// player why. A button whose script would close its own menu first and
+    /// then open such a menu is refused whole but for its sound, so the
+    /// screen does not go blank.
+    pub(super) fn refused(&self, script: &[String], out: &mut Vec<UiEffect>) -> bool {
+        let cmds = ui_menu::script_commands(script);
+        let args = |name: &'static str| {
+            (cmds.iter())
+                .filter(move |c| c.len() > 1 && c[0].eq_ignore_ascii_case(name))
+                .map(|c| &c[1])
+        };
+        let Some(menu) = args("open").find(|n| unsupported(n) || self.find(n).is_none()) else {
+            return false;
+        };
+        out.extend(args("play").map(|s| UiEffect::Sound(s.clone())));
+        out.push(UiEffect::Tell(refusal(menu).into()));
+        true
     }
 }
 
@@ -511,8 +556,35 @@ mod tests {
     use winit::keyboard::KeyCode;
 
     use super::super::ITEM_TYPE_UPREDITFIELD;
-    use super::super::tests::{apply, click_at, click_named, top_name, type_text, ui};
+    use super::super::tests::{
+        apply, click_at, click_item, click_named, top_name, type_text, ui, ui_with_menu,
+    };
     use crate::console::shell::Effect;
+
+    /// Single Player clicks as retail's button does and says why nothing
+    /// opens.
+    #[test]
+    fn a_menu_vcod_does_not_show_is_explained() {
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "main" fullscreen 1 rect 0 0 640 480
+                itemDef { rect 100 100 100 20 type 1 text "sp" visible 1
+                    action { play "mouse_click"; close main; open single_popmenu } } }
+              menuDef { name "single_popmenu" rect 0 0 100 100 }
+              menuDef { name "error_popmenu" rect 0 0 100 100 } }"#,
+        );
+        let shell = Shell::new();
+        ui.open_main(&shell, &mut Vec::new());
+        let out = click_item(&mut ui, "main", "sp", &shell);
+        let [UiEffect::Sound(click), UiEffect::Tell(why)] = &out[..] else {
+            panic!("{out:?}");
+        };
+        assert_eq!(
+            (click.as_str(), why.as_str()),
+            ("mouse_click", refusal("single_popmenu"))
+        );
+        assert!(why.starts_with("vcod plays multiplayer only."));
+        assert_eq!(top_name(&ui), "main");
+    }
 
     #[test]
     fn unsupported_menus_stay_shut() {

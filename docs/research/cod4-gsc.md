@@ -3415,6 +3415,19 @@ gate's `GAPS`.
   `moveSpeedScaleMultiplier`. VERIFIED live.
 - `disableWeapons` sets `weapFlags` 0x80. INFERRED.
 
+#### 7.3.1 What ends with the life, and `getStance`
+
+- `freezeControls` (0x80a89c8) stores its bool at `gclient+0x3080`,
+  `pingPlayer` its time at `+0x3108`. `ClientSpawn`'s memset (0x80a7cc9)
+  puts back only `+0x2f64..0x3074`, `+0x3168`, the spawn count and two
+  `eFlags` bits, so a spawn frees the player. VERIFIED (the
+  instructions). vcod: `game::host::ClientLife`.
+- `getStance` (0x80c42d2) reads `ps.pm_flags`: 0x1 `prone`, else 0x2
+  `crouch`, else `stand`. VERIFIED. The stock `_missions.gsc` counts the
+  crouch and prone shot challenges off it.
+- `cod4::method_tests` asks the playerstate, the body or the commands
+  after every method the stock scripts call on a player.
+
 ### 7.4 The perks
 
 Each perk's bit in `perks` (its `bg_perkNames` row), where 1.7 acts on it,

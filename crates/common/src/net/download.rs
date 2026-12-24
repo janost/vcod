@@ -75,14 +75,12 @@ fn safe_name(s: &str) -> bool {
 /// Validate a server-supplied pak name into `<dir>/<file>.pk3`. The name gets
 /// joined onto a local directory, so traversal and odd characters are
 /// rejected, and the directory must be one of `dirs` (the client's base dir
-/// and the connection's `fs_game`) so a server cannot drop files anywhere
-/// else under the install.
+/// and the connection's `fs_game`), whose spelling the path takes, so a
+/// server cannot drop files anywhere else under the install.
 pub fn safe_rel_path(name: &str, dirs: &[&str]) -> Option<PathBuf> {
     let (dir, file) = name.split_once('/')?;
-    if !dirs.contains(&dir) || !safe_name(file) {
-        return None;
-    }
-    Some(PathBuf::from(dir).join(format!("{file}.pk3")))
+    let ours = dirs.iter().find(|d| d.eq_ignore_ascii_case(dir))?;
+    safe_name(file).then(|| PathBuf::from(ours).join(format!("{file}.pk3")))
 }
 
 /// The systeminfo's `fs_game`, which `CL_SystemInfoChanged` sets on the
@@ -611,7 +609,11 @@ mod tests {
     #[test]
     fn safe_rel_path_only_writes_into_the_base_and_game_dirs() {
         assert_eq!(safe_rel_path("uo/foo", &["main"]), None);
-        assert_eq!(safe_rel_path("Main/foo", &["main"]), None);
+        // the server's spelling of a folder, written into ours
+        assert_eq!(
+            safe_rel_path("Main/foo", &["main"]),
+            Some(PathBuf::from("main/foo.pk3"))
+        );
         assert_eq!(safe_rel_path("mainx/foo", &["main"]), None);
         assert_eq!(
             safe_rel_path("mymod/zzz_sample", &["main", "mymod"]),

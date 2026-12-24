@@ -2147,14 +2147,14 @@ pub fn load_cube_faces(fs: &dyn AssetSource, path: &str) -> Option<Vec<Image>> {
         log::warn!("cod2 sky {path}: not found");
         return None;
     };
-    let iwi = vcod_common::iwi::Iwi::parse_any(&bytes)
+    let mut iwi = vcod_common::iwi::Iwi::parse_any(&bytes)
         .inspect_err(|e| log::warn!("cod2 sky {path}: {e:#}"))
         .ok()?;
     if !iwi.header.is_cube() || iwi.header.width != iwi.header.height {
         log::warn!("cod2 sky {path}: not a square cube map");
         return None;
     }
-    Some((0..6).map(|f| iwi.face_image(f)).collect())
+    Some((0..6).map(|f| iwi.take_face(f)).collect())
 }
 
 /// The CoD2 sky as a [`SkyBox`]: the farbox geometry, every side bound to
