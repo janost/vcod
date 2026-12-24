@@ -14,7 +14,7 @@ use crate::walk::{
 use crate::zone::{Pointer, Zone};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap};
-use vcod_common::treecheck::{RUN_FOLD, check_runs};
+use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs};
 
 /// `GfxWorldVertex` decoded (0x2C: xyz, binormal sign, colour, texture
 /// and lightmap coordinates, packed normal and tangent).
@@ -1141,6 +1141,7 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
     for &b in &u16s(bulk(&c.leaf_brushes, "leaf brushes")?) {
         k.index("leaf brush", i64::from(b), usize::from(c.brush_count))?;
     }
+    crate::collision::check_brush_runs(c)?;
     let lbn = bulk(&c.leaf_brush_nodes, "leaf brush nodes")?;
     let node_count = n(c.leaf_brush_node_count);
     for (i, e) in lbn.as_chunks::<0x14>().0.iter().enumerate() {
@@ -1222,6 +1223,15 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
             k.index("aabb tree partition", i64::from(u), n(c.partition_count))?;
         }
     }
+    let aabbs = bulk(&c.aabb_trees, "aabb trees")?.as_chunks::<0x20>().0;
+    let children = |n: usize| {
+        let first = i64::from(i32_at(&aabbs[n], 28));
+        first..first + i64::from(u16_at(&aabbs[n], 26))
+    };
+    check_forest(aabbs.len(), children).context("collision aabb trees")?;
+    let leafs = bulk(&c.leafs, "leafs")?.as_chunks::<0x2C>().0.iter();
+    let roots = leafs.map(|l| (u16_at(l, 0).into(), u16_at(l, 2).into()));
+    check_forest_walks("leaf collision aabbs", aabbs.len(), children, roots)?;
     for m in bulk(&c.cmodels, "submodels")?.as_chunks::<0x48>().0.iter() {
         k.leaf("submodel leaf", &m[28..], c)?;
     }

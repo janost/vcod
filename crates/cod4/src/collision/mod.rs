@@ -19,7 +19,7 @@ use vcod_common::clipmap::{
     CollPartition, IndexedMesh, TraceFloats,
 };
 use vcod_common::collision::WorldClip;
-use vcod_common::treecheck::{RUN_FOLD, check_runs, spend};
+use vcod_common::treecheck::{RUN_FOLD, check_runs};
 
 use crate::assets::Assets;
 use crate::assets::model::XModelCollSurf;
@@ -672,6 +672,27 @@ fn leaf_at(l: &[u8]) -> CLeaf {
     }
 }
 
+/// Refuses brushes whose runs of sides and of edges list the map's arrays
+/// many times over: [`build`] copies them once a brush. The map's own check
+/// asks it too, so a server refuses the map with its level still up.
+pub(crate) fn check_brush_runs(c: &world::ClipMap) -> Result<()> {
+    let brushes = bulk(&c.brushes, "brushes")?.as_chunks::<0x50>().0;
+    let sides = bulk(&c.brush_sides, "brush sides")?.as_chunks::<0xC>().0;
+    let counts = brushes.iter().map(|b| u32_at(b, 28).into());
+    check_runs("brush sides", counts, sides.len(), RUN_FOLD)?;
+    let edges = brushes.iter().map(|b| {
+        let count = u32_at(b, 28) as usize;
+        let own = (count > 0)
+            .then(|| index_of(u32_at(b, 32), c.at.brush_sides, 0xC, sides.len(), "").ok())
+            .flatten()
+            .and_then(|first| sides.get(first..first + count));
+        let axial: u64 = b[64..70].iter().map(|&n| u64::from(n)).sum();
+        axial + (own.into_iter().flatten().map(|s| u64::from(s[10]))).sum::<u64>()
+    });
+    let len = c.brush_edges.as_deref().map_or(0, <[u8]>::len);
+    check_runs("brush edges", edges, len, RUN_FOLD)
+}
+
 fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
     let n = |v: u32| v as usize;
     let planes: Vec<CPlane> = bulk(&c.planes, "planes")?
@@ -752,13 +773,11 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
     let sides = bulk(&c.brush_sides, "brush sides")?;
     let side_count = n(c.brush_side_count);
     let brush_bytes = bulk(&c.brushes, "brushes")?.as_chunks::<0x50>().0;
-    let counts = brush_bytes.iter().map(|b| u32_at(b, 28).into());
-    check_runs("brush sides", counts, side_count, RUN_FOLD)?;
+    check_brush_runs(c)?;
     let mut brushes = Vec::with_capacity(usize::from(c.brush_count) + 1);
     let edges = c.brush_edges.as_deref().unwrap_or_default();
     let mut brush_adjacent = Vec::with_capacity(usize::from(c.brush_count));
     let mut dropped = 0;
-    let mut edges_left = RUN_FOLD * edges.len() as u64;
     for (i, b) in brush_bytes.iter().enumerate() {
         let numsides = n(u32_at(b, 28));
         let mut list = Vec::with_capacity(numsides);
@@ -811,13 +830,6 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
                     .map(|s| (i16_at(s, 8), s[10])),
             );
         }
-        ensure!(
-            spend(
-                &mut edges_left,
-                runs.iter().map(|&(_, k)| u64::from(k)).sum()
-            ),
-            "brush edges overlap past {RUN_FOLD} times over"
-        );
         let base = if runs.iter().any(|&(_, k)| k > 0) {
             index_of(
                 u32_at(b, 48),

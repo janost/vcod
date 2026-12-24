@@ -1312,6 +1312,33 @@ fn a_cod2_server_writes_games_mp_log() {
     assert_eq!(lines, want, "{text}");
 }
 
+/// A `map` whose file reads but does not load leaves the running level up.
+/// Needs `COD2_DIR`.
+#[test]
+fn a_cod2_map_that_does_not_load_keeps_the_level() {
+    let Some(mut fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let mut broken = fs.read("maps/mp/mp_toujane.d3dbsp").unwrap();
+    broken.truncate(broken.len() / 2);
+    fs.overlay("maps/mp/mp_broken.d3dbsp", broken);
+    fs.overlay("maps/mp/mp_broken.gsc", b"main() {}".to_vec());
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(Some(Rc::new(fs))).unwrap();
+    let id = sv.game.server_id;
+    sv.push_console("map mp_broken");
+    sv.drain_console(now);
+    assert!(sv.game.fatal.is_none() && sv.game.level.is_some());
+    assert_eq!(
+        (sv.game.cfg.map.as_str(), sv.game.server_id),
+        ("mp_toujane", id)
+    );
+    sv.push_console("map mp_carentan");
+    sv.drain_console(now);
+    assert_eq!(sv.game.cfg.map, "mp_carentan");
+}
+
 /// However many `score `s come in a frame, one scoreboard is built; and a
 /// client that has yet to send a move logs one `say` a flood window.
 /// Needs `COD2_DIR`.
