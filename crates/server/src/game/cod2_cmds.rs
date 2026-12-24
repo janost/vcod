@@ -651,7 +651,7 @@ impl Cod2Level {
                     archive = 0;
                     self.rt.set_client_archive_ms(slot, 0);
                 }
-                if let Some((copy, team)) = self.client_info(t, archive - offset)
+                if let Some((copy, team)) = self.client_info(slot, t, archive - offset)
                     && crate::follow::can_spectate(mask, team)
                 {
                     self.land_follow(slot, t, team, true, copy);
@@ -678,7 +678,7 @@ impl Cod2Level {
             .and_then(|p| usize::try_from(p.spectator_client).ok());
         if let Some(t) = target {
             let age = self.rt.client_archive_ms(slot) + offset;
-            if let Some((copy, team)) = self.client_info(t, age)
+            if let Some((copy, team)) = self.client_info(slot, t, age)
                 && crate::follow::can_spectate(mask, team)
             {
                 self.land_follow(slot, t, team, false, copy);
@@ -688,19 +688,21 @@ impl Cod2Level {
         self.stop_following(slot);
     }
 
-    /// `SV_GetArchivedClientInfo` (Mac 0x195a06) for `target` at `age`:
-    /// the archived record with its team, or with no archived frame and
-    /// an age of 0 or less the live client if it is active and playing
-    /// (`None` inside for a live copy).
+    /// `SV_GetArchivedClientInfo` (Mac 0x195a06) for `target` at `age`, as
+    /// `slot` asks it: the archived record with its team, or with no archived
+    /// frame and an age of 0 or less the live client if it is active and
+    /// playing (`None` inside for a live copy).
     fn client_info(
         &mut self,
+        slot: usize,
         target: usize,
         mut age: i32,
     ) -> Option<(Option<Box<vcod_cod2::net::PlayerState2>>, i32)> {
         use crate::game::cod2_archive::ClientInfo;
         let on = self.rt.archive_on();
         let now = self.level_time();
-        match self.archive.client_info(on, target, &mut age, now) {
+        let reader = self.readers >> slot & 1 != 0;
+        match self.archive.client_info(on, target, &mut age, now, reader) {
             ClientInfo::Archived(ps, team) => Some((Some(ps), team)),
             ClientInfo::Live if self.followable(0, target) => {
                 Some((None, self.rt.client_team(target)))

@@ -251,7 +251,7 @@ VERIFIED, the stores:
   captured.
 - vcod: `pm_weapon`'s switch check and its state 2 arm test
   `mantle::weapon_inactive` and `pmf::LADDER` beside the disabled flag.
-  `moves_ab` runs the weapon half beside the move. It matches the
+  `moves_ab` runs the weapon half inside the step. It matches the
   `ladder` capture's weapon fields and events in every row
   (`cod2-movement.md` 17.2), and the mantle captures' (9): the putaway and
   the empty-handed raise on `mantle` and `mantle_crouch`, the gun kept up

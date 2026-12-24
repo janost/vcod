@@ -662,9 +662,17 @@ impl Renderer {
             }
             material_views.insert(m, white_view.clone());
         }
-        // decoded and mipped on every core a chunk at a time, uploaded in
-        // first-use order
-        for chunk in based.chunks(par_chunk()) {
+        // decoded and mipped on every core a run at a time
+        // (`assets::decode_chunks`), uploaded in first-use order
+        let sizes = |&m: &u16| {
+            let name = &bsp.materials[m as usize].name;
+            if cod2 {
+                colour_map_path(lib.get(name)).map_or(0, |p| assets::decoded_size(fs, p))
+            } else {
+                assets::material_image_size(fs, &shaders, name)
+            }
+        };
+        for chunk in assets::decode_chunks(&based, sizes) {
             let prepared = vcod_common::laps::par_map(chunk, |&m| {
                 let mat = &bsp.materials[m as usize];
                 let name = &mat.name;
@@ -883,7 +891,17 @@ impl Renderer {
         // per plan: its bind group, cut and pass (`Pass::Stage` replaces a
         // staged one's below)
         let mut skin_draws: Vec<(usize, bool, Pass)> = Vec::with_capacity(plans.len());
-        for chunk in plans.chunks(par_chunk()) {
+        let sizes = |p: &SkinPlan| {
+            if p.staged {
+                0
+            } else if cod2 {
+                let path = colour_map_path(prop_material(lib, cod2, p.skin));
+                path.map_or(0, |p| assets::decoded_size(fs, p))
+            } else {
+                assets::decoded_size(fs, &assets::skin_image_path(fs, p.skin))
+            }
+        };
+        for chunk in assets::decode_chunks(&plans, sizes) {
             let prepared = vcod_common::laps::par_map(chunk, |p| {
                 if p.staged {
                     if cod2 {
@@ -2134,12 +2152,6 @@ impl Renderer {
         // swaps without a `reopen`
         self.model_images.clear();
     }
-}
-
-/// How many images a load decodes on every core before uploading them:
-/// a few a core, so the decoded copies held at once stay bounded.
-fn par_chunk() -> usize {
-    4 * std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
 /// Inverts an `LT128` prop skin's alpha on every level it uploads, after

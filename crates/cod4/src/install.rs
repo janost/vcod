@@ -8,6 +8,9 @@
 
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
+use vcod_common::pk3::Pk3Fs;
+
+use crate::net::pure::IwdLists;
 
 /// The environment variable that names a CoD4 1.7 install.
 pub const ENV: &str = "COD4_DIR";
@@ -21,6 +24,8 @@ pub struct Install {
     /// The level being loaded, whose `usermaps/<map>/` iwds join the
     /// search path under an `fs_game`.
     map: Option<String>,
+    /// The joined server's iwd lists.
+    iwds: IwdLists,
     /// The `zone/<language>/` the install holds ([`zone_language`]).
     language: String,
 }
@@ -69,6 +74,7 @@ impl Install {
             root,
             fs_game: None,
             map: None,
+            iwds: IwdLists::default(),
         })
     }
 
@@ -85,6 +91,13 @@ impl Install {
     /// [`Self::iwd_dirs`] lists.
     pub fn with_map(mut self, map: Option<&str>) -> Self {
         self.map = map.filter(|m| !m.is_empty()).map(str::to_string);
+        self
+    }
+
+    /// This install as a server's iwd lists narrow its search path
+    /// ([`Self::open_iwds`]).
+    pub fn with_iwds(mut self, lists: &IwdLists) -> Self {
+        self.iwds = lists.clone();
         self
     }
 
@@ -192,6 +205,14 @@ impl Install {
             out.extend(self.game_dir());
         }
         out
+    }
+
+    /// The search path over [`Self::iwd_dirs`]. On a pure server it holds
+    /// the iwds the server lists and the `localized_*` ones, on any other
+    /// every iwd, but of a mod's iwd and its updated copies the server's.
+    pub fn open_iwds(&self) -> Result<Pk3Fs> {
+        let dirs = self.iwd_dirs();
+        Pk3Fs::open_iwd_layers_on(&dirs[0], &dirs[1..], self.iwds.as_paks())
     }
 
     pub fn root(&self) -> &Path {

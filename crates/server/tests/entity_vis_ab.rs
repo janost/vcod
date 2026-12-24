@@ -141,11 +141,13 @@ fn check(map: &str) {
 
     let mut findings: Vec<String> = Vec::new();
     let mut gaps_hit: BTreeSet<&str> = BTreeSet::new();
+    // One table for every sample, as one round's clients share it.
+    let mut cull = None;
     for s in &samples {
         // The server's own cull, as each snapshot runs it, from the sample's
         // spot: the links, the broadcast split and the scopes with it.
         let got: BTreeSet<u32> = frame
-            .entities_for(slot, s.origin, Some(&vis), 0, p)
+            .entities_for(&mut cull, slot, s.origin, Some(&vis), 0, p)
             .keys()
             .copied()
             .collect();

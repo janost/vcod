@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use vcod_cod2::net::delta::field_index;
 use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
-use vcod_cod2::pmove::weapon::{self, WeaponAnims, WeaponCmd};
+use vcod_cod2::pmove::weapon::{self, StepHooks, WeaponAnims};
 use vcod_cod2::pmove::{self, AnimTable, PlayerState, Rules};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::MoveWorld;
@@ -117,40 +117,22 @@ fn retail_anims_replay_on_vcod_pmove() {
             while ci < j {
                 ci += 1;
                 let cmd = cap.cmds[ci];
-                let oldcmd = old;
-                let msec = (cmd.server_time - ps.command_time).clamp(0, 200);
-                if msec > 0 {
-                    weapon::update_sight_flag(&mut ps, &ws, &cmd, &oldcmd, &defs);
-                }
-                let prone = ps.view_height_target == pmove::VIEW_PRONE;
-                let input = pmove::AnimInput {
-                    pick: Some(&pick),
-                    ..weapon::anim_input(&table, &ps, &ws, &defs)
-                };
-                let scale = weapon::move_scale(&defs, ws.weapon);
-                pmove::player_step_anim(
+                weapon::armed_step_with(
                     &mut ps,
+                    &mut ws,
                     &cmd,
                     &mut old,
                     MoveWorld::bare(world),
                     rules,
-                    scale,
-                    Some(input),
-                );
-                if msec > 0 {
-                    let wc = WeaponCmd {
-                        cmd: &cmd,
-                        oldcmd: &oldcmd,
-                        msec,
-                        ads_exit_delay: 0,
-                        prone_change: prone != (ps.view_height_target == pmove::VIEW_PRONE),
-                        anim: Some(WeaponAnims {
+                    &defs,
+                    StepHooks {
+                        anims: Some(WeaponAnims {
                             table: &table,
                             pick: &pick,
                         }),
-                    };
-                    weapon::pm_weapon(&mut ps, &mut ws, &wc, &defs);
-                }
+                        client_events: false,
+                    },
+                );
             }
             rows += 1;
             let ours = ps.to_wire(&snap.ps);

@@ -132,9 +132,10 @@ struct Iwds {
 pub struct Cod2Game {
     cfg: Cod2Config,
     fs: Option<Rc<Pk3Fs>>,
-    /// Engine cvars; the script keeps its own table.
-    cvars: crate::cvars::Cvars,
-    /// The loaded level, `None` on a bare server.
+    /// The dvar table while no level runs; read [`Self::cvars`].
+    boot_cvars: crate::cvars::Cvars,
+    /// The loaded level, `None` on a bare server. It owns the one dvar
+    /// table while it runs.
     level: Option<Cod2Level>,
     /// The level a load replaced, dropped at the next `Cbuf_Execute` (the
     /// next tick's head), so the load's tick does not pay for it
@@ -181,6 +182,32 @@ pub struct Cod2Game {
     /// The world the last snapshot round built, for the archive that
     /// follows it with no frame between ([`Cod2Server::archive_frame`]).
     snapshot_world: Option<BTreeMap<u32, (EntityState, bool)>>,
+}
+
+impl Cod2Game {
+    /// The dvar table, retail's one for the engine and the scripts: the
+    /// level's while one runs.
+    fn cvars(&self) -> &crate::cvars::Cvars {
+        match &self.level {
+            Some(l) => &l.rt.host.cvars,
+            None => &self.boot_cvars,
+        }
+    }
+
+    fn cvars_mut(&mut self) -> &mut crate::cvars::Cvars {
+        match &mut self.level {
+            Some(l) => &mut l.rt.host.cvars,
+            None => &mut self.boot_cvars,
+        }
+    }
+
+    /// The level comes down and hands the dvar table back.
+    fn retire_level(&mut self) {
+        if let Some(mut old) = self.level.take() {
+            self.boot_cvars = std::mem::take(&mut old.rt.host.cvars);
+            self.retired = Some(old);
+        }
+    }
 }
 
 /// The CoD2 server: the engine over [`Cod2Game`].
@@ -324,21 +351,13 @@ impl conn::ConnGame for Cod2Game {
     type Extra = Cod2Client;
 
     fn cvar<'a>(e: &'a Cod2Server, name: &str) -> &'a str {
-        e.game.cvars.get(name)
+        e.game.cvars().get(name)
     }
     fn dvars(e: &Cod2Server) -> &crate::cvars::Cvars {
-        e.live_cvars()
+        e.game.cvars()
     }
-    fn spawn_dvars(e: &mut Cod2Server) -> &mut crate::cvars::Cvars {
-        &mut e.game.cvars
-    }
-    /// In the engine's table and the level's copy, whose line it is.
-    fn latch_dvar(e: &mut Cod2Server, name: &str, value: &str) -> Option<Option<String>> {
-        let msg = e.game.cvars.dvar_latch(name, value)?;
-        Some(match e.game.level.as_mut() {
-            Some(level) => level.rt.host.cvars.dvar_latch(name, value).flatten(),
-            None => msg,
-        })
+    fn dvars_mut(e: &mut Cod2Server) -> &mut crate::cvars::Cvars {
+        e.game.cvars_mut()
     }
     fn set_dvar(e: &mut Cod2Server, name: &str, value: &str) {
         e.set_cvar(name, value);
@@ -386,8 +405,8 @@ impl conn::ConnGame for Cod2Game {
     const VERSION: &'static str = "1.3";
     const FF_KC: [&'static str; 2] = ["scr_friendlyfire", "scr_killcam"];
     fn names(e: &Cod2Server) -> [&str; 3] {
-        let cfg = &e.game.cfg;
-        [&cfg.hostname, &cfg.map, e.live_cvars().get("g_gametype")]
+        let cv = e.game.cvars();
+        [cv.get("sv_hostname"), &e.game.cfg.map, cv.get("g_gametype")]
     }
     fn pure(e: &Cod2Server) -> bool {
         e.pure()
@@ -422,7 +441,7 @@ impl conn::ConnGame for Cod2Game {
     /// `password` against `sv_privatePassword` (`strcmp`, so an empty one
     /// matches an empty one) starts at 0, else past the private slots.
     fn first_slot(e: &Cod2Server, password: &str) -> usize {
-        if password == e.game.cvars.get("sv_privatePassword") {
+        if password == e.game.cvars().get("sv_privatePassword") {
             0
         } else {
             e.int("sv_privateClients").max(0) as usize
@@ -431,7 +450,7 @@ impl conn::ConnGame for Cod2Game {
     /// `ClientConnect` (0x80f8e7a): `g_password` unless empty or `none`,
     /// compared case-sensitively.
     fn password_refused(e: &Cod2Server, password: &str) -> bool {
-        let gp = e.game.cvars.get("g_password");
+        let gp = e.game.cvars().get("g_password");
         !gp.is_empty() && !gp.eq_ignore_ascii_case("none") && gp != password
     }
     fn free_level_slot(e: &mut Cod2Server, slot: usize) {
@@ -525,7 +544,7 @@ impl Cod2Server {
             game: Cod2Game {
                 cfg,
                 fs: None,
-                cvars,
+                boot_cvars: cvars,
                 level: None,
                 retired: None,
                 snapshot_world: None,
@@ -560,51 +579,13 @@ impl Cod2Server {
     /// `SV_MapRestart` (0x808bf55) `Dvar_SetInt` it.
     fn set_server_id(&mut self, id: i32) {
         self.game.server_id = id;
-        let id = id.to_string();
-        self.game.cvars.set("sv_serverid", &id);
-        if let Some(level) = self.game.level.as_mut() {
-            level.rt.host.cvars.set("sv_serverid", &id);
-        }
-    }
-
-    /// The live dvar table: the level's once one is loaded, which the
-    /// script writes.
-    fn live_cvars(&self) -> &crate::cvars::Cvars {
-        match self.game.level.as_ref() {
-            Some(level) => &level.rt.host.cvars,
-            None => &self.game.cvars,
-        }
-    }
-
-    fn live_cvars_mut(&mut self) -> &mut crate::cvars::Cvars {
-        match self.game.level.as_mut() {
-            Some(level) => &mut level.rt.host.cvars,
-            None => &mut self.game.cvars,
-        }
-    }
-
-    /// Why the live table refuses `name value`.
-    fn cvar_refusal(&self, name: &str, value: &str) -> Option<String> {
-        self.live_cvars().refusal(name, value)
+        self.game.cvars_mut().set("sv_serverid", &id.to_string());
     }
 
     /// `+set name value` before the level loads, or an rcon `set`.
     pub fn set_cvar(&mut self, name: &str, value: &str) {
-        if self.cvar_refusal(name, value).is_some() {
-            return;
-        }
-        // Retail has one dvar table; the level reads its own copy, which
-        // renders a value the way the dvar's domain stores it.
-        match self.game.level.as_mut() {
-            Some(level) => {
-                level.rt.host.cvars.set(name, value);
-                let stored = level.rt.host.cvars.get(name).to_string();
-                self.game.cvars.set(name, &stored);
-            }
-            None => self.game.cvars.set(name, value),
-        }
-        if name.eq_ignore_ascii_case("sv_hostname") {
-            self.game.cfg.hostname = value.to_string();
+        if self.game.cvars().refusal(name, value).is_none() {
+            self.game.cvars_mut().set(name, value);
         }
     }
 
@@ -615,7 +596,7 @@ impl Cod2Server {
     }
 
     pub fn cvar(&self, name: &str) -> &str {
-        self.game.cvars.get(name)
+        self.game.cvars().get(name)
     }
 
     /// `SV_SpawnServer`: the map, its collision, the script bootstrap and
@@ -638,14 +619,14 @@ impl Cod2Server {
         // `SV_Init`'s registrations, after the command line's `+set`s: the
         // first clamps them (cod2-protocol.md 15.4.1.1).
         for &(name, domain, flags) in oob::SV_INIT_DOMAINS {
-            self.game.cvars.constrain(name, domain, flags);
+            self.game.boot_cvars.constrain(name, domain, flags);
         }
         self.game
-            .cvars
+            .boot_cvars
             .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
         self.resize_slots();
         // `SV_SetGametype` set the `g_gametype` the load runs.
-        let gametype = self.game.cvars.get("g_gametype");
+        let gametype = self.game.boot_cvars.get("g_gametype");
         if !gametype.is_empty() {
             self.game.cfg.gametype = gametype.to_string();
         }
@@ -659,10 +640,12 @@ impl Cod2Server {
         // `default_mp.cfg`, which the engine execs at startup, under the
         // `+set`s: the stock `scr_*` limits (cod2-protocol.md 15.4).
         if let Ok(raw) = fs.load::<RawFile>("default_mp.cfg") {
-            self.game.cvars.exec_cfg_under_sets(&raw.text());
+            self.game.boot_cvars.exec_cfg_under_sets(&raw.text());
             // Its `g_gametype random` and kin lose to the command line.
-            self.game.cvars.set("g_gametype", &self.game.cfg.gametype);
-            self.game.cvars.set("mapname", &self.game.cfg.map);
+            self.game
+                .boot_cvars
+                .set("g_gametype", &self.game.cfg.gametype);
+            self.game.boot_cvars.set("mapname", &self.game.cfg.map);
         }
         fs.clear_references();
         fs.set_surfs_unflagged(true);
@@ -764,7 +747,7 @@ impl Cod2Server {
         {
             log::warn!("cod2: {e:?}");
         }
-        let live = self.live_cvars_mut();
+        let live = self.game.cvars_mut();
         live.take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
     }
 
@@ -776,18 +759,19 @@ impl Cod2Server {
     fn refresh_info_configstrings(&mut self) {
         use crate::cvars::flag;
         if self
-            .live_cvars_mut()
+            .game
+            .cvars_mut()
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
             let info = self.serverinfo();
             self.set_engine_configstring(0, info);
         }
-        if self.live_cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
+        if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
             let info = self.systeminfo();
             self.set_engine_configstring(1, info);
         }
-        if self.live_cvars_mut().take_modified_flags(flag::MIRRORED) {
-            match self.live_cvars().mirror_writes(&self.core.configstrings) {
+        if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
+            match self.game.cvars().mirror_writes(&self.core.configstrings) {
                 Ok(writes) => {
                     for (i, v) in writes {
                         self.set_engine_configstring(i, v);
@@ -807,7 +791,7 @@ impl Cod2Server {
     }
 
     fn pure(&self) -> bool {
-        self.game.cvars.get("sv_pure") != "0"
+        self.game.cvars().get("sv_pure") != "0"
     }
 
     /// `Dvar_InfoString(0x404)` over the live dvars: `getstatus`, the
@@ -818,7 +802,7 @@ impl Cod2Server {
         use crate::cvars::flag;
         // A `fast_restart` that took a latched `g_gametype` keeps the old
         // script running (cod2-protocol.md 15.4.1.3).
-        let live = self.live_cvars();
+        let live = self.game.cvars();
         let mut pairs: Vec<(String, String)> = oob::SERVERINFO
             .iter()
             .map(|n| (n.to_string(), live.get(n).to_string()))
@@ -829,7 +813,7 @@ impl Cod2Server {
             .collect();
         pairs.push(("mapname".into(), self.game.cfg.map.clone()));
         pairs.push(("g_gametype".into(), live.get("g_gametype").to_string()));
-        pairs.push(("sv_hostname".into(), self.game.cfg.hostname.clone()));
+        pairs.push(("sv_hostname".into(), live.get("sv_hostname").to_string()));
         pairs.push((
             "sv_maxclients".into(),
             live.get("sv_maxclients").to_string(),
@@ -840,7 +824,7 @@ impl Cod2Server {
     /// `Dvar_InfoString_Big(8)` over the live dvars: configstring 1 and the
     /// console's `systeminfo`.
     fn systeminfo(&self) -> String {
-        let live = self.live_cvars();
+        let live = self.game.cvars();
         let mut pairs: Vec<(String, String)> = oob::SYSTEMINFO
             .iter()
             .map(|n| (n.to_string(), live.get(n).to_string()))
@@ -921,8 +905,8 @@ impl Cod2Server {
     /// `SV_MasterHeartbeat(text)` at `dedicated 2`; the flatline ignores
     /// the timer.
     fn heartbeat(&mut self, flatline: bool) {
-        let dedicated = self.game.cvars.get("dedicated").parse().unwrap_or(0);
-        let cvars = &self.game.cvars;
+        let dedicated = self.game.cvars().get("dedicated").parse().unwrap_or(0);
+        let cvars = self.game.cvars();
         self.core
             .masters
             .sync_cvars(vcod_common::net::master::COD2_MASTER.host, |n| cvars.get(n));
@@ -1133,7 +1117,7 @@ impl Cod2Server {
         // and each pushes the window on. VERIFIED.
         // `svs.time`, the frame clock.
         let now = self.core.sv_time_ms;
-        let flood = self.game.cvars.get("sv_floodProtect") != "0";
+        let flood = self.game.cvars().get("sv_floodProtect") != "0";
         let c = self.core.clients[slot].as_mut().unwrap();
         let exempt = ["team ", "score ", "mr "].iter().any(|p| {
             text.len() >= p.len() && text.as_bytes()[..p.len()].eq_ignore_ascii_case(p.as_bytes())
@@ -1521,7 +1505,9 @@ impl Cod2Server {
         // `svs.time`, the frame clock `SV_DirectConnect`'s reconnect
         // check reads for `addTestClient`'s bot address too.
         let svs = self.core.sv_time_ms;
+        let readers = self.readers();
         if let Some(level) = self.game.level.as_mut() {
+            level.readers = readers;
             level.rt.set_network_time(svs);
             let port = &mut level.rt.host.test_clients.counter;
             *port = (*port).max(self.game.bot_port);
@@ -1533,19 +1519,32 @@ impl Cod2Server {
         self.install_test_clients();
     }
 
+    /// The slots of clients that are no bot, zombies too, a bit each.
+    fn readers(&self) -> u64 {
+        (self.core.clients.iter().enumerate())
+            .filter(|(_, c)| c.as_ref().is_some_and(|c| !c.bot))
+            .fold(0, |bits, (slot, _)| bits | 1 << slot)
+    }
+
     /// The frame into the level's killcam archive, while script has it on.
     fn archive_frame(&mut self) {
         if !self.game.level.as_ref().is_some_and(|l| l.rt.archive_on()) {
             return;
         }
         let roster = self.client_states();
-        // The messages change no entity, so their world is this one.
+        // The messages change no entity, so their world is this one. With
+        // only bots connected nobody is ever sent it.
+        let read = self.readers() != 0;
         let world = match self.game.snapshot_world.take() {
-            Some(world) => world,
-            None => self.world_entities(),
+            None if read => Some(self.world_entities()),
+            world => world,
         };
+        let svs = self.core.sv_time_ms;
         if let Some(level) = self.game.level.as_mut() {
-            level.archive_frame(&world, &roster);
+            if world.is_none() {
+                level.rt.expire_broadcast_times(svs);
+            }
+            level.archive_frame(world.as_ref(), &roster);
         }
     }
 
@@ -1685,14 +1684,14 @@ impl Cod2Server {
                 })
         };
         let dl_cvars = house::DownloadCvars {
-            allow: self.game.cvars.get("sv_allowDownload") != "0",
+            allow: self.game.cvars().get("sv_allowDownload") != "0",
             pure: self.pure(),
-            www: self.game.cvars.get("sv_wwwDownload") != "0",
-            www_base_url: self.game.cvars.get("sv_wwwBaseURL").to_string(),
-            www_disconnected: self.game.cvars.get("sv_wwwDlDisconnected") != "0",
+            www: self.game.cvars().get("sv_wwwDownload") != "0",
+            www_base_url: self.game.cvars().get("sv_wwwBaseURL").to_string(),
+            www_disconnected: self.game.cvars().get("sv_wwwDlDisconnected") != "0",
         };
-        let home = self.game.cvars.get("fs_homepath").to_string();
-        let base = self.game.cvars.get("fs_basepath").to_string();
+        let home = self.game.cvars().get("fs_homepath").to_string();
+        let base = self.game.cvars().get("fs_basepath").to_string();
         let max_rate = self.int("sv_maxRate");
         let Some(c) = self.core.clients[slot].as_ref() else {
             return Vec::new();
@@ -1958,7 +1957,9 @@ pub(crate) fn intermission_spot(world: &MapWorld) -> (Vec3, [f32; 3]) {
         })
 }
 
-/// `SV_SpawnServer`'s iwd lists over what the load read.
+/// `SV_SpawnServer`'s iwd lists over what the load read. The referenced ones
+/// take every iwd of a mod folder, read or not: the test is `main` over the
+/// folder's first four letters (cod2-protocol.md 11.3).
 fn pure_lists(fs: &Pk3Fs, feed: i32) -> Iwds {
     let mut out = Iwds::default();
     for p in fs.paks().filter(|p| !p.localized) {
@@ -1966,10 +1967,14 @@ fn pure_lists(fs: &Pk3Fs, feed: i32) -> Iwds {
         out.names.push(p.name.clone());
         out.keyed.push(p.pure_checksum(feed));
     }
+    let in_main = |game: &str| {
+        game.get(..4)
+            .is_some_and(|g| g.eq_ignore_ascii_case("main"))
+    };
     out.referenced = fs
-        .referenced_paks()
-        .into_iter()
-        .map(|p| (p.checksum, p.qualified_name()))
+        .paks_read()
+        .filter(|(p, read)| *read || !in_main(&p.game))
+        .map(|(p, _)| (p.checksum, p.qualified_name()))
         .collect();
     out
 }

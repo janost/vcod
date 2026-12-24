@@ -139,29 +139,58 @@ impl EntityAssets {
     }
 }
 
-/// The search path `new` in place of `fs`: where it reads other
-/// directories or paks, `r` forgets every image it took off the last. One
-/// that reads the same keeps the view weapon over a map change.
+/// The search path `new` in place of `fs`: where it reads other files, `r`
+/// forgets every image it took off the last. One that reads the same keeps
+/// the view weapon over a map change.
 pub fn swap_fs(fs: &mut Pk3Fs, new: Pk3Fs, r: Option<&mut crate::renderer::Renderer>) {
-    let sums = |fs: &Pk3Fs| -> Vec<i32> { fs.paks().map(|p| p.checksum).collect() };
     if let Some(r) = r
-        && (fs.dirs() != new.dirs() || sums(fs) != sums(&new))
+        && !fs.reads_same(&new)
     {
         r.forget_images();
     }
     *fs = new;
 }
 
+/// What the joined server sets of a level's search path, or the player's
+/// own mod with no list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServerPath {
+    pub fs_game: Option<String>,
+    pub iwds: vcod_cod4::net::pure::IwdLists,
+}
+
+impl ServerPath {
+    /// `fs_game` alone.
+    pub fn of_mod(fs_game: Option<&str>) -> Self {
+        ServerPath {
+            fs_game: fs_game.map(str::to_string),
+            ..Self::default()
+        }
+    }
+
+    /// `install` under this path.
+    pub fn over(&self, install: Install) -> Install {
+        install
+            .with_fs_game(self.fs_game.as_deref())
+            .with_iwds(&self.iwds)
+    }
+}
+
 /// The search path images load from: the install's `main/*.iwd`, and
 /// under `fs_game` (`mods/<name>`) the level `map`'s `usermaps/<map>/`
 /// and the mod's over them ([`Install::iwd_dirs`]).
 pub fn open_fs(game_dir: &Path, fs_game: Option<&str>, map: Option<&str>) -> Result<Pk3Fs> {
-    let dirs = match Install::at(game_dir) {
-        Some(i) => i.with_fs_game(fs_game).with_map(map).iwd_dirs(),
-        None => vec![game_dir.join("main")],
-    };
-    Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])
-        .with_context(|| format!("cannot open {}", dirs[0].display()))
+    open_level_fs(game_dir, &ServerPath::of_mod(fs_game), map)
+}
+
+/// [`open_fs`] on a server ([`Install::open_iwds`]).
+pub fn open_level_fs(game_dir: &Path, at: &ServerPath, map: Option<&str>) -> Result<Pk3Fs> {
+    let main = game_dir.join("main");
+    match Install::at(game_dir) {
+        Some(i) => at.over(i).with_map(map).open_iwds(),
+        None => Pk3Fs::open_iwd_layers(&main, &[]),
+    }
+    .with_context(|| format!("cannot open {}", main.display()))
 }
 
 /// Loads `zone/english/<map>.ff` (or a usermap's) from the install at
@@ -178,7 +207,14 @@ pub fn load(
     map: &str,
     ents: &EntityAssets,
 ) -> Result<Cod4Map> {
-    load_from(game_dir, fs_game, map, Mode::of(ents), None, None)
+    load_from(
+        game_dir,
+        &ServerPath::of_mod(fs_game),
+        map,
+        Mode::of(ents),
+        None,
+        None,
+    )
 }
 
 /// The stock zones every level's load walks whatever its map:
@@ -276,29 +312,37 @@ impl<'a> Mode<'a> {
 /// walked again.
 pub fn load_from(
     game_dir: &Path,
-    fs_game: Option<&str>,
+    at: &ServerPath,
     map: &str,
     mode: Mode,
     stock: Option<StockZones>,
     load: Option<LoadZone>,
 ) -> Result<Cod4Map> {
-    load_from_in(&ZONES, game_dir, fs_game, map, mode, stock, load)
+    load_from_in(&ZONES, game_dir, at, map, mode, stock, load)
 }
 
 /// [`load_from`] through `cache`.
 fn load_from_in(
     cache: &ZoneCache,
     game_dir: &Path,
-    fs_game: Option<&str>,
+    at: &ServerPath,
     map: &str,
     mode: Mode,
     stock: Option<StockZones>,
     load: Option<LoadZone>,
 ) -> Result<Cod4Map> {
     let mut laps = vcod_common::laps::Laps::new(format!("cod4 map {map}"));
-    let (install, mut m, zones) = walk_level(cache, game_dir, fs_game, map, stock, &mut laps)?;
+    let (install, mut m, zones) = walk_level(cache, game_dir, at, map, stock, &mut laps)?;
     let mut src = Cod4Source::open(&install)?;
-    let level = level_assets(&mut m, &zones, map, mode, fs_game, &src, &mut laps)?;
+    let level = level_assets(
+        &mut m,
+        &zones,
+        map,
+        mode,
+        at.fs_game.as_deref(),
+        &src,
+        &mut laps,
+    )?;
     // the entity and effect materials added since: a model's stub set
     // left unresolved read prepass key 3, no `floatZ`, and kept the
     // entity out of the depth prepass (cod4-client-perf.md 37)
@@ -354,26 +398,25 @@ impl LevelZones {
     }
 }
 
-/// The install under `fs_game` and `map`, the map out of its zone with its
+/// The install under `at` and `map`, the map out of its zone with its
 /// materials' order keys resolved, and the zones walked or taken from
 /// `cache`, which then keeps only these.
 fn walk_level(
     cache: &ZoneCache,
     game_dir: &Path,
-    fs_game: Option<&str>,
+    at: &ServerPath,
     map: &str,
     stock: Option<StockZones>,
     laps: &mut vcod_common::laps::Laps,
 ) -> Result<(Install, Map, LevelZones)> {
-    let install = Install::at(game_dir)
-        .with_context(|| {
+    let install = at
+        .over(Install::at(game_dir).with_context(|| {
             format!(
                 "{} has no zone/ directory: {}",
                 game_dir.display(),
                 vcod_common::game_dir::INSTALL_HINT
             )
-        })?
-        .with_fs_game(fs_game)
+        })?)
         .with_map(Some(map));
     report_load(0.05);
     let (map_zone, stock) = std::thread::scope(|s| {
@@ -400,7 +443,7 @@ fn walk_level(
     if let Some(z) = &mod_zone {
         log::info!(
             "cod4: fs_game {}: mod.ff, {} menus, {} materials",
-            fs_game.unwrap_or_default(),
+            at.fs_game.as_deref().unwrap_or_default(),
             z.menus.len(),
             z.materials.len()
         );
@@ -687,16 +730,15 @@ fn hud_assets<'a>(
 /// after it.
 pub fn load_with_hud(
     game_dir: &Path,
-    fs_game: Option<&str>,
+    at: &ServerPath,
     map: &str,
     ents: &EntityAssets,
     stock: Option<StockZones>,
     load: Option<LoadZone>,
 ) -> Result<(Cod4Map, crate::cod4_hud::LevelZones)> {
-    let mut m = load_from(game_dir, fs_game, map, Mode::Session(ents), stock, load)?;
+    let mut m = load_from(game_dir, at, map, Mode::Session(ents), stock, load)?;
     let t0 = std::time::Instant::now();
-    let z =
-        crate::cod4_hud::Cod4Hud::read_level(&game_dir.join("main"), map, fs_game, m.hud.take());
+    let z = crate::cod4_hud::Cod4Hud::read_level(&game_dir.join("main"), map, at, m.hud.take());
     vcod_common::laps::span(t0, || "cod4 hud".into());
     Ok((m, z))
 }
@@ -926,8 +968,9 @@ pub(crate) fn front_sounds(
 const TRACER_MATERIAL: &str = crate::fx::cod2_tracer::COD4.material;
 
 /// A watched session's sounds and effects out of `zones` (the map's and
-/// `common_mp`), a mod's `weapon_files` over them, and [`SOUND_ZONES`]: the effects' materials join the
-/// map's, the loaded sounds come back as overlay files.
+/// `common_mp`), a mod's `weapon_files` over them, and [`SOUND_ZONES`]:
+/// the effects' materials join the map's, the loaded sounds come back as
+/// overlay files.
 fn sound_and_fx(
     m: &mut Map,
     zones: &[&Assets],
@@ -1449,6 +1492,41 @@ fn note_sounds(a: &Assets, def: &vcod_cod4::assets::weapon::Weapon) -> Vec<(Stri
 
 #[cfg(test)]
 mod tests {
+    /// A mod's weapon files come off the iwds the server lists: not off the
+    /// player's own iwd in the mod's directory.
+    #[test]
+    fn weapon_files_read_through_the_servers_iwd_list() {
+        use vcod_cod4::net::pure::{IwdLists, iwd_checksum};
+        let root = tempfile::tempdir().unwrap();
+        let (main, game) = (root.path().join("main"), root.path().join("mods/m"));
+        for d in [&main, &game, &root.path().join("zone")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let write = |iwd: std::path::PathBuf, sound: &str| {
+            let text = format!("WEAPONFILE\\fireSound\\{sound}");
+            let entries = [("weapons/mp/ak47_mp", text.as_bytes())];
+            std::fs::write(&iwd, vcod_common::testing::pk3_with(&entries)).unwrap();
+            let crcs = vcod_common::pak_checksum::entry_crcs(std::fs::File::open(iwd).unwrap());
+            iwd_checksum(&crcs.unwrap(), 0)
+        };
+        let stock = write(main.join("iw_00.iwd"), "stock");
+        let server = write(game.join("a.iwd"), "server");
+        write(game.join("z_own.iwd"), "own");
+        let sound = |iwds: IwdLists| {
+            let at = super::ServerPath {
+                fs_game: Some("mods/m".into()),
+                iwds,
+            };
+            let install = at.over(super::Install::at(root.path()).unwrap());
+            let src = super::Cod4Source::open(&install).unwrap();
+            let files = vcod_cod4::weapon_file::load_overlay(src.iwds(), src.iwds(), []);
+            crate::cod4_audio::weapons_from(&[], &files)["ak47_mp"].sounds["fireSound"].clone()
+        };
+        assert_eq!(sound(IwdLists::default()), "own");
+        let list = IwdLists::of(&format!("\\sv_iwds\\{stock} {server}"));
+        assert_eq!(sound(list), "server");
+    }
+
     /// What two loads of one level compare: the world's draw lists and
     /// entity text, the materials, the spawn, the sound files and the
     /// ambient alias.
@@ -1500,9 +1578,17 @@ mod tests {
         let root = install.root();
         let cache = super::ZoneCache::new(true);
         let load = || -> Level {
-            super::load_from_in(&cache, root, None, "mp_crash", super::Mode::Fly, None, None)
-                .unwrap()
-                .into()
+            super::load_from_in(
+                &cache,
+                root,
+                &Default::default(),
+                "mp_crash",
+                super::Mode::Fly,
+                None,
+                None,
+            )
+            .unwrap()
+            .into()
         };
         let kept = |path: &std::path::Path| {
             let walk = || anyhow::bail!("walked again");
@@ -1538,7 +1624,7 @@ mod tests {
         let none = super::EntityAssets::default();
         let m = super::load_from(
             install.root(),
-            None,
+            &Default::default(),
             "mp_crash",
             super::Mode::Session(&none),
             None,
@@ -1568,7 +1654,7 @@ mod tests {
         ] {
             let m = super::load_from(
                 install.root(),
-                None,
+                &Default::default(),
                 map,
                 super::Mode::Session(&none),
                 None,

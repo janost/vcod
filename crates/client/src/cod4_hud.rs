@@ -48,6 +48,7 @@ use vcod_cod4::hud::{self as h, Command, HudElem, Scores};
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
 
+use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
@@ -148,8 +149,8 @@ pub(crate) struct HudCounts {
 pub(crate) struct Cod4Hud {
     /// Loaded on first use; `None` inside once that failed.
     loaded: Option<Option<Box<Loaded>>>,
-    /// The `fs_game` `loaded` was loaded under.
-    fs_game: Option<String>,
+    /// The search path `loaded` was loaded under.
+    at: ServerPath,
     /// The map whose zone `loaded` holds; `None` for the front end's or
     /// the connect screen's.
     zones_map: Option<String>,

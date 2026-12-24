@@ -318,12 +318,32 @@ mod tests {
         let (main, game) = (root.path().join("main"), root.path().join("mods/m"));
         std::fs::create_dir_all(&main).unwrap();
         std::fs::create_dir_all(&game).unwrap();
-        for (dir, level) in [(&main, 0x20), (&game, 0xe0)] {
-            let iwd = vcod_common::testing::pk3_with(&[(IMAGE, &gray_tga(level))]);
-            std::fs::write(dir.join("iw_00.iwd"), iwd).unwrap();
+        std::fs::create_dir_all(root.path().join("zone")).unwrap();
+        for (iwd, level) in [
+            (main.join("iw_00.iwd"), 0x20),
+            (game.join("m.iwd"), 0xe0),
+            (game.join("own.iwd"), 0x80),
+        ] {
+            let bytes = vcod_common::testing::pk3_with(&[(IMAGE, &gray_tga(level))]);
+            std::fs::write(iwd, bytes).unwrap();
         }
-        let open = |over: &[std::path::PathBuf]| Pk3Fs::open_iwd_layers(&main, over).unwrap();
-        let mut fs = open(&[]);
+        std::fs::write(game.join("loose.iwi"), "loose").unwrap();
+        let sum = |iwd: std::path::PathBuf| {
+            let crcs = vcod_common::pak_checksum::entry_crcs(std::fs::File::open(iwd).unwrap());
+            vcod_cod4::net::pure::iwd_checksum(&crcs.unwrap(), 0)
+        };
+        let (stock, m) = (sum(main.join("iw_00.iwd")), sum(game.join("m.iwd")));
+        let own = sum(game.join("own.iwd"));
+        // On `fs_game`, with a server's `sv_iwds`.
+        let open = |fs_game: &str, iwds: &[i32]| {
+            let list: Vec<String> = iwds.iter().map(i32::to_string).collect();
+            let at = crate::cod4_fly::ServerPath {
+                fs_game: Some(fs_game.into()),
+                iwds: vcod_cod4::net::pure::IwdLists::of(&format!("\\sv_iwds\\{}", list.join(" "))),
+            };
+            crate::cod4_fly::open_level_fs(root.path(), &at, None).unwrap()
+        };
+        let mut fs = open("", &[]);
         let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
             return;
         };
@@ -368,8 +388,13 @@ mod tests {
             r.set_viewmodel(&fs, std::slice::from_ref(&gun));
             r.viewmodel_first_uses()
         };
-        assert_eq!(change(&mut r, open(&[])), 1);
-        assert_eq!(change(&mut r, open(&[])), 1, "uploaded again");
-        assert_eq!(change(&mut r, open(&[game])), 2, "the last path's part");
+        assert_eq!(change(&mut r, open("", &[])), 1);
+        assert_eq!(change(&mut r, open("", &[])), 1, "uploaded again");
+        assert_eq!(change(&mut r, open("", &[stock])), 1, "the same files");
+        assert_eq!(change(&mut r, open("mods/m", &[])), 2, "a mod's path");
+        // The lists alone: every pak but not the loose file, then a pak less.
+        assert_eq!(change(&mut r, open("mods/m", &[stock, m, own])), 3);
+        assert_eq!(change(&mut r, open("mods/m", &[stock, m])), 4);
+        assert_eq!(change(&mut r, open("mods/m", &[stock, m])), 4);
     }
 }

@@ -393,6 +393,10 @@ type Opener = dyn Fn(&str) -> Result<crate::download::DownloadFile, crate::downl
 /// snapshot ([`Server::snapshots_begin`]).
 pub struct Cod1Snapshots {
     live: crate::archive::WorldFrame,
+    /// Its entities' links, and those of each archived frame a client of
+    /// this round replays, by index.
+    live_cull: Option<crate::archive::FrameCull>,
+    replay_culls: BTreeMap<i32, Option<crate::archive::FrameCull>>,
     /// Each slot's team, for the HUD filters.
     teams: Vec<i32>,
     follow_frames: Vec<Option<FollowFrame>>,

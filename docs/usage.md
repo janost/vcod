@@ -57,7 +57,7 @@ load a third-party map and refuses `--set fs_game`.
 | `--debug-overlay` | Start with the F3 overlay up. |
 | `--pos "x y z yaw [pitch]"` | Fly mode (needs a map): start there instead of at the first spawn, in the F3 camera line's order and degrees. |
 | `--rtx-on` | Turn on every beyond-retail extra for this run, unsaved: `vc_bicubic`, `vc_bloom`, `vc_shadows`, `vc_ssao`, `vc_sunShafts`, `vc_softParticles`, `vc_hdr`, `vc_grade`, `vc_vignette`, `vc_grain`. No rays are traced. |
-| `--no-audio` | Run silent. |
+| `--no-audio` | Run silent. Without it vcod looks for an output device again when there is none or it goes away. |
 | `--volume <0..1>` | Master volume (`mss_volume`, default 0.8, kept in the config). |
 | `--window WxH` | A window of that size for this run, over `r_mode` and `r_fullscreen` (a `vid_restart` keeps it). Sets no cvar. |
 | `--exec "<line>"` | A console line to run once the window is up. Repeatable, in order. |
@@ -156,7 +156,7 @@ Common ones:
 | `g_password` | Private server, checked at connect, `map_restart` and map change. |
 | `sv_privateClients`, `sv_privatePassword` | Reserve the first N slots for clients that send that password. |
 | `sv_mapRotation` | The map cycle `map_rotate` walks: `gametype <g>` and `map <m>` words, plus UO's three (below). |
-| `fs_game` | Run a mod: its paks go over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). |
+| `fs_game` | Run a mod: its folder in the game dir goes over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). |
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
 | `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |
@@ -183,7 +183,8 @@ three minutes, at most one packet a second to a master host:
 | CoD2 | `master.cod.pm:20710` |
 | CoD4 | `master.cod.pm:20810` |
 
-CoD1, UO and CoD2 send a flatline on Ctrl-C or `quit`. CoD1 1.5, UO and
+CoD1, UO and CoD2 send a flatline on `quit`, Ctrl-C or, on Windows, the
+console window's X. CoD1 1.5, UO and
 CoD2 also send each master a status every ten minutes, as retail does.
 
 `sv_master1` replaces the default master and `sv_master2`..`5` add
@@ -642,8 +643,8 @@ Client:
   that directory's iwds load too.
 - Joining downloads the mod and usermap files the server references and
   the install lacks, into the install at the server's path. A file
-  larger than the server announced, or off its listed size or checksum,
-  ends the join and is not kept. With `cl_allowDownload 0` the join is
+  larger than the server announced, off its listed size or checksum, or
+  that the install's folder does not take, ends the join and is not kept. With `cl_allowDownload 0` the join is
   refused instead.
 - Other modes exit with an error.
 

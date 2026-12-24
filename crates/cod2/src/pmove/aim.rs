@@ -18,12 +18,7 @@ use vcod_common::rng::GlibcRand;
 
 use super::fpu::{angle_normalize180, angle_subtract, d, sqrt};
 use super::weapon::{WeaponState, Weapons};
-use super::{PlayerState, VIEW_CROUCH, VIEW_PRONE, ef, pmf};
-
-/// `bg_bobAmplitudeStanding`, `Ducked`, `Prone` and `bg_bobMax` at their
-/// defaults (cod2-movement.md 13).
-const BOB_AMPLITUDE: [f32; 3] = [0.007, 0.0075, 0.03];
-pub const BOB_MAX: f32 = 8.0;
+use super::{Bob, PlayerState, ef, pmf};
 
 /// The weapon file's keys the block reads, by `WeaponDef` offset.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -156,6 +151,7 @@ pub struct AimInput<'a> {
     pub level_time: i32,
     /// The cmd's ms, 1..200.
     pub msec: i32,
+    pub bob: &'a Bob,
 }
 
 impl<'a> AimInput<'a> {
@@ -197,24 +193,15 @@ fn turn(ps: &PlayerState) -> f64 {
     f64::from(ps.bob_cycle & 0xff) / 255.0 * std::f64::consts::PI
 }
 
-/// The bob amplitude of a body whose `viewHeightTarget` is `target`.
-pub fn stance_bob_amplitude(target: i32) -> f32 {
-    match target {
-        VIEW_PRONE => BOB_AMPLITUDE[2],
-        VIEW_CROUCH => BOB_AMPLITUDE[1],
-        _ => BOB_AMPLITUDE[0],
-    }
-}
-
-fn bob_amplitude(ps: &PlayerState, speed: f32, max: f32) -> f32 {
-    let amp = stance_bob_amplitude(ps.view_height_target);
+fn bob_amplitude(ps: &PlayerState, bob: &Bob, speed: f32, max: f32) -> f32 {
+    let amp = bob.amplitude(ps.view_height_target);
     let a = (d(speed) * d(amp)) as f32;
     if max < a { max } else { a }
 }
 
 /// `BG_GetVerticalBobFactor` (0x80f0c3a): each sine and each product stored.
-pub fn vertical_bob(ps: &PlayerState, cycle: f32, speed: f32, max: f32) -> f32 {
-    let amp = bob_amplitude(ps, speed, max);
+fn vertical_bob(ps: &PlayerState, bob: &Bob, cycle: f32, speed: f32, max: f32) -> f32 {
+    let amp = bob_amplitude(ps, bob, speed, max);
     let s1 = (d(cycle) + d(cycle)).sin() as f32;
     let s2 = (d(cycle) * 4.0 + std::f64::consts::FRAC_PI_2).sin() as f32;
     let a = (d(s2) * d(0.2f32) + d(s1)) as f32;
@@ -224,8 +211,8 @@ pub fn vertical_bob(ps: &PlayerState, cycle: f32, speed: f32, max: f32) -> f32 {
 
 /// `BG_GetHorizontalBobFactor` (0x80f0cfa): the sine stored, the product
 /// handed back on the stack (exact in `f64`).
-pub fn horizontal_bob(ps: &PlayerState, cycle: f32, speed: f32, max: f32) -> f64 {
-    let amp = bob_amplitude(ps, speed, max);
+fn horizontal_bob(ps: &PlayerState, bob: &Bob, cycle: f32, speed: f32, max: f32) -> f64 {
+    let amp = bob_amplitude(ps, bob, speed, max);
     d(d(cycle).sin() as f32) * d(amp)
 }
 
@@ -308,10 +295,10 @@ impl AimState {
         // 0x80f237e: the sighted view bob.
         if ps.e_flags & ef::TURRET == 0 && pos != 0.0 && k.ads_view_bob_mult != 0.0 {
             let cycle = bob_cycle(ps);
-            let v = vertical_bob(ps, cycle, xyspeed, 45.0);
+            let v = vertical_bob(ps, inp.bob, cycle, xyspeed, 45.0);
             let v = (d(pos) * d(k.ads_view_bob_mult) * d(v)) as f32;
             out[0] -= v;
-            let h = horizontal_bob(ps, cycle, xyspeed, 45.0) as f32;
+            let h = horizontal_bob(ps, inp.bob, cycle, xyspeed, 45.0) as f32;
             let h = (d(pos) * d(k.ads_view_bob_mult) * d(h)) as f32;
             out[1] -= h;
         }
@@ -380,7 +367,7 @@ impl AimState {
         }
         self.tilt(inp, k, xyspeed, dt, &mut out);
         self.idle(inp, k, dt, &mut out);
-        walk_bob(ps, k, pos, xyspeed, &mut out);
+        walk_bob(ps, inp.bob, k, pos, xyspeed, &mut out);
         self.damage_kick(inp, k, &mut out);
         if k.ads {
             self.spring_step(k, pos, dt);
@@ -688,16 +675,16 @@ fn spring_axis(angle: &mut f32, speed: &mut f32, dt: f32, max: f32, k: [f32; 4])
 /// cycle, at 0.16 of the speed; its roll a 0.4712 turn back at 1.5 times
 /// that and never up; toward `adsBobFactor` by the sight, gone down an
 /// overlay's.
-fn walk_bob(ps: &PlayerState, k: &AimKeys, pos: f32, xyspeed: f32, out: &mut [f32; 3]) {
+fn walk_bob(ps: &PlayerState, bob: &Bob, k: &AimKeys, pos: f32, xyspeed: f32, out: &mut [f32; 3]) {
     let t = turn(ps);
     let c = (t + t + std::f64::consts::TAU) as f32;
     let mut c = (d(c) + std::f64::consts::FRAC_PI_4 + std::f64::consts::TAU) as f32;
     let mut speed = (d(xyspeed) * d(0.16f32)) as f32;
-    let mut p = -vertical_bob(ps, c, speed, 10.0);
-    let mut y = -(horizontal_bob(ps, c, speed, 10.0) as f32);
+    let mut p = -vertical_bob(ps, bob, c, speed, 10.0);
+    let mut y = -(horizontal_bob(ps, bob, c, speed, 10.0) as f32);
     c = (d(c) - 0.471_238_916_763_820_4) as f32;
     speed = (d(speed) * d(1.5f32)) as f32;
-    let r = horizontal_bob(ps, c, speed, 10.0) as f32;
+    let r = horizontal_bob(ps, bob, c, speed, 10.0) as f32;
     let mut r = if 0.0 - r >= 0.0 { r } else { 0.0 };
     if pos != 0.0 {
         let m = (1.0 - (1.0 - d(k.ads_bob_factor)) * d(pos)) as f32;
@@ -758,13 +745,13 @@ pub fn g_random(r: &mut GlibcRand) -> f64 {
 /// `G_GetPlayerViewOrigin` (0x80f8916) short of the lean: the eye
 /// `viewHeightCurrent` over the origin, the vertical bob added to z and the
 /// horizontal along the view's right, at most `bg_bobMax` each.
-pub fn bobbed_eye(ps: &PlayerState, level_time: i32) -> Vec3 {
+pub fn bobbed_eye(ps: &PlayerState, bob: &Bob, level_time: i32) -> Vec3 {
     let mut out = ps.origin;
     out.z += ps.view_height_current;
     let cycle = bob_cycle(ps);
     let speed = get_speed(ps, level_time);
-    out.z += vertical_bob(ps, cycle, speed, BOB_MAX);
-    let h = horizontal_bob(ps, cycle, speed, BOB_MAX) as f32;
+    out.z += vertical_bob(ps, bob, cycle, speed, bob.max);
+    let h = horizontal_bob(ps, bob, cycle, speed, bob.max) as f32;
     let right = vcod_common::x87::angle_vectors(Vec3::from_array(ps.view_angles))[1];
     super::fpu::ma(out, h, right)
 }
@@ -813,6 +800,7 @@ mod tests {
             defs: &defs,
             level_time: 1000,
             msec: 16,
+            bob: &Bob::default(),
         });
         assert_eq!(a, [5.0, 93.0]);
     }

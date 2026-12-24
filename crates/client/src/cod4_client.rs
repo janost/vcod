@@ -351,7 +351,7 @@ impl Cod4Client {
             game_dir.to_path_buf(),
             map,
             self.session.gametype(),
-            self.session.fs_game(),
+            self.session.server_path(),
             self.session.entity_assets(),
         );
         self.map_load = Some((l, Instant::now()));
@@ -904,9 +904,7 @@ impl Cod4Client {
         let (Some(dir), Some(map)) = (cx.fs.dirs().first(), self.session.map_name()) else {
             return;
         };
-        let reloaded = self
-            .hud
-            .load_under(dir, &map, self.session.fs_game().as_deref());
+        let reloaded = self.hud.load_under(dir, &map, &self.session.server_path());
         if (reloaded || !self.menus_loaded)
             && let Some((defs, tables)) = self.hud.script_menus()
         {

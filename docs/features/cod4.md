@@ -67,9 +67,13 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   loads (`cl_allowDownload`, on by default), over UDP (on CoD4x its side
   channel) or a www redirect's
   `http://` under `cl_wwwDownload`; a failed fetch falls back to UDP, and
-  on CoD4x so does a fetched file off the server's checksum. A server's
+  on CoD4x so does a fetched file off the server's checksum. A server on
+  the internet cannot redirect to an address on your own network, and an
+  iwd made to unpack without end is refused. A server's
   `sv_wwwDlDisconnected` leaves it, fetches and joins again. A
   file still different on the next gamestate ends the join, as on 1.7.
+  On a pure server the client reads only the iwds the server lists, and an
+  updated mod iwd always wins over its older copy.
 
 **Joining and the script menus** ([cod4-hud.md](../research/cod4-hud.md) 12):
 

@@ -1442,6 +1442,26 @@ mod tests {
         assert_eq!(rcon(&mut sv, "secret", t), ["print\n"]);
     }
 
+    /// A script's `setCvar("rconPassword", x)` is the password from then on.
+    #[test]
+    fn rcon_takes_the_password_a_script_set() {
+        let t = Instant::now();
+        let mut sv = Server::new(cfg(), t);
+        install_script(
+            &mut sv,
+            crate::game::script::ScriptRuntime::for_test("main() {}"),
+        );
+        sv.set_cvar("rconPassword", "old");
+        let rt = sv.game.module.script.as_mut().unwrap();
+        rt.host.cvars.set("rconPassword", "new");
+        assert_eq!(
+            rcon(&mut sv, "old status", t),
+            ["print\nBad rconpassword.\n"]
+        );
+        let t = t + Duration::from_millis(500);
+        assert_eq!(rcon(&mut sv, "new bogus_cmd", t), ["print\n"]);
+    }
+
     /// Two requests 510 ms apart read in one tick: retail handles each as it
     /// arrives, so both are answered; the window reads the handling moment,
     /// not the tick's (cod11-server-handshake.md, "rcon").

@@ -113,7 +113,7 @@ impl Cod4Front {
 
     /// The menus' `statset`s to the profile's file once settled, or at
     /// once with `now`.
-    fn save_stats(&mut self, now: bool) {
+    pub(crate) fn save_stats(&mut self, now: bool) {
         if let (Some(p), Some(stats)) = (self.profile.as_mut(), self.menus.stats()) {
             p.save(stats, now);
         }
@@ -950,6 +950,13 @@ pub(crate) mod tests {
         f.close();
         let saved = std::fs::read(&file).unwrap();
         assert_eq!(saved[4 + 260], 1);
+        // Quitting at once keeps it too.
+        std::fs::write(&file, &earned.0[..]).unwrap();
+        f.open_main(&shell, None);
+        click(&mut f, "Create a Class");
+        assert_eq!(std::fs::read(&file).unwrap()[4 + 260], 2);
+        Session::Cod4Menu(Box::new(f)).shutdown();
+        assert_eq!(std::fs::read(&file).unwrap()[4 + 260], 1);
     }
 
     /// Clicks the open menu's first visible item whose action holds a

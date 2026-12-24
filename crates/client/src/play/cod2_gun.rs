@@ -110,6 +110,7 @@ pub struct GunPs {
     /// `BG_GetSpeed`: the flat speed.
     pub xyspeed: f32,
     pub bob_cycle: u8,
+    pub bob: vcod_cod2::pmove::Bob,
 }
 
 /// What the frame hands the pose beyond the playerstate.
@@ -371,7 +372,7 @@ impl GunState {
 }
 
 fn bob_amplitude(ps: &GunPs) -> f32 {
-    vcod_cod2::pmove::aim::stance_bob_amplitude(ps.view_height_target)
+    ps.bob.amplitude(ps.view_height_target)
 }
 
 /// The idle drift: `hipIdleAmount` (80 at speed 1 when the file has none)
@@ -559,6 +560,7 @@ mod tests {
                     speed: 190.0,
                     xyspeed: 0.0,
                     bob_cycle: 0,
+                    bob: Default::default(),
                 };
                 run(&ps, &k, 3, &mut st);
             }

@@ -4033,8 +4033,11 @@ shrinks them. VERIFIED (ours, the code):
   shot tests keep the doubled buckets.
 - In the CoD2 load logs the fit's line follows the `cod2 level models`
   lap (`tmp/bucket-fit-1212/f2`). VERIFIED (the load logs).
-- Growth still doubles. An image placed after the fit doubles its bucket
-  again. `ImageBuckets::get_or_upload` logs each such growth at debug
+- Growth still doubles, but for a bucket whose layer passes 4 MiB: that
+  one grows by a half, and a new bucket starts with at most 8 MiB of
+  layers (one to four), so a pak of 4096 x 4096 images reserves little it
+  never uses. VERIFIED (ours, the code). An image placed after the fit
+  grows its bucket again. `ImageBuckets::get_or_upload` logs each such growth at debug
   (`image bucket N grew after the fit`: shape, layers before and after,
   MiB, CPU ms of the array make and the submit; the copy itself runs on
   the GPU).
