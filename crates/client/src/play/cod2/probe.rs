@@ -330,7 +330,7 @@ pub fn probe(addr: &str, secs: u64, fs: &Pk3Fs, join: Option<Join>) -> anyhow::R
     let mut predict_all = PredictLog::default();
     // The obituaries as the HUD resolves them.
     let mut hud = crate::cod2_hud::Cod2Hud::default();
-    let loc = vcod_common::localize::Localized::load(fs);
+    let loc = vcod_common::localize::Localized::load(fs, "english");
     let hud_dump = std::env::var("VCOD_COD2_HUD_DUMP").ok();
     let mut hud_at: Vec<f32> = std::env::var("VCOD_COD2_HUD_AT")
         .unwrap_or_default()

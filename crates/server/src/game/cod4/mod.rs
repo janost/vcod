@@ -1132,7 +1132,7 @@ pub fn load_with(
         None => {
             let _p = crate::tick_profile::phase("console/iwds");
             let fs = Rc::new(vcod_common::pk3::Pk3Fs::open_iwd(
-                &install.root().join("main"),
+                &vcod_common::game_dir::main_dir(install.root()),
                 None,
             )?);
             zones.iwds.get_or_init(|| fs.clone());
