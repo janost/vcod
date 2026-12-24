@@ -492,6 +492,9 @@ pub enum SimOp {
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
     /// no damage, from `from` (`None`: no direction).
     VehiclePain { damage: i32, from: Option<[f32; 3]> },
+    /// CoD2's `shellShock` on a player with health: the `shellshock` anim
+    /// event.
+    ShellshockAnim,
 }
 
 /// `linkTo` and `unlink` on a client, queued the way `SimOp` is: the link

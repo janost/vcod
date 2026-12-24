@@ -1343,8 +1343,7 @@ impl Cod2Level {
         }
     }
 
-    /// A player's `setOrigin` and `setPlayerAngles` onto its playerstate.
-    /// The other ops a CoD2 level has no path for yet are dropped.
+    /// What the scripts did to each playerstate, in call order.
     fn apply_sim_ops(&mut self) {
         for (slot, op) in self.rt.take_sim_ops() {
             let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
@@ -1361,20 +1360,44 @@ impl Cod2Level {
                     self.rt.host.client_sim_ops.push((slot, op));
                     self.apply_damage_ops();
                 }
-                // A pickup's event on the player (`Touch_Item`, Mac 0x1b1bea:
-                // 0x90 with a weapon given, 0x91 with only rounds).
+                // The shared builtins raise 1.1's numbers: a pickup's
+                // (`Touch_Item`, Mac 0x1b1bea), `playFxOnTag`'s.
                 SimOp::Event { event, parm } => {
-                    use vcod_common::net::event_ids as v1;
-                    let event = match event {
-                        v1::EV_ITEM_PICKUP => vcod_cod2::net::events::EV_ITEM_PICKUP,
-                        v1::EV_AMMO_PICKUP => vcod_cod2::net::events::EV_AMMO_PICKUP,
-                        _ => continue,
-                    };
-                    p.ps.add_event(event, parm);
+                    if let Some(event) = super::cod2_wire::event_to_cod2(event) {
+                        p.ps.add_event(event, parm);
+                    }
                 }
-                _ => {}
+                SimOp::WeaponDisabled(on) => {
+                    let bit = vcod_cod2::pmove::weapon::wpf::DISABLED;
+                    set_bit(&mut p.ps.pm_flags, bit, on);
+                }
+                SimOp::ShellshockAnim => self.shellshock_anim(slot),
+                // UO's vehicles, CoD1's guns (`cod2_turret` has CoD2's) and
+                // `viewKick`, which no stock CoD2 script calls.
+                SimOp::Mount { .. } | SimOp::VehiclePain { .. } | SimOp::ViewKick { .. } => {}
             }
         }
+    }
+
+    /// `shellShock`'s `BG_AnimScriptEvent(ps, ANIM_ET_SHELLSHOCK, 0, 1)`
+    /// (lnxded 0x81163fc): the clause's torso anim, one `rand()` for the
+    /// pick (cod2-player-anims.md 9).
+    fn shellshock_anim(&mut self, slot: usize) {
+        let (Some(table), Some(p)) = (self.anims.as_deref(), self.players[slot].as_mut()) else {
+            return;
+        };
+        let held = self.combat.weapons.get(usize::from(p.ws.weapon));
+        let held = held.and_then(Option::as_ref);
+        let input = vcod_cod2::pmove::AnimInput {
+            table,
+            player_anim_type: held.map_or(0, |w| w.player_anim_type),
+            weapon_class: held.map_or(0, |w| w.weap_class),
+            pick: None,
+        };
+        let pick = |n: usize| self.combat.rand.rand() as usize % n;
+        let flags = (false, true);
+        let buttons = p.oldcmd.buttons;
+        vcod_cod2::pmove::anim::script_event(&mut p.ps, buttons, &input, "shellshock", pick, flags);
     }
 
     /// The other players a cmd's move clips: every client whose

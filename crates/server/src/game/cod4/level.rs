@@ -1375,7 +1375,16 @@ impl Cod4Level {
                     place(&mut p.ps, o, angles, Some(&cmd));
                     continue;
                 }
-                _ => continue,
+                // CoD4's own builtins raise its events, holster and hurt;
+                // `viewKick` no stock script calls, the rest are CoD1's
+                // guns, UO's vehicles and CoD2's shock.
+                SimOp::Damaged { .. }
+                | SimOp::Event { .. }
+                | SimOp::Mount { .. }
+                | SimOp::WeaponDisabled(_)
+                | SimOp::ViewKick { .. }
+                | SimOp::VehiclePain { .. }
+                | SimOp::ShellshockAnim => continue,
             };
             for (k, v) in origin.into_iter().enumerate() {
                 p.ps.setf(ps!(3 "origin")[k], v);

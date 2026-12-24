@@ -66,6 +66,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("setteamscore", set_team_score),
     ("setwaypoint", set_waypoint),
     ("setweaponclipammo", set_weapon_clip_ammo),
+    ("shellshock", shell_shock),
     ("switchtooffhand", switch_to_offhand),
     ("updatescores", update_scores),
 ];
@@ -113,6 +114,23 @@ pub(super) fn freeze_controls(
         .ok_or(ErrorKind::BadType("freezeControls takes a boolean"))?
         .as_bool()?;
     host.clients[slot].life.frozen = on;
+    Ok(Value::Undefined)
+}
+
+/// `self shellShock(name, duration)` (0x81162a2): 1.1's, then on a player
+/// with health the `shellshock` anim event (0x81163c5).
+fn shell_shock(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    super::client::shell_shock(host, cx, recv, args)?;
+    let slot = client_receiver(host, recv)?.index();
+    if host.clients[slot].vitals.health > 0 {
+        host.client_sim_ops
+            .push((slot, crate::game::host::SimOp::ShellshockAnim));
+    }
     Ok(Value::Undefined)
 }
 
