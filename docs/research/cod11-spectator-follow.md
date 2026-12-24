@@ -316,8 +316,8 @@ or `eFlags` moved.
 - The follower's frame is built at snapshot time from the followed client's
   state after its own end frame. For a follower numbered below its target,
   `follow::before_end_frame` puts back section 5's fields as the target's
-  last frame had them (`ClientSim::end_frame_wire`, kept after each frame's
-  snapshots and dropped by a spawn, whose own end frame is that frame's),
+  last frame had them (`ClientSim::end_frame_wire`, kept at each frame's
+  `snapshots_begin` and dropped by a spawn, whose own end frame is that frame's),
   and the event ring as it stood before the target's `P_DamageFeedback`
   added `EV_PAIN` (`ClientSim::ring_before_pain`), so that follower gets the
   pain a frame late. VERIFIED: `P_DamageFeedback` is called from
@@ -742,6 +742,9 @@ to it.
   snapshots, the entities and roster they were built from and every client's
   own-view playerstate, eye, view and feet, in a ring of 0x4b0 frames that
   every level load clears (`engine::archive::FrameRing`, CoD2's ring too).
+  vcod's own: a frame archived while only bots were connected has neither
+  entities nor roster, and a client's killcam is trimmed to the frames after
+  the last such one (docs/dev/server-tick.md).
 - `Archive::lookup` is 12.4 and `Archive::player_state` is 0x808ef7c.
 - `follow_end_frame` runs 12.5's retry and writes the trimmed age back into
   `archivetime`, which the host keeps in milliseconds (12.2).

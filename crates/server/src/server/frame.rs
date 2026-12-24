@@ -111,8 +111,8 @@ impl Server {
     pub(super) fn archive_between(&mut self) {
         if self.game.archive.is_on() {
             crate::tick_trace::step!("SV_ArchiveSnapshot");
-            let world = self.build_world_frame();
-            self.archive_frame(world);
+            let world = self.world_frame_if_read();
+            self.archive_frame(world, false);
         }
     }
 
