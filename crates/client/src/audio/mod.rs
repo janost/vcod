@@ -97,8 +97,8 @@ pub struct AudioStats {
     pub misses: u64,
     /// 3D cues whose emitter was already past `dist_max` at start.
     pub culled: u64,
-    /// Read or decode failures; a static file counts once (the bank caches
-    /// the failure), a stream once per attempt. Only the tests read it.
+    /// Read or decode failures, once per file (the bank caches them). Only
+    /// the tests read it.
     #[cfg_attr(not(test), allow(dead_code))]
     pub decode_failures: u64,
     /// Sounds refused for lack of capacity: every pool slot was held by
@@ -151,12 +151,12 @@ pub struct AudioSystem {
     rng: Rng,
     master_volume: f32,
     stats: AudioStats,
-    /// Streamed read or decode failures; the bank counts the static ones.
-    stream_failures: u64,
     missed: HashSet<String>,
     /// Configstring 3 ambient and its voice; the name lets a same-alias
     /// resend be a no-op.
     ambient: Option<(String, VoiceId)>,
+    /// The last ambient logged: a silent system starts it every frame.
+    ambient_asked: Option<String>,
     /// Live `es.loopSound` voices, keyed by entity.
     loop_voices: HashMap<u32, LoopVoice>,
     /// Live missile `projectileSound` voices, keyed by entity.
@@ -472,9 +472,9 @@ impl AudioSystem {
             rng: Rng::new(0x5eed_a11a5),
             master_volume: opts.volume.clamp(0.0, 1.0),
             stats: AudioStats::default(),
-            stream_failures: 0,
             missed: HashSet::new(),
             ambient: None,
+            ambient_asked: None,
             loop_voices: HashMap::new(),
             projectile_voices: HashMap::new(),
             fire_loops: HashMap::new(),
@@ -604,6 +604,7 @@ impl AudioSystem {
             h.stop();
         }
         self.ambient = None;
+        self.ambient_asked = None;
         self.cod2_ambient = None;
         self.cod2_ambient_key = None;
         self.ambient_ramps.clear();
@@ -1555,9 +1556,9 @@ impl AudioSystem {
             return Some(id);
         };
         let started = if row.streamed {
-            // `read_stream` already warned on a missing file.
-            match SoundBank::read_stream(fs, &row.file).map(|b| stream::open(b, self.bank.rate)) {
-                Some(Ok(decoder)) => Some(start_sound!(
+            // The bank already counted and warned about a failure, here too.
+            self.bank.open_stream(fs, &row.file).map(|decoder| {
+                start_sound!(
                     manager,
                     StreamingSoundData::from_decoder(decoder),
                     Stream,
@@ -1567,19 +1568,9 @@ impl AudioSystem {
                     start,
                     from_s,
                     row.looping
-                )),
-                Some(Err(e)) => {
-                    log::warn!("audio: stream {}: decode failed: {e}", row.file);
-                    self.stream_failures += 1;
-                    None
-                }
-                None => {
-                    self.stream_failures += 1;
-                    None
-                }
-            }
+                )
+            })
         } else {
-            // The bank already counted and warned about a failure.
             static_data.map(|data| {
                 start_sound!(
                     manager,
@@ -1875,7 +1866,10 @@ impl AudioSystem {
             delay_s: 0.0,
         };
         if let Some(id) = self.play(fs, cue) {
-            log::info!("audio: ambient {alias}");
+            if self.ambient_asked.as_deref() != Some(alias) {
+                log::info!("audio: ambient {alias}");
+                self.ambient_asked = Some(alias.to_string());
+            }
             self.ambient = Some((alias.to_string(), id));
         }
     }
@@ -2452,7 +2446,7 @@ impl AudioSystem {
 
     pub fn stats(&self) -> AudioStats {
         AudioStats {
-            decode_failures: self.bank.failures + self.stream_failures,
+            decode_failures: self.bank.failures,
             ..self.stats
         }
     }
@@ -4136,6 +4130,36 @@ mod tests {
         let mut a = AudioSystem::build(opts, cod2::parse_csv(csv, "t.csv", &ctx), profile);
         a.on_gamestate("mp_toujane");
         a
+    }
+
+    /// A CoD4 frame asks for its ambient every time: a file that does not
+    /// open is read once until the bank is new, and a silent system, whose
+    /// voice ends each frame, remembers which ambient it logged.
+    #[test]
+    fn an_ambient_asked_for_every_frame_fails_and_logs_once() {
+        let mut fs = Pk3Fs::empty();
+        let csv = "name,file,vol_min,channel,type,loop\n\
+                   amb,ambient/gone.mp3,0.8,local,streamed,looping\n";
+        let frames = |a: &mut AudioSystem, fs: &Pk3Fs| {
+            for _ in 0..5 {
+                a.set_ambient(fs, Some("amb"));
+                a.step(&HashMap::new(), &HashMap::new(), None);
+            }
+        };
+        let mut a = cod2_silent(csv);
+        a.mock_mixer();
+        frames(&mut a, &fs);
+        assert_eq!(a.stats().decode_failures, 1);
+        fs.overlay("sound/ambient/gone.mp3", b"not a sound".to_vec());
+        a.restart(&fs, 0);
+        frames(&mut a, &fs);
+        assert_eq!(a.stats().decode_failures, 1, "the new bank tried again");
+
+        let mut a = cod2_silent(csv);
+        a.set_ambient(&fs, Some("amb"));
+        assert_eq!(a.ambient_asked.as_deref(), Some("amb"));
+        a.stop_all();
+        assert_eq!(a.ambient_asked, None, "the next level names its own");
     }
 
     /// `SND_PlayAmbientAlias`: a new track fades in on the other slot
