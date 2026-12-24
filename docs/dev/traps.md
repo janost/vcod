@@ -165,6 +165,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 
 ### Bots
 
+- A bot probe or predictor calls the engine's own step, as
+  `Missiles::predict_flight` does on CoD1. Where it cannot, a test runs the
+  real thing and the probe side by side and compares the ends.
 - The per-tick driver (`bots::driver::step`) reads and writes the game only
   through `BotWorld`, one call per point of the tick, in CoD1's old
   `step_bots` order. A call moved across another moves rand draws, the enemy
