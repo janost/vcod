@@ -103,7 +103,7 @@ It asks for what I need to reproduce it, and the first thing is the version
 line. Every build names itself (`vcod 0.1.0-7924565c linux-amd64`) in the
 window title, the main menu, the console (`version`), the F3 overlay,
 `vcod --version` and the first line of the log. Press F3 before a
-screenshot, so I can see where you were standing.
+screenshot (F12), so I can see where you were standing.
 
 ## Known gaps
 

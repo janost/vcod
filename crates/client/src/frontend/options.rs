@@ -26,11 +26,11 @@ use super::{Ui, UiEffect};
 use crate::console::shell::{Shell, bare, quotable};
 use crate::hud::HudQuad;
 
-/// `g_bindings` (`ui_mp_x86.dll` 0x40036130, 50 records of 24 bytes): the
-/// only commands a bind item can change. Any other shows as unbound. United
-/// Offensive's table (`uo_ui_mp_x86.dll` 0x400406b0, 55 records) adds five,
-/// `+sprint` among them, which its `options_move.menu` row binds; 1.1's
-/// menus name none of them, so one table serves both.
+/// The commands a bind item can change; any other shows as unbound. One
+/// table holds the `g_bindings` of the games this front end runs, as no
+/// stock menu names a command only another game's has: 1.1's (`ui_mp_x86.dll` 0x40036130, 50 records), the five
+/// United Offensive adds (`uo_ui_mp_x86.dll` 0x400406b0, 55 records) and the
+/// fifteen of CoD2 1.3 (`CoD2MP_s.exe` 0x5dcd60, 56 records).
 const BIND_COMMANDS: &[&str] = &[
     "+scores",
     "+speed",
@@ -87,6 +87,21 @@ const BIND_COMMANDS: &[&str] = &[
     "+sprint",
     "screenshot",
     "screenshotJPEG",
+    "+frag",
+    "+smoke",
+    "chatmodepublic",
+    "chatmodeteam",
+    "+usereload",
+    "+binoculars",
+    "+breath_binoculars",
+    "+holdbreath",
+    "+melee_breath",
+    "+stance",
+    "toggleads",
+    "leaveads",
+    "+talk",
+    "togglemenu",
+    "openScriptMenu ingame changeweapon",
 ];
 
 /// `UI_KEYBINDSTATUS` from `ui/menudef.h`.
