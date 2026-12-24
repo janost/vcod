@@ -361,27 +361,54 @@ fn a_weapon_on_the_same_ammo_slot_takes_the_stock_only() {
     assert_eq!(ammo[level.rt.host.cod4().table.defs[w].ammo_slot], 60);
 }
 
-/// A restart into a gametype with no script tears the level down and fails:
-/// the fatal is kept for the loop, the cvar table (`+set`s, rcon's
-/// password) survives, and a good map loads over it.
+/// A gametype with no script runs `dm` (`SV_SetGametype` 0x817bffc), from a
+/// restart or the rotation. One whose script does not compile fails with the
+/// level gone: the fatal is kept for the loop, the cvar table (`+set`s,
+/// rcon's password) survives, and a good map loads over it.
 #[test]
-fn a_restart_into_a_missing_gametype_keeps_the_cvars_and_reports_fatal() {
-    let install = vcod_cod4::testing::cod4_install();
+fn a_gametype_with_no_script_loads_dm_and_a_failed_load_keeps_the_cvars() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
         return;
     };
+    let fatal = |sv: &mut Cod4Server| <Cod4Game as crate::engine::GameModule>::take_fatal(sv);
+    let script = |sv: &Cod4Server| sv.game.cfg.gametype.clone();
     sv.set_cvar("rcon_password", "hunter2");
-    sv.core.console.push_back("g_gametype bogus".into());
-    sv.core.console.push_back("map_restart".into());
+    for lines in [
+        &["g_gametype tdm", "map_restart"][..],
+        &[
+            "set sv_mapRotation \"gametype _teams map mp_crash\"",
+            "map_rotate",
+        ],
+    ] {
+        sv.set_cvar("g_gametype", "war");
+        for line in lines {
+            sv.push_console(line);
+        }
+        run(&mut sv, &mut now, 100);
+        assert!(fatal(&mut sv).is_none(), "{lines:?}");
+        assert!(sv.game.level.is_some(), "{lines:?}");
+        assert_eq!(
+            (script(&sv).as_str(), sv.cvar("g_gametype")),
+            ("dm", "dm"),
+            "{lines:?}"
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let scripts = dir.path().join("maps/mp/gametypes");
+    std::fs::create_dir_all(&scripts).unwrap();
+    std::fs::write(scripts.join("broken.gsc"), "main() { level.x = ; }\n").unwrap();
+    sv.set_script_overrides(dir.path().to_path_buf());
+    sv.push_console("g_gametype broken");
+    sv.push_console("map_restart");
     run(&mut sv, &mut now, 100);
     assert!(sv.game.level.is_none());
-    let fatal = <Cod4Game as crate::engine::GameModule>::take_fatal(&mut sv);
-    assert!(fatal.is_some(), "no fatal");
+    assert!(fatal(&mut sv).is_some(), "no fatal");
     assert_eq!(sv.game.cvars().get("rcon_password"), "hunter2");
     assert_eq!(sv.game.cvars().get("sv_pure"), "0");
     sv.set_cvar("g_gametype", "war");
-    sv.core.console.push_back("map mp_crash".into());
+    sv.push_console("map mp_crash");
     run(&mut sv, &mut now, 100);
-    assert!(sv.game.level.is_some() && install.is_some());
+    assert!(sv.game.level.is_some());
     assert_eq!(sv.game.cvars().get("rcon_password"), "hunter2");
 }
