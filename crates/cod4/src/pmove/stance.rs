@@ -801,6 +801,9 @@ fn swing_body(pm: &mut Pmove, msec: f32) -> bool {
     }
 }
 
+/// Past every drag [`drag_view`] makes: half a turn at a degree a step.
+const DRAG_VIEW_STEPS: u32 = 361;
+
 /// The view dragged onto a body that cannot swing to it (0x8057ad8..
 /// 0x8057d07): a degree a step, the last step what is left, until the
 /// body fits both swung and turned at its heading; a heading the swing
@@ -814,7 +817,7 @@ fn drag_view(pm: &mut Pmove) -> (f32, bool) {
     let mut heading = pm.ps.prone_direction;
     let mut dragged = false;
     let mut more = true;
-    loop {
+    for _ in 0..DRAG_VIEW_STEPS {
         let swings = swing_fits(pm, heading);
         if swings && turned_fits(pm, heading) {
             pm.ps.prone_direction = heading;
@@ -836,6 +839,7 @@ fn drag_view(pm: &mut Pmove) -> (f32, bool) {
         }
         dragged = true;
     }
+    (off, dragged)
 }
 
 /// A refused prone turn (0x8057f88): `PMF_PRONE_REFUSED`, and a view still
