@@ -489,7 +489,7 @@ impl Renderer {
         let mut lighting = StaticLighting::with_collision(bsp, light_world);
         let lib = &self.shader_lib;
         let cod2 = fs.game() == vcod_common::game::Game::Cod2;
-        self.fog.radial = cod2;
+        self.level.fog.radial = cod2;
         // The light grid's sight traces' world builds beside the props.
         let (mut props, light_clip) = std::thread::scope(|sc| {
             let clip = bsp
@@ -741,9 +741,9 @@ impl Renderer {
             crate::marks::MarkWorld::build(bsp, |m| kinds[m as usize] == MaterialKind::Draw),
             lightmap_views.clone(),
         );
-        self.coronas = bsp::coronas(&bsp.entities);
-        if !self.coronas.is_empty() {
-            log::info!("coronas: {}", self.coronas.len());
+        self.level.coronas = bsp::coronas(&bsp.entities);
+        if !self.level.coronas.is_empty() {
+            log::info!("coronas: {}", self.level.coronas.len());
         }
 
         laps.lap("marks");
@@ -1451,7 +1451,7 @@ impl Renderer {
         );
 
         // ---- sky pass: farbox now, cloud dome through the stage path ----
-        self.sky = None;
+        self.level.sky = None;
         laps.lap("dlight stages");
         let mut sky_stages: Vec<(Material, usize, u32)> = Vec::new();
         if let Some((name, mat_idx)) = active_sky {
@@ -1627,7 +1627,7 @@ impl Renderer {
                     None => log::info!("sky {name}: no sun flare image, drawing no flare"),
                 }
             }
-            self.sky = Some(SkyRender {
+            self.level.sky = Some(SkyRender {
                 name,
                 farbox,
                 dome,
@@ -1647,7 +1647,7 @@ impl Renderer {
                     let rule = ImageRule::world_or_bare(&self.textures, sh);
                     let view =
                         upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
-                    self.light_flares = Some(crate::light_flare::LightFlareGpu::new(
+                    self.level.light_flares = Some(crate::light_flare::LightFlareGpu::new(
                         device,
                         (self.world_format, self.samples),
                         &view,
@@ -2045,9 +2045,16 @@ impl Renderer {
         self.shaders = ShaderLib::load(fs);
         self.shader_lib = material_lib(fs);
         self.lib_warn_count = self.shader_lib.warn_count();
-        self.fx.textures.clear();
-        self.marks.reopen();
+        self.forget_images();
+    }
+
+    /// The search path is another one: every image and model part taken off
+    /// the last goes, misses included, with the view weapon's, which an
+    /// [`Self::unload_world`] keeps.
+    pub fn forget_images(&mut self) {
+        self.fx.unload();
         self.hud_pass.textures.clear();
+        self.marks.reopen();
         self.vm_pass.cache.clear();
         self.vm_pass.skin_images.clear();
         self.model_images.clear();
@@ -2078,8 +2085,9 @@ impl Renderer {
         );
     }
 
-    /// Drops the map and every model uploaded for it; the old map's
-    /// `ModelHandle`s go stale and draw nothing.
+    /// Drops the map, every model uploaded for it and the effect and HUD
+    /// images drawn on it; the old map's `ModelHandle`s go stale and draw
+    /// nothing.
     pub fn unload_world(&mut self) {
         self.world = None;
         // the world's, the entities' and the view model's records and
@@ -2087,9 +2095,9 @@ impl Renderer {
         // with them
         self.tables.reset();
         self.marks.unload();
-        self.coronas.clear();
-        self.sky = None;
-        self.light_flares = None;
+        self.level = LevelState::default();
+        self.fx.unload();
+        self.hud_pass.textures.clear();
         self.dynamic.handles.clear();
         self.dynamic.epoch = self.dynamic.epoch.wrapping_add(1);
         self.dynamic.models.clear();
@@ -2125,8 +2133,6 @@ impl Renderer {
         // decoded under the old map's search path, which a CoD4 map change
         // swaps without a `reopen`
         self.model_images.clear();
-        self.dynamic.entity_scene_lights.clear();
-        self.vis_counts = VisCounts::default();
     }
 }
 

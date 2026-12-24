@@ -105,6 +105,12 @@ impl Renderer {
         );
     }
 
+    /// Images the HUD pass holds, loaded or not found.
+    #[cfg(test)]
+    pub(crate) fn hud_images(&self) -> usize {
+        self.hud_pass.textures.len()
+    }
+
     /// Quads drawn last frame, for the F3 overlay.
     pub fn hud_quad_count(&self) -> usize {
         self.hud_pass.quad_count

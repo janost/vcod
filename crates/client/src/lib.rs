@@ -4693,37 +4693,17 @@ impl App {
         let Some(done) = c.take_map_load() else {
             return Ok(());
         };
-        let cod4_loading::MapLoaded {
-            map: mut m,
-            name: map,
-            hud,
-            fs,
-        } = done?;
-        c.install_hud(hud);
-        self.fs = fs;
-        c.new_map(
-            std::mem::take(&mut m.models),
-            std::mem::take(&mut m.parts),
-            std::mem::take(&mut m.weapons),
-            m.bodies.take(),
-            m.av.take(),
-            m.world.take(),
-            std::mem::take(&mut m.look),
-        );
-        let bsp = std::mem::take(&mut m.bsp);
-        if let Some(r) = &mut self.renderer {
-            r.set_material_lib(m.materials.clone());
-            fatal::contained(&map, || r.load_world(&bsp, &self.fs))?;
-        }
+        let done = done?;
+        let map = done.name.clone();
+        let (bsp, materials) = done.enter(c, &mut self.fs, self.renderer.as_mut(), &mut self.fx)?;
         let source = MapSource::Cod4 {
             map: map.clone(),
             fs_game: c.session.fs_game(),
         };
         self.world = Some(World {
-            materials: Some(m.materials),
+            materials: Some(materials),
             ..World::new(map_base_name(&map), bsp, self.renderer.is_none(), source)
         });
-        self.fx.clear();
         self.cod4_prewarm();
         self.set_title(format!("{} — {map}", version_tag()));
         Ok(())
@@ -4777,7 +4757,8 @@ impl App {
                 return Ok(());
             }
         };
-        self.fs = cod4_fly::open_fs(&self.game_dir, fs_game.as_deref(), Some(&map_name))?;
+        let fs = cod4_fly::open_fs(&self.game_dir, fs_game.as_deref(), Some(&map_name))?;
+        cod4_fly::swap_fs(&mut self.fs, fs, self.renderer.as_mut());
         for (path, wav) in std::mem::take(&mut map.sound_files) {
             self.fs.overlay(&path, wav);
         }

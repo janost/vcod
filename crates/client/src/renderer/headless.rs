@@ -169,6 +169,7 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
 
     /// A new material lib drops the mark shaders the old one resolved, so
     /// a decal an earlier level missed resolves on the next (BUG-124).
@@ -183,5 +184,192 @@ mod tests {
         assert_eq!(r.mark_shaders(), 1);
         r.set_material_lib(vcod_common::material::MaterialLib::default());
         assert_eq!(r.mark_shaders(), 0);
+    }
+
+    /// A 2 by 2 gray TGA of `level`.
+    fn gray_tga(level: u8) -> Vec<u8> {
+        let mut d = vec![0u8; 18];
+        (d[2], d[12], d[14], d[16]) = (3, 2, 2, 8);
+        d.extend([level; 4]);
+        d
+    }
+
+    const IMAGE: &str = "gfx/a.tga";
+
+    /// A search path with [`IMAGE`] of `level`.
+    fn fs_with(level: u8) -> vcod_common::pk3::Pk3Fs {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        fs.overlay(IMAGE, gray_tga(level));
+        fs
+    }
+
+    /// One frame looking down +x from the origin: its middle pixel.
+    fn middle(r: &mut Renderer) -> [u8; 3] {
+        r.set_gamma(1.0, 0);
+        let fov = crate::camera::DEFAULT_FOV_DEG;
+        r.render(
+            super::super::Frame {
+                view_proj: crate::camera::view_proj_from(Vec3::ZERO, 0.0, 0.0, 0.0, fov, 1.0),
+                eye: Vec3::ZERO,
+                fwd: Vec3::X,
+                up: Vec3::Z,
+                time: 1.0,
+                fov_x: fov,
+                cull: super::super::CullMode::On,
+                hud_lines: Vec::new(),
+            },
+            None,
+        );
+        let (w, h, px) = r.read_offscreen().unwrap();
+        let at = 4 * (h / 2 * w + w / 2) as usize;
+        [px[at], px[at + 1], px[at + 2]]
+    }
+
+    fn fx_quad() -> crate::fx::sim::FxQuad {
+        crate::fx::sim::FxQuad {
+            verts: [
+                [50.0, 40.0, -40.0],
+                [50.0, -40.0, -40.0],
+                [50.0, -40.0, 40.0],
+                [50.0, 40.0, 40.0],
+            ],
+            uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            rgba: [1.0; 4],
+            shader: IMAGE.into(),
+        }
+    }
+
+    fn hud_quad() -> crate::hud::HudQuad {
+        crate::hud::HudQuad {
+            verts: [[0.0, 0.0], [64.0, 0.0], [64.0, 64.0], [0.0, 64.0]],
+            uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            rgba: [1.0; 4],
+            texture: IMAGE.into(),
+        }
+    }
+
+    /// The images a level's HUD and effects drew go with it: the next one
+    /// draws the version its own search path holds, one that was missing
+    /// too.
+    #[test]
+    fn an_unloaded_level_takes_its_hud_and_fx_images_along() {
+        let empty = vcod_common::pk3::Pk3Fs::empty();
+        let Some((mut r, errors)) = Renderer::headless_sized(&empty, false, 1, (64, 64)) else {
+            return;
+        };
+        let mut hud = |fs: &vcod_common::pk3::Pk3Fs| {
+            r.unload_world();
+            assert_eq!((r.fx_images(), r.hud_images()), (0, 0));
+            r.prewarm_fx(fs, [IMAGE]);
+            r.set_hud_quads(fs, vec![hud_quad()]);
+            assert_eq!((r.fx_images(), r.hud_images()), (1, 1));
+            middle(&mut r)
+        };
+        let bare = hud(&empty);
+        let dark = hud(&fs_with(0x20));
+        let light = hud(&fs_with(0xe0));
+        assert!(dark[0] < 0x60 && light[0] > 0xa0, "{dark:?} {light:?}");
+        assert!(bare != dark && bare != light, "{bare:?}");
+        assert!(errors.lock().unwrap().is_empty());
+    }
+
+    /// With no map the frame is the plain clear: the last level's effects,
+    /// fog and look are gone (the menu's frame after a disconnect).
+    #[test]
+    fn an_unloaded_level_leaves_no_effect_fog_or_look() {
+        let fs = fs_with(0xe0);
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let clear = middle(&mut r);
+        r.set_fx_quads(&fs, vec![fx_quad()], 1.0);
+        r.set_fx_lights(&[crate::fx::sim::FxLight {
+            pos: [50.0, 0.0, 0.0],
+            radius: 200.0,
+            rgb: [1.0; 3],
+        }]);
+        r.set_level_look(Some(super::super::LevelLook::default()));
+        r.set_fog(
+            Some(vcod_common::net::protocol::FogParams {
+                density: 0.0,
+                near: 10.0,
+                far: 1000.0,
+                start: 0.0,
+                color: [1.0, 0.0, 0.0],
+                fade_ms: 0,
+            }),
+            0.0,
+        );
+        assert_ne!(middle(&mut r), clear);
+        assert!(r.census.get().fx > 0);
+        r.unload_world();
+        assert_eq!(middle(&mut r), clear);
+        assert_eq!(r.census.get().fx, 0);
+        assert!(r.level.look.is_none() && r.level.scene_lights.is_empty());
+    }
+
+    /// The view weapon outlives a map change on one search path, its
+    /// uploaded part with it; a path with other paks drops the part.
+    #[test]
+    fn a_view_weapon_outlives_the_map_but_not_the_search_path() {
+        use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};
+        use vcod_common::pk3::Pk3Fs;
+        let root = tempfile::tempdir().unwrap();
+        let (main, game) = (root.path().join("main"), root.path().join("mods/m"));
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::create_dir_all(&game).unwrap();
+        for (dir, level) in [(&main, 0x20), (&game, 0xe0)] {
+            let iwd = vcod_common::testing::pk3_with(&[(IMAGE, &gray_tga(level))]);
+            std::fs::write(dir.join("iw_00.iwd"), iwd).unwrap();
+        }
+        let open = |over: &[std::path::PathBuf]| Pk3Fs::open_iwd_layers(&main, over).unwrap();
+        let mut fs = open(&[]);
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let vertex = |y: f32, z: f32| Vertex {
+            pos: [10.0, y, z],
+            normal: [-1.0, 0.0, 0.0],
+            uv: [0.0; 2],
+            bone_indices: [0; 4],
+            bone_weights: [1.0, 0.0, 0.0, 0.0],
+            color: [255; 4],
+            tangent: [0.0; 3],
+            binormal: [0.0; 3],
+        };
+        let gun = Model {
+            name: "gun".into(),
+            bones: vec![Bone {
+                name: "tag_origin".into(),
+                parent: -1,
+                pos: Vec3::ZERO,
+                rot: glam::Quat::IDENTITY,
+                local_pos: Vec3::ZERO,
+                local_rot: glam::Quat::IDENTITY,
+                hit_mins: Vec3::ZERO,
+                hit_maxs: Vec3::ZERO,
+                hit_location: 0,
+            }],
+            lods: vec![Lod {
+                name: "gun".into(),
+                dist: 0.0,
+                surfaces: vec![Surface {
+                    verts: vec![vertex(0.0, 0.0), vertex(1.0, 0.0), vertex(0.0, 1.0)],
+                    indices: vec![0, 1, 2],
+                    material: 0,
+                }],
+                materials: vec!["$gun".into()],
+            }],
+            collision: Vec::new(),
+        };
+        let mut change = |r: &mut Renderer, to: Pk3Fs| {
+            crate::cod4_fly::swap_fs(&mut fs, to, Some(r));
+            r.unload_world();
+            r.set_viewmodel(&fs, std::slice::from_ref(&gun));
+            r.viewmodel_first_uses()
+        };
+        assert_eq!(change(&mut r, open(&[])), 1);
+        assert_eq!(change(&mut r, open(&[])), 1, "uploaded again");
+        assert_eq!(change(&mut r, open(&[game])), 2, "the last path's part");
     }
 }

@@ -845,7 +845,7 @@ impl Renderer {
             image_gamma: self.image_gamma.as_ref(),
             textures: self.textures,
         };
-        if !self.coronas.is_empty() {
+        if !self.level.coronas.is_empty() {
             self.marks.prepare_sprites(&ctx, crate::corona::SHADER);
         }
         self.marks.update(

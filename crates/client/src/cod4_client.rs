@@ -364,6 +364,12 @@ impl Cod4Client {
         Some(done)
     }
 
+    /// A map change is loading; nothing reads the session until it lands.
+    #[cfg(all(feature = "testing", not(test)))]
+    pub(crate) fn map_loading(&self) -> bool {
+        self.map_load.is_some()
+    }
+
     /// The loading screen while a map change loads.
     pub(crate) fn map_load_quads(&mut self, size: (f32, f32)) -> Option<Vec<crate::hud::HudQuad>> {
         let (l, t0) = self.map_load.as_mut()?;
@@ -394,6 +400,7 @@ impl Cod4Client {
         }
         self.players = Cod4Players::default();
         self.round = Round::default();
+        self.view_weapon = Cod4View::default();
         self.turret_tags.clear();
         self.weapon_tags.clear();
         // The level's start clears the friendly names' sightings (the
@@ -2324,8 +2331,10 @@ impl Cod4Client {
     /// A new map or renderer: every handle is gone.
     pub(crate) fn reset_render(&mut self) {
         self.found = Found::default();
-        // The view weapon's models go to the new renderer on its next frame.
+        // The view weapon's models go to the new renderer on its next
+        // frame, and the fog with it.
         self.view_weapon.clear();
+        self.look.resend_fog();
     }
 
     /// `+scores` / `-scores`: the board shows, and a live session asks
@@ -2593,7 +2602,7 @@ fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
         };
         set.extend(m.shaders.iter().map(|s| &**s));
     }
-    sprites.insert(crate::fx::sim::TRACER_SHADER);
+    sprites.insert(crate::fx::cod2_tracer::COD4.material);
     cx.r.prewarm_marks(cx.fs, marks);
     cx.r.prewarm_fx(cx.fs, sprites);
     for (k, v) in all {
@@ -3166,6 +3175,7 @@ mod new_map_tests {
         );
         c.found.uploaded.insert("xmodel/old".into(), None);
         c.found.impact_aliases = Some(vec![Some("old".into())]);
+        c.view_weapon.miss_for_test();
         c.menus_loaded = true;
         c.cam_left = Some((10.0, 20.0));
         c.view_tags = Some((3, Default::default()));
@@ -3181,6 +3191,7 @@ mod new_map_tests {
         );
         assert!(c.found.uploaded.is_empty(), "the last map's handles");
         assert_eq!(c.found.impact_aliases, None);
+        assert_eq!(c.view_weapon.rigs(), 0, "the last map's view weapons");
         assert!(!c.menus_loaded, "the zones' menus load again");
         assert_eq!(c.cam_left, None);
         assert!(c.view_tags.is_none());

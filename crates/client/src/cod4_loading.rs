@@ -197,6 +197,36 @@ pub(crate) struct MapLoaded {
     pub fs: vcod_common::pk3::Pk3Fs,
 }
 
+impl MapLoaded {
+    /// The window thread's half: the client takes the level's parts, `fs`
+    /// its search path and `r` its world, in place of the last level's.
+    /// Returns the world and its materials, for a renderer made later.
+    /// [`crate::cod4_client::Cod4Client::prewarm`] comes next.
+    pub(crate) fn enter(
+        self,
+        c: &mut crate::cod4_client::Cod4Client,
+        fs: &mut vcod_common::pk3::Pk3Fs,
+        mut r: Option<&mut crate::renderer::Renderer>,
+        fx: &mut crate::fx::sim::FxSystem,
+    ) -> Result<(
+        vcod_common::mapworld::MapWorld,
+        vcod_common::material::MaterialLib,
+    )> {
+        let m = self.map;
+        c.install_hud(self.hud);
+        crate::cod4_fly::swap_fs(fs, self.fs, r.as_deref_mut());
+        c.new_map(
+            m.models, m.parts, m.weapons, m.bodies, m.av, m.world, m.look,
+        );
+        if let Some(r) = r {
+            r.set_material_lib(m.materials.clone());
+            crate::fatal::contained(&self.name, || r.load_world(&m.bsp, fs))?;
+        }
+        fx.clear();
+        Ok((m.bsp, m.materials))
+    }
+}
+
 /// The join or map change in flight and the screen's fonts.
 pub(crate) struct Loader<T = Joined> {
     pub progress: LoadProgress,

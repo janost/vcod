@@ -119,7 +119,8 @@ impl App {
         let (mut frame, vm) = match &mut self.mode {
             Mode::Idle => (
                 renderer::Frame {
-                    // Nothing is drawn, so any projection works.
+                    // `Renderer::unload_world` left nothing in the world to
+                    // draw, so any projection works.
                     view_proj: camera::view_proj_from(
                         Vec3::ZERO,
                         0.0,

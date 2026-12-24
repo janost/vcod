@@ -139,6 +139,19 @@ impl EntityAssets {
     }
 }
 
+/// The search path `new` in place of `fs`: where it reads other
+/// directories or paks, `r` forgets every image it took off the last. One
+/// that reads the same keeps the view weapon over a map change.
+pub fn swap_fs(fs: &mut Pk3Fs, new: Pk3Fs, r: Option<&mut crate::renderer::Renderer>) {
+    let sums = |fs: &Pk3Fs| -> Vec<i32> { fs.paks().map(|p| p.checksum).collect() };
+    if let Some(r) = r
+        && (fs.dirs() != new.dirs() || sums(fs) != sums(&new))
+    {
+        r.forget_images();
+    }
+    *fs = new;
+}
+
 /// The search path images load from: the install's `main/*.iwd`, and
 /// under `fs_game` (`mods/<name>`) the level `map`'s `usermaps/<map>/`
 /// and the mod's over them ([`Install::iwd_dirs`]).

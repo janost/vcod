@@ -1174,11 +1174,6 @@ pub(super) struct DynamicPass {
     /// and view model through their own model lighting blocks
     /// (cod4-world.md 3.3).
     pub(super) cod4_light: Option<Cod4EntityLight>,
-    /// This frame's fx lights, for the entity pick.
-    pub(super) scene_lights: Vec<SceneLight>,
-    /// The cgame's own scene lights this frame (`constantLight`,
-    /// `projectileDLight`), queued before the fx lights.
-    pub(super) entity_scene_lights: Vec<SceneLight>,
     pub(super) materials: EntityMaterials,
     /// Each skin's image in the tables' buckets, uploaded once a map for
     /// every LOD and model that binds it; [`Renderer::unload_world`]
@@ -1319,7 +1314,7 @@ impl Renderer {
     /// The cgame's scene lights for this frame (`entities::BuiltScene`);
     /// entity picks see them before the fx lights.
     pub fn set_entity_lights(&mut self, lights: Vec<SceneLight>) {
-        self.dynamic.entity_scene_lights = lights;
+        self.level.entity_scene_lights = lights;
     }
 
     /// Slice order is draw order (hands, then the gun). Replaces anything set before.
@@ -1932,8 +1927,11 @@ impl Renderer {
                 });
             }
         } else if let Some(lighting) = d.lighting.as_mut() {
-            let scene =
-                model_scene_lights(&d.scene_lights, &d.entity_scene_lights, self.dynamic_light);
+            let scene = model_scene_lights(
+                &self.level.scene_lights,
+                &self.level.entity_scene_lights,
+                self.dynamic_light,
+            );
             for ((model, raw), origin) in d.instances.iter_mut().zip(&d.light_origins) {
                 // retail picks only for a model with a lit surface (0x50e3e0)
                 if !d.models[*model].lit {
@@ -2211,8 +2209,6 @@ pub(super) fn create_dynamic_pass(
         lighting: None,
         cod2_light: None,
         cod4_light: None,
-        scene_lights: Vec::new(),
-        entity_scene_lights: Vec::new(),
         materials,
         skin_images: HashMap::new(),
         pool: GeometryPool::new(device, START_VERTS, START_INDICES),
