@@ -12,6 +12,7 @@ use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
 use super::Builtin;
 use super::client::client_receiver;
 use super::entity::entity_receiver;
+use super::sound::sound_temp;
 use crate::game::cod4::Fx4;
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
@@ -603,23 +604,6 @@ fn alias_parm(host: &mut GameHost, cx: &mut Cx, a: &[Value]) -> Result<i32, Erro
     Ok((super::sound::alloc_alias(host, cx, a)? - super::sound::sounds_base(host)) as i32)
 }
 
-fn sound_temp(origin: Vec3, event: i32, parm: i32, scope: Scope) -> TempEntity {
-    TempEntity {
-        event,
-        parm,
-        surf_type: 0,
-        other: 0,
-        attacker: 0,
-        weapon: 0,
-        client_num: 0,
-        scale: 0,
-        origin: origin.to_array(),
-        scope,
-        quake: None,
-        origin2: None,
-    }
-}
-
 /// `ent playSoundToTeam(alias, team[, ignore])`: an `EV_SOUND_ALIAS` temp
 /// entity at the entity, broadcast, its `r.clientMask` open to the team's
 /// clients but `ignore`.
@@ -680,15 +664,7 @@ fn play_sound(
     recv: Option<Target>,
     a: &[Value],
 ) -> Result<Value, ErrorKind> {
-    let id = entity_receiver(recv)?;
-    let parm = alias_parm(host, cx, a)?;
-    super::sound::note_objective(host, cx, id, a);
-    let (origin, _) = place(host, cx, id);
-    host.add_temp_entity(
-        cx,
-        sound_temp(origin, EV_SOUND_ALIAS, parm, Scope::Broadcast),
-    );
-    Ok(Value::Undefined)
+    super::sound::play_sound_temp(host, cx, recv, a, EV_SOUND_ALIAS)
 }
 
 /// `ent playSoundAsMaster(alias)`: an `EV_SOUND_ALIAS_AS_MASTER` temp
