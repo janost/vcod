@@ -3,7 +3,6 @@
 //! the first move after the client enters the world drops it with
 //! `EXE_CANNOTVALIDATEPURECLIENT`.
 
-use anyhow::{Context, Result};
 use std::path::Path;
 use vcod_common::net::info_value_for_key;
 use vcod_common::pak_checksum::entry_crcs;
@@ -40,30 +39,43 @@ pub fn loaded_iwds(systeminfo: &str) -> Vec<i32> {
         .collect()
 }
 
+/// The entry CRCs of each `*.iwd` in `dir`. One that does not read is left
+/// out with a warning, as the search path leaves it out.
+pub fn iwds_in(dir: &Path) -> Vec<Vec<u32>> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    rd.flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("iwd")))
+        .filter_map(|p| {
+            iwd_crcs(&p)
+                .inspect_err(|e| log::warn!("skipping unreadable iwd {}: {e:#}", p.display()))
+                .ok()
+        })
+        .collect()
+}
+
+/// One iwd's entry CRCs, what [`iwd_checksum`] reads.
+pub fn iwd_crcs(path: &Path) -> anyhow::Result<Vec<u32>> {
+    entry_crcs(std::io::BufReader::new(std::fs::File::open(path)?))
+}
+
 /// The `cp` for a gamestate: the pure checksum of every `*.iwd` in `main`
 /// whose unkeyed checksum the server lists in `sv_iwds`, in that list's
 /// order. With no match it is the bare key, which the server's check also
 /// passes.
-pub fn pure_command(main: &Path, systeminfo: &str, checksum_feed: i32) -> Result<String> {
+pub fn pure_command(main: &Path, systeminfo: &str, checksum_feed: i32) -> String {
     let listed = loaded_iwds(systeminfo);
-    let mut ours = Vec::new();
-    for entry in std::fs::read_dir(main).with_context(|| format!("{}", main.display()))? {
-        let path = entry?.path();
-        if path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("iwd"))
-        {
-            let f = std::fs::File::open(&path)?;
-            let crcs = entry_crcs(std::io::BufReader::new(f))
-                .with_context(|| format!("{}", path.display()))?;
-            ours.push((iwd_checksum(&crcs, 0), iwd_checksum(&crcs, checksum_feed)));
-        }
-    }
+    let ours: Vec<(i32, i32)> = iwds_in(main)
+        .iter()
+        .map(|crcs| (iwd_checksum(crcs, 0), iwd_checksum(crcs, checksum_feed)))
+        .collect();
     let sums: Vec<i32> = listed
         .iter()
         .filter_map(|l| ours.iter().find(|(c, _)| c == l).map(|&(_, p)| p))
         .collect();
-    Ok(cp_command(&sums, checksum_feed))
+    cp_command(&sums, checksum_feed)
 }
 
 #[cfg(test)]
@@ -73,6 +85,21 @@ mod tests {
     #[test]
     fn key32_is_crc32() {
         assert_eq!(block_checksum_key32(b"123456789", 0), 0xcbf4_3926);
+    }
+
+    /// An `.iwd` that is no zip costs its own sum, not the whole `cp`.
+    #[test]
+    fn an_unreadable_iwd_is_left_out_of_the_cp() {
+        let main = tempfile::tempdir().unwrap();
+        let iwd = vcod_common::testing::pk3_bytes();
+        std::fs::write(main.path().join("good.iwd"), &iwd).unwrap();
+        std::fs::write(main.path().join("bad.iwd"), b"no zip").unwrap();
+        let crcs = entry_crcs(std::io::Cursor::new(&iwd)).unwrap();
+        let si = format!("\\sv_iwds\\{} ", iwd_checksum(&crcs, 0));
+        assert_eq!(
+            pure_command(main.path(), &si, 7),
+            cp_command(&[iwd_checksum(&crcs, 7)], 7)
+        );
     }
 
     #[test]

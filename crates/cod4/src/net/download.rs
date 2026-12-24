@@ -17,6 +17,7 @@ use vcod_common::net::info_value_for_key;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
 use vcod_common::text::latin1_bytes;
 
+use super::pure::{iwd_checksum, iwd_crcs, iwds_in};
 use super::reliable::CMD_DOWNLOAD;
 use super::wire::Dialect;
 
@@ -384,22 +385,10 @@ pub fn missing_in(root: &Path, systeminfo: &str, map: Option<&str>) -> Vec<Wante
 
 /// The iwds' unkeyed checksums under `dirs` (as `sv_iwds` lists them).
 pub fn iwd_checksums(dirs: &[&Path]) -> Vec<i32> {
-    let mut out = Vec::new();
-    for dir in dirs {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in rd.flatten() {
-            let p = entry.path();
-            if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("iwd")) {
-                continue;
-            }
-            if let Some(sum) = iwd_file_checksum(&p) {
-                out.push(sum);
-            }
-        }
-    }
-    out
+    dirs.iter()
+        .flat_map(|d| iwds_in(d))
+        .map(|crcs| iwd_checksum(&crcs, 0))
+        .collect()
 }
 
 /// A file's CRC-32, zlib's (the CoD4x server's `CRC32 for %s is %x`
@@ -419,9 +408,7 @@ fn file_crc(path: &Path) -> Option<u32> {
 
 /// One iwd's unkeyed checksum; `None` when it does not read as a zip.
 pub fn iwd_file_checksum(path: &Path) -> Option<i32> {
-    let f = std::fs::File::open(path).ok()?;
-    let crcs = vcod_common::pak_checksum::entry_crcs(std::io::BufReader::new(f)).ok()?;
-    Some(super::pure::iwd_checksum(&crcs, 0))
+    Some(iwd_checksum(&iwd_crcs(path).ok()?, 0))
 }
 
 /// The file in flight for the connect screen: its referenced name, the
@@ -1319,7 +1306,7 @@ mod tests {
         let crcs = vcod_common::pak_checksum::entry_crcs(std::io::Cursor::new(&bomb)).unwrap();
         let (tmp, mut dls) = queued(Wanted {
             remote: "mods/m/z.iwd".into(),
-            checksum: Some(crate::net::pure::iwd_checksum(&crcs, 0)),
+            checksum: Some(iwd_checksum(&crcs, 0)),
             size: None,
         });
         dls.on_message(&DownloadMsg::Block {
