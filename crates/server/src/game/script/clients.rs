@@ -215,7 +215,7 @@ impl ScriptRuntime {
 
     /// Whether `slot` may add `texts` to the interner: what is not interned
     /// yet counts against [`CLIENT_STRING_BUDGET`]. A refusal is logged once
-    /// a slot a level.
+    /// an address a level.
     fn charge_client_strings(&mut self, slot: usize, texts: &[&str]) -> bool {
         let interner = self.vm.interner();
         let new: usize = texts
@@ -226,7 +226,8 @@ impl ScriptRuntime {
         if new == 0 {
             return true;
         }
-        let (used, warned) = self.client_strings.entry(slot).or_default();
+        let addr = self.host.clients.get(slot).and_then(|c| c.addr);
+        let (used, warned) = self.client_strings.entry(addr.ok_or(slot)).or_default();
         if *used + new > CLIENT_STRING_BUDGET {
             if !*warned {
                 *warned = true;

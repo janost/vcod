@@ -355,7 +355,7 @@ impl Cod4Server {
                 crate::engine::answer_status(self, from, crate::engine::StatusQuery::Info, arg(1))
             }
             "getchallenge" => self.get_challenge(from, arg(2)),
-            "connect" => self.direct_connect(from, arg(1)),
+            "connect" => self.direct_connect(from, &conn::kept_userinfo(arg(1))),
             "stats" => self.receive_stats(from, &payload[text.len().min(payload.len())..]),
             "rcon" => self.remote_command(from, &args, now),
             // `v\0` and the binary rest (0x81776e9).

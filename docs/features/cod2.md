@@ -296,7 +296,8 @@ Joined clients follow.
 - `callvote` and `vote`, `g_oldVoting`'s engine vote or the script's.
   Bots never vote.
 - Under `sv_cheats`: `god`, `demigod`, `notarget`, `noclip`, `ufo`,
-  `give`, `take`, `setviewpos`.
+  `give`, `take`, `setviewpos`, `entitycount`, and `printentities`, which
+  retail runs for anybody.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `kick`, `clientkick`, `tempBan*` (for `sv_kickBanTime`), `banUser`,
   `banClient`, `unbanUser` into `ban.txt` (`--ban-file` keeps it), and

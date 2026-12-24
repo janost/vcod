@@ -826,6 +826,10 @@ pub struct HostClient {
     /// (`gclient+0x21b4`), which follows a rename where the entity's `.name`
     /// does not.
     pub name: String,
+    /// Where the client's commands come from, which each engine writes ahead
+    /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
+    /// `None` for a client no engine holds (a test's).
+    pub addr: Option<std::net::IpAddr>,
     /// `client+0x2268`: the level time `pingPlayer` holds `eFlags` 0x80000
     /// until.
     pub ping_until: i32,
@@ -916,6 +920,7 @@ impl Default for HostClient {
             vitals: Vitals::default(),
             roster: None,
             name: String::new(),
+            addr: None,
             ping_until: 0,
             buttons: 0,
             last_cmd: vcod_common::net::msg::NULL_USERCMD,

@@ -31,14 +31,18 @@ pub fn iprint_line(
 ) -> Result<Value, ErrorKind> {
     let text = super::message::construct(host, cx, args);
     log::info!("script: iprintln {text}");
-    let letter = if host.profile.print.letter_from_args {
-        cod2_print_letter(host, cx, args)
+    let is_player = |a: &&Value| match a {
+        Value::Entity(id) => host.ents.get(*id).is_some_and(|e| e.client.is_some()),
+        _ => false,
+    };
+    let word = if host.profile.print.one_player_print_has_no_word {
+        cod2_print_word(args.iter().filter(is_player).count())
     } else {
-        "f".to_string()
+        "f"
     };
     // The same rewrite `setClientCvar` does: the message is the line's only
     // quoted argument, so a `"` in it would close that argument early.
-    let cmd = format!("{letter} \"{}\"", text.replace('"', "'"));
+    let cmd = format!("{word} \"{}\"", text.replace('"', "'"));
     match recv {
         Some(_) => {
             let slot = super::client::client_receiver(host, recv)?;
@@ -53,36 +57,14 @@ pub fn iprint_line(
     Ok(Value::Undefined)
 }
 
-/// The word CoD2's `iPrintLn` (0x8110ad2) sends: `va("%c", 'f')`, which
-/// the packer's own `va` of each player argument's `"%s^7"` (0x8110720)
-/// and the final `va("%s \"%s\"")` (0x8110a60) share with it through
-/// `va`'s two buffers. With one player argument the final `va` writes
-/// over the word's own buffer and reads it back empty, so `iprintln(
-/// &"MP_CONNECTED", self)` goes out as ` "MP_CONNECTED\x15<name>^7"`,
-/// VERIFIED live; with two or more the word is the last even-numbered
-/// player's `"<name>^7"`, INFERRED from the same buffers
-/// (cod2-protocol.md 15.5).
-fn cod2_print_letter(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
-    let players: Vec<String> = args
-        .iter()
-        .filter_map(|a| match a {
-            Value::Entity(id) => host
-                .ents
-                .get(*id)
-                .and_then(|e| e.client.as_ref())
-                .and_then(|c| c.first().copied())
-                .map(|n| match n {
-                    Value::String(s) => format!("{}^7", cx.resolve(s)),
-                    _ => "^7".to_string(),
-                }),
-            _ => None,
-        })
-        .collect();
-    match players.len() {
-        0 => "f".to_string(),
-        n if n % 2 == 1 => String::new(),
-        n => players[n - 1].clone(),
-    }
+/// The word CoD2's and CoD4's `iPrintLn` sends for `players` player
+/// arguments. Retail formats the word and the names through `va`'s two
+/// buffers, so with one player it reads empty: `iprintln(&"MP_CONNECTED",
+/// self)` goes out as ` "MP_CONNECTED\x15<name>^7"`, VERIFIED live. With two
+/// it reads as a player's name there, a command he could pick for every
+/// client; vcod sends `f` (cod2-protocol.md 15.5).
+fn cod2_print_word(players: usize) -> &'static str {
+    if players == 1 { "" } else { "f" }
 }
 
 /// `announcement(message [, args...])` (0x5f0f0) and
@@ -180,6 +162,45 @@ mod iprintln_tests {
                 (one(1), "f \"MPSCRIPT_CONNECTED\u{15}\"".to_string()),
             ]
         );
+    }
+
+    /// CoD2's and CoD4's print word is empty for one player, as captured,
+    /// and `f` for any other count: a name is never in front of the first
+    /// quote, where `w x` would drop everybody.
+    #[test]
+    fn a_print_that_names_two_players_keeps_the_names_in_the_quotes() {
+        use crate::game::profile::{COD2, COD4};
+        for profile in [&COD2, &COD4] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = GameHost::new(profile, vec![String::new(); 2048]);
+            let players: Vec<Value> = ["a", "w x", "v cg_fov 1", "d 5 x"]
+                .iter()
+                .enumerate()
+                .map(|(slot, name)| {
+                    vm.with_cx(|cx| {
+                        let id = host.ents.spawn_client(cx, slot, None).expect("a client");
+                        let name = Value::String(cx.intern_exact(name));
+                        host.ents.get_mut(id).unwrap().client.as_mut().unwrap()[0] = name;
+                        Value::Entity(id)
+                    })
+                })
+                .collect();
+            let key = vm.with_cx(|cx| cx.intern_exact("MP_CONNECTED"));
+            let mut print = |args: &[Value]| {
+                vm.with_cx(|cx| iprint_line(&mut host, cx, None, args).unwrap());
+                let sent = std::mem::take(&mut host.client_commands);
+                assert_eq!(sent.len(), 4);
+                sent[0].1.clone()
+            };
+            for n in [0, 2, 3, 4] {
+                let cmd = print(&players[..n]);
+                assert!(cmd.starts_with("f \""), "{n} players: {cmd:?}");
+            }
+            assert_eq!(
+                print(&[Value::Localized(key), players[1]]),
+                " \"MP_CONNECTED\u{15}w x^7\""
+            );
+        }
     }
 
     /// `announcement` reaches every client as `c "<message>" 2`, the form

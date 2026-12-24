@@ -138,7 +138,7 @@ impl ServerDownload {
             match open(&self.name) {
                 Ok(file) => self.transfer.start(file),
                 Err(why) => {
-                    log::info!("clientDownload: {:?} refused: {why:?}", self.name);
+                    log::debug!("clientDownload: {:?} refused: {why:?}", self.name);
                     Cod1Download::write_refusal(w, format!("{}\x15{}", why.key(), self.name));
                     return false;
                 }
@@ -149,7 +149,7 @@ impl ServerDownload {
                 if !state.fallback {
                     let url = format!("{}/{}", www.base_url, self.name);
                     if !state.redirected {
-                        log::info!("Redirecting client to {url}");
+                        log::debug!("Redirecting client to {url}");
                     }
                     let size = self.transfer.file().map_or(0, DownloadFile::size);
                     Cod1Download::write_redirect(w, url, size, i32::from(www.disconnected));
@@ -160,12 +160,12 @@ impl ServerDownload {
                 if !www.udp_fallback {
                     return true;
                 }
-                log::info!(
+                log::debug!(
                     "falling back to regular downloading for failed file {}",
                     self.name
                 );
             }
-            log::info!("clientDownload: beginning {:?}", self.name);
+            log::debug!("clientDownload: beginning {:?}", self.name);
             state.redirected = false;
             self.streaming = true;
         }

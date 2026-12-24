@@ -515,3 +515,66 @@ fn a_still_client_echoing_its_origin_gets_playerstates_without_it() {
         "the archive's origin is off"
     );
 }
+
+/// The script strings one address may add in a level go with it, not with
+/// the slot: whoever holds the slot from another address has his own.
+/// Needs `COD4_DIR`.
+#[test]
+fn a_cod4_spent_string_budget_stays_with_its_address() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let mut sv = Cod4Server::new(
+        Cod4Config {
+            map: "mp_crash".into(),
+            gametype: "war".into(),
+            hostname: "vcod".into(),
+            max_clients: 4,
+        },
+        7,
+    );
+    sv.set_cvar("sv_pure", "0");
+    sv.load(Some(&install)).unwrap();
+    let mut now = Instant::now();
+    let mut p = Probe::new("strings", 0, 28993, 0, &[]);
+    p.join(&mut sv, now);
+    for _ in 0..20 {
+        step(&mut sv, &mut p, &mut now);
+    }
+    let mr = |sv: &mut Cod4Server, text: &str| {
+        let c = sv.core.clients[0].as_ref().unwrap();
+        let (seq, sid) = (c.link.last_client_command + 1, sv.game.server_id);
+        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}").as_bytes(), false));
+        let level = sv.game.level.as_ref().unwrap();
+        level.rt.interned_for_test(text)
+    };
+    let mut taken = 0;
+    for i in 0..80 {
+        if i % 16 == 0 {
+            now += Duration::from_millis(50);
+            sv.tick_frames(now, 1);
+        }
+        taken += usize::from(mr(&mut sv, &format!("{i:0>1000}")));
+    }
+    assert!((60..70).contains(&taken), "{taken} answers of 1000 bytes");
+    now += Duration::from_millis(50);
+    sv.tick_frames(now, 1);
+    let text = |c: &str| c.repeat(1000);
+    assert!(!mr(&mut sv, &text("a")));
+    let link = &mut sv.core.clients[0].as_mut().unwrap().link;
+    link.addr = SocketAddr::from(([203, 0, 113, 2], 28960));
+    assert!(mr(&mut sv, &text("b")));
+}
+
+/// A quoted `userinfo` may hold a newline: it stays out of the name, which
+/// the scripts write into games_mp.log and the server into its own.
+#[test]
+fn a_cod4_name_cannot_start_a_line_of_the_log() {
+    let (mut sv, _, _) = joined();
+    let c = sv.core.clients[0].as_ref().unwrap();
+    let seq = c.link.last_client_command + 1;
+    let text = "userinfo \"\\name\\a\nK;0\r\u{1b}\\rate\\9000\"";
+    assert!(sv.client_command(0, seq, text.as_bytes(), false));
+    let c = sv.core.clients[0].as_ref().unwrap();
+    assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
+}

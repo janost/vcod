@@ -284,7 +284,7 @@ impl Cod2Server {
                 crate::engine::answer_status(self, from, crate::engine::StatusQuery::Info, arg(1))
             }
             "getchallenge" => self.get_challenge(from, now),
-            "connect" => self.direct_connect(from, arg(1), now),
+            "connect" => self.direct_connect(from, &conn::kept_userinfo(arg(1)), now),
             "rcon" => self.remote_command(from, &args, now),
             // Matched and ignored (1).
             "disconnect" => {}

@@ -136,6 +136,12 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.link_trigger(cx, id));
     }
 
+    /// Whether the interner holds `text`.
+    #[cfg(test)]
+    pub fn interned_for_test(&self, text: &str) -> bool {
+        self.vm.interner().get_exact(text).is_some()
+    }
+
     /// Compiles `src` as `maps/mp/test`, builds a host with an empty object
     /// table (no paks, no bsp, no missing-builtin pre-scan), and starts
     /// `main`. For this module's own tests.

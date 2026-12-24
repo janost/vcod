@@ -178,15 +178,17 @@ pub struct ScriptRuntime {
     /// `developer` at the load, as `Scr_Init` took it: whether
     /// `scriptUsage` prints source lines or offsets.
     developer: bool,
-    /// Per slot, the bytes of new script strings its `mr` answers and vote
-    /// arguments added this level, and whether its refusal was logged
+    /// Per client address (`Err`: the slot of a client with none), the
+    /// bytes of new script strings its `mr` answers and vote arguments added
+    /// this level, and whether its refusal was logged
     /// ([`Self::charge_client_strings`]).
-    client_strings: HashMap<usize, (usize, bool)>,
+    client_strings: HashMap<Result<std::net::IpAddr, usize>, (usize, bool)>,
 }
 
-/// vcod's: the bytes of new script strings one client's `mr` answers and
-/// vote arguments may add to the interner in a level, where the host's
-/// strings stay until it ends.
+/// vcod's: the bytes of new script strings the `mr` answers and vote
+/// arguments from one address may add to the interner in a level, where the
+/// host's strings stay until it ends. By address, as the next player in a
+/// slot has not spent them, and a reconnect does not bring them back.
 /// Stock menus answer with names the scripts already hold, which cost
 /// nothing.
 pub const CLIENT_STRING_BUDGET: usize = 64 * 1024;

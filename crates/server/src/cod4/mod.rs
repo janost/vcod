@@ -1209,7 +1209,7 @@ impl Cod4Server {
             // `ClientUserinfoChanged` (0x80a8068) for the game's name.
             Some("userinfo") => {
                 let info = args.get(1).map_or("", String::as_str);
-                c.link.userinfo = info.chars().take(MAX_USERINFO).collect();
+                c.link.userinfo = conn::kept_userinfo(info);
                 // Never the LAN rate: `SV_UserinfoChanged` gives it only
                 // below `dedicated 2` (0x817038f), which cod4_lnxded's
                 // read-only `dedicated` never is (cod4-handshake.md 15).
@@ -1302,9 +1302,11 @@ impl Cod4Server {
             .iter()
             .map(|c| c.as_ref().map(|c| c.link.ping))
             .collect();
+        let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
         let Some(level) = self.game.level.as_mut() else {
             return;
         };
+        level.rt.host.clients[slot].addr = addr;
         let cmd = args[0].to_ascii_lowercase();
         match cmd.as_str() {
             // `ClientCommand`: at the intermission only `say`,
@@ -1890,9 +1892,6 @@ fn game_name(userinfo: &str) -> String {
         name
     }
 }
-
-/// `SV_UpdateUserinfo_f` (0x8170536) copies the userinfo into 0x400 bytes.
-const MAX_USERINFO: usize = 1023;
 
 /// `MSG_WriteDeltaPlayerstate`'s test for leaving origin and velocity out
 /// (`cod4_lnxded` 0x813f5b5..0x813f615): the move's predicted origin within

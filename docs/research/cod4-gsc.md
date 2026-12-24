@@ -3261,7 +3261,8 @@ gate's `GAPS`.
   INFERRED.
 - `iPrintLn(&"MP_CONNECTED", self)` reaches the clients as `
   "MP_CONNECTED\x15walker^7"`: the command letter is a space. VERIFIED
-  live. vcod's shared message packer writes that form.
+  live. vcod's shared message packer writes that form, and `f` for two or
+  more players (cod2-protocol.md 15.5).
 - Commands the connect, menus and spawn send, as captured: `v name
   "value"`, one `v` with several pairs, `H 0` then `G 0`, `t <menu>`, `u`,
   `L`, `J "1"`, `a 27`, `C 40`, `s 1` (the alias at configstring 1343), `d
