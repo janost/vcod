@@ -15,8 +15,6 @@ const RANGE: f32 = 8192.0;
 /// `CONTENTS_SOLID`: the world half of the trace's mask 0x2000001, whose
 /// `CONTENTS_BODY` half the bodies' boxes take.
 const CONTENTS_SOLID: u32 = 1;
-/// `ps.pm_flags` 0x400000: following, which the pass skips.
-const PMF_FOLLOW: u32 = 0x40_0000;
 
 /// A body the scan can stop on: its slot, link box, team and health.
 struct Body {
@@ -88,7 +86,8 @@ impl Cod2Level {
             let Some(p) = self.players[slot].as_ref() else {
                 continue;
             };
-            if p.ps.pm_flags & PMF_FOLLOW != 0 {
+            if p.follow.is_some() {
+                self.rt.host.cod2_mut().clients[slot].identify = None;
                 continue;
             }
             let ps = p.ps.clone();

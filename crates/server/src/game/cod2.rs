@@ -983,7 +983,7 @@ impl Cod2Level {
         };
         if let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut)
             && cmd.server_time - p.ps.command_time < 1
-            && p.ps.client_num == slot as u32
+            && p.follow.is_none()
         {
             // `ClientThink` already rotated it into `pers.oldcmd`'s place.
             p.oldcmd = *cmd;
