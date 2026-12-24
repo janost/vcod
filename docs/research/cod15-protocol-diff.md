@@ -388,7 +388,13 @@ to a client that asks, on either protocol, as retail does.
   sorts on key 8, the ping (`0x4000de41`); UO's the same (`uo_ui_mp_x86.dll`
   `0x4000cc9e`, init `0x4000fd45`). The binary insertion (`0x4000bc10`) moves
   right on any compare above 0. VERIFIED (asm).
-- vcod sorts the nine-column list with `compare_v5` (`frontend::browser`),
+- CoD2 1.3's compare (CoD2MP_s.exe `0x4154e0`, jump table `0x415638`) is the
+  same code over eleven keys: 3 compares the arena's `longname`
+  (`UI_GetMapDisplayName`, `0x532cd0`), 6 is `voice` (`+0x20`), 7 `pure`
+  (`+0x1a`), 8 `mod` (`+0x1f`), 9 `pb` (`+0x21`) and 10 the ping (`+0x28`).
+  The UI's init sorts on key 10 (`0x5381f6`), and `ServerSort` flips
+  `sortDir` on the sorted column (`0x535ac2`). VERIFIED (asm).
+- vcod sorts the nine- and the eleven-column list with `compare_v5` (`frontend::browser`),
   the compare above to the tie chain; entries that compare equal keep the
   list's order (`cod11-front-end.md` 6.4).
 - 1.5's master query asks `getservers 6`, so its list holds 1.5 servers only

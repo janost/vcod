@@ -413,6 +413,10 @@ them through pmove and `PM_Weapon` and matches every `legsAnim`,
   prone reload stood out of, a shot on the run) replays on vcod's port,
   the melee's command among its clause's five off retail's own draw.
   VERIFIED (capture, `anim_ab`).
+- `shellShock` (0x81162a2) on a player with health forces `shellshock`
+  (18, 0x81163fc): the stock clauses play `pb_stand_shellshock` or
+  `pb_crouch_shellshock` on the torso for 5000 ms. VERIFIED (the call and
+  the script).
 - `BG_AnimScriptEvent` (0x80d96ee) picks its command `rand() % n` for
   every event, `n` the clause's count (`call rand` at 0x80d977a, `idivl`
   by the clause's +0x70). VERIFIED (the call). The `fire` capture is made

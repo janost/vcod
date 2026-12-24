@@ -175,6 +175,10 @@ impl Cod2Level {
             ps2!("viewmodelIndex"),
             host.clients.get(slot).map(|c| c.viewmodel).unwrap_or(0) as u32,
         );
+        let shock = host.clients.get(slot).map_or([0; 3], |c| c.life.shellshock);
+        set(ps2!("shellshockIndex"), shock[0] as u32);
+        set(ps2!("shellshockTime"), shock[1] as u32);
+        set(ps2!("shellshockDuration"), shock[2] as u32);
         // `ClientEndFrame`'s use pass (0x8121bc6, the gunner's hint above)
         // runs in its playing arm only: a spectator keeps `ClientSpawn`'s
         // zeroed `cursorHintString` (cod2-protocol.md 15.6). A dead body's

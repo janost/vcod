@@ -250,7 +250,7 @@ pub struct ClientSim {
     /// mirrored from the script host every frame the way the weapons are.
     pub viewmodel_index: i32,
     /// `ps.shellshockIndex`, `shellshockTime`, `shellshockDuration`, from
-    /// `HostClient::shellshock`.
+    /// `ClientLife::shellshock`.
     pub shellshock: [i32; 3],
     /// The body, head and helmet the character script dressed this client in,
     /// mirrored the same way: the locational trace poses the grafted rig they
@@ -451,7 +451,7 @@ pub struct ClientSim {
     /// talk bit (1.1 0x33f6a, 1.5b 0x281d4; UO's 0x20000 at 0x2d8af).
     pub talking: bool,
     /// `eFlags` 0x80000, `pingPlayer`'s chat flash on teammates' compasses,
-    /// held until the stamp the builtin left (`HostClient::ping_until`).
+    /// held until the stamp the builtin left (`ClientLife::ping_until`).
     pub ping: bool,
     /// `eFlags` 0x20000, this client's vote in on the running vote
     /// (`HostClient::voted`, docs/research/cod11-votes.md).

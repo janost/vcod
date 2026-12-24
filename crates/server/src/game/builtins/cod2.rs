@@ -51,6 +51,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("closeingamemenu", close_in_game_menu),
     ("cloneplayer", clone_player),
     ("finishplayerdamage", finish_player_damage),
+    ("freezecontrols", freeze_controls),
     ("obituary", obituary),
     ("dropitem", drop_item),
     ("getammocount", get_ammo_count),
@@ -59,12 +60,14 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("giveweapon", give_weapon),
     ("getplayerangles", get_player_angles),
     ("int", cast_int),
+    ("playsound", play_sound),
     ("radiusdamage", radius_damage),
     ("setnormalhealth", set_normal_health),
     ("setstablemissile", set_stable_missile),
     ("setteamscore", set_team_score),
     ("setwaypoint", set_waypoint),
     ("setweaponclipammo", set_weapon_clip_ammo),
+    ("shellshock", shell_shock),
     ("switchtooffhand", switch_to_offhand),
     ("updatescores", update_scores),
 ];
@@ -95,6 +98,51 @@ pub(super) fn is_talking(
         .last_voice_time(slot)
         .is_some_and(|t| (0..window).contains(&(now - t)));
     Ok(Value::Int(i32::from(on)))
+}
+
+/// `self freezeControls(bool)` (CoD2 0x80fd204, CoD4 0x80a89c8): the flag
+/// the level turns into its pmove's `PMF_FROZEN`, CoD2 on every cmd, CoD4
+/// in the end frame.
+pub(super) fn freeze_controls(
+    host: &mut GameHost,
+    _: &mut Cx,
+    recv: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    let slot = client_receiver(host, recv)?.index();
+    let on = args
+        .first()
+        .ok_or(ErrorKind::BadType("freezeControls takes a boolean"))?
+        .as_bool()?;
+    host.clients[slot].life.frozen = on;
+    Ok(Value::Undefined)
+}
+
+fn play_sound(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    let event = vcod_common::net::event_ids::EV_SOUND_ALIAS;
+    super::sound::play_sound_temp(host, cx, recv, args, event)
+}
+
+/// `self shellShock(name, duration)` (0x81162a2): 1.1's, then on a player
+/// with health the `shellshock` anim event (0x81163c5).
+fn shell_shock(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    super::client::shell_shock(host, cx, recv, args)?;
+    let slot = client_receiver(host, recv)?.index();
+    if host.clients[slot].vitals.health > 0 {
+        host.client_sim_ops
+            .push((slot, crate::game::host::SimOp::ShellshockAnim));
+    }
+    Ok(Value::Undefined)
 }
 
 /// vcod's cap on a level's CoD2 weapons. The held mask is two words
@@ -969,12 +1017,29 @@ fn finish_player_damage(
     Ok(Value::Undefined)
 }
 
+/// CoD2's half of a `suicide` (0x80fbbb4) and of the console's `kill`: god
+/// and demigod go first, `player_die` draws the death anim, and the killed
+/// callback takes its duration. A hit whose damage callback ran the
+/// `suicide` keeps its own two extra arguments.
+pub(super) fn suicide_args(host: &mut GameHost, slot: usize, args: Vec<Value>) -> Vec<Value> {
+    use crate::game::cod2_cmds::{FL_DEMI_GODMODE, FL_GODMODE};
+    host.cod2_mut().clients[slot].flags &= !(FL_GODMODE | FL_DEMI_GODMODE);
+    let ours = crate::game::host::Cod2CallbackArgs {
+        time_offset: 0,
+        death_anim_duration: draw_death_anim(host, slot),
+    };
+    let hit = std::mem::replace(&mut host.cod2_mut().callback, ours);
+    let args = host.callback_args("CodeCallback_PlayerKilled", args);
+    host.cod2_mut().callback = hit;
+    args
+}
+
 /// `player_die`'s `BG_AnimScriptEvent(ps, ANIM_ET_DEATH, 0, 1)` (lnxded
 /// 0x80d96ee): `rand() % count` off the game's `rand()` among the `death`
 /// clause's anims for the client's movetype, kept as its death anim;
 /// returns the `deathAnimDuration` the killed callback is handed (0 with
 /// no clause, which draws nothing).
-pub fn draw_death_anim(host: &mut GameHost, slot: usize) -> i32 {
+fn draw_death_anim(host: &mut GameHost, slot: usize) -> i32 {
     let state = host.cod2().clients[slot];
     let n = usize::from(state.death_anim_count);
     let (anim, duration) = if n == 0 {

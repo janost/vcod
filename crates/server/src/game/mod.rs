@@ -34,6 +34,8 @@ pub mod cod2_items;
 mod cod2_killcam_ab;
 #[cfg(test)]
 mod cod2_ladder;
+#[cfg(test)]
+mod cod2_methods;
 pub mod cod2_objectives;
 #[cfg(test)]
 mod cod2_pickup_ab;
@@ -60,6 +62,8 @@ pub mod mantle_block;
 pub mod missile;
 pub mod mover;
 pub mod pickup;
+#[cfg(test)]
+pub(crate) mod player_methods;
 pub mod profile;
 pub mod say;
 pub mod scoreboard;

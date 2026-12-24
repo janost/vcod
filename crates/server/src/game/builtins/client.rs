@@ -556,9 +556,10 @@ fn script_say(
     Ok(Value::Undefined)
 }
 
-/// `self pingPlayer()` (`PlayerCmd_pingPlayer` 0x450a4): `eFlags` 0x80000
-/// for 3 s, the chat flash a teammate's compass shows
-/// (docs/research/cod11-hud-protocol.md, "Compass friendlies").
+/// `self pingPlayer()` (`PlayerCmd_pingPlayer` 0x450a4, CoD2 0x80fad52,
+/// CoD4 0x80a8810): an `eFlags` bit for 3 s, the chat flash a teammate's
+/// compass shows (docs/research/cod11-hud-protocol.md, "Compass
+/// friendlies"). Each level's end frame writes its own bit.
 pub fn ping_player(
     host: &mut GameHost,
     _cx: &mut Cx,
@@ -568,7 +569,7 @@ pub fn ping_player(
     let slot = client_receiver(host, recv)?.index();
     let until = host.level_time_ms + 3000;
     if let Some(c) = host.clients.get_mut(slot) {
-        c.ping_until = until;
+        c.life.ping_until = until;
     }
     Ok(Value::Undefined)
 }
@@ -986,8 +987,8 @@ pub fn get_weapon_slot_weapon(
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
     let index = host.clients[client].weapons.slots[slot] as usize;
-    let name = crate::items::item_name(host.defs, index).unwrap_or("none");
-    Ok(Value::String(cx.intern_exact(name)))
+    let name = host.weapon_name(index).unwrap_or_else(|| "none".into());
+    Ok(Value::String(cx.intern_exact(&name)))
 }
 
 /// `self setWeaponSlotWeapon(slot, name)` (player method 33, 0x43df4): the
@@ -1318,7 +1319,7 @@ pub fn shell_shock(
             "duration {shown} should be >= 0 and <= 60"
         )));
     }
-    host.clients[slot].shellshock = [index as i32 + 1, host.level_time_ms, ms];
+    host.clients[slot].life.shellshock = [index as i32 + 1, host.level_time_ms, ms];
     Ok(Value::Undefined)
 }
 
@@ -1336,7 +1337,7 @@ pub fn stop_shell_shock(
             "USAGE: <player> stopshellshock()\n".into(),
         ));
     }
-    host.clients[slot].shellshock = [0; 3];
+    host.clients[slot].life.shellshock = [0; 3];
     Ok(Value::Undefined)
 }
 
@@ -1478,10 +1479,10 @@ mod tests {
             let s = |cx: &mut Cx, t: &str| Value::String(cx.intern_exact(t));
             let args = [s(cx, "GROGGY"), Value::Float(1.5)];
             shell_shock(&mut host, cx, recv, &args).unwrap();
-            assert_eq!(host.clients[0].shellshock, [2, 1250, 1500]);
+            assert_eq!(host.clients[0].life.shellshock, [2, 1250, 1500]);
             let args = [s(cx, ""), Value::Int(0)];
             shell_shock(&mut host, cx, recv, &args).unwrap();
-            assert_eq!(host.clients[0].shellshock, [3, 1250, 0]);
+            assert_eq!(host.clients[0].life.shellshock, [3, 1250, 0]);
 
             let args = [s(cx, "default"), Value::Int(61)];
             assert_eq!(
@@ -1502,7 +1503,7 @@ mod tests {
             );
 
             stop_shell_shock(&mut host, cx, recv, &[]).unwrap();
-            assert_eq!(host.clients[0].shellshock, [0; 3]);
+            assert_eq!(host.clients[0].life.shellshock, [0; 3]);
         });
     }
 
