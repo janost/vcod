@@ -56,11 +56,23 @@ pub(crate) fn live_slot() -> LiveSlot {
 impl Drop for LiveSlot {
     fn drop(&mut self) {
         if self.0 {
+            // The session's freed heap goes back before the next one's
+            // comes: glibc keeps it, 2 GB by the run's end.
+            vcod_common::laps::trim_heap();
             HOLDS.set(false);
             *LIVE.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
             LIVE.1.notify_one();
         }
     }
+}
+
+/// Held by a test whose client loads a whole level itself, about 1.2 GB
+/// at the peak, where the others share `crash_world`: one at a time.
+/// Taken before [`live_slot`].
+#[cfg(test)]
+pub(crate) fn level_load() -> std::sync::MutexGuard<'static, ()> {
+    static LEVEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LEVEL.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Now on this thread's `sim` clock, else the wall clock.

@@ -529,6 +529,13 @@ joins and war pairs on it are `play/cod4/live.rs`).
   builds its server, three unless `VCOD_LIVE_SLOTS` says more, so a run at
   any `--test-threads` holds at most three maps at about 2.5 GB each. The
   107 of them ran in 90 s at 8 test threads under heavy.sh's 14 GB cap.
+- mp_crash's prediction world and weapon table and each map's HUD zones
+  are read once a run (`play::cod4::live`'s `crash_world` and
+  `crash_weapons`, `Cod4Hud::load`): a test takes those before a load of
+  its own. One whose client loads a whole level itself, 1.2 GB at the peak,
+  holds `harness::level_load`, so they run one at a time. A slot let go
+  trims the heap, or glibc keeps 2 GB of the sessions' freed memory. The
+  whole client suite at 8 test threads peaks at 4.8 GB.
 - Run the CoD4 client tests once. Two such test binaries side by side under
   one memory cap (a 1.1 and a UO pass of the same suite, both with
   `COD4_DIR` set) swap and crawl for an hour instead of failing. Leave
