@@ -28,7 +28,9 @@ use vcod_common::localize::Localized;
 use vcod_common::net::NetEvent;
 use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{EF_VOTED, PM_DEAD, PMF_FOLLOW, PMF_PRONE_BLOCKED};
-use vcod_common::net::msg::{ClientState, EntityState, HudElem, PlayerState};
+use vcod_common::net::msg::{
+    ClientState, CsField, EntityState, EsField, HudElem, PlayerState, PsField,
+};
 use vcod_common::net::protocol::{Cod1Wire, CsRange};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::Stance;
@@ -414,7 +416,7 @@ impl Hud {
 
         let resolve = |num: u32| -> Option<(String, [f32; 3])> {
             let client = f.clients.get(&num)?;
-            let team = client.field_i32(f.protocol, "team");
+            let team = client.get(f.protocol, CsField::Team);
             let [r, g, b, _] = killfeed::team_color(team);
             Some((killfeed::line_name(&client.name(f.protocol)), [r, g, b]))
         };
@@ -470,7 +472,7 @@ impl Hud {
         gun_kick: [f32; 2],
     ) -> Option<GunPose> {
         self.player.gun_pose = None;
-        if !steps_gun(ps.field_i32(p, "pm_type"), ps.field_i32(p, "eFlags")) {
+        if !steps_gun(ps.get(p, PsField::PmType), ps.get(p, PsField::EFlags)) {
             return None;
         }
         let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
@@ -492,7 +494,7 @@ impl Hud {
         // vcod's: `vc_widescreen 0` keeps the whole HUD in the 4:3 box.
         let edges = (f.cvar)("vc_widescreen").is_none_or(|c| vcod_common::text::atoi_msvc(&c) != 0);
         let v = hudelem::Virtual::with_edges(screen, edges);
-        let pm_type = |ps: &PlayerState| ps.field_i32(f.protocol, "pm_type");
+        let pm_type = |ps: &PlayerState| ps.get(f.protocol, PsField::PmType);
         match f.ps.filter(|ps| draws_native_hud(pm_type(ps))) {
             Some(ps) => {
                 let friends = compass_friends(ps, f);
@@ -558,13 +560,13 @@ impl Hud {
             };
             let descriptive = (f.cvar)("cg_descriptiveText")
                 .is_none_or(|c| vcod_common::text::atoi_msvc(&c) != 0);
-            let followed = u32::try_from(ps.field_i32(f.protocol, "clientNum")).ok();
+            let followed = u32::try_from(ps.get(f.protocol, PsField::ClientNum)).ok();
             let name = followed
                 .and_then(|n| f.clients.get(&n))
                 .map(|c| c.name(f.protocol));
             let lines = spectator::lines(
                 rules,
-                ps.field_i32(f.protocol, "pm_flags"),
+                ps.get(f.protocol, PsField::PmFlags),
                 descriptive,
                 name.as_deref(),
                 f.localized,
@@ -582,7 +584,7 @@ impl Hud {
             .update(f.configstrings, f.protocol.cs.match_timeout, now_ms);
         if !intermission {
             let voted =
-                f.ps.is_some_and(|ps| ps.field_i32(f.protocol, "eFlags") & EF_VOTED != 0);
+                f.ps.is_some_and(|ps| ps.get(f.protocol, PsField::EFlags) & EF_VOTED != 0);
             let clock = if relative { now_ms } else { f.server_time };
             let name = |n: i32| {
                 let c = f.clients.get(&u32::try_from(n).ok()?)?;
@@ -612,10 +614,10 @@ impl Hud {
         }
         // The viewer's own team colours the chat strip and names.
         let team = f.ps.map_or(0, |ps| {
-            let own = ps.field_i32(f.protocol, "clientNum") as u32;
+            let own = ps.get(f.protocol, PsField::ClientNum) as u32;
             f.clients
                 .get(&own)
-                .map_or(0, |c| c.field_i32(f.protocol, "team"))
+                .map_or(0, |c| c.get(f.protocol, CsField::Team))
         });
         let [r, g, b, _] = killfeed::team_color(team);
         if !intermission {
@@ -655,7 +657,7 @@ impl Hud {
     /// (1.5 cgame 0x3002cae0, UO 0x30037d90). True when drawn.
     fn build_scoreboard(&mut self, f: &HudFrame, v: &Virtual, out: &mut Vec<HudQuad>) -> bool {
         self.scoreboard.intermission =
-            f.ps.is_some_and(|ps| ps.field_i32(f.protocol, "pm_type") == 5);
+            f.ps.is_some_and(|ps| ps.get(f.protocol, PsField::PmType) == 5);
         let paused = !f.protocol.is_v1()
             && (f.cvar)("timescale").is_some_and(|t| vcod_common::text::atoi_msvc(&t) == 0);
         if paused {
@@ -676,7 +678,7 @@ impl Hud {
             .map_or(gametype, |g| g.name.as_str());
         let client = |n: u32| -> Option<(String, i32)> {
             let cs = f.clients.get(&n)?;
-            Some((cs.name(f.protocol), cs.field_i32(f.protocol, "team")))
+            Some((cs.name(f.protocol), cs.get(f.protocol, CsField::Team)))
         };
         let status_icon = |n: i32| {
             let slot = f.protocol.cs.slot(CsRange::StatusIcon, n)?;
@@ -706,15 +708,15 @@ impl Hud {
 fn obituary_center_print(ob: &killfeed::Obituary, f: &HudFrame) -> Option<(String, i32)> {
     let ps = f.ps?;
     let attacker = ob.attacker?;
-    if attacker == ob.victim || ps.field_i32(f.protocol, "clientNum") as u32 != attacker {
+    if attacker == ob.victim || ps.get(f.protocol, PsField::ClientNum) as u32 != attacker {
         return None;
     }
     let uo = f.protocol.is_uo();
-    if uo && ps.field_i32(f.protocol, "pm_flags") & PMF_FOLLOW != 0 {
+    if uo && ps.get(f.protocol, PsField::PmFlags) & PMF_FOLLOW != 0 {
         return None;
     }
     let victim = f.clients.get(&ob.victim)?;
-    let team = |c: &ClientState| c.field_i32(f.protocol, "team");
+    let team = |c: &ClientState| c.get(f.protocol, CsField::Team);
     let killer_team = team(f.clients.get(&attacker)?);
     let teammate = killer_team != 0 && killer_team == team(victim);
     let msg = centerprint::obituary_message(&victim.name(f.protocol), teammate);
@@ -883,7 +885,7 @@ impl Hud {
         server_time: i32,
         weapons: &[Option<WeaponDef>],
     ) -> [f32; 3] {
-        if !draws_native_hud(ps.field_i32(p, "pm_type")) {
+        if !draws_native_hud(ps.get(p, PsField::PmType)) {
             return [0.0; 3];
         }
         let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
@@ -894,7 +896,7 @@ impl Hud {
         let aim = vcod_common::pmove::aim::view_angles;
         let mut out = aim(&gun_ps, def, &kick, gun_ms);
         // 1.5's sight bob (0x30013cd0) skips a mounted gun; 1.1's does not.
-        if p.transport.version == 6 && ps.field_i32(p, "eFlags") & 0xc000 != 0 {
+        if p.transport.version == 6 && ps.get(p, PsField::EFlags) & 0xc000 != 0 {
             let bob = aim(&gun_ps, def, &Default::default(), gun_ms);
             for (o, b) in out.iter_mut().zip(bob) {
                 *o -= b;
@@ -915,7 +917,7 @@ impl Hud {
         server_time: i32,
         view: [f32; 3],
     ) -> glam::Vec3 {
-        if ps.field_i32(p, "eFlags") & 0xc000 != 0 {
+        if ps.get(p, PsField::EFlags) & 0xc000 != 0 {
             return glam::Vec3::ZERO;
         }
         let (gun_ps, _) = gun_clock(p, ps, predicted, server_time, self.bob);
@@ -928,8 +930,8 @@ impl Hud {
 /// that client is a spectator or on no team.
 fn compass_friends(ps: &PlayerState, f: &HudFrame) -> Vec<Sighting> {
     let p = f.protocol;
-    let team = |num: u32| f.clients.get(&num).map(|c| c.field_i32(p, "team"));
-    let own = ps.field_i32(p, "clientNum") as u32;
+    let team = |num: u32| f.clients.get(&num).map(|c| c.get(p, CsField::Team));
+    let own = ps.get(p, PsField::ClientNum) as u32;
     let Some(our_team) = team(own).filter(|t| !matches!(t, 0 | 3)) else {
         return Vec::new();
     };
@@ -938,8 +940,8 @@ fn compass_friends(ps: &PlayerState, f: &HudFrame) -> Vec<Sighting> {
         .iter()
         .filter(|&(&num, ent)| {
             num < 64
-                && ent.field_i32(p, "eType") == crate::entities::ET_PLAYER
-                && ent.field_i32(p, "eFlags") & 1 == 0
+                && ent.get(p, EsField::EType) == crate::entities::ET_PLAYER
+                && ent.get(p, EsField::EFlags) & 1 == 0
                 && team(num) == Some(our_team)
         })
         .map(|(&num, ent)| {
@@ -948,12 +950,12 @@ fn compass_friends(ps: &PlayerState, f: &HudFrame) -> Vec<Sighting> {
                 client: num,
                 at: friends::Mark::At([origin[0], origin[1]]),
                 yaw: ent.angles(p)[1],
-                pinged: ent.field_i32(p, "eFlags") & friends::EF_PING != 0,
+                pinged: ent.get(p, EsField::EFlags) & friends::EF_PING != 0,
             }
         })
         .collect();
-    let pinged = ps.field_i32(p, "eFlags") & friends::PS_EF_FRIEND_PING != 0;
-    let info = ps.field_i32(p, "iCompassFriendInfo");
+    let pinged = ps.get(p, PsField::EFlags) & friends::PS_EF_FRIEND_PING != 0;
+    let info = ps.get(p, PsField::ICompassFriendInfo);
     out.extend(friends::decode_friend_info(info, ps.origin(p), pinged));
     out
 }
@@ -965,8 +967,8 @@ fn player_view<'a>(
     friends: &'a [Sighting],
     f: &HudFrame<'a>,
 ) -> PlayerView<'a> {
-    let int = |name: &str| ps.field_i32(f.protocol, name);
-    let mut eflags = int("eFlags");
+    let int = |name: PsField| ps.get(f.protocol, name);
+    let mut eflags = int(PsField::EFlags);
     let (weapon, ammo, ammoclip, aim_spread_scale, spread_stance, ads_frac) = match f.predicted {
         Some(pred) => {
             let s = &pred.ps;
@@ -986,31 +988,34 @@ fn player_view<'a>(
             )
         }
         None => {
-            let pm_flags = int("pm_flags");
-            let lerp_time = int("viewHeightLerpTime");
+            let pm_flags = int(PsField::PmFlags);
+            let lerp_time = int(PsField::ViewHeightLerpTime);
             let stance = SpreadStance {
                 prone: pm_flags & 0x1 != 0,
                 ducked: pm_flags & 0x2 != 0,
-                view_height: ps.field_f32(f.protocol, "viewHeightCurrent"),
+                view_height: ps.get_f32(f.protocol, PsField::ViewHeightCurrent),
                 // A signed byte on the wire, which reads back unsigned.
-                lerp_target: f32::from(int("viewHeightLerpTarget") as u8 as i8),
-                lerp_down: int("viewHeightLerpDown") != 0,
+                lerp_target: f32::from(int(PsField::ViewHeightLerpTarget) as u8 as i8),
+                lerp_down: int(PsField::ViewHeightLerpDown) != 0,
                 dive: pm_flags & 0x4 != 0,
                 into_leg_ms: (lerp_time != 0).then(|| f.snap_time.wrapping_sub(lerp_time)),
             };
             (
-                int("weapon") as usize,
+                int(PsField::Weapon) as usize,
                 &ps.arrays.ammo,
                 &ps.arrays.ammoclip,
-                ps.field_f32(f.protocol, "aimSpreadScale"),
+                ps.get_f32(f.protocol, PsField::AimSpreadScale),
                 stance,
-                ps.field_f32(f.protocol, "fWeaponPosFrac"),
+                ps.get_f32(f.protocol, PsField::FWeaponPosFrac),
             )
         }
     };
     let held = match f.predicted {
         Some(pred) => pred.ps.weapons_held,
-        None => u64::from(int("weapons[0]") as u32) | u64::from(int("weapons[1]") as u32) << 32,
+        None => {
+            u64::from(int(PsField::Weapons0) as u32)
+                | u64::from(int(PsField::Weapons1) as u32) << 32
+        }
     };
     // The name and the mode icon read the selection while it is carried
     // and below the weapon count (0x30023c30, 0x30023e90); the count reads
@@ -1024,14 +1029,14 @@ fn player_view<'a>(
     } else {
         weapon
     };
-    let own_view = int("pm_flags") & vcod_common::net::flags::PMF_OWN_VIEW != 0;
+    let own_view = int(PsField::PmFlags) & vcod_common::net::flags::PMF_OWN_VIEW != 0;
     let ammo_weapon = if own_view && select < count {
         select
     } else {
         weapon
     };
     PlayerView {
-        client_num: int("clientNum"),
+        client_num: int(PsField::ClientNum),
         health: ps.health(),
         max_health: ps.max_health(),
         eflags,
@@ -1054,15 +1059,15 @@ fn player_view<'a>(
         gun_angles: None,
         objectives: &ps.arrays.objectives,
         friends,
-        alive: int("pm_type") < 4,
-        cursor_hint: int("serverCursorHint"),
+        alive: int(PsField::PmType) < 4,
+        cursor_hint: int(PsField::ServerCursorHint),
         // Playerstate fields arrive unsigned; retail's -1 is 255.
-        cursor_hint_string: i32::from(int("serverCursorHintString") as u8 as i8),
+        cursor_hint_string: i32::from(int(PsField::ServerCursorHintString) as u8 as i8),
         spawn_count: ps.arrays.stats[5],
         // The cgame reads it off the playerstate it predicts.
         prone_blocked: f
             .predicted
-            .map_or(int("pm_flags") & PMF_PRONE_BLOCKED != 0, |pred| {
+            .map_or(int(PsField::PmFlags) & PMF_PRONE_BLOCKED != 0, |pred| {
                 pred.ps.prone_blocked
             }),
         selected: f.weapon_select,
@@ -1070,8 +1075,8 @@ fn player_view<'a>(
             Some(pred) => pred.ps.weapon_slots,
             None => {
                 let mut slots = [0u8; 8];
-                slots[..4].copy_from_slice(&int("weaponslots[0]").to_le_bytes());
-                slots[4..].copy_from_slice(&int("weaponslots[4]").to_le_bytes());
+                slots[..4].copy_from_slice(&int(PsField::Weaponslots0).to_le_bytes());
+                slots[4..].copy_from_slice(&int(PsField::Weaponslots4).to_le_bytes());
                 slots
             }
         },
@@ -1087,31 +1092,31 @@ fn uo_view(ps: &PlayerState, eflags: i32, f: &HudFrame) -> uo::UoView {
         EF_IN_VEHICLE_V22, EF_POPPED_OUT_V22, ET_VEHICLE_V22, PMF_SPRINT_V22,
     };
     let p = f.protocol;
-    let int = |name: &str| ps.field_i32(p, name);
+    let int = |name: PsField| ps.get(p, name);
     let seat = (eflags & EF_IN_VEHICLE_V22 != 0 && eflags & EF_POPPED_OUT_V22 == 0)
         .then(|| {
-            let num = u32::try_from(int("viewlocked_entNum")).ok()?;
+            let num = u32::try_from(int(PsField::ViewlockedEntNum)).ok()?;
             let ent = f
                 .entities
                 .get(&num)
-                .filter(|e| e.field_i32(p, "eType") == ET_VEHICLE_V22)?;
+                .filter(|e| e.get(p, EsField::EType) == ET_VEHICLE_V22)?;
             Some(uo::Seat {
-                pos: int("vehPos"),
-                kind: int("vehType"),
-                vehicle_kind: ent.field_i32(p, "surfType"),
+                pos: int(PsField::VehPos),
+                kind: int(PsField::VehType),
+                vehicle_kind: ent.get(p, EsField::SurfType),
                 body_yaw: ent.angles(p)[1],
                 turret_yaw: f.vehicle_turret_yaw,
-                seats_taken: ent.field_i32(p, "animMovetype"),
+                seats_taken: ent.get(p, EsField::AnimMovetype),
             })
         })
         .flatten();
     uo::UoView {
-        sprinting: int("pm_flags") & PMF_SPRINT_V22 != 0,
-        fatigue: ps.field_f32(p, "fatigueScale"),
+        sprinting: int(PsField::PmFlags) & PMF_SPRINT_V22 != 0,
+        fatigue: ps.get_f32(p, PsField::FatigueScale),
         seat,
         vehicles: compass_vehicles(ps, f),
         objective_from: (eflags & EF_IN_VEHICLE_V22 != 0)
-            .then(|| (f.entity_origin)(int("viewlocked_entNum")))
+            .then(|| (f.entity_origin)(int(PsField::ViewlockedEntNum)))
             .flatten(),
     }
 }
@@ -1126,9 +1131,9 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
     let team = |num: i32| {
         f.clients
             .get(&u32::try_from(num).ok()?)
-            .map(|c| c.field_i32(p, "team"))
+            .map(|c| c.get(p, CsField::Team))
     };
-    let own = ps.field_i32(p, "clientNum");
+    let own = ps.get(p, PsField::ClientNum);
     let Some(our_team) = team(own).filter(|t| !matches!(t, 0 | 3)) else {
         return Vec::new();
     };
@@ -1136,19 +1141,19 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
         .entities
         .iter()
         .filter_map(|(&num, ent)| {
-            let int = |name: &str| ent.field_i32(p, name);
-            let driver = int("otherEntityNum");
-            let slot = u32::try_from(int("attackerEntityNum")).ok()?;
-            (int("eType") == ET_VEHICLE_V22
+            let int = |name: EsField| ent.get(p, name);
+            let driver = int(EsField::OtherEntityNum);
+            let slot = u32::try_from(int(EsField::AttackerEntityNum)).ok()?;
+            (int(EsField::EType) == ET_VEHICLE_V22
                 && driver != 0x3ff
                 && driver != own
                 && team(driver) == Some(our_team))
             .then_some(())?;
             let origin = (f.entity_origin)(num as i32).unwrap_or_else(|| ent.origin(p));
-            let kind = int("surfType");
+            let kind = int(EsField::SurfType);
             // A flak gun (type 5) points its turret.
             let yaw = match kind {
-                5 => ent.field_f32(p, "angles2[1]"),
+                5 => ent.get_f32(p, EsField::Angles2_1),
                 _ => ent.angles(p)[1],
             };
             Some(uo::VehicleSighting {
@@ -1160,7 +1165,7 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
         })
         .collect();
     out.extend(uo::decode_tank_info(
-        ps.field_i32(p, "iCompassTankInfo"),
+        ps.get(p, PsField::ICompassTankInfo),
         ps.origin(p),
     ));
     out

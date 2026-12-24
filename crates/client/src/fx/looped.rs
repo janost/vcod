@@ -8,6 +8,7 @@ use crate::fx::sim::SpawnAt;
 use glam::Vec3;
 use std::collections::HashMap;
 use vcod_common::net::flags::ET_FX;
+use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::{Cod1Wire, CsLayout};
 use vcod_common::net::snapshot::Snapshot;
 
@@ -35,19 +36,19 @@ pub struct FxEntity {
 
 impl FxEntity {
     pub fn from_state(e: &vcod_common::net::msg::EntityState, p: &Cod1Wire) -> Option<FxEntity> {
-        if e.field_i32(p, "eType") != ET_FX {
+        if e.get(p, EsField::EType) != ET_FX {
             return None;
         }
         Some(FxEntity {
-            id: e.field_i32(p, "_union.scale"),
+            id: e.get(p, EsField::Scale),
             origin: Vec3::from(e.origin(p)),
             forward: Vec3::new(
-                e.field_f32(p, "origin2[0]"),
-                e.field_f32(p, "origin2[1]"),
-                e.field_f32(p, "origin2[2]"),
+                e.get_f32(p, EsField::Origin2_0),
+                e.get_f32(p, EsField::Origin2_1),
+                e.get_f32(p, EsField::Origin2_2),
             ),
-            cull: e.field_f32(p, "angles2[0]"),
-            period: e.field_f32(p, "angles2[1]"),
+            cull: e.get_f32(p, EsField::Angles2_0),
+            period: e.get_f32(p, EsField::Angles2_1),
         })
     }
 }

@@ -6,6 +6,7 @@
 //! corrected against cod_lnxded 1.1d. Wire layout: `docs/protocol-1.1.md`,
 //! "Delta field encoding".
 
+pub use super::cod1::{CsField, EsField, PsField};
 use super::codec::{
     ANGLE_BITS, Delta, FieldCodec, NetField, write_delta_field, write_delta_struct, write_ps_value,
 };
@@ -47,38 +48,53 @@ impl EntityState {
         }
     }
 
-    /// A name's slot in `p`'s table. CoD2's table spells 1.1's
-    /// `_union.scale` plain `scale` (the same word, es+216), so a 1.1 name
-    /// under `_union.` falls back to its bare name.
+    /// The field's raw wire value, 0 if the protocol lacks it.
+    pub fn get(&self, p: &Cod1Wire, f: EsField) -> i32 {
+        f.slot(p).map_or(0, |i| self.fields[i])
+    }
+
+    pub fn get_f32(&self, p: &Cod1Wire, f: EsField) -> f32 {
+        f32::from_bits(self.get(p, f) as u32)
+    }
+
+    /// Leaves a field the protocol lacks out.
+    pub fn set(&mut self, p: &Cod1Wire, f: EsField, v: i32) {
+        if let Some(i) = f.slot(p) {
+            self.fields[i] = v;
+        }
+    }
+
+    pub fn set_f32(&mut self, p: &Cod1Wire, f: EsField, v: f32) {
+        self.set(p, f, v.to_bits() as i32);
+    }
+
+    /// A name's slot in `p`'s table. Tests only: a release build names an
+    /// [`EsField`]. CoD2's table spells 1.1's `_union.scale` plain `scale`
+    /// (the same word, es+216), so a 1.1 name under `_union.` falls back to
+    /// its bare name.
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_index(p: &Cod1Wire, name: &str) -> Option<usize> {
         let at = |n: &str| p.entity_fields.iter().position(|f| f.name == n);
         at(name).or_else(|| at(name.strip_prefix("_union.")?))
     }
 
-    /// Raw wire value of a named field, 0 if the protocol lacks it.
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_i32(&self, p: &Cod1Wire, name: &str) -> i32 {
         Self::field_index(p, name).map_or(0, |i| self.fields[i])
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_f32(&self, p: &Cod1Wire, name: &str) -> f32 {
         f32::from_bits(self.field_i32(p, name) as u32)
     }
 
     pub fn origin(&self, p: &Cod1Wire) -> [f32; 3] {
-        [
-            self.field_f32(p, "pos.trBase[0]"),
-            self.field_f32(p, "pos.trBase[1]"),
-            self.field_f32(p, "pos.trBase[2]"),
-        ]
+        EsField::POS_TR_BASE.map(|f| self.get_f32(p, f))
     }
 
     /// `apos.trBase`, degrees.
     pub fn angles(&self, p: &Cod1Wire) -> [f32; 3] {
-        [
-            self.field_f32(p, "apos.trBase[0]"),
-            self.field_f32(p, "apos.trBase[1]"),
-            self.field_f32(p, "apos.trBase[2]"),
-        ]
+        EsField::APOS_TR_BASE.map(|f| self.get_f32(p, f))
     }
 }
 
@@ -96,9 +112,7 @@ fn entity_table(p: &Cod1Wire, vehicle: bool) -> (&'static [NetField], Option<&'s
 /// Whether `es` travels in the vehicle table: `eType` 12 on a protocol that
 /// has one (coduo_lnxded 0x8081d54).
 fn is_vehicle(p: &Cod1Wire, es: &EntityState) -> bool {
-    !p.vehicle_fields.is_empty()
-        && EntityState::field_index(p, "eType")
-            .is_some_and(|i| es.fields[i] == crate::net::flags::ET_VEHICLE_V22)
+    !p.vehicle_fields.is_empty() && es.get(p, EsField::EType) == crate::net::flags::ET_VEHICLE_V22
 }
 
 /// `MSG_ReadDeltaEntity`. The entity number is already read; `None` means the
@@ -124,7 +138,7 @@ pub fn read_delta_entity(
     // `lc` is a raw byte at `readcount` (cod_lnxded 0x807cca3); fields past
     // it keep `from`.
     let (table, slots) = entity_table(p, vehicle);
-    let eflags = EntityState::field_index(p, "eFlags");
+    let eflags = EsField::EFlags.slot(p);
     let lc = (r.read_byte() as usize).min(table.len());
     for (k, field) in table.iter().take(lc).enumerate() {
         let i = slots.map_or(k, |s| usize::from(s[k]));
@@ -152,11 +166,6 @@ pub struct ClientState {
     pub fields: Vec<i32>,
 }
 
-/// `clientState_t.name`'s eight words' netfield names.
-const NAME_WORDS: [&str; 8] = [
-    "name[0]", "name[4]", "name[8]", "name[12]", "name[16]", "name[20]", "name[24]", "name[28]",
-];
-
 impl ClientState {
     pub fn null(p: &Cod1Wire) -> Self {
         ClientState {
@@ -165,10 +174,25 @@ impl ClientState {
         }
     }
 
+    /// The field's raw wire value, 0 if the protocol lacks it.
+    pub fn get(&self, p: &Cod1Wire, f: CsField) -> i32 {
+        f.slot(p).map_or(0, |i| self.fields[i])
+    }
+
+    /// Leaves a field the protocol lacks out.
+    pub fn set(&mut self, p: &Cod1Wire, f: CsField, v: i32) {
+        if let Some(i) = f.slot(p) {
+            self.fields[i] = v;
+        }
+    }
+
+    /// By name, tests only ([`EntityState::field_index`]).
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_index(p: &Cod1Wire, name: &str) -> Option<usize> {
         p.client_fields.iter().position(|f| f.name == name)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_i32(&self, p: &Cod1Wire, name: &str) -> i32 {
         Self::field_index(p, name).map_or(0, |i| self.fields[i])
     }
@@ -177,9 +201,8 @@ impl ClientState {
     /// to the first NUL.
     pub fn name(&self, p: &Cod1Wire) -> String {
         let mut bytes = Vec::with_capacity(32);
-        for off in (0..32).step_by(4) {
-            let v = self.field_i32(p, NAME_WORDS[off / 4]) as u32;
-            bytes.extend_from_slice(&v.to_le_bytes());
+        for f in CsField::NAME {
+            bytes.extend_from_slice(&self.get(p, f).to_le_bytes());
         }
         bytes
             .iter()
@@ -193,18 +216,11 @@ impl ClientState {
     pub fn named(p: &Cod1Wire, client_num: u32, team: i32, name: &str) -> Self {
         let mut cs = ClientState::null(p);
         cs.client_num = client_num;
-        if let Some(i) = Self::field_index(p, "team") {
-            cs.fields[i] = team;
-        }
+        cs.set(p, CsField::Team, team);
         let mut bytes: Vec<u8> = name.bytes().take(31).collect();
         bytes.resize(32, 0);
-        for (chunk, off) in bytes.chunks(4).zip((0..32).step_by(4)) {
-            let Some(idx) = Self::field_index(p, NAME_WORDS[off / 4]) else {
-                break;
-            };
-            let mut word = [0u8; 4];
-            word[..chunk.len()].copy_from_slice(chunk);
-            cs.fields[idx] = u32::from_le_bytes(word) as i32;
+        for (word, f) in bytes.as_chunks().0.iter().zip(CsField::NAME) {
+            cs.set(p, f, i32::from_le_bytes(*word));
         }
         cs
     }
@@ -513,33 +529,49 @@ impl PlayerState {
         self.arrays.ammoclip[index] = v;
     }
 
+    /// The field's raw wire value, 0 if the protocol lacks it.
+    pub fn get(&self, p: &Cod1Wire, f: PsField) -> i32 {
+        f.slot(p).map_or(0, |i| self.fields[i])
+    }
+
+    pub fn get_f32(&self, p: &Cod1Wire, f: PsField) -> f32 {
+        f32::from_bits(self.get(p, f) as u32)
+    }
+
+    /// Leaves a field the protocol lacks out.
+    pub fn set(&mut self, p: &Cod1Wire, f: PsField, v: i32) {
+        if let Some(i) = f.slot(p) {
+            self.fields[i] = v;
+        }
+    }
+
+    pub fn set_f32(&mut self, p: &Cod1Wire, f: PsField, v: f32) {
+        self.set(p, f, v.to_bits() as i32);
+    }
+
+    /// By name, tests only ([`EntityState::field_index`]).
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_index(p: &Cod1Wire, name: &str) -> Option<usize> {
         p.player_fields.iter().position(|f| f.name == name)
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_i32(&self, p: &Cod1Wire, name: &str) -> i32 {
         Self::field_index(p, name).map_or(0, |i| self.fields[i])
     }
 
+    #[cfg(any(test, feature = "testing"))]
     pub fn field_f32(&self, p: &Cod1Wire, name: &str) -> f32 {
         f32::from_bits(self.field_i32(p, name) as u32)
     }
 
     pub fn origin(&self, p: &Cod1Wire) -> [f32; 3] {
-        [
-            self.field_f32(p, "origin[0]"),
-            self.field_f32(p, "origin[1]"),
-            self.field_f32(p, "origin[2]"),
-        ]
+        PsField::ORIGIN.map(|f| self.get_f32(p, f))
     }
 
     /// Degrees.
     pub fn viewangles(&self, p: &Cod1Wire) -> [f32; 3] {
-        [
-            self.field_f32(p, "viewangles[0]"),
-            self.field_f32(p, "viewangles[1]"),
-            self.field_f32(p, "viewangles[2]"),
-        ]
+        PsField::VIEWANGLES.map(|f| self.get_f32(p, f))
     }
 }
 
@@ -561,7 +593,7 @@ pub fn read_delta_playerstate(r: &mut MsgReader, p: &Cod1Wire, from: &PlayerStat
         arrays: PsArrays::default(),
     };
     let lc = (r.read_byte() as usize).min(p.player_fields.len());
-    let eflags = PlayerState::field_index(p, "eFlags");
+    let eflags = PsField::EFlags.slot(p);
     for (i, field) in p.player_fields.iter().take(lc).enumerate() {
         if r.read_bits(1) == 0 {
             continue;

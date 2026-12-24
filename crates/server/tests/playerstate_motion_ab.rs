@@ -405,7 +405,7 @@ fn send_at_probe_rate<T: vcod_common::net::Transport>(
     let now = cl.server_clock_ms();
     let newest = cl.snapshots().newest();
     let da = newest
-        .map(|s| vcod_common::net::DELTA_ANGLE_FIELDS.map(|n| s.ps.field_i32(&PROTOCOL_V1, n)));
+        .map(|s| vcod_common::net::msg::PsField::DELTA_ANGLES.map(|f| s.ps.get(&PROTOCOL_V1, f)));
     let weapon = newest.map_or(0, |s| s.ps.field_i32(&PROTOCOL_V1, "weapon") as u8);
     let cmds = [now - 34, now - 17, now].map(|t| {
         let mut c = *input;

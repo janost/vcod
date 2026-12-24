@@ -7,7 +7,7 @@ use super::shock::TurnCap;
 use std::collections::HashSet;
 use vcod_common::fguard::finite;
 use vcod_common::net::flags::{EF_IN_VEHICLE_V22, EF_MOUNTED, PMF_OWN_VIEW};
-use vcod_common::net::msg::{self, PlayerState, UserCmd};
+use vcod_common::net::msg::{self, PlayerState, PsField, UserCmd};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::text::atoi_msvc;
 use vcod_common::weapon::WeaponDef;
@@ -581,21 +581,20 @@ pub struct Held {
 /// (the jeep passenger, who fires his own weapon) off `seat_ps`.
 fn seat_refuses(p: &Cod1Wire, eflags_ps: &PlayerState, seat_ps: &PlayerState) -> bool {
     p.is_uo()
-        && eflags_ps.field_i32(p, "eFlags") & EF_IN_VEHICLE_V22 != 0
-        && !(seat_ps.field_i32(p, "vehType") == 1 && seat_ps.field_i32(p, "vehPos") == 3)
+        && eflags_ps.get(p, PsField::EFlags) & EF_IN_VEHICLE_V22 != 0
+        && !(seat_ps.get(p, PsField::VehType) == 1 && seat_ps.get(p, PsField::VehPos) == 3)
 }
 
 impl Held {
     pub fn from_ps(ps: &PlayerState, p: &Cod1Wire, weapons: &[Option<WeaponDef>]) -> Held {
-        let lo = ps.field_i32(p, "weaponslots[0]").to_le_bytes();
-        let hi = ps.field_i32(p, "weaponslots[4]").to_le_bytes();
+        let lo = ps.get(p, PsField::Weaponslots0).to_le_bytes();
+        let hi = ps.get(p, PsField::Weaponslots4).to_le_bytes();
         let mut slots = [0u8; 8];
         slots[..4].copy_from_slice(&lo);
         slots[4..].copy_from_slice(&hi);
         // A protocol without the upper words reads them 0.
         let owned = (0..4).fold(0u128, |m, i| {
-            const WORDS: [&str; 4] = ["weapons[0]", "weapons[1]", "weapons[2]", "weapons[3]"];
-            m | u128::from(ps.field_i32(p, WORDS[i]) as u32) << (32 * i)
+            m | u128::from(ps.get(p, PsField::WEAPONS[i]) as u32) << (32 * i)
         });
         let count = |a: &[i16; 64], i: usize| a.get(i).copied().map_or(0, i32::from);
         let mut loaded = 0;
@@ -610,14 +609,14 @@ impl Held {
             alt[n] = u8::try_from(def.alt_index).unwrap_or(0);
         }
         Held {
-            weapon: ps.field_i32(p, "weapon") as u8,
+            weapon: ps.get(p, PsField::Weapon) as u8,
             slots,
             owned,
             loaded,
             alt,
-            own_view: ps.field_i32(p, "pm_flags") & PMF_OWN_VIEW != 0,
-            spawn: Some((ps.field_i32(p, "clientNum"), ps.arrays.stats[5])),
-            mounted: ps.field_i32(p, "eFlags") & EF_MOUNTED != 0,
+            own_view: ps.get(p, PsField::PmFlags) & PMF_OWN_VIEW != 0,
+            spawn: Some((ps.get(p, PsField::ClientNum), ps.arrays.stats[5])),
+            mounted: ps.get(p, PsField::EFlags) & EF_MOUNTED != 0,
             sprint_button: p.is_uo(),
             uo_slots: p.is_uo(),
             seat_refuses_slot: seat_refuses(p, ps, ps),
@@ -631,7 +630,7 @@ impl Held {
     /// `vehType` and `vehPos` (UO 0x30047778). The two differ for a
     /// snapshot at a mount, a seat change or the start of a follow.
     pub fn cg_snap(&mut self, newest: &PlayerState, snap: &PlayerState, p: &Cod1Wire) {
-        self.own_view = snap.field_i32(p, "pm_flags") & PMF_OWN_VIEW != 0;
+        self.own_view = snap.get(p, PsField::PmFlags) & PMF_OWN_VIEW != 0;
         self.seat_refuses_slot = seat_refuses(p, newest, snap);
     }
 

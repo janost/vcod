@@ -16,6 +16,7 @@ use crate::game::slot::ClientSlot;
 use info::{VehicleInfo, VehicleInfos};
 use std::collections::HashMap;
 use vcod_common::net::flags::SOLID_BMODEL;
+use vcod_common::net::msg::EsField;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 // Both trajectories' type on a vehicle.
 use vcod_common::net::trajectory::TR_INTERPOLATE;
@@ -896,7 +897,7 @@ pub fn free_to_corpse(host: &mut GameHost, cx: &mut Cx, id: EntId) {
 /// The vehicle entity's own fields on the wire (0x7c935, the think's
 /// writes; docs/research/coduo-vehicles.md 12). Its pose rides `pos` and
 /// `apos` at `TR_INTERPOLATE`.
-pub fn write_wire(host: &GameHost, id: EntId, model: i32, set: &mut dyn FnMut(&str, i32)) {
+pub fn write_wire(host: &GameHost, id: EntId, model: i32, set: &mut dyn FnMut(EsField, i32)) {
     let (v, corpse) = match host.vehicles.live.get(&id) {
         Some(v) => (v, false),
         None => match host.vehicles.corpses.get(&id) {
@@ -911,9 +912,9 @@ pub fn write_wire(host: &GameHost, id: EntId, model: i32, set: &mut dyn FnMut(&s
     } else {
         vcod_common::net::flags::ET_VEHICLE_V22
     };
-    set("eType", crate::game::wire::ET_RAW | et);
+    set(EsField::EType, crate::game::wire::ET_RAW | et);
     set(
-        "eFlags",
+        EsField::EFlags,
         if v.wire.driven_flag {
             vcod_common::net::flags::EF_IN_VEHICLE_V22
         } else {
@@ -922,33 +923,33 @@ pub fn write_wire(host: &GameHost, id: EntId, model: i32, set: &mut dyn FnMut(&s
     );
     // A corpse stands still: `G_FreeVehicle` zeroes both trTypes.
     if !corpse {
-        set("pos.trType", TR_INTERPOLATE);
-        set("apos.trType", TR_INTERPOLATE);
+        set(EsField::PosTrType, TR_INTERPOLATE);
+        set(EsField::AposTrType, TR_INTERPOLATE);
     }
-    set("xmodel", model);
+    set(EsField::Xmodel, model);
     if let Some(n) = v.collmap {
-        set("index", n as i32);
-        set("solid", SOLID_BMODEL);
+        set(EsField::Index, n as i32);
+        set(EsField::Solid, SOLID_BMODEL);
     }
-    set("surfType", info.kind);
-    set("weapon", v.wire.weapon);
-    set("attackerEntityNum", v.slot as i32);
-    set("otherEntityNum", v.wire.other);
-    set("animMovetype", v.wire.anim_movetype);
-    set("origin2[0]", v.wire.origin2[0] as i32);
-    set("origin2[1]", f(v.wire.origin2[1]));
-    set("origin2[2]", v.wire.origin2[2] as i32);
+    set(EsField::SurfType, info.kind);
+    set(EsField::Weapon, v.wire.weapon);
+    set(EsField::AttackerEntityNum, v.slot as i32);
+    set(EsField::OtherEntityNum, v.wire.other);
+    set(EsField::AnimMovetype, v.wire.anim_movetype);
+    set(EsField::Origin2_0, v.wire.origin2[0] as i32);
+    set(EsField::Origin2_1, f(v.wire.origin2[1]));
+    set(EsField::Origin2_2, v.wire.origin2[2] as i32);
     for (i, a) in v.wire.angles2.iter().enumerate() {
-        set(&format!("angles2[{i}]"), f(*a));
+        set(EsField::ANGLES2[i], f(*a));
     }
-    set("leanf", f(v.wire.leanf));
-    set("time", v.wire.time);
-    set("time2", v.wire.time2);
-    set("fTorsoPitch", f(v.wire.torso_pitch));
-    set("fWaistPitch", f(v.wire.waist_pitch));
-    set("iHeadIcon", v.wire.head_icon[0]);
-    set("iHeadIconTeam", v.wire.head_icon[1]);
-    set("loopSound", v.wire.loop_sound);
+    set(EsField::Leanf, f(v.wire.leanf));
+    set(EsField::Time, v.wire.time);
+    set(EsField::Time2, v.wire.time2);
+    set(EsField::FTorsoPitch, f(v.wire.torso_pitch));
+    set(EsField::FWaistPitch, f(v.wire.waist_pitch));
+    set(EsField::IHeadIcon, v.wire.head_icon[0]);
+    set(EsField::IHeadIconTeam, v.wire.head_icon[1]);
+    set(EsField::LoopSound, v.wire.loop_sound);
 }
 
 /// `r.svFlags`-free link state: `unlinkFromWorld` and `linkIntoWorld`.

@@ -5,7 +5,7 @@
 
 use crate::collision::ModelTri;
 use crate::model::Model;
-use crate::net::msg::EntityState;
+use crate::net::msg::{EntityState, EsField};
 use crate::net::protocol::Cod1Wire;
 use crate::skeleton::{PoseBuffer, Skeleton};
 use crate::turretpose::angles_quat;
@@ -40,16 +40,16 @@ pub struct VehicleFields {
 
 impl VehicleFields {
     pub fn read(e: &EntityState, p: &Cod1Wire) -> VehicleFields {
-        let f = |n: &str| e.field_f32(p, n);
-        let i = |n: &str| e.field_i32(p, n);
+        let f = |n: EsField| e.get_f32(p, n);
+        let i = |n: EsField| e.get(p, n);
         VehicleFields {
-            body_packed: [i("origin2[0]"), i("origin2[2]")],
-            turret: [f("angles2[0]"), f("angles2[1]")],
-            gunner: [f("angles2[2]"), f("origin2[1]")],
-            steer: f("leanf"),
-            tread_ms: i("time"),
-            kind: i("surfType"),
-            gunner_spans: [f("fTorsoPitch"), f("fWaistPitch")],
+            body_packed: [i(EsField::Origin2_0), i(EsField::Origin2_2)],
+            turret: [f(EsField::Angles2_0), f(EsField::Angles2_1)],
+            gunner: [f(EsField::Angles2_2), f(EsField::Origin2_1)],
+            steer: f(EsField::Leanf),
+            tread_ms: i(EsField::Time),
+            kind: i(EsField::SurfType),
+            gunner_spans: [f(EsField::FTorsoPitch), f(EsField::FWaistPitch)],
         }
     }
 }

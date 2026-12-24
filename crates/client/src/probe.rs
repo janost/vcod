@@ -4,6 +4,7 @@
 use net::flags::{ET_TURRET, PM_DEAD, PM_NORMAL};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+use vcod_common::net::msg::{CsField, PsField};
 use vcod_common::net::trajectory::Trajectory;
 use vcod_common::net::{self, NetClient, NetEvent, NetState, SnapshotCapture, UdpTransport};
 
@@ -162,10 +163,10 @@ fn drain_v1(
 /// The owned-weapon bitfield words, `weapons[0],weapons[1]`, and the two
 /// more United Offensive's 128 weapon slots add.
 fn weapon_bits(ps: &net::msg::PlayerState, p: &net::protocol::Cod1Wire) -> String {
-    (0..4)
-        .map(|k| format!("weapons[{k}]"))
-        .filter(|n| net::msg::PlayerState::field_index(p, n).is_some())
-        .map(|n| ps.field_i32(p, &n).to_string())
+    PsField::WEAPONS
+        .into_iter()
+        .filter(|f| f.slot(p).is_some())
+        .map(|f| ps.get(p, f).to_string())
         .collect::<Vec<_>>()
         .join(",")
 }
@@ -1673,7 +1674,7 @@ pub fn probe(
                         let handled = quick_chat.on_server_command(fs, &tokens, |num| {
                             newest
                                 .and_then(|s| s.clients.get(&num))
-                                .map(|c| c.field_i32(protocol, "team"))
+                                .map(|c| c.get(protocol, CsField::Team))
                         });
                         if handled {
                             while let Some(line) = quick_chat.drain(f64::INFINITY) {
@@ -1719,7 +1720,7 @@ pub fn probe(
         let ps_weapon = client
             .snapshots()
             .newest()
-            .map_or(0, |s| s.ps.field_i32(client.protocol(), "weapon") as u8);
+            .map_or(0, |s| s.ps.get(client.protocol(), PsField::Weapon) as u8);
         // A step or a phase asking for a weapon switch: an index that differs
         // from `ps.weapon`, which is what retail reads as the request. It
         // overrides the follow below until the switch lands.
@@ -1727,7 +1728,7 @@ pub fn probe(
         if let Some(s) = client.snapshots().newest()
             && !say.is_empty()
         {
-            let bit = s.ps.field_i32(client.protocol(), "eFlags") & 0x20000;
+            let bit = s.ps.get(client.protocol(), PsField::EFlags) & 0x20000;
             if bit != voted_bit {
                 println!(
                     "ps.eFlags vote bit {bit:#x} at serverTime {}",
@@ -1758,7 +1759,7 @@ pub fn probe(
         if let Some(v) = vehicle.as_mut() {
             let newest = client.snapshots().newest();
             let p = client.protocol();
-            let live = newest.is_some_and(|s| s.ps.field_i32(p, "pm_type") == PM_NORMAL);
+            let live = newest.is_some_and(|s| s.ps.get(p, PsField::PmType) == PM_NORMAL);
             if let Some(s) = newest {
                 v.report(s, p);
             }
@@ -2062,7 +2063,7 @@ pub fn probe(
                     s.message_num,
                     s.delta_num,
                     s.server_time,
-                    s.server_time - s.ps.field_i32(client.protocol(), "commandTime"),
+                    s.server_time - s.ps.get(client.protocol(), PsField::CommandTime),
                     o[0],
                     o[1],
                     o[2],
@@ -2075,7 +2076,7 @@ pub fn probe(
                         .clients
                         .iter()
                         .map(|(num, c)| {
-                            format!("{num}:team={} {:?}", c.field_i32(p, "team"), c.name(p))
+                            format!("{num}:team={} {:?}", c.get(p, CsField::Team), c.name(p))
                         })
                         .collect();
                     println!("  roster: {}", roster.join("  "));
@@ -2101,7 +2102,7 @@ pub fn probe(
         if (save_hit || save_target || shooter_walk) && join.settled(now) && !wrote_hit {
             let done = match client.snapshots().newest() {
                 Some(s) => {
-                    spawned |= s.ps.field_i32(client.protocol(), "pm_type") == PM_NORMAL;
+                    spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
                     if !spawned {
                         false
                     } else if save_target {
@@ -2168,7 +2169,7 @@ pub fn probe(
         if (save_plant || save_defuse) && join.settled(now) && !wrote_sd {
             let done = match client.snapshots().newest() {
                 Some(s) => {
-                    sd_spawned |= s.ps.field_i32(client.protocol(), "pm_type") == PM_NORMAL;
+                    sd_spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
                     sd_spawned && sd.step(now, s)
                 }
                 None => false,
@@ -2195,7 +2196,7 @@ pub fn probe(
         if save_pickup && join.settled(now) && !wrote_pickup {
             let done = match client.snapshots().newest() {
                 Some(s) => {
-                    pickup_spawned |= s.ps.field_i32(client.protocol(), "pm_type") == PM_NORMAL;
+                    pickup_spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
                     pickup_spawned && pickup.step(now, s)
                 }
                 None => false,
@@ -2216,7 +2217,7 @@ pub fn probe(
         if save_turret && join.settled(now) && !wrote_turret {
             let done = match client.snapshots().newest() {
                 Some(s) => {
-                    turret_spawned |= s.ps.field_i32(client.protocol(), "pm_type") == PM_NORMAL;
+                    turret_spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
                     turret_spawned && turret.step(now, s)
                 }
                 None => false,
@@ -2239,7 +2240,7 @@ pub fn probe(
         if save_bump && !wrote_bump {
             let done = match client.snapshots().newest() {
                 Some(s) => {
-                    bump_spawned |= s.ps.field_i32(client.protocol(), "pm_type") == PM_NORMAL;
+                    bump_spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
                     bump_spawned && bump.step(now, s)
                 }
                 None => false,
@@ -2305,7 +2306,7 @@ pub fn probe(
         if probe_bump_target
             && join.settled(now)
             && let Some(s) = client.snapshots().newest()
-            && s.ps.field_i32(client.protocol(), "pm_type") == PM_NORMAL
+            && s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL
         {
             bump_target.step(now, s);
         }
@@ -2318,7 +2319,7 @@ pub fn probe(
         if save_combat
             && combat.running()
             && let Some(s) = client.snapshots().newest()
-            && s.ps.field_i32(client.protocol(), "pm_type") == PM_DEAD
+            && s.ps.get(client.protocol(), PsField::PmType) == PM_DEAD
         {
             println!(
                 "no combat fixture: died on step {} of {} ({}); the script cannot resume from a respawn",
@@ -2333,7 +2334,7 @@ pub fn probe(
         if probe_uofoot.is_some()
             && prone.recording()
             && let Some(s) = client.snapshots().newest()
-            && s.ps.field_i32(client.protocol(), "pm_type") == PM_DEAD
+            && s.ps.get(client.protocol(), PsField::PmType) == PM_DEAD
         {
             println!("uofoot: the cooked frag killed the thrower, ending the run");
             break;
@@ -2344,7 +2345,7 @@ pub fn probe(
         // playerstate is what tells a spawn from a still-spectating client.
         if join.settled(now)
             && let Some(s) = client.snapshots().newest()
-            && s.ps.field_i32(client.protocol(), "pm_type") == PM_NORMAL
+            && s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL
         {
             if save_motion {
                 if motion.step(now, s) {
@@ -2370,7 +2371,11 @@ pub fn probe(
                 {
                     let p = client.protocol();
                     let o = s.ps.origin(p);
-                    let eye = [o[0], o[1], o[2] + s.ps.field_f32(p, "viewHeightCurrent")];
+                    let eye = [
+                        o[0],
+                        o[1],
+                        o[2] + s.ps.get_f32(p, PsField::ViewHeightCurrent),
+                    ];
                     combat.aim_yaw = Some(if save_lean {
                         lean_sightline(w, eye)
                     } else {
@@ -2735,7 +2740,7 @@ pub fn probe(
         let pm_type = client
             .snapshots()
             .newest()
-            .map(|s| s.ps.field_i32(client.protocol(), "pm_type"));
+            .map(|s| s.ps.get(client.protocol(), PsField::PmType));
         println!(
             "no playerstate fixture: the join never completed (menus answered: {:?}, pm_type {pm_type:?}); \
              a spectator pm_type means the weapon answer was refused",
@@ -2835,9 +2840,9 @@ fn hold_view_yaw(
         return;
     };
     let p = wire();
-    let delta = s.ps.field_i32(p, "delta_angles[1]");
+    let delta = s.ps.get(p, PsField::DeltaAngles1);
     if hold.spawn.is_none() {
-        if s.ps.field_i32(p, "pm_type") == PM_NORMAL {
+        if s.ps.get(p, PsField::PmType) == PM_NORMAL {
             let (before, asked) = hold.before.unwrap_or((0, 0));
             hold.spawn = Some((delta - before + asked) & 0xffff);
         } else {

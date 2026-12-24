@@ -15,7 +15,7 @@ use vcod_cod2::net::events as c2ev;
 use vcod_cod2::net::fields::{CLIENT_STATE_FIELDS, HUDELEM_FIELDS, PLAYER_STATE_FIELDS};
 use vcod_cod2::pmove::{Stance, pm_type};
 use vcod_common::net::cod1::flags as v1;
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_gsc::{EntId, Value};
 
 use super::cod2::Cod2Level;
@@ -627,7 +627,7 @@ pub fn temp_entity(te: &crate::game::temp_entity::TempEntity, number: u32) -> Op
     let p = PROTOCOL_118.as_cod1_shim();
     let event = event_to_cod2(te.event)?;
     let mut e = crate::game::temp_entity::build(te, number, p);
-    let etype = EntityState::field_index(p, "eType")?;
+    let etype = EsField::EType.slot(p)?;
     e.fields[etype] = c2ev::ET_EVENTS + event;
     Some(e)
 }

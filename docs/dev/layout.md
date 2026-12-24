@@ -58,6 +58,8 @@ Grep the module header comments for more; each one names its research doc.
     and frame carries; its arithmetic wraps as retail's `int` does.
   - `net/voice.rs`: voice chat's out-of-band packets, CoD2's and CoD4's.
   - `net/cod1/`: CoD1's tables, configstring layouts and 1.1 numbering.
+    `fields.rs` names the netfields: `EsField`, `PsField` and `CsField`,
+    each protocol's slots resolved in the build.
 - `contain`: the panic boundary both binaries catch with (`server-tick.md`,
   "Panics"; the client's is `App::guarded`).
 - `testing`: the install fixtures tests take (`docs/dev/testing.md`).

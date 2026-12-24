@@ -108,6 +108,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use vcod_common::asset_source::{AssetSource, RawFile};
 use vcod_common::net::Msec;
+use vcod_common::net::msg::PsField;
 use vcod_common::text::atoi_msvc;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
@@ -3535,7 +3536,7 @@ impl App {
                             let delta = net
                                 .snapshots()
                                 .newest()
-                                .map_or(0, |s| s.ps.field_i32(net.protocol(), "delta_angles[0]"));
+                                .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
                             input.center_view(delta);
                         }
                     }
@@ -3564,7 +3565,7 @@ impl App {
                             play::input::Action::NextWeapon | play::input::Action::PrevWeapon
                         ) && let Some(s) = net.snapshots().newest()
                             && net.protocol().is_uo()
-                            && s.ps.field_i32(net.protocol(), "eFlags")
+                            && s.ps.get(net.protocol(), PsField::EFlags)
                                 & net::flags::EF_IN_VEHICLE_V22
                                 != 0
                         {
@@ -3707,7 +3708,7 @@ impl App {
                     } = &mut self.mode
                         && matches!(phase, Phase::Live(_))
                         && net.snapshots().newest().is_some_and(|s| {
-                            s.ps.field_i32(net.protocol(), "pm_flags")
+                            s.ps.get(net.protocol(), PsField::PmFlags)
                                 & vcod_common::net::flags::PMF_OWN_VIEW
                                 != 0
                         })

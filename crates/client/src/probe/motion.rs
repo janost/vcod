@@ -2,6 +2,7 @@
 
 use super::fixture::{PLAYERSTATE_FIXTURE_DIR, serverinfo_key, tagged_name, write_fixture_file};
 use super::*;
+use vcod_common::net::msg::PsField;
 
 /// One held input and the label the playerstate settled under it is captured
 /// under.
@@ -268,29 +269,29 @@ impl MotionProbe {
                 self.steps[self.idx].label,
                 elapsed.as_millis(),
                 snap.server_time,
-                f32::from_bits(snap.ps.field_i32(p, "viewHeightCurrent") as u32),
-                f32::from_bits(snap.ps.field_i32(p, "proneDirection") as u32),
-                f32::from_bits(snap.ps.field_i32(p, "proneDirectionPitch") as u32),
-                f32::from_bits(snap.ps.field_i32(p, "proneTorsoPitch") as u32),
-                f32::from_bits(snap.ps.field_i32(p, "origin[0]") as u32),
-                f32::from_bits(snap.ps.field_i32(p, "origin[1]") as u32),
-                snap.ps.field_i32(p, "delta_angles[1]"),
-                snap.ps.field_i32(p, "eFlags"),
-                snap.ps.field_i32(p, "pm_flags"),
-                snap.ps.field_i32(p, "legsAnim"),
-                snap.ps.field_i32(p, "torsoAnim"),
-                snap.ps.field_i32(p, "weapAnim"),
+                f32::from_bits(snap.ps.get(p, PsField::ViewHeightCurrent) as u32),
+                f32::from_bits(snap.ps.get(p, PsField::ProneDirection) as u32),
+                f32::from_bits(snap.ps.get(p, PsField::ProneDirectionPitch) as u32),
+                f32::from_bits(snap.ps.get(p, PsField::ProneTorsoPitch) as u32),
+                f32::from_bits(snap.ps.get(p, PsField::Origin0) as u32),
+                f32::from_bits(snap.ps.get(p, PsField::Origin1) as u32),
+                snap.ps.get(p, PsField::DeltaAngles1),
+                snap.ps.get(p, PsField::EFlags),
+                snap.ps.get(p, PsField::PmFlags),
+                snap.ps.get(p, PsField::LegsAnim),
+                snap.ps.get(p, PsField::TorsoAnim),
+                snap.ps.get(p, PsField::WeapAnim),
             );
         }
         let take = match step.until {
             Until::Held(d) => elapsed >= d,
             Until::Airborne(limit) => {
-                let airborne = snap.ps.field_i32(p, "groundEntityNum")
+                let airborne = snap.ps.get(p, PsField::GroundEntityNum)
                     != net::protocol::ENTITYNUM_WORLD as i32;
                 (airborne && elapsed >= Duration::from_millis(50)) || elapsed >= limit
             }
             Until::Grounded(limit) => {
-                let grounded = snap.ps.field_i32(p, "groundEntityNum")
+                let grounded = snap.ps.get(p, PsField::GroundEntityNum)
                     == net::protocol::ENTITYNUM_WORLD as i32;
                 (grounded && elapsed >= Duration::from_millis(50)) || elapsed >= limit
             }
@@ -303,27 +304,27 @@ impl MotionProbe {
 bobCycle={} groundEntityNum={} pm_flags=0x{:x} pm_time={} jumpTime={} velocity_z={} eventSequence={} events=[{},{},{},{}] \
 legsAnim={} torsoAnim={} weapAnim={}",
             step.label,
-            f32::from_bits(snap.ps.field_i32(p, "leanf") as u32),
-            f32::from_bits(snap.ps.field_i32(p, "viewHeightCurrent") as u32),
-            snap.ps.field_i32(p, "viewHeightTarget"),
-            snap.ps.field_i32(p, "viewHeightLerpTarget"),
-            snap.ps.field_i32(p, "viewHeightLerpTime"),
-            snap.ps.field_i32(p, "viewHeightLerpDown"),
-            f32::from_bits(snap.ps.field_i32(p, "viewHeightLerpPosAdj") as u32),
-            snap.ps.field_i32(p, "bobCycle"),
-            snap.ps.field_i32(p, "groundEntityNum"),
-            snap.ps.field_i32(p, "pm_flags"),
-            snap.ps.field_i32(p, "pm_time"),
-            snap.ps.field_i32(p, "jumpTime"),
-            f32::from_bits(snap.ps.field_i32(p, "velocity[2]") as u32),
-            snap.ps.field_i32(p, "eventSequence"),
-            ev_v1(snap.ps.field_i32(p, "events[0]")),
-            ev_v1(snap.ps.field_i32(p, "events[1]")),
-            ev_v1(snap.ps.field_i32(p, "events[2]")),
-            ev_v1(snap.ps.field_i32(p, "events[3]")),
-            snap.ps.field_i32(p, "legsAnim"),
-            snap.ps.field_i32(p, "torsoAnim"),
-            snap.ps.field_i32(p, "weapAnim"),
+            f32::from_bits(snap.ps.get(p, PsField::Leanf) as u32),
+            f32::from_bits(snap.ps.get(p, PsField::ViewHeightCurrent) as u32),
+            snap.ps.get(p, PsField::ViewHeightTarget),
+            snap.ps.get(p, PsField::ViewHeightLerpTarget),
+            snap.ps.get(p, PsField::ViewHeightLerpTime),
+            snap.ps.get(p, PsField::ViewHeightLerpDown),
+            f32::from_bits(snap.ps.get(p, PsField::ViewHeightLerpPosAdj) as u32),
+            snap.ps.get(p, PsField::BobCycle),
+            snap.ps.get(p, PsField::GroundEntityNum),
+            snap.ps.get(p, PsField::PmFlags),
+            snap.ps.get(p, PsField::PmTime),
+            snap.ps.get(p, PsField::JumpTime),
+            f32::from_bits(snap.ps.get(p, PsField::Velocity2) as u32),
+            snap.ps.get(p, PsField::EventSequence),
+            ev_v1(snap.ps.get(p, PsField::Events0)),
+            ev_v1(snap.ps.get(p, PsField::Events1)),
+            ev_v1(snap.ps.get(p, PsField::Events2)),
+            ev_v1(snap.ps.get(p, PsField::Events3)),
+            snap.ps.get(p, PsField::LegsAnim),
+            snap.ps.get(p, PsField::TorsoAnim),
+            snap.ps.get(p, PsField::WeapAnim),
         );
         self.captured.push((step.label, snap.ps.fields.clone()));
         self.idx += 1;

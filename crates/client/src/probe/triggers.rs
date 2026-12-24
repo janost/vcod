@@ -3,6 +3,7 @@
 use super::hit::{TARGET_USE_AFTER_DEATH, TARGET_USE_RETRY};
 use super::pvs::{PVS_STUCK_UNITS, PVS_STUCK_WINDOW, entity_origin, offset_by};
 use super::*;
+use vcod_common::net::msg::PsField;
 
 /// A trigger brush the walk aims at, in world space: the submodel's own box
 /// out of lump 27, moved by the entity's `origin` key.
@@ -202,7 +203,7 @@ impl TriggerProbe {
         let p = wire();
         let me = snap.ps.origin(p);
 
-        if snap.ps.field_i32(p, "pm_type") != PM_NORMAL {
+        if snap.ps.get(p, PsField::PmType) != PM_NORMAL {
             if self.died_at.is_none() {
                 self.deaths += 1;
                 println!(
