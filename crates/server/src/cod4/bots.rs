@@ -1168,7 +1168,7 @@ mod tests {
             vec![2],
         ];
         let g = NavGraph::from_parts(nodes.collect(), edges);
-        y.sv.driver_mut().nav = Some(std::sync::Arc::new(g));
+        y.sv.driver_mut().swap_graph(std::sync::Arc::new(g));
         let stranded = |y: &Yard| {
             let b = y.sv.game.bots.as_ref().unwrap();
             b.stranded(y.at(bot).0.into())
