@@ -4,14 +4,27 @@
 //! `#if`/`#ifdef`/`#ifndef`/`#elif`/`#else`/`#endif`. [`run`] expands a file's
 //! text before `menu::tokenize` reads it.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 /// Nested `#include`s and macro expansions stop here, so a cycle ends.
 const MAX_DEPTH: u32 = 16;
 
-/// The expanded text stops growing here: stock menus expand to tens of KB,
-/// while nested defines grow a small file exponentially.
+/// The expanded text stops growing here: the largest stock file expands to
+/// 114 KB, while nested defines grow a small file exponentially.
 const MAX_OUTPUT: usize = 4 << 20;
+
+/// The bytes one file's macros and includes may read again or build. The
+/// largest stock file, CoD2's `ui/mission_select/mission_select.menu`, takes
+/// 70 KB; CoD1's and UO's take under 20.
+const MAX_WORK: usize = 1 << 20;
+
+/// What a warning takes from [`MAX_WORK`], so a file cannot flood the log.
+const WARNING_WORK: usize = 256;
+
+/// `MAX_DEFINEPARMS`, botlib's cap on a macro's parameters.
+const MAX_PARAMS: usize = 128;
 
 /// `#include`s one file may run, its includes' counted.
 const MAX_INCLUDES: u32 = 256;
@@ -20,7 +33,6 @@ const MAX_INCLUDES: u32 = 256;
 /// operators before it reads 0.
 const MAX_EXPR_DEPTH: u32 = 64;
 
-#[derive(Clone)]
 enum Macro {
     Object(String),
     Function { params: Vec<String>, body: String },
@@ -36,29 +48,28 @@ struct Cond {
 }
 
 struct Pre<'a> {
+    /// The file's name, for the log.
+    path: &'a str,
     include: &'a dyn Fn(&str) -> Option<String>,
-    macros: HashMap<String, Macro>,
+    macros: HashMap<String, Rc<Macro>>,
     conds: Vec<Cond>,
     includes: u32,
-    /// Set once the output reached [`MAX_OUTPUT`] and the warning went out.
+    /// What is left of [`MAX_WORK`].
+    fuel: usize,
+    /// Set once the output passed [`MAX_OUTPUT`] or the fuel ran out: the
+    /// rest of the file is dropped.
     full: bool,
 }
 
-/// `text` with its directives carried out and every macro expanded.
-/// `include` reads an `#include`d file. Defines last to the end of the file,
-/// its includes' included, as one botlib source's do.
-pub(crate) fn run(text: &str, include: &dyn Fn(&str) -> Option<String>) -> String {
-    let mut pre = Pre {
-        include,
-        macros: HashMap::new(),
-        conds: Vec::new(),
-        includes: 0,
-        full: false,
-    };
+/// `text`, the file `path`, with its directives carried out and every macro
+/// expanded. `include` reads an `#include`d file. Defines last to the end of
+/// the file, its includes' included, as one botlib source's do.
+pub(crate) fn run(path: &str, text: &str, include: &dyn Fn(&str) -> Option<String>) -> String {
+    let mut pre = Pre::new(path, include);
     let mut out = String::with_capacity(text.len());
     pre.scan(text, 0, true, &mut out);
-    if !pre.conds.is_empty() {
-        log::warn!("ui: missing #endif");
+    if !pre.full && !pre.conds.is_empty() {
+        pre.warn("missing #endif");
     }
     out
 }
@@ -111,7 +122,42 @@ fn comment_end(b: &[u8], i: usize) -> Option<usize> {
     }
 }
 
-impl Pre<'_> {
+impl<'a> Pre<'a> {
+    fn new(path: &'a str, include: &'a dyn Fn(&str) -> Option<String>) -> Self {
+        Pre {
+            path,
+            include,
+            macros: HashMap::new(),
+            conds: Vec::new(),
+            includes: 0,
+            fuel: MAX_WORK,
+            full: false,
+        }
+    }
+
+    /// Takes `n` from the fuel; `false`, and the file ends, when it is gone.
+    fn spend(&mut self, n: usize) -> bool {
+        if n > self.fuel {
+            self.stop(format_args!("its macros cost over {MAX_WORK} bytes"));
+        } else {
+            self.fuel -= n;
+        }
+        !self.full
+    }
+
+    fn stop(&mut self, why: std::fmt::Arguments) {
+        if !self.full {
+            log::warn!("ui: {}: {why}; the rest is dropped", self.path);
+            self.full = true;
+        }
+    }
+
+    fn warn(&mut self, msg: impl std::fmt::Display) {
+        if self.spend(WARNING_WORK) {
+            log::warn!("ui: {}: {msg}", self.path);
+        }
+    }
+
     fn active(&self) -> bool {
         self.conds.last().is_none_or(|c| c.active)
     }
@@ -125,10 +171,9 @@ impl Pre<'_> {
         let mut i = 0;
         while i < b.len() {
             if out.len() > MAX_OUTPUT {
-                if !self.full {
-                    log::warn!("ui: expansion passed {MAX_OUTPUT} bytes; the rest is dropped");
-                    self.full = true;
-                }
+                self.stop(format_args!("it expands past {MAX_OUTPUT} bytes"));
+            }
+            if self.full {
                 return;
             }
             let c = b[i];
@@ -185,37 +230,153 @@ impl Pre<'_> {
             out.push_str(name);
             return;
         };
+        let (Macro::Object(body) | Macro::Function { body, .. }) = &*m;
+        if !self.spend(1 + body.len()) {
+            return;
+        }
         if depth >= MAX_DEPTH {
-            log::warn!("ui: define {name} nests too deep");
+            self.warn(format_args!("define {name} nests too deep"));
             out.push_str(name);
             return;
         }
-        let body = match m {
-            Macro::Object(body) => body,
+        let body = match &*m {
+            Macro::Object(body) => Cow::Borrowed(body),
             Macro::Function { params, body } => {
-                let Some((args, end)) = read_args(src, *at) else {
-                    log::warn!("ui: define {name} missing parms");
+                let (args, end) = read_args(src, *at, self.fuel);
+                if !self.spend(end - *at) {
+                    return;
+                }
+                let Some(mut args) = args else {
+                    self.warn(format_args!("define {name} missing parms"));
                     out.push_str(name);
                     return;
                 };
                 *at = end;
-                let args = if params.is_empty() && args.len() == 1 && args[0].is_empty() {
-                    Vec::new()
-                } else {
-                    args
-                };
+                if params.is_empty() && args == [""] {
+                    args.clear();
+                }
                 if args.len() != params.len() {
-                    log::warn!(
-                        "ui: define {name} takes {} parms, given {}",
+                    self.warn(format_args!(
+                        "define {name} takes {} parms, given {}",
                         params.len(),
                         args.len()
-                    );
+                    ));
                 }
-                substitute(&params, &args, &body)
+                let Some(body) = self.substitute(params, &args, body) else {
+                    return;
+                };
+                Cow::Owned(body)
             }
         };
         // The expansion is read again, so the macros it names expand too.
         self.scan(&body, depth + 1, false, out);
+    }
+
+    /// A function-like body with its parameters replaced by `args`: `#param`
+    /// is the argument's tokens joined with no space between them, quoted
+    /// (`PC_StringizeTokens`), and `a ## b` joins the tokens either side.
+    // Each piece is paid for before it is copied; `None` when the fuel ends.
+    fn substitute(&mut self, params: &[String], args: &[&str], body: &str) -> Option<String> {
+        let arg = |k: usize| args.get(k).copied().unwrap_or("");
+        let b = body.as_bytes();
+        let mut pieces = Vec::new();
+        let mut i = 0;
+        while i < b.len() {
+            let c = b[i];
+            if c.is_ascii_whitespace() {
+                while i < b.len() && b[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                pieces.push(Piece::Space);
+            } else if c == b'#' && b.get(i + 1) == Some(&b'#') {
+                pieces.push(Piece::Paste);
+                i += 2;
+            } else if c == b'#' {
+                pieces.push(Piece::Hash);
+                i += 1;
+            } else if c == b'"' {
+                let end = string_end(b, i);
+                pieces.push(Piece::Tok(body[i..end].into()));
+                i = end;
+            } else if is_ident_start(c) {
+                let end = ident_end(b, i);
+                let name = &body[i..end];
+                pieces.push(match params.iter().position(|p| p == name) {
+                    Some(k) => Piece::Param(k),
+                    None => Piece::Tok(name.into()),
+                });
+                i = end;
+            } else {
+                let start = i;
+                i += 1;
+                while i < b.len() && (b[i] & 0xc0) == 0x80 {
+                    i += 1;
+                }
+                pieces.push(Piece::Tok(body[start..i].into()));
+            }
+        }
+        // `#` before a parameter: its argument stringized; each other
+        // parameter its argument.
+        let mut joined: Vec<Piece> = Vec::new();
+        let mut k = 0;
+        while k < pieces.len() {
+            match pieces[k] {
+                Piece::Hash => {
+                    let mut n = k + 1;
+                    while pieces.get(n) == Some(&Piece::Space) {
+                        n += 1;
+                    }
+                    if let Some(&Piece::Param(p)) = pieces.get(n) {
+                        if !self.spend(arg(p).len() + 2) {
+                            return None;
+                        }
+                        joined.push(Piece::Tok(format!("\"{}\"", stringize(arg(p))).into()));
+                        k = n + 1;
+                        continue;
+                    }
+                    self.warn("stringizing operator without define parameter");
+                    joined.push(Piece::Tok("#".into()));
+                }
+                Piece::Param(p) => {
+                    if !self.spend(arg(p).len()) {
+                        return None;
+                    }
+                    joined.push(Piece::Tok(arg(p).into()));
+                }
+                _ => joined.push(std::mem::replace(&mut pieces[k], Piece::Space)),
+            }
+            k += 1;
+        }
+        // `##`: the tokens either side become one.
+        let mut out: Vec<Piece> = Vec::new();
+        let mut paste = false;
+        for p in joined {
+            match p {
+                Piece::Paste => {
+                    while out.last() == Some(&Piece::Space) {
+                        out.pop();
+                    }
+                    paste = true;
+                }
+                Piece::Space if paste => {}
+                Piece::Tok(t) if paste => {
+                    match out.last_mut() {
+                        Some(Piece::Tok(prev)) => prev.to_mut().push_str(&t),
+                        _ => out.push(Piece::Tok(t)),
+                    }
+                    paste = false;
+                }
+                p => out.push(p),
+            }
+        }
+        let mut s = String::new();
+        for p in out {
+            match p {
+                Piece::Tok(t) => s.push_str(&t),
+                _ => s.push(' '),
+            }
+        }
+        Some(s)
     }
 
     /// One directive line, the `#` stripped.
@@ -244,7 +405,7 @@ impl Pre<'_> {
                 let (parent, taken) = match self.conds.last() {
                     Some(c) if !c.seen_else => (c.parent, c.taken),
                     _ => {
-                        log::warn!("ui: misplaced #elif");
+                        self.warn("misplaced #elif");
                         return;
                     }
                 };
@@ -259,24 +420,30 @@ impl Pre<'_> {
                     c.taken = true;
                     c.seen_else = true;
                 }
-                _ => log::warn!("ui: misplaced #else"),
+                _ => self.warn("misplaced #else"),
             },
             "endif" => {
                 if self.conds.pop().is_none() {
-                    log::warn!("ui: misplaced #endif");
+                    self.warn("misplaced #endif");
                 }
             }
             _ if !self.active() => {}
             "include" => {
                 let path = rest.trim_matches(|c| matches!(c, '"' | '<' | '>'));
                 if self.includes >= MAX_INCLUDES {
-                    log::warn!("ui: more than {MAX_INCLUDES} includes; skipping {path}");
+                    self.warn(format_args!(
+                        "more than {MAX_INCLUDES} includes; skipping {path}"
+                    ));
                     return;
                 }
                 self.includes += 1;
                 match (self.include)(path) {
-                    Some(inc) if depth < 8 => self.scan(&inc, depth + 1, true, out),
-                    _ => log::warn!("ui: cannot include {path}"),
+                    Some(inc) if depth < 8 => {
+                        if self.spend(inc.len()) {
+                            self.scan(&inc, depth + 1, true, out);
+                        }
+                    }
+                    _ => self.warn(format_args!("cannot include {path}")),
                 }
             }
             "define" => self.define(rest),
@@ -295,14 +462,14 @@ impl Pre<'_> {
     fn define(&mut self, rest: &str) {
         let b = rest.as_bytes();
         if b.first().is_none_or(|&c| !is_ident_start(c)) {
-            log::warn!("ui: #define without name");
+            self.warn("#define without name");
             return;
         }
         let name_end = ident_end(b, 0);
         let name = &rest[..name_end];
         let (params, body) = if b.get(name_end) == Some(&b'(') {
             let Some(close) = rest[name_end..].find(')') else {
-                log::warn!("ui: define parameters not terminated");
+                self.warn("define parameters not terminated");
                 return;
             };
             let inner = &rest[name_end + 1..name_end + close];
@@ -315,12 +482,16 @@ impl Pre<'_> {
         } else {
             (None, &rest[name_end..])
         };
+        if params.as_ref().is_some_and(|p| p.len() > MAX_PARAMS) {
+            self.warn(format_args!("define {name} has over {MAX_PARAMS} parms"));
+            return;
+        }
         let body = drop_ident(body.trim(), name);
         let m = match params {
             Some(params) => Macro::Function { params, body },
             None => Macro::Object(body),
         };
-        self.macros.insert(name.to_string(), m);
+        self.macros.insert(name.to_string(), Rc::new(m));
     }
 
     /// An `#if`/`#elif` expression: `defined NAME` and `defined(NAME)` read
@@ -348,6 +519,9 @@ impl Pre<'_> {
                 }
                 let mut at = end;
                 self.expand_ident(&expr[i..end], expr, &mut at, depth, &mut resolved);
+                if self.full {
+                    return false;
+                }
                 i = at;
                 continue;
             }
@@ -358,11 +532,13 @@ impl Pre<'_> {
             b: resolved.as_bytes(),
             i: 0,
             depth: 0,
+            error: None,
         };
         let v = p.ternary();
         p.skip();
-        if p.i < p.b.len() {
-            log::warn!("ui: syntax error in #if/#elif: {expr}");
+        let error = p.error.or((p.i < p.b.len()).then_some("syntax error"));
+        if let Some(error) = error {
+            self.warn(format_args!("{error} in #if/#elif: {expr}"));
         }
         v != 0
     }
@@ -449,22 +625,23 @@ fn drop_ident(body: &str, name: &str) -> String {
 }
 
 /// A call's arguments from `at`, past whitespace and newlines to its `(`:
-/// split at commas outside nested parentheses and strings, each trimmed,
-/// with the index past the closing `)`. `None` without a `(` or a `)`.
-fn read_args(src: &str, at: usize) -> Option<(Vec<String>, usize)> {
+/// split at commas outside nested parentheses and strings, each trimmed.
+/// `None` without a `(` or a `)` within `limit` bytes. Also where the read
+/// stopped: past the `)`, or past `limit` when that ended it.
+fn read_args(src: &str, at: usize, limit: usize) -> (Option<Vec<&str>>, usize) {
     let b = src.as_bytes();
     let mut i = at;
-    while i < b.len() && b[i].is_ascii_whitespace() {
+    while i < b.len() && i - at <= limit && b[i].is_ascii_whitespace() {
         i += 1;
     }
     if b.get(i) != Some(&b'(') {
-        return None;
+        return (None, i);
     }
     i += 1;
     let mut args = Vec::new();
     let mut start = i;
     let mut nest = 0;
-    while i < b.len() {
+    while i < b.len() && i - at <= limit {
         match b[i] {
             b'"' => {
                 i = string_end(b, i);
@@ -473,125 +650,27 @@ fn read_args(src: &str, at: usize) -> Option<(Vec<String>, usize)> {
             b'(' => nest += 1,
             b')' if nest > 0 => nest -= 1,
             b')' => {
-                args.push(src[start..i].trim().to_string());
-                return Some((args, i + 1));
+                args.push(src[start..i].trim());
+                return (Some(args), i + 1);
             }
             b',' if nest == 0 => {
-                args.push(src[start..i].trim().to_string());
+                args.push(src[start..i].trim());
                 start = i + 1;
             }
             _ => {}
         }
         i += 1;
     }
-    None
+    (None, i)
 }
 
 #[derive(PartialEq)]
-enum Piece {
+enum Piece<'a> {
     Space,
-    Tok(String),
+    Tok(Cow<'a, str>),
     Param(usize),
     Hash,
     Paste,
-}
-
-/// A function-like body with its parameters replaced by `args`: `#param`
-/// is the argument's tokens joined with no space between them, quoted
-/// (`PC_StringizeTokens`), and `a ## b` joins the tokens either side.
-fn substitute(params: &[String], args: &[String], body: &str) -> String {
-    let arg = |k: usize| args.get(k).map_or("", String::as_str);
-    let b = body.as_bytes();
-    let mut pieces = Vec::new();
-    let mut i = 0;
-    while i < b.len() {
-        let c = b[i];
-        if c.is_ascii_whitespace() {
-            while i < b.len() && b[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            pieces.push(Piece::Space);
-        } else if c == b'#' && b.get(i + 1) == Some(&b'#') {
-            pieces.push(Piece::Paste);
-            i += 2;
-        } else if c == b'#' {
-            pieces.push(Piece::Hash);
-            i += 1;
-        } else if c == b'"' {
-            let end = string_end(b, i);
-            pieces.push(Piece::Tok(body[i..end].to_string()));
-            i = end;
-        } else if is_ident_start(c) {
-            let end = ident_end(b, i);
-            let name = &body[i..end];
-            pieces.push(match params.iter().position(|p| p == name) {
-                Some(k) => Piece::Param(k),
-                None => Piece::Tok(name.to_string()),
-            });
-            i = end;
-        } else {
-            let start = i;
-            i += 1;
-            while i < b.len() && (b[i] & 0xc0) == 0x80 {
-                i += 1;
-            }
-            pieces.push(Piece::Tok(body[start..i].to_string()));
-        }
-    }
-    // `#` before a parameter: its argument stringized; each other
-    // parameter its argument.
-    let mut joined: Vec<Piece> = Vec::new();
-    let mut k = 0;
-    while k < pieces.len() {
-        match pieces[k] {
-            Piece::Hash => {
-                let mut n = k + 1;
-                while pieces.get(n) == Some(&Piece::Space) {
-                    n += 1;
-                }
-                if let Some(&Piece::Param(p)) = pieces.get(n) {
-                    joined.push(Piece::Tok(format!("\"{}\"", stringize(arg(p)))));
-                    k = n + 1;
-                    continue;
-                }
-                log::warn!("ui: stringizing operator without define parameter");
-                joined.push(Piece::Tok("#".into()));
-            }
-            Piece::Param(p) => joined.push(Piece::Tok(arg(p).to_string())),
-            _ => joined.push(std::mem::replace(&mut pieces[k], Piece::Space)),
-        }
-        k += 1;
-    }
-    // `##`: the tokens either side become one.
-    let mut out: Vec<Piece> = Vec::new();
-    let mut paste = false;
-    for p in joined {
-        match p {
-            Piece::Paste => {
-                while out.last() == Some(&Piece::Space) {
-                    out.pop();
-                }
-                paste = true;
-            }
-            Piece::Space if paste => {}
-            Piece::Tok(t) if paste => {
-                match out.last_mut() {
-                    Some(Piece::Tok(prev)) => prev.push_str(&t),
-                    _ => out.push(Piece::Tok(t)),
-                }
-                paste = false;
-            }
-            p => out.push(p),
-        }
-    }
-    let mut s = String::new();
-    for p in out {
-        match p {
-            Piece::Tok(t) => s.push_str(&t),
-            _ => s.push(' '),
-        }
-    }
-    s
 }
 
 /// An argument's tokens with the whitespace between them gone; quoted
@@ -625,6 +704,8 @@ struct Expr<'a> {
     i: usize,
     /// The nesting [`Expr::nest`] counts, against [`MAX_EXPR_DEPTH`].
     depth: u32,
+    /// The first thing wrong with it.
+    error: Option<&'static str>,
 }
 
 impl Expr<'_> {
@@ -661,7 +742,7 @@ impl Expr<'_> {
     fn nest(&mut self, f: impl FnOnce(&mut Self) -> i64) -> i64 {
         if self.depth >= MAX_EXPR_DEPTH {
             if self.i < self.b.len() {
-                log::warn!("ui: #if/#elif nests past {MAX_EXPR_DEPTH} levels");
+                self.error.get_or_insert("nested too deep");
                 self.i = self.b.len();
             }
             return 0;
@@ -681,7 +762,7 @@ impl Expr<'_> {
         if self.eat("?") {
             let a = self.ternary();
             if !self.eat(":") {
-                log::warn!("ui: ? without : in #if/#elif");
+                self.error.get_or_insert("? without :");
             }
             let b = self.ternary();
             return if c != 0 { a } else { b };
@@ -728,7 +809,7 @@ impl Expr<'_> {
                         "-" => v.wrapping_sub(r),
                         "*" => v.wrapping_mul(r),
                         _ if r == 0 => {
-                            log::warn!("ui: divide by zero in #if/#elif");
+                            self.error.get_or_insert("divide by zero");
                             0
                         }
                         "/" => v.wrapping_div(r),
@@ -757,7 +838,7 @@ impl Expr<'_> {
         if self.eat("(") {
             let v = self.ternary();
             if !self.eat(")") {
-                log::warn!("ui: too many ( in #if/#elif");
+                self.error.get_or_insert("too many (");
             }
             return v;
         }
@@ -775,7 +856,7 @@ impl Expr<'_> {
         t.parse::<i64>()
             .or_else(|_| t.parse::<f64>().map(|f| f as i64))
             .unwrap_or_else(|_| {
-                log::warn!("ui: can't evaluate {t:?} in #if/#elif");
+                self.error.get_or_insert("can't evaluate a word");
                 0
             })
     }
@@ -786,7 +867,7 @@ mod tests {
     use super::*;
 
     fn pre(text: &str) -> String {
-        run(text, &|_| None)
+        run("t.menu", text, &|_| None)
     }
 
     fn words(text: &str) -> Vec<String> {
@@ -885,21 +966,81 @@ mod tests {
         );
     }
 
-    /// Fifteen levels of an eight-wide define would expand one use of the
-    /// top to 8^15 copies; the output stops at the cap.
+    /// What each of these small files asks for is trillions of steps or
+    /// gigabytes, most of it behind an empty output. Each spends its fuel
+    /// and ends there.
     #[test]
-    fn nested_wide_defines_stop_at_the_output_cap() {
-        let mut text = String::from("#define L0 abcdefgh\n");
-        for n in 1..16 {
-            let prev = format!("L{} ", n - 1).repeat(8);
-            text.push_str(&format!("#define L{n} {prev}\n"));
+    fn a_hostile_file_stops_at_the_work_budget() {
+        let wide = |head: &dyn Fn(u32) -> String, body: &dyn Fn(u32) -> String, levels: u32| {
+            (1..levels)
+                .map(|n| format!("#define {} {}\n", head(n), body(n - 1).repeat(8)))
+                .collect::<String>()
+        };
+        let calls = wide(&|n| format!("L{n}()"), &|n| format!("L{n}()"), 16);
+        let objects = wide(&|n| format!("L{n}"), &|n| format!("L{n} "), 8);
+        let deep = wide(&|n| format!("L{n}"), &|n| format!("L{n} "), 16);
+        let grown: String = (0..16)
+            .map(|n| format!("#define F{n}(x) F{}({})\n", n + 1, "x ".repeat(8)))
+            .collect();
+        let hashed: String = (0..16)
+            .map(|n| format!("#define F{n}(x) F{}({})\n", n + 1, "#x ".repeat(8)))
+            .collect();
+        for (name, text) in [
+            ("text", format!("#define L0 abcdefgh\n{deep}L15 L15")),
+            ("empty calls", format!("#define L0()\n{calls}L15()")),
+            (
+                "conditions",
+                format!("#define L0 1\n{objects}{}", "#if L7\n".repeat(100_000)),
+            ),
+            (
+                "calls without an end",
+                format!("#define F(a) a\n{}", "F(".repeat(500_000)),
+            ),
+            (
+                "calls without a start",
+                format!("#define F(a) a\n{}", "F        ".repeat(500_000)),
+            ),
+            ("grown arguments", format!("{grown}F0(a)")),
+            ("quoted arguments", format!("{hashed}F0(a)")),
+            ("bad directives", "#endif\n".repeat(500_000)),
+        ] {
+            let mut pre = Pre::new("t.menu", &|_| None);
+            let mut out = String::new();
+            let start = std::time::Instant::now();
+            pre.scan(&format!("{text}\nend"), 0, true, &mut out);
+            assert!(pre.full, "{name}: {} left", pre.fuel);
+            assert!(!out.ends_with("end"), "{name}");
+            assert!(out.len() < MAX_OUTPUT, "{name}: {}", out.len());
+            assert!(start.elapsed().as_secs() < 20, "{name}");
         }
-        text.push_str("L15 L15");
-        let start = std::time::Instant::now();
-        let out = pre(&text);
-        assert!(out.len() <= MAX_OUTPUT + 64, "{}", out.len());
-        assert!(out.len() > MAX_OUTPUT);
-        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    }
+
+    /// A body's words are each looked for among the parameters.
+    #[test]
+    fn a_define_takes_128_parameters() {
+        let define = |n: usize| {
+            let params: Vec<String> = (0..n).map(|k| format!("p{k}")).collect();
+            format!(
+                "#define F({}) p0\nF({})",
+                params.join(","),
+                ",".repeat(n - 1)
+            )
+        };
+        assert!(words(&define(128)).is_empty());
+        assert_eq!(words(&define(129)), [format!("F({})", ",".repeat(128))]);
+    }
+
+    /// Included files count too: 256 of 8 KB pass the budget.
+    #[test]
+    fn included_text_is_paid_for() {
+        let body = "a ".repeat(4096);
+        let reads = std::cell::Cell::new(0usize);
+        let out = run("t.menu", &"#include \"a.h\"\n".repeat(200), &|_| {
+            reads.set(reads.get() + 1);
+            Some(body.clone())
+        });
+        assert_eq!(reads.get(), MAX_WORK / body.len() + 1);
+        assert!(out.len() <= MAX_WORK + 200);
     }
 
     /// A file that includes itself on every line stops at the include cap.
@@ -911,7 +1052,7 @@ mod tests {
             reads.set(reads.get() + 1);
             Some(body.clone())
         };
-        run(&body, &inc);
+        run("t.menu", &body, &inc);
         assert_eq!(reads.get(), MAX_INCLUDES);
     }
 
@@ -930,7 +1071,7 @@ mod tests {
     #[test]
     fn include_shares_the_defines() {
         let inc = |p: &str| (p == "defs.h").then(|| "#define W 640\n".to_string());
-        let out = run("#include \"defs.h\"\nrect 0 0 W 480", &inc);
+        let out = run("t.menu", "#include \"defs.h\"\nrect 0 0 W 480", &inc);
         assert_eq!(
             crate::menu::tokenize(&out),
             ["rect", "0", "0", "640", "480"]
@@ -941,7 +1082,7 @@ mod tests {
     fn a_hostile_menu_source_never_panics() {
         let good = "#define A(x) x x\n#define B A(A(1))\n#ifdef B\nB\n#else\n2\n#endif\n#include \"a.h\"\n";
         crate::testing::fuzz("precompiler", good.as_bytes(), 3000, |b| {
-            run(&String::from_utf8_lossy(b), &|_| {
+            run("t.menu", &String::from_utf8_lossy(b), &|_| {
                 Some("#define C 3\nC".into())
             });
         });

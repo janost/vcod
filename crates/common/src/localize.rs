@@ -23,6 +23,17 @@ impl Asset for Localized {
     }
 }
 
+/// The longest file name a table takes, `MAX_QPATH`.
+const MAX_STEM: usize = 64;
+
+/// The longest string a table keeps, in bytes. The longest
+/// stock one has 469 (CoD1's, UO's and CoD2's alike).
+const MAX_VALUE: usize = 8 << 10;
+
+/// A localized message stops growing here: its parts each copy a table
+/// string. A big string, the longest text a server sends, holds 8 KB.
+const MAX_MESSAGE: usize = 32 << 10;
+
 impl Localized {
     /// [`Self::load_language`] of English.
     pub fn load(fs: &(impl AssetSource + ?Sized)) -> Localized {
@@ -53,6 +64,11 @@ impl Localized {
     }
 
     pub fn parse_into(&mut self, file_stem: &str, text: &str) {
+        // each string's key repeats the name
+        if file_stem.len() > MAX_STEM {
+            log::warn!("{file_stem:.64}.str: name over {MAX_STEM} bytes, not read");
+            return;
+        }
         let prefix = file_stem.to_ascii_uppercase();
         let mut reference: Option<String> = None;
         for line in text.lines() {
@@ -62,6 +78,10 @@ impl Localized {
             } else if let Some(rest) = line.strip_prefix("LANG_ENGLISH")
                 && let (Some(name), Some(value)) = (reference.take(), quoted(rest))
             {
+                if value.len() > MAX_VALUE {
+                    log::warn!("{file_stem}.str: {name:.64} is over {MAX_VALUE} bytes, not read");
+                    continue;
+                }
                 self.strings.insert(format!("{prefix}_{name}"), value);
             }
         }
@@ -122,6 +142,10 @@ impl Localized {
                 } else {
                     part
                 };
+                if out.len() + text.len() > MAX_MESSAGE {
+                    log::warn!("message {part:.64} passes {MAX_MESSAGE} bytes, cut");
+                    break;
+                }
                 let mut own = false;
                 let mut fixed = String::with_capacity(text.len());
                 let mut chars = text.chars().peekable();
@@ -243,6 +267,20 @@ mod tests {
         l.parse_into("x", "REFERENCE KILL\nLANG_ENGLISH \"&&1 killed &&2\"\n");
         assert_eq!(l.message("CGAME_SB_PLAYERS\u{15}2"), "2 players");
         assert_eq!(l.message("X_KILL\u{15}a\u{15}b"), "a killed b");
+    }
+
+    /// Two sizes a table can hide: one string, and one key used many times.
+    #[test]
+    fn a_hostile_table_stays_bounded() {
+        let mut l = Localized::default();
+        let row = |name: &str, n: usize| {
+            format!("REFERENCE {name}\nLANG_ENGLISH \"{}\"\n", "x".repeat(n))
+        };
+        l.parse_into("t", &(row("A", MAX_VALUE) + &row("B", MAX_VALUE + 1)));
+        l.parse_into(&"n".repeat(MAX_STEM + 1), &row("C", 1));
+        assert_eq!(l.strings.len(), 1);
+        let out = l.message(&"T_A\u{14}".repeat(500));
+        assert_eq!(out.len(), MAX_MESSAGE);
     }
 
     #[test]
