@@ -265,23 +265,12 @@ impl NavJob {
     /// first looks for the graph on disk ([`set_disk_cache`]), keyed by the
     /// world's map file (`CollisionWorld::source`).
     pub fn start(map: &str, world: &crate::world::World, rules: MoveRules) -> NavJob {
-        Self::start_with(map, world, rules, None, None)
+        Self::start_opts(map, world, rules, None, None, true)
     }
 
     /// [`Self::start`] for a graph with mantle edges off `mantle`, its
-    /// bodies moving by `step` ([`NavGraph::build_with`]).
-    pub fn start_with(
-        map: &str,
-        world: &crate::world::World,
-        rules: MoveRules,
-        mantle: Option<MantleProbe>,
-        step: Option<Arc<dyn WalkStep>>,
-    ) -> NavJob {
-        Self::start_opts(map, world, rules, mantle, step, true)
-    }
-
-    /// [`Self::start_with`] for bots that read a leap's lip or not
-    /// ([`NavGraph::build_opts`]).
+    /// bodies moving by `step` ([`NavGraph::build_with`]), for bots that
+    /// read a leap's lip or not ([`NavGraph::build_opts`]).
     pub fn start_opts(
         map: &str,
         world: &crate::world::World,
