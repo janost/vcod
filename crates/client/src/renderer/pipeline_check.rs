@@ -1854,9 +1854,6 @@ fn cod2_menu_draws_single_sampled_without_validation_errors() {
     assert_clean(&errors, "CoD2 menu frame");
 }
 
-/// mp_chateau's right gate (mp_carentan has no hinged brush model) at
-/// half its swing under an fx light, through [`door_mid_swing`]: the
-/// stage path draws it and the dlight pass lights it as a moved model.
 /// A brush model that starts to move, leaves the snapshot or comes back to
 /// rest while the view holds still changes what the world gathers; one that
 /// stands keeps the gather.
@@ -1921,6 +1918,9 @@ fn cod1_still_view_regathers_when_a_brush_model_changes() {
     assert_clean(&errors, "still view");
 }
 
+/// mp_chateau's right gate (mp_carentan has no hinged brush model) at
+/// half its swing under an fx light, through [`door_mid_swing`]: the
+/// stage path draws it and the dlight pass lights it as a moved model.
 /// With `VCOD_C1_SHOTS=<dir>` the frame is written there as
 /// `mp_chateau_gate_swing.tga`.
 #[test]
