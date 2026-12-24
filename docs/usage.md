@@ -235,8 +235,8 @@ and CoD4, whose retail servers turn it off too.
 
 ### rcon
 
-From any client's console (`rcon <command>` after `rconPassword <pw>`,
-or `rcon login <pw>` on CoD2 and CoD4) or a retail one. Each address gets
+From any client's console (`/rcon <command>` after `/rconPassword <pw>`,
+or `/rcon login <pw>` on CoD2 and CoD4) or a retail one. Each address gets
 one request per 500 ms, and one that sends 8 wrong passwords in a burst is
 ignored until its count drains (one per 30 s). Every answered request is
 logged with its sender.
@@ -303,10 +303,10 @@ games. The guide is [bots.md](bots.md).
   server info screen before it (1.5, UO), in vcod and the retail clients.
   `g_motd` reaches the client as configstring 14 (UO 15), which no retail
   client draws.
-- `sv_maxclients` is latched: `rcon set sv_maxclients 32` then `rcon
+- `sv_maxclients` is latched: `/rcon set sv_maxclients 32` then `/rcon
   map_restart`.
-- `g_gametype` is latched too: `rcon set g_gametype sd` then `rcon
-  map_restart` or `map`. A restart the gametype script asks to keep its
+- `g_gametype` is latched too: `/rcon set g_gametype sd` then `/rcon
+  map_restart` or `/rcon map`. A restart the gametype script asks to keep its
   persistence for (S&D's round restart) runs the old gametype again and
   leaves the `set` waiting. On 1.5 and UO that restart, or a map change
   under the same request, drops the `set`, as retail does.
@@ -324,7 +324,7 @@ Click to capture the mouse, Esc to release it.
 ### Playing
 
 The stock `config_mp.cfg` binds, the sight on the right mouse button as
-`+speed`. `bind MOUSE2 "toggle cl_run"` makes the sight a toggle. CoD2
+`+speed`. `/bind MOUSE2 "toggle cl_run"` makes the sight a toggle. CoD2
 and CoD4 use their own games' default binds.
 
 | Input | Action |
@@ -380,8 +380,9 @@ The keys go through the binds, as in a game, once the mouse is captured.
 
 `` ` `` or `~` toggles it; while it's down the game gets no keys. Up /
 Down walk history, Tab completes, Page Up / Page Down scroll. In game, a
-line without a leading `/` or `\` is chat, as in retail. `;` separates
-commands.
+line without a leading `/` or `\` is chat, as in retail; vcod holds back
+one that starts with `rcon`, `rconPassword` or `rcon_password`. `;`
+separates commands.
 
 | Command | Does |
 |---|---|
@@ -433,7 +434,7 @@ The config is `vcod_mp.cfg` (CoD1 and UO in `main/` or `uo/`, CoD2 and
 CoD4 in the active profile). A config an older vcod wrote loads with
 each cvar still at an old vcod default (`r_aaSamples 4`, `name vcod`)
 reset to the current one; any other value stays. To keep an old
-default, set it again (`set r_aaSamples 4`).
+default, set it again (`/set r_aaSamples 4`).
 
 ## Window and fullscreen
 
