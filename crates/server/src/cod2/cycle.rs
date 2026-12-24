@@ -254,9 +254,11 @@ impl Cod2Server {
             self.live_cvars().get("g_gametype").to_string()
         }
         .to_ascii_lowercase();
-        if !self.gametype_script_exists(&gametype) {
-            log::info!("g_gametype {gametype} is not a valid gametype, defaulting to dm");
-            gametype = "dm".into();
+        if !self.gametype_valid(&gametype) {
+            use crate::engine::gametype::{DIR, FALLBACK, fall_back, names};
+            let files = self.game.fs.as_ref().map(|fs| fs.file_list(DIR, ".gsc"));
+            fall_back(&gametype, &names(&files.unwrap_or_default()));
+            gametype = FALLBACK.into();
         }
         self.set_cvar("g_gametype", &gametype);
     }
@@ -330,18 +332,17 @@ impl Cod2Server {
         }
     }
 
-    /// Whether `gametype`'s script reads: `maps/mp/gametypes/<g>.gsc` in
-    /// the search path or the configured overlay. True on a bare server.
-    fn gametype_script_exists(&self, gametype: &str) -> bool {
-        let stem = format!("maps/mp/gametypes/{}", gametype.to_ascii_lowercase());
-        let overlay = (self.game.cfg.gametype_script.as_ref())
-            .is_some_and(|(s, _)| s.eq_ignore_ascii_case(&stem));
-        overlay
-            || self
-                .game
-                .fs
-                .as_ref()
-                .is_none_or(|fs| fs.contains(&format!("{stem}.gsc")))
+    /// Whether `gametype`'s script is in the search path or the configured
+    /// overlay. True on a bare server.
+    fn gametype_valid(&self, gametype: &str) -> bool {
+        let Some(fs) = self.game.fs.as_ref() else {
+            return true;
+        };
+        crate::engine::gametype::is_valid(gametype, |path| {
+            (self.game.cfg.gametype_script.as_ref())
+                .is_some_and(|(s, _)| s.eq_ignore_ascii_case(path))
+                || fs.contains(&format!("{path}.gsc"))
+        })
     }
 
     /// A map cycle command's result: logged, and with the level torn down

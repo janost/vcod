@@ -1215,17 +1215,18 @@ mod tests {
             "the failed map load moved off"
         );
 
-        // The rotation's `gametype` token names a gametype with no script,
-        // and the `map` token behind it escalates to a spawn whose
+        // The rotation's `gametype` token names a script that does not
+        // compile, and the `map` token behind it escalates to a spawn whose
         // `load_scripts_with` fails with the level already gone.
         now += Duration::from_millis(50);
-        sv.set_cvar("sv_mapRotation", "gametype nosuch map mp_carentan");
+        sv.overlay_script("maps/mp/gametypes/broken", "main() { level.x = ; }");
+        sv.set_cvar("sv_mapRotation", "gametype broken map mp_carentan");
         sv.push_console("map_rotate");
         sv.tick(now);
         let e = sv
             .take_fatal()
-            .expect("a gametype with no script was survivable");
-        assert!(format!("{e:#}").contains("nosuch"), "{e:#}");
+            .expect("a gametype that does not compile was survivable");
+        assert!(format!("{e:#}").contains("broken"), "{e:#}");
         assert!(sv.take_fatal().is_none(), "the failure was reported twice");
     }
 
@@ -1422,6 +1423,50 @@ mod tests {
             console::next_restart_id(before),
             "the override escalated a restart to a spawn"
         );
+    }
+
+    /// `Scr_IsValidGameType` at a load: a `g_gametype` with no script, or
+    /// one of the `_` helpers, runs `dm`, whatever loads the level.
+    #[test]
+    fn a_gametype_with_no_script_loads_dm() {
+        for (mut sv, _) in each_build(None) {
+            let build = sv.protocol().transport.version;
+            let mut now = Instant::now();
+            for lines in [
+                &["g_gametype bogus", "map_restart"][..],
+                &["g_gametype _teams", "map mp_carentan"],
+                &["g_gametype _teams", "map mp_harbor"],
+                &[
+                    "set sv_mapRotation \"gametype bogus map mp_carentan\"",
+                    "map_rotate",
+                ],
+            ] {
+                sv.force_gametype("tdm");
+                now += Duration::from_millis(50);
+                sv.tick(now);
+                for line in lines {
+                    sv.push_console(line);
+                }
+                now += Duration::from_millis(50);
+                sv.tick(now);
+                let fatal = sv.take_fatal();
+                assert!(fatal.is_none(), "{build} {lines:?}: {fatal:?}");
+                assert!(sv.game.module.script.is_some(), "{build} {lines:?}");
+                assert_eq!(
+                    (sv.live_gametype(), sv.game.cfg.gametype.as_str()),
+                    ("dm".into(), "dm"),
+                    "{build} {lines:?}"
+                );
+            }
+            // A 1.1 persisting restart loads by the game's copy.
+            sv.game.gametype_copy = Some("bogus".into());
+            sv.force_gametype("bogus");
+            let rt = sv.game.module.script.as_mut().unwrap();
+            rt.host.save_persist = true;
+            sv.game.last_spawn_tick = None;
+            sv.map_restart().expect("the restart failed");
+            assert_eq!(sv.live_gametype(), "dm", "{build}");
+        }
     }
 
     /// Doc section 4 step 1: a second restart inside one frame is a no-op,

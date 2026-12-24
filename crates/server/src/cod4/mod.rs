@@ -716,6 +716,15 @@ impl Cod4Server {
         let mod_zone = self.game.common.get(COMMON_ZONES.len()).cloned();
         let zones4 =
             crate::game::cod4::Cod4Zones::from_zones(install, script_zones, mod_zone, map)?;
+        let gametype = if self.gametype_valid(&zones4, &gametype) {
+            gametype
+        } else {
+            use crate::engine::gametype::{FALLBACK, fall_back};
+            fall_back(&gametype, &listed_gametypes(&zones4));
+            self.game.cfg.gametype = FALLBACK.into();
+            self.game.cvars_mut().set("g_gametype", FALLBACK);
+            FALLBACK.to_string()
+        };
         let now = self.core.sv_time_ms;
         let info = self.serverinfo();
         self.init_game_log(&info, now);
@@ -777,6 +786,21 @@ impl Cod4Server {
             self.game.spot.0
         );
         Ok(())
+    }
+
+    /// Whether the script loader reads `gametype`'s script over `zones`.
+    fn gametype_valid(&self, zones: &crate::game::cod4::Cod4Zones, gametype: &str) -> bool {
+        use vcod_gsc::ScriptSource;
+        let dir = self.game.script_overrides.clone();
+        let scripts = crate::game::cod4::Cod4Scripts::new(zones.source.clone(), dir);
+        crate::engine::gametype::is_valid(gametype, |path| scripts.read(path).is_some())
+    }
+
+    /// For `main`, once a level is up: the gametypes the install names when
+    /// `gametype` is none of its scripts.
+    pub fn gametypes_without(&self, gametype: &str) -> Option<Vec<String>> {
+        let zones = self.game.zones4.as_ref()?;
+        (!self.gametype_valid(zones, gametype)).then(|| listed_gametypes(zones))
     }
 
     /// Keeps `ban.txt` at `path` (`--ban-file`); without it the bans last
@@ -1941,6 +1965,14 @@ fn spectator_ps(slot: usize, origin: [f32; 3], angles: [f32; 3], command_time: i
     ps.stats[3] = 63;
     ps.stats[4] = 1;
     ps
+}
+
+/// The gametypes `_gametypes.txt` names, for a load's warning.
+fn listed_gametypes(zones: &crate::game::cod4::Cod4Zones) -> Vec<String> {
+    use vcod_common::asset_source::AssetSource;
+    let list = format!("{}_gametypes.txt", crate::engine::gametype::DIR);
+    let text = zones.source.read(&list).unwrap_or_default();
+    crate::game::say::tokenize(&String::from_utf8_lossy(&text))
 }
 
 /// `mp_global_intermission`'s origin and angles.

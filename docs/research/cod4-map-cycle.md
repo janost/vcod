@@ -47,8 +47,17 @@ client's half is `vcod_cod4::net::conn` and `play::cod4`.
 - vcod-server walks the five common zones once and only the map's zone
   on a spawn, and resumes the last gametype's script compile when its
   files read the same (`Carry::gametype`). vcod's choice, not retail's.
-- A spawn or restart whose load fails (no gametype script, a script that
-  does not compile) leaves no level: vcod hands the dvar table back and
+- `SV_SetGametype` (0x817bffc) lowers the gametype and asks 0x80c25a2, a
+  case-blind search of the gametype list, for it. A miss prints `g_gametype
+  %s is not a valid gametype, defaulting to dm` (0x8232dd4, xref 0x817c092)
+  and sets `dm`. `SV_SpawnServer` calls it first (0x8174910),
+  `SV_MapRestart` at its head (0x816c33d). VERIFIED (the instructions).
+  vcod asks whether the script loader reads
+  `maps/mp/gametypes/<name>.gsc`, once the map's zones are up
+  (`Cod4Server::load_level`), so a script under `--script-dir` counts; the
+  `loadingnewmap` line ahead of the load still names what was asked for.
+- A spawn or restart whose load fails (a script that does not compile)
+  leaves no level: vcod hands the dvar table back and
   ends the process (`GameModule::take_fatal`), where retail raises
   `Com_Error`. vcod's choice, as CoD1's and CoD2's.
 

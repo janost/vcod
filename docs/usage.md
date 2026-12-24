@@ -119,7 +119,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--port <n>` | UDP port, default 28960. Binds every interface, or the address in `--set net_ip=<ip>`. |
 | `--hostname <name>` | `sv_hostname`, default `vcod`. |
 | `--max-clients <n>` | `sv_maxclients`, default 8, 1 to 64. Bots count: more `--bots` than slots is refused. |
-| `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). |
+| `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). A name the install has no script for ends the start with the list it has. |
 | `--set NAME=VALUE` | Retail's `+set`, repeatable. |
 | `--bots <n>`, `--bots-peaceful` | Start with `n` bots, which fight; with `--bots-peaceful` they never fire ([bots.md](bots.md)). |
 | `--ban-file <path>` | Keep `banUser`/`banClient` bans across runs. |
@@ -309,7 +309,9 @@ games. The guide is [bots.md](bots.md).
   map_restart` or `/rcon map`. A restart the gametype script asks to keep its
   persistence for (S&D's round restart) runs the old gametype again and
   leaves the `set` waiting. On 1.5 and UO that restart, or a map change
-  under the same request, drops the `set`, as retail does.
+  under the same request, drops the `set`, as retail does. A name with no
+  script loads `dm` and logs the names there are, from the console and
+  from `sv_mapRotation` alike.
 - On CoD2 both latch the same way, and `fast_restart` takes them too,
   keeping the running gametype. A `fast_restart` that takes
   `sv_maxclients` stops using the slots past it, and the next restart

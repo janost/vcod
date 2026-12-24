@@ -430,6 +430,8 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
         }
     })?;
     let (gametype, overlay) = gametype_overlay(&args)?;
+    let stem = overlay.as_ref().map(|(stem, _)| stem.as_str());
+    check_gametype(&fs, &args.set, &gametype, stem)?;
     let protocol = protocol(&args.set, &fs)?;
     // Retail drops the load and idles (xmodel-v14-format.md 5.3.2.1); vcod
     // ends a start that would have no level, as on a missing map.
@@ -516,6 +518,8 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
     );
     let seed = wall_seed();
     let (gametype, overlay) = gametype_overlay(&args)?;
+    let stem = overlay.as_ref().map(|(stem, _)| stem.as_str());
+    check_gametype(&fs, &args.set, &gametype, stem)?;
     let mut server = vcod_server::cod2::Cod2Server::new(
         vcod_server::cod2::Cod2Config {
             map: args.map.clone(),
@@ -571,7 +575,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     let mut server = vcod_server::cod4::Cod4Server::new(
         vcod_server::cod4::Cod4Config {
             map: args.map.clone(),
-            gametype,
+            gametype: gametype.clone(),
             hostname: args.hostname.clone(),
             max_clients: args.max_clients,
         },
@@ -593,6 +597,11 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
         server.set_script_overrides(dir.clone());
     }
     server.load(Some(&install)).context("loading the level")?;
+    // The zones that name the gametypes come with the load.
+    let gametype = last_set(&args.set, "g_gametype").unwrap_or(&gametype);
+    if let Some(have) = server.gametypes_without(gametype) {
+        return Err(no_such_gametype(gametype, &have));
+    }
     if args.bots > 0 {
         server.add_bots(args.bots, args.bots_fire());
     }
@@ -609,6 +618,37 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     log::info!("vcod-server: CoD4 1.7 {} on udp/{}", args.map, args.port);
     master_hint(&args.set);
     Ok((server, (sock, packets)))
+}
+
+/// Refuses a start whose `g_gametype` names no script the paks or iwds
+/// hold: `--gametype`, or a `--set g_gametype=` over it. A running server
+/// falls back to `dm` instead.
+fn check_gametype(
+    fs: &Pk3Fs,
+    sets: &[String],
+    gametype: &str,
+    overlay: Option<&str>,
+) -> Result<()> {
+    use vcod_server::engine::gametype::{DIR, is_valid, names};
+    let gametype = last_set(sets, "g_gametype").unwrap_or(gametype);
+    let valid = is_valid(gametype, |path| {
+        overlay.is_some_and(|stem| path.eq_ignore_ascii_case(&format!("{DIR}{stem}")))
+            || fs.contains(&format!("{path}.gsc"))
+    });
+    if !valid {
+        return Err(no_such_gametype(
+            gametype,
+            &names(&fs.file_list(DIR, ".gsc")),
+        ));
+    }
+    Ok(())
+}
+
+fn no_such_gametype(gametype: &str, have: &[String]) -> anyhow::Error {
+    anyhow::anyhow!(
+        "no such gametype {gametype:?}; this install has {}",
+        have.join(", ")
+    )
 }
 
 /// `--gametype-script <file>`: the gametype to run, `<stem>`, and the
@@ -1012,6 +1052,24 @@ mod tests {
         assert!(heartbeats(&sets(&["Dedicated=2"])));
         assert!(!heartbeats(&sets(&["dedicated=2", "dedicated=1"])));
         assert!(!heartbeats(&sets(&["dedicated=yes"])));
+    }
+
+    /// A start with no script for its gametype ends with the names the
+    /// install has; `--set g_gametype` wins over `--gametype`, and the
+    /// `--gametype-script` one counts.
+    #[test]
+    fn a_start_with_no_such_gametype_is_refused() {
+        let mut fs = Pk3Fs::empty();
+        for name in ["dm", "tdm", "_teams"] {
+            fs.overlay(&format!("maps/mp/gametypes/{name}.gsc"), Vec::new());
+        }
+        let set = ["g_gametype=bogus".to_string()];
+        assert!(check_gametype(&fs, &[], "TDM", None).is_ok());
+        assert!(check_gametype(&fs, &[], "probe", Some("probe")).is_ok());
+        let e = check_gametype(&fs, &set, "tdm", None).unwrap_err();
+        let want = "no such gametype \"bogus\"; this install has dm, tdm";
+        assert_eq!(e.to_string(), want);
+        assert!(check_gametype(&fs, &[], "_teams", None).is_err());
     }
 
     fn parse(argv: &[&str]) -> (ArgMatches, Args) {
