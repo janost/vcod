@@ -101,7 +101,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
     let archive = |level: &mut Cod2Level, t: i32| {
         let world = level.world_entities(t);
         let roster = vec![level.client_state(0, "target")];
-        level.archive_frame(&world, &roster);
+        level.archive_frame(Some(&world), &roster);
     };
     let mut t = start - 1950;
     while t < start - 50 {

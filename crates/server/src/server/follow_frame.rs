@@ -88,6 +88,7 @@ pub(super) fn follow_end_frame(
                 .is_some_and(|&team| follow::can_spectate(mask, team))
     };
     let mut age = session.archive_ms;
+    let reader = clients[slot].as_ref().is_some_and(|c| !c.is_bot);
     let mut forced = session.spectator_client;
     let mut target = sim_mut(clients, slot).follow.target;
     let mut source = Source::None;
@@ -96,7 +97,7 @@ pub(super) fn follow_end_frame(
         target = Some(t);
         loop {
             age = age.max(0);
-            source = archive.player_state(t, &mut age, followable(clients, t));
+            source = archive.player_state(t, &mut age, followable(clients, t), reader);
             if !allowed(t) {
                 source = Source::None;
             }
@@ -120,7 +121,7 @@ pub(super) fn follow_end_frame(
         && let Some(t) = target
         && allowed(t)
     {
-        source = archive.player_state(t, &mut age, followable(clients, t));
+        source = archive.player_state(t, &mut age, followable(clients, t), reader);
     }
     if age != session.archive_ms {
         rt.set_client_archive_ms(slot, age);
@@ -893,7 +894,7 @@ mod tests {
             .sv
             .game
             .archive
-            .frame(rig.sv.game.archive.lookup(&mut 1000).unwrap())
+            .frame(rig.sv.game.archive.lookup(&mut 1000, true).unwrap())
             .unwrap()
             .world
             .culled[&2]
@@ -932,6 +933,54 @@ mod tests {
             rig.script().client_field(0, "archivetime").as_deref(),
             Some(format!("{}", age as f32 / 1000.0).as_str())
         );
+    }
+
+    /// With only bots connected a frame keeps its clients' views and no
+    /// entity. The bots' own killcams reach all of it; one of a client that
+    /// came later reaches back to where it came.
+    #[test]
+    fn frames_nobody_could_read_are_archived_empty_and_never_shown() {
+        let mut rig = FollowRig::new();
+        rig.script().host.archive_on = true;
+        rig.step(0);
+        let newest = |rig: &FollowRig| {
+            let archive = &rig.sv.game.archive;
+            archive
+                .frame(archive.lookup(&mut 50, false).unwrap())
+                .cloned()
+        };
+        let full = newest(&rig).unwrap();
+        assert_eq!(
+            full.world.culled.keys().copied().collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(full.world.roster.len(), 3);
+        // Slot 0 as a bot for two seconds.
+        rig.sv.core.clients[0].as_mut().unwrap().is_bot = true;
+        for _ in 0..40 {
+            rig.now += Duration::from_millis(50);
+            rig.sv.tick(rig.now);
+        }
+        let bare = newest(&rig).unwrap();
+        assert!(bare.world.culled.is_empty() && bare.world.roster.is_empty());
+        assert_eq!(bare.world.time, rig.sv.core.sv_time_ms);
+        assert!(bare.clients[1].is_some());
+        let mut age = 1500;
+        rig.sv.game.archive.lookup(&mut age, false);
+        assert_eq!(age, 1500);
+        rig.sv.core.clients[0].as_mut().unwrap().is_bot = false;
+        for _ in 0..10 {
+            rig.step(0);
+        }
+        rig.script()
+            .set_client_field_for_test(0, "spectatorclient", vcod_gsc::Value::Int(1));
+        rig.script()
+            .set_client_field_for_test(0, "archivetime", vcod_gsc::Value::Float(9.0));
+        let s = rig.step(0);
+        assert_eq!(ps_i32(&s, "deltaTime"), 500);
+        assert_eq!(rig.script().client_archive_ms(0), 500);
+        assert!(s.entities.contains_key(&2), "{:?}", s.entities.keys());
+        assert_eq!(s.clients.len(), 3);
     }
 
     /// A frame where the followed client had no view of its own (it was

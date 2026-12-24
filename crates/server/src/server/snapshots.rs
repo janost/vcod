@@ -88,6 +88,52 @@ impl Server {
         fog_cull_of(self.game.proto, &self.core.configstrings)
     }
 
+    /// Whether anyone can be sent this frame, now or as a replay: a client
+    /// that is no bot, connecting or in the world, or a zombie.
+    fn has_reader(&self) -> bool {
+        self.core.clients.iter().flatten().any(|c| !c.is_bot)
+            || self.game.zombies.iter().any(Option::is_some)
+    }
+
+    /// The frame's [`Self::build_world_frame`], or with no reader only what
+    /// the build changes in the game and an empty frame at its time.
+    pub(super) fn world_frame_if_read(&mut self) -> crate::archive::WorldFrame {
+        if self.has_reader() {
+            return self.build_world_frame();
+        }
+        self.refresh_newborn_bodies();
+        crate::archive::WorldFrame {
+            unread: true,
+            time: self.core.sv_time_ms,
+            ..Default::default()
+        }
+    }
+
+    /// A body born since the last build is re-read from its source client's
+    /// sim once, here: the script clones the player before it raises the
+    /// death animation, so the state the clone copied is a frame stale
+    /// (`crate::game::bodies`).
+    fn refresh_newborn_bodies(&mut self) {
+        let proto = self.game.proto;
+        let collision = self.game.world.as_ref().map(|w| &w.collision);
+        let clients = &self.core.clients;
+        if let Some(rt) = self.game.module.script.as_mut() {
+            // Straight off the sim, not the client's entity: the source is
+            // dead by now and has none. One dropped since it died left its
+            // sim with its zombie.
+            let zombies = &self.game.zombies;
+            rt.bodies_mut().refresh_newborn(
+                |slot| {
+                    let zombie = zombies.get(slot).and_then(Option::as_ref);
+                    let c = clients.get(slot)?.as_ref().or(zombie)?;
+                    Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
+                },
+                collision,
+                proto,
+            );
+        }
+    }
+
     /// What every snapshot of this frame takes its entities and roster
     /// from, and what `SV_ArchiveSnapshot` keeps of the frame.
     pub(super) fn build_world_frame(&mut self) -> crate::archive::WorldFrame {
@@ -192,28 +238,11 @@ impl Server {
             })
             .collect();
 
-        // A body born since the last build is re-read from its source
-        // client's sim once, here: the script clones the player before it
-        // raises the death animation, so the state the clone copied is a
-        // frame stale (`crate::game::bodies`). Then the queue's corpses join the map's
-        // entities; they are culled per client like anything else.
+        // The queue's corpses join the map's entities; they are culled per
+        // client like anything else.
         let proto = self.game.proto;
-        let collision = self.game.world.as_ref().map(|w| &w.collision);
-        let clients = &self.core.clients;
-        if let Some(rt) = self.game.module.script.as_mut() {
-            // Straight off the sim, not `client_entities`: the source is
-            // dead by now and has no entity there. One dropped since it
-            // died left its sim with its zombie.
-            let zombies = &self.game.zombies;
-            rt.bodies_mut().refresh_newborn(
-                |slot| {
-                    let zombie = zombies.get(slot).and_then(Option::as_ref);
-                    let c = clients.get(slot)?.as_ref().or(zombie)?;
-                    Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
-                },
-                collision,
-                proto,
-            );
+        self.refresh_newborn_bodies();
+        if let Some(rt) = self.game.module.script.as_ref() {
             entities.extend(rt.body_entities(proto));
         }
 
@@ -279,6 +308,7 @@ impl Server {
             roster: Rc::new(roster),
             time: self.core.sv_time_ms,
             fog: self.fog_cull(),
+            unread: false,
             links: self
                 .game
                 .module
@@ -302,7 +332,7 @@ impl Server {
         wall: (Option<f32>, u32),
     ) -> Cod1Snapshots {
         let _p = crate::tick_profile::phase("messages/begin");
-        let live = self.build_world_frame();
+        let live = self.world_frame_if_read();
         // The game clock: what 1.5b and UO compare `r.broadcastTime` with
         // (cod15-protocol-diff.md 15), which a match timeout stands still.
         let now = self.core.sv_time_ms;
@@ -398,7 +428,8 @@ impl Server {
                 let rt = self.game.module.script.as_mut()?;
                 let asked = rt.client_archive_ms(slot);
                 let mut age = asked;
-                let index = self.game.archive.lookup(&mut age);
+                let reader = self.core.clients[slot].as_ref().is_some_and(|c| !c.is_bot);
+                let index = self.game.archive.lookup(&mut age, reader);
                 if age != asked {
                     rt.set_client_archive_ms(slot, age);
                 }

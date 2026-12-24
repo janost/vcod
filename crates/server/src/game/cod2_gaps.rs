@@ -414,7 +414,7 @@ fn a_shot_moves_its_victim_back_until_the_rounds_are_done() {
             .enumerate()
             .map(|(s, n)| f.level.client_state(s, n))
             .collect();
-        f.level.archive_frame(&world, &roster);
+        f.level.archive_frame(Some(&world), &roster);
     }
     assert!(f.level.rt.archive_on());
     let lag = f.now - 200;

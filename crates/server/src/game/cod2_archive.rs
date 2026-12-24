@@ -71,6 +71,8 @@ impl ArchivedPs {
 pub struct Frame {
     /// `svs.time` when it was archived.
     pub time: i32,
+    /// Archived while only bots were connected, without its entities.
+    pub unread: bool,
     pub entities: BTreeMap<u32, Rc<(EntityState, bool)>>,
     /// The temp entities' scopes, by number.
     pub scopes: Vec<(u32, Scope)>,
@@ -120,7 +122,11 @@ impl Cod2Archive {
                 }
             }
         }
-        self.ring.push(frame);
+        if frame.unread {
+            self.ring.push_unread(frame);
+        } else {
+            self.ring.push(frame);
+        }
     }
 
     pub fn frame(&self, index: i32) -> Option<&Rc<Frame>> {
@@ -132,16 +138,24 @@ impl Cod2Archive {
     /// [`MAX_FRAMES`] and to the first frame with the age rewritten to
     /// match, then the first kept frame from there; none sets the age to 0.
     /// VERIFIED, the stores in 0x195a06 and 0x195f84.
-    pub fn lookup(&self, age_ms: &mut i32) -> Option<i32> {
-        self.ring.lookup(age_ms, SV_FPS)
+    /// `reader` as [`FrameRing::lookup`]'s.
+    pub fn lookup(&self, age_ms: &mut i32, reader: bool) -> Option<i32> {
+        self.ring.lookup(age_ms, SV_FPS, reader)
     }
 
     /// `SV_GetArchivedClientInfo` (0x195a06) for `client` at `age_ms`,
     /// `on` the archive flag and `now` `svs.time`. A frame found answers
     /// for the client or fails, with no live fallback; only an age of 0
     /// or less falls back to the live client. VERIFIED.
-    pub fn client_info(&self, on: bool, client: usize, age_ms: &mut i32, now: i32) -> ClientInfo {
-        self.find(on, client, age_ms).map_or_else(
+    pub fn client_info(
+        &self,
+        on: bool,
+        client: usize,
+        age_ms: &mut i32,
+        now: i32,
+        reader: bool,
+    ) -> ClientInfo {
+        self.find(on, client, age_ms, reader).map_or_else(
             |miss| miss,
             |(ps, time)| {
                 let mut w = ps.to_wire();
@@ -152,14 +166,14 @@ impl Cod2Archive {
     }
 
     /// [`Self::client_info`]'s origin alone, read off the record in
-    /// place: the shift moves no origin word.
+    /// place: the shift moves no origin word. The rewind's, no reader.
     pub fn client_origin(
         &self,
         on: bool,
         client: usize,
         age_ms: &mut i32,
     ) -> Result<glam::Vec3, ClientInfo> {
-        self.find(on, client, age_ms)
+        self.find(on, client, age_ms, false)
             .map(|(ps, _)| words_origin(&ps.f))
     }
 
@@ -170,10 +184,11 @@ impl Cod2Archive {
         on: bool,
         client: usize,
         age_ms: &mut i32,
+        reader: bool,
     ) -> Result<(&ArchivedPs, i32), ClientInfo> {
         if on
             && *age_ms > 0
-            && let Some(i) = self.lookup(age_ms)
+            && let Some(i) = self.lookup(age_ms, reader)
         {
             let f = self.ring.frame(i).expect("a found frame is kept");
             return match f.clients.get(client).and_then(Option::as_ref) {
@@ -369,14 +384,15 @@ mod tests {
     fn a_killcam_age_reads_the_record_nine_seconds_back() {
         let a = archive(400);
         let mut age = 9008;
-        let ClientInfo::Archived(w, team) = a.client_info(true, 1, &mut age, 401 * 50) else {
+        let ClientInfo::Archived(w, team) = a.client_info(true, 1, &mut age, 401 * 50, false)
+        else {
             panic!()
         };
         assert_eq!((age, team), (9008, 1));
         assert_eq!(w.i32("commandTime"), 221 * 50 + 9000);
         assert_eq!(w.i32("deltaTime"), 9000);
         assert_eq!(
-            a.client_info(true, 0, &mut 9000, 400 * 50),
+            a.client_info(true, 0, &mut 9000, 400 * 50, false),
             ClientInfo::None
         );
     }
@@ -385,16 +401,16 @@ mod tests {
     fn an_age_past_the_level_is_trimmed_and_none_falls_back_live() {
         let a = archive(60);
         let mut age = 9000;
-        assert_eq!(a.lookup(&mut age), Some(0));
+        assert_eq!(a.lookup(&mut age, true), Some(0));
         assert_eq!(age, 3000);
         let mut age = 20;
-        assert_eq!(a.lookup(&mut age), None);
+        assert_eq!(a.lookup(&mut age, true), None);
         assert_eq!(age, 0);
-        assert_eq!(a.client_info(true, 1, &mut 0, 0), ClientInfo::Live);
-        assert_eq!(a.client_info(false, 1, &mut 50, 0), ClientInfo::None);
+        assert_eq!(a.client_info(true, 1, &mut 0, 0, false), ClientInfo::Live);
+        assert_eq!(a.client_info(false, 1, &mut 50, 0, false), ClientInfo::None);
         let mut long = archive(2000);
         let mut age = 100_000;
-        assert_eq!(long.lookup(&mut age), Some(2000 - MAX_FRAMES));
+        assert_eq!(long.lookup(&mut age, true), Some(2000 - MAX_FRAMES));
         assert_eq!(age, 60_000);
         long.push(Frame::default());
         assert!(long.frame(2000 - MAX_FRAMES).is_none());
@@ -419,7 +435,7 @@ mod tests {
         let at = |on: bool, time: i32| {
             position_at_time(1000, time, 1000 / SV_FPS, |age| {
                 let (mut copy, mut place) = (*age, *age);
-                let full = match a.client_info(on, 1, &mut copy, 1000) {
+                let full = match a.client_info(on, 1, &mut copy, 1000, false) {
                     ClientInfo::Archived(ps, _) => Some(ps_origin(&ps)),
                     ClientInfo::Live => Some(live),
                     ClientInfo::None => None,
@@ -462,7 +478,7 @@ mod tests {
             }
             let now = frames * 50 + 1000;
             position_at_time(now, now - 200, 1000 / SV_FPS, |age| {
-                match a.client_info(true, 0, age, now) {
+                match a.client_info(true, 0, age, now, false) {
                     ClientInfo::Archived(ps, _) => Some(ps_origin(&ps)),
                     ClientInfo::Live => Some(glam::Vec3::splat(-1.0)),
                     ClientInfo::None => None,

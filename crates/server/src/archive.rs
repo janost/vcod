@@ -54,6 +54,9 @@ pub struct WorldFrame {
     /// whatever `playSound` touched: sent with no cull.
     pub broadcast: BTreeMap<u32, FrameEntity>,
     pub roster: Rc<BTreeMap<u32, msg::ClientState>>,
+    /// Built while only bots were connected: the time alone, no entity and
+    /// no roster, since nobody is sent them.
+    pub unread: bool,
     /// The frame's level time, where the cull places a moving entity.
     pub time: i32,
     /// 1.5's and UO's fog cull, squared (`crate::world::fog_cull`).
@@ -242,7 +245,11 @@ impl Archive {
                 frame.world.roster = last.world.roster.clone();
             }
         }
-        self.ring.push(frame);
+        if frame.world.unread {
+            self.ring.push_unread(frame);
+        } else {
+            self.ring.push(frame);
+        }
     }
 
     /// The frame at an absolute index, while it is still kept.
@@ -255,19 +262,26 @@ impl Archive {
     /// and an age that finds no frame at all becomes 0; both are written back
     /// through `age_ms`, which is the script's `archivetime`. Off, or asked
     /// for an age below 1, it answers nothing and leaves the age alone.
-    pub fn lookup(&self, age_ms: &mut i32) -> Option<i32> {
+    /// `reader` as [`FrameRing::lookup`]'s: the asker is no bot.
+    pub fn lookup(&self, age_ms: &mut i32, reader: bool) -> Option<i32> {
         if !self.on || *age_ms < 1 {
             return None;
         }
-        self.ring.lookup(age_ms, SV_FPS)
+        self.ring.lookup(age_ms, SV_FPS, reader)
     }
 
     /// `trap_GetArchivedPlayerState` (0x808ef7c) for `client` at `age_ms`,
     /// trimming the age as [`Self::lookup`] does. `live` is whether the
     /// client could be followed live, which is what an age below 1 with no
     /// frame falls back to.
-    pub fn player_state(&self, client: usize, age_ms: &mut i32, live: bool) -> Source {
-        match self.lookup(age_ms) {
+    pub fn player_state(
+        &self,
+        client: usize,
+        age_ms: &mut i32,
+        live: bool,
+        reader: bool,
+    ) -> Source {
+        match self.lookup(age_ms, reader) {
             Some(frame) => match self
                 .frame(frame)
                 .and_then(|f| f.clients.get(client).cloned().flatten())
@@ -391,7 +405,7 @@ mod tests {
     fn an_age_is_that_many_frames_back() {
         let a = archive(400);
         let mut age = 9000;
-        assert_eq!(a.lookup(&mut age), Some(400 - 180));
+        assert_eq!(a.lookup(&mut age, true), Some(400 - 180));
         assert_eq!(age, 9000);
     }
 
@@ -401,7 +415,7 @@ mod tests {
     fn an_age_before_the_first_frame_is_trimmed_to_the_level_s_length() {
         let a = archive(60);
         let mut age = 9000;
-        assert_eq!(a.lookup(&mut age), Some(0));
+        assert_eq!(a.lookup(&mut age, true), Some(0));
         assert_eq!(age, 3000);
     }
 
@@ -409,7 +423,7 @@ mod tests {
     fn an_age_past_the_kept_frames_is_trimmed_to_them() {
         let a = archive(2000);
         let mut age = 100_000;
-        assert_eq!(a.lookup(&mut age), Some(2000 - MAX_FRAMES));
+        assert_eq!(a.lookup(&mut age, true), Some(2000 - MAX_FRAMES));
         assert_eq!(age, 60_000);
         assert!(a.frame(2000 - MAX_FRAMES - 1).is_none());
         assert!(a.frame(1999).is_some());
@@ -419,11 +433,11 @@ mod tests {
     fn off_or_no_age_answers_nothing_and_leaves_the_age() {
         let mut a = archive(400);
         let mut age = 0;
-        assert_eq!(a.lookup(&mut age), None);
+        assert_eq!(a.lookup(&mut age, true), None);
         assert_eq!(age, 0);
         a.set_on(false);
         let mut age = 9000;
-        assert_eq!(a.lookup(&mut age), None);
+        assert_eq!(a.lookup(&mut age, true), None);
         assert_eq!(age, 9000);
     }
 
@@ -432,11 +446,11 @@ mod tests {
     fn an_age_that_finds_no_frame_becomes_zero() {
         let a = archive(400);
         let mut age = 30;
-        assert_eq!(a.lookup(&mut age), None);
+        assert_eq!(a.lookup(&mut age, true), None);
         assert_eq!(age, 0);
         let empty = archive(0);
         let mut age = 9000;
-        assert_eq!(empty.lookup(&mut age), None);
+        assert_eq!(empty.lookup(&mut age, true), None);
         assert_eq!(age, 0);
     }
 
@@ -444,7 +458,7 @@ mod tests {
     fn a_client_the_frame_did_not_archive_fails_and_no_frame_falls_back_to_live() {
         let a = archive(400);
         let mut age = 9000;
-        match a.player_state(1, &mut age, true) {
+        match a.player_state(1, &mut age, true, true) {
             Source::Archived { frame, view } => {
                 assert_eq!(frame, 220);
                 assert_eq!(view.ps.field_i32(P, "commandTime"), 221 * 50);
@@ -452,10 +466,10 @@ mod tests {
             other => panic!("{other:?}"),
         }
         let mut age = 9000;
-        assert_eq!(a.player_state(0, &mut age, true), Source::None);
+        assert_eq!(a.player_state(0, &mut age, true, true), Source::None);
         let mut age = 0;
-        assert_eq!(a.player_state(0, &mut age, true), Source::Live);
-        assert_eq!(a.player_state(0, &mut age, false), Source::None);
+        assert_eq!(a.player_state(0, &mut age, true, true), Source::Live);
+        assert_eq!(a.player_state(0, &mut age, false, true), Source::None);
     }
 
     #[test]

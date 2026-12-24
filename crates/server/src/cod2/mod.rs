@@ -1504,7 +1504,9 @@ impl Cod2Server {
         // `svs.time`, the frame clock `SV_DirectConnect`'s reconnect
         // check reads for `addTestClient`'s bot address too.
         let svs = self.core.sv_time_ms;
+        let readers = self.readers();
         if let Some(level) = self.game.level.as_mut() {
+            level.readers = readers;
             level.rt.set_network_time(svs);
             let port = &mut level.rt.host.test_clients.counter;
             *port = (*port).max(self.game.bot_port);
@@ -1516,19 +1518,32 @@ impl Cod2Server {
         self.install_test_clients();
     }
 
+    /// The slots of clients that are no bot, zombies too, a bit each.
+    fn readers(&self) -> u64 {
+        (self.core.clients.iter().enumerate())
+            .filter(|(_, c)| c.as_ref().is_some_and(|c| !c.bot))
+            .fold(0, |bits, (slot, _)| bits | 1 << slot)
+    }
+
     /// The frame into the level's killcam archive, while script has it on.
     fn archive_frame(&mut self) {
         if !self.game.level.as_ref().is_some_and(|l| l.rt.archive_on()) {
             return;
         }
         let roster = self.client_states();
-        // The messages change no entity, so their world is this one.
+        // The messages change no entity, so their world is this one. With
+        // only bots connected nobody is ever sent it.
+        let read = self.readers() != 0;
         let world = match self.game.snapshot_world.take() {
-            Some(world) => world,
-            None => self.world_entities(),
+            None if read => Some(self.world_entities()),
+            world => world,
         };
+        let svs = self.core.sv_time_ms;
         if let Some(level) = self.game.level.as_mut() {
-            level.archive_frame(&world, &roster);
+            if world.is_none() {
+                level.rt.expire_broadcast_times(svs);
+            }
+            level.archive_frame(world.as_ref(), &roster);
         }
     }
 
