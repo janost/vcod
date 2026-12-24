@@ -1,9 +1,9 @@
 //! The takers' deal: per side, only so many bots take each objective its
 //! mode wants, nearest first and kept while they live, and the others hold
-//! posts round it (far, but in a `bas` charge's room), in `dom` and a `bas`
-//! plant only so many a point ([`BotView::take_part`]). Each mode's arm says
-//! which bots are dealt (`Bot::hq_take`, `Bot::dom_take`, `Bot::sab_take`,
-//! `Bot::bas_take`); the rest play as before.
+//! posts round it (far, but in a `bas` charge's room), in `dom`, `sab` and a
+//! `bas` plant only so many a point ([`BotView::take_part`]). Each mode's
+//! arm says which bots are dealt (`Bot::hq_take`, `Bot::dom_take`,
+//! `Bot::sab_take`, `Bot::bas_take`); the rest play as before.
 
 use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS, BAS_RUN_SPEED, tank_base};
 use super::super::{Bot, BotView, ObjRole, TakePart, UoView, dist_sq, posts};
@@ -696,8 +696,8 @@ mod tests {
         for (_, v) in views.iter_mut() {
             *v = hq(v.origin[0], RADIO, true);
         }
-        let held = tick(&mut kept, 2000, &mut views, &teams);
-        assert!(held.iter().all(|p| p.1.is_none()), "{held:?}");
+        tick(&mut kept, 2000, &mut views, &teams);
+        assert!(kept[0].parts.is_empty(), "{:?}", kept[0].parts);
         // Lost again: a fresh deal, each part after its delay.
         for (_, v) in views.iter_mut() {
             *v = hq(v.origin[0], RADIO, false);

@@ -9,9 +9,15 @@ use crate::common;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use vcod_server::bots::with_threads;
+use vcod_server::bots::{ObjProbe, with_threads};
+use vcod_server::game::script::TEAM_NONE;
 
 const FRAME: Duration = Duration::from_millis(50);
+/// Ticks a `dom` or `bas` match plays on past the first flag held or
+/// charge set, while the takers' deal gives the parts anew.
+const PLAYS_ON: usize = 400;
+/// The most ticks a `dom` or `bas` match waits for that.
+const DEALT_BY: usize = 3000;
 
 /// FNV-1a 64 over a tick's bots, floats by their bits.
 struct Fnv(u64);
@@ -34,6 +40,39 @@ impl Fnv {
     fn f32s(&mut self, v: &[f32]) {
         v.iter()
             .for_each(|x| self.bytes(&x.to_bits().to_le_bytes()));
+    }
+}
+
+/// What a `dom` or `bas` match showed of the takers' deal.
+#[derive(Default)]
+struct Dealt {
+    /// A bot played a taker's part.
+    taker: bool,
+    /// Ticks since a side first held a flag, or set a charge on a breached
+    /// base.
+    since: usize,
+}
+
+impl Dealt {
+    /// Reads a tick's objectives; whether the match goes on.
+    fn goes_on(&mut self, objectives: Option<ObjProbe>) -> bool {
+        let Some(p) = objectives else {
+            return true;
+        };
+        self.taker |= !p.takers.is_empty();
+        let taken = p.zones.iter().any(|t| *t != TEAM_NONE)
+            || (p.bases.iter()).any(|(_, breached, _, charged)| *breached && *charged);
+        self.since += usize::from(taken || self.since > 0);
+        self.since < PLAYS_ON
+    }
+
+    /// A `dom` or `bas` match that played no part would pass and say
+    /// nothing of the deal.
+    fn check(&self, gametype: &str) {
+        if matches!(gametype, "dom" | "bas") {
+            assert!(self.taker, "{gametype}: no taker dealt");
+            assert!(self.since > 0, "{gametype}: no objective taken");
+        }
     }
 }
 
@@ -72,8 +111,8 @@ fn cod1_tick(sv: &vcod_server::Server) -> u64 {
     h.0
 }
 
-/// `bots` shooting bots on `map` under `gametype` for `ticks`, on 1.1's
-/// or (with `uo`) UO's protocol.
+/// `bots` shooting bots on `map` under `gametype` for `ticks` at most
+/// ([`Dealt::goes_on`]), on 1.1's or (with `uo`) UO's protocol.
 fn cod1_match(
     fs: vcod_common::pk3::Pk3Fs,
     map: &str,
@@ -93,17 +132,22 @@ fn cod1_match(
             true => &vcod_common::net::protocol::PROTOCOL_V22,
             false => &vcod_common::net::protocol::PROTOCOL_V1,
         }),
-        cvars: &[("sv_pure", "0")],
+        // `bas` starts with its bases breached: the plants are dealt at once.
+        cvars: &[("sv_pure", "0"), ("scr_bas_basehealth", "0")],
         ..common::Boot::on(cfg)
     }
     .start(fs);
-    (0..ticks)
-        .map(|_| {
-            now += FRAME;
-            sv.tick(now);
-            cod1_tick(&sv)
-        })
-        .collect()
+    let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
+    for _ in 0..ticks {
+        now += FRAME;
+        sv.tick(now);
+        hashes.push(cod1_tick(&sv));
+        if !dealt.goes_on(sv.test_obj_state()) {
+            break;
+        }
+    }
+    dealt.check(gametype);
+    hashes
 }
 
 /// 1.1: eight bots on mp_carentan `tdm`, then `sd` (the objective
@@ -134,6 +178,36 @@ fn uo_bots_move_alike_on_threads() {
             cod1_match(fs, "mp_cassino", gt, true, 8, 1200)
         });
     }
+}
+
+/// UO: ten bots on mp_cassino `dom` until 20 s past the first flag, two
+/// takers a flag. Of eight, none is left to hold a post by then. Needs
+/// `COD_DIR` at a UO install.
+#[test]
+fn uo_dom_bots_move_alike_on_threads() {
+    if vcod_common::testing::uo_fs().is_none() {
+        return;
+    }
+    same_on_threads("UO dom", || {
+        let fs = vcod_common::testing::uo_fs().unwrap();
+        cod1_match(fs, "mp_cassino", "dom", true, 10, DEALT_BY)
+    });
+}
+
+/// UO: ten bots on mp_ponyri `bas`, its bases breached from the start, until
+/// 20 s past the first charge: the plants are dealt, then the other side's
+/// defuse. Of eight, none holds a post by then. mp_ponyri's graph builds
+/// quickest of the five `bas` maps. Needs `COD_DIR` at a UO install.
+#[test]
+#[ignore = "builds mp_ponyri's UO bas graph and plays two matches on it, over 20 s; run with --ignored and COD_DIR at a UO install"]
+fn uo_bas_bots_move_alike_on_threads() {
+    if vcod_common::testing::uo_fs().is_none() {
+        return;
+    }
+    same_on_threads("UO bas", || {
+        let fs = vcod_common::testing::uo_fs().unwrap();
+        cod1_match(fs, "mp_ponyri", "bas", true, 10, DEALT_BY)
+    });
 }
 
 /// CoD2: ten bots on mp_toujane `tdm`, then `sd`, for 60 s each. Needs
@@ -205,12 +279,28 @@ fn cod4_bots_move_alike_on_threads() {
         return;
     };
     for gt in ["war", "sd"] {
-        same_on_threads(&format!("CoD4 {gt}"), || cod4_match(&install, gt));
+        same_on_threads(&format!("CoD4 {gt}"), || cod4_match(&install, gt, 10, 1200));
     }
 }
 
-/// Each CoD4 bot's last cmd and body per tick over one seeded match.
-fn cod4_match(install: &vcod_cod4::install::Install, gametype: &str) -> Vec<u64> {
+/// CoD4: ten bots on mp_crash `dom` until 20 s past the first flag, three
+/// takers a flag. Needs `COD4_DIR`.
+#[test]
+fn cod4_dom_bots_move_alike_on_threads() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    same_on_threads("CoD4 dom", || cod4_match(&install, "dom", 10, DEALT_BY));
+}
+
+/// Each CoD4 bot's last cmd and body per tick over one seeded match of
+/// `ticks` at most ([`Dealt::goes_on`]).
+fn cod4_match(
+    install: &vcod_cod4::install::Install,
+    gametype: &str,
+    bots: usize,
+    ticks: usize,
+) -> Vec<u64> {
     use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
     use vcod_server::engine::GameModule;
     {
@@ -223,53 +313,57 @@ fn cod4_match(install: &vcod_cod4::install::Install, gametype: &str) -> Vec<u64>
         };
         let mut sv = Cod4Server::new(cfg, 3);
         sv.load(Some(install)).expect("load the level");
-        let mut slots = sv.add_bots(10, true);
+        let mut slots = sv.add_bots(bots, true);
         slots.sort_unstable();
         sv.bots_mut().unwrap().wait_for_graph();
-        (0..1200)
-            .map(|_| {
-                now += FRAME;
-                Cod4Game::drain_console(&mut sv, now);
-                sv.tick_frames(now, 1);
-                sv.take_outgoing();
-                let mut h = Fnv::new();
-                let level = sv.level().unwrap();
-                for &slot in &slots {
-                    h.bytes(&(slot as u32).to_le_bytes());
-                    let (Some(p), Some(ps)) = (
-                        level.players.get(slot).and_then(Option::as_ref),
-                        level.pm_state(slot),
-                    ) else {
-                        h.bytes(&[0]);
-                        continue;
-                    };
-                    let c = p.oldcmd;
-                    h.i32s(&[
-                        c.server_time,
-                        c.buttons as i32,
-                        level.rt.client_vitals(slot).health,
-                    ]);
-                    h.i32s(&c.angles.map(i32::from));
-                    h.bytes(&[c.weapon, c.forward_move as u8, c.right_move as u8]);
-                    h.f32s(&ps.origin.to_array());
-                    h.f32s(&ps.velocity.to_array());
+        let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
+        for _ in 0..ticks {
+            now += FRAME;
+            Cod4Game::drain_console(&mut sv, now);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+            let mut h = Fnv::new();
+            let level = sv.level().unwrap();
+            for &slot in &slots {
+                h.bytes(&(slot as u32).to_le_bytes());
+                let (Some(p), Some(ps)) = (
+                    level.players.get(slot).and_then(Option::as_ref),
+                    level.pm_state(slot),
+                ) else {
+                    h.bytes(&[0]);
+                    continue;
+                };
+                let c = p.oldcmd;
+                h.i32s(&[
+                    c.server_time,
+                    c.buttons as i32,
+                    level.rt.client_vitals(slot).health,
+                ]);
+                h.i32s(&c.angles.map(i32::from));
+                h.bytes(&[c.weapon, c.forward_move as u8, c.right_move as u8]);
+                h.f32s(&ps.origin.to_array());
+                h.f32s(&ps.velocity.to_array());
+            }
+            // The end frame's poses, each taken on this read.
+            for b in level.end_frame_poses() {
+                h.bytes(&b.entity.to_le_bytes());
+                for i in 0..b.rig.skeleton.bones().len() {
+                    let (pos, rot) = b.pose().buf.local(i);
+                    h.f32s(&pos.to_array());
+                    h.f32s(&rot.to_array());
                 }
-                // The end frame's poses, each taken on this read.
-                for b in level.end_frame_poses() {
-                    h.bytes(&b.entity.to_le_bytes());
-                    for i in 0..b.rig.skeleton.bones().len() {
-                        let (pos, rot) = b.pose().buf.local(i);
-                        h.f32s(&pos.to_array());
-                        h.f32s(&rot.to_array());
-                    }
-                    for m in b.pose().sampled.iter().flatten() {
-                        h.f32s(&m.quat);
-                        h.f32s(&m.trans);
-                    }
-                    h.f32s(&b.eased_controls.head);
+                for m in b.pose().sampled.iter().flatten() {
+                    h.f32s(&m.quat);
+                    h.f32s(&m.trans);
                 }
-                h.0
-            })
-            .collect()
+                h.f32s(&b.eased_controls.head);
+            }
+            hashes.push(h.0);
+            if !dealt.goes_on(sv.test_obj_state()) {
+                break;
+            }
+        }
+        dealt.check(gametype);
+        hashes
     }
 }

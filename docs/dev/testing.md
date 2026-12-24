@@ -295,7 +295,8 @@ ignored_tests_named` fails on one that is not.
 | a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
 | where bots' enemies come from (`BotView::enemy_from`: spawn sides by gametype) | `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::` with `COD_DIR` (1.1 for the carentan `sd` and `tdm` tests, UO for foy `bas`), `COD2_DIR` (toujane `sd`) and `COD4_DIR` (crash `sd`); each returns at once without its install | ~10 s per test, most of it the nav graph build |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
-| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf`) | ~30 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
+| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf` and `dom`, CoD4 `dom`) | ~45 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
+| the takers' deal in UO `bas`, or the threads there | `cargo test -p vcod-server --test server -- --ignored bot_threads::uo_bas` at a UO install | 26 to 44 s on a busy machine, half of it mp_ponyri's nav graph |
 | UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~21 s |
 | CoD4 bots | `cargo test -p vcod-server --lib -- --ignored cod4::bots::` (`COD4_DIR`) | ~14 s, most of it the mp_crash match |
 | CoD2 bots | `cargo test -p vcod-server --lib -- --ignored cod2::bots::` (`COD2_DIR`) | ~1 s |
@@ -723,19 +724,20 @@ only yardstick.
   playing bot-ticks, those roaming with nothing else to do, the median
   time from a spawn to the first fight), `zone` (`dom`, `hq`, `koth`:
   zone-ticks held of those up, then a `zone captures` line a team: its
-  captures and the zone-ticks it waited for them), `ctf` (ticks carrying the other flag,
-  captures, ticks the own flag is home, then a `ctf drops` line a team:
-  its carries ended short of a capture, those it picked up again before
-  the flag went home, the ticks the flag lay out before each, and the
-  carry ticks with a playing teammate within 500 u of the carrier), `sab` (plants, detonations,
-  defuses, carriers killed, then a `sab escort` line a team: its
-  bot-ticks escorting the carrier and those within 500 u of him, its
-  ticks carrying the bomb and those with a teammate within 500 u, and
-  the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants,
-  defuses, then a `bas room` line a team: the ticks a base of the other
-  side lay breached with no charge, its playing bot-ticks within 500 u of
-  that base's charge spot and the ticks with two or more there; the same
-  at a charge ticking on its own base; and its bot-ticks dealt a taker's
+  captures and the zone-ticks it waited for them), `ctf` (ticks carrying
+  the other flag, captures, ticks the own flag is home, then a
+  `ctf drops` line a team: its carries ended short of a capture, those
+  it picked up again before the flag went home, the ticks the flag lay
+  out before each, and the carry ticks with a playing teammate within
+  500 u of the carrier), `sab` (plants, detonations, defuses, carriers
+  killed, then a `sab escort` line a team: its bot-ticks escorting the
+  carrier and those within 500 u of him, its ticks carrying the bomb and
+  those with a teammate within 500 u, and the ticks from each plant's
+  pickup to it) and `bas` (bases breached and killed, plants, defuses,
+  then a `bas room` line a team: the ticks a base of the other side lay
+  breached with no charge, its playing bot-ticks within 500 u of that
+  base's charge spot and the ticks with two or more there; the same at a
+  charge ticking on its own base; and its bot-ticks dealt a taker's
   part), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` is the `tdm` and `war` roam scored by the threat board
   (on unless set to `none`). `HQTAKE=` turns on the takers' deal in `hq`

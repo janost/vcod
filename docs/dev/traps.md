@@ -301,6 +301,23 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   their ways in, exposure or posts, and the matches ran about 10% more
   kills and 15% more bot instructions a tick (16 of 20 seeds, and 15 of
   18 more).
+- A bot busy for long with a goal that comes before the objective gets no part
+  from the takers' deal (`takers::dealable`): not a tank's driver with a `bas`
+  base left to shell, nor a player's escort. A part goes to the one bot, or the
+  two or three, the objective needs, and stays with him while he lives and
+  `dealable` lets him have it. The side's others hold posts or play as before,
+  so nobody covers for him. Dealt the plant, a driver shells the next base
+  until his ride ends, 90 s (`RIDE_TICKS`) or more, and the breached one stays
+  bare with two guards in its room. In `dom` one player's two escorts could be
+  both takers of a flag. A new goal ranked over the objective needs its line in
+  `dealable`.
+- A side's deal has one want at a time (`takers::bas_case`), and a part
+  whose objective leaves it is gone that tick. In `bas` a charge set on
+  the side's own base turns the want from the plant to the defuse: the
+  planter was dealt as the nearest, so his rank may pick another base, and
+  he walks off a 15 s plant half done. The hold under way therefore goes on
+  without the part (`Bot::uo_target`, `obj.held`). A want that can turn
+  while its taker holds use needs the same.
 - A health item walked to stays picked out to `HEAL_PATH` across
   (`nearest_pack`'s `held`), past the 1200 a fresh pick takes. Dropped at
   the same reach, an item on mp_cassino 1200 off, whose way left away from

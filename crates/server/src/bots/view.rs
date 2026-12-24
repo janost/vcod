@@ -428,9 +428,10 @@ pub struct BotView {
 /// A bot's part in its side's take of an objective ([`BotView::take_part`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TakePart {
-    /// Takes the view's objective `i`: a `dom` flag's index, 0 for a radio.
+    /// Takes the view's objective `i`: a `dom` flag's or a `bas` base's
+    /// index, 0 for a radio or a `sab` carrier.
     Taker(usize),
-    /// Holds a far guard round the point.
+    /// Holds a guard round the point: a far one, but near a `bas` charge.
     Post([f32; 3]),
 }
 
