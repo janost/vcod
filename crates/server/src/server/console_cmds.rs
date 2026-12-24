@@ -4,22 +4,52 @@ use super::*;
 use crate::engine::GameModule;
 
 impl Server {
-    /// What [`Self::drain_console`] does with a level load's outcome.
-    /// Returns whether the console may keep running.
-    fn absorb_load(&mut self, what: &str, r: Result<(), LoadFailure>) -> bool {
-        match r {
-            Ok(()) => true,
-            Err(LoadFailure::KeptLevel(e)) => {
-                log::error!("{what}: {e:#}");
-                true
-            }
-            Err(LoadFailure::Fatal(e)) => {
-                self.game.fatal = Some(e.context(what.to_string()));
-                false
-            }
-            // `Com_Error`'s longjmp leaves the rest of the frame.
-            Err(LoadFailure::Dropped) => false,
+    /// A level load failed: queues what follows it
+    /// ([`crate::engine::rotation::Loads::failed`]) ahead of the console's
+    /// lines. False when nothing can, which ends the process.
+    fn load_failed(&mut self, what: &str, rotating: bool, e: LoadFailure) -> bool {
+        use crate::engine::rotation::Next;
+        let (LoadFailure::KeptLevel(e) | LoadFailure::Gone(e)) = e;
+        let up = self.game.module.script.is_some();
+        // A server with no paks (a test's) has nothing to load.
+        let next = if self.game.fs.is_none() {
+            Next::Keep
+        } else {
+            let cfg = &self.game.cfg;
+            (self.core.loads).failed(rotating, &cfg.map, &cfg.gametype, up)
+        };
+        if next == Next::End {
+            self.game.fatal = Some(e.context(what.to_string()));
+            return false;
         }
+        log::error!("{what} failed to load: {e:#}; {next}");
+        let line = match next {
+            Next::Keep | Next::End => return true,
+            Next::Rotate => "map_rotate".into(),
+            Next::Restart => "map_restart".into(),
+            Next::Map { map, gametype } => {
+                self.force_gametype(&gametype);
+                format!("map {map}")
+            }
+        };
+        self.core.console.push_front(line);
+        true
+    }
+
+    /// The cvar table: the level's, or the one the last level left.
+    pub(super) fn table(&self) -> Option<&crate::cvars::Cvars> {
+        match self.game.module.script.as_ref() {
+            Some(rt) => Some(rt.cvars()),
+            None => self.game.carried_cvars.as_ref(),
+        }
+    }
+
+    /// `SV_Map_f`'s test: a bsp in `maps/mp/`.
+    pub(super) fn map_exists(&self, name: &str) -> bool {
+        let name = (name.strip_prefix("mp/"))
+            .or(name.strip_prefix("mp\\"))
+            .unwrap_or(name);
+        (self.game.fs.as_ref()).is_none_or(|fs| fs.resolve_mp_map(name).is_some())
     }
 
     /// A command-line `+set` placed after `+map`: `Com_AddStartupCommands`
@@ -59,9 +89,7 @@ impl Server {
     /// A load that failed before the teardown (no paks, a map the paks do
     /// not have, a bsp that would not parse) leaves the level that is
     /// serving alone and is logged. One that failed after it (the map or
-    /// gametype scripts) has no level left to fall back to, so it ends the
-    /// process through [`Self::take_fatal`], unless it is a drop whose retail
-    /// path is read, which leaves the process idle ([`LoadFailure::Dropped`]).
+    /// gametype scripts) goes on to another map ([`Self::load_failed`]).
     pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
         // Whatever the line reads of the `g_gametype` latch.
         self.adopt_script_gametype();
@@ -76,12 +104,8 @@ impl Server {
                 cheats,
                 noautoexec,
             } => {
-                if self
-                    .game
-                    .fs
-                    .as_ref()
-                    .is_some_and(|fs| fs.resolve_mp_map(&map).is_none())
-                {
+                let rotating = std::mem::take(&mut self.core.loads.rotating);
+                if !self.map_exists(&map) {
                     self.print(&format!("Can't find map {bsp}\n"));
                     return true;
                 }
@@ -100,8 +124,8 @@ impl Server {
                 } else {
                     self.spawn_server(&map)
                 };
-                if !self.absorb_load(&format!("map {map}"), r) {
-                    return false;
+                if let Err(e) = r {
+                    return self.load_failed(&format!("map {map}"), rotating, e);
                 }
                 // After the load, so the gamestate it sent still carries the
                 // old value and the change follows as a configstring update.
@@ -113,27 +137,22 @@ impl Server {
             console::Command::MapRestart => {
                 let _p = crate::tick_profile::phase("console/map_restart");
                 let r = self.map_restart();
-                return self.absorb_load("map_restart", r);
+                if let Err(e) = r {
+                    return self.load_failed("map_restart", false, e);
+                }
             }
             console::Command::MapRotate => {
                 // Both rotation cvars are the one table a script's
                 // `setCvar` and `getCvar` reach on retail (doc section 5.2).
-                let mut full = self.game.sv_map_rotation.clone();
+                let full = Cod1Game::rotation(self).to_string();
+                let mut rotation = std::mem::take(&mut self.game.rotation);
                 if let Some(rt) = self.game.module.script.as_ref() {
-                    let script = rt.host.cvars.get("sv_mapRotation");
-                    if !script.is_empty() {
-                        full = script.to_string();
-                    }
-                    self.game.rotation.current =
-                        rt.host.cvars.get("sv_mapRotationCurrent").to_string();
+                    rotation.current = rt.host.cvars.get("sv_mapRotationCurrent").to_string();
                 }
                 let mut token = String::new();
-                let keywords = if self.game.proto.is_uo() {
-                    crate::engine::rotation::Keywords::Uo
-                } else {
-                    crate::engine::rotation::Keywords::Base
-                };
-                let next = self.game.rotation.rotate(&full, &mut token, keywords);
+                let (_, keywords) = Cod1Game::rotation_words(self);
+                let next = rotation.rotate(&full, &mut token, keywords, |m| self.map_exists(m));
+                self.game.rotation = rotation;
                 if let Some(rt) = self.game.module.script.as_mut() {
                     rt.host
                         .cvars
@@ -162,7 +181,15 @@ impl Server {
                 match next {
                     console::Rotate::Map { map, noautoexec } => {
                         let flag = if noautoexec { " noautoexec" } else { "" };
+                        self.core.loads.rotating = true;
                         self.core.console.push_front(format!("map {map}{flag}"))
+                    }
+                    // After a failed load no level is up to restart.
+                    console::Rotate::Restart
+                        if self.game.module.script.is_none() && self.game.fs.is_some() =>
+                    {
+                        let map = &self.game.cfg.map;
+                        self.core.console.push_front(format!("map {map}"))
                     }
                     console::Rotate::Restart => self.core.console.push_front("map_restart".into()),
                 }
@@ -267,14 +294,9 @@ impl Server {
                 }
             }
             console::Command::CvarList(filter) => {
-                let text = match self.game.module.script.as_ref() {
-                    Some(rt) => rt.cvars().list(filter.as_deref()),
-                    None => self
-                        .game
-                        .carried_cvars
-                        .clone()
-                        .unwrap_or_default()
-                        .list(filter.as_deref()),
+                let text = match self.table() {
+                    Some(cvars) => cvars.list(filter.as_deref()),
+                    None => crate::cvars::Cvars::default().list(filter.as_deref()),
                 };
                 self.print(&text);
             }
@@ -523,12 +545,8 @@ impl Server {
             .chain(extra)
             .map(|c| c.to_string())
             .collect();
-        let cvars = match self.game.module.script.as_ref() {
-            Some(rt) => Some(rt.cvars()),
-            None => self.game.carried_cvars.as_ref(),
-        };
         names.extend(
-            cvars
+            self.table()
                 .into_iter()
                 .flat_map(|c| c.names())
                 .map(str::to_string),

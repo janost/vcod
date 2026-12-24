@@ -472,7 +472,7 @@ impl Cod2Server {
                 }
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
                 let r = self.map_command(&name, devmap);
-                self.load_failed(&format!("map {name}"), r);
+                self.game.fatal = self.go_on("cod2", r).or(self.game.fatal.take());
             }
             // `SV_MapRestart_f`, `SV_FastRestart_f` and `SV_MapRotate_f`.
             "map_restart" | "fast_restart" | "map_rotate" => {
@@ -481,7 +481,7 @@ impl Cod2Server {
                     "fast_restart" => self.fast_restart(),
                     _ => self.map_rotate(),
                 };
-                self.load_failed(cmd, r);
+                self.game.fatal = self.go_on("cod2", r).or(self.game.fatal.take());
             }
             // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
             "addbot" => bot_admin::add_bot_command(self, &args[1..], out),

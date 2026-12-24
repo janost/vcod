@@ -270,6 +270,37 @@ happens. `map <map> noautoexec` skips it; `map_restart` never runs it.
 A loose file added while the server runs is not seen until the next
 start, and `--vanilla` reads none.
 
+### A map that does not load
+
+Retail stops on a failed load, and a missing map in `sv_mapRotation`
+leaves its players on the last scoreboard. vcod goes on instead, on
+purpose, so that one bad map does not end a public server:
+
+- `map_rotate` skips an entry whose map the server does not have and
+  tries the next. A skipped entry's `gametype` still counts. If the server
+  has none of the maps, the current one restarts.
+- An entry whose map or scripts fail to load is skipped the same way.
+  After three of those in a row the server goes back to the last map that
+  ran, under its gametype.
+- A `map`, `map_restart` or vote that fails keeps the running map where it
+  can, and otherwise goes back to the last map that ran.
+- A panic inside a load does the same. The fourth panic in
+  a minute ends the server.
+
+The log says each time what failed and what loads instead. At start, and
+whenever `sv_mapRotation` changes, the server also warns about each entry
+it cannot run: `sv_mapRotation entry 26: no map "ship"`. An entry is a
+`map` word with the words before it.
+
+When the last map that ran does not load either, the players are told that
+the server quit, the master gets its flatline, and the process ends.
+
+| Exit code | When |
+|---|---|
+| 0 | `quit`, Ctrl-C or SIGTERM |
+| 1 | A failed start, or no map left to load |
+| 130 | Ctrl-C or SIGTERM before the first map is up, or a second one during the shutdown |
+
 ### Rotation words (UO)
 
 UO's `sv_mapRotation` takes three words besides `gametype` and `map`,

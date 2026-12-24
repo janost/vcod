@@ -64,6 +64,8 @@ pub struct EngineCore<C> {
     /// A `quit` ran, or a failure no level survives: the flatline is in the
     /// outbox and the binary exits once it has flushed it.
     pub quit: bool,
+    /// The map loads that worked and failed (`engine::rotation`).
+    pub loads: super::rotation::Loads,
     /// The panics the boundaries caught (`engine::contain`).
     pub panics: super::contain::Panics,
 }
@@ -117,6 +119,7 @@ impl<C> EngineCore<C> {
             rcon: Default::default(),
             sv_time_ms: 0,
             quit: false,
+            loads: Default::default(),
             panics: Default::default(),
         }
     }

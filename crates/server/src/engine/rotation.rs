@@ -139,6 +139,8 @@ pub enum End {
     /// UO: `exec`, `allow_jeeps` or `allow_tanks` with nothing after it;
     /// the line it prints.
     NoValue(&'static str),
+    /// Every map named is missing ([`next_map`]).
+    NoneExists,
 }
 
 impl End {
@@ -154,6 +156,7 @@ impl End {
                 "No map specified after 'map' keyword in sv_mapRotation - forcing map_restart.",
             ),
             End::NoValue(line) => Some(line),
+            End::NoneExists => Some("sv_mapRotation names no map this server has"),
         }
     }
 }
@@ -233,6 +236,171 @@ pub fn rotate(rotation: &str, current: &mut String, words: Words, keywords: Keyw
         word = words.next(current);
     }
     walk
+}
+
+/// [`rotate`] past the maps `exists` does not find, which is vcod's: retail
+/// ends on one, prints `Can't find map` and stays in its intermission. The
+/// `gametype` of a skipped entry stays in force. It ends after one pass over
+/// what is left of `current` and all of `rotation`.
+pub fn next_map(
+    rotation: &str,
+    current: &mut String,
+    words: Words,
+    keywords: Keywords,
+    exists: impl Fn(&str) -> bool,
+) -> Walk {
+    let maps = |s: &str| entries(s, words, keywords).len();
+    let mut left = (maps(current) + maps(rotation)).saturating_sub(1);
+    let mut walk = rotate(rotation, current, words, keywords);
+    let mut skipped: Vec<String> = Vec::new();
+    loop {
+        match &walk.end {
+            End::Map(m) if !exists(m) => {
+                if !skipped.contains(m) {
+                    log::warn!(
+                        "sv_mapRotation: no map {m:?} on this server, trying the next entry"
+                    );
+                    skipped.push(m.clone());
+                }
+            }
+            End::Map(_) => return walk,
+            _ if skipped.is_empty() => return walk,
+            _ => {}
+        }
+        if left == 0 {
+            walk.end = End::NoneExists;
+            return walk;
+        }
+        left -= 1;
+        let next = rotate(rotation, current, words, keywords);
+        walk.gametype = next.gametype.or(walk.gametype);
+        walk.unknown.extend(next.unknown);
+        walk.uo.extend(next.uo);
+        walk.end = next.end;
+    }
+}
+
+/// The walks one pass over `rotation` takes, one a `map` word and one for
+/// words left behind the last.
+fn entries(rotation: &str, words: Words, keywords: Keywords) -> Vec<Walk> {
+    let mut rest = rotation.to_string();
+    let mut out = Vec::new();
+    while !rest.is_empty() {
+        out.push(rotate("", &mut rest, words, keywords));
+    }
+    out
+}
+
+/// What of `rotation` this server cannot run, a line each: the maps and
+/// gametypes it does not have and the words `map_rotate` skips, by the
+/// number of the `map` they lead to.
+pub fn check(
+    rotation: &str,
+    words: Words,
+    keywords: Keywords,
+    map_exists: impl Fn(&str) -> bool,
+    gametype_exists: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, walk) in entries(rotation, words, keywords).iter().enumerate() {
+        let mut say = |what: String| out.push(format!("entry {}: {what}", i + 1));
+        for w in &walk.unknown {
+            say(format!("unknown word {w:?}"));
+        }
+        if let Some(g) = walk.gametype.as_ref().filter(|g| !gametype_exists(g)) {
+            say(format!("no gametype {g:?}"));
+        }
+        if let End::Map(m) = &walk.end
+            && !map_exists(m)
+        {
+            say(format!("no map {m:?}"));
+        }
+    }
+    out
+}
+
+/// The entries `map_rotate` tries in a row before the server goes back to
+/// the last map that ran.
+const ROTATE_TRIES: u32 = 3;
+
+/// The map loads of a server's life, for the choice after one that failed.
+/// vcod's: retail raises `Com_Error` and stops there (docs/usage.md, "A map
+/// that does not load").
+#[derive(Default)]
+pub struct Loads {
+    /// The map and gametype of the last level that came up.
+    good: Option<(String, String)>,
+    /// `map_rotate`'s loads failed since.
+    failed: u32,
+    /// The load under way is a `map_rotate`'s.
+    pub rotating: bool,
+    /// The `sv_mapRotation` last checked.
+    pub checked: String,
+}
+
+/// What follows a failed load.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Next {
+    /// The level that was up runs on.
+    Keep,
+    /// `map_rotate` to the next entry.
+    Rotate,
+    /// The level that is still up starts over: its one `exitLevel` is spent.
+    Restart,
+    /// The last map that ran, under its gametype.
+    Map { map: String, gametype: String },
+    /// No level, and no map left to try.
+    End,
+}
+
+impl std::fmt::Display for Next {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Next::Keep => write!(f, "the level runs on"),
+            Next::Rotate => write!(f, "trying the next entry"),
+            Next::Restart => write!(f, "restarting the map"),
+            Next::Map { map, .. } => write!(f, "loading {map} instead"),
+            Next::End => write!(f, "no map to go back to"),
+        }
+    }
+}
+
+impl Loads {
+    /// The map and gametype of the last level that came up.
+    pub fn good(&self) -> Option<&(String, String)> {
+        self.good.as_ref()
+    }
+
+    /// A level came up.
+    pub fn up(&mut self, map: &str, gametype: &str) {
+        self.good = Some((map.to_string(), gametype.to_string()));
+        self.failed = 0;
+    }
+
+    /// The load of `map` under `gametype` failed; `level_up` when the old
+    /// level still runs, `rotating` when `map_rotate` asked for it. Bounded:
+    /// at most [`ROTATE_TRIES`] entries, then the last good map once.
+    pub fn failed(&mut self, rotating: bool, map: &str, gametype: &str, level_up: bool) -> Next {
+        if rotating {
+            self.failed += 1;
+            if self.failed < ROTATE_TRIES {
+                return Next::Rotate;
+            }
+            self.failed = 0;
+        }
+        if level_up {
+            return if rotating { Next::Restart } else { Next::Keep };
+        }
+        match self.good.take() {
+            Some((m, g)) if !(m.eq_ignore_ascii_case(map) && g.eq_ignore_ascii_case(gametype)) => {
+                Next::Map {
+                    map: m,
+                    gametype: g,
+                }
+            }
+            _ => Next::End,
+        }
+    }
 }
 
 /// UO's words (`strcasecmp`): the keyword, the cvar it sets (`None` for
@@ -428,5 +596,84 @@ mod tests {
         );
         assert!(walk.uo.is_empty());
         assert_eq!(walk.end, End::Map("mp_harbor".into()));
+    }
+
+    /// Past a missing map the walk reads on, the skipped entry's gametype
+    /// kept, through the end of the rotation; with none of the maps there
+    /// it ends after one pass.
+    #[test]
+    fn the_walk_goes_past_maps_that_are_missing() {
+        let go = |rot: &str, cur: &str| {
+            let mut cur = cur.to_string();
+            let walk = next_map(rot, &mut cur, Words::Cod1, Keywords::Base, |m| {
+                m.starts_with("mp_")
+            });
+            (walk.end, walk.gametype, cur)
+        };
+        let map = |m: &str| End::Map(m.into());
+        let rot = "gametype sd map ship map mp_a gametype tdm map mp_b";
+        let rest = " gametype tdm map mp_b";
+        assert_eq!(go(rot, ""), (map("mp_a"), Some("sd".into()), rest.into()));
+        assert_eq!(
+            go("map mp_a map ship", " map ship gametype dm"),
+            (map("mp_a"), Some("dm".into()), " map ship".into())
+        );
+        for rot in ["map ship", "map ship map boat gametype dm", "map ship map"] {
+            assert_eq!(go(rot, "").0, End::NoneExists, "{rot}");
+            assert_eq!(go(rot, " map gone").0, End::NoneExists, "{rot}");
+        }
+        assert_eq!(go("gametype dm", "").0, End::NoMap);
+        assert_eq!(go("", "").0, End::NoMap);
+    }
+
+    #[test]
+    fn a_rotation_s_bad_entries_are_named_by_their_number() {
+        let rot = "map mp_a gametype zom map mp_b bogus map ship allow_jeeps 1 map mp_c junk";
+        let bad = |keywords| {
+            check(
+                rot,
+                Words::Cod1,
+                keywords,
+                |m| m.starts_with("mp_"),
+                |g| g != "zom",
+            )
+        };
+        let mut want = vec![
+            "entry 2: no gametype \"zom\"",
+            "entry 3: unknown word \"bogus\"",
+            "entry 3: no map \"ship\"",
+            "entry 5: unknown word \"junk\"",
+        ];
+        assert_eq!(bad(Keywords::Uo), want);
+        want.insert(3, "entry 4: unknown word \"allow_jeeps\"");
+        want.insert(4, "entry 4: unknown word \"1\"");
+        assert_eq!(bad(Keywords::Base), want);
+        assert!(check("", Words::Cod1, Keywords::Base, |_| false, |_| false).is_empty());
+    }
+
+    /// The choices after failed loads end: three entries of the rotation,
+    /// the last good map once, then none.
+    #[test]
+    fn failed_loads_end_at_the_last_good_map() {
+        let good = || Next::Map {
+            map: "mp_a".into(),
+            gametype: "dm".into(),
+        };
+        let mut l = Loads::default();
+        assert_eq!(l.failed(false, "mp_b", "dm", false), Next::End);
+        l.up("mp_a", "dm");
+        assert_eq!(l.failed(false, "mp_a", "dm", true), Next::Keep);
+        for up in [false, true] {
+            l.up("mp_a", "dm");
+            assert_eq!(l.failed(true, "mp_b", "dm", up), Next::Rotate);
+            assert_eq!(l.failed(true, "mp_c", "dm", up), Next::Rotate);
+            let last = if up { Next::Restart } else { good() };
+            assert_eq!(l.failed(true, "mp_d", "dm", up), last);
+        }
+        l.up("mp_a", "dm");
+        assert_eq!(l.failed(false, "mp_a", "broken", false), good());
+        assert_eq!(l.failed(false, "mp_a", "dm", false), Next::End);
+        l.up("mp_a", "dm");
+        assert_eq!(l.failed(false, "mp_a", "dm", false), Next::End);
     }
 }

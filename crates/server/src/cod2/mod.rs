@@ -361,6 +361,18 @@ impl crate::engine::GameModule for Cod2Game {
         e.game.retire_level();
         e.game.killed = true;
     }
+    fn level_up(e: &Cod2Server) -> bool {
+        e.game.level.is_some()
+    }
+    fn map_exists(e: &Cod2Server, name: &str) -> bool {
+        e.map_exists(name)
+    }
+    fn gametype_exists(e: &Cod2Server, name: &str) -> bool {
+        e.gametype_valid(name)
+    }
+    fn rotation(e: &Cod2Server) -> &str {
+        e.game.cvars().get("sv_mapRotation")
+    }
     fn take_fatal(e: &mut Cod2Server) -> Option<anyhow::Error> {
         e.game.fatal.take()
     }
@@ -422,6 +434,15 @@ impl conn::ConnGame for Cod2Game {
     }
     fn send_now(e: &mut Cod2Server, slot: usize) {
         e.send_client_message(slot);
+    }
+    fn map_rotate(e: &mut Cod2Server) -> anyhow::Result<()> {
+        e.map_rotate()
+    }
+    fn fast_restart(e: &mut Cod2Server) -> anyhow::Result<()> {
+        e.fast_restart()
+    }
+    fn spawn_server(e: &mut Cod2Server, map: &str) -> anyhow::Result<()> {
+        e.spawn_server(map)
     }
     /// `killserver` and `quit` end the redirect with the server.
     fn answers(e: &Cod2Server) -> bool {

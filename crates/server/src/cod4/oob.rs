@@ -609,15 +609,15 @@ impl Cod4Server {
             "map" | "devmap" => {
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
                 let r = self.map_command(arg(1), devmap, out);
-                self.load_failed(&format!("{cmd} {}", arg(1)), r);
+                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
             }
             "map_restart" | "fast_restart" => {
                 let r = self.map_restart(cmd.eq_ignore_ascii_case("fast_restart"));
-                self.load_failed(cmd, r);
+                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
             }
             "map_rotate" => {
                 let r = self.map_rotate(out);
-                self.load_failed("map_rotate", r);
+                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
             }
             "tempbanclient" | "tempbanuser" | "kick" | "onlykick" => {
                 self.kick_command(cmd, &args, out);

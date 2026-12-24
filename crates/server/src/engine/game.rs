@@ -3,6 +3,7 @@
 //! is `SV_Frame`'s order, calling into the game at each step.
 
 use super::EngineCore;
+use super::rotation::{Keywords, Words};
 use std::net::SocketAddr;
 use std::time::Instant;
 use vcod_common::net::protocol::WireGame;
@@ -44,6 +45,27 @@ impl<G: GameModule> Engine<G> {
         if let Err(msg) = vcod_common::contain::catch(false, || G::drain_console(self, now)) {
             self.level_panicked("the console", &msg, now);
         }
+        self.check_rotation();
+    }
+
+    /// Warns once for each entry of a newly written `sv_mapRotation` that
+    /// this server cannot run, whoever wrote it.
+    fn check_rotation(&mut self) {
+        let rotation = G::rotation(self);
+        if !G::level_up(self) || rotation == self.core.loads.checked {
+            return;
+        }
+        let (words, keywords) = G::rotation_words(self);
+        for line in super::rotation::check(
+            rotation,
+            words,
+            keywords,
+            |m| G::map_exists(self, m),
+            |g| G::gametype_exists(self, g),
+        ) {
+            log::warn!("sv_mapRotation {line}");
+        }
+        self.core.loads.checked = rotation.to_string();
     }
 
     /// `SV_PacketEvent` for a packet handled the moment it arrived
@@ -280,8 +302,21 @@ pub trait GameModule: Sized {
     /// `flatline` queued, and no packet answered until a console `map`. It
     /// works with no level up, and does nothing on a server already down.
     fn shutdown(e: &mut Engine<Self>, reason: &str);
-    /// The load failure that left no level, taken: the loop ends the process
-    /// on it (vcod's choice, `Server::take_fatal`).
+    /// Whether a level runs.
+    fn level_up(e: &Engine<Self>) -> bool;
+    /// `SV_Map_f`'s test for the map `name`.
+    fn map_exists(e: &Engine<Self>, name: &str) -> bool;
+    /// Whether a load finds the script of the gametype `name`.
+    fn gametype_exists(e: &Engine<Self>, name: &str) -> bool;
+    /// `sv_mapRotation`.
+    fn rotation(e: &Engine<Self>) -> &str;
+    /// How `map_rotate` reads the rotation.
+    fn rotation_words(_e: &Engine<Self>) -> (Words, Keywords) {
+        (Words::Cod2, Keywords::Base)
+    }
+
+    /// The load failure that left no level and no map to go back to
+    /// ([`super::rotation::Loads`]), taken: the loop ends the process on it.
     fn take_fatal(_e: &mut Engine<Self>) -> Option<anyhow::Error> {
         None
     }
@@ -537,6 +572,18 @@ mod tests {
         }
         fn shutdown(e: &mut Engine<Self>, _reason: &str) {
             e.game.0.push("shutdown");
+        }
+        fn level_up(_e: &Engine<Self>) -> bool {
+            true
+        }
+        fn map_exists(_e: &Engine<Self>, _name: &str) -> bool {
+            true
+        }
+        fn gametype_exists(_e: &Engine<Self>, _name: &str) -> bool {
+            true
+        }
+        fn rotation(_e: &Engine<Self>) -> &str {
+            ""
         }
     }
 

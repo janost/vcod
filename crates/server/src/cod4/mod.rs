@@ -175,7 +175,7 @@ pub struct Cod4Game {
     /// `killserver` ran: no level, no packet answered (VERIFIED live:
     /// retail answers neither rcon nor `getinfo` after it).
     killed: bool,
-    /// A load that failed with the level torn down, for the loop to end the
+    /// The load failure that left no level, for the loop to end the
     /// process on ([`crate::engine::GameModule::take_fatal`]).
     fatal: Option<anyhow::Error>,
     /// `holdrand`'s `irand`, the unacked back-off's draw. Retail's stream
@@ -393,6 +393,18 @@ impl crate::engine::GameModule for Cod4Game {
         }
         e.game.killed = true;
     }
+    fn level_up(e: &Cod4Server) -> bool {
+        e.game.level.is_some()
+    }
+    fn map_exists(e: &Cod4Server, name: &str) -> bool {
+        e.map_exists(name)
+    }
+    fn gametype_exists(e: &Cod4Server, name: &str) -> bool {
+        (e.game.zones4.as_ref()).is_none_or(|z| e.gametype_valid(z, name))
+    }
+    fn rotation(e: &Cod4Server) -> &str {
+        e.game.cvars().get("sv_mapRotation")
+    }
     fn take_fatal(e: &mut Cod4Server) -> Option<anyhow::Error> {
         e.game.fatal.take()
     }
@@ -476,6 +488,15 @@ impl conn::ConnGame for Cod4Game {
     }
     fn send_now(e: &mut Cod4Server, slot: usize) {
         e.send_message(slot, &[], &Default::default());
+    }
+    fn map_rotate(e: &mut Cod4Server) -> anyhow::Result<()> {
+        e.map_rotate(&mut Default::default())
+    }
+    fn fast_restart(e: &mut Cod4Server) -> anyhow::Result<()> {
+        e.map_restart(true)
+    }
+    fn spawn_server(e: &mut Cod4Server, map: &str) -> anyhow::Result<()> {
+        e.spawn_server(map)
     }
 
     const PROTOCOL: i32 = oob::PROTOCOL as i32;
@@ -809,6 +830,7 @@ impl Cod4Server {
             }
         }
         self.game.level = Some(level);
+        (self.core.loads).up(&self.game.cfg.map, &self.game.cfg.gametype);
         self.game.fastfiles = referenced_fastfiles(install, lang, &self.game.cfg.map);
         self.game.iwds = pure_lists(&install.iwd_dirs(), self.core.checksum_feed)?;
         if let (Some(g), Some(z)) = (install.fs_game(), &self.game.zones4) {
