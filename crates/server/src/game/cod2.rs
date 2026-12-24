@@ -888,21 +888,10 @@ impl Cod2Level {
     }
 
     /// `Cmd_Kill_f`: nothing unless `sessionstate` is playing, then the
-    /// god bits off and `player_die(self, self, self, 100000,
-    /// MOD_SUICIDE)`, the death the `suicide` builtin gives.
+    /// death the `suicide` builtin gives.
     pub fn kill(&mut self, slot: usize) {
         if self.playing(slot) {
-            // God and demigod go first, so the suicide lands.
-            self.rt.host.cod2_mut().clients[slot].flags &= !3;
-            // `player_die` draws the death anim, whose duration the killed
-            // callback hands `cloneplayer` (cod2-combat.md 5).
-            let duration = crate::game::builtins::cod2::draw_death_anim(&mut self.rt.host, slot);
-            self.rt.host.cod2_mut().callback = crate::game::host::Cod2CallbackArgs {
-                time_offset: 0,
-                death_anim_duration: duration,
-            };
             self.rt.kill_client(slot);
-            self.rt.host.cod2_mut().callback = Default::default();
         }
     }
 

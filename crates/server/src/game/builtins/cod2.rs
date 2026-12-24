@@ -1017,12 +1017,29 @@ fn finish_player_damage(
     Ok(Value::Undefined)
 }
 
+/// CoD2's half of a `suicide` (0x80fbbb4) and of the console's `kill`: god
+/// and demigod go first, `player_die` draws the death anim, and the killed
+/// callback takes its duration. A hit whose damage callback ran the
+/// `suicide` keeps its own two extra arguments.
+pub(super) fn suicide_args(host: &mut GameHost, slot: usize, args: Vec<Value>) -> Vec<Value> {
+    use crate::game::cod2_cmds::{FL_DEMI_GODMODE, FL_GODMODE};
+    host.cod2_mut().clients[slot].flags &= !(FL_GODMODE | FL_DEMI_GODMODE);
+    let ours = crate::game::host::Cod2CallbackArgs {
+        time_offset: 0,
+        death_anim_duration: draw_death_anim(host, slot),
+    };
+    let hit = std::mem::replace(&mut host.cod2_mut().callback, ours);
+    let args = host.callback_args("CodeCallback_PlayerKilled", args);
+    host.cod2_mut().callback = hit;
+    args
+}
+
 /// `player_die`'s `BG_AnimScriptEvent(ps, ANIM_ET_DEATH, 0, 1)` (lnxded
 /// 0x80d96ee): `rand() % count` off the game's `rand()` among the `death`
 /// clause's anims for the client's movetype, kept as its death anim;
 /// returns the `deathAnimDuration` the killed callback is handed (0 with
 /// no clause, which draws nothing).
-pub fn draw_death_anim(host: &mut GameHost, slot: usize) -> i32 {
+fn draw_death_anim(host: &mut GameHost, slot: usize) -> i32 {
     let state = host.cod2().clients[slot];
     let n = usize::from(state.death_anim_count);
     let (anim, duration) = if n == 0 {
