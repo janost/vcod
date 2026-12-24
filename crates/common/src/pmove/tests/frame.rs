@@ -3,56 +3,73 @@
 use super::*;
 use crate::net::msg::UserCmd;
 
-/// `PM_DropTimers` zeroes the timer once the frame's ms reach it, and
-/// otherwise subtracts.
+/// `PM_DropTimers` and `PM_UpdateLean` run in every arm of `PmoveSingle`:
+/// the timer falls by the step and is zeroed once the step reaches it, and
+/// a lean eases back.
 #[test]
-fn knockback_runs_out() {
+fn every_arm_drops_the_timer_and_eases_a_lean_back() {
     let w = flat();
-    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    ps.knockback_ms = 20.0;
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 4.0);
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 0.0);
+    let w = MoveWorld::bare(&w);
+    let seat = VehicleSeat {
+        kind: 2,
+        pos: 1,
+        angles: [0.0; 3],
+    };
+    for arm in ["free", "linked", "mounted", "seat", "dead", "dead linked"] {
+        let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0);
+        ps.rules = MoveRules::Uo;
+        ps.linked = matches!(arm, "linked" | "seat" | "dead linked");
+        ps.mounted = (arm == "mounted").then_some(Stance::Stand);
+        ps.seat = (arm == "seat").then_some(seat);
+        ps.knockback_ms = 20.0;
+        ps.lean = 0.5;
+        let step = |ps: &mut PlayerState| match arm {
+            "dead" | "dead linked" => dead_cmd(ps, &UserCmd::default(), &w, 0.016),
+            _ => drop(pmove(ps, &PmInput::default(), &w, 0.016, &[])),
+        };
+        step(&mut ps);
+        assert_eq!(ps.knockback_ms, 4.0, "{arm}");
+        assert!(ps.lean < 0.5, "{arm}: {}", ps.lean);
+        step(&mut ps);
+        assert_eq!(ps.knockback_ms, 0.0, "{arm}");
+    }
 }
 
-/// `PM_DropTimers` runs from `PmoveSingle` for every `pm_type`, so a
-/// linked player (an S&D planter) still drops the timer even though
-/// `linked_move` skips the move, ground and weapon dispatch.
+/// A body that got into a vehicle crouched, leaning and inside a jump
+/// penalty stands up, leans back and runs the penalty out in the seat,
+/// whether or not the keys are still down.
 #[test]
-fn a_linked_player_still_drops_knockback() {
+fn a_vehicle_seat_stands_the_body_up_and_drops_its_lean() {
     let w = flat();
-    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    ps.linked = true;
-    ps.knockback_ms = 20.0;
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 4.0);
-    pmove(
-        &mut ps,
-        &PmInput::default(),
-        &MoveWorld::bare(&w),
-        0.016,
-        &[],
-    );
-    assert_eq!(ps.knockback_ms, 0.0);
+    let w = MoveWorld::bare(&w);
+    let held = PmInput {
+        crouch: true,
+        lean_right: true,
+        ..Default::default()
+    };
+    for input in [PmInput::default(), held] {
+        for stance in [Stance::Crouch, Stance::Prone] {
+            let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0);
+            ps.rules = MoveRules::Uo;
+            ps.settle_stance(stance);
+            ps.linked = true;
+            ps.seat = Some(VehicleSeat {
+                kind: 2,
+                pos: 1,
+                angles: [0.0; 3],
+            });
+            ps.lean = 0.5;
+            ps.jump_penalty = true;
+            ps.knockback_ms = 1800.0;
+            tick(&mut ps, &input, &w, 100);
+            assert_eq!((ps.stance, ps.ducked), (Stance::Stand, false));
+            assert_eq!(ps.view_height(), VIEW_STAND, "from {stance:?}");
+            assert_eq!(ps.lean, 0.0);
+            assert_eq!(ps.knockback_ms, 1000.0);
+            tick(&mut ps, &input, &w, 125);
+            assert!(!ps.jump_penalty);
+        }
+    }
 }
 
 fn dead_cmd(ps: &mut PlayerState, cmd: &UserCmd, w: &MoveWorld, dt: f32) {

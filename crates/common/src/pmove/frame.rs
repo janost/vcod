@@ -110,7 +110,7 @@ pub fn pmove(
     // weapon dispatch below ever runs; the turret moves the body
     // (docs/research/cod11-turrets.md, section 5).
     if let Some(seat) = ps.seat {
-        seat_move(ps, input, seat, dt, weapons, &mut events);
+        seat_move(ps, input, seat, world, dt, weapons, &mut events);
         return events;
     }
     if let Some(gun) = ps.mounted {
@@ -267,16 +267,20 @@ fn linked_move(
 
 /// UO's arm for a vehicle seat, `PmoveSingle`'s `eFlags & 0x106000` branch
 /// (game 0x2de0a; coduo-vehicles.md 3): nothing moves, the vehicle carries
-/// the body. The sight is the button alone, and only a four-wheel's seat 3
-/// runs `PM_Weapon`; every other seat steps the sight's fraction.
+/// the body, which stands up and eases a lean back whatever the keys. The
+/// sight is the button alone, and only a four-wheel's seat 3 runs
+/// `PM_Weapon`; every other seat steps the sight's fraction.
 fn seat_move(
     ps: &mut PlayerState,
     input: &PmInput,
     seat: VehicleSeat,
+    world: &MoveWorld,
     dt: f32,
     weapons: &[Option<WeaponDef>],
     events: &mut Vec<PmEvent>,
 ) {
+    let dt_ms = (dt * 1000.0).round() as i32;
+    update_lean(ps, input, true, world, dt);
     ps.on_ladder = false;
     leave_ground(ps);
     // `PM_UpdateAimDownSightFlag`'s first clause (0x32c0b).
@@ -284,8 +288,14 @@ fn seat_move(
     ps.walking = walking_flag(ps, input);
     let def = weapon::weapon_def(weapons, ps.weapon);
     update_sprint_flag(ps, input, def);
+    // `PM_CheckDuck` reads no stance key in a seat and clears `pm_flags` 1
+    // and 2 (uo_game_mp_x86.dll 0x2000af2b..0x2000af68).
+    ps.stance = Stance::Stand;
+    ps.ducked = false;
+    step_view_target(ps);
+    view_height_adjust_v15(ps, dt_ms);
+    drop_knockback(ps, dt);
     update_fatigue(ps, input, dt, events);
-    let dt_ms = (dt * 1000.0).round() as i32;
     if seat.own_weapon() {
         weapon::pm_weapon(ps, input, weapons, dt_ms, events);
     } else {
