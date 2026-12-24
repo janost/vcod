@@ -154,9 +154,10 @@ vcod --exec "set nextdemo quit" --exec "demo mydemo"
 ### Send an error log
 
 vcod adds an entry to `vcod-error.log` for each start that fails, each crash
-and each error that ends a game: the time, the version, the error, the game,
-map, last server and graphics card, and the last 30 console lines, without
-those that name a password, rcon or a CD key. The file is beside the
+and each error that ends a game: the time, the version, the error, a crash's
+stack (its bare addresses are enough), the game, map, last server and
+graphics card, and the last 30 console lines, without those that name a
+password, rcon or a CD key. The file is beside the
 executable, or, when that folder is read-only (`Program Files` on Windows),
 in `%APPDATA%\vcod` (`~/.config/vcod` on Linux and macOS), else in the
 temp folder. It keeps the newest 256 KB. Read it before you send it: chat and

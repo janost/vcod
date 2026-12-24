@@ -81,6 +81,20 @@ The game is the detected install's (or `--game`'s).
   ms (`start-over` marks the square) and every 120 readbacks the smoothed
   dynamic, mask and CPU ms.
 
+### Crash reports
+
+A panic's message comes with its stack (`vcod_common::contain::stack`): in
+the server's log or on its stderr, and in the client's `vcod-error.log`. A
+nightly holds no function names, so its stack is addresses. The names are in
+the `symbols-<platform>` artifact of the nightly run that built the report's
+commit, kept 90 days:
+
+```
+gh run list --workflow nightly.yml --commit <sha>
+gh run download <run> --name symbols-linux-amd64 --dir symbols
+tools/symbolize.py symbols/vcod < vcod-error.log
+```
+
 ### Every env var
 
 `env_vars_documented` (`crates/common/tests`) fails on a `VCOD_*` or
@@ -124,7 +138,7 @@ are its `KNOBS` table's.
 | `VC_NAV_COD4=1` | `vcod-server` | CoD4 bots walk the nav graph's CoD4 step, off by default (traps.md, Bots). |
 | `VCOD_REQUIRE_INSTALL=<names>` | tests | Turns an install skip into a failure ([testing.md](testing.md)). |
 | `VCOD_REQUIRE_GPU=1` | tests | Turns a headless render test's adapter skip into a failure ([testing.md](testing.md#headless-render-pipeline_check)). |
-| `VCOD_LIVE_SLOTS=<n>` | CoD4 live tests | How many test servers run at once, 3 by default ([testing.md](testing.md#cod4-live-tests)). |
+| `VCOD_LIVE_SLOTS=<n>` | CoD4 live tests | How many test servers run at once, 5 by default ([testing.md](testing.md#cod4-live-tests)). |
 | `VCOD_LIVE_NET=1` | `master_list_live`, `lan_scan_live` | Lets the two ignored tests that contact a public master or the LAN run. |
 | `VCOD_C4_SHOTS=<dir>` | CoD4 live tests | Writes their frames ([testing.md](testing.md#cod4-live-tests)). |
 | `VCOD_C1_SHOTS=<dir>` | `cod1_renderer_builds_and_draws_without_validation_errors`, `cod1_chateau_window_draws_through_its_blend`, `cod1_linear_fog_end_culls_the_world_walk` | Writes their frames (`mp_carentan.tga`, `mp_chateau_window.tga`, `mp_pavlov_fog_end.tga`) as TGAs ([testing.md](testing.md#headless-render-pipeline_check)). |

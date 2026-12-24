@@ -640,8 +640,10 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   fight's. All eight take the type and go idle with every capsule clear
   of the world but for the layer its contacts sink into (10.7) and every
   bone's segment clear; each that slept rests on what is under it, and
-  one of the eight ran to max life in the run. VERIFIED (the test,
-  ours). In the retail kill capture the corpse's hand is in the wall it
+  one of the eight ran to max life in the run. Posed at every sixth frame
+  too (96 ms), all eight go idle, three at max life, and two of them end
+  with a limb in a wall; the test holds the places at 16 ms alone.
+  VERIFIED (the test, ours). In the retail kill capture the corpse's hand is in the wall it
   fell against when its type changes at 49550, and the tunnel test at
   the build two frames on refuses it
   (`the_kill_captures_corpse_fails_the_tunnel_test`); whether
@@ -702,9 +704,9 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   58, the outer radius as the parm, inner and magnitude in `lerp.u`
   words 0 and 1). Gates: `ragdoll::tests::pool::a_blast_wakes_a_held_figure_and_throws_it`,
   `cod4::hardpoint_tests::physics_launch_and_the_explosion_sphere_go_out`
-  and the live `cod4_live_blasts_push_the_ragdolls` (eight bots' war on
-  mp_crash for 60 s: 3 explodes turned into 3 pushes that reached 9
-  ragdolls in its run on the ODE port). VERIFIED (ours). How a thrown body looks is
+  and the live `cod4_live_corpses_ragdoll_onto_the_floor`, which ends on a
+  frag bursting beside a body that lies: the explode reaches it and
+  throws it. VERIFIED (ours). How a thrown body looks is
   pending a hand check.
 
 ### 10.2 The spin at rest and the head's twist
@@ -767,9 +769,9 @@ which 10.7's port replaced on 2026-11-26; the 1.7 facts stand.
   step and it sleeps on the idle step that takes its time left under 0.
   VERIFIED (the instructions, 0x5a2d32..0x5a2da1, 0x5b9c0a..0x5b9c49).
 - Two traps, measured live on the earlier solver
-  (`cod4_live_ragdolls_hold_still_once_down`: six held bots on mp_crash
-  killed on open floor, a spectator posing them through `Cod4Players`,
-  the client at 4 ms and at 100 ms frames). VERIFIED (the test, ours):
+  (a test since folded into `cod4_live_corpses_ragdoll_onto_the_floor`:
+  six held bots on mp_crash killed on open floor, a spectator posing them
+  through `Cod4Players`, the client at 4 ms and at 100 ms frames). VERIFIED (the test, ours):
   - A bone without mirrored children (the lower spine, the neck, the
     arms and legs) carried from step to step by the shortest turn of its
     axis picks up the solid angle its axis sweeps. A neck swinging while
@@ -821,14 +823,15 @@ which 10.7's port replaced on 2026-11-26; the 1.7 facts stand.
   awake to `ragdoll_max_life`; averaged over six steps it lets corpse 67
   sleep at 1751 ms having moved 0.60, while corpse 64 at 100 ms frames
   then moves 1.35. VERIFIED (the runs, ours). Neither is taken.
-- So `cod4_live_ragdolls_hold_still_once_down` no longer bounds that
-  slide at a unit: the bound held only by how a bounce fell. It holds the
-  corpses to what the rule promises, at 4 ms and 100 ms frames: asleep by
+- So the live test no longer bounds that slide at a unit: the bound held
+  only by how a bounce fell. It held the earlier solver's corpses to what
+  the rule promises, at 4 ms and 100 ms frames: asleep by
   `ragdoll_max_life` (at 4 ms every one before it; at 100 ms, with 50 ms
   steps, two of six freeze at it on either sampler), every step's
   fastest point under 20 units a second over the 900 ms before a body
-  sleeps (`Ragdoll::step_speeds`), no point moving once asleep, and the
-  neck under 30 degrees. VERIFIED (the test, ours).
+  sleeps (`Ragdoll::step_speeds`) and no point moving once asleep; the
+  neck's twist it only printed. Now, at 16 ms and 96 ms frames:
+  every ragdoll idle and none moving once idle. VERIFIED (the test, ours).
 - The skins a frame reuses between steps (cod4-client-perf.md 38, item
   4) are keyed on the ragdoll's version, which every step bumps, and on
   the corpse's transform: they are the step's pose, never one between.
@@ -1561,7 +1564,7 @@ and head, the slept take at the origin. VERIFIED (the runs, ours):
   `cod4_live_corpses_ragdoll_onto_the_floor` vcod's up to 2.6 where an
   end presses into a corner. VERIFIED (the captures against the clip
   map, the test).
-- In `cod4_live_ragdolls_hold_still_once_down` 2 of 6 corpses ran to
+- Killed on open floor by a live server, 2 of 6 corpses ran to
   `ragdoll_max_life` at 4 ms frames and 3 of 6 at 100 ms, against 2 of
   retail's six takes (10.5). VERIFIED (the run).
 - By eye (pending): on mp_crash or any map, kill a player standing in

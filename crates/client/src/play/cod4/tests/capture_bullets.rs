@@ -4,22 +4,41 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use crate::cod4_fly::{Bodies, EntityAssets};
 
-/// Each capture's client-side bullets (cod4-effects.md 12): the other
+/// The committed captures `names`, opened, and the bodies of them all
+/// off one load of mp_crash. `None` without an install.
+fn captures<const N: usize>(names: [&str; N]) -> Option<([Cod4Session; N], Bodies)> {
+    let install = vcod_cod4::testing::cod4_install()?;
+    let sessions = names.map(|name| {
+        let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
+        Cod4Session::open_capture(&text).unwrap()
+    });
+    let mut all = EntityAssets::default();
+    for ents in sessions.iter().map(|s| s.entity_assets()) {
+        all.models.extend(ents.models);
+        all.weapons.extend(ents.weapons);
+    }
+    for names in [&mut all.models, &mut all.weapons] {
+        names.sort_unstable();
+        names.dedup();
+    }
+    let bodies = crate::cod4_fly::load_bodies(install.root(), "mp_crash", &all).unwrap();
+    Some((sessions, bodies))
+}
+
+/// One capture's client-side bullets (cod4-effects.md 12): the other
 /// players' shots traced from their posed `tag_flash` along their
 /// view, the world impacts' effects and sounds, and the `whizby`s the
 /// drawn eye hears. Returns per shot the hit's distance and surface,
 /// the impact names and the whizbys.
-fn replay_bullets(name: &str) -> Option<Bullets> {
+fn replay_bullets(
+    mut s: Cod4Session,
+    (_, models, src): &Bodies,
+    (sounds, effects): &mut crate::cod4_fly::Av,
+) -> Bullets {
     use crate::play::cod4_players::Cod4Players;
-    let install = vcod_cod4::testing::cod4_install()?;
-    let world = crash_world()?;
-    let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
-    let mut s = Cod4Session::open_capture(&text).unwrap();
-    let (_, models, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
-    let ((mut sounds, mut effects), _) =
-        crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+    let world = crash_world().unwrap();
     let mut players = Cod4Players::default();
     let (mut shots, mut names, mut whizby) = (Vec::new(), BTreeMap::new(), 0);
     let mut ms = 0.0;
@@ -62,8 +81,8 @@ fn replay_bullets(name: &str) -> Option<Bullets> {
             .filter_map(|d| Some((d.number, d.body.as_ref()?)))
             .collect();
         players.posed(
-            &src,
-            &models,
+            src,
+            models,
             &views,
             &[],
             scene.render_time,
@@ -73,8 +92,8 @@ fn replay_bullets(name: &str) -> Option<Bullets> {
     }
     assert!(sounds.missing.is_empty(), "{:?}", sounds.missing);
     assert!(effects.missing.is_empty(), "{:?}", effects.missing);
-    println!("{name}: shots {shots:?}, {names:?}, {whizby} whizbys");
-    Some((shots, names, whizby))
+    println!("shots {shots:?}, {names:?}, {whizby} whizbys");
+    (shots, names, whizby)
 }
 
 /// The spectator capture's 18 M16 shots each strike the world, the
@@ -84,9 +103,14 @@ fn replay_bullets(name: &str) -> Option<Bullets> {
 /// whizby only to an eye 64 clear of both ends (cod4-effects.md 12).
 #[test]
 fn client_side_bullets_strike_the_world() {
-    let Some((shots, names, _)) = replay_bullets("play-1.7-spec.txt") else {
+    let Some(([spec, target], bodies)) =
+        captures(["play-1.7-spec.txt", "play-1.7-kill-target.txt"])
+    else {
         return;
     };
+    let install = vcod_cod4::testing::cod4_install().unwrap();
+    let (mut av, _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+    let (shots, names, _) = replay_bullets(spec, &bodies, &mut av);
     assert_eq!(shots.len(), 18);
     let effects: usize = names
         .iter()
@@ -114,7 +138,7 @@ fn client_side_bullets_strike_the_world() {
         shots.iter().all(|&(d, _)| d > 16.0 && d < 4000.0),
         "{shots:?}"
     );
-    let (target, _, whizby) = replay_bullets("play-1.7-kill-target.txt").unwrap();
+    let (target, _, whizby) = replay_bullets(target, &bodies, &mut av);
     assert!(!target.is_empty());
     assert_eq!(whizby, 0);
 }
@@ -137,20 +161,15 @@ struct Replayed {
 
 /// [`Replayed`] of a capture, the shooters posed as the client poses
 /// them.
-fn replay_rounds(name: &str) -> Option<Replayed> {
+fn replay_rounds(mut s: Cod4Session, (_, models, src): &Bodies) -> Replayed {
     use crate::play::cod4_players::Cod4Players;
-    let install = vcod_cod4::testing::cod4_install()?;
-    let world = crash_world()?;
-    let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
-    let mut s = Cod4Session::open_capture(&text).unwrap();
+    let world = crash_world().unwrap();
+    let defs = crash_weapons().unwrap();
     s.set_world(world.clone());
     let si = s
         .gamestate()
         .and_then(|g| g.systeminfo("sv_clientSideBullets"));
     let client_side = crate::cod4_fx::client_side_bullets(si.as_deref());
-    let (_, models, src) =
-        crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).unwrap();
-    let ((sounds, _), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
     let mut players = Cod4Players::default();
     let (mut shots, mut server, mut struck) = (0, Vec::new(), Vec::new());
     let mut ms = 0.0;
@@ -174,7 +193,7 @@ fn replay_rounds(name: &str) -> Option<Replayed> {
         let (hits, rounds) = crate::cod4_fx::frame_rounds(
             &fired,
             &weapons,
-            &sounds.weapons,
+            &defs,
             &players.tags,
             Some(&own),
             w,
@@ -204,20 +223,20 @@ fn replay_rounds(name: &str) -> Option<Replayed> {
             .filter_map(|d| Some((d.number, d.body.as_ref()?)))
             .collect();
         players.posed(
-            &src,
-            &models,
+            src,
+            models,
             &views,
             &[],
             scene.render_time,
             scene.server_time,
         );
     }
-    Some(Replayed {
+    Replayed {
         client_side,
         shots,
         server,
         struck,
-    })
+    }
 }
 
 /// Retail under `+set sv_clientSideBullets 0` (`play-1.7-csb0-*`, the
@@ -232,16 +251,21 @@ fn replay_rounds(name: &str) -> Option<Replayed> {
 /// (cod4-effects.md 12.4).
 #[test]
 fn server_side_bullets_carry_every_round() {
-    for name in ["play-1.7-csb0-target.txt", "play-1.7-csb0-shooter.txt"] {
-        let Some(Replayed {
+    let files = [
+        "play-1.7-csb0-target.txt",
+        "play-1.7-csb0-shooter.txt",
+        "play-1.7-kill-target.txt",
+    ];
+    let Some(([target, shooter, kill], bodies)) = captures(files) else {
+        return;
+    };
+    for (name, s) in files.into_iter().zip([target, shooter]) {
+        let Replayed {
             client_side,
             shots,
             server,
             struck,
-        }) = replay_rounds(name)
-        else {
-            return;
-        };
+        } = replay_rounds(s, &bodies);
         assert!(!client_side, "{name}");
         assert_eq!(shots, 0, "{name}: client-side shots");
         let n = server.len();
@@ -283,7 +307,7 @@ fn server_side_bullets_carry_every_round() {
         assert!(struck.is_empty(), "{name}: {struck:?}");
     }
     // Under 1 the shots run here and the events push nothing.
-    let r = replay_rounds("play-1.7-kill-target.txt").unwrap();
+    let r = replay_rounds(kill, &bodies);
     assert!(r.client_side && r.shots > 0);
     assert!(!r.server.is_empty() && r.server.iter().all(|(r, ..)| r.leg.is_none()));
     assert!(r.struck.is_empty());

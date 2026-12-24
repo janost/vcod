@@ -49,14 +49,17 @@ pollster = "1"
 winit = "0.30"
 wgpu = "31"
 # `deflate` would add zopfli, a compressor only a ZipWriter above level 9 uses.
+# What `vcod_common::os` calls; ctrlc's version.
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tempfile = "3"
 vcod-common = { path = "crates/common" }
 vcod-gsc = { path = "crates/gsc" }
 vcod-workspace-hack = { path = "crates/workspace-hack" }
 
-# Release binaries ship to the nightly release; the symbol table is most of
-# their size and nothing reads it. Panic backtraces lose function names.
+# Release binaries ship to the nightly release without their symbol table, a
+# fifth of their size and the 48 ms a server's first caught panic takes to
+# name its stack. The nightly run keeps it for tools/symbolize.py.
 [profile.release]
 strip = "symbols"
 

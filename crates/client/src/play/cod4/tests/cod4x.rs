@@ -505,7 +505,7 @@ fn fetch_and_spawn(
 /// connecting or a zombie (cod4x-protocol.md 7.2.4).
 fn download_inside(addr: SocketAddr, out: &std::path::Path) {
     let www_root = out.join("www");
-    let http = super::www::http_server(X_WWW_PORT, www_root.clone(), &[], &[], Duration::ZERO);
+    let http = super::www::http_server(X_WWW_PORT, www_root.clone(), &[], &[]);
     let want: Vec<Vec<u8>> = x_mod_files().into_iter().map(|(_, b)| b).collect();
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut joined = Vec::new();
@@ -640,7 +640,7 @@ fn cod4x_live_download_refused_ends_the_join() {
 
 /// The inside half of [`cod4x_live_www_disconnected_reconnects`].
 fn disconnected_inside(addr: SocketAddr, out: &std::path::Path) {
-    let http = super::www::http_server(X_WWW_PORT, out.join("www"), &[], &[], Duration::ZERO);
+    let http = super::www::http_server(X_WWW_PORT, out.join("www"), &[], &[]);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let (client, spawned, landed) = fetch_and_spawn(addr, "vcodxd", true, stop);
     println!("cod4x: vcodxd spawned: {spawned:?}");

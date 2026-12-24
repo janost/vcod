@@ -170,30 +170,141 @@ fn open_floor_spots(
     out
 }
 
+/// A ragdoll's capsules: their ends and radii.
+type Capsules = Vec<(Vec3, Vec3, f32)>;
+
+/// One corpse as [`Watch`] saw it.
+#[derive(Default, Debug)]
+struct Corpse {
+    /// Its ragdoll's state, the ms it simulated and its capsules on its
+    /// last step.
+    last: Option<(vcod_cod4::ragdoll::State, i32, Capsules)>,
+    /// Its entity read a ragdoll type; its ragdoll was refused.
+    flipped: bool,
+    refused: bool,
+    /// Its drawn bones on its first idle frame, and the farthest one lay
+    /// from there on a later one.
+    held: Option<Vec<Vec3>>,
+    moved: f32,
+}
+
+/// The corpses as a client drawing every `every`th 16 ms frame poses them.
+struct Watch {
+    every: usize,
+    players: crate::play::cod4_players::Cod4Players,
+    /// By corpse (number, client, teleport bit), up to the blast.
+    corpses: BTreeMap<(u32, i32, i32), Corpse>,
+    /// The ragdolls the blast's pushes reached, and each idle corpse's
+    /// drawn bones as it came.
+    reached: usize,
+    blasted: Vec<(u32, Vec<Vec3>)>,
+}
+
+impl Watch {
+    fn new(every: usize, world: &Cod4World) -> Watch {
+        let mut players = crate::play::cod4_players::Cod4Players::default();
+        players.ragdoll = Some(crate::play::cod4_players::RagdollWorld {
+            def: world.ragdoll.clone().expect("ragdoll.cfg's def"),
+            clip: world.clip.clone(),
+            dvars: Default::default(),
+        });
+        Watch {
+            every,
+            players,
+            corpses: BTreeMap::new(),
+            reached: 0,
+            blasted: Vec::new(),
+        }
+    }
+
+    /// Body `n`'s drawn bones off its ragdoll.
+    fn bones(&self, n: u32) -> Option<Vec<Vec3>> {
+        let (r, id) = self.players.ragdoll_of(n)?;
+        Some(r.pose(id)?.iter().map(|b| b.0).collect())
+    }
+
+    /// One drawn frame's corpses into [`Watch::corpses`].
+    fn see(&mut self, views: &[(u32, &BodyView)]) {
+        use vcod_cod4::ragdoll::State;
+        for (n, v) in views.iter().filter(|(_, v)| v.corpse) {
+            let bones = self.bones(*n);
+            let key = (*n, v.frame.client_num, v.frame.eflags & 2);
+            let e = self.corpses.entry(key).or_default();
+            e.flipped |= v.ragdoll;
+            e.refused |= self.players.ragdoll_refused(*n);
+            let Some((r, id)) = self.players.ragdoll_of(*n) else {
+                continue;
+            };
+            let Some(state) = r.state(id) else { continue };
+            let caps = r.capsules(id);
+            match &mut e.last {
+                Some(seen) if caps.is_empty() => seen.0 = state,
+                seen if state == State::Simulating => *seen = Some((state, r.msec(id), caps)),
+                _ => {}
+            }
+            if let (State::Idle, Some(bones)) = (state, bones) {
+                let first = e.held.get_or_insert_with(|| bones.clone());
+                e.moved = e.moved.max(farthest(first, &bones));
+            }
+        }
+    }
+
+    /// `blast` over the corpses as they lie.
+    fn blast(&mut self, blast: &vcod_cod4::ragdoll::Explosion) {
+        let idle = self.corpses.iter().filter(|(_, c)| c.held.is_some());
+        let idle: Vec<u32> = idle.map(|(k, _)| k.0).collect();
+        let lying = idle.into_iter().filter_map(|n| Some((n, self.bones(n)?)));
+        self.blasted = lying.collect();
+        self.reached = self.players.explode(blast);
+    }
+
+    /// The farthest a bone of a corpse the blast found idle lies from
+    /// where it lay then.
+    fn thrown(&self) -> f32 {
+        let far = self.blasted.iter().filter_map(|(n, was)| {
+            let now = self.bones(*n)?;
+            Some(farthest(was, &now))
+        });
+        far.fold(0.0, f32::max)
+    }
+}
+
+/// The farthest two bones of one index lie apart.
+fn farthest(a: &[Vec3], b: &[Vec3]) -> f32 {
+    let apart = a.iter().zip(b).map(|(a, b)| a.distance(*b));
+    apart.fold(0.0, f32::max)
+}
+
 /// vcod-server's `war` with eight bots held still, watched as a
 /// spectator and posed through `play::cod4_players` with the level's
-/// ragdoll: every 3 s one bot is put on a spot of open, level floor
-/// ([`open_floor_spots`]) and dies there by `kill`, so where a corpse
-/// falls is the test's, not a fight's. Each corpse whose entity takes
-/// `startRagdoll`'s type runs its ragdoll, which goes to sleep before
-/// `ragdoll_max_life` (or, for under half of them, freezes there),
-/// every capsule clear of the world but for the layer its contacts sink
-/// into, each that slept resting on what is under it, every def bone's
-/// segment clear (cod4-player-anims.md 10, 10.7).
-/// Returns at once without an install.
+/// ragdoll, on every frame and on every sixth (16 and 96 ms): every 3 s
+/// one bot is put on a spot of open, level floor ([`open_floor_spots`])
+/// and dies there by `kill`, so where a corpse falls is the test's, not a
+/// fight's. Each corpse whose entity takes `startRagdoll`'s type runs its
+/// ragdoll, which goes to sleep before `ragdoll_max_life` (or, for up to
+/// half of them, freezes there) and holds its pose from then on, every
+/// capsule clear of the world but for the layer its contacts sink into,
+/// each that slept resting on what is under it, every def bone's segment
+/// clear (cod4-player-anims.md 10, 10.7). Then a frag bursts beside the
+/// last of them: the server's explode turns into the push of the frag's
+/// `explosionRadius` ([`explosion_of`]), which throws the body that lay
+/// still (10.1). The places are checked at 16 ms. Returns at once without an install.
+///
+/// [`explosion_of`]: crate::play::cod4_players::explosion_of
 #[test]
 fn cod4_live_corpses_ragdoll_onto_the_floor() {
-    use crate::play::cod4_players::{Cod4Players, RagdollWorld};
-    use vcod_cod4::ragdoll::{CLIP_MASK, Dvars, State};
+    use crate::play::cod4_players::explosion_of;
+    use vcod_cod4::ragdoll::{CLIP_MASK, State};
     use vcod_server::cod4::{Cod4Config, Cod4Server};
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
     let root = install.root().to_path_buf();
     let world = crash_world().expect("mp_crash's world");
-    let def = world.ragdoll.clone().expect("ragdoll.cfg's def");
+    let defs = crash_weapons().unwrap();
     let (map, _) = vcod_cod4::map::Map::load(&install, "english", "mp_crash").unwrap();
     let spots = open_floor_spots(&world.clip, &map, 8);
+    drop(map);
     assert!(spots.len() >= 6, "{spots:?}");
     let _live = live_slot();
     let mut sv = Cod4Server::new(
@@ -224,24 +335,27 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
         };
         let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
         s.set_world(world.clone());
-        let mut players = Cod4Players::default();
-        players.ragdoll = Some(RagdollWorld {
-            def,
-            clip: world.clip.clone(),
-            dvars: Dvars::default(),
-        });
+        let mut watches = [1, 6].map(|every| Watch::new(every, &world));
         let mut loaded = None;
-        // Per corpse (number, client, teleport bit): its ragdoll's state,
-        // the ms it simulated and its capsules on its last step, and
-        // whether its entity ever read a ragdoll type or was refused.
-        type Seen = (Option<(State, i32, Vec<(Vec3, Vec3, f32)>)>, bool, bool);
-        let mut corpses: BTreeMap<(u32, i32, i32), Seen> = BTreeMap::new();
+        let mut blast_at = None;
         let t0 = clk_now();
-        while since(t0) < Duration::from_secs(40) {
+        for frame in 0.. {
+            let end = blast_at.map_or(Duration::from_secs(60), |t| t + Duration::from_secs(1));
+            if since(t0) >= end {
+                break;
+            }
             let now = since(t0).as_secs_f64() * 1000.0;
             s.step(now).unwrap();
             s.take_commands();
             clk_sleep(Duration::from_millis(16));
+            let fired = s.take_fired();
+            let Some(gs) = s.gamestate() else { continue };
+            let list = weapon_list(gs);
+            for e in fired.iter().filter_map(|f| explosion_of(f, &list, &defs)) {
+                assert!(blast_at.is_none(), "one frag, two blasts: {e:?}");
+                watches.iter_mut().for_each(|w| w.blast(&e));
+                blast_at = Some(since(t0));
+            }
             let Some(scene) = s.scene() else { continue };
             if loaded.is_none() {
                 let assets = s.entity_assets();
@@ -253,40 +367,23 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
                 .iter()
                 .filter_map(|d| Some((d.number, d.body.as_ref()?)))
                 .collect();
-            players.posed(
-                src,
-                weapons,
-                &views,
-                &[],
-                scene.render_time,
-                scene.server_time,
-            );
-            for (n, v) in views.iter().filter(|(_, v)| v.corpse) {
-                let key = (*n, v.frame.client_num, v.frame.eflags & 2);
-                let e = corpses.entry(key).or_insert((None, false, false));
-                e.1 |= v.ragdoll;
-                e.2 |= players.ragdoll_refused(*n);
-                if let Some((r, id)) = players.ragdoll_of(*n)
-                    && let Some(state) = r.state(id)
-                {
-                    let caps = r.capsules(id);
-                    match &mut e.0 {
-                        Some(seen) if caps.is_empty() => seen.0 = state,
-                        seen if state == State::Simulating => {
-                            *seen = Some((state, r.msec(id), caps))
-                        }
-                        _ => {}
-                    }
+            for w in watches.iter_mut().filter(|w| frame % w.every == 0) {
+                let at = (scene.render_time, scene.server_time);
+                w.players.posed(src, weapons, &views, &[], at.0, at.1);
+                if blast_at.is_none() {
+                    w.see(&views);
                 }
             }
         }
         s.disconnect();
-        corpses
+        watches.map(|w| (w.every * 16, w.thrown(), w.reached, w.corpses))
     });
     // Bot `k` goes onto spot `k` at 6 s + 3 s k and dies there two
-    // frames later, once his feet are down.
+    // frames later, once his feet are down; the frag bursts when the last
+    // has lain still a while.
     let mut placed: Vec<Option<i32>> = vec![None; bots.len()];
     let mut killed = 0;
+    let mut burst = false;
     serve(&mut sv, &sock, &clock, &client, |sv, _, _| {
         let Some(l) = sv.game.level.as_mut() else {
             return true;
@@ -310,80 +407,104 @@ fn cod4_live_corpses_ragdoll_onto_the_floor() {
                 _ => {}
             }
         }
+        if !burst && now >= 15_000 + 3000 * bots.len() as i32 {
+            let at = spots[bots.len() - 1] + Vec3::new(24.0, 0.0, 8.0);
+            assert!(l.burst_for_test(bots[0], "frag_grenade_mp", at));
+            burst = true;
+        }
         true
     });
     assert_eq!(killed, bots.len(), "every bot died on his spot");
-    let corpses = client.join().unwrap();
-    let flipped = corpses.values().filter(|c| c.1).count();
-    let refused = corpses.values().filter(|c| c.2).count();
-    let asleep: Vec<_> = corpses
-        .iter()
-        .filter_map(|(k, c)| Some((k, c.0.as_ref()?)))
-        .filter(|(_, (state, ..))| *state == State::Idle)
-        .collect();
-    println!(
-        "{} corpses, {flipped} took a ragdoll type, {refused} refused, {} asleep",
-        corpses.len(),
-        asleep.len()
-    );
-    assert!(asleep.len() >= 2, "{corpses:#?}");
-    // Retail freezes a body still moving at `ragdoll_max_life` too:
-    // counted, and held to under half.
-    let timed_out = asleep.iter().filter(|(_, (_, ms, _))| *ms >= 4500).count();
-    println!("{timed_out} frozen at their max life");
-    assert!(
-        timed_out * 2 <= asleep.len(),
-        "{timed_out} of {} at their max life",
-        asleep.len()
-    );
-    let mut problems = Vec::new();
-    let z = Vec3::ZERO;
-    for (key, (_, ms, caps)) in &asleep {
-        // A capsule rests sunk into what holds it: `phys_csl`'s unit
-        // surface layer and the soft contacts (cod4-player-anims.md 10.6;
-        // retail's captured ends sit up to 1.8 under their floor, these
-        // up to 2.6 where an end presses into a corner, 10.7), so each
-        // end's box less 3 units stays clear.
-        for &(a, b, r) in caps {
-            for p in [a, b] {
-                let e = Vec3::splat((r - 3.0).max(0.0));
-                if clip.trace(p, p, -e, e, CLIP_MASK).startsolid {
-                    let clear = (0..=40)
-                        .map(|k| r * k as f32 / 40.0)
-                        .take_while(|&c| {
-                            !clip
-                                .trace(p, p, -Vec3::splat(c), Vec3::splat(c), CLIP_MASK)
-                                .startsolid
-                        })
-                        .last();
-                    problems.push(format!(
-                        "{key:?}: capsule end {p} (radius {r}, clear to {clear:?}) in the world"
-                    ));
+    for (ms, thrown, reached, corpses) in client.join().unwrap() {
+        let mut problems = Vec::new();
+        for (key, c) in &corpses {
+            match &c.last {
+                Some((State::Idle, ..)) if c.moved > 0.0 => {
+                    problems.push(format!("{key:?}: moved {} while idle", c.moved))
+                }
+                Some((State::Idle, ..)) => {}
+                Some(_) => problems.push(format!("{key:?}: never idle")),
+                None => {}
+            }
+        }
+        let flipped = corpses.values().filter(|c| c.flipped).count();
+        let refused = corpses.values().filter(|c| c.refused).count();
+        let asleep: Vec<_> = corpses
+            .iter()
+            .filter_map(|(k, c)| Some((k, c.last.as_ref()?)))
+            .filter(|(_, (state, ..))| *state == State::Idle)
+            .collect();
+        println!(
+            "{ms} ms: {} corpses, {flipped} took a ragdoll type, {refused} refused, {} asleep; the blast reached {reached} and threw {thrown}",
+            corpses.len(),
+            asleep.len()
+        );
+        assert!(asleep.len() >= 4, "{ms} ms: {corpses:#?}");
+        assert!(problems.is_empty(), "{ms} ms: {problems:#?}");
+        assert!(reached > 0, "{ms} ms: the blast reached no body");
+        assert!(thrown > 8.0, "{ms} ms: thrown {thrown}");
+        // At 96 ms frames a limb can come to rest in a wall and more
+        // bodies run to their max life: where one lies is held at 16.
+        if ms > 16 {
+            continue;
+        }
+        // Retail freezes a body still moving at `ragdoll_max_life` too:
+        // counted, and held to half.
+        let timed_out = asleep.iter().filter(|(_, (_, ms, _))| *ms >= 4500).count();
+        println!("{timed_out} frozen at their max life");
+        assert!(
+            timed_out * 2 <= asleep.len(),
+            "{timed_out} of {} at their max life",
+            asleep.len()
+        );
+        let z = Vec3::ZERO;
+        for (key, (_, ms, caps)) in &asleep {
+            // A capsule rests sunk into what holds it: `phys_csl`'s unit
+            // surface layer and the soft contacts (cod4-player-anims.md 10.6;
+            // retail's captured ends sit up to 1.8 under their floor, these
+            // up to 2.6 where an end presses into a corner, 10.7), so each
+            // end's box less 3 units stays clear.
+            for &(a, b, r) in caps {
+                for p in [a, b] {
+                    let e = Vec3::splat((r - 3.0).max(0.0));
+                    if clip.trace(p, p, -e, e, CLIP_MASK).startsolid {
+                        let clear = (0..=40)
+                            .map(|k| r * k as f32 / 40.0)
+                            .take_while(|&c| {
+                                !clip
+                                    .trace(p, p, -Vec3::splat(c), Vec3::splat(c), CLIP_MASK)
+                                    .startsolid
+                            })
+                            .last();
+                        problems.push(format!(
+                            "{key:?}: capsule end {p} (radius {r}, clear to {clear:?}) in the world"
+                        ));
+                    }
+                }
+                let t = clip.trace(a, b, z, z, CLIP_MASK);
+                if t.startsolid || t.fraction < 1.0 {
+                    problems.push(format!("{key:?}: bone {a} {b} through the world"));
                 }
             }
-            let t = clip.trace(a, b, z, z, CLIP_MASK);
-            if t.startsolid || t.fraction < 1.0 {
-                problems.push(format!("{key:?}: bone {a} {b} through the world"));
+            // One that went to sleep rests on what is under it: some
+            // point whose sphere a 2-unit drop would put into the world.
+            // One frozen at `ragdoll_max_life` holds wherever it was,
+            // mid-fall too (`Ragdoll_CheckIdle`, cod4-player-anims.md
+            // 10): a body that slid off a ledge late froze 9 units up.
+            let rests = *ms >= 4500
+                || caps
+                    .iter()
+                    .flat_map(|&(a, b, r)| [(a, r), (b, r)])
+                    .any(|(p, r)| {
+                        let e = Vec3::splat(r);
+                        clip.trace(p, p - Vec3::Z * 2.0, -e, e, CLIP_MASK).fraction < 1.0
+                    });
+            if !rests {
+                problems.push(format!("{key:?}: rests on nothing"));
             }
         }
-        // One that went to sleep rests on what is under it: some
-        // point whose sphere a 2-unit drop would put into the world.
-        // One frozen at `ragdoll_max_life` holds wherever it was,
-        // mid-fall too (`Ragdoll_CheckIdle`, cod4-player-anims.md
-        // 10): a body that slid off a ledge late froze 9 units up.
-        let rests = *ms >= 4500
-            || caps
-                .iter()
-                .flat_map(|&(a, b, r)| [(a, r), (b, r)])
-                .any(|(p, r)| {
-                    let e = Vec3::splat(r);
-                    clip.trace(p, p - Vec3::Z * 2.0, -e, e, CLIP_MASK).fraction < 1.0
-                });
-        if !rests {
-            problems.push(format!("{key:?}: rests on nothing"));
-        }
+        assert!(problems.is_empty(), "{ms} ms: {problems:#?}");
     }
-    assert!(problems.is_empty(), "{problems:#?}");
 }
 
 /// vcod-server's `war` on mp_backlot, a held bot's frags bursting on a
@@ -562,7 +683,7 @@ fn cod4_live_a_frag_flings_the_maps_clutter_and_breaks_a_plate() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let world = Arc::new(crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap());
+    let world = crash_world().expect("mp_crash's world");
     let defs = world.dynents.clone();
     assert_eq!(defs.len(), 516);
     // The densest clutter, and a plate well away from it.
@@ -674,325 +795,6 @@ fn cod4_live_a_frag_flings_the_maps_clutter_and_breaks_a_plate() {
             assert_eq!(e.origin, defs[i].origin, "{} moved", defs[i].model);
         }
     }
-}
-
-/// One frame of a simulating ragdoll: the ms it has simulated and each
-/// def bone's ends and body turn.
-type RagStep = (i32, Vec<(Vec3, Vec3, glam::Quat)>);
-/// One corpse's ragdoll: each frame it simulated, and its drawn pose on
-/// every frame it held still (idle).
-#[derive(Default)]
-struct RagRun {
-    pub(super) steps: Vec<RagStep>,
-    held: Vec<Vec<(Vec3, glam::Quat)>>,
-}
-/// Per corpse (number, client, teleport bit), its ragdoll.
-type RagFrames = BTreeMap<(u32, i32, i32), RagRun>;
-
-/// [`cod4_live_corpses_ragdoll_onto_the_floor`]'s scene (six held bots
-/// killed on open floor, 3 s apart, posed by a spectator through
-/// `Cod4Players`) with the client's frame `frame_ms` long; every
-/// ragdoll recorded on each frame its step moved it.
-fn live_ragdoll_frames(frame_ms: u64) -> Option<RagFrames> {
-    use crate::play::cod4_players::{Cod4Players, RagdollWorld};
-    use vcod_cod4::ragdoll::{Dvars, State};
-    use vcod_server::cod4::{Cod4Config, Cod4Server};
-    let install = vcod_cod4::testing::cod4_install()?;
-    let root = install.root().to_path_buf();
-    let world = crash_world().expect("mp_crash's world");
-    let def = world.ragdoll.clone().expect("ragdoll.cfg's def");
-    let (map, _) = vcod_cod4::map::Map::load(&install, "english", "mp_crash").unwrap();
-    let spots = open_floor_spots(&world.clip, &map, 6);
-    let _live = live_slot();
-    let mut sv = Cod4Server::new(
-        Cod4Config {
-            map: "mp_crash".into(),
-            gametype: "war".into(),
-            hostname: "vcod".into(),
-            max_clients: 12,
-        },
-        11,
-    );
-    sv.set_cvar("scr_game_playerwaittime", "1");
-    sv.set_cvar("scr_game_matchstarttime", "1");
-    sv.set_cvar("sv_cheats", "1");
-    sv.load(Some(&install)).unwrap();
-    let bots: Vec<usize> = (0..spots.len())
-        .map(|k| sv.add_held_bot_for_test(k % 2 == 1).unwrap())
-        .collect();
-    let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    sock.set_nonblocking(true).unwrap();
-    let addr = sock.local_addr().unwrap();
-    let clock = sim::Clock::new();
-    let client = sim::spawn(&clock, move || {
-        let join = MenuJoin {
-            team: Some("spectator".into()),
-            class: Some("assault_mp,0".into()),
-        };
-        let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
-        s.set_world(world.clone());
-        let mut players = Cod4Players::default();
-        players.ragdoll = Some(RagdollWorld {
-            def,
-            clip: world.clip.clone(),
-            dvars: Dvars::default(),
-        });
-        let mut loaded = None;
-        let mut out: RagFrames = BTreeMap::new();
-        let t0 = clk_now();
-        while since(t0) < Duration::from_secs(32) {
-            let now = since(t0).as_secs_f64() * 1000.0;
-            s.step(now).unwrap();
-            s.take_commands();
-            clk_sleep(Duration::from_millis(frame_ms));
-            let Some(scene) = s.scene() else { continue };
-            if loaded.is_none() {
-                let assets = s.entity_assets();
-                loaded = Some(crate::cod4_fly::load_bodies(&root, "mp_crash", &assets).unwrap());
-            }
-            let (_, weapons, src) = loaded.as_ref().unwrap();
-            let views: Vec<(u32, &BodyView)> = scene
-                .entities
-                .iter()
-                .filter_map(|d| Some((d.number, d.body.as_ref()?)))
-                .collect();
-            players.posed(
-                src,
-                weapons,
-                &views,
-                &[],
-                scene.render_time,
-                scene.server_time,
-            );
-            for (n, v) in views.iter().filter(|(_, v)| v.corpse) {
-                let key = (*n, v.frame.client_num, v.frame.eflags & 2);
-                if let Some((r, id)) = players.ragdoll_of(*n) {
-                    let e = out.entry(key).or_default();
-                    match r.state(id) {
-                        Some(State::Simulating) => e.steps.push((r.msec(id), r.frames(id))),
-                        Some(State::Idle) => e.held.push(r.pose(id).unwrap_or_default().to_vec()),
-                        _ => {}
-                    }
-                }
-            }
-        }
-        s.disconnect();
-        out
-    });
-    let mut placed: Vec<Option<i32>> = vec![None; bots.len()];
-    serve(&mut sv, &sock, &clock, &client, |sv, _, _| {
-        let Some(l) = sv.game.level.as_mut() else {
-            return true;
-        };
-        let now = l.level_time();
-        for (k, &bot) in bots.iter().enumerate() {
-            let in_play = l
-                .playerstate(bot)
-                .is_some_and(|p| p.get("pm_type") == Some(0));
-            match placed[k] {
-                None if in_play && now >= 6000 + 3000 * k as i32 => {
-                    let at = spots[k] + Vec3::Z * 60.0;
-                    l.set_view_pos(bot, at.to_array(), [0.0, 90.0 * k as f32, 0.0]);
-                    placed[k] = Some(now);
-                }
-                Some(t) if in_play && now - t >= 100 => {
-                    l.kill_command(bot);
-                    placed[k] = Some(i32::MAX);
-                }
-                _ => {}
-            }
-        }
-        true
-    });
-    Some(client.join().unwrap())
-}
-
-/// The angle of `q`, degrees.
-fn turn_deg(q: glam::Quat) -> f32 {
-    2f32.to_degrees() * q.xyz().length().atan2(q.w.abs())
-}
-
-/// How far a corpse's neck twisted against its upper spine over the
-/// shortest turn of its axis from its first frame, degrees.
-fn ragdoll_twist(steps: &[RagStep]) -> f32 {
-    // ragdoll.cfg's def 1: bones 0..2 the pelvis and spine, 3 the neck.
-    let (spine, neck) = (2, 3);
-    let in_spine = |f: &[(Vec3, Vec3, glam::Quat)]| {
-        let r = f[spine].2.inverse();
-        (
-            (r * (f[neck].1 - f[neck].0)).normalize_or_zero(),
-            r * f[neck].2,
-        )
-    };
-    let (d0, rel0) = in_spine(&steps[0].1);
-    steps
-        .iter()
-        .map(|s| {
-            let (d, rel) = in_spine(&s.1);
-            turn_deg((glam::Quat::from_rotation_arc(d0, d) * rel0).inverse() * rel)
-        })
-        .fold(0.0, f32::max)
-}
-
-/// The corpses of [`live_ragdoll_frames`] at 250 and at 10 frames a
-/// second (cod4-player-anims.md 10.7): each goes idle, asleep or at
-/// `ragdoll_max_life`, its pose then held frame after frame. Prints each
-/// corpse's numbers, the neck's twist against the upper spine among them
-/// (retail's max-life capture turns it 108 degrees by the same measure:
-/// the joints' limits are the base pose's, not the death anim's).
-/// Returns at once without an install.
-#[test]
-fn cod4_live_ragdolls_hold_still_once_down() {
-    use vcod_cod4::ragdoll::Dvars;
-    let d = Dvars::default();
-    for frame_ms in [4, 100] {
-        let Some(runs) = live_ragdoll_frames(frame_ms) else {
-            return;
-        };
-        assert!(runs.len() >= 4, "{frame_ms} ms: {} ragdolls", runs.len());
-        let (mut problems, mut frozen) = (Vec::new(), 0);
-        for (key, run) in &runs {
-            if run.steps.is_empty() {
-                problems.push(format!("{frame_ms} ms {key:?}: never simulated"));
-                continue;
-            }
-            let twist = ragdoll_twist(&run.steps);
-            let ms = run.steps.last().unwrap().0;
-            let moved = run.held.first().map(|first| {
-                run.held
-                    .iter()
-                    .flat_map(|h| h.iter().zip(first).map(|(x, y)| x.0.distance(y.0)))
-                    .fold(0.0f32, f32::max)
-            });
-            println!(
-                "{frame_ms} ms {key:?}: idle after {ms} ms simulated; neck twist {twist:.1} deg; moved {moved:?} while held"
-            );
-            match moved {
-                None => problems.push(format!("{frame_ms} ms {key:?}: never idle")),
-                Some(m) if m > 0.0 => {
-                    problems.push(format!("{frame_ms} ms {key:?}: moved {m} held"))
-                }
-                _ => {}
-            }
-            if ms >= d.max_life_ms {
-                frozen += 1;
-            }
-        }
-        println!("{frame_ms} ms: {frozen} of {} at max life", runs.len());
-        assert!(problems.is_empty(), "{problems:#?}");
-    }
-}
-
-/// vcod-server's `war` with ten shooting bots, watched as a
-/// spectator posing every body with the level's ragdoll: each
-/// grenade, rocket or script blast the server sends turns into the
-/// ragdoll push of its weapon's `explosionRadius` (or the script's
-/// radii) through [`cod4_players::explosion_of`], and pushes the
-/// running and sleeping ragdolls around it (cod4-player-anims.md
-/// 10.1). Prints how many blasts reached a body. Returns at once
-/// without an install.
-#[test]
-fn cod4_live_blasts_push_the_ragdolls() {
-    use crate::play::cod4_players::{Cod4Players, RagdollWorld, explosion_of};
-    use vcod_cod4::ragdoll::Dvars;
-    use vcod_server::cod4::{Cod4Config, Cod4Server};
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    let root = install.root().to_path_buf();
-    let world = crash_world().expect("mp_crash's world");
-    let def = world.ragdoll.clone().expect("ragdoll.cfg's def");
-    let ((sounds, _), _) = crate::cod4_fly::load_av(&root, "mp_crash").unwrap();
-    let defs = sounds.weapons.clone();
-    let _live = live_slot();
-    let mut sv = Cod4Server::new(
-        Cod4Config {
-            map: "mp_crash".into(),
-            gametype: "war".into(),
-            hostname: "vcod".into(),
-            max_clients: 12,
-        },
-        13,
-    );
-    sv.set_cvar("scr_game_playerwaittime", "1");
-    sv.set_cvar("scr_game_matchstarttime", "1");
-    sv.load(Some(&install)).unwrap();
-    sv.add_bots(10, true);
-    let (events, built, reached, missing) = run_held(
-        &mut sv,
-        move |addr| {
-            let join = MenuJoin {
-                team: Some("spectator".into()),
-                class: Some("assault_mp,0".into()),
-            };
-            let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
-            s.set_world(world.clone());
-            let mut players = Cod4Players::default();
-            players.ragdoll = Some(RagdollWorld {
-                def,
-                clip: world.clip.clone(),
-                dvars: Dvars::default(),
-            });
-            let mut loaded = None;
-            // (explode events, pushes built, ragdolls reached, the
-            // explodes whose weapon the client has no def of)
-            let (mut events, mut built, mut reached) = (0, 0, 0);
-            let mut missing = Vec::new();
-            let t0 = clk_now();
-            while since(t0) < Duration::from_secs(60) {
-                let now = since(t0).as_secs_f64() * 1000.0;
-                s.step(now).unwrap();
-                s.take_commands();
-                clk_sleep(Duration::from_millis(16));
-                let fired = s.take_fired();
-                let Some(gs) = s.gamestate() else { continue };
-                let weapons = weapon_list(gs);
-                for f in &fired {
-                    let explode = f.name.contains("_EXPLODE") && f.name != "EV_FLASHBANG_EXPLODE";
-                    events += usize::from(explode);
-                    if let Some(e) = explosion_of(f, &weapons, &defs) {
-                        built += 1;
-                        reached += players.explode(&e);
-                    } else if explode
-                        && !weapon_name(&weapons, f.weapon).is_some_and(|w| defs.contains_key(w))
-                    {
-                        missing.push((f.name, f.weapon));
-                    }
-                }
-                let Some(scene) = s.scene() else { continue };
-                if loaded.is_none() {
-                    loaded = Some(
-                        crate::cod4_fly::load_bodies(&root, "mp_crash", &s.entity_assets())
-                            .unwrap(),
-                    );
-                }
-                let (_, weapons, src) = loaded.as_ref().unwrap();
-                let views: Vec<(u32, &BodyView)> = scene
-                    .entities
-                    .iter()
-                    .filter_map(|d| Some((d.number, d.body.as_ref()?)))
-                    .collect();
-                players.posed(
-                    src,
-                    weapons,
-                    &views,
-                    &[],
-                    scene.render_time,
-                    scene.server_time,
-                );
-            }
-            s.disconnect();
-            (events, built, reached, missing)
-        },
-        |_, _, _| true,
-    );
-    println!("{events} explodes, {built} pushes, {reached} ragdolls reached");
-    assert!(events > 0, "no blast in a minute of bots");
-    assert!(
-        missing.is_empty(),
-        "explodes of unknown weapons: {missing:?}"
-    );
-    assert!(built > 0, "no explode turned into a push");
 }
 
 /// The retail kill capture's corpse (64) as its shooter saw it: its

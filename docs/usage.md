@@ -57,7 +57,7 @@ load a third-party map and refuses `--set fs_game`.
 | `--debug-overlay` | Start with the F3 overlay up. |
 | `--pos "x y z yaw [pitch]"` | Fly mode (needs a map): start there instead of at the first spawn, in the F3 camera line's order and degrees. |
 | `--rtx-on` | Turn on every beyond-retail extra for this run, unsaved: `vc_bicubic`, `vc_bloom`, `vc_shadows`, `vc_ssao`, `vc_sunShafts`, `vc_softParticles`, `vc_hdr`, `vc_grade`, `vc_vignette`, `vc_grain`. No rays are traced. |
-| `--no-audio` | Run silent. |
+| `--no-audio` | Run silent. Without it vcod looks for an output device again when there is none or it goes away. |
 | `--volume <0..1>` | Master volume (`mss_volume`, default 0.8, kept in the config). |
 | `--window WxH` | A window of that size for this run, over `r_mode` and `r_fullscreen` (a `vid_restart` keeps it). Sets no cvar. |
 | `--exec "<line>"` | A console line to run once the window is up. Repeatable, in order. |
@@ -183,8 +183,10 @@ three minutes, at most one packet a second to a master host:
 | CoD2 | `master.cod.pm:20710` |
 | CoD4 | `master.cod.pm:20810` |
 
-Every game sends a flatline on Ctrl-C, `quit` and `killserver`, and when
-the server ends on an error. CoD1 1.5, UO and CoD2 also send each master a status every ten minutes, as retail does.
+Every game sends a flatline on `quit`, `killserver`, Ctrl-C or, on
+Windows, the console window's X, and when the server ends on an error.
+CoD1 1.5, UO and CoD2 also send each master a status every ten minutes,
+as retail does.
 
 `sv_master1` replaces the default master and `sv_master2`..`5` add
 more, in every game; each gets the game's master port.
@@ -297,7 +299,7 @@ the server quit, the master gets its flatline, and the process ends.
 
 | Exit code | When |
 |---|---|
-| 0 | `quit`, Ctrl-C or SIGTERM |
+| 0 | `quit`, Ctrl-C, SIGTERM or the console window's X |
 | 1 | A failed start, or no map left to load |
 | 130 | Ctrl-C or SIGTERM before the first map is up, or a second one during the shutdown |
 

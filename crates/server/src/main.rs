@@ -189,7 +189,7 @@ fn main() -> Result<()> {
         // A boundary catches it and the server runs on (`engine::contain`).
         if vcod_common::contain::catching() {
             if vcod_common::contain::loud() {
-                log::error!("{info}");
+                log::error!("{info}\n{}", vcod_common::contain::stack());
             }
             return;
         }
@@ -197,6 +197,7 @@ fn main() -> Result<()> {
         vcod_server::tty_console::restore();
         eprintln!("vcod-server {} panicked", vcod_server::VERSION);
         default_panic(info);
+        eprintln!("{}", vcod_common::contain::stack());
     }));
     let trace = args.trace;
     // Ahead of the console, which may put the terminal in raw mode.
@@ -232,9 +233,9 @@ fn main() -> Result<()> {
     serve(&mut server, net, console, trace, interrupt)
 }
 
-/// Ctrl-C and SIGTERM. Before the frame loop runs one restores the
-/// terminal and exits; in the loop the first runs `quit`, so the masters
-/// get their flatline, and a second exits at once.
+/// Ctrl-C, SIGTERM, the console window's X on Windows: before the frame
+/// loop one restores the terminal and exits; in it the first runs `quit`,
+/// for the masters' flatline, and a second exits at once.
 struct Interrupt {
     hit: std::sync::Arc<std::sync::atomic::AtomicBool>,
     serving: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -254,6 +255,15 @@ impl Interrupt {
             }
         })
         .context("installing the Ctrl-C handler")?;
+        // A load has nothing to save: false lets Windows end it.
+        let (h, s) = (hit.clone(), serving.clone());
+        vcod_common::os::on_console_close(move || {
+            s.load(Ordering::Relaxed) && {
+                h.store(true, Ordering::Relaxed);
+                true
+            }
+        })
+        .context("installing the console close handler")?;
         Ok(Interrupt { hit, serving })
     }
 }
