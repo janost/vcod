@@ -561,6 +561,16 @@ impl Mode {
     fn keeps_sounds_on_vid_restart(&self) -> bool {
         matches!(self, Mode::Fly(_) | Mode::Walk { .. })
     }
+
+    /// No game's frame runs, so nothing in it steps the audio: the menus,
+    /// and a CoD1 server still connecting or loading.
+    fn menu_sounds(&self) -> bool {
+        match self {
+            Mode::Idle => true,
+            Mode::Online { phase, .. } => !matches!(phase, Phase::Live(_)),
+            Mode::Fly(_) | Mode::Cod2(_) | Mode::Walk { .. } => false,
+        }
+    }
 }
 
 /// The walk-mode arsenal, picked by `weaponslot N` and the weapon cycle:
@@ -1475,21 +1485,9 @@ fn run() -> Result<()> {
     app.set_title(app.title.clone());
     fatal::inject::arm_from_env();
     let ran = event_loop.run_app(&mut app);
-    app.config.flush(&app.shell);
-    if let Some(why) = app.config.take_failure() {
-        console::log::print(&why);
-    }
-    frame_prof::flush();
-    if let Some(soak) = &mut app.soak {
-        soak.flush();
-    }
+    // A loop that failed may not have said it was exiting.
+    app.leave();
     ran?;
-    // Retail's quit goes through `CL_Disconnect`. Without the `disconnect`
-    // the server holds the slot, and anything it owns, until `sv_timeout`.
-    if let Mode::Online { net, .. } = &mut app.mode {
-        net.disconnect();
-    }
-    app.session.shutdown();
     match app.error.take() {
         Some(e) => Err(e),
         None => Ok(()),
@@ -2767,6 +2765,8 @@ struct App {
     /// or CoD1's (whose state is
     /// `mode`, `world` and `hud`).
     session: session::Session,
+    /// [`Self::leave`] ran.
+    left: bool,
     /// The wheel's turn not yet a whole notch.
     wheel: console::keys::WheelNotches,
 }
@@ -2877,8 +2877,35 @@ impl App {
             told: Default::default(),
             panics: Default::default(),
             session: session::Session::Cod1,
+            left: false,
             wheel: console::keys::WheelNotches::default(),
         }
+    }
+
+    /// The quit, once: what is unsaved is written and every server hears of
+    /// it. Retail's goes through `CL_Disconnect`: without the `disconnect`
+    /// the server holds the slot, and anything it owns, until `sv_timeout`.
+    fn leave(&mut self) {
+        if std::mem::replace(&mut self.left, true) {
+            return;
+        }
+        self.config.flush(&self.shell);
+        if let Some(why) = self.config.take_failure() {
+            console::log::print(&why);
+        }
+        frame_prof::flush();
+        if let Some(soak) = &mut self.soak {
+            soak.flush();
+        }
+        if let Mode::Online { net, .. } = &mut self.mode {
+            net.disconnect();
+        }
+        if let Some(l) = self.cod4_loading.take() {
+            l.leave();
+        }
+        self.session.shutdown();
+        // Its drop has a launched server say `quit` to its players.
+        self.server_process = None;
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, err: anyhow::Error) {
@@ -5128,6 +5155,12 @@ impl ApplicationHandler for App {
     fn device_event(&mut self, event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
         self.guarded(event_loop, |app| app.on_device_event(event_loop, event));
     }
+
+    /// The loop's end. On macOS Cmd+Q and the Dock's Quit end the process
+    /// here, `run_app` never returning.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.leave();
+    }
 }
 
 impl App {
@@ -5603,6 +5636,37 @@ mod tests {
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
         App::new(&args, game, fs, shell, config, audio)
+    }
+
+    /// The quit writes the config and says `disconnect` once, however often
+    /// it is asked, a server still loading its map included.
+    #[test]
+    fn a_quit_leaves_the_server_and_writes_the_config_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, server) = app_in_game();
+        app.config = config_file::ConfigFile::new(dir.path().join(CONFIG_FILE));
+        app.config.mark();
+        while server.set_nonblocking(true).is_ok() && server.recv(&mut [0; 2048]).is_ok() {}
+        app.leave();
+        assert!(app.config.path().exists());
+        std::fs::remove_file(app.config.path()).unwrap();
+        // Loopback delivers in the send.
+        let packets = || std::iter::from_fn(|| server.recv(&mut [0; 2048]).ok()).count();
+        assert_eq!(packets(), 3, "`CL_Disconnect` sends it three times");
+        app.config.mark();
+        app.leave();
+        assert_eq!(packets(), 0);
+        assert!(!app.config.path().exists());
+    }
+
+    /// The frame steps the audio itself where no game's does: in the menu
+    /// and while a CoD1 server connects or loads.
+    #[test]
+    fn the_menu_and_the_connect_screen_step_the_audio() {
+        assert!(Mode::Idle.menu_sounds());
+        let (app, _server) = app_in_game();
+        assert!(app.mode.menu_sounds(), "connecting");
+        assert!(!Mode::Fly(FlyCamera::new(Vec3::ZERO, 0.0)).menu_sounds());
     }
 
     /// [`bare_app`] in a CoD1 game of the server returned, which answered
