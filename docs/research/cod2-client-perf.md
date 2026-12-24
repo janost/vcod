@@ -232,7 +232,8 @@ minute levels, the five gametypes round two and a half times (12 levels).
 The server alone (`vcod-server --game cod2`, six shooting bots, its own
 process, `/proc/<pid>/status` VmRSS every 2 s over 24 levels): 86 MB on
 the first level, 96 to 125 MB over the next ten, then 112 to 115 MB on
-every level from the 15th to the 24th. It does not grow.
+every level from the 15th to the 24th. On one map it does not grow; over
+a rotation of maps it did (5.3.1).
 
 The soak's process, client and server (MB at each load), before the rig
 change:
@@ -273,6 +274,35 @@ resident set wandered 2250 to 2450 MB with no trend.
 After the rig change the resident set holds at 2101 to 2117 MB from level
 6 to 12, where it had still risen 26 MB; malloc's live bytes still creep
 about 3 MB a level (the bank) under a noise of 20 MB.
+
+
+#### 5.3.1 The server over a map rotation
+
+VmRSS of `vcod-server` with eight bots, 5 s after each `map` over three
+rounds of stock maps (cod1 8, UO 6, cod2 8, cod4 6), the nav graphs cached,
+the runs side by side on one loaded machine. "Later" is the mean from the
+second round on.
+
+| MB | first map | later | most | change, ms | CPU a change, ms |
+|---|---|---|---|---|---|
+| 1.1, glibc's defaults | 69 | 181 | 209 | 220 | 198 |
+| 1.1, both bounds 1 MB | 54 | 123 | 169 | 216 | 198 |
+| UO, defaults | 110 | 366 | 407 | 542 | 980 |
+| UO, 1 MB | 74 | 238 | 289 | 577 | 910 |
+| CoD2, defaults | 93 | 451 | 514 | 292 | 233 |
+| CoD2, 1 MB | 72 | 149 | 166 | 435 | 336 |
+| CoD4, defaults | 324 | 462 | 504 | 650 | 473 |
+| CoD4, 1 MB | 323 | 433 | 462 | 645 | 487 |
+
+- A load runs on a thread a core, each with its own malloc arena. glibc
+  raises its mmap threshold as big blocks are freed, up to 32 MB, so later
+  loads' files and meshes land in the arenas and stay resident once freed.
+- `laps::steady_heap`, `main`'s first line, sets `M_MMAP_THRESHOLD` and
+  `M_TRIM_THRESHOLD` to 1 MB, which also stops the raise. Bounds of 2 MB
+  measured the same, 4 and 8 MB kept 30 to 90 MB more on CoD2 and UO.
+- The price is page faults: about 20000 more a CoD2 change, the 140 ms
+  above. A settled level's ticks fault on nothing under either.
+- The client keeps glibc's defaults and `laps::trim_heap`.
 
 ## 6. The sd level's first frame
 
