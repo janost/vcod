@@ -417,8 +417,8 @@ impl Hud {
         let resolve = |num: u32| -> Option<(String, [f32; 3])> {
             let client = f.clients.get(&num)?;
             let team = client.get(f.protocol, CsField::Team);
-            let [r, g, b, _] = killfeed::team_color(team);
-            Some((killfeed::line_name(&client.name(f.protocol)), [r, g, b]))
+            let rgb = team_rgb(team, f.cvar);
+            Some((killfeed::line_name(&client.name(f.protocol)), rgb))
         };
 
         let Some(victim) = resolve(ob.victim) else {
@@ -619,10 +619,10 @@ impl Hud {
                 .get(&own)
                 .map_or(0, |c| c.get(f.protocol, CsField::Team))
         });
-        let [r, g, b, _] = killfeed::team_color(team);
         if !intermission {
+            let rgb = team_rgb(team, f.cvar);
             self.chat
-                .build(&self.fonts, [r, g, b], now_ms, &v.left(), &mut out);
+                .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
         }
         if board_down {
             self.center_print.build(&self.fonts, now_ms, &v, &mut out);
@@ -726,6 +726,25 @@ fn obituary_center_print(ob: &killfeed::Obituary, f: &HudFrame) -> Option<(Strin
         centerprint::OBITUARY_Y
     };
     Some((bind_keys(&f.localized.message(&msg), f.bound_key), y))
+}
+
+/// `0x3002a810`: `g_TeamColor_Axis` (team 1) or `_Allies` (2) read
+/// `"%f %f %f"` and clamped to 0..1, the stock colour while unset; white
+/// for any other team.
+pub(crate) fn team_rgb(team: i32, cvar: &dyn Fn(&str) -> Option<String>) -> [f32; 3] {
+    let (name, stock) = match team {
+        1 => ("g_TeamColor_Axis", [1.0, 0.5, 0.5]),
+        2 => ("g_TeamColor_Allies", [0.5, 0.5, 1.0]),
+        _ => return [1.0; 3],
+    };
+    let Some(s) = cvar(name).filter(|s| !s.trim().is_empty()) else {
+        return stock;
+    };
+    let mut c = [0.0; 3];
+    for (slot, f) in c.iter_mut().zip(s.split_whitespace()) {
+        *slot = vcod_common::text::cvar_float(f);
+    }
+    c.map(|v| v.clamp(0.0, 1.0))
 }
 
 /// A line being typed after `messagemode` (`say`) or `messagemode2`
@@ -1202,6 +1221,17 @@ mod tests {
         );
         assert_eq!(bind_keys("[{+activate", &bound), "[{+activate");
         assert_eq!(bind_keys("x[{}]", &bound), "x[{}]");
+    }
+
+    #[test]
+    fn team_colour_reads_the_cvar_and_clamps() {
+        let cvar = |n: &str| match n {
+            "g_TeamColor_Axis" => Some("1 0.5 2".to_string()),
+            _ => None,
+        };
+        assert_eq!(team_rgb(1, &cvar), [1.0, 0.5, 1.0]);
+        assert_eq!(team_rgb(2, &cvar), [0.5, 0.5, 1.0], "the stock colour");
+        assert_eq!(team_rgb(3, &cvar), [1.0; 3]);
     }
 
     /// Each cgame's bind table, as many rows as its loop bound.
@@ -1896,7 +1926,16 @@ mod tests {
             .map(|(n, team, name)| (n, ClientState::named(p, n, team, name)))
             .collect();
         let loc = Localized::default();
-        let f = frame(&ps, None, &loc, &clients);
+        // Stock `_teams.gsc` on a map with green allies.
+        let cvar = |n: &str| match n {
+            "g_TeamColor_Axis" => Some(".6 .6 .6".to_string()),
+            "g_TeamColor_Allies" => Some(".25 .75 .25".to_string()),
+            _ => None,
+        };
+        let f = HudFrame {
+            cvar: &cvar,
+            ..frame(&ps, None, &loc, &clients)
+        };
         let ev = GameEvent {
             event: EV_OBITUARY,
             parm: 0x80 | 7, // MOD_MELEE
@@ -1917,13 +1956,33 @@ mod tests {
         assert_eq!(
             lines,
             [&messages::KillLine {
-                attacker: Some(("Me".into(), [1.0, 0.5, 0.5])),
+                attacker: Some(("Me".into(), [0.6; 3])),
                 icon: "killIconMelee".into(),
                 icon_wide: false,
                 icon_flip: false,
-                victim: ("Bob".into(), [0.5, 0.5, 1.0]),
+                victim: ("Bob".into(), [0.25, 0.75, 0.25]),
             }]
         );
+    }
+
+    /// The strip behind a chat line takes the viewer's team colour off the
+    /// server's cvar, at a quarter (cod11-chat.md 3.2).
+    #[test]
+    fn the_chat_strip_takes_the_servers_team_colour() {
+        let p = &PROTOCOL_V1;
+        let mut ps = PlayerState::null(p);
+        ps.fields[PlayerState::field_index(p, "clientNum").unwrap()] = 3;
+        let clients = BTreeMap::from([(3, ClientState::named(p, 3, 2, "Bob"))]);
+        let loc = Localized::default();
+        let cvar = |n: &str| (n == "g_TeamColor_Allies").then(|| ".25 .75 .25".to_string());
+        let mut hud = bare_hud();
+        hud.chat.push("Bob^7: hi", 0);
+        let quads = hud.build(&HudFrame {
+            cvar: &cvar,
+            ..frame(&ps, None, &loc, &clients)
+        });
+        let strip = quads.iter().find(|q| q.texture == "hudColorBar").unwrap();
+        assert_eq!(strip.rgba[..3], [0.0625, 0.1875, 0.0625]);
     }
 
     /// A weapon kill's icon is its def's `killIcon` from the frame's

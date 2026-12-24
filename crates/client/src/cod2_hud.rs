@@ -97,20 +97,9 @@ pub fn server_dvar<'a>(configstrings: &'a [String], name: &str) -> Option<&'a st
 /// `CG_DrawScoreboard_GetTeamColor` (Mac 0x1c514c): `g_TeamColor_Axis` or
 /// `_Allies` unpacked, white for any other team.
 pub fn team_rgb(configstrings: &[String], team: i32) -> [f32; 3] {
-    let name = match team {
-        1 => "g_TeamColor_Axis",
-        2 => "g_TeamColor_Allies",
-        _ => return [1.0; 3],
-    };
-    let mut c = [1.0; 3];
-    let floats = server_dvar(configstrings, name)
-        .unwrap_or("")
-        .split_whitespace()
-        .map_while(|f| f.parse::<f32>().ok().filter(|f| f.is_finite()));
-    for (slot, f) in c.iter_mut().zip(floats) {
-        *slot = f.clamp(0.0, 1.0);
-    }
-    c
+    crate::hud::team_rgb(team, &|name| {
+        server_dvar(configstrings, name).map(str::to_string)
+    })
 }
 
 /// The scoreboard's map name: `UI_GetMapDisplayName` (Mac 0x14f4a4), the

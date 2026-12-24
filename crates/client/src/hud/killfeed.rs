@@ -95,20 +95,6 @@ pub fn iw_mod_icon(mod_: u32, cod4: bool) -> &'static str {
     }
 }
 
-/// Stock `g_TeamColor_Axis`/`g_TeamColor_Allies` from
-/// `pak0.pk3:safemode_mp.cfg`; the cvars are server-settable.
-const AXIS_COLOR: [f32; 4] = [1.0, 0.5, 0.5, 1.0];
-const ALLIES_COLOR: [f32; 4] = [0.5, 0.5, 1.0, 1.0];
-
-/// Team 1 is Axis, 2 is Allies; 0 and 3 render white (doc section 1).
-pub fn team_color(team: i32) -> [f32; 4] {
-    match team {
-        1 => AXIS_COLOR,
-        2 => ALLIES_COLOR,
-        _ => [1.0, 1.0, 1.0, 1.0],
-    }
-}
-
 /// A name as the kill line draws it: `CG_Obituary` cuts it to 31 bytes, and
 /// the engine's line writer (CoDMP.exe 0x409590; 1.5 0x409e60 and UO
 /// 0x40a4a0 also `^8`, `^9`) drops every colour code, so the whole name
