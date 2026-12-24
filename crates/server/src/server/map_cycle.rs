@@ -1,6 +1,7 @@
 //! `spawn_server`, `map_restart`, the settle frames and the baselines.
 
 use super::*;
+use vcod_common::net::configstring::{PIECE, configstring_commands};
 
 /// What `G_ShutdownGame(1)` and `G_InitGame` print on a restart ahead of
 /// the spawn (handshake doc, "Console commands over rcon"); the rest is
@@ -477,7 +478,7 @@ impl Server {
         for slot in 0..self.core.clients.len() {
             if self.core.clients[slot].is_some() {
                 for (i, v) in &writes {
-                    for cmd in vcod_common::net::configstring_commands(*i, v) {
+                    for cmd in configstring_commands(*i, v, PIECE) {
                         self.send_server_command(slot, &cmd);
                     }
                 }

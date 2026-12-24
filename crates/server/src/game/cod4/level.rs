@@ -322,8 +322,7 @@ pub struct Cod4Level {
     pub(super) clip: Option<Arc<ClipMap>>,
     /// The shots' state (`combat`).
     pub(super) combat: super::combat::Combat4,
-    /// The movement dvars (`Rules::default`, what the mirror carries on
-    /// every stock 1.7 level, cod4-pmove.md 12).
+    /// The movement dvars ([`Self::sync_rules`]).
     pub rules: Rules,
     /// The brush entities pmove clips, as the last frame left them.
     pub(super) brushes: Vec<Brush4>,
@@ -423,7 +422,7 @@ impl Cod4Level {
             ..Rules::default()
         };
         let sv_fps = super::sv_fps(&rt.host.cvars);
-        Ok(Cod4Level {
+        let mut level = Cod4Level {
             rt,
             players: (0..n).map(|_| None).collect(),
             archive: vec![None; n],
@@ -441,7 +440,27 @@ impl Cod4Level {
             mantle_blocks: Default::default(),
             gun_events: Default::default(),
             entity_history: std::collections::VecDeque::new(),
-        })
+        };
+        level.sync_rules();
+        Ok(level)
+    }
+
+    /// The movement dvars as the scripts and the console left them, which
+    /// the clients read off the mirror.
+    fn sync_rules(&mut self) {
+        let cvars = &self.rt.host.cvars;
+        let mut rules = Rules {
+            mantle_anims: self.rules.mantle_anims,
+            shock_slows: self.rules.shock_slows,
+            ..Rules::default()
+        };
+        for name in Rules::names() {
+            let v = cvars.get(name);
+            if !v.is_empty() {
+                rules.set(name, crate::game::builtins::cvar::atof(v));
+            }
+        }
+        self.rules = rules;
     }
 
     pub fn level_time(&self) -> i32 {
@@ -1269,6 +1288,7 @@ impl Cod4Level {
         // after it): the per-frame notifies' waiters run this frame
         // (cod4-combat.md 10.2.3.1).
         self.rt.run_woken_threads();
+        self.sync_rules();
         // What the next frame's script traces cut.
         _p = crate::tick_profile::phase("frame/trace bodies");
         let bodies = self.bodies(usize::MAX);

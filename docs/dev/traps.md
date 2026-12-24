@@ -2231,6 +2231,12 @@ otherwise.
 
 ### CoD4 script
 
+- A level load puts every cheat protected dvar of `game::cod4::dvars`
+  (`jump_*`, `player_*`, `bg_*`, `perk_*`) back to its default while
+  `sv_cheats` is 0, a `--set` before the load too, and a write off the
+  dvar's domain is refused with only a log line. A test sets one with
+  `set_cvar` after the load, or sets `sv_cheats` 1 first
+  (`cod4-handshake.md` 14.5).
 - `CountPlayers`' shared `level.players` array is under
   [Script host and VM](#script-host-and-vm).
 - `G_ClientDoPerFrameNotifies`' waiters (`weapon_change`, the firing,

@@ -1468,8 +1468,8 @@ pub fn cmd_angles(view: [f32; 3], delta: [f32; 3]) -> [u16; 3] {
     })
 }
 
-/// `CL_ConfigstringModified`: each `d <index> <string>` newer than the
-/// table into it; one read ahead of a gamestate in the same message is
+/// `CL_ConfigstringModified`: each `d <index> <string>`, or its `x`, `y`
+/// and `z` pieces, newer than the table into it; one read ahead of a gamestate in the same message is
 /// the last level's. `applied` is the newest command already applied.
 pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Parsed) {
     let from = parsed
@@ -1491,16 +1491,14 @@ pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Pars
             continue;
         }
         *applied = *sequence;
-        let (Some(rest), Some(gs)) = (text.strip_prefix(b"d "), client.gamestate.as_mut()) else {
+        let Some(gs) = client.gamestate.as_mut() else {
             continue;
         };
-        let at = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
-        if let Some(i) = std::str::from_utf8(&rest[..at])
-            .ok()
-            .and_then(|n| n.parse::<u16>().ok())
-            .filter(|&i| u32::from(i) < gs.dialect.max_configstrings())
+        if let Some((i, value)) = client.configstring_join.feed(text)
+            && let Ok(i) = u16::try_from(i)
+            && u32::from(i) < gs.dialect.max_configstrings()
         {
-            gs.set_configstring(i, rest.get(at + 1..).unwrap_or(&[]).to_vec());
+            gs.set_configstring(i, value);
         }
     }
 }
@@ -2230,6 +2228,46 @@ mod tests {
             (&b"new"[..], &b"high"[..])
         );
         assert_eq!(c.applied, 7);
+    }
+
+    /// A restart's stepped `sv_serverid` in a systeminfo past 1019 bytes,
+    /// which 1.7 sends in pieces (cod4-handshake.md 5): the next packet's
+    /// header carries it, or the server answers with a gamestate.
+    #[test]
+    fn a_long_systeminfo_in_pieces_moves_the_server_id() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut c = moving(&server, Dialect::V17);
+        let header = |c: &mut Conn| {
+            c.send(&[UserCmd::default()], None).unwrap();
+            let mut buf = [0u8; 2048];
+            let n = server.recv(&mut buf).unwrap();
+            ClientHeader::read(&buf[..n], c.client.dialect).unwrap().0
+        };
+        assert_eq!(header(&mut c).server_id, 16);
+        let parsed = |ops: &[Op]| Parsed {
+            ops: ops.to_vec(),
+            eof_at: 0,
+            exact: true,
+        };
+        let info = format!("\\sv_iwdNames\\{}\\sv_serverid\\17", "mod ".repeat(620));
+        let ops = info
+            .as_bytes()
+            .chunks(1019)
+            .zip(["x", "y", "z"])
+            .zip(1..)
+            .map(|((part, letter), sequence)| Op::ServerCommand {
+                sequence,
+                text: [format!("{letter} 1 ").as_bytes(), part].concat(),
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(ops.len(), 3);
+        let (last, rest) = ops.split_last().unwrap();
+        c.apply_configstrings(&parsed(rest));
+        assert_eq!(header(&mut c).server_id, 16);
+        c.apply_configstrings(&parsed(std::slice::from_ref(last)));
+        assert_eq!(header(&mut c).server_id, 17);
+        let gs = c.client.gamestate.as_ref().unwrap();
+        assert_eq!(gs.configstring(1), info.as_bytes());
     }
 
     /// A CoD4x server's protocol refusal reads plainly; another error
