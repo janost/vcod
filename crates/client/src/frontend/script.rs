@@ -13,7 +13,7 @@ use super::browser::{AddFavorite, Source};
 use super::paint::fill;
 use super::status::StatusQuery;
 use super::{UIMENU_SCRIPT_POPUP, UNSUPPORTED, Ui, UiEffect, profiles};
-use crate::console::shell::{Origin, Shell};
+use crate::console::shell::{Origin, Shell, is_local};
 
 pub(super) fn unsupported(name: &str) -> bool {
     UNSUPPORTED.iter().any(|s| s.eq_ignore_ascii_case(name))
@@ -444,9 +444,10 @@ impl Ui {
 
 impl Ui {
     /// [`Self::cvar`] for a script or a control of `menu`: a server's menu
-    /// reads no CD key field.
+    /// reads no CD key field and no rcon login, whose value a cvar test
+    /// could tell it.
     pub(super) fn cvar_in(&self, menu: usize, name: &str, shell: &Shell) -> Option<String> {
-        if key_field(name).is_some() && self.server_menu(menu) {
+        if (key_field(name).is_some() || is_local(name)) && self.server_menu(menu) {
             return None;
         }
         self.cvar(name, shell)
@@ -812,6 +813,26 @@ mod tests {
         assert!(!out.is_empty());
         run_all(&mut shell, &out);
         assert_eq!(shell.bind("W"), Some("+forward"));
+    }
+
+    /// A server's menu starts no frame capture and learns nothing of the
+    /// player's rcon password; its other cvars still set.
+    #[test]
+    fn a_servers_menu_sets_and_tests_no_local_cvar() {
+        let (mut ui, mut shell, _) = opened(
+            r#"setcvar cl_avidemo 60; exec "set cl_forceavidemo 1"; setcvar ui_mine 1;
+            uiScript openMenuOnDvar rconPassword 1234 main;
+            execOnCvarIntValue rconPassword 1234 "set ui_knows 1""#,
+        );
+        assert_eq!(shell.cvar_f32("cl_avidemo"), 0.0);
+        assert_eq!(shell.cvar_f32("cl_forceavidemo"), 0.0);
+        assert_eq!(shell.cvar("ui_mine"), Some("1"));
+        shell.execute("set rconPassword 1234");
+        ui.mouse_move(5.0, 5.0, 640.0, 480.0, &shell);
+        let out = ui.click(Instant::now(), &shell);
+        run_all(&mut shell, &out);
+        assert_eq!(top_name(&ui), "x");
+        assert_eq!(shell.cvar("ui_knows"), None);
     }
 
     /// The CD key a player typed stays out of a server's menu: no script

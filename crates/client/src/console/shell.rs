@@ -124,7 +124,28 @@ pub enum Origin {
 /// stock ones run none of these.
 const NOT_WITHOUT_PLAYER: &[&str] = &["rcon", "bind", "unbind", "unbindall", "seta", "connect"];
 
+/// The cvars only the player sets, never a server or a menu: they write
+/// files each frame or hold his rcon login.
+const LOCAL_CVARS: &[&str] = &[
+    "cl_avidemo",
+    "cl_forceavidemo",
+    "winvoice_save_voice",
+    "rconAddress",
+    "rconPassword",
+];
+
+/// Whether `name` is one of [`LOCAL_CVARS`].
+pub fn is_local(name: &str) -> bool {
+    LOCAL_CVARS.iter().any(|c| c.eq_ignore_ascii_case(name))
+}
+
 impl Origin {
+    /// Whether the player wrote the line himself, a config or bind of his
+    /// included.
+    fn is_players(self) -> bool {
+        matches!(self, Origin::Console | Origin::Key | Origin::Config)
+    }
+
     /// The origin a file this one execs runs as.
     fn file(self) -> Origin {
         match self {
@@ -1079,8 +1100,12 @@ impl Shell {
     }
 
     /// A cvar the server writes (`v`, the mirror, a systeminfo key):
-    /// [`Self::force`] for all of them, as retail.
+    /// [`Self::force`], as retail, but for the [`LOCAL_CVARS`].
     pub fn server_set(&mut self, name: &str, value: &str) -> Vec<Effect> {
+        if is_local(name) {
+            self.refuse(name, Origin::Server);
+            return Vec::new();
+        }
         self.wrote(name, Origin::Server);
         self.force(name, value)
     }
@@ -1747,6 +1772,10 @@ impl Shell {
             // missing source reads "".
             // CoD2 renames it `setfromdvar`; its options menus `exec` that.
             "setfromcvar" | "setfromdvar" => match (arg(1), arg(2)) {
+                // The copy could go out in the userinfo.
+                (_, Some(src)) if is_local(src) && !origin.is_players() => {
+                    self.refuse(src, origin);
+                }
                 (Some(dest), Some(src)) => {
                     let value = self.cvar(src).unwrap_or("").to_string();
                     self.set(dest, &value, false, origin, out);
@@ -1906,6 +1935,10 @@ impl Shell {
         origin: Origin,
         out: &mut Vec<Effect>,
     ) {
+        if is_local(name) && !origin.is_players() {
+            self.refuse(name, origin);
+            return;
+        }
         self.wrote(name, origin);
         let cheats = self.cheats();
         let key = name.to_ascii_lowercase();
@@ -2266,6 +2299,46 @@ mod tests {
             assert_eq!(s.execute_as("+TALK; -talk", origin), [talk(false)]);
         }
         assert_eq!(s.execute("+talk"), [talk(true)]);
+    }
+
+    /// The cvars only the player sets take no value from a server or a
+    /// menu, by any command, nor hand one over; every other one does.
+    #[test]
+    fn a_server_and_a_menu_set_no_local_cvar() {
+        let mut s = Shell::new();
+        s.execute("set rconPassword secret");
+        for name in ["cl_avidemo", "CL_ForceAviDemo", "winvoice_save_voice"] {
+            s.apply_systeminfo(&format!(r"\{name}\60\rate\5000"));
+            for origin in [Origin::Menu, Origin::Event, Origin::Server] {
+                for line in [
+                    format!("set {name} 60"),
+                    format!("seta {name} 60"),
+                    format!("toggle {name}"),
+                    format!("{name} 60"),
+                    format!("setfromcvar {name} rate"),
+                ] {
+                    s.execute_as(&line, origin);
+                    assert_eq!(s.cvar_f32(name), 0.0, "{line} from {origin:?}");
+                }
+            }
+        }
+        assert_eq!(
+            s.cvar("rate"),
+            Some("5000"),
+            "the rest of a systeminfo applies"
+        );
+        s.server_set("rconaddress", "1.2.3.4");
+        s.server_set("rconpassword", "x");
+        s.execute_as("setfromcvar name rconPassword; set cg_fov 80", Origin::Menu);
+        assert_ne!(s.cvar("name"), Some("secret"));
+        assert_eq!(s.cvar("rconAddress").unwrap_or(""), "");
+        assert_eq!(s.cvar("rconPassword"), Some("secret"));
+        // his own line, bind or config sets them
+        s.execute("bind K \"cl_avidemo 30\"");
+        s.key_event("K", true);
+        assert_eq!(s.cvar_f32("cl_avidemo"), 30.0);
+        s.exec_config("set cl_avidemo 25", &mut |_| None);
+        assert_eq!(s.cvar_f32("cl_avidemo"), 25.0);
     }
 
     /// Files that exec each other eight times over end within [`MAX_EXECS`]

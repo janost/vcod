@@ -47,7 +47,7 @@ use vcod_common::ui_menu;
 use vcod_common::ui_menu::ITEM_TYPE_BUTTON;
 use vcod_common::ui_menu::UiMenu;
 
-use crate::console::shell::{Effect, Origin, Shell};
+use crate::console::shell::{Effect, Origin, Shell, is_local};
 use crate::hud::HudQuad;
 use crate::hud::font::UiFonts;
 use browser::Browser;
@@ -195,7 +195,9 @@ impl UiEffect {
                 command,
                 origin,
             } => {
-                if !UiEffect::cvar_matches(shell.cvar(cvar).unwrap_or(""), *value, *int) {
+                if is_local(cvar) && *origin == Origin::Server
+                    || !UiEffect::cvar_matches(shell.cvar(cvar).unwrap_or(""), *value, *int)
+                {
                     return Some(Vec::new());
                 }
                 shell.execute_as(command, *origin)

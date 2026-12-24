@@ -78,7 +78,10 @@ Joining:
   own drop on a file only an unlisted pak holds is not modelled. Both
   binaries.
 - Takes every systeminfo key into its cvars as retail does
-  (`cl_allowDownload`, `rate`, `snaps`, `fs_game`, ...). A forced
+  (`cl_allowDownload`, `rate`, `snaps`, `fs_game`, ...), but for
+  `cl_avidemo`, `cl_forceavidemo`, `winvoice_save_voice`, `rconAddress`
+  and `rconPassword`: no systeminfo, `v` or menu of any game sets those,
+  where retail lets a server write screenshots to disk. A forced
   `fs_game` layers the mod over `main/`, swaps in its menus and stays
   after you leave, as retail's does. A mod's script menus and `hud.menu`
   text show up.

@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::console::shell::{Effect, Shell};
+use crate::console::shell::{Effect, Shell, is_local};
 use vcod_common::net::protocol::{CS_LAYOUT_V1, CsLayout};
 
 /// Retail's cvar table size: `Cvar_Get` stops at 1024 (CoDMP.exe 0x4394bb,
@@ -53,6 +53,9 @@ impl ClientCvars {
     /// is dropped: retail's table would be full (it errors), and the store
     /// stays bounded.
     fn server_set(&mut self, shell: &mut Shell, name: &str, value: &str) -> Vec<Effect> {
+        if is_local(name) {
+            return shell.server_set(name, value);
+        }
         let key = name.to_lowercase();
         if !self.set.contains(&key) && self.set.len() >= MAX_CVARS && shell.cvar(name).is_none() {
             log::warn!("cvars: the server's cvar {name:?} is past {MAX_CVARS}, dropped");
@@ -192,6 +195,29 @@ mod tests {
         c.on_server_command(&toks("v cg_drawGun 0"), &mut shell);
         assert_eq!(shell.cvar("junk0"), Some("2"));
         assert_eq!(shell.cvar("cg_drawGun"), Some("0"));
+    }
+
+    /// `v` and the mirror leave `cl_avidemo`, which writes a file a frame,
+    /// at the player's value and set the pair beside it.
+    #[test]
+    fn a_server_starts_no_frame_capture() {
+        let mut c = ClientCvars::default();
+        let mut shell = Shell::new();
+        c.on_server_command(&toks("v cl_avidemo 60"), &mut shell);
+        c.on_server_command(&toks("v cg_objectiveText x"), &mut shell);
+        let mut cs = vec![String::new(); 300];
+        for (i, (name, value)) in [("cl_forceavidemo", "1"), ("scr_x", "1")]
+            .iter()
+            .enumerate()
+        {
+            cs[140 + i] = name.to_string();
+            cs[204 + i] = value.to_string();
+        }
+        c.apply_mirror(&cs, &mut shell);
+        assert_eq!(shell.cvar_f32("cl_avidemo"), 0.0);
+        assert_eq!(shell.cvar_f32("cl_forceavidemo"), 0.0);
+        assert_eq!(shell.cvar("cg_objectiveText"), Some("x"));
+        assert_eq!(shell.cvar("scr_x"), Some("1"));
     }
 
     #[test]
