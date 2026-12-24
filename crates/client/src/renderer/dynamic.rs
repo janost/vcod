@@ -1515,9 +1515,9 @@ impl Renderer {
 
     /// A model skin's image as an upload binds it: the batch's when
     /// [`Self::prepare_skins`] made it, else decoded and mipped now.
-    pub(super) fn skin_image(&self, fs: &Pk3Fs, skin: &str) -> PreparedImage {
-        match self.prepared_skins.get(skin) {
-            Some(p) => p.clone(),
+    pub(super) fn skin_image(&mut self, fs: &Pk3Fs, skin: &str) -> PreparedImage {
+        match self.prepared_skins.remove(skin) {
+            Some(p) => p,
             None => prepare_skin(
                 fs,
                 &self.shader_lib,

@@ -289,19 +289,22 @@ impl Iwi {
 
     /// The first face as an [`Image`] the renderer uploads: DXT keeps every
     /// level, a bitmap its largest as RGBA.
-    pub fn to_image(&self) -> Image {
-        self.face_image(0)
+    pub fn into_image(mut self) -> Image {
+        self.take_face(0)
     }
 
-    /// Face `face` (`D3DCUBEMAP_FACES` order on a cube) as [`to_image`]
-    /// builds the first. Panics past the file's faces.
+    /// Face `face` (`D3DCUBEMAP_FACES` order on a cube) as [`into_image`]
+    /// builds the first, its bytes moved out: a face is taken once. Panics
+    /// past the file's faces.
     ///
-    /// [`to_image`]: Iwi::to_image
-    pub fn face_image(&self, face: usize) -> Image {
+    /// [`into_image`]: Iwi::into_image
+    pub fn take_face(&mut self, face: usize) -> Image {
         let (width, height) = (self.levels[0].width, self.levels[0].height);
-        let bc = |format| ImageData::Bc {
+        let mut bc = |format| ImageData::Bc {
             format,
-            mips: self.levels.iter().map(|l| l.faces[face].clone()).collect(),
+            mips: (self.levels.iter_mut())
+                .map(|l| std::mem::take(&mut l.faces[face]))
+                .collect(),
         };
         let data = match self.header.format {
             // wgpu takes a BC texture only in whole blocks, as parse_dds
@@ -334,9 +337,9 @@ impl Iwi {
 }
 
 /// Parses an `.iwi` of either version ([`Iwi::parse_any`]) and returns its
-/// first face (see [`Iwi::to_image`]).
+/// first face (see [`Iwi::into_image`]).
 pub fn decode(data: &[u8]) -> Result<Image> {
-    Ok(Iwi::parse_any(data)?.to_image())
+    Ok(Iwi::parse_any(data)?.into_image())
 }
 
 /// [`decode`], except that a wavelet-compressed file with no decode tables
@@ -422,7 +425,7 @@ mod tests {
         assert_eq!(dims, [(8, 4), (4, 2), (2, 1), (1, 1)]);
         assert_eq!(iwi.levels[0].faces[0], [3; 16]);
         assert_eq!(iwi.levels[3].faces[0], [0; 8]);
-        let img = iwi.to_image();
+        let img = iwi.into_image();
         let ImageData::Bc { format, mips } = img.data else {
             panic!("not bc")
         };
@@ -439,7 +442,7 @@ mod tests {
         for blocks in [1usize, 1, 4] {
             b.extend(std::iter::repeat_n(0u8, blocks * 8));
         }
-        let img = Iwi::parse(&b).unwrap().to_image();
+        let img = Iwi::parse(&b).unwrap().into_image();
         assert_eq!((img.width, img.height), (6, 6));
         let ImageData::Rgba8(px) = img.data else {
             panic!("not rgba")
@@ -480,12 +483,12 @@ mod tests {
                 b.extend(std::iter::repeat_n(level * 10 + face, 16));
             }
         }
-        let iwi = Iwi::parse(&b).unwrap();
+        let mut iwi = Iwi::parse(&b).unwrap();
         assert_eq!(iwi.levels.len(), 3);
         assert!(iwi.levels.iter().all(|l| l.faces.len() == 6));
         assert_eq!(iwi.levels[0].faces[5], [25; 16]);
         assert_eq!(iwi.levels[2].faces[1], [1; 16]);
-        let ImageData::Bc { mips, .. } = iwi.face_image(4).data else {
+        let ImageData::Bc { mips, .. } = iwi.take_face(4).data else {
             panic!("not bc")
         };
         assert_eq!(mips, [[24; 16], [14; 16], [4; 16]]);
