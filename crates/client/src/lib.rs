@@ -339,10 +339,10 @@ enum MapSource {
     Cod1(String),
     /// `maps/mp/<map>.d3dbsp`.
     Cod2(String),
-    /// The map's zone under `fs_game` (`cod4_fly::load`).
+    /// The map's zone under the server's search path (`cod4_fly::load`).
     Cod4 {
         map: String,
-        fs_game: Option<String>,
+        at: cod4_fly::ServerPath,
     },
 }
 
@@ -365,16 +365,11 @@ impl MapSource {
                 let path = format!("maps/mp/{map}.d3dbsp");
                 cod2_front::parse_map(&file(&path)?, &path).map(|(_, bsp)| bsp)
             }
-            MapSource::Cod4 { map, fs_game } => cod4_fly::load_from(
-                game_dir,
-                fs_game.as_deref(),
-                map,
-                cod4_fly::Mode::Fly,
-                None,
-                None,
-            )
-            .map(|m| m.bsp)
-            .with_context(|| format!("cannot load CoD4 map '{map}'")),
+            MapSource::Cod4 { map, at } => {
+                cod4_fly::load_from(game_dir, at, map, cod4_fly::Mode::Fly, None, None)
+                    .map(|m| m.bsp)
+                    .with_context(|| format!("cannot load CoD4 map '{map}'"))
+            }
         }
     }
 }
@@ -1230,18 +1225,18 @@ fn run() -> Result<()> {
         let ents = cod4_session.as_ref().map(|s| s.entity_assets());
         // A joined server's `fs_game` (configstring 1) over `--fs-game`:
         // its mod's zone and iwds load before the map (cod4-fastfile.md 13).
-        let fs_game = match &cod4_session {
-            Some(s) => s.fs_game(),
-            None => args.fs_game.clone(),
+        let at = match &cod4_session {
+            Some(s) => s.server_path(),
+            None => cod4_fly::ServerPath::of_mod(args.fs_game.as_deref()),
         };
         // Under a mod the level's `usermaps/<map>/` iwds join it too.
-        if fs_game != args.fs_game || fs_game.is_some() {
-            fs = cod4_fly::open_fs(&args.game_dir, fs_game.as_deref(), Some(map))?;
+        if cod4_session.is_some() || at.fs_game.is_some() {
+            fs = cod4_fly::open_level_fs(&args.game_dir, &at, Some(map))?;
         }
         let mode = ents
             .as_ref()
             .map_or(cod4_fly::Mode::Fly, cod4_fly::Mode::Session);
-        let mut c = cod4_fly::load_from(&args.game_dir, fs_game.as_deref(), map, mode, None, None)
+        let mut c = cod4_fly::load_from(&args.game_dir, &at, map, mode, None, None)
             .with_context(|| format!("cannot load CoD4 map '{map}'"))?;
         for (path, wav) in std::mem::take(&mut c.sound_files) {
             fs.overlay(&path, wav);
@@ -1249,7 +1244,7 @@ fn run() -> Result<()> {
         let bsp = std::mem::take(&mut cod4_map.insert(c).bsp);
         let source = MapSource::Cod4 {
             map: map.to_string(),
-            fs_game,
+            at,
         };
         Some((map.to_string(), bsp, source))
     } else if net_client.is_none()
@@ -4715,7 +4710,7 @@ impl App {
         }
         let source = MapSource::Cod4 {
             map: map.clone(),
-            fs_game: c.session.fs_game(),
+            at: c.session.server_path(),
         };
         self.world = Some(World {
             materials: Some(m.materials),
@@ -4766,7 +4761,7 @@ impl App {
             session,
             mut map,
             map_name,
-            fs_game,
+            at,
             hud,
         } = match done {
             Ok(j) => j,
@@ -4775,7 +4770,7 @@ impl App {
                 return Ok(());
             }
         };
-        self.fs = cod4_fly::open_fs(&self.game_dir, fs_game.as_deref(), Some(&map_name))?;
+        self.fs = cod4_fly::open_level_fs(&self.game_dir, &at, Some(&map_name))?;
         for (path, wav) in std::mem::take(&mut map.sound_files) {
             self.fs.overlay(&path, wav);
         }
@@ -4807,7 +4802,7 @@ impl App {
         }
         let source = MapSource::Cod4 {
             map: map_name.clone(),
-            fs_game,
+            at,
         };
         self.world = Some(World {
             materials: Some(map.materials),

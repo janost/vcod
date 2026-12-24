@@ -710,6 +710,26 @@ impl Cod4Session {
         info_value(self.gamestate()?.configstring(1), "fs_game").filter(|g| !g.is_empty())
     }
 
+    /// The search path the server sets: its `fs_game` and, off a demo (as
+    /// [`Self::iwd_lists`] says), its iwd lists.
+    pub fn server_path(&self) -> crate::cod4_fly::ServerPath {
+        crate::cod4_fly::ServerPath {
+            fs_game: self.fs_game(),
+            iwds: self.iwd_lists(),
+        }
+    }
+
+    /// The systeminfo's iwd lists; none for a demo, whose server is gone:
+    /// it plays off the iwds there are.
+    fn iwd_lists(&self) -> vcod_cod4::net::pure::IwdLists {
+        match self.gamestate() {
+            Some(gs) if !self.is_demo() => {
+                vcod_cod4::net::pure::IwdLists::of(&String::from_utf8_lossy(gs.configstring(1)))
+            }
+            _ => Default::default(),
+        }
+    }
+
     /// The models and weapons the gamestate precached.
     pub fn entity_assets(&self) -> EntityAssets {
         let Some(gs) = self.gamestate() else {

@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 
+use crate::cod4_fly::ServerPath;
 use crate::cod4_hud::Cod4Hud;
 use crate::hud::HudQuad;
 use crate::play::cod4::Cod4Session;
@@ -182,7 +183,7 @@ pub(crate) struct Joined {
     pub session: Cod4Session,
     pub map: crate::cod4_fly::Cod4Map,
     pub map_name: String,
-    pub fs_game: Option<String>,
+    pub at: ServerPath,
     /// The level's HUD zones, read beside the map.
     pub hud: crate::cod4_hud::LevelZones,
 }
@@ -279,7 +280,7 @@ impl Loader<MapLoaded> {
         game_dir: PathBuf,
         map: String,
         gametype: Option<String>,
-        fs_game: Option<String>,
+        at: ServerPath,
         ents: crate::cod4_fly::EntityAssets,
     ) -> Self {
         let dir = game_dir.clone();
@@ -291,11 +292,11 @@ impl Loader<MapLoaded> {
         };
         Self::start_job(status, game_dir, move |p, _| {
             let t0 = Instant::now();
-            let (mut m, hud) = load_zones(&dir, fs_game.as_deref(), &map, &ents, None, p)?;
+            let (mut m, hud) = load_zones(&dir, &at, &map, &ents, None, p)?;
             vcod_common::laps::span(t0, || "cod4 map".into());
             // The image search path follows the new level's `fs_game` and
             // usermap, as the zones do (cod4-fastfile.md 13).
-            let mut fs = crate::cod4_fly::open_fs(&dir, fs_game.as_deref(), Some(&map))?;
+            let mut fs = crate::cod4_fly::open_level_fs(&dir, &at, Some(&map))?;
             for (path, wav) in std::mem::take(&mut m.sound_files) {
                 fs.overlay(&path, wav);
             }
@@ -425,14 +426,14 @@ fn load_level(
     stock: Option<crate::cod4_fly::StockZones>,
 ) -> Result<Joined> {
     match load_map(&session, game_dir, p, cancel, stock) {
-        Ok((map, map_name, fs_game, hud)) => {
+        Ok((map, map_name, at, hud)) => {
             p.set_loaded(1.0);
             p.set_stage(Stage::Done);
             Ok(Joined {
                 session,
                 map,
                 map_name,
-                fs_game,
+                at,
                 hud,
             })
         }
@@ -443,7 +444,7 @@ fn load_level(
     }
 }
 
-/// [`load_level`]'s load: the map, its name, the session's `fs_game` and
+/// [`load_level`]'s load: the map, its name, the session's search path and
 /// the HUD; `Cancelled` once Esc was pressed. A panic in the load is an
 /// error like any other.
 fn load_map(
@@ -455,7 +456,7 @@ fn load_map(
 ) -> Result<(
     crate::cod4_fly::Cod4Map,
     String,
-    Option<String>,
+    ServerPath,
     crate::cod4_hud::LevelZones,
 )> {
     let cancelled = || cancel.load(Ordering::Relaxed);
@@ -471,20 +472,20 @@ fn load_map(
     );
     p.set_level(map_name.clone(), session.gametype());
     let ents = session.entity_assets();
-    let fs_game = session.fs_game();
-    let loaded = load_zones(game_dir, fs_game.as_deref(), &map_name, &ents, stock, p);
+    let at = session.server_path();
+    let loaded = load_zones(game_dir, &at, &map_name, &ents, stock, p);
     if cancelled() {
         return Err(vcod_cod4::net::conn::Cancelled.into());
     }
     let (map, hud) = loaded?;
-    Ok((map, map_name, fs_game, hud))
+    Ok((map, map_name, at, hud))
 }
 
 /// `cod4_fly::load_with_hud` with its progress on `p`'s load bar; a
 /// panic in the load is an error like any other.
 fn load_zones(
     game_dir: &std::path::Path,
-    fs_game: Option<&str>,
+    at: &ServerPath,
     map: &str,
     ents: &crate::cod4_fly::EntityAssets,
     stock: Option<crate::cod4_fly::StockZones>,
@@ -494,11 +495,11 @@ fn load_zones(
     crate::cod4_fly::set_load_report(Some(Box::new(move |f| report.set_loaded(f))));
     let loaded = crate::fatal::contained("the zones", || {
         // The connect screen's levelshot first; the load takes the walk.
-        let load = crate::cod4_fly::walk_load_zone(game_dir, fs_game, map);
+        let load = crate::cod4_fly::walk_load_zone(game_dir, at.fs_game.as_deref(), map);
         p.set_levelshot(load.as_ref().and_then(|l| l.levelshot.clone()));
         #[cfg(test)]
         test_hold::wait();
-        crate::cod4_fly::load_with_hud(game_dir, fs_game, map, ents, stock, load)
+        crate::cod4_fly::load_with_hud(game_dir, at, map, ents, stock, load)
     })
     .with_context(|| format!("cannot load CoD4 map '{map}'"));
     crate::cod4_fly::set_load_report(None);
@@ -655,7 +656,7 @@ mod tests {
             dir.clone(),
             "mp_crash".into(),
             Some("war".into()),
-            None,
+            ServerPath::default(),
             ents.clone(),
         );
         assert!(l.poll().is_none(), "start_map returned with the load done");
@@ -679,8 +680,15 @@ mod tests {
             "the bar never filled part way: {fills:?}"
         );
         assert_eq!(l.progress.status().stage, Stage::Done);
-        let (want, _) =
-            crate::cod4_fly::load_with_hud(&dir, None, "mp_crash", &ents, None, None).unwrap();
+        let (want, _) = crate::cod4_fly::load_with_hud(
+            &dir,
+            &ServerPath::default(),
+            "mp_crash",
+            &ents,
+            None,
+            None,
+        )
+        .unwrap();
         let want_fs = crate::cod4_fly::open_fs(&dir, None, Some("mp_crash")).unwrap();
         let names = |m: &crate::cod4_fly::Cod4Map| {
             let mut v: Vec<String> = m.models.keys().chain(m.weapons.keys()).cloned().collect();

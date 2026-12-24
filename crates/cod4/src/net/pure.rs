@@ -7,6 +7,7 @@ use std::path::Path;
 use vcod_common::net::info_value_for_key;
 use vcod_common::pak_checksum::entry_crcs;
 pub use vcod_common::pak_checksum::{iwd_cp_command as cp_command, verify_iwd_cp as verify_cp};
+use vcod_common::pk3::ServerPaks;
 
 /// `Com_BlockChecksumKey32`: the reflected CRC-32 (polynomial 0xedb88320)
 /// seeded with `!key` and inverted at the end, so key 0 is plain CRC-32.
@@ -32,11 +33,43 @@ pub fn iwd_checksum(crcs: &[u32], checksum_feed: i32) -> i32 {
 
 /// `sv_iwds`: the unkeyed checksums of the server's non-localized iwds.
 pub fn loaded_iwds(systeminfo: &str) -> Vec<i32> {
-    info_value_for_key(systeminfo, "sv_iwds")
+    checksums(systeminfo, "sv_iwds")
+}
+
+fn checksums(systeminfo: &str, key: &str) -> Vec<i32> {
+    info_value_for_key(systeminfo, key)
         .unwrap_or("")
         .split_whitespace()
         .map(|t| t.parse::<i64>().map_or(0, |n| n as i32))
         .collect()
+}
+
+/// The iwd lists of a server's systeminfo, which narrow the client's search
+/// path; empty off a server.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IwdLists {
+    /// `sv_iwds`, empty on an unpure server.
+    loaded: Vec<i32>,
+    /// `sv_referencedIwds`.
+    referenced: Vec<i32>,
+}
+
+impl IwdLists {
+    pub fn of(systeminfo: &str) -> Self {
+        IwdLists {
+            loaded: loaded_iwds(systeminfo),
+            referenced: checksums(systeminfo, "sv_referencedIwds"),
+        }
+    }
+
+    /// The lists as the search path takes them.
+    pub fn as_paks(&self) -> ServerPaks<'_> {
+        ServerPaks {
+            pure: (!self.loaded.is_empty()).then_some(&self.loaded),
+            referenced: &self.referenced,
+            checksum: Some(|crcs| iwd_checksum(crcs, 0)),
+        }
+    }
 }
 
 /// The entry CRCs of each `*.iwd` in `dir`. One that does not read is left
