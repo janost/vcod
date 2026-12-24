@@ -59,7 +59,7 @@ pub fn cod2_main_menu_shot() {
         ui.frame(std::time::Instant::now(), &shell);
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    let loc = vcod_common::localize::Localized::load(&fs);
+    let loc = vcod_common::localize::Localized::load(&fs, "english");
     let quads = ui.build(w as f32, h as f32, &loc, &shell);
     shoot(&device, &queue, &fs, &quads, (w, h), &out);
 }
@@ -254,7 +254,7 @@ pub fn cod2_player_hud_shot() {
         )
     };
     let fonts = crate::hud::font::UiFonts::load(&fs).unwrap();
-    let loc = vcod_common::localize::Localized::load(&fs);
+    let loc = vcod_common::localize::Localized::load(&fs, "english");
     let mut hud = crate::cod2_player_hud::PlayerHud::default();
     let input = crate::cod2_player_hud::HudInput {
         selected: 1,
@@ -397,7 +397,7 @@ pub fn cod2_ui_shot() {
         frac: 1.0,
         configstrings: &cs,
     };
-    let loc = vcod_common::localize::Localized::load(&fs);
+    let loc = vcod_common::localize::Localized::load(&fs, "english");
     let mut hud = crate::cod2_hud::Cod2Hud::default();
     let ev = |entity: u32, victim: i32, parm: i32| crate::play::cod2_events::Event2 {
         entity,

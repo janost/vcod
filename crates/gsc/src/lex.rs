@@ -537,9 +537,10 @@ mod tests {
             .collect();
         assert_eq!(cols, [(1, 0), (1, 3), (2, 2), (3, 4), (3, 5)]);
         let long = "a ".repeat(500_000);
-        let start = std::time::Instant::now();
-        assert_eq!(lex(&long).unwrap().len(), 500_001);
-        assert!(start.elapsed() < std::time::Duration::from_secs(2));
+        let took = vcod_common::testing::fastest(|| {
+            assert_eq!(lex(&long).unwrap().len(), 500_001);
+        });
+        assert!(took < std::time::Duration::from_secs(2), "{took:?}");
     }
 
     #[test]

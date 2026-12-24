@@ -18,6 +18,32 @@ use std::sync::{Arc, Mutex};
 
 use vcod_common::net::voice::{self as wire, FRAME_SAMPLES, Talked};
 
+/// Whether the talk key can send anything, as its last press found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VoiceState {
+    #[default]
+    Ready,
+    /// No libspeex on this machine.
+    NoCodec,
+    /// No input device opened.
+    NoInput,
+}
+
+impl VoiceState {
+    /// What the player reads when he talks and nobody hears him.
+    fn why(self) -> Option<&'static str> {
+        match self {
+            VoiceState::Ready => None,
+            VoiceState::NoCodec => {
+                Some("Voice chat needs libspeex. docs/usage.md says how to install it.")
+            }
+            VoiceState::NoInput => {
+                Some("No microphone found. Plug one in, then press the talk key again.")
+            }
+        }
+    }
+}
+
 /// The session's voice state.
 pub struct VoiceLink {
     /// `cl_voice` (default 1): off, nothing heard is kept.
@@ -33,6 +59,8 @@ pub struct VoiceLink {
     /// CoD4's `CL_VoiceTransmit` restarts its clock with nothing to send;
     /// CoD2's (Mac 0x147a9e) only when it sends ([`Self::due`]).
     idle_restarts_clock: bool,
+    /// Our own talk icon shows only while this is `Ready`.
+    pub state: VoiceState,
 }
 
 impl Default for VoiceLink {
@@ -45,6 +73,7 @@ impl Default for VoiceLink {
             talk_at: [None; 64],
             heard: Vec::new(),
             idle_restarts_clock: true,
+            state: VoiceState::Ready,
         }
     }
 }
@@ -121,16 +150,22 @@ impl VoiceLink {
 }
 
 /// `CL_IsPlayerTalking` for the local client: the talk key, when the
-/// server's `sv_voice` or our `cl_voice` is on.
-pub fn own_talking(talk_held: bool, sv_voice: bool, cl_voice: bool) -> bool {
-    talk_held && (sv_voice || cl_voice)
+/// server's `sv_voice` or our `cl_voice` is on. vcod's own: not while
+/// `state` says that nothing goes out.
+pub fn own_talking(talk_held: bool, sv_voice: bool, cl_voice: bool, state: VoiceState) -> bool {
+    talk_held && (sv_voice || cl_voice) && state == VoiceState::Ready
 }
 
 /// CoD2's `UI_AMITALKING` (owner draw 266, `UI_OwnerDraw` Mac 0x1536b2):
 /// the talk key held with the server's `sv_voice` and our `cl_voice` both
-/// on.
-pub fn cod2_own_talking(talk_held: bool, sv_voice: bool, cl_voice: bool) -> bool {
-    talk_held && sv_voice && cl_voice
+/// on; `state` as in [`own_talking`].
+pub fn cod2_own_talking(
+    talk_held: bool,
+    sv_voice: bool,
+    cl_voice: bool,
+    state: VoiceState,
+) -> bool {
+    talk_held && sv_voice && cl_voice && state == VoiceState::Ready
 }
 
 /// `Voice_SendVoiceData` (CoD4 0x46c850, CoD2 Mac 0x147ae8) with the talk
@@ -463,22 +498,20 @@ impl Mic {
         // Room for the second kept and a callback past it, so the
         // callback's extend never grows the buffer.
         let buf = Arc::new(Mutex::new(VecDeque::with_capacity(2 * rate as usize)));
-        let mut down = Downsample::new(channels, step, rate);
+        let down = Downsample::new(channels, step, rate);
         let sink = buf.clone();
-        let err = |e| log::warn!("voice: microphone: {e}");
+        use cpal::SampleFormat as F;
         let stream = match cfg.sample_format() {
-            cpal::SampleFormat::F32 => dev.build_input_stream(
-                cfg.config(),
-                move |d: &[f32], _: &_| down.push(d.iter().copied(), &sink),
-                err,
-                None,
-            ),
-            cpal::SampleFormat::I16 => dev.build_input_stream(
-                cfg.config(),
-                move |d: &[i16], _: &_| down.push(d.iter().map(|&s| f32::from(s) / 32768.0), &sink),
-                err,
-                None,
-            ),
+            F::I8 => capture::<i8>(&dev, cfg.config(), down, sink),
+            F::I16 => capture::<i16>(&dev, cfg.config(), down, sink),
+            F::I24 => capture::<cpal::I24>(&dev, cfg.config(), down, sink),
+            F::I32 => capture::<i32>(&dev, cfg.config(), down, sink),
+            F::U8 => capture::<u8>(&dev, cfg.config(), down, sink),
+            F::U16 => capture::<u16>(&dev, cfg.config(), down, sink),
+            F::U24 => capture::<cpal::U24>(&dev, cfg.config(), down, sink),
+            F::U32 => capture::<u32>(&dev, cfg.config(), down, sink),
+            F::F32 => capture::<f32>(&dev, cfg.config(), down, sink),
+            F::F64 => capture::<f64>(&dev, cfg.config(), down, sink),
             f => {
                 log::warn!("voice: microphone format {f:?} not read");
                 return None;
@@ -488,6 +521,25 @@ impl Mic {
         stream.play().ok()?;
         Some(Mic { stream, buf, rate })
     }
+}
+
+/// `dev`'s samples of format `T` through `down` into `sink`.
+fn capture<T: cpal::SizedSample>(
+    dev: &cpal::Device,
+    cfg: cpal::StreamConfig,
+    mut down: Downsample,
+    sink: Arc<Mutex<VecDeque<i16>>>,
+) -> Result<cpal::Stream, cpal::Error>
+where
+    f32: cpal::FromSample<T>,
+{
+    use cpal::traits::DeviceTrait;
+    dev.build_input_stream(
+        cfg,
+        move |d: &[T], _: &_| down.push(d.iter().map(|&s| cpal::Sample::from_sample(s)), &sink),
+        |e| log::warn!("voice: microphone: {e}"),
+        None,
+    )
 }
 
 impl VoiceInput for Mic {
@@ -724,7 +776,8 @@ pub fn mic_gain(reclevel: f32, scaler: f32) -> MicGain {
 
 /// One session frame of voice: `chat`, started at `sample_rate` on first
 /// use, sends while `sending` ([`may_send`]) at `quality` and plays what
-/// `link` heard. Each game reads its own settings.
+/// `link` heard. Each game reads its own settings. A line for the player
+/// when his voice cannot go out ([`VoiceChat::frame`]).
 pub fn step(
     chat: &mut Option<VoiceChat>,
     sample_rate: u32,
@@ -734,7 +787,7 @@ pub fn step(
     shell: &crate::console::shell::Shell,
     audio: &mut crate::audio::AudioSystem,
     save_dir: Option<&std::path::Path>,
-) {
+) -> Option<&'static str> {
     let f = VoiceFrame {
         sending,
         quality,
@@ -744,7 +797,7 @@ pub fn step(
             .map(std::path::Path::to_path_buf),
     };
     chat.get_or_insert_with(|| VoiceChat::new(sample_rate))
-        .frame(link, &f, Some(audio));
+        .frame(link, &f, Some(audio))
 }
 
 /// The app's voice: the codec, the input and a stream a talker.
@@ -755,7 +808,11 @@ pub struct VoiceChat {
     /// The codec, opened the first time a frame is sent or heard; `None`
     /// before, `Some(None)` without libspeex.
     speex: Option<Option<Speex>>,
+    /// Opened on a press of the talk key; with no device the next press
+    /// looks again.
     input: Option<Box<dyn VoiceInput>>,
+    /// The failures the player has read about, each once.
+    told: Vec<VoiceState>,
     /// Captured samples not yet a whole frame.
     pending: Vec<i16>,
     /// The input is recording: the talk key was down last frame.
@@ -782,6 +839,7 @@ impl VoiceChat {
             rate,
             speex: Some(speex),
             input,
+            told: Vec::new(),
             pending: Vec::new(),
             talking: false,
             streams: std::array::from_fn(|_| None),
@@ -792,44 +850,16 @@ impl VoiceChat {
 
     /// The talk key's frames onto `link` while sending, and the heard
     /// frames decoded onto their talkers' streams, each started on
-    /// `audio` when it first speaks.
+    /// `audio` when it first speaks. What to tell the player the first time
+    /// he talks with no codec or no microphone.
     pub fn frame(
         &mut self,
         link: &mut VoiceLink,
         f: &VoiceFrame,
-        mut audio: Option<&mut crate::audio::AudioSystem>,
-    ) {
-        let rate = self.rate;
-        if f.sending
-            && let Some(speex) = codec(&mut self.speex, rate)
-        {
-            let input = self
-                .input
-                .get_or_insert_with(|| match std::env::var("VCOD_VOICE_INPUT") {
-                    Ok(v) if v == "tone" => Box::new(Tone::new(rate)),
-                    _ => match Mic::open(rate) {
-                        Some(m) => Box::new(m),
-                        None => {
-                            log::warn!("voice: no microphone");
-                            Box::new(Silence)
-                        }
-                    },
-                });
-            if !self.talking {
-                self.talking = true;
-                input.set_active(true);
-            }
-            self.pending
-                .extend(input.take().into_iter().map(|x| f.mic.apply(x)));
-            while self.pending.len() >= FRAME_SAMPLES {
-                let pcm: [i16; FRAME_SAMPLES] = self.pending[..FRAME_SAMPLES].try_into().unwrap();
-                self.pending.drain(..FRAME_SAMPLES);
-                let bytes = speex.encode(&pcm, f.quality);
-                if !bytes.is_empty() {
-                    link.queue(bytes);
-                    self.sent += 1;
-                }
-            }
+        audio: Option<&mut crate::audio::AudioSystem>,
+    ) -> Option<&'static str> {
+        if f.sending {
+            link.state = self.send(link, f);
         } else {
             // Not talking: the input stops, and what it caught is dropped.
             if let Some(i) = self.input.as_mut() {
@@ -841,6 +871,56 @@ impl VoiceChat {
             self.talking = false;
             self.pending.clear();
         }
+        self.play(link, f, audio);
+        if !f.sending || self.told.contains(&link.state) {
+            return None;
+        }
+        let why = link.state.why()?;
+        self.told.push(link.state);
+        Some(why)
+    }
+
+    /// The input's samples encoded onto `link`.
+    fn send(&mut self, link: &mut VoiceLink, f: &VoiceFrame) -> VoiceState {
+        let rate = self.rate;
+        let pressed = !std::mem::replace(&mut self.talking, true);
+        let Some(speex) = codec(&mut self.speex, rate) else {
+            return VoiceState::NoCodec;
+        };
+        if pressed && self.input.is_none() {
+            self.input = match std::env::var("VCOD_VOICE_INPUT") {
+                Ok(v) if v == "tone" => Some(Box::new(Tone::new(rate))),
+                _ => Mic::open(rate).map(|m| Box::new(m) as Box<dyn VoiceInput>),
+            };
+        }
+        let Some(input) = self.input.as_mut() else {
+            return VoiceState::NoInput;
+        };
+        if pressed {
+            input.set_active(true);
+        }
+        self.pending
+            .extend(input.take().into_iter().map(|x| f.mic.apply(x)));
+        while self.pending.len() >= FRAME_SAMPLES {
+            let pcm: [i16; FRAME_SAMPLES] = self.pending[..FRAME_SAMPLES].try_into().unwrap();
+            self.pending.drain(..FRAME_SAMPLES);
+            let bytes = speex.encode(&pcm, f.quality);
+            if !bytes.is_empty() {
+                link.queue(bytes);
+                self.sent += 1;
+            }
+        }
+        VoiceState::Ready
+    }
+
+    /// What `link` heard onto the talkers' streams.
+    fn play(
+        &mut self,
+        link: &mut VoiceLink,
+        f: &VoiceFrame,
+        mut audio: Option<&mut crate::audio::AudioSystem>,
+    ) {
+        let rate = self.rate;
         let heard = link.take_heard();
         if heard.is_empty() {
             return;
@@ -898,15 +978,6 @@ fn codec(slot: &mut Option<Option<Speex>>, rate: u32) -> Option<&mut Speex> {
         s
     })
     .as_mut()
-}
-
-/// No input device: nothing to send.
-struct Silence;
-
-impl VoiceInput for Silence {
-    fn take(&mut self) -> Vec<i16> {
-        Vec::new()
-    }
 }
 
 #[cfg(test)]
@@ -1018,6 +1089,29 @@ mod tests {
         assert!(v.speex.is_some());
     }
 
+    /// With no codec the talk key says so once and shows no icon, on either
+    /// game's test.
+    #[test]
+    fn a_voice_that_cannot_go_out_is_told_and_shows_no_icon() {
+        let mut v = VoiceChat::with(COD4_RATE, None, None);
+        let mut link = VoiceLink::default();
+        let frame = |sending| VoiceFrame {
+            sending,
+            quality: 3,
+            mic: MicGain::default(),
+            save: None,
+        };
+        assert_eq!(v.frame(&mut link, &frame(false), None), None);
+        assert!(own_talking(true, true, true, link.state));
+        let why = v.frame(&mut link, &frame(true), None);
+        assert_eq!(link.state, VoiceState::NoCodec);
+        assert!(why.is_some_and(|w| w.contains("libspeex")), "{why:?}");
+        assert!(!own_talking(true, true, true, link.state));
+        assert!(!cod2_own_talking(true, true, true, link.state));
+        v.frame(&mut link, &frame(false), None);
+        assert_eq!(v.frame(&mut link, &frame(true), None), None, "told once");
+    }
+
     /// Each OS's names: macOS's absolute (its `dlopen` searches the working
     /// directory for a bare one), none of another OS's.
     #[test]
@@ -1118,12 +1212,13 @@ mod tests {
 
     #[test]
     fn cod2_own_talk_icon_needs_both_dvars() {
-        assert!(cod2_own_talking(true, true, true));
-        assert!(!cod2_own_talking(true, false, true));
-        assert!(!cod2_own_talking(true, true, false));
-        assert!(!cod2_own_talking(false, true, true));
+        let ready = VoiceState::Ready;
+        assert!(cod2_own_talking(true, true, true, ready));
+        assert!(!cod2_own_talking(true, false, true, ready));
+        assert!(!cod2_own_talking(true, true, false, ready));
+        assert!(!cod2_own_talking(false, true, true, ready));
         // CoD4's takes either.
-        assert!(own_talking(true, false, true));
+        assert!(own_talking(true, false, true, ready));
     }
 
     /// The input records only while the talk key is down: one start on the

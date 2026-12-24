@@ -954,7 +954,7 @@ impl Cod4Client {
         let active = self.session.client().snapshots.last().is_some();
         let held = self.session.input.held(crate::play::input::Action::Talk);
         self.session.voice.enabled = cl_voice;
-        crate::voice::step(
+        let why = crate::voice::step(
             &mut self.voice,
             vcod_cod4::net::voice::SAMPLE_RATE,
             &mut self.session.voice,
@@ -964,6 +964,7 @@ impl Cod4Client {
             cx.audio,
             cx.fs.dirs().first().map(std::path::PathBuf::as_path),
         );
+        self.hud.notices.extend(why.map(str::to_string));
     }
 
     /// The drawn snapshot's shellshock at the render time `now`
@@ -2869,7 +2870,7 @@ mod saw_tests {
                 team: Some("spectator".into()),
                 class: None,
             };
-            let s = Cod4Session::connect(addr, "watcher", vcod_cod4::net::conn::Cp::Bare, join)
+            let s = Cod4Session::connect(addr, crate::play::cod4::Connect::new("watcher", join))
                 .unwrap();
             GunWatch {
                 s,
@@ -2959,7 +2960,7 @@ mod saw_tests {
             class: Some("assault_mp,0".into()),
         };
         let mut s =
-            Cod4Session::connect(addr, "gunner", vcod_cod4::net::conn::Cp::Bare, join).unwrap();
+            Cod4Session::connect(addr, crate::play::cod4::Connect::new("gunner", join)).unwrap();
         let t0 = clk_now();
         while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
             s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -2981,7 +2982,7 @@ mod saw_tests {
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
         let shell = crate::console::shell::Shell::new();
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = AudioSystem::with_aliases(
             &fs,
@@ -3210,7 +3211,7 @@ mod new_map_tests {
             return;
         };
         let shell = crate::console::shell::Shell::new();
-        let localized = vcod_common::localize::Localized::load(&fs);
+        let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = crate::audio::AudioSystem::with_aliases(
             &fs,

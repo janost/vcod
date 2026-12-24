@@ -10,6 +10,7 @@ use crate::assets::Assets;
 use crate::assets::ui::{ItemExps, Menu, Statement, TypeData};
 use crate::map::stub_name;
 use crate::menuexp::Value;
+use std::sync::Arc;
 
 /// A menu's responses and redirects, and its layout.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,7 +25,7 @@ pub struct ScriptMenu {
     /// `(None, menu)` for a plain `open`.
     pub opens: Vec<(Option<(String, String)>, String)>,
     /// The menu as drawn; `None` for one known only by its responses.
-    pub layout: Option<Layout>,
+    pub layout: Option<Arc<Layout>>,
 }
 
 /// `menuDef_t`'s drawn and run parts.
@@ -438,7 +439,7 @@ impl ScriptMenu {
     pub fn of(m: &Menu, a: &Assets) -> ScriptMenu {
         let mut out = ScriptMenu {
             name: m.window.name.clone().unwrap_or_default(),
-            layout: Some(Layout::of(m, a)),
+            layout: Some(Arc::new(Layout::of(m, a))),
             ..ScriptMenu::default()
         };
         for it in m.items.iter().flatten() {

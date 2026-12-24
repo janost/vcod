@@ -9,12 +9,13 @@
 //! that game comes back here, over `error_popmenu` when the server or the
 //! load said why (`UI_SetActiveMenu(UIMENU_MAIN)`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
+use vcod_common::game_dir::{main_dir, resolve_ci};
 use winit::keyboard::KeyCode;
 
 use anyhow::Context;
@@ -125,7 +126,7 @@ impl Cod4Front {
     pub(crate) fn load(&mut self, fs_game: Option<&str>) -> bool {
         let want = fs_game.map(str::to_string);
         if self.loaded.as_ref() != Some(&want) {
-            self.hud.load_front(&self.root.join("main"), fs_game);
+            self.hud.load_front(&main_dir(&self.root), fs_game);
             self.loaded = Some(want);
             self.sounds = cod4_fly::front_sounds(&self.root, fs_game)
                 .inspect_err(|e| log::warn!("cod4 front end: no sounds: {e:#}"))
@@ -410,6 +411,7 @@ impl App {
     /// `cod4_join_frame` hands the game over or [`Self::cod4_join_failed`]
     /// brings the menu back.
     pub(crate) fn connect_cod4(&mut self, addr: String, password: String) {
+        self.lookup = None;
         if matches!(self.session, Session::Cod4(_)) {
             self.disconnect(None);
         }
@@ -454,8 +456,8 @@ impl App {
     pub(crate) fn cod4_demo_dirs(&self) -> Vec<PathBuf> {
         self.cod4_fs_game()
             .iter()
-            .map(|g| self.game_dir.join(g))
-            .chain([self.game_dir.join("main")])
+            .map(|g| resolve_ci(&self.game_dir, Path::new(g)))
+            .chain([main_dir(&self.game_dir)])
             .map(|d| d.join("demos"))
             .collect()
     }
@@ -526,7 +528,7 @@ impl App {
     /// with `why` when there is one. A server Start New Server launched
     /// for the join stops.
     fn cod4_back_to_menu(&mut self, why: Option<&str>) {
-        self.server_process = self.server_process.take().filter(|s| !s.joined);
+        self.stop_joined_server();
         let error = why.map(|w| (w, false));
         if matches!(self.session, Session::Cod4(_)) {
             self.leave_cod4_game(error);
@@ -573,9 +575,7 @@ impl App {
     /// A CoD4 game the server ended: [`Self::disconnect`]'s steps, with the
     /// reason titled as the server's notice when `error` says so.
     pub(crate) fn leave_cod4_game(&mut self, error: Option<(&str, bool)>) {
-        if self.server_process.as_ref().is_some_and(|s| s.joined) {
-            self.server_process = None;
-        }
+        self.stop_joined_server();
         self.config.flush(&self.shell);
         self.shell.forget_server_cvars();
         self.unload_world();
@@ -643,7 +643,10 @@ impl App {
         cvars: Vec<(String, String)>,
     ) {
         use crate::frontend::create;
-        self.server_process = None;
+        if self.server_starting() {
+            return;
+        }
+        self.stop_server();
         let req = create::StartServer {
             map,
             gametype,
@@ -661,7 +664,7 @@ impl App {
             args.extend(["--game".into(), "cod4".into()]);
             let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            create::ServerProcess::spawn(&exe, &args, port, log, dedicated == 0)
+            create::ServerProcess::spawn(&exe, &args, &req.map, port, log, dedicated == 0)
         })();
         match launched {
             Ok(server) => {
@@ -727,7 +730,7 @@ impl App {
             .is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(name))
             && !self.config.path().exists();
         if gone {
-            let main = self.game_dir.join("main").join(crate::CONFIG_FILE);
+            let main = main_dir(&self.game_dir).join(crate::CONFIG_FILE);
             self.config.switch(main);
             // Not run, as before: only whether it may be written.
             let _ = self.config.read();
@@ -1392,7 +1395,15 @@ pub(crate) mod tests {
         click(&mut f, "Options");
         click(&mut f, "Graphics...");
         assert_eq!(f.menus.dvar("ui_r_mode").as_deref(), Some("800x600"));
-        let items = f.menus.open().unwrap().layout.clone().unwrap().items;
+        let items = f
+            .menus
+            .open()
+            .unwrap()
+            .layout
+            .as_ref()
+            .unwrap()
+            .items
+            .clone();
         let greyed = |f: &Cod4Front, d: &str| {
             let it = items
                 .iter()
@@ -1483,12 +1494,13 @@ pub(crate) mod tests {
             let layout = f.menus.open().unwrap().layout.clone().unwrap();
             layout
                 .items
-                .into_iter()
+                .iter()
                 .find(|it| {
                     it.dvar
                         .as_deref()
                         .is_some_and(|x| x.eq_ignore_ascii_case(d))
                 })
+                .cloned()
                 .unwrap_or_else(|| panic!("no {d} row"))
         };
         assert_eq!(f.menus.dvar("ui_r_aspectratio").as_deref(), Some("auto"));

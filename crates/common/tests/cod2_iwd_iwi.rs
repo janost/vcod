@@ -62,13 +62,14 @@ fn cod2_iwi_census() {
             cubes += 1;
             assert!(iwi.levels.iter().all(|l| l.faces.len() == 6), "{name}");
         }
-        let img = iwi.to_image();
+        let levels = iwi.levels.len();
+        let img = iwi.into_image();
         assert_eq!(
             (img.width, img.height),
             (u32::from(header.width), u32::from(header.height))
         );
         match img.data {
-            ImageData::Bc { mips, .. } => assert_eq!(mips.len(), iwi.levels.len()),
+            ImageData::Bc { mips, .. } => assert_eq!(mips.len(), levels),
             ImageData::Rgba8(px) => {
                 assert_eq!(px.len(), img.width as usize * img.height as usize * 4)
             }

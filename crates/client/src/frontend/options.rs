@@ -312,7 +312,7 @@ impl Field {
     /// A typed character at the cursor (0x400127b6..0x40012845).
     fn type_char(&mut self, c: char, pos: &mut EditPos, overstrike: bool) -> Typed {
         if !overstrike {
-            if self.len == EDIT_MAX || (self.max != 0 && self.len >= self.max) {
+            if self.len >= EDIT_MAX || (self.max != 0 && self.len >= self.max) {
                 return Typed::Full;
             }
             let at = pos.cursor.min(self.len + 1);
@@ -795,7 +795,7 @@ impl Ui {
                 return true;
             }
         } else {
-            if field.len == EDIT_MAX || (field.max != 0 && field.len >= field.max) {
+            if field.len >= EDIT_MAX || (field.max != 0 && field.len >= field.max) {
                 return true;
             }
             let at = pos.cursor.min(field.len + 1);
@@ -1043,7 +1043,7 @@ mod tests {
 
     fn ui() -> Option<(Ui, Localized)> {
         let fs = vcod_common::testing::stock_fs()?;
-        Some((Ui::new(&fs, "0"), Localized::load(&fs)))
+        Some((Ui::new(&fs, "0"), Localized::load(&fs, "english")))
     }
 
     /// Runs the console commands a menu asked for, as `lib.rs` does.
@@ -1138,6 +1138,21 @@ mod tests {
         assert!(!ui.options.overstrike);
         click_at(&mut ui, f, 2.0, &mut shell);
         assert!(ui.options.overstrike);
+    }
+
+    /// A cvar that fills the edit buffer takes no more characters.
+    #[test]
+    fn typing_into_a_huge_value_changes_nothing() {
+        for cod2 in [false, true] {
+            let (mut ui, f) = field_ui(4, "");
+            ui.cod2 = cod2.then(Default::default);
+            let long = "x".repeat(1100);
+            let mut shell = start(&mut ui, f, &long);
+            let typed = [(KeyCode::Insert, None), (KeyCode::KeyY, Some("y"))];
+            keys(&mut ui, &mut shell, &typed);
+            assert!(!ui.options.overstrike);
+            assert_eq!(shell.cvar("field"), Some(long.as_str()), "cod2 {cod2}");
+        }
     }
 
     /// The arrows, Home, End, Del and Backspace (0x4001271a, 0x40012a47..

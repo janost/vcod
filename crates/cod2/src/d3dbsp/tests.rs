@@ -376,10 +376,10 @@ fn cells_sharing_one_aabb_tree_validate_in_linear_time() {
     let m = Map::minimal()
         .with(lump::CELLS, le(&cells))
         .with(lump::AABB_TREES, le(&tree));
-    let start = std::time::Instant::now();
-    let b = m.parse().unwrap();
-    assert_eq!(b.cells.len(), n as usize);
-    assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    let took = vcod_common::testing::fastest(|| {
+        assert_eq!(m.parse().unwrap().cells.len(), n as usize);
+    });
+    assert!(took < std::time::Duration::from_secs(1), "{took:?}");
 }
 
 /// A node cycle, a node with two parents and a lump-34 node listed by two

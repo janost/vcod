@@ -277,7 +277,12 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         Kind::Count,
         "CoD1: the exitLevels a match runs through",
     ),
-    ("JOBS", "4", Kind::Count, "matches run in parallel"),
+    (
+        "JOBS",
+        "4",
+        Kind::Count,
+        "matches run in parallel; with more than one, each bots' pass runs on one thread (unless VCOD_BOT_THREADS says how many)",
+    ),
     (
         "NAVCACHE",
         "",
@@ -661,6 +666,17 @@ fn knob(k: &str) -> Result<String, std::env::VarError> {
 /// The seeds the command line names.
 fn seeds() -> Vec<u64> {
     args().seeds.clone()
+}
+
+/// Runs a match with its bots' pass on the match's own thread when matches
+/// run side by side: helper threads that spin take the other matches' cores
+/// and change no digest. `VCOD_BOT_THREADS` wins.
+fn bot_threads<R>(side_by_side: bool, run: impl FnOnce() -> R) -> R {
+    if side_by_side && std::env::var_os("VCOD_BOT_THREADS").is_none() {
+        vcod_server::bots::with_threads(1, run)
+    } else {
+        run()
+    }
 }
 
 /// The run's first line: every knob given and its value.
@@ -4613,6 +4629,7 @@ fn main() {
         .rev()
         .flat_map(|m| seeds.iter().rev().map(move |s| (m.clone(), *s)))
         .collect();
+    let side_by_side = jobs.min(jobs_list.len()) > 1;
     let queue = std::sync::Mutex::new(jobs_list);
     let results = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|s| {
@@ -4622,7 +4639,7 @@ fn main() {
                     let Some((map, seed)) = queue.lock().unwrap().pop() else {
                         break;
                     };
-                    let m = run(&opts, &map, seed);
+                    let m = bot_threads(side_by_side, || run(&opts, &map, seed));
                     vcod_server::tick_trace::finish().expect("VCOD_TICK_TRACE");
                     // No game fs, or a level the gametype script aborted.
                     let Some(m) = m else {
@@ -6757,6 +6774,7 @@ mod cod2 {
                 .collect::<Vec<_>>(),
         );
         let results = std::sync::Mutex::new(Vec::new());
+        let side_by_side = jobs.min(maps.len() * seeds.len()) > 1;
         std::thread::scope(|s| {
             for _ in 0..jobs.max(1) {
                 s.spawn(|| {
@@ -6766,7 +6784,9 @@ mod cod2 {
                         let Some((map, seed)) = queue.lock().unwrap().pop() else {
                             break;
                         };
-                        let m = run(&map, &gametype, bots, ticks, seed, verbose, &sets);
+                        let m = crate::bot_threads(side_by_side, || {
+                            run(&map, &gametype, bots, ticks, seed, verbose, &sets)
+                        });
                         vcod_server::tick_trace::finish().expect("VCOD_TICK_TRACE");
                         let Some(m) = m else {
                             return;
@@ -8129,6 +8149,7 @@ mod cod4 {
                 .collect::<Vec<_>>(),
         );
         let results = std::sync::Mutex::new(Vec::new());
+        let side_by_side = jobs.min(maps.len() * seeds.len()) > 1;
         std::thread::scope(|s| {
             for _ in 0..jobs.max(1) {
                 s.spawn(|| {
@@ -8138,7 +8159,9 @@ mod cod4 {
                         let Some((map, seed)) = queue.lock().unwrap().pop() else {
                             break;
                         };
-                        let m = run(&map, &gametype, bots, ticks, seed, verbose, &sets);
+                        let m = crate::bot_threads(side_by_side, || {
+                            run(&map, &gametype, bots, ticks, seed, verbose, &sets)
+                        });
                         vcod_server::tick_trace::finish().expect("VCOD_TICK_TRACE");
                         let Some(m) = m else {
                             return;

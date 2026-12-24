@@ -1443,19 +1443,20 @@ mod tests {
     /// 0 leaves the time where it is on the first step.
     #[test]
     fn a_default_play_settles_at_once() {
-        let mut p = Play::default();
-        let start = std::time::Instant::now();
-        p.settle(i32::MAX, Flavour::Server15);
-        assert_eq!(p.time_t.to_bits(), 0f32.to_bits());
-        assert_eq!(p.time_ms, i32::MAX / STEP_MS * STEP_MS);
-        let held = Play {
-            rate: 1.0,
-            frequency: 1.0,
-            time_t: 1.0,
-            ..Play::default()
-        };
-        assert_eq!(held.time(i32::MAX, Flavour::Server15), 1.0);
-        assert!(start.elapsed() < std::time::Duration::from_millis(50));
+        let took = crate::testing::fastest(|| {
+            let mut p = Play::default();
+            p.settle(i32::MAX, Flavour::Server15);
+            assert_eq!(p.time_t.to_bits(), 0f32.to_bits());
+            assert_eq!(p.time_ms, i32::MAX / STEP_MS * STEP_MS);
+            let held = Play {
+                rate: 1.0,
+                frequency: 1.0,
+                time_t: 1.0,
+                ..Play::default()
+            };
+            assert_eq!(held.time(i32::MAX, Flavour::Server15), 1.0);
+        });
+        assert!(took < std::time::Duration::from_millis(50), "{took:?}");
     }
 
     /// A looping clip of a frequency no clip has steps at once, whichever

@@ -1091,7 +1091,12 @@ impl Cod4Server {
         };
         let dirs: Vec<std::path::PathBuf> = games
             .iter()
-            .flat_map(|g| roots.iter().map(move |r| std::path::Path::new(r).join(g)))
+            .flat_map(|g| {
+                roots.iter().map(move |r| {
+                    let g = std::path::Path::new(g);
+                    vcod_common::game_dir::resolve_ci(std::path::Path::new(r), g)
+                })
+            })
             .collect();
         vcod_common::pk3::read_search(&dirs, vcod_common::pk3::ArchiveKind::Iwd, name)
     }

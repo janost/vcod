@@ -518,7 +518,7 @@ impl ScriptRuntime {
         self.host
             .clients
             .get(slot)
-            .map(|c| &c.shellshock)
+            .map(|c| &c.life.shellshock)
             .copied()
             .unwrap_or([0; 3])
     }
@@ -788,7 +788,7 @@ impl ScriptRuntime {
             c.ammo = crate::game::host::AmmoArrays::default();
         }
         if let Some(c) = self.host.clients.get_mut(slot) {
-            c.shellshock = [0; 3];
+            c.life = Default::default();
         }
         self.set_client_origin(slot, origin);
         let Some(ent) = self.client_entity(slot) else {

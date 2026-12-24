@@ -108,18 +108,28 @@ pub const GETSTATUS: &str = "getstatus";
 /// `PORT_SERVER`, the port an address without one gets.
 pub const PORT_SERVER: u16 = 28960;
 
-/// `NET_StringToAdr` for an IPv4 address or host name with an optional
-/// `:port`. A name resolves here, blocking, as it does in retail.
-pub fn parse_address(s: &str) -> Option<SocketAddrV4> {
-    use std::net::ToSocketAddrs;
+/// The host and the port `s` names; `None` for an empty one or no port number.
+fn split_address(s: &str) -> Option<(&str, u16)> {
     let s = s.trim();
     if s.is_empty() {
         return None;
     }
-    let (host, port) = match s.rsplit_once(':') {
+    Some(match s.rsplit_once(':') {
         Some((h, p)) => (h, p.parse().ok()?),
         None => (s, PORT_SERVER),
-    };
+    })
+}
+
+/// Whether [`parse_address`] would look `s` up and may block for seconds.
+pub fn is_host_name(s: &str) -> bool {
+    split_address(s).is_some_and(|(host, _)| host.parse::<Ipv4Addr>().is_err())
+}
+
+/// `NET_StringToAdr` for an IPv4 address or host name with an optional
+/// `:port`. A name resolves here, blocking, as it does in retail.
+pub fn parse_address(s: &str) -> Option<SocketAddrV4> {
+    use std::net::ToSocketAddrs;
+    let (host, port) = split_address(s)?;
     if let Ok(ip) = host.parse::<Ipv4Addr>() {
         return Some(SocketAddrV4::new(ip, port));
     }
@@ -131,12 +141,15 @@ pub fn parse_address(s: &str) -> Option<SocketAddrV4> {
 
 /// [`parse_address`], or in a player's words why there is no address.
 pub fn resolve(s: &str) -> anyhow::Result<SocketAddrV4> {
-    parse_address(s).ok_or_else(|| {
-        anyhow::anyhow!(
-            "No server found under the name \"{}\". Check the spelling or use its IP address.",
-            s.trim()
-        )
-    })
+    parse_address(s).ok_or_else(|| anyhow::anyhow!(not_found(s)))
+}
+
+/// What the player reads when `s` names no server.
+pub fn not_found(s: &str) -> String {
+    format!(
+        "No server found under the name \"{}\". Check the spelling or use its IP address.",
+        s.trim()
+    )
 }
 
 /// `CL_ServersResponsePacket` (CoDMP.exe 0x4107b0) over the bytes after the

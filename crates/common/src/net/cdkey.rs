@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
 use crate::files;
+use crate::game_dir::main_dir;
 
 /// The env var that overrides the install's key.
 pub const ENV: &str = "VCOD_CDKEY";
@@ -201,7 +202,7 @@ pub fn menu_key(game: KeyGame) -> (String, String) {
         _ => (game == KeyGame::Cod1)
             .then(|| INSTALL.get())
             .flatten()
-            .and_then(|i| std::fs::read(i.join("main").join("codkey")).ok())
+            .and_then(|i| std::fs::read(main_dir(i).join("codkey")).ok())
             .map(|b| String::from_utf8_lossy(b.get(..20).unwrap_or(&b)).into_owned())
             .or_else(|| read_saved(CONFIG.get()?, game))
             .unwrap_or_default(),
@@ -232,7 +233,7 @@ pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) -> Re
         *s = Some((game, key.to_string(), check_text.to_string()));
     }
     if write_file && let Some(install) = INSTALL.get() {
-        let path = install.join("main").join("codkey");
+        let path = main_dir(install).join("codkey");
         files::write_whole(&path, codkey_file(key, check_text).as_ref())
             .map_err(|e| unsaved(&path, &e))?;
     }
@@ -283,7 +284,7 @@ pub fn set_install(dir: &Path) {
 /// `Com_ReadCDKey` (CoDMP.exe 1.1 0x436930): the file's first 16 bytes
 /// are the key.
 fn read_codkey(install: &Path) -> Option<String> {
-    let bytes = std::fs::read(install.join("main").join("codkey")).ok()?;
+    let bytes = std::fs::read(main_dir(install).join("codkey")).ok()?;
     Some(String::from_utf8_lossy(bytes.get(..16)?).into_owned())
 }
 

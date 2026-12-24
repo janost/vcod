@@ -11,7 +11,7 @@ use crate::game::Game;
 
 #[derive(Default)]
 pub struct Localized {
-    /// Uppercased `<FILE>_<REFERENCE>` to the English text.
+    /// Uppercased `<FILE>_<REFERENCE>` to its text.
     strings: HashMap<String, String>,
 }
 
@@ -19,7 +19,7 @@ impl Asset for Localized {
     const KIND: AssetKind = AssetKind::LocalizedStrings;
 
     fn find(src: &dyn AssetSource, language: &str) -> anyhow::Result<Self> {
-        Ok(Localized::load_language(src, language))
+        Ok(Localized::load(src, language))
     }
 }
 
@@ -35,21 +35,21 @@ const MAX_VALUE: usize = 8 << 10;
 const MAX_MESSAGE: usize = 32 << 10;
 
 impl Localized {
-    /// [`Self::load_language`] of English.
-    pub fn load(fs: &(impl AssetSource + ?Sized)) -> Localized {
-        Localized::load_language(fs, "english")
-    }
-
-    /// Every `.str` of `language`'s directory; a missing or unreadable file
-    /// is skipped, so a stripped install still resolves what it has. Only
-    /// `LANG_ENGLISH` lines are read.
-    pub fn load_language(fs: &(impl AssetSource + ?Sized), language: &str) -> Localized {
+    /// Every `.str` of `language`'s directory
+    /// ([`crate::ui_menu::language_of`] a `cl_language`); a missing or
+    /// unreadable file is skipped, so a stripped install still resolves what
+    /// it has.
+    pub fn load(fs: &(impl AssetSource + ?Sized), language: &str) -> Localized {
         let dir = match fs.game() {
             Game::Cod1 => format!("localizedstrings/{}/", language.to_ascii_lowercase()),
             _ => "localizedstrings/".to_string(),
         };
         let mut l = Localized::default();
-        for path in fs.list(&dir, ".str") {
+        let files = fs.list(&dir, ".str");
+        if files.is_empty() && fs.game() == Game::Cod1 {
+            log::warn!("{dir} holds no .str file: texts show their keys");
+        }
+        for path in files {
             let Some(stem) = path
                 .strip_prefix(dir.as_str())
                 .and_then(|p| p.strip_suffix(".str"))
@@ -57,33 +57,53 @@ impl Localized {
                 continue;
             };
             if let Some(bytes) = fs.read(&path) {
-                l.parse_into(stem, &String::from_utf8_lossy(&bytes));
+                l.parse_into(stem, &crate::text::utf8_or_latin1(bytes), language);
             }
         }
         l
     }
 
-    pub fn parse_into(&mut self, file_stem: &str, text: &str) {
+    /// One file's references, each in `language`: its `LANG_<LANGUAGE>`
+    /// line, else `LANG_ENGLISH`'s, which `#same` stands for, else the first
+    /// line it has (a CoD2 pak of another language, whose folder names none).
+    pub fn parse_into(&mut self, file_stem: &str, text: &str, language: &str) {
         // each string's key repeats the name
         if file_stem.len() > MAX_STEM {
             log::warn!("{file_stem:.64}.str: name over {MAX_STEM} bytes, not read");
             return;
         }
         let prefix = file_stem.to_ascii_uppercase();
-        let mut reference: Option<String> = None;
+        // the reference and how well the line it holds fits: 0 without one
+        let mut reference: Option<(String, u8)> = None;
         for line in text.lines() {
             let line = line.trim();
             if let Some(name) = line.strip_prefix("REFERENCE") {
-                reference = Some(name.trim().to_ascii_uppercase());
-            } else if let Some(rest) = line.strip_prefix("LANG_ENGLISH")
-                && let (Some(name), Some(value)) = (reference.take(), quoted(rest))
-            {
-                if value.len() > MAX_VALUE {
-                    log::warn!("{file_stem}.str: {name:.64} is over {MAX_VALUE} bytes, not read");
-                    continue;
-                }
-                self.strings.insert(format!("{prefix}_{name}"), value);
+                reference = Some((name.trim().to_ascii_uppercase(), 0));
+                continue;
             }
+            let Some((lang, rest)) = line
+                .strip_prefix("LANG_")
+                .and_then(|l| l.split_once(char::is_whitespace))
+            else {
+                continue;
+            };
+            let (Some((name, held)), Some(value)) = (reference.as_mut(), quoted(rest)) else {
+                continue;
+            };
+            let fit = match lang {
+                l if l.eq_ignore_ascii_case(language) => 3,
+                l if l.eq_ignore_ascii_case("english") => 2,
+                _ => 1,
+            };
+            if fit <= *held || value.eq_ignore_ascii_case("#same") {
+                continue;
+            }
+            if value.len() > MAX_VALUE {
+                log::warn!("{file_stem}.str: {name:.64} is over {MAX_VALUE} bytes, not read");
+                continue;
+            }
+            *held = fit;
+            self.strings.insert(format!("{prefix}_{name}"), value);
         }
     }
 
@@ -214,7 +234,7 @@ mod tests {
     #[test]
     fn parses_references_under_the_file_prefix() {
         let mut l = Localized::default();
-        l.parse_into("mpmenu", SAMPLE);
+        l.parse_into("mpmenu", SAMPLE, "english");
         assert_eq!(l.get("MPMENU_1_AMERICAN"), Some("1. American"));
         assert_eq!(l.get("mpmenu_main_menu"), Some("Main Menu"));
         assert_eq!(l.get("MPMENU_NOPE"), None);
@@ -223,7 +243,7 @@ mod tests {
     #[test]
     fn translate_resolves_only_an_at_reference() {
         let mut l = Localized::default();
-        l.parse_into("mpmenu", SAMPLE);
+        l.parse_into("mpmenu", SAMPLE, "english");
         assert_eq!(l.translate("@MPMENU_MAIN_MENU"), "Main Menu");
         assert_eq!(l.translate("plain"), "plain");
         // An unknown reference shows its key, as retail does.
@@ -237,9 +257,18 @@ mod tests {
         l.parse_into(
             "game",
             "REFERENCE DEAD\nLANG_ENGLISH \"Dead\"\nREFERENCE ALLIES\nLANG_ENGLISH \"Allies\"\n",
+            "english",
         );
-        l.parse_into("mpscript", "REFERENCE WINS\nLANG_ENGLISH \"%s WINS!\"\n");
-        l.parse_into("x", "REFERENCE TWO\nLANG_ENGLISH \"%s and %s\"\n");
+        l.parse_into(
+            "mpscript",
+            "REFERENCE WINS\nLANG_ENGLISH \"%s WINS!\"\n",
+            "english",
+        );
+        l.parse_into(
+            "x",
+            "REFERENCE TWO\nLANG_ENGLISH \"%s and %s\"\n",
+            "english",
+        );
         // `say`: two literal openers and the line.
         assert_eq!(l.message("\u{15}\u{15}vcod^7: ^7hi"), "vcod^7: ^7hi");
         assert_eq!(
@@ -263,8 +292,13 @@ mod tests {
         l.parse_into(
             "cgame",
             "REFERENCE SB_PLAYERS\nLANG_ENGLISH \"&&1 players\"\n",
+            "english",
         );
-        l.parse_into("x", "REFERENCE KILL\nLANG_ENGLISH \"&&1 killed &&2\"\n");
+        l.parse_into(
+            "x",
+            "REFERENCE KILL\nLANG_ENGLISH \"&&1 killed &&2\"\n",
+            "english",
+        );
         assert_eq!(l.message("CGAME_SB_PLAYERS\u{15}2"), "2 players");
         assert_eq!(l.message("X_KILL\u{15}a\u{15}b"), "a killed b");
     }
@@ -276,11 +310,64 @@ mod tests {
         let row = |name: &str, n: usize| {
             format!("REFERENCE {name}\nLANG_ENGLISH \"{}\"\n", "x".repeat(n))
         };
-        l.parse_into("t", &(row("A", MAX_VALUE) + &row("B", MAX_VALUE + 1)));
-        l.parse_into(&"n".repeat(MAX_STEM + 1), &row("C", 1));
+        l.parse_into(
+            "t",
+            &(row("A", MAX_VALUE) + &row("B", MAX_VALUE + 1)),
+            "english",
+        );
+        l.parse_into(&"n".repeat(MAX_STEM + 1), &row("C", 1), "english");
         assert_eq!(l.strings.len(), 1);
         let out = l.message(&"T_A\u{14}".repeat(500));
         assert_eq!(out.len(), MAX_MESSAGE);
+    }
+
+    /// A German CoD1 table: its own lines in either encoding, the English
+    /// text for `#same` and for a reference it lacks, never another
+    /// language's over them.
+    #[test]
+    fn a_table_loads_in_the_installs_language() {
+        let mut fs = crate::pk3::Pk3Fs::empty();
+        // one byte a character, as the retail files
+        let file = |text: &str| text.chars().map(|c| c as u8).collect();
+        fs.overlay(
+            "localizedstrings/german/mpmenu.str",
+            file(
+                "REFERENCE BACK\nLANG_ENGLISH \"Back\"\nLANG_GERMAN \"Zur\u{fc}ck\"\n\
+                 REFERENCE OK\nLANG_ENGLISH \"OK\"\nLANG_GERMAN \"#same\"\n\
+                 REFERENCE NEW\nLANG_FRENCH \"Nouveau\"\nLANG_ENGLISH \"New\"\n",
+            ),
+        );
+        fs.overlay(
+            "localizedstrings/german/game.str",
+            "REFERENCE T\u{dc}R\nLANG_GERMAN \"T\u{fc}r\"\nLANG_ENGLISH \"Door\"\n".into(),
+        );
+        fs.overlay(
+            "localizedstrings/english/mpmenu.str",
+            file("REFERENCE BACK\nLANG_ENGLISH \"Back\"\n"),
+        );
+        let german = Localized::load(&fs, crate::ui_menu::language_of("2"));
+        let texts = ["MPMENU_BACK", "MPMENU_OK", "MPMENU_NEW", "GAME_T\u{dc}R"];
+        assert_eq!(
+            texts.map(|k| german.get(k).unwrap_or(k)),
+            ["Zur\u{fc}ck", "OK", "New", "T\u{fc}r"]
+        );
+        let english = Localized::load(&fs, crate::ui_menu::language_of("0"));
+        assert_eq!(english.get("MPMENU_BACK"), Some("Back"));
+        // CoD2 names no language: a file without English lines still reads
+        let mut cod2 = Localized::default();
+        cod2.parse_into("m", "REFERENCE A\nLANG_GERMAN \"Ja\"\n", "english");
+        assert_eq!(cod2.get("M_A"), Some("Ja"));
+    }
+
+    /// CoD2's `Force DirectX\u{ae} 7`: the stock files are not UTF-8.
+    #[test]
+    fn stock_cod2_tables_keep_their_signs() {
+        let Some(fs) = crate::testing::cod2_fs() else {
+            return;
+        };
+        let l = Localized::load(&fs, "english");
+        assert!(l.strings.values().any(|v| v.contains("DirectX\u{ae}")));
+        assert!(!l.strings.values().any(|v| v.contains('\u{fffd}')));
     }
 
     #[test]
@@ -288,7 +375,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let l = Localized::load(&fs);
+        let l = Localized::load(&fs, "english");
         assert_eq!(l.get("MPMENU_1_AMERICAN"), Some("1. American"));
         assert!(l.get("MPMENU_1_M1A1_CARBINE").is_some());
     }
@@ -300,7 +387,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let l = Localized::load(&fs);
+        let l = Localized::load(&fs, "english");
         let cases = [
             (
                 "EXE_SERVERDISCONNECTREASON\u{14}EXE_TIMEDOUT",
@@ -345,8 +432,8 @@ mod tests {
             "EXE_ERR_BAD_CDKEY",
         ];
         let installs = [
-            crate::testing::game_fs().map(|fs| Localized::load(&fs)),
-            crate::testing::cod2_fs().map(|fs| Localized::load(&fs)),
+            crate::testing::game_fs().map(|fs| Localized::load(&fs, "english")),
+            crate::testing::cod2_fs().map(|fs| Localized::load(&fs, "english")),
         ];
         for l in installs.iter().flatten() {
             for k in keys {
@@ -354,7 +441,7 @@ mod tests {
             }
         }
         if let Some(fs) = crate::testing::game_fs_11() {
-            let l = Localized::load(&fs);
+            let l = Localized::load(&fs, "english");
             assert_eq!(
                 l.message("EXE_AWAITINGCDKEYAUTH"),
                 "Awaiting CD key authorization"

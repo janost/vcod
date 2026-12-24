@@ -1,8 +1,6 @@
 //! Demos: a live session recorded and played back, retail's framed demos
 //! and old snapshots shed on playback.
 
-use vcod_cod4::net::conn::Cp;
-
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
@@ -42,7 +40,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
             team: Some("spectator".into()),
             class: None,
         };
-        let mut s = Cod4Session::connect(addr, "recorder", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("recorder", join)).unwrap();
         let t0 = clk_now();
         let mut started = None;
         let mut fired = Vec::new();
@@ -655,7 +653,7 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "runner", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("runner", join)).unwrap();
         s.set_world(world);
         let t0 = clk_now();
         let mut started = None;

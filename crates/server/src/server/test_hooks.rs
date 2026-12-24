@@ -247,7 +247,7 @@ impl Server {
         if let Some(rt) = self.game.module.script.as_mut() {
             let until = rt.host.level_time_ms + 3000;
             if let Some(c) = rt.host.clients.get_mut(slot) {
-                c.ping_until = until;
+                c.life.ping_until = until;
             }
         }
     }
