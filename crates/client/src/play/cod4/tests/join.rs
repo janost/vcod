@@ -107,7 +107,7 @@ fn cod4_live_a_new_gametype_loads_the_same_map_again() {
                 team: Some("allies".into()),
                 class: Some("assault_mp,0".into()),
             };
-            let mut s = Cod4Session::connect(addr, "joiner", Cp::Bare, join).unwrap();
+            let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
             let t0 = clk_now();
             let mut changes: Vec<Option<String>> = Vec::new();
             let mut names = vec![s.entity_assets()];
