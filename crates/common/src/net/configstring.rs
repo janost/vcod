@@ -5,6 +5,39 @@
 
 use super::codec::BIG_INFO_STRING;
 
+/// The longest `d` and each piece's length, CoD1 and CoD2 (1.1 0x8089bf0,
+/// UO 0x8090da8, CoD2 0x8092780).
+pub const PIECE: usize = 999;
+
+/// [`PIECE`] in CoD4: what a 1023-byte command holds past `d <index> `
+/// (cod4_lnxded 0x8173f62..0x8173f6c).
+pub fn piece_cod4(index: usize) -> usize {
+    1020 - index.to_string().len()
+}
+
+/// `SV_SetConfigstring`'s server commands for `index` set to `text`, in
+/// pieces of `piece` bytes when it is longer.
+pub fn configstring_commands(index: usize, text: &str, piece: usize) -> Vec<String> {
+    // A configstring holds one char per gamestate byte (`write_big_string`).
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= piece {
+        return vec![format!("d {index} {text}")];
+    }
+    let last = chars.len().div_ceil(piece) - 1;
+    chars
+        .chunks(piece)
+        .enumerate()
+        .map(|(i, part)| {
+            let letter = match i {
+                0 => 'x',
+                _ if i == last => 'z',
+                _ => 'y',
+            };
+            format!("{letter} {index} {}", part.iter().collect::<String>())
+        })
+        .collect()
+}
+
 /// The client's half: joins the pieces.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConfigstringJoin {
@@ -69,6 +102,21 @@ mod tests {
         j.feed(b"x 1 a");
         assert_eq!(j.feed(b"z 2 b"), None, "another slot's");
         assert_eq!(j.feed(b"z 1 c"), Some((1, b"ac".to_vec())));
+    }
+
+    /// CoD4's commands fill the 1023 bytes a 1.7 client keeps, whatever
+    /// the index; a text of just that room still goes as `d`.
+    #[test]
+    fn a_cod4_piece_fills_the_command() {
+        for (index, piece) in [(1, 1019), (36, 1018), (2258, 1016)] {
+            assert_eq!(piece_cod4(index), piece);
+            let at = |n: usize| configstring_commands(index, &"a".repeat(n), piece_cod4(index));
+            assert_eq!(at(piece).len(), 1);
+            assert_eq!(at(piece)[0].len(), 1023);
+            let two = at(piece + 1);
+            assert_eq!((two.len(), two[0].len()), (2, 1023));
+            assert_eq!(two[1], format!("z {index} a"));
+        }
     }
 
     /// Retail's buffer is 8192 bytes; a run of `y` past it is dropped.

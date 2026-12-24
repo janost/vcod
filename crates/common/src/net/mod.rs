@@ -2004,30 +2004,6 @@ fn server_id_from_systeminfo(systeminfo: &str) -> i32 {
         .unwrap_or(0)
 }
 
-/// `SV_SetConfigstring`'s server commands for `index` set to `text`: one
-/// `d <index> <text>` under 1000 bytes, else 999-byte chunks, the first
-/// `x`, the last `z` and any between `y` (1.1 0x8089bf0, UO 0x8090da8).
-pub fn configstring_commands(index: usize, text: &str) -> Vec<String> {
-    const CHUNK: usize = 999;
-    // A configstring holds one char per gamestate byte (`write_big_string`).
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= CHUNK {
-        return vec![format!("d {index} {text}")];
-    }
-    chars
-        .chunks(CHUNK)
-        .enumerate()
-        .map(|(i, chunk)| {
-            let letter = match i {
-                0 => 'x',
-                _ if (i + 1) * CHUNK >= chars.len() => 'z',
-                _ => 'y',
-            };
-            format!("{letter} {index} {}", chunk.iter().collect::<String>())
-        })
-        .collect()
-}
-
 /// `Com_HashKey` (cod_lnxded 0x806810c). Empty string hashes to 0.
 pub fn com_hash_key(s: &str, maxlen: usize) -> i32 {
     com_hash_key_bytes(s.as_bytes(), maxlen)
@@ -2109,6 +2085,7 @@ fn tokenize(s: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::configstring::{PIECE, configstring_commands};
     use super::*;
     use std::collections::VecDeque;
 
@@ -3412,13 +3389,16 @@ mod tests {
     #[test]
     fn a_chunked_configstring_comes_back_whole() {
         let info = format!("\\sv_paks\\{}\\sv_serverid\\7", "1 23 ".repeat(450));
-        let cmds = configstring_commands(1, &info);
+        let cmds = configstring_commands(1, &info, PIECE);
         let letters: String = cmds.iter().map(|c| &c[..1]).collect();
         assert_eq!(letters, "xyz");
         assert!(cmds.iter().all(|c| c.len() < 1010));
-        assert_eq!(configstring_commands(1, "\\a\\b"), vec!["d 1 \\a\\b"]);
-        assert_eq!(configstring_commands(1, &"a".repeat(999)).len(), 1);
-        assert_eq!(configstring_commands(1, &"a".repeat(1000)).len(), 2);
+        assert_eq!(
+            configstring_commands(1, "\\a\\b", PIECE),
+            vec!["d 1 \\a\\b"]
+        );
+        assert_eq!(configstring_commands(1, &"a".repeat(999), PIECE).len(), 1);
+        assert_eq!(configstring_commands(1, &"a".repeat(1000), PIECE).len(), 2);
 
         let t0 = Instant::now();
         let mut c = NetClient::start(FakeTransport::default(), t0);
@@ -3440,7 +3420,7 @@ mod tests {
         let info = format!("\\sv_pakNames\\{paks}\\sv_serverid\\17\\timescale\\1");
         assert_eq!(info.len(), 1016);
         assert_eq!(
-            configstring_commands(1, &info),
+            configstring_commands(1, &info, PIECE),
             vec![
                 format!("x 1 {}", &info[..999]),
                 "z 1 id\\17\\timescale\\1".to_string(),

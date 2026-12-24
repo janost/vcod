@@ -3502,7 +3502,7 @@ writes no configstring at all: retail 1.3 sends `H <n>` (allies) or `G <n>`
 
 vcod: `GameHost`'s configstring table already skips a value it holds, which
 covers those callers, and no script call found writes the same value past
-it. `Cod2Server::write_configstring` now also skips a value the engine's
+it. `Engine::write_configstring` now also skips a value the engine's
 table holds, as the `strcmp` does, so a write the host took as a change
 while the frame head's copy had already put it in the table sends nothing
 twice. Gate

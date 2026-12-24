@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::game::commands::Recipient;
+use vcod_common::net::configstring::{PIECE, configstring_commands};
 
 impl Server {
     /// `SV_SetConfigstring`'s per-client half, the `d <index> <text>` server
@@ -24,7 +25,7 @@ impl Server {
             Some((_, full, Some(mid))) if index == 1 && full == self.configstring(1) => mid,
             _ => self.configstring(index),
         };
-        for cmd in vcod_common::net::configstring_commands(index, text) {
+        for cmd in configstring_commands(index, text, PIECE) {
             self.send_server_command(slot, &cmd);
         }
     }
@@ -153,7 +154,7 @@ impl Server {
         if let Some(s) = self.core.sent_configstrings.get_mut(i) {
             v.clone_into(s);
         }
-        let cmds = vcod_common::net::configstring_commands(i, v);
+        let cmds = configstring_commands(i, v, PIECE);
         for slot in 0..self.core.clients.len() {
             if self.core.clients[slot]
                 .as_ref()
