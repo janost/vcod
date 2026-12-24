@@ -87,6 +87,7 @@ mod soft_particles;
 mod ssao;
 mod sun_flare;
 mod sun_shafts;
+mod tell;
 mod texture_settings;
 #[cfg(all(feature = "testing", not(test)))]
 pub mod tools;
@@ -119,6 +120,7 @@ use vcod_common::{bsp, collision, mesh, model, net, pmove, props, weapon};
 
 use camera::FlyCamera;
 use renderer::{DynamicModelInstance, Renderer};
+use tell::unopened;
 
 /// Window title and the version every surface names: the main menu, the
 /// console, F3, the log and a panic report.
@@ -935,9 +937,7 @@ fn run() -> Result<()> {
     if game == Game::Cod4
         && let Some(addr) = &args.net_probe
     {
-        let addr = net::master::parse_address(addr)
-            .map(std::net::SocketAddr::V4)
-            .with_context(|| format!("cannot resolve {addr}"))?;
+        let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
         let cp = vcod_cod4::net::conn::Cp::Iwds(args.game_dir.join("main"));
         // Headless, a team that plays takes a class even with none named.
         let team = args.team.clone().or(args.probe.probe_team.clone());
@@ -1109,7 +1109,7 @@ fn run() -> Result<()> {
         config.mark();
         config.flush(&shell);
     }
-    let mut unsaved = config.path().parent().and_then(config_file::unwritable);
+    let unsaved = config.path().parent().and_then(config_file::unwritable);
     if let Some(v) = args.volume {
         shell.execute(&format!("set mss_volume {v}"));
     }
@@ -1131,9 +1131,7 @@ fn run() -> Result<()> {
         }
         (None, Some(addr)) => {
             let server = addr.clone();
-            let addr = net::master::parse_address(addr)
-                .map(std::net::SocketAddr::V4)
-                .with_context(|| format!("cannot resolve {addr}"))?;
+            let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
             let name = shell.cvar("name").unwrap_or("vcod").to_string();
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
@@ -1421,16 +1419,18 @@ fn run() -> Result<()> {
     if let Some(addr) = args.connect.clone().filter(|_| cod2_connect) {
         app.start_cod2_connect(addr);
     } else if matches!(app.mode, Mode::Idle) && app.cod4_loading.is_none() {
-        app.enter_menu(unsaved.as_deref());
-        unsaved = None;
+        app.enter_menu(None);
     }
     if let Some(why) = unsaved {
-        console::log::print(&why);
+        app.tell_player(why);
     }
     vcod_common::contain::enable();
     fatal::inject::arm_from_env();
     let ran = event_loop.run_app(&mut app);
     app.config.flush(&app.shell);
+    if let Some(why) = app.config.take_failure() {
+        console::log::print(&why);
+    }
     frame_prof::flush();
     if let Some(soak) = &mut app.soak {
         soak.flush();
@@ -2706,6 +2706,8 @@ struct App {
     /// Nested `exec`s running.
     exec_depth: u8,
     error: Option<anyhow::Error>,
+    /// What [`App::tell_player`] has still to show.
+    told: std::collections::VecDeque<String>,
     /// The panics that ended a game ([`App::contain_game`]).
     panics: vcod_common::contain::Recent,
     /// The game's session: CoD2's or CoD4's client or CoD4's main menu,
@@ -2819,6 +2821,7 @@ impl App {
             timedemo: Default::default(),
             exec_depth: 0,
             error: None,
+            told: Default::default(),
             panics: Default::default(),
             session: session::Session::Cod1,
             wheel: console::keys::WheelNotches::default(),
@@ -3184,6 +3187,7 @@ impl App {
                 UiEffect::RunMod(game) => self.run_mod(game),
                 UiEffect::StartServer(req) => self.start_server(&req),
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
+                UiEffect::Tell(text) => self.tell_player(text),
                 UiEffect::MutePlayer(client) => {
                     if let Some(c) = self.session.cod2_mut() {
                         c.toggle_mute(client);
@@ -3230,11 +3234,7 @@ impl App {
                 ));
                 self.server_process = Some(server);
             }
-            Err(e) => {
-                let mut out = Vec::new();
-                self.ui.show_error(&format!("{e:#}"), &self.shell, &mut out);
-                self.ui_pending.extend(out);
-            }
+            Err(e) => self.tell_player(format!("The server did not start: {e:#}")),
         }
     }
 
@@ -3252,12 +3252,12 @@ impl App {
                 self.connect(addr);
             }
             Some(JoinStep::Fail(why)) => {
-                let text = format!("{why}, see {}", server.log.display());
-                log::error!("{text}");
+                let text = format!(
+                    "The server did not start: {why}. Its log says more: {}",
+                    server.log.display()
+                );
                 self.server_process = None;
-                let mut out = Vec::new();
-                self.ui.show_error(&text, &self.shell, &mut out);
-                self.ui_pending.extend(out);
+                self.tell_player(text);
             }
         }
     }
@@ -3976,13 +3976,16 @@ impl App {
     /// (docs/research/cod11-demos.md).
     fn play_demo(&mut self, name: &str) {
         let Some((path, proto)) = play::demos::find(&self.demo_dirs(), name) else {
-            console::log::print(&format!("Couldn't open demos/{name}"));
+            self.tell_player(format!(
+                "No demo named {name} in {}. Check the name and the folder.",
+                self.demo_dirs()[0].display()
+            ));
             return;
         };
         let data = match std::fs::read(&path) {
             Ok(d) => d,
             Err(e) => {
-                console::log::print(&format!("Couldn't open {}: {e}", path.display()));
+                self.tell_player(format!("The demo {} does not open: {e}", path.display()));
                 return;
             }
         };
@@ -4085,9 +4088,8 @@ impl App {
     }
 
     /// `rcon` (CoDMP.exe 0x40f880): to the server once its `connectResponse`
-    /// came, else to `rconAddress` (port 28960 when it names none). A bad
-    /// address sends nothing, as retail's `NA_BAD` does. CoD2 and CoD4 log
-    /// in instead (`Session::login_rcon`).
+    /// came, else to `rconAddress` (port 28960 when it names none). CoD2 and
+    /// CoD4 log in instead (`Session::login_rcon`).
     fn rcon(&mut self, args: &[String]) {
         use console::rcon;
         if let Some(lines) = self
@@ -4118,7 +4120,13 @@ impl App {
         }
         match net::master::parse_address(address) {
             Some(to) => self.rcon.send(to, &packet),
-            None => log::debug!("rcon: bad rconAddress {address:?}"),
+            None => {
+                let why = format!(
+                    "rconAddress \"{address}\" is not an address. Example: set rconAddress \
+                     1.2.3.4:28960"
+                );
+                self.tell_player(why);
+            }
         }
     }
 
@@ -4152,7 +4160,7 @@ impl App {
         let mut net = match net::NetClient::connect_from(&addr, install) {
             Ok(net) => net,
             Err(e) => {
-                log::error!("cannot open a socket to {addr}: {e:#}");
+                self.tell_player(format!("{e:#}"));
                 return;
             }
         };
@@ -4398,7 +4406,7 @@ impl App {
                     log::debug!("{e}");
                 }
             }
-            Err(e) => log::error!("cannot reopen {}: {e:#}", base.display()),
+            Err(e) => self.tell_player(unopened(&e)),
         }
     }
 
@@ -4428,13 +4436,14 @@ impl App {
     fn load_profile(&mut self, name: &str) {
         let players = self.game_dir.join(&self.mod_dir).join("players");
         let Some(dir) = vcod_common::game_dir::confined_component(&players, name) else {
-            log::warn!("player profile {name:?} refused");
+            self.tell_player(format!(
+                "The profile {name} has a name that no folder can have. Create one with another name."
+            ));
             return;
         };
         self.config.flush(&self.shell);
-        let active = players.join("active.txt");
-        if let Err(e) = vcod_common::files::write_whole(&active, name.as_bytes()) {
-            log::warn!("cannot write {}: {e}", active.display());
+        if let Some(why) = config_file::name_profile(&players, name) {
+            self.tell_player(why);
         }
         self.config.switch(dir.join(CONFIG_FILE));
         self.shell
@@ -5101,9 +5110,10 @@ impl App {
         if let Some(f) = self.session.cod4_front_mut().filter(|f| f.active()) {
             f.sync(&self.shell);
         }
+        self.config.tick(&self.shell, Instant::now());
+        self.show_told();
         self.sync_menu_mouse();
         self.sync_capture();
-        self.config.tick(&self.shell, Instant::now());
     }
 
     fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
@@ -5491,7 +5501,7 @@ mod tests {
     }
 
     /// [`bare_app`] over `fs`.
-    fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
+    pub(crate) fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
         // A folder that is not there: nothing of it is read or written.
         let dir = std::path::Path::new("/nonexistent/vcod-test");
         let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
@@ -5508,7 +5518,7 @@ mod tests {
 
     /// [`bare_app`] in a CoD1 game of the server returned, which answered
     /// the handshake.
-    fn app_in_game() -> (App, std::net::UdpSocket) {
+    pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         server
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))

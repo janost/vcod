@@ -245,8 +245,7 @@ impl Loader {
     ) -> Loader {
         let typed = server.clone();
         Self::start_job(Status::named(server), game_dir, move |p, flag| {
-            let at = vcod_common::net::master::parse_address(&typed)
-                .ok_or_else(|| anyhow::anyhow!("cannot resolve {typed}"))?;
+            let at = vcod_common::net::master::resolve(&typed)?;
             join(args(SocketAddr::V4(at)), p, flag)
         })
     }

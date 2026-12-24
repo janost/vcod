@@ -162,6 +162,9 @@ pub enum UiEffect {
     /// CoD2's `loadPlayerProfile`: make this profile the active one
     /// (`Com_ChangePlayerProfile`, Mac 0x111936).
     LoadProfile(String),
+    /// Something the player asked for failed: what `App::tell_player`
+    /// shows.
+    Tell(String),
     /// `execOnCvarIntValue` / `execOnCvarFloatValue`: run `command` when
     /// `cvar` holds `value` (compared as integers when `int`). Read when the
     /// effect runs, after the commands queued before it.
@@ -261,6 +264,8 @@ pub struct Ui {
     last_click: Option<(Instant, SocketAddrV4)>,
     /// `com_errorMessage`, which `error_popmenu` shows.
     error: String,
+    /// `error` came through [`Ui::tell`], over a menu it goes back to.
+    told: bool,
     options: options::State,
     /// `cl_ingame`: the menus are up over a game, not the disconnected
     /// front end.

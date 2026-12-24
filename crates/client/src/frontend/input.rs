@@ -490,7 +490,9 @@ impl Ui {
             return;
         }
         if let Some(name) = self.refused(&item.action) {
-            crate::console::log::print(&format!("The {name} menu is not in vcod yet."));
+            out.push(UiEffect::Tell(format!(
+                "The {name} menu is not in vcod yet."
+            )));
             return;
         }
         if item.ownerdraw == UI_NETSOURCE {
@@ -538,7 +540,9 @@ impl Ui {
     /// `openForGameType`.
     fn item_action(&mut self, top: usize, item: &UiItem, shell: &Shell, out: &mut Vec<UiEffect>) {
         if let Some(name) = self.refused(&item.action) {
-            crate::console::log::print(&format!("The {name} menu is not in vcod yet."));
+            out.push(UiEffect::Tell(format!(
+                "The {name} menu is not in vcod yet."
+            )));
             return;
         }
         self.script_cvar = item.cvar.clone();

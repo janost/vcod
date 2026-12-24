@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use vcod_common::files;
 
-use crate::console::{log::print, shell::Shell};
+use crate::console::shell::Shell;
 
 /// The least time between two writes: a server can ask for hundreds a
 /// second (`v` of an archived cvar), and each is synced to the disk.
@@ -20,8 +20,10 @@ pub(crate) struct ConfigFile {
     dirty: bool,
     /// The last write, whether or not it worked.
     written: Option<Instant>,
-    /// A write failed and the console said so, once a run.
+    /// A write failed and the player was told, once a run.
     told: bool,
+    /// What to tell the player ([`Self::take_failure`]).
+    failure: Option<String>,
 }
 
 impl ConfigFile {
@@ -32,6 +34,7 @@ impl ConfigFile {
             dirty: false,
             written: None,
             told: false,
+            failure: None,
         }
     }
 
@@ -54,13 +57,19 @@ impl ConfigFile {
         match read {
             Ok(bytes) => bytes.map(|b| crate::config_from_bytes(&self.path, b)),
             Err(e) => {
-                print(&format!(
-                    "cannot read {}: {e}. It is left alone: settings changed now are not saved.",
+                self.failure = Some(format!(
+                    "Your settings cannot be read from {}: {e}. The file is left as it is, and \
+                     settings you change now are not saved. Check the file and start vcod again.",
                     self.path.display()
                 ));
                 None
             }
         }
+    }
+
+    /// Why the last read or write failed, once, for `App::tell_player`.
+    pub fn take_failure(&mut self) -> Option<String> {
+        self.failure.take()
     }
 
     /// A saved bind or cvar changed.
@@ -94,14 +103,27 @@ impl ConfigFile {
             // Still marked, so the next second tries again.
             Err(e) if !self.told => {
                 self.told = true;
-                print(&format!(
-                    "cannot write {}: {e}. Your settings are not saved.",
+                self.failure = Some(format!(
+                    "Your settings are not saved, cannot write {}: {e}. Free some disk space or \
+                     make that folder writable.",
                     self.path.display()
                 ));
             }
             Err(e) => log::debug!("cannot write {}: {e}", self.path.display()),
         }
     }
+}
+
+/// Names `profile` in `dir/active.txt`, the one the next start loads. An
+/// answer is what to tell the player when that failed.
+pub(crate) fn name_profile(dir: &Path, profile: &str) -> Option<String> {
+    let active = dir.join("active.txt");
+    let e = files::write_whole(&active, profile.as_bytes()).err()?;
+    Some(format!(
+        "The next start will not remember the profile {profile}, cannot write {}: {e}. Make \
+         that folder writable and pick the profile again.",
+        active.display()
+    ))
 }
 
 /// What to tell the player at the start when `dir` takes no file.
@@ -171,6 +193,8 @@ mod tests {
         let mut config = ConfigFile::new(path.clone());
         assert_eq!(config.read(), None);
         assert!(config.locked);
+        let told = config.take_failure().unwrap();
+        assert!(told.starts_with("Your settings cannot be read"), "{told}");
         std::fs::remove_dir(&path).unwrap();
         std::fs::write(&path, "seta name \"Mine\"").unwrap();
         config.mark();
@@ -212,6 +236,10 @@ mod tests {
         config.mark();
         config.flush(&shell);
         assert!(config.told && config.dirty);
+        let told = config.take_failure().unwrap();
+        assert!(told.starts_with("Your settings are not saved"), "{told}");
+        config.flush(&shell);
+        assert_eq!(config.take_failure(), None);
         std::fs::create_dir(&gone).unwrap();
         config.flush(&shell);
         assert!(!config.dirty && config.path().exists(), "tried again");

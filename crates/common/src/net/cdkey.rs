@@ -236,28 +236,31 @@ pub fn menu_key(game: KeyGame) -> (String, String) {
 /// also writes `main/codkey` (`Com_WriteCDKey`, `CoDMP.exe` 0x436bc0); the
 /// other clients keep theirs in the registry, which vcod does not touch:
 /// their key goes to vcod's config directory instead, for the next run.
-pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) {
+/// An error is why it was not saved; the key holds for this run all the same.
+pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) -> Result<(), String> {
     if !valid(key, check_text) {
-        return;
+        return Ok(());
     }
     if let Ok(mut s) = SESSION.lock() {
         *s = Some((game, key.to_string(), check_text.to_string()));
     }
     if write_file && let Some(install) = INSTALL.get() {
         let path = install.join("main").join("codkey");
-        if let Err(e) = files::write_whole(&path, codkey_file(key, check_text).as_ref()) {
-            log::warn!("Couldn't write {}: {e}.", path.display());
-        }
+        files::write_whole(&path, codkey_file(key, check_text).as_ref())
+            .map_err(|e| unsaved(&path, &e))?;
     }
     if !write_file && let Some(dir) = CONFIG.get() {
-        save_in(dir, game, key, check_text);
+        write_saved(dir, game, key, check_text).map_err(|e| unsaved(dir, &e))?;
     }
+    Ok(())
 }
 
-fn save_in(dir: &Path, game: KeyGame, key: &str, check_text: &str) {
-    if let Err(e) = write_saved(dir, game, key, check_text) {
-        log::warn!("Couldn't save the CD key under {}: {e}.", dir.display());
-    }
+fn unsaved(path: &Path, e: &std::io::Error) -> String {
+    format!(
+        "Your CD key is not saved, cannot write {}: {e}. It works until you quit. Make that \
+         folder writable and enter the key again.",
+        path.display()
+    )
 }
 
 /// Drops `game`'s session key; tests that verify one through a menu put

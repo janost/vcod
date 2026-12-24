@@ -129,6 +129,16 @@ pub fn parse_address(s: &str) -> Option<SocketAddrV4> {
     })
 }
 
+/// [`parse_address`], or in a player's words why there is no address.
+pub fn resolve(s: &str) -> anyhow::Result<SocketAddrV4> {
+    parse_address(s).ok_or_else(|| {
+        anyhow::anyhow!(
+            "No server found under the name \"{}\". Check the spelling or use its IP address.",
+            s.trim()
+        )
+    })
+}
+
 /// `CL_ServersResponsePacket` (CoDMP.exe 0x4107b0) over the bytes after the
 /// command word: every `\` followed by six address bytes and another `\` is
 /// one server, port big-endian. It stops at `\EOT`, at 256 entries, or when

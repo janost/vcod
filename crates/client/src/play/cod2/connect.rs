@@ -310,8 +310,9 @@ impl Cod2Session {
         progress: Option<Arc<std::sync::Mutex<Option<Progress>>>>,
         cancel: Option<&AtomicBool>,
     ) -> anyhow::Result<Self> {
-        let to = vcod_common::net::master::parse_address(addr)
-            .with_context(|| format!("cannot resolve {addr}"))?;
+        // Shown as it is, with no "cannot connect" ahead of it.
+        let to = vcod_common::net::master::resolve(addr)
+            .map_err(|e| super::ServerError(e.to_string()))?;
         let cancel = Cancel::new(cancel, std::net::SocketAddr::V4(to));
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.connect(to)

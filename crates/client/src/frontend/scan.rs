@@ -18,6 +18,21 @@ use vcod_common::net::master::{GETINFO, LAN_ROUNDS, getservers, master_send_allo
 /// own: retail waits for as long as the refresh runs.
 pub const MASTER_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// What the player is told (`App::tell_player`) when no list came back.
+pub const NO_MASTER: &str = "The server list did not answer. Check your internet connection and \
+                             refresh again. Your favourites and a server's address still work.";
+/// No socket for the browser's queries.
+pub const NO_SOCKET: &str = "The server browser cannot use the network. Check that your firewall \
+                             lets vcod through and refresh again.";
+
+/// What the player is told when a changed favourites list was not written.
+pub fn unsaved_favourites(why: &str) -> String {
+    format!(
+        "Your favourites are not saved: {why}. They stay until you quit. Check that the file can \
+         be written."
+    )
+}
+
 /// A connectionless reply the scan's socket read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
@@ -191,7 +206,7 @@ impl ServerScan {
             match addr {
                 Some(addr) => self.due = Some(addr),
                 None => {
-                    log::warn!("{}: cannot resolve {}", self.tag, self.host);
+                    log::debug!("{}: cannot resolve {}", self.tag, self.host);
                     return false;
                 }
             }
