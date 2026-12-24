@@ -345,6 +345,90 @@ fn decode_image(ext: &str, raw: &[u8]) -> Result<Image> {
     }
 }
 
+/// Bytes of a file [`decoded_size`] reads: a DDS, TGA or IWI header, and as
+/// far as a JPEG keeps its size behind the usual metadata.
+const HEAD_LEN: usize = 64 << 10;
+
+/// The bytes the image at `path` takes decoded, with a mip chain, by its
+/// header alone. A small file of one flat colour can take 340 MB. 0 for a
+/// file that is missing or past [`MAX_IMAGE_DIM`], which no decoder takes;
+/// the largest image's when the header does not tell.
+pub fn decoded_size(fs: &Pk3Fs, path: &str) -> u64 {
+    if !fs.contains(path) {
+        return 0;
+    }
+    let ext = extension(path);
+    let fixed = matches!(ext.as_str(), ".dds" | ".tga" | ".iwi");
+    let Some(head) = fs.read_head(path, if fixed { 128 } else { HEAD_LEN }) else {
+        return 0;
+    };
+    let (w, h, texel) = header_size(&ext, &head).unwrap_or((MAX_IMAGE_DIM, MAX_IMAGE_DIM, 4));
+    if w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM {
+        return 0;
+    }
+    u64::from(w) * u64::from(h) * texel * 4 / 3
+}
+
+/// Width, height and the most bytes a texel takes decoded, off the first
+/// bytes of a file [`decode_image`] takes.
+fn header_size(ext: &str, head: &[u8]) -> Option<(u32, u32, u64)> {
+    let u16_at = |o: usize| {
+        Some(u32::from(u16::from_le_bytes([
+            *head.get(o)?,
+            *head.get(o + 1)?,
+        ])))
+    };
+    let u32_at = |o: usize| Some(u16_at(o)? | u16_at(o + 2)? << 16);
+    Some(match ext {
+        ".dds" => {
+            let (h, w) = (u32_at(12)?, u32_at(16)?);
+            // a compressed one stays so in whole blocks, a byte a texel
+            let packed = u32_at(80)? & 0x4 != 0 && w % 4 == 0 && h % 4 == 0;
+            (w, h, if packed { 1 } else { 4 })
+        }
+        ".tga" => (u16_at(12)?, u16_at(14)?, 4),
+        ".iwi" => {
+            let header = crate::iwi::IwiHeader::parse(head)
+                .or_else(|_| crate::iwi::IwiHeader::parse_version(head, 6))
+                .ok()?;
+            let texel = if header.format.is_dxt() { 1 } else { 4 };
+            let faces = header.faces() as u64;
+            (header.width.into(), header.height.into(), texel * faces)
+        }
+        _ => {
+            let reader = image::ImageReader::new(std::io::Cursor::new(head));
+            let (w, h) = reader.with_guessed_format().ok()?.into_dimensions().ok()?;
+            (w, h, 4)
+        }
+    })
+}
+
+/// About the bytes the images one [`decode_chunks`] run decodes take: past
+/// a run of a stock map's, so only a pak of huge ones is held back.
+pub const DECODE_CHUNK: u64 = 512 << 20;
+
+/// `items` cut into the runs a load decodes on every core before it uploads
+/// them: a few images a core and at most [`DECODE_CHUNK`] bytes by `size`
+/// ([`decoded_size`]), so what is held at once stays bounded. An image over
+/// that is a run alone.
+pub fn decode_chunks<T: Sync>(items: &[T], size: impl Fn(&T) -> u64 + Sync) -> Vec<&[T]> {
+    let most = 4 * std::thread::available_parallelism().map_or(1, |n| n.get());
+    let sizes = crate::laps::par_map(items, size);
+    let mut runs = Vec::new();
+    let (mut from, mut held) = (0, 0u64);
+    for (i, size) in sizes.into_iter().enumerate() {
+        if i > from && (i - from == most || held.saturating_add(size) > DECODE_CHUNK) {
+            runs.push(&items[from..i]);
+            (from, held) = (i, 0);
+        }
+        held = held.saturating_add(size);
+    }
+    if from < items.len() {
+        runs.push(&items[from..]);
+    }
+    runs
+}
+
 /// The file an [`Image`]'s path names is not in the source.
 #[derive(Debug)]
 pub struct ImageMissing(pub String);
@@ -536,14 +620,29 @@ fn cutout_alpha_in(img: &Image, levels: usize) -> bool {
     }
 }
 
+/// The most [`load_material_image`] of `name` decodes at once: the largest
+/// ([`decoded_size`]) of the files it may try.
+pub fn material_image_size(fs: &Pk3Fs, shaders: &ShaderLib, name: &str) -> u64 {
+    let bases = std::iter::once(name).chain(shaders.image(name));
+    bases
+        .flat_map(|base| IMAGE_EXTS.map(|ext| decoded_size(fs, &format!("{base}{ext}"))))
+        .max()
+        .unwrap_or(0)
+}
+
+/// The file [`load_skin_image`] of `filename` reads.
+pub fn skin_image_path(fs: &dyn AssetSource, filename: &str) -> String {
+    let named = format!("skins/{filename}");
+    resolve_bundle_image(fs, &named).unwrap_or(named)
+}
+
 /// Loads `skins/<filename>` through retail's image probe
 /// ([`resolve_bundle_image`]): `R_FindShader` (CoDMP.exe 0x4fc5c0) hands a
 /// skin to 0x4eeae0 and so to 0x4edf20, which tries `.dds` first whatever
 /// extension the model names. Missing or undecodable warns and returns
 /// retail's default image.
 pub fn load_skin_image(fs: &dyn AssetSource, filename: &str) -> Image {
-    let named = format!("skins/{filename}");
-    let path = resolve_bundle_image(fs, &named).unwrap_or(named);
+    let path = skin_image_path(fs, filename);
     // some prop skins spell the extension in caps ("wood@pine1.TGA")
     if let Some(img) = find_image(fs, &path, &extension(&path), &path) {
         return img;
@@ -562,8 +661,7 @@ pub fn skin_image_exists(fs: &dyn AssetSource, filename: &str) -> bool {
 /// The pak read [`load_skin_image`] of `filename` marks, made without
 /// reading or decoding.
 pub fn mark_skin_image(fs: &Pk3Fs, filename: &str) {
-    let named = format!("skins/{filename}");
-    fs.mark_read(&resolve_bundle_image(fs, &named).unwrap_or(named));
+    fs.mark_read(&skin_image_path(fs, filename));
 }
 
 /// Loads by full pk3 path, extension included; no probing, no shader lookup.
@@ -601,7 +699,7 @@ impl Default for DecodedImages {
 pub const DECODED_BUDGET: usize = 2 << 30;
 
 /// The bytes `img` holds.
-fn image_bytes(img: &Image) -> usize {
+pub fn image_bytes(img: &Image) -> usize {
     match &img.data {
         ImageData::Rgba8(v) => v.len(),
         ImageData::Bc { mips, .. } => mips.iter().map(Vec::len).sum(),
@@ -633,7 +731,7 @@ impl DecodedImages {
     }
 
     /// The `paths` not held yet, read (unflagged) and decoded in parallel,
-    /// a few per core at a time, until the budget is spent.
+    /// a run at a time ([`decode_chunks`]), until the budget is spent.
     pub fn prefetch(&self, fs: &Pk3Fs, paths: impl IntoIterator<Item = String>) {
         let mut paths: Vec<String> = {
             let held = self.lock();
@@ -644,8 +742,7 @@ impl DecodedImages {
         };
         paths.sort_unstable();
         paths.dedup();
-        let chunk = 4 * std::thread::available_parallelism().map_or(1, |n| n.get());
-        for paths in paths.chunks(chunk) {
+        for paths in decode_chunks(&paths, |p| decoded_size(fs, p)) {
             if Self::held_bytes(&self.lock()) >= self.budget {
                 break;
             }
@@ -834,6 +931,68 @@ mod tests {
         d[16] = 8;
         d.extend(std::iter::repeat_n(0x80u8, w as usize * h as usize));
         d
+    }
+
+    /// A flat run-length TGA, `w` square: a few KB that decode to `w * w * 4`.
+    fn flat_tga(w: u16) -> Vec<u8> {
+        let mut d = vec![0u8; 18];
+        d[2] = 11;
+        d[12..14].copy_from_slice(&w.to_le_bytes());
+        d[14..16].copy_from_slice(&w.to_le_bytes());
+        d[16] = 8;
+        for _ in 0..u32::from(w) * u32::from(w) / 128 {
+            d.extend([0xff, 0x80]);
+        }
+        d
+    }
+
+    /// A run of images to decode at once is cut by the bytes their headers
+    /// promise, not only by their count.
+    #[test]
+    fn huge_images_decode_a_few_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let (huge, small) = (flat_tga(4096), flat_tga(64));
+        let mut png = Vec::new();
+        image::DynamicImage::new_luma8(300, 200)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let mut dxt = dds_header(1024, 1024, b"DXT1", 1);
+        dxt.resize(128 + 1024 * 1024 / 2, 0);
+        let mut over = flat_tga(64);
+        over[12..14].copy_from_slice(&9000u16.to_le_bytes());
+        let pk3 = crate::testing::pk3_with(&[
+            ("huge.tga", &huge),
+            ("small.tga", &small),
+            ("a.jpg", &png),
+            ("b.jpg", b"no image"),
+            ("c.dds", &dxt),
+            ("over.tga", &over),
+        ]);
+        std::fs::write(dir.path().join("pak0.pk3"), pk3).unwrap();
+        let fs = Pk3Fs::open(dir.path()).unwrap();
+        let size = |p: &str| decoded_size(&fs, p);
+        let whole = |w: u64, h: u64, texel: u64| w * h * texel * 4 / 3;
+        assert_eq!(size("huge.tga"), whole(4096, 4096, 4));
+        assert_eq!(size("a.jpg"), whole(300, 200, 4));
+        assert_eq!(size("b.jpg"), whole(8192, 8192, 4));
+        assert_eq!(size("c.dds"), whole(1024, 1024, 1));
+        assert_eq!((size("over.tga"), size("missing.tga")), (0, 0));
+        assert!(fs.referenced_paks().is_empty());
+
+        let runs = |p: &str| -> Vec<usize> {
+            decode_chunks(&[p; 12], |p| decoded_size(&fs, p))
+                .iter()
+                .map(|r| r.len())
+                .collect()
+        };
+        assert!(
+            runs("huge.tga").iter().all(|&n| n <= 5),
+            "{:?}",
+            runs("huge.tga")
+        );
+        assert_eq!(runs("b.jpg"), [1; 12]);
+        assert_eq!(runs("small.tga").iter().sum::<usize>(), 12);
+        assert!(decode_chunks(&[0u8; 0], |_| 1).is_empty());
     }
 
     #[test]

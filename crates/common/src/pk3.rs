@@ -1035,6 +1035,28 @@ impl Pk3Fs {
         Some(buf)
     }
 
+    /// The first `len` bytes of `path`, all of a shorter file: a header
+    /// ahead of the read. Marks no pak referenced.
+    pub fn read_head(&self, path: &str, len: usize) -> Option<Vec<u8>> {
+        let key = path_key(path);
+        if let Some(bytes) = self.overlay.get(&key) {
+            return Some(bytes[..bytes.len().min(len)].to_vec());
+        }
+        let mut head = Vec::new();
+        match self.hit(&key)? {
+            Hit::Pak(ai, entry) => {
+                let mut zip = self.archive(ai)?;
+                let f = zip.by_name(entry).ok()?;
+                f.take(len as u64).read_to_end(&mut head).ok()?;
+            }
+            Hit::Loose(file) => {
+                let f = File::open(file).ok()?;
+                f.take(len as u64).read_to_end(&mut head).ok()?;
+            }
+        }
+        Some(head)
+    }
+
     /// `path`'s size and the CRC-32 its archive's central directory keeps
     /// for its bytes, `size << 32 | crc`, read without inflating it; `None`
     /// for an overlaid, loose or missing entry.
