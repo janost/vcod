@@ -42,6 +42,7 @@ mod cod4_zones;
 mod config_file;
 mod console;
 mod corona;
+mod dialog;
 mod dlight;
 mod edge_probe;
 mod entities;
@@ -875,7 +876,16 @@ fn hud_lines(
 
 /// The client binary's entry point (`src/main.rs`).
 pub fn main() -> Result<()> {
-    run().inspect_err(|e| fatal::record(TITLE, &format!("Error: {e:?}")))
+    match std::panic::catch_unwind(run) {
+        Ok(ran) => ran.inspect_err(|e| fatal::end(&format!("Error: {e:?}"), &format!("{e:#}"))),
+        // The hook logged it, and vcod could not go on.
+        Err(p) => {
+            let why = vcod_common::contain::message(&*p);
+            let shown = format!("vcod hit a bug and had to end: {why}");
+            fatal::end(&shown, &shown);
+            std::panic::resume_unwind(p)
+        }
+    }
 }
 
 fn run() -> Result<()> {
@@ -886,16 +896,15 @@ fn run() -> Result<()> {
     let matches = Args::command().get_matches();
     let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     log::info!("{TITLE}{}", if args.vanilla { " (vanilla)" } else { "" });
-    let default_panic = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        eprintln!("{TITLE} panicked");
-        default_panic(info);
-        // A caught one too (`App::guarded`): the popup sends the player here.
-        fatal::record(TITLE, &info.to_string());
-    }));
+    fatal::install_hook();
+    // Flags no player gives by hand.
+    if args.list || args.no_audio || args.net_probe.is_some() || args.probe_demo.is_some() {
+        fatal::set_scripted();
+    }
     quit::install();
     use vcod_common::game::Game;
     let game = Game::resolve(args.game, &args.game_dir);
+    fatal::playing(|p| p.game = game.title());
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
         // The CoD2 and CoD4 probes read only these; the rest are CoD1's.
@@ -919,7 +928,7 @@ fn run() -> Result<()> {
     // Where 1.1's `main/codkey` sits (`net::cdkey`).
     net::cdkey::set_install(&args.game_dir);
     // Where the CD key menus save the key the registry would hold.
-    if let Some(dir) = net::cdkey::user_config_dir() {
+    if let Some(dir) = vcod_common::game_dir::user_config_dir() {
         net::cdkey::set_config_dir(dir);
     }
     // Where a CoD4 join reads and writes its profile's stats.
@@ -1467,6 +1476,7 @@ fn run() -> Result<()> {
         app.tell_player(why);
     }
     vcod_common::contain::enable();
+    app.set_title(app.title.clone());
     fatal::inject::arm_from_env();
     let ran = event_loop.run_app(&mut app);
     app.config.flush(&app.shell);
@@ -2088,6 +2098,7 @@ fn start_loading(
     audio.on_gamestate(&map);
     fx.restart_cgame();
     *title = format!("{} — loading {map}", version_tag());
+    fatal::playing(|p| p.title.clone_from(title));
     if let Some(window) = window {
         window.set_title(title);
     }
@@ -2438,6 +2449,7 @@ fn load_map(
     // section 9); a fresh gamestate may have changed it.
     audio.set_ambient(fs, net::info_value_for_key(net.configstring(3), "n"));
     *title = format!("{} — {map}", version_tag());
+    fatal::playing(|p| p.title.clone_from(title));
     if let Some(window) = window {
         window.set_title(title);
     }
@@ -4832,6 +4844,10 @@ impl App {
     }
 
     fn set_title(&mut self, title: String) {
+        fatal::playing(|p| {
+            p.title.clone_from(&title);
+            p.server = self.connect_addr.clone().unwrap_or_default();
+        });
         if let Some(window) = &self.window {
             window.set_title(&title);
         }

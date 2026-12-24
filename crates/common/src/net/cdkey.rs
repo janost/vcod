@@ -119,19 +119,6 @@ impl KeyGame {
     }
 }
 
-/// `$XDG_CONFIG_HOME/vcod`, else `~/.config/vcod`, else `%APPDATA%\vcod`.
-pub fn user_config_dir() -> Option<PathBuf> {
-    let var = |k| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let base = var("XDG_CONFIG_HOME")
-        .or_else(|| var("HOME").map(|h| h.join(".config")))
-        .or_else(|| var("APPDATA"))?;
-    Some(base.join("vcod"))
-}
-
 /// Sets the directory [`store`] saves to and [`lookup`] reads back from.
 pub fn set_config_dir(dir: PathBuf) {
     let _ = CONFIG.set(dir);

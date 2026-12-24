@@ -14,6 +14,19 @@ pub fn default_game_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// vcod's own folder in the user's: `$XDG_CONFIG_HOME/vcod`, else `~/.config/vcod`, else `%APPDATA%\vcod`.
+pub fn user_config_dir() -> Option<PathBuf> {
+    let var = |k| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = var("XDG_CONFIG_HOME")
+        .or_else(|| var("HOME").map(|h| h.join(".config")))
+        .or_else(|| var("APPDATA"))?;
+    Some(base.join("vcod"))
+}
+
 /// What to do about an install that is not where the binary looked.
 pub const INSTALL_HINT: &str = "Put vcod into the folder that holds CoDMP.exe, CoD2MP_s.exe or \
                                 iw3mp.exe, or start it with --game-dir <that folder>.";
