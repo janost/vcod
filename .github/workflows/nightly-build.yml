@@ -85,9 +85,13 @@ jobs:
             cp "$src" "$dir/"
           done
           cp README.md LICENSE NOTICE "$dir/"
-          # The linked crates' licence notices (NOTICE points here).
+          # The licence notices of what the binaries link (NOTICE points here).
           if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
           "$py" -I tools/third_party_licenses.py ${{ inputs.target }} "$dir/THIRD-PARTY-LICENSES"
+          for text in 'Russell L. Smith' 'Copyright notices for The Rust Standard Library'; do
+            grep -qF "$text" "$dir/THIRD-PARTY-LICENSES" ||
+              { echo "::error::THIRD-PARTY-LICENSES lacks: $text"; exit 1; }
+          done
           # The build's own `<version>-<sha>`, for issue reports.
           "$dir/vcod" --version > "$dir/VERSION"
 
