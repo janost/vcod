@@ -112,7 +112,7 @@ impl Server {
         if self.game.archive.is_on() {
             crate::tick_trace::step!("SV_ArchiveSnapshot");
             let world = self.build_world_frame();
-            self.archive_frame(world);
+            self.archive_frame(world, false);
         }
     }
 

@@ -327,12 +327,19 @@ impl Server {
         // (0x808ef7c). Built up front, since the loop below holds each slot
         // mutably.
         let now = self.core.sv_time_ms;
+        // Each client's own playerstate, built once for its snapshot, its
+        // followers and the archive.
+        let wires: Vec<Option<msg::PlayerState>> = (self.core.clients.iter().enumerate())
+            .map(|(slot, c)| {
+                let c = c.as_ref()?;
+                let sim = c.sim.as_ref().filter(|s| s.own_view)?;
+                Some(sim.to_wire(self.game.proto, slot as i32, c.last_processed_st))
+            })
+            .collect();
         let follow_frames: Vec<Option<FollowFrame>> = (0..self.core.clients.len())
             .map(|slot| {
                 let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
                 let t = sim.follow.target.filter(|_| sim.follow.on)?;
-                let own = sim.to_wire(self.game.proto, slot as i32, 0);
-                let ef = PsField::EFlags.slot(self.game.proto).unwrap();
                 let (mut ps, eye, replay) = match sim.follow.copied.and_then(|c| c.frame) {
                     Some(index) => {
                         let f = self.game.archive.frame(index)?;
@@ -343,7 +350,9 @@ impl Server {
                     None => {
                         let tc = self.core.clients.get(t)?.as_ref()?;
                         let ts = tc.sim.as_ref()?;
-                        let mut ps = ts.to_wire(self.game.proto, t as i32, tc.last_processed_st);
+                        let mut ps = wires[t].clone().unwrap_or_else(|| {
+                            ts.to_wire(self.game.proto, t as i32, tc.last_processed_st)
+                        });
                         // The end-frame loop runs in slot order.
                         if let (true, Some(last)) = (slot < t, ts.end_frame_wire.as_ref()) {
                             follow::before_end_frame(&mut ps, last, self.game.proto);
@@ -355,7 +364,8 @@ impl Server {
                         (ps, ts.eye_origin(), false)
                     }
                 };
-                follow::patch_wire(&mut ps, self.game.proto, sim.follow.forced, own.fields[ef]);
+                let forced = sim.follow.forced;
+                follow::patch_wire(&mut ps, self.game.proto, forced, sim.ps_eflags());
                 Some(FollowFrame {
                     target: t,
                     ps,
@@ -367,20 +377,15 @@ impl Server {
 
         // What a follow leaves in the spectator's playerstate when it stops,
         // and each followable client's frame as this end frame left it.
-        for (slot, f) in follow_frames.iter().enumerate() {
-            let Some(c) = self.core.clients[slot].as_mut() else {
-                continue;
-            };
-            let command_time = c.last_processed_st;
-            let Some(sim) = c.sim.as_mut() else {
+        for (slot, (f, wire)) in follow_frames.iter().zip(wires).enumerate() {
+            let c = self.core.clients[slot].as_mut();
+            let Some(sim) = c.and_then(|c| c.sim.as_mut()) else {
                 continue;
             };
             if let Some(f) = f {
                 sim.follow_wire = Some(f.ps.clone());
             }
-            sim.end_frame_wire = sim
-                .own_view
-                .then(|| sim.to_wire(self.game.proto, slot as i32, command_time));
+            sim.end_frame_wire = wire;
             sim.ring_before_pain = None;
         }
 
@@ -516,7 +521,9 @@ impl Server {
 
             let mut ps = match follow_frame {
                 Some(f) => f.ps.clone(),
-                None => sim.to_wire(self.game.proto, client_num as i32, command_time),
+                // [`Self::snapshots_begin`]'s, of a client with its own view.
+                None => (sim.end_frame_wire.clone())
+                    .unwrap_or_else(|| sim.to_wire(self.game.proto, slot as i32, command_time)),
             };
             let pm = PsField::PmFlags.slot(self.game.proto).unwrap();
             ps.fields[pm] |= sim.spectate_flags;
@@ -682,14 +689,15 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
                 sim.hud_cleared = false;
             }
         }
-        self.archive_frame(snaps.live);
+        self.archive_frame(snaps.live, true);
     }
 
     /// `SV_ArchiveSnapshot` (`cod_lnxded` 0x808fb84), after the frame's
     /// snapshots: the entities and roster they were built from, and every
     /// client's own view as `GetFollowPlayerState` would answer it, which a
-    /// spectating or intermission client has none of.
-    pub(super) fn archive_frame(&mut self, world: crate::archive::WorldFrame) {
+    /// spectating or intermission client has none of. `sent` is whether this
+    /// frame's [`Self::snapshots_begin`] ran, whose playerstates it keeps.
+    pub(super) fn archive_frame(&mut self, world: crate::archive::WorldFrame, sent: bool) {
         if !self.game.archive.is_on() {
             return;
         }
@@ -697,7 +705,10 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
             .map(|slot| {
                 let c = self.core.clients[slot].as_ref()?;
                 let sim = c.sim.as_ref().filter(|s| s.own_view)?;
-                let mut ps = sim.to_wire(self.game.proto, slot as i32, c.last_processed_st);
+                let wire = sim.end_frame_wire.as_ref().filter(|_| sent);
+                let mut ps = wire.cloned().unwrap_or_else(|| {
+                    sim.to_wire(self.game.proto, slot as i32, c.last_processed_st)
+                });
                 if let Some(rt) = self.game.module.script.as_mut() {
                     let team = rt.client_team(slot);
                     ps.arrays.hud_archived = rt.hud_elems(slot, team).0;
