@@ -15,7 +15,7 @@ impl Renderer {
     /// [`Renderer::new`] without a window: the same device features, limits
     /// and build, drawing into an offscreen target of the swapchain's
     /// format. `None` without an adapter that has BC textures.
-    pub(super) fn headless(
+    pub(crate) fn headless(
         fs: &dyn AssetSource,
         hdr: bool,
         samples: u32,

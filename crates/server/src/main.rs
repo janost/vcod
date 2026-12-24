@@ -186,8 +186,8 @@ fn main() -> Result<()> {
     let default_panic = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         // A boundary catches it and the server runs on (`engine::contain`).
-        if vcod_server::engine::contain::catching() {
-            if vcod_server::engine::contain::loud() {
+        if vcod_common::contain::catching() {
+            if vcod_common::contain::loud() {
                 log::error!("{info}");
             }
             return;

@@ -88,7 +88,7 @@ CoD2's order is in `cod2-protocol.md` 14.1. CoD4's is in
 ## Panics
 
 `vcod-server` contains a panic at the boundary where one input owns the
-work (`engine::contain`), so a bug costs that input and not every
+work (`vcod_common::contain`, `engine::contain`), so a bug costs that input and not every
 player's game. `serve` turns the boundaries on for its thread once the
 level is up; an in-process server (the client's) and the tests leave them
 off and see a panic unwind as before.
@@ -115,7 +115,7 @@ off and see a panic unwind as before.
   leaves the tty console alone; an uncaught one restores the tty and
   unwinds as before. A bots' worker counts as caught: its pool re-raises
   on the ticking thread (`bots::driver::par`).
-- A test arms a panic at a boundary through `contain::inject` (`cfg(test)`
+- A test arms a panic at a boundary through `engine::contain::inject` (`cfg(test)`
   only).
 
 ## Engine state

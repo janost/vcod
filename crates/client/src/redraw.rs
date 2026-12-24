@@ -269,6 +269,9 @@ impl App {
             // after the line's own work (a `vid_restart`'s rebuild)
             self.exec_after_last = Some(std::time::Instant::now());
         }
+        if in_game {
+            fatal::inject::fire(fatal::inject::Site::Frame);
+        }
     }
 
     /// The renderer's settings off their cvars, once a frame.
@@ -937,17 +940,11 @@ impl App {
                 _ => self.console.recording_line(&text, false, w, h),
             });
         }
-        // The CoD2 connect screen: the address and the download.
-        for (i, line) in self
-            .session
-            .connect_lines(&self.localized)
-            .iter()
-            .enumerate()
-        {
-            let (w, h) = r.screen_size();
-            let y = 240.0 + 20.0 * i as f32;
-            hud_quads.extend(self.console.screen_text(line, 24.0, y, w, h));
-        }
+        let size = r.screen_size();
+        hud_quads.extend(self.connect_quads(size));
+        let Some(r) = &mut self.renderer else {
+            unreachable!()
+        };
         if self.ui.active() {
             let lists = self.ui.player_list_shown(&self.shell);
             // CoD2's mute list (`muteplayer`): the rows on the
@@ -982,14 +979,12 @@ impl App {
         }
         hud_quads.extend(self.session.cod4_front_quads(r.screen_size()));
         self.console.drain_log();
-        self.console.update(
-            dt * 1000.0,
-            self.shell.cvar_f32("scr_conspeed"),
-            matches!(self.mode, Mode::Idle)
-                && !self.ui.active()
-                && !self.session.cod4_front_active()
-                && self.cod4_loading.is_none(),
-        );
+        let full = self.console_alone();
+        self.console
+            .update(dt * 1000.0, self.shell.cvar_f32("scr_conspeed"), full);
+        let Some(r) = &mut self.renderer else {
+            unreachable!()
+        };
         if self.console.visible() {
             let (w, h) = r.screen_size();
             hud_quads.extend(self.console.build(w, h, elapsed.as_millis() as u64));
@@ -997,6 +992,23 @@ impl App {
         frame_digest::hud(&hud_quads);
         r.set_hud_quads(&self.fs, hud_quads);
         drop(ui_span);
+    }
+
+    /// The CoD2 connect screen on a window of `size`: the address and the
+    /// download over black, as nothing else is drawn. A session that
+    /// downloads for its next map has its line over the game.
+    pub(crate) fn connect_quads(&self, (w, h): (f32, f32)) -> Vec<hud::HudQuad> {
+        let mut quads = Vec::new();
+        if self.session.busy() {
+            let black = [0.0, 0.0, 0.0, 1.0];
+            quads.push(hud::HudQuad::rect([0.0, 0.0, w, h], black, "white"));
+        }
+        let lines = self.session.connect_lines(&self.localized);
+        for (i, line) in lines.iter().enumerate() {
+            let y = 240.0 + 20.0 * i as f32;
+            quads.extend(self.console.screen_text(line, 24.0, y, w, h));
+        }
+        quads
     }
 }
 

@@ -854,6 +854,7 @@ fn run() -> Result<()> {
     std::panic::set_hook(Box::new(move |info| {
         eprintln!("{TITLE} panicked");
         default_panic(info);
+        // A caught one too (`App::guarded`): the popup sends the player here.
         fatal::record(TITLE, &info.to_string());
     }));
     quit::install();
@@ -1270,9 +1271,6 @@ fn run() -> Result<()> {
     } else {
         None
     };
-    // The front end's labels need it too.
-    let localized = vcod_common::localize::Localized::load(&fs);
-
     // Fly and walk have no aliases, but `.efx` spawns carry cues and need a listener.
     let audio_opts = audio::AudioOpts {
         enabled: !args.no_audio,
@@ -1391,98 +1389,16 @@ fn run() -> Result<()> {
         fx::registry::init(&fs);
     }
 
-    let console = if game == Game::Cod4 {
-        let font = fs.dirs().first().and_then(|d| cod4_hud::console_font(d));
-        if font.is_none() {
-            log::warn!("console: the zones lack fonts/consoleFont, drawing no text");
-        }
-        console::Console::with_font(font)
-    } else {
-        console::Console::new(&fs)
-    };
-    let language = shell.cvar("cl_language").unwrap_or("").to_string();
-    // Retail keeps the favourites beside CoDMP.exe; vcod shares the file.
-    let ui = match game {
-        Game::Cod4 => frontend::Ui::without_menus(&fs),
-        _ => new_ui(&fs, &args.game_dir, &args.mod_dir, &language),
-    };
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App {
         title,
         world,
-        game,
-        fs,
-        game_dir: args.game_dir.clone(),
-        mod_dir: args.mod_dir.clone(),
-        fs_game: None,
-        fs_pure: None,
-        fs_feed: 0,
-        connect_addr: args.connect.clone(),
-        team: args.team.clone(),
-        weapon: args.weapon.clone(),
-        console,
-        shell,
-        config,
-        grab_before_console: false,
-        keys_down: Vec::new(),
-        key_releases: Vec::new(),
         mode,
         viewmodel,
-        input: offline_binds::OfflineKeys::default(),
-        window: None,
-        renderer: None,
-        grabbed: false,
-        fx: fx::sim::FxSystem::new(),
-        flame: fx::flame::FlameSystem::default(),
-        client_bullets: fx::client_bullet::ClientBullets::default(),
-        start: Instant::now(),
-        last_frame: Instant::now(),
-        frame_ms: 0,
-        shot: None,
-        shooter: Default::default(),
-        debug_overlay: args.debug_overlay,
-        cull_mode: renderer::CullMode::On,
-        hud_stats: hud_text::HudStats::new(),
-        interp_misses: 0,
-        ev_seen: 0,
-        ev_unknown: 0,
-        foreign_events: HashSet::new(),
-        build_ms: 0.0,
-        render_ms: 0.0,
-        fx_ms: 0.0,
-        look_zoom: (1.0, false),
-        modifiers: Default::default(),
-        mouse: Default::default(),
-        ignore_hw_gamma: false,
-        textures: texture_settings::TextureSettings::default(),
-        texture_mode_seen: String::new(),
         hud,
-        hud_ms: 0.0,
-        localized,
-        audio,
-        quick_chat: quick_chat::QuickChat::new(0x51ee),
-        ui,
-        ui_pending: Vec::new(),
         cod4_fly,
         cod4_loading,
-        window_size: args.window,
-        exec: args.exec.clone(),
-        exec_in_game: args.exec_in_game.clone(),
-        exec_after: exec_after_queue(&args.exec_after),
-        exec_after_last: None,
-        soak: play::cod1_soak::Soak::from_env(),
-        menu_mouse: false,
-        os_cursor: true,
-        captured: false,
-        focused: true,
-        server_process: None,
-        cod4_parked: None,
-        rcon: Default::default(),
-        cod4_rcon: Default::default(),
-        timedemo: Default::default(),
-        exec_depth: 0,
-        error: None,
         session: match (cod2, cod4_session) {
             (_, Some(s)) => session::Session::Cod4(Box::new(cod4_client::Cod4Client::new(
                 s,
@@ -1500,7 +1416,7 @@ fn run() -> Result<()> {
             )),
             (false, None) => session::Session::Cod1,
         },
-        wheel: console::keys::WheelNotches::default(),
+        ..App::new(&args, game, fs, shell, config, audio)
     };
     // A CoD2 `--connect` runs the handshake and its downloads beside the
     // window, as the console's `connect` does, under the connect screen.
@@ -1513,6 +1429,8 @@ fn run() -> Result<()> {
     if let Some(why) = unsaved {
         console::log::print(&why);
     }
+    vcod_common::contain::enable();
+    fatal::inject::arm_from_env();
     let ran = event_loop.run_app(&mut app);
     app.config.flush(&app.shell);
     frame_prof::flush();
@@ -2787,6 +2705,8 @@ struct App {
     /// Nested `exec`s running.
     exec_depth: u8,
     error: Option<anyhow::Error>,
+    /// The panics that ended a game ([`App::contain_game`]).
+    panics: vcod_common::contain::Recent,
     /// The game's session: CoD2's or CoD4's client or CoD4's main menu,
     /// or CoD1's (whose state is
     /// `mode`, `world` and `hud`).
@@ -2796,6 +2716,114 @@ struct App {
 }
 
 impl App {
+    /// The app with no game up, before its window: `run` sets what the
+    /// command line starts.
+    fn new(
+        args: &Args,
+        game: vcod_common::game::Game,
+        fs: Pk3Fs,
+        shell: console::shell::Shell,
+        config: config_file::ConfigFile,
+        audio: audio::AudioSystem,
+    ) -> App {
+        use vcod_common::game::Game;
+        let console = if game == Game::Cod4 {
+            let font = fs.dirs().first().and_then(|d| cod4_hud::console_font(d));
+            if font.is_none() {
+                log::warn!("console: the zones lack fonts/consoleFont, drawing no text");
+            }
+            console::Console::with_font(font)
+        } else {
+            console::Console::new(&fs)
+        };
+        let language = shell.cvar("cl_language").unwrap_or("").to_string();
+        // Retail keeps the favourites beside CoDMP.exe; vcod shares the file.
+        let ui = match game {
+            Game::Cod4 => frontend::Ui::without_menus(&fs),
+            _ => new_ui(&fs, &args.game_dir, &args.mod_dir, &language),
+        };
+        let localized = vcod_common::localize::Localized::load(&fs);
+        App {
+            title: version_tag(),
+            world: None,
+            game,
+            fs,
+            game_dir: args.game_dir.clone(),
+            mod_dir: args.mod_dir.clone(),
+            fs_game: None,
+            fs_pure: None,
+            fs_feed: 0,
+            connect_addr: args.connect.clone(),
+            team: args.team.clone(),
+            weapon: args.weapon.clone(),
+            console,
+            shell,
+            config,
+            grab_before_console: false,
+            keys_down: Vec::new(),
+            key_releases: Vec::new(),
+            mode: Mode::Idle,
+            viewmodel: Arc::from([]),
+            input: offline_binds::OfflineKeys::default(),
+            window: None,
+            renderer: None,
+            grabbed: false,
+            fx: fx::sim::FxSystem::new(),
+            flame: fx::flame::FlameSystem::default(),
+            client_bullets: fx::client_bullet::ClientBullets::default(),
+            start: Instant::now(),
+            last_frame: Instant::now(),
+            frame_ms: 0,
+            shot: None,
+            shooter: Default::default(),
+            debug_overlay: args.debug_overlay,
+            cull_mode: renderer::CullMode::On,
+            hud_stats: hud_text::HudStats::new(),
+            interp_misses: 0,
+            ev_seen: 0,
+            ev_unknown: 0,
+            foreign_events: HashSet::new(),
+            build_ms: 0.0,
+            render_ms: 0.0,
+            fx_ms: 0.0,
+            look_zoom: (1.0, false),
+            modifiers: Default::default(),
+            mouse: Default::default(),
+            ignore_hw_gamma: false,
+            textures: texture_settings::TextureSettings::default(),
+            texture_mode_seen: String::new(),
+            hud: None,
+            hud_ms: 0.0,
+            localized,
+            audio,
+            quick_chat: quick_chat::QuickChat::new(0x51ee),
+            ui,
+            ui_pending: Vec::new(),
+            cod4_fly: None,
+            cod4_loading: None,
+            window_size: args.window,
+            exec: args.exec.clone(),
+            exec_in_game: args.exec_in_game.clone(),
+            exec_after: exec_after_queue(&args.exec_after),
+            exec_after_last: None,
+            soak: play::cod1_soak::Soak::from_env(),
+            menu_mouse: false,
+            os_cursor: true,
+            captured: false,
+            focused: true,
+            server_process: None,
+            cod4_parked: None,
+            rcon: Default::default(),
+            cod4_rcon: Default::default(),
+            timedemo: Default::default(),
+            exec_depth: 0,
+            error: None,
+            panics: Default::default(),
+            session: session::Session::Cod1,
+            wheel: console::keys::WheelNotches::default(),
+        }
+    }
+
     fn fail(&mut self, event_loop: &ActiveEventLoop, err: anyhow::Error) {
         self.error = Some(err);
         event_loop.exit();
@@ -3011,11 +3039,35 @@ impl App {
 
     /// Whether keys go to the console: it is down, or there is nothing else.
     fn console_active(&self) -> bool {
-        self.console.open
-            || (matches!(self.mode, Mode::Idle)
-                && !self.ui.active()
-                && !self.session.cod4_front_active()
-                && self.cod4_loading.is_none())
+        self.console.open || self.console_alone()
+    }
+
+    /// No game, menu or join is up: the console fills the window.
+    fn console_alone(&self) -> bool {
+        matches!(self.mode, Mode::Idle)
+            && !self.ui.active()
+            && !self.session.cod4_front_active()
+            && !self.joining()
+    }
+
+    /// A CoD2 or CoD4 join runs behind its connect screen. CoD1's is a
+    /// game from the start (`Phase::Connecting`).
+    fn joining(&self) -> bool {
+        self.session.busy() || self.cod4_loading.is_some()
+    }
+
+    /// Esc on the connect screen: the join is called off for the main
+    /// menu, with no error. False with none running.
+    fn cancel_join(&mut self) -> bool {
+        if self.cancel_cod4_join() {
+            return true;
+        }
+        if !self.session.busy() {
+            return false;
+        }
+        log::info!("cod2: connect cancelled");
+        self.disconnect(None);
+        true
     }
 
     /// Whether the front end takes the mouse and keys: with no game up, or
@@ -4126,6 +4178,83 @@ impl App {
         }
     }
 
+    /// The panic boundary around one window or loop event's work, as
+    /// `Com_Error(ERR_DROP)` is retail's: a panic with a game up costs that
+    /// game ([`Self::contain_game`]). The renderer comes back whole, its map
+    /// gone with the game; a panic or an error in its build ends vcod.
+    fn guarded(&mut self, event_loop: &ActiveEventLoop, f: impl FnOnce(&mut Self)) {
+        if !self.contain_game(f) {
+            return;
+        }
+        self.rebuild_renderer(event_loop);
+        // The frame that panicked did not ask for the next one.
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+    }
+
+    /// Runs `f`; true once a panic in it has dropped the game, a demo or a
+    /// join for the main menu, the reason in the error popup, and the
+    /// renderer, which it may have left mid-frame. The panic goes on, and
+    /// ends vcod, with none of them up, when the drop panics too, and when
+    /// too many came in a row (`contain::Recent`), so none repeats for ever.
+    fn contain_game(&mut self, f: impl FnOnce(&mut Self)) -> bool {
+        use vcod_common::contain;
+        // `f` may have taken the game's state apart before it panicked, or
+        // started the game.
+        let up = self.game_or_join();
+        let Err(why) = contain::catch(false, || f(self)) else {
+            return false;
+        };
+        // A setting changed in the last second is kept, whether vcod goes on
+        // or ends. A marked config holds only finished changes: the mark
+        // comes after them, and what reads a whole config into the shell
+        // writes and unmarks it first (`config_file`).
+        let kept = contain::catch(false, || self.config.flush(&self.shell));
+        if kept.is_err() || !(up || self.game_or_join()) || !self.panics.note(Instant::now()) {
+            // Logged where it was raised.
+            std::panic::resume_unwind(Box::new(why));
+        }
+        log::error!("the game ends on a panic: {why}");
+        let dropped = contain::catch(false, || {
+            self.renderer = None;
+            // What the disconnect leaves alone and `f` may have been changing.
+            // A menu script or an exec cut short leaves its count of
+            // nested ones up, which would refuse the error popup.
+            self.ui.close_all();
+            if self.game != vcod_common::game::Game::Cod4 {
+                restart_ui(
+                    &mut self.ui,
+                    &mut self.shell,
+                    &self.fs,
+                    &self.game_dir,
+                    &self.mod_dir,
+                );
+            }
+            self.ui_pending.clear();
+            self.key_releases.clear();
+            self.exec_depth = 0;
+            self.shell.execs_done();
+            self.shot = None;
+            self.timedemo = Default::default();
+            self.fx = fx::sim::FxSystem::new();
+            self.client_bullets = Default::default();
+            self.disconnect(Some(format!(
+                "\u{15}vcod error: {}",
+                fatal::popup_text(&why)
+            )));
+        });
+        if let Err(why) = dropped {
+            std::panic::resume_unwind(Box::new(why));
+        }
+        true
+    }
+
+    /// A game, a demo or a join is up: what a disconnect ends.
+    fn game_or_join(&self) -> bool {
+        self.in_game() || self.joining()
+    }
+
     /// Leaves the server (`CL_Disconnect`) for the main menu, with
     /// `reason` in the error popup when the server or the load is what
     /// ended it. `Com_Error` localizes the reason as a message before it
@@ -4358,7 +4487,7 @@ impl App {
             if let Some(r) = &mut self.renderer {
                 r.reopen(&self.fs);
             }
-            if let Err(e) = self.reload_live_map() {
+            if let Err(e) = fatal::contained("the map", || self.reload_live_map()) {
                 self.disconnect(Some(format!("{e:#}")));
                 return;
             }
@@ -4518,7 +4647,7 @@ impl App {
         let bsp = std::mem::take(&mut m.bsp);
         if let Some(r) = &mut self.renderer {
             r.set_material_lib(m.materials.clone());
-            r.load_world(&bsp, &self.fs)?;
+            fatal::contained(&map, || r.load_world(&bsp, &self.fs))?;
         }
         let source = MapSource::Cod4 {
             map: map.clone(),
@@ -4610,7 +4739,7 @@ impl App {
         let bsp = std::mem::take(&mut map.bsp);
         if let Some(r) = &mut self.renderer {
             r.set_material_lib(map.materials.clone());
-            r.load_world(&bsp, &self.fs)?;
+            fatal::contained(&map_name, || r.load_world(&bsp, &self.fs))?;
         }
         let source = MapSource::Cod4 {
             map: map_name.clone(),
@@ -4756,7 +4885,7 @@ impl App {
         // A CoD4 session's menus took Esc first (`Cod4Client::menu_key`):
         // here it frees the mouse. On the connect screen it calls the join
         // off.
-        if self.cancel_cod4_join() {
+        if self.cancel_join() {
             return;
         }
         // A CoD4 demo leaves for the main menu, as CoD2's does
@@ -4909,8 +5038,23 @@ impl ApplicationHandler for App {
         }
     }
 
-    // The loop runs `ControlFlow::Poll`, so this sees a signal within a frame.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.guarded(event_loop, |app| app.loop_turn(event_loop));
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        self.guarded(event_loop, |app| app.on_window_event(event_loop, event));
+    }
+
+    fn device_event(&mut self, event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        self.guarded(event_loop, |app| app.on_device_event(event_loop, event));
+    }
+}
+
+impl App {
+    /// `about_to_wait`'s work. The loop runs `ControlFlow::Poll`, so this
+    /// sees a signal within a frame.
+    fn loop_turn(&mut self, event_loop: &ActiveEventLoop) {
         if quit::requested() {
             event_loop.exit();
         }
@@ -4949,7 +5093,7 @@ impl ApplicationHandler for App {
         self.config.tick(&self.shell, Instant::now());
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -4978,7 +5122,7 @@ impl ApplicationHandler for App {
         }
     }
 
-    fn device_event(&mut self, event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+    fn on_device_event(&mut self, event_loop: &ActiveEventLoop, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta: (dx, dy) } = event {
             if !self.captured {
                 return;
@@ -5300,6 +5444,266 @@ mod tests {
         // what the frame hands `disconnect` for a failed load
         let reason = vcod_common::localize::Localized::default().message(&format!("{e:#}"));
         assert_eq!(reason, "Static model [crate] has z scale of 0.0");
+    }
+
+    /// An app over an empty search path: no window, no renderer, no menus.
+    fn bare_app(game: vcod_common::game::Game) -> App {
+        bare_app_on(game, Pk3Fs::empty())
+    }
+
+    /// [`bare_app`] over `fs`.
+    fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
+        // A folder that is not there: nothing of it is read or written.
+        let dir = std::path::Path::new("/nonexistent/vcod-test");
+        let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
+        let opts = audio::AudioOpts {
+            enabled: false,
+            volume: 1.0,
+            rate: 0,
+        };
+        let audio = audio::AudioSystem::with_aliases(&fs, opts, Default::default());
+        let shell = console::shell::Shell::new();
+        let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
+        App::new(&args, game, fs, shell, config, audio)
+    }
+
+    /// [`bare_app`] in a CoD1 game of the server returned, which answered
+    /// the handshake.
+    fn app_in_game() -> (App, std::net::UdpSocket) {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        server
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        let mut net = net::NetClient::connect(&addr).unwrap();
+        let mut buf = [0u8; 2048];
+        for (ask, answer) in [
+            ("getchallenge", "challengeResponse 7"),
+            ("connect", "connectResponse"),
+        ] {
+            net.pump();
+            let from = loop {
+                let (n, from) = server.recv_from(&mut buf).expect(ask);
+                if buf[4..n].starts_with(ask.as_bytes()) {
+                    break from;
+                }
+            };
+            let answer = [b"\xff\xff\xff\xff", answer.as_bytes()].concat();
+            server.send_to(&answer, from).unwrap();
+        }
+        while net.state() != net::NetState::LoadingGamestate {
+            net.pump();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let mut app = bare_app(vcod_common::game::Game::Cod1);
+        app.mode = online_mode(net, None, None);
+        (app, server)
+    }
+
+    /// Turns the boundary on for one test's thread.
+    fn contained(app: &mut App, f: impl FnOnce(&mut App)) -> bool {
+        vcod_common::contain::enable();
+        app.contain_game(f)
+    }
+
+    /// A panic with a game up drops the game whole, the renderer with it,
+    /// and shows why over the main menu; vcod goes on.
+    #[test]
+    fn a_panic_in_a_game_ends_the_game_not_the_client() {
+        use fatal::inject::{Site, arm, fire};
+        let (mut app, server) = app_in_game();
+        app.exec_depth = 2;
+        app.ui_pending
+            .push(frontend::UiEffect::Command("quit".into()));
+        arm(Site::Frame);
+        assert!(contained(&mut app, |_| fire(Site::Frame)));
+        assert!(matches!(app.mode, Mode::Idle));
+        assert!(!app.game_or_join());
+        assert!(app.renderer.is_none(), "rebuilt by `guarded`");
+        assert_eq!(app.exec_depth, 0);
+        assert!(
+            !app.ui_pending
+                .iter()
+                .any(|e| matches!(e, frontend::UiEffect::Command(c) if c == "quit")),
+            "the game's own"
+        );
+        assert_eq!(
+            app.ui.cvar("com_errorMessage", &app.shell).as_deref(),
+            Some("vcod error: injected panic at Frame, see vcod-error.log")
+        );
+        let mut buf = [0u8; 2048];
+        // `CL_Disconnect`'s three netchan packets.
+        let mut left = 0;
+        while left < 3 {
+            let (n, _) = server.recv_from(&mut buf).expect("a disconnect");
+            left += i32::from(!buf[..n].starts_with(b"\xff\xff\xff\xff"));
+        }
+        // The next frame is a clean one.
+        assert!(!contained(&mut app, |_| ()));
+    }
+
+    /// A CoD2 join's connect screen: the address and the way out over
+    /// black, no console over it and none taking its keys, and Esc back at
+    /// the main menu at once.
+    #[test]
+    fn a_cod2_join_shows_its_screen_and_esc_ends_it() {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        let mut app = bare_app(vcod_common::game::Game::Cod2);
+        app.session = session::Session::Cod2(Box::new(cod2_client::Cod2Client::new(None)));
+        assert!(app.console_active(), "nothing else is up");
+        assert!(app.connect_quads((640.0, 480.0)).is_empty());
+        app.start_cod2_connect(addr.clone());
+        assert!(!app.console_alone() && !app.console_active());
+        let lines = app.session.connect_lines(&app.localized);
+        assert_eq!(
+            lines,
+            [
+                format!("Connecting to {addr}..."),
+                "Press Esc to cancel".into()
+            ]
+        );
+        let quads = app.connect_quads((640.0, 480.0));
+        assert_eq!(quads[0].rgba, [0.0, 0.0, 0.0, 1.0]);
+        // The console key still brings the console down over it.
+        app.toggle_console();
+        assert!(app.console_active() && !app.console_alone());
+        app.toggle_console();
+        app.escape();
+        assert!(!app.joining());
+        assert_eq!(app.title, version_tag());
+        assert!(!app.session.live());
+        assert_eq!(
+            app.ui.cvar("com_errorMessage", &app.shell).as_deref(),
+            Some(""),
+            "no error for one called off"
+        );
+    }
+
+    /// A setting changed just before a panic is on disk after it, with a game
+    /// to go back from or none. A config that was only half read when the
+    /// panic came is not written over the file it was read from.
+    #[test]
+    fn a_panic_keeps_the_settings_changed_before_it() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CONFIG_FILE);
+        let text = || std::fs::read_to_string(&path).unwrap();
+        let set = |app: &mut App, name: &str| {
+            app.shell.execute(&format!("seta name {name}"));
+            app.config.mark();
+        };
+        let (mut app, _server) = app_in_game();
+        app.config.switch(path.clone());
+        assert!(contained(&mut app, |app| {
+            set(app, "InGame");
+            panic!("a bug")
+        }));
+        assert!(text().contains("seta name \"InGame\""));
+
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            app.contain_game(|app| {
+                set(app, "InMenu");
+                panic!("a bug")
+            })
+        }));
+        assert!(ended.is_err(), "no game to end");
+        assert!(text().contains("seta name \"InMenu\""));
+
+        // Another profile's config, cut short after its `unbindall`.
+        let other = dir.path().join("other.cfg");
+        std::fs::write(&other, "bind X +fire").unwrap();
+        let (mut app, _server) = app_in_game();
+        app.config.switch(path.clone());
+        assert!(contained(&mut app, |app| {
+            set(app, "Before");
+            app.config.flush(&app.shell);
+            app.config.switch(other.clone());
+            app.config.read().unwrap();
+            app.shell.execute("unbindall");
+            panic!("a bug")
+        }));
+        assert!(text().contains("seta name \"Before\""));
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "bind X +fire");
+    }
+
+    /// A panic out of a menu's script, with its counts of nested opens up:
+    /// the popup still opens.
+    #[test]
+    fn a_panic_in_a_menu_script_still_shows_its_popup() {
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let (game, _server) = app_in_game();
+        let mut app = bare_app_on(vcod_common::game::Game::Cod1, fs);
+        app.mode = game.mode;
+        assert!(contained(&mut app, |app| {
+            app.ui.cut_short();
+            panic!("a bug")
+        }));
+        assert!(app.ui.active(), "no menu opens any more");
+        assert!(app.ui.has_menu("error_popmenu"));
+    }
+
+    /// A map's draw panics with the frame begun: the renderer goes with the
+    /// game, half its frame encoded.
+    #[test]
+    fn a_panic_in_the_draw_drops_the_renderer() {
+        use fatal::inject::{Site, arm};
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let Some((mut r, _errors)) = Renderer::headless(&fs, false, 1) else {
+            return;
+        };
+        r.load_world(&read_map(&fs, "mp_harbor").unwrap(), &fs)
+            .unwrap();
+        let (mut app, _server) = app_in_game();
+        app.renderer = Some(r);
+        arm(Site::Draw);
+        assert!(contained(&mut app, |app| {
+            let frame = renderer::Frame {
+                view_proj: glam::Mat4::IDENTITY,
+                eye: Vec3::ZERO,
+                fwd: Vec3::X,
+                up: Vec3::Z,
+                time: 0.0,
+                fov_x: camera::DEFAULT_FOV_DEG,
+                cull: renderer::CullMode::On,
+                hud_lines: Vec::new(),
+            };
+            app.renderer.as_mut().unwrap().render(frame, None);
+        }));
+        assert!(app.renderer.is_none());
+        assert!(!app.game_or_join());
+        let why = app.ui.cvar("com_errorMessage", &app.shell).unwrap();
+        assert!(why.contains("injected panic at Draw"), "{why}");
+    }
+
+    /// The panic of a game that goes on panicking, and one with no game up,
+    /// ends vcod as it always did; so does one with the boundary off, which
+    /// every test runs under.
+    #[test]
+    fn a_panic_that_repeats_or_has_no_game_ends_the_client() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let ends = |app: &mut App| {
+            let p = catch_unwind(AssertUnwindSafe(|| app.contain_game(|_| panic!("a bug"))));
+            p.err().map(|p| vcod_common::contain::message(&*p))
+        };
+        let (mut app, server) = app_in_game();
+        let addr = server.local_addr().unwrap().to_string();
+        assert_eq!(ends(&mut app).as_deref(), Some("a bug"), "off");
+        assert!(matches!(app.mode, Mode::Online { .. }));
+        vcod_common::contain::enable();
+        assert_eq!(ends(&mut app), None);
+        assert_eq!(ends(&mut app).as_deref(), Some("a bug"), "in the menu");
+        let join = |app: &mut App| {
+            app.mode = online_mode(net::NetClient::connect(&addr).unwrap(), None, None);
+            ends(app)
+        };
+        assert_eq!(join(&mut app), None);
+        assert_eq!(join(&mut app), None);
+        assert_eq!(join(&mut app).as_deref(), Some("a bug"), "the fourth");
     }
 
     fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &[u8])]) {

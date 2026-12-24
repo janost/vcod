@@ -483,6 +483,9 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame"),
             });
+        if self.world.is_some() {
+            crate::fatal::inject::fire(crate::fatal::inject::Site::Draw);
+        }
         prof.next(crate::frame_prof::Stage::Encode);
         let prof_slot = self.prof_gpu.as_mut().and_then(|g| g.begin());
         if let Some(f) = &mut self.frag_stats {

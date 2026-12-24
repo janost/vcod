@@ -28,7 +28,7 @@ impl<G: GameModule> Engine<G> {
     /// `SV_Frame` for `frames` owed game frames ([`tick`]). A panic in it
     /// loads the level again ([`Self::level_panicked`]).
     pub fn tick_frames(&mut self, now: Instant, frames: u32) {
-        let ran = super::contain::catch(false, || {
+        let ran = vcod_common::contain::catch(false, || {
             tick(self, now, frames);
             #[cfg(test)]
             super::contain::inject::fire(super::contain::inject::Site::Frame);
@@ -41,7 +41,7 @@ impl<G: GameModule> Engine<G> {
     /// `Cbuf_Execute` as the loop runs it ([`GameModule::drain_console`]),
     /// a panic in it handled as a frame's.
     pub fn exec_console(&mut self, now: Instant) {
-        if let Err(msg) = super::contain::catch(false, || G::drain_console(self, now)) {
+        if let Err(msg) = vcod_common::contain::catch(false, || G::drain_console(self, now)) {
             self.level_panicked("the console", &msg, now);
         }
     }
@@ -287,7 +287,8 @@ pub trait GameModule: Sized {
 /// the handler costs the packet, and a client's packet its slot too
 /// (`engine::contain`).
 pub fn packet<G: GameModule>(e: &mut Engine<G>, from: SocketAddr, pkt: &[u8], at: Arrival) {
-    use super::contain::{PANIC_DROP_REASON, catch};
+    use super::contain::PANIC_DROP_REASON;
+    use vcod_common::contain::catch;
     if !G::accepts_packets(e) {
         return;
     }

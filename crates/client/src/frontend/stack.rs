@@ -323,6 +323,12 @@ impl Ui {
         self.opening -= 1;
     }
 
+    /// The state a panic out of a script leaves, its count of opens used up.
+    #[cfg(test)]
+    pub(crate) fn cut_short(&mut self) {
+        (self.running, self.opens_left) = (1, 0);
+    }
+
     /// A new count of opens, unless a menu or a script is running already.
     pub(super) fn start_budget(&mut self) {
         if self.opening == 0 && self.running == 0 {

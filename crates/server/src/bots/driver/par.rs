@@ -231,7 +231,7 @@ impl PoolState {
                 // the count drains, which this worker's leaving comes
                 // after.
                 let job = unsafe { *self.job.load(Ordering::Acquire).cast::<JobRef>() };
-                let ok = crate::engine::contain::caught_scope(|| {
+                let ok = vcod_common::contain::caught_scope(|| {
                     std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_ok()
                 });
                 self.panicked.fetch_or(!ok, Ordering::Relaxed);

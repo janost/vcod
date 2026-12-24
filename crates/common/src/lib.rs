@@ -12,6 +12,7 @@ pub mod bonetrace;
 pub mod bsp;
 pub mod clipmap;
 pub mod collision;
+pub mod contain;
 pub mod deform;
 pub mod dobjanim;
 pub mod fguard;

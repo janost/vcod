@@ -189,64 +189,64 @@ impl App {
                             self.fs.game(),
                         ));
                         let t_load = Instant::now();
-                        match load_map(
-                            &map,
-                            net,
-                            &mut self.fs,
-                            &mut self.audio,
-                            &mut self.world,
-                            r,
-                            self.window.as_deref(),
-                            &mut self.title,
-                        ) {
-                            Ok(next) => {
-                                *phase = next;
-                                vcod_common::laps::span(t_load, || format!("load_map {map}"));
-                                // `CL_DownloadsComplete` sends it
-                                // after the cgame loads; a pure
-                                // server drops a client without it.
-                                let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
-                                net.send_reliable(
-                                    &self.fs.pure_command(feed, net.protocol().pure_dlls),
-                                );
-                                view.set_protocol(net.protocol());
-                                prewarm_viewmodels(view, r, &self.fs, net.configstrings());
-                                if let Phase::Live(live) = &mut *phase {
-                                    prewarm_level(&mut self.fx, r, &self.fs, net, live);
-                                }
-                                // `CL_DownloadsComplete` frees the
-                                // old cgame and loads a fresh one.
-                                fresh_cgame(
-                                    view,
-                                    input,
-                                    predictor,
-                                    self.hud.as_mut(),
-                                    &mut self.fx,
-                                    &mut self.flame,
-                                );
-                                if let Err(e) = cgame_init(
-                                    view,
-                                    join,
-                                    &mut self.shell,
-                                    &self.fs,
-                                    net,
-                                    &mut self.config,
-                                ) {
-                                    *fatal = Some(anyhow!(e));
-                                }
-                                let t_menus = Instant::now();
-                                if let Err(e) = load_script_menus(
-                                    &mut self.ui,
-                                    &self.fs,
-                                    &self.shell,
-                                    net.configstrings(),
-                                    &net.protocol().cs,
-                                ) {
-                                    *fatal = Some(anyhow!(e));
-                                }
-                                vcod_common::laps::span(t_menus, || "script menus".into());
+                        // The server's files, whatever is in them.
+                        let loaded = fatal::contained(&map, || {
+                            *phase = load_map(
+                                &map,
+                                net,
+                                &mut self.fs,
+                                &mut self.audio,
+                                &mut self.world,
+                                r,
+                                self.window.as_deref(),
+                                &mut self.title,
+                            )?;
+                            vcod_common::laps::span(t_load, || format!("load_map {map}"));
+                            // `CL_DownloadsComplete` sends it
+                            // after the cgame loads; a pure
+                            // server drops a client without it.
+                            let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
+                            net.send_reliable(
+                                &self.fs.pure_command(feed, net.protocol().pure_dlls),
+                            );
+                            view.set_protocol(net.protocol());
+                            prewarm_viewmodels(view, r, &self.fs, net.configstrings());
+                            if let Phase::Live(live) = &mut *phase {
+                                prewarm_level(&mut self.fx, r, &self.fs, net, live);
                             }
-                            Err(e) => *fatal = Some(e),
+                            // `CL_DownloadsComplete` frees the
+                            // old cgame and loads a fresh one.
+                            fresh_cgame(
+                                view,
+                                input,
+                                predictor,
+                                self.hud.as_mut(),
+                                &mut self.fx,
+                                &mut self.flame,
+                            );
+                            cgame_init(
+                                view,
+                                join,
+                                &mut self.shell,
+                                &self.fs,
+                                net,
+                                &mut self.config,
+                            )
+                            .map_err(anyhow::Error::msg)?;
+                            let t_menus = Instant::now();
+                            load_script_menus(
+                                &mut self.ui,
+                                &self.fs,
+                                &self.shell,
+                                net.configstrings(),
+                                &net.protocol().cs,
+                            )
+                            .map_err(anyhow::Error::msg)?;
+                            vcod_common::laps::span(t_menus, || "script menus".into());
+                            Ok(())
+                        });
+                        if let Err(e) = loaded {
+                            *fatal = Some(e);
                         }
                     }
                     loading::Action::Failed(msg) => *fatal = Some(anyhow!(msg)),

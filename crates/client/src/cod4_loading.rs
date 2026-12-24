@@ -488,15 +488,14 @@ fn load_zones(
 ) -> Result<(crate::cod4_fly::Cod4Map, crate::cod4_hud::LevelZones)> {
     let report = p.clone();
     crate::cod4_fly::set_load_report(Some(Box::new(move |f| report.set_loaded(f))));
-    let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let loaded = crate::fatal::contained("the zones", || {
         // The connect screen's levelshot first; the load takes the walk.
         let load = crate::cod4_fly::walk_load_zone(game_dir, fs_game, map);
         p.set_levelshot(load.as_ref().and_then(|l| l.levelshot.clone()));
         #[cfg(test)]
         test_hold::wait();
         crate::cod4_fly::load_with_hud(game_dir, fs_game, map, ents, stock, load)
-    }))
-    .unwrap_or_else(|_| Err(anyhow::anyhow!("the load panicked")))
+    })
     .with_context(|| format!("cannot load CoD4 map '{map}'"));
     crate::cod4_fly::set_load_report(None);
     loaded
