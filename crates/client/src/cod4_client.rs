@@ -26,8 +26,8 @@ use crate::cod4_vehicles::Cod4Vehicles;
 use crate::cod4_viewmodel::{Cod4View, tag_to_world};
 use crate::console;
 use crate::play::cod4::{
-    BodyView, CS_AMBIENT, Cod4Session, Connect, Drawn, ET_ITEM, ET_MISSILE, ET_PLAYER,
-    ET_PLAYER_CORPSE, Fired, Scene, Visual, weapon_list,
+    BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_ITEM, ET_MISSILE, ET_PLAYER, ET_PLAYER_CORPSE,
+    Fired, Scene, Visual, weapon_list,
 };
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::quake::Quakes;
@@ -2944,7 +2944,8 @@ mod saw_tests {
                 team: Some("spectator".into()),
                 class: None,
             };
-            let s = Cod4Session::connect(addr, Connect::new("watcher", join)).unwrap();
+            let s = Cod4Session::connect(addr, crate::play::cod4::Connect::new("watcher", join))
+                .unwrap();
             GunWatch {
                 s,
                 t0: clk_now(),
@@ -3032,7 +3033,8 @@ mod saw_tests {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, Connect::new("gunner", join)).unwrap();
+        let mut s =
+            Cod4Session::connect(addr, crate::play::cod4::Connect::new("gunner", join)).unwrap();
         let t0 = clk_now();
         while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
             s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
