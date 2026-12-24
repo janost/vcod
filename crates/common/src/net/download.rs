@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use super::protocol::Cod1Wire;
 use super::wire::Transport;
+use crate::game_dir::plain_component;
 
 /// Pak names from `sv_referencedPakNames`, e.g. `main/bellicourt_v1_1`.
 pub fn referenced_pak_names(systeminfo: &str) -> Vec<String> {
@@ -61,10 +62,12 @@ fn compare_skips(name: &str, t: &Transport) -> bool {
 }
 
 /// A directory or file name a server may name: ASCII letters, digits, `_`,
-/// `-` and `.`, not empty and not hidden, so it cannot climb out of its parent.
+/// `-` and `.`, not empty and not hidden, so it cannot climb out of its
+/// parent, and one Windows reads as given ([`plain_component`]).
 fn safe_name(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('.')
+        && plain_component(s)
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
 }
@@ -578,7 +581,9 @@ mod tests {
             fs_game("\\fs_game\\ABC1XYZ-MOD", "main").as_deref(),
             Some("ABC1XYZ-MOD")
         );
-        for v in ["", "main", "Main", "..", "../x", "a/b", ".hidden"] {
+        for v in [
+            "", "main", "Main", "main.", "nul", "..", "../x", "a/b", ".hidden",
+        ] {
             assert_eq!(fs_game(&format!("\\fs_game\\{v}"), "main"), None, "{v:?}");
         }
         assert_eq!(fs_game(SYSTEMINFO, "main"), None);
@@ -610,6 +615,8 @@ mod tests {
             "main/sub/deep",
             "main\\evil",
             "main/sp ace",
+            "main/nul",
+            "main/com1.map",
             "main/",
             "/",
             "",

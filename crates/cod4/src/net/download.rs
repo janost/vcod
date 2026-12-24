@@ -302,6 +302,18 @@ pub fn fs_game(systeminfo: &str) -> Option<String> {
     (!STOCK_DIRS.iter().any(|d| top.eq_ignore_ascii_case(d))).then(|| g.to_string())
 }
 
+/// Whether `rel` lands in one of the install's own directories but for
+/// `usermaps`, by the directory its first name opens: a link, or a second
+/// name Windows gives one (`MAIN_S~1`), passes [`fs_game`]'s text.
+fn in_stock_dir(root: &Path, rel: &Path) -> bool {
+    let opened = |name: &Path| crate::install::resolve_ci(root, name).canonicalize().ok();
+    let Some(top) = rel.iter().next().and_then(|top| opened(top.as_ref())) else {
+        return false;
+    };
+    (STOCK_DIRS.iter().filter(|d| **d != "usermaps"))
+        .any(|d| opened(d.as_ref()).is_some_and(|stock| stock == top))
+}
+
 /// What `FS_CompareWithServerFiles` puts on the download list: every
 /// referenced iwd under the server's `fs_game` (or a `usermaps/` one) whose
 /// checksum `have_iwd` lacks, and every referenced fastfile there whose
@@ -676,6 +688,13 @@ impl Downloads {
                 )));
                 continue;
             };
+            if in_stock_dir(&self.root, &rel) {
+                out.push(DownloadEvent::Skipped(format!(
+                    "{} would land in the install's own files",
+                    wanted.remote
+                )));
+                continue;
+            }
             let mut dest = crate::install::resolve_ci(&self.root, &rel);
             if dest.exists()
                 && let Some(sum) = wanted.checksum
@@ -1129,6 +1148,9 @@ mod tests {
             "main",
             "Zone",
             "zone/english",
+            "zone.",
+            "zone./english",
+            "zone ",
             "players",
             "usermaps",
             "../x",
@@ -1140,6 +1162,44 @@ mod tests {
         // A server naming the install's own zones fetches nothing.
         let si = "\\fs_game\\zone\\sv_referencedFFCheckSums\\5 \\sv_referencedFFNames\\zone/english/common_mp";
         assert!(missing_files(si, |_| false, |_| None).is_empty());
+    }
+
+    /// `ask` in an install whose `zone/x.ff` holds `stock`: nothing is asked
+    /// for and the file stays.
+    fn keeps_the_stock_zone(root: &Path, ask: &str) {
+        std::fs::create_dir_all(root.join("zone")).unwrap();
+        std::fs::write(root.join("zone/x.ff"), b"stock").unwrap();
+        let wanted = Wanted {
+            remote: ask.into(),
+            checksum: None,
+            size: Some(1),
+        };
+        let evs = Downloads::new(root, vec![wanted]).next_download();
+        assert!(
+            matches!(&evs[..], [DownloadEvent::Skipped(_)]),
+            "{ask}: {evs:?}"
+        );
+        assert_eq!(std::fs::read(root.join("zone/x.ff")).unwrap(), b"stock");
+        assert_eq!(std::fs::read_dir(root.join("zone")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_download_never_opens_a_stock_directory_by_another_name() {
+        let root = tempfile::tempdir().unwrap();
+        for ask in ["zone/x.ff", "ZONE/x.ff", "zone./x.ff", "zone /x.ff"] {
+            keeps_the_stock_zone(root.path(), ask);
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.path().join("zone"), root.path().join("mod")).unwrap();
+            keeps_the_stock_zone(root.path(), "mod/x.ff");
+        }
+        // The rule Windows adds under the text checks: one directory, two names.
+        #[cfg(windows)]
+        {
+            assert!(root.path().join("zone./x.ff").exists());
+            assert!(in_stock_dir(root.path(), Path::new("zone.")));
+        }
     }
 
     /// A scratch root, removed on drop, and one queued file, its `download` sent.

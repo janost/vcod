@@ -7,6 +7,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+use vcod_common::game_dir::plain_component;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile};
 pub use vcod_common::pak_checksum::fs_iw_iwd;
@@ -118,15 +119,14 @@ pub fn missing_iwds(systeminfo: &str, have: impl Fn(i32) -> bool) -> Vec<String>
 /// (`FS_SV_FOpenFileWrite`, Mac 0x46304, checks no character), so a mod
 /// directory and the `~`-padded names servers sort their iwds with pass;
 /// vcod refuses only what would leave the homepath: more or fewer than
-/// two components, `.` or `..`, a backslash, a drive colon or a control
-/// character.
+/// two components, `.` or `..`, a backslash, a drive colon, a control
+/// character or a name Windows reads as another ([`plain_component`]).
 pub fn safe_iwd_path(remote: &str) -> Option<PathBuf> {
     remote.strip_suffix(".iwd")?;
     let (dir, file) = remote.split_once('/')?;
     let ok = |c: &str| {
         !c.is_empty()
-            && c != "."
-            && c != ".."
+            && plain_component(c)
             && !c
                 .bytes()
                 .any(|b| b < b' ' || b == 0x7f || matches!(b, b'/' | b'\\' | b':'))
@@ -492,6 +492,9 @@ mod tests {
             "main/x.pk3",
             "/x.iwd",
             "main/.iwd/..",
+            "main./x.iwd",
+            "main /x.iwd",
+            "main/nul.iwd",
         ] {
             assert_eq!(safe_iwd_path(bad), None, "{bad}");
         }
@@ -513,6 +516,7 @@ mod tests {
     fn fs_game_names_one_directory_beside_main() {
         assert_eq!(fs_game("\\fs_game\\veteran"), Some("veteran".into()));
         assert_eq!(fs_game("\\fs_game\\MAIN"), None);
+        assert_eq!(fs_game("\\fs_game\\main."), None);
         assert_eq!(fs_game("\\fs_game\\"), None);
         assert_eq!(fs_game("\\fs_game\\../x"), None);
         assert_eq!(fs_game("\\sv_pure\\1"), None);
