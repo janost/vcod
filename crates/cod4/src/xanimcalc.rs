@@ -73,6 +73,7 @@ impl Parts {
     /// (cod4-player-anims.md 1): every key list ascending from 0 to
     /// `numframes`, each bone translated once, each stream read to its end.
     pub fn of(a: &Assets, x: &XAnim) -> Result<Parts> {
+        x.check_rates()?;
         let bones: Vec<String> = x
             .names
             .iter()
@@ -540,6 +541,25 @@ mod tests {
             ([0, 5, 10], [0, 1], &[0], "a byte left over"),
         ] {
             assert!(Parts::of(&a, &xanim(keys, trans, tail)).is_err(), "{why}");
+        }
+        // The frame rate and the node rate a zone holds as floats.
+        for (framerate, frequency) in [
+            (f32::INFINITY, 3.0),
+            (f32::NAN, 3.0),
+            (1e30, 3.0),
+            (0.0, 3.0),
+            (-30.0, 3.0),
+            (30.0, f32::INFINITY),
+            (30.0, f32::NAN),
+            (30.0, -3.0),
+        ] {
+            let x = XAnim {
+                framerate,
+                frequency,
+                ..xanim([0, 5, 10], [0, 1], &[])
+            };
+            let e = Parts::of(&a, &x).unwrap_err().to_string();
+            assert!(e.starts_with("t: "), "{framerate} {frequency}: {e}");
         }
     }
 }

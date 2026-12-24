@@ -318,9 +318,6 @@ fn goal(s: &mut LeafState, weight: f32, goal_time: f32, rate: f32) {
     s.rate = rate;
 }
 
-/// The most whole turns [`step_time`] takes off one at a time.
-const LOOP_TURNS_MAX: f32 = 65536.0;
-
 /// A leaf's time step (0x5822c0): `rate * frequency * dt` stored, added to
 /// the time before the step; a looping clip wraps, one that does not holds
 /// just short of 1 for a frame, then at 1.
@@ -334,11 +331,10 @@ fn step_time(s: &mut LeafState, c: Clock, dt: f32) {
     let mut cycle = s.cycle;
     if t >= 1.0 {
         if c.looped {
-            // From 2^24 `t - 1` rounds back to `t`: a step past any clip's
-            // drops its whole turns at once.
-            if t >= LOOP_TURNS_MAX {
+            let fraction = f(vcod_common::fguard::wrap_unit(d(t)));
+            if fraction != t {
                 cycle = cycle.wrapping_add(t.trunc() as i64 as i16);
-                t = t.fract();
+                t = fraction;
             }
             while t >= 1.0 {
                 t = f(d(t) - 1.0);

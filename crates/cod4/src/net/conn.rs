@@ -801,6 +801,14 @@ impl Conn {
         self.poll_at_most(until, vcod_common::net::MAX_PACKETS_PER_PUMP)
     }
 
+    /// [`Conn::poll`] before a session holds the snapshots: only those a
+    /// delta can reach stay, and a read [`Op::Snapshot`] names none of them.
+    pub fn poll_joining(&mut self, until: Instant) -> Result<Vec<Received>> {
+        let got = self.poll(until)?;
+        self.client.shed(0);
+        Ok(got)
+    }
+
     /// [`Conn::poll`] reading at most `max` datagrams, so a flood cannot
     /// hold the frame.
     fn poll_at_most(&mut self, until: Instant, max: usize) -> Result<Vec<Received>> {
@@ -1575,6 +1583,32 @@ mod tests {
         }
     }
 
+    fn snap(message_num: i32) -> super::super::parse::Snapshot {
+        super::super::parse::Snapshot {
+            message_num,
+            server_time: vcod_common::net::Msec::from_raw(1000),
+            delta_num: 0,
+            base: None,
+            snap_flags: 0,
+            ps: super::super::delta::PlayerState::default(),
+            entities: Vec::new(),
+            clients: Vec::new(),
+            wire: Default::default(),
+        }
+    }
+
+    /// A server that sends snapshots all through a download fills nothing:
+    /// a joining poll keeps the 32 a delta can reach.
+    #[test]
+    fn a_joining_poll_keeps_only_the_snapshots_a_delta_reaches() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut c = joined(server.local_addr().unwrap());
+        c.client.snapshots.extend((1..=100).map(snap));
+        c.poll_joining(Instant::now()).unwrap();
+        assert_eq!(c.client.snapshots.len(), 32);
+        assert_eq!(c.client.snapshots[31].message_num, 100);
+    }
+
     fn waiting(c: &Conn) -> usize {
         let mut buf = [0u8; 16];
         std::iter::from_fn(|| c.sock.recv_from(&mut buf).ok()).count()
@@ -2075,17 +2109,6 @@ mod tests {
     /// both headers.
     #[test]
     fn the_delta_move_needs_the_snapshot_in_the_newest_message() {
-        let snap = |message_num| super::super::parse::Snapshot {
-            message_num,
-            server_time: vcod_common::net::Msec::from_raw(1000),
-            delta_num: 0,
-            base: None,
-            snap_flags: 0,
-            ps: super::super::delta::PlayerState::default(),
-            entities: Vec::new(),
-            clients: Vec::new(),
-            wire: Default::default(),
-        };
         for dialect in [Dialect::V17, Dialect::X21] {
             let server = UdpSocket::bind("127.0.0.1:0").unwrap();
             server

@@ -50,6 +50,9 @@ not yet confirmed on 1.7.
   closing frame, so the clip lasts `numframes / framerate` seconds.
   INFERRED (`XAnimGetLength`); the
   last key of every track equals `numframes`. VERIFIED (same gate).
+  Every stock clip's `framerate` lies in 12..60, and its `frequency`
+  (+0x2c) in 0..30, 0 only at `numframes` 0. VERIFIED (every zone, client
+  and dedicated).
 
 ## 2. The root motion
 
@@ -1220,6 +1223,9 @@ The ragdoll's world steps them (10.7).
   (0x100 from 0x59ea10) none either. VERIFIED (0x599a04..0x599c86). On
   mp_crash 53931 of the 54109 faces with edges wind clockwise seen from
   outside and the other 178 give none (`crashs_brush_windings_run_clockwise_from_outside`).
+  Every neighbour byte of the stock MP maps' brushes and of the models'
+  brushes in every stock zone names a face its brush has. VERIFIED (the
+  zones, client and dedicated).
   VERIFIED (the test, ours). `BrushFaces`.
 - **Against a brush** (0x59ea10). Each face's depth 0x59e940, the
   lesser of the segment's ends' `n . e - d - r`, or `-FLT_MAX` (0x70af5c)

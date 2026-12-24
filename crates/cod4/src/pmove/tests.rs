@@ -3149,6 +3149,25 @@ fn hostile_mantle_caps_and_yaws_step() {
     }
 }
 
+/// A prone body in the air under a server's huge `proneDirection` steps: the
+/// view's drag onto it a degree at a time ends.
+#[test]
+fn a_hostile_prone_direction_steps() {
+    for dir in [323_396_416.0, 1_178_548_736.0, -2_190_096_896.0, 1e30] {
+        let mut ps = standing();
+        ps.pm_flags |= pmf::PRONE;
+        ps.origin.z += 500.0;
+        ps.ground_entity_num = ENTITYNUM_WORLD;
+        ps.prone_direction = dir;
+        let mut ps = PlayerState::from_wire(&ps.to_wire(&Default::default()));
+        let mut old = cmd(ps.command_time, 0, 0);
+        for _ in 0..2 {
+            let c = cmd(ps.command_time + 50, 0, 0);
+            player_step(&mut ps, &c, &mut old, &FLOOR, Rules::default(), RIFLE);
+        }
+    }
+}
+
 /// The sprint ends take's corner (cod4-pmove.md 13.2): the snap's clip of
 /// a nudged velocity off a near-flat floor, retail's bits off its gdb log.
 /// `|dot|` taken unstored lands z an ulp low (0x3a8d2adf).

@@ -29,7 +29,8 @@ pub enum Piece {
 pub struct BrushFaces {
     /// Each face's plane `(n, d)`, `n . p <= d` inside.
     pub planes: Vec<([f32; 3], f32)>,
-    /// Each face's neighbours in winding order, as face indices.
+    /// Each face's neighbours in winding order, as face indices, each
+    /// under `planes.len()` ([`face_neighbours`]).
     pub adjacent: Vec<Vec<u8>>,
     /// Each face's material's surface flags (0x5a7970).
     pub surface: Vec<u32>,
@@ -122,6 +123,30 @@ impl BrushFaces {
         }
         out
     }
+}
+
+/// Each face's neighbours out of a brush's edge bytes by its `(first,
+/// count)` run, for a brush of `planes` planes, and how many runs were
+/// dropped. One that leaves `edges` or names a face the brush lacks reads
+/// empty, as a face without edges.
+pub(crate) fn face_neighbours(
+    edges: &[u8],
+    runs: &[(i16, u8)],
+    planes: usize,
+) -> (Vec<Vec<u8>>, usize) {
+    let mut dropped = 0;
+    let faces = runs
+        .iter()
+        .map(|&(first, n)| {
+            let run = usize::try_from(first)
+                .ok()
+                .and_then(|f| edges.get(f..f + usize::from(n)))
+                .filter(|r| r.iter().all(|&a| usize::from(a) < planes));
+            dropped += usize::from(n > 0 && run.is_none());
+            run.map_or_else(Vec::new, <[u8]>::to_vec)
+        })
+        .collect();
+    (faces, dropped)
 }
 
 /// 0x403310: `|a - b|^2`, each difference and the sum stored.

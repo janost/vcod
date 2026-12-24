@@ -150,10 +150,12 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 - A float off the wire or out of a file can be NaN, infinite or 1e30.
   Retail's `while a > 180 { a -= 360 }` folds never end on one, and
   `f32::clamp` panics on crossed or NaN bounds where retail's two compares
-  do not. Ported folds take `vcod_common::fguard::turns` (or `near`) first
-  and data-driven clamps `fguard::clamp`; both return a retail value
-  untouched. The playerstate readers (`predict::from_wire`, CoD2's and
-  CoD4's `PlayerState::from_wire`) zero non-finite floats.
+  do not. Ported folds take `vcod_common::fguard::turns` (or `near`) first,
+  a clip time's wrap by 1 `fguard::wrap_unit` and data-driven clamps
+  `fguard::clamp`; each returns a retail value untouched. The playerstate
+  readers (`predict::from_wire`, CoD2's and CoD4's
+  `PlayerState::from_wire`) zero non-finite floats, and CoD4's folds its
+  angles.
 - A wire or level clock wraps as retail's `int` does, and a dev build traps
   where release wraps. Snapshot and frame times are `net::Msec` in all four
   games: `+`, `-` and `since` wrap, `<` is retail's plain signed compare.

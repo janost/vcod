@@ -902,8 +902,9 @@ impl PlayerState {
 
 /// `MSG_ReadEntityIndex`: +1 in a bit, else (for 10-bit numbers) a 4-bit
 /// step or the whole number. `last` is `msg->lastEntityRef`, -1 at a
-/// snapshot's or gamestate's start.
+/// snapshot's or gamestate's start; a number that does not pass it fails.
 pub fn read_entity_index(r: &mut MsgReader, last: &mut i32, index_bits: u32) -> Result<u32> {
+    let before = *last;
     if bit(r) {
         *last += 1;
     } else if index_bits != GENTITYNUM_BITS || bit(r) {
@@ -911,7 +912,7 @@ pub fn read_entity_index(r: &mut MsgReader, last: &mut i32, index_bits: u32) -> 
     } else {
         *last += bits(r, 4) as i32;
     }
-    ensure!(*last >= 0, "negative entity number");
+    ensure!(*last > before, "entity number {last} after {before}");
     Ok(*last as u32)
 }
 
