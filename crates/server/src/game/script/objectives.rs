@@ -19,7 +19,8 @@ impl ScriptRuntime {
     /// drops. Empty is no round in the clip or the reserve: a drop writes
     /// -1 into each count it found empty (`cod11-items.md` 8), and 0 is
     /// unset, which the pickup fills.
-    /// A taken one waits on its respawn off every snapshot and is left out.
+    /// A taken one waits on its respawn off every snapshot and is left out,
+    /// as is one in a hazard ([`Self::in_hazard`]).
     pub fn weapon_items(&mut self) -> Vec<(u8, [f32; 3], bool)> {
         use vcod_gsc::Host;
         let defs = self.host.defs;
@@ -44,18 +45,19 @@ impl ScriptRuntime {
                 })
                 .collect()
         });
-        items
-            .into_iter()
+        let mut lying: Vec<_> = (items.into_iter())
             .zip(counts)
             .filter_map(|((id, w, clip), count)| {
                 Some((w, self.entity_origin_of(id)?, clip < 0 && count < 0))
             })
-            .collect()
+            .collect();
+        lying.retain(|i: &(u8, [f32; 3], bool)| !self.in_hazard(i.1));
+        lying
     }
 
     /// Every health item lying in the world to be picked up (`item_health*`,
     /// a death's `dropHealth`), not taken: where a hurt bot heals
-    /// (`bots/retreat.rs`).
+    /// (`bots/retreat.rs`). None in a hazard ([`Self::in_hazard`]).
     pub fn health_items(&mut self) -> Vec<[f32; 3]> {
         let defs = self.host.defs;
         let health: Vec<usize> = defs
@@ -72,9 +74,18 @@ impl ScriptRuntime {
                 (!item.taken && health.contains(&(item.index as usize))).then_some(id)
             })
             .collect();
-        ids.into_iter()
+        let mut at: Vec<[f32; 3]> = (ids.into_iter())
             .filter_map(|id| self.entity_origin_of(id))
-            .collect()
+            .collect();
+        at.retain(|&p| !self.in_hazard(p));
+        at
+    }
+
+    /// Whether a body at `p` stands in a brush that kills: no bot goes for
+    /// what lies there. Hurt bots went after the packs the drowned left on
+    /// mp_sicily's sea bed.
+    fn in_hazard(&self, p: [f32; 3]) -> bool {
+        (self.host.world.as_ref()).is_some_and(|w| crate::nav::hazard(&w.hazards, p.into()))
     }
 
     /// The stock `re.gsc` objectives as they stand this frame: the sides from

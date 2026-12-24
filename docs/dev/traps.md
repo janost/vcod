@@ -191,6 +191,13 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   underground. Minefields, United Offensive's `deepwater` triggers and
   `trigger_hurt` brushes are excluded. While the deep water was not, half
   of mp_sicily's nodes lay on the sea bed, and bots walked in and drowned.
+  So is their brink, any spot whose body 16 units aside comes to rest in
+  one (`nav::build::deadly`): with nodes on the lip of mp_sicily's quays,
+  bots that stopped or turned there fell in.
+- A goal off the graph is walked to in a straight line from the graph's
+  last node, so an item lying in a hazard must be no goal
+  (`ScriptRuntime::in_hazard`): hurt bots walked into the sea after the
+  packs the drowned had left.
 - After a tick that spent the plan budget (`PLAN_BUDGET`), the bots of pass
   3 take their turns, and with them the budget, in `driver::plan_turns`'
   order, not by slot: the longest wait for a plan, then the bots with no
