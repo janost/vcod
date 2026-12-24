@@ -5194,7 +5194,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("QUIET") {
                 sv.test_bot_quiet(slot, quiet.on(team, seed));
             }
-            // The roam drawn by the board, on unless set.
+            // The roam drawn by the board, on unless set to `none`.
             if given("ROAM") {
                 sv.test_bot_roam(slot, roam.on(team, seed));
             }
@@ -5202,7 +5202,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("HQTAKE") {
                 sv.test_bot_hq_take(slot, hqtake.on(team, seed));
             }
-            // The takers' deal in `dom`, on unless set.
+            // The takers' deal in `dom`, on unless set to `none`.
             if given("DOMTAKE") {
                 sv.test_bot_dom_take(slot, domtake.on(team, seed));
             }
@@ -5210,7 +5210,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("SABTAKE") {
                 sv.test_bot_sab_take(slot, sabtake.on(team, seed));
             }
-            // The takers' deal in `bas`, on unless set.
+            // The takers' deal in `bas`, on unless set to `none`.
             if given("BASTAKE") {
                 sv.test_bot_bas_take(slot, bastake.on(team, seed));
             }

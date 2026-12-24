@@ -245,11 +245,14 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     (`of_entity` for a script entity); `game/commands.rs` the game's queued
     server commands, each to a `Recipient` (`All` or one `ClientSlot`).
 - Bots: `bots.rs` + `nav.rs`, and `bots/driver.rs`, the per-tick driver over
-  `BotWorld`. `bots.rs` holds `Skill`, `Bot`, its think loop (`think`,
-  `think_body`, `goal`) and the getters; the brain's seams sit beside it in
-  `bots/`: `view.rs` (`BotView`, the gametype views, `BotBody`), `sight.rs`
-  (sight cone, the enemy pick all three games fill, aim point, frags near,
-  gunfire, the hit latch, noises, remembered spots),
+  `BotWorld` (`driver/takers.rs`: which bots take an objective and which
+  hold a post round it). `bots.rs` holds `Skill`, `Bot`, its think loop
+  (`think`, `think_body`, `goal`) and the getters; the brain's seams sit
+  beside it in `bots/`: `view.rs` (`BotView`, the gametype views,
+  `BotBody`), `sight.rs` (sight cone, the enemy pick all three games fill,
+  aim point, frags near, gunfire, the hit latch, noises, remembered spots),
+  `hunt.rs` (the way to a lost enemy's spot and how long it is walked),
+  `board.rs` (a side's threat board and the roam's pulls off it),
   `objective.rs` (`ObjTarget`, guard posts, plant, defuse, carry, breach;
   UO's `ctf`, `dom`, `hq` and `bas` in `objective/uo.rs`), `menus.rs` (the
   menu replies, the weapon menus), `grenade.rs` (the throw's stages; CoD2's

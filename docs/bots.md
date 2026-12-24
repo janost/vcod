@@ -343,8 +343,8 @@ other ways in and behind it. Spare guards walk a circuit of the posts.
 
 In `dom` (UO and CoD4), two bots go for each flag their side does not
 hold, three on CoD4, the flag nearest the side first. Two more guard
-each flag the side holds, a flag being taken first, and the rest go to
-an open flag as before.
+each flag the side holds, a flag being taken first, or with none held
+round the nearest open flag, and the rest go to an open flag as before.
 
 In `tdm` and CoD4 `war`, a bot with nothing else to do heads toward
 where its side last saw or heard the enemy, and toward where enemies

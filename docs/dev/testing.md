@@ -724,19 +724,20 @@ only yardstick.
   playing bot-ticks, those roaming with nothing else to do, the median
   time from a spawn to the first fight), `zone` (`dom`, `hq`, `koth`:
   zone-ticks held of those up, then a `zone captures` line a team: its
-  captures and the zone-ticks it waited for them), `ctf` (ticks carrying the other flag,
-  captures, ticks the own flag is home, then a `ctf drops` line a team:
-  its carries ended short of a capture, those it picked up again before
-  the flag went home, the ticks the flag lay out before each, and the
-  carry ticks with a playing teammate within 500 u of the carrier), `sab` (plants, detonations,
-  defuses, carriers killed, then a `sab escort` line a team: its
-  bot-ticks escorting the carrier and those within 500 u of him, its
-  ticks carrying the bomb and those with a teammate within 500 u, and
-  the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants,
-  defuses, then a `bas room` line a team: the ticks a base of the other
-  side lay breached with no charge, its playing bot-ticks within 500 u of
-  that base's charge spot and the ticks with two or more there; the same
-  at a charge ticking on its own base; and its bot-ticks dealt a taker's
+  captures and the zone-ticks it waited for them), `ctf` (ticks carrying
+  the other flag, captures, ticks the own flag is home, then a
+  `ctf drops` line a team: its carries ended short of a capture, those
+  it picked up again before the flag went home, the ticks the flag lay
+  out before each, and the carry ticks with a playing teammate within
+  500 u of the carrier), `sab` (plants, detonations, defuses, carriers
+  killed, then a `sab escort` line a team: its bot-ticks escorting the
+  carrier and those within 500 u of him, its ticks carrying the bomb and
+  those with a teammate within 500 u, and the ticks from each plant's
+  pickup to it) and `bas` (bases breached and killed, plants, defuses,
+  then a `bas room` line a team: the ticks a base of the other side lay
+  breached with no charge, its playing bot-ticks within 500 u of that
+  base's charge spot and the ticks with two or more there; the same at a
+  charge ticking on its own base; and its bot-ticks dealt a taker's
   part), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` is the `tdm` and `war` roam scored by the threat board
   (on unless set to `none`). `HQTAKE=` turns on the takers' deal in `hq`
