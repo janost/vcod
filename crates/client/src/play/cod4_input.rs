@@ -641,8 +641,7 @@ mod tests {
         assert_eq!(i.weapons().0, 27);
     }
 
-    /// The stock keys a CoD4 install starts with (`lib.rs`: vcod's
-    /// defaults under CoD2's under CoD4's) through the console's binds into the cmd's
+    /// The stock keys a CoD4 install starts with through the console's binds into the cmd's
     /// buttons and weapon byte.
     #[test]
     fn cod4_default_binds_fire_sight_and_switch() {
@@ -665,8 +664,7 @@ mod tests {
             b
         }
         let mut shell = Shell::new();
-        shell.use_cod2_binds();
-        shell.use_cod4_binds();
+        shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         let sh = &mut shell;
         let mut i = Cod4Input::default();
         let i = &mut i;
@@ -698,7 +696,8 @@ mod tests {
         // `+speed` sights while held, with the throw bit.
         sh.execute("bind MOUSE4 +speed");
         assert_eq!(held(sh, i, "MOUSE4"), button::ADS_MODE | THROW);
-        // 1 and 2 are `weapnext`, the wheel `weapnext` / `weapprev`.
+        // 1 and 2 are `weapnext`; the wheel is free, as in 1.7.
+        sh.execute("bind MWHEELDOWN weapnext; bind MWHEELUP weapprev");
         assert_eq!(i.weapons(), (27, 40));
         tap(sh, i, "1");
         assert_eq!(i.weapons().0, 11);

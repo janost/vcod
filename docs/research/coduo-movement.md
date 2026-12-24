@@ -486,8 +486,8 @@ vcod's default binds put on ALT. `BIND_COMMANDS`
 `g_bindings` rows, so UO's Sprint row rebinds it. vcod keeps one
 `vcod_mp.cfg` per mod directory, as UO keeps its own file. A
 `--mod-dir uo` config written before vcod had the sprint gets ALT back
-when ALT and `+sprint` are both unbound (`Shell::bind_if_free`), which is
-what a UO-written config would hold. Client sounds and pose: section 14.
+once, when ALT and `+sprint` are both unbound (cod11-console.md 8), which
+is what a UO-written config would hold. Client sounds and pose: section 14.
 
 ## 11. The mounts and the cursor hint
 

@@ -28,7 +28,7 @@ struct ProbeScript {
 impl Default for ProbeScript {
     fn default() -> Self {
         let mut shell = crate::console::shell::Shell::new();
-        shell.use_cod2_binds();
+        shell.use_stock_binds(vcod_common::game::Game::Cod2, false, false);
         Self {
             done: Vec::new(),
             lap: 0,
@@ -79,7 +79,7 @@ impl ProbeScript {
             }
         }
         // The keys as `input_events.rs` routes them: bind, effect, input.
-        for (at, k) in [(14.5, "2"), (15.5, "MWHEELUP")] {
+        for (at, k) in [(14.5, "2"), (15.5, "1")] {
             let key = (at * 10.0) as u32;
             if p >= at && !self.done.contains(&key) {
                 self.done.push(key);

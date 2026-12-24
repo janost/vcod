@@ -786,7 +786,7 @@ fn change_profile(
         let _ = shell.exec_config(t, &mut |_| None);
     }
     // the config is written below either way
-    let _ = shell.upgrade_config(vcod_common::game::Game::Cod4);
+    let _ = shell.upgrade_config(vcod_common::game::Game::Cod4, false);
     if text.is_none() || shell.cvar("name").is_none_or(str::is_empty) {
         let _ = shell.force("name", name);
     }
@@ -838,7 +838,7 @@ mod tests {
         f.menus.browser.lan_targets.clear();
         assert!(f.load(None), "the front end's zones load");
         let mut shell = Shell::new();
-        shell.use_cod4_defaults(false);
+        shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         f.open_main(&shell, None);
         // The console runs what the menus set: the fresh profile's class
         // names.
