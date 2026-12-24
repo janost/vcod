@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use winit::keyboard::KeyCode;
 
 use super::input::exec_key;
-use super::script::unsupported;
+use super::script::{Trigger, unsupported};
 use super::{
     UIMENU_INGAME, UIMENU_MAIN, UIMENU_NONE, UIMENU_SCRIPT_POPUP, UIMENU_WM_QUICKMESSAGE, Ui,
     UiEffect,
@@ -114,6 +114,7 @@ impl Ui {
         self.status = None;
         self.browser.stop();
         self.in_game = false;
+        self.key_fields = Default::default();
     }
 
     /// A drop or a failed connect: the main menu with the error popup over
@@ -165,6 +166,7 @@ impl Ui {
         };
         self.in_game = true;
         self.close_every_menu(shell, out);
+        self.popup = self.find(name);
         self.open_menu(name, shell, out);
         true
     }
@@ -203,7 +205,7 @@ impl Ui {
         if self.active_type != UIMENU_SCRIPT_POPUP {
             return Vec::new();
         }
-        self.key(KeyCode::Escape, shell).1
+        self.key_as(KeyCode::Escape, Trigger::Event, shell).1
     }
 
     /// `CG_MapRestart`'s menu closes (events doc 9.8): the script popup
@@ -232,7 +234,7 @@ impl Ui {
             };
             if !skip {
                 for _ in 0..3 {
-                    out.extend(self.key(KeyCode::Escape, shell).1);
+                    out.extend(self.key_as(KeyCode::Escape, Trigger::Event, shell).1);
                 }
             }
         }
@@ -319,7 +321,7 @@ impl Ui {
         self.focus_menu = Some(m);
         self.hover = None;
         let script = self.menus[m].on_open.clone();
-        self.run(m, &script, shell, out);
+        self.run(m, &script, Trigger::Event, shell, out);
         self.track_cursor(shell, out);
     }
 
@@ -342,7 +344,7 @@ impl Ui {
         if self.open.contains(&m) {
             self.closing.push(m);
             let script = self.menus[m].on_close.clone();
-            self.run(m, &script, shell, out);
+            self.run(m, &script, Trigger::Event, shell, out);
             self.closing.retain(|&c| c != m);
         }
         self.leave_stack(m);
@@ -934,7 +936,7 @@ mod tests {
         let loc = Localized::default();
         let item = &ui.menus[m].items[i];
         assert!(item.autowrap && item.decoration, "{menu}");
-        assert_eq!(ui.label(item, &loc, &shell), "scr motd text", "{menu}");
+        assert_eq!(ui.label(m, item, &loc, &shell), "scr motd text", "{menu}");
         ui.build(640.0, 480.0, &loc, &shell);
         assert!(ui.text_rect(m, i).is_some(), "{menu}: not painted");
     }

@@ -1904,9 +1904,17 @@ fn demo_dirs(
 
 /// `exec`'s file: the search path's, else the one under `config_dir`
 /// (vcod's own fallback), which a rooted, `..` or drive name never reaches.
+/// Only a `.cfg`, added when the name has no extension: any other file under
+/// `main/` (`codkey`) is not console text.
 fn exec_text(fs: &Pk3Fs, config_dir: Option<&std::path::Path>, file: &str) -> Option<Vec<u8>> {
-    fs.read(file)
-        .or_else(|| std::fs::read(vcod_common::game_dir::confined(config_dir?, file)?).ok())
+    let last = file.rsplit(['/', '\\']).next()?;
+    let file = match last.rsplit_once('.') {
+        None => format!("{file}.cfg"),
+        Some((_, ext)) if ext.eq_ignore_ascii_case("cfg") => file.to_string(),
+        Some(_) => return None,
+    };
+    fs.read(&file)
+        .or_else(|| std::fs::read(vcod_common::game_dir::confined(config_dir?, &file)?).ok())
 }
 
 /// `record [name]` on `net` (CoDMP.exe 0x40e540): the file in `dir`, its
@@ -3079,8 +3087,8 @@ impl App {
                         net.send_reliable(&cmd);
                     }
                 }
-                UiEffect::Command(line) => {
-                    let effects = self.shell.execute(&line);
+                UiEffect::Command(_) | UiEffect::CommandAs { .. } | UiEffect::ExecOnCvar { .. } => {
+                    let effects = effect.execute(&mut self.shell).unwrap_or_default();
                     self.apply(event_loop, effects);
                 }
                 UiEffect::Sound(alias) => {
@@ -3103,18 +3111,6 @@ impl App {
                 UiEffect::MutePlayer(client) => {
                     if let Some(c) = self.session.cod2_mut() {
                         c.toggle_mute(client);
-                    }
-                }
-                UiEffect::ExecOnCvar {
-                    cvar,
-                    value,
-                    int,
-                    command,
-                } => {
-                    let cur = self.shell.cvar(&cvar).unwrap_or("");
-                    if UiEffect::cvar_matches(cur, value, int) {
-                        let effects = self.shell.execute(&command);
-                        self.apply(event_loop, effects);
                     }
                 }
             }
@@ -3559,10 +3555,10 @@ impl App {
                         log::warn!("cannot write {}: {e}", self.config_path.display());
                     }
                 }
-                Effect::Exec(file) => self.exec_file(event_loop, &file),
+                Effect::Exec { file, origin } => self.exec_file(event_loop, &file, origin),
                 // after the exec'd file, ahead of what was queued behind it
-                Effect::Then(rest) => {
-                    for e in self.shell.execute(&rest).into_iter().rev() {
+                Effect::Then { rest, origin } => {
+                    for e in self.shell.execute_as(&rest, origin).into_iter().rev() {
                         queue.push_front(e);
                     }
                 }
@@ -3841,7 +3837,12 @@ impl App {
     /// `exec <file>`: the file from the paks (`default_mp.cfg` lives in
     /// `localized_english_pak0.pk3`) or else beside the config, run as
     /// console text. A file that execs itself stops at a fixed depth.
-    fn exec_file(&mut self, event_loop: &ActiveEventLoop, file: &str) {
+    fn exec_file(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        file: &str,
+        origin: console::shell::Origin,
+    ) {
         let text = exec_text(&self.fs, self.config_path.parent(), file);
         let Some(text) = text else {
             console::log::print(&format!("couldn't exec {file}"));
@@ -3853,7 +3854,8 @@ impl App {
         }
         console::log::print(&format!("execing {file}"));
         self.exec_depth += 1;
-        let effects = self.shell.execute(&vcod_common::text::utf8_or_latin1(text));
+        let text = vcod_common::text::utf8_or_latin1(text);
+        let effects = self.shell.execute_as(&text, origin);
         self.apply(event_loop, effects);
         self.exec_depth -= 1;
     }
@@ -3994,14 +3996,8 @@ impl App {
             console::log::print(&line);
         }
         self.disconnect(None);
-        let next = self.shell.cvar("nextdemo").unwrap_or("").to_string();
-        log::debug!("CL_NextDemo: {next}");
-        if !next.is_empty() {
-            let effects = self.shell.execute("set nextdemo \"\"");
-            self.apply(event_loop, effects);
-            let effects = self.shell.execute(&next);
-            self.apply(event_loop, effects);
-        }
+        let effects = self.shell.run_nextdemo();
+        self.apply(event_loop, effects);
     }
 
     /// `rcon` (CoDMP.exe 0x40f880): to the server once its `connectResponse`
@@ -5153,6 +5149,18 @@ mod tests {
         ] {
             assert_eq!(read(bad), None, "{bad}");
         }
+        // The CD key file and any other that is no config, on disk or on
+        // the search path.
+        std::fs::write(main.join("codkey"), "k").unwrap();
+        let mut fs = Pk3Fs::empty();
+        fs.overlay("codkey", b"k".to_vec());
+        fs.overlay("ui/x.cfg", b"x".to_vec());
+        let read = |f: &str| exec_text(&fs, Some(&main), f);
+        for bad in ["codkey", "codkey.", "codkey ", "codkey.cfg ", "./codkey"] {
+            assert_eq!(read(bad), None, "{bad}");
+        }
+        assert_eq!(read("mine").as_deref(), Some(&b"a"[..]), ".cfg added");
+        assert_eq!(read("ui/x.CFG").as_deref(), Some(&b"x"[..]));
     }
 
     /// A CoD2 session's `vid_restart` stops its sounds as retail's

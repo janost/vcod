@@ -46,7 +46,7 @@ impl ClientCvars {
     }
 
     /// `trap_Cvar_Set` from the cgame: CoDMP.exe's trap 9 (0x402331) is
-    /// `Cvar_Set2` with `force` (`Shell::force`), so a server-set cvar
+    /// `Cvar_Set2` with `force` (`Shell::server_set`), so a server-set cvar
     /// lands in the console's store whatever its flags. Returns what the
     /// set asks of the caller (a userinfo push, a config save).
     /// A name the console lacks, once the server set [`MAX_CVARS`] names,
@@ -59,7 +59,7 @@ impl ClientCvars {
             return Vec::new();
         }
         self.set.insert(key);
-        shell.force(name, value)
+        shell.server_set(name, value)
     }
 
     /// `v <name> "<value>"` (cgame 0x30030550, UO 0x3003d570): the cgame

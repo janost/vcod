@@ -47,6 +47,7 @@ use vcod_common::ui_menu;
 use vcod_common::ui_menu::ITEM_TYPE_BUTTON;
 use vcod_common::ui_menu::UiMenu;
 
+use crate::console::shell::{Effect, Origin, Shell};
 use crate::hud::HudQuad;
 use crate::hud::font::UiFonts;
 use browser::Browser;
@@ -137,8 +138,11 @@ pub enum UiEffect {
     /// the `mr` the server reads, its index looked up by the menu's name
     /// (ui_mp_x86.dll 0x40011140).
     ScriptMenuResponse { menu: String, response: String },
-    /// A console command line (`connect`, `disconnect`, `quit`, `set`).
+    /// A console command line (`connect`, `disconnect`, `quit`, `set`) the
+    /// player's pick or the UI itself runs ([`Origin::Menu`]).
     Command(String),
+    /// A console command line under an origin with fewer rights.
+    CommandAs { line: String, origin: Origin },
     /// A sound alias played on the viewer.
     Sound(String),
     /// `Item_SetFocus`'s sound: the item's `focusSound` when the menu sound
@@ -166,10 +170,40 @@ pub enum UiEffect {
         value: f32,
         int: bool,
         command: String,
+        origin: Origin,
     },
 }
 
 impl UiEffect {
+    /// `line` for the console, run as `origin`.
+    fn console(line: String, origin: Origin) -> UiEffect {
+        match origin {
+            Origin::Menu => UiEffect::Command(line),
+            _ => UiEffect::CommandAs { line, origin },
+        }
+    }
+
+    /// Runs a console effect through `shell`; `None` for the app's others.
+    pub fn execute(&self, shell: &mut Shell) -> Option<Vec<Effect>> {
+        Some(match self {
+            UiEffect::Command(line) => shell.execute_as(line, Origin::Menu),
+            UiEffect::CommandAs { line, origin } => shell.execute_as(line, *origin),
+            UiEffect::ExecOnCvar {
+                cvar,
+                value,
+                int,
+                command,
+                origin,
+            } => {
+                if !UiEffect::cvar_matches(shell.cvar(cvar).unwrap_or(""), *value, *int) {
+                    return Some(Vec::new());
+                }
+                shell.execute_as(command, *origin)
+            }
+            _ => return None,
+        })
+    }
+
     /// Whether an `ExecOnCvar`'s test passes on `current`.
     pub fn cvar_matches(current: &str, value: f32, int: bool) -> bool {
         let cur = current.trim().parse::<f32>().unwrap_or(0.0);
@@ -309,6 +343,13 @@ pub struct Ui {
     /// The `UI_SetActiveMenu` id the last menu opened through
     /// (`UIMENU_*`).
     active_type: i32,
+    /// The menu the last `t` opened: the server's, whichever list holds its
+    /// name ([`Self::server_menu`]).
+    popup: Option<usize>,
+    /// The CD key menu's `cdkey1` to `cdkey5`, kept off the console.
+    key_fields: [String; 5],
+    /// The `uiScript` names refused so far, each logged once.
+    refused: HashSet<String>,
     /// The client cvars the server set (`v`, and the 140/204 mirror),
     /// lower-case names; the script menus' cvar tests read them.
     server_cvars: HashMap<String, String>,
@@ -336,8 +377,6 @@ mod tests {
     use vcod_common::pk3::Pk3Fs;
     use vcod_common::ui_menu::{FEEDER_ALLMAPS, ITEM_TYPE_TEXT, UiItem};
     use winit::keyboard::KeyCode;
-
-    use crate::console::shell::Shell;
 
     /// A `Ui` whose Local refresh broadcasts nowhere.
     pub(super) fn ui() -> Option<Ui> {
@@ -450,9 +489,7 @@ mod tests {
     /// Applies the `set` commands a menu sent, as the app does.
     pub(super) fn apply(shell: &mut Shell, out: &[UiEffect]) {
         for e in out {
-            if let UiEffect::Command(line) = e {
-                shell.execute(line);
-            }
+            e.execute(shell);
         }
     }
 

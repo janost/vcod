@@ -145,7 +145,11 @@ HUD and menus:
   server's colours in the front end.
 - The server's script menus (team, weapon, view map, call vote, quick
   messages) from their stock `.menu` files, driven by mouse and keys, or
-  answered straight from `--team` and `--weapon`.
+  answered straight from `--team` and `--weapon`. Such a menu has fewer
+  rights than retail gives it, on UO and CoD2 too: it runs no `rcon`,
+  `exec`, `bind`, `unbind`, `unbindall`, `seta`, `connect` or `+talk`,
+  never sees the CD key, and of the `uiScript`s has only the votes, the
+  mute and the menu tests. The log names what was refused.
 - Retail's scoreboard on Tab and through intermission: game type, map,
   host name and address, objective, team banners leading team first with
   totals and average ping, rows in the server's order with status icons,
