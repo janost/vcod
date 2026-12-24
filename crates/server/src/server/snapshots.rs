@@ -2,6 +2,7 @@
 
 use super::*;
 use vcod_common::net::Msec;
+use vcod_common::net::msg::{CsField, EsField, PsField};
 
 /// [`Server::fog_cull`] off the fields, for a caller holding the script.
 pub(super) fn fog_cull_of(p: &Cod1Wire, configstrings: &[String]) -> Option<f32> {
@@ -122,18 +123,14 @@ impl Server {
                 let c = c.as_ref()?;
                 let (model, attachments, team) = &per_slot[i];
                 let mut cs = msg::ClientState::named(self.game.proto, 0, *team, &c.name);
-                if let Some(idx) = msg::ClientState::field_index(self.game.proto, "modelindex") {
-                    cs.fields[idx] = *model;
-                }
-                for (n, (am, at)) in attachments.iter().enumerate() {
-                    for (name, v) in [
-                        (format!("attachModelIndex[{n}]"), am),
-                        (format!("attachTagIndex[{n}]"), at),
-                    ] {
-                        if let Some(idx) = msg::ClientState::field_index(self.game.proto, &name) {
-                            cs.fields[idx] = *v;
-                        }
-                    }
+                let p = self.game.proto;
+                cs.set(p, CsField::Modelindex, *model);
+                let slots = CsField::ATTACH_MODEL_INDEX
+                    .into_iter()
+                    .zip(CsField::ATTACH_TAG_INDEX);
+                for ((model, tag), (am, at)) in slots.zip(attachments) {
+                    cs.set(p, model, *am);
+                    cs.set(p, tag, *at);
                 }
                 Some((i as u32, cs))
             })
@@ -181,17 +178,13 @@ impl Server {
                     });
                     // Killed after its end frame copied it, its session
                     // still `playing` there: the corpse relink still lands.
-                    if sim.dead
-                        && let Some(f) = msg::EntityState::field_index(self.game.proto, "solid")
-                    {
-                        e.fields[f] = sim.linked_solid;
+                    if sim.dead {
+                        e.set(self.game.proto, EsField::Solid, sim.linked_solid);
                     }
                     Some((i as u32, e))
                 } else if sim.dead {
                     let mut e = copied?;
-                    if let Some(f) = msg::EntityState::field_index(self.game.proto, "solid") {
-                        e.fields[f] = 0;
-                    }
+                    e.set(self.game.proto, EsField::Solid, 0);
                     Some((i as u32, e))
                 } else {
                     None
@@ -339,7 +332,7 @@ impl Server {
                 let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
                 let t = sim.follow.target.filter(|_| sim.follow.on)?;
                 let own = sim.to_wire(self.game.proto, slot as i32, 0);
-                let ef = msg::PlayerState::field_index(self.game.proto, "eFlags").unwrap();
+                let ef = PsField::EFlags.slot(self.game.proto).unwrap();
                 let (mut ps, eye, replay) = match sim.follow.copied.and_then(|c| c.frame) {
                     Some(index) => {
                         let f = self.game.archive.frame(index)?;
@@ -357,11 +350,7 @@ impl Server {
                         }
                         // `P_DamageFeedback`'s `EV_PAIN` is that end frame's too.
                         if let (true, Some(ring)) = (slot < t, ts.ring_before_pain) {
-                            ring.write(&mut |name, v| {
-                                let i =
-                                    msg::PlayerState::field_index(self.game.proto, name).unwrap();
-                                ps.fields[i] = v;
-                            });
+                            ring.write_player(self.game.proto, &mut ps);
                         }
                         (ps, ts.eye_origin(), false)
                     }
@@ -515,7 +504,7 @@ impl Server {
                 Some(f) => f.ps.clone(),
                 None => sim.to_wire(self.game.proto, client_num as i32, command_time),
             };
-            let pm = msg::PlayerState::field_index(self.game.proto, "pm_flags").unwrap();
+            let pm = PsField::PmFlags.slot(self.game.proto).unwrap();
             ps.fields[pm] |= sim.spectate_flags;
             // The script's HUD elements, filtered for this client the way
             // `HudElem_UpdateClient` filters them; retail rebuilds both
@@ -549,29 +538,23 @@ impl Server {
                 ps.arrays.hud_current.clear();
             }
             if crate::client_log::on() && !c.is_bot {
-                let f = |n: &str| ps.field_i32(self.game.proto, n);
+                let f = |n: PsField| ps.get(self.game.proto, n);
                 let ev: Vec<String> = (0..4)
-                    .map(|i| {
-                        format!(
-                            "{}:{}",
-                            f(&format!("events[{i}]")),
-                            f(&format!("eventParms[{i}]"))
-                        )
-                    })
+                    .map(|i| format!("{}:{}", f(PsField::EVENTS[i]), f(PsField::EVENT_PARMS[i])))
                     .collect();
                 let line = format!(
                     "snap svs={svs_ms} slot={slot} msg={message_num} time={} ct={command_time} \
 pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
                     self.core.sv_time_ms,
-                    f("pm_type"),
+                    f(PsField::PmType),
                     ps.health(),
-                    f("weapon"),
-                    f("serverCursorHint"),
-                    f("serverCursorHintVal"),
-                    f("serverCursorHintString"),
+                    f(PsField::Weapon),
+                    f(PsField::ServerCursorHint),
+                    f(PsField::ServerCursorHintVal),
+                    f(PsField::ServerCursorHintString),
                     ps.arrays.hud_archived.len(),
                     ps.arrays.hud_current.len(),
-                    f("eventSequence"),
+                    f(PsField::EventSequence),
                     ev.join(",")
                 );
                 crate::client_log::write(|_| line);

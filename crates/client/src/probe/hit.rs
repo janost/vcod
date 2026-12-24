@@ -9,6 +9,7 @@ use super::fixture::{
     write_fixture_file,
 };
 use super::*;
+use vcod_common::net::msg::{EsField, PsField};
 
 /// The target's script. It kills itself rather than waiting to be shot, so the
 /// death half of the capture stands whether or not the shooter ever finds a
@@ -85,47 +86,47 @@ struct HitSample {
 impl HitSample {
     fn take(elapsed_ms: u128, snap: &net::snapshot::Snapshot) -> HitSample {
         let p = wire();
-        let f = |n: &str| snap.ps.field_i32(p, n);
+        let f = |n: PsField| snap.ps.get(p, n);
         HitSample {
             elapsed_ms,
             server_time: snap.server_time.raw(),
             health: snap.ps.health(),
-            damage_event: f("damageEvent"),
-            damage_count: f("damageCount"),
-            damage_yaw: f("damageYaw"),
-            damage_pitch: f("damagePitch"),
-            pm_type: f("pm_type"),
-            e_flags: f("eFlags"),
-            dead_view_height: f("deadViewHeight"),
-            view_height_current: snap.ps.field_f32(p, "viewHeightCurrent"),
-            event_sequence: f("eventSequence"),
+            damage_event: f(PsField::DamageEvent),
+            damage_count: f(PsField::DamageCount),
+            damage_yaw: f(PsField::DamageYaw),
+            damage_pitch: f(PsField::DamagePitch),
+            pm_type: f(PsField::PmType),
+            e_flags: f(PsField::EFlags),
+            dead_view_height: f(PsField::DeadViewHeight),
+            view_height_current: snap.ps.get_f32(p, PsField::ViewHeightCurrent),
+            event_sequence: f(PsField::EventSequence),
             events: [
-                ev_v1(f("events[0]")),
-                ev_v1(f("events[1]")),
-                ev_v1(f("events[2]")),
-                ev_v1(f("events[3]")),
+                ev_v1(f(PsField::Events0)),
+                ev_v1(f(PsField::Events1)),
+                ev_v1(f(PsField::Events2)),
+                ev_v1(f(PsField::Events3)),
             ],
             event_parms: [
-                f("eventParms[0]"),
-                f("eventParms[1]"),
-                f("eventParms[2]"),
-                f("eventParms[3]"),
+                f(PsField::EventParms0),
+                f(PsField::EventParms1),
+                f(PsField::EventParms2),
+                f(PsField::EventParms3),
             ],
-            legs_anim: f("legsAnim"),
-            torso_anim: f("torsoAnim"),
-            weaponstate: f("weaponstate"),
+            legs_anim: f(PsField::LegsAnim),
+            torso_anim: f(PsField::TorsoAnim),
+            weaponstate: f(PsField::Weaponstate),
             stats1: snap.ps.arrays.stats[1],
             ammo: nonzero_pairs(&snap.ps.arrays.ammo),
             clip: nonzero_pairs(&snap.ps.arrays.ammoclip),
             velocity: [
-                snap.ps.field_f32(p, "velocity[0]"),
-                snap.ps.field_f32(p, "velocity[1]"),
-                snap.ps.field_f32(p, "velocity[2]"),
+                snap.ps.get_f32(p, PsField::Velocity0),
+                snap.ps.get_f32(p, PsField::Velocity1),
+                snap.ps.get_f32(p, PsField::Velocity2),
             ],
             origin: snap.ps.origin(p),
-            command_time: f("commandTime"),
-            legs_timer: f("legsTimer"),
-            torso_timer: f("torsoTimer"),
+            command_time: f(PsField::CommandTime),
+            legs_timer: f(PsField::LegsTimer),
+            torso_timer: f(PsField::TorsoTimer),
         }
     }
 
@@ -237,8 +238,8 @@ fn corpse_edges(
     let now: BTreeMap<u32, (i32, i32)> = BODY_QUEUE
         .filter_map(|n| {
             let e = snap.entities.get(&n)?;
-            (e.field_i32(p, "eType") == crate::entities::ET_CORPSE)
-                .then_some((n, (e.field_i32(p, "clientNum"), e.field_i32(p, "eFlags"))))
+            (e.get(p, EsField::EType) == crate::entities::ET_CORPSE)
+                .then_some((n, (e.get(p, EsField::ClientNum), e.get(p, EsField::EFlags))))
         })
         .collect();
     for (&n, &(cn, flags)) in &now {
@@ -340,7 +341,7 @@ impl TargetProbe {
         let started = *self.started.get_or_insert(now);
         let elapsed = now.duration_since(started);
         let ms = elapsed.as_millis();
-        let pm_type = snap.ps.field_i32(p, "pm_type");
+        let pm_type = snap.ps.get(p, PsField::PmType);
 
         if self.traced != Some(snap.message_num) {
             self.traced = Some(snap.message_num);
@@ -1192,13 +1193,13 @@ impl HitProbe {
         let ms = now.duration_since(started).as_millis();
         let in_phase = now.duration_since(phase_started);
 
-        let me = snap.ps.field_i32(p, "clientNum") as u32;
+        let me = snap.ps.get(p, PsField::ClientNum) as u32;
         self.me = me as i32;
         let eye = {
             let o = snap.ps.origin(p);
             // A float field: read as an i32 it is the bit pattern, and an eye
             // 1.1e9 units up aims every shot at the floor.
-            let h = snap.ps.field_f32(p, "viewHeightCurrent");
+            let h = snap.ps.get_f32(p, PsField::ViewHeightCurrent);
             [o[0], o[1], o[2] + if h > 0.0 { h } else { EYE_HEIGHT }]
         };
         // The nearest other player; when it stops being one, the same entity
@@ -1207,8 +1208,8 @@ impl HitProbe {
         let seen = snap
             .entities
             .iter()
-            .filter(|&(&n, e)| n != me && e.field_i32(p, "eType") == crate::entities::ET_PLAYER)
-            .map(|(&n, e)| (n, e.field_i32(p, "eType"), e.origin(p)))
+            .filter(|&(&n, e)| n != me && e.get(p, EsField::EType) == crate::entities::ET_PLAYER)
+            .map(|(&n, e)| (n, e.get(p, EsField::EType), e.origin(p)))
             .min_by(|a, b| {
                 dist(a.2, eye)
                     .partial_cmp(&dist(b.2, eye))
@@ -1222,7 +1223,7 @@ impl HitProbe {
                 // origin; the aim then keeps where it last saw one.
                 Some((
                     n,
-                    e.field_i32(p, "eType"),
+                    e.get(p, EsField::EType),
                     if o == [0.0; 3] { last } else { o },
                 ))
             });
@@ -1283,7 +1284,7 @@ impl HitProbe {
         // phase did: the frag's raise is dead time no fuse counts down in.
         if self.phase == HitPhase::Cook
             && self.cook_armed.is_none()
-            && snap.ps.field_i32(p, "weapon") == i32::from(self.frag_index)
+            && snap.ps.get(p, PsField::Weapon) == i32::from(self.frag_index)
         {
             println!("HIT: frag in hand at +{ms}ms, cooking");
             self.cook_armed = Some(now);
@@ -1302,7 +1303,7 @@ impl HitProbe {
         }
         // The respawn press, retried once a second while dead.
         self.press_use = false;
-        if snap.ps.field_i32(p, "pm_type") != PM_NORMAL
+        if snap.ps.get(p, PsField::PmType) != PM_NORMAL
             && self
                 .used_at
                 .is_none_or(|t| now.duration_since(t) >= TARGET_USE_RETRY)
@@ -1326,7 +1327,7 @@ impl HitProbe {
         if self.traced != Some(snap.message_num) {
             self.traced = Some(snap.message_num);
             let cmd = self.cmd(now);
-            let f = |n: &str| snap.ps.field_i32(p, n);
+            let f = |n: PsField| snap.ps.get(p, n);
             let (target_num, target_etype, target_origin) = match self.target {
                 Some((n, t, o)) => (n as i32, t, o),
                 None => (-1, -1, [0.0; 3]),
@@ -1337,22 +1338,22 @@ impl HitProbe {
                 server_time: snap.server_time.raw(),
                 buttons: cmd.buttons,
                 wbuttons: cmd.wbuttons,
-                weaponstate: f("weaponstate"),
-                weap_anim: f("weapAnim"),
-                legs_anim: f("legsAnim"),
-                torso_anim: f("torsoAnim"),
-                event_sequence: f("eventSequence"),
+                weaponstate: f(PsField::Weaponstate),
+                weap_anim: f(PsField::WeapAnim),
+                legs_anim: f(PsField::LegsAnim),
+                torso_anim: f(PsField::TorsoAnim),
+                event_sequence: f(PsField::EventSequence),
                 events: [
-                    ev_v1(f("events[0]")),
-                    ev_v1(f("events[1]")),
-                    ev_v1(f("events[2]")),
-                    ev_v1(f("events[3]")),
+                    ev_v1(f(PsField::Events0)),
+                    ev_v1(f(PsField::Events1)),
+                    ev_v1(f(PsField::Events2)),
+                    ev_v1(f(PsField::Events3)),
                 ],
                 event_parms: [
-                    f("eventParms[0]"),
-                    f("eventParms[1]"),
-                    f("eventParms[2]"),
-                    f("eventParms[3]"),
+                    f(PsField::EventParms0),
+                    f(PsField::EventParms1),
+                    f(PsField::EventParms2),
+                    f(PsField::EventParms3),
                 ],
                 clip: nonzero_pairs(&snap.ps.arrays.ammoclip),
                 ammo: nonzero_pairs(&snap.ps.arrays.ammo),
@@ -1360,17 +1361,17 @@ impl HitProbe {
                 range: self.range,
                 target_seen: self.target_seen,
                 viewangles: [
-                    snap.ps.field_f32(p, "viewangles[0]"),
-                    snap.ps.field_f32(p, "viewangles[1]"),
-                    snap.ps.field_f32(p, "viewangles[2]"),
+                    snap.ps.get_f32(p, PsField::Viewangles0),
+                    snap.ps.get_f32(p, PsField::Viewangles1),
+                    snap.ps.get_f32(p, PsField::Viewangles2),
                 ],
                 pitch_offset: self.pitch_offset(),
                 target_num,
                 target_etype,
                 target_origin,
                 origin: snap.ps.origin(p),
-                grenade_time_left: f("grenadeTimeLeft"),
-                weapon_delay: f("weaponDelay"),
+                grenade_time_left: f(PsField::GrenadeTimeLeft),
+                weapon_delay: f(PsField::WeaponDelay),
                 missiles: self.missiles.sample(snap),
             };
             // Every snapshot while shooting or while a grenade is in the air;

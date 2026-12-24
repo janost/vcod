@@ -5,12 +5,14 @@
 //! [`crate::net::codec`]; the descriptor type is [`Cod1Wire`].
 
 pub mod event_ids;
+mod fields;
 pub mod fields_v1;
 pub mod fields_v22;
 pub mod fields_v6;
 pub mod flags;
 mod wire;
 
+pub use fields::{CsField, EsField, PsField};
 pub use wire::{Cod1Wire, CursorHints};
 
 use crate::game::Game;
@@ -46,6 +48,9 @@ pub const PROTOCOL_V1: Cod1Wire = Cod1Wire {
     vehicle_field_slots: &[],
     player_fields: fields_v1::PLAYER_FIELDS,
     client_fields: fields_v1::CLIENT_FIELDS,
+    entity_slots: EsField::slots(fields_v1::ENTITY_FIELDS),
+    player_slots: PsField::slots(fields_v1::PLAYER_FIELDS),
+    client_slots: CsField::slots(fields_v1::CLIENT_FIELDS),
     pm_flags_to_v1: |f| f,
     pm_flags_from_v1: flags::pm_flags_v1_wire,
     map_restart_command: "n",
@@ -92,6 +97,9 @@ pub const PROTOCOL_V6: Cod1Wire = Cod1Wire {
     vehicle_field_slots: &[],
     player_fields: fields_v6::PLAYER_FIELDS,
     client_fields: fields_v1::CLIENT_FIELDS,
+    entity_slots: EsField::slots(fields_v1::ENTITY_FIELDS),
+    player_slots: PsField::slots(fields_v6::PLAYER_FIELDS),
+    client_slots: CsField::slots(fields_v1::CLIENT_FIELDS),
     pm_flags_to_v1: flags::pm_flags_v6_to_v1,
     pm_flags_from_v1: flags::pm_flags_v1_to_v6,
     // cod_lnxded 1.5b map_restart, live (cod15-protocol-diff.md 8).
@@ -150,6 +158,9 @@ pub const PROTOCOL_V22: Cod1Wire = Cod1Wire {
     vehicle_field_slots: &fields_v22::VEHICLE_FIELD_SLOTS,
     player_fields: fields_v22::PLAYER_FIELDS,
     client_fields: fields_v1::CLIENT_FIELDS,
+    entity_slots: EsField::slots(fields_v22::ENTITY_FIELDS),
+    player_slots: PsField::slots(fields_v22::PLAYER_FIELDS),
+    client_slots: CsField::slots(fields_v1::CLIENT_FIELDS),
     pm_flags_to_v1: flags::pm_flags_v22_to_v1,
     pm_flags_from_v1: flags::pm_flags_v1_to_v22,
     // UO's cgame takes 1.5's command set (coduo-diff.md 8).

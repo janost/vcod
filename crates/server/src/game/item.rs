@@ -1625,7 +1625,7 @@ mod tests {
         let e = &ents[&id.0];
         assert_eq!(e.field_i32(p, "clientNum"), 3);
         assert_eq!(e.field_i32(p, "groundEntityNum"), 0);
-        let pos = Trajectory::read(e, p, "pos");
+        let pos = Trajectory::read(e, p, Trajectory::POS);
         assert_eq!((pos.tr_type, pos.tr_time), (TR_GRAVITY, 5000));
         assert!(pos.delta.x.abs() < 1e-3 && (pos.delta.y - 150.0).abs() < 1e-3);
         assert!(
@@ -1633,13 +1633,13 @@ mod tests {
             "{}",
             pos.delta.z
         );
-        let apos = Trajectory::read(e, p, "apos");
+        let apos = Trajectory::read(e, p, Trajectory::APOS);
         assert_eq!(apos.tr_type, TR_LINEAR);
         assert_eq!(apos.base, Vec3::new(0.0, 90.0, 0.0));
         assert!(apos.delta.cmplt(Vec3::ZERO).all(), "{:?}", apos.delta);
         assert_eq!(ents[&swap.0].field_i32(p, "groundEntityNum"), 0);
         assert_eq!(
-            Trajectory::read(&ents[&swap.0], p, "pos").tr_type,
+            Trajectory::read(&ents[&swap.0], p, Trajectory::POS).tr_type,
             TR_STATIONARY
         );
         vm.with_cx(|cx| host.run_entity_thinks(cx, 5000 + OWNER_LOCKOUT_MS));

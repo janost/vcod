@@ -14,6 +14,7 @@
 use crate::game::combat::Parties;
 use std::collections::{HashMap, VecDeque};
 use vcod_common::asset_source::{AssetSource, RawFile};
+use vcod_common::net::msg::EsField;
 
 use super::cod2_archive::Rewind;
 use std::rc::Rc;
@@ -2461,13 +2462,12 @@ impl Cod2Level {
             .map(|m| {
                 let mut e = EntityState::null(p);
                 e.number = m.id.0;
-                let mut seti = |name: &str, v: i32| {
-                    if let Some(i) = EntityState::field_index(p, name) {
-                        e.fields[i] = v;
-                    }
-                };
+                let mut seti = |f: EsField, v: i32| e.set(p, f, v);
                 let exploded = m.exploded_at.is_some();
-                seti("eType", if exploded { ET_GENERAL } else { ET_MISSILE });
+                seti(
+                    EsField::EType,
+                    if exploded { ET_GENERAL } else { ET_MISSILE },
+                );
                 // `EF_NODRAW` once exploded; the 0x1000000 bounce flag,
                 // above the field's 24 bits, which the delta's change and
                 // zero bits still carry (cod2-protocol.md 5.2). A rocket
@@ -2479,33 +2479,27 @@ impl Cod2Level {
                     (true, false) => 0x400,
                     (true, true) => 0x422,
                 };
-                seti("eFlags", flags);
-                seti("time", m.time);
-                seti("weapon", i32::from(m.weapon));
-                seti("pos.trType", m.tr_type);
-                seti("pos.trTime", m.tr_time);
-                seti("apos.trType", if exploded { 0 } else { m.apos_type });
-                seti("apos.trTime", m.apos_time);
+                seti(EsField::EFlags, flags);
+                seti(EsField::Time, m.time);
+                seti(EsField::Weapon, i32::from(m.weapon));
+                seti(EsField::PosTrType, m.tr_type);
+                seti(EsField::PosTrTime, m.tr_time);
+                seti(EsField::AposTrType, if exploded { 0 } else { m.apos_type });
+                seti(EsField::AposTrTime, m.apos_time);
                 for k in 0..3 {
-                    seti(&format!("pos.trBase[{k}]"), m.base[k].to_bits() as i32);
-                    seti(&format!("pos.trDelta[{k}]"), m.delta[k].to_bits() as i32);
-                    seti(
-                        &format!("apos.trBase[{k}]"),
-                        m.apos_base[k].to_bits() as i32,
-                    );
-                    seti(
-                        &format!("apos.trDelta[{k}]"),
-                        m.apos_delta[k].to_bits() as i32,
-                    );
+                    seti(EsField::POS_TR_BASE[k], m.base[k].to_bits() as i32);
+                    seti(EsField::POS_TR_DELTA[k], m.delta[k].to_bits() as i32);
+                    seti(EsField::APOS_TR_BASE[k], m.apos_base[k].to_bits() as i32);
+                    seti(EsField::APOS_TR_DELTA[k], m.apos_delta[k].to_bits() as i32);
                 }
-                seti("groundEntityNum", m.ground);
-                seti("surfType", m.surf_type);
-                seti("clientNum", m.owner.map_or(1023, |o| o as i32));
-                seti("eventSequence", m.event_sequence & 0xff);
+                seti(EsField::GroundEntityNum, m.ground);
+                seti(EsField::SurfType, m.surf_type);
+                seti(EsField::ClientNum, m.owner.map_or(1023, |o| o as i32));
+                seti(EsField::EventSequence, m.event_sequence & 0xff);
                 // The ring is kept in CoD2's numbers.
                 for k in 0..4 {
-                    seti(&format!("events[{k}]"), m.events[k]);
-                    seti(&format!("eventParms[{k}]"), m.event_parms[k]);
+                    seti(EsField::EVENTS[k], m.events[k]);
+                    seti(EsField::EVENT_PARMS[k], m.event_parms[k]);
                 }
                 (m.id.0, e)
             })

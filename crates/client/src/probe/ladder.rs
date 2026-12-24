@@ -6,6 +6,7 @@ use super::fixture::{
     write_fixture_file,
 };
 use super::*;
+use vcod_common::net::msg::PsField;
 
 /// `--probe-ladder` and `--probe-weapsel`: every cmd built by the play
 /// client's own `PlayInput`, with the playerstate, the own events and the
@@ -283,12 +284,12 @@ impl LadderProbe {
         let grab = self.script == LadderScript::Grab;
         if self.placed.is_none()
             && let Some(s) = snap
-            && s.ps.field_i32(p, "pm_type") == PM_NORMAL
-            && (grab || s.ps.field_i32(p, "pm_flags") & net::flags::PMF_LADDER != 0)
+            && s.ps.get(p, PsField::PmType) == PM_NORMAL
+            && (grab || s.ps.get(p, PsField::PmFlags) & net::flags::PMF_LADDER != 0)
         {
             self.placed = Some(now);
             self.foot = s.ps.origin(p);
-            self.placed_delta = s.ps.field_i32(p, "delta_angles[1]");
+            self.placed_delta = s.ps.get(p, PsField::DeltaAngles1);
         }
         let held = snap.map_or_else(Held::default, |s| Held::from_ps(&s.ps, p, &self.weapons));
         let mut cmd = self.input.build(0, &held);
@@ -321,7 +322,7 @@ impl LadderProbe {
             let pushed = if grab {
                 0
             } else {
-                snap.map_or(0, |s| s.ps.field_i32(p, "delta_angles[1]")) - self.placed_delta
+                snap.map_or(0, |s| s.ps.get(p, PsField::DeltaAngles1)) - self.placed_delta
             };
             cmd.angles[1] = (deg_to_short(yaw.unwrap_or(0.0) + off) + pushed) & 0xffff;
         }
@@ -384,14 +385,14 @@ impl LadderProbe {
             EV_PUTAWAY_WEAPON, EV_RAISE_WEAPON, EV_WEAPON_ALT,
         };
         let p = wire();
-        let i = |n: &str| snap.ps.field_i32(p, n);
-        let f = |n: &str| snap.ps.field_f32(p, n);
+        let i = |n: PsField| snap.ps.get(p, n);
+        let f = |n: PsField| snap.ps.get_f32(p, n);
         self.input.sync(&crate::play::input::Held::from_ps(
             &snap.ps,
             p,
             &self.weapons,
         ));
-        let view_body = crate::fx::registry::view_body(i("pm_flags"), i("clientNum"));
+        let view_body = crate::fx::registry::view_body(i(PsField::PmFlags), i(PsField::ClientNum));
         for ev in drain_v1(&mut self.events, snap, p) {
             if let Some(w) = crate::play::events::picked_up_weapon(&ev, view_body, p)
                 && self.input.selected() == 0
@@ -425,30 +426,26 @@ impl LadderProbe {
         if self.weapsel
             && self.traced.replace(snap.server_time.raw()) != Some(snap.server_time.raw())
         {
-            let list = |name: &str, map: fn(i32) -> i32| {
-                (0..4)
-                    .map(|k| map(i(&format!("{name}[{k}]"))).to_string())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
+            let list =
+                |f: [PsField; 4], map: fn(i32) -> i32| f.map(|f| map(i(f)).to_string()).join(",");
             let rest = format!(
                 "serverTime={} commandTime={} weapon={} weaponstate={} weaponTime={} weaponDelay={} \
 weapAnim={} weapons={} slots={},{} clip={} ammo={} eventSequence={} events={} eventParms={}",
                 snap.server_time,
-                i("commandTime"),
-                i("weapon"),
-                i("weaponstate"),
-                i("weaponTime"),
-                i("weaponDelay"),
-                i("weapAnim"),
+                i(PsField::CommandTime),
+                i(PsField::Weapon),
+                i(PsField::Weaponstate),
+                i(PsField::WeaponTime),
+                i(PsField::WeaponDelay),
+                i(PsField::WeapAnim),
                 weapon_bits(&snap.ps, p),
-                i("weaponslots[0]"),
-                i("weaponslots[4]"),
+                i(PsField::Weaponslots0),
+                i(PsField::Weaponslots4),
                 pairs_str(&nonzero_pairs(&snap.ps.arrays.ammoclip)),
                 pairs_str(&nonzero_pairs(&snap.ps.arrays.ammo)),
-                i("eventSequence"),
-                list("events", p.event_to_v1),
-                list("eventParms", |v| v),
+                i(PsField::EventSequence),
+                list(PsField::EVENTS, p.event_to_v1),
+                list(PsField::EVENT_PARMS, |v| v),
             );
             self.row(now, "trace", rest);
         }
@@ -461,38 +458,38 @@ weapAnim={} weapons={} slots={},{} clip={} ammo={} eventSequence={} events={} ev
                 "!snap msg={} t={} ct={} origin={},{},{} vel={},{},{} ground={} pm_type={} pm_flags={} pm_time={} da={},{},{} weapon={} view={},{},{} lv={},{},{}",
                 snap.message_num,
                 snap.server_time,
-                i("commandTime"),
+                i(PsField::CommandTime),
                 o[0],
                 o[1],
                 o[2],
-                f("velocity[0]"),
-                f("velocity[1]"),
-                f("velocity[2]"),
-                i("groundEntityNum"),
-                i("pm_type"),
-                i("pm_flags"),
-                i("pm_time"),
-                i("delta_angles[0]"),
-                i("delta_angles[1]"),
-                i("delta_angles[2]"),
-                i("weapon"),
+                f(PsField::Velocity0),
+                f(PsField::Velocity1),
+                f(PsField::Velocity2),
+                i(PsField::GroundEntityNum),
+                i(PsField::PmType),
+                i(PsField::PmFlags),
+                i(PsField::PmTime),
+                i(PsField::DeltaAngles0),
+                i(PsField::DeltaAngles1),
+                i(PsField::DeltaAngles2),
+                i(PsField::Weapon),
                 view[0],
                 view[1],
                 view[2],
-                f("vLadderVec[0]"),
-                f("vLadderVec[1]"),
-                f("vLadderVec[2]"),
+                f(PsField::VLadderVec0),
+                f(PsField::VLadderVec1),
+                f(PsField::VLadderVec2),
             ));
         }
         // Every 64 units of height too, which times the climb.
         let key = vec![
             (o[2] / 64.0).floor() as i32,
-            i("weapon"),
-            i("weaponstate"),
-            i("weapAnim"),
-            i("pm_flags"),
-            i("pm_type"),
-            i("weaponTime").signum(),
+            i(PsField::Weapon),
+            i(PsField::Weaponstate),
+            i(PsField::WeapAnim),
+            i(PsField::PmFlags),
+            i(PsField::PmType),
+            i(PsField::WeaponTime).signum(),
             i32::from(self.sent),
         ];
         if self.last.as_ref() == Some(&key) {
@@ -504,17 +501,17 @@ weapAnim={} weapons={} slots={},{} clip={} ammo={} eventSequence={} events={} ev
 weaponTime={} weapAnim=0x{:x} slots=0x{:x} sent={}",
             if self.weapsel { "WEAPSEL" } else { "LADDER" },
             snap.server_time,
-            i("commandTime"),
+            i(PsField::CommandTime),
             o[0],
             o[1],
             o[2],
-            i("pm_type"),
-            i("pm_flags"),
-            i("weapon"),
-            i("weaponstate"),
-            i("weaponTime"),
-            i("weapAnim"),
-            i("weaponslots[0]"),
+            i(PsField::PmType),
+            i(PsField::PmFlags),
+            i(PsField::Weapon),
+            i(PsField::Weaponstate),
+            i(PsField::WeaponTime),
+            i(PsField::WeapAnim),
+            i(PsField::Weaponslots0),
             self.sent,
         );
     }

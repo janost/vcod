@@ -6,6 +6,7 @@ use super::fixture::{
 };
 use super::hit::EV_BULLET_HIT_LARGE;
 use super::*;
+use vcod_common::net::msg::{EsField, PsField};
 
 /// The stock frag, the only grenade in a spawn loadout.
 pub(super) const FRAG_WEAPON: &str = "fraggrenade_mp";
@@ -170,7 +171,7 @@ impl MissileWatch {
         let p = wire();
         self.seen.retain(|n| snap.entities.contains_key(n));
         for (&n, e) in &snap.entities {
-            if e.field_i32(p, "eType") == crate::entities::ET_MISSILE {
+            if e.get(p, EsField::EType) == crate::entities::ET_MISSILE {
                 self.seen.insert(n);
             }
         }
@@ -178,30 +179,30 @@ impl MissileWatch {
             .iter()
             .filter_map(|&num| {
                 let e = snap.entities.get(&num)?;
-                let f = |n: &str| e.field_i32(p, n);
-                let pos = vcod_common::net::trajectory::Trajectory::read(e, p, "pos");
+                let f = |n: EsField| e.get(p, n);
+                let pos = vcod_common::net::trajectory::Trajectory::read(e, p, Trajectory::POS);
                 Some(MissileSample {
                     num,
-                    e_type: f("eType"),
-                    e_flags: f("eFlags"),
+                    e_type: f(EsField::EType),
+                    e_flags: f(EsField::EFlags),
                     origin: pos.evaluate_f32(snap.server_time.raw()).into(),
                     pos,
-                    apos: vcod_common::net::trajectory::Trajectory::read(e, p, "apos"),
-                    weapon: f("weapon"),
-                    index: f("index"),
+                    apos: vcod_common::net::trajectory::Trajectory::read(e, p, Trajectory::APOS),
+                    weapon: f(EsField::Weapon),
+                    index: f(EsField::Index),
                     events: [
-                        ev_v1(f("events[0]")),
-                        ev_v1(f("events[1]")),
-                        ev_v1(f("events[2]")),
-                        ev_v1(f("events[3]")),
+                        ev_v1(f(EsField::Events0)),
+                        ev_v1(f(EsField::Events1)),
+                        ev_v1(f(EsField::Events2)),
+                        ev_v1(f(EsField::Events3)),
                     ],
                     event_parms: [
-                        f("eventParms[0]"),
-                        f("eventParms[1]"),
-                        f("eventParms[2]"),
-                        f("eventParms[3]"),
+                        f(EsField::EventParms0),
+                        f(EsField::EventParms1),
+                        f(EsField::EventParms2),
+                        f(EsField::EventParms3),
                     ],
-                    event_sequence: f("eventSequence"),
+                    event_sequence: f(EsField::EventSequence),
                 })
             })
             .collect()
@@ -1011,7 +1012,7 @@ impl CombatProbe {
             // The cmds already in flight when the script began run in its
             // first frames: a walk's first logged cmd otherwise reads as
             // walking from the last `commandTime` traced.
-            let ran = snap.ps.field_i32(wire(), "commandTime");
+            let ran = snap.ps.get(wire(), PsField::CommandTime);
             self.sent.extend(
                 self.before
                     .drain(..)
@@ -1020,7 +1021,7 @@ impl CombatProbe {
             );
         }
         let p = wire();
-        let weaponstate = snap.ps.field_i32(p, "weaponstate");
+        let weaponstate = snap.ps.get(p, PsField::Weaponstate);
         // A step that taps starts from a weapon that can take the input. The
         // wait is on the observed state, not a duration, so a weapon with other
         // timings than the stock rifle's does not silently break the capture.
@@ -1053,9 +1054,9 @@ impl CombatProbe {
             (
                 snap.ps.origin(p),
                 [
-                    snap.ps.field_f32(p, "viewangles[0]"),
-                    snap.ps.field_f32(p, "viewangles[1]"),
-                    snap.ps.field_f32(p, "viewangles[2]"),
+                    snap.ps.get_f32(p, PsField::Viewangles0),
+                    snap.ps.get_f32(p, PsField::Viewangles1),
+                    snap.ps.get_f32(p, PsField::Viewangles2),
                 ],
             )
         });
@@ -1067,35 +1068,35 @@ impl CombatProbe {
                 label,
                 elapsed_ms: elapsed.as_millis(),
                 server_time: snap.server_time.raw(),
-                command_time: snap.ps.field_i32(p, "commandTime"),
+                command_time: snap.ps.get(p, PsField::CommandTime),
                 buttons: cmd.buttons,
                 wbuttons: cmd.wbuttons,
                 weaponstate,
-                weap_anim: snap.ps.field_i32(p, "weapAnim"),
-                legs_anim: snap.ps.field_i32(p, "legsAnim"),
-                torso_anim: snap.ps.field_i32(p, "torsoAnim"),
-                event_sequence: snap.ps.field_i32(p, "eventSequence"),
+                weap_anim: snap.ps.get(p, PsField::WeapAnim),
+                legs_anim: snap.ps.get(p, PsField::LegsAnim),
+                torso_anim: snap.ps.get(p, PsField::TorsoAnim),
+                event_sequence: snap.ps.get(p, PsField::EventSequence),
                 events: [
-                    ev_v1(snap.ps.field_i32(p, "events[0]")),
-                    ev_v1(snap.ps.field_i32(p, "events[1]")),
-                    ev_v1(snap.ps.field_i32(p, "events[2]")),
-                    ev_v1(snap.ps.field_i32(p, "events[3]")),
+                    ev_v1(snap.ps.get(p, PsField::Events0)),
+                    ev_v1(snap.ps.get(p, PsField::Events1)),
+                    ev_v1(snap.ps.get(p, PsField::Events2)),
+                    ev_v1(snap.ps.get(p, PsField::Events3)),
                 ],
-                weapon: snap.ps.field_i32(p, "weapon"),
-                weapon_pos_frac: snap.ps.field_f32(p, "fWeaponPosFrac"),
-                aim_spread_scale: snap.ps.field_f32(p, "aimSpreadScale"),
-                grenade_time_left: snap.ps.field_i32(p, "grenadeTimeLeft"),
-                weapon_delay: snap.ps.field_i32(p, "weaponDelay"),
-                pm_flags: snap.ps.field_i32(p, "pm_flags"),
-                ground_entity: snap.ps.field_i32(p, "groundEntityNum"),
+                weapon: snap.ps.get(p, PsField::Weapon),
+                weapon_pos_frac: snap.ps.get_f32(p, PsField::FWeaponPosFrac),
+                aim_spread_scale: snap.ps.get_f32(p, PsField::AimSpreadScale),
+                grenade_time_left: snap.ps.get(p, PsField::GrenadeTimeLeft),
+                weapon_delay: snap.ps.get(p, PsField::WeaponDelay),
+                pm_flags: snap.ps.get(p, PsField::PmFlags),
+                ground_entity: snap.ps.get(p, PsField::GroundEntityNum),
                 viewangles: [
-                    snap.ps.field_f32(p, "viewangles[0]"),
-                    snap.ps.field_f32(p, "viewangles[1]"),
-                    snap.ps.field_f32(p, "viewangles[2]"),
+                    snap.ps.get_f32(p, PsField::Viewangles0),
+                    snap.ps.get_f32(p, PsField::Viewangles1),
+                    snap.ps.get_f32(p, PsField::Viewangles2),
                 ],
-                e_flags: snap.ps.field_i32(p, "eFlags"),
+                e_flags: snap.ps.get(p, PsField::EFlags),
                 missiles: self.missiles.sample(snap),
-                leanf: snap.ps.field_f32(p, "leanf"),
+                leanf: snap.ps.get_f32(p, PsField::Leanf),
                 impacts: Vec::new(),
             };
             let mut s = s;
@@ -1104,24 +1105,25 @@ impl CombatProbe {
             // angle between the raw view and the eye-to-impact ray is the
             // sway retail put on the shot.
             for (&num, e) in &snap.entities {
-                let Some(ev) = p.event_of(e.field_i32(p, "eType")).map(nearest_v1) else {
+                let Some(ev) = p.event_of(e.get(p, EsField::EType)).map(nearest_v1) else {
                     continue;
                 };
                 if ev != EV_BULLET_HIT_SMALL && ev != EV_BULLET_HIT_LARGE {
                     continue;
                 }
-                let pos = vcod_common::net::trajectory::Trajectory::read(e, p, "pos");
+                let pos = vcod_common::net::trajectory::Trajectory::read(e, p, Trajectory::POS);
                 let eye = [
-                    snap.ps.field_f32(p, "origin[0]"),
-                    snap.ps.field_f32(p, "origin[1]"),
-                    snap.ps.field_f32(p, "origin[2]") + snap.ps.field_f32(p, "viewHeightCurrent"),
+                    snap.ps.get_f32(p, PsField::Origin0),
+                    snap.ps.get_f32(p, PsField::Origin1),
+                    snap.ps.get_f32(p, PsField::Origin2)
+                        + snap.ps.get_f32(p, PsField::ViewHeightCurrent),
                 ];
                 println!(
                     "  impact st={} ent={num} event={ev} origin={} eye={} leanf={} view=[{:.3},{:.3},{:.3}]",
                     snap.server_time,
                     vec_str(pos.base.into()),
                     vec_str(eye),
-                    snap.ps.field_f32(p, "leanf"),
+                    snap.ps.get_f32(p, PsField::Leanf),
                     s.viewangles[0],
                     s.viewangles[1],
                     s.viewangles[2],
@@ -1140,7 +1142,7 @@ viewHeightCurrent={} leanf={} viewangles={},{},{} eFlags={}\n",
                     o[0],
                     o[1],
                     o[2],
-                    snap.ps.field_f32(p, "viewHeightCurrent"),
+                    snap.ps.get_f32(p, PsField::ViewHeightCurrent),
                     s.leanf,
                     s.viewangles[0],
                     s.viewangles[1],

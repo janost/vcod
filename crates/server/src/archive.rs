@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use vcod_common::mapworld::Visibility;
-use vcod_common::net::msg::{self, hud_field};
+use vcod_common::net::msg::{self, EsField, PsField, hud_field};
 use vcod_common::net::protocol::Cod1Wire;
 
 use crate::engine::archive::FrameRing;
@@ -251,21 +251,26 @@ fn share_unchanged(new: &mut BTreeMap<u32, FrameEntity>, old: &BTreeMap<u32, Fra
 /// The entity times a replay shifts: `pos.trTime`, `apos.trTime`, `time` and
 /// `time2` (the four adds in 0x808f130's archive arm).
 fn entity_time_fields(p: &Cod1Wire) -> Vec<usize> {
-    ["pos.trTime", "apos.trTime", "time", "time2"]
-        .iter()
-        .filter_map(|n| msg::EntityState::field_index(p, n))
-        .collect()
+    [
+        EsField::PosTrTime,
+        EsField::AposTrTime,
+        EsField::Time,
+        EsField::Time2,
+    ]
+    .into_iter()
+    .filter_map(|f| f.slot(p))
+    .collect()
 }
 
 /// The playerstate times a replay shifts (0x808ef7c): `deltaTime` takes the
 /// age whatever it held, and these only when non-zero.
-const PS_TIMES: [&str; 6] = [
-    "commandTime",
-    "pm_time",
-    "iFoliageSoundTime",
-    "jumpTime",
-    "viewHeightLerpTime",
-    "shellshockTime",
+const PS_TIMES: [PsField; 6] = [
+    PsField::CommandTime,
+    PsField::PmTime,
+    PsField::IFoliageSoundTime,
+    PsField::JumpTime,
+    PsField::ViewHeightLerpTime,
+    PsField::ShellshockTime,
 ];
 
 /// The four times of each archived HUD element a replay shifts.
@@ -288,12 +293,9 @@ fn shift_times(fields: &mut [i32], which: &[usize], shift: i32) {
 /// was archived.
 pub fn replayed_ps(view: &ArchivedView, shift: i32, p: &Cod1Wire) -> msg::PlayerState {
     let mut ps = view.ps.clone();
-    let which: Vec<usize> = PS_TIMES
-        .iter()
-        .filter_map(|n| msg::PlayerState::field_index(p, n))
-        .collect();
+    let which: Vec<usize> = PS_TIMES.into_iter().filter_map(|f| f.slot(p)).collect();
     shift_times(&mut ps.fields, &which, shift);
-    if let Some(i) = msg::PlayerState::field_index(p, "deltaTime") {
+    if let Some(i) = PsField::DeltaTime.slot(p) {
         ps.fields[i] = ps.fields[i].wrapping_add(shift);
     }
     for h in &mut ps.arrays.hud_archived {

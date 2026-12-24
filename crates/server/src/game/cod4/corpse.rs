@@ -6,6 +6,7 @@
 
 use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
+use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::x87::F80;
 
@@ -172,12 +173,7 @@ impl super::level::Cod4Level {
             .bodies
             .bodies_mut()
             .filter(|b| b.cod2.is_some())
-            .map(|b| {
-                (
-                    b.state.number,
-                    crate::game::corpse::field(&b.state, p, "legsAnim"),
-                )
-            })
+            .map(|b| (b.state.number, b.state.get(p, EsField::LegsAnim)))
             .collect();
         let mut freed = Vec::new();
         for (n, legs) in numbers {
@@ -232,7 +228,7 @@ impl super::level::Cod4Level {
             .host
             .bodies
             .bodies_mut()
-            .filter(|b| crate::game::corpse::field(&b.state, p, "eFlags") & EF_FRESH != 0)
+            .filter(|b| b.state.get(p, EsField::EFlags) & EF_FRESH != 0)
             .filter_map(|b| {
                 Some(ShotCorpse {
                     number: b.state.number,
@@ -261,14 +257,14 @@ const EF_FRESH: i32 = 0x8_0000;
 /// angles, its two anims, `eFlags` and the client it was.
 fn corpse_frame(b: &Body, p: &Cod1Wire) -> Option<BodyFrame> {
     let c = b.cod2.as_ref()?;
-    let get = |n: &str| crate::game::corpse::field(&b.state, p, n);
+    let get = |f: EsField| b.state.get(p, f);
     Some(BodyFrame {
         origin: c.origin,
-        angles: crate::game::corpse::field_vec(&b.state, p, "apos.trBase").to_array(),
-        legs_anim: get("legsAnim"),
-        torso_anim: get("torsoAnim"),
-        eflags: get("eFlags"),
-        client_num: get("clientNum"),
+        angles: crate::game::corpse::field_vec(&b.state, p, EsField::APOS_TR_BASE).to_array(),
+        legs_anim: get(EsField::LegsAnim),
+        torso_anim: get(EsField::TorsoAnim),
+        eflags: get(EsField::EFlags),
+        client_num: get(EsField::ClientNum),
         ..Default::default()
     })
 }
@@ -277,7 +273,7 @@ fn corpse_frame(b: &Body, p: &Cod1Wire) -> Option<BodyFrame> {
 mod tests {
     use super::*;
     use crate::game::bodies::BodyQueue;
-    use crate::game::corpse::{field as get, field_vec as get_vec, put as set};
+    use crate::game::corpse::field_vec as get_vec;
     use vcod_common::net::msg::EntityState;
 
     /// The body queue's slot a ninth death reuses starts a fresh clone:
@@ -298,12 +294,12 @@ mod tests {
             p,
         );
         assert_eq!(
-            get_vec(&body.state, p, "pos.trDelta"),
+            get_vec(&body.state, p, EsField::POS_TR_DELTA),
             Vec3::new(80.0, -300.0, 90.0)
         );
         // At rest on its death anim.
-        set(&mut body.state, p, "pos.trType", RAGDOLL.rest);
-        set(&mut body.state, p, "groundEntityNum", ENTITYNUM_WORLD);
+        body.state.set(p, EsField::PosTrType, RAGDOLL.rest);
+        body.state.set(p, EsField::GroundEntityNum, ENTITYNUM_WORLD);
         body.cod2.as_mut().unwrap().anim = Some(CorpseAnim { wire: 7, time: 0.5 });
         let again = q.push_raw(EntityState::null(p), 9000, None, p, None);
         assert_eq!(again, first);
@@ -318,11 +314,17 @@ mod tests {
             p,
         );
         let e = &body.state;
-        assert_eq!(get(e, p, "pos.trType"), TR_GRAVITY);
-        assert_eq!(get(e, p, "pos.trTime"), 9000);
-        assert_eq!(get(e, p, "groundEntityNum"), 1023);
-        assert_eq!(get_vec(e, p, "pos.trBase"), Vec3::new(10.0, 20.0, 30.0));
-        assert_eq!(get_vec(e, p, "pos.trDelta"), Vec3::new(5.0, 6.0, 7.0));
+        assert_eq!(e.get(p, EsField::PosTrType), TR_GRAVITY);
+        assert_eq!(e.get(p, EsField::PosTrTime), 9000);
+        assert_eq!(e.get(p, EsField::GroundEntityNum), 1023);
+        assert_eq!(
+            get_vec(e, p, EsField::POS_TR_BASE),
+            Vec3::new(10.0, 20.0, 30.0)
+        );
+        assert_eq!(
+            get_vec(e, p, EsField::POS_TR_DELTA),
+            Vec3::new(5.0, 6.0, 7.0)
+        );
         let c = body.cod2.unwrap();
         assert_eq!((c.origin, c.anim), (Vec3::new(10.0, 20.0, 30.0), None));
         assert_eq!(c.maxs, Vec3::new(15.0, 15.0, 70.0));

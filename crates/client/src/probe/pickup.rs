@@ -6,6 +6,7 @@ use super::fixture::{
     tagged_name, vec_str, write_fixture_file, write_phase_blocks,
 };
 use super::*;
+use vcod_common::net::msg::{EsField, PsField};
 
 /// How long the capture waits past the join for the gsc probe's first
 /// teleport before it gives up on the run.
@@ -230,12 +231,12 @@ impl PickupProbe {
     /// that ran it (cod11-items.md 13.5).
     pub(super) fn before_settle(&mut self, snap: &net::snapshot::Snapshot) {
         let p = wire();
-        let f = |n: &str| snap.ps.field_i32(p, n);
+        let f = |n: PsField| snap.ps.get(p, n);
         if self.spawned.is_none() {
-            if f("pm_type") != PM_NORMAL {
+            if f(PsField::PmType) != PM_NORMAL {
                 return;
             }
-            let ct = f("commandTime");
+            let ct = f(PsField::CommandTime);
             let past: Vec<_> = self
                 .before_spawn
                 .drain(..)
@@ -254,8 +255,8 @@ impl PickupProbe {
             format!(
                 "!spawn t={} ct={} pm_type={} origin={}",
                 snap.server_time,
-                f("commandTime"),
-                f("pm_type"),
+                f(PsField::CommandTime),
+                f(PsField::PmType),
                 vec_str(snap.ps.origin(p)),
             ),
         ));
@@ -321,10 +322,10 @@ impl PickupProbe {
         let p = wire();
         snap.entities
             .values()
-            .filter(|e| e.field_i32(p, "eType") == crate::entities::ET_ITEM)
-            .filter(|e| e.field_i32(p, "index") == i32::from(index))
+            .filter(|e| e.get(p, EsField::EType) == crate::entities::ET_ITEM)
+            .filter(|e| e.get(p, EsField::Index) == i32::from(index))
             .map(|e| {
-                let at: [f32; 3] = Trajectory::read(e, p, "pos")
+                let at: [f32; 3] = Trajectory::read(e, p, Trajectory::POS)
                     .evaluate_f32(snap.server_time.raw())
                     .into();
                 at
@@ -334,7 +335,7 @@ impl PickupProbe {
 
     fn trace(&mut self, ms: u128, snap: &net::snapshot::Snapshot) {
         let p = wire();
-        let f = |n: &str| snap.ps.field_i32(p, n);
+        let f = |n: PsField| snap.ps.get(p, n);
         let origin = snap.ps.origin(p);
         self.lines.push((
             self.phase,
@@ -344,51 +345,51 @@ impl PickupProbe {
 slots={},{} clip={} ammo={} health={} hint={}:{}:{} eventSequence={} events={},{},{},{} \
 eventParms={},{},{},{} origin={} viewangles={}",
                 snap.server_time,
-                f("pm_type"),
-                f("weapon"),
-                f("weaponstate"),
+                f(PsField::PmType),
+                f(PsField::Weapon),
+                f(PsField::Weaponstate),
                 weapon_bits(&snap.ps, p),
-                f("weaponslots[0]"),
-                f("weaponslots[4]"),
+                f(PsField::Weaponslots0),
+                f(PsField::Weaponslots4),
                 pairs_str(&nonzero_pairs(&snap.ps.arrays.ammoclip)),
                 pairs_str(&nonzero_pairs(&snap.ps.arrays.ammo)),
                 snap.ps.health(),
-                f("serverCursorHint"),
-                f("serverCursorHintVal"),
-                f("serverCursorHintString"),
-                f("eventSequence"),
-                ev_v1(f("events[0]")),
-                ev_v1(f("events[1]")),
-                ev_v1(f("events[2]")),
-                ev_v1(f("events[3]")),
-                f("eventParms[0]"),
-                f("eventParms[1]"),
-                f("eventParms[2]"),
-                f("eventParms[3]"),
+                f(PsField::ServerCursorHint),
+                f(PsField::ServerCursorHintVal),
+                f(PsField::ServerCursorHintString),
+                f(PsField::EventSequence),
+                ev_v1(f(PsField::Events0)),
+                ev_v1(f(PsField::Events1)),
+                ev_v1(f(PsField::Events2)),
+                ev_v1(f(PsField::Events3)),
+                f(PsField::EventParms0),
+                f(PsField::EventParms1),
+                f(PsField::EventParms2),
+                f(PsField::EventParms3),
                 vec_str(origin),
                 vec_str(snap.ps.viewangles(p)),
             ),
         ));
         for (&num, e) in &snap.entities {
-            if e.field_i32(p, "eType") != crate::entities::ET_ITEM {
+            if e.get(p, EsField::EType) != crate::entities::ET_ITEM {
                 continue;
             }
-            let pos = Trajectory::read(e, p, "pos");
+            let pos = Trajectory::read(e, p, Trajectory::POS);
             let at: [f32; 3] = pos.evaluate_f32(snap.server_time.raw()).into();
             if dist(at, origin) > PICKUP_ITEM_RADIUS {
                 continue;
             }
-            let apos = Trajectory::read(e, p, "apos");
-            let g = |n: &str| e.field_i32(p, n);
+            let apos = Trajectory::read(e, p, Trajectory::APOS);
+            let g = |n: EsField| e.get(p, n);
             self.lines.push((
                 self.phase,
                 ms,
                 format!(
                     "!item ms={ms} num={num} index={} clientNum={} eFlags={} groundEntityNum={} pos={} apos={}",
-                    g("index"),
-                    g("clientNum"),
-                    g("eFlags"),
-                    g("groundEntityNum"),
+                    g(EsField::Index),
+                    g(EsField::ClientNum),
+                    g(EsField::EFlags),
+                    g(EsField::GroundEntityNum),
                     traj_str(&pos),
                     traj_str(&apos),
                 ),
@@ -404,7 +405,7 @@ eventParms={},{},{},{} origin={} viewangles={}",
         let in_phase = now.duration_since(phase_started);
         let ms = self.ms(now);
         let origin = snap.ps.origin(p);
-        let h = snap.ps.field_f32(p, "viewHeightCurrent");
+        let h = snap.ps.get_f32(p, PsField::ViewHeightCurrent);
         let eye = [
             origin[0],
             origin[1],
@@ -416,7 +417,7 @@ eventParms={},{},{},{} origin={} viewangles={}",
         self.last_origin = Some(origin);
         let on_fg42 = pickup_on_fg42(origin);
 
-        if snap.ps.field_i32(p, "pm_type") == PM_DEAD {
+        if snap.ps.get(p, PsField::PmType) == PM_DEAD {
             self.notes
                 .push(format!("# BROKEN died in {}", self.phase.label()));
             self.enter(now, PickupPhase::Done);
@@ -464,8 +465,8 @@ eventParms={},{},{},{} origin={} viewangles={}",
             }
         }
 
-        let weapon = snap.ps.field_i32(p, "weapon") as u8;
-        let ready = snap.ps.field_i32(p, "weaponstate") == WEAPONSTATE_READY;
+        let weapon = snap.ps.get(p, PsField::Weapon) as u8;
+        let ready = snap.ps.get(p, PsField::Weaponstate) == WEAPONSTATE_READY;
         let since_use2 = self.use2_tap.map(|t| now.saturating_duration_since(t));
         let next = match self.phase {
             PickupPhase::Wait if jumped || on_fg42.is_some() => {

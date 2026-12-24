@@ -7,6 +7,7 @@ use super::hit::{STEER_AHEAD, Steer};
 use super::pvs::{entity_origin, offset_by};
 use super::triggers::TriggerBox;
 use super::*;
+use vcod_common::net::msg::PsField;
 
 /// Which half of the S&D pair this probe is.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -465,11 +466,11 @@ impl SdProbe {
         let in_phase = now.duration_since(phase_started);
         let origin = snap.ps.origin(p);
         let velocity = [
-            snap.ps.field_f32(p, "velocity[0]"),
-            snap.ps.field_f32(p, "velocity[1]"),
-            snap.ps.field_f32(p, "velocity[2]"),
+            snap.ps.get_f32(p, PsField::Velocity0),
+            snap.ps.get_f32(p, PsField::Velocity1),
+            snap.ps.get_f32(p, PsField::Velocity2),
         ];
-        let h = snap.ps.field_f32(p, "viewHeightCurrent");
+        let h = snap.ps.get_f32(p, PsField::ViewHeightCurrent);
         let eye = [
             origin[0],
             origin[1],
@@ -489,7 +490,7 @@ impl SdProbe {
 
         // A death ends the run: the script the fixture replays cannot be
         // resumed from a respawn somewhere else.
-        if snap.ps.field_i32(p, "pm_type") == PM_DEAD {
+        if snap.ps.get(p, PsField::PmType) == PM_DEAD {
             self.notes
                 .push(format!("# BROKEN died in {}", self.phase.label()));
             println!("SD: died in {}, ending the run", self.phase.label());
@@ -597,10 +598,10 @@ impl SdProbe {
                 server_time: snap.server_time.raw(),
                 buttons: cmd.buttons,
                 forward: cmd.forward,
-                pm_type: snap.ps.field_i32(p, "pm_type"),
-                pm_flags: snap.ps.field_i32(p, "pm_flags"),
-                eflags: snap.ps.field_i32(p, "eFlags"),
-                ground: snap.ps.field_i32(p, "groundEntityNum"),
+                pm_type: snap.ps.get(p, PsField::PmType),
+                pm_flags: snap.ps.get(p, PsField::PmFlags),
+                eflags: snap.ps.get(p, PsField::EFlags),
+                ground: snap.ps.get(p, PsField::GroundEntityNum),
                 origin,
                 velocity,
                 viewangles,

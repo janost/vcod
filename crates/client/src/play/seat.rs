@@ -5,6 +5,7 @@
 
 use crate::fx::sim::TagPose;
 use glam::{Mat3, Vec3};
+use vcod_common::net::msg::{EsField, PsField};
 use vcod_common::pmove::aim::angles_to_axis_msvc;
 
 /// `centity` +0x88, the vehicle entity's `surfType`: its file's type.
@@ -274,19 +275,19 @@ pub fn of_snapshot(
     s: &vcod_common::net::snapshot::Snapshot,
 ) -> Option<(Seat, u32, [f32; 3])> {
     use vcod_common::net::flags::{EF_IN_VEHICLE_V22, ET_VEHICLE_V22};
-    let int = |n: &str| s.ps.field_i32(p, n);
-    if !p.is_uo() || int("eFlags") & EF_IN_VEHICLE_V22 == 0 {
+    let int = |n: PsField| s.ps.get(p, n);
+    if !p.is_uo() || int(PsField::EFlags) & EF_IN_VEHICLE_V22 == 0 {
         return None;
     }
-    let num = u32::try_from(int("viewlocked_entNum")).ok()?;
+    let num = u32::try_from(int(PsField::ViewlockedEntNum)).ok()?;
     let ent = s
         .entities
         .get(&num)
-        .filter(|e| e.field_i32(p, "eType") == ET_VEHICLE_V22)?;
+        .filter(|e| e.get(p, EsField::EType) == ET_VEHICLE_V22)?;
     let seat = Seat {
-        pos: int("vehPos"),
-        kind: int("vehType"),
-        class: ent.field_i32(p, "surfType"),
+        pos: int(PsField::VehPos),
+        kind: int(PsField::VehType),
+        class: ent.get(p, EsField::SurfType),
     };
     Some((seat, num, ent.angles(p)))
 }
@@ -331,49 +332,47 @@ pub fn own_body(
     use vcod_common::net::flags::{EF_DEAD, ET_PLAYER, PM_DEAD};
     use vcod_common::net::msg::EntityState;
     use vcod_common::net::trajectory::TR_INTERPOLATE;
-    let int = |n: &str| ps.field_i32(p, n);
+    let int = |n: PsField| ps.get(p, n);
     let mut e = EntityState::null(p);
-    e.number = int("clientNum") as u32;
-    let mut set = |name: &str, v: i32| {
-        if let Some(i) = EntityState::field_index(p, name) {
-            e.fields[i] = v;
-        }
-    };
-    set("eType", ET_PLAYER);
-    set("clientNum", int("clientNum"));
-    let dead = if int("pm_type") >= PM_DEAD {
+    e.number = int(PsField::ClientNum) as u32;
+    let mut set = |f: EsField, v: i32| e.set(p, f, v);
+    set(EsField::EType, ET_PLAYER);
+    set(EsField::ClientNum, int(PsField::ClientNum));
+    let dead = if int(PsField::PmType) >= PM_DEAD {
         EF_DEAD
     } else {
         0
     };
-    set("eFlags", int("eFlags") & !EF_DEAD | dead);
-    set("pos.trType", TR_INTERPOLATE);
-    set("apos.trType", TR_INTERPOLATE);
+    set(EsField::EFlags, int(PsField::EFlags) & !EF_DEAD | dead);
+    set(EsField::PosTrType, TR_INTERPOLATE);
+    set(EsField::AposTrType, TR_INTERPOLATE);
     for (axis, (o, a)) in ps.origin(p).iter().zip(ps.viewangles(p)).enumerate() {
-        set(&format!("pos.trBase[{axis}]"), o.to_bits() as i32);
-        set(&format!("apos.trBase[{axis}]"), a.to_bits() as i32);
+        set(EsField::POS_TR_BASE[axis], o.to_bits() as i32);
+        set(EsField::APOS_TR_BASE[axis], a.to_bits() as i32);
     }
-    for name in [
-        "legsAnim",
-        "torsoAnim",
-        "weapon",
-        "groundEntityNum",
-        "leanf",
-        "fTorsoHeight",
-        "fTorsoPitch",
-        "fWaistPitch",
+    for (to, from) in [
+        (EsField::LegsAnim, PsField::LegsAnim),
+        (EsField::TorsoAnim, PsField::TorsoAnim),
+        (EsField::Weapon, PsField::Weapon),
+        (EsField::GroundEntityNum, PsField::GroundEntityNum),
+        (EsField::Leanf, PsField::Leanf),
+        (EsField::FTorsoHeight, PsField::FTorsoHeight),
+        (EsField::FTorsoPitch, PsField::FTorsoPitch),
+        (EsField::FWaistPitch, PsField::FWaistPitch),
     ] {
-        set(name, int(name));
+        set(to, int(from));
     }
     // The wire's byte, signed, as a float (spectate.rs's `to_entity`).
     set(
-        "angles2[1]",
-        f32::from(int("movementDir") as u8 as i8).to_bits() as i32,
+        EsField::Angles2_1,
+        f32::from(int(PsField::MovementDir) as u8 as i8).to_bits() as i32,
     );
-    set("otherEntityNum", int("viewlocked_entNum"));
+    set(EsField::OtherEntityNum, int(PsField::ViewlockedEntNum));
     set(
-        "surfType",
-        int("vehPos") & 7 | (int("vehType") & 7) << 3 | (int("vehMotion") & 3) << 6,
+        EsField::SurfType,
+        int(PsField::VehPos) & 7
+            | (int(PsField::VehType) & 7) << 3
+            | (int(PsField::VehMotion) & 3) << 6,
     );
     e
 }

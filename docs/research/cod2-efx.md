@@ -598,8 +598,8 @@ lower.
 Trap: vcod's 1.1 entity builder names the word `_union.scale`, CoD2's
 table plain `scale`. A write under the 1.1 name was once dropped, sending
 `scale` 0, and the client drew effect 0 (no smoke).
-`EntityState::field_index` falls back from a `_union.` name to its bare
-one. `cod2_stock_map_fx_scripts_run` runs every stock map's script for
+`slot_of` (`net/cod1/fields.rs`) falls back from `_union.scale` to
+`scale`. `cod2_stock_map_fx_scripts_run` runs every stock map's script for
 three seconds: each `loopfx` line of its `_fx` script gives an `ET_FX`
 entity and no builtin is unanswered.
 

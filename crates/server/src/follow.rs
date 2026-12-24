@@ -5,6 +5,7 @@
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::flags::PMF_OWN_VIEW;
+use vcod_common::net::msg::PsField;
 // The one `eFlags` bit the spectator keeps from its own word across the copy.
 use vcod_common::net::flags::EF_VOTED;
 pub use vcod_common::net::flags::{PMF_FOLLOW, PMF_FORCED_FOLLOW};
@@ -145,27 +146,26 @@ pub fn stop_spot(
 /// (0x40f45 onward), which a follower numbered below its target copies
 /// before that end frame has run (docs/research/cod11-spectator-follow.md,
 /// section 5).
-const END_FRAME_FIELDS: &[&str] = &[
-    "pm_type",
-    "gravity",
-    "speed",
-    "viewmodelIndex",
-    "damageEvent",
-    "damageYaw",
-    "damagePitch",
-    "damageCount",
-    "serverCursorHint",
-    "serverCursorHintVal",
-    "serverCursorHintString",
-    "iCompassFriendInfo",
+const END_FRAME_FIELDS: [PsField; 12] = [
+    PsField::PmType,
+    PsField::Gravity,
+    PsField::Speed,
+    PsField::ViewmodelIndex,
+    PsField::DamageEvent,
+    PsField::DamageYaw,
+    PsField::DamagePitch,
+    PsField::DamageCount,
+    PsField::ServerCursorHint,
+    PsField::ServerCursorHintVal,
+    PsField::ServerCursorHintString,
+    PsField::ICompassFriendInfo,
 ];
 
 /// A copy taken ahead of the target's own end frame: `last`'s
 /// [`END_FRAME_FIELDS`] over `ps`.
 pub fn before_end_frame(ps: &mut msg::PlayerState, last: &msg::PlayerState, p: &Cod1Wire) {
-    for name in END_FRAME_FIELDS {
-        let i = msg::PlayerState::field_index(p, name).unwrap();
-        ps.fields[i] = last.fields[i];
+    for f in END_FRAME_FIELDS {
+        ps.set(p, f, last.get(p, f));
     }
 }
 
@@ -173,11 +173,12 @@ pub fn before_end_frame(ps: &mut msg::PlayerState, last: &msg::PlayerState, p: &
 /// (0x408e0..0x40910): own view off, follow on, forced as asked, and
 /// `eFlags` 0x20000 from the spectator's own word.
 pub fn patch_wire(ps: &mut msg::PlayerState, p: &Cod1Wire, forced: bool, own_eflags: i32) {
-    let idx = |name| msg::PlayerState::field_index(p, name).unwrap();
-    let (pm, ef) = (idx("pm_flags"), idx("eFlags"));
-    ps.fields[pm] =
-        (ps.fields[pm] & !PMF_OWN_VIEW) | PMF_FOLLOW | if forced { PMF_FORCED_FOLLOW } else { 0 };
-    ps.fields[ef] = (ps.fields[ef] & !EF_VOTED) | (own_eflags & EF_VOTED);
+    let pm_flags = (ps.get(p, PsField::PmFlags) & !PMF_OWN_VIEW)
+        | PMF_FOLLOW
+        | if forced { PMF_FORCED_FOLLOW } else { 0 };
+    ps.set(p, PsField::PmFlags, pm_flags);
+    let eflags = (ps.get(p, PsField::EFlags) & !EF_VOTED) | (own_eflags & EF_VOTED);
+    ps.set(p, PsField::EFlags, eflags);
 }
 
 #[cfg(test)]
@@ -185,16 +186,12 @@ mod tests {
     use super::*;
 
     /// Every copied field is on every protocol's table, so a follow on 1.5
-    /// or UO never looks up a name its table lacks.
+    /// or UO drops none of them.
     #[test]
     fn the_end_frame_fields_are_on_every_protocol() {
         for p in vcod_common::net::protocol::Cod1Wire::ALL {
-            for name in END_FRAME_FIELDS {
-                assert!(
-                    msg::PlayerState::field_index(p, name).is_some(),
-                    "{name} on {}",
-                    p.transport.version
-                );
+            for f in END_FRAME_FIELDS {
+                assert!(f.slot(p).is_some(), "{f:?} on {}", p.transport.version);
             }
         }
     }

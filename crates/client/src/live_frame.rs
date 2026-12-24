@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::redraw::Tick;
+use vcod_common::net::msg::{EsField, PsField};
 
 impl App {
     /// `Phase::Live`'s frame between two gamestates: the snapshots drawn.
@@ -187,22 +188,22 @@ impl App {
         // Retail reads `cg_entities[n].currentState`;
         // the newest snapshot stands in.
         let turret_weapon = newest.and_then(|s| {
-            let int = |n: &str| s.ps.field_i32(p, n);
+            let int = |n: PsField| s.ps.get(p, n);
             let num = turret::ridden(
-                int("eFlags"),
-                int("viewlocked"),
-                int("viewlocked_entNum"),
+                int(PsField::EFlags),
+                int(PsField::Viewlocked),
+                int(PsField::ViewlockedEntNum),
                 p.is_uo(),
             )?;
-            let w = s.entities.get(&num)?.field_i32(p, "weapon");
+            let w = s.entities.get(&num)?.get(p, EsField::Weapon);
             usize::try_from(w).ok()
         });
         // UO's barrel icon turns with the ridden
         // vehicle's `tag_turret` (uo cgame 0x30031e20).
         let vehicle_turret_yaw = newest
-            .filter(|s| s.ps.field_i32(p, "eFlags") & net::flags::EF_IN_VEHICLE_V22 != 0)
+            .filter(|s| s.ps.get(p, PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22 != 0)
             .and_then(|s| {
-                let num = u32::try_from(s.ps.field_i32(p, "viewlocked_entNum")).ok()?;
+                let num = u32::try_from(s.ps.get(p, PsField::ViewlockedEntNum)).ok()?;
                 let f = scene.tag_pose(&self.fs, num, "tag_turret")?.axis[0];
                 Some(f.y.atan2(f.x).to_degrees())
             });
@@ -389,7 +390,7 @@ impl Viewer {
         let ps_client = net
             .snapshots()
             .newest()
-            .map_or(-1, |s| s.ps.field_i32(p, "clientNum"));
+            .map_or(-1, |s| s.ps.get(p, PsField::ClientNum));
         // A demo draws its recorder as a followed
         // player, off the snapshots
         // (`CG_InterpolatePlayerState` under
@@ -402,7 +403,7 @@ impl Viewer {
         let pm_type = net
             .snapshots()
             .newest()
-            .map_or(0, |s| s.ps.field_i32(p, "pm_type"));
+            .map_or(0, |s| s.ps.get(p, PsField::PmType));
         let snapshot_view = following || (5..=7).contains(&pm_type);
         let skip_num = if following { ps_client } else { client_num };
         Viewer {
@@ -547,7 +548,7 @@ impl LiveCx<'_> {
                 let (va, vb) = (a.ps.viewangles(p), b.ps.viewangles(p));
                 std::array::from_fn(|i| camera::lerp_angle(va[i], vb[i], f))
             } else {
-                let delta = net::DELTA_ANGLE_FIELDS.map(|name| b.ps.field_i32(p, name));
+                let delta = PsField::DELTA_ANGLES.map(|f| b.ps.get(p, f));
                 let (y, pt, r) = own_view(input.cmd_angles(), delta);
                 [-pt.to_degrees(), y.to_degrees(), r.to_degrees()]
             });
@@ -556,11 +557,11 @@ impl LiveCx<'_> {
             // undrawn otherwise. It is not in the snapshot,
             // so it is built from the playerstate, as
             // `cg.predictedPlayerEntity` is.
-            let seat_body = b.ps.field_i32(p, "pm_type") != 5
+            let seat_body = b.ps.get(p, PsField::PmType) != 5
                 && play::seat::of_snapshot(p, b)
                     .is_some_and(|(seat, ..)| play::seat::own_body_drawn(seat, *seat_frac));
             let own_pair =
-                play::seat::adds_view_body(b.ps.field_i32(p, "pm_flags"), seat_body, following)
+                play::seat::adds_view_body(b.ps.get(p, PsField::PmFlags), seat_body, following)
                     .then(|| {
                         (
                             play::seat::own_body(p, &a.ps),
@@ -620,14 +621,15 @@ impl LiveCx<'_> {
                 oa.lerp(ob, f)
             };
             // viewHeightCurrent: eye offset above the feet origin.
-            let vh = a.ps.field_f32(p, "viewHeightCurrent") * (1.0 - f)
-                + b.ps.field_f32(p, "viewHeightCurrent") * f;
+            let vh = a.ps.get_f32(p, PsField::ViewHeightCurrent) * (1.0 - f)
+                + b.ps.get_f32(p, PsField::ViewHeightCurrent) * f;
             cam.pos = pos + Vec3::Z * play::view::eye_height(pm_type, vh);
             feet_z = Some(pos.z);
             // `CG_InterpolatePlayerState` lerps `leanf`
             // too (cgame 0x3002936a).
             if pm_type != 5 {
-                view_lean = a.ps.field_f32(p, "leanf") * (1.0 - f) + b.ps.field_f32(p, "leanf") * f;
+                view_lean = a.ps.get_f32(p, PsField::Leanf) * (1.0 - f)
+                    + b.ps.get_f32(p, PsField::Leanf) * f;
             }
             if snapshot_view {
                 let va_a = a.ps.viewangles(p);
@@ -714,7 +716,7 @@ impl LiveCx<'_> {
             predictor.vehicles.extend(
                 s.entities
                     .iter()
-                    .filter(|(_, e)| e.field_i32(p, "eType") == net::flags::ET_VEHICLE_V22)
+                    .filter(|(_, e)| e.get(p, EsField::EType) == net::flags::ET_VEHICLE_V22)
                     .map(|(&n, e)| {
                         let at = drawn_pos.get(&n).copied();
                         (n, at.unwrap_or_else(|| Vec3::from(e.origin(p))))
@@ -752,7 +754,7 @@ impl LiveCx<'_> {
             *view_lean = v.pred.ps.lean;
         }
         if let Some(s) = net.snapshots().newest() {
-            let spawn = (s.ps.field_i32(p, "clientNum"), s.ps.arrays.stats[5]);
+            let spawn = (s.ps.get(p, PsField::ClientNum), s.ps.arrays.stats[5]);
             view.track_spawn(spawn);
             if let Some(hud) = &mut self.hud {
                 hud.track_spawn(spawn);
@@ -771,7 +773,7 @@ impl LiveCx<'_> {
                 let mut v = match &predicted {
                     Some(v) => play::view::ViewPs::from_predicted(
                         &v.pred,
-                        s.ps.field_i32(p, "viewmodelIndex"),
+                        s.ps.get(p, PsField::ViewmodelIndex),
                     ),
                     None => {
                         let drawn = snapshot_view_ps(p, net, render_time);
@@ -910,9 +912,10 @@ impl LiveCx<'_> {
         if !snapshot_view {
             let delta = match &predicted {
                 Some(v) => v.delta_angles,
-                None => net.snapshots().newest().map_or([0; 3], |s| {
-                    net::DELTA_ANGLE_FIELDS.map(|name| s.ps.field_i32(p, name))
-                }),
+                None => net
+                    .snapshots()
+                    .newest()
+                    .map_or([0; 3], |s| PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f))),
             };
             (cam.yaw, cam.pitch, view_roll) = own_view(input.cmd_angles(), delta);
         }
@@ -971,13 +974,14 @@ impl LiveCx<'_> {
         if let Some((seat, num, vang)) = seat_now.filter(|_| !intermission) {
             let delta = match &predicted {
                 Some(v) => v.delta_angles,
-                None => net.snapshots().newest().map_or([0; 3], |s| {
-                    net::DELTA_ANGLE_FIELDS.map(|name| s.ps.field_i32(p, name))
-                }),
+                None => net
+                    .snapshots()
+                    .newest()
+                    .map_or([0; 3], |s| PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f))),
             };
             let newest_ps = &net.snapshots().newest().expect("seated").ps;
             let frac = predicted.as_ref().map_or_else(
-                || newest_ps.field_f32(p, "fWeaponPosFrac"),
+                || newest_ps.get_f32(p, PsField::FWeaponPosFrac),
                 |v| v.pred.ps.weapon_pos_frac,
             );
             *seat_frac = frac;
@@ -999,7 +1003,7 @@ impl LiveCx<'_> {
             if seat.class == play::seat::CLASS_FOUR_WHEEL
                 && seat.pos != 2
                 && !seat.own_weapon()
-                && newest_ps.field_i32(p, "weapon") != 0
+                && newest_ps.get(p, PsField::Weapon) != 0
             {
                 seat_roll = play::seat::seat_roll(wire_view(input), drawn_angles);
                 if snapshot_view {
@@ -1008,7 +1012,7 @@ impl LiveCx<'_> {
                     wire_view(input),
                     drawn_angles,
                     frac != 0.0,
-                    newest_ps.field_i32(p, "eFlags") & net::flags::EF_HULL_VIEW_V22 != 0,
+                    newest_ps.get(p, PsField::EFlags) & net::flags::EF_HULL_VIEW_V22 != 0,
                 ) {
                     input.set_view(v, delta);
                 }
@@ -1037,8 +1041,8 @@ impl LiveCx<'_> {
                     let movetype = s
                         .entities
                         .get(&num)
-                        .map_or(0, |e| e.field_i32(p, "animMovetype"));
-                    if play::seat::gunner_shakes(s.ps.field_i32(p, "eFlags"), movetype) {
+                        .map_or(0, |e| e.get(p, EsField::AnimMovetype));
+                    if play::seat::gunner_shakes(s.ps.get(p, PsField::EFlags), movetype) {
                         gunner.shake = Some(play::seat::shake_phase(now));
                     }
                 }
@@ -1090,9 +1094,10 @@ impl LiveCx<'_> {
             if !snapshot_view && let Some([pt, y]) = eye.snap {
                 let delta = match &predicted {
                     Some(v) => v.delta_angles,
-                    None => net.snapshots().newest().map_or([0; 3], |s| {
-                        net::DELTA_ANGLE_FIELDS.map(|name| s.ps.field_i32(p, name))
-                    }),
+                    None => net
+                        .snapshots()
+                        .newest()
+                        .map_or([0; 3], |s| PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f))),
                 };
                 // The cmd adds the kick back on.
                 input.set_view([pt - input.kick[0], y - input.kick[1]], delta);
@@ -1136,11 +1141,11 @@ impl LiveCx<'_> {
                     .map(|(a, _)| a)
                     .or(snaps.newest())
                     .map_or((0, 0, 0), |s| {
-                        let f = |n: &str| s.ps.field_i32(p, n);
+                        let f = |n: PsField| s.ps.get(p, n);
                         (
-                            f("shellshockIndex"),
-                            f("shellshockTime"),
-                            f("shellshockDuration"),
+                            f(PsField::ShellshockIndex),
+                            f(PsField::ShellshockTime),
+                            f(PsField::ShellshockDuration),
                         )
                     });
                 let cs = net.configstrings();
@@ -1453,7 +1458,7 @@ impl LiveCx<'_> {
                 shot_fallbacks,
                 weapon_flash,
                 view_flash: vm.is_some().then_some(weapons.as_slice()),
-                view_body: fx::registry::view_body(newest.ps.field_i32(p, "pm_flags"), ps_client),
+                view_body: fx::registry::view_body(newest.ps.get(p, PsField::PmFlags), ps_client),
             };
             // A client-traced round's hit joins the
             // queue after its fire event, with the
@@ -1499,7 +1504,7 @@ impl LiveCx<'_> {
                 newest
                     .entities
                     .get(&entity)
-                    .is_some_and(|v| v.field_i32(p, "eType") == net::flags::ET_VEHICLE_V22)
+                    .is_some_and(|v| v.get(p, EsField::EType) == net::flags::ET_VEHICLE_V22)
                     .then_some(fx::client_bullet::RoundTrace {
                         fraction: t.fraction,
                         endpos: t.endpos,
@@ -1510,7 +1515,7 @@ impl LiveCx<'_> {
             };
             let view = fx::client_bullet::View {
                 origin: cam.pos,
-                angles: [0, 1, 2].map(|i| newest.ps.field_f32(p, &format!("viewangles[{i}]"))),
+                angles: [0, 1, 2].map(|i| newest.ps.get_f32(p, PsField::VIEWANGLES[i])),
             };
             while let Some((ev, round_muzzle)) = evs.pop_front() {
                 let ctx = match &round_muzzle {
@@ -1729,7 +1734,7 @@ impl LiveCx<'_> {
                 .entities
                 .iter()
                 .filter_map(|(&num, e)| {
-                    let idx = e.field_i32(p, "loopSound");
+                    let idx = e.get(p, EsField::LoopSound);
                     (idx != 0).then(|| (num, (idx, Vec3::from(e.origin(p)))))
                 })
                 .collect();
@@ -1837,14 +1842,12 @@ impl LiveCx<'_> {
                 .map(|(a, _)| a)
                 .or(newest);
             let victim = snap.and_then(|s| {
-                let v = |n: &str| {
-                    Vec3::from_array([0, 1, 2].map(|i| s.ps.field_f32(p, &format!("{n}[{i}]"))))
-                };
+                let v = |f: [PsField; 3]| Vec3::from_array(f.map(|f| s.ps.get_f32(p, f)));
                 Some(fx::flame::Victim {
-                    client: u32::try_from(s.ps.field_i32(p, "clientNum")).ok()?,
-                    origin: v("origin"),
-                    mins: v("mins"),
-                    maxs: v("maxs"),
+                    client: u32::try_from(s.ps.get(p, PsField::ClientNum)).ok()?,
+                    origin: v(PsField::ORIGIN),
+                    mins: v(PsField::MINS),
+                    maxs: v(PsField::MAXS),
                 })
             });
             let bodies = snap
@@ -1941,8 +1944,9 @@ impl LiveCx<'_> {
                     eye: cam.pos,
                     heads,
                     entity_pos,
-                    riding: (newest.ps.field_i32(p, "eFlags") & net::flags::EF_IN_VEHICLE_V22 != 0)
-                        .then(|| u32::try_from(newest.ps.field_i32(p, "viewlocked_entNum")).ok())
+                    riding: (newest.ps.get(p, PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22
+                        != 0)
+                        .then(|| u32::try_from(newest.ps.get(p, PsField::ViewlockedEntNum)).ok())
                         .flatten(),
                     voice: &|num| self.quick_chat.sprite(num, time),
                     time: render_time.unwrap_or(0),

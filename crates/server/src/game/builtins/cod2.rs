@@ -5,6 +5,7 @@
 use super::args::{float, int, noop, string_or_localized, vector};
 use crate::game::host::{GameHost, WeaponOp};
 use crate::game::slot::ClientSlot;
+use vcod_common::net::msg::EsField;
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
 use super::Builtin;
@@ -1003,7 +1004,7 @@ fn dead_yaw(host: &GameHost, slot: usize, attacker: Option<usize>) -> i32 {
     let origin = |s: usize| -> Option<[f32; 3]> {
         let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
         let e = host.clients.get(s).map(|c| &c.entity_state)?.as_ref()?;
-        Some([0, 1, 2].map(|k| f32::from_bits(e.field_i32(p, &format!("pos.trBase[{k}]")) as u32)))
+        Some([0, 1, 2].map(|k| f32::from_bits(e.get(p, EsField::POS_TR_BASE[k]) as u32)))
     };
     let (Some(to), Some(from)) = (origin(a), origin(slot)) else {
         return own;
@@ -1032,15 +1033,11 @@ fn clone_player(
     };
     let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
     let mut e = vcod_common::net::msg::EntityState::null(p);
-    let get = |name: &str| state.field_i32(p, name);
-    let mut set = |name: &str, v: i32| {
-        if let Some(i) = vcod_common::net::msg::EntityState::field_index(p, name) {
-            e.fields[i] = v;
-        }
-    };
-    set("eType", vcod_common::net::flags::ET_CORPSE);
-    set("clientNum", slot as i32);
-    set("eFlags", (get("eFlags") & !0x2) | 0xa_0000);
+    let get = |f: EsField| state.get(p, f);
+    let mut set = |f: EsField, v: i32| e.set(p, f, v);
+    set(EsField::EType, vcod_common::net::flags::ET_CORPSE);
+    set(EsField::ClientNum, slot as i32);
+    set(EsField::EFlags, (get(EsField::EFlags) & !0x2) | 0xa_0000);
     // The playerstate's anims once `player_die`'s death event ran. A
     // callback thread that runs before the playerstate takes it (one the
     // kill's own cmd started) sees the anims from before: the death anim
@@ -1049,22 +1046,21 @@ fn clone_player(
     let toggle = vcod_cod2::pmove::anim::ANIM_TOGGLEBIT;
     let flip = |w: i32| (w & toggle) ^ toggle;
     let death = host.cod2().clients[slot].death_anim;
-    if death != 0 && get("legsAnim") & !toggle != death {
-        set("legsAnim", death | flip(get("legsAnim")));
-        set("torsoAnim", flip(get("torsoAnim")));
+    if death != 0 && get(EsField::LegsAnim) & !toggle != death {
+        set(EsField::LegsAnim, death | flip(get(EsField::LegsAnim)));
+        set(EsField::TorsoAnim, flip(get(EsField::TorsoAnim)));
     } else {
-        set("legsAnim", get("legsAnim"));
-        set("torsoAnim", get("torsoAnim"));
+        set(EsField::LegsAnim, get(EsField::LegsAnim));
+        set(EsField::TorsoAnim, get(EsField::TorsoAnim));
     }
     // `G_SetAngle(clone, player r.currentAngles)`: (0, the view's yaw, 0)
     // off the player's last think, not the body's `apos`
     // (cod2-protocol.md 15.7).
     let yaw = host.cod2().clients[slot].view_angles[1];
     for axis in 0..3 {
-        let name = format!("pos.trBase[{axis}]");
-        set(&name, get(&name));
+        set(EsField::POS_TR_BASE[axis], get(EsField::POS_TR_BASE[axis]));
         let a = if axis == 1 { yaw } else { 0.0 };
-        set(&format!("apos.trBase[{axis}]"), a.to_bits() as i32);
+        set(EsField::APOS_TR_BASE[axis], a.to_bits() as i32);
     }
     let now = host.level_time_ms;
     let world = host.world.clone();
@@ -1086,15 +1082,11 @@ fn clone_player(
     // The clone falls from `ps.origin` at its velocity (Mac 0x1c3574's
     // `G_SetOrigin`; `game::cod2_corpse`), not a shot's rewound
     // `r.currentOrigin`.
-    let get_vec = |name: &str| {
-        glam::Vec3::from_array(std::array::from_fn(|k| {
-            f32::from_bits(state.field_i32(p, &format!("{name}[{k}]")) as u32)
-        }))
-    };
+    let get_vec = |f| crate::game::corpse::field_vec(&state, p, f);
     let origin = host.cod2().clients[slot]
         .body
-        .map_or_else(|| get_vec("pos.trBase"), |b| b.ps_origin);
-    let velocity = get_vec("pos.trDelta");
+        .map_or_else(|| get_vec(EsField::POS_TR_BASE), |b| b.ps_origin);
+    let velocity = get_vec(EsField::POS_TR_DELTA);
     let max_velocity = match host.cvars.get("g_clonePlayerMaxVelocity") {
         "" => crate::game::cod2_corpse::MAX_VELOCITY,
         v => super::cvar::atof(v),

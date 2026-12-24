@@ -13,7 +13,7 @@ use super::uo::{self, CompassVehicles, UoView};
 use super::weapstrip::{StripView, WeaponStrip};
 use crate::turret::EF_MOUNTED;
 use vcod_common::localize::Localized;
-use vcod_common::net::msg::Objective;
+use vcod_common::net::msg::{Objective, PsField};
 use vcod_common::pmove::aim::DamageKick;
 use vcod_common::pmove::weapon::{SpreadStance, hip_spread_min};
 use vcod_common::rng::MsvcRand;
@@ -43,12 +43,12 @@ impl DamageFeedback {
         p: &vcod_common::net::protocol::Cod1Wire,
         ps: &vcod_common::net::msg::PlayerState,
     ) -> DamageFeedback {
-        let int = |name: &str| ps.field_i32(p, name);
+        let int = |name: PsField| ps.get(p, name);
         DamageFeedback {
-            event: int("damageEvent"),
-            yaw: int("damageYaw"),
-            pitch: int("damagePitch"),
-            count: int("damageCount"),
+            event: int(PsField::DamageEvent),
+            yaw: int(PsField::DamageYaw),
+            pitch: int(PsField::DamagePitch),
+            count: int(PsField::DamageCount),
         }
     }
 }

@@ -557,7 +557,12 @@ fn sample(cl: &NetClient<ClientEnd>) -> Sample {
             })
         })
         .map(|(&n, e)| {
-            let at = vcod_common::net::trajectory::Trajectory::read(e, p, "pos").base;
+            let at = vcod_common::net::trajectory::Trajectory::read(
+                e,
+                p,
+                vcod_common::net::trajectory::Trajectory::POS,
+            )
+            .base;
             (n, at.to_array().map(|c| c as i32))
         })
         .collect();

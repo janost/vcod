@@ -235,7 +235,12 @@ fn our_impacts(p: &Cod1Wire, s: &vcod_common::net::snapshot::Snapshot) -> Vec<(u
             })
         })
         .map(|(&n, e)| {
-            let at = vcod_common::net::trajectory::Trajectory::read(e, p, "pos").base;
+            let at = vcod_common::net::trajectory::Trajectory::read(
+                e,
+                p,
+                vcod_common::net::trajectory::Trajectory::POS,
+            )
+            .base;
             (n, at.to_array().map(|c| c as i32))
         })
         .collect()

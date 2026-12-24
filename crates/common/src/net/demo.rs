@@ -9,6 +9,7 @@ use super::gamestate::{self, Gamestate};
 use super::huffman::Huffman;
 use super::msg::{MsgWriter, SVC_EOF};
 use super::protocol::Cod1Wire;
+use crate::net::msg::EsField;
 use std::io::{self, Write};
 
 /// The `.dm_<n>` number `CL_Record_f` formats in: 1 on 1.1 (CoDMP.exe
@@ -73,7 +74,7 @@ pub fn gamestate_message(
     gs_now.baselines.remove(&0);
     // The client holds eFlags in 1.1's layout (`read_delta_entity`); the
     // file carries the protocol's own, as the server sent it.
-    if let Some(i) = super::msg::EntityState::field_index(p, "eFlags") {
+    if let Some(i) = EsField::EFlags.slot(p) {
         for es in gs_now.baselines.values_mut() {
             es.fields[i] = (p.eflags_from_v1)(es.fields[i]);
         }
