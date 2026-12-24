@@ -9,7 +9,7 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
 #[cfg(test)]
 use std::net::{SocketAddr, UdpSocket};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(test)]
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -18,9 +18,10 @@ use vcod_cod4::net::browser::{
     MAX_FAVORITES, MAX_GLOBAL, MAX_LOCAL, NO_PING, PROTOCOL, Record, ServerCache, ServerInfo,
     Status, info_protocol, parse_servers_response,
 };
+use vcod_common::files;
 use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS};
 
-use crate::frontend::scan::{MASTER_TIMEOUT, Reply, ServerScan, write_cache};
+use crate::frontend::scan::{MASTER_TIMEOUT, Reply, ServerScan};
 
 /// `CL_UpdateVisiblePings` (0x4703c0) stops once nothing was sent and
 /// 2000 ms passed since the newest ping went out.
@@ -126,13 +127,21 @@ impl Default for Browser {
 
 impl Browser {
     /// A browser over `cache`, read now as `LAN_LoadCachedServers` reads
-    /// it at UI start: the Internet list and the favourites.
+    /// it at UI start: the Internet list and the favourites. A file that is
+    /// not one, or that cannot be read, is never written.
     pub fn with_cache(cache: PathBuf) -> Browser {
         let mut b = Browser::default();
-        if let Some(c) = std::fs::read(&cache)
-            .ok()
-            .and_then(|bytes| ServerCache::read(&bytes))
-        {
+        let file = match read_cache(&cache) {
+            Ok(file) => file,
+            Err(e) => {
+                log::warn!(
+                    "cod4 browser: {}: {e}; favourites stay in memory",
+                    cache.display()
+                );
+                return b;
+            }
+        };
+        if let Some(c) = file.as_deref().and_then(ServerCache::read) {
             let take = |v: Vec<Record>| {
                 v.into_iter()
                     .filter(|r| r.adr_type == 4)
@@ -356,15 +365,28 @@ impl Browser {
         let Some(path) = &self.cache else {
             return;
         };
-        let mut file = std::fs::read(path)
-            .ok()
-            .filter(|b| ServerCache::read(b).is_some())
-            .unwrap_or_else(|| vec![0; vcod_cod4::net::browser::CACHE_LEN]);
+        let mut file = match read_cache(path) {
+            Ok(file) => file.unwrap_or_else(|| vec![0; vcod_cod4::net::browser::CACHE_LEN]),
+            Err(e) => {
+                log::warn!("cod4 browser: {}: {e}; not writing it", path.display());
+                return;
+            }
+        };
         let favorites: Vec<Record> = self.lists[2].iter().map(|s| s.rec.clone()).collect();
         ServerCache::write_favorites(&favorites, &mut file);
-        if let Err(e) = write_cache(path, &file) {
+        if let Err(e) = files::write_whole(path, &file) {
             log::warn!("cod4 browser: cannot write {}: {e}", path.display());
         }
+    }
+}
+
+/// The server cache's bytes, `None` when there is none; an error for a
+/// file that cannot be read or is no 1.7 cache.
+fn read_cache(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    let file = files::read_if_any(path)?;
+    match file.as_deref().map(ServerCache::read) {
+        Some(None) => Err(std::io::Error::other("not a CoD4 server cache")),
+        _ => Ok(file),
     }
 }
 
@@ -1261,6 +1283,33 @@ mod tests {
         let why = format!("{:#}", refused.err().expect("no password, no join"));
         assert!(why.contains("GAME_INVALIDPASSWORD"), "{why}");
         drop(server);
+    }
+
+    /// A cache that is no CoD4 cache, or that cannot be read, keeps its
+    /// bytes when a favourite is added, also when it only broke since.
+    #[test]
+    fn favourites_spare_a_cache_that_does_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(vcod_cod4::net::browser::CACHE_FILE);
+        let add =
+            |b: &mut Browser, a: &str| b.add_favorite(a.parse().ok(), "Home") == AddFavorite::Added;
+        let mut good = Browser::with_cache(path.clone());
+        assert!(add(&mut good, "10.0.0.1:28960"));
+        assert_eq!(Browser::with_cache(path.clone()).lists[2].len(), 1);
+        std::fs::write(&path, b"torn").unwrap();
+        assert!(add(
+            &mut Browser::with_cache(path.clone()),
+            "10.0.0.2:28960"
+        ));
+        assert!(add(&mut good, "10.0.0.3:28960"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"torn");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let mut unread = Browser::with_cache(path.clone());
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, b"back").unwrap();
+        assert!(add(&mut unread, "10.0.0.4:28960"));
+        assert_eq!(std::fs::read(&path).unwrap(), b"back");
     }
 
     /// Favorites and Internet: New Favorite's popup takes an address,

@@ -251,7 +251,7 @@ pub fn wwwdl<G: DownloadWire>(
     let is = |s: &str| sub.eq_ignore_ascii_case(s);
     if is("ack") {
         if state.acked {
-            log::warn!("WARNING: dupe wwwdl ack from client '{client}'");
+            log::debug!("WARNING: dupe wwwdl ack from client '{client}'");
         }
         state.acked = true;
         return WwwReply::None;

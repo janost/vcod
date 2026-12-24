@@ -1247,7 +1247,7 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   frame from state 8 at `cmd_time()`, 0 until the level's first
   snapshot; the cmd, its melee charge and the location selector read the
   level's snapshot (`level_snapshot`), as do `held_primaries`,
-  `action_slot`, `own_client`, `own_team`, `perf_aim` and `players`.
+  `action_slot`, `own_client`, `own_team`, `players` and the perf drive's aim.
   Prediction skips a cmd at or before the predicted `commandTime`, as
   the server skips it, and takes as `oldcmd` the first cmd of the
   snapshot's stamp. Nothing in vcod's cmd path assumes the stamp only

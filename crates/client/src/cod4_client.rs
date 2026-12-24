@@ -144,7 +144,8 @@ pub(crate) struct Cod4Client {
     /// (`cod4_names`).
     names: crate::cod4_names::OverheadNames,
     overhead: (Vec<crate::cod4_names::Name>, crate::cod4_names::Dvars),
-    turn: crate::play::cod2_shock::TurnCap,
+    turn: crate::play::shock::TurnCap,
+    perf_drive: crate::cod4_perf_drive::PerfDrive,
     /// The voices `playLocalSound` started, by alias, for `stopLocalSound`.
     local_voices: HashMap<String, crate::audio::voices::VoiceId>,
     /// The missiles whose `projTrailEffect` is playing (the trail flag).
@@ -230,26 +231,6 @@ pub(crate) fn play_event_cues(
             }
         }
     }
-}
-
-/// `VCOD_PERF_TURN`'s yaw rate, degrees a second; read once.
-fn perf_turn() -> Option<f32> {
-    static RATE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
-    *RATE.get_or_init(|| std::env::var("VCOD_PERF_TURN").ok()?.parse().ok())
-}
-
-/// `VCOD_PERF_AIM=1`; read once.
-fn perf_aim() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("VCOD_PERF_AIM").is_ok_and(|v| v == "1"))
-}
-
-/// `VCOD_PERF_MG="x y z yaw pitch"`: the spot behind a mounted gun the
-/// client keeps going back to and firing from; read once.
-fn perf_mg() -> Option<&'static str> {
-    static SPOT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    SPOT.get_or_init(|| std::env::var("VCOD_PERF_MG").ok())
-        .as_deref()
 }
 
 /// `VCOD_NO_DYNENTS=1`: the map's dynamic entities are not drawn, for a
@@ -338,6 +319,7 @@ impl Cod4Client {
             names: Default::default(),
             overhead: Default::default(),
             turn: Default::default(),
+            perf_drive: crate::cod4_perf_drive::PerfDrive::from_env(),
             local_voices: HashMap::new(),
             trails_made: HashSet::new(),
             dof: Default::default(),
@@ -654,21 +636,8 @@ impl Cod4Client {
                 }
                 None => self.session.view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()],
             }
-            // `VCOD_PERF_TURN=<deg/s>`: the view turns on its own, a moving
-            // view for `tools/cod4_perf.sh` (cod4-client-perf.md 36)
-            if let Some(rate) = perf_turn() {
-                self.session.turn([0.0, rate * cx.dt]);
-            }
-            // `VCOD_PERF_AIM=1`: the view onto the nearest enemy in sight,
-            // a gunner's fight for `tools/cod4_perf.sh` (`MG=1`)
-            if perf_aim()
-                && let Some(v) = self.session.perf_aim()
-            {
-                self.session.view = v;
-            }
-            if let Some(spot) = perf_mg() {
-                self.perf_gunner(spot, now);
-            }
+            let on_gun = self.own_gun().is_some();
+            self.perf_drive.run(&mut self.session, on_gun, cx.dt, now);
             // a quick message menu passes the keys on to the binds
             // (`cl_bypassMouseInput`)
             let menu_talks = menu_was && !self.session.menus.bypass_mouse();
@@ -713,7 +682,7 @@ impl Cod4Client {
         // weapon tags.
         prof.next(Stage::Scene);
         self.session.third_person =
-            crate::play::cod4_third_person::Dvars::read(|n| cx.shell.cvar(n).map(str::to_string));
+            crate::play::cod4_third_person::Dvars::read(|n| cx.shell.cvar_f32(n));
         self.session.night_vision_off = cx.shell.cvar_f32("nightVisionDisableEffects") != 0.0;
         self.share_body_pool();
         let scene = self.session.scene();
@@ -1336,7 +1305,7 @@ impl Cod4Client {
         self.sound_and_fx_with(cx, fired, now_ms, &mut dynents, &mut physics, &tags);
         self.play_fx_bodies(cx.fx, &mut physics);
         if let Some(w) = self.session.world() {
-            physics.run_loops(w, self.render_time);
+            physics.run_loops(&w.parts, self.render_time);
         }
         self.play_impacts(cx, &mut dynents, &mut physics);
         self.session.dynents = dynents;
@@ -1364,7 +1333,7 @@ impl Cod4Client {
             let (pos, axis) = p.at.frame();
             let frame = vcod_cod4::fx_phys::EffectFrame::of_axis(pos.into(), &axis.map(Into::into));
             let rand = &mut self.session.crt_rand;
-            physics.play_fx(&w, effect, &frame, self.render_time, rand);
+            physics.play_fx(&w.parts, effect, &frame, self.render_time, rand);
         }
     }
 
@@ -1794,35 +1763,6 @@ impl Cod4Client {
             &dv,
         );
         self.overhead = (names, dv);
-    }
-
-    /// `VCOD_PERF_MG`'s gunner, a fight for `tools/cod4_perf.sh` (`MG=1`):
-    /// alive and off a gun, `setviewpos` to `spot` (`sv_cheats 1`) and a
-    /// use press 300 ms on, again each 2 s until mounted (a bot may hold
-    /// the gun); on it, the trigger held while `VCOD_PERF_AIM` has a target.
-    fn perf_gunner(&mut self, spot: &str, now: f64) {
-        use crate::play::input::Action;
-        // (the next try, the use press, its release), ms on `now`'s clock
-        static AT: std::sync::Mutex<[f64; 3]> = std::sync::Mutex::new([0.0; 3]);
-        let mut at = AT.lock().unwrap_or_else(|e| e.into_inner());
-        let alive = self.session.client().snapshots.last().is_some_and(|s| {
-            (s.ps.word(vcod_cod4::ps_word!("pm_type")) as i32) < vcod_cod4::pmove::pm_type::DEAD
-        });
-        let on_gun = self.own_gun().is_some();
-        let fire = on_gun && alive && self.session.perf_aim().is_some();
-        self.session.input.key(Action::Attack, fire);
-        if at[1] > 0.0 && now >= at[1] {
-            self.session.input.key(Action::Use, true);
-            at[1] = 0.0;
-        }
-        if at[2] > 0.0 && now >= at[2] {
-            self.session.input.key(Action::Use, false);
-            at[2] = 0.0;
-        }
-        if alive && !on_gun && now >= at[0] {
-            self.session.command(&format!("setviewpos {spot}"));
-            *at = [now + 2000.0, now + 300.0, now + 500.0];
-        }
     }
 
     /// The gun our drawn view is locked to (`eFlags` 0x300 and

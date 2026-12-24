@@ -4,8 +4,11 @@
 //! `sv_mapRotation` (`SV_MapRotate_f` 0x816dae2, the script's
 //! `exitLevel`) and the spawn they end in (`SV_SpawnServer` 0x81748da).
 
-use super::{Cod4Server, SNAPFLAG_SERVERCOUNT, SPAWN_FRAME_MS, SPAWN_FRAMES, State, game_name};
+use super::{
+    Cod4Server, LoadedMap, SNAPFLAG_SERVERCOUNT, SPAWN_FRAME_MS, SPAWN_FRAMES, State, game_name,
+};
 use crate::rcon::Redirect;
+use vcod_cod4::install::Install;
 use vcod_cod4::net::stats::Stats;
 
 /// `SV_SpawnServer`'s `NET_Sleep(0xfa)` after `loadingnewmap`
@@ -33,7 +36,49 @@ impl Cod4Server {
     /// `ClientConnect`, its stats asked for again with `requeststats`
     /// (0x8174ee7). Each gets the gamestate once its seven stats packets
     /// are in.
+    ///
+    /// Unlike retail the map's zone is read first, so a bad one is an error
+    /// with the running level still up.
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
+        let zone = match &self.game.install {
+            Some(install) => Some(self.read_map(install, map)?),
+            None => None,
+        };
+        self.spawn_map(map, zone)
+    }
+
+    /// `map`'s zone, which must hold a map and come with the map's script:
+    /// once the running level is gone there is no way back from either
+    /// missing.
+    pub(super) fn read_map(&self, install: &Install, map: &str) -> anyhow::Result<LoadedMap> {
+        let loaded = vcod_cod4::map::Map::load(install, "english", map)?;
+        let script = format!("maps/mp/{map}.gsc");
+        let zones = std::iter::once(&loaded.1.assets).chain(self.game.common.iter().map(|z| &**z));
+        let zoned = |a: &vcod_cod4::assets::Assets| {
+            a.raw_files
+                .iter()
+                .any(|f| f.name.eq_ignore_ascii_case(&script))
+        };
+        let loose = || {
+            let own = self.game.script_overrides.as_ref();
+            own.is_some_and(|d| d.join(&script).is_file())
+        };
+        // A mod's or a usermap's iwds may carry it.
+        let in_iwds = || {
+            let install = install.clone().with_map(Some(map));
+            let dirs = install.iwd_dirs();
+            vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])
+                .is_ok_and(|fs| fs.contains(&script))
+        };
+        anyhow::ensure!(
+            zones.into_iter().any(zoned) || loose() || in_iwds(),
+            "{map} has no {script}"
+        );
+        Ok(loaded)
+    }
+
+    /// [`Self::spawn_server`] with the map's zone read.
+    fn spawn_map(&mut self, map: &str, zone: Option<LoadedMap>) -> anyhow::Result<()> {
         let carry = self
             .game
             .level
@@ -77,7 +122,7 @@ impl Cod4Server {
             rand: None,
             ..carry
         };
-        self.load_level(carry)?;
+        self.load_level(carry, zone)?;
         for slot in 0..self.core.clients.len() {
             // A zombie is no client to carry over (`state < CS_CONNECTED`).
             let Some(c) = self.core.clients[slot]
@@ -290,9 +335,9 @@ impl Cod4Server {
         }
     }
 
-    /// `map` / `devmap` (`SV_Map_f`): the lowered name's zone must exist,
-    /// then `SV_SpawnServer`, then `sv_cheats` 1 for `devmap` and 0 for
-    /// `map`.
+    /// `map` / `devmap` (`SV_Map_f`): the lowered name's zone must load as a
+    /// multiplayer map (retail asks only that the file exists), then
+    /// `SV_SpawnServer`, then `sv_cheats` 1 for `devmap` and 0 for `map`.
     pub(super) fn map_command(
         &mut self,
         name: &str,
@@ -303,16 +348,19 @@ impl Cod4Server {
             return Ok(());
         }
         let map = name.to_ascii_lowercase();
-        let exists = self
-            .game
-            .install
-            .as_ref()
-            .is_some_and(|i| i.zone("english", &map).is_file());
-        if !exists {
-            out.print(&format!("Can't find map \"{map}\".\n"));
-            return Ok(());
-        }
-        self.spawn_server(&map)?;
+        let zone = match &self.game.install {
+            Some(i) if i.zone_file("english", &map).is_some() => self.read_map(i, &map),
+            _ => Err(anyhow::anyhow!("no such zone")),
+        };
+        let zone = match zone {
+            Ok(zone) => zone,
+            Err(e) => {
+                out.print(&format!("Can't find map \"{map}\".\n"));
+                log::info!("cod4: map {map}: {e:#}");
+                return Ok(());
+            }
+        };
+        self.spawn_map(&map, Some(zone))?;
         self.set_cvar("sv_cheats", if devmap { "1" } else { "0" });
         Ok(())
     }

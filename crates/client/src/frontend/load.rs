@@ -33,7 +33,7 @@ fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<
         crate::console::log::print(&format!("^3menu file not found: {list}, using default"));
         read(MENU_LIST)
     });
-    let files = text.map_or_else(Vec::new, |t| ui_menu::menu_list(&t));
+    let files = text.map_or_else(Vec::new, |t| ui_menu::menu_list(list, &t));
     if files.is_empty() {
         log::warn!("ui: no menus in {list}");
     }
@@ -199,12 +199,17 @@ impl Ui {
             assets,
             closing: Vec::new(),
             opening: 0,
+            running: 0,
+            opens_left: 0,
             text_rects: RefCell::default(),
             real_time: 0,
             clock: None,
             digest_clock: None,
             list_menus: 0,
             active_type: UIMENU_NONE,
+            popup: None,
+            key_fields: Default::default(),
+            refused: HashSet::new(),
             server_cvars: HashMap::new(),
             cod2: (fs.game() == vcod_common::game::Game::Cod2).then(cod2::Cod2Rects::default),
             key_game: match fs.game() {
@@ -300,6 +305,7 @@ impl Ui {
         self.open.clear();
         self.hidden.clear();
         self.focus_menu = None;
+        self.popup = None;
         self.hover = None;
         self.over.clear();
         self.cursor_item.clear();
@@ -338,6 +344,7 @@ impl Ui {
         for m in base..self.menus.len() {
             self.options.forget(m);
         }
+        self.popup = self.popup.filter(|&m| m < base);
         self.menus.truncate(base);
         self.state.truncate(base);
         let mut missing = Vec::new();
@@ -374,6 +381,12 @@ mod tests {
     use winit::keyboard::KeyCode;
 
     use super::super::tests::{click_item, top_name, ui, ui_with_menu};
+    use crate::console::shell::Origin;
+
+    /// What a list menu's `onOpen { exec "<line>" }` asks for.
+    fn ran(line: &str) -> UiEffect {
+        UiEffect::console(line.into(), Origin::Event)
+    }
 
     #[test]
     fn join_a_game_opens_the_browser_and_quit_asks_first() {
@@ -444,7 +457,7 @@ mod tests {
         let mut out = Vec::new();
         ui.open_menu("zmenu", &Shell::new(), &mut out);
         assert_eq!(top_name(&ui), "zmenu");
-        assert_eq!(out, [UiEffect::Command("zmod_opened".into())]);
+        assert_eq!(out, [ran("zmod_opened")]);
     }
 
     /// `_UI_Init` adds `ingame.txt`'s menus after `menus.txt`'s, and each
@@ -477,9 +490,9 @@ mod tests {
         };
         let mut ui = Ui::new(&fs, "0");
         assert!(ui.has_menu("quickmessage"));
-        assert_eq!(opened(&mut ui), [UiEffect::Command("plain_a".into())]);
+        assert_eq!(opened(&mut ui), [ran("plain_a")]);
         let mut ui = Ui::new(&fs, "2");
-        assert_eq!(opened(&mut ui), [UiEffect::Command("german_a".into())]);
+        assert_eq!(opened(&mut ui), [ran("german_a")]);
         ui.reload(&fs, "", "2", &Shell::new(), &mut Vec::new());
         assert!(
             !ui.has_menu("quickmessage"),
@@ -516,11 +529,11 @@ mod tests {
         ui.reload(&fs, "ui_mp/alt.txt", "0", &Shell::new(), &mut out);
         assert!(ui.find("b").is_some());
         assert_eq!(top_name(&ui), "a");
-        assert_eq!(out, [UiEffect::Command("alt_a".into())]);
+        assert_eq!(out, [ran("alt_a")]);
         out.clear();
         ui.reload(&fs, "ui_mp/missing.txt", "0", &Shell::new(), &mut out);
         assert!(ui.find("b").is_none(), "back on the stock list");
-        assert_eq!(out, [UiEffect::Command("stock_a".into())]);
+        assert_eq!(out, [ran("stock_a")]);
     }
 
     /// The client builds its UI with a server cache and restarts it with

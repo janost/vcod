@@ -1178,7 +1178,9 @@ impl LiveCx<'_> {
                 view_roll.to_degrees(),
             ]);
         }
-        input.set_mouse_caps(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
+        input
+            .turn_cap
+            .set(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
         self.audio.set_shellshock(self.fs, &shock.sound);
         r.set_screen_blend(shock.blend_ms);
         (view_roll, shock)

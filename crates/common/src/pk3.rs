@@ -1147,18 +1147,26 @@ impl Pk3Fs {
         maps
     }
 
+    /// The multiplayer map `name`, else the single-player one: the game
+    /// runs `maps/mp/`, and the viewer and the tools open either.
     pub fn resolve_map(&self, name: &str) -> Option<String> {
-        let (name, ext) = (name.to_lowercase(), self.map_ext());
-        for candidate in [format!("maps/{name}{ext}"), format!("maps/mp/{name}{ext}")] {
-            match self.hit(&candidate) {
-                Some(Hit::Pak(_, entry)) if self.index.contains_key(&candidate) => {
-                    return Some(entry.to_string());
-                }
-                Some(Hit::Loose(_)) => return Some(candidate),
-                _ => {}
-            }
+        self.resolve_mp_map(name)
+            .or_else(|| self.resolve_map_in("maps", name))
+    }
+
+    /// The map `name` in `maps/mp/`, the one directory a server's `map`
+    /// command and map vote look in (`SV_Map_f`, `trap_MapExists`).
+    pub fn resolve_mp_map(&self, name: &str) -> Option<String> {
+        self.resolve_map_in("maps/mp", name)
+    }
+
+    fn resolve_map_in(&self, dir: &str, name: &str) -> Option<String> {
+        let path = format!("{dir}/{}{}", name.to_lowercase(), self.map_ext());
+        match self.hit(&path)? {
+            Hit::Pak(_, entry) if self.index.contains_key(&path) => Some(entry.to_string()),
+            Hit::Pak(..) => None,
+            Hit::Loose(_) => Some(path),
         }
-        None
     }
 
     /// [`Self::entry_checksum`] of the map [`Self::resolve_map`] finds.
@@ -1613,14 +1621,16 @@ mod tests {
             &[
                 ("maps/MP/mp_test.bsp", "x"),
                 ("maps/training.bsp", "x"),
+                ("maps/ship.bsp", "x"),
+                ("maps/MP/ship.bsp", "x"),
                 ("maps/MP/readme.txt", "x"),
             ],
         );
         let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert_eq!(
-            fs.find_maps(),
-            vec!["mp_test".to_string(), "training".to_string()]
-        );
+        assert_eq!(fs.find_maps(), ["mp_test", "ship", "training"]);
+        assert_eq!(fs.resolve_map("ship").unwrap(), "maps/MP/ship.bsp");
+        assert_eq!(fs.resolve_mp_map("Ship").unwrap(), "maps/MP/ship.bsp");
+        assert_eq!(fs.resolve_mp_map("training"), None);
         assert_eq!(fs.resolve_map("MP_TEST").unwrap(), "maps/MP/mp_test.bsp");
         assert_eq!(fs.resolve_map("training").unwrap(), "maps/training.bsp");
         assert!(fs.resolve_map("nope").is_none());

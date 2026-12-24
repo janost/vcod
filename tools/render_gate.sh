@@ -28,8 +28,8 @@ live_tests=(_live:: cod4_audio:: cod4_client:: cod4_vehicles::
 	play::cod4_sweep::)
 
 export VCOD_REQUIRE_GPU=1
-# Without its install a test returns early as passed. Set but empty, as
-# tools/gate.sh does with no install named, it requires none.
+# Without its install a test returns early as passed. Set but empty, it
+# requires none.
 export VCOD_REQUIRE_INSTALL=${VCOD_REQUIRE_INSTALL-cod1,cod2,cod4}
 if [[ -n ${LVP_ICD:-} ]]; then
 	export VK_DRIVER_FILES=$LVP_ICD WGPU_BACKEND=vulkan GALLIVM_PERF=nopt LP_NUM_THREADS=2

@@ -230,7 +230,7 @@ impl App {
                                     &mut self.shell,
                                     &self.fs,
                                     net,
-                                    &self.config_path,
+                                    &mut self.config,
                                 ) {
                                     *fatal = Some(anyhow!(e));
                                 }
@@ -373,7 +373,7 @@ impl App {
                     let out = join
                         .cvars
                         .apply_mirror(net.configstrings(), &mut self.shell);
-                    cvar_effects(&self.shell, net, &self.config_path, out);
+                    cvar_effects(&self.shell, net, &mut self.config, out);
                 }
                 // `j/k/l` is quick chat; `s <idx>` is the announcer.
                 net::NetEvent::ServerCommand(tokens) => {
@@ -386,7 +386,7 @@ impl App {
                     if play::join::is_map_restart(tokens) {
                         join.on_restart();
                         let out = join.cvars.on_map_restart(&mut self.shell);
-                        cvar_effects(&self.shell, net, &self.config_path, out);
+                        cvar_effects(&self.shell, net, &mut self.config, out);
                         // `cg.mapRestart`: the next snapshot runs
                         // the respawn reset (0x30028a70) whatever
                         // its spawn count.
@@ -431,7 +431,7 @@ impl App {
                     // (game 0x8998d) moves vcod's stance, which
                     // lives in the input, not a cvar.
                     if let Some(out) = join.cvars.on_server_command(tokens, &mut self.shell) {
-                        cvar_effects(&self.shell, net, &self.config_path, out);
+                        cvar_effects(&self.shell, net, &mut self.config, out);
                         if tokens[1].eq_ignore_ascii_case("cl_stance") {
                             let value = tokens.get(2).map_or("", String::as_str);
                             input.force_stance(match value.trim() {
@@ -471,7 +471,7 @@ impl App {
                         match cmd.strip_prefix("record ") {
                             Some(name) => {
                                 let dirs = demo_dirs(
-                                    &self.config_path,
+                                    self.config.path(),
                                     &self.game_dir,
                                     &self.fs_game,
                                     &self.mod_dir,
@@ -543,12 +543,12 @@ impl App {
                     gamestate_ready = true;
                     predictor.fall_heights =
                         pmove::FallHeights::from_systeminfo(net.configstring(1));
-                    system_info_changed(&mut self.shell, net, &self.config_path);
+                    system_info_changed(&mut self.shell, net, &mut self.config);
                 }
                 net::NetEvent::ConfigstringChanged(1) => {
                     predictor.fall_heights =
                         pmove::FallHeights::from_systeminfo(net.configstring(1));
-                    system_info_changed(&mut self.shell, net, &self.config_path);
+                    system_info_changed(&mut self.shell, net, &mut self.config);
                 }
                 _ => {}
             }

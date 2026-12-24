@@ -593,6 +593,8 @@ pub type TableIndex = (Rc<StringTable>, HashMap<String, usize>);
 /// What CoD4's game module keeps on the host that CoD1's has no field for
 /// ([`crate::game::host::GameHost::cod4`]).
 pub struct Cod4HostState {
+    /// The install the level loaded from, where a map vote looks its map up.
+    pub install: Option<Install>,
     /// The zones' string tables by lowercased name (`tableLookup`).
     pub string_tables: HashMap<String, Rc<StringTable>>,
     /// `tableLookup`'s index by table and search column: each cell's
@@ -998,6 +1000,7 @@ impl Cod4ClientState {
 impl Default for Cod4HostState {
     fn default() -> Self {
         Cod4HostState {
+            install: None,
             string_tables: HashMap::new(),
             table_index: HashMap::new(),
             stats: vec![vcod_cod4::net::stats::Stats::fresh(); MAX_CLIENTS],
@@ -1169,6 +1172,7 @@ pub fn load_with(
     };
     drop(brushes);
     let _p = crate::tick_profile::phase("console/game init");
+    let install = install.clone();
     let tables = zones.string_tables.clone();
     let weapon_files = zones.weapon_files.clone();
     let model_bones = zones.model_bones.clone();
@@ -1197,6 +1201,7 @@ pub fn load_with(
             );
             host.assets = Some(assets);
             let c4 = host.cod4_mut();
+            c4.install = Some(install);
             c4.string_tables = tables;
             c4.weapon_files = weapon_files;
             c4.model_bones = model_bones;

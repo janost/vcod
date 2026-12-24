@@ -26,7 +26,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # Pinned so a new stable's clippy cannot turn master red by itself; bump it
-  # on purpose, together with nightly.yml's.
+  # on purpose, together with macos.yml's and nightly-build.yml's.
   RUST_TOOLCHAIN: "1.100.0"
 
 # Each timeout is about four times a warm-cache run (check 12 min, the
@@ -46,8 +46,8 @@ jobs:
       # deps (x11, wayland, xkbcommon) are dlopened at runtime.
       - name: Install build deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends libasound2-dev
 
       - name: Toolchain
         run: |
@@ -85,19 +85,16 @@ jobs:
           WGPU_BACKEND: vulkan
           VCOD_REQUIRE_GPU: "1"
         run: |
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends mesa-vulkan-drivers
           cargo test -p vcod --lib --locked
 
-  # The nightly ships Windows and macOS binaries; this compiles them, tests
-  # included, before a merge rather than after. Skipped when nightly.yml
-  # calls this workflow: its own build covers the same targets.
-  platforms:
+  # The nightly ships Windows binaries; this compiles them, tests included,
+  # before a merge rather than after. Skipped when nightly.yml calls this
+  # workflow: its own build covers the target. macOS has a workflow of its
+  # own, macos.yml.
+  windows:
     if: github.event_name != 'schedule' && github.workflow == 'CI'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,7 +115,7 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
 
-  # Cargo.toml's rust-version. Skipped under nightly.yml, as platforms is.
+  # Cargo.toml's rust-version. Skipped under nightly.yml, as windows is.
   msrv:
     if: github.event_name != 'schedule' && github.workflow == 'CI'
     runs-on: ubuntu-latest
@@ -130,8 +127,8 @@ jobs:
 
       - name: Install build deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libasound2-dev
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends libasound2-dev
 
       - run: rustup toolchain install 1.95 --profile minimal
 
@@ -151,6 +148,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: EmbarkStudios/cargo-deny-action@70f81531115945ba6eb6b941ec9d39d063438eb9 # v2.1.2
-        with:
-          command: check ${{ github.event_name == 'schedule' && github.workflow == 'CI' && 'advisories' || 'bans licenses sources' }}
+      # The release binary, not cargo-deny-action: that builds a Docker image
+      # on every run.
+      - name: Install cargo-deny
+        env:
+          VERSION: 0.21.0
+          SHA256: a2170b854ff697e79e39c4c538981c9c1bdd803addbae6719a4cb66b4585a903
+        run: |
+          dir=cargo-deny-$VERSION-x86_64-unknown-linux-musl
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/deny.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/$dir.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/deny.tar.gz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/deny.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 "$dir/cargo-deny"
+
+      - name: Check
+        run: >-
+          "$RUNNER_TEMP/cargo-deny" --locked check
+          ${{ github.event_name == 'schedule' && github.workflow == 'CI' && 'advisories' || 'bans licenses sources' }}

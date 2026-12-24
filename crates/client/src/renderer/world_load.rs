@@ -59,8 +59,8 @@ pub(super) struct WorldGpu {
     /// visible set holds still neither gathers, orders nor uploads it again.
     pub(super) gathered_from: Vec<IndexRange>,
     /// The kept cull's key `gathered_from` was taken under (`None` off
-    /// `CullMode::On`): while the frame's key and the props' LODs hold, the
-    /// ranges are the same and are not collected again
+    /// `CullMode::On`, and after `static_models` changes): while the frame's
+    /// key and the props' LODs hold, the ranges are not collected again
     /// (cod4-client-perf.md 49).
     pub(super) gathered_key: Option<CullKey>,
     pub(super) world_gathered: usize,
@@ -1082,10 +1082,15 @@ impl Renderer {
             blob.and_then(|b| Some(implicit(b.stages.first()?.clone(), b.nofog))),
         ]
         .map(|syn| {
-            syn.map(|syn| {
-                dl_shaders.push(syn);
-                dl_shaders.len() as u32 - 1
-            })
+            let syn = syn?;
+            // the search path may hold a `dlightshader` of any blend
+            let st = &syn.stages[0];
+            let Some(blend) = DlightBlend::of(st) else {
+                log::warn!("dlightshader: blend {:?} not drawn", st.blend);
+                return None;
+            };
+            dl_shaders.push(syn);
+            Some((blend, dl_shaders.len() as u32 - 1))
         });
         let dl_first_slot = stage_slots.len() as u32;
 
@@ -1419,11 +1424,9 @@ impl Renderer {
                 (Pass::Overlay, _) => 1,
                 _ => continue,
             };
-            let Some(di) = dl_implicit[which] else {
+            let Some((blend, di)) = dl_implicit[which] else {
                 continue;
             };
-            let blend = DlightBlend::of(&dl_shaders[di as usize].stages[0])
-                .expect("the implicit dlight stages blend onto GL_ONE");
             dlights_of_batch[bi].push(dlight_batches.len() as u32);
             dlight_batches.push(DlightBatch {
                 blend,
@@ -2031,6 +2034,7 @@ impl Renderer {
         }
         if want != world.static_models {
             world.static_models = want;
+            world.gathered_key = None;
         }
     }
 

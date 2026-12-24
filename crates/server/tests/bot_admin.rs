@@ -462,3 +462,52 @@ fn sixty_one_bots_join_at_once_and_stay() {
         assert_eq!(sv.bot_slots().len(), 61);
     }
 }
+
+/// A single-player map (`maps/`, no `maps/mp/` file and no script) is no map
+/// to vote for or to change to: with it loaded the level had no script and
+/// the process ended. One player among bots passes his own vote.
+#[test]
+fn a_single_player_map_leaves_the_level_running() {
+    let Some(fs) = vcod_common::testing::uo_fs().or_else(vcod_common::testing::game_fs) else {
+        eprintln!("COD_DIR unset: skipping");
+        return;
+    };
+    let single = ["foy", "airfield"]
+        .into_iter()
+        .find(|m| fs.contains(&format!("maps/{m}.bsp")))
+        .expect("a single-player map in the paks");
+    let proto = vcod_server::server::install_protocol(&fs);
+    let (mut sv, mut now) = common::Boot {
+        cvars: &[("rconPassword", "pw"), ("vc_bot_shoot", "0")],
+        ..common::Boot::new(MAP, "tdm")
+    }
+    .start(fs);
+    let mut humans = vec![human(0, "allies", now)];
+    run(&mut sv, &mut humans, &mut now, 4);
+    rcon(&mut sv, &mut now, "addbot 2");
+    run(&mut sv, &mut humans, &mut now, 4);
+    let id = sv.server_id();
+    let running = |sv: &mut Server, what: &str| {
+        assert!(sv.fatal().is_none(), "{what} ended the server");
+        assert_eq!(sv.server_id(), id, "{what} left the level");
+        assert_eq!(
+            sv.client_field(0, "sessionstate").as_deref(),
+            Some("playing")
+        );
+    };
+    for vote in ["map", "typemap dm"] {
+        humans[0]
+            .cl
+            .send_reliable(&format!("callvote {vote} {single}"));
+        run(&mut sv, &mut humans, &mut now, 5);
+        running(&mut sv, vote);
+        assert_eq!(sv.configstring(proto.cs.vote), "", "{vote}");
+    }
+    let out = rcon(&mut sv, &mut now, &format!("map {single}"));
+    assert!(
+        out.contains(&format!("Can't find map maps/mp/{single}.bsp")),
+        "{out}"
+    );
+    run(&mut sv, &mut humans, &mut now, 1);
+    running(&mut sv, "map");
+}

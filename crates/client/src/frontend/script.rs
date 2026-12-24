@@ -12,14 +12,94 @@ use vcod_common::ui_menu::{self, FEEDER_MODS, FEEDER_SERVERS, FEEDER_SERVERSTATU
 use super::browser::{AddFavorite, Source};
 use super::paint::fill;
 use super::status::StatusQuery;
-use super::{UNSUPPORTED, Ui, UiEffect, profiles};
-use crate::console::shell::Shell;
+use super::{UIMENU_SCRIPT_POPUP, UNSUPPORTED, Ui, UiEffect, profiles};
+use crate::console::shell::{Origin, Shell, is_local};
 
 pub(super) fn unsupported(name: &str) -> bool {
     UNSUPPORTED.iter().any(|s| s.eq_ignore_ascii_case(name))
 }
 
+/// What ran a menu script: the player's click or key, or the UI on its own
+/// (`onOpen`, `onClose`, the mouse and focus scripts, a server's Escape).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Trigger {
+    Player,
+    Event,
+}
+
+/// The `uiScript`s a server's menu may run: all that the stock script menus
+/// call, and what only reads or shows.
+const SERVER_SCRIPTS: &[&str] = &[
+    "loadArenas",
+    "voteMap",
+    "voteTypeMap",
+    "voteGame",
+    "voteKick",
+    "voteTempBan",
+    "mutePlayer",
+    "update",
+    "clearError",
+    "openMenuOnDvar",
+    "openMenuOnDvarNot",
+    "closeMenuOnDvar",
+    "closeMenuOnDvarNot",
+];
+
+/// The `uiScript`s that write the player's files, start a process or leave
+/// the game: only for the player's own click or key.
+const PLAYER_SCRIPTS: &[&str] = &[
+    "createPlayerProfile",
+    "deletePlayerProfile",
+    "loadPlayerProfile",
+    "startServer",
+    "runMod",
+    "quake3",
+    "joinServer",
+    "addFavorite",
+    "createFavorite",
+    "deleteFavorite",
+];
+
+fn listed(list: &[&str], name: &str) -> bool {
+    list.iter().any(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// The CD key field a cvar name stands for: `cdkey1` is 0.
+pub(super) fn key_field(name: &str) -> Option<usize> {
+    (0..5).find(|i| name.eq_ignore_ascii_case(&format!("cdkey{}", i + 1)))
+}
+
 impl Ui {
+    /// Whether `menu` is the server's: a script menu it precached, or the
+    /// one its `t` opened, which a pak can put into the menu lists too.
+    pub(super) fn server_menu(&self, menu: usize) -> bool {
+        menu >= self.list_menus
+            || (self.active_type == UIMENU_SCRIPT_POPUP && self.popup == Some(menu))
+    }
+
+    /// The console's origin for a line a script of `menu` runs.
+    pub(super) fn origin(&self, menu: usize, trigger: Trigger) -> Origin {
+        match trigger {
+            _ if self.server_menu(menu) => Origin::Server,
+            Trigger::Player => Origin::Menu,
+            Trigger::Event => Origin::Event,
+        }
+    }
+
+    /// Whether `menu` may run `uiScript <name>`; a refusal is logged once.
+    pub(super) fn allowed(&mut self, menu: usize, trigger: Trigger, name: &str) -> bool {
+        let ok = match self.origin(menu, trigger) {
+            Origin::Server => listed(SERVER_SCRIPTS, name),
+            Origin::Event => !listed(PLAYER_SCRIPTS, name),
+            _ => true,
+        };
+        if !ok && self.refused.insert(name.to_ascii_lowercase()) {
+            let menu = &self.menus[menu].name;
+            log::warn!("menu {menu}: uiScript {name} refused, the player did not ask for it");
+        }
+        ok
+    }
+
     /// `ui_joinGametype` as an index into "All" and the game types; out of
     /// range reads as All, as `UI_DrawJoinGameType` resets it (0x400088b0).
     pub(super) fn join_game_type(&self) -> usize {
@@ -49,9 +129,13 @@ impl Ui {
         &mut self,
         menu: usize,
         script: &[String],
+        trigger: Trigger,
         shell: &Shell,
         out: &mut Vec<UiEffect>,
     ) {
+        self.start_budget();
+        self.running += 1;
+        let origin = self.origin(menu, trigger);
         for cmd in ui_menu::script_commands(script) {
             let arg = |i: usize| cmd.get(i).map(String::as_str).unwrap_or("");
             match cmd[0].to_ascii_lowercase().as_str() {
@@ -82,14 +166,18 @@ impl Ui {
                         }
                     }
                 }
-                "exec" => out.push(UiEffect::Command(arg(1).to_string())),
-                "setcvar" => self.set_cvar(arg(1), arg(2), out),
+                "exec" => out.push(UiEffect::console(arg(1).to_string(), origin)),
+                "setcvar" => self.set_cvar_in(menu, arg(1), arg(2), out),
+                "uiscript" if !self.allowed(menu, trigger, arg(1)) => {}
                 "uiscript" if profiles::is_profile_script(arg(1)) => {
                     self.profile_script(arg(1), shell, out);
                 }
                 "uiscript" if menu_on_dvar(arg(1)).is_some() => {
-                    self.menu_on_dvar(&cmd[1..], shell, out);
+                    self.menu_on_dvar(menu, &cmd[1..], shell, out);
                 }
+                // Nothing in a game, where a server's menus run; typing a
+                // key still works there.
+                "uiscript" if arg(1).eq_ignore_ascii_case("getCDKey") && self.in_game => {}
                 "uiscript" if arg(1).eq_ignore_ascii_case("getCDKey") => {
                     let (key, check) = cdkey::menu_key(self.key_game.0);
                     self.cdkey_fields(&key, &check, out);
@@ -125,6 +213,7 @@ impl Ui {
                     value: arg(2).trim().parse().unwrap_or(0.0),
                     int: cmd[0].eq_ignore_ascii_case("execoncvarintvalue"),
                     command: arg(3).to_string(),
+                    origin,
                 }),
                 // Fades are cosmetic; vcod shows the item as it is.
                 "fadein" | "fadeout" => {}
@@ -133,6 +222,7 @@ impl Ui {
                 _ => {}
             }
         }
+        self.running -= 1;
     }
 
     /// CoD2's `openMenuOnDvar`, `openMenuOnDvarNot`, `closeMenuOnDvar` and
@@ -141,7 +231,13 @@ impl Ui {
     /// `value` case folded, or for the `Not` pair when it does not. A dvar
     /// that does not exist does nothing (`cannot find dvar`), as does a
     /// missing argument.
-    fn menu_on_dvar(&mut self, args: &[String], shell: &Shell, out: &mut Vec<UiEffect>) {
+    fn menu_on_dvar(
+        &mut self,
+        parent: usize,
+        args: &[String],
+        shell: &Shell,
+        out: &mut Vec<UiEffect>,
+    ) {
         let Some((open, equal)) = args.first().and_then(|a| menu_on_dvar(a)) else {
             return;
         };
@@ -149,7 +245,7 @@ impl Ui {
             log::debug!("ui: {}: missing arguments", args[0]);
             return;
         };
-        let Some(current) = self.cvar(dvar, shell) else {
+        let Some(current) = self.cvar_in(parent, dvar, shell) else {
             log::debug!("ui: {}: cannot find dvar {dvar}", args[0]);
             return;
         };
@@ -304,7 +400,7 @@ impl Ui {
                     .is_some_and(|a| a.eq_ignore_ascii_case("ui_mousePitch")) =>
             {
                 if let Some(v) = self.options.pending("ui_mousePitch") {
-                    let on = v.trim().parse::<f32>().unwrap_or(0.0) != 0.0;
+                    let on = vcod_common::text::cvar_float(v) != 0.0;
                     let pitch = if on { "-0.022" } else { "0.022" };
                     self.set_cvar("m_pitch", pitch, out);
                 }
@@ -347,12 +443,25 @@ impl Ui {
 }
 
 impl Ui {
+    /// [`Self::cvar`] for a script or a control of `menu`: a server's menu
+    /// reads no CD key field and no rcon login, whose value a cvar test
+    /// could tell it.
+    pub(super) fn cvar_in(&self, menu: usize, name: &str, shell: &Shell) -> Option<String> {
+        if (key_field(name).is_some() || is_local(name)) && self.server_menu(menu) {
+            return None;
+        }
+        self.cvar(name, shell)
+    }
+
     /// The cvars a menu reads: `cl_ingame` is whether the menus are up over
     /// a game, `shortversion` is vcod's, `com_errorMessage` the last error,
     /// `ui_multiplayer` 1 (this is the MP UI), `ui_mousePitch` on when `m_pitch` is
     /// negative (as the UI sets it at load), anything this input set, then
     /// the console's.
     pub(super) fn cvar(&self, name: &str, shell: &Shell) -> Option<String> {
+        if let Some(i) = key_field(name) {
+            return Some(self.key_fields[i].clone());
+        }
         if let Some(v) = self.options.pending(name) {
             return Some(v.to_string());
         }
@@ -401,6 +510,7 @@ mod tests {
 
     use super::super::ITEM_TYPE_UPREDITFIELD;
     use super::super::tests::{apply, click_at, click_named, top_name, type_text, ui};
+    use crate::console::shell::Effect;
 
     #[test]
     fn unsupported_menus_stay_shut() {
@@ -551,7 +661,7 @@ mod tests {
         ui.open_menu("cdkey_menu", &shell, &mut out);
         apply(&mut shell, &out);
         assert_eq!(top_name(&ui), "cdkey_menu");
-        assert_eq!(shell.cvar("cdkey1"), Some(""));
+        assert_eq!(ui.key_fields, [""; 5]);
         let m = ui.find("cdkey_menu").unwrap();
         let fields: Vec<usize> = (0..ui.menus[m].items.len())
             .filter(|&i| ui.menus[m].items[i].kind == ITEM_TYPE_UPREDITFIELD)
@@ -574,10 +684,11 @@ mod tests {
         );
         assert_eq!(bad.as_deref(), Some("@EXE_CDKEYINVALID"));
         // typed lower case, kept upper case
-        assert_eq!(shell.cvar("cdkey1"), Some("ABCD"));
+        assert_eq!(ui.key_fields[0], "ABCD");
+        assert_eq!(shell.cvar("cdkey1"), None, "off the console");
         assert_eq!(cdkey::menu_key(cdkey::KeyGame::Uo).0, "");
         // a full field takes nothing more
-        shell.execute("set cdkey5 \"\"");
+        ui.key_fields[4].clear();
         let good = verify(
             &mut ui,
             &mut shell,
@@ -590,9 +701,171 @@ mod tests {
         let mut out = Vec::new();
         ui.open_menu("cdkey_menu", &shell, &mut out);
         apply(&mut shell, &out);
-        assert_eq!(shell.cvar("cdkey4"), Some("6789"));
-        assert_eq!(shell.cvar("cdkey5"), Some("0882"));
+        assert_eq!(ui.key_fields[3..], ["6789", "0882"]);
         cdkey::forget(cdkey::KeyGame::Uo);
+    }
+
+    /// A UI over a list menu `main` and the server's script menu `x`, which
+    /// its `t` opened, each with `onOpen { <script> }`; the console lines
+    /// their scripts ran go through the shell.
+    fn opened(script: &str) -> (Ui, Shell, Vec<Effect>) {
+        let menu = |name: &str| {
+            format!(
+                r#"{{ menuDef {{ name "{name}" rect 0 0 640 480 onOpen {{ {script} }}
+                itemDef {{ name row rect 0 0 60 20 type 1 visible 1 action {{ {script} }} }} }} }}"#
+            )
+            .into_bytes()
+        };
+        let mut fs = Pk3Fs::empty();
+        fs.overlay(
+            "ui_mp/menus.txt",
+            br#"{ loadMenu { "ui_mp/m.menu" } }"#.to_vec(),
+        );
+        fs.overlay("ui_mp/m.menu", menu("main"));
+        fs.overlay("ui_mp/scriptmenus/x.menu", menu("x"));
+        let mut ui = Ui::new(&fs, "0");
+        assert!(ui.load_script_menus(&fs, &["x".into()], "0").is_empty());
+        let (mut shell, mut out) = (Shell::new(), Vec::new());
+        assert!(ui.open_script_popup("x", false, &shell, &mut out));
+        let ran = run_all(&mut shell, &out);
+        (ui, shell, ran)
+    }
+
+    fn run_all(shell: &mut Shell, out: &[UiEffect]) -> Vec<Effect> {
+        out.iter()
+            .filter_map(|e| e.execute(shell))
+            .flatten()
+            .collect()
+    }
+
+    /// A server's menu runs none of the commands that give the player's
+    /// rights away, on a line of their own or behind another, on a click or
+    /// without one; what the stock script menus run still does.
+    #[test]
+    fn a_servers_menu_runs_no_command_that_needs_the_player() {
+        for line in [
+            "rcon x",
+            "exec codkey",
+            "bind w quit",
+            "UNBINDALL",
+            "unbind w",
+            "seta name x",
+            "connect 1.2.3.4",
+            "+talk",
+        ] {
+            for script in [
+                format!(r#"exec "{line}""#),
+                format!(r#"exec "echo; {line}""#),
+                format!(r#"execOnCvarIntValue ui_unset 0 "{line}""#),
+            ] {
+                let (mut ui, mut shell, ran) = opened(&script);
+                let bad = |ran: &[Effect]| ran.iter().any(|e| !matches!(e, Effect::Print(_)));
+                assert!(!bad(&ran), "{script}: {ran:?}");
+                ui.mouse_move(5.0, 5.0, 640.0, 480.0, &shell);
+                let out = ui.click(Instant::now(), &shell);
+                assert!(!out.is_empty(), "{script}: the click ran it");
+                let ran = run_all(&mut shell, &out);
+                assert!(!bad(&ran), "{script}: {ran:?}");
+                assert_eq!(shell.bind("W"), Some("+forward"));
+            }
+        }
+        let (_, _, ran) = opened(r#"exec "cmd callvote map_restart"; exec "disconnect""#);
+        assert_eq!(
+            ran,
+            [
+                Effect::Forward("callvote map_restart".into()),
+                Effect::Disconnect
+            ]
+        );
+    }
+
+    /// A stock front end menu the player opens off a server's keeps its
+    /// commands on a click, and only `exec` of the short list on its own.
+    #[test]
+    fn a_front_end_menu_over_a_servers_keeps_the_players_clicks() {
+        let (mut ui, mut shell, _) = opened(r#"exec "bind w quit"; exec "exec a.cfg""#);
+        ui.close_menu("x", &shell, &mut Vec::new());
+        let mut out = Vec::new();
+        ui.open_menu("main", &shell, &mut out);
+        assert_eq!(
+            run_all(&mut shell, &out),
+            [Effect::Exec {
+                file: "a.cfg".into(),
+                origin: Origin::Server
+            }]
+        );
+        assert_eq!(shell.bind("W"), Some("+forward"));
+        ui.mouse_move(5.0, 5.0, 640.0, 480.0, &shell);
+        let out = ui.click(Instant::now(), &shell);
+        run_all(&mut shell, &out);
+        assert_eq!(shell.bind("W"), Some("quit"));
+    }
+
+    /// The server's `t` of a name a pak put into the menu lists gives that
+    /// menu no more than a script menu has.
+    #[test]
+    fn a_list_menu_the_server_opens_is_the_servers() {
+        let (mut ui, mut shell, _) = opened(r#"exec "bind w quit""#);
+        ui.close_menu("x", &shell, &mut Vec::new());
+        assert!(ui.open_script_popup("main", false, &shell, &mut Vec::new()));
+        ui.mouse_move(5.0, 5.0, 640.0, 480.0, &shell);
+        let out = ui.click(Instant::now(), &shell);
+        assert!(!out.is_empty());
+        run_all(&mut shell, &out);
+        assert_eq!(shell.bind("W"), Some("+forward"));
+    }
+
+    /// A server's menu starts no frame capture and learns nothing of the
+    /// player's rcon password; its other cvars still set.
+    #[test]
+    fn a_servers_menu_sets_and_tests_no_local_cvar() {
+        let (mut ui, mut shell, _) = opened(
+            r#"setcvar cl_avidemo 60; exec "set cl_forceavidemo 1"; setcvar ui_mine 1;
+            uiScript openMenuOnDvar rconPassword 1234 main;
+            execOnCvarIntValue rconPassword 1234 "set ui_knows 1""#,
+        );
+        assert_eq!(shell.cvar_f32("cl_avidemo"), 0.0);
+        assert_eq!(shell.cvar_f32("cl_forceavidemo"), 0.0);
+        assert_eq!(shell.cvar("ui_mine"), Some("1"));
+        shell.execute("set rconPassword 1234");
+        ui.mouse_move(5.0, 5.0, 640.0, 480.0, &shell);
+        let out = ui.click(Instant::now(), &shell);
+        run_all(&mut shell, &out);
+        assert_eq!(top_name(&ui), "x");
+        assert_eq!(shell.cvar("ui_knows"), None);
+    }
+
+    /// The CD key a player typed stays out of a server's menu: no script
+    /// reads, writes or tests its fields, and the console never holds them.
+    #[test]
+    fn a_servers_menu_never_sees_the_cd_key() {
+        let script = r#"uiScript getCDKey; setcvar cdkey2 X; exec "setfromcvar name cdkey1";
+            uiScript openMenuOnDvar cdkey1 ABCD main"#;
+        let (mut ui, mut shell, _) = opened(script);
+        assert_eq!(shell.cvar("cdkey1"), None);
+        assert_eq!(ui.key_fields, [""; 5]);
+        ui.key_fields[0] = "ABCD".into();
+        let x = ui.find("x").unwrap();
+        let mut out = Vec::new();
+        ui.run(
+            x,
+            &["uiScript", "openMenuOnDvar", "cdkey1", "ABCD", "main"].map(String::from),
+            Trigger::Player,
+            &shell,
+            &mut out,
+        );
+        assert_eq!(top_name(&ui), "x");
+        assert_eq!(ui.cvar_in(x, "CDKEY1", &shell), None);
+        let main = ui.find("main").unwrap();
+        assert_eq!(ui.cvar_in(main, "cdkey1", &shell).as_deref(), Some("ABCD"));
+        run_all(
+            &mut shell,
+            &[UiEffect::Command("setfromcvar name cdkey1".into())],
+        );
+        assert_eq!(shell.cvar("name"), Some(""));
+        // the next game starts without it
+        ui.close_all();
+        assert_eq!(ui.key_fields, [""; 5]);
     }
 
     #[test]

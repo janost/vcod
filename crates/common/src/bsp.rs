@@ -656,6 +656,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
     }
 
     Ok(MapWorld {
+        name: String::new(),
         materials,
         lightmaps,
         lightmap_basis: Vec::new(),

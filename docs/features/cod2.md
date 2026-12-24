@@ -42,7 +42,9 @@ rects placed by their screen alignment
   as 1.3 does on an unpure server ([cod2-iwi-iwd.md](../research/cod2-iwi-iwd.md) 1).
 - Shows the server's script menus (server info, team, weapon, Esc's
   `ingame`, mute and vote) for the player to answer. `--team` and
-  `--weapon` answer them on their own.
+  `--weapon` answer them on their own. They cannot touch the player
+  profiles, binds, CD key or microphone ([cod1.md](cod1.md), the script
+  menus).
 - Spectates (free flight through usercmds, or following a player) or
   plays. A player sends CoD2's buttons through the console binds
   (`default_mp.cfg`'s): fire, sight toggle, melee, hold breath, frag,

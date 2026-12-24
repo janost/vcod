@@ -26,6 +26,14 @@ pub const TR_PHYSICS: u32 = 8;
 /// A body is made only within this long of its launch (0x434ead): a
 /// client that sees the launch later draws the part where it stood.
 const LATE_MS: i32 = 1000;
+/// Most elements a frame may spawn. vcod's own bound; a stock element
+/// spawns at most 50 (cod4-effects.md 9.1.1.4).
+const MAX_SPAWN_BUDGET: usize = 4 * phys::MAX_BODIES;
+/// Most looping effects kept; a new one past it ends the oldest. vcod's own.
+const MAX_LOOPS: usize = 128;
+
+/// [`Cod4World::parts`].
+type Models = HashMap<String, Arc<PhysModel>>;
 
 /// One launched entity: its launch time and model, and its body in world
 /// 1 with the preset's `bulletForceScale`, `None` when it was seen too
@@ -65,6 +73,8 @@ pub struct Cod4Physics {
     parts: HashMap<u32, Part>,
     fx: Vec<FxBody>,
     loops: Vec<FxLoop>,
+    /// What is left of the frame's [`MAX_SPAWN_BUDGET`].
+    budget: usize,
     pub phys: PhysDvars,
     pub contact: collide::Dvars,
     pub pw: PhysWorld,
@@ -81,6 +91,7 @@ impl Default for Cod4Physics {
             parts: HashMap::new(),
             fx: Vec::new(),
             loops: Vec::new(),
+            budget: MAX_SPAWN_BUDGET,
             phys: PhysDvars::default(),
             contact: collide::Dvars::default(),
             pw: PhysWorld::new(WorldId::Fx),
@@ -116,6 +127,7 @@ impl Cod4Physics {
     /// placed.
     pub fn advance(&mut self, world: &Cod4World, time: i32, rand: &mut MsvcRand) {
         self.start(time);
+        self.budget = MAX_SPAWN_BUDGET;
         std::mem::swap(&mut self.pw.rand, rand);
         let (phys, contact) = (self.phys, self.contact);
         self.pw
@@ -133,6 +145,13 @@ impl Cod4Physics {
         });
     }
 
+    /// `n` spawns off the frame's budget, or what is left of it.
+    fn take(&mut self, n: usize) -> usize {
+        let n = n.min(self.budget);
+        self.budget -= n;
+        n
+    }
+
     /// `effect` played at `frame` at `now` (`FX_SpawnEffect` into
     /// `FX_SpawnElem`, cod4-effects.md 9.1.1): its seed off the CRT's
     /// `rand()`, or its start under flag 0x1000; sequence 0 of each looping
@@ -141,7 +160,7 @@ impl Cod4Physics {
     /// `msecLoopingLife` keeps looping ([`Self::run_loops`]).
     pub fn play_fx(
         &mut self,
-        world: &Cod4World,
+        models: &Models,
         effect: &Arc<PhysEffect>,
         frame: &EffectFrame,
         now: i32,
@@ -154,19 +173,23 @@ impl Cod4Physics {
             fx_phys::effect_seed(rand.next() as i32)
         };
         for (elem, e) in effect.elems.iter().enumerate() {
-            if e.looping {
-                self.spawn_elem(world, effect, elem, frame, seed, (0, now), now);
+            if e.looping && self.take(1) == 1 {
+                self.spawn_elem(models, effect, elem, frame, seed, (0, now), now);
             }
         }
         for (elem, e) in effect.elems.iter().enumerate() {
             if !e.looping {
-                for k in 0..fx_phys::one_shot_count(&e.def, seed).max(0) {
-                    self.spawn_elem(world, effect, elem, frame, seed, (k as u32, now), now);
+                let count = fx_phys::one_shot_count(&e.def, seed).max(0) as usize;
+                for k in 0..self.take(count) {
+                    self.spawn_elem(models, effect, elem, frame, seed, (k as u32, now), now);
                 }
             }
         }
         // 0x4a121d..0x4a1233: the looping bit only under a looping life
         if effect.looping_life != 0 && effect.elems.iter().any(|e| e.looping) {
+            if self.loops.len() >= MAX_LOOPS {
+                self.loops.remove(0);
+            }
             self.loops.push(FxLoop {
                 effect: effect.clone(),
                 frame: *frame,
@@ -181,18 +204,20 @@ impl Cod4Physics {
     /// physics element's spawns over the update (0x4a32a0 into 0x4a30e0),
     /// then the loop ends once `time` is past its start by more than
     /// `msecLoopingLife` (0x4a4ece..0x4a4edf). Run once a frame.
-    pub fn run_loops(&mut self, world: &Cod4World, time: i32) {
+    pub fn run_loops(&mut self, models: &Models, time: i32) {
         let mut loops = std::mem::take(&mut self.loops);
         loops.retain_mut(|l| {
             if time.wrapping_sub(l.last) <= 0 {
                 return true;
             }
             for (elem, e) in l.effect.elems.iter().enumerate() {
-                if !e.looping {
+                if !e.looping || self.budget == 0 {
                     continue;
                 }
-                for at in fx_phys::looping_spawns(&e.def, l.start, l.last, time) {
-                    self.spawn_elem(world, &l.effect, elem, &l.frame, l.seed, at, time);
+                let due = fx_phys::looping_spawns(&e.def, l.start, l.last, time);
+                let n = self.take(due.len());
+                for at in due.into_iter().take(n) {
+                    self.spawn_elem(models, &l.effect, elem, &l.frame, l.seed, at, time);
                 }
             }
             l.last = time;
@@ -210,7 +235,7 @@ impl Cod4Physics {
     /// element.
     fn spawn_elem(
         &mut self,
-        world: &Cod4World,
+        models: &Models,
         effect: &Arc<PhysEffect>,
         elem: usize,
         frame: &EffectFrame,
@@ -227,7 +252,7 @@ impl Cod4Physics {
         let Some(model) = e.models.get(spawn.visual) else {
             return;
         };
-        let Some(m) = world.parts.get(&model.to_ascii_lowercase()) else {
+        let Some(m) = models.get(&model.to_ascii_lowercase()) else {
             return;
         };
         let Some(body) = self.pw.fx_body(&spawn, &m.model, &m.preset.obj, &self.phys) else {
@@ -381,6 +406,61 @@ impl Cod4Physics {
 mod tests {
     use super::*;
 
+    /// Physics elements of `spawn`, `n` of them, whose models no zone holds.
+    fn effect(spawn: (i32, i32), looping: bool, n: usize) -> Arc<PhysEffect> {
+        let mut raw = vec![0u8; 0xfc];
+        raw[4..8].copy_from_slice(&spawn.0.to_le_bytes());
+        raw[8..12].copy_from_slice(&spawn.1.to_le_bytes());
+        raw[0x30..0x34].copy_from_slice(&i32::MAX.to_le_bytes());
+        let def = vcod_cod4::fx::ElemDef::of(&vcod_cod4::assets::fx::FxElem {
+            elem_type: 5,
+            visuals: Vec::new(),
+            effect_on_impact: None,
+            effect_on_death: None,
+            effect_emitted: None,
+            vel_samples: None,
+            vis_samples: None,
+            raw,
+            trail: None,
+        });
+        let elem = fx_phys::PhysElem {
+            def,
+            index: 0,
+            models: vec!["none".into()],
+            looping,
+            chains: false,
+        };
+        Arc::new(PhysEffect {
+            elems: vec![elem; n],
+            looping_life: i32::MAX,
+            timed_seed: false,
+        })
+    }
+
+    /// A zone's count of `i32::MAX` and its looping elements by the
+    /// thousand stop at the frame's budget.
+    #[test]
+    fn a_hostile_count_ends_at_the_frames_budget() {
+        let none = Models::new();
+        let up = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let frame = EffectFrame::of_axis([0.0; 3], &up);
+        let mut rand = MsvcRand::default();
+        let mut p = Cod4Physics::default();
+        let shots = effect((i32::MAX, 0), false, 3);
+        p.play_fx(&none, &shots, &frame, 1000, &mut rand);
+        assert_eq!(p.budget, 0);
+
+        let mut p = Cod4Physics::default();
+        let loops = effect((1, i32::MAX), true, 1000);
+        for _ in 0..200 {
+            p.play_fx(&none, &loops, &frame, 1000, &mut rand);
+        }
+        assert_eq!((p.budget, p.loops.len()), (0, MAX_LOOPS));
+        p.budget = MAX_SPAWN_BUDGET;
+        p.run_loops(&none, i32::MAX);
+        assert_eq!(p.budget, 0);
+    }
+
     /// mp_bog's watermelon's `destroyFx` played at its pose: its six
     /// chunks fly as world 1 bodies drawn at their poses, fall, and free
     /// their bodies when their lives (10 to 15 s) run out; a pool with
@@ -401,7 +481,7 @@ mod tests {
         let frame = EffectFrame::of_axis(melon.origin.into(), &axis);
         let mut rand = MsvcRand::default();
         let mut p = Cod4Physics::default();
-        p.play_fx(&world, &effect, &frame, 1000, &mut rand);
+        p.play_fx(&world.parts, &effect, &frame, 1000, &mut rand);
         assert_eq!(p.pw.bodies(), 6);
         let start = p.fx_models(1000);
         assert_eq!(start.len(), 6);
@@ -420,7 +500,7 @@ mod tests {
 
         let mut full = Cod4Physics::default();
         full.pw.others = vcod_cod4::ode::phys::MAX_BODIES - 2;
-        full.play_fx(&world, &effect, &frame, 1000, &mut rand);
+        full.play_fx(&world.parts, &effect, &frame, 1000, &mut rand);
         assert_eq!(full.fx_models(1000).len(), 2);
     }
 
@@ -439,12 +519,18 @@ mod tests {
         let up = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
         let frame = EffectFrame::of_axis([0.0, 0.0, 64.0], &up);
         let mut p = Cod4Physics::default();
-        p.play_fx(&world, &effect, &frame, 1000, &mut MsvcRand::default());
+        p.play_fx(
+            &world.parts,
+            &effect,
+            &frame,
+            1000,
+            &mut MsvcRand::default(),
+        );
         assert_eq!(p.fx.len(), 1, "sequence 0 with the effect");
-        p.run_loops(&world, 1017);
+        p.run_loops(&world.parts, 1017);
         assert_eq!(p.fx.len(), 4, "1005, 1010 and 1015");
-        p.run_loops(&world, 1100);
-        p.run_loops(&world, 1150);
+        p.run_loops(&world.parts, 1100);
+        p.run_loops(&world.parts, 1150);
         assert_eq!(p.fx.len(), 30);
         assert!(p.loops.is_empty(), "past its looping life");
     }

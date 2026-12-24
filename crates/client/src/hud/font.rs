@@ -289,7 +289,9 @@ pub fn set_team_colours(team_codes: bool, cvar: &dyn Fn(&str) -> Option<String>)
         let read = |name: &str, mut c: [f32; 3]| {
             match cvar(name).filter(|s| !s.is_empty()) {
                 Some(s) => {
-                    let floats = s.split_whitespace().map_while(|f| f.parse::<f32>().ok());
+                    let floats = s
+                        .split_whitespace()
+                        .map_while(|f| f.parse::<f32>().ok().filter(|f| f.is_finite()));
                     for (slot, f) in c.iter_mut().zip(floats) {
                         *slot = f;
                     }

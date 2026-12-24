@@ -41,6 +41,8 @@ Grep the module header comments for more; each one names its research doc.
   implements with its hooks. `x87` holds both ports'
   vector helpers and angle folds, each rounding under its own name.
 - `asset_source`: assets by kind and name (`docs/dev/assets.md`).
+- `files`: every file kept for the player goes through `write_whole`
+  (written beside it, synced, renamed over it).
 - `net/`: the 1.1 protocol both ways, 1.5 and UO 1.51 as per-connection
   `net::protocol::Cod1Wire` descriptors, plus the master query.
   - `net/wire.rs`: the `Transport` every game shares (version, master,
@@ -355,7 +357,7 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   building a `Ui`, `stack.rs` the open menus, `script.rs` the menu scripts
   and `uiScript`, `input.rs` mouse, keys and focus, `lists.rs` the list
   boxes and the browser's poll, `paint.rs` the `Painter` and drawing.
-  `scan.rs` is the socket, master query, LAN broadcast and cache write
+  `scan.rs` is the socket, master query and LAN broadcast
   both server browsers (this one and CoD4's `play/cod4_menus/browser.rs`)
   run on; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
   share.
@@ -366,6 +368,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   census (`vcod::tools`, built under the `testing` feature outside
   `cfg(test)`). `examples/client_tools.rs` runs them and
   `renderer/hud_shot.rs`'s CoD2 shots and `renderer/cod2_profile.rs`'s profiles by name.
+- `config_file.rs`: the player's config on disk, when it is written and
+  when it must not be.
 - `lib.rs`: the module list, the arguments, `main`, `App` and its
   commands; `main.rs` only calls its `main`. `window_event`
   hands keys, pointer and wheel to `input_events.rs` and a redraw to
@@ -402,7 +406,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     `cod4_scoreboard.rs` its
     scoreboard, `cod4_viewmodel.rs` its first-person view weapon,
     `play/cod4_predict.rs` its prediction, `play/cod4_physics.rs` its
-    launched parts and physics effect models.
+    launched parts and physics effect models, `cod4_perf_drive.rs` the
+    turn, aim and gunner of `tools/cod4_perf.sh`'s runs.
   - `Session::Cod4Menu`: 1.7's front end (`cod4_front.rs`), which a join
     hands over to `Session::Cod4` and leaving the game takes back.
 - `voice.rs`: CoD2's and CoD4's voice chat: the session's link, Speex,

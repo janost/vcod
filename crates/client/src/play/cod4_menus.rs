@@ -50,6 +50,32 @@ pub const DEFAULT_CLASS: &str = "assault_mp,0";
 /// How deep scripts may open menus that run scripts.
 const MAX_DEPTH: u32 = 8;
 
+/// What the scripts of one input or event may still do, whatever their
+/// nesting: opens, closes and focus steps, and the cfgs they exec.
+#[derive(Clone, Copy, Debug)]
+struct Budget {
+    steps: u32,
+    cfgs: u32,
+}
+
+impl Default for Budget {
+    fn default() -> Self {
+        Budget {
+            steps: 64,
+            cfgs: 64,
+        }
+    }
+}
+
+/// Takes one of `left`, `false` once spent; the last one is logged.
+fn spend(left: &mut u32, what: &str) -> bool {
+    if *left == 1 {
+        log::warn!("cod4 menus: {what}: too many at once, no more");
+    }
+    *left = left.saturating_sub(1);
+    *left > 0
+}
+
 /// What to answer on its own.
 #[derive(Clone, Debug, Default)]
 pub struct Join {
@@ -196,6 +222,9 @@ pub struct ScriptMenus {
     /// Console lines the menus' `exec`s ran that are not theirs to run
     /// (`disconnect`), for the client's console.
     console: Vec<String>,
+    /// Nested [`Self::run`] calls, and what they may still do.
+    nested: u32,
+    budget: Budget,
     /// The cursor in window pixels, once a menu has had the mouse.
     cursor: Option<[f32; 2]>,
     /// Menus drawn as the list, each logged once.
@@ -564,6 +593,9 @@ impl ScriptMenus {
         let Some(closed) = closed else {
             return;
         };
+        if !self.step(name) {
+            return;
+        }
         let on_close = closed.layout.map(|l| l.on_close).unwrap_or_default();
         self.run(&closed.name, None, &on_close, gs, out, depth);
     }
@@ -970,6 +1002,12 @@ impl ScriptMenus {
         Ctx(self)
     }
 
+    /// Whether a running script may open, close or focus once more; always
+    /// outside one.
+    fn step(&mut self, what: &str) -> bool {
+        self.nested == 0 || spend(&mut self.budget.steps, what)
+    }
+
     /// Runs a script of menu `menu` (its item `item`, or the menu's own).
     fn run(
         &mut self,
@@ -981,6 +1019,10 @@ impl ScriptMenus {
         depth: u32,
     ) {
         let _ = item;
+        if self.nested == 0 {
+            self.budget = Budget::default();
+        }
+        self.nested += 1;
         for c in cmds {
             match c {
                 Cmd::Response(r) => {
@@ -1022,6 +1064,9 @@ impl ScriptMenus {
                                 .as_ref()
                                 .is_some_and(|o| o.name.eq_ignore_ascii_case(menu)) =>
                         {
+                            if !self.step("setFocus") {
+                                continue;
+                            }
                             self.set_focus(i, gs, out, depth + 1);
                             self.begin_edit(i);
                         }
@@ -1069,6 +1114,7 @@ impl ScriptMenus {
                 Cmd::Other(_) => {}
             }
         }
+        self.nested -= 1;
     }
 
     /// A menu's console line: the `set`s, the stat commands and the other
@@ -1076,6 +1122,9 @@ impl ScriptMenus {
     /// console's `updategamerprofile`, which 1.7's PC build does not
     /// register) is not run.
     fn exec(&mut self, line: &str) {
+        if self.nested == 0 {
+            self.budget = Budget::default();
+        }
         self.exec_at(line, 0);
     }
 
@@ -1148,11 +1197,14 @@ impl ScriptMenus {
                     if cmd.eq_ignore_ascii_case("exec")
                         && MENU_CFGS.iter().any(|c| c.eq_ignore_ascii_case(file)) =>
                 {
+                    if depth >= MAX_DEPTH {
+                        self.budget.cfgs = self.budget.cfgs.min(1);
+                    }
+                    if !spend(&mut self.budget.cfgs, file) {
+                        continue;
+                    }
                     let text = self.cfgs.get(&file.to_ascii_lowercase()).cloned();
                     match text {
-                        _ if depth >= MAX_DEPTH => {
-                            log::warn!("cod4 menu exec {file}: nested too deep")
-                        }
                         Some(t) => t.lines().for_each(|l| self.exec_at(l, depth + 1)),
                         None => log::debug!("cod4 menu exec {file}: not in the iwds"),
                     }
@@ -1261,7 +1313,9 @@ impl ScriptMenus {
             log::debug!("cod4 menu {name}: not in the zones");
             return;
         }
-        self.open_menu(name, None, gs, out, depth);
+        if self.step(name) {
+            self.open_menu(name, None, gs, out, depth);
+        }
     }
 
     fn answer(&mut self, response: &str, gs: &Gamestate) -> Option<String> {
@@ -1577,6 +1631,60 @@ mod tests {
         );
         m.exec("exec options_graphics.cfg");
         assert_eq!(m.dvar("ui_loop").as_deref(), Some("1"));
+    }
+
+    /// The same loops branching 50 ways at each step end too, and the next
+    /// event runs as usual.
+    #[test]
+    fn cod4_scripts_that_branch_as_they_nest_end() {
+        let many = |c: Cmd| vec![c; 50];
+        let item = |name: &str, other: &str| LayoutItem {
+            name: name.into(),
+            kind: 1,
+            on_focus: many(Cmd::SetFocus(other.into())),
+            ..LayoutItem::default()
+        };
+        let menu = |name: &str, on_open: Vec<Cmd>| {
+            let play = vec![Cmd::Play("ran".into())];
+            let layout = Layout {
+                on_open: [play, on_open.clone()].concat(),
+                on_close: on_open,
+                items: vec![item("a", "b"), item("b", "a")],
+                ..Layout::default()
+            };
+            let m = ScriptMenu {
+                name: name.into(),
+                layout: Some(layout),
+                ..ScriptMenu::default()
+            };
+            (name.to_string(), m)
+        };
+        let both = [Cmd::Open("x".into()), Cmd::Close("x".into())];
+        let mut m = ScriptMenus::front_end();
+        m.set_defs(
+            HashMap::from([
+                menu("x", vec![both; 50].concat()),
+                menu("focus", many(Cmd::SetFocus("a".into()))),
+                menu("plain", Vec::new()),
+            ]),
+            HashMap::new(),
+        );
+        for name in ["x", "focus"] {
+            m.open_by_name(name, &gamestate());
+            let ran = m.take_sounds().len();
+            assert!((1..=64).contains(&ran), "{name}: {ran}");
+        }
+        m.open_by_name("plain", &gamestate());
+        assert_eq!(m.open().map(|o| o.name.as_str()), Some("plain"));
+
+        let exec = "exec options_graphics.cfg\n".repeat(50);
+        m.cfgs
+            .insert("options_graphics.cfg".into(), exec + "set ui_loop 1");
+        for _ in 0..2 {
+            m.set_dvar("ui_loop", "0");
+            m.exec("exec options_graphics.cfg");
+            assert_eq!(m.dvar("ui_loop").as_deref(), Some("1"));
+        }
     }
 
     /// A `setdvar` value holding a newline sets the one cvar and runs

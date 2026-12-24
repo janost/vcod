@@ -78,7 +78,10 @@ Joining:
   own drop on a file only an unlisted pak holds is not modelled. Both
   binaries.
 - Takes every systeminfo key into its cvars as retail does
-  (`cl_allowDownload`, `rate`, `snaps`, `fs_game`, ...). A forced
+  (`cl_allowDownload`, `rate`, `snaps`, `fs_game`, ...), but for
+  `cl_avidemo`, `cl_forceavidemo`, `winvoice_save_voice`, `rconAddress`
+  and `rconPassword`: no systeminfo, `v` or menu of any game sets those,
+  where retail lets a server write screenshots to disk. A forced
   `fs_game` layers the mod over `main/`, swaps in its menus and stays
   after you leave, as retail's does. A mod's script menus and `hud.menu`
   text show up.
@@ -145,7 +148,11 @@ HUD and menus:
   server's colours in the front end.
 - The server's script menus (team, weapon, view map, call vote, quick
   messages) from their stock `.menu` files, driven by mouse and keys, or
-  answered straight from `--team` and `--weapon`.
+  answered straight from `--team` and `--weapon`. Such a menu has fewer
+  rights than retail gives it, on UO and CoD2 too: it runs no `rcon`,
+  `exec`, `bind`, `unbind`, `unbindall`, `seta`, `connect` or `+talk`,
+  never sees the CD key, and of the `uiScript`s has only the votes, the
+  mute and the menu tests. The log names what was refused.
 - Retail's scoreboard on Tab and through intermission: game type, map,
   host name and address, objective, team banners leading team first with
   totals and average ping, rows in the server's order with status icons,
@@ -475,6 +482,10 @@ Server:
 
 ## Beyond retail
 
+- In a game, a console line that starts with `rcon`, `rconPassword` or
+  `rcon_password` and has no `/` is not sent as chat, so the password
+  stays off the server's chat. The line returns to the field with the
+  slash. Retail sends it.
 - `vc_widescreen 1` (archived, live, default on): Hor+ fov past 4:3, and
   the HUD's side pieces (compass, stance, chat, kill feed, votes left;
   health, ammo, weapon strip right) at the window's edges. Crosshair,

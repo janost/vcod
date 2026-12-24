@@ -102,9 +102,12 @@ impl Cod4Hud {
     /// A `g_TeamColor_*` server dvar's colour, white where unset.
     pub(crate) fn team_rgb(&self, s: &Cod4Session, name: &str) -> [f32; 3] {
         let v = self.server_dvar(s, name).unwrap_or_default();
-        let mut c = v
-            .split_whitespace()
-            .map(|x| x.parse::<f32>().unwrap_or(1.0));
+        let mut c = v.split_whitespace().map(|x| {
+            x.parse::<f32>()
+                .ok()
+                .filter(|c| c.is_finite())
+                .unwrap_or(1.0)
+        });
         [0; 3].map(|_| c.next().unwrap_or(1.0))
     }
 

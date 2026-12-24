@@ -163,7 +163,7 @@ Common ones:
 | `fs_homepath` | Where the log goes. Default the `--game-dir`. CoD2 serves downloads from here first, then the game dir. Like `fs_game` and `fs_basepath`, set on the command line only: rcon and scripts cannot move it. |
 | `sv_allowDownload` | On by default: serve the server's non-stock paks to a client that lacks them. CoD2 serves any `.iwd` a client names under `fs_homepath` or the game dir, nothing else and nothing outside them. `sv_wwwDownload 1` with `sv_wwwBaseURL` redirects instead. |
 | `sv_pure` | 1 by default, as on retail: clients must pass the pure `cp` check. 0 turns it off. |
-| `vc_maxClientsPerIP` | vcod's own, all games: the most slots one public address may hold, connected or connecting. Default 4; 0 turns it off. Loopback, private (10/8, 172.16/12, 192.168/16) and link-local addresses are never capped. |
+| `vc_maxClientsPerIP` | vcod's own, all games: the most slots one public address may hold, connected or connecting. Slots its clients left in the last 2 s count too, against twice the number (or half the server where that is less). Default 4; 0 turns it off. Loopback, private (10/8, 172.16/12, 192.168/16) and link-local addresses are never capped. |
 
 ### Log
 
@@ -235,8 +235,8 @@ and CoD4, whose retail servers turn it off too.
 
 ### rcon
 
-From any client's console (`rcon <command>` after `rconPassword <pw>`,
-or `rcon login <pw>` on CoD2 and CoD4) or a retail one. Each address gets
+From any client's console (`/rcon <command>` after `/rconPassword <pw>`,
+or `/rcon login <pw>` on CoD2 and CoD4) or a retail one. Each address gets
 one request per 500 ms, and one that sends 8 wrong passwords in a burst is
 ignored until its count drains (one per 30 s). Every answered request is
 logged with its sender.
@@ -303,10 +303,10 @@ games. The guide is [bots.md](bots.md).
   server info screen before it (1.5, UO), in vcod and the retail clients.
   `g_motd` reaches the client as configstring 14 (UO 15), which no retail
   client draws.
-- `sv_maxclients` is latched: `rcon set sv_maxclients 32` then `rcon
+- `sv_maxclients` is latched: `/rcon set sv_maxclients 32` then `/rcon
   map_restart`.
-- `g_gametype` is latched too: `rcon set g_gametype sd` then `rcon
-  map_restart` or `map`. A restart the gametype script asks to keep its
+- `g_gametype` is latched too: `/rcon set g_gametype sd` then `/rcon
+  map_restart` or `/rcon map`. A restart the gametype script asks to keep its
   persistence for (S&D's round restart) runs the old gametype again and
   leaves the `set` waiting. On 1.5 and UO that restart, or a map change
   under the same request, drops the `set`, as retail does.
@@ -324,7 +324,7 @@ Click to capture the mouse, Esc to release it.
 ### Playing
 
 The stock `config_mp.cfg` binds, the sight on the right mouse button as
-`+speed`. `bind MOUSE2 "toggle cl_run"` makes the sight a toggle. CoD2
+`+speed`. `/bind MOUSE2 "toggle cl_run"` makes the sight a toggle. CoD2
 and CoD4 use their own games' default binds.
 
 | Input | Action |
@@ -380,8 +380,9 @@ The keys go through the binds, as in a game, once the mouse is captured.
 
 `` ` `` or `~` toggles it; while it's down the game gets no keys. Up /
 Down walk history, Tab completes, Page Up / Page Down scroll. In game, a
-line without a leading `/` or `\` is chat, as in retail. `;` separates
-commands.
+line without a leading `/` or `\` is chat, as in retail; vcod holds back
+one that starts with `rcon`, `rconPassword` or `rcon_password`. `;`
+separates commands.
 
 | Command | Does |
 |---|---|
@@ -394,7 +395,7 @@ commands.
 | `bind`, `unbind`, `unbindall`, `bindlist` | Binds |
 | `set`, `seta`, `toggle`, `<cvar> [value]` | Cvars; `seta` also saves |
 | `cvarlist`, `cmdlist`, `echo`, `clear` | The usual |
-| `exec <file>` | Run a config from the paks or `main/` |
+| `exec <file>` | Run a config from the paks or `main/`. `.cfg` is added to a name without an extension. A menu's `exec` reads only a `.cfg` |
 | `ui_load` | Reload the menus off the list `ui_menuFiles` names |
 | `record [name]`, `stoprecord` | Record a demo to `demos/` in the game directory (the mod's first) |
 | `demo <name>` | Play one back (`.dm_1`, `.dm_2` or `.dm_3`, found without the extension). `cl_freezeDemo 1` pauses it; `nextdemo` holds a command to run at its end |
@@ -433,7 +434,13 @@ The config is `vcod_mp.cfg` (CoD1 and UO in `main/` or `uo/`, CoD2 and
 CoD4 in the active profile). A config an older vcod wrote loads with
 each cvar still at an old vcod default (`r_aaSamples 4`, `name vcod`)
 reset to the current one; any other value stays. To keep an old
-default, set it again (`set r_aaSamples 4`).
+default, set it again (`/set r_aaSamples 4`).
+
+A change is written within a second, and before vcod leaves a game, loads
+another profile or quits. The file is replaced whole, so a full disk or a
+crash leaves the old one. A config that is there but cannot be read is
+never written over: the console says so, and that run's changes are lost.
+The same goes for a file marked read-only.
 
 ## Window and fullscreen
 
@@ -582,7 +589,10 @@ Client:
     active profile's `vcod_mp.cfg` is the
     config, its `vcod_mpdata` the stats a join sends and the main menu
     reads (rank, unlocks, the Create a Class picks), stored plain and
-    written back as they change. Retail's `mpdata` is left alone. The
+    written back as they change. A damaged one is kept as
+    `vcod_mpdata.bad` and you start fresh; one that cannot be read is left
+    alone, and that session's stats are not kept.
+    Retail's `mpdata` is left alone. The
     custom classes' names are the archived cvars `customclass1`..`5`.
   - `connect host[:port]` on the console joins a server. Esc or `disconnect`
     on the connect screen calls the join off.

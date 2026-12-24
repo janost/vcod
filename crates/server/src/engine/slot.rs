@@ -35,6 +35,8 @@ pub struct Link<F> {
     /// `cl->nextReliableTime`: the end of the flood-protection window the
     /// last non-exempt client command opened.
     pub next_reliable_ms: i32,
+    /// vcod's own limits on the game commands the flood rule lets through.
+    pub game_commands: super::commands::GameCommands,
     /// Frames sent to this client, by message number `% PACKET_BACKUP`;
     /// the delta base for a later frame is picked from here.
     pub frames: Vec<Option<F>>,
@@ -80,6 +82,7 @@ impl<F> Link<F> {
             reliable_ack: 0,
             reliable_sent: 0,
             next_reliable_ms: 0,
+            game_commands: Default::default(),
             frames: Self::no_frames(),
             ping_ring: [(0, 0); PACKET_BACKUP],
             ping: 999,

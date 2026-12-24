@@ -435,6 +435,39 @@ fn cod4_flood_protect_counts_game_commands_in_the_window() {
     assert!(flood_check(c, 4, 2607, "say j"), "not in the world");
 }
 
+/// However many `score`s come in a frame, one scoreboard is built; and a
+/// client that has yet to send a move says `sv_floodprotect` (4) lines a
+/// window. Needs `COD4_DIR`.
+#[test]
+fn a_cod4_command_flood_runs_a_command_a_frame() {
+    let Some((mut sv, _probes, _)) = super::vote_tests::two_playing() else {
+        return;
+    };
+    let flood = |sv: &mut Cod4Server, text: &str| {
+        for _ in 0..1000 {
+            let seq = sv.core.clients[0]
+                .as_ref()
+                .unwrap()
+                .link
+                .last_client_command
+                + 1;
+            assert!(sv.client_command(0, seq, text.as_bytes(), false));
+        }
+    };
+    let built = crate::game::scoreboard::built;
+    let before = built();
+    flood(&mut sv, "score");
+    assert_eq!(built() - before, 1);
+    let heard = |sv: &Cod4Server| {
+        let link = &sv.core.clients[1].as_ref().unwrap().link;
+        link.netchan.reliable_sequence
+    };
+    sv.core.clients[0].as_mut().unwrap().state = State::Primed;
+    let before = heard(&sv);
+    flood(&mut sv, "say x");
+    assert_eq!(heard(&sv) - before, 4);
+}
+
 /// `MSG_WriteDeltaPlayerstate` leaves origin out only for a move's
 /// predicted origin within 0.1 of the playerstate's at its own
 /// `commandTime` (`cod4_lnxded` 0x813f5b5..0x813f615).

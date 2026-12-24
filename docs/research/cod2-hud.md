@@ -638,7 +638,7 @@ damage over 10 (`maps/mp/gametypes/_shellshock.gsc`). VERIFIED.
 - `CL_MouseMove` (0x18908e) multiplies the frame's mouse by the
   sensitivity and `m_yaw` / `m_pitch`, then, with a cap set, holds the yaw
   and the pitch each to `frame_msec * cap * 0.001` (0x326210) either way.
-  VERIFIED (the branches). vcod: `play::cod2_shock::TurnCap`, the frame's
+  VERIFIED (the branches). vcod: `play::shock::TurnCap`, the frame's
   moves summed and the sum held, set each frame off the shock's
   `ShockMouse`.
 - `cg_shellshock <duration> [file]` (`CG_ShellShock_f`, 0x1d2e3c): with a

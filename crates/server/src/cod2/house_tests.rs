@@ -816,6 +816,47 @@ fn one_public_address_takes_at_most_four_cod2_slots() {
     let _other = h.join([198, 51, 100, 3], "");
 }
 
+/// Connecting and leaving on one port after another fills no more than the
+/// address's share with zombies, and anybody else still gets in.
+#[test]
+fn cod2_zombies_count_against_one_public_address() {
+    const OFF: [u8; 4] = [198, 51, 100, 2];
+    for (slots, share) in [(8, 4), (16, 8)] {
+        let mut h = Harness::new(slots, &[]);
+        for slot in 0..share {
+            h.frames(1);
+            h.join(OFF, "");
+            h.sv.drop_client(slot, "EXE_DISCONNECTED");
+        }
+        assert_eq!(
+            challenge_reply(&mut h, OFF),
+            ["error\n\u{15}Too many clients from your address"]
+        );
+        h.join([198, 51, 100, 3], "");
+        // Two seconds on they are gone.
+        h.frames(2000 / FRAME_MS as u64 + 1);
+        h.join(OFF, "");
+    }
+}
+
+/// `connect`s that draw a refusal, and packets of no client, draw no more
+/// than the address's burst of replies, and take nothing from a join.
+#[test]
+fn cod2_connect_and_stray_floods_draw_a_burst_of_replies() {
+    const OFF: [u8; 4] = [198, 51, 100, 2];
+    let mut h = Harness::new(8, &[]);
+    let from = SocketAddr::from((OFF, 5000));
+    for pkt in [oob::packet("connect"), vec![7; 40]] {
+        for _ in 0..100 {
+            h.sv.handle_packet(from, &pkt, h.now);
+        }
+        assert_eq!(h.sv.take_outgoing().len(), 10);
+    }
+    h.join([198, 51, 100, 3], "");
+    h.now += Duration::from_secs(3);
+    h.join(OFF, "");
+}
+
 /// `kick` is `SV_TempBan_f` (17.7): the guid is refused for
 /// `sv_kickBanTime` seconds; `onlykick` and `clientkick` only kick.
 #[test]

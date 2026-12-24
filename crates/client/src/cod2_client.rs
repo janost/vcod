@@ -8,6 +8,7 @@ use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
+use vcod_common::text::cvar_float;
 
 use crate::camera::{self, FlyCamera};
 use crate::console::{
@@ -37,7 +38,7 @@ pub(crate) struct Cod2Client {
     /// shellshock, the sight's zoom (`play::cod2_view`).
     pub(crate) view_fx: play::cod2_view::ViewFx,
     /// The shellshock's turn caps on a CoD2 session's mouse.
-    pub(crate) turn: play::cod2_shock::TurnCap,
+    pub(crate) turn: play::shock::TurnCap,
     /// A CoD2 session's hudelems and reticle.
     pub(crate) hud: cod2_hud::Cod2Hud,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).
@@ -268,11 +269,11 @@ impl Cod2Client {
         self.hud.interrupted = s.interrupted();
         self.hud.lagometer = shell
             .cvar("cg_drawLagometer")
-            .is_some_and(|v| v.trim().parse::<f32>().is_ok_and(|v| v != 0.0))
+            .is_some_and(|v| cvar_float(v) != 0.0)
             .then(|| s.lagometer.clone());
         self.hud.mantle_hint = shell
             .cvar("cg_drawMantleHint")
-            .is_none_or(|v| v.trim().parse::<f32>() != Ok(0.0));
+            .is_none_or(|v| cvar_float(v) != 0.0);
         self.hud.draw_gun = shell.cvar_f32("cg_drawGun") != 0.0;
         self.hud.use_key = shell
             .key_text("+activate", cx.localized)
@@ -285,12 +286,8 @@ impl Cod2Client {
             or(key("+melee"), "+melee_breath"),
         ];
         self.hud.crosshair_hit = s.crosshair_entity();
-        let int = |name: &str, default: i32| {
-            shell
-                .cvar(name)
-                .and_then(|v| v.trim().parse::<f32>().ok())
-                .map_or(default, |v| v as i32)
-        };
+        let int =
+            |name: &str, default: i32| shell.cvar(name).map_or(default, |v| cvar_float(v) as i32);
         self.hud.crosshair_names = (
             int("cg_drawCrosshairNames", 1) != 0,
             int("cg_drawCrosshairNamesPosX", 300),
@@ -408,7 +405,7 @@ impl Cod2Client {
         let brass = cx
             .shell
             .cvar("cg_brass")
-            .is_none_or(|v| v.trim().parse::<f32>() != Ok(0.0));
+            .is_none_or(|v| cvar_float(v) != 0.0);
         self.view_plays.clear();
         for play in s.effects(events, cx.fs, cam_pos, self.draw.fx_scene(brass)) {
             #[cfg(test)]

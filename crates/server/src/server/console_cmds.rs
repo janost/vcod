@@ -78,7 +78,7 @@ impl Server {
                     .game
                     .fs
                     .as_ref()
-                    .is_some_and(|fs| fs.resolve_map(&map).is_none())
+                    .is_some_and(|fs| fs.resolve_mp_map(&map).is_none())
                 {
                     self.print(&format!("Can't find map {bsp}\n"));
                     return true;
