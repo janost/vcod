@@ -1,6 +1,8 @@
 //! The view and the entities to draw ([`Scene`]), lerped between the two
 //! newest snapshots, and what posing a body needs ([`BodyView`]).
 
+use std::sync::Arc;
+
 use glam::Vec3;
 use vcod_cod2::player::{BodyFrame, Character, eflags as cod2_eflags};
 use vcod_cod2::trajectory::{self as tr2, Trajectory2};
@@ -319,9 +321,9 @@ impl Cod4Session {
         // (`otherFlags` 2) nor a linked body, is the snapshot's playerstate
         // with our cmds replayed on it (cod4-client-view.md 5).
         if let Some(w) = &self.world {
-            let list = weapons.join(" ");
-            if self.level_defs.as_ref().is_none_or(|(l, _)| *l != list) {
-                self.level_defs = Some((list, w.level_defs(&weapons)));
+            let kept = self.level_defs.as_ref();
+            if kept.is_none_or(|(l, _)| !Arc::ptr_eq(l, &weapons)) {
+                self.level_defs = Some((weapons.clone(), w.level_defs(&weapons)));
             }
         }
         // A part whose entity left the snapshot is gone with it.
@@ -881,15 +883,8 @@ pub(super) fn visual(
         // (`CG_ProcessEntity`).
         ET_SCRIPTMOVER | ET_GENERAL | ET_PLANE | ET_MG42 => Visual::Model(model_cs(gs, index)?),
         // A helicopter's model rides `un2`, its `index` 0
-        // (`play-1.7-hardpoint.txt`, cod4-gsc.md 3.2); a vcod-server from
-        // before that capture sent it in `index`.
-        ET_HELICOPTER => {
-            let model = match ent_u32(e, "un2") {
-                0 => index,
-                m => m,
-            };
-            Visual::Model(model_cs(gs, model)?)
-        }
+        // (`play-1.7-hardpoint.txt`, cod4-gsc.md 3.2).
+        ET_HELICOPTER => Visual::Model(model_cs(gs, ent_u32(e, "un2"))?),
         // An item's `index` is its weapon plus 128 times its camo (the kill
         // capture's dropped M16, cod4-netfields.md 10); the client draws
         // `worldModel[index >> 7]` (`iw3mp.exe` 0x4328bf..0x4328e7,

@@ -1,8 +1,6 @@
 //! Live joins of vcod-server: map changes, mods, restarts, rcon, names,
 //! stats and the first snapshots' timing.
 
-use vcod_cod4::net::conn::Cp;
-
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
@@ -41,7 +39,7 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "joiner", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let t0 = clk_now();
         let (mut changes, mut spawns) = (Vec::new(), Vec::new());
         while since(t0) < Duration::from_secs(60) && spawns.len() < 2 {
@@ -125,7 +123,7 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 team: Some("allies".into()),
                 class: Some("assault_mp,0".into()),
             };
-            let mut s = Cod4Session::connect(addr, "joiner", Cp::Bare, join).unwrap();
+            let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
             let t0 = clk_now();
             // The gamestates read past the join's, at each level's spawn.
             let mut spawns = Vec::new();
@@ -265,14 +263,12 @@ fn cod4_live_a_modded_server_reads_the_mods_stats() {
     let menu_root = root.clone();
     let client = sim::spawn(&clock, move || {
         let profile = ProfileStats::load_from(&root, "");
-        let mut s = Cod4Session::connect_profile(
+        let mut s = Cod4Session::connect(
             addr,
-            "modder",
-            "",
-            Cp::Bare,
-            MenuJoin::default(),
-            None,
-            profile,
+            Connect {
+                profile,
+                ..Connect::new("modder", MenuJoin::default())
+            },
         )
         .unwrap();
         let path = s.profile.as_ref().map(|p| p.path().to_path_buf());
@@ -323,7 +319,7 @@ fn cod4_live_fast_restart_puts_the_dynents_back() {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "restarter", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("restarter", join)).unwrap();
         s.set_world(world);
         let t0 = clk_now();
         let (mut restarted, mut changes) = (false, 0);
@@ -393,7 +389,7 @@ fn cod4_live_rcon_status_from_a_joined_client() {
             team: Some("spectator".into()),
             class: None,
         };
-        let mut s = Cod4Session::connect(addr, "admin", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("admin", join)).unwrap();
         let mut shell = Shell::new();
         let mut rcon = Cod4Rcon::default();
         let t0 = clk_now();
@@ -479,7 +475,7 @@ fn cod4_live_name_change_reaches_the_client_states() {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "before", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("before", join)).unwrap();
         let mut shell = Shell::new();
         let own = |s: &Cod4Session| {
             let n = s.gamestate()?.client_num as u32;

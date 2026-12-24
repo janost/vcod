@@ -454,6 +454,7 @@ names).
   | 8 | `X` when `mod` is 0 |
   | 10 | `...` with no ping, else the ping |
 
+- **The pick.** A row that goes in at or above the picked one adds 1 to the picked row's number, so the pick stays on its server (0x547130, the add at 0x547149). The list box follows: while its cursor is on a drawn row (0x5488a5..0x5488b4) the first row moves by as many rows as the pick did, clamped to 0 and the last first row, and the cursor goes to the pick (0x5488b6..0x5488e7). `UI_BuildServerDisplayList` picks row 0 of a new list when a row was picked (0x5473b5..0x5473c8). VERIFIED (the code).
 - **Feeder 13** (`UI_BuildServerStatus` 0x548160): four columns. First `address` and the status's pairs: those the table at 0x723e00 names, in its order with its label, then the rest. The table's 25 rows: `sv_hostname` (`@EXE_SV_INFO_SERVERNAME`), `address`, `pswrd` yes/no, `gamename`, `g_gametype` as its display name, `sv_pure`, `mapname` as its display name, `shortversion`, `protocol`, `sv_maxping`, `sv_minping`, `sv_maxrate`, `sv_floodprotect`, `sv_allowanonymous`, `sv_maxclients`, `sv_privateclients`, `scr_friendlyFire`, `fs_game`, `mod`, `scr_killcam`, `g_antilag`, `g_compassShowEnemies`, `sv_voice`, `sv_punkbuster`, `sv_disableClientConsole`. Then a blank row, the header `@EXE_SV_INFO_NUM`, `_SCORE`, `_PING`, `_NAME`, and a row per player: index, score, ping, name. VERIFIED (the table and the code). That the unnamed pairs follow the named ones is INFERRED.
 
 ### 12.4 vcod
@@ -465,7 +466,7 @@ names).
   - The Internet source asks `masterServerName` and `masterPort`, registered with vcod's master (`master.cod.pm` 20810, with its operator's permission; `docs/dev/retail.md`, "Public servers and the master"), where 1.7 asks `cod4master.activision.com`; at most once a second per host.
   - vcod writes only the favourites block and its count of `servercache.dat`, leaving the Internet block as retail last wrote it.
   - No PunkBuster: `joinpb_popmenu`'s Yes joins without it.
-  - The Join's password goes in the userinfo as `password` (`Cod4Session::connect_password`).
+  - The Join's password goes in the userinfo as `password` (`Cod4Session::connect`).
 - Nothing asks the master until Refresh List runs on the Internet source: Internet is `ui_netSource`'s default, `UpdateFilter` refreshes only Local, and stepping the source onto Internet refreshes nothing (12.3).
 - Gates: `cod4_join_game_lists_a_lan_server_and_joins_it_with_its_password` (vcod-server in process: Local, the row's columns and icon, Server Info, the password popup, Join with and without the password), `cod4_favorites_and_a_fake_masters_list` (New Favorite, the cache file, Internet through a fake master on loopback), `cod4_browser_against_a_named_server` (`COD4_BROWSER_SERVER`, skipped without it).
 - Live: retail `cod4_lnxded` bound to 0.0.0.0 in the namespace, with 10.9.9.1/24 on `lo` and a vcod probe joined, answered the Local broadcast to 10.9.9.255:28960. The row read `^2retail ^7lnxded`, Crash, `1 (8)`, Team Deathmatch, a 16 ms ping, `hw` 1, `pure` 1, `kc` 1; the status listed the labelled keys, `ui_maxclients` 32 unlabelled, and the probe as `0 0 24 vcodprobe`. VERIFIED live (the test above with `COD4_BROWSER_SERVER` and `COD4_BROWSER_BROADCAST`).

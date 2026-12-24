@@ -1392,7 +1392,15 @@ pub(crate) mod tests {
         click(&mut f, "Options");
         click(&mut f, "Graphics...");
         assert_eq!(f.menus.dvar("ui_r_mode").as_deref(), Some("800x600"));
-        let items = f.menus.open().unwrap().layout.clone().unwrap().items;
+        let items = f
+            .menus
+            .open()
+            .unwrap()
+            .layout
+            .as_ref()
+            .unwrap()
+            .items
+            .clone();
         let greyed = |f: &Cod4Front, d: &str| {
             let it = items
                 .iter()
@@ -1483,12 +1491,13 @@ pub(crate) mod tests {
             let layout = f.menus.open().unwrap().layout.clone().unwrap();
             layout
                 .items
-                .into_iter()
+                .iter()
                 .find(|it| {
                     it.dvar
                         .as_deref()
                         .is_some_and(|x| x.eq_ignore_ascii_case(d))
                 })
+                .cloned()
                 .unwrap_or_else(|| panic!("no {d} row"))
         };
         assert_eq!(f.menus.dvar("ui_r_aspectratio").as_deref(), Some("auto"));

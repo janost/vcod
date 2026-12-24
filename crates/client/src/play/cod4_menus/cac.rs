@@ -324,7 +324,6 @@ mod tests {
         let mut out = Vec::new();
         m.run(
             "test",
-            None,
             &Cmd::parse(script),
             &Gamestate::default(),
             &mut out,

@@ -1,7 +1,6 @@
 //! `sv_wwwDownload`: a join's files fetched over HTTP, and its fallbacks
 //! to UDP.
 
-use vcod_cod4::net::conn::Cp;
 use vcod_cod4::net::download::DownloadProgress;
 
 use super::*;
@@ -98,7 +97,7 @@ struct Www {
 /// so it is referenced, and a stock fastfile as its `mod.ff`), `sv_wwwDownload`
 /// on with `sets` and a loopback HTTP server under `sv_wwwBaseURL` that
 /// refuses `deny` and pads `pad`; a client with an empty install joins
-/// through `connect_with` and spawns.
+/// through `connect` and spawns.
 fn live_www(
     sets: &[(&str, &str)],
     deny: &'static [&'static str],
@@ -167,20 +166,20 @@ fn live_www(
         };
         let mut progress = Vec::new();
         let mut report = |p| progress.push(p);
-        let joined = Cod4Session::connect_with(
+        let joined = Cod4Session::connect(
             addr,
-            "joiner",
-            Cp::Bare,
-            join,
-            Some(Fetch {
-                root: &root,
-                allow: true,
-                www: true,
-                progress: Some(&mut report),
-                cancel: None,
-                notes: None,
-                max_packets: vcod_cod4::net::conn::MAX_PACKETS,
-            }),
+            Connect {
+                downloads: Some(Fetch {
+                    root: &root,
+                    allow: true,
+                    www: true,
+                    progress: Some(&mut report),
+                    cancel: None,
+                    notes: None,
+                    max_packets: vcod_cod4::net::conn::MAX_PACKETS,
+                }),
+                ..Connect::new("joiner", join)
+            },
         );
         let mut s = match joined {
             Ok(s) => s,

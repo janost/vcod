@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use vcod_cod4::assets::ui::TypeData;
 use vcod_cod4::net::browser::{
     MAX_FAVORITES, MAX_GLOBAL, MAX_LOCAL, NO_PING, PROTOCOL, Record, ServerCache, ServerInfo,
     Status, info_protocol, parse_servers_response,
@@ -21,6 +22,7 @@ use vcod_cod4::net::browser::{
 use vcod_common::files;
 use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS};
 
+use super::controls::list_rows;
 use crate::frontend::scan::{MASTER_TIMEOUT, NOBODY_LOCAL, REFRESH_FAILED, Reply, ServerScan};
 
 /// `CL_UpdateVisiblePings` (0x4703c0) stops once nothing was sent and
@@ -111,6 +113,10 @@ pub struct Browser {
     /// The status popup's server, its answer, and when it was asked.
     pub status: Option<(SocketAddrV4, Option<Status>)>,
     status_sent: Option<Instant>,
+    /// The status popup's server answered since its rows were built.
+    status_new: bool,
+    /// A listed server changed since the rows shown were built.
+    pub(super) dirty: bool,
 }
 
 impl Default for Browser {
@@ -137,6 +143,8 @@ impl Default for Browser {
             trouble: None,
             status: None,
             status_sent: None,
+            status_new: false,
+            dirty: true,
         }
     }
 }
@@ -184,6 +192,7 @@ impl Browser {
     /// (`full` false) only forgets the pings.
     pub fn refresh(&mut self, source: Source, full: bool) {
         let now = browser_now();
+        self.dirty = true;
         self.source = source;
         self.refreshing = true;
         self.started = Some(now);
@@ -301,6 +310,7 @@ impl Browser {
 
     fn receive(&mut self, now: Instant) {
         for reply in self.scan.recv() {
+            self.dirty = true;
             match reply {
                 Reply::Servers(body) => {
                     self.master_due = None;
@@ -323,6 +333,7 @@ impl Browser {
                             }
                         }
                         *st = Some(status);
+                        self.status_new = true;
                     }
                 }
             }
@@ -364,7 +375,7 @@ impl Browser {
     /// `ServerStatus`: asks `addr` for its status (`getstatus`, 0x4722ef).
     pub fn ask_status(&mut self, addr: SocketAddrV4) {
         self.status = Some((addr, None));
-        self.status_sent = None;
+        (self.status_sent, self.status_new) = (None, false);
         self.status_resend(browser_now());
     }
 
@@ -394,6 +405,7 @@ impl Browser {
         let mut s = Server::new(addr);
         s.rec.info.hostname = name.chars().take(31).collect();
         favs.push(s);
+        self.dirty = true;
         self.save();
         AddFavorite::Added
     }
@@ -401,6 +413,7 @@ impl Browser {
     /// `LAN_RemoveServer` from the favourites.
     pub fn remove_favorite(&mut self, addr: SocketAddrV4) {
         self.lists[Source::Favorites as usize].retain(|s| s.rec.addr != addr);
+        self.dirty = true;
         self.save();
     }
 
@@ -448,6 +461,8 @@ pub const FEEDER_SERVERSTATUS: f32 = 13.0;
 pub const UI_NETSOURCE: i32 = 220;
 pub const UI_SERVERREFRESHDATE: i32 = 247;
 pub const UI_JOINGAMETYPE: i32 = 253;
+/// The server info popup, `ServerStatus`'s.
+const STATUS_MENU: &str = "serverinfo_popmenu";
 /// The menu `JoinGame` opens.
 pub const JOIN_MENU: &str = "pc_join_unranked";
 
@@ -553,16 +568,43 @@ pub struct JoinRequest {
 }
 
 /// The browser's display state: the rows shown (indexes into the
-/// source's list), the picked row, the sort and the join asked for.
+/// source's list), the picked server, the sort and the join asked for.
 #[derive(Clone, Debug, Default)]
 pub struct Display {
     pub rows: Vec<usize>,
-    pub selected: usize,
+    /// By address, as the rows move while servers answer.
+    pub selected: Option<SocketAddrV4>,
     /// `ServerSort`'s column and its flip (0xcaf79b4, 0xcaf79b8).
     pub sort: Option<i32>,
     pub reverse: bool,
     pub join: Option<JoinRequest>,
+    /// What [`Self::rows`] were built for.
+    shown: Option<Shown>,
+    /// The status popup's rows ([`ScriptMenus::status_rows`]).
+    status: Vec<[String; 4]>,
 }
+
+/// What picks and orders the rows beside the servers themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Shown {
+    source: Source,
+    sort: Option<i32>,
+    reverse: bool,
+    show_full: bool,
+    show_empty: bool,
+    password: i32,
+    pure: bool,
+    dedicated: bool,
+    modded: i32,
+    /// Friendly fire, kill cam, hardcore, old school, PunkBuster: a value
+    /// below 0 takes any.
+    exact: [i32; 5],
+    cod4x: bool,
+    gametype: Option<String>,
+}
+
+/// No row of a list box is picked.
+const NO_ROW: usize = usize::MAX;
 
 /// A sort column's key: a number or a text, one kind per column.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -588,7 +630,14 @@ impl ScriptMenus {
     /// The browser's work for a frame: replies read, pings sent, the
     /// display rebuilt.
     pub fn pump_browser(&mut self, now: Instant) {
+        if self.browser.status.is_some() && !self.is_open(STATUS_MENU) {
+            self.browser.status = None;
+            self.display.status.clear();
+        }
         self.browser.pump(now);
+        if std::mem::take(&mut self.browser.status_new) {
+            self.display.status = self.status_rows();
+        }
         self.build_display();
     }
 
@@ -613,8 +662,53 @@ impl ScriptMenus {
     }
 
     fn selected_server(&self) -> Option<&Server> {
-        let i = *self.display.rows.get(self.display.selected)?;
-        self.browser.list(self.net_source()).get(i)
+        let addr = self.display.selected?;
+        let list = self.browser.list(self.net_source());
+        list.iter().find(|s| s.rec.addr == addr)
+    }
+
+    /// The picked server's row, `None` when it is not shown.
+    fn selected_row(&self) -> Option<usize> {
+        let list = self.browser.list(self.net_source());
+        let addr = self.display.selected?;
+        (self.display.rows.iter()).position(|&i| list.get(i).is_some_and(|s| s.rec.addr == addr))
+    }
+
+    fn select_row(&mut self, row: usize) {
+        let list = self.browser.list(self.net_source());
+        let server = self.display.rows.get(row).and_then(|&i| list.get(i));
+        self.display.selected = server.map(|s| s.rec.addr);
+    }
+
+    /// Every server list box picks the picked server's row. Its first row
+    /// moves along while the pick was in view, as retail's does (0x5488a5),
+    /// or goes to the `top`, and never past the last page.
+    fn follow_selection(&mut self, top: bool) {
+        let (picked, len) = (self.selected_row(), self.display.rows.len());
+        for m in self.below.iter_mut().chain(self.open.as_mut()) {
+            let Some(layout) = &m.layout else {
+                continue;
+            };
+            for (i, it) in layout.items.iter().enumerate() {
+                let TypeData::ListBox(lb) = &it.type_data else {
+                    continue;
+                };
+                if it.feeder != FEEDER_SERVERS {
+                    continue;
+                }
+                let rows = list_rows(lb, it.rect[3]);
+                let (start, old) = m.lists.get(&i).copied().unwrap_or((0, NO_ROW));
+                let start = match picked {
+                    _ if top => 0,
+                    Some(new) if (start..start + rows).contains(&old) => {
+                        (start + new).saturating_sub(old)
+                    }
+                    _ => start,
+                };
+                let start = start.min(len.saturating_sub(rows));
+                m.lists.insert(i, (start, picked.unwrap_or(NO_ROW)));
+            }
+        }
     }
 
     /// The game types `ui_joinGametype` walks: "All", then the zones'.
@@ -628,61 +722,71 @@ impl ScriptMenus {
     /// `UI_BuildServerDisplayList` (0x5472b0): the source's marked rows
     /// with a ping (any favourite), through the filter dvars, sorted.
     /// vcod also leaves out CoD4x servers when [`SHOW_COD4X`] is 0
-    /// (cod4x-protocol.md 18.4).
+    /// (cod4x-protocol.md 18.4). The first server shown is picked while none
+    /// is; built again only when a server or a filter changed.
     pub(super) fn build_display(&mut self) {
         let src = self.net_source();
-        let d = |m: &Self, n: &str| atoi(&m.dvar(n).unwrap_or_default());
-        let (full, empty, pw, pure, ded, md) = (
-            d(self, "ui_browserShowFull"),
-            d(self, "ui_browserShowEmpty"),
-            d(self, "ui_browserShowPassword"),
-            d(self, "ui_browserShowPure"),
-            d(self, "ui_browserShowDedicated"),
-            d(self, "ui_browserMod"),
-        );
-        let exact = [
-            d(self, "ui_browserFriendlyfire"),
-            d(self, "ui_browserKillcam"),
-            d(self, "ui_browserHardcore"),
-            d(self, "ui_browserOldSchool"),
-            d(self, "ui_browserShowPunkBuster"),
-        ];
-        let cod4x = self.dvar(SHOW_COD4X).is_none_or(|v| atoi(&v) != 0);
-        let gametype = self.join_gametype().map(|(g, _)| g.clone());
+        let d = |n: &str| atoi(&self.dvar(n).unwrap_or_default());
+        let shown = Shown {
+            source: src,
+            sort: self.display.sort,
+            reverse: self.display.reverse,
+            show_full: d("ui_browserShowFull") != 0,
+            show_empty: d("ui_browserShowEmpty") != 0,
+            password: d("ui_browserShowPassword"),
+            pure: d("ui_browserShowPure") != 0,
+            dedicated: d("ui_browserShowDedicated") != 0,
+            modded: d("ui_browserMod"),
+            exact: [
+                d("ui_browserFriendlyfire"),
+                d("ui_browserKillcam"),
+                d("ui_browserHardcore"),
+                d("ui_browserOldSchool"),
+                d("ui_browserShowPunkBuster"),
+            ],
+            cod4x: self.dvar(SHOW_COD4X).is_none_or(|v| atoi(&v) != 0),
+            gametype: self.join_gametype().map(|(g, _)| g.clone()),
+        };
+        let old = self.display.shown.as_ref();
+        if !std::mem::take(&mut self.browser.dirty) && old == Some(&shown) {
+            return;
+        }
+        let new_source = old.is_some_and(|o| o.source != src);
         let list = self.browser.list(src);
         let mut rows: Vec<usize> = (0..list.len())
             .filter(|&i| {
-                let s = &list[i];
-                let r = &s.rec;
+                let r = &list[i].rec;
                 let i = &r.info;
-                let ping = r.ping as i16;
                 r.visible
-                    && (ping > 0 || src == Source::Favorites)
-                    && (empty != 0 || i.clients != 0)
-                    && (full != 0 || i.clients != i.max_clients)
-                    && (pw < 0 || i32::from(i.password) == pw)
-                    && (pure == 0 || i.pure != 0)
-                    && (ded == 0 || matches!(i.hw, 1..=3))
-                    && (md < 0 || i32::from(i.modded) == md)
-                    && (cod4x || !i.cod4x)
+                    && (r.ping as i16 > 0 || src == Source::Favorites)
+                    && (shown.show_empty || i.clients != 0)
+                    && (shown.show_full || i.clients != i.max_clients)
+                    && (shown.password < 0 || i32::from(i.password) == shown.password)
+                    && (!shown.pure || i.pure != 0)
+                    && (!shown.dedicated || matches!(i.hw, 1..=3))
+                    && (shown.modded < 0 || i32::from(i.modded) == shown.modded)
+                    && (shown.cod4x || !i.cod4x)
                     && [i.ff, i.kc, i.hc, i.od, u8::from(i.pb)]
                         .iter()
-                        .zip(exact)
+                        .zip(shown.exact)
                         .all(|(&v, want)| want < 0 || i32::from(v) == want)
-                    && gametype
-                        .as_ref()
-                        .is_none_or(|g| g.eq_ignore_ascii_case(&i.gametype))
+                    && (shown.gametype.as_ref()).is_none_or(|g| g.eq_ignore_ascii_case(&i.gametype))
             })
             .collect();
-        if let Some(col) = self.display.sort {
+        if let Some(col) = shown.sort {
             // Each row's key is built once, not twice a comparison.
-            if self.display.reverse {
+            if shown.reverse {
                 rows.sort_by_cached_key(|&i| std::cmp::Reverse(self.sort_key(&list[i], col)));
             } else {
                 rows.sort_by_cached_key(|&i| self.sort_key(&list[i], col));
             }
         }
         self.display.rows = rows;
+        self.display.shown = Some(shown);
+        if new_source || self.display.selected.is_none() {
+            self.select_row(0);
+        }
+        self.follow_selection(new_source);
     }
 
     /// `LAN_CompareServers` (0x475b20) as a key: the column's, then the
@@ -738,7 +842,7 @@ impl ScriptMenus {
         if feeder == FEEDER_SERVERS {
             Some(self.display.rows.len())
         } else if feeder == FEEDER_SERVERSTATUS {
-            Some(self.status_rows().len())
+            Some(self.display.status.len())
         } else {
             None
         }
@@ -753,8 +857,7 @@ impl ScriptMenus {
     ) -> Option<String> {
         if feeder == FEEDER_SERVERSTATUS {
             return Some(
-                self.status_rows()
-                    .get(row)
+                (self.display.status.get(row))
                     .and_then(|r| r.get(col).cloned())
                     .unwrap_or_default(),
             );
@@ -805,7 +908,7 @@ impl ScriptMenus {
 
     pub(super) fn browser_feeder_select(&mut self, feeder: f32, row: usize) -> bool {
         if feeder == FEEDER_SERVERS {
-            self.display.selected = row;
+            self.select_row(row);
             true
         } else {
             feeder == FEEDER_SERVERSTATUS
@@ -815,7 +918,7 @@ impl ScriptMenus {
     /// The status popup's rows, four columns each (`UI_BuildServerStatus`
     /// 0x548160): the address and the info, the labelled keys first in
     /// their table's order, a blank row and the header, then the players.
-    pub fn status_rows(&self) -> Vec<Vec<String>> {
+    fn status_rows(&self) -> Vec<[String; 4]> {
         let Some((addr, Some(st))) = &self.browser.status else {
             return Vec::new();
         };
@@ -831,7 +934,7 @@ impl ScriptMenus {
                     3 => self.map_name(v),
                     _ => v.clone(),
                 };
-                rows.push(vec![label.to_string(), String::new(), String::new(), v]);
+                rows.push([label.to_string(), String::new(), String::new(), v]);
             }
         }
         for (k, v) in &pairs {
@@ -839,10 +942,10 @@ impl ScriptMenus {
                 .iter()
                 .any(|(key, _, _)| key.eq_ignore_ascii_case(k))
             {
-                rows.push(vec![k.clone(), String::new(), String::new(), v.clone()]);
+                rows.push([k.clone(), String::new(), String::new(), v.clone()]);
             }
         }
-        rows.push(vec![String::new(); 4]);
+        rows.push(Default::default());
         rows.push(
             [
                 "@EXE_SV_INFO_NUM",
@@ -850,11 +953,10 @@ impl ScriptMenus {
                 "@EXE_SV_INFO_PING",
                 "@EXE_SV_INFO_NAME",
             ]
-            .map(String::from)
-            .to_vec(),
+            .map(String::from),
         );
         for (n, p) in st.players.iter().enumerate() {
-            rows.push(vec![
+            rows.push([
                 n.to_string(),
                 p.score.to_string(),
                 p.ping.to_string(),
@@ -969,11 +1071,13 @@ impl ScriptMenus {
                     self.refresh(src, true);
                 }
                 self.build_display();
-                self.display.selected = 0;
+                self.select_row(0);
+                self.follow_selection(true);
             }
             "serverstatus" => {
                 if let Some(addr) = self.selected_server().map(|s| s.rec.addr) {
                     self.browser.ask_status(addr);
+                    self.display.status.clear();
                 }
             }
             "joinserver" => {
@@ -1012,7 +1116,14 @@ impl ScriptMenus {
                 if src == Source::Favorites
                     && let Some(addr) = self.selected_server().map(|s| s.rec.addr)
                 {
+                    let row = self.selected_row();
                     self.browser.remove_favorite(addr);
+                    // The row that takes its place is picked, as retail's
+                    // row number stays.
+                    self.build_display();
+                    let last = self.display.rows.len().saturating_sub(1);
+                    self.select_row(row.unwrap_or(0).min(last));
+                    self.follow_selection(false);
                 }
             }
             "createfavorite" => {
@@ -1042,7 +1153,7 @@ impl ScriptMenus {
                         vcod_cod4::scriptmenu::Cmd::Close("joinserver".into()),
                         vcod_cod4::scriptmenu::Cmd::Open("main".into()),
                     ];
-                    self.run(JOIN_MENU, None, &cmds, gs, out, 1);
+                    self.run(JOIN_MENU, &cmds, gs, out, 1);
                 }
             }
             "setpbclstatus" => {
@@ -1291,10 +1402,10 @@ mod tests {
 
         // The row picked, Server Info opens over the join menu.
         click_at(&mut m, &gs, [100.0, 89.0]);
-        assert_eq!(m.display.selected, 0);
+        assert_eq!(m.display.selected, Some(addr));
         click(&mut m, &a, &gs, "Server Info");
         assert_eq!(open_name(&m), "serverinfo_popmenu");
-        assert!(pump_until(&mut m, |m| !m.status_rows().is_empty()));
+        assert!(pump_until(&mut m, |m| !m.display.status.is_empty()));
         let t: Vec<String> = texts(&m, &a).into_iter().map(|(s, _)| s).collect();
         for want in ["Crash", "1.7", "Call of Duty 4", "Password Protected"] {
             assert!(t.iter().any(|s| s.contains(want)), "{want:?} not in {t:?}");
@@ -1323,14 +1434,17 @@ mod tests {
                 password: "secret".into()
             }
         );
-        use crate::play::cod4::Cod4Session;
-        use vcod_cod4::net::conn::Cp;
+        use crate::play::cod4::{Cod4Session, Connect};
         let to = SocketAddr::V4(addr);
-        let s =
-            Cod4Session::connect_password(to, "joiner", "secret", Cp::Bare, Join::default(), None);
+        let s = Cod4Session::connect(
+            to,
+            Connect {
+                password: "secret",
+                ..Connect::new("joiner", Join::default())
+            },
+        );
         assert!(s.is_ok(), "{:?}", s.err());
-        let refused =
-            Cod4Session::connect_password(to, "nopass", "", Cp::Bare, Join::default(), None);
+        let refused = Cod4Session::connect(to, Connect::new("nopass", Join::default()));
         let why = format!("{:#}", refused.err().expect("no password, no join"));
         assert!(why.contains("GAME_INVALIDPASSWORD"), "{why}");
         drop(server);
@@ -1357,6 +1471,125 @@ mod tests {
         b.stop();
         b.pump(t0 + MASTER_TIMEOUT);
         assert_eq!(b.take_failure(), None);
+    }
+
+    /// [`JOIN_MENU`] with a list of four rows a page, open on `n`
+    /// favourites that answered, `10.0.0.0` first and slowest last.
+    fn favourites(n: u8) -> ScriptMenus {
+        use vcod_cod4::assets::ui::ListBox;
+        use vcod_cod4::scriptmenu::{Layout, LayoutItem, ScriptMenu};
+        let list = LayoutItem {
+            feeder: FEEDER_SERVERS,
+            kind: 6,
+            rect: [0.0, 0.0, 100.0, 50.0],
+            type_data: TypeData::ListBox(ListBox {
+                element_height: 10.0,
+                ..ListBox::default()
+            }),
+            ..LayoutItem::default()
+        };
+        let menu = |name: &str, items: Vec<LayoutItem>| {
+            let layout = Layout {
+                items,
+                ..Layout::default()
+            };
+            let m = ScriptMenu {
+                name: name.into(),
+                layout: Some(std::sync::Arc::new(layout)),
+                ..ScriptMenu::default()
+            };
+            (name.to_string(), m)
+        };
+        let menus = [
+            menu(JOIN_MENU, vec![list]),
+            menu("joinpb_popmenu", Vec::new()),
+        ];
+        let mut m = ScriptMenus::new(Join::default());
+        m.set_defs(menus.into(), Default::default());
+        m.browser.lan_targets.clear();
+        m.set_dvar("ui_netSource", "2");
+        for i in 0..n {
+            let mut s = Server::new(fav(i));
+            s.rec.ping = 10 + u16::from(i);
+            s.rec.info.pure = 1;
+            m.browser.lists[2].push(s);
+        }
+        m.open_join(&Gamestate::default());
+        m.build_display();
+        m
+    }
+
+    fn fav(i: u8) -> SocketAddrV4 {
+        SocketAddrV4::new([10, 0, 0, i].into(), 28960)
+    }
+
+    fn script(m: &mut ScriptMenus, name: &str, args: &[&str]) {
+        let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        assert!(m.browser_script(name, &args, &Gamestate::default(), &mut Vec::new()));
+    }
+
+    /// The pick stays on its server while rows go in above it, its list box
+    /// row and the page with it, and Join joins that server, through the
+    /// PunkBuster popup too.
+    #[test]
+    fn the_join_goes_to_the_server_picked() {
+        let mut m = favourites(10);
+        assert_eq!(m.list_state(0), (0, 0), "the first row is picked");
+        script(&mut m, "serversort", &["10"]);
+        // A click on the third row.
+        m.open.as_mut().unwrap().lists.insert(0, (0, 2));
+        m.browser_feeder_select(FEEDER_SERVERS, 2);
+        assert_eq!(m.list_state(0), (0, 2));
+        let ping = |m: &mut ScriptMenus, i: usize, ping: u16| {
+            m.browser.lists[2][i].rec.ping = ping;
+            m.browser.dirty = true;
+            m.build_display();
+        };
+        ping(&mut m, 7, 1);
+        ping(&mut m, 8, 1);
+        assert_eq!(m.list_state(0), (2, 4), "two rows went in above");
+        m.browser.lists[2][2].rec.info.pb = true;
+        script(&mut m, "joinserver", &[]);
+        assert_eq!(open_name(&m), "joinpb_popmenu");
+        ping(&mut m, 9, 1);
+        script(&mut m, "setpbclstatus", &[]);
+        script(&mut m, "joinserver", &[]);
+        assert_eq!(m.take_join().map(|j| j.addr), Some(fav(2)));
+
+        m.close();
+        assert_eq!(m.list_state(0), (3, 5));
+        // Out of view the page stays; a pick a filter hides is not drawn.
+        m.open.as_mut().unwrap().lists.insert(0, (0, 5));
+        ping(&mut m, 6, 1);
+        assert_eq!(m.list_state(0), (0, 6));
+        script(&mut m, "deletefavorite", &[]);
+        assert_eq!(m.browser.lists[2].len(), 9);
+        assert_eq!(m.list_state(0).1, 6, "the next row takes its place");
+        script(&mut m, "updatefilter", &[]);
+        assert_eq!(m.list_state(0), (0, 0));
+        m.set_dvar("ui_browserShowDedicated", "1");
+        m.build_display();
+        assert_eq!(m.list_state(0), (0, NO_ROW));
+    }
+
+    /// The rows are built again only for a server or a filter that changed,
+    /// and the status popup's once for an answer.
+    #[test]
+    fn unchanged_rows_are_not_built_again() {
+        let mut m = favourites(3);
+        m.display.rows = vec![1];
+        m.pump_browser(browser_now());
+        assert_eq!(m.display.rows, [1]);
+        m.set_dvar("ui_browserShowFull", "0");
+        m.pump_browser(browser_now());
+        assert!(m.display.rows.is_empty(), "0 of 0 players is full");
+        m.display.status = vec![["a", "b", "c", "d"].map(String::from)];
+        let cell = m.browser_feeder_text(FEEDER_SERVERSTATUS, 0, 3);
+        assert_eq!(cell.as_deref(), Some("d"));
+        // With its popup closed nobody is asked again.
+        m.browser.status = Some((fav(1), None));
+        m.pump_browser(browser_now());
+        assert!(m.browser.status.is_none() && m.display.status.is_empty());
     }
 
     /// The refresh line of a Local refresh nobody answers says so, on Local
@@ -1770,10 +2003,10 @@ mod tests {
             .position(|s| s.rec.addr == addr)
             .unwrap();
         eprintln!("row: {:?}", m.shown_servers()[row].rec);
-        m.display.selected = row;
+        m.select_row(row);
         click(&mut m, &a, &gs, "Server Info");
-        assert!(pump_until(&mut m, |m| !m.status_rows().is_empty()));
-        for r in m.status_rows() {
+        assert!(pump_until(&mut m, |m| !m.display.status.is_empty()));
+        for r in m.display.status {
             eprintln!("status: {r:?}");
         }
     }
