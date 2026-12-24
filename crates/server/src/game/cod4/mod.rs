@@ -42,7 +42,7 @@ pub mod wire;
 #[cfg(test)]
 pub(crate) mod boot;
 #[cfg(test)]
-mod census;
+pub(crate) mod census;
 #[cfg(test)]
 mod turret_tests;
 

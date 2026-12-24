@@ -896,6 +896,29 @@ notifies `call_vote` with them, and `Cmd_Vote_f` (0x8100960) notifies
 `vote` with `"yes"` when the first letter is `y` or the second `Y` or `1`
 (Q3's test), else `"no"` (`ScriptRuntime::vote_command`).
 
+### 5.2.1 What a method does to its player
+
+Read off the handlers and their readers in `cod2_lnxded`. VERIFIED (the
+stores):
+
+| method | handler | behaviour |
+|---|---|---|
+| `disableWeapon()`, `enableWeapon()` | 0x80fd286, 0x80fd306 | `ps.pm_flags` 0x4000000 on (0x80fd2fb) and off (0x80fd37b). `PM_Weapon` puts the gun away (cod2-combat.md 1.7), and its offhand check returns at once (0x80efd0d): neither the frag key nor the cmd's offhand is read |
+| `freezeControls(b)` | 0x80fd204 | the bool at `gclient+0x27b4`, which `ClientThink_real` turns into `pm_flags` 0x8000 on every cmd, ahead of its session arms (0x80f5de9) |
+| `pingPlayer()` | 0x80fad52 | `ps.eFlags` 0x400000 and `gclient+0x283c` = `level.time` + 3000; `ClientEndFrame` takes the bit off once that time is reached (0x80f76d3) |
+| `shellShock(s, t)` | 0x81162a2 | `ps+0x5d8`, `+0x5dc`, `+0x5e0`: the 1-based slot, `level.time`, the ms (0x8116396..0x81163bc); on a player with health the forced `shellshock` anim event (0x81163c5..0x81163fc) |
+| `stopShellShock()` | 0x811642a | the three back to 0 |
+| `playSound(s)` | 0x8111d2c | a temp entity of event 179 at `r.currentOrigin`, `svFlags` 8, the alias in `eventParm`, for a player as for anything else |
+| `playSoundAsMaster(s)` | 0x8111d9c | the same with event 180. No stock MP script calls it and vcod has no handler |
+| `suicide()` | 0x80fbbb4 | god and demigod off (0x80fbc20), health 0, `player_die` with 100000 and `MOD_SUICIDE`, which draws the death anim |
+
+`ClientSpawn` (0x80f910e) zeroes the whole `gclient` (0x28a4 bytes,
+0x80f928f) and puts back only `+0x26a8..0x27a8`, the spawn count and the
+teleport and vote bits of `eFlags`. VERIFIED. So all of it ends with the
+life; vcod keeps it in `game::host::ClientLife` and the playerstate, and a
+spawn replaces both. `game::cod2_methods` asks the playerstate, the body or
+the commands after every method the stock scripts call on a player.
+
 ### 5.3 The stock gametypes
 
 The iwds carry five gametypes, `dm`, `tdm`, `sd`, `ctf` and `hq`

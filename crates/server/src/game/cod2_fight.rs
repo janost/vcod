@@ -18,6 +18,9 @@ pub(super) struct Fight {
     /// Each slot's view (pitch, yaw) and held buttons.
     pub(super) aim: [[f32; 2]; 2],
     pub(super) buttons: [i32; 2],
+    /// The weapon each client asks for: the last he had up, which stays his
+    /// pick while the gun is away.
+    pick: [u8; 2],
 }
 
 const ADS: i32 = vcod_cod2::pmove::button::ADS;
@@ -37,7 +40,11 @@ impl Fight {
             for (k, a) in angles.iter_mut().take(2).enumerate() {
                 *a = (short(self.aim[slot][k]) - p.ps.delta_angles[k]) & 0xffff;
             }
-            let weapon = self.level.rt.host.clients[slot].weapons.current;
+            let up = self.level.rt.host.clients[slot].weapons.current;
+            if up != 0 {
+                self.pick[slot] = up;
+            }
+            let weapon = self.pick[slot];
             let cmd = UserCmd2 {
                 server_time: self.now,
                 buttons: self.buttons[slot],
@@ -143,6 +150,7 @@ pub(super) fn fight_with(cvars_over: &[(&str, &str)]) -> Option<Fight> {
         now: 0,
         aim: [[0.0; 2]; 2],
         buttons: [0; 2],
+        pick: [0; 2],
     };
     f.level.connect(0, "shooter");
     f.level.connect(1, "victim");
