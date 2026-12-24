@@ -532,7 +532,7 @@ impl FallHeights {
         let d = FallHeights::default();
         let get = |key, default: f32| {
             crate::net::info_value_for_key(info, key)
-                .map_or(default, |v| finite(crate::text::atof(&v) as f32))
+                .map_or(default, |v| finite(crate::text::atof(v) as f32))
         };
         FallHeights {
             min: get("bg_fallDamageMinHeight", d.min),
