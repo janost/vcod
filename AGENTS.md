@@ -17,13 +17,8 @@ answer goes into a research doc with the bytes.
 | Call of Duty 2 | 1.3 | 118 | `COD2_DIR` | `main/iw_*.iwd`, `CoD2MP_s.exe` |
 | Call of Duty 4 | 1.7 only | 6 | `COD4_DIR` | `zone/`, `iw3mp.exe` |
 
-The binaries read only `COD_DIR` (or `--game-dir`), whatever the game;
-`COD2_DIR` and `COD4_DIR` point tests and tools at those installs. CoD1 1.5
-and CoD4 1.7 both speak protocol 6: a wire is named by its game and version
-together (`WireGame::id()`), never the version alone. Both binaries run all
-three engines (CoD1, CoD2, CoD4); `--game cod1|cod2|cod4` overrides the
-detection. CoD4 work rests on the 1.7 binaries (`objdump`, `tools/re`), live
-captures, the research docs and the A/B gates.
+CoD1 1.5 and CoD4 1.7 both speak protocol 6: a wire is named by its game and
+version together (`WireGame::id()`), never the version alone.
 
 ## Layout
 
@@ -38,10 +33,8 @@ captures, the research docs and the A/B gates.
 
 The module map per crate is `docs/dev/layout.md`.
 
-Check a file's size before reading it whole. Grep a source past 5k lines
-(`git ls-files 'crates/*.rs' | xargs wc -l | sort -rn`) and jump by section
-in a research doc past 150 KB (`ls -lS docs/research`); the largest pass
-600 KB.
+Check a file's size before you read it whole: grep and jump in a source past
+5k lines or a research doc past 150 KB.
 
 Gitignored and local to one machine: `private/` (local reference material,
 the retail 1.1d Linux server and its homepaths, old plans) and `tmp/`
@@ -91,24 +84,50 @@ limitation lists), `docs/getting-started.md`, `docs/usage.md` (flags),
   `git fetch`, merge `origin/master` into the branch, then `git merge
   --no-ff` with `merge <branch>: <summary>`. Other sessions push to master
   too.
-- Commit messages take conventional prefixes (`feat:`, `fix:`, `docs:`,
-  `test:`, `perf:`, `refactor:`, `style:`, `chore:`).
-- Before merging a feature or a fix, reread every line of AGENTS.md and the
-  player-facing docs above that touches what the branch changed. Commit a
-  fix on the branch for each one the work made stale or wrong. The README
-  stays a short summary; detail goes in the other docs. The merge waits
-  until all of them match the code.
-- Comments: one line where the code doesn't explain itself (an invariant, a
-  unit or sign convention, a workaround and what it works around). Facts that
-  live in a doc stay there; the comment is the pointer. A doc comment moves
-  with its item: `crates/common/tests/doc_placement.rs` fails on one left
-  glued onto the next item's.
+- Commit subject: `<type>(<area>): <what changed>`, at most 72 characters,
+  type one of `feat fix docs test perf refactor style chore`. The why and the
+  details go in the body. `git config core.hooksPath tools/hooks` turns on
+  the hook that checks it.
+- Fix the class, not the case. Before the first edit, search `crates/` and
+  `tools/` for every copy of the wrong rule: the other engines, the client and
+  server twin, a bot probe that repeats a game rule. Fix them all on the
+  branch or move the rule into shared code. The commit body names each copy
+  you left and why.
+- State that ends with a level, a life or a connection lives in a struct of
+  that name, replaced whole; never extend a list of fields to clear. State
+  kept over frames names its owner (address, clientNum and spawn), not a row
+  or a slot.
+- What nothing reads is deleted, and an option without effect is refused. An
+  old path, its switch and the tool that compared it leave in the merge that
+  decides between them.
+- Comments: none, unless the code cannot say it: an invariant, a unit, a sign
+  or wire format, a workaround and its cause, or the retail function an item
+  ports (name and address, or the doc section). At most 2 lines for `//`, 3
+  for `///`, 10 for `//!`. Retail facts go into the research doc, history and
+  measurements into the commit body. No map spots, seeds, dates or ids.
+- Before a merge, grep AGENTS.md, README.md and `docs/` (research aside) for
+  each flag, cvar and behaviour the branch changed, and fix the hits on the
+  branch. The README stays short. What bots do goes into `docs/bots.md` only.
 - Pixel and by-ear checks (aim sign, lean direction, shading, sound) belong
   to the human. Report them as pending.
 
+### Tests
+
+- A test fails when a named piece of vcod is wrong. A fact about a capture, an
+  asset or a binary goes into the research doc, not into a test.
+- A ported rule has one test that enters where a client or a script enters (a
+  packet, a usercmd, a script thread).
+- A test that something does not happen also runs the input for which it does.
+- A test that cannot run calls `testing::skip`, never a bare `return`.
+- A recapture replaces the old capture and its test. A new check on a capture
+  joins the test that already plays it. A test about one spot builds no whole
+  nav graph.
+- No gate test asserts how free play under a fixed seed ends.
+
 ### What CI runs
 
-Before a commit, run what CI runs:
+CI and the merge gate run this. Before a commit run fmt, clippy and the tests
+your change touches:
 
 ```
 cargo fmt --all --check
@@ -118,62 +137,18 @@ cargo test --workspace --lib --bins --tests
 cargo deny check   # after a dependency change
 ```
 
-The second clippy builds the crates with a `testing` feature without it,
-as a release build does: `--all-targets` turns it on, and
-`--features vcod/testing` the client's, which builds its tools. `--lib --bins
---tests` leaves out the examples, about a GB of links that clippy's
-`--all-targets` already compiles. `tools/gate.sh [area...]` runs the
-first four and `tools/feature_drift.sh`, the suite once per install the
-environment names (`COD_DIR`, `COD_UO_DIR`, `COD2_DIR`, `COD4_DIR`) and
-then the ignored gates of each area; its header lists them.
-
-- Set `COD_DIR` (absolute) for the suite, and `COD2_DIR` and `COD4_DIR` for
-  their games. A test that needs an install passes vacuously when its
-  variable is unset and panics when the path is relative or holds no
-  install. `VCOD_REQUIRE_INSTALL` turns the skip into a failure.
-- The suite is green under each install: `COD_DIR` at 1.1 runs the 1.1
-  tests, at UO (`uo/` beside 1.5's `main/`) the UO ones.
-- `ci.yml` runs on ubuntu with no game data. A new test needing paks returns
-  early through `game_fs()` or uses `Pk3Fs::empty()`.
-- Each crate's integration tests are one binary named after the crate
-  (`--test common`, `--test server`; `tests/main.rs`): a new file needs its
-  `mod` line. The client's unit tests live in its lib: `cargo test -p vcod
-  --lib`.
-- Some gates are `#[ignore]`d for their cost. Run the one for your area when
-  you touch it (`tools/gate.sh nav`, `bots`, `render`, `cod2`, `cod4`).
-
-Which fixture helper a test takes, which gates need which install, the
-ignored gates with their commands and costs, and the nightly build:
-`docs/dev/testing.md`.
-
-## Evidence labels
-
-Every claim in a research doc names the module, the virtual address and the
-string or table it rests on, and carries its own label: VERIFIED when read
-out of a binary, an asset or a live capture, which includes a branch
-condition or instruction order read at a named address range ("VERIFIED
-(the instructions)"); INFERRED for identity, intent, flow read without
-addresses, and another game's or engine's source shape. No section-level
-blanket. The full rule, document defaults and what
-`crates/common/tests/evidence_labels.rs` checks: `docs/research/README.md`.
-
-Research docs are cited by section number from code comments and other docs
-(`combat doc 12.4`, `coduo-diff.md 16`). Keep numbered sections and file
-names stable; extend a doc with what you learn instead of leaving the fact
-in a commit message. Split a long section by adding numbered subsections
-(12.4.1) under it, never by renumbering. `crates/common/tests/doc_citations.rs`
-checks that every `<doc>.md N` citation names a heading and every quoted
-paragraph name (`<doc>.md N, "The name"`) a heading, bold lead or
-paragraph lead in that section, and that no doc gives two headings one
-section number.
+- `COD_DIR`, `COD2_DIR` and `COD4_DIR` are absolute. Unset, the install tests
+  pass without running; `VCOD_REQUIRE_INSTALL` makes that a failure.
+- A new integration test file needs its `mod` line in the crate's
+  `tests/main.rs`. The client's unit tests: `cargo test -p vcod --lib`.
+- `tools/gate.sh [area...]` runs all of it, then the ignored gates of each
+  area (`nav`, `bots`, `render`, `cod2`, `cod4`). Fixtures, installs and
+  costs: `docs/dev/testing.md`.
 
 ## Research docs
 
-`docs/research/*.md` hold verified engine facts with binary addresses, and
-`docs/research/README.md` indexes them by game and subsystem. File names
-start with the game (`cod11-`, `cod15-`, `coduo-`, `cod2-`, `cod4-`);
-CoD1's formats have their own (`bsp-ibsp59-format.md`,
-`xmodel-v14-format.md`, `xanim-v14-format.md`,
-`player-model-anim-system.md`, `clientstate-wire-format.md`,
-`efx-grammar.md`). The 1.1 wire is `docs/protocol-1.1.md`; check it before
-assuming Q3 semantics. Read the subsystem's doc before touching it.
+`docs/research/README.md` holds the index, the evidence labels (VERIFIED,
+INFERRED) and what each needs: read it before you write in a research doc, and
+read a subsystem's doc before you touch the subsystem. Code cites sections by
+number, so never renumber one: add subsections. The 1.1 wire is
+`docs/protocol-1.1.md`; check it before assuming Q3 semantics.
