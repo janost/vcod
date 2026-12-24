@@ -2270,7 +2270,7 @@ fn aim_angles(view: &BotView, at: [f32; 3]) -> (f32, f32) {
 /// CoD1 and CoD2 truncate, 1.7 rounds off its float delta ([`BotView::delta_deg`]).
 pub(crate) fn cmd_angles(view: &BotView, aim: [f32; 2]) -> [i32; 3] {
     if let Some(d) = view.delta_deg {
-        let a = |i: usize, aim: f32| cod4::cmd_angle(f64::from(aim) - f64::from(d[i]));
+        let a = |i: usize, aim: f32| crate::nav::cod4::cmd_angle(f64::from(aim) - f64::from(d[i]));
         return [a(0, aim[0]), a(1, aim[1]), a(2, 0.0)];
     }
     [

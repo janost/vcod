@@ -113,9 +113,10 @@
 //! `mp_toujane` by default, `GAMETYPE=` any stock one, `dm` by default,
 //! `SET=` cvars before the load): the bots of
 //! `vcod-server --game cod2 --bots N --bots-shoot` (`bots::cod2`), with
-//! kills, deaths, suicides, hits, rounds fired and the 12 s stalls split
-//! as above (held: `BotBody::holds`' engaged, cover, retreat or objective,
-//! frozen by the script, or on a mounted gun, on any tick of the window; `STALLS=1` prints
+//! kills, deaths, suicides, falls with each one's `fall` spot as on CoD1,
+//! hits, rounds fired and the 12 s stalls split as above (held:
+//! `BotBody::holds`' engaged, cover, retreat or objective, frozen by the
+//! script, or on a mounted gun, on any tick of the window; `STALLS=1` prints
 //! every 20th stalled bot-tick to stderr as CoD4's does; for CoD1 where
 //! each stalled window begins), plus the cover-hold and lean ticks, the
 //! retreats, the smoke grenades thrown and the hits answered within 1 s,
@@ -287,7 +288,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "NAVCACHE",
         "",
         Kind::Text,
-        "CoD1: a directory that keeps the nav graphs between runs, over builds that change no graph code",
+        "a directory that keeps the nav graphs between runs, over builds that change no graph code",
     ),
     ("SET", "", Kind::Text, "name=value,... cvars"),
     ("UO", "0", Kind::Flag, "CoD1: a United Offensive server"),
@@ -3731,6 +3732,31 @@ impl ObjSpread {
     }
 }
 
+/// The `MOD_FALLING` deaths of a match.
+#[derive(Default, Clone)]
+struct Falls {
+    deaths: u32,
+    /// The body's last grounded (or on-ladder) position, and whether that
+    /// is the start (`false`: the death position).
+    spots: Vec<([f32; 3], bool)>,
+}
+
+impl Falls {
+    fn died(&mut self, start: Option<[f32; 3]>, died: Option<[f32; 3]>) {
+        self.deaths += 1;
+        self.spots
+            .extend(start.or(died).map(|at| (at, start.is_some())));
+    }
+
+    /// One line a fall, read by `tmp/mg/measure.py` into `falls.tsv`.
+    fn print(&self, map: &str, seed: u64) {
+        for ([x, y, z], start) in &self.spots {
+            let kind = if *start { "start" } else { "death" };
+            println!("{map} seed {seed}: fall {kind} {x:.0} {y:.0} {z:.0}");
+        }
+    }
+}
+
 #[derive(Default, Clone)]
 struct Match {
     net: Option<Digest>,
@@ -3776,9 +3802,7 @@ struct Match {
     /// Near the objective, by team ([`ObjSpread`]).
     obj: BTreeMap<String, ObjSpread>,
     log: Vec<String>,
-    /// Each `MOD_FALLING` death: the body's last grounded (or on-ladder)
-    /// position, and whether that is the start (`false`: the death position).
-    fall_spots: Vec<([f32; 3], bool)>,
+    falls: Falls,
     /// Each driven hull's contact clock reaching `LEAVE_CONTACT_MS`, where
     /// its riders get out: a tank's (`true`) or a four-wheel's, and the hull's
     /// origin then.
@@ -4556,14 +4580,14 @@ fn main() {
         still_by() || lockstep() || sight_split() || tdm,
         std::sync::atomic::Ordering::Relaxed,
     );
+    if let Some(dir) = crate::knob("NAVCACHE").ok().filter(|d| !d.is_empty()) {
+        vcod_server::nav::set_disk_cache_by_sources(dir.into(), vcod_server::nav::TOOLS_BYTES);
+    }
     if env("GAME", "cod1") == "cod2" {
         return cod2::main();
     }
     if env("GAME", "cod1") == "cod4" {
         return cod4::main();
-    }
-    if let Some(dir) = crate::knob("NAVCACHE").ok().filter(|d| !d.is_empty()) {
-        vcod_server::nav::set_disk_cache_by_sources(dir.into());
     }
     let uo = env("UO", "0") == "1";
     let gametype = env("GAMETYPE", "tdm");
@@ -4668,18 +4692,7 @@ fn main() {
             a.add(t);
             a
         });
-        // One line a lethal fall, read by `tmp/mg/measure.py` into `falls.tsv`.
-        for (at, start) in &m.fall_spots {
-            println!(
-                "{} seed {}: fall {} {:.0} {:.0} {:.0}",
-                m.map,
-                m.seed,
-                if *start { "start" } else { "death" },
-                at[0],
-                at[1],
-                at[2]
-            );
-        }
+        m.falls.print(&m.map, m.seed);
         // The same for the contact clocks, into `clocks.tsv`; the count line
         // marks a binary that counts them.
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
@@ -5456,9 +5469,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                             let slot = vnum.parse::<usize>().ok();
                             let start = slot.and_then(|n| grounded.get(&n).copied());
                             let died = slot.and_then(|n| sv.bot_body(n)).map(|b| b.origin);
-                            if let Some(at) = start.or(died) {
-                                m.fall_spots.push((at, start.is_some()));
-                            }
+                            m.falls.died(start, died);
                         }
                         let v = tally(&mut m, o, vnum, vteam, &skill);
                         v.0.suicides += 1;
@@ -6624,6 +6635,7 @@ mod cod2 {
         deaths: u32,
         /// Deaths with no other player the killer: suicides and falls.
         suicides: u32,
+        falls: super::Falls,
         hits: u32,
         rounds: u32,
         playing: u64,
@@ -6810,10 +6822,11 @@ mod cod2 {
         let line = |m: &Cod2Match| {
             let kills: u32 = m.kills.values().sum();
             format!(
-                "kills {kills} {:?} deaths {} suicides {} hits {} rounds {} acc {:.2} stalled {} held {} of {} ({:.1}%) ladder {} walked {:.0} u/bot-s actions {:?} score axis {} allies {} throws {} mantles {} cover {} lean {} retreats {} smokes {} answered {} of {} ({:.0}%) mounts {} gun-s {:.0} gun kills {} wins {:?}",
+                "kills {kills} {:?} deaths {} suicides {} falls {} hits {} rounds {} acc {:.2} stalled {} held {} of {} ({:.1}%) ladder {} walked {:.0} u/bot-s actions {:?} score axis {} allies {} throws {} mantles {} cover {} lean {} retreats {} smokes {} answered {} of {} ({:.0}%) mounts {} gun-s {:.0} gun kills {} wins {:?}",
                 m.kills,
                 m.deaths,
                 m.suicides,
+                m.falls.deaths,
                 m.hits,
                 m.rounds,
                 f64::from(m.hits) / f64::from(m.rounds.max(1)),
@@ -6846,6 +6859,7 @@ mod cod2 {
                 println!("  {} seed {} {l}", m.map, m.seed);
             }
             println!("{} seed {}: ticks {} {}", m.map, m.seed, m.ticks, line(m));
+            m.falls.print(&m.map, m.seed);
             for (k, t) in &m.obj {
                 println!("{} seed {}: obj {k} {}", m.map, m.seed, t.line());
                 if super::still_by() {
@@ -6913,6 +6927,7 @@ mod cod2 {
                 }
                 t.deaths += m.deaths;
                 t.suicides += m.suicides;
+                t.falls.deaths += m.falls.deaths;
                 t.hits += m.hits;
                 t.rounds += m.rounds;
                 t.playing += m.playing;
@@ -7028,6 +7043,7 @@ mod cod2 {
         // `STALLS=1`: every 20th tick of a stalled sample to stderr.
         let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
         let mut seen = 0;
+        let mut grounded: HashMap<usize, [f32; 3]> = HashMap::new();
         let mut hist: HashMap<usize, VecDeque<([f32; 3], bool)>> = HashMap::new();
         let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
         let mut last: HashMap<usize, ([f32; 3], u8, i32)> = HashMap::new();
@@ -7434,6 +7450,9 @@ mod cod2 {
                 }
                 last.insert(slot, (at, p.ws.weapon, clip));
                 let ladder = p.ps.pm_flags & vcod_cod2::pmove::pmf::LADDER != 0;
+                if playing && (ladder || p.ps.on_ground()) {
+                    grounded.insert(slot, at);
+                }
                 let view = sv.test_bot_view(slot).filter(|_| playing);
                 m.view.step(
                     slot,
@@ -7675,6 +7694,11 @@ mod cod2 {
                         }
                         if anum == "-1" || anum == vnum {
                             m.suicides += 1;
+                            if f[11] == "MOD_FALLING" {
+                                let start = v.and_then(|v| grounded.remove(&v));
+                                let body = v.and_then(|v| level.players.get(v)?.as_ref());
+                                m.falls.died(start, body.map(|p| p.ps.origin.into()));
+                            }
                         } else {
                             let team = if ateam.is_empty() { "none" } else { ateam };
                             *m.kills.entry(team.to_string()).or_default() += 1;
@@ -8032,11 +8056,9 @@ mod cod4 {
         deaths: u32,
         /// Deaths with no other player the killer: suicides and falls.
         suicides: u32,
-        /// Of the suicides, the deaths to `MOD_FALLING`, with each one's
-        /// spot as CoD1's [`super::Match::fall_spots`]; and every suicide's
+        /// Of the suicides, the deaths to `MOD_FALLING`; and every suicide's
         /// means of death.
-        falls: u32,
-        fall_spots: Vec<([f32; 3], bool)>,
+        falls: super::Falls,
         suicide_means: BTreeMap<String, u32>,
         hits: u32,
         /// Bullet rounds fired: a held bullet gun's clip drops.
@@ -8109,10 +8131,7 @@ mod cod4 {
             self.suicides += 1;
             *self.suicide_means.entry(means.to_string()).or_default() += 1;
             if means == "MOD_FALLING" {
-                self.falls += 1;
-                if let Some(at) = start.or(died) {
-                    self.fall_spots.push((at, start.is_some()));
-                }
+                self.falls.died(start, died);
             }
         }
     }
@@ -8190,7 +8209,7 @@ mod cod4 {
                 m.kills,
                 m.deaths,
                 m.suicides,
-                m.falls,
+                m.falls.deaths,
                 m.hits,
                 m.rounds,
                 f64::from(m.hits) / f64::from(m.rounds.max(1)),
@@ -8236,18 +8255,7 @@ mod cod4 {
                     m.map, m.seed
                 );
             }
-            // One line a lethal fall, read by `tmp/mg/measure.py` into `falls.tsv`.
-            for (at, start) in &m.fall_spots {
-                println!(
-                    "{} seed {}: fall {} {:.0} {:.0} {:.0}",
-                    m.map,
-                    m.seed,
-                    if *start { "start" } else { "death" },
-                    at[0],
-                    at[1],
-                    at[2]
-                );
-            }
+            m.falls.print(&m.map, m.seed);
             println!(
                 "{} seed {}: ticks {} maps {} {}",
                 m.map,
@@ -9098,9 +9106,9 @@ mod cod4 {
             );
             m.suicide("MOD_FALLING", None, Some([4.0, 5.0, 6.0]));
             m.suicide("MOD_SUICIDE", None, Some([7.0, 8.0, 9.0]));
-            assert_eq!((m.suicides, m.falls), (3, 2));
+            assert_eq!((m.suicides, m.falls.deaths), (3, 2));
             assert_eq!(
-                m.fall_spots,
+                m.falls.spots,
                 vec![([1.0, 2.0, 3.0], true), ([4.0, 5.0, 6.0], false)]
             );
             assert_eq!(m.suicide_means["MOD_FALLING"], 2);

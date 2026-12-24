@@ -37,7 +37,6 @@ mod fetch;
 mod gun;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod2::net::UserCmd2;
@@ -49,19 +48,8 @@ use super::game_bots::{GameBots, OwnBots};
 use super::{Bot, BotView, EnemyView, WeaponMenu};
 use crate::game::cod2::Cod2Level;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+use crate::nav::cod2::{GRAPH_RULES, LIP, mantle_probe};
 use crate::nav::{NavGraph, NavJob};
-
-/// The movement rules the graph's walks run under: CoD2's movement is
-/// 1.5's plus the mantle, the inertia clamp and the jump cap
-/// (cod2-movement.md, opening). Walked under CoD2's own pmove instead
-/// ([`Cod2Walk`]), the graph changed by under 1% and its bots stalled more, so the walks stay on these.
-pub const GRAPH_RULES: vcod_common::pmove::MoveRules = vcod_common::pmove::MoveRules::V1_5;
-
-/// Whether the graph is built for bots that read a leap's lip: CoD2's
-/// route has no pmove probes (`BotWorld::PMOVE_PROBES`), so a bot on a
-/// leap never jumped and paced mp_decoy's pit at (8650, -12570, -530);
-/// its leaps are kept only as plain jumps (`NavGraph::build_opts`), as CoD4's are.
-pub const LIP: bool = false;
 
 /// The nav walks' bodies under CoD2's pmove ([`crate::nav::WalkStep`]): each
 /// walk's CoD1 body is the read of a CoD2 body stepped as `ClientThink`
@@ -378,11 +366,7 @@ impl Cod2Bots {
     pub(crate) fn nav_tick(&mut self, level: &Cod2Level, map: &str) {
         if self.driver.nav.is_none() {
             let job = self.driver.nav_job.get_or_insert_with(|| {
-                // A kept graph's key does not name the movement dvars.
-                let rules = vcod_cod2::pmove::Rules {
-                    mantle_anims: level.rules.mantle_anims,
-                    ..Default::default()
-                };
+                let rules = crate::nav::cod2::mantle_rules(&level.rules);
                 NavJob::start_opts(
                     map,
                     &level.world,
@@ -1462,55 +1446,6 @@ impl Cod2Bots {
     }
 }
 
-/// The graph's mantle probe ([`crate::nav::MantleProbe`]) under the
-/// level's CoD2 movement `rules`: [`mantle_walk`].
-pub fn mantle_probe(rules: vcod_cod2::pmove::Rules) -> crate::nav::MantleProbe {
-    Arc::new(
-        move |world: &vcod_common::collision::CollisionWorld, from: Vec3, yaw: f32| {
-            mantle_walk(world, rules, from, yaw)
-        },
-    )
-}
-
-/// Where a CoD2 body standing at `from` and run at the wall along `yaw`
-/// stands once it mantles over `world` ([`super::bridge::mantle_walk`],
-/// cod2-movement.md 9).
-pub fn mantle_walk(
-    world: &vcod_common::collision::CollisionWorld,
-    rules: vcod_cod2::pmove::Rules,
-    from: Vec3,
-    yaw: f32,
-) -> Option<Vec3> {
-    use vcod_common::movetrace::MoveWorld;
-    if !rules.mantle_enable || rules.mantle_anims.is_none() {
-        return None;
-    }
-    // 1.3 truncates a yaw to a short (cmd base `cod2_lnxded` 0x8068a04..
-    // 0x8068a42); 1.7 rounds ([`super::cod4::cmd_short`]).
-    let angle = vcod_common::x87::angle_shorts(yaw);
-    let mut old = UserCmd2::default();
-    super::bridge::mantle_walk(
-        from,
-        yaw,
-        rules.mantle_check_radius,
-        |a, b, mins, maxs, mask| {
-            MoveWorld::bare(world)
-                .box_trace(a, b, mins, maxs, mask)
-                .into()
-        },
-        |ps: &mut vcod_cod2::pmove::PlayerState, server_time, jump, forward| {
-            let cmd = UserCmd2 {
-                server_time,
-                buttons: if jump { button::JUMP } else { 0 },
-                angles: [0, angle, 0],
-                forward_move: if forward { 127 } else { 0 },
-                ..Default::default()
-            };
-            vcod_cod2::pmove::player_step(ps, &cmd, &mut old, MoveWorld::bare(world), rules, 1.0);
-        },
-    )
-}
-
 /// The nearest `p` comes to the segment `a` to `b`.
 fn segment_dist(a: Vec3, b: Vec3, p: Vec3) -> f32 {
     let ab = b - a;
@@ -1901,7 +1836,7 @@ pub fn to_cmd2(cmd: &UserCmd) -> UserCmd2 {
 }
 
 #[cfg(test)]
-mod rig {
+pub(crate) mod rig {
     use super::*;
     use crate::cod2::{Cod2Config, Cod2Server};
     use std::time::{Duration, Instant};
@@ -2176,6 +2111,33 @@ mod tests {
             .edges_where(|k| k.jump)
             .any(|(a, b)| pit(g.nodes[a as usize]) && g.nodes[b as usize].z > -500.0);
         assert!(out, "no jump out of the pit");
+    }
+
+    /// The movement dvars reach no graph, so its key does not name them: a
+    /// server that changed them asks for the graph it had.
+    #[test]
+    fn the_movement_dvars_ask_for_the_same_graph() {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "tdm", 1, false) else {
+            return;
+        };
+        rig.step();
+        let stock = rig.sv.bots_mut().unwrap().graph().unwrap().clone();
+        let cvars = &mut rig.sv.level_mut().unwrap().rt.host.cvars;
+        cvars.set("jump_height", "10");
+        cvars.set("mantle_enable", "0");
+        rig.step();
+        let rules = rig.sv.level().unwrap().rules;
+        assert!(
+            rules.jump_height == 10.0 && !rules.mantle_enable,
+            "{rules:?}"
+        );
+        let driver = &mut rig.sv.bots_mut().unwrap().driver;
+        (driver.nav, driver.nav_job) = (None, None);
+        rig.step();
+        assert!(std::sync::Arc::ptr_eq(
+            &stock,
+            rig.sv.bots_mut().unwrap().graph().unwrap()
+        ));
     }
 
     /// A bot climbs a wall in its way once, however the graph takes it over:

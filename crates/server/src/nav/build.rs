@@ -454,7 +454,7 @@ impl NavGraph {
     ) -> Vec<u32> {
         let found = par_map(&self.nodes[from..], |&p| {
             (0..8)
-                .filter_map(|k| probe(world, p, k as f32 * 45.0))
+                .filter_map(|k| probe.land(world, p, k as f32 * 45.0))
                 .collect::<Vec<Vec3>>()
         });
         let mut new = Vec::new();

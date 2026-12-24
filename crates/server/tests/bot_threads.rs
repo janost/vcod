@@ -227,6 +227,7 @@ fn uo_bas_bots_move_alike_on_threads() {
 /// `COD2_DIR`.
 #[test]
 fn cod2_bots_move_alike_on_threads() {
+    vcod_server::nav::testing::keep_graphs();
     if vcod_common::testing::cod2_fs().is_none() {
         return;
     }
@@ -290,6 +291,7 @@ fn cod2_match() -> (Vec<u64>, [u32; 6]) {
 /// takers a flag. Needs `COD4_DIR`.
 #[test]
 fn cod4_dom_bots_move_alike_on_threads() {
+    vcod_server::nav::testing::keep_graphs();
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };

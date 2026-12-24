@@ -228,7 +228,9 @@ impl Cod2Server {
         // as the graph's did, as CoD1's pass runs under its server's rules.
         match self.game.bots.as_ref().and_then(|b| b.graph().cloned()) {
             Some(g) => g.moving(|| crate::bots::driver::step(self)),
-            None => crate::nav::with_rules(cod2::GRAPH_RULES, || crate::bots::driver::step(self)),
+            None => crate::nav::with_rules(crate::nav::cod2::GRAPH_RULES, || {
+                crate::bots::driver::step(self)
+            }),
         }
     }
 

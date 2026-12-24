@@ -246,7 +246,7 @@ impl Cod4Server {
             }
             match self.game.bots.as_ref().and_then(|b| b.graph().cloned()) {
                 Some(g) => g.moving(|| crate::bots::driver::step(self)),
-                None => cod4::moving(|| crate::bots::driver::step(self)),
+                None => crate::nav::cod4::moving(|| crate::bots::driver::step(self)),
             }
         }
         if let Some(b) = self.game.bots.as_mut() {
@@ -1752,8 +1752,9 @@ mod tests {
         for _ in 0..10 {
             let level = sv.game.level.as_mut().unwrap();
             let ps = level.pm_state(taker).unwrap();
-            let short =
-                |a: f32, d: f32| (cod4::cmd_angle(f64::from(a) - f64::from(d)) & 0xffff) as u16;
+            let short = |a: f32, d: f32| {
+                (crate::nav::cod4::cmd_angle(f64::from(a) - f64::from(d)) & 0xffff) as u16
+            };
             let cmd = vcod_cod4::net::clmsg::UserCmd {
                 server_time: level.level_time() + 50,
                 buttons: 0x8,
