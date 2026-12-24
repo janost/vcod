@@ -7,9 +7,7 @@
 //! protocol filter, sort and cache codec (cod11-front-end.md "Master
 //! query", "Local servers"; cod4-handshake.md 12).
 
-use std::io;
 use std::net::{SocketAddr, SocketAddrV4, ToSocketAddrs, UdpSocket};
-use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -242,40 +240,9 @@ impl ServerScan {
     }
 }
 
-/// Writes a server cache whole or not at all: `bytes` into `<path>.tmp`,
-/// renamed over `path`. The temp file goes when either step fails.
-pub fn write_cache(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes)
-        .and_then(|()| std::fs::rename(&tmp, path))
-        .inspect_err(|_| {
-            let _ = std::fs::remove_file(&tmp);
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_cache_write_replaces_the_file_whole_or_leaves_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("servercache.dat");
-        std::fs::write(&path, b"old bytes, longer than the new").unwrap();
-        write_cache(&path, b"new").unwrap();
-        assert_eq!(std::fs::read(&path).unwrap(), b"new");
-        assert!(!dir.path().join("servercache.dat.tmp").exists());
-        // A directory in the cache's place: the rename fails, the directory
-        // stays and the temp file goes.
-        let blocked = dir.path().join("blocked.dat");
-        std::fs::create_dir(&blocked).unwrap();
-        std::fs::write(blocked.join("inside"), b"kept").unwrap();
-        assert!(write_cache(&blocked, b"new").is_err());
-        assert_eq!(std::fs::read(blocked.join("inside")).unwrap(), b"kept");
-        assert!(!dir.path().join("blocked.dat.tmp").exists());
-    }
 
     /// Only the master asked has its list taken; info and status replies
     /// come from anyone, in arrival order.

@@ -38,6 +38,7 @@ mod cod4_vehicles;
 mod cod4_viewmodel;
 mod cod4_waypoints;
 mod cod4_zones;
+mod config_file;
 mod console;
 mod corona;
 mod dlight;
@@ -1041,19 +1042,16 @@ fn run() -> Result<()> {
         .as_ref()
         .map(|d| d.join("config_mp.cfg"))
         .filter(|p| p.exists());
-    let read_path = if config_path.exists() {
-        config_path.clone()
-    } else if let Some(p) = retail_config {
-        p
-    } else {
-        dir.join(CONFIG_FILE)
-    };
-    let config_text = read_config(&read_path);
+    let mut config = config_file::ConfigFile::new(config_path);
+    let own_config = config.read();
+    let had_config = own_config.is_some();
+    let config_text =
+        own_config.or_else(|| read_config(&retail_config.unwrap_or(dir.join(CONFIG_FILE))));
     if let Some(text) = &config_text {
         let mut read = |file: &str| {
             exec_text(
                 &fs,
-                config_path.parent(),
+                config.path().parent(),
                 file,
                 console::shell::Origin::Config,
             )
@@ -1105,12 +1103,11 @@ fn run() -> Result<()> {
             shell.cvar(name).unwrap_or("")
         );
     }
-    if upgraded
-        && config_path.exists()
-        && let Err(e) = std::fs::write(&config_path, shell.config_text())
-    {
-        log::warn!("cannot write {}: {e}", config_path.display());
+    if upgraded && had_config {
+        config.mark();
+        config.flush(&shell);
     }
+    let mut unsaved = config.path().parent().and_then(config_file::unwritable);
     if let Some(v) = args.volume {
         shell.execute(&format!("set mss_volume {v}"));
     }
@@ -1422,7 +1419,7 @@ fn run() -> Result<()> {
         weapon: args.weapon.clone(),
         console,
         shell,
-        config_path,
+        config,
         grab_before_console: false,
         keys_down: Vec::new(),
         key_releases: Vec::new(),
@@ -1506,9 +1503,14 @@ fn run() -> Result<()> {
     if let Some(addr) = args.connect.clone().filter(|_| cod2_connect) {
         app.start_cod2_connect(addr);
     } else if matches!(app.mode, Mode::Idle) && app.cod4_loading.is_none() {
-        app.enter_menu(None);
+        app.enter_menu(unsaved.as_deref());
+        unsaved = None;
+    }
+    if let Some(why) = unsaved {
+        console::log::print(&why);
     }
     let ran = event_loop.run_app(&mut app);
+    app.config.flush(&app.shell);
     frame_prof::flush();
     if let Some(soak) = &mut app.soak {
         soak.flush();
@@ -1867,22 +1869,23 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
 /// A CoD2 profile's config into `shell`: run when the file is there,
 /// written from what is set now only when it is absent, so a file that
 /// fails to read is never overwritten.
-fn load_profile_config(shell: &mut console::shell::Shell, fs: &Pk3Fs, path: &std::path::Path) {
-    let write = match std::fs::read(path) {
-        Ok(bytes) => {
-            let mut read =
-                |file: &str| exec_text(fs, path.parent(), file, console::shell::Origin::Config);
-            let _ = shell.exec_config(&config_from_bytes(path, bytes), &mut read);
+fn load_profile_config(
+    shell: &mut console::shell::Shell,
+    fs: &Pk3Fs,
+    config: &mut config_file::ConfigFile,
+) {
+    let write = match config.read() {
+        Some(text) => {
+            let dir = config.path().parent();
+            let mut read = |file: &str| exec_text(fs, dir, file, console::shell::Origin::Config);
+            let _ = shell.exec_config(&text, &mut read);
             shell.upgrade_config(vcod_common::game::Game::Cod2).1
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
-        Err(e) => {
-            log::warn!("cannot read {}: {e}", path.display());
-            false
-        }
+        None => true,
     };
-    if write && let Err(e) = std::fs::write(path, shell.config_text()) {
-        log::warn!("cannot write {}: {e}", path.display());
+    if write {
+        config.mark();
+        config.flush(shell);
     }
 }
 
@@ -2430,10 +2433,10 @@ fn cgame_init(
     shell: &mut console::shell::Shell,
     fs: &Pk3Fs,
     net: &mut net::NetClient<net::UdpTransport>,
-    config_path: &std::path::Path,
+    config: &mut config_file::ConfigFile,
 ) -> Result<(), String> {
     let out = join.cvars.apply_mirror(net.configstrings(), shell);
-    cvar_effects(shell, net, config_path, out);
+    cvar_effects(shell, net, config, out);
     let p = net.protocol();
     let names = (1..).map_while(|i| p.cs.slot(net::protocol::CsRange::ShellShock, i));
     let names = names.map(|i| net.configstring(i));
@@ -2665,7 +2668,7 @@ struct App {
     weapon: Option<String>,
     console: console::Console,
     shell: console::shell::Shell,
-    config_path: std::path::PathBuf,
+    config: config_file::ConfigFile,
     /// Whether the mouse was captured when the console opened; closing it
     /// captures it again.
     grab_before_console: bool,
@@ -3157,7 +3160,7 @@ impl App {
                 self.fs.vanilla(),
             );
             let args = create::server_args(req, port, dirs, &value);
-            let log = self.config_path.with_file_name("vcod-server.log");
+            let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
             create::ServerProcess::spawn(&exe, &args, port, log, req.dedicated == 0)
         })();
@@ -3566,11 +3569,7 @@ impl App {
                     }
                     self.session.set_userinfo(&self.shell.userinfo());
                 }
-                Effect::SaveConfig => {
-                    if let Err(e) = std::fs::write(&self.config_path, self.shell.config_text()) {
-                        log::warn!("cannot write {}: {e}", self.config_path.display());
-                    }
-                }
+                Effect::SaveConfig => self.config.mark(),
                 Effect::Exec { file, origin } => self.exec_file(event_loop, &file, origin),
                 // after the exec'd file, ahead of what was queued behind it
                 Effect::Then { rest, origin } => {
@@ -3871,7 +3870,11 @@ impl App {
         file: &str,
         origin: console::shell::Origin,
     ) {
-        let text = exec_text(&self.fs, self.config_path.parent(), file, origin);
+        // The config itself, with what changed since it was written.
+        if file.to_ascii_lowercase().contains("vcod_mp") {
+            self.config.flush(&self.shell);
+        }
+        let text = exec_text(&self.fs, self.config.path().parent(), file, origin);
         let Some(text) = text else {
             console::log::print(&format!("couldn't exec {file}"));
             return;
@@ -3907,7 +3910,7 @@ impl App {
     /// directory, then the base one the config sits in, each's `demos/`.
     fn demo_dirs(&self) -> Vec<std::path::PathBuf> {
         demo_dirs(
-            &self.config_path,
+            self.config.path(),
             &self.game_dir,
             &self.fs_game,
             &self.mod_dir,
@@ -4137,6 +4140,7 @@ impl App {
             net.disconnect();
         }
         self.leave_cod2();
+        self.config.flush(&self.shell);
         self.shell.forget_server_cvars();
         let mut reason = reason.map(|r| self.localized.message(&r));
         // A server Start New Server launched that died says why in its log.
@@ -4297,14 +4301,16 @@ impl App {
             log::warn!("player profile {name:?} refused");
             return;
         };
-        if let Err(e) = std::fs::write(players.join("active.txt"), name) {
-            log::warn!("cannot write {}: {e}", players.join("active.txt").display());
+        self.config.flush(&self.shell);
+        let active = players.join("active.txt");
+        if let Err(e) = vcod_common::files::write_whole(&active, name.as_bytes()) {
+            log::warn!("cannot write {}: {e}", active.display());
         }
-        self.config_path = dir.join(CONFIG_FILE);
+        self.config.switch(dir.join(CONFIG_FILE));
         self.shell
             .execute(&format!("set com_playerProfile \"{name}\""));
-        load_profile_config(&mut self.shell, &self.fs, &self.config_path);
-        log::info!("player profile {name}: {}", self.config_path.display());
+        load_profile_config(&mut self.shell, &self.fs, &mut self.config);
+        log::info!("player profile {name}: {}", self.config.path().display());
     }
 
     /// The Mods menu's `RunMod` (and `Quake3` with `None`): `fs_game` and a
@@ -4444,14 +4450,7 @@ impl App {
         }
         let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
         net.send_reliable(&self.fs.pure_command(feed, net.protocol().pure_dlls));
-        if let Err(e) = cgame_init(
-            view,
-            join,
-            &mut self.shell,
-            &self.fs,
-            net,
-            &self.config_path,
-        ) {
+        if let Err(e) = cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config) {
             self.disconnect(Some(e));
         }
     }
@@ -4943,6 +4942,7 @@ impl ApplicationHandler for App {
         }
         self.sync_menu_mouse();
         self.sync_capture();
+        self.config.tick(&self.shell, Instant::now());
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -5027,13 +5027,13 @@ fn cg_fov(shell: &console::shell::Shell) -> f32 {
 fn system_info_changed(
     shell: &mut console::shell::Shell,
     net: &mut net::NetClient<net::UdpTransport>,
-    config_path: &std::path::Path,
+    config: &mut config_file::ConfigFile,
 ) {
     if net.is_demo() {
         return;
     }
     let out = shell.apply_systeminfo(net.configstring(1));
-    cvar_effects(shell, net, config_path, out);
+    cvar_effects(shell, net, config, out);
 }
 
 /// What a forced cvar set asks for: a userinfo cvar goes back to the
@@ -5042,21 +5042,19 @@ fn system_info_changed(
 fn cvar_effects(
     shell: &console::shell::Shell,
     net: &mut net::NetClient<net::UdpTransport>,
-    config_path: &std::path::Path,
+    config: &mut config_file::ConfigFile,
     effects: Vec<console::shell::Effect>,
 ) {
-    for effect in effects {
-        match effect {
-            console::shell::Effect::Userinfo if !net.is_demo() => {
-                net.set_userinfo(shell.userinfo())
-            }
-            console::shell::Effect::SaveConfig => {
-                if let Err(e) = std::fs::write(config_path, shell.config_text()) {
-                    log::warn!("cannot write {}: {e}", config_path.display());
-                }
-            }
-            _ => {}
-        }
+    if effects.contains(&console::shell::Effect::Userinfo) && !net.is_demo() {
+        net.set_userinfo(shell.userinfo());
+    }
+    save_config_effects(config, &effects);
+}
+
+/// An archived cvar among `effects` marks the config.
+fn save_config_effects(config: &mut config_file::ConfigFile, effects: &[console::shell::Effect]) {
+    if effects.contains(&console::shell::Effect::SaveConfig) {
+        config.mark();
     }
 }
 
@@ -5745,7 +5743,8 @@ mod tests {
         assert_eq!(shell.bind("F1"), Some("say sch\u{f6}n"));
 
         let mut shell = console::shell::Shell::new();
-        load_profile_config(&mut shell, &Pk3Fs::empty(), &path);
+        let mut config = config_file::ConfigFile::new(path.clone());
+        load_profile_config(&mut shell, &Pk3Fs::empty(), &mut config);
         assert_eq!(shell.bind("F1"), Some("say sch\u{f6}n"));
         assert_eq!(
             std::fs::read(&path).unwrap(),

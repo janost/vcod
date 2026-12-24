@@ -435,6 +435,12 @@ each cvar still at an old vcod default (`r_aaSamples 4`, `name vcod`)
 reset to the current one; any other value stays. To keep an old
 default, set it again (`set r_aaSamples 4`).
 
+A change is written within a second, and before vcod leaves a game, loads
+another profile or quits. The file is replaced whole, so a full disk or a
+crash leaves the old one. A config that is there but cannot be read is
+never written over: the console says so, and that run's changes are lost.
+The same goes for a file marked read-only.
+
 ## Window and fullscreen
 
 - `r_fullscreen 0` is a window, `1` a borderless window over the monitor
@@ -582,7 +588,10 @@ Client:
     active profile's `vcod_mp.cfg` is the
     config, its `vcod_mpdata` the stats a join sends and the main menu
     reads (rank, unlocks, the Create a Class picks), stored plain and
-    written back as they change. Retail's `mpdata` is left alone. The
+    written back as they change. A damaged one is kept as
+    `vcod_mpdata.bad` and you start fresh; one that cannot be read is left
+    alone, and that session's stats are not kept.
+    Retail's `mpdata` is left alone. The
     custom classes' names are the archived cvars `customclass1`..`5`.
   - `connect host[:port]` on the console joins a server. Esc or `disconnect`
     on the connect screen calls the join off.

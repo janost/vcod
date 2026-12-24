@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
+use vcod_common::files;
 use winit::keyboard::KeyCode;
 
 use anyhow::Context;
@@ -566,6 +567,7 @@ impl App {
         if self.server_process.as_ref().is_some_and(|s| s.joined) {
             self.server_process = None;
         }
+        self.config.flush(&self.shell);
         self.shell.forget_server_cvars();
         self.unload_world();
         self.leave_cod4();
@@ -643,7 +645,7 @@ impl App {
             let dirs = (self.game_dir.as_path(), "main", fs_game.as_deref(), false);
             let mut args = create::server_args(&req, port, dirs, &value);
             args.extend(["--game".into(), "cod4".into()]);
-            let log = self.config_path.with_file_name("vcod-server.log");
+            let log = self.config.path().with_file_name("vcod-server.log");
             log::info!("starting {} {}", exe.display(), args.join(" "));
             create::ServerProcess::spawn(&exe, &args, port, log, dedicated == 0)
         })();
@@ -675,21 +677,24 @@ impl App {
     fn load_cod4_profile(&mut self, name: &str) {
         let fs = &self.fs;
         let mut read = |file: &str| fs.read(file);
-        let Some((config, snd_restart)) =
-            change_profile(&self.game_dir, name, &mut self.shell, &mut read)
-        else {
+        let Some(snd_restart) = change_profile(
+            &self.game_dir,
+            name,
+            &mut self.shell,
+            &mut self.config,
+            &mut read,
+        ) else {
             return;
         };
         if snd_restart {
             self.ui_pending
                 .push(crate::frontend::UiEffect::Command("snd_restart".into()));
         }
-        self.config_path = config;
         if let Some(f) = self.session.cod4_front_mut() {
             f.sync(&self.shell);
             f.reload_stats();
         }
-        log::info!("player profile {name}: {}", self.config_path.display());
+        log::info!("player profile {name}: {}", self.config.path().display());
     }
 
     /// A deleted profile that held the config: the config goes back to
@@ -699,16 +704,20 @@ impl App {
             f.reload_stats();
         }
         let gone = self
-            .config_path
+            .config
+            .path()
             .parent()
             .and_then(|d| d.file_name())
             .is_some_and(|d| d.to_string_lossy().eq_ignore_ascii_case(name))
-            && !self.config_path.exists();
+            && !self.config.path().exists();
         if gone {
-            self.config_path = self.game_dir.join("main").join(crate::CONFIG_FILE);
+            let main = self.game_dir.join("main").join(crate::CONFIG_FILE);
+            self.config.switch(main);
+            // Not run, as before: only whether it may be written.
+            let _ = self.config.read();
             log::info!(
                 "player profile {name} deleted; config {}",
-                self.config_path.display()
+                self.config.path().display()
             );
         }
     }
@@ -744,22 +753,24 @@ fn cod4_mod_dir(value: &str) -> Option<String> {
 /// its default ([`Shell::reset_cvars`]), `default_mp.cfg` and
 /// `language.cfg` run through `read`, then the profile's config (vcod's,
 /// else 1.7's), `name` given the profile's when it has none, and vcod's
-/// config written there. Returns that config's path and whether a latched
+/// config written there, `config` from now on. Returns whether a latched
 /// cvar asks for `snd_restart`; `None` when the profile's directory is
 /// gone.
 fn change_profile(
     root: &std::path::Path,
     name: &str,
     shell: &mut Shell,
+    config: &mut crate::config_file::ConfigFile,
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-) -> Option<(PathBuf, bool)> {
+) -> Option<bool> {
     use crate::play::cod4_menus::front::{profile_dir, profiles_root};
     let Some(dir) = profile_dir(root, name) else {
         log::warn!("cod4: no profile {name:?}");
         return None;
     };
+    config.flush(shell);
     let active = profiles_root(root).join("active.txt");
-    if let Err(e) = std::fs::write(&active, name) {
+    if let Err(e) = files::write_whole(&active, name.as_bytes()) {
         log::warn!("cannot write {}: {e}", active.display());
     }
     let reset = shell.reset_cvars();
@@ -767,9 +778,10 @@ fn change_profile(
     for e in reset.into_iter().chain(shell.run_execs(execs, read)) {
         log::debug!("cod4 profile {name}: {e:?}");
     }
-    let config = dir.join(crate::CONFIG_FILE);
-    let text =
-        crate::read_config(&config).or_else(|| crate::read_config(&dir.join("config_mp.cfg")));
+    config.switch(dir.join(crate::CONFIG_FILE));
+    let text = config
+        .read()
+        .or_else(|| crate::read_config(&dir.join("config_mp.cfg")));
     if let Some(t) = &text {
         let _ = shell.exec_config(t, &mut |_| None);
     }
@@ -778,10 +790,9 @@ fn change_profile(
     if text.is_none() || shell.cvar("name").is_none_or(str::is_empty) {
         let _ = shell.force("name", name);
     }
-    if let Err(e) = std::fs::write(&config, shell.config_text()) {
-        log::warn!("cannot write {}: {e}", config.display());
-    }
-    Some((config, shell.latch_pending()))
+    config.mark();
+    config.flush(shell);
+    Some(shell.latch_pending())
 }
 
 /// With no server the menus answer nobody: a `scriptMenuResponse` in a
@@ -795,6 +806,7 @@ fn log_unsent(out: Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config_file::ConfigFile;
     use glam::Vec3;
     use vcod_cod4::scriptmenu::Cmd;
 
@@ -2115,19 +2127,40 @@ mod tests {
         )
         .unwrap();
         let mut shell = Shell::new();
-        let (config, _) = change_profile(root.path(), "Fresh", &mut shell, &mut |_| None).unwrap();
-        assert_eq!(config, profiles.join("Fresh").join(crate::CONFIG_FILE));
+        let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
+        change_profile(root.path(), "Fresh", &mut shell, &mut config, &mut |_| None).unwrap();
+        assert_eq!(
+            config.path(),
+            profiles.join("Fresh").join(crate::CONFIG_FILE)
+        );
         assert_eq!(
             std::fs::read_to_string(profiles.join("active.txt")).unwrap(),
             "Fresh"
         );
         assert_eq!(shell.cvar("name"), Some("Fresh"));
-        assert!(std::fs::read_to_string(&config).unwrap().contains("Fresh"));
-        let (config, _) = change_profile(root.path(), "retail", &mut shell, &mut |_| None).unwrap();
-        assert_eq!(config, profiles.join("Retail").join(crate::CONFIG_FILE));
+        assert!(
+            std::fs::read_to_string(config.path())
+                .unwrap()
+                .contains("Fresh")
+        );
+        // A change not yet written goes into the profile it was made in.
+        shell.execute("seta sensitivity 3");
+        config.mark();
+        change_profile(root.path(), "retail", &mut shell, &mut config, &mut |_| {
+            None
+        })
+        .unwrap();
+        let fresh = std::fs::read_to_string(profiles.join("Fresh").join(crate::CONFIG_FILE));
+        assert!(fresh.unwrap().contains("seta sensitivity \"3\""));
+        assert_eq!(
+            config.path(),
+            profiles.join("Retail").join(crate::CONFIG_FILE)
+        );
         assert_eq!(shell.cvar("name"), Some("Old Hand"));
         assert_eq!(shell.cvar("sensitivity"), Some("7"));
-        assert!(change_profile(root.path(), "gone", &mut shell, &mut |_| None).is_none());
+        assert!(
+            change_profile(root.path(), "gone", &mut shell, &mut config, &mut |_| None).is_none()
+        );
     }
 
     /// 1.7's `config_mp.cfg` holding a byte that is not UTF-8 runs as
@@ -2139,7 +2172,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config_mp.cfg"), b"seta name \"J\xf6rg\"\n").unwrap();
         let mut shell = Shell::new();
-        change_profile(root.path(), "Retail", &mut shell, &mut |_| None).unwrap();
+        let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
+        change_profile(root.path(), "Retail", &mut shell, &mut config, &mut |_| {
+            None
+        })
+        .unwrap();
         assert_eq!(shell.cvar("name"), Some("J\u{f6}rg"));
         let vcod = std::fs::read_to_string(dir.join(crate::CONFIG_FILE)).unwrap();
         assert!(vcod.contains("seta name \"J\u{f6}rg\""), "{vcod}");
@@ -2173,7 +2210,8 @@ mod tests {
                 _ => None,
             }
         };
-        change_profile(root.path(), "Retail", &mut shell, &mut read).unwrap();
+        let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
+        change_profile(root.path(), "Retail", &mut shell, &mut config, &mut read).unwrap();
         assert_eq!(execed, ["default_mp.cfg", "language.cfg"]);
         assert_eq!(shell.cvar("sensitivity"), Some("5"), "back to its default");
         assert_eq!(shell.cvar("cl_run"), Some("0"), "default_mp.cfg's");

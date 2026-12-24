@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use vcod_cod4::net::stats::{STATS_BYTES, Stats};
+use vcod_common::files;
 
 /// The install root and `fs_game` the next join reads its profile under.
 static CONTEXT: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
@@ -38,13 +39,32 @@ pub struct ProfileStats {
     failures: u32,
     /// The file was there: no `LiveStorage_StatsInit` for this profile.
     found: bool,
+    /// The file is there and could not be read: nothing is written.
+    read_only: bool,
+    /// The file is no stats block: the first save moves it to
+    /// `vcod_mpdata.bad`.
+    bad: bool,
+}
+
+/// `bytes` as a stats block; `Err` says what is wrong with them. 1.7 too
+/// starts fresh on a `stat 299` other than `stat_version` 10 (0x579ac9).
+fn parse(bytes: Vec<u8>) -> Result<Stats, &'static str> {
+    let block = <[u8; STATS_BYTES]>::try_from(bytes).map_err(|_| "wrong length")?;
+    let stats = Stats(Box::new(block));
+    if stats.get(299) != Some(10) {
+        return Err("wrong stat version");
+    }
+    if !stats.sealed() {
+        return Err("wrong checksum");
+    }
+    Ok(stats)
 }
 
 impl ProfileStats {
     /// The active profile's stats under [`set_context`]'s root: the file's,
-    /// a fresh profile's when there is none, it is not one block long, or
-    /// its `stat 299` is not `stat_version` 10 (0x579ac9). `None` with no
-    /// context or no active profile.
+    /// else a fresh profile's. A file that is no stats block ([`parse`]) is
+    /// kept as `vcod_mpdata.bad`, one that cannot be read is left alone.
+    /// `None` with no context or no active profile.
     pub fn load() -> Option<(ProfileStats, Stats)> {
         let (root, fs_game) = CONTEXT.lock().unwrap().clone()?;
         Self::load_from(&root, &fs_game)
@@ -71,12 +91,31 @@ impl ProfileStats {
         } else {
             vcod_common::game_dir::confined(&dir, fs_game)?.join(FILE)
         };
-        let read = std::fs::read(&path)
-            .ok()
-            .and_then(|b| <[u8; STATS_BYTES]>::try_from(b).ok())
-            .map(|b| Stats(Box::new(b)))
-            .filter(|s| s.get(299) == Some(10));
-        let found = read.is_some();
+        let (mut read_only, mut bad) = (false, false);
+        let read = match files::read_if_any(&path) {
+            Ok(None) => None,
+            Ok(Some(bytes)) => match parse(bytes) {
+                Ok(stats) => Some(stats),
+                Err(why) => {
+                    log::warn!(
+                        "cod4: {}: {why}; a fresh profile, the file kept as {FILE}.bad",
+                        path.display()
+                    );
+                    bad = true;
+                    None
+                }
+            },
+            Err(e) => {
+                crate::console::log::print(&format!(
+                    "cannot read {}: {e}. It is left alone: this session's stats are not kept.",
+                    path.display()
+                ));
+                read_only = true;
+                None
+            }
+        };
+        // An unread file has a profile in it: no `LiveStorage_StatsInit`.
+        let found = read.is_some() || read_only;
         let stats = read.unwrap_or_else(Stats::fresh);
         log::info!("cod4: profile stats from {}", path.display());
         let p = ProfileStats {
@@ -86,6 +125,8 @@ impl ProfileStats {
             changed_at: None,
             failures: 0,
             found,
+            read_only,
+            bad,
         };
         Some((p, stats))
     }
@@ -110,7 +151,7 @@ impl ProfileStats {
     /// settled past a change, or at once with `now` (the disconnect). A
     /// failed write waits the settle time again before the next try.
     pub fn save(&mut self, stats: &Stats, now: bool) {
-        if stats.0[4..] == self.saved.0[4..] || !self.dir.is_dir() {
+        if self.read_only || stats.0[4..] == self.saved.0[4..] || !self.dir.is_dir() {
             self.changed_at = None;
             return;
         }
@@ -120,12 +161,7 @@ impl ProfileStats {
         }
         let mut sealed = stats.clone();
         sealed.seal();
-        let written = self
-            .path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|_| std::fs::write(&self.path, &sealed.0[..]));
-        match written {
+        match self.write(&sealed) {
             Ok(()) => {
                 log::info!("Successfully wrote stats data");
                 self.saved = stats.clone();
@@ -140,6 +176,17 @@ impl ProfileStats {
                 self.changed_at = Some(Instant::now());
             }
         }
+    }
+
+    fn write(&mut self, sealed: &Stats) -> std::io::Result<()> {
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        if self.bad {
+            files::set_aside(&self.path)?;
+            self.bad = false;
+        }
+        files::write_whole(&self.path, &sealed.0[..])
     }
 }
 
@@ -164,10 +211,50 @@ mod tests {
         p.save(&stats, true);
         let (_, again) = ProfileStats::load_from(root, "").unwrap();
         assert_eq!(again.get(2301), Some(4200));
-        // A file of the wrong length reads as a fresh profile.
-        std::fs::write(&file, [7u8; 16]).unwrap();
-        let (_, fresh) = ProfileStats::load_from(root, "").unwrap();
-        assert_eq!(fresh.0[..], Stats::fresh().0[..]);
+        // A torn, foreign or altered file reads as a fresh profile and
+        // stays until the first save, which moves it aside.
+        let whole = std::fs::read(&file).unwrap();
+        let mut version = again.clone();
+        version.set(299, 9);
+        version.seal();
+        let mut flipped = whole.clone();
+        flipped[5000] ^= 1;
+        for bad in [&whole[..STATS_BYTES / 2], &version.0[..], &flipped] {
+            std::fs::write(&file, bad).unwrap();
+            let (mut p, mut fresh) = ProfileStats::load_from(root, "").unwrap();
+            assert_eq!(fresh.0[..], Stats::fresh().0[..]);
+            assert!(!p.found());
+            p.save(&fresh, true);
+            assert_eq!(std::fs::read(&file).unwrap(), bad, "nothing to save yet");
+            fresh.set(2301, 7);
+            p.save(&fresh, true);
+            assert_eq!(std::fs::read(file.with_extension("bad")).unwrap(), bad);
+            let (p, again) = ProfileStats::load_from(root, "").unwrap();
+            assert!(p.found());
+            assert_eq!(again.get(2301), Some(7));
+        }
+    }
+
+    /// A file that is there but cannot be read (here a directory, as a
+    /// sharing violation would be) is left alone for the session, also once
+    /// it reads again.
+    #[test]
+    fn stats_that_cannot_be_read_are_never_overwritten() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let file = root.join("players/profiles/tester").join(FILE);
+        std::fs::create_dir_all(&file).unwrap();
+        std::fs::write(root.join("players/profiles/active.txt"), "tester").unwrap();
+        let (mut p, mut stats) = ProfileStats::load_from(root, "").unwrap();
+        assert_eq!(stats.0[..], Stats::fresh().0[..]);
+        assert!(p.found(), "not named as a new profile");
+        stats.set(2301, 4200);
+        p.save(&stats, true);
+        assert!(file.is_dir());
+        std::fs::remove_dir(&file).unwrap();
+        std::fs::write(&file, b"rank 55").unwrap();
+        p.save(&stats, true);
+        assert_eq!(std::fs::read(&file).unwrap(), b"rank 55");
     }
 
     /// A write that fails is tried again only once the settle time has
