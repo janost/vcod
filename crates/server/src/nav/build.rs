@@ -140,8 +140,7 @@ impl NavGraph {
     /// point of the map) and keeps an edge only where a standing run, one
     /// usercmd per 50 ms through the shared cmd step under `rules`,
     /// arrives. No node stands in one of `hazards` or on its brink
-    /// ([`deadly`]).
-    /// The flood also reaches [`MARGIN`] past each of `cover`
+    /// ([`deadly`]). The flood also reaches [`MARGIN`] past each of `cover`
     /// ([`crate::world::World::nav_cover`]), which leaves the pitch alone,
     /// and into each of `goals` ([`Self::flood_goals`]). With `mantle`, the
     /// mantle edges it finds ([`Self::link_mantles`]) and the floors past
