@@ -135,11 +135,12 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
 - `ci.yml` runs on ubuntu with no game data, so no pak test and no A/B gate
   runs there; they run only on a machine with an install, save the taped
   replays ([Trace tapes](#trace-tapes)). It pins the
-  toolchain (`RUST_TOOLCHAIN`, bumped on purpose), passes `--locked`, and
-  also checks the workspace on Windows and the 1.95 MSRV, and runs the suite
-  on Windows. `macos.yml` does the same on macOS once a day at 03:00 UTC, or
-  by hand: GitHub drops a job that finds no free macOS runner, which turned
-  every push red. A second Linux step runs the client's
+  toolchain (`RUST_TOOLCHAIN`, bumped on purpose), passes `--locked`, checks
+  the scripts (`tools/lint_tools.sh`) and the 1.95 MSRV, and runs clippy and
+  the suite on Windows too: code behind `cfg(windows)` or `cfg(target_os =
+  "macos")` meets no lint anywhere else. `macos.yml` does the same on macOS
+  once a day at 03:00 UTC, or by hand: GitHub drops a job that finds no free
+  macOS runner, which turned every push red. A second Linux step runs the client's
   render tests on lavapipe with `VCOD_REQUIRE_GPU=1`: a headless test takes
   its adapter through `renderer::headless::test_adapter`, so one that finds
   none fails there. Lavapipe is installed in that step only: with it present

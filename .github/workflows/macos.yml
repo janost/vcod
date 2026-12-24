@@ -31,14 +31,16 @@ jobs:
 
       - name: Toolchain
         run: |
-          rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal
+          rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal --component clippy
           rustup default ${{ env.RUST_TOOLCHAIN }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Check
-        run: cargo check --workspace --all-targets --locked
+      # The code behind cfg(target_os = "macos") meets no other lint. Without the
+      # examples, which the check job lints.
+      - name: Clippy
+        run: cargo clippy --workspace --lib --bins --tests --features vcod/testing --locked -- -D warnings
 
       # The suite itself: a test that assumes Linux paths fails here.
       - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+        run: cargo test --workspace --lib --bins --tests --locked --no-fail-fast
