@@ -52,13 +52,17 @@ const DANGER_SAME: f32 = 256.0;
 /// when there are two or more, the nearest; the one nearest the
 /// carrier's path [`LEAD_AHEAD`] on walks for that point, the rest
 /// behind him to his left and right in turn. None once he stands within
-/// [`ESCORT_HOME`] of his goal.
+/// [`ESCORT_HOME`] of his goal. Returns at once while no bot has
+/// `Bot::ctf_escort` on.
 pub(super) fn deal_escort<W: BotWorld>(
     w: &W,
     views: &mut [(usize, BotView)],
     teams: &[i32],
     on_side: &[(usize, i32, [f32; 3])],
 ) {
+    if !w.driver().bots.values().any(|b| b.ctf_escort) {
+        return;
+    }
     let Some(g) = w.driver().nav.clone() else {
         return;
     };
