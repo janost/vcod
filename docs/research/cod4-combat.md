@@ -275,8 +275,8 @@ fraction`, each component kept and rounded once (0x8089fc2..0x8089ff2):
 the point the impact, the damage and the next leg read. VERIFIED (the
 instructions). It is the sequence the script's `bulletTrace` runs, whose
 400 points a capture matches (cod4-collision.md 3.4.1); no capture reads
-a round's own point. vcod: `bullet::bullet_trace`, a player's round into
-a helicopter and the helicopter gunner's (`CMD_VEH_FireWeapon` calls
+a round's own point. vcod: `bullet::bullet_trace`, for a player's, a
+mounted gun's and a helicopter's rounds (`CMD_VEH_FireWeapon` calls
 `Bullet_Fire`, 0x808a700, at 0x809dd74, which calls `Bullet_Trace` at
 0x808a8b4). VERIFIED (the calls).
 

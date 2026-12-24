@@ -1,6 +1,6 @@
 //! Live pins of the mount, the gunner's frame, the release and the cursor
 //! hint's pick on mp_backlot's crouch SAW 393 (cod4-gsc.md 9.1, 9.2), and
-//! of the rounds of a gun.
+//! of the rounds of a gun and a helicopter.
 //! Each test loads the level; all need `COD4_DIR`.
 
 use std::time::{Duration, Instant};
@@ -534,6 +534,83 @@ fn a_mounted_gun_hits_the_helicopter_in_its_line() {
         run.tick();
     }
     assert!(health(run.level()) < before);
+}
+
+/// A helicopter's rounds take a player's path (`Bullet_Fire`, called at
+/// 0x809dd74): they hurt a player in the open, its owner too, and a car
+/// between takes them, notified `damage` once it is open to it.
+#[test]
+fn a_car_stands_in_the_helicopters_line() {
+    let Some(mut run) = Run::backlot(2) else {
+        return;
+    };
+    let [owner, victim] = run.slots[..] else {
+        panic!("two bots");
+    };
+    let mut hurt = Vec::new();
+    for (target, car) in [(victim, false), (owner, false), (victim, true)] {
+        run.level().heal_for_test(target);
+        run.tick();
+        let level = run.level();
+        let chest = level.pm_state(target).unwrap().origin + Vec3::Z * 40.0;
+        let spot = (0..64).find_map(|k| {
+            let yaw = (k % 16) as f32 * 22.5_f32.to_radians();
+            let up = Vec3::Z * (40.0 + 60.0 * (k / 16) as f32);
+            let from = chest + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 450.0 + up;
+            (level.shot_trace_for_test(from, chest).fraction >= 1.0).then_some(from)
+        });
+        let from = spot.expect("no open ground round the player");
+        let nose = crate::game::builtins::math::vectoangles((chest - from).to_array());
+        let heli = helicopter(level, owner, from, Vec3::from(nose));
+        let car = car.then(|| {
+            level.rt.with_host(|h, cx| {
+                let class = Value::String(cx.intern_exact("script_model"));
+                let at = from.lerp(chest, 0.5) - Vec3::Z * 30.0;
+                let args = [class, Value::Vector(at.to_array())];
+                let spawned = crate::game::builtins::entity::spawn(h, cx, None, &args);
+                let Ok(Value::Entity(id)) = spawned else {
+                    panic!("no script model");
+                };
+                let turned = Value::Vector([0.0, nose[1] + 90.0, 0.0]);
+                let angles = cx.intern_folded("angles");
+                h.set_field(cx, id, angles, turned).unwrap();
+                let field = cx.intern_folded("model");
+                let ids: Vec<_> = h.ents.iter_inuse().map(|(e, _)| e).collect();
+                let model = (ids
+                    .into_iter()
+                    .map(|e| h.get_field(cx, e, field))
+                    .collect::<Vec<_>>())
+                .into_iter()
+                .find(|m| match m {
+                    Value::String(m) => cx.resolve(*m).ends_with("_destructible_mp"),
+                    _ => false,
+                })
+                .expect("a car on the map");
+                let on = Some(vcod_gsc::Target::Entity(id));
+                crate::game::builtins::entity::set_model(h, cx, on, &[model]).unwrap();
+                h.script_takedamage.insert(id);
+                let health = cx.intern_folded("health");
+                h.set_field(cx, id, health, Value::Int(100_000)).unwrap();
+                id
+            })
+        });
+        let before = level.rt.client_vitals(target).health;
+        vehicle_call(level, "fireweapon", Some(heli), &[]);
+        let queued = level.rt.host.engine_notifies.len();
+        level.run_vehicles();
+        let told = (level.rt.host.engine_notifies[queued..].iter())
+            .filter(|(e, name, _)| Some(*e) == car && *name == "damage")
+            .count();
+        hurt.push((before - level.rt.client_vitals(target).health, told));
+        level.rt.host.free_entity(heli);
+        run.tick();
+    }
+    let [open, own, behind] = hurt[..] else {
+        unreachable!()
+    };
+    assert!(open.0 > 0 && own.0 > 0, "{hurt:?}");
+    assert_eq!(behind.1, 1, "{hurt:?}");
+    assert!(behind.0 < open.0, "{hurt:?}");
 }
 
 /// Two manned frames of a gdb log of `G_PlayerTurretPositionAndBlend` on
