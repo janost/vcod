@@ -2688,7 +2688,8 @@ numbers.
 
 vcod's shared builtins raise every event in 1.1's numbering (`playFxOnTag`,
 `playSound`, a turret's fire, a missile's bounce), on temp entities and in
-entity rings alike. `cod2_wire::event_to_cod2` maps one to CoD2's table (13,
+entity rings alike. `playSound` is a broadcast temp entity on CoD2, never a
+ring's event (0x8111d2c; cod2-gsc-diff.md 5.2.1). `cod2_wire::event_to_cod2` maps one to CoD2's table (13,
 "Events"): the per-surface blocks and 139..143 sit at the same numbers in both
 (VERIFIED, the two tables), the small and large bullet hits go by cod2-efx.md
 6.2, every other event by its `EV_*` name; an event CoD2 lacks goes out as

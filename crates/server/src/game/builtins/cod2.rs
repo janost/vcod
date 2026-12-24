@@ -60,6 +60,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("giveweapon", give_weapon),
     ("getplayerangles", get_player_angles),
     ("int", cast_int),
+    ("playsound", play_sound),
     ("radiusdamage", radius_damage),
     ("setnormalhealth", set_normal_health),
     ("setstablemissile", set_stable_missile),
@@ -115,6 +116,16 @@ pub(super) fn freeze_controls(
         .as_bool()?;
     host.clients[slot].life.frozen = on;
     Ok(Value::Undefined)
+}
+
+fn play_sound(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Option<Target>,
+    args: &[Value],
+) -> Result<Value, ErrorKind> {
+    let event = vcod_common::net::event_ids::EV_SOUND_ALIAS;
+    super::sound::play_sound_temp(host, cx, recv, args, event)
 }
 
 /// `self shellShock(name, duration)` (0x81162a2): 1.1's, then on a player
