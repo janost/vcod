@@ -105,6 +105,35 @@ impl Map {
     }
 }
 
+/// The minimal map in a cell whose occluder has two planes that straddle
+/// `EYE`, three vertices from slot 1 on, and `edge`.
+fn occluded(edge: [u8; 4]) -> Map {
+    let m = Map::minimal();
+    let mut leafs = m.lumps[lump::LEAFS].clone();
+    let cell = leafs.len() - 12;
+    leafs[cell..cell + 4].copy_from_slice(&0i32.to_le_bytes());
+    let planes = le(&[f(0.0), f(0.0), f(1.0), f(8.0), 0, 0, f(-1.0), f(-8.0)]);
+    let verts = le(&[0, 0, 0, 0, 0, 0, f(9.0), 0, 0, 0, f(9.0), 0]);
+    m.with(lump::LEAFS, leafs)
+        .with(lump::PLANES, planes)
+        .with(lump::PORTAL_VERTS, verts)
+        .with(lump::OCCLUDERS, le(&[0, 1 << 16 | 2, 0, 1, 3]))
+        .with(lump::OCCLUDER_PLANES, le(&[0, 1]))
+        .with(lump::OCCLUDER_EDGES, edge.to_vec())
+        .with(lump::OCCLUDER_INDICES, vec![0, 0])
+        .with(lump::AABB_TREES, le(&[0, 1, 0]))
+        .with(lump::CELLS, le(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]))
+}
+
+const EYE: glam::Vec3 = glam::Vec3::new(1.0, 2.0, 64.0);
+
+/// The world's visibility from [`EYE`], as a frame asks it.
+fn look(b: &D3dBsp) -> vcod_common::vis::Visible {
+    use vcod_common::vis::{Frustum, WorldVis};
+    let frustum = Frustum::from_view_proj(glam::Mat4::IDENTITY);
+    WorldVis::build(&crate::world::from_bsp(b)).visible(EYE, &frustum, None)
+}
+
 fn err(m: &Map) -> String {
     format!("{:#}", m.parse().unwrap_err())
 }
@@ -389,16 +418,30 @@ fn trees_that_are_not_trees_are_refused() {
     assert!(e.contains("two parents"), "{e}");
 }
 
-/// The minimal map, mutated, through the parse and what a level builds
-/// off it first: the neutral world, the clip map and a trace.
+/// An occluder edge names two of the occluder's own planes and two of its
+/// own vertices, a vertex by its lump slot's low byte; others are refused
+/// before a frame indexes with them.
+#[test]
+fn an_occluder_edge_past_its_planes_or_vertices_is_refused() {
+    let b = occluded([0, 1, 1, 3]).parse().unwrap();
+    assert_eq!(look(&b).stats.occluders, 1);
+    for edge in [[5, 0, 1, 1], [0, 2, 1, 1], [0, 1, 0, 1], [0, 1, 1, 4]] {
+        let e = err(&occluded(edge));
+        assert!(e.contains("occluder 0: edge"), "{edge:?}: {e}");
+    }
+}
+
+/// The minimal map with an occluder, mutated, through the parse and what a
+/// level builds off it first: the neutral world, its visibility, the clip
+/// map and a trace.
 #[test]
 fn noise_never_panics() {
-    let good = Map::minimal().bytes();
+    let good = occluded([0, 1, 1, 3]).bytes();
     vcod_common::testing::fuzz("d3dbsp", &good, 2000, |b| {
         let Ok(bsp) = D3dBsp::parse(b) else {
             return;
         };
-        crate::world::from_bsp(&bsp);
+        look(&bsp);
         if let Ok(clip) = crate::map::clip_map(&bsp) {
             let (a, z) = (glam::Vec3::splat(-64.0), glam::Vec3::splat(64.0));
             clip.trace(a, z, glam::Vec3::splat(-15.0), glam::Vec3::splat(15.0), !0);
