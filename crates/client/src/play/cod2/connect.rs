@@ -42,8 +42,14 @@ impl Join {
 }
 
 /// A connect running on its own thread ([`Cod2Session::connect_in_background`]).
-/// Dropped, it stops the connect: the handshake and downloads end at their
-/// next step, and a session already connected says `disconnect`.
+/// Dropped, it calls the connect off: a challenge still unanswered or a
+/// download ends at its next step, and a session already connected says
+/// `disconnect`. Once `connect` went out the server may hold a slot, which
+/// it frees only for a `disconnect` past the gamestate: the thread sends no
+/// further `connect` but waits for that gamestate, up to the timeout, to
+/// say it. A newer connect to the same server ends that wait: it goes out
+/// on the same qport, so the server gives it the slot (cod2-protocol.md
+/// 17.1 item 4).
 pub struct Connecting {
     pub addr: String,
     handoff: Arc<std::sync::Mutex<Handoff>>,
@@ -59,6 +65,51 @@ enum Handoff {
     Running,
     Done(anyhow::Result<Box<Cod2Session>>),
     Abandoned,
+}
+
+/// Whether a connect was called off ([`Connecting`]'s drop), and whether a
+/// newer one to the same server took over its qport.
+struct Cancel<'a> {
+    flag: Option<&'a AtomicBool>,
+    server: std::net::SocketAddr,
+    /// Which connect to `server` this one is, of the process's.
+    turn: u32,
+}
+
+type Turns = std::collections::BTreeMap<std::net::SocketAddr, u32>;
+
+/// How many connects went to each server.
+static TURNS: std::sync::Mutex<Turns> = std::sync::Mutex::new(Turns::new());
+
+fn turns() -> std::sync::MutexGuard<'static, Turns> {
+    TURNS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+impl<'a> Cancel<'a> {
+    fn new(flag: Option<&'a AtomicBool>, server: std::net::SocketAddr) -> Self {
+        let mut turns = turns();
+        let turn = turns.entry(server).or_default();
+        *turn += 1;
+        Cancel {
+            flag,
+            server,
+            turn: *turn,
+        }
+    }
+
+    fn asked(&self) -> bool {
+        self.flag.is_some_and(|c| c.load(Ordering::Relaxed))
+    }
+
+    /// Called off with a newer connect on the way: a packet from this one
+    /// would move the slot they share to this one's port.
+    fn superseded(&self) -> bool {
+        self.asked() && turns().get(&self.server) != Some(&self.turn)
+    }
+
+    fn error(&self) -> anyhow::Error {
+        anyhow::anyhow!("connect to {} cancelled", self.server)
+    }
 }
 
 /// What the client sends and fetches on a connect: its name, and where
@@ -259,9 +310,9 @@ impl Cod2Session {
         progress: Option<Arc<std::sync::Mutex<Option<Progress>>>>,
         cancel: Option<&AtomicBool>,
     ) -> anyhow::Result<Self> {
-        let cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
         let to = vcod_common::net::master::parse_address(addr)
             .with_context(|| format!("cannot resolve {addr}"))?;
+        let cancel = Cancel::new(cancel, std::net::SocketAddr::V4(to));
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.connect(to)
             .with_context(|| format!("cannot reach {addr}"))?;
@@ -275,6 +326,7 @@ impl Cod2Session {
             &sock,
             &oob::getchallenge(hash.as_deref()),
             Some(&key),
+            &cancel,
             |r| match r {
                 Reply::Challenge(c) => Some(*c),
                 _ => None,
@@ -286,7 +338,8 @@ impl Cod2Session {
         // `cl_wwwDownload` is a userinfo dvar (flags 0x1003,
         // `CL_InitOnceForAllClients`, Mac 0x1485e2).
         let ui = opts.userinfo();
-        ask(&sock, &oob::connect(&ui, challenge, qport), |r| {
+        let connect = oob::connect(&ui, challenge, qport);
+        ask_keyed(&sock, &connect, None, &cancel, |r| {
             matches!(r, Reply::Connect).then_some(())
         })?;
         log::info!("cod2: connected to {addr}, challenge {challenge}");
@@ -297,9 +350,13 @@ impl Cod2Session {
         // Past the first gamestate only `cl_timeout` gives up: a download
         // takes as long as it takes.
         while !s.settled() {
-            if cancelled() {
+            if cancel.superseded() {
+                return Err(cancel.error());
+            }
+            // Ahead of the gamestate the server reads no `disconnect`.
+            if cancel.asked() && s.view.gamestates > 0 {
                 s.disconnect();
-                bail!("connect to {addr} cancelled");
+                return Err(cancel.error());
             }
             if s.view.gamestates == 0 && clock_now() > until {
                 bail!("no gamestate from {addr}");
@@ -334,24 +391,22 @@ impl KeyAuth {
     }
 }
 
-/// Send `p` until an out-of-band reply `want` accepts comes back.
-fn ask<T>(sock: &UdpSocket, p: &[u8], want: impl Fn(&Reply) -> Option<T>) -> anyhow::Result<T> {
-    ask_keyed(sock, p, None, want)
-}
-
-/// [`ask`], each send after the key's authorization when `auth` is given
-/// (`CL_CheckForResend`, CoD2MP_s.exe 0x40e316). A `needcdkey` without a
+/// Send `p` until an out-of-band reply `want` accepts comes back, each
+/// send after the key's authorization when `auth` is given, as it is for
+/// the challenge (`CL_CheckForResend`, CoD2MP_s.exe 0x40e316). A `needcdkey` without a
 /// key ends it with `EXE_ERR_INVALID_CD_KEY`, where retail stops before it
 /// sends; with one it sends the key again and keeps asking (0x40f07b),
 /// and a timeout then reads `EXE_AWAITINGCDKEYAUTH`, the connect
-/// screen's line.
+/// screen's line. A cancel ends the challenge's ask; the connect's sends
+/// no more but waits out its time for the answer ([`Connecting`]).
 fn ask_keyed<T>(
     sock: &UdpSocket,
     p: &[u8],
     auth: Option<&KeyAuth>,
+    cancel: &Cancel,
     want: impl Fn(&Reply) -> Option<T>,
 ) -> anyhow::Result<T> {
-    ask_keyed_paced(sock, p, auth, want, Duration::from_secs(1))
+    ask_keyed_paced(sock, p, auth, cancel, want, Duration::from_secs(1))
 }
 
 /// [`ask_keyed`] with its five sends `wait` apart.
@@ -359,18 +414,31 @@ fn ask_keyed_paced<T>(
     sock: &UdpSocket,
     p: &[u8],
     auth: Option<&KeyAuth>,
+    cancel: &Cancel,
     want: impl Fn(&Reply) -> Option<T>,
     wait: Duration,
 ) -> anyhow::Result<T> {
     let mut buf = vec![0u8; 0x10000];
     let mut awaiting_key = false;
+    let mut sent = false;
+    // The server holds nothing yet, or a newer connect took it over.
+    let over = |sent: bool| cancel.superseded() || cancel.asked() && (auth.is_some() || !sent);
     for _ in 0..5 {
-        if let Some(a) = auth {
-            a.request();
+        if over(sent) {
+            return Err(cancel.error());
         }
-        sock.send(p)?;
+        if !cancel.asked() {
+            if let Some(a) = auth {
+                a.request();
+            }
+            sock.send(p)?;
+            sent = true;
+        }
         let until = clock_now() + wait;
         while clock_now() < until {
+            if over(sent) {
+                return Err(cancel.error());
+            }
             // The read waited its timeout on the wall.
             let Ok(n) = sock.recv(&mut buf) else {
                 clock_sleep(Duration::ZERO);
@@ -438,6 +506,7 @@ mod tests {
             &sock,
             &oob::getchallenge(None),
             Some(&auth),
+            &Cancel::new(None, addr),
             want,
             Duration::from_millis(10),
         )
@@ -460,5 +529,85 @@ mod tests {
             why(challenge_with("needcdkey", key())),
             "EXE_AWAITINGCDKEYAUTH"
         );
+    }
+
+    /// The next packet of a connect to `server` that opens with `cmd`.
+    fn packet(server: &UdpSocket, cmd: &str) -> std::net::SocketAddr {
+        let mut buf = [0u8; 2048];
+        loop {
+            let (n, from) = server.recv_from(&mut buf).expect(cmd);
+            if buf[..n].starts_with(&[b"\xff\xff\xff\xff", cmd.as_bytes()].concat()) {
+                return from;
+            }
+        }
+    }
+
+    fn silent() -> (UdpSocket, String) {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        (server, addr)
+    }
+
+    fn join(addr: &str) -> Connecting {
+        Cod2Session::connect_in_background(addr, ConnectOpts::default(), Duration::from_secs(5))
+    }
+
+    /// Whether the connect's thread ends within `ms`.
+    fn ends_in(job: &std::thread::JoinHandle<()>, ms: u64) -> bool {
+        let t0 = Instant::now();
+        while !job.is_finished() && t0.elapsed() < Duration::from_millis(ms) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        job.is_finished()
+    }
+
+    /// Drops `c` as Esc does; its thread goes on without it.
+    fn esc(mut c: Connecting) -> std::thread::JoinHandle<()> {
+        std::mem::replace(&mut c.job, std::thread::spawn(|| ()))
+    }
+
+    /// Esc with the challenge unanswered: the thread ends, and an answer
+    /// that comes after it brings no `connect`, so no slot is taken.
+    #[test]
+    fn a_connect_dropped_before_the_challenge_sends_nothing_more() {
+        let (server, addr) = silent();
+        let c = join(&addr);
+        let from = packet(&server, "getchallenge");
+        let job = esc(c);
+        // Well short of the 5 s it would go on asking.
+        assert!(ends_in(&job, 900), "the handshake went on");
+        let _ = server.send_to(&oob::packet("challengeResponse 9"), from);
+        server
+            .set_read_timeout(Some(Duration::from_millis(200)))
+            .unwrap();
+        let more = server.recv_from(&mut [0u8; 2048]);
+        assert!(more.is_err(), "a packet after the cancel");
+    }
+
+    /// Esc with `connect` sent: the server may hold a slot, so the thread
+    /// waits, without asking again, to say `disconnect`. A newer connect to
+    /// the same server takes the slot over by its qport and ends that wait.
+    #[test]
+    fn a_connect_dropped_after_its_request_waits_until_a_newer_one() {
+        let (server, addr) = silent();
+        let c = join(&addr);
+        let from = packet(&server, "getchallenge");
+        server
+            .send_to(&oob::packet("challengeResponse 9"), from)
+            .unwrap();
+        packet(&server, "connect");
+        let job = esc(c);
+        // Past its next resend.
+        assert!(!ends_in(&job, 1200), "it left a slot behind");
+        server
+            .set_read_timeout(Some(Duration::from_millis(1)))
+            .unwrap();
+        let more = server.recv_from(&mut [0u8; 2048]);
+        assert!(more.is_err(), "another connect after the cancel");
+        let _newer = join(&addr);
+        assert!(ends_in(&job, 900), "two connects on one qport");
     }
 }

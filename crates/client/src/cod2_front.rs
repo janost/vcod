@@ -263,8 +263,8 @@ impl App {
     }
 }
 
-/// The connect screen's lines while a CoD2 connect runs: the address,
-/// then the file downloading, `UI_DisplayDownloadInfo`'s `Downloading:`
+/// The connect screen's lines while a CoD2 connect runs: the address, how
+/// to call it off, then the file downloading, `UI_DisplayDownloadInfo`'s `Downloading:`
 /// line with its percentage and its `(<got> of <size> copied)`.
 /// A session in the game downloading for its next map shows the second
 /// line alone.
@@ -275,9 +275,13 @@ pub(crate) fn connect_lines(
 ) -> Vec<String> {
     let line = |p: &vcod_cod2::net::download::Progress| download_line(p, |k| localized.message(k));
     match (connecting, session) {
-        (Some(c), _) => std::iter::once(format!("Connecting to {}...", c.addr))
-            .chain(c.progress().as_ref().map(line))
-            .collect(),
+        (Some(c), _) => [
+            format!("Connecting to {}...", c.addr),
+            "Press Esc to cancel".to_string(),
+        ]
+        .into_iter()
+        .chain(c.progress().as_ref().map(line))
+        .collect(),
         (None, Some(s)) => s
             .download_progress()
             .as_ref()

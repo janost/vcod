@@ -3008,11 +3008,35 @@ impl App {
 
     /// Whether keys go to the console: it is down, or there is nothing else.
     fn console_active(&self) -> bool {
-        self.console.open
-            || (matches!(self.mode, Mode::Idle)
-                && !self.ui.active()
-                && !self.session.cod4_front_active()
-                && self.cod4_loading.is_none())
+        self.console.open || self.console_alone()
+    }
+
+    /// No game, menu or join is up: the console fills the window.
+    fn console_alone(&self) -> bool {
+        matches!(self.mode, Mode::Idle)
+            && !self.ui.active()
+            && !self.session.cod4_front_active()
+            && !self.joining()
+    }
+
+    /// A CoD2 or CoD4 join runs behind its connect screen. CoD1's is a
+    /// game from the start (`Phase::Connecting`).
+    fn joining(&self) -> bool {
+        self.session.busy() || self.cod4_loading.is_some()
+    }
+
+    /// Esc on the connect screen: the join is called off for the main
+    /// menu, with no error. False with none running.
+    fn cancel_join(&mut self) -> bool {
+        if self.cancel_cod4_join() {
+            return true;
+        }
+        if !self.session.busy() {
+            return false;
+        }
+        log::info!("cod2: connect cancelled");
+        self.disconnect(None);
+        true
     }
 
     /// Whether the front end takes the mouse and keys: with no game up, or
@@ -4180,7 +4204,7 @@ impl App {
 
     /// A game, a demo or a join is up: what a disconnect ends.
     fn game_or_join(&self) -> bool {
-        self.in_game() || self.session.busy() || self.cod4_loading.is_some()
+        self.in_game() || self.joining()
     }
 
     /// Leaves the server (`CL_Disconnect`) for the main menu, with
@@ -4816,7 +4840,7 @@ impl App {
         // A CoD4 session's menus took Esc first (`Cod4Client::menu_key`):
         // here it frees the mouse. On the connect screen it calls the join
         // off.
-        if self.cancel_cod4_join() {
+        if self.cancel_join() {
             return;
         }
         // A CoD4 demo leaves for the main menu, as CoD2's does
@@ -5419,6 +5443,44 @@ mod tests {
         }
         // The next frame is a clean one.
         assert!(!contained(&mut app, |_| ()));
+    }
+
+    /// A CoD2 join's connect screen: the address and the way out over
+    /// black, no console over it and none taking its keys, and Esc back at
+    /// the main menu at once.
+    #[test]
+    fn a_cod2_join_shows_its_screen_and_esc_ends_it() {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap().to_string();
+        let mut app = bare_app(vcod_common::game::Game::Cod2);
+        app.session = session::Session::Cod2(Box::new(cod2_client::Cod2Client::new(None)));
+        assert!(app.console_active(), "nothing else is up");
+        assert!(app.connect_quads((640.0, 480.0)).is_empty());
+        app.start_cod2_connect(addr.clone());
+        assert!(!app.console_alone() && !app.console_active());
+        let lines = app.session.connect_lines(&app.localized);
+        assert_eq!(
+            lines,
+            [
+                format!("Connecting to {addr}..."),
+                "Press Esc to cancel".into()
+            ]
+        );
+        let quads = app.connect_quads((640.0, 480.0));
+        assert_eq!(quads[0].rgba, [0.0, 0.0, 0.0, 1.0]);
+        // The console key still brings the console down over it.
+        app.toggle_console();
+        assert!(app.console_active() && !app.console_alone());
+        app.toggle_console();
+        app.escape();
+        assert!(!app.joining());
+        assert_eq!(app.title, version_tag());
+        assert!(!app.session.live());
+        assert_eq!(
+            app.ui.cvar("com_errorMessage", &app.shell).as_deref(),
+            Some(""),
+            "no error for one called off"
+        );
     }
 
     /// A map's draw panics with the frame begun: the renderer goes with the

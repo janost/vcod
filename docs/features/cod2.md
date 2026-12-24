@@ -30,6 +30,7 @@ rects placed by their screen alignment
 **Join, download, spectate, play.** `--connect ip:port`, the browser or
 `connect` on the console:
 
+- Shows the address while it connects; Esc calls the join off.
 - Decodes the gamestate and delta snapshots and sends the pure `cp`
   checksums ([cod2-protocol.md](../research/cod2-protocol.md) 11).
 - Downloads the non-stock iwds the server references and the install
