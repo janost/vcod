@@ -85,7 +85,6 @@ unshare -rn --pid --fork --kill-child --mount-proc bash -c '
 ip link set lo up
 cd "$TREE"
 # PRE_MAP_ARGS is split on purpose: it is a list of engine arguments
-# shellcheck disable=SC2086
 GDB=()
 [ -n "$GDB_PY" ] && GDB=(gdb -batch -nx -x "$GDB_PY" --args)
 LD_LIBRARY_PATH=. "${GDB[@]}" ./cod4_lnxded +set fs_basepath "$TREE" +set fs_homepath "$HOMES" \

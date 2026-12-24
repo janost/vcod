@@ -386,11 +386,8 @@ impl conn::ConnGame for Cod4Game {
     fn dvars(e: &Cod4Server) -> &crate::cvars::Cvars {
         e.game.cvars()
     }
-    fn spawn_dvars(e: &mut Cod4Server) -> &mut crate::cvars::Cvars {
+    fn dvars_mut(e: &mut Cod4Server) -> &mut crate::cvars::Cvars {
         e.game.cvars_mut()
-    }
-    fn latch_dvar(e: &mut Cod4Server, name: &str, value: &str) -> Option<Option<String>> {
-        e.game.cvars_mut().dvar_latch(name, value)
     }
     fn set_dvar(e: &mut Cod4Server, name: &str, value: &str) {
         e.set_cvar(name, value);
@@ -461,7 +458,8 @@ impl conn::ConnGame for Cod4Game {
     const FF_KC: [&'static str; 2] = ["scr_team_fftype", "scr_game_allowkillcam"];
     fn names(e: &Cod4Server) -> [&str; 3] {
         let cfg = &e.game.cfg;
-        [&cfg.hostname, &cfg.map, &cfg.gametype]
+        let hostname = e.game.cvars().get("sv_hostname");
+        [hostname, &cfg.map, &cfg.gametype]
     }
     fn pure(e: &Cod4Server) -> bool {
         e.pure()
@@ -838,7 +836,6 @@ impl Cod4Server {
             log::warn!("CoD4 reads rcon_password, not rconPassword: rcon stays off");
         }
         if name.eq_ignore_ascii_case("sv_hostname") {
-            self.game.cfg.hostname = value.to_string();
             self.game.cvars_mut().set("ui_hostname", value);
         }
     }

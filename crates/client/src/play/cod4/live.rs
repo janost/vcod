@@ -22,6 +22,19 @@ pub(crate) fn crash_world() -> Option<Arc<Cod4World>> {
         .clone()
 }
 
+/// mp_crash's weapons' sound and effect fields, loaded once.
+pub(crate) fn crash_weapons() -> Option<Arc<HashMap<String, crate::cod4_audio::WeaponAv>>> {
+    static WEAPONS: std::sync::OnceLock<Option<Arc<HashMap<String, crate::cod4_audio::WeaponAv>>>> =
+        std::sync::OnceLock::new();
+    WEAPONS
+        .get_or_init(|| {
+            let install = vcod_cod4::testing::cod4_install()?;
+            let ((sounds, _), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+            Some(sounds.weapons)
+        })
+        .clone()
+}
+
 /// A 60 Hz frame grid for a live test's loop: [`FrameClock::wait`]
 /// sleeps to the next 16 ms mark, so a frame's own work does not
 /// stretch the frame as a fixed sleep after it would.

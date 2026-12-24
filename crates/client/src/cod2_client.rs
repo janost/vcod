@@ -726,8 +726,12 @@ impl Cod2Client {
         self.session.as_deref().is_some_and(|s| s.is_demo())
     }
 
-    /// The quit: the session back off its pump, then `disconnect`.
+    /// The quit: the session back off its pump, then `disconnect`; a
+    /// connect still running is called off.
     pub(crate) fn shutdown(&mut self) {
+        if let Some(c) = self.connecting.take() {
+            c.leave(crate::cod4_loading::LEAVE_WAIT);
+        }
         self.finish_pump();
         if let Some(s) = &mut self.session {
             s.disconnect();

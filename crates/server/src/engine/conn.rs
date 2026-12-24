@@ -33,12 +33,9 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
 
     /// An engine dvar's value.
     fn cvar<'a>(e: &'a Engine<Self>, name: &str) -> &'a str;
-    /// The live dvar table, the level's while one runs.
+    /// The one dvar table, the level's while one runs.
     fn dvars(e: &Engine<Self>) -> &Cvars;
-    /// The table a spawn takes its dvars from, the last level gone.
-    fn spawn_dvars(e: &mut Engine<Self>) -> &mut Cvars;
-    /// [`Cvars::dvar_latch`] in every table the game keeps.
-    fn latch_dvar(e: &mut Engine<Self>, name: &str, value: &str) -> Option<Option<String>>;
+    fn dvars_mut(e: &mut Engine<Self>) -> &mut Cvars;
     /// A write no flag holds, and what the engine keeps of it.
     fn set_dvar(e: &mut Engine<Self>, name: &str, value: &str);
     /// `type 0` of `SV_AddServerCommand`, read off a command's letter.
@@ -645,7 +642,7 @@ impl<G: ConnGame> Engine<G> {
             out.print(&format!("{name} is write protected.\n"));
             return false;
         }
-        match G::latch_dvar(self, name, value) {
+        match G::dvars_mut(self).dvar_latch(name, value) {
             Some(msg) => out.print(&msg.unwrap_or_default()),
             None => G::set_dvar(self, name, value),
         }
@@ -662,7 +659,7 @@ impl<G: ConnGame> Engine<G> {
             .rposition(|c| c.as_ref().is_some_and(&held))
             .map_or(1, |i| i + 1);
         let atoi = vcod_common::text::atoi;
-        let dvars = G::spawn_dvars(self);
+        let dvars = G::dvars_mut(self);
         let old = atoi(dvars.get("sv_maxclients"));
         dvars.apply_latched_of(&["sv_maxclients"]);
         dvars.clear_modified("sv_maxclients");

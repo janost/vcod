@@ -100,7 +100,8 @@ The rigid body core in crates/cod4/src/ode/ is a translation of the Open
 Dynamics Engine 0.5 (2004-05-29), as Infinity Ward modified it for Call of
 Duty 4, the modifications read from the 1.7 binaries. ODE is dual-licensed;
 it is used here under its BSD-style license, whose text is
-crates/cod4/src/ode/LICENSE-ODE-BSD.txt.
+crates/cod4/src/ode/LICENSE-ODE-BSD.txt in the source tree and in
+THIRD-PARTY-LICENSES in a release archive.
 
   Open Dynamics Engine
   Copyright (c) 2001-2004, Russell L. Smith. All rights reserved.
@@ -118,7 +119,8 @@ https://github.com/xtnded/codextended
 Third-party crates
 
 The release archives carry THIRD-PARTY-LICENSES: the licence and notice
-files of every Rust crate the binaries link, written at build time by
+files of the Open Dynamics Engine, of Rust's standard library and of every
+Rust crate the binaries link, written at build time by
 tools/third_party_licenses.py.
 
 Test fixtures

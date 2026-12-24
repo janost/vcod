@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the scripts beside it: preflight checks that name what is
 # missing and exit 2, before a run waits on something that will never come.
 

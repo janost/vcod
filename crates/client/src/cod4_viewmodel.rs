@@ -1406,6 +1406,38 @@ pub fn tag_to_world(
 mod tests {
     use super::*;
 
+    type Bodies = (HashMap<String, Model>, HashMap<String, WeaponModels>);
+
+    /// mp_crash's models and weapon models for every weapon the tests here
+    /// draw, loaded once. `None` without an install.
+    fn bodies() -> Option<&'static Bodies> {
+        static BODIES: std::sync::OnceLock<Option<Bodies>> = std::sync::OnceLock::new();
+        BODIES
+            .get_or_init(|| {
+                let install = vcod_cod4::testing::cod4_install()?;
+                let ents = crate::cod4_fly::EntityAssets {
+                    models: Vec::new(),
+                    weapons: [
+                        "m16_mp",
+                        "ak47_mp",
+                        "mp5_mp",
+                        "mp5_acog_mp",
+                        "rpg_mp",
+                        "m40a3_mp",
+                        "remington700_mp",
+                        "dragunov_mp",
+                        "barrett_mp",
+                    ]
+                    .map(String::from)
+                    .to_vec(),
+                };
+                let (models, weapons, _) =
+                    crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
+                Some((models, weapons))
+            })
+            .as_ref()
+    }
+
     /// A third-person frame's new models wait for the first drawn frame,
     /// as a scope-hidden frame's do (BUG-118).
     #[test]
@@ -1505,10 +1537,6 @@ mod tests {
         assert_eq!(anim_node(99), Some(IDLE));
     }
 
-    /// The plain MP5's gun hides the ACOG and reflex sight its model
-    /// carries (its `hideTags`), and a melee's two anims graft the knife
-    /// at `tag_knife_attach` and play the knife clips, the gun coming back
-    /// once `weapAnim` does. Vacuous without `COD4_DIR`.
     #[test]
     fn notetracks_fire_once_as_the_clip_crosses_them() {
         let clip = |looping| XAnim {
@@ -1538,16 +1566,10 @@ mod tests {
     /// fast (`perk_weapReloadMultiplier` 0.5). Vacuous without `COD4_DIR`.
     #[test]
     fn an_m16_reload_sounds_its_clip_out_and_in_off_its_notetracks() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((models, weapons)) = bodies() else {
             return;
         };
         let list: Vec<String> = vec!["m16_mp".into()];
-        let ents = crate::cod4_fly::EntityAssets {
-            models: Vec::new(),
-            weapons: list.clone(),
-        };
-        let (models, weapons, _) =
-            crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
         for (perks, k) in [(0, 1), (PERK_FAST_RELOAD, 2)] {
             let mut view = Cod4View::default();
             let mut ps = ViewPs {
@@ -1557,13 +1579,13 @@ mod tests {
                 perks,
                 ..Default::default()
             };
-            view.frame(&ps, &list, None, &weapons, &models, 0);
+            view.frame(&ps, &list, None, weapons, models, 0);
             // `weapAnim` 13, the reload, in `WEAPON_RELOADING`.
             ps.weap_anim = 13 | ANIM_TOGGLEBIT;
             ps.weaponstate = WEAPON_RELOADING;
             let mut heard = Vec::new();
             for ms in (16..2200).step_by(16) {
-                for a in view.frame(&ps, &list, None, &weapons, &models, ms).sounds {
+                for a in view.frame(&ps, &list, None, weapons, models, ms).sounds {
                     heard.push((a, ms - 16));
                 }
             }
@@ -1614,16 +1636,10 @@ mod tests {
     /// Vacuous without `COD4_DIR`.
     #[test]
     fn a_camo_draws_its_slots_materials() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((models, weapons)) = bodies() else {
             return;
         };
         let list: Vec<String> = ["ak47_mp", "mp5_mp"].map(String::from).to_vec();
-        let ents = crate::cod4_fly::EntityAssets {
-            models: Vec::new(),
-            weapons: list.clone(),
-        };
-        let (models, weapons, _) =
-            crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
         let ak = weapons["ak47_mp"].view.clone().unwrap();
         assert_eq!(ak.guns.iter().flatten().count(), 7);
         for g in ak.guns.iter().flatten().skip(1) {
@@ -1638,7 +1654,7 @@ mod tests {
             ..Default::default()
         };
         ps.weapon_models[1] = 6;
-        let gold = gun_materials(&view.frame(&ps, &list, None, &weapons, &models, 0)).unwrap();
+        let gold = gun_materials(&view.frame(&ps, &list, None, weapons, models, 0)).unwrap();
         assert!(
             gold.iter().any(|m| m == "mc/mtl_weapon_ak47_gold"),
             "{gold:?}"
@@ -1646,9 +1662,9 @@ mod tests {
         assert!(!gold.iter().any(|m| m == "mc/mtl_weapon_ak47"), "{gold:?}");
         assert!(gold.iter().any(|m| m == "mc/mtl_weapon_ak47_misc_nocamo"));
         ps.weap_anim = 13 | ANIM_TOGGLEBIT;
-        view.frame(&ps, &list, None, &weapons, &models, 16);
+        view.frame(&ps, &list, None, weapons, models, 16);
         ps.weapon_models[1] = 3;
-        let f = view.frame(&ps, &list, None, &weapons, &models, 32);
+        let f = view.frame(&ps, &list, None, weapons, models, 32);
         let tiger = gun_materials(&f).expect("the camo's models handed over");
         assert!(
             tiger.iter().any(|m| m == "mc/mtl_weapon_ak47_bwmrpt"),
@@ -1657,14 +1673,14 @@ mod tests {
         let (_, anim) = view.anim().unwrap();
         assert_eq!((anim.node, anim.starts), (9, 1), "the reload runs on");
         ps.weapon_models[1] = 9;
-        let f = view.frame(&ps, &list, None, &weapons, &models, 48);
+        let f = view.frame(&ps, &list, None, weapons, models, 48);
         let plain = gun_materials(&f).expect("slot 0's");
         assert!(plain.iter().any(|m| m == "mc/mtl_weapon_ak47"), "{plain:?}");
 
         let mut view = Cod4View::default();
         ps.weapon = 2;
         ps.weapon_models[2] = 2;
-        let f = view.frame(&ps, &list, None, &weapons, &models, 0);
+        let f = view.frame(&ps, &list, None, weapons, models, 0);
         let mp5 = gun_materials(&f).unwrap();
         assert!(
             mp5.iter().any(|m| m == "mc/mtl_weapon_mp5_bshdwl"),
@@ -1680,16 +1696,10 @@ mod tests {
     /// fraction. Vacuous without `COD4_DIR`.
     #[test]
     fn the_m16s_tree_blends_its_main_clip_and_its_sight() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((models, weapons)) = bodies() else {
             return;
         };
         let list: Vec<String> = vec!["m16_mp".into()];
-        let ents = crate::cod4_fly::EntityAssets {
-            models: Vec::new(),
-            weapons: list.clone(),
-        };
-        let (models, weapons, _) =
-            crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
         let mut view = Cod4View::default();
         let mut ps = ViewPs {
             pm_type: 0,
@@ -1697,7 +1707,7 @@ mod tests {
             ammoclip: [30; 128],
             ..Default::default()
         };
-        let f = view.frame(&ps, &list, None, &weapons, &models, 0);
+        let f = view.frame(&ps, &list, None, weapons, models, 0);
         let rig = view.rigs[view.current.as_ref().unwrap()].clone().unwrap();
         let tree = &view.trees[&1].tree;
         let w = |tree: &FlatTree, n: usize| tree.state(n).map(|s| (s.weight, s.time));
@@ -1733,14 +1743,14 @@ mod tests {
         assert!((4.9..5.0).contains(&raised), "{raised}");
         ps.pm_flags = PMF_SIGHT;
         ps.pos_frac = 0.25;
-        view.frame(&ps, &list, None, &weapons, &models, 50);
+        view.frame(&ps, &list, None, weapons, models, 50);
         let tree = &view.trees[&1].tree;
         let (up, t) = w(tree, ADS_UP).unwrap();
         assert!((up - 0.5005).abs() < 1e-6, "{up}");
         assert_eq!(t, 0.25);
         assert_eq!(w(tree, ADS_DOWN), Some((0.5, 0.75)));
         ps.pos_frac = 1.0;
-        view.frame(&ps, &list, None, &weapons, &models, 150);
+        view.frame(&ps, &list, None, weapons, models, 150);
         let tree = &view.trees[&1].tree;
         assert_eq!(w(tree, ADS_UP), Some((1.0, 1.0)));
         assert_eq!(w(tree, ADS_DOWN), None);
@@ -1751,16 +1761,10 @@ mod tests {
     /// `reloadShowRocketTime` (100 ms) in. Vacuous without `COD4_DIR`.
     #[test]
     fn the_launcher_draws_its_rocket_while_loaded() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((models, weapons)) = bodies() else {
             return;
         };
         let list: Vec<String> = vec!["rpg_mp".into()];
-        let ents = crate::cod4_fly::EntityAssets {
-            models: Vec::new(),
-            weapons: list.clone(),
-        };
-        let (models, weapons, _) =
-            crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
         let def = weapons["rpg_mp"].view.clone().unwrap();
         assert_eq!(def.rocket.as_deref(), Some("viewmodel_rpg7_rocket"));
         let n = &def.numbers;
@@ -1773,7 +1777,7 @@ mod tests {
             ..Default::default()
         };
         let mut drawn = |ps: &ViewPs, ms: i32| {
-            let f = view.frame(ps, &list, None, &weapons, &models, ms);
+            let f = view.frame(ps, &list, None, weapons, models, ms);
             f.frame.unwrap().models.map(|m| m.len())
         };
         assert_eq!(drawn(&ps, 0), Some(3), "loaded");
@@ -1795,7 +1799,7 @@ mod tests {
     /// the M16's sight never hides it. Vacuous without `COD4_DIR`.
     #[test]
     fn a_scoped_rifle_hides_its_gun_under_the_overlay() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((models, weapons)) = bodies() else {
             return;
         };
         let snipers = ["m40a3_mp", "remington700_mp", "dragunov_mp", "barrett_mp"];
@@ -1804,12 +1808,6 @@ mod tests {
             .chain(&["m16_mp"])
             .map(|s| s.to_string())
             .collect();
-        let ents = crate::cod4_fly::EntityAssets {
-            models: Vec::new(),
-            weapons: list.clone(),
-        };
-        let (models, weapons, _) =
-            crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
         for (k, w) in list.iter().enumerate() {
             let n = weapons[w].view.as_ref().unwrap().numbers.clone();
             let scoped = k < snipers.len();
@@ -1833,7 +1831,7 @@ mod tests {
                 let (frac, up) = at(step);
                 ps.pos_frac = frac;
                 ps.pm_flags = if up { PMF_SIGHT } else { 0 };
-                let f = view.frame(&ps, &list, None, &weapons, &models, step * 16);
+                let f = view.frame(&ps, &list, None, weapons, models, step * 16);
                 if let Some(f) = &f.frame {
                     drawn.push(step);
                     if f.models.is_some() {
@@ -1868,18 +1866,16 @@ mod tests {
         }
     }
 
+    /// The plain MP5's gun hides the ACOG and reflex sight its model
+    /// carries (its `hideTags`), and a melee's two anims graft the knife
+    /// at `tag_knife_attach` and play the knife clips, the gun coming back
+    /// once `weapAnim` does. Vacuous without `COD4_DIR`.
     #[test]
     fn hidden_tags_and_the_melee_knife() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((models, weapons)) = bodies() else {
             return;
         };
         let list: Vec<String> = ["mp5_mp", "mp5_acog_mp"].map(String::from).to_vec();
-        let ents = crate::cod4_fly::EntityAssets {
-            models: Vec::new(),
-            weapons: list.clone(),
-        };
-        let (models, weapons, _) =
-            crate::cod4_fly::load_bodies(install.root(), "mp_crash", &ents).unwrap();
         let def = |w: &str| weapons[w].view.clone().unwrap();
         let mats = |w: &str| models[&def(w).gun(0).1.key].lods[0].materials.join(" ");
         assert!(def("mp5_mp").gun(0).1.key.starts_with("viewmodel_mp5_mp#"));
@@ -1893,7 +1889,7 @@ mod tests {
             ..Default::default()
         };
         let drawn = |view: &mut Cod4View, ps: &ViewPs, ms: i32| {
-            let f = view.frame(ps, &list, None, &weapons, &models, ms);
+            let f = view.frame(ps, &list, None, weapons, models, ms);
             f.frame.unwrap().models.map(|m| m.len())
         };
         assert_eq!(drawn(&mut view, &ps, 0), Some(2));

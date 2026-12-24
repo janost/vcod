@@ -102,7 +102,7 @@ export WINEDEBUG=${WINEDEBUG:--all}
 # Mesa's whole extension list; the 2003 cut lets it through
 [[ $WINE_GAME != cod4 ]] && export MESA_EXTENSION_MAX_YEAR=${MESA_EXTENSION_MAX_YEAR:-2003}
 
-KPID= WPID= GPID=
+KPID='' WPID='' GPID=''
 # the game's own writes (its console log among them) go to the mod's dir under fs_game
 LOGDIR=$D/root/$GAMEDIR
 teardown() {
