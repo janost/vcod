@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
@@ -207,7 +207,20 @@ pub(crate) struct Loader<T = Joined> {
     time_left: crate::cod4_hud::connect::TimeLeft,
     /// Set by [`Loader::cancel`]; the worker's reads stop on it.
     cancel: Arc<AtomicBool>,
+    held: Held,
 }
+
+/// The joined session while the worker loads its map, where the window's
+/// thread can take it to say `disconnect`.
+type Held = Arc<Mutex<Option<Cod4Session>>>;
+
+fn take_held(held: &Held) -> Option<Cod4Session> {
+    held.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+/// How long a quit waits for a connect still on its thread to say
+/// `disconnect`.
+pub(crate) const LEAVE_WAIT: Duration = Duration::from_secs(1);
 
 /// The join's parameters.
 pub(crate) struct JoinArgs {
@@ -230,8 +243,8 @@ impl Loader {
     /// Starts the join, and the connect screen's zones beside it.
     pub fn start(a: JoinArgs) -> Loader {
         let (server, game_dir) = (a.server.clone(), a.game_dir.clone());
-        Self::start_job(Status::named(server), game_dir, move |p, flag| {
-            join(a, p, flag)
+        Self::start_job(Status::named(server), game_dir, move |p, flag, held| {
+            join(a, p, flag, held)
         })
     }
 
@@ -244,9 +257,9 @@ impl Loader {
         args: impl FnOnce(SocketAddr) -> JoinArgs + Send + 'static,
     ) -> Loader {
         let typed = server.clone();
-        Self::start_job(Status::named(server), game_dir, move |p, flag| {
+        Self::start_job(Status::named(server), game_dir, move |p, flag, held| {
             let at = vcod_common::net::master::resolve(&typed)?;
-            join(args(SocketAddr::V4(at)), p, flag)
+            join(args(SocketAddr::V4(at)), p, flag, held)
         })
     }
 
@@ -262,11 +275,44 @@ impl Loader {
         csv: (PathBuf, i32),
     ) -> Loader {
         let dir = game_dir.clone();
-        Self::start_job(Status::named(name), game_dir, move |p, flag| {
+        Self::start_job(Status::named(name), game_dir, move |p, flag, held| {
             let mut s = Cod4Session::play_demo(data, timedemo)?;
             s.write_timedemo_csv(csv.0, csv.1);
-            load_level(s, &dir, p, flag, None)
+            load_level(s, &dir, p, flag, held, || None)
         })
+    }
+
+    /// Esc on the connect screen (`CL_Disconnect`): the worker's next read
+    /// fails, and a connection past its gamestate says `disconnect`, the
+    /// map's load behind it running out unheard (cod4-front-end.md 7).
+    /// [`Loader::poll`] then reads `conn::Cancelled`; the window drops the
+    /// loader without waiting.
+    pub fn cancel(&self) {
+        self.call_off();
+    }
+
+    /// [`Self::cancel`]; whether it said `disconnect`.
+    fn call_off(&self) -> bool {
+        self.cancel.store(true, Ordering::Relaxed);
+        take_held(&self.held).map(|mut s| s.disconnect()).is_some()
+    }
+
+    /// The quit's [`Self::cancel`]: the process ends next, so a worker
+    /// still on the wire, or one just done, gets [`LEAVE_WAIT`].
+    pub fn leave(mut self) {
+        if self.call_off() {
+            return;
+        }
+        let until = Instant::now() + LEAVE_WAIT;
+        while Instant::now() < until {
+            if let Some(done) = self.poll() {
+                if let Ok(mut j) = done {
+                    j.session.disconnect();
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
@@ -289,7 +335,7 @@ impl Loader<MapLoaded> {
             gametype,
             ..Status::default()
         };
-        Self::start_job(status, game_dir, move |p, _| {
+        Self::start_job(status, game_dir, move |p, _, _| {
             let t0 = Instant::now();
             let (mut m, hud) = load_zones(&dir, fs_game.as_deref(), &map, &ents, None, p)?;
             vcod_common::laps::span(t0, || "cod4 map".into());
@@ -315,12 +361,13 @@ impl<T: Send + 'static> Loader<T> {
     fn start_job(
         status: Status,
         game_dir: PathBuf,
-        f: impl FnOnce(&LoadProgress, &Arc<AtomicBool>) -> Result<T> + Send + 'static,
+        f: impl FnOnce(&LoadProgress, &Arc<AtomicBool>, &Held) -> Result<T> + Send + 'static,
     ) -> Self {
         let progress = LoadProgress(Arc::new(Mutex::new(status)));
         let p = progress.clone();
         let cancel = Arc::new(AtomicBool::new(false));
-        let flag = cancel.clone();
+        let held = Held::default();
+        let (flag, kept) = (cancel.clone(), held.clone());
         // A live test's join runs on its clock (`crate::harness::sim`).
         #[cfg(test)]
         let clock = crate::harness::sim::current();
@@ -333,7 +380,7 @@ impl<T: Send + 'static> Loader<T> {
             }
             #[cfg(test)]
             test_hold::install(hold);
-            f(&p, &flag)
+            f(&p, &flag, &kept)
         });
         let dir = game_dir.join("main");
         let hud = std::thread::spawn(move || {
@@ -349,16 +396,8 @@ impl<T: Send + 'static> Loader<T> {
             loaded_hud: None,
             time_left: Default::default(),
             cancel,
+            held,
         }
-    }
-
-    /// Esc on the connect screen (`CL_Disconnect`): the worker's next read
-    /// fails, and a connection it already holds sends `disconnect` and
-    /// closes. The map's load is not cut short: the connection is let go
-    /// once it ends (cod4-front-end.md 7). [`Loader::poll`] then reads
-    /// `conn::Cancelled`; the window drops the loader without waiting.
-    pub fn cancel(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
     }
 
     /// The finished join or load, once.
@@ -398,7 +437,7 @@ impl<T: Send + 'static> Loader<T> {
 /// named in it.
 /// The stock zones every map loads are walked meanwhile: the gamestate
 /// is seconds on the wire (its fragments rate-paced, cod4-handshake.md 3).
-fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<Joined> {
+fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>, held: &Held) -> Result<Joined> {
     let t0 = std::time::Instant::now();
     let dir = a.game_dir.clone();
     let stock = std::thread::spawn(move || {
@@ -411,21 +450,41 @@ fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<Joine
     let session = connect(&a, p, cancel)?;
     vcod_common::laps::span(t0, || "cod4 handshake to the gamestate".into());
     // A failed walk walks again inside the load, which says why.
-    let stock = stock.join().ok().and_then(Result::ok);
-    load_level(session, &a.game_dir, p, cancel, stock)
+    load_level(session, &a.game_dir, p, cancel, held, || {
+        stock.join().ok().and_then(Result::ok)
+    })
 }
 
-/// The map a session's gamestate names, loaded for it. A load that ends
-/// any other way than handing the session over says `disconnect`.
+/// The map a session's gamestate names, loaded for it, the session in
+/// `held` meanwhile. A load that ends any other way than handing the
+/// session over says `disconnect`; one whose session [`Loader::cancel`]
+/// took is `Cancelled`.
 fn load_level(
-    mut session: Cod4Session,
+    session: Cod4Session,
     game_dir: &std::path::Path,
     p: &LoadProgress,
     cancel: &Arc<AtomicBool>,
-    stock: Option<crate::cod4_fly::StockZones>,
+    held: &Held,
+    stock: impl FnOnce() -> Option<crate::cod4_fly::StockZones>,
 ) -> Result<Joined> {
-    match load_map(&session, game_dir, p, cancel, stock) {
-        Ok((map, map_name, fs_game, hud)) => {
+    let level = level_of(&session, p);
+    *held.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
+    let loaded = level.and_then(|(map_name, fs_game, ents)| {
+        let cancelled = || cancel.load(Ordering::Relaxed);
+        // Esc before the session was there to take.
+        if cancelled() {
+            return Err(vcod_cod4::net::conn::Cancelled.into());
+        }
+        let fs = fs_game.as_deref();
+        let loaded = load_zones(game_dir, fs, &map_name, &ents, stock(), p);
+        if cancelled() {
+            return Err(vcod_cod4::net::conn::Cancelled.into());
+        }
+        Ok((loaded?, map_name, fs_game))
+    });
+    let session = take_held(held);
+    match (loaded, session) {
+        (Ok(((map, hud), map_name, fs_game)), Some(session)) => {
             p.set_loaded(1.0);
             p.set_stage(Stage::Done);
             Ok(Joined {
@@ -436,32 +495,22 @@ fn load_level(
                 hud,
             })
         }
-        Err(e) => {
-            session.disconnect();
+        (Ok(_), None) => Err(vcod_cod4::net::conn::Cancelled.into()),
+        (Err(e), session) => {
+            if let Some(mut s) = session {
+                s.disconnect();
+            }
             Err(e)
         }
     }
 }
 
-/// [`load_level`]'s load: the map, its name, the session's `fs_game` and
-/// the HUD; `Cancelled` once Esc was pressed. A panic in the load is an
-/// error like any other.
-fn load_map(
+/// What [`load_level`] loads by: the map's name, the session's `fs_game`
+/// and the entities' assets.
+fn level_of(
     session: &Cod4Session,
-    game_dir: &std::path::Path,
     p: &LoadProgress,
-    cancel: &Arc<AtomicBool>,
-    stock: Option<crate::cod4_fly::StockZones>,
-) -> Result<(
-    crate::cod4_fly::Cod4Map,
-    String,
-    Option<String>,
-    crate::cod4_hud::LevelZones,
-)> {
-    let cancelled = || cancel.load(Ordering::Relaxed);
-    if cancelled() {
-        return Err(vcod_cod4::net::conn::Cancelled.into());
-    }
+) -> Result<(String, Option<String>, crate::cod4_fly::EntityAssets)> {
     let map_name = session
         .map_name()
         .context("cod4: no mapname in serverinfo")?;
@@ -470,14 +519,7 @@ fn load_map(
         "cod4: the server's mapname {map_name:?} is no map name"
     );
     p.set_level(map_name.clone(), session.gametype());
-    let ents = session.entity_assets();
-    let fs_game = session.fs_game();
-    let loaded = load_zones(game_dir, fs_game.as_deref(), &map_name, &ents, stock, p);
-    if cancelled() {
-        return Err(vcod_cod4::net::conn::Cancelled.into());
-    }
-    let (map, hud) = loaded?;
-    Ok((map, map_name, fs_game, hud))
+    Ok((map_name, session.fs_game(), session.entity_assets()))
 }
 
 /// `cod4_fly::load_with_hud` with its progress on `p`'s load bar; a
@@ -851,9 +893,9 @@ mod tests {
         assert!(silent.recv_from(&mut buf).is_err(), "the join kept sending");
     }
 
-    /// Esc once vcod-server has sent the gamestate (the map loading): the
-    /// load runs out, then the client says `disconnect` and the server
-    /// frees the slot (`CL_Disconnect`), instead of timing it out.
+    /// Esc or a quit once vcod-server has sent the gamestate: the client
+    /// says `disconnect` with the map still loading and the server frees
+    /// the slot (`CL_Disconnect`), instead of timing it out.
     #[test]
     fn cod4_connect_cancel_after_the_gamestate_frees_the_server_slot() {
         use crate::harness::{clk_now, since};
@@ -873,25 +915,39 @@ mod tests {
             7,
         );
         sv.load(Some(&install)).unwrap();
-        let game_dir = install.root().to_path_buf();
-        let (done, most, freed) = held_until_freed(&mut sv, 20, move |addr| {
-            let mut l = Loader::start(args(addr, game_dir));
-            let t0 = clk_now();
-            while l.progress.status().stage != Stage::Loading {
-                assert!(since(t0) < Duration::from_secs(30), "no gamestate");
-                std::thread::sleep(Duration::from_millis(2));
-            }
-            l.cancel();
-            finish(&mut l, 60).expect("the join ends")
-        });
-        let e = done.err().expect("a cancelled join fails");
-        assert!(
-            e.downcast_ref::<vcod_cod4::net::conn::Cancelled>()
-                .is_some(),
-            "{e:#}"
-        );
-        assert_eq!(most, 1, "the client was in the slot table");
-        assert!(freed, "the server kept the cancelled client past 20 s");
+        for quit in [false, true] {
+            let game_dir = install.root().to_path_buf();
+            let hold = test_hold::Hold::default();
+            let load = hold.clone();
+            let (l, most, freed) = held_until_freed(&mut sv, 5, move |addr| {
+                test_hold::set(load);
+                let l = Loader::start(args(addr, game_dir));
+                let t0 = clk_now();
+                while l.progress.status().stage != Stage::Loading {
+                    assert!(since(t0) < Duration::from_secs(30), "no gamestate");
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                match quit {
+                    false => l.cancel(),
+                    true => {
+                        l.leave();
+                        return None;
+                    }
+                }
+                Some(l)
+            });
+            assert_eq!(most, 1, "the client was in the slot table");
+            assert!(freed, "the server waited for the load (quit: {quit})");
+            hold.store(true, Ordering::Relaxed);
+            let Some(mut l) = l else { continue };
+            let e = finish(&mut l, 60).expect("the join ends").err();
+            let e = e.expect("a cancelled join fails");
+            assert!(
+                e.downcast_ref::<vcod_cod4::net::conn::Cancelled>()
+                    .is_some(),
+                "{e:#}"
+            );
+        }
     }
 
     /// A join whose map fails to load (an install with no `zone/`) says

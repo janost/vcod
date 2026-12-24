@@ -37,6 +37,7 @@ impl App {
         self.texture_mode_changed();
         self.audio
             .set_master_volume(self.shell.cvar_f32(audio::volume_cvar(&self.shell)));
+        self.audio.watch_device(&self.fs, dt * 1000.0);
         let gamma = gamma_cvar(&mut self.shell);
         let fullscreen = self
             .window
@@ -116,6 +117,11 @@ impl App {
             aspect,
             widescreen,
         };
+        // The menu's and the connect screen's sounds; a game's frame steps
+        // its own.
+        if self.mode.menu_sounds() {
+            self.audio.step(&HashMap::new(), &HashMap::new(), None);
+        }
         let (mut frame, vm) = match &mut self.mode {
             Mode::Idle => (
                 renderer::Frame {

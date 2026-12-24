@@ -514,9 +514,10 @@ editor picked).
   fail at once (`conn::Join::cancel`, `conn::Cancelled`), its socket
   closes, and the main menu comes back with no error. The Esc is vcod's
   own; retail's waits out the join. A join past its gamestate (the map
-  loading) says `disconnect` once the load ends, and the server frees
-  the slot then; one cancelled before it leaves the slot to the server's
-  timeout, since `disconnect` rides a message keyed off the gamestate.
+  loading) says `disconnect` at once, the load behind it running out
+  unheard, and the server frees the slot; one cancelled before it leaves
+  the slot to the server's timeout, since `disconnect` rides a message
+  keyed off the gamestate. Quitting vcod does the same (`Loader::leave`).
   Gates: `cod4_connect_cancel_ends_a_join_to_a_silent_server`,
   `cod4_connect_cancel_after_the_gamestate_frees_the_server_slot`
   (vcod-server on loopback).
