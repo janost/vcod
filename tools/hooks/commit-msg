@@ -1,0 +1,16 @@
+#!/bin/sh
+# Refuses a commit message that breaks AGENTS.md's commit rules.
+# Turn it on once per clone: git config core.hooksPath tools/hooks
+msg=$(sed '/^# -* >8 -*$/,$d; /^#\( \|$\)/d' "$1")
+subject=$(printf '%s\n' "$msg" | sed -n '/./{p;q;}')
+no() { echo "commit-msg: $1" >&2; echo "  $subject" >&2; exit 1; }
+
+max=72
+case $subject in
+  Revert\ *) max=1000 ;; # git's own text, around a subject that passed
+  merge\ *|Merge\ *) max=100 ;;
+  *) printf '%s\n' "$subject" | grep -qE '^(feat|fix|docs|test|perf|refactor|style|chore|ci|build|revert|tools)(\([a-z0-9_-]+\))?: .' ||
+    no 'the subject is not "<type>(<area>): <what changed>"' ;;
+esac
+[ "$(printf %s "$subject" | wc -m)" -le $max ] || no "the subject is over $max characters: move the why into the body"
+! printf '%s\n' "$msg" | grep -qE '#[0-9]{3,}|\b(BUG|SEC|QUAL|PERF|DOC|QOL|HYG|TEST)-[0-9]{3}\b' || no 'the message names a private ticket or finding'
