@@ -70,6 +70,8 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   iwd made to unpack without end is refused. A server's
   `sv_wwwDlDisconnected` leaves it, fetches and joins again. A
   file still different on the next gamestate ends the join, as on 1.7.
+  On a pure server the client reads only the iwds the server lists, and an
+  updated mod iwd always wins over its older copy.
 
 **Joining and the script menus** ([cod4-hud.md](../research/cod4-hud.md) 12):
 
