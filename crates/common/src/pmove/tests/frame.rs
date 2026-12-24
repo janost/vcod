@@ -1,6 +1,7 @@
 //! `PmoveSingle`'s arms, the knockback timer and the default arm's tail.
 
 use super::*;
+use crate::net::msg::UserCmd;
 
 /// `PM_DropTimers` zeroes the timer once the frame's ms reach it, and
 /// otherwise subtracts.
@@ -54,6 +55,67 @@ fn a_linked_player_still_drops_knockback() {
     assert_eq!(ps.knockback_ms, 0.0);
 }
 
+fn dead_cmd(ps: &mut PlayerState, cmd: &UserCmd, w: &MoveWorld, dt: f32) {
+    cmd::dead_step(ps, &mut cmd::EventRing::default(), cmd, dt, w, &[], false);
+}
+
+/// The held-jump latch goes with the key on a corpse too: retail drops it
+/// (0x34135) ahead of its test for a dead `pm_type` (0x3416a).
+#[test]
+fn a_dead_body_drops_the_held_jump_with_the_key() {
+    let w = flat();
+    let w = MoveWorld::bare(&w);
+    for linked in [false, true] {
+        let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
+        ps.linked = linked;
+        ps.jump_latched = true;
+        let held = UserCmd {
+            up: 127,
+            ..Default::default()
+        };
+        dead_cmd(&mut ps, &held, &w, 0.016);
+        assert!(ps.jump_latched, "linked {linked}");
+        dead_cmd(&mut ps, &UserCmd::default(), &w, 0.016);
+        assert!(!ps.jump_latched, "linked {linked}");
+    }
+}
+
+/// A gunner's turn opens the cone once, by the angle since the last cmd:
+/// the mounted arm keeps its cmd as every arm does, so the cone shuts again
+/// while he holds still. He counts as airborne, so the decay has to beat
+/// the airborne add.
+#[test]
+fn a_mounted_gunners_cone_shuts_after_a_turn() {
+    let w = flat();
+    let w = MoveWorld::bare(&w);
+    let bar = WeaponDef {
+        hip_spread_decay_rate: 10.0,
+        hip_spread_turn_add: 0.8,
+        ..WeaponDef::default()
+    };
+    let weapons = [None, Some(bar)];
+    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
+    ps.weapon = 1;
+    ps.mounted = Some(Stance::Stand);
+    let turned = UserCmd {
+        weapon: 1,
+        angles: [0, 60 * 65536 / 360, 0],
+        ..Default::default()
+    };
+    let cone = |ps: &mut PlayerState| {
+        let ring = &mut cmd::EventRing::default();
+        cmd::player_step(ps, &mut [0; 3], ring, &turned, 0.016, &w, &weapons);
+        ps.aim_spread_scale
+    };
+    let open = cone(&mut ps);
+    assert!(open > 50.0, "{open}");
+    assert!(cone(&mut ps) < open);
+    for _ in 0..20 {
+        cone(&mut ps);
+    }
+    assert_eq!(ps.aim_spread_scale, 0.0);
+}
+
 /// `PmoveSingle` clears `pm_flags` 0x8000 at its top whatever the
 /// pm_type (0x33e5a): a dead, a dead linked and a spectator move each
 /// end with the refused prone press gone (BUG-132).
@@ -65,9 +127,9 @@ fn every_move_arm_clears_the_prone_blocked_flag() {
         let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
         ps.prone_blocked = true;
         ps.prone_flip = true;
+        ps.linked = arm == 1;
         match arm {
-            0 => drop(dead_move(&mut ps, &w, 0.05)),
-            1 => dead_linked_move(&mut ps, &w, 0.05),
+            0 | 1 => dead_cmd(&mut ps, &UserCmd::default(), &w, 0.05),
             _ => drop(spectator_move(&mut ps, Some(&w), 0.0, 0.0, 0.0, 0, 0.05)),
         }
         assert!(!ps.prone_blocked, "arm {arm}");
