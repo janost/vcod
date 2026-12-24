@@ -8,6 +8,7 @@ mod doc_citations;
 mod doc_placement;
 mod env_vars_documented;
 mod evidence_labels;
+mod game_protocol;
 mod gunskel_ab;
 mod ignored_tests_named;
 mod manifest_dir;

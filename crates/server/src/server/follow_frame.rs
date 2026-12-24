@@ -1172,4 +1172,70 @@ mod tests {
         assert_eq!(ps_i32(&s, "clientNum"), 1);
         assert_eq!(s.ps.origin(&PROTOCOL_V1), FOLLOW_P2);
     }
+
+    /// A UO rig whose slot 1 is a client with a connection, and whose
+    /// killed callback leaves a corpse.
+    fn uo_rig_with_corpses(main: &str) -> FollowRig {
+        let rt = crate::game::script::ScriptRuntime::for_test_as(
+            &crate::game::profile::COD1_UO,
+            crate::game::script::CALLBACK_SETUP,
+            &format!(
+                "{main}\n\
+                 CodeCallback_PlayerKilled(a, b, c, d, e, f, g) {{ self cloneplayer(); }}\n"
+            ),
+        );
+        let mut rig = FollowRig::with_protocol(rt, &PROTOCOL_V22, &PROTOCOL_V22);
+        rig.sv.core.clients[1].as_mut().unwrap().is_bot = false;
+        rig
+    }
+
+    /// A UO client that dies and overflows its command ring in one frame is
+    /// gone before that frame's snapshot, which still holds its corpse: the
+    /// others read it in UO's field table.
+    #[test]
+    fn a_uo_client_dead_and_dropped_in_one_frame_leaves_a_corpse_others_can_read() {
+        let mut rig = uo_rig_with_corpses(
+            r#"main() {
+                   while (!isdefined(level.kill)) wait 0.05;
+                   players = getentarray("noclass", "classname");
+                   for (i = 0; i < players.size; i++)
+                       if (players[i] getentitynumber() == level.kill)
+                           victim = players[i];
+                   victim suicide();
+                   for (i = 0; i < 65; i++)
+                       victim setclientcvar("c" + i, i);
+               }"#,
+        );
+        rig.script()
+            .set_level_field_for_test("kill", vcod_gsc::Value::Int(1));
+        let s = rig.step(0);
+        assert!(rig.sv.game.zombies[1].is_some(), "the ring overflowed");
+        let body = &s.entities[&crate::game::bodies::BODY_FIRST];
+        assert_eq!(
+            body.field_i32(&PROTOCOL_V22, "eType"),
+            crate::game::bodies::ET_CORPSE
+        );
+        assert_eq!(body.field_i32(&PROTOCOL_V22, "clientNum"), 1);
+        assert!(!s.entities.contains_key(&1));
+    }
+
+    /// The corpse of a client dropped before the snapshot takes the state it
+    /// died in, off its zombie: `cloneplayer` copied the frame before.
+    #[test]
+    fn a_dropped_client_s_corpse_has_the_state_it_died_in() {
+        use vcod_common::net::flags::EF_CROUCH;
+        let mut rig = uo_rig_with_corpses("main() {} die() { self cloneplayer(); }");
+        let flags = |s: &vcod_common::net::snapshot::Snapshot, n: u32| {
+            s.entities[&n].field_i32(&PROTOCOL_V22, "eFlags")
+        };
+        let s = rig.step(0);
+        assert_eq!(flags(&s, 1) & EF_CROUCH, 0);
+        let victim = rig.script().client_entity(1).unwrap();
+        rig.script().start_thread_for_test(victim, "die");
+        rig.sim_mut(1).ps.stance = vcod_common::pmove::Stance::Crouch;
+        rig.sv.drop_client(1, "EXE_TIMEDOUT");
+        let s = rig.step(0);
+        let body = crate::game::bodies::BODY_FIRST;
+        assert_eq!(flags(&s, body) & EF_CROUCH, EF_CROUCH);
+    }
 }

@@ -147,12 +147,21 @@ impl ScriptRuntime {
     /// to answer to a path the runtime dispatches into by name:
     /// `CALLBACK_SETUP` and its `CodeCallback_*` entry points.
     pub fn for_test_at(path: &str, src: &str) -> ScriptRuntime {
+        Self::for_test_as(&crate::game::profile::COD1_11, path, src)
+    }
+
+    /// [`Self::for_test_at`] on another game's host.
+    pub fn for_test_as(
+        profile: &'static crate::game::profile::HostProfile,
+        path: &str,
+        src: &str,
+    ) -> ScriptRuntime {
         let mut vm = Vm::new();
         let ast = vcod_gsc::parse::parse_file(src).expect("test script parses");
         let fns = vcod_gsc::compile::compile_file(&ast, path, vm.interner_mut())
             .expect("test script compiles");
         vm.install(fns).expect("test script installs");
-        let host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
+        let host = GameHost::new(profile, vec![String::new(); 2048]);
         let mut rt = ScriptRuntime {
             vm,
             host,

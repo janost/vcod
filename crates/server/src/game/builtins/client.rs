@@ -448,7 +448,7 @@ pub fn clone_player(
         // A client with no sim: connected, never entered the world.
         return Ok(Value::Undefined);
     };
-    let p = &vcod_common::net::protocol::PROTOCOL_V1;
+    let p = host.defs.proto;
     let field = cx.intern_folded("origin");
     if let Value::Vector(at) = host.get_field(cx, entity_receiver(recv)?, field) {
         for (axis, v) in at.into_iter().enumerate() {
@@ -2053,6 +2053,29 @@ mod tests {
             host.free_entity(id);
             assert_eq!(host.bodies.entities().count(), 0);
         });
+    }
+
+    /// The corpse of each CoD1 game is in that game's own field table, 60
+    /// entity fields on UO and 59 before it.
+    #[test]
+    fn cloneplayer_builds_the_corpse_in_the_host_s_field_table() {
+        use crate::game::profile;
+        use vcod_common::net::msg::EntityState;
+        for game in [&profile::COD1_11, &profile::COD1_15, &profile::COD1_UO] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = GameHost::new(game, vec![String::new(); 2048]);
+            let p = host.defs.proto;
+            vm.with_cx(|cx| {
+                let c = host.ents.spawn_client(cx, 2, None).unwrap();
+                let mut state = EntityState::null(p);
+                state.fields[EntityState::field_index(p, "legsAnim").unwrap()] = 700;
+                host.clients[2].entity_state = Some(state);
+                clone_player(&mut host, cx, Some(Target::Entity(c)), &[]).unwrap();
+                let (_, body) = host.bodies.entities().next().unwrap();
+                assert_eq!(body.fields.len(), p.entity_fields.len());
+                assert_eq!(body.field_i32(p, "legsAnim"), 700);
+            });
+        }
     }
 
     /// A host with the shipped weapon files mounted: the slot builtins

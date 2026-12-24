@@ -209,10 +209,13 @@ impl Server {
         let clients = &self.core.clients;
         if let Some(rt) = self.game.module.script.as_mut() {
             // Straight off the sim, not `client_entities`: the source is
-            // dead by now and has no entity there.
+            // dead by now and has no entity there. One dropped since it
+            // died left its sim with its zombie.
+            let zombies = &self.game.zombies;
             rt.bodies_mut().refresh_newborn(
                 |slot| {
-                    let c = clients.get(slot)?.as_ref()?;
+                    let zombie = zombies.get(slot).and_then(Option::as_ref);
+                    let c = clients.get(slot)?.as_ref().or(zombie)?;
                     Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
                 },
                 collision,
