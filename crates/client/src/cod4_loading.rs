@@ -560,6 +560,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
+        let _level = crate::harness::level_load();
         let _live = crate::harness::live_slot();
         let mut sv = Cod4Server::new(
             Cod4Config {
@@ -644,6 +645,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
+        let _level = crate::harness::level_load();
         let dir = install.root().to_path_buf();
         let ents = crate::cod4_fly::EntityAssets {
             models: vec!["body_mp_usmc_cqb".into()],
@@ -859,6 +861,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
+        let _level = crate::harness::level_load();
         let _live = crate::harness::live_slot();
         let mut sv = Cod4Server::new(
             Cod4Config {

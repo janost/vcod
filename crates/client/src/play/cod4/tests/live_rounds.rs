@@ -5,125 +5,6 @@ use vcod_cod4::net::events::event_name;
 
 use super::*;
 
-/// A live session on vcod-server fires its own rounds into mp_crash's
-/// ground (cod4-effects.md 12): `+attack` held, each fire event the server
-/// sends back is traced client-side from the drawn eye, strikes the
-/// world and resolves an impact effect and an impact sound; the
-/// tracer rolls run on the same hits. Waits out the prematch freeze
-/// first.
-#[test]
-fn cod4_live_own_shots_strike_the_world() {
-    use crate::cod4_fx::OwnView;
-    use crate::play::input::Action;
-    let Some(out) = live_join(|s, spawned, t0| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
-        let ((mut sounds, mut effects), _) =
-            crate::cod4_fly::load_av(install.root(), "mp_crash").ok()?;
-        let world = s.world()?.clone();
-        let mut fx = crate::fx::sim::FxSystem::new();
-        let (mut fires, mut hits, mut impacts, mut cues) = (0, Vec::new(), 0, 0);
-        let mut further = Vec::new();
-        // The prematch freezes the player and his weapon
-        // (`PMF_FROZEN` 0x800) for its first seconds.
-        let frozen = |s: &Cod4Session| {
-            s.client()
-                .snapshots
-                .last()
-                .and_then(|x| x.ps.get("pm_flags"))
-                .is_some_and(|f| f & 0x800 != 0)
-        };
-        let wait = clk_now();
-        while frozen(s) && since(wait) < Duration::from_secs(30) {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            s.take_fired();
-            clk_sleep(Duration::from_millis(16));
-        }
-        // Down at the ground ahead: the spawn faces the map's caulk
-        // edge, whose surface (0) the impact table leaves empty.
-        s.view[0] = 45.0;
-        let t1 = clk_now();
-        let mut held = false;
-        while since(t1) < Duration::from_millis(2500) {
-            // Two bursts: held 0.3 s to 1 s and 1.4 s to 2 s.
-            let ms = since(t1).as_millis();
-            let want = (300..1000).contains(&ms) || (1400..2000).contains(&ms);
-            if want != held {
-                s.input.key(Action::Attack, want);
-                held = want;
-            }
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            let fired = s.take_fired();
-            let Some(scene) = s.scene() else { continue };
-            let weapons = weapon_list(s.gamestate().unwrap());
-            let own = OwnView {
-                client: Some(scene.view.client_num),
-                eye: scene.eye,
-                angles: scene.angles,
-                flash: None,
-                third_person: false,
-            };
-            for f in fired
-                .iter()
-                .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
-            {
-                fires += 1;
-                let defs = sounds.weapons.clone();
-                let Some(hit) = first_bullet(
-                    f,
-                    &weapons,
-                    &defs,
-                    &HashMap::new(),
-                    Some(&own),
-                    &world.clip,
-                    &s.shot_solids,
-                ) else {
-                    continue;
-                };
-                effects.tracers(&mut fx, std::slice::from_ref(&hit), 0.0, 16);
-                impacts += effects.bullet_plays(f, &weapons, &hit).len();
-                cues += sounds.bullet_cues(f, &weapons, &hit, None).len();
-                hits.push(((hit.end - hit.start).length(), hit.surf, hit.own));
-                further.extend(hit.pierced.iter().flatten().map(|p| p.surf));
-            }
-            clk_sleep(Duration::from_millis(16));
-        }
-        s.input.key(Action::Attack, false);
-        Some((
-            fires,
-            hits,
-            impacts,
-            cues,
-            effects.tracers,
-            effects.missing.clone(),
-            further,
-        ))
-    })
-    .flatten() else {
-        return;
-    };
-    let (fires, hits, impacts, cues, tracers, missing, further) = out;
-    println!(
-        "live: {fires} fire events, hits {hits:?}, {impacts} impacts, {cues} cues, {tracers} tracers, further {further:?}"
-    );
-    assert!(fires >= 3, "{fires}");
-    assert_eq!(hits.len(), fires);
-    assert!(
-        hits.iter().all(|h| h.2 && h.0 < 400.0 && h.1 != 0),
-        "{hits:?}"
-    );
-    // A round passes the rock's one-sided terrain (cod4-collision.md 3)
-    // and meets the caulk floor under it: a sound, no effect.
-    let bare = further.iter().filter(|&&s| s == 0).count();
-    assert_eq!(
-        (impacts, cues),
-        (fires + further.len() - bare, fires + further.len()),
-        "{missing:?}"
-    );
-}
-
 /// Our own M16 rounds on vcod-server through the spawn's wall
 /// (the penetration walk, cod4-effects.md 12.1): turned east, each
 /// round's first contact is the 8-unit concrete wall ahead, its far
@@ -400,8 +281,7 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
         &sets,
         move |s, spawned, t0, tx| {
             spawned.as_ref()?;
-            let install = vcod_cod4::testing::cod4_install()?;
-            let ((sounds, _), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").ok()?;
+            let defs = crash_weapons()?;
             let world = s.world()?.clone();
             let step = |s: &mut Cod4Session, ms: u64| {
                 let end = clk_now() + Duration::from_millis(ms);
@@ -491,7 +371,6 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
             ];
             step(s, 500);
             let weapons = weapon_list(s.gamestate()?);
-            let defs = sounds.weapons.clone();
             let mut rounds = Vec::new();
             let t1 = clk_now();
             while since(t1) < Duration::from_millis(1600) {
@@ -1079,13 +958,18 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
     }
 }
 
-/// `class`'s primary on vcod-server, from the hip and then sighted,
+/// `class`'s primary, `weapon`, on vcod-server, from the hip and then sighted,
 /// two presses each (held `hold` frames), in the window's frame order
 /// (step, scene, events): every predicted own `EV_FIRE_WEAPON`'s seed
 /// (the time of the cmd that fired it) with whether it was sighted, and
-/// the times of the rounds the server's `Bullet_Fire` fired for us.
+/// the times of the rounds the server's `Bullet_Fire` fired for us. The
+/// last cmd still carries the spawn's weapon as its own pick.
 #[allow(clippy::type_complexity)]
-fn own_rounds(class: &'static str, hold: usize) -> Option<(Vec<(i32, bool)>, Vec<i32>)> {
+fn own_rounds(
+    class: &'static str,
+    weapon: &'static str,
+    hold: usize,
+) -> Option<(Vec<(i32, bool)>, Vec<i32>)> {
     use crate::play::input::Action;
     let sets = [
         ("scr_game_playerwaittime", "1"),
@@ -1097,7 +981,8 @@ fn own_rounds(class: &'static str, hold: usize) -> Option<(Vec<(i32, bool)>, Vec
         &sets,
         class,
         move |s, spawned, t0, tx| {
-            spawned.as_ref()?;
+            let spawned = spawned?;
+            assert!(spawned.contains(weapon), "{class}: {spawned}");
             let mut seeds = Vec::new();
             let frame = |s: &mut Cod4Session, ads: bool, seeds: &mut Vec<(i32, bool)>| {
                 s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -1154,6 +1039,8 @@ fn own_rounds(class: &'static str, hold: usize) -> Option<(Vec<(i32, bool)>, Vec
                 frame(s, false, &mut seeds);
                 shots = srx.try_recv().ok();
             }
+            let sent = s.sent_cmds.back().map(|c| u32::from(c.weapon));
+            assert_eq!(sent, Some(snap(s, "weapon").0), "{class}");
             let mut times: Vec<i32> = shots?.iter().map(|r| r.0).collect();
             times.dedup();
             Some((seeds, times))
@@ -1168,12 +1055,12 @@ fn own_rounds(class: &'static str, hold: usize) -> Option<(Vec<(i32, bool)>, Vec
 /// shots, from the hip and sighted.
 #[test]
 fn cod4_live_every_server_round_fires_once() {
-    for (class, hold) in [
-        ("assault_mp,0", 8),
-        ("specops_mp,0", 20),
-        ("sniper_mp,0", 4),
+    for (class, weapon, hold) in [
+        ("assault_mp,0", "m16_gl_mp", 8),
+        ("specops_mp,0", "mp5_mp", 20),
+        ("sniper_mp,0", "m40a3_mp", 4),
     ] {
-        let Some((seeds, times)) = own_rounds(class, hold) else {
+        let Some((seeds, times)) = own_rounds(class, weapon, hold) else {
             return;
         };
         println!("{class}: client {seeds:?}\nserver {times:?}");

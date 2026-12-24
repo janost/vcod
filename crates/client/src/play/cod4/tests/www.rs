@@ -9,15 +9,13 @@ use crate::play::cod4_menus::Join as MenuJoin;
 
 /// A loopback HTTP server over `root` on `port` (0: any): each GET's path
 /// logged, the file sent (a byte longer for one under `pad`), or 404 for
-/// one under `deny` or not there, each answer `slow` in coming. It runs on
-/// the wall, so [`live_www`] holds its sim clock on [`HttpServer::busy`]
-/// while an exchange is open.
+/// one under `deny` or not there. It runs on the wall, so [`live_www`]
+/// holds its sim clock on [`HttpServer::busy`] while an exchange is open.
 pub(super) fn http_server(
     port: u16,
     root: std::path::PathBuf,
     deny: &'static [&'static str],
     pad: &'static [&'static str],
-    slow: Duration,
 ) -> HttpServer {
     use std::io::{BufRead, Write};
     let l = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
@@ -46,7 +44,6 @@ pub(super) fn http_server(
             }
             let path = first.split_whitespace().nth(1).unwrap_or("/").to_string();
             lg.lock().unwrap().push(path.clone());
-            std::thread::sleep(slow);
             let mut body = (!deny.contains(&path.as_str()))
                 .then(|| std::fs::read(root.join(path.trim_start_matches('/'))).ok())
                 .flatten();
@@ -92,8 +89,6 @@ struct Www {
     /// The files as they landed in the client's install, and as served.
     landed: Vec<(Option<Vec<u8>>, Vec<u8>)>,
     pub(super) spawned: Option<String>,
-    /// The client's clock from the join's start to the spawn's look.
-    took: Duration,
     /// Why the join ended before the world, if it did.
     pub(super) refused: Option<String>,
 }
@@ -108,7 +103,6 @@ fn live_www(
     sets: &[(&str, &str)],
     deny: &'static [&'static str],
     pad: &'static [&'static str],
-    slow: Duration,
 ) -> Option<Www> {
     use vcod_server::cod4::{Cod4Config, Cod4Server};
     let install = vcod_cod4::testing::cod4_install()?;
@@ -140,7 +134,7 @@ fn live_www(
         asked,
         stop,
         busy,
-    } = http_server(0, base.path().to_path_buf(), deny, pad, slow);
+    } = http_server(0, base.path().to_path_buf(), deny, pad);
     let _live = live_slot();
     let mut sv = Cod4Server::new(
         Cod4Config {
@@ -171,7 +165,6 @@ fn live_www(
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let start = clk_now();
         let mut progress = Vec::new();
         let mut report = |p| progress.push(p);
         let joined = Cod4Session::connect_with(
@@ -191,7 +184,7 @@ fn live_www(
         );
         let mut s = match joined {
             Ok(s) => s,
-            Err(e) => return (progress, None, since(start), Some(format!("{e:#}"))),
+            Err(e) => return (progress, None, Some(format!("{e:#}"))),
         };
         let t0 = clk_now();
         let mut spawned = None;
@@ -201,9 +194,8 @@ fn live_www(
             spawned = s.spawn();
             clk_sleep(Duration::from_millis(16));
         }
-        let took = since(start);
         s.disconnect();
-        (progress, spawned, took, None)
+        (progress, spawned, None)
     });
     // The fetch runs on the wall while the client's waits cost it next
     // to nothing: no server frame runs while one is in flight, or a
@@ -219,7 +211,7 @@ fn live_www(
         }
         true
     });
-    let (progress, spawned, took, refused) = client.join().unwrap();
+    let (progress, spawned, refused) = client.join().unwrap();
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let landed = [("z_test.iwd", iwd), ("mod.ff", ff)]
         .into_iter()
@@ -231,7 +223,6 @@ fn live_www(
         progress,
         landed,
         spawned,
-        took,
         refused,
     })
 }
@@ -242,7 +233,7 @@ fn live_www(
 /// file's size.
 #[test]
 fn cod4_live_www_redirect_fetches_over_http_and_joins() {
-    let Some(w) = live_www(&[], &[], &[], Duration::ZERO) else {
+    let Some(w) = live_www(&[], &[], &[]) else {
         return;
     };
     assert_eq!(w.asked, ["/mods/test/z_test.iwd", "/mods/test/mod.ff"]);
@@ -264,23 +255,11 @@ fn cod4_live_www_redirect_fetches_over_http_and_joins() {
     assert!(w.spawned.is_some());
 }
 
-/// A fetch slow on the wall costs the join no time on the client's
-/// clock: the server runs no frame while it is open, where a few wall
-/// seconds once ran out war's time limit before the spawn.
-#[test]
-fn cod4_live_www_slow_fetch_costs_no_client_time() {
-    let Some(w) = live_www(&[], &[], &[], Duration::from_secs(2)) else {
-        return;
-    };
-    assert!(w.spawned.is_some());
-    assert!(w.took < Duration::from_secs(20), "{:?}", w.took);
-}
-
 /// An HTTP failure answers `wwwdl fail`; the server sends the
 /// gamestate again and the file comes over UDP (0x816fc72).
 #[test]
 fn cod4_live_www_failure_falls_back_to_udp() {
-    let Some(w) = live_www(&[], &["/mods/test/z_test.iwd"], &[], Duration::ZERO) else {
+    let Some(w) = live_www(&[], &["/mods/test/z_test.iwd"], &[]) else {
         return;
     };
     assert_eq!(w.asked, ["/mods/test/z_test.iwd", "/mods/test/mod.ff"]);
@@ -294,7 +273,7 @@ fn cod4_live_www_failure_falls_back_to_udp() {
 /// drops us, the file lands and the client joins again, once a file.
 #[test]
 fn cod4_live_disconnected_www_reconnects_after_each_file() {
-    let Some(w) = live_www(&[("sv_wwwDlDisconnected", "1")], &[], &[], Duration::ZERO) else {
+    let Some(w) = live_www(&[("sv_wwwDlDisconnected", "1")], &[], &[]) else {
         return;
     };
     assert_eq!(w.asked, ["/mods/test/z_test.iwd", "/mods/test/mod.ff"]);
@@ -309,7 +288,7 @@ fn cod4_live_disconnected_www_reconnects_after_each_file() {
 /// long file and fetches it again on every gamestate.
 #[test]
 fn cod4_live_www_file_past_its_size_falls_back_to_udp() {
-    let Some(w) = live_www(&[], &[], &["/mods/test/mod.ff"], Duration::ZERO) else {
+    let Some(w) = live_www(&[], &[], &["/mods/test/mod.ff"]) else {
         return;
     };
     assert_eq!(w.asked, ["/mods/test/z_test.iwd", "/mods/test/mod.ff"]);

@@ -1842,6 +1842,7 @@ pub(crate) mod tests {
         let Some((mut f, shell, _players)) = front() else {
             return;
         };
+        let _level = crate::harness::level_load();
         let Some(server) = crate::play::cod4_menus::browser::TestServer::start("secret") else {
             return;
         };
