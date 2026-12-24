@@ -320,7 +320,7 @@ impl ClipMap {
     /// node's straddler subtree and children lie past it; offset 0 would
     /// name itself.
     pub fn check_trees(&self) -> anyhow::Result<()> {
-        use crate::treecheck::{check_bsp, check_forest};
+        use crate::treecheck::{check_bsp, check_forest, check_forest_walks};
         use anyhow::{Context, ensure};
         ensure!(!self.nodes.is_empty(), "clip map has no nodes");
         check_bsp(self.nodes.len(), self.leafs.len(), |n| {
@@ -334,11 +334,13 @@ impl ClipMap {
                 "leaf {i}: aabb trees or brush node out of range"
             );
         }
-        check_forest(self.aabbs.len(), |n| {
+        let children = |n: usize| {
             let first = i64::from(self.aabbs[n].child_or_partition);
             first..first + i64::from(self.aabbs[n].child_count)
-        })
-        .context("collision aabb trees")?;
+        };
+        check_forest(self.aabbs.len(), children).context("collision aabb trees")?;
+        let roots = (self.leafs.iter()).map(|l| (l.first_aabb.into(), l.aabb_count.into()));
+        check_forest_walks("leaf collision aabbs", self.aabbs.len(), children, roots)?;
         check_forest(self.brush_nodes.len(), |n| {
             let k = n as i64;
             match self.brush_nodes[n] {

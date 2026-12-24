@@ -13,6 +13,7 @@ use vcod_common::mapworld::{
     self, AabbNode, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LightmapBasis, MapSun,
     MapWorld, Material, Model, Node, Plane, Portal, StaticLod, SunCaster, TriangleSoup,
 };
+use vcod_common::treecheck::{NESTED_RUN_FOLD, RUN_FOLD, check_runs};
 
 /// A lightmap's two images, decoded: the L8 primary (as RGBA) and the
 /// A8R8G8B8 secondary.
@@ -113,6 +114,57 @@ fn pages(
     Ok((basis, rgb))
 }
 
+/// The most vertices and indices a map's surfaces and placed static models
+/// may bake: the largest stock maps bake 9.1 million and 14.4 million.
+const MAX_BAKED_VERTS: u64 = 32 << 20;
+const MAX_BAKED_INDICES: u64 = 64 << 20;
+
+/// Refuses a map whose records list its arrays many times over, or bake
+/// more than a map may: counted before anything is copied.
+fn check_folds(map: &Map) -> Result<()> {
+    let surfaces = &map.surfaces;
+    // A surface's `vertexCount` reaches far past the span it uses, so its
+    // copies are held to the baked total alone.
+    let models = map.brush_models.iter().map(|&(_, n)| n.into());
+    check_runs("brush model surfaces", models, surfaces.len(), RUN_FOLD)?;
+    let sorted = map.sorted_surfaces.len();
+    let trees = map.cells.iter().flat_map(|c| &c.aabb_trees);
+    let trees = trees.map(|t| t.surface_count.into());
+    check_runs("cell tree surfaces", trees, sorted, NESTED_RUN_FOLD)?;
+    let groups = map.cull_groups.iter().map(|g| g.surface_count.into());
+    check_runs("cull group surfaces", groups, sorted, NESTED_RUN_FOLD)?;
+
+    let (mut verts, mut indices) = (0u64, map.indices.len() as u64);
+    for (si, s) in surfaces.iter().enumerate() {
+        // A soup counts its indices in a u16, as the static models' do.
+        ensure!(
+            3 * usize::from(s.tri_count) <= usize::from(u16::MAX),
+            "surface {si}: {} triangles",
+            s.tri_count
+        );
+        let run = &map.indices[s.base_index as usize..][..3 * usize::from(s.tri_count)];
+        let (lo, hi) = (run.iter()).fold((u16::MAX, 0), |(lo, hi), &i| (lo.min(i), hi.max(i)));
+        verts += u64::from(hi.saturating_sub(lo)) + 1;
+    }
+    // Each model's own total, a surface without vertices counted as one.
+    let baked: Vec<(u64, u64)> = (map.models.iter())
+        .map(|m| {
+            (std::iter::once(&m.surfaces).chain(&m.coarser).flatten()).fold((0, 0), |(v, i), s| {
+                (v + s.vertices.len() as u64 + 1, i + s.indices.len() as u64)
+            })
+        })
+        .collect();
+    for m in map.static_models.iter().filter_map(|sm| sm.mesh) {
+        verts += baked[m].0;
+        indices += baked[m].1;
+    }
+    ensure!(
+        verts <= MAX_BAKED_VERTS && indices <= MAX_BAKED_INDICES,
+        "the surfaces and static models bake {verts} vertices and {indices} indices"
+    );
+    Ok(())
+}
+
 /// Counts of what [`to_mapworld`] built, for the census.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Built {
@@ -137,6 +189,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         lightmaps.len(),
         map.lightmaps.len()
     );
+    check_folds(map)?;
     let grids: Vec<(usize, usize)> = lightmaps
         .iter()
         .map(|l| grid(&l.secondary))
@@ -161,13 +214,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     let mut tile_pages: HashMap<Tile, u16> = HashMap::new();
     let mut tiles: Vec<Tile> = Vec::new();
     let mut blocks: Vec<TriangleSoup> = Vec::with_capacity(map.surfaces.len());
-    for (si, s) in map.surfaces.iter().enumerate() {
-        // A soup counts its indices in a u16, as the static models' do.
-        ensure!(
-            3 * usize::from(s.tri_count) <= usize::from(u16::MAX),
-            "surface {si}: {} triangles",
-            s.tri_count
-        );
+    for s in &map.surfaces {
         let tris = s.base_index as usize..s.base_index as usize + 3 * s.tri_count as usize;
         let (lo, hi) = indices[tris.clone()]
             .iter()
@@ -933,6 +980,38 @@ mod tests {
     fn a_world_surface_past_a_u16_of_indices_is_refused() {
         let e = to_mapworld(&map(vec![surface(21846, 0)]), &[]).unwrap_err();
         assert!(format!("{e:#}").contains("21846 triangles"), "{e:#}");
+    }
+
+    /// Brush models over one run of surfaces, and one mesh placed until its
+    /// copies pass what a map may bake: both refused before a copy is made.
+    #[test]
+    fn records_that_copy_one_run_over_and_over_are_refused() {
+        let refused = |m: &Map| format!("{:#}", to_mapworld(m, &[]).unwrap_err());
+        let mut m = map(vec![surface(0, 0); 10]);
+        m.brush_models = vec![(0, 10); 4];
+        to_mapworld(&m, &[]).unwrap();
+        m.brush_models = vec![(0, 10); 5];
+        let e = refused(&m);
+        assert!(e.contains("brush model surfaces overlap"), "{e}");
+
+        let vertex = crate::map::ModelVertex::default();
+        let mut m = map(vec![]);
+        m.models = vec![crate::map::ModelMesh {
+            surfaces: vec![crate::map::ModelSurface {
+                material: 0,
+                vertices: vec![vertex; 60_000],
+                indices: vec![0; 3],
+            }],
+            lod_dists: vec![0.0],
+            ..Default::default()
+        }];
+        let placed = crate::map::StaticModel {
+            mesh: Some(0),
+            ..Default::default()
+        };
+        m.static_models = vec![placed; 100_000];
+        let e = refused(&m);
+        assert!(e.contains("bake 6000100000 vertices"), "{e}");
     }
 
     fn cells(m: &mut Map, n: usize) {

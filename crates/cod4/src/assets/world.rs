@@ -339,7 +339,7 @@ fn dyn_ent_def<R: BufRead>(w: &mut W<R>, d: &S) -> Result<DynEntityDef> {
             w.remember("model pieces", at, out.clone());
             Some(out)
         }
-        Follow::At(a) => w.recall("model pieces", a),
+        Follow::At(a) => w.recall("model pieces", a)?,
     };
     let preset = phys_preset(w, d.ptr(48), d.slot(48))?;
     Ok(DynEntityDef {
@@ -657,7 +657,7 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
             w.remember("sun light", at, (g.sun_light, g.sun_colour));
         }
         Follow::At(a) => {
-            (g.sun_light, g.sun_colour) = w.recall("sun light", a).unwrap_or_default();
+            (g.sun_light, g.sun_colour) = w.recall("sun light", a)?.unwrap_or_default();
         }
         Follow::Null => {}
     }

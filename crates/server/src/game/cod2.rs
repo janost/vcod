@@ -368,6 +368,8 @@ pub struct Cod2Init {
     /// The last level's [`MapParts`], taken when they are this map's over
     /// the same paks.
     pub parts: Option<Rc<MapParts>>,
+    /// This map's parts, read before the last level ended.
+    pub read: Option<PartsSource>,
     /// The cvars' `g_gametype` stands over the script's gametype: a
     /// `fast_restart` keeps the running script while the dvar reads what
     /// `SV_SetGametype` set (cod2-protocol.md 15.4.1.3).
@@ -438,6 +440,16 @@ pub enum PartsSource {
 }
 
 impl PartsSource {
+    /// Flags the paks the map's reads flagged, for a load that cleared the
+    /// flags after them.
+    pub fn touch(&self, fs: &Pk3Fs) {
+        let touch = |paths: &[String]| paths.iter().for_each(|p| fs.touch(p));
+        match self {
+            PartsSource::Carried(p) => touch(&p.reads),
+            PartsSource::Fresh { reads, .. } => touch(&reads.paths()),
+        }
+    }
+
     pub fn world(&self) -> &vcod_common::mapworld::MapWorld {
         match self {
             PartsSource::Carried(p) => &p.world,
@@ -535,10 +547,9 @@ impl Cod2Level {
         carried: Option<Rc<MapParts>>,
     ) -> anyhow::Result<PartsSource> {
         if let Some(p) = carried.filter(|p| p.fits(fs, map)) {
-            for path in &p.reads {
-                fs.touch(path);
-            }
-            return Ok(PartsSource::Carried(p));
+            let parts = PartsSource::Carried(p);
+            parts.touch(fs);
+            return Ok(parts);
         }
         let reads = vcod_common::pk3::ReadLog::default();
         let (world, clip) = reads.record(|| -> anyhow::Result<_> {

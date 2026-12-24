@@ -82,11 +82,31 @@ pub fn uo_map_hint(root: &Path, mod_dir: &str) -> Option<&'static str> {
     (mod_dir == "main" && uo_paks).then_some("United Offensive maps need --mod-dir uo")
 }
 
+/// Whether Windows opens the file or directory `part` under that name alone:
+/// it drops a trailing dot or space, and reads a device's name, with any
+/// extension, as the device. Asked on every platform, so a name that one
+/// client takes the others take too.
+pub fn plain_component(part: &str) -> bool {
+    const DEVICES: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
+    if part.ends_with(['.', ' ']) {
+        return false;
+    }
+    let stem = part.split('.').next().unwrap_or(part).trim_end();
+    let stem = stem.to_ascii_lowercase();
+    let port = (stem
+        .strip_prefix("com")
+        .or_else(|| stem.strip_prefix("lpt")))
+    .and_then(|n| n.chars().next().filter(|c| c.len_utf8() == n.len()))
+    .is_some_and(|c| matches!(c, '0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'));
+    !port && !DEVICES.contains(&stem.as_str())
+}
+
 /// `name` as a relative path that cannot leave the directory it is joined to, or `None`.
 pub fn confined_rel_path(name: &str) -> Option<PathBuf> {
     // Retail's file layer refuses `..` and `::` anywhere in a path it
     // creates (CoD4 1.7 0x8186c78, docs/research/cod4-handshake.md 14.1);
-    // vcod adds a root, a drive prefix, any colon and control characters.
+    // vcod adds a root, a drive prefix, any colon (a file stream's too),
+    // control characters and what [`plain_component`] refuses.
     if name.contains("..")
         || name.starts_with(['/', '\\'])
         || name.bytes().any(|b| b < b' ' || b == 0x7f || b == b':')
@@ -97,7 +117,7 @@ pub fn confined_rel_path(name: &str) -> Option<PathBuf> {
         .split(['/', '\\'])
         .filter(|c| !c.is_empty() && *c != ".")
         .collect();
-    (!parts.is_empty()).then(|| parts.iter().collect())
+    (!parts.is_empty() && parts.iter().all(|p| plain_component(p))).then(|| parts.iter().collect())
 }
 
 /// `dir/name` when `name` passes [`confined_rel_path`].
@@ -167,6 +187,9 @@ mod tests {
         ok("sub\\vw3.cfg", "sub/vw3.cfg");
         ok("sub//./x.cfg", "sub/x.cfg");
         ok("~~zz_mod.iwd", "~~zz_mod.iwd");
+        ok("console/auxiliary.nul", "console/auxiliary.nul");
+        ok("com10/com.cfg", "com10/com.cfg");
+        ok(".hidden/a b", ".hidden/a b");
         for bad in [
             "",
             ".",
@@ -186,6 +209,18 @@ mod tests {
             "a::b",
             "a\0b",
             "a\nb",
+            "zone.",
+            "zone./x",
+            "zone. /x",
+            "a /x",
+            "x.ff.",
+            "x.ff ",
+            "nul.iwd",
+            "aux/x",
+            "mods/COM1.tar.gz",
+            "Con .txt",
+            "lpt9",
+            "com\u{b2}.cfg",
         ] {
             assert_eq!(confined_rel_path(bad), None, "{bad:?}");
             assert_eq!(confined_component(Path::new("d"), bad), None, "{bad:?}");

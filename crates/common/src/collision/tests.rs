@@ -2411,3 +2411,34 @@ fn a_sight_test_needs_the_end_past_the_face() {
     assert!(super::sight_meets_brush(from, to(-15.9375), &cube).is_some());
     assert_eq!(super::sight_meets_brush(Vec3::ZERO, from, &cube), Some(0.0));
 }
+
+/// Patch records that each grow to the largest grid: the whole map shares
+/// one budget, so their count does not multiply the load.
+#[test]
+fn patches_past_the_maps_work_are_refused() {
+    let map = |n: usize| {
+        let mut w = tiny_world();
+        let bump = |i: usize, j: usize| ((i ^ j) & 1) as f32 * 3000.0;
+        w.collision_verts = (0..9)
+            .map(|k| (k % 3, k / 3))
+            .map(|(i, j)| [i as f32 * 3000.0, j as f32 * 3000.0, bump(i, j)])
+            .collect();
+        let patch = crate::mapworld::PatchPart {
+            material: 0,
+            width: 3,
+            height: 3,
+            tolerance: 1,
+            first_vert: 0,
+        };
+        w.patches = vec![patch; n];
+        w
+    };
+    let work = 1 << 26;
+    let build = |n| CollisionWorld::within(&map(n), &StaticModels::loose(&[]), work);
+    assert!(
+        build(1).is_ok(),
+        "one refused patch leaves the map its budget"
+    );
+    let e = build(10_000).map(|_| ()).unwrap_err().to_string();
+    assert!(e.contains("of 10000 is past the work"), "{e}");
+}

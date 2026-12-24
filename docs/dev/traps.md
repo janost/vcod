@@ -102,6 +102,11 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 
 ### Assets
 
+- A map's records may all name one large run, and a load copies or walks the
+  run once a record. A loader that reads a new run holds its sum with
+  `treecheck::check_runs` before it loops over the entries. Not a CoD2
+  surface's vertex run or a CoD4 surface's `vertexCount`: stock maps give
+  each surface the whole batch.
 - The CoD2 loads read ahead on every core (`assets::DecodedImages::prefetch`,
   `Pk3Fs::read_unflagged`). A read that must set a pak's referenced flag goes
   through `Pk3Fs::read` or `mark_read`, never the unflagged read alone.

@@ -4,7 +4,7 @@
 
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use crate::game::Game;
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 
 /// A lightmap page's side in texels.
@@ -619,7 +619,7 @@ impl Asset for MapWorld {
             bail!("map {name} not found in the mounted paks");
         };
         let data = src.read(&path).ok_or_else(|| anyhow!("reading {path}"))?;
-        load(&data)
+        load(&data).with_context(|| path)
     }
 }
 

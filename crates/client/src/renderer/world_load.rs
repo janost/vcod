@@ -474,6 +474,7 @@ impl Renderer {
                 let light_world = vcod_common::laps::joined(light_world);
                 (kinds, active_sky, built, light_world)
             });
+        let light_world = light_world?;
         let mut soup_model = vec![0u32; bsp.soups.len()];
         for (mi, m) in bsp.models.iter().enumerate().skip(1) {
             let first = m.first_soup as usize;

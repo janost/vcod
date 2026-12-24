@@ -6,6 +6,7 @@
 use anyhow::{Context, Result, bail, ensure};
 
 pub use vcod_common::clipmap::BrushNode;
+use vcod_common::treecheck::spend;
 
 /// A brush as the tree sees it: its axial bounds and runtime contents.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,6 +47,8 @@ const MAX_DEPTH: usize = 1024;
 
 struct Builder<'a> {
     boxes: &'a [BrushBox],
+    /// The box tests the map's trees may still take.
+    budget: &'a mut u64,
     nodes: Vec<BrushNode>,
 }
 
@@ -115,6 +118,11 @@ impl Builder<'_> {
             .with_context(|| format!("brush run {start}+{count} past the list's end"))?
             .to_vec();
 
+        // Six candidates a brush, each scored over the whole list.
+        ensure!(
+            spend(self.budget, 6 * (count as u64).pow(2)),
+            "{count} brushes in a list are past the work a map's brush trees may take"
+        );
         let (mut best, mut best_axis, mut best_d) = (0.0f32, None, 0.0f32);
         for axis in 0..3 {
             for &b in &list {
@@ -129,10 +137,6 @@ impl Builder<'_> {
         }
 
         let Some(axis) = best_axis else {
-            ensure!(
-                count <= i16::MAX as usize,
-                "leaf brush count {count} exceeded"
-            );
             let mut contents = 0;
             for &b in &list {
                 contents |= self.bx(b)?.contents;
@@ -213,13 +217,19 @@ impl Builder<'_> {
 /// clip, as 0x080531d8 does. The root's bounds are the brushes' union,
 /// unwidened. A brush whose bounds sit on a split from both sides is listed
 /// on both, and retail then writes past the run: that write lands in `buf`
-/// past `count` when `buf` has room, and errors when it does not.
+/// past `count` when `buf` has room, and errors when it does not. The box
+/// tests come off `budget`, and an empty one is an error.
 pub fn partition_brushes(
     boxes: &[BrushBox],
     buf: &mut [u16],
     start: usize,
     count: usize,
+    budget: &mut u64,
 ) -> Result<BrushTree> {
+    ensure!(
+        count <= i16::MAX as usize,
+        "leaf brush count {count} exceeded"
+    );
     let run = buf
         .get(start..start + count)
         .with_context(|| format!("brush run {start}+{count} past the list's end"))?;
@@ -239,6 +249,7 @@ pub fn partition_brushes(
     }
     let mut b = Builder {
         boxes,
+        budget,
         nodes: Vec::new(),
     };
     b.build(buf, start, count, mins, maxs, 0)?;
@@ -248,6 +259,16 @@ pub fn partition_brushes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`partition_brushes`] without a budget.
+    fn partition(
+        boxes: &[BrushBox],
+        buf: &mut [u16],
+        start: usize,
+        count: usize,
+    ) -> Result<BrushTree> {
+        partition_brushes(boxes, buf, start, count, &mut u64::MAX.clone())
+    }
 
     fn bx(x: [f32; 2], y: [f32; 2], contents: u32) -> BrushBox {
         BrushBox {
@@ -268,7 +289,7 @@ mod tests {
             bx([2.0, 3.0], [2.0, 3.0], 8),
         ];
         let mut buf = vec![0, 1, 2, 3];
-        let t = partition_brushes(&boxes, &mut buf, 0, 4).unwrap();
+        let t = partition(&boxes, &mut buf, 0, 4).unwrap();
         let BrushNode::Split {
             axis,
             dist,
@@ -312,7 +333,7 @@ mod tests {
             bx([2.0, 3.0], [4.0, 5.0], 1),
         ];
         let mut buf = vec![0, 1, 2, 3];
-        let t = partition_brushes(&boxes, &mut buf, 0, 4).unwrap();
+        let t = partition(&boxes, &mut buf, 0, 4).unwrap();
         let BrushNode::Split { axis, dist, .. } = t.nodes[0] else {
             panic!()
         };
@@ -332,7 +353,7 @@ mod tests {
             bx([0.0, 3.0], [0.0, 1.0], 16),
         ];
         let mut buf = vec![0, 1, 2, 3, 4];
-        let t = partition_brushes(&boxes, &mut buf, 0, 5).unwrap();
+        let t = partition(&boxes, &mut buf, 0, 5).unwrap();
         assert_eq!(buf, [4, 1, 3, 0, 2]);
         let BrushNode::Split {
             axis,
@@ -366,16 +387,38 @@ mod tests {
             bx([4.0, 5.0], [0.0, 1.0], 1),
         ];
         let mut buf = vec![2, 0, 1];
-        let t = partition_brushes(&boxes, &mut buf, 0, 3).unwrap();
+        let t = partition(&boxes, &mut buf, 0, 3).unwrap();
         assert_eq!(t.nodes.len(), 1);
         assert_eq!(buf, [2, 0, 1]);
+    }
+
+    /// 20,000 brushes cost 2.4 G box tests at the root alone: the list is
+    /// refused before the first one, as is one longer than a leaf may hold.
+    #[test]
+    fn a_list_past_the_budget_is_refused_unscored() {
+        let boxes = [bx([0.0, 1.0], [0.0, 1.0], 1), bx([2.0, 3.0], [0.0, 1.0], 1)];
+        let mut long: Vec<u16> = (0..20_000).map(|i| i % 2).collect();
+        let mut left = 2_000_000_000;
+        let e = partition_brushes(&boxes, &mut long, 0, 20_000, &mut left).unwrap_err();
+        assert!(e.to_string().contains("20000 brushes"), "{e}");
+        let mut past = vec![0; 32_768];
+        let e = partition(&boxes, &mut past, 0, 32_768).unwrap_err();
+        assert!(e.to_string().contains("count 32768 exceeded"), "{e}");
+
+        // The nodes share it: the root's 96 tests leave the halves none.
+        let spent = |mut left: u64| {
+            let mut four = vec![0, 1, 0, 1];
+            partition_brushes(&boxes, &mut four, 0, 4, &mut left).map(|_| left)
+        };
+        assert!(spent(96).is_err());
+        assert_eq!(spent(96 + 24 + 24).unwrap(), 0);
     }
 
     #[test]
     fn bad_input_errors() {
         let boxes = [bx([0.0, 1.0], [0.0, 1.0], 1)];
-        assert!(partition_brushes(&boxes, &mut [0, 5], 0, 2).is_err());
-        assert!(partition_brushes(&boxes, &mut [0], 0, 2).is_err());
+        assert!(partition(&boxes, &mut [0, 5], 0, 2).is_err());
+        assert!(partition(&boxes, &mut [0], 0, 2).is_err());
     }
 
     /// A flat brush on the split is listed on both sides; with no room
@@ -390,9 +433,9 @@ mod tests {
             bx([1.0, 3.0], [0.0, 1.0], 1),
         ];
         let mut exact = vec![0, 1, 2, 3, 4];
-        assert!(partition_brushes(&boxes, &mut exact, 0, 5).is_err());
+        assert!(partition(&boxes, &mut exact, 0, 5).is_err());
         let mut room = vec![0, 1, 2, 3, 4, 9];
-        let t = partition_brushes(&boxes, &mut room, 0, 5).unwrap();
+        let t = partition(&boxes, &mut room, 0, 5).unwrap();
         assert_eq!(room, [2, 3, 4, 0, 1, 2]);
         let BrushNode::Split { dist, children, .. } = t.nodes[0] else {
             panic!()

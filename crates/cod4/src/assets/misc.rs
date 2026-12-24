@@ -85,8 +85,15 @@ pub fn raw_file<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Optio
 pub struct StringTable {
     pub name: String,
     pub columns: u32,
-    pub rows: u32,
     pub values: Vec<Option<String>>,
+}
+
+impl StringTable {
+    /// The rows of the cells the zone holds; its row count is a header field
+    /// that a table without cells may set to anything.
+    pub fn rows(&self) -> std::slice::Chunks<'_, Option<String>> {
+        self.values.chunks((self.columns as usize).max(1))
+    }
 }
 
 /// The one type whose handle is a plain pointer: no temp block, no alias.
@@ -110,7 +117,6 @@ pub fn string_table<R: BufRead>(
             StringTable {
                 name,
                 columns,
-                rows,
                 values,
             },
         ))

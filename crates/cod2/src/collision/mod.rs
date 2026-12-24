@@ -36,6 +36,10 @@ pub struct ClipLumps<'a> {
     pub coll_partitions: &'a [CollPartition],
     pub coll_aabb_trees: &'a [CollAabbTree],
 }
+/// The box tests the brush trees of one map may take together, some 25 s:
+/// tankhunt, the stock map with the most, takes 0.085 G.
+const TREE_WORK: u64 = 1 << 34;
+
 /// `CM_LoadMapFromBsp`'s collision half: the [`ClipMap`] of `b`.
 pub fn build(b: &ClipLumps) -> Result<ClipMap> {
     Ok(build_with_submodels(b, &[])?.0)
@@ -98,6 +102,7 @@ pub fn build_with_submodels(b: &ClipLumps, models: &[Model]) -> Result<(ClipMap,
         count: 0,
         contents: 0,
     }];
+    let mut work = TREE_WORK;
     let mut leafs = Vec::with_capacity(b.leafs.len());
     for (i, l) in b.leafs.iter().enumerate() {
         let run = (l.first_leaf_brush as usize, l.leaf_brush_count as usize);
@@ -110,6 +115,7 @@ pub fn build_with_submodels(b: &ClipLumps, models: &[Model]) -> Result<(ClipMap,
             &mut brush_nodes,
             run,
             aabbs,
+            &mut work,
         )
         .map_err(|e| e.context(format!("leaf {i}")))?;
         leafs.push(leaf);
@@ -127,6 +133,7 @@ pub fn build_with_submodels(b: &ClipLumps, models: &[Model]) -> Result<(ClipMap,
                 &mut brush_nodes,
                 (0, 0),
                 (0, 0),
+                &mut work,
             )?);
             continue;
         }
@@ -143,6 +150,7 @@ pub fn build_with_submodels(b: &ClipLumps, models: &[Model]) -> Result<(ClipMap,
             &mut brush_nodes,
             run,
             aabbs,
+            &mut work,
         )
         .map_err(|e| e.context(format!("submodel {i}")))?;
         submodels.push(leaf);
@@ -200,6 +208,7 @@ fn leaf_of(
     brush_nodes: &mut Vec<BrushNode>,
     (first, count): (usize, usize),
     (first_aabb, aabb_count): (i32, i32),
+    work: &mut u64,
 ) -> Result<CLeaf> {
     // A leaf's run fits `u16` (validate's `CMod_LoadLeafs` errors); a
     // submodel's is stored as `u16` unchecked, as `CMod_LoadSubmodels` does.
@@ -231,7 +240,7 @@ fn leaf_of(
         }
         leaf.mins = lo - Vec3::splat(0.125);
         leaf.maxs = hi + Vec3::splat(0.125);
-        let tree = partition_brushes(&b.brush_boxes, leaf_brush_list, first, count)?;
+        let tree = partition_brushes(&b.brush_boxes, leaf_brush_list, first, count, work)?;
         leaf.brush_node = brush_nodes.len() as u32;
         brush_nodes.extend(tree.nodes);
     }

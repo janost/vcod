@@ -60,7 +60,7 @@ pub fn sound<R: BufRead>(
                 w.remember("sound aliases", at, v.clone());
                 v
             }
-            Follow::At(a) => w.recall("sound aliases", a).unwrap_or_default(),
+            Follow::At(a) => w.recall("sound aliases", a)?.unwrap_or_default(),
             Follow::Null => Vec::new(),
         };
         w.pop()?;
@@ -88,7 +88,7 @@ fn alias<R: BufRead>(w: &mut W<R>, s: &S) -> Result<SoundAlias> {
             w.remember("sound file", at, file.clone());
             Some(file)
         }
-        Follow::At(a) => w.recall("sound file", a),
+        Follow::At(a) => w.recall("sound file", a)?,
         Follow::Null => None,
     };
     let falloff = snd_curve(w, s.ptr(72), s.slot(72))?;
@@ -101,7 +101,7 @@ fn alias<R: BufRead>(w: &mut W<R>, s: &S) -> Result<SoundAlias> {
             w.remember("speaker map", at, map.clone());
             map
         }
-        Follow::At(a) => w.recall("speaker map", a).flatten(),
+        Follow::At(a) => w.recall("speaker map", a)?.flatten(),
         Follow::Null => None,
     };
     Ok(SoundAlias {

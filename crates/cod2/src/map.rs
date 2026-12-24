@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
 use vcod_common::collision::{CollisionWorld, ModelTri};
 use vcod_common::mapworld::MapWorld;
@@ -75,7 +75,7 @@ impl Asset for MapFile {
         let data = src
             .read(&path)
             .ok_or_else(|| anyhow!("{path} not in the mounted paks"))?;
-        MapFile::parse(&data)
+        MapFile::parse(&data).with_context(|| path)
     }
 }
 

@@ -14,6 +14,7 @@ use crate::walk::{
 use crate::zone::{Pointer, Zone};
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap};
+use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs};
 
 /// `GfxWorldVertex` decoded (0x2C: xyz, binormal sign, colour, texture
 /// and lightmap coordinates, packed normal and tangent).
@@ -147,7 +148,7 @@ fn sampler_name(hash: u32) -> Option<&'static str> {
 }
 
 /// `GfxStaticModelDrawInst` (0x4C): a placed model.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct StaticModel {
     pub model: Option<String>,
     /// Index into [`Map::models`], `None` for a model with no geometry kept.
@@ -170,7 +171,7 @@ pub struct StaticModel {
 }
 
 /// An xmodel's first LOD: its surfaces in model space.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelMesh {
     pub name: String,
     pub surfaces: Vec<ModelSurface>,
@@ -192,7 +193,7 @@ pub struct ModelSurface {
 }
 
 /// `GfxPackedVertex` decoded.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ModelVertex {
     pub pos: [f32; 3],
     /// R, G, B, A.
@@ -688,6 +689,8 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         add(*id);
     }
     let lightmap_count = g.lightmaps.len();
+    let runs = g.surfaces.iter().map(|(_, s)| 3 * u64::from(u16_at(s, 10)));
+    check_runs("surface indices", runs, indices.len(), RUN_FOLD)?;
     let mut surfaces = Vec::with_capacity(g.surfaces.len());
     for (i, (m, s)) in g.surfaces.iter().enumerate() {
         let m = m.with_context(|| format!("surface {i} has no material"))?;
@@ -1138,6 +1141,7 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
     for &b in &u16s(bulk(&c.leaf_brushes, "leaf brushes")?) {
         k.index("leaf brush", i64::from(b), usize::from(c.brush_count))?;
     }
+    crate::collision::check_brush_runs(c)?;
     let lbn = bulk(&c.leaf_brush_nodes, "leaf brush nodes")?;
     let node_count = n(c.leaf_brush_node_count);
     for (i, e) in lbn.as_chunks::<0x14>().0.iter().enumerate() {
@@ -1219,6 +1223,15 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
             k.index("aabb tree partition", i64::from(u), n(c.partition_count))?;
         }
     }
+    let aabbs = bulk(&c.aabb_trees, "aabb trees")?.as_chunks::<0x20>().0;
+    let children = |n: usize| {
+        let first = i64::from(i32_at(&aabbs[n], 28));
+        first..first + i64::from(u16_at(&aabbs[n], 26))
+    };
+    check_forest(aabbs.len(), children).context("collision aabb trees")?;
+    let leafs = bulk(&c.leafs, "leafs")?.as_chunks::<0x2C>().0.iter();
+    let roots = leafs.map(|l| (u16_at(l, 0).into(), u16_at(l, 2).into()));
+    check_forest_walks("leaf collision aabbs", aabbs.len(), children, roots)?;
     for m in bulk(&c.cmodels, "submodels")?.as_chunks::<0x48>().0.iter() {
         k.leaf("submodel leaf", &m[28..], c)?;
     }

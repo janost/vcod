@@ -7,7 +7,7 @@
 use crate::bsp;
 use crate::clipmap::SURF_SKY;
 
-use crate::collision::CollisionWorld;
+use crate::collision::{CollisionWorld, StaticModels};
 use crate::mapworld;
 use crate::mapworld::MapWorld;
 use glam::Vec3;
@@ -684,14 +684,19 @@ pub struct StaticLighting {
 
 impl StaticLighting {
     pub fn new(bsp: &MapWorld) -> Self {
-        Self::with_collision(bsp, Self::collision_for(bsp))
+        let world = Self::collision_for(bsp).expect("a map within its collision budget");
+        Self::with_collision(bsp, world)
     }
 
     /// What [`Self::new`] traces through: `bsp`'s world brushes, on a map
     /// with leaf lights. A load builds it beside other work and hands it
     /// to [`Self::with_collision`].
-    pub fn collision_for(bsp: &MapWorld) -> Option<Arc<CollisionWorld>> {
-        (!bsp.light_indices.is_empty()).then(|| Arc::new(CollisionWorld::build(bsp, &[])))
+    pub fn collision_for(bsp: &MapWorld) -> anyhow::Result<Option<Arc<CollisionWorld>>> {
+        if bsp.light_indices.is_empty() {
+            return Ok(None);
+        }
+        let world = CollisionWorld::try_with_statics(bsp, &StaticModels::loose(&[]))?;
+        Ok(Some(Arc::new(world)))
     }
 
     /// [`Self::new`] over `collision`, [`Self::collision_for`]'s world.

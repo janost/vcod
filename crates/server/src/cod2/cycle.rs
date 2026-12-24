@@ -71,17 +71,25 @@ impl Cod2Server {
     /// nibble stepped, the load, and every client back to `CS_CONNECTED`
     /// through `ClientConnect`. Each gets its gamestate when its next
     /// message carries the old id (`client_packet`).
+    ///
+    /// The map is read and its collision built with the running level still
+    /// up: one that does not load leaves it serving.
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
+        use anyhow::Context;
+        let carried = self.game.level.as_ref().map(|l| l.carried_parts());
+        let read = (self.game.fs.as_ref())
+            .map(|fs| Cod2Level::map_parts(fs, map, carried))
+            .transpose()
+            .with_context(|| format!("map {map} not loaded"))?;
         self.set_gametype();
         let p = crate::tick_profile::phase("load/carry");
-        let (carry, rigs, parts) = match self.game.level.as_ref() {
+        let (carry, rigs) = match self.game.level.as_ref() {
             Some(level) => {
                 // One dvar table on retail: what the script set stays set.
                 self.game.cvars = level.rt.host.cvars.clone();
                 (
                     level.take_carry(false),
                     level.carried_rigs(self.game.fs.as_ref()),
-                    Some(level.carried_parts()),
                 )
             }
             None => Default::default(),
@@ -126,7 +134,7 @@ impl Cod2Server {
             Cod2Init {
                 carry,
                 rigs,
-                parts,
+                read,
                 ..Default::default()
             },
         )?;
@@ -437,8 +445,14 @@ impl Cod2Server {
         };
         let mut laps = vcod_common::laps::Laps::new(format!("cod2 level {}", self.game.cfg.map));
         let mut init = init;
-        let parts = Cod2Level::map_parts(&fs, &self.game.cfg.map, init.parts.take())
-            .with_context(|| format!("map {} not loaded", self.game.cfg.map))?;
+        let parts = match init.read.take() {
+            Some(read) => {
+                read.touch(&fs);
+                read
+            }
+            None => Cod2Level::map_parts(&fs, &self.game.cfg.map, init.parts.take())
+                .with_context(|| format!("map {} not loaded", self.game.cfg.map))?,
+        };
         laps.lap("map");
         self.game.spot = parts.spots().intermission;
         let overlay =

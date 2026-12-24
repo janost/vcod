@@ -1,6 +1,7 @@
 //! `spawn_server`, `map_restart`, the settle frames and the baselines.
 
 use super::*;
+use anyhow::Context;
 
 /// What `G_ShutdownGame(1)` and `G_InitGame` print on a restart ahead of
 /// the spawn (handshake doc, "Console commands over rcon"); the rest is
@@ -113,6 +114,15 @@ impl Server {
         if !overlaid && !fs.contains(&format!("{script}.gsc")) {
             return Err(kept(anyhow::anyhow!("{script}.gsc is not in the paks")));
         }
+        // `CM_LoadMap`'s last pass drops the load on a static model with no
+        // name or a scale axis at 0 (xmodel-v14-format.md 5.3.2.1, 5.3.2.3).
+        let world =
+            match vcod_common::props::static_model_error(&bsp.entities, self.game.proto.is_uo()) {
+                Some(e) => Err(e),
+                None => Ok(World::try_from_bsp(&bsp, Some(&*fs))
+                    .with_context(|| format!("map {map}"))
+                    .map_err(kept)?),
+            };
 
         self.adopt_script_gametype();
         // Step 2: the flag is read off the outgoing level and handed to the
@@ -151,15 +161,13 @@ impl Server {
         self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
         // Step 15's `Cvar_Set("mapname", ...)` and the collision with it.
         self.game.cfg.map = map.to_string();
-        // `CM_LoadMap`'s last pass drops the load on a static model with no
-        // name or a scale axis at 0 (xmodel-v14-format.md 5.3.2.1, 5.3.2.3).
-        if let Some(e) =
-            vcod_common::props::static_model_error(&bsp.entities, self.game.proto.is_uo())
-        {
-            self.drop_level(&e);
-            return Err(LoadFailure::Dropped);
-        }
-        let mut world = World::from_bsp(&bsp, Some(&*fs));
+        let mut world = match world {
+            Ok(world) => world,
+            Err(e) => {
+                self.drop_level(&e);
+                return Err(LoadFailure::Dropped);
+            }
+        };
         world
             .collision
             .set_source(fs.map_checksum(map).unwrap_or(0));

@@ -9,13 +9,9 @@ pub use crate::mapworld::{
     LinkClusters, MapWorld, Material, Model, NO_LIGHTMAP, Node, Occluder, Partition, PatchPart,
     Plane, Portal, Pvs, TerrainPart, TriangleSoup, Visibility,
 };
+use crate::treecheck::{MAX_TERRAIN_TRIS, NESTED_RUN_FOLD, RUN_FOLD, check_area, check_runs};
 
 const LUMP_COUNT: usize = 33;
-/// How many times over the leaf lists may list their lumps (stock: once).
-const LEAF_RUN_FOLD: u64 = 4;
-/// How many times over the cull groups or the aabb nodes may list the soups
-/// (stock: at most 5.4 for the nodes, a parent's run holding its children's).
-const SOUP_RUN_FOLD: u64 = 64;
 const LUMP_MATERIALS: usize = 0;
 const LUMP_LIGHTMAPS: usize = 1;
 const LUMP_PLANES: usize = 2;
@@ -215,6 +211,19 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         le_u16(c, 0)
     })?;
 
+    // A load copies or walks each record's run, so the runs may not list one
+    // stretch of a lump over and over.
+    let tiled = |what: &str, counts: &mut dyn Iterator<Item = u32>, len: usize| {
+        check_runs(what, counts.map(u64::from), len, RUN_FOLD)
+    };
+    let soup_verts = &mut soups.iter().map(|s| s.vertex_count.into());
+    tiled("soup vertices", soup_verts, verts.len())?;
+    let soup_indices = &mut soups.iter().map(|s| s.index_count.into());
+    tiled("soup indices", soup_indices, indices.len())?;
+    let model_brushes = &mut models.iter().map(|m| m.num_brushes);
+    tiled("model brushes", model_brushes, brushes.len())?;
+    let model_soups = &mut models.iter().map(|m| m.num_soups);
+    tiled("model soups", model_soups, soups.len())?;
     for (i, s) in soups.iter().enumerate() {
         ensure!(
             (s.material as usize) < materials.len(),
@@ -396,12 +405,23 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
     let mut terrain = Vec::new();
     let mut patches = Vec::new();
     let mut kinds = Vec::new();
-    for (i, b) in lump(data, &dir, LUMP_COLLISION_PARTS)?
-        .as_chunks::<16>()
-        .0
-        .iter()
-        .enumerate()
-    {
+    let parts = lump(data, &dir, LUMP_COLLISION_PARTS)?.as_chunks::<16>().0;
+    let half = |b: &[u8; 16], at: usize| u64::from(u16::from_le_bytes([b[at], b[at + 1]]));
+    let points = parts.iter().map(|b| match b[2] {
+        0 => half(b, 4) * half(b, 6),
+        _ => half(b, 4),
+    });
+    check_runs("partition points", points, collision_verts.len(), RUN_FOLD)?;
+    let terrain_indices = || parts.iter().filter(|b| b[2] != 0).map(|b| half(b, 6));
+    check_runs(
+        "partition indices",
+        terrain_indices(),
+        collision_indices.len(),
+        RUN_FOLD,
+    )?;
+    let tris = terrain_indices().sum::<u64>() / 3;
+    ensure!(tris <= MAX_TERRAIN_TRIS, "{tris} terrain triangles");
+    for (i, b) in parts.iter().enumerate() {
         let material = u16::from_le_bytes([b[0], b[1]]);
         ensure!(
             (material as usize) < materials.len(),
@@ -480,18 +500,12 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         leaf_brushes.iter().all(|&b| (b as usize) < brushes.len()),
         "a leaf brush past lump 4"
     );
-    // Runs may overlap, and the walks copy or fold each one: every stock and
-    // third-party map's leaf runs tile their lumps once and its node soup
-    // runs fold each soup at most 5.4 times (bsp-ibsp59-format.md, lumps 16
-    // and 21).
-    let total = |runs: &mut dyn Iterator<Item = u32>| runs.map(u64::from).sum::<u64>();
-    ensure!(
-        total(&mut leaf_lists.iter().map(|l| l.brushes.1))
-            <= LEAF_RUN_FOLD * leaf_brushes.len() as u64
-            && total(&mut leaf_lists.iter().map(|l| l.partitions.1))
-                <= LEAF_RUN_FOLD * leaf_partitions.len() as u64,
-        "leaf lists overlap past {LEAF_RUN_FOLD} times their lumps"
-    );
+    let leaf_runs = &mut leaf_lists.iter().map(|l| l.brushes.1);
+    tiled("leaf brushes", leaf_runs, leaf_brushes.len())?;
+    let leaf_runs = &mut leaf_lists.iter().map(|l| l.partitions.1);
+    tiled("leaf partitions", leaf_runs, leaf_partitions.len())?;
+    let model_runs = &mut models.iter().map(|m| m.partitions.1);
+    tiled("model partitions", model_runs, leaf_partitions.len())?;
 
     let soup_count = soups.len() as u64;
     let in_soups = |first: u32, count: u32| first as u64 + count as u64 <= soup_count;
@@ -507,11 +521,15 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
             "cull index {i} out of bounds"
         );
     }
-    ensure!(
-        total(&mut cull_groups.iter().map(|g| g.soup_count)) <= SOUP_RUN_FOLD * soup_count
-            && total(&mut aabb_nodes.iter().map(|n| n.soup_count)) <= SOUP_RUN_FOLD * soup_count,
-        "soup runs overlap past {SOUP_RUN_FOLD} times the soups"
-    );
+    let group_soups = cull_groups.iter().map(|g| g.soup_count.into());
+    check_runs(
+        "cull group soups",
+        group_soups,
+        soups.len(),
+        NESTED_RUN_FOLD,
+    )?;
+    let node_soups = aabb_nodes.iter().map(|n| n.soup_count.into());
+    check_runs("aabb node soups", node_soups, soups.len(), NESTED_RUN_FOLD)?;
     for (i, n) in aabb_nodes.iter().enumerate() {
         ensure!(
             in_soups(n.first_soup, n.soup_count),
@@ -522,6 +540,20 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
             "aabb node {i} child count out of bounds"
         );
     }
+    let portal_runs = &mut portals.iter().map(|p| p.vert_count);
+    tiled("portal vertices", portal_runs, portal_verts.len())?;
+    let cell_runs = &mut cells.iter().map(|c| c.portal_count);
+    tiled("cell portals", cell_runs, portals.len())?;
+    let cell_runs = &mut cells.iter().map(|c| c.cull_count);
+    tiled("cell cull groups", cell_runs, cull_indices.len())?;
+    let cell_runs = &mut cells.iter().map(|c| c.occluder_count);
+    tiled("cell occluders", cell_runs, occluder_indices.len())?;
+    let runs = &mut occluders.iter().map(|o| o.num_planes.into());
+    tiled("occluder planes", runs, occluder_plane_indices.len())?;
+    let runs = &mut occluders.iter().map(|o| o.num_edges.into());
+    tiled("occluder edges", runs, occluder_edges.len())?;
+    let runs = &mut occluders.iter().map(|o| o.vert_count.into());
+    tiled("occluder vertices", runs, portal_verts.len())?;
     for (i, p) in portals.iter().enumerate() {
         ensure!(
             (p.plane as usize) < planes.len(),
@@ -568,6 +600,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         .context("bsp nodes")?;
     for (i, l) in leafs.iter().enumerate() {
         ensure!(l.cell < cells.len() as i32, "leaf {i} cell out of bounds");
+        check_area(i, l.area)?;
     }
     // Occluder range validation: everything references something, per-map.
     for oc in occluders.iter() {
@@ -1391,6 +1424,85 @@ mod tests {
         ])
     }
 
+    /// Records that each name the whole of one run, a few of them and then
+    /// many: a load would copy or build the run once a record.
+    #[test]
+    fn rejects_records_that_share_one_run() {
+        let words = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let base = |lumps: &[(usize, &[u8])], n: usize, (at, record): (usize, &[u8])| {
+            let mut all = vec![(LUMP_MATERIALS, &[0u8; 72][..])];
+            all.extend(lumps);
+            let records = record.repeat(n);
+            all.push((at, &records));
+            if at != LUMP_MODELS {
+                all.push((LUMP_MODELS, &[0u8; 48]));
+            }
+            parse(&build_bsp(&all)).map(|_| ())
+        };
+        let soup = words(&[0, 0, 300 << 16 | 3, 0]);
+        let terrain = words(&[1 << 16, 300 << 16 | 3, 0, 0]);
+        let patch = words(&[0, 3 << 16 | 3, 4, 0]);
+        let model = |at: usize| {
+            let mut m = [0u32; 12];
+            m[at] = 1;
+            words(&m)
+        };
+        let brush_sides = [0u8; 6 * 8];
+        let one_soup = words(&[0, 0, 0, 0]);
+        let (verts, tris) = ([0u8; 300 * 44], [0u8; 600]);
+        let points = [0u8; 9 * 12];
+        let check = |what: &str, lumps: &[(usize, &[u8])], at: usize, record: &[u8]| {
+            base(lumps, RUN_FOLD as usize, (at, record)).expect(what);
+            let e = format!("{:#}", base(lumps, 100, (at, record)).expect_err(what));
+            assert!(e.contains(&format!("{what} overlap")), "{e}");
+        };
+        let drawn: [(usize, &[u8]); 2] = [(LUMP_DRAWVERTS, &verts), (LUMP_DRAWINDICES, &tris)];
+        check("soup indices", &drawn, LUMP_SOUPS, &soup);
+        let clipped: [(usize, &[u8]); 2] = [
+            (LUMP_COLLISION_VERTS, &verts),
+            (LUMP_COLLISION_INDICES, &tris),
+        ];
+        check(
+            "partition indices",
+            &clipped,
+            LUMP_COLLISION_PARTS,
+            &terrain,
+        );
+        let nine: [(usize, &[u8]); 1] = [(LUMP_COLLISION_VERTS, &points)];
+        check("partition points", &nine, LUMP_COLLISION_PARTS, &patch);
+        let solid: [(usize, &[u8]); 2] = [
+            (LUMP_BRUSHSIDES, &brush_sides),
+            (LUMP_BRUSHES, &[6, 0, 0, 0]),
+        ];
+        check("model brushes", &solid, LUMP_MODELS, &model(11));
+        check(
+            "model soups",
+            &[(LUMP_SOUPS, &one_soup)],
+            LUMP_MODELS,
+            &model(7),
+        );
+    }
+
+    /// The area pairs a visibility counts are the square of the highest.
+    #[test]
+    fn rejects_a_leaf_area_no_map_has() {
+        let with_area = |area: i32| {
+            let mut leaf = [0u8; 36];
+            leaf[4..8].copy_from_slice(&area.to_le_bytes());
+            leaf[24..28].copy_from_slice(&(-1i32).to_le_bytes());
+            parse(&build_bsp(&[
+                (LUMP_MATERIALS, &[0u8; 72]),
+                (LUMP_MODELS, &[0u8; 48]),
+                (LUMP_LEAFS, &leaf),
+            ]))
+        };
+        assert!(with_area(-1).is_ok() && with_area(255).is_ok());
+        let e = with_area(100_000).unwrap_err().to_string();
+        assert!(e.contains("area 100000"), "{e}");
+        assert!(with_area(i32::MAX).is_err());
+        assert!(with_area(-2).is_err());
+    }
+
     #[test]
     fn rejects_a_node_tree_that_is_not_a_tree() {
         assert!(parse(&tree_bsp(&[[1, -1], [-1, -2]])).is_ok());
@@ -1424,7 +1536,6 @@ mod tests {
         use crate::collision::{CollisionWorld, MASK_PLAYERSOLID};
         use crate::vis::{Frustum, WorldVis};
         use glam::Vec3;
-        let tree = parse(&tree_bsp(&[[-1, -2]])).unwrap();
         let mut soup = Vec::new();
         soup.extend(0u16.to_le_bytes());
         soup.extend(0u16.to_le_bytes());
@@ -1449,7 +1560,7 @@ mod tests {
             (LUMP_LEAFS, &[leaf, leaf].concat()),
             (LUMP_MODELS, &[0u8; 48]),
         ]);
-        assert!(parse(&good).is_ok() && tree.nodes.len() == 1);
+        assert!(parse(&good).is_ok());
         let frustum = Frustum::from_view_proj(glam::Mat4::IDENTITY);
         crate::testing::fuzz("ibsp 59", &good, 1500, |b| {
             let Ok(bsp) = parse(b) else {
@@ -1465,6 +1576,7 @@ mod tests {
                 MASK_PLAYERSOLID,
             );
             WorldVis::build(&bsp).visible(Vec3::ZERO, &frustum, None);
+            (bsp.visibility()).link_clusters([-64.0; 3], [64.0; 3]);
         });
     }
 }

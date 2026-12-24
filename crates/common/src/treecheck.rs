@@ -2,12 +2,93 @@
 //! once so the hot walkers (`LeafWalk`, the clip map kernels, the vis and
 //! partition walks) can follow child links with no visited set and no step
 //! bound: a file with a cycle, a shared child or a deep chain is refused.
+//! Beside them, the limit on how often records may name one run of data,
+//! which every loader copies or walks once per record.
 
 use anyhow::{Result, ensure};
 
 /// The deepest node a tree may hold. Stock trees stay far shallower; a
 /// deeper one is hostile, and the recursive kernels would overflow on it.
 pub const MAX_DEPTH: usize = 256;
+
+/// How many times over a lump's records may list another lump. In every
+/// stock and third-party map of the three engines the runs held to it tile
+/// their lump: once.
+pub const RUN_FOLD: u64 = 4;
+
+/// [`RUN_FOLD`] for runs that nest, a tree node's holding its children's:
+/// at most 5.5 over the same maps.
+pub const NESTED_RUN_FOLD: u64 = 64;
+
+/// The highest area a leaf may name (12 is the most a stock or third-party
+/// map has): `AreaPortals` counts every pair.
+pub const MAX_LEAF_AREA: i32 = 255;
+
+/// The most collision triangles a map's terrain parts may list, each kept
+/// with its edge records: 80,008 on the largest map of the three engines.
+pub const MAX_TERRAIN_TRIS: u64 = 1 << 20;
+
+/// Refuses records whose runs, `counts` long, add up to more than `fold`
+/// times the `len` entries they list.
+pub fn check_runs(
+    what: &str,
+    counts: impl IntoIterator<Item = u64>,
+    len: usize,
+    fold: u64,
+) -> Result<()> {
+    let total = counts.into_iter().fold(0, u64::saturating_add);
+    ensure!(
+        total <= fold.saturating_mul(len as u64),
+        "{what} overlap: {total} listed of {len}, past {fold} times over"
+    );
+    Ok(())
+}
+
+/// Takes `n` from the work a load may still do; false, leaving it empty,
+/// when it holds less.
+pub fn spend(budget: &mut u64, n: u64) -> bool {
+    let left = budget.checked_sub(n);
+    *budget = left.unwrap_or(0);
+    left.is_some()
+}
+
+/// Refuses a leaf area outside `-1..=`[`MAX_LEAF_AREA`].
+pub fn check_area(leaf: usize, area: i32) -> Result<()> {
+    ensure!(
+        (-1..=MAX_LEAF_AREA).contains(&area),
+        "leaf {leaf}: area {area} past {MAX_LEAF_AREA}"
+    );
+    Ok(())
+}
+
+/// Refuses root runs `(first, count)` over a [`check_forest`]ed array whose
+/// walks enter more than [`RUN_FOLD`] times its `nodes`. Each run lies in
+/// the array.
+pub fn check_forest_walks<I>(
+    what: &str,
+    nodes: usize,
+    children: impl Fn(usize) -> I,
+    runs: impl IntoIterator<Item = (usize, usize)>,
+) -> Result<()>
+where
+    I: IntoIterator<Item = i64>,
+{
+    // `upto[n]`: the nodes under the roots before `n`, each root's subtree.
+    let mut size = vec![1u64; nodes];
+    for n in (0..nodes).rev() {
+        for c in children(n) {
+            size[n] += size[c as usize];
+        }
+    }
+    let mut upto = vec![0u64; nodes + 1];
+    for n in 0..nodes {
+        upto[n + 1] = upto[n] + size[n];
+    }
+    let walked = runs
+        .into_iter()
+        .map(|(first, count)| upto[first + count] - upto[first]);
+    check_runs(what, walked, nodes, RUN_FOLD)
+}
 
 /// A BSP tree from node 0 whose `children(n)` are node indices, or
 /// `-1 - leaf` for a leaf below `leafs`. Every node the walk reaches is
@@ -68,6 +149,23 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runs_past_their_fold_are_refused() {
+        assert!(check_runs("runs", [10, 10, 20], 10, RUN_FOLD).is_ok());
+        assert!(check_runs("runs", [10, 10, 21], 10, RUN_FOLD).is_err());
+        assert!(check_runs("runs", [u64::MAX, u64::MAX], 10, RUN_FOLD).is_err());
+    }
+
+    /// One root over a wide tree, named by run after run: the walk counts
+    /// what lies under it, not the root alone.
+    #[test]
+    fn walks_over_one_shared_tree_are_refused() {
+        let children = |n: usize| if n == 0 { 1..100 } else { 0..0 };
+        let walks = |k| check_forest_walks("walks", 100, children, vec![(0, 1); k]);
+        assert!(walks(4).is_ok());
+        assert!(walks(5).is_err());
+    }
 
     fn bsp(children: &[[i32; 2]], leafs: usize) -> Result<()> {
         check_bsp(children.len(), leafs, |n| children[n])

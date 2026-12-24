@@ -7,6 +7,8 @@
 //! (docs/research/cod11-mantle.md, "Terrain is a swept sphere, a patch is a
 //! facet", and "The terrain clip's arithmetic").
 
+use std::collections::HashMap;
+
 use crate::patch::{Arith, Last, dot_last};
 
 /// `CM_GenerateTerrainCollide`'s coplanarity factor (rodata 0x80cd2ec).
@@ -318,6 +320,38 @@ pub(crate) struct Terrain {
     pub(crate) parts: Vec<TerrainPart>,
 }
 
+/// A partition's edges in retail's order and, per unordered vertex pair,
+/// where in it the pair's edge is: a pair is listed once at most.
+#[derive(Default)]
+struct EdgeList {
+    list: Vec<([u16; 2], u16)>,
+    at: HashMap<[u16; 2], u32>,
+}
+
+impl EdgeList {
+    fn key(a: u16, b: u16) -> [u16; 2] {
+        [a.min(b), a.max(b)]
+    }
+
+    fn position(&self, a: u16, b: u16) -> Option<usize> {
+        self.at.get(&Self::key(a, b)).map(|&j| j as usize)
+    }
+
+    fn push(&mut self, a: u16, b: u16, opposite: u16) {
+        self.at.insert(Self::key(a, b), self.list.len() as u32);
+        self.list.push(([a, b], opposite));
+    }
+
+    /// Drops edge `j`, the last one taking its place.
+    fn swap_remove(&mut self, j: usize) {
+        let ([a, b], _) = self.list.swap_remove(j);
+        self.at.remove(&Self::key(a, b));
+        if let Some(&([a, b], _)) = self.list.get(j) {
+            self.at.insert(Self::key(a, b), j as u32);
+        }
+    }
+}
+
 /// `CM_GenerateTerrainCollide`'s edge list: every edge once, with the
 /// corner opposite it in the first triangle that has it. A second triangle
 /// on an edge drops it when the first's far corner is in front of its
@@ -325,22 +359,19 @@ pub(crate) struct Terrain {
 /// Windows clients' arithmetic (CoDMP15.exe 0x422092-0x4222bc): each
 /// difference and squared length stored, the dot product and the squared
 /// lengths summed x last.
-fn edge_list(points: &[[f32; 3]], tris: &[[u16; 3]], msvc: bool) -> Vec<([u16; 2], u16)> {
+fn edge_list(points: &[[f32; 3]], tris: &[[u16; 3]], msvc: bool) -> EdgeList {
     let x_last =
         |a: [f32; 3], b: [f32; 3]| (d(a[2]) * d(b[2]) + d(a[1]) * d(b[1])) + d(a[0]) * d(b[0]);
-    let mut list: Vec<([u16; 2], u16)> = Vec::new();
+    let mut edges = EdgeList::default();
     for tri in tris {
         for k in 0..3 {
             let (a, b, c) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
             let p = |i: u16| points[i as usize];
-            let found = list
-                .iter()
-                .position(|&([x, y], _)| (x == b && y == a) || (x == a && y == b));
-            let Some(j) = found else {
-                list.push(([a, b], c));
+            let Some(j) = edges.position(a, b) else {
+                edges.push(a, b, c);
                 continue;
             };
-            let opp = list[j].1;
+            let opp = edges.list[j].1;
             let d0 = sub(p(a), p(c));
             let d1 = sub(p(b), p(c));
             let d2 = sub(p(opp), p(c));
@@ -359,11 +390,11 @@ fn edge_list(points: &[[f32; 3]], tris: &[[u16; 3]], msvc: bool) -> Vec<([u16; 2
                 0.0 < dot && max * d(COPLANAR_EPS) > n_sq
             };
             if drop {
-                list.swap_remove(j);
+                edges.swap_remove(j);
             }
         }
     }
-    list
+    edges
 }
 
 /// The vertex records for the corners `list`'s edges reach, in order,
@@ -383,13 +414,6 @@ fn vertex_records(
         }
     }
     rec
-}
-
-/// The record of the edge `x`-`y` in `list`, whose records start at `base`.
-fn edge_record(list: &[([u16; 2], u16)], base: u32, x: u16, y: u16) -> u32 {
-    list.iter()
-        .position(|&([a, b], _)| (a == x && b == y) || (a == y && b == x))
-        .map_or(NONE, |j| base + j as u32)
 }
 
 /// An edge's record with United Offensive's frame: `VectorNormalize`
@@ -419,12 +443,15 @@ impl Terrain {
     pub(crate) fn add_partition(&mut self, points: &[[f32; 3]], tris: &[[u16; 3]]) -> u32 {
         let list = edge_list(points, tris, false);
         let msvc_list = edge_list(points, tris, true);
-        let vert_rec = vertex_records(points, &list, &mut self.verts);
-        let msvc_vert = vertex_records(points, &msvc_list, &mut self.verts_msvc);
+        let vert_rec = vertex_records(points, &list.list, &mut self.verts);
+        let msvc_vert = vertex_records(points, &msvc_list.list, &mut self.verts_msvc);
         let edge_base = self.edges.len() as u32;
         let msvc_base = self.edges_msvc.len() as u32;
-        let edge_of = |x: u16, y: u16| edge_record(&list, edge_base, x, y);
-        let msvc_of = |x: u16, y: u16| edge_record(&msvc_list, msvc_base, x, y);
+        let record = |edges: &EdgeList, base: u32, x: u16, y: u16| {
+            edges.position(x, y).map_or(NONE, |j| base + j as u32)
+        };
+        let edge_of = |x: u16, y: u16| record(&list, edge_base, x, y);
+        let msvc_of = |x: u16, y: u16| record(&msvc_list, msvc_base, x, y);
 
         let first = self.tris.len() as u32;
         let (mut down, mut up) = (false, false);
@@ -454,7 +481,7 @@ impl Terrain {
             self.tris.push(rec);
         }
 
-        for &([a, b], _) in &list {
+        for &([a, b], _) in &list.list {
             let origin = points[a as usize];
             let mut w = sub(points[b as usize], origin);
             let len = normalize(&mut w);
@@ -469,7 +496,7 @@ impl Terrain {
             });
             self.edges_v22.push(edge_v22(origin, points[b as usize]));
         }
-        for &([a, b], _) in &msvc_list {
+        for &([a, b], _) in &msvc_list.list {
             self.edges_msvc
                 .push(edge_v22(points[a as usize], points[b as usize]));
         }
@@ -2035,6 +2062,23 @@ mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
+    /// The largest part a record may name, a fan whose every triangle shares
+    /// an edge with the one before it.
+    #[test]
+    fn the_largest_part_builds_at_once() {
+        let n = 21_845u16;
+        let pts: Vec<[f32; 3]> = (0..=n + 1)
+            .map(|i| f32::from(i) * 0.000_1)
+            .map(|a| [a.cos() * 4096.0, a.sin() * 4096.0, 0.0])
+            .collect();
+        let tris: Vec<[u16; 3]> = (0..n).map(|i| [n + 1, i, i + 1]).collect();
+        let start = std::time::Instant::now();
+        let mut t = Terrain::default();
+        t.add_partition(&pts, &tris);
+        assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
+        assert_eq!(t.edges.len(), 2 * usize::from(n) + 1);
+    }
+
     /// The `tdrop` slivers keep the shared edge under one arithmetic and
     /// drop it under the other, half of them each way, so the records test
     /// above reads the Windows arm where it parts from 1.1d's.
@@ -2048,7 +2092,10 @@ mod tests {
             let tris: Vec<[u16; 3]> = (0..w.n())
                 .map(|_| [w.n(), w.n(), w.n()].map(|i| i as u16))
                 .collect();
-            let (linux, msvc) = (edge_list(&pts, &tris, false), edge_list(&pts, &tris, true));
+            let (linux, msvc) = (
+                edge_list(&pts, &tris, false).list,
+                edge_list(&pts, &tris, true).list,
+            );
             assert_ne!(linux.len(), msvc.len(), "{case}");
             kept_by_windows += usize::from(msvc.len() > linux.len());
         }

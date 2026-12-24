@@ -15,9 +15,15 @@ use crate::mapworld::{MapWorld, Partition};
 use crate::net::protocol::ENTITYNUM_WORLD;
 use crate::patch::{Arith, PatchCollide};
 use crate::terrain::Terrain;
+use anyhow::{Result, ensure};
 use glam::Vec3;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64};
 use std::sync::{Arc, RwLock};
+
+/// The work one map's patches and terrain may take to build, in plane tests
+/// and leaf listings read: about 12 s. The largest map (dam, single player)
+/// takes 0.84 G, the largest multiplayer one 0.22 G.
+const MAP_WORK: u64 = 1 << 33;
 
 /// Build-time soup filter. Census over all 49 stock maps (`flag_census`
 /// example): the walk-through cutouts (bushwalls, treelines, ground decals,
@@ -170,11 +176,20 @@ impl Tris {
 
 impl CollisionWorld {
     /// [`Self::with_statics`] over `model_tris` clipped a triangle at a
-    /// time ([`StaticModels::loose`]).
+    /// time ([`StaticModels::loose`]): for a map without patches, and tests.
     pub fn build(bsp: &MapWorld, model_tris: &[ModelTri]) -> Self {
         Self::with_statics(bsp, &StaticModels::loose(model_tris))
     }
 
+    /// [`Self::try_with_statics`] for a map known to be in its budget: panics
+    /// past it.
+    pub fn with_statics(bsp: &MapWorld, statics: &StaticModels) -> Self {
+        Self::try_with_statics(bsp, statics).expect("a map within its budget")
+    }
+
+    /// The world of a map off the disk or a server, refused when its patches
+    /// and terrain take more than [`MAP_WORK`] to build.
+    ///
     /// `statics` are the placed static models (`props::static_models`),
     /// clipped the way retail clips them: by a locational trace's segment,
     /// a surface at a time, never by a movement trace.
@@ -186,7 +201,12 @@ impl CollisionWorld {
     /// engine's own triangles, swept as a sphere, and its patches as
     /// `CM_GeneratePatchCollide`'s facets. No render soup collides: retail
     /// clips model 0 through its brushes and lump 24 alone.
-    pub fn with_statics(bsp: &MapWorld, statics: &StaticModels) -> Self {
+    pub fn try_with_statics(bsp: &MapWorld, statics: &StaticModels) -> Result<Self> {
+        Self::within(bsp, statics, MAP_WORK)
+    }
+
+    /// [`Self::try_with_statics`] in `work` units.
+    pub(super) fn within(bsp: &MapWorld, statics: &StaticModels, mut work: u64) -> Result<Self> {
         let mut brushes = Vec::new();
         let mut water = Vec::new();
         let mut nodrop = Vec::new();
@@ -371,14 +391,26 @@ impl CollisionWorld {
                 model,
                 &bsp.collision_verts[part.first_vert as usize..][..w * h],
             );
-            let Some(collide) = PatchCollide::generate(w, h, part.tolerance, &points) else {
+            let tol = part.tolerance;
+            let within = |work: u64| {
+                ensure!(
+                    work > 0,
+                    "patch {index} of {} is past the work one map's collision may take",
+                    bsp.patches.len()
+                );
+                Ok(())
+            };
+            let collide = PatchCollide::generate(w, h, tol, &points, &mut work);
+            within(work)?;
+            let Some(collide) = collide else {
                 log::warn!("lump 24 patch {index} ({w}x{h}) builds no collision");
                 continue;
             };
-            let stored = PatchCollide::generate_as(w, h, part.tolerance, &points, Arith::Stored)
+            let stored = PatchCollide::generate_as(w, h, tol, &points, Arith::Stored, &mut work)
                 .filter(|s| !s.same_clip(&collide));
-            let (msvc, msvc_uo) = PatchCollide::generate_msvc(w, h, part.tolerance, &points)
+            let (msvc, msvc_uo) = PatchCollide::generate_msvc(w, h, tol, &points, &mut work)
                 .map_or((None, None), |(m, uo)| (Some(m), uo));
+            within(work)?;
             let msvc = msvc.filter(|s| !s.same_clip(&collide));
             let (mut lo, mut hi) = (collide.mins, collide.maxs);
             for s in stored.iter().chain(&msvc).chain(&msvc_uo) {
@@ -508,22 +540,25 @@ impl CollisionWorld {
                     Item::Patch(i) => patch_box[i as usize],
                 },
             );
-        let tri_listed = (0..t.terrain.parts.len())
-            .flat_map(|p| {
-                let part = t.terrain.parts[p];
-                let (terrain, leaf_walk) = (&t.terrain, &leaf_walk);
-                let model = terrain_model[p];
-                (part.first..part.first + part.count).map(move |i| {
-                    let (lo, hi) = terrain.tri_bounds(i as usize);
-                    let grow = |v: [f32; 3], by: f32| v.map(|x| x + by);
-                    model == 0
+        let mut tri_listed = Vec::with_capacity(t.tris.len());
+        for (p, part) in t.terrain.parts.iter().enumerate() {
+            for i in part.first..part.first + part.count {
+                let (lo, hi) = t.terrain.tri_bounds(i as usize);
+                let grow = |v: [f32; 3], by: f32| v.map(|x| x + by);
+                let item = Item::Terrain(p as u32);
+                tri_listed.push(
+                    terrain_model[p] == 0
                         && leaf_walk.as_ref().is_some_and(|w| {
-                            w.box_lists(grow(lo, -1.0), grow(hi, 1.0), Item::Terrain(p as u32))
-                        })
-                })
-            })
-            .collect();
-        CollisionWorld {
+                            w.box_lists(grow(lo, -1.0), grow(hi, 1.0), item, &mut work)
+                        }),
+                );
+            }
+        }
+        ensure!(
+            work > 0,
+            "the leaf lists are past the work one map's collision may take"
+        );
+        Ok(CollisionWorld {
             brushes,
             tris: t.tris,
             model_tris: statics.tris.clone(),
@@ -564,7 +599,7 @@ impl CollisionWorld {
             uo_client: AtomicBool::new(false),
             world_clip: None,
             source: 0,
-        }
+        })
     }
 
     /// Hands the world's clip to `clip`: every trace, position test and

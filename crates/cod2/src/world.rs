@@ -46,11 +46,10 @@ fn from_bsp_with(b: &D3dBsp, lit: bool) -> MapWorld {
     let sun = sun_colour(&b.entities);
     let (collision_verts, collision_indices, terrain) = collision_terrain(b);
     let mut leaf_partitions = Vec::new();
+    let mut trees = TreePartitions::new(&b.coll_aabb_trees, b.coll_partitions.len());
     let mut partition_run = |first: i32, count: i32| -> (u32, u32) {
         let at = leaf_partitions.len() as u32;
-        for p in tree_partitions(&b.coll_aabb_trees, first as usize, count as usize) {
-            leaf_partitions.push(Partition::Terrain(p));
-        }
+        trees.list(first as usize, count as usize, &mut leaf_partitions);
         (at, leaf_partitions.len() as u32 - at)
     };
     let leaf_lists: Vec<LeafLists> = b
@@ -297,33 +296,47 @@ fn run_start(first: i32, count: i32) -> u32 {
     if count <= 0 { 0 } else { first as u32 }
 }
 
-/// The partitions under `count` collision AABB roots from `first`, tree
-/// leaves in preorder, each once: the order `CM_TraceThroughAabbTree` meets
-/// them, its per-trace stamp skipping a repeat (doc, lump 34).
-fn tree_partitions(trees: &[CollAabbTree], first: usize, count: usize) -> Vec<u32> {
-    fn walk(trees: &[CollAabbTree], i: usize, out: &mut Vec<u32>, depth: u32) {
-        // Children always follow their parent (census); the cap is for a
-        // malformed file.
-        let Some(n) = trees.get(i).filter(|_| depth < 256) else {
-            return;
-        };
+/// Walks collision AABB roots to the partitions under them, tree leaves in
+/// preorder, each partition once a run: the order `CM_TraceThroughAabbTree`
+/// meets them, its per-trace stamp skipping a repeat (doc, lump 34).
+struct TreePartitions<'a> {
+    trees: &'a [CollAabbTree],
+    /// Per partition, the last run that met it.
+    met: Vec<u32>,
+    run: u32,
+}
+
+impl<'a> TreePartitions<'a> {
+    fn new(trees: &'a [CollAabbTree], partitions: usize) -> Self {
+        TreePartitions {
+            trees,
+            met: vec![0; partitions],
+            run: 0,
+        }
+    }
+
+    /// Appends the partitions under `count` roots from `first` to `out`.
+    fn list(&mut self, first: usize, count: usize, out: &mut Vec<Partition>) {
+        self.run += 1;
+        for root in first..first + count {
+            self.walk(root, out);
+        }
+    }
+
+    fn walk(&mut self, i: usize, out: &mut Vec<Partition>) {
+        let n = &self.trees[i];
         if n.child_count == 0 {
-            let p = n.child_or_partition as u32;
-            if !out.contains(&p) {
-                out.push(p);
+            let p = n.child_or_partition as usize;
+            if std::mem::replace(&mut self.met[p], self.run) != self.run {
+                out.push(Partition::Terrain(p as u32));
             }
             return;
         }
         let c = n.child_or_partition as usize;
         for k in c..c + n.child_count as usize {
-            walk(trees, k, out, depth + 1);
+            self.walk(k, out);
         }
     }
-    let mut out = Vec::new();
-    for root in first..first + count {
-        walk(trees, root, &mut out, 0);
-    }
-    out
 }
 
 /// Lumps 29, 31 and 33 as [`TerrainPart`]s, one per partition, with their
@@ -693,9 +706,21 @@ mod tests {
             node(0, 7),
             node(0, 9),
         ];
-        assert_eq!(tree_partitions(&trees, 0, 1), vec![5, 7]);
-        assert_eq!(tree_partitions(&trees, 0, 0), Vec::<u32>::new());
-        assert_eq!(tree_partitions(&trees, 5, 1), vec![9]);
+        let mut walks = TreePartitions::new(&trees, 10);
+        let mut listed = |first, count| {
+            let mut out = Vec::new();
+            walks.list(first, count, &mut out);
+            out
+        };
+        let parts = |p: &[u32]| p.iter().map(|&p| Partition::Terrain(p)).collect::<Vec<_>>();
+        assert_eq!(listed(0, 1), parts(&[5, 7]));
+        assert_eq!(listed(0, 0), parts(&[]));
+        assert_eq!(listed(5, 1), parts(&[9]));
+        assert_eq!(
+            listed(0, 1),
+            parts(&[5, 7]),
+            "a second run lists them again"
+        );
     }
 
     #[test]

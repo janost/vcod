@@ -457,7 +457,7 @@ pub fn weapon<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                             w.remember("bounce sounds", at, v.clone());
                             v
                         }
-                        Follow::At(a) => w.recall("bounce sounds", a).unwrap_or_default(),
+                        Follow::At(a) => w.recall("bounce sounds", a)?.unwrap_or_default(),
                         Follow::Null => Vec::new(),
                     }
                 }
@@ -484,7 +484,7 @@ fn snd_alias<R: BufRead>(w: &mut W<R>, s: &S, o: usize) -> Result<Option<String>
             w.remember("sound name", at, name.clone());
             name
         }
-        Follow::At(a) => w.recall("sound name", a).flatten(),
+        Follow::At(a) => w.recall("sound name", a)?.flatten(),
         Follow::Null => None,
     })
 }
