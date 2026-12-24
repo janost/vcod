@@ -780,9 +780,7 @@ fn change_profile(
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> Option<(bool, Option<String>)> {
     use crate::play::cod4_menus::front::{profile_dir, profiles_root};
-    let Some(dir) = profile_dir(root, name) else {
-        return None;
-    };
+    let dir = profile_dir(root, name)?;
     config.flush(shell);
     let unnamed = crate::config_file::name_profile(&profiles_root(root), name);
     let reset = shell.reset_cvars();
