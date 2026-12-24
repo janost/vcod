@@ -238,10 +238,9 @@ pub fn rotate(rotation: &str, current: &mut String, words: Words, keywords: Keyw
     walk
 }
 
-/// [`rotate`] past the maps `exists` does not find, which is vcod's: retail
-/// ends on one, prints `Can't find map` and stays in its intermission. The
-/// `gametype` of a skipped entry stays in force. It ends after one pass over
-/// what is left of `current` and all of `rotation`.
+/// [`rotate`] past the maps `exists` does not find, a skipped entry's
+/// `gametype` kept, one pass at most over what is left of `current` and all
+/// of `rotation`. vcod's (cod11-map-cycle.md 5.4.1).
 pub fn next_map(
     rotation: &str,
     current: &mut String,
@@ -330,6 +329,8 @@ const ROTATE_TRIES: u32 = 3;
 pub struct Loads {
     /// The map and gametype of the last level that came up.
     good: Option<(String, String)>,
+    /// A level came up once, as none does on a test's bare server.
+    pub ran: bool,
     /// `map_rotate`'s loads failed since.
     failed: u32,
     /// The load under way is a `map_rotate`'s.
@@ -374,6 +375,7 @@ impl Loads {
     /// A level came up.
     pub fn up(&mut self, map: &str, gametype: &str) {
         self.good = Some((map.to_string(), gametype.to_string()));
+        self.ran = true;
         self.failed = 0;
     }
 

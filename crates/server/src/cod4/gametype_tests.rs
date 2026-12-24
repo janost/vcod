@@ -408,10 +408,9 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_keeps_the_cvars() {
     assert_eq!(sv.game.cvars().get("sv_pure"), "0");
 }
 
-/// A rotation goes past a map that is missing, a zone cut short and a
-/// gametype that does not compile, its client kept; one of only bad entries
-/// ends on the map that ran. With no map left the client is told, the cvars
-/// survive and the loop gets its failure. vcod's (docs/usage.md, "A map that does not load").
+/// A rotation goes past bad entries, its client kept; one of only bad ones
+/// ends on the map that ran, and with none left the client is told and the
+/// cvars survive (cod11-map-cycle.md 5.4.1).
 #[test]
 #[cfg(unix)]
 fn a_cod4_rotation_goes_past_bad_entries() {

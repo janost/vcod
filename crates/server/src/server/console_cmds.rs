@@ -188,7 +188,9 @@ impl Server {
                     }
                     // After a failed load no level is up to restart.
                     console::Rotate::Restart
-                        if self.game.module.script.is_none() && self.game.fs.is_some() =>
+                        if self.game.module.script.is_none()
+                            && self.game.fs.is_some()
+                            && !self.game.killed =>
                     {
                         let map = &self.game.cfg.map;
                         self.core.console.push_front(format!("map {map}"))

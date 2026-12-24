@@ -1047,11 +1047,9 @@ fn a_gametype_with_no_script_or_a_broken_one_loads_dm() {
     assert!(sv.fatal().is_none());
 }
 
-/// A rotation goes past a map that is missing, one that does not read and a
-/// gametype that does not compile, its client kept and the dvars whole; one
-/// of only bad entries ends on the map that ran. With no map left the
-/// clients are told, the log is closed and the loop gets its failure.
-/// vcod's (docs/usage.md, "A map that does not load").
+/// A rotation goes past bad entries, its client and the dvars kept; one of
+/// only bad ones ends on the map that ran, and with none left the client is
+/// told and the log closed (cod11-map-cycle.md 5.4.1).
 #[test]
 fn a_cod2_rotation_goes_past_bad_entries() {
     let Some(mut fs) = vcod_common::testing::cod2_fs() else {
@@ -1112,4 +1110,36 @@ fn a_cod2_rotation_goes_past_bad_entries() {
     let log = std::fs::read_to_string(home.path().join("main/games_mp.log")).unwrap();
     let last = log.lines().rev().nth(1).unwrap();
     assert!(last.ends_with("ShutdownGame:"), "{log}");
+}
+
+/// A player in the world when no map is left reads the server's reason: the
+/// tick that follows the failed load runs no frame, whose configstrings
+/// would overflow his command ring and drop him for that.
+#[test]
+fn a_cod2_player_reads_why_the_server_ended() {
+    let Some(mut rig) = Rig::new("mp_toujane", "dm", &[]) else {
+        return;
+    };
+    rig.run(4.0);
+    rig.sv.game.cfg.gametype_script = Some((
+        "maps/mp/gametypes/dm".into(),
+        "main() { level.x = ; }".into(),
+    ));
+    rig.sv.push_console("map_restart");
+    rig.sv.exec_console(rig.now);
+    rig.sv.tick_frames(rig.now, 1);
+    assert!(rig.sv.fatal().is_some());
+    let sent = rig.sv.take_outgoing();
+    for p in &mut rig.players {
+        for (_, pkt) in sent.iter().filter(|(to, _)| *to == p.addr) {
+            if oob::payload(pkt).is_none() {
+                p.cl.receive(pkt).unwrap();
+            }
+        }
+        let last = p.cl.parser.server_command_sequence;
+        assert_eq!(
+            latin1(p.cl.parser.server_command(last)),
+            "w \"EXE_SERVERQUIT\""
+        );
+    }
 }

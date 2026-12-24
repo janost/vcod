@@ -1193,11 +1193,9 @@ mod tests {
         }
     }
 
-    /// A rotation goes past a map that is missing, one that does not parse
-    /// and a gametype that does not compile, its client kept; one of only bad
-    /// entries ends on the map that ran, and a `map` the paks do not have
-    /// changes nothing. With no map left the client is told and the loop gets
-    /// its failure, once. vcod's (docs/usage.md, "A map that does not load").
+    /// A rotation goes past bad entries, its client kept; one of only bad
+    /// ones ends on the map that ran, and with none left the client is told
+    /// and the loop gets its failure once (cod11-map-cycle.md 5.4.1).
     #[test]
     fn a_rotation_goes_past_bad_entries() {
         const BROKEN: &str = "main() { level.x = ; }";

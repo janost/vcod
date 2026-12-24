@@ -297,10 +297,9 @@ pub trait GameModule: Sized {
     /// `SV_MasterHeartbeat`.
     fn heartbeat(e: &mut Engine<Self>);
 
-    /// `SV_Shutdown(reason)`: every client told `reason` and sent his last
-    /// message whole and at once, the level gone, its log closed, the
-    /// `flatline` queued, and no packet answered until a console `map`. It
-    /// works with no level up, and does nothing on a server already down.
+    /// `SV_Shutdown(reason)`: each client's last message whole in the outbox,
+    /// the log closed, the `flatline` queued, no level (there may be none
+    /// before) and no packet answered until a console `map`. Once only.
     fn shutdown(e: &mut Engine<Self>, reason: &str);
     /// Whether a level runs.
     fn level_up(e: &Engine<Self>) -> bool;
@@ -407,6 +406,11 @@ pub fn send_messages<G: GameModule>(e: &mut Engine<G>) {
 pub fn tick<G: GameModule>(e: &mut Engine<G>, now: Instant, frames: u32) {
     crate::tick_trace::step!("SV_Frame frames {frames} svs {}", G::svs_time_ms(e));
     if !G::frame_head(e, now, frames) {
+        return;
+    }
+    // Between levels: a frame would send the emptied table to clients that
+    // hold the old one, past what their command rings take.
+    if e.core.loads.ran && !G::level_up(e) {
         return;
     }
     let frames = frames.max(G::MIN_FRAMES);

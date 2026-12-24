@@ -357,8 +357,8 @@ Game:
   against ours ([cod11-movers.md](../research/cod11-movers.md) 26).
 - Intermission, `map_restart` and `sv_mapRotation` as retail runs them, a
   rotation a script `setCvar`s included, but a map that is missing or does
-  not load is passed over ([usage.md](../usage.md)). Spectator follow and the killcam,
-  replayed from a ring of archived frames.
+  not load is passed over ([usage.md](../usage.md)). Spectator follow and
+  the killcam, replayed from a ring of archived frames.
 - Votes with retail's kinds, refusals, configstrings, pass rule, 30 s
   timeout and 3 s delay: 1.1's seven kinds under `g_allowVote`, 1.5's
   twelve under their `g_allowVote*` gates. A script's `allowComplaint`
