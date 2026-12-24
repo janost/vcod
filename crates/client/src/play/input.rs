@@ -3,7 +3,9 @@
 //! server-authoritative; this only ever fills in axes, buttons, angles and
 //! the weapon byte.
 
+use super::shock::TurnCap;
 use std::collections::HashSet;
+use vcod_common::fguard::finite;
 use vcod_common::net::flags::{EF_IN_VEHICLE_V22, EF_MOUNTED, PMF_OWN_VIEW};
 use vcod_common::net::msg::{self, PlayerState, UserCmd};
 use vcod_common::net::protocol::Cod1Wire;
@@ -776,12 +778,8 @@ pub struct PlayInput {
     /// `buttons` 0x2 (`BUTTON_TALK`) while a key catcher is up, set each
     /// frame from [`talking`].
     pub talking: bool,
-    /// This frame's turn caps per axis [pitch, yaw], degrees, with the
-    /// motion summed and the part let through so far: `CL_MouseMove`
-    /// (CoDMP.exe 0x40b240) clamps a frame's turn under a shellshock.
-    mouse_caps: [Option<f32>; 2],
-    mouse_sum: [f32; 2],
-    mouse_let: [f32; 2],
+    /// This frame's turn caps under a shellshock.
+    pub turn_cap: TurnCap,
     /// The mouse's `forwardmove` and `rightmove` counts ([`MouseMove`])
     /// not yet in a cmd.
     mouse_axes: [i32; 2],
@@ -837,27 +835,14 @@ impl PlayInput {
         self.jump_by.clear();
     }
 
-    /// A new frame's turn caps, degrees a second per axis [pitch, yaw], 0
-    /// for none, over a frame of `frame_ms`: `max * frame_ms * 0.001`.
-    pub fn set_mouse_caps(&mut self, frame_ms: f32, max: [f32; 2]) {
-        self.mouse_caps = max.map(|m| (m != 0.0).then_some(frame_ms * m * 0.001));
-        self.mouse_sum = [0.0; 2];
-        self.mouse_let = [0.0; 2];
-    }
-
     /// Turns the view by `[pitch, yaw]` degrees ([`MouseLook::degrees`]),
     /// the frame's sum held inside its cap.
     pub fn mouse(&mut self, delta: [f32; 2]) {
-        for (axis, mut d) in delta.into_iter().enumerate() {
-            if let Some(cap) = self.mouse_caps[axis] {
-                self.mouse_sum[axis] += d;
-                let total = self.mouse_sum[axis].clamp(-cap, cap);
-                d = total - self.mouse_let[axis];
-                self.mouse_let[axis] = total;
-            }
-            let total = self.mouse_rest[axis] + d * SHORT_PER_DEG;
+        for (axis, d) in self.turn_cap.turn(delta).into_iter().enumerate() {
+            // An infinite rest would hold the axis still from here on.
+            let total = finite(self.mouse_rest[axis] + d * SHORT_PER_DEG);
             let whole = total.trunc();
-            self.raw_angles[axis] += whole as i32;
+            self.raw_angles[axis] = self.raw_angles[axis].wrapping_add(whole as i32);
             self.mouse_rest[axis] = total - whole;
         }
     }
@@ -2059,7 +2044,7 @@ mod tests {
     #[test]
     fn shellshock_caps_a_frames_turn() {
         let mut i = PlayInput::default();
-        i.set_mouse_caps(10.0, [0.0, 90.0]);
+        i.turn_cap.set(10.0, [0.0, 90.0]);
         i.mouse([0.0, 2.0]);
         let yaw = i.raw_angles[1];
         assert_eq!(yaw, (0.9 * SHORT_PER_DEG) as i32);
@@ -2074,6 +2059,30 @@ mod tests {
             i.build(0, &held).wbuttons & msg::WBUTTON_SHELLSHOCK,
             msg::WBUTTON_SHELLSHOCK
         );
+    }
+
+    /// A pak's shellshock caps of -1 and 1e39 and its sensitivity of 1e38
+    /// leave the mouse working once the shock is over.
+    #[test]
+    fn hostile_shock_values_neither_panic_nor_stick() {
+        use crate::play::shock::{CVARS, ShockParams};
+        for bad in ["-1", "1e39", "1e38", "nan"] {
+            let mut v = CVARS.map(|(_, d)| d.to_string());
+            for i in [23, 24, 25] {
+                v[i] = bad.into();
+            }
+            let p = ShockParams::from_cvars(&v);
+            for frame_ms in [0.0, 10.0] {
+                let mut i = PlayInput::default();
+                i.turn_cap.set(frame_ms, [p.max_pitch, p.max_yaw]);
+                i.mouse([5.0 * p.sensitivity; 2]);
+                i.mouse([-5.0 * p.sensitivity; 2]);
+                i.turn_cap.set(frame_ms, [0.0; 2]);
+                i.raw_angles = [0; 3];
+                i.mouse([5.0, 5.0]);
+                assert_ne!(i.raw_angles[0], 0, "{bad} at {frame_ms} ms");
+            }
+        }
     }
 
     #[test]

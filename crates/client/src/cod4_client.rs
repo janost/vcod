@@ -144,7 +144,7 @@ pub(crate) struct Cod4Client {
     /// (`cod4_names`).
     names: crate::cod4_names::OverheadNames,
     overhead: (Vec<crate::cod4_names::Name>, crate::cod4_names::Dvars),
-    turn: crate::play::cod2_shock::TurnCap,
+    turn: crate::play::shock::TurnCap,
     /// The voices `playLocalSound` started, by alias, for `stopLocalSound`.
     local_voices: HashMap<String, crate::audio::voices::VoiceId>,
     /// The missiles whose `projTrailEffect` is playing (the trail flag).
