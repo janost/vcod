@@ -3939,7 +3939,9 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(&f).unwrap();
-            for (i, line) in text.lines().enumerate() {
+            // Comments aside: the merge gate runs no test on a diff of those.
+            let code = |(_, l): &(usize, &str)| !l.trim_start().starts_with("//");
+            for (i, line) in text.lines().enumerate().filter(code) {
                 if accessors.iter().any(|a| line.contains(a.as_str())) {
                     hits.push(format!("{rel}:{}", i + 1));
                 }
