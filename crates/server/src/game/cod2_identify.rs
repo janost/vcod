@@ -90,14 +90,13 @@ impl Cod2Level {
                 self.rt.host.cod2_mut().clients[slot].identify = None;
                 continue;
             }
-            let ps = p.ps.clone();
             let playing = self.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
             let team = self.rt.client_team(slot);
             let found = if playing && team == TEAM_NONE {
                 None
             } else {
-                let eye = scan_eye(&ps, &self.rules.bob, now, playing);
-                let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
+                let eye = scan_eye(&p.ps, &self.rules.bob, now, playing);
+                let forward = angle_vectors(Vec3::from_array(p.ps.view_angles))[0];
                 let end = eye + forward * RANGE;
                 let world = &self.world.collision;
                 pick(eye, end, (slot, playing, team), &bodies, || {

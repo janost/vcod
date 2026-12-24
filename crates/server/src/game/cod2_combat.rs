@@ -79,6 +79,8 @@ const EVENT_VALID_MS: i32 = 300;
 const MASK_MISSILE: u32 = MASK_BLAST | CONTENTS_BODY;
 /// `Player_UpdateLookAtEntity`'s trace mask.
 const MASK_LOOK: u32 = 0x2280_2801;
+/// Its reach (rodata 0x326400, Mac).
+const LOOK_RANGE: f32 = 15000.0;
 
 /// One trace's contact as `G_LocationalTrace` reports it.
 #[derive(Clone, Copy, Debug)]
@@ -989,7 +991,7 @@ impl Cod2Level {
     pub(super) fn look_trace_from(&mut self, ps: &PlayerState) {
         let eye = Self::player_view_origin(ps, &self.rules.bob, self.level_time());
         let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
-        let end = eye + forward * 15000.0;
+        let end = eye + forward * LOOK_RANGE;
         self.locational_trace(eye, end, None, MASK_LOOK, &BULLET_PRIORITY, &HashMap::new());
     }
 
@@ -1555,9 +1557,10 @@ impl Cod2Level {
         p.ps.pm_flags &= !(FRIENDLY | ENEMY);
         let eye = Self::player_view_origin(&p.ps, &self.rules.bob, level_time);
         let forward = angle_vectors(Vec3::from_array(p.ps.view_angles))[0];
-        let end = eye + forward * 15000.0;
+        let end = eye + forward * LOOK_RANGE;
         let weapon = p.ws.weapon;
-        if !self.line_nears_a_body(slot, eye, end) {
+        let near = self.bodies_near(slot, eye, end);
+        if near.is_empty() {
             return;
         }
         let w = (self.combat.weapons.get(usize::from(weapon))).and_then(Option::as_ref);
@@ -1572,7 +1575,7 @@ impl Cod2Level {
                 let tr = self.locational_trace(eye, end, Some(slot), MASK_LOOK, priority, &origins);
                 tr.client
             }
-            false => self.look_at_bounds(slot, eye, end),
+            false => self.look_at_bounds(slot, &near, eye, forward),
         };
         let Some(other) = met else {
             return;
@@ -1607,30 +1610,42 @@ impl Cod2Level {
             })
     }
 
-    /// The look of a client nobody watches: the nearest body by its bounds,
-    /// not its bones, which only a later killcam shows. The bodies the line
-    /// nears still ease their controls, as a build does (cod2-combat.md 9.5).
-    fn look_at_bounds(&mut self, slot: usize, start: Vec3, end: Vec3) -> Option<usize> {
-        let mask = MASK_LOOK & !CONTENTS_BODY;
+    /// The look of a client nobody watches, among the bodies `near` its line:
+    /// the nearest by its bounds, not its bones, which only a later killcam
+    /// shows. Each it meets still eases its controls, as a build does
+    /// (cod2-combat.md 9.5). The line ends past the last of them.
+    fn look_at_bounds(
+        &mut self,
+        slot: usize,
+        near: &[usize],
+        start: Vec3,
+        forward: Vec3,
+    ) -> Option<usize> {
+        let at = |s: usize| {
+            let ps = &self.players[s].as_ref().expect("a target plays").ps;
+            (ps.origin, ps.mins, ps.maxs)
+        };
+        let bodies: Vec<_> = near.iter().map(|&s| (s, at(s))).collect();
+        let ahead = bodies.iter().map(|(_, b)| (b.0 - start).dot(forward));
+        let reach = ACTOR_LOCATIONAL_MINS
+            .abs()
+            .max(ACTOR_LOCATIONAL_MAXS)
+            .length();
+        let end = start + forward * (ahead.fold(0.0, f32::max) + reach).min(LOOK_RANGE);
+        let (mask, origins) = (MASK_LOOK & !CONTENTS_BODY, HashMap::new());
         let clear = self
-            .locational_trace(
-                start,
-                end,
-                Some(slot),
-                mask,
-                &BULLET_PRIORITY,
-                &HashMap::new(),
-            )
+            .locational_trace(start, end, Some(slot), mask, &BULLET_PRIORITY, &origins)
             .fraction;
         let mut met: Option<(f32, usize)> = None;
-        for s in self.targets(Some(slot)) {
-            let ps = &self.players[s].as_ref().expect("a target plays").ps;
-            let (origin, mins, maxs) = (ps.origin, ps.mins, ps.maxs);
+        for (s, (origin, mins, maxs)) in bodies {
             let (lo, hi) = (
                 origin + ACTOR_LOCATIONAL_MINS,
                 origin + ACTOR_LOCATIONAL_MAXS,
             );
-            if self.combat.bodies[s].dobj
+            let b = &self.combat.bodies[s];
+            let eased = (b.built.as_ref()).is_some_and(|b| b.stamp == self.combat.stamp);
+            if b.dobj
+                && !eased
                 && segment_meets_box(start, end, lo, hi, clear)
                 && let Some(f) = self.last_frame(s, origin)
             {
@@ -1643,18 +1658,20 @@ impl Cod2Level {
         met.map(|(_, s)| s)
     }
 
-    /// Whether `slot`'s view line meets the box of any body it could stop on:
-    /// the box [`Self::locational_trace`] culls by, padded for a body with
+    /// The bodies `slot`'s view line could stop on: those whose box it meets,
+    /// the one [`Self::locational_trace`] culls by, padded for a body with
     /// no DObj, whose capsule clip backs off its surface.
-    fn line_nears_a_body(&self, slot: usize, start: Vec3, end: Vec3) -> bool {
-        self.targets(Some(slot)).into_iter().any(|s| {
+    fn bodies_near(&self, slot: usize, start: Vec3, end: Vec3) -> Vec<usize> {
+        let mut near = self.targets(Some(slot));
+        near.retain(|&s| {
             let ps = &self.players[s].as_ref().expect("a target plays").ps;
             let (lo, hi) = match self.combat.bodies[s].dobj {
                 true => (ACTOR_LOCATIONAL_MINS, ACTOR_LOCATIONAL_MAXS),
                 false => (ps.mins - Vec3::ONE, ps.maxs + Vec3::ONE),
             };
             segment_meets_box(start, end, ps.origin + lo, ps.origin + hi, 1.0)
-        })
+        });
+        near
     }
 
     /// `OnSameTeam`: both on one team under a team gametype (a free-for-all
