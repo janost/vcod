@@ -340,13 +340,13 @@ pub fn decode(data: &[u8]) -> Result<Image> {
 }
 
 /// [`decode`], except that a wavelet-compressed file with no decode tables
-/// loaded warns and gives a 1x1 mid grey so the surface still draws.
+/// loaded gives a 1x1 mid grey so the surface still draws
+/// ([`load_wavelet_tables`] warned).
 pub fn decode_or_placeholder(data: &[u8]) -> Result<Image> {
     let version = if data.get(3) == Some(&6) { 6 } else { 5 };
     if let IwiFormat::Wavelet(_) = IwiHeader::parse_version(data, version)?.format
         && wavelet::tables().is_none()
     {
-        log::warn!("wavelet-compressed iwi, drawing a grey placeholder");
         return Ok(Image {
             width: 1,
             height: 1,

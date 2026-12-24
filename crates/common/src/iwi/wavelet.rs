@@ -4,9 +4,10 @@
 //! install are in docs/research/cod2-iwi-iwd.md section 4.
 
 use super::IwiLevel;
+use crate::game::Game;
 use anyhow::{Result, ensure};
-use std::path::Path;
-use std::sync::OnceLock;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 /// Entries in a decode table: one per value of the window's low 12 bits.
 const TABLE_ENTRIES: usize = 4096;
@@ -114,22 +115,31 @@ impl WaveletTables {
 }
 
 /// Reads the tables from the install at `root` for every later wavelet
-/// decode, once a process; true when they are loaded.
-pub fn load_tables(root: &Path) -> bool {
+/// decode, once a process. A root without them is searched, and warned
+/// about, once.
+pub fn load_tables(root: &Path) {
+    static MISSED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
     if TABLES.get().is_some() {
-        return true;
+        return;
+    }
+    let mut missed = MISSED.lock().unwrap_or_else(|e| e.into_inner());
+    if missed.iter().any(|m| m == root) {
+        return;
     }
     match WaveletTables::from_install(root) {
         Some(t) => {
             let _ = TABLES.set(t);
-            true
         }
         None => {
+            let file = match Game::detect(root) {
+                Game::Cod4 => "iw3mp.exe",
+                _ => "gfx_d3d_mp_x86_s.dll",
+            };
             log::warn!(
-                "no wavelet decode tables in {}: wavelet .iwi images draw grey",
+                "about 25 images will draw grey: put {file} from the game's folder beside main/ in {}",
                 root.display()
             );
-            false
+            missed.push(root.to_path_buf());
         }
     }
 }

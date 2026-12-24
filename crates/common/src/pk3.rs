@@ -675,10 +675,6 @@ impl Pk3Fs {
                 crate::game_dir::INSTALL_HINT
             );
         }
-        // the wavelet .iwi tables live only in the install's render DLL
-        if let Some(root) = base.parent() {
-            crate::iwi::load_wavelet_tables(root);
-        }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(game.filter(|g| g.is_dir()).map(Path::to_path_buf));
         Self::open_archives(dirs, ServerPaks::default(), stock, ArchiveKind::Iwd)
@@ -698,9 +694,6 @@ impl Pk3Fs {
                 base.display(),
                 crate::game_dir::INSTALL_HINT
             );
-        }
-        if let Some(root) = base.parent() {
-            crate::iwi::load_wavelet_tables(root);
         }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(over.iter().filter(|g| g.is_dir()).cloned());

@@ -286,10 +286,11 @@ vcod reads them from the install. The lengths are a Huffman code fitted to
 Activision's statistics (the alpha outliers, the uneven counts per length),
 so no rule rebuilds them, and the `(value, length)` list that would is the
 same data. They are Activision's and live in no game asset, so the repo
-carries none. `Pk3Fs::open_iwd` hands the install root (the parent of
-`main/`) to `iwi::load_wavelet_tables`, which reads `gfx_d3d_mp_x86_s.dll`,
+carries none. The client hands the install root (the parent of `main/`) to
+`iwi::load_wavelet_tables` at its start, which reads `gfx_d3d_mp_x86_s.dll`,
 else `gfx_d3d_x86_s.dll`, scans for the prefix-code shape and compares an
 FNV-1a 64 hash committed in `crates/common/src/iwi/wavelet.rs`; the Mac
-binary scans the same way (`WaveletTables::find`). Without the DLL vcod
-logs a warning and its wavelet images draw a 1x1 grey
-(`iwi::decode_or_placeholder`).
+binary scans the same way (`WaveletTables::find`). Without the DLL the
+client logs one warning that names it and its wavelet images draw a 1x1 grey
+(`iwi::decode_or_placeholder`). A server decodes no image and looks for no
+table.

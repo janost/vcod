@@ -161,6 +161,7 @@ pub fn open_fs(game_dir: &Path, fs_game: Option<&str>, map: Option<&str>) -> Res
 
 /// [`open_fs`] on a server ([`Install::open_iwds`]).
 pub fn open_level_fs(game_dir: &Path, at: &ServerPath, map: Option<&str>) -> Result<Pk3Fs> {
+    vcod_common::iwi::load_wavelet_tables(game_dir);
     let main = game_dir.join("main");
     match Install::at(game_dir) {
         Some(i) => at.over(i).with_map(map).open_iwds(),

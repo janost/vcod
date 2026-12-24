@@ -1059,6 +1059,7 @@ fn run() -> Result<()> {
         cod4_fly::open_fs(&args.game_dir, args.fs_game.as_deref(), args.map.as_deref())
     } else if cod2 {
         vcod_cod2::model::register();
+        vcod_common::iwi::load_wavelet_tables(&args.game_dir);
         vcod_common::asset_source::open_game_fs(game, &dir, None)
     } else {
         Pk3Fs::open_search(&dir, None, None, args.vanilla)
