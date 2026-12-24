@@ -65,6 +65,12 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     }
     /// One console line.
     fn exec(e: &mut Engine<Self>, line: &str, out: &mut Redirect);
+    /// The client's next message now, outside the pacing.
+    fn send_now(e: &mut Engine<Self>, slot: usize);
+    /// `SV_MapRotate_f`, `SV_MapRestart(1)` and `SV_SpawnServer`.
+    fn map_rotate(e: &mut Engine<Self>) -> anyhow::Result<()>;
+    fn fast_restart(e: &mut Engine<Self>) -> anyhow::Result<()>;
+    fn spawn_server(e: &mut Engine<Self>, map: &str) -> anyhow::Result<()>;
 
     /// `PROTOCOL_VERSION`, and the version a refused `connect` names.
     const PROTOCOL: i32;
@@ -543,6 +549,50 @@ impl<G: ConnGame> Engine<G> {
         Some((c.link.addr, pkt))
     }
 
+    /// The clients' half of `SV_Shutdown`: everyone dropped with `reason`,
+    /// his last message in the outbox to its last fragment, every slot free.
+    pub(crate) fn final_messages(&mut self, reason: &str) {
+        for slot in 0..self.core.clients.len() {
+            G::drop_client(self, slot, reason);
+        }
+        for slot in 0..self.core.clients.len() {
+            if self.core.clients[slot].as_ref().is_some_and(|c| !c.bot) {
+                G::send_now(self, slot);
+            }
+            if let Some(c) = self.core.clients[slot].take() {
+                let rest = c.link.unsent.into_iter().map(|p| (c.link.addr, p));
+                self.core.outbox.extend(rest);
+            }
+        }
+    }
+
+    /// A map cycle command's result: after a failure whatever
+    /// [`super::rotation::Loads::failed`] says comes next, until a level is
+    /// up. The failure that leaves none comes back.
+    pub(crate) fn go_on(&mut self, what: &str, mut r: anyhow::Result<()>) -> Option<anyhow::Error> {
+        use super::rotation::Next;
+        loop {
+            let rotating = std::mem::take(&mut self.core.loads.rotating);
+            let e = r.err()?;
+            let [_, map, gametype] = G::names(self).map(str::to_string);
+            let up = G::level_up(self);
+            let next = self.core.loads.failed(rotating, &map, &gametype, up);
+            if next == Next::End {
+                return Some(e.context(what.to_string()));
+            }
+            log::error!("{what}: {e:#}; {next}");
+            r = match next {
+                Next::Rotate => G::map_rotate(self),
+                Next::Restart => G::fast_restart(self),
+                Next::Map { map, gametype } => {
+                    G::set_dvar(self, "g_gametype", &gametype);
+                    G::spawn_server(self, &map)
+                }
+                Next::Keep | Next::End => return None,
+            };
+        }
+    }
+
     /// `SV_PreGameUserVoice` (cod2_lnxded 0x809c3c6, cod4_lnxded
     /// 0x817bc58): every other client past `CS_ZOMBIE` that has not muted
     /// the talker and wants voice, no game rule asked.
@@ -768,7 +818,12 @@ impl<G: ConnGame> Engine<G> {
                 out.print(verdict.login_refusal(args).unwrap_or_default())
             }
             Verdict::Run(None) => {}
-            Verdict::Run(Some(line)) => self.run_line(&line, &mut out),
+            Verdict::Run(Some(line)) => {
+                let ran = vcod_common::contain::catch(false, || self.run_line(&line, &mut out));
+                if let Err(msg) = ran {
+                    self.level_panicked("an rcon command", &msg, now);
+                }
+            }
         }
         if !G::answers(self) {
             return;

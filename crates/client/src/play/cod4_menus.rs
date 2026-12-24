@@ -394,6 +394,8 @@ impl ScriptMenus {
                 self.close();
                 Vec::new()
             }
+            // `CG_MapRestart` of a restart that keeps nothing (0x44b501).
+            Some("B") => self.close_all(gs),
             Some("v") => {
                 if let Some(vcod_cod4::hud::Command::Dvars(d)) =
                     vcod_cod4::hud::Command::parse(text.as_bytes())

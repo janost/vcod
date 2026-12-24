@@ -1100,7 +1100,7 @@ fn play(root: &Path, map: &str, addr: std::net::SocketAddr, shared: &Shared) -> 
     use crate::session::ClientFrame;
     let Rig {
         mut c,
-        fs,
+        mut fs,
         mut renderer,
         shell,
         localized,
@@ -1118,9 +1118,15 @@ fn play(root: &Path, map: &str, addr: std::net::SocketAddr, shared: &Shared) -> 
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
         let time = start.elapsed().as_secs_f64();
-        // A gamestate naming another map loads it, as `lib.rs` does.
         if let Some(new) = c.session.take_map_change() {
-            log::warn!("sweep: the client changed map to {new}");
+            c.start_map_load(root, new);
+        }
+        if let Some(done) = c.take_map_load() {
+            let r = renderer.as_mut().map(|(r, _)| r);
+            done?.enter(&mut c, &mut fs, r, &mut fx)?;
+        } else if c.map_loading() {
+            std::thread::sleep(Duration::from_millis(16));
+            continue;
         }
         if let Some((r, _)) = &mut renderer {
             let mut cx = ClientFrame {
@@ -1399,7 +1405,7 @@ fn play_soak(
     use crate::session::ClientFrame;
     let Rig {
         c,
-        fs,
+        mut fs,
         renderer,
         shell,
         localized,
@@ -1433,7 +1439,22 @@ fn play_soak(
         let graph = shared.graph.lock().unwrap().clone();
         let c = sess.cod4_mut().unwrap();
         if let Some(new) = c.session.take_map_change() {
-            log::warn!("sweep: the client changed map to {new}");
+            c.start_map_load(root, new);
+        }
+        if let Some(done) = c.take_map_load() {
+            done?.enter(c, &mut fs, Some(&mut r), &mut fx)?;
+            c.prewarm(&mut ClientFrame {
+                fs: &fs,
+                shell: &shell,
+                localized: &localized,
+                audio: &mut audio,
+                fx: &mut fx,
+                ui: &ui,
+                r: &mut r,
+                console_open: false,
+                time,
+                dt,
+            });
         }
         let mut frame = SoakPair::default();
         me.act(c, &mut cam, time as f32, graph.as_deref(), &mut frame);

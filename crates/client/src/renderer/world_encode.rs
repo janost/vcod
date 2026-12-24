@@ -896,9 +896,13 @@ impl Renderer {
                 }
                 SortedItem::Mark(ri) => {
                     sink.set_bind_group(0, &self.camera_bg, &[]);
-                    mark_draws +=
-                        self.marks
-                            .draw_dlights(sink, ri, time, &self.frame_dlights, &self.dlight);
+                    mark_draws += self.marks.draw_dlights(
+                        sink,
+                        ri,
+                        time,
+                        &self.level.frame_dlights,
+                        &self.dlight,
+                    );
                 }
                 SortedItem::Model(_) | SortedItem::Fx(_) => {}
             }

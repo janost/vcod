@@ -489,7 +489,7 @@ impl Renderer {
         let mut lighting = StaticLighting::with_collision(bsp, light_world);
         let lib = &self.shader_lib;
         let cod2 = fs.game() == vcod_common::game::Game::Cod2;
-        self.fog.radial = cod2;
+        self.level.fog.radial = cod2;
         // The light grid's sight traces' world builds beside the props.
         let (mut props, light_clip) = std::thread::scope(|sc| {
             let clip = bsp
@@ -662,9 +662,17 @@ impl Renderer {
             }
             material_views.insert(m, white_view.clone());
         }
-        // decoded and mipped on every core a chunk at a time, uploaded in
-        // first-use order
-        for chunk in based.chunks(par_chunk()) {
+        // decoded and mipped on every core a run at a time
+        // (`assets::decode_chunks`), uploaded in first-use order
+        let sizes = |&m: &u16| {
+            let name = &bsp.materials[m as usize].name;
+            if cod2 {
+                colour_map_path(lib.get(name)).map_or(0, |p| assets::decoded_size(fs, p))
+            } else {
+                assets::material_image_size(fs, &shaders, name)
+            }
+        };
+        for chunk in assets::decode_chunks(&based, sizes) {
             let prepared = vcod_common::laps::par_map(chunk, |&m| {
                 let mat = &bsp.materials[m as usize];
                 let name = &mat.name;
@@ -741,9 +749,9 @@ impl Renderer {
             crate::marks::MarkWorld::build(bsp, |m| kinds[m as usize] == MaterialKind::Draw),
             lightmap_views.clone(),
         );
-        self.coronas = bsp::coronas(&bsp.entities);
-        if !self.coronas.is_empty() {
-            log::info!("coronas: {}", self.coronas.len());
+        self.level.coronas = bsp::coronas(&bsp.entities);
+        if !self.level.coronas.is_empty() {
+            log::info!("coronas: {}", self.level.coronas.len());
         }
 
         laps.lap("marks");
@@ -883,7 +891,17 @@ impl Renderer {
         // per plan: its bind group, cut and pass (`Pass::Stage` replaces a
         // staged one's below)
         let mut skin_draws: Vec<(usize, bool, Pass)> = Vec::with_capacity(plans.len());
-        for chunk in plans.chunks(par_chunk()) {
+        let sizes = |p: &SkinPlan| {
+            if p.staged {
+                0
+            } else if cod2 {
+                let path = colour_map_path(prop_material(lib, cod2, p.skin));
+                path.map_or(0, |p| assets::decoded_size(fs, p))
+            } else {
+                assets::decoded_size(fs, &assets::skin_image_path(fs, p.skin))
+            }
+        };
+        for chunk in assets::decode_chunks(&plans, sizes) {
             let prepared = vcod_common::laps::par_map(chunk, |p| {
                 if p.staged {
                     if cod2 {
@@ -1451,7 +1469,7 @@ impl Renderer {
         );
 
         // ---- sky pass: farbox now, cloud dome through the stage path ----
-        self.sky = None;
+        self.level.sky = None;
         laps.lap("dlight stages");
         let mut sky_stages: Vec<(Material, usize, u32)> = Vec::new();
         if let Some((name, mat_idx)) = active_sky {
@@ -1627,7 +1645,7 @@ impl Renderer {
                     None => log::info!("sky {name}: no sun flare image, drawing no flare"),
                 }
             }
-            self.sky = Some(SkyRender {
+            self.level.sky = Some(SkyRender {
                 name,
                 farbox,
                 dome,
@@ -1647,7 +1665,7 @@ impl Renderer {
                     let rule = ImageRule::world_or_bare(&self.textures, sh);
                     let view =
                         upload_bundle_view(device, queue, fs, &mut bundle_views, &path, rule);
-                    self.light_flares = Some(crate::light_flare::LightFlareGpu::new(
+                    self.level.light_flares = Some(crate::light_flare::LightFlareGpu::new(
                         device,
                         (self.world_format, self.samples),
                         &view,
@@ -2045,9 +2063,16 @@ impl Renderer {
         self.shaders = ShaderLib::load(fs);
         self.shader_lib = material_lib(fs);
         self.lib_warn_count = self.shader_lib.warn_count();
-        self.fx.textures.clear();
-        self.marks.reopen();
+        self.forget_images();
+    }
+
+    /// The search path is another one: every image and model part taken off
+    /// the last goes, misses included, with the view weapon's, which an
+    /// [`Self::unload_world`] keeps.
+    pub fn forget_images(&mut self) {
+        self.fx.unload();
         self.hud_pass.textures.clear();
+        self.marks.reopen();
         self.vm_pass.cache.clear();
         self.vm_pass.skin_images.clear();
         self.model_images.clear();
@@ -2078,8 +2103,9 @@ impl Renderer {
         );
     }
 
-    /// Drops the map and every model uploaded for it; the old map's
-    /// `ModelHandle`s go stale and draw nothing.
+    /// Drops the map, every model uploaded for it and the effect and HUD
+    /// images drawn on it; the old map's `ModelHandle`s go stale and draw
+    /// nothing.
     pub fn unload_world(&mut self) {
         self.world = None;
         // the world's, the entities' and the view model's records and
@@ -2087,9 +2113,9 @@ impl Renderer {
         // with them
         self.tables.reset();
         self.marks.unload();
-        self.coronas.clear();
-        self.sky = None;
-        self.light_flares = None;
+        self.level = LevelState::default();
+        self.fx.unload();
+        self.hud_pass.textures.clear();
         self.dynamic.handles.clear();
         self.dynamic.epoch = self.dynamic.epoch.wrapping_add(1);
         self.dynamic.models.clear();
@@ -2125,15 +2151,7 @@ impl Renderer {
         // decoded under the old map's search path, which a CoD4 map change
         // swaps without a `reopen`
         self.model_images.clear();
-        self.dynamic.entity_scene_lights.clear();
-        self.vis_counts = VisCounts::default();
     }
-}
-
-/// How many images a load decodes on every core before uploading them:
-/// a few a core, so the decoded copies held at once stay bounded.
-fn par_chunk() -> usize {
-    4 * std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
 /// Inverts an `LT128` prop skin's alpha on every level it uploads, after

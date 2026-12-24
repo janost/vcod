@@ -2528,11 +2528,25 @@ nothing. VERIFIED (13.1's census).
   bodies, `msecStep` 17, the seed 0x89abcdef, every slot free, the ragdoll
   clock at 0xd5ec534 kept, as only `Ragdoll_Update` writes it). VERIFIED
   (the code against the above; `ragdoll::tests::pool::a_restart_remakes_world_2_and_frees_its_slots`).
-  Not ported: the rest of `CG_MapRestart`. That retail frees the slots
+  That retail frees the slots
   (0xcc78a00, `Ragdoll_Init` 0x5ba820 clears them only from `CG_Init`,
   0x43fbe2) is not read: nothing in the restart's calls touches them, so the
   corpses' entities letting go does, INFERRED; vcod frees them with the
   world, as their bodies die with it.
+- The rest of `CG_MapRestart`, in its order: 0x43a9c0 clears the local
+  entities (0x744740, 0x2800 bytes), 0x4a1d60 kills every effect, 0x4a0a50
+  sets the effect system and its marks up again, 0x44b2f0 zeroes the trigger
+  of each `ET_FX` and `ET_LOOP_FX` entity, 0x5c6220 with 0 stops every
+  voice and stream, 0x43f200 starts the ambient off configstring 821, and
+  last 0x424c10 plays the createfx effects again
+  (`maps/createfx/<map>_fx.gsc`). Only a `B` (argument 0; `n` passes 1, the
+  test at 0x44b4d3) also closes the menus (0x54b060, each one's `onClose`
+  run) and clears the scores (0x79dc14) and team scores (0x79dbe4). VERIFIED
+  (the instructions). vcod does the first list in
+  `Cod4Client::map_restart`, on a new gamestate too, and the `B`'s in
+  `Cod4Hud::update` and `ScriptMenus::command`, in the commands' order
+  (`cod4_live_entity_loops_stop_when_their_entity_goes`,
+  `a_restart_ends_the_loops_and_starts_the_ambience_again`).
 - The body is world 0 of the ODE port (cod4-gsc.md 3.6.3 to 3.6.7):
   `DynEntCl_CreatePhysObj`'s body and collision
   (`PhysWorld::create_from`), the blast's `Phys_ObjAddForce` and the

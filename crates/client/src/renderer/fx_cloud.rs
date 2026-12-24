@@ -102,6 +102,11 @@ fn flake_buffer() -> (Vec<cod2_cloud::CloudVertex>, Vec<u16>) {
 }
 
 impl CloudPass {
+    /// The last frame's clouds go with their runs.
+    pub(super) fn unload(&mut self) {
+        self.spheres.clear();
+    }
+
     pub(super) fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,

@@ -43,11 +43,15 @@ impl Cod2Server {
     /// up: one that does not load leaves it serving.
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
         use anyhow::Context;
+        self.spawn_map(map)
+            .with_context(|| format!("map {map} failed to load"))
+    }
+
+    fn spawn_map(&mut self, map: &str) -> anyhow::Result<()> {
         let carried = self.game.level.as_ref().map(|l| l.carried_parts());
         let read = (self.game.fs.as_ref())
             .map(|fs| Cod2Level::map_parts(fs, map, carried))
-            .transpose()
-            .with_context(|| format!("map {map} not loaded"))?;
+            .transpose()?;
         self.set_gametype();
         let p = crate::tick_profile::phase("load/carry");
         let (carry, rigs) = match self.game.level.as_ref() {
@@ -268,7 +272,7 @@ impl Cod2Server {
 
     /// Whether `gametype`'s script is in the search path or the configured
     /// overlay. True on a bare server.
-    fn gametype_valid(&self, gametype: &str) -> bool {
+    pub(super) fn gametype_valid(&self, gametype: &str) -> bool {
         let Some(fs) = self.game.fs.as_ref() else {
             return true;
         };
@@ -279,26 +283,16 @@ impl Cod2Server {
         })
     }
 
-    /// A map cycle command's result: logged, and with the level torn down
-    /// kept as the fatal that ends the process, as retail's `Com_Error`
-    /// stops its server.
-    pub(super) fn load_failed(&mut self, what: &str, r: anyhow::Result<()>) {
-        let Err(e) = r else { return };
-        if self.game.level.is_none() && self.game.fs.is_some() {
-            self.game.fatal = Some(e.context(format!("cod2: {what}")));
-        } else {
-            log::error!("cod2: {what}: {e:#}");
-        }
-    }
-
     /// `map_rotate` (`SV_MapRotate_f` 0x808c132): the rotation's gametype into
-    /// `g_gametype` (dropping `savePersist` when it changes), then `map`
-    /// of its map, else a `fast_restart`.
+    /// `g_gametype` (dropping `savePersist` when it changes), then its map
+    /// spawned and `sv_cheats` 0 as `map` does, else a `fast_restart`. That
+    /// the walk goes past a map this server lacks is vcod's.
     pub(super) fn map_rotate(&mut self) -> anyhow::Result<()> {
-        use crate::engine::rotation::{End, Keywords, Words, rotate};
+        use crate::engine::rotation::{End, Keywords, Words, next_map};
         let rotation = self.game.cvars().get("sv_mapRotation");
         let mut current = self.game.cvars().get("sv_mapRotationCurrent").to_string();
-        let walk = rotate(rotation, &mut current, Words::Cod2, Keywords::Base);
+        let exists = |m: &str| self.map_exists(m);
+        let walk = next_map(rotation, &mut current, Words::Cod2, Keywords::Base, exists);
         self.set_cvar("sv_mapRotationCurrent", &current);
         for w in &walk.unknown {
             log::info!("Unknown keyword '{w}' in sv_mapRotation.");
@@ -312,7 +306,12 @@ impl Cod2Server {
             self.set_cvar("g_gametype", g);
         }
         match walk.end {
-            End::Map(map) => self.map_command(&map, false),
+            End::Map(map) => {
+                self.core.loads.rotating = true;
+                self.spawn_server(&map.to_ascii_lowercase())?;
+                self.set_cvar("sv_cheats", "0");
+                Ok(())
+            }
             end => {
                 log::info!("{}", end.warning().unwrap_or_default());
                 self.fast_restart()
@@ -320,17 +319,24 @@ impl Cod2Server {
         }
     }
 
+    /// [`Self::map_command`]'s test: the map and its script.
+    pub(super) fn map_exists(&self, name: &str) -> bool {
+        let map = name.to_ascii_lowercase();
+        (self.game.fs.as_ref()).is_some_and(|fs| {
+            ["d3dbsp", "gsc"]
+                .iter()
+                .all(|ext| fs.contains(&format!("maps/mp/{map}.{ext}")))
+        })
+    }
+
     /// `map` / `devmap` (`SV_Map_f` 0x808bd46): the lowered name's
-    /// `.d3dbsp` must read, then `SV_SpawnServer`, then `sv_cheats` 1 for
+    /// `.d3dbsp` must be there, then `SV_SpawnServer`, then `sv_cheats` 1 for
     /// `devmap` and 0 for `map`. VERIFIED. vcod asks for the map's script
     /// too, whose lack would end the level with none to follow.
     pub(super) fn map_command(&mut self, name: &str, devmap: bool) -> anyhow::Result<()> {
         let map = name.to_ascii_lowercase();
-        let path = format!("maps/mp/{map}.d3dbsp");
-        if !self.game.fs.as_ref().is_some_and(|fs| {
-            fs.read(&path).is_some() && fs.contains(&format!("maps/mp/{map}.gsc"))
-        }) {
-            log::info!("Can't find map {path}");
+        if !self.map_exists(&map) {
+            log::info!("Can't find map maps/mp/{map}.d3dbsp");
             return Ok(());
         }
         self.spawn_server(&map)?;
@@ -445,6 +451,7 @@ impl Cod2Server {
         }
         self.game.boot_cvars = Default::default();
         self.game.level = Some(level);
+        (self.core.loads).up(&self.game.cfg.map, &self.game.cfg.gametype);
         Ok(())
     }
 }

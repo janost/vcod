@@ -387,7 +387,10 @@ impl Server {
             Verdict::BadPassword => self.print(crate::rcon::BAD_PASSWORD),
             Verdict::Run(Some(line)) => {
                 self.core.execs = 0;
-                self.exec_console_line(&line, now);
+                let ran = vcod_common::contain::catch(false, || self.exec_console_line(&line, now));
+                if let Err(msg) = ran {
+                    self.level_panicked("an rcon command", &msg, now);
+                }
             }
             Verdict::Run(None) | Verdict::Limited => {}
         }

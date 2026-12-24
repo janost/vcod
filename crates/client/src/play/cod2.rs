@@ -98,6 +98,8 @@ const PS_VIEWLOCKED_ENT_NUM: usize = vcod_cod2::field!(
 
 mod connect;
 mod demo;
+#[cfg(test)]
+mod restart_tests;
 use demo::DemoPlay;
 mod probe;
 pub use connect::{ConnectOpts, Connecting, Join, home_of};
@@ -978,7 +980,10 @@ impl Cod2Session {
             return;
         }
         log::info!("cod2: Need iwds: {}", missing.join(" "));
-        let mut dls = Downloads::new(&home, &si, missing).with_www(self.opts.www_download);
+        let server = self.sock.as_ref().and_then(UdpTransport::peer);
+        let mut dls = Downloads::new(&home, &si, missing)
+            .with_www(self.opts.www_download)
+            .with_server(server.map(|a| a.ip()));
         let first = dls.next_download();
         self.downloads = Some(dls);
         self.download_events(first);
@@ -1026,6 +1031,7 @@ impl Cod2Session {
                 }
             }
         }
+        self.client.parser.download_due = (self.downloads.as_ref()).map_or(0, Downloads::block_due);
     }
 
     /// The download in flight, for a progress line.

@@ -7,9 +7,9 @@ use std::time::Instant;
 
 use vcod_cod4::net::stats::{STAT_CHUNK, STAT_PACKETS, STATS_BYTES};
 
-use super::{Cod4Server, State};
+use super::{Cod4Game, Cod4Server, State};
 use crate::cvars::Domain;
-use crate::engine::conn;
+use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 
 /// The engine dvars the info strings read, at the values the 1.7 captures
@@ -551,6 +551,8 @@ impl Cod4Server {
     /// `set` and a
     /// bare dvar name to read or write.
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
+        #[cfg(test)]
+        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         let args = crate::game::say::tokenize(line);
         let Some(cmd) = args.first() else {
             return;
@@ -609,15 +611,15 @@ impl Cod4Server {
             "map" | "devmap" => {
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
                 let r = self.map_command(arg(1), devmap, out);
-                self.load_failed(&format!("{cmd} {}", arg(1)), r);
+                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
             }
             "map_restart" | "fast_restart" => {
                 let r = self.map_restart(cmd.eq_ignore_ascii_case("fast_restart"));
-                self.load_failed(cmd, r);
+                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
             }
             "map_rotate" => {
                 let r = self.map_rotate(out);
-                self.load_failed("map_rotate", r);
+                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
             }
             "tempbanclient" | "tempbanuser" | "kick" | "onlykick" => {
                 self.kick_command(cmd, &args, out);
@@ -626,7 +628,7 @@ impl Cod4Server {
             // once (`svs.nextHeartbeatTime` to INT_MIN).
             "heartbeat" => self.core.masters.force(),
             // `SV_KillServer_f` (0x816c2f2): `SV_Shutdown("EXE_SERVERKILLED")`.
-            "killserver" => self.kill_server("EXE_SERVERKILLED"),
+            "killserver" => Cod4Game::shutdown(self, "EXE_SERVERKILLED"),
             // `SV_ConSay_f` (0x816d328) and `SV_ConTell_f` (0x816cca6): the
             // arguments joined, one pair of quotes around them cut, as the
             // chat line `h "\x15console: <text>"` (`%c "\x15%s"`,
@@ -647,10 +649,7 @@ impl Cod4Server {
             }
             "listbots" => crate::server::bot_admin::list_bots(self, out),
             "quit" => {
-                for slot in 0..self.core.clients.len() {
-                    self.drop_client(slot, "EXE_SERVERQUIT");
-                }
-                self.shutdown_game_log();
+                Cod4Game::shutdown(self, "EXE_SERVERQUIT");
                 self.core.quit = true;
             }
             "set" | "seta" | "sets" | "setu" => {
@@ -1095,27 +1094,6 @@ impl Cod4Server {
             .flat_map(|g| roots.iter().map(move |r| std::path::Path::new(r).join(g)))
             .collect();
         vcod_common::pk3::read_search(&dirs, vcod_common::pk3::ArchiveKind::Iwd, name)
-    }
-
-    /// `SV_Shutdown` (0x81743a8) for `killserver`: every client dropped
-    /// with `reason` and sent it at once (`SV_FinalMessage`), the level shut
-    /// down (`ShutdownGame`), and nothing answered after (VERIFIED live:
-    /// neither rcon nor `getinfo`, the process still up).
-    pub(super) fn kill_server(&mut self, reason: &str) {
-        for slot in 0..self.core.clients.len() {
-            self.drop_client(slot, reason);
-        }
-        for slot in 0..self.core.clients.len() {
-            if self.core.clients[slot].as_ref().is_some_and(|c| !c.bot) {
-                self.send_message(slot, &[], &Default::default());
-            }
-            self.core.clients[slot] = None;
-        }
-        self.shutdown_game_log();
-        if let Some(mut old) = self.game.level.take() {
-            self.game.cvars = std::mem::take(&mut old.rt.host.cvars);
-        }
-        self.game.killed = true;
     }
 }
 

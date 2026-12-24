@@ -21,7 +21,7 @@ pub fn enable() {
 #[derive(Default)]
 pub struct Panics {
     /// The level panics.
-    recent: Recent,
+    pub(crate) recent: Recent,
     /// Set once the level panicked too often; the binary exits on it.
     pub(crate) fatal: Option<String>,
     oob_logged: Option<Instant>,
@@ -52,18 +52,26 @@ impl Panics {
 
 impl<G: super::GameModule> super::Engine<G> {
     /// A panic left the level in an unknown state: the current map loads
-    /// again through the console, as `map <name>` would, unless the level
-    /// panicked too often already ([`Recent::note`]), or no map is named,
-    /// and then the binary exits ([`Self::fatal`]).
+    /// again through the console, as `map <name>` would, or after a panic
+    /// inside a load the last map that ran. Where the level panicked too
+    /// often already ([`Recent::note`]), or no map is named, the binary
+    /// exits ([`Self::fatal`]).
     pub(crate) fn level_panicked(&mut self, what: &str, msg: &str, now: Instant) {
         let level_ms = self.core.sv_time_ms;
-        let map = self
+        let named = self
             .core
             .configstrings
             .first()
             .and_then(|cs| vcod_common::net::info_value_for_key(cs, "mapname"))
             .filter(|m| !m.is_empty())
             .map(str::to_string);
+        let map = match self.core.loads.good().cloned() {
+            Some((map, gametype)) if !G::level_up(self) => {
+                self.push_console(&format!("g_gametype {gametype}"));
+                Some(map)
+            }
+            good => named.or(good.map(|(map, _)| map)),
+        };
         let again = self.core.panics.recent.note(now);
         match map {
             Some(map) if again => {
@@ -82,13 +90,18 @@ impl<G: super::GameModule> super::Engine<G> {
         }
     }
 
-    /// Why the binary has to exit: the level panicked too often, or a
-    /// level load failed ([`super::GameModule::take_fatal`]).
+    /// Why the binary has to exit: the level panicked too often, or no
+    /// level loads ([`super::GameModule::take_fatal`]). The server is shut
+    /// down for it, the clients' last messages in the outbox.
     pub fn fatal(&mut self) -> Option<anyhow::Error> {
-        if let Some(e) = self.core.panics.fatal.take() {
-            return Some(anyhow::Error::msg(e));
+        let panicked = self.core.panics.fatal.take().map(anyhow::Error::msg);
+        let e = panicked.or_else(|| G::take_fatal(self))?;
+        let down = vcod_common::contain::catch(false, || G::shutdown(self, "EXE_SERVERQUIT"));
+        if let Err(msg) = down {
+            log::error!("the shutdown panicked ({msg})");
         }
-        G::take_fatal(self)
+        self.core.quit = true;
+        Some(e)
     }
 }
 
@@ -101,6 +114,8 @@ pub(crate) mod inject {
     pub(crate) enum Site {
         ClientPacket,
         Frame,
+        /// The head of a console command, rcon's too.
+        Console,
     }
 
     thread_local! {

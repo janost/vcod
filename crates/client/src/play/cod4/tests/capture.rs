@@ -91,7 +91,6 @@ fn replay(name: &str) -> (Cod4Session, Counts) {
                 Visual::Model(m) => {
                     n.models.insert(m.clone());
                 }
-                Visual::Box => {}
             }
             assert!(d.origin.is_finite() && d.angles.is_finite());
         }

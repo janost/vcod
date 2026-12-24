@@ -9,6 +9,9 @@ use std::collections::HashMap;
 
 use vcod_common::text::atof;
 
+/// The configstrings that name the shocks, `shellshockIndex` 1 first.
+pub const CS_NAMES: std::ops::RangeInclusive<u16> = 1955..=1969;
+
 /// `bg_ShockScreenTypeNames`: the screen effect.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ScreenType {

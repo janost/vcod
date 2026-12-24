@@ -154,11 +154,11 @@ impl Renderer {
         // Linear fog clears to the fog colour (docs/protocol-1.1.md,
         // configstring 12);
         // otherwise the fixed steel blue stands in until the sky draws.
-        let clear = if self.fog.set && self.fog.live.linear {
+        let clear = if self.level.fog.set && self.level.fog.live.linear {
             wgpu::Color {
-                r: self.fog.live.color[0] as f64,
-                g: self.fog.live.color[1] as f64,
-                b: self.fog.live.color[2] as f64,
+                r: self.level.fog.live.color[0] as f64,
+                g: self.level.fog.live.color[1] as f64,
+                b: self.level.fog.live.color[2] as f64,
                 a: 1.0,
             }
         } else {
@@ -174,13 +174,15 @@ impl Renderer {
         // With vc_hdr or a grade the world resolves into the post
         // pass's target; otherwise straight into the gamma scene.
         let film = self
-            .level_look
+            .level
+            .look
             .and_then(|l| l.film)
             .filter(|_| self.cod4_options.film);
         // a CoD4 glow: the setup reads the film off or on, and the post
         // pass adds the result after the film
         let glow4 = self
-            .level_look
+            .level
+            .look
             .and_then(|l| l.glow)
             .filter(|_| self.cod4_options.glow)
             .and_then(|g| {
@@ -237,6 +239,7 @@ impl Renderer {
         let gamma_direct = post && swap_direct;
         // Shafts need a sun flare's direction (shader doc 8.7).
         let shafts = self
+            .level
             .sky
             .as_ref()
             .and_then(|s| s.flare.as_ref())
@@ -332,6 +335,7 @@ impl Renderer {
         // CoD2's r_glow, on at its default on every CoD2 map; a CoD4
         // level's own
         let sky_cube = self
+            .level
             .sky
             .as_ref()
             .and_then(|s| s.farbox.as_ref())
@@ -342,7 +346,7 @@ impl Renderer {
             .is_some_and(|w| w.cod2.is_some())
             .then(|| match &glow4 {
                 Some((p, _)) => Some(p.clone()),
-                None if self.level_look.is_some() => None,
+                None if self.level.look.is_some() => None,
                 None => crate::cod2_glow::plan(
                     &Default::default(),
                     self.config.width,
@@ -511,6 +515,7 @@ impl Renderer {
         {
             let plan = self.plan_frame(&frame, ssao_on, shadow_on);
             if let Some(flare) = self
+                .level
                 .sky
                 .as_mut()
                 .and_then(|s| s.flare.as_mut())
@@ -525,13 +530,18 @@ impl Renderer {
                     self.sky_drawn && self.draw_sun,
                 );
             }
-            if let Some(lf) = self.light_flares.as_mut().filter(|_| self.flares != 0) {
+            if let Some(lf) = self
+                .level
+                .light_flares
+                .as_mut()
+                .filter(|_| self.flares != 0)
+            {
                 // the scene's dlight queue, whatever `r_dynamiclight` says
                 // (0x4d8fd0 reads the refdef's lights)
                 let lights = if self.flares > 1 {
                     dlight::from_scene(&queued_scene_lights(
-                        &self.dynamic.scene_lights,
-                        &self.dynamic.entity_scene_lights,
+                        &self.level.scene_lights,
+                        &self.level.entity_scene_lights,
                     ))
                 } else {
                     Vec::new()
@@ -607,10 +617,11 @@ impl Renderer {
                 },
                 timer: self.ssao.timer(),
                 clear: plan.clear,
-                flare_queries: (self.sky.as_ref().and_then(|s| s.flare.as_ref()))
+                flare_queries: (self.level.sky.as_ref().and_then(|s| s.flare.as_ref()))
                     .is_some_and(SunFlareGpu::probes)
                     .then_some(&self.flare_queries)
                     .or(self
+                        .level
                         .light_flares
                         .as_ref()
                         .filter(|l| l.probes())
@@ -808,7 +819,7 @@ impl Renderer {
                     emit = Emit::None;
                     if let Some(world) = &self.world
                         && dlights_from == Some(k)
-                        && !self.frame_dlights.is_empty()
+                        && !self.level.frame_dlights.is_empty()
                     {
                         if let Some(f) = &mut self.frag_stats {
                             f.switch(&mut pass, Some(crate::frame_prof::Frag::Dlight));
@@ -974,7 +985,7 @@ impl Renderer {
                                 &mut pass,
                                 ri,
                                 ShaderClock(frame.time),
-                                &self.frame_dlights,
+                                &self.level.frame_dlights,
                                 &self.dlight,
                             ),
                             false => 0,
@@ -1133,11 +1144,12 @@ impl Renderer {
             // the 2D (0x4d9770).
             let on = self.flares != 0;
             let sun_flare = self
+                .level
                 .sky
                 .as_ref()
                 .and_then(|s| s.flare.as_ref())
                 .filter(|_| on);
-            let light_flares = self.light_flares.as_ref().filter(|_| on);
+            let light_flares = self.level.light_flares.as_ref().filter(|_| on);
             if (sun_flare.is_some() || light_flares.is_some())
                 && let Some(g) = &mut gpu_groups
             {
@@ -1269,10 +1281,10 @@ impl Renderer {
         if shadow_on && let Some(sp) = &mut self.shadows {
             sp.resolve_timer(&mut encoder);
         }
-        if let Some(f) = self.sky.as_mut().and_then(|s| s.flare.as_mut()) {
+        if let Some(f) = self.level.sky.as_mut().and_then(|s| s.flare.as_mut()) {
             f.resolve(&mut encoder, &self.flare_queries);
         }
-        if let Some(f) = &mut self.light_flares {
+        if let Some(f) = &mut self.level.light_flares {
             f.resolve(&mut encoder, &self.flare_queries);
         }
         if let Some(t) = self.ssao.timer_mut() {
@@ -1328,10 +1340,10 @@ impl Renderer {
             sp.after_submit();
         }
         self.sun_shadow.after_submit();
-        if let Some(f) = self.sky.as_mut().and_then(|s| s.flare.as_mut()) {
+        if let Some(f) = self.level.sky.as_mut().and_then(|s| s.flare.as_mut()) {
             f.after_submit();
         }
-        if let Some(f) = &mut self.light_flares {
+        if let Some(f) = &mut self.level.light_flares {
             f.after_submit();
         }
         if let Some(rb) = readback {
@@ -1368,7 +1380,7 @@ impl Renderer {
     ) -> ([f32; CAMERA_FLOATS], Vec<glam::Mat4>, bool) {
         // `proj` (64) + `time_pad` (16) + eye/fog tail (48) + view forward
         // (16), matching Camera in the WGSL modules.
-        self.fog.advance(frame.time as f32);
+        self.level.fog.advance(frame.time as f32);
         let mut camera = [0.0f32; CAMERA_FLOATS];
         camera[..16].copy_from_slice(&frame.view_proj.to_cols_array());
         camera[16] = gpu_time(frame.time);
@@ -1386,8 +1398,8 @@ impl Renderer {
                 &mut self.cod2_lit,
             );
         }
-        if self.fog.set && self.cod4_options.fog {
-            let f = &self.fog.live;
+        if self.level.fog.set && self.cod4_options.fog {
+            let f = &self.level.fog.live;
             camera[20..24].copy_from_slice(&[frame.eye.x, frame.eye.y, frame.eye.z, f.mode()]);
             // GL_FOG_COLOR carries identityLight (0x4d2ad0); the clear doesn't.
             let il = self.identity_light;
@@ -1397,7 +1409,7 @@ impl Renderer {
                 f.color[2] * il,
                 f.density,
             ]);
-            let radial = if self.fog.radial { 1.0 } else { 0.0 };
+            let radial = if self.level.fog.radial { 1.0 } else { 0.0 };
             // a set `r_zfar` is GL_FOG_END (0x4d2a06..0x4d2a49)
             let end = if self.zfar != 0.0 { self.zfar } else { f.far };
             camera[28..32].copy_from_slice(&[f.near, end, radial, f.start]);
@@ -1472,7 +1484,7 @@ impl Renderer {
                 }
             }
         }
-        if let Some(sky) = &self.sky
+        if let Some(sky) = &self.level.sky
             && let Some(farbox) = &sky.farbox
         {
             self.queue.write_buffer(
@@ -1497,7 +1509,8 @@ impl Renderer {
         crate::frame_prof::size(self.config.width, self.config.height, self.samples);
         // CoD1's far plane, `r_zfar` or a linear fog's end, culls the walk
         // (cod11-shader-scripts.md 8.4.1)
-        let fog_end = (self.fog.set && self.fog.live.linear).then_some(self.fog.live.far);
+        let fog_end =
+            (self.level.fog.set && self.level.fog.live.linear).then_some(self.level.fog.live.far);
         let cod1 = self.world.as_ref().is_some_and(|w| w.cod1);
         let far = vcod_common::vis::far_plane(self.zfar, fog_end).filter(|_| cod1);
         let cull_far = far.unwrap_or(0.0);
@@ -1530,6 +1543,7 @@ impl Renderer {
             // A corona's box goes through the frustum and the visited cells,
             // as a static model's does (0x4e48b8..0x4e4a41).
             let sprites: Vec<crate::corona::Sprite> = self
+                .level
                 .coronas
                 .iter()
                 .filter(|c| {
@@ -1709,17 +1723,15 @@ impl Renderer {
             // with the light carried into the model's frame (0x4b59f0).
             world.dlight_runs.clear();
             world.dlight_indices.clear();
-            let scene = queued_scene_lights(
-                &self.dynamic.scene_lights,
-                &self.dynamic.entity_scene_lights,
-            );
+            let scene =
+                queued_scene_lights(&self.level.scene_lights, &self.level.entity_scene_lights);
             let lights = if lights_world(self.dynamic_light) {
                 dlight::from_scene(&scene)
             } else {
                 Vec::new()
             };
             self.dlight.write(&self.queue, &lights, self.dlight_quality);
-            self.frame_dlights.clone_from(&lights);
+            self.level.frame_dlights.clone_from(&lights);
             if !lights.is_empty() {
                 let takes = |si: usize| {
                     world.soup_ranges[si]
@@ -1813,7 +1825,7 @@ impl Renderer {
             }
             world.prop_lod = prop_lod;
             let cell_total = world.vis.cell_count();
-            self.vis_counts = VisCounts {
+            self.level.vis_counts = VisCounts {
                 mode: Some(frame.cull),
                 cells: visible.as_ref().map_or((cell_total, cell_total), |(v, _)| {
                     (v.cells.iter().filter(|&&c| c).count(), cell_total)
@@ -1838,8 +1850,11 @@ impl Renderer {
                 gather_ms: t0.elapsed().as_secs_f32() * 1000.0,
             };
             prof.next(crate::frame_prof::Stage::Build);
-            crate::frame_prof::count(crate::frame_prof::Count::Tris, self.vis_counts.tris.0);
-            crate::frame_prof::count(crate::frame_prof::Count::Soups, self.vis_counts.soups.0);
+            crate::frame_prof::count(crate::frame_prof::Count::Tris, self.level.vis_counts.tris.0);
+            crate::frame_prof::count(
+                crate::frame_prof::Count::Soups,
+                self.level.vis_counts.soups.0,
+            );
             let walked = world
                 .sky_soups
                 .iter()
@@ -1991,8 +2006,8 @@ impl Renderer {
                     (Some(c2), _) => c2.entity_set(draw.light_origin, self.identity_light),
                     (None, Some(l)) => {
                         let scene = model_scene_lights(
-                            &self.dynamic.scene_lights,
-                            &self.dynamic.entity_scene_lights,
+                            &self.level.scene_lights,
+                            &self.level.entity_scene_lights,
                             self.dynamic_light,
                         );
                         let picked = l.entity_lights(draw.light_origin, &scene);
@@ -2202,7 +2217,7 @@ impl Renderer {
         // and dome both ignore depth (cleared 1.0) and write none. CoD
         // keeps the sky visible under linear fog (VERIFIED live on
         // mp_ship, unlike RTCW's drawsky=false).
-        if let (Some(world), Some(sky)) = (&self.world, &self.sky) {
+        if let (Some(world), Some(sky)) = (&self.world, &self.level.sky) {
             if let Some(farbox) = &sky.farbox {
                 pass.set_pipeline(&farbox.pipeline);
                 pass.set_bind_group(2, &farbox.eye_bg, &[]);
@@ -2377,6 +2392,7 @@ impl Renderer {
         gpu_groups: &mut Option<crate::frame_prof::GpuGroups>,
     ) -> wgpu::RenderPass<'e> {
         let sky_cube = self
+            .level
             .sky
             .as_ref()
             .and_then(|s| s.farbox.as_ref())
