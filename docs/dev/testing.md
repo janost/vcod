@@ -143,9 +143,10 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   render tests on lavapipe with `VCOD_REQUIRE_GPU=1`: a headless test takes
   its adapter through `renderer::headless::test_adapter`, so one that finds
   none fails there. Lavapipe is installed in that step only: with it present
-  the main suite drew on it too, and the client test binary died once on
-  SIGSEGV, so the lavapipe step is `continue-on-error` until that crash is
-  understood.
+  the main suite drew on it too, and the client test binary died on SIGSEGV.
+  The step itself dies the same way in most runs, so it is
+  `continue-on-error` and its result says nothing: read its log, and trust
+  `tools/render_gate.sh`, which draws the same tests on lavapipe.
 - `nightly.yml` rebuilds the rolling `nightly` release from master every day
   at 05:00 UTC (06:00 CET), skipping the build when the `nightly` tag is
   already at master's tip. `workflow_dispatch` forces one. When the macOS
@@ -218,7 +219,9 @@ tests: a binary that crashed prints no such line. An area with none of its
 installs set exits 2 at once, and one with some of them lists the steps it
 skipped. `CARGO_WRAP`
 puts each cargo run under a wrapper (a memory-capped scope), `DRY=1`
-prints the commands.
+prints the commands. The `nav` and `bots` steps run at most 8 tests at once,
+fewer when the shell's cgroup has a memory limit: each test holds a server
+with its map and nav graph, up to 1.2 GB.
 
 `tools/feature_drift.sh` fails when `cargo tree -p <member>` resolves a
 third-party crate with other features than `cargo tree --workspace`: each

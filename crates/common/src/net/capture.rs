@@ -13,6 +13,7 @@ use super::flags::{ET_CORPSE, ET_FX, ET_ITEM, ET_PLAYER, ET_SCRIPTMOVER};
 use super::msg::{BUTTON_USE, HudElem, NULL_USERCMD, Objective, UserCmd, hud_field as h};
 use super::protocol::{Cod1Wire, CsRange, PROTOCOL_V1};
 use super::snapshot::Snapshot;
+use crate::net::msg::{CsField, EsField, PsField};
 
 /// The cvar the gsc probe sets on a client with `setClientCvar`.
 pub const USE_CVAR: &str = "probe_use";
@@ -130,13 +131,8 @@ impl ScriptedCapture {
         let p = self.protocol;
         let mut cmd = NULL_USERCMD;
         if let Some(s) = snap {
-            cmd.weapon = s.ps.field_i32(p, "weapon") as u8;
-            for (i, name) in ["viewangles[0]", "viewangles[1]", "viewangles[2]"]
-                .iter()
-                .enumerate()
-            {
-                cmd.angles[i] = angle_to_short(s.ps.field_f32(p, name));
-            }
+            cmd.weapon = s.ps.get(p, PsField::Weapon) as u8;
+            cmd.angles = s.ps.viewangles(p).map(angle_to_short);
         }
         let pressed = match self.use_mode {
             UseMode::Off => false,
@@ -179,19 +175,23 @@ impl ScriptedCapture {
         }
         let mut now = std::collections::BTreeMap::new();
         for (&n, e) in &snap.entities {
-            if e.field_i32(p, "eType") != ET_FX {
+            if e.get(p, EsField::EType) != ET_FX {
                 continue;
             }
-            let f = |name: &str| e.field_f32(p, name);
+            let f = |name: EsField| e.get_f32(p, name);
             now.insert(
                 n,
                 format!(
                     "looped ent={n} fx={} origin={} dir={} cull={} period={}",
-                    cs_name(cs, effects, e.field_i32(p, "_union.scale")),
+                    cs_name(cs, effects, e.get(p, EsField::Scale)),
                     vec3(e.origin(p)),
-                    vec3([f("origin2[0]"), f("origin2[1]"), f("origin2[2]")]),
-                    f("angles2[0]"),
-                    f("angles2[1]"),
+                    vec3([
+                        f(EsField::Origin2_0),
+                        f(EsField::Origin2_1),
+                        f(EsField::Origin2_2)
+                    ]),
+                    f(EsField::Angles2_0),
+                    f(EsField::Angles2_1),
                 ),
             );
         }
@@ -231,7 +231,7 @@ fn cs_name(cs: &[String], base: usize, idx: i32) -> String {
 /// players, corpses, items and script models in the snapshot.
 pub fn trace_body(snap: &Snapshot, cs: &[String], p: &Cod1Wire) -> String {
     let ps = &snap.ps;
-    let f = |n: &str| ps.field_i32(p, n);
+    let f = |n: PsField| ps.get(p, n);
     let clips: Vec<String> = (0..64)
         .filter(|&i| ps.clip(i) != 0)
         .map(|i| format!("{i}:{}", ps.clip(i)))
@@ -248,17 +248,17 @@ pub fn trace_body(snap: &Snapshot, cs: &[String], p: &Cod1Wire) -> String {
             format!(
                 "{}:{}:{}",
                 c.client_num,
-                c.field_i32(p, "team"),
-                cs_name(cs, p.cs.models(), c.field_i32(p, "modelindex"))
+                c.get(p, CsField::Team),
+                cs_name(cs, p.cs.models(), c.get(p, CsField::Modelindex))
             )
         })
         .collect();
     format!(
         "pm_type={} eFlags={} health={} weapon={} ammoclip={} origin={:.0},{:.0},{:.0} hud={} objectives={} clients={} ents={}",
-        f("pm_type"),
-        f("eFlags"),
+        f(PsField::PmType),
+        f(PsField::EFlags),
         ps.health(),
-        f("weapon"),
+        f(PsField::Weapon),
         join_or_dash(&clips, ","),
         ps.origin(p)[0],
         ps.origin(p)[1],
@@ -284,29 +284,29 @@ fn join_or_dash(v: &[String], sep: &str) -> String {
 /// eFlags bit, not an absence). Nothing else: a map's
 /// other entities do not move under these gametypes.
 fn entity_str(e: &super::msg::EntityState, cs: &[String], p: &Cod1Wire) -> Option<String> {
-    let f = |n: &str| e.field_i32(p, n);
+    let f = |n: EsField| e.get(p, n);
     let n = e.number;
-    Some(match f("eType") {
+    Some(match f(EsField::EType) {
         ET_PLAYER => format!(
             "{n}:p:{}:{}:{}",
-            cs_name(cs, p.cs.base(CsRange::HeadIcon), f("iHeadIcon")),
-            f("iHeadIconTeam"),
-            f("weapon")
+            cs_name(cs, p.cs.base(CsRange::HeadIcon), f(EsField::IHeadIcon)),
+            f(EsField::IHeadIconTeam),
+            f(EsField::Weapon)
         ),
-        ET_CORPSE => format!("{n}:c:{}", f("clientNum")),
-        ET_ITEM => format!("{n}:i:{}", f("index")),
+        ET_CORPSE => format!("{n}:c:{}", f(EsField::ClientNum)),
+        ET_ITEM => format!("{n}:i:{}", f(EsField::Index)),
         ET_SCRIPTMOVER => {
             let o = e.origin(p);
             // UO's model entities carry the model in `xmodel` (coduo-diff.md
             // 22), a brush model its inline number in `index` either way.
-            let model = match f("xmodel") {
+            let model = match f(EsField::Xmodel) {
                 m if m > 0 => m,
-                _ => f("index"),
+                _ => f(EsField::Index),
             };
             format!(
                 "{n}:m:{}:{:#x}:{:.0},{:.0},{:.0}",
                 cs_name(cs, p.cs.models(), model),
-                f("eFlags"),
+                f(EsField::EFlags),
                 o[0],
                 o[1],
                 o[2]

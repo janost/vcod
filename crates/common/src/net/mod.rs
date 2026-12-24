@@ -30,6 +30,7 @@ pub mod trajectory;
 pub mod voice;
 pub mod wire;
 
+use crate::net::msg::PsField;
 use gamestate::Gamestate;
 use huffman::Huffman;
 use msg::{
@@ -96,8 +97,7 @@ impl UdpTransport {
     /// `addr` is `host[:port]`, the port 28960 when left out, as the
     /// browser's and `rcon`'s ([`master::parse_address`]).
     pub fn connect(addr: &str) -> anyhow::Result<Self> {
-        let to =
-            master::parse_address(addr).ok_or_else(|| anyhow::anyhow!("cannot resolve {addr}"))?;
+        let to = master::resolve(addr)?;
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.connect(to)?;
         Self::from_socket(sock, lan::is_lan)
@@ -839,8 +839,8 @@ impl<T: Transport> NetClient<T> {
         // Subtract delta_angles or the move basis is rotated (strafe reads as
         // forward/back) and a stale pitch leaks a vertical component.
         if let Some(s) = self.snapshots.newest() {
-            for (i, name) in DELTA_ANGLE_FIELDS.iter().enumerate() {
-                let da = s.ps.field_i32(self.proto, name);
+            for (i, f) in PsField::DELTA_ANGLES.into_iter().enumerate() {
+                let da = s.ps.get(self.proto, f);
                 to.angles[i] = (to.angles[i] - da) & 0xffff;
             }
         }
@@ -1997,9 +1997,6 @@ fn largest_fitting(max: usize, fits: impl Fn(usize) -> bool) -> usize {
 /// recent this many, and the server's `SV_UserMove` parse refuses a count
 /// above it.
 pub const MAX_MOVE_CMDS: usize = 32;
-
-/// `ps.delta_angles`, in usercmd angle order [pitch, yaw, roll].
-pub const DELTA_ANGLE_FIELDS: [&str; 3] = ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"];
 
 /// The compact usercmd encoding carries only -127, 0 or 127 per axis.
 fn quantize_move(v: i8) -> i8 {

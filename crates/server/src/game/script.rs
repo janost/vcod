@@ -499,11 +499,7 @@ impl ScriptRuntime {
                 .handle(n)
                 .and_then(|id| self.host.ents.get(id))
             {
-                g.events.write(&mut |name: &str, v: i32| {
-                    if let Some(i) = vcod_common::net::msg::EntityState::field_index(p, name) {
-                        e.fields[i] = v;
-                    }
-                });
+                g.events.write_entity(p, &mut e);
             }
             (n, e)
         })

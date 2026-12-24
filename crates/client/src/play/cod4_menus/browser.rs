@@ -97,6 +97,15 @@ pub struct Browser {
     pub lan_targets: Vec<SocketAddrV4>,
     /// `servercache.dat`; `None` keeps the lists in memory.
     cache: Option<PathBuf>,
+    /// The file found in the cache's place that cannot be used.
+    bad_cache: Option<PathBuf>,
+    /// The player knows that favourites are not saved, once a run.
+    save_told: bool,
+    /// What to tell the player ([`Browser::take_failure`]).
+    failure: Option<String>,
+    /// When the master asked by the last Internet refresh is given up;
+    /// `None` once it answered.
+    master_due: Option<Instant>,
     /// The status popup's server, its answer, and when it was asked.
     pub status: Option<(SocketAddrV4, Option<Status>)>,
     status_sent: Option<Instant>,
@@ -119,6 +128,10 @@ impl Default for Browser {
                 .map(|&p| SocketAddrV4::new(Ipv4Addr::BROADCAST, p))
                 .collect(),
             cache: None,
+            bad_cache: None,
+            save_told: false,
+            failure: None,
+            master_due: None,
             status: None,
             status_sent: None,
         }
@@ -138,6 +151,7 @@ impl Browser {
                     "cod4 browser: {}: {e}; favourites stay in memory",
                     cache.display()
                 );
+                b.bad_cache = Some(cache);
                 return b;
             }
         };
@@ -175,6 +189,7 @@ impl Browser {
             s.rec.visible = full || s.rec.visible;
             (s.rec.ping, s.sent) = (NO_PING, None);
         }
+        self.master_due = None;
         if !full {
             return;
         }
@@ -185,7 +200,10 @@ impl Browser {
                 // The broadcast's answers are timed from the broadcast.
                 self.last_ping = Some(now);
             }
-            Source::Internet => self.scan.ask_master(&self.master_name, self.master_port),
+            Source::Internet => {
+                self.scan.ask_master(&self.master_name, self.master_port);
+                self.master_due = Some(now + MASTER_TIMEOUT);
+            }
             Source::Favorites => {}
         }
     }
@@ -193,15 +211,34 @@ impl Browser {
     /// `closeJoin`: the refresh stops; the lists stay.
     pub fn stop(&mut self) {
         self.refreshing = false;
+        self.master_due = None;
         self.scan.stop_master();
+    }
+
+    /// What went wrong since the last call, for `App::tell_player`.
+    pub fn take_failure(&mut self) -> Option<String> {
+        self.failure.take()
+    }
+
+    /// The favourites did not reach the disk: told once a run.
+    fn save_failed(&mut self, why: &str) {
+        if !std::mem::replace(&mut self.save_told, true) {
+            self.failure = Some(crate::frontend::scan::unsaved_favourites(why));
+        }
     }
 
     /// Reads the replies and sends the next pings; once a frame.
     pub fn pump(&mut self, now: Instant) {
         if !self.scan.poll_master(Some(PROTOCOL)) {
             self.refreshing = false;
+            self.master_due = Some(now);
         }
         self.receive(now);
+        // vcod's own: 1.7 leaves the list empty without a word.
+        if self.master_due.is_some_and(|t| now >= t) {
+            self.master_due = None;
+            self.failure = Some(crate::frontend::scan::NO_MASTER.into());
+        }
         self.status_resend(now);
         if !self.refreshing {
             return;
@@ -258,6 +295,7 @@ impl Browser {
         for reply in self.scan.recv() {
             match reply {
                 Reply::Servers(body) => {
+                    self.master_due = None;
                     let list = &mut self.lists[1];
                     for addr in parse_servers_response(&body) {
                         if list.len() < MAX_GLOBAL && !list.iter().any(|s| s.rec.addr == addr) {
@@ -361,22 +399,25 @@ impl Browser {
     /// `LAN_SaveServersToCache`'s favourites over the file's old bytes:
     /// vcod leaves the Internet block as retail last wrote it. The file is
     /// replaced whole through a temp file, as CoD1's is.
-    pub fn save(&self) {
-        let Some(path) = &self.cache else {
-            return;
+    pub fn save(&mut self) {
+        if let Err(e) = self.write_favorites() {
+            self.save_failed(&e);
+        }
+    }
+
+    fn write_favorites(&self) -> Result<(), String> {
+        let Some(path) = self.cache.as_ref().or(self.bad_cache.as_ref()) else {
+            return Ok(());
         };
-        let mut file = match read_cache(path) {
-            Ok(file) => file.unwrap_or_else(|| vec![0; vcod_cod4::net::browser::CACHE_LEN]),
-            Err(e) => {
-                log::warn!("cod4 browser: {}: {e}; not writing it", path.display());
-                return;
-            }
-        };
+        if self.cache.is_none() {
+            return Err(format!("{} is no CoD4 server list", path.display()));
+        }
+        let mut file = read_cache(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?
+            .unwrap_or_else(|| vec![0; vcod_cod4::net::browser::CACHE_LEN]);
         let favorites: Vec<Record> = self.lists[2].iter().map(|s| s.rec.clone()).collect();
         ServerCache::write_favorites(&favorites, &mut file);
-        if let Err(e) = files::write_whole(path, &file) {
-            log::warn!("cod4 browser: cannot write {}: {e}", path.display());
-        }
+        files::write_whole(path, &file).map_err(|e| format!("cannot write {}: {e}", path.display()))
     }
 }
 
@@ -1283,6 +1324,28 @@ mod tests {
         let why = format!("{:#}", refused.err().expect("no password, no join"));
         assert!(why.contains("GAME_INVALIDPASSWORD"), "{why}");
         drop(server);
+    }
+
+    /// A master that never answers is told once; one whose list came, or a
+    /// refresh the player stopped, is not.
+    #[test]
+    fn a_silent_master_is_told() {
+        let t0 = browser_now();
+        let mut b = Browser {
+            master_due: Some(t0 + MASTER_TIMEOUT),
+            ..Browser::default()
+        };
+        b.pump(t0);
+        assert_eq!(b.take_failure(), None);
+        b.pump(t0 + MASTER_TIMEOUT);
+        let told = b.take_failure();
+        assert_eq!(told.as_deref(), Some(crate::frontend::scan::NO_MASTER));
+        b.pump(t0 + MASTER_TIMEOUT * 2);
+        assert_eq!(b.take_failure(), None);
+        b.master_due = Some(t0);
+        b.stop();
+        b.pump(t0 + MASTER_TIMEOUT);
+        assert_eq!(b.take_failure(), None);
     }
 
     /// A cache that is no CoD4 cache, or that cannot be read, keeps its

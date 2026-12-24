@@ -20,6 +20,7 @@ use vcod_common::net::Msec;
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::{EventTracker, GameEvent};
+use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::patch::Arith;
@@ -580,10 +581,10 @@ fn a_followed_uo_gunner_sees_down_the_gun() {
         };
         mounted += 1;
         let gun = &s.entities[&num];
-        let g = |n: &str| gun.field_f32(p, n);
+        let g = |f| gun.get_f32(p, f);
         let arcs_at = UoArcs::FIELDS.map(g);
         let arcs = UoArcs::lerp(arcs_at, arcs_at, 0.0);
-        let base = [g("apos.trBase[0]"), g("apos.trBase[1]")];
+        let base = [g(EsField::AposTrBase0), g(EsField::AposTrBase1)];
         let view = s.ps.viewangles(p);
         let shakes = super::seat::gunner_shakes(ef, gun.field_i32(p, "animMovetype"));
         let eye = turret::uo_eye(
@@ -597,14 +598,17 @@ fn a_followed_uo_gunner_sees_down_the_gun() {
         );
         held += usize::from(eye.snap.is_some());
         firing += usize::from(shakes);
-        for (i, name) in ["angles2[0]", "angles2[1]"].into_iter().enumerate() {
-            let d = vcod_common::pmove::angle_normalize180(eye.angles[i] - base[i] - g(name));
+        for (i, f) in [EsField::Angles2_0, EsField::Angles2_1]
+            .into_iter()
+            .enumerate()
+        {
+            let d = vcod_common::pmove::angle_normalize180(eye.angles[i] - base[i] - g(f));
             assert!(
                 d.abs() < 0.02,
                 "t {}: view {view:?} held at {:?}, gun {base:?} + {}",
                 s.server_time,
                 eye.angles,
-                g(name)
+                g(f)
             );
         }
     }
@@ -847,23 +851,26 @@ fn a_followed_1_5_gunner_sees_down_the_gun() {
         };
         mounted += 1;
         let gun = &s.entities[&num];
-        let g = |n: &str| gun.field_f32(p, n);
+        let g = |f| gun.get_f32(p, f);
         let arcs_at = UoArcs::FIELDS.map(g);
         assert_eq!(arcs_at, [45.0, -40.0, -45.0, 40.0], "t {}", s.server_time);
         let arcs = UoArcs::lerp(arcs_at, arcs_at, 0.0);
-        let base = [g("apos.trBase[0]"), g("apos.trBase[1]")];
+        let base = [g(EsField::AposTrBase0), g(EsField::AposTrBase1)];
         let view = s.ps.viewangles(p);
         let eye = turret::v15_eye(Vec3::ZERO, view, base, &arcs, None, &mut rng);
         held += usize::from(eye.snap.is_some());
         firing += usize::from(vl == 2);
-        for (i, name) in ["angles2[0]", "angles2[1]"].into_iter().enumerate() {
-            let d = vcod_common::pmove::angle_normalize180(eye.angles[i] - base[i] - g(name));
+        for (i, f) in [EsField::Angles2_0, EsField::Angles2_1]
+            .into_iter()
+            .enumerate()
+        {
+            let d = vcod_common::pmove::angle_normalize180(eye.angles[i] - base[i] - g(f));
             assert!(
                 d.abs() < 0.02,
                 "t {}: view {view:?} held at {:?}, gun {base:?} + {}",
                 s.server_time,
                 eye.angles,
-                g(name)
+                g(f)
             );
         }
     }

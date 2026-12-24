@@ -35,7 +35,7 @@ use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V1;
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::net::trajectory::Trajectory;
-use vcod_common::net::{DELTA_ANGLE_FIELDS, NetClient, NetEvent};
+use vcod_common::net::{NetClient, NetEvent, msg::PsField};
 use vcod_server::Server;
 
 const MAP: &str = "mp_carentan";
@@ -484,7 +484,7 @@ fn items_near(s: &Snapshot, me: [f32; 3]) -> (BTreeSet<ItemKey>, BTreeSet<(i32, 
         if e.field_i32(p, "eType") != ET_ITEM {
             continue;
         }
-        let at: [f32; 3] = Trajectory::read(e, p, "pos")
+        let at: [f32; 3] = Trajectory::read(e, p, Trajectory::POS)
             .evaluate_f32(s.server_time.raw())
             .into();
         if dist(at, me) > ITEM_RADIUS {
@@ -513,7 +513,7 @@ fn cadence(cl: &NetClient<ClientEnd>, cmds: &[(i32, UserCmd)]) -> Vec<UserCmd> {
     let (base, delta) = cl.snapshots().newest().map_or((0, [0; 3]), |s| {
         (
             s.server_time.raw(),
-            DELTA_ANGLE_FIELDS.map(|n| s.ps.field_i32(p, n)),
+            PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f)),
         )
     });
     cmds.iter()

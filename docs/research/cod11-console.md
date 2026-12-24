@@ -353,7 +353,7 @@ Otherwise it goes to `rconAddress` from a socket of its own, which the
 main loop polls for `print` packets in every mode, the main menu
 included. A `rconAddress` that does not resolve sends nothing, where
 retail's `NET_StringToAdr` leaves a bad address that sends nothing either
-(INFERRED from Q3's `NET_SendPacket`, which drops `NA_BAD`).
+(INFERRED from Q3's `NET_SendPacket`, which drops `NA_BAD`); vcod says so.
 
 CoD2 1.3 and CoD4 1.7 have neither cvar nor the not-connected string:
 their `CL_Rcon_f` logs in (`rcon login`, `rcon host`). VERIFIED

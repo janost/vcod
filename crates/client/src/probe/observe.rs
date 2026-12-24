@@ -3,6 +3,7 @@
 
 use super::hit::TARGET_USE_RETRY;
 use super::*;
+use vcod_common::net::msg::{CsField, EsField, PsField};
 
 /// The follow probe's presses, from the moment it goes active: when, how long
 /// the bits are held, and what they are. Retail's `SpectatorThink`
@@ -67,8 +68,8 @@ impl FollowProbe {
             (
                 s.message_num,
                 s.server_time.raw(),
-                s.ps.field_i32(p, "clientNum"),
-                s.ps.field_i32(p, "pm_type"),
+                s.ps.get(p, PsField::ClientNum),
+                s.ps.get(p, PsField::PmType),
             )
         });
         println!(
@@ -80,12 +81,12 @@ impl FollowProbe {
     pub(super) fn observe(&mut self, now: Instant, s: &net::snapshot::Snapshot) {
         let p = wire();
         let key = (
-            s.ps.field_i32(p, "clientNum"),
-            s.ps.field_i32(p, "pm_type"),
-            s.ps.field_i32(p, "pm_flags"),
-            s.ps.field_i32(p, "eFlags"),
+            s.ps.get(p, PsField::ClientNum),
+            s.ps.get(p, PsField::PmType),
+            s.ps.get(p, PsField::PmFlags),
+            s.ps.get(p, PsField::EFlags),
             s.ps.arrays.stats[0],
-            s.ps.field_i32(p, "weapon"),
+            s.ps.get(p, PsField::Weapon),
         );
         if self.last == Some(key) {
             if self.burst == 0 {
@@ -102,9 +103,9 @@ impl FollowProbe {
         let o = s.ps.origin(p);
         let players: Vec<u32> = s.entities.keys().copied().filter(|n| *n < 64).collect();
         let v = [
-            s.ps.field_f32(p, "velocity[0]"),
-            s.ps.field_f32(p, "velocity[1]"),
-            s.ps.field_f32(p, "velocity[2]"),
+            s.ps.get_f32(p, PsField::Velocity0),
+            s.ps.get_f32(p, PsField::Velocity1),
+            s.ps.get_f32(p, PsField::Velocity2),
         ];
         println!(
             "FOLLOW t={ms} snap {} st={} clientNum={} pm_type={} pm_flags={:#x} eFlags={:#x} \
@@ -116,21 +117,21 @@ viewcur={:.1} health={} weapon={} damageEvent={} evseq={} players={players:?}",
             key.1,
             key.2,
             key.3,
-            s.ps.field_i32(p, "commandTime"),
+            s.ps.get(p, PsField::CommandTime),
             o[0],
             o[1],
             o[2],
             v[0],
             v[1],
             v[2],
-            s.ps.field_f32(p, "viewangles[0]"),
-            s.ps.field_f32(p, "viewangles[1]"),
-            s.ps.field_i32(p, "viewHeightTarget"),
-            s.ps.field_f32(p, "viewHeightCurrent"),
+            s.ps.get_f32(p, PsField::Viewangles0),
+            s.ps.get_f32(p, PsField::Viewangles1),
+            s.ps.get(p, PsField::ViewHeightTarget),
+            s.ps.get_f32(p, PsField::ViewHeightCurrent),
             s.ps.arrays.stats[0],
-            s.ps.field_i32(p, "weapon"),
-            s.ps.field_i32(p, "damageEvent"),
-            s.ps.field_i32(p, "eventSequence"),
+            s.ps.get(p, PsField::Weapon),
+            s.ps.get(p, PsField::DamageEvent),
+            s.ps.get(p, PsField::EventSequence),
         );
     }
 }
@@ -197,17 +198,17 @@ impl FallProbe {
             return;
         };
         let p = wire();
-        if s.ps.field_i32(p, "pm_type") != PM_NORMAL {
+        if s.ps.get(p, PsField::PmType) != PM_NORMAL {
             return;
         }
         self.spawned = true;
         let o = s.ps.origin(p);
         let v = s.ps.viewangles(p);
-        let vel = ["velocity[0]", "velocity[1]", "velocity[2]"].map(|n| s.ps.field_f32(p, n));
+        let vel = PsField::VELOCITY.map(|n| s.ps.get_f32(p, n));
         println!(
             "SPAWNED t={} ct={} origin={},{},{} view={},{},{} vel={},{},{}",
             s.server_time,
-            s.ps.field_i32(p, "commandTime"),
+            s.ps.get(p, PsField::CommandTime),
             o[0],
             o[1],
             o[2],
@@ -249,7 +250,7 @@ impl FallProbe {
                 (n + 1).max(s.message_num.saturating_sub(31))
             });
             for snap in (from..=s.message_num).filter_map(|n| ring.get(n)) {
-                let ct = snap.ps.field_i32(wire(), "commandTime");
+                let ct = snap.ps.get(wire(), PsField::CommandTime);
                 self.ran.push(format!("{}:{ct}", snap.server_time));
             }
             self.snaps.push(format!("{k}:{}", s.server_time));
@@ -333,30 +334,39 @@ impl FallProbe {
 
     pub(super) fn observe(&mut self, snap: &net::snapshot::Snapshot) {
         let p = wire();
-        let i = |n: &str| snap.ps.field_i32(p, n);
-        let f = |n: &str| f32::from_bits(snap.ps.field_i32(p, n) as u32);
+        let i = |n: PsField| snap.ps.get(p, n);
+        let f = |n: PsField| f32::from_bits(snap.ps.get(p, n) as u32);
         let mut key = vec![
-            i("groundEntityNum"),
-            i("pm_flags"),
-            i("pm_time"),
-            i("eventSequence"),
+            i(PsField::GroundEntityNum),
+            i(PsField::PmFlags),
+            i(PsField::PmTime),
+            i(PsField::EventSequence),
             snap.ps.health(),
         ];
         // a fall moves only the origin, so print the first airborne frames too
-        key.push(i("commandTime") * (key[0] == net::protocol::ENTITYNUM_NONE as i32) as i32);
+        key.push(i(PsField::CommandTime) * (key[0] == net::protocol::ENTITYNUM_NONE as i32) as i32);
         // and a corpse's slide, which moves nothing else either
-        if i("pm_type") == PM_DEAD {
-            key.extend([i("origin[0]"), i("origin[1]"), i("origin[2]")]);
+        if i(PsField::PmType) == PM_DEAD {
+            key.extend([
+                i(PsField::Origin0),
+                i(PsField::Origin1),
+                i(PsField::Origin2),
+            ]);
         }
         // and a prone body's bend, printed once it is non-zero
-        let bend = ["fTorsoHeight", "fTorsoPitch", "fWaistPitch"].map(i);
+        let bend = [
+            PsField::FTorsoHeight,
+            PsField::FTorsoPitch,
+            PsField::FWaistPitch,
+        ]
+        .map(i);
         key.extend(bend);
         // and the prone heading, which 1.1's flat body never shows otherwise
-        let heading = i("proneDirection");
-        let prone = i("pm_flags") & net::flags::PMF_PRONE != 0;
+        let heading = i(PsField::ProneDirection);
+        let prone = i(PsField::PmFlags) & net::flags::PMF_PRONE != 0;
         key.push(heading * prone as i32);
         // and the body's clips, which a prone turn changes without a move
-        let anims = [i("legsAnim"), i("torsoAnim")];
+        let anims = [i(PsField::LegsAnim), i(PsField::TorsoAnim)];
         key.extend(anims);
         if self.last.as_ref() == Some(&key) {
             return;
@@ -375,27 +385,27 @@ impl FallProbe {
             "FALL t={} ct={} origin={:.3},{:.3},{:.3} vel={},{},{} ground={} pm_type={} pm_flags=0x{:x} pm_time={} \
 health={} seq={} events=[{},{},{},{}] parms=[{},{},{},{}]{bend} legs={} torso={}",
             snap.server_time,
-            i("commandTime"),
-            f("origin[0]"),
-            f("origin[1]"),
-            f("origin[2]"),
-            f("velocity[0]"),
-            f("velocity[1]"),
-            f("velocity[2]"),
-            i("groundEntityNum"),
-            i("pm_type"),
-            i("pm_flags"),
-            i("pm_time"),
+            i(PsField::CommandTime),
+            f(PsField::Origin0),
+            f(PsField::Origin1),
+            f(PsField::Origin2),
+            f(PsField::Velocity0),
+            f(PsField::Velocity1),
+            f(PsField::Velocity2),
+            i(PsField::GroundEntityNum),
+            i(PsField::PmType),
+            i(PsField::PmFlags),
+            i(PsField::PmTime),
             snap.ps.health(),
-            i("eventSequence"),
-            ev_v1(i("events[0]")),
-            ev_v1(i("events[1]")),
-            ev_v1(i("events[2]")),
-            ev_v1(i("events[3]")),
-            i("eventParms[0]"),
-            i("eventParms[1]"),
-            i("eventParms[2]"),
-            i("eventParms[3]"),
+            i(PsField::EventSequence),
+            ev_v1(i(PsField::Events0)),
+            ev_v1(i(PsField::Events1)),
+            ev_v1(i(PsField::Events2)),
+            ev_v1(i(PsField::Events3)),
+            i(PsField::EventParms0),
+            i(PsField::EventParms1),
+            i(PsField::EventParms2),
+            i(PsField::EventParms3),
             anims[0],
             anims[1],
         );
@@ -432,23 +442,23 @@ impl CompassProbe {
                 f32::from((info >> 24) as u8 as i8) * 1.40625
             )
         };
-        let info = ps.field_i32(p, "iCompassFriendInfo") as u32;
+        let info = ps.get(p, PsField::ICompassFriendInfo) as u32;
         let decoded = unpack(info);
         // UO's tank, packed the same way with the vehicle's pool slot.
         let tank = if p.is_uo() {
-            let t = ps.field_i32(p, "iCompassTankInfo") as u32;
+            let t = ps.get(p, PsField::ICompassTankInfo) as u32;
             let vehicles: Vec<String> = snap
                 .entities
                 .iter()
-                .filter(|(_, e)| e.field_i32(p, "eType") == net::flags::ET_VEHICLE_V22)
+                .filter(|(_, e)| e.get(p, EsField::EType) == net::flags::ET_VEHICLE_V22)
                 .map(|(n, e)| {
-                    let t = Trajectory::read(e, p, "pos");
+                    let t = Trajectory::read(e, p, Trajectory::POS);
                     format!(
                         "{n}@{:.1},{:.1} slot={} driver={}",
                         t.base.x,
                         t.base.y,
-                        e.field_i32(p, "attackerEntityNum"),
-                        e.field_i32(p, "otherEntityNum")
+                        e.get(p, EsField::AttackerEntityNum),
+                        e.get(p, EsField::OtherEntityNum)
                     )
                 })
                 .collect();
@@ -463,30 +473,30 @@ impl CompassProbe {
         let players: Vec<String> = snap
             .entities
             .iter()
-            .filter(|(_, e)| e.field_i32(p, "eType") == net::flags::ET_PLAYER)
+            .filter(|(_, e)| e.get(p, EsField::EType) == net::flags::ET_PLAYER)
             .map(|(n, e)| {
-                let t = Trajectory::read(e, p, "pos");
+                let t = Trajectory::read(e, p, Trajectory::POS);
                 format!(
                     "{n}@{:.1},{:.1},{:.1} ef={:#x} solid={:#x}",
                     t.base.x,
                     t.base.y,
                     t.base.z,
-                    e.field_i32(p, "eFlags"),
-                    e.field_i32(p, "solid")
+                    e.get(p, EsField::EFlags),
+                    e.get(p, EsField::Solid)
                 )
             })
             .collect();
         let line = format!(
             "num={} pm={} o={:.3},{:.3},{:.3} vh={:.3} leanf={:.3} yaw={:.3} ef={:#x} info={info:#010x} {decoded} players=[{}]{tank}",
-            ps.field_i32(p, "clientNum"),
-            ps.field_i32(p, "pm_type"),
+            ps.get(p, PsField::ClientNum),
+            ps.get(p, PsField::PmType),
             o[0],
             o[1],
             o[2],
-            ps.field_f32(p, "viewHeightCurrent"),
-            ps.field_f32(p, "leanf"),
-            ps.field_f32(p, "viewangles[1]"),
-            ps.field_i32(p, "eFlags"),
+            ps.get_f32(p, PsField::ViewHeightCurrent),
+            ps.get_f32(p, PsField::Leanf),
+            ps.get_f32(p, PsField::Viewangles1),
+            ps.get(p, PsField::EFlags),
             players.join(" "),
         );
         if line != self.last {
@@ -513,12 +523,12 @@ impl ItemsProbe {
         let p = wire();
         let mut seen = std::collections::BTreeSet::new();
         for (&num, e) in &snap.entities {
-            if e.field_i32(p, "eType") != crate::entities::ET_ITEM {
+            if e.get(p, EsField::EType) != crate::entities::ET_ITEM {
                 continue;
             }
             seen.insert(num);
-            let i = |n: &str| e.field_i32(p, n);
-            let tr = |g: &str| {
+            let i = |n: EsField| e.get(p, n);
+            let tr = |g: [EsField; 9]| {
                 let t = Trajectory::read(e, p, g);
                 // Shortest round-trip floats: a gate reads the wire's bits back.
                 format!(
@@ -535,21 +545,21 @@ impl ItemsProbe {
             };
             let line = format!(
                 "index={} clientNum={} eFlags={} ground={} pos={} apos={} seq={} events={},{},{},{} parms={},{},{},{}",
-                i("index"),
-                i("clientNum"),
-                i("eFlags"),
-                i("groundEntityNum"),
-                tr("pos"),
-                tr("apos"),
-                i("eventSequence"),
-                ev_v1(i("events[0]")),
-                ev_v1(i("events[1]")),
-                ev_v1(i("events[2]")),
-                ev_v1(i("events[3]")),
-                i("eventParms[0]"),
-                i("eventParms[1]"),
-                i("eventParms[2]"),
-                i("eventParms[3]"),
+                i(EsField::Index),
+                i(EsField::ClientNum),
+                i(EsField::EFlags),
+                i(EsField::GroundEntityNum),
+                tr(Trajectory::POS),
+                tr(Trajectory::APOS),
+                i(EsField::EventSequence),
+                ev_v1(i(EsField::Events0)),
+                ev_v1(i(EsField::Events1)),
+                ev_v1(i(EsField::Events2)),
+                ev_v1(i(EsField::Events3)),
+                i(EsField::EventParms0),
+                i(EsField::EventParms1),
+                i(EsField::EventParms2),
+                i(EsField::EventParms3),
             );
             if self.last.get(&num) != Some(&line) {
                 println!("ITEM t={} num={num} {line}", snap.server_time);
@@ -600,10 +610,10 @@ impl RideProbe {
                     "RIDE_NEW t={} num={num} eType={} solid=0x{:x} index={} eFlags=0x{:x} \
 origin={:.3},{:.3},{:.3}",
                     snap.server_time,
-                    ent.field_i32(p, "eType"),
-                    ent.field_i32(p, "solid"),
-                    ent.field_i32(p, "index"),
-                    ent.field_i32(p, "eFlags"),
+                    ent.get(p, EsField::EType),
+                    ent.get(p, EsField::Solid),
+                    ent.get(p, EsField::Index),
+                    ent.get(p, EsField::EFlags),
                     o[0],
                     o[1],
                     o[2]
@@ -613,14 +623,14 @@ origin={:.3},{:.3},{:.3}",
         self.present = Some(snap.entities.keys().copied().collect());
         for (&num, ent) in &snap.entities {
             // A script mover, or a `func_bobbing` or `func_pendulum`.
-            let et = ent.field_i32(p, "eType");
+            let et = ent.get(p, EsField::EType);
             if et != net::flags::ET_SCRIPTMOVER && et != net::flags::ET_MOVER {
                 continue;
             }
             let key = [
-                ent.field_i32(p, "solid"),
-                ent.field_i32(p, "index"),
-                ent.field_i32(p, "eFlags"),
+                ent.get(p, EsField::Solid),
+                ent.get(p, EsField::Index),
+                ent.get(p, EsField::EFlags),
             ];
             if self.movers.insert(num, key) != Some(key) {
                 println!(
@@ -636,24 +646,24 @@ origin={:.3},{:.3},{:.3}",
             }
             kept
         });
-        let i = |n: &str| snap.ps.field_i32(p, n);
-        let f = |n: &str| f32::from_bits(snap.ps.field_i32(p, n) as u32);
+        let i = |n: PsField| snap.ps.get(p, n);
+        let f = |n: PsField| f32::from_bits(snap.ps.get(p, n) as u32);
         println!(
             "RIDE t={} ct={} origin={:.3},{:.3},{:.3} vel={},{},{} ground={} pm_type={} pm_flags=0x{:x} \
 viewyaw={:.3} delta_yaw={}",
             snap.server_time,
-            i("commandTime"),
-            f("origin[0]"),
-            f("origin[1]"),
-            f("origin[2]"),
-            f("velocity[0]"),
-            f("velocity[1]"),
-            f("velocity[2]"),
-            i("groundEntityNum"),
-            i("pm_type"),
-            i("pm_flags"),
-            f("viewangles[1]"),
-            i("delta_angles[1]"),
+            i(PsField::CommandTime),
+            f(PsField::Origin0),
+            f(PsField::Origin1),
+            f(PsField::Origin2),
+            f(PsField::Velocity0),
+            f(PsField::Velocity1),
+            f(PsField::Velocity2),
+            i(PsField::GroundEntityNum),
+            i(PsField::PmType),
+            i(PsField::PmFlags),
+            f(PsField::Viewangles1),
+            i(PsField::DeltaAngles1),
         );
     }
 }
@@ -715,8 +725,12 @@ impl KillcamProbe {
         let p = wire();
         self.start.get_or_insert(now);
         let ms = self.ms(now);
-        let i = |n: &str| s.ps.field_i32(p, n);
-        let (client_num, pm_type, pm_flags) = (i("clientNum"), i("pm_type"), i("pm_flags"));
+        let i = |n: PsField| s.ps.get(p, n);
+        let (client_num, pm_type, pm_flags) = (
+            i(PsField::ClientNum),
+            i(PsField::PmType),
+            i(PsField::PmFlags),
+        );
         let following = pm_flags & net::flags::PMF_FOLLOW != 0;
         let alive = pm_type == PM_NORMAL && client_num == me && !following;
 
@@ -793,7 +807,7 @@ impl KillcamProbe {
             .filter(|(n, _)| **n < 64)
             .map(|(n, e)| {
                 let eo = e.origin(p);
-                let et = e.field_i32(p, "eType");
+                let et = e.get(p, EsField::EType);
                 format!("{n}:e{et}@{:.0},{:.0},{:.0}", eo[0], eo[1], eo[2])
             })
             .collect();
@@ -806,24 +820,24 @@ impl KillcamProbe {
         let roster: Vec<String> = s
             .clients
             .iter()
-            .map(|(n, c)| format!("{n}:{}", c.field_i32(p, "team")))
+            .map(|(n, c)| format!("{n}:{}", c.get(p, CsField::Team)))
             .collect();
-        let command_time = i("commandTime");
+        let command_time = i(PsField::CommandTime);
         println!(
             "KILLCAM t={ms} msg={} st={} clientNum={client_num} pm_type={pm_type} pm_flags={pm_flags:#x} \
 eFlags={:#x} ct={command_time} st-ct={} deltaTime={} origin={:.1},{:.1},{:.1} view={:.1},{:.1} \
 weapon={} health={} ents={} players=[{}] bodies={bodies:?} roster=[{}] hudA={} [{}] hudC={} [{}]",
             s.message_num,
             s.server_time,
-            i("eFlags"),
+            i(PsField::EFlags),
             s.server_time - command_time,
-            i("deltaTime"),
+            i(PsField::DeltaTime),
             o[0],
             o[1],
             o[2],
             v[0],
             v[1],
-            i("weapon"),
+            i(PsField::Weapon),
             s.ps.arrays.stats[0],
             s.entities.len(),
             players.join(" "),

@@ -13,7 +13,7 @@ use vcod_common::net::flags::{
     EF_DEAD, EF_DISCONNECTED, EF_NODRAW, EF_TALK, ET_PLAYER, ET_VEHICLE_CORPSE_V22,
     ET_VEHICLE_OWNER_ICON_V22, ET_VEHICLE_V22, TEAM_SPECTATOR,
 };
-use vcod_common::net::msg::{ClientState, EntityState};
+use vcod_common::net::msg::{ClientState, CsField, EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, CsRange, ENTITYNUM_NONE};
 
 use crate::fx::sim::FxQuad;
@@ -154,28 +154,30 @@ pub fn quads(s: &Scene, right: Vec3, up: Vec3) -> Vec<FxQuad> {
     let Some(viewer_team) = u32::try_from(s.viewer)
         .ok()
         .and_then(|n| s.clients.get(&n))
-        .map(|c| c.field_i32(p, "team"))
+        .map(|c| c.get(p, CsField::Team))
     else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for (&num, ent) in s.entities {
-        let int = |name: &str| ent.field_i32(p, name);
-        if int("eType") == ET_VEHICLE_OWNER_ICON_V22 && p.et_events > ET_VEHICLE_OWNER_ICON_V22 {
+        let int = |name: EsField| ent.get(p, name);
+        if int(EsField::EType) == ET_VEHICLE_OWNER_ICON_V22
+            && p.et_events > ET_VEHICLE_OWNER_ICON_V22
+        {
             out.extend(owner_icon(p, ent, s.time, right, up));
             continue;
         }
-        if matches!(int("eType"), ET_VEHICLE_V22 | ET_VEHICLE_CORPSE_V22)
+        if matches!(int(EsField::EType), ET_VEHICLE_V22 | ET_VEHICLE_CORPSE_V22)
             && p.et_events > ET_VEHICLE_CORPSE_V22
         {
             out.extend(vehicle_icon(s, num, ent, viewer_team, right, up));
             continue;
         }
         // The player draw (0x30028210) skips both.
-        if int("eType") != ET_PLAYER || int("eFlags") & (EF_NODRAW | EF_DEAD) != 0 {
+        if int(EsField::EType) != ET_PLAYER || int(EsField::EFlags) & (EF_NODRAW | EF_DEAD) != 0 {
             continue;
         }
-        let client = u32::try_from(int("clientNum"))
+        let client = u32::try_from(int(EsField::ClientNum))
             .ok()
             .and_then(|c| s.clients.get(&c));
         let (Some(client), Some(&origin)) = (client, s.entity_pos.get(&num)) else {
@@ -184,8 +186,8 @@ pub fn quads(s: &Scene, right: Vec3, up: Vec3) -> Vec<FxQuad> {
         let head = s.heads.get(&num).copied();
         let mut height = 0.0;
         // `iHeadIcon` n names the head icon block's slot n.
-        let icon = int("iHeadIcon");
-        let shader = visible(icon, int("iHeadIconTeam"), viewer_team)
+        let icon = int(EsField::IHeadIcon);
+        let shader = visible(icon, int(EsField::IHeadIconTeam), viewer_team)
             .then(|| {
                 s.configstrings
                     .get(p.cs.base(CsRange::HeadIcon) + icon as usize)
@@ -196,11 +198,11 @@ pub fn quads(s: &Scene, right: Vec3, up: Vec3) -> Vec<FxQuad> {
             out.push(sprite(anchor(head, origin, 0.0), right, up, shader));
             height = STACK;
         }
-        let team = client.field_i32(p, "team");
+        let team = client.get(p, CsField::Team);
         let voice = (s.voice)(num);
         match second(
             num,
-            int("eFlags"),
+            int(EsField::EFlags),
             team,
             s.own,
             s.viewer,
@@ -244,8 +246,8 @@ fn vehicle_icon(
     up: Vec3,
 ) -> Option<FxQuad> {
     let p = s.protocol;
-    let int = |name: &str| ent.field_i32(p, name);
-    let driver = int("otherEntityNum");
+    let int = |name: EsField| ent.get(p, name);
+    let driver = int(EsField::OtherEntityNum);
     if driver == ENTITYNUM_NONE as i32 || driver == s.viewer || s.riding == Some(num) {
         return None;
     }
@@ -255,10 +257,10 @@ fn vehicle_icon(
     let client = s
         .entities
         .get(&driver)
-        .map_or(driver as i32, |e| e.field_i32(p, "clientNum"));
+        .map_or(driver as i32, |e| e.get(p, EsField::ClientNum));
     s.clients.get(&u32::try_from(client).ok()?)?;
-    let icon = int("iHeadIcon");
-    if !visible(icon, int("iHeadIconTeam"), viewer_team) {
+    let icon = int(EsField::IHeadIcon);
+    if !visible(icon, int(EsField::IHeadIconTeam), viewer_team) {
         return None;
     }
     let shader = s
@@ -278,11 +280,11 @@ fn vehicle_icon(
 /// all fade out over the 2 s before `time`; the alpha is that to the 1.5.
 fn owner_icon(p: &Cod1Wire, ent: &EntityState, time: i32, right: Vec3, up: Vec3) -> Vec<FxQuad> {
     let base = Vec3::new(
-        ent.field_f32(p, "pos.trBase[0]"),
-        ent.field_f32(p, "pos.trBase[1]"),
-        ent.field_f32(p, "pos.trBase[2]"),
+        ent.get_f32(p, EsField::PosTrBase0),
+        ent.get_f32(p, EsField::PosTrBase1),
+        ent.get_f32(p, EsField::PosTrBase2),
     );
-    let (radius, end) = (ent.field_f32(p, "leanf"), ent.field_i32(p, "time"));
+    let (radius, end) = (ent.get_f32(p, EsField::Leanf), ent.get(p, EsField::Time));
     (0..3)
         .filter_map(|k| {
             let phase = time.wrapping_add(k * 500) % 1500;

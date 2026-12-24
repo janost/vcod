@@ -326,6 +326,23 @@ impl conn::ConnGame for Cod2Game {
     fn cvar<'a>(e: &'a Cod2Server, name: &str) -> &'a str {
         e.game.cvars.get(name)
     }
+    fn dvars(e: &Cod2Server) -> &crate::cvars::Cvars {
+        e.live_cvars()
+    }
+    fn spawn_dvars(e: &mut Cod2Server) -> &mut crate::cvars::Cvars {
+        &mut e.game.cvars
+    }
+    /// In the engine's table and the level's copy, whose line it is.
+    fn latch_dvar(e: &mut Cod2Server, name: &str, value: &str) -> Option<Option<String>> {
+        let msg = e.game.cvars.dvar_latch(name, value)?;
+        Some(match e.game.level.as_mut() {
+            Some(level) => level.rt.host.cvars.dvar_latch(name, value).flatten(),
+            None => msg,
+        })
+    }
+    fn set_dvar(e: &mut Cod2Server, name: &str, value: &str) {
+        e.set_cvar(name, value);
+    }
     fn ignorable(text: &str) -> bool {
         ignorable(text)
     }
@@ -482,7 +499,7 @@ impl Cod2Server {
             }
         }
         for &(name, flags) in oob::DVAR_FLAGS {
-            cvars.add_cod2_flags(name, flags);
+            cvars.add_dvar_flags(name, flags);
         }
         for &(name, domain, flags) in oob::COM_INIT_DOMAINS {
             cvars.constrain(name, domain, flags);
@@ -626,7 +643,7 @@ impl Cod2Server {
         self.game
             .cvars
             .apply_latched_of(crate::game::cod2::LATCHED_AT_LOAD);
-        self.change_max_clients();
+        self.resize_slots();
         // `SV_SetGametype` set the `g_gametype` the load runs.
         let gametype = self.game.cvars.get("g_gametype");
         if !gametype.is_empty() {

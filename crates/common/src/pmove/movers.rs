@@ -6,7 +6,7 @@
 //! (docs/research/cod11-movers.md, section 14).
 
 use crate::collision::CollisionWorld;
-use crate::net::msg::EntityState;
+use crate::net::msg::{EntityState, EsField};
 use crate::net::protocol::Cod1Wire;
 use crate::net::trajectory::Trajectory;
 use glam::Vec3;
@@ -44,24 +44,24 @@ impl SnapshotMovers {
     ) -> Self {
         let mut out = SnapshotMovers::default();
         for (&n, e) in entities {
-            let etype = e.field_i32(p, "eType");
+            let etype = e.get(p, EsField::EType);
             if etype == ET_MOVER || etype == ET_SCRIPTMOVER {
                 out.carriers.push((
                     n,
-                    Trajectory::read(e, p, "pos"),
-                    Trajectory::read(e, p, "apos"),
+                    Trajectory::read(e, p, Trajectory::POS),
+                    Trajectory::read(e, p, Trajectory::APOS),
                 ));
             }
-            let index = e.field_i32(p, "index");
-            if e.field_i32(p, "solid") == SOLID_BMODEL
-                && e.field_i32(p, "eFlags") & EF_NONSOLID_BMODEL == 0
+            let index = e.get(p, EsField::Index);
+            if e.get(p, EsField::Solid) == SOLID_BMODEL
+                && e.get(p, EsField::EFlags) & EF_NONSOLID_BMODEL == 0
                 && index >= 0
             {
                 out.clipped.push((
                     n,
                     index as usize,
-                    Trajectory::read(e, p, "pos"),
-                    Trajectory::read(e, p, "apos"),
+                    Trajectory::read(e, p, Trajectory::POS),
+                    Trajectory::read(e, p, Trajectory::APOS),
                     !p.vehicle_fields.is_empty() && etype == ET_VEHICLE_V22,
                 ));
             }

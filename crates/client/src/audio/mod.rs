@@ -15,6 +15,7 @@ pub mod voices;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use vcod_common::asset_source::AssetSource;
+use vcod_common::net::msg::EsField;
 
 use glam::{Mat3, Vec3};
 use kira::effect::reverb::{ReverbBuilder, ReverbHandle};
@@ -2479,9 +2480,9 @@ pub fn missile_sounds(p: &Cod1Wire, snap: &Snapshot) -> HashMap<u32, (i32, Vec3)
     snap.entities
         .iter()
         .filter(|(_, e)| {
-            e.field_i32(p, "eType") == ET_MISSILE && e.field_i32(p, "eFlags") & EF_NODRAW == 0
+            e.get(p, EsField::EType) == ET_MISSILE && e.get(p, EsField::EFlags) & EF_NODRAW == 0
         })
-        .map(|(&num, e)| (num, (e.field_i32(p, "weapon"), Vec3::from(e.origin(p)))))
+        .map(|(&num, e)| (num, (e.get(p, EsField::Weapon), Vec3::from(e.origin(p)))))
         .collect()
 }
 
@@ -3763,7 +3764,12 @@ mod tests {
                 let v = &a.blends[n];
                 assert_eq!(v.aliases, ["artillery_whiz_low", "artillery_whiz_high"]);
                 let e = &older.entities[n];
-                let vel = vcod_common::net::trajectory::Trajectory::read(e, p, "pos").delta;
+                let vel = vcod_common::net::trajectory::Trajectory::read(
+                    e,
+                    p,
+                    vcod_common::net::trajectory::Trajectory::POS,
+                )
+                .delta;
                 let b = blend::shell_blend(pos[n], vel, eye);
                 let want = (1.3 + (0.4 - 1.3) * b) * VOLUME_SCALE;
                 let got = a.table.volume(v.id).unwrap();

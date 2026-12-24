@@ -1,16 +1,17 @@
 //! The end frame's follow pass and the followers a dropped client leaves.
 
 use super::*;
+use vcod_common::net::msg::PsField;
 
 /// An archived follow copy's velocity and teleport bit, read in the field
 /// table the archive was written in.
 fn archived_motion(ps: &msg::PlayerState, p: &Cod1Wire) -> ([f32; 3], bool) {
     let velocity = [
-        ps.field_f32(p, "velocity[0]"),
-        ps.field_f32(p, "velocity[1]"),
-        ps.field_f32(p, "velocity[2]"),
+        ps.get_f32(p, PsField::Velocity0),
+        ps.get_f32(p, PsField::Velocity1),
+        ps.get_f32(p, PsField::Velocity2),
     ];
-    let teleport = ps.field_i32(p, "eFlags") & crate::spectate::EF_TELEPORT_BIT != 0;
+    let teleport = ps.get(p, PsField::EFlags) & crate::spectate::EF_TELEPORT_BIT != 0;
     (velocity, teleport)
 }
 

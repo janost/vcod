@@ -116,7 +116,7 @@ fn our_shots(steps: &[Vec<common::Sample>]) -> Vec<Shot> {
             if ev != EV_BULLET_HIT_SMALL && ev != EV_BULLET_HIT_LARGE {
                 continue;
             }
-            let at = Trajectory::read(e, p, "pos").base;
+            let at = Trajectory::read(e, p, Trajectory::POS).base;
             if !seen.insert((num, at.to_array().map(f32::to_bits))) {
                 continue;
             }

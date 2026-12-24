@@ -2597,7 +2597,7 @@ otherwise.
   an item's none; a mover's `trType`s through `cod2_wire::tr_type_to_cod2`
   (15.9). An item's `index` stays the weapon's configstring 7 index (12.1). A
   looped effect's id rides `scale`, which the builder's `_union.scale` reaches
-  through `EntityState::field_index`'s fallback (cod2-efx.md 6.6).
+  through `net/cod1/fields.rs`'s fallback (cod2-efx.md 6.6).
 - The cull is `crate::world::in_snapshot` under 1.5's rule (areas connected,
   then the clusters of the link box against the eye's PVS row; broadcast
   entities always), over `MapWorld::visibility` of the d3dbsp, from the
@@ -3118,10 +3118,10 @@ the capture:
   printed. Live, a throwaway probe (not kept as a fixture).
 
 vcod: a CoD2 registration ORs its flags into the dvar (`Cvars::constrain`,
-`Cvars::add_cod2_flags` with `cod2::oob::DVAR_FLAGS` for the dvars no
+`Cvars::add_dvar_flags` with `cod2::oob::DVAR_FLAGS` for the dvars no
 domain table carries) over 1.1's, which `Cod2Server::new` clears. The
-console's set (`Cod2Server::console_set`) refuses through
-`Cvars::cod2_refusal` and latches through `Cvars::cod2_latch`, in both
+console's set (`Engine::console_set`, CoD4's too) refuses through
+`Cvars::dvar_refusal` and latches through `Cvars::dvar_latch`, in both
 tables; `set_cvar`, the command line's and the server's own path, and a
 script's `setCvar` skip the flags. `Cod2Server::load` and the level's
 `G_InitGame` take the waiting `sv_maxclients` and `g_gametype`
@@ -3211,7 +3211,7 @@ vcod: `Cod2Server::set_gametype` is `SV_SetGametype`, run by `load`,
 script logs retail's line and `dm` loads. `fast_restart` spawns while
 `sv_maxclients`' modified bit is set (`Cvars::modified`, 15.4.1.4), and
 its level keeps the engine's `g_gametype` over the script's
-(`Cod2Init::keep_gametype_dvar`). Each spawn's `change_max_clients` bounds
+(`Cod2Init::keep_gametype_dvar`). Each spawn's `resize_slots` bounds
 `sv_maxclients` and resizes `EngineCore::clients`; the in-place arm stops
 the loops at the dvar (`follow_maxclients`, 15.4.1.4). `cfg.gametype`
 stays the running script's; serverinfo and `getinfo` read the live
@@ -3276,7 +3276,7 @@ recipe. VERIFIED, the captures:
 
 vcod: `Cvars` keeps the byte per dvar (`Cvars::modified`, set by `set`,
 `console_set` and a latched value going live when the value changes,
-cleared by `Cvars::clear_modified`). `Cod2Server::change_max_clients`
+cleared by `Cvars::clear_modified`). `Engine::change_max_clients`
 clears it after taking the latch and before the raise, and truncates
 `EngineCore::clients` to the count only when the value moved.
 `Cod2Server::follow_maxclients`, run after every flush of the game's
@@ -3359,7 +3359,7 @@ rcon `set probe_case <case>` makes the script do one set within a frame), a
 
 vcod: `Cvars` ORs a dvar's flags into `modified_flags` wherever it sets
 the modified byte, and `Cvars::take_modified_flags` tests and clears.
-CoD2's registrations keep bits 4 and 8 (`cod2_flag::to_cvar`), and
+CoD2's registrations keep bits 4 and 8 (`dvar_flag::to_cvar`), and
 `Cod2Server::new` gives each dvar of `oob::SERVERINFO`, `oob::SYSTEMINFO`
 and the four the config holds its bit. `Cod2Server::refresh_info_configstrings`,
 first in `configstrings_head`, writes configstring 0 on
@@ -3810,8 +3810,8 @@ renumbering layer reintroduces:
   explodes, which survive it. VERIFIED, `event_to_cod2` over all 198. The ring
   goes out as built.
 - `_union.scale`, a looped effect's id: the 1.1 builder's name for the word
-  CoD2's table calls `scale`. `EntityState::field_index` falls back from
-  `_union.` names, so it goes out (cod2-efx.md 6.6).
+  CoD2's table calls `scale`. `net/cod1/fields.rs` falls back from it, so
+  it goes out (cod2-efx.md 6.6).
 - An item's 1.1 `eFlags` 16 was dropped by the list, which happened to be
   retail's: every item in the `cod2-wire` captures (934 states) carries
   `eFlags` 0. VERIFIED live. The builder writes 0

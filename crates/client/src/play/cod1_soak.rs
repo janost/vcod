@@ -19,7 +19,7 @@ use glam::Vec3;
 
 use super::input::{Action, PlayInput};
 use vcod_common::net::flags::{PM_DEAD, PM_NORMAL_LINKED};
-use vcod_common::net::msg::PlayerState;
+use vcod_common::net::msg::{PlayerState, PsField};
 use vcod_common::net::protocol::Cod1Wire;
 
 /// What the soak asks of `App` once the frame's borrows end.
@@ -178,7 +178,7 @@ impl Soak {
             }
             return;
         }
-        let pm_type = ps.field_i32(p, "pm_type");
+        let pm_type = ps.get(p, PsField::PmType);
         let alive = pm_type <= PM_NORMAL_LINKED && ps.health() > 0;
         if alive && !self.alive {
             self.alive = true;

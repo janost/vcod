@@ -243,8 +243,8 @@ fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
                     solid: e.field_i32(p, "solid"),
                     index: e.field_i32(p, "index"),
                     eflags: e.field_i32(p, "eFlags"),
-                    pos: Trajectory::read(e, p, "pos"),
-                    apos: Trajectory::read(e, p, "apos"),
+                    pos: Trajectory::read(e, p, Trajectory::POS),
+                    apos: Trajectory::read(e, p, Trajectory::APOS),
                 }),
             );
         }
