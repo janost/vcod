@@ -36,6 +36,13 @@ pub struct EngineCore<C> {
     /// Console lines waiting for `Cbuf_Execute`, drained by each server's
     /// `drain_console` (docs/research/cod11-map-cycle.md section 5.2).
     pub console: VecDeque<String>,
+    /// CoD2's and CoD4's lines an `exec` or a `vstr` put ahead of the rest
+    /// of the buffer (`Cbuf_InsertText`), until the line that did returns.
+    pub inserted: Vec<String>,
+    /// A `wait` ran: the rest of the buffer is the next frame's.
+    pub console_waits: bool,
+    /// The `exec`s and `vstr`s this drain has run ([`Self::over_execs`]).
+    pub execs: u32,
     pub challenges: super::challenge::Challenges,
     /// The `getinfo`, `getstatus` and `getchallenge` limiter.
     pub limiter: super::ratelimit::RateLimiter,
@@ -61,7 +68,27 @@ pub struct EngineCore<C> {
     pub panics: super::contain::Panics,
 }
 
+/// How many `exec`s and `vstr`s one drain of the console runs, whatever
+/// their nesting: the client's count for one command
+/// (`vcod::console::shell`). Retail has no limit, so a config that execs
+/// itself hangs it.
+pub const MAX_EXECS: u32 = 64;
+
 impl<C> EngineCore<C> {
+    /// Counts an `exec` or `vstr`, `what`, of this drain. Past
+    /// [`MAX_EXECS`] it may not run, and the line to print comes back:
+    /// empty after the first.
+    pub fn over_execs(&mut self, what: &str) -> Option<String> {
+        self.execs = self.execs.saturating_add(1);
+        match self.execs.cmp(&(MAX_EXECS + 1)) {
+            std::cmp::Ordering::Less => None,
+            std::cmp::Ordering::Equal => Some(format!(
+                "{what}: skipped, over {MAX_EXECS} exec and vstr commands at once\n"
+            )),
+            std::cmp::Ordering::Greater => Some(String::new()),
+        }
+    }
+
     pub fn new(
         transport: &'static Transport,
         max_clients: usize,
@@ -78,6 +105,9 @@ impl<C> EngineCore<C> {
             sent_configstrings: Vec::new(),
             clients: (0..max_clients).map(|_| None).collect(),
             console: VecDeque::new(),
+            inserted: Vec::new(),
+            console_waits: false,
+            execs: 0,
             challenges: Default::default(),
             limiter: Default::default(),
             bans: Default::default(),

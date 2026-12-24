@@ -119,7 +119,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--port <n>` | UDP port, default 28960. Binds every interface, or the address in `--set net_ip=<ip>`. |
 | `--hostname <name>` | `sv_hostname`, default `vcod`. |
 | `--max-clients <n>` | `sv_maxclients`, default 8, 1 to 64. Bots count: more `--bots` than slots is refused. |
-| `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). |
+| `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). A name the install has no script for ends the start with the list it has. |
 | `--set NAME=VALUE` | Retail's `+set`, repeatable. |
 | `--bots <n>`, `--bots-peaceful` | Start with `n` bots, which fight; with `--bots-peaceful` they never fire ([bots.md](bots.md)). |
 | `--ban-file <path>` | Keep `banUser`/`banClient` bans across runs. |
@@ -304,18 +304,25 @@ games. The guide is [bots.md](bots.md).
   `g_motd` reaches the client as configstring 14 (UO 15), which no retail
   client draws.
 - `sv_maxclients` is latched: `/rcon set sv_maxclients 32` then `/rcon
-  map_restart`.
+  map_restart`. Everyone keeps his slot: a value under the highest slot in
+  use is raised to it. `--set sv_maxclients=32` is `--max-clients 32`.
 - `g_gametype` is latched too: `/rcon set g_gametype sd` then `/rcon
   map_restart` or `/rcon map`. A restart the gametype script asks to keep its
   persistence for (S&D's round restart) runs the old gametype again and
   leaves the `set` waiting. On 1.5 and UO that restart, or a map change
-  under the same request, drops the `set`, as retail does.
+  under the same request, drops the `set`, as retail does. A name with no
+  script loads `dm` and logs the names there are, from the console and
+  from `sv_mapRotation` alike.
 - On CoD2 both latch the same way, and `fast_restart` takes them too,
   keeping the running gametype. A `fast_restart` that takes
   `sv_maxclients` stops using the slots past it, and the next restart
   resizes them; a client in a slot past the new count is cut. The console
   refuses a read-only, write-protected or (without `sv_cheats`) cheat cvar
   with retail's line, `dedicated is read only.` and kin.
+- CoD4's console latches and refuses the same way; `fast_restart` loads the
+  map again when `g_gametype` or `sv_maxclients` changed.
+- One command runs at most 64 `exec`s and `vstr`s, so a config that execs
+  itself ends with a line in the log.
 
 ## Controls
 
