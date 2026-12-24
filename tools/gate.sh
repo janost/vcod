@@ -32,8 +32,11 @@
 #   LOG         where cargo's output goes; default a temp file, kept on a
 #               failure
 #
-# A test step passes only on a `test result: ok` line with tests run and
-# no FAILED: a build that ran nothing, or a skip, is not a pass.
+# A test step passes only when cargo exited 0, with a `test result: ok` line,
+# tests run and no FAILED: a build that ran nothing, a skip, or a binary that
+# crashed (it prints no result line) is not a pass. An area with none of its
+# installs set exits 2 before the first build; with some of them set, the
+# steps it left out are listed at the end.
 # The suite skips the examples (`--lib --bins --tests`): clippy's
 # --all-targets already compiles them, and linking them costs a GB.
 # The ignored gates run in the dev profile the suite built; --release
@@ -48,11 +51,19 @@ else
 	log=${LOG:-$(mktemp -t vcod-gate.XXXXXX)}
 	: > "$log"
 fi
+# any <var...>: whether one of them is set.
+any() { local v; for v in "$@"; do [[ -n ${!v:-} ]] && return; done; return 1; }
 for a in "$@"; do
+	needs=
 	case $a in
-		nav | bots | render | cod2 | cod4) ;;
+		nav) any COD_DIR COD_UO_DIR || needs="COD_DIR or COD_UO_DIR" ;;
+		bots) any COD_DIR COD_UO_DIR COD2_DIR COD4_DIR || needs="COD_DIR, COD_UO_DIR, COD2_DIR or COD4_DIR" ;;
+		render) any COD_DIR && any COD2_DIR && any COD4_DIR || needs="COD_DIR, COD2_DIR and COD4_DIR" ;;
+		cod2) any COD2_DIR || needs=COD2_DIR ;;
+		cod4) any COD4_DIR || needs=COD4_DIR ;;
 		*) echo "gate: unknown area $a (nav, bots, render, cod2, cod4)" >&2; exit 2 ;;
 	esac
+	[[ -z $needs ]] || { echo "gate: area $a needs $needs" >&2; exit 2; }
 done
 for v in COD_DIR COD_UO_DIR COD2_DIR COD4_DIR; do
 	p=${!v:-}
@@ -65,6 +76,8 @@ done
 fail() {
 	echo "RED: $1 (log: $log)"
 	grep -E "^test .*FAILED|panicked at" "$log" | head -20
+	# A crash has no FAILED line: the binary's last test, and how it died.
+	awk '/^test /{t = $0} /process didn.t exit successfully/{print "last: " t; print}' "$log"
 	exit 1
 }
 
@@ -82,20 +95,29 @@ run() {
 }
 
 # check <name> <env...> -- <cargo test args...>: a test step held to the
-# `test result` rule.
+# rule in the header.
 check() {
-	local name=$1 from
+	local name=$1 from st
 	[[ ${DRY:-} == 1 ]] && { run "$@"; return; }
 	from=$(wc -l < "$log")
 	run "$@"
+	st=$?
 	local results passed
 	results=$(tail -n +"$((from + 1))" "$log" | grep "^test result")
 	passed=$(echo "$results" | awk '{s += $4} END {print s + 0}')
-	if ! echo "$results" | grep -q "test result: ok" \
+	if ((st != 0)) || ! echo "$results" | grep -q "test result: ok" \
 		|| echo "$results" | grep -q FAILED || ((passed == 0)); then
 		fail "$name"
 	fi
 	echo "$name: $passed passed"
+}
+
+# with <var> <check's arguments...>: a check that needs that install.
+skipped=()
+with() {
+	local var=$1
+	shift
+	if any "$var"; then check "$@"; else skipped+=("$1: skipped, $var unset"); fi
 }
 
 # The installs the 1.1 pass holds the suite to.
@@ -125,18 +147,18 @@ srv=(test -p vcod-server --test server --)
 for area in "$@"; do
 	case $area in
 		nav)
-			[[ -n ${COD_DIR:-} ]] && check "nav_census" "${base[@]}" -- "${srv[@]}" --ignored nav_census::
-			[[ -n ${COD_UO_DIR:-} ]] && check "nav_census (UO)" "${uo[@]}" -- "${srv[@]}" --ignored nav_census::
+			with COD_DIR "nav_census" "${base[@]}" -- "${srv[@]}" --ignored nav_census::
+			with COD_UO_DIR "nav_census (UO)" "${uo[@]}" -- "${srv[@]}" --ignored nav_census::
 			;;
 		bots)
-			[[ -n ${COD_DIR:-} ]] && check "bots" "${base[@]}" -- "${srv[@]}" --ignored bots::
-			[[ -n ${COD_UO_DIR:-} ]] && check "bots (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bots::
-			[[ -n ${COD_UO_DIR:-} ]] && check "bot_objectives (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
+			with COD_DIR "bots" "${base[@]}" -- "${srv[@]}" --ignored bots::
+			with COD_UO_DIR "bots (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bots::
+			with COD_UO_DIR "bot_objectives (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
 			check "bot_threads" "${base[@]}" -- "${srv[@]}" bot_threads::
-			[[ -n ${COD_UO_DIR:-} ]] && check "bot_threads (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_threads::
-			[[ -n ${COD2_DIR:-} ]] && check "cod2 bots" "${base[@]}" -- \
+			with COD_UO_DIR "bot_threads (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_threads::
+			with COD2_DIR "cod2 bots" "${base[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod2::bots::
-			[[ -n ${COD4_DIR:-} ]] && check "cod4 bots" "${base[@]}" -- \
+			with COD4_DIR "cod4 bots" "${base[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod4::bots::
 			;;
 		render)
@@ -148,17 +170,18 @@ for area in "$@"; do
 			fi
 			;;
 		cod2)
-			[[ -n ${COD2_DIR:-} ]] && check "cod2_gametype_census" "${base[@]}" -- \
+			with COD2_DIR "cod2_gametype_census" "${base[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod2_gametype_census
-			[[ -n ${COD2_DIR:-} ]] && check "cod2 live play" "${base[@]}" -- \
+			with COD2_DIR "cod2 live play" "${base[@]}" -- \
 				test -p vcod --lib -- --ignored play::cod2_soak::cod2_live_
 			;;
 		cod4)
-			[[ -n ${COD4_DIR:-} ]] && check "cod4 hit boxes" "${base[@]}" -- \
+			with COD4_DIR "cod4 hit boxes" "${base[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod4_every_map_poses_both_teams
 			;;
 	esac
 done
+((${#skipped[@]} == 0)) || printf '%s\n' "${skipped[@]}"
 [[ ${DRY:-} == 1 ]] && exit 0
 echo "ALL GREEN $(git rev-parse --short HEAD)"
 [[ -n ${LOG:-} ]] || rm -f "$log"
