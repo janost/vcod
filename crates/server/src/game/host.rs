@@ -1708,9 +1708,9 @@ impl GameHost {
 
     /// Every live entity with no client that a blast can damage, in entity
     /// order: the turrets, `takedamage` from `G_SpawnTurret` on (0x5301a),
-    /// with the box it links (combat doc, 14.6), and the linked
-    /// `func_static`s with `takedamage`, with their brush model's box
-    /// (movers doc 21).
+    /// with the box it links (combat doc, 14.6), the linked `func_static`s
+    /// with `takedamage`, with their brush model's box (movers doc 21), and
+    /// what `setTakeDamage` opened, with its brush model's or its link's.
     pub fn blast_entities(&mut self, cx: &mut Cx) -> Vec<crate::game::combat::EntityVictim> {
         let origin = cx.intern_folded("origin");
         let (tmins, tmaxs) = crate::game::turret::TURRET_BOX;
@@ -1720,12 +1720,15 @@ impl GameHost {
                 .into_iter()
                 .map(|id| (id, true)),
         );
-        // A script model is a point (`link_box`), a script brush model its
-        // inline model's box.
-        ids.extend(self.script_takedamage.iter().map(|&id| {
-            let brush = self.ents.get(id).is_some_and(|e| e.brush_model.is_some());
-            (id, brush)
-        }));
+        let opened = self.script_takedamage.iter();
+        ids.extend(
+            opened
+                .filter(|id| !self.turrets.contains_key(id))
+                .map(|&id| {
+                    let brush = self.ents.get(id).is_some_and(|e| e.brush_model.is_some());
+                    (id, brush)
+                }),
+        );
         ids.sort_by_key(|(id, _)| id.0);
         let mut victims: Vec<crate::game::combat::EntityVictim> = ids
             .into_iter()
@@ -1742,8 +1745,13 @@ impl GameHost {
                         vcod_common::collision::Pusher::Model(model)
                     };
                     (lo, hi, Some(pusher))
-                } else {
+                } else if self.turrets.contains_key(&id) {
                     (tmins, tmaxs, None)
+                } else {
+                    // A script model links as a point until `setBounds`.
+                    let link = self.ents.get(id).and_then(|e| e.link);
+                    let (lo, hi) = link.map_or(([0.0; 3], [0.0; 3]), |l| (l.mins, l.maxs));
+                    (lo, hi, None)
                 };
                 Some(crate::game::combat::EntityVictim {
                     id,
@@ -2226,15 +2234,17 @@ impl GameHost {
     }
 
     /// What one victim's `CanDamage` traces meet besides the world and the
-    /// bodies: every script model, and on United Offensive every vehicle's
-    /// hull but the victim's own and one it drives, the victim being the
-    /// traces' pass entity (docs/research/coduo-vehicles.md 13).
+    /// bodies: every script model but the victim, and on United Offensive
+    /// every vehicle's hull but the victim's own and one it drives, the
+    /// victim being the traces' pass entity (docs/research/coduo-vehicles.md
+    /// 13).
     pub fn blast_models(
         &mut self,
         cx: &mut Cx,
         victim: EntId,
     ) -> Vec<crate::game::combat::PlacedModel> {
         let mut out = self.placed_script_models(cx);
+        out.retain(|m| m.id != victim);
         out.extend(
             crate::game::vehicle::placed_models(self, cx)
                 .into_iter()
@@ -3956,6 +3966,75 @@ mod tests {
             hits.is_empty(),
             "panicking game state accessors in shared code: {hits:?}"
         );
+    }
+
+    /// UO's `CanDamage` on a script model `setTakeDamage` opened: the
+    /// victim is the traces' pass entity, so its own mesh stops no probe and
+    /// another's does, and the probes start at the middle of its link box
+    /// (0x503f8).
+    #[test]
+    fn a_blast_measures_a_script_model_by_its_link_box_and_passes_its_mesh() {
+        use glam::Vec3;
+        let (mut vm, mut host) = fixture();
+        vm.with_cx(|cx| {
+            let model = |host: &mut GameHost, cx: &mut Cx, name: &str| {
+                let e = host.ents.spawn(cx).unwrap();
+                for (field, v) in [("classname", "script_model"), ("model", name)] {
+                    let field = cx.intern_folded(field);
+                    let v = Value::String(cx.intern_exact(v));
+                    host.set_field(cx, e, field, v).unwrap();
+                }
+                let origin = cx.intern_folded("origin");
+                host.set_field(cx, e, origin, Value::Vector([0.0; 3]))
+                    .unwrap();
+                crate::game::spawn::link_script_model(host, cx, e);
+                e
+            };
+            // One face at x 50, its front toward the origin.
+            let face = vcod_common::collision::ModelTri {
+                tri: [
+                    Vec3::new(50.0, -400.0, -400.0),
+                    Vec3::new(50.0, 0.0, 800.0),
+                    Vec3::new(50.0, 400.0, -400.0),
+                ],
+                contents: 1,
+                surface_flags: 0,
+            };
+            let mesh: ModelClip = (vec![face].into(), Vec::new().into());
+            host.xmodel_collision
+                .insert("xmodel/wall".to_string(), Some(mesh));
+            let base = model(&mut host, cx, "xmodel/wall");
+            let bare = model(&mut host, cx, "xmodel/bare");
+            host.script_takedamage.extend([base, bare]);
+            let charge = |host: &mut GameHost,
+                          cx: &mut Cx,
+                          id: EntId,
+                          world: &vcod_common::collision::CollisionWorld,
+                          models: bool| {
+                let mut all = host.blast_entities(cx).into_iter();
+                let v = all.find(|v| v.id == id).unwrap();
+                let at = Vec3::new(100.0, 0.0, 4.0);
+                let models = match models {
+                    true => host.blast_models(cx, id),
+                    false => Vec::new(),
+                };
+                crate::game::combat::Blast::new(at, 200.0, 100.0, 50.0, None, None, "", "")
+                    .entity_damage(&v, Some(world), &models, &[], None)
+            };
+            let open = vcod_common::collision::test_world(&[]);
+            assert_eq!(charge(&mut host, cx, base, &open, true), Some(74));
+            assert_eq!(charge(&mut host, cx, bare, &open, true), None);
+
+            let slab = vcod_common::collision::test_world(&[(
+                Vec3::new(-64.0, -64.0, 10.0),
+                Vec3::new(64.0, 64.0, 20.0),
+            )]);
+            assert_eq!(charge(&mut host, cx, bare, &slab, false), Some(74));
+            let bounds = [[-16.0, -16.0, 0.0], [16.0, 16.0, 56.0]].map(Value::Vector);
+            let recv = Some(Target::Entity(bare));
+            crate::game::builtins::uo::set_bounds(&mut host, cx, recv, &bounds).unwrap();
+            assert_eq!(charge(&mut host, cx, bare, &slab, false), None);
+        });
     }
 
     /// The workaround cast rounds as `as f32` does, ties and the top included.

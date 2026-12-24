@@ -2,9 +2,9 @@
 //! `setTakeDamage` opened, against retail UO 1.51b: the `"damage"` notify's
 //! six arguments (`client-probes/probe_blastbase.gsc` on mp_cassino,
 //! `COD_VERSION=uo tools/run_probe.sh`, 2026-10-14; docs/research/coduo-diff.md
-//! 22). The charge is 9 on both, not the 97 the distance gives: the model
-//! sits on the floor, and 97 times `CanDamage`'s 0.1 is the likely reading
-//! (not traced).
+//! 22). The charge is 9 on both, not the 97 the distance gives: the spot and
+//! the blast are inside a solid brush, so every probe starts solid and the
+//! second chance's tenth is left (22.4).
 //!
 //! Needs `COD_DIR` at a UO install; without one it returns early.
 
