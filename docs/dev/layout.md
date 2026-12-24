@@ -402,7 +402,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     `cod4_scoreboard.rs` its
     scoreboard, `cod4_viewmodel.rs` its first-person view weapon,
     `play/cod4_predict.rs` its prediction, `play/cod4_physics.rs` its
-    launched parts and physics effect models.
+    launched parts and physics effect models, `cod4_perf_drive.rs` the
+    turn, aim and gunner of `tools/cod4_perf.sh`'s runs.
   - `Session::Cod4Menu`: 1.7's front end (`cod4_front.rs`), which a join
     hands over to `Session::Cod4` and leaving the game takes back.
 - `voice.rs`: CoD2's and CoD4's voice chat: the session's link, Speex,

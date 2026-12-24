@@ -2431,7 +2431,7 @@ not measured here.
   bot that took the gun is waited out. `VCOD_PERF_AIM` sets the view on
   the chest of the enemy nearest the crosshair whose line the clip map
   leaves open within 3000 units, and the trigger is held while one is
-  in sight.
+  in sight. Both act only while the server's `sv_cheats` is 1.
 - The gun is mp_carentan's crouch SAW at -508.1 1895.1 178.6, angles 0
   314.9 0. The spot is `MG="-526 1913 215 315 3"`. From the other two
   SAWs, the turret facing the axis start as allies (-198 -196) and the
