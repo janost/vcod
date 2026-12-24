@@ -16,6 +16,7 @@ use vcod_cod4::map::{Map, stub_name};
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
 use vcod_cod4::walk::{WalkOptions, walk};
+use vcod_cod4::weapon_file::TextWeapon;
 use vcod_cod4::zone::Zone;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::material::MaterialLib;
@@ -28,7 +29,7 @@ use crate::cod4_zones::{ZONES, ZoneCache};
 /// A watched session's sounds and effects.
 pub type Av = (Cod4Sounds, Cod4Effects);
 /// Each entity model's surfaces' `XSurface.partBits`, by model name, in
-/// its LOD's surface order.
+/// its LOD's surface order; an empty entry for a model without a mesh.
 pub type Parts = HashMap<String, Vec<[u32; 4]>>;
 /// `(path, bytes)` files for the search path's overlay.
 pub type OverlayFiles = Vec<(String, Vec<u8>)>;
@@ -125,6 +126,29 @@ use vcod_cod4::net::flags::WEAPCLASS_TURRET;
 pub struct EntityAssets {
     pub models: Vec<String>,
     pub weapons: Vec<String>,
+}
+
+impl EntityAssets {
+    /// Every name of `other` is in here.
+    pub fn holds(&self, other: &EntityAssets) -> bool {
+        let all = |have: &[String], want: &[String]| {
+            let have: std::collections::HashSet<&String> = have.iter().collect();
+            want.iter().all(|n| have.contains(n))
+        };
+        all(&self.models, &other.models) && all(&self.weapons, &other.weapons)
+    }
+}
+
+/// The search path `new` in place of `fs`: where it reads other files, `r`
+/// forgets every image it took off the last. One that reads the same keeps
+/// the view weapon over a map change.
+pub fn swap_fs(fs: &mut Pk3Fs, new: Pk3Fs, r: Option<&mut crate::renderer::Renderer>) {
+    if let Some(r) = r
+        && !fs.reads_same(&new)
+    {
+        r.forget_images();
+    }
+    *fs = new;
 }
 
 /// What the joined server sets of a level's search path, or the player's
@@ -483,7 +507,7 @@ fn level_assets(
     let Mode::Session(ents) = mode else {
         let fog = vcod_cod4::look::map_fog(&zones.map.raw_files, map);
         log::info!("{map}: script fog {fog:?}");
-        let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound)?;
+        let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound, &[])?;
         return Ok(LevelAssets {
             models: HashMap::new(),
             parts: Parts::new(),
@@ -512,21 +536,28 @@ fn level_assets(
         .inspect_err(|e| log::warn!("cod4: player anims: {e:#}, players stay unposed"))
         .ok();
     laps.lap("player anims");
-    let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound)?;
+    // Under a mod the weapons come off its files (cod4-fastfile.md 13).
+    let fs = src.iwds();
+    let weapon_files = match fs_game {
+        Some(_) => {
+            let names = by_priority.iter().flat_map(|a| &a.weapons);
+            let names = names.filter(|w| !w.name.starts_with(','));
+            vcod_cod4::weapon_file::load_overlay(fs, fs, names.map(|w| w.name.clone()))
+        }
+        None => Vec::new(),
+    };
+    if !weapon_files.is_empty() {
+        let n = weapon_files.len();
+        log::info!("cod4: {n} weapon files read off the search path");
+    }
+    hud.overlay_weapon_files(&weapon_files);
+    let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound, &weapon_files)?;
     laps.lap("sound and fx");
     let world = crate::play::cod4_predict::Cod4World::from_assets(&zones.map, &by_priority)
         .inspect_err(|e| log::warn!("cod4: clip map: {e:#}, no prediction"))
         .ok()
         .map(|mut w| {
-            let fs = src.iwds();
-            if fs_game.is_some() {
-                let files = w.overlay_weapon_files(fs);
-                log::info!(
-                    "cod4: {} weapon files read off the search path",
-                    files.len()
-                );
-                hud.overlay_weapon_files(&files);
-            }
+            w.overlay_weapon_files(&weapon_files);
             if !w.read_ragdoll(fs) {
                 log::warn!("cod4: no ragdoll.cfg, corpses keep their death anims");
             }
@@ -937,13 +968,15 @@ pub(crate) fn front_sounds(
 const TRACER_MATERIAL: &str = crate::fx::cod2_tracer::COD4.material;
 
 /// A watched session's sounds and effects out of `zones` (the map's and
-/// `common_mp`) and [`SOUND_ZONES`]: the effects' materials join the
-/// map's, the loaded sounds come back as overlay files.
+/// `common_mp`), a mod's `weapon_files` over them, and [`SOUND_ZONES`]:
+/// the effects' materials join the map's, the loaded sounds come back as
+/// overlay files.
 fn sound_and_fx(
     m: &mut Map,
     zones: &[&Assets],
     map: &str,
     sound_zones: &[Arc<Assets>],
+    weapon_files: &[(String, TextWeapon)],
 ) -> Result<(Av, OverlayFiles)> {
     let mut set = vcod_cod4::sound::SoundSet::default();
     for z in sound_zones {
@@ -959,7 +992,7 @@ fn sound_and_fx(
         set.add(a);
     }
     let files = crate::cod4_audio::overlay_files(&set);
-    let weapons = Arc::new(crate::cod4_audio::weapons_from(zones));
+    let weapons = Arc::new(crate::cod4_audio::weapons_from(zones, weapon_files));
     let sounds = Cod4Sounds::new(&set, weapons.clone());
     let effects = Cod4Effects::new(zones, weapons, map);
     // Every effect's materials, whole in a zone, for the fx draw.
@@ -1029,7 +1062,7 @@ pub fn load_av(game_dir: &Path, map: &str) -> Result<(Av, OverlayFiles)> {
     })?;
     let (mut m, walked) = Map::load(&install, "english", map)?;
     let StockZones { common, sound } = walk_stock(game_dir)?;
-    sound_and_fx(&mut m, &[&walked.assets, &common], map, &sound)
+    sound_and_fx(&mut m, &[&walked.assets, &common], map, &sound, &[])
 }
 
 /// Fly mode's sounds and effects without the world, as [`load`] builds
@@ -1045,7 +1078,7 @@ pub fn load_fly_av(game_dir: &Path, map: &str) -> Result<(FlyAv, OverlayFiles)> 
     })?;
     let (mut m, walked) = Map::load(&install, "english", map)?;
     let StockZones { common, sound } = walk_stock(game_dir)?;
-    let (av, files) = sound_and_fx(&mut m, &[&walked.assets, &common], map, &sound)?;
+    let (av, files) = sound_and_fx(&mut m, &[&walked.assets, &common], map, &sound, &[])?;
     let look = crate::cod4_look::Cod4Look::default();
     Ok((
         FlyAv::new(av, map_ambient(&walked.assets, map), look),
@@ -1207,6 +1240,7 @@ fn entity_models(
             }
         }
     }
+    let mut missing = std::collections::HashSet::new();
     for name in wanted {
         if name.is_empty() || models.contains_key(&name) {
             continue;
@@ -1217,6 +1251,7 @@ fn entity_models(
         });
         let Some((a, x)) = found else {
             log::debug!("cod4: no zone holds xmodel {name}");
+            missing.insert(name);
             continue;
         };
         let skinned = vcod_cod4::anim::model_parts(a, x, [0; 4], |id| {
@@ -1230,14 +1265,17 @@ fn entity_models(
                 }
                 models.insert(name, model);
             }
-            Ok(None) => {}
+            Ok(None) => {
+                parts.insert(name, Vec::new());
+            }
             Err(e) => log::warn!("cod4: xmodel {name}: {e:#}"),
         }
     }
     log::info!(
-        "cod4: {} entity models, {} weapons",
+        "cod4: {} entity models, {} weapons, {} models in no zone",
         models.len(),
-        weapons.len()
+        weapons.len(),
+        missing.len()
     );
     (models, weapons, parts)
 }
@@ -1454,6 +1492,41 @@ fn note_sounds(a: &Assets, def: &vcod_cod4::assets::weapon::Weapon) -> Vec<(Stri
 
 #[cfg(test)]
 mod tests {
+    /// A mod's weapon files come off the iwds the server lists: not off the
+    /// player's own iwd in the mod's directory.
+    #[test]
+    fn weapon_files_read_through_the_servers_iwd_list() {
+        use vcod_cod4::net::pure::{IwdLists, iwd_checksum};
+        let root = tempfile::tempdir().unwrap();
+        let (main, game) = (root.path().join("main"), root.path().join("mods/m"));
+        for d in [&main, &game, &root.path().join("zone")] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let write = |iwd: std::path::PathBuf, sound: &str| {
+            let text = format!("WEAPONFILE\\fireSound\\{sound}");
+            let entries = [("weapons/mp/ak47_mp", text.as_bytes())];
+            std::fs::write(&iwd, vcod_common::testing::pk3_with(&entries)).unwrap();
+            let crcs = vcod_common::pak_checksum::entry_crcs(std::fs::File::open(iwd).unwrap());
+            iwd_checksum(&crcs.unwrap(), 0)
+        };
+        let stock = write(main.join("iw_00.iwd"), "stock");
+        let server = write(game.join("a.iwd"), "server");
+        write(game.join("z_own.iwd"), "own");
+        let sound = |iwds: IwdLists| {
+            let at = super::ServerPath {
+                fs_game: Some("mods/m".into()),
+                iwds,
+            };
+            let install = at.over(super::Install::at(root.path()).unwrap());
+            let src = super::Cod4Source::open(&install).unwrap();
+            let files = vcod_cod4::weapon_file::load_overlay(src.iwds(), src.iwds(), []);
+            crate::cod4_audio::weapons_from(&[], &files)["ak47_mp"].sounds["fireSound"].clone()
+        };
+        assert_eq!(sound(IwdLists::default()), "own");
+        let list = IwdLists::of(&format!("\\sv_iwds\\{stock} {server}"));
+        assert_eq!(sound(list), "server");
+    }
+
     /// What two loads of one level compare: the world's draw lists and
     /// entity text, the materials, the spawn, the sound files and the
     /// ambient alias.

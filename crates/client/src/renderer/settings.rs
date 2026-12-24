@@ -109,7 +109,7 @@ impl Renderer {
     /// in the post pass and the glow replaces CoD2's default one (`None`
     /// draws none). `None` leaves CoD1's and CoD2's own.
     pub fn set_level_look(&mut self, look: Option<LevelLook>) {
-        self.level_look = look;
+        self.level.look = look;
     }
 
     /// Whether the world draws into the float target (`vc_hdr` when the
@@ -145,10 +145,10 @@ impl Renderer {
             &self.vm_pass.uniform_buf,
             &self.tex_samplers,
         );
-        if let Some(flare) = self.sky.as_mut().and_then(|s| s.flare.as_mut()) {
+        if let Some(flare) = self.level.sky.as_mut().and_then(|s| s.flare.as_mut()) {
             flare.set_samplers(&self.device, &self.tex_samplers);
         }
-        if let Some(flare) = &mut self.light_flares {
+        if let Some(flare) = &mut self.level.light_flares {
             flare.set_samplers(&self.device, &self.tex_samplers);
         }
         for tex in self.hud_pass.textures.values_mut().flatten() {
@@ -415,7 +415,7 @@ impl Renderer {
     }
 
     pub fn vis_counts(&self) -> &VisCounts {
-        &self.vis_counts
+        &self.level.vis_counts
     }
 
     /// (stage draws emitted last frame, dlight draws last frame, stages

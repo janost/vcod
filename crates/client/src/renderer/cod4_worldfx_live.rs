@@ -393,7 +393,7 @@ fn cod4_live_bloc_vision_set_glows() {
     let out = seen.clone();
     let ran = session("mp_bloc", move |l| {
         // the set is the map's once the prematch ends
-        let glow = l.r.level_look.as_ref().and_then(|k| k.glow);
+        let glow = l.r.level.look.as_ref().and_then(|k| k.glow);
         if glow.is_none() || l.t < 3.0 {
             return l.t > 40.0;
         }

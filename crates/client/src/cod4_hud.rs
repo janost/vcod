@@ -250,6 +250,13 @@ impl Cod4Hud {
             }
         }
         for text in s.take_commands() {
+            // `CG_MapRestart` of a restart that keeps nothing (iw3mp.exe
+            // 0x44b509..0x44b52d); an `n` keeps the scores.
+            if text.split(|&b| b == b' ').next() == Some(b"B".as_slice()) {
+                self.scores = None;
+                self.team_scores = [0; 4];
+                continue;
+            }
             let Some(cmd) = Command::parse(&text) else {
                 continue;
             };

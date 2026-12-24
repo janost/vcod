@@ -117,25 +117,29 @@ impl Renderer {
     /// New global fog target from configstring 12; `None` clears it.
     pub fn set_fog(&mut self, fog: Option<FogParams>, now: f32) {
         match fog {
-            Some(p) => self.fog.set_target(p, now),
-            None => self.fog.clear(),
+            Some(p) => self.level.fog.set_target(p, now),
+            None => self.level.fog.clear(),
         }
     }
 
     /// [`Self::set_fog`] with a fade starting at the last frame's time,
     /// for a caller that does not hold the frame clock (CoD2's session).
     pub fn set_fog_now(&mut self, fog: Option<FogParams>) {
-        let now = self.fog.clock;
+        let now = self.level.fog.clock;
         self.set_fog(fog, now);
     }
 
     /// The displayed fog, for the F3 `fog:` line.
     pub fn fog_debug(&self) -> String {
-        if !self.fog.set {
+        if !self.level.fog.set {
             return "off".to_string();
         }
-        let f = &self.fog.live;
-        let tail = if self.fog.target.is_some() { " ->" } else { "" };
+        let f = &self.level.fog.live;
+        let tail = if self.level.fog.target.is_some() {
+            " ->"
+        } else {
+            ""
+        };
         if f.linear {
             format!("linear {}..{} {:?}{tail}", f.near, f.far, f.color)
         } else {

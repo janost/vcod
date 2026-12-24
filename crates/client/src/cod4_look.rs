@@ -60,6 +60,12 @@ impl Cod4Look {
             .unwrap_or_default()
     }
 
+    /// A new renderer has no fog: the next [`Self::configstrings`] names it
+    /// again.
+    pub fn resend_fog(&mut self) {
+        self.fog_cs = None;
+    }
+
     /// A session's configstrings at cgame time `now_ms`: the fog to
     /// fade to when configstring 9 changed (`Some(None)` clears it), and
     /// a new naked vision set's blend started.

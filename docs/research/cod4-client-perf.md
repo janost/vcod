@@ -628,10 +628,12 @@ jemalloc heap profile at each load (`LD_PRELOAD` jemalloc,
 through `mallctl` when the process has one, `cod4_sweep::jemalloc_dump`),
 read with `jeprof --base` level 2 against level 12.
 
-A rotation to another gametype on one map keeps the map loaded
-(`Cod4Session::take_map_change`), so `Cod4Players` and its rigs live over
-every level of one map; a map change starts them over
-(`Cod4Client::new_map`).
+When this was measured, a rotation to another gametype on one map kept the
+map loaded, so `Cod4Players` and its rigs lived over every level of one
+map. Now a gametype that names models of its own loads the map again
+(`Cod4Session::take_map_change`), and a load starts them over
+(`Cod4Client::new_map`): the rig rows below bound a longer life than play
+gives them.
 
 mp_crash, live heap at a load (MB, jemalloc's sampled profile):
 
@@ -4335,3 +4337,22 @@ would give. VERIFIED (the run):
   not, so the copies stay whole spans. A map with many lit moved models
   over a large world could copy up to one span of every stage batch per
   model, 16 bytes each. INFERRED (the code).
+
+## 55. What a map change decodes again
+
+`Renderer::unload_world` drops the HUD and effect images with the level, as
+a mod or a usermap can carry others under the same names. Before, they
+stayed for the session. Measured with both behaviours in one test build
+(opt-level 1, lavapipe, a busy box), mp_crash and mp_crossfire in turn
+under the spectator capture's session, 12 changes to each map a side past
+the first round; ms, medians (least):
+
+| | mp_crash, kept | mp_crash, dropped | mp_crossfire, kept | mp_crossfire, dropped |
+|---|---|---|---|---|
+| the effects' images (81) | 0.1 (0.1) | 20 (14) | 0.1 (0.1) | 16 (14) |
+| first frame's HUD, view and effects (9 HUD images) | 17 (11) | 27 (18) | 19 (14) | 26 (17) |
+| zones to the first frame | 2777 (1958) | 2455 (1981) | 3846 (2911) | 3671 (2781) |
+
+So a change costs about 25 ms more, under 1% of the load and less than the
+load itself varies on that box. VERIFIED (the run). The run was not made on
+a card or in release.

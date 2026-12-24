@@ -366,6 +366,15 @@ pub(super) struct FxRun {
     pub(super) depth_always: bool,
 }
 
+impl FxPass {
+    /// The map is gone: its last frame's draws and the images they bound.
+    pub(super) fn unload(&mut self) {
+        self.runs.clear();
+        self.textures.clear();
+        self.clouds.unload();
+    }
+}
+
 impl Renderer {
     /// An fx material's image as the fx pass binds it: a scripted stage
     /// names its image file, a material without a script resolves through
@@ -544,7 +553,7 @@ impl Renderer {
     /// them. An empty slice zeroes
     /// every slot.
     pub fn set_fx_lights(&mut self, lights: &[FxLight]) {
-        self.dynamic.scene_lights = entity_light::scene_lights(lights);
+        self.level.scene_lights = entity_light::scene_lights(lights);
         let uniform = FxLightsUniform::from_lights(lights);
         self.queue
             .write_buffer(&self.fx_lights_buf, 0, bytemuck::bytes_of(&uniform));

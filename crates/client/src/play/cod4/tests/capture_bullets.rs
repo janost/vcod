@@ -559,3 +559,28 @@ fn shooter_view_is_its_cmds_aim() {
     }
     assert!(on > 3 * off, "on target {on} frames, off {off}");
 }
+
+/// A static model the map zone only names clips with common_mp's: rounds
+/// drawn through mp_crash's brick rubble stop on it (cod4-combat.md 10.2).
+#[test]
+fn a_round_meets_a_static_model_of_another_zone() {
+    use vcod_cod4::collision::MASK_SHOT;
+    let Some(world) = crash_world() else { return };
+    let brick = world
+        .clip
+        .static_models
+        .iter()
+        .position(|m| (m.origin - Vec3::new(-529.1, 1447.7, 276.0)).length() < 0.2)
+        .expect("the rubble piece");
+    let m = &world.clip.static_models[brick];
+    let mid = (m.absmin + m.absmax) * 0.5;
+    let (start, end) = (mid.with_z(m.absmax.z + 1.0), mid.with_z(m.absmin.z - 1.0));
+    let z = Vec3::ZERO;
+    let mut tr = world.clip.trace(start, start, z, z, MASK_SHOT);
+    assert_eq!(
+        world
+            .clip
+            .trace_static_models(start, end, MASK_SHOT, &mut tr),
+        Some(brick)
+    );
+}

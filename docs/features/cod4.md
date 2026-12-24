@@ -55,7 +55,9 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
 - `--fs-game mods/<name>` or a joined server's `fs_game` loads the mod's
   `mod.ff` and iwds over the stock zones and `main/` in 1.7's order. The
   HUD and script menus read `mod.ff` too (ModWarfare's class menus).
-  Prediction uses the mod's weapon files off its iwds, as the server does.
+  Prediction, the HUD and the guns' sounds and impacts use the mod's weapon
+  files off its iwds, as the server does; their effects and models come from
+  the zones.
 - Loose files under a mod's directory read under its iwds, as 1.7 reads
   them; out of `main/` only `.cfg` files and `ban.txt` (cod4-handshake.md
   14.1).

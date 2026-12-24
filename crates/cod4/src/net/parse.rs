@@ -142,9 +142,30 @@ pub struct Gamestate {
     pub tail: i32,
     pub map_center: [f32; 3],
     pub ops: Vec<GamestateOp>,
+    /// Another number whenever the server's dvar mirror or a shellshock
+    /// name may read other text: for what is parsed off them once.
+    pub mirror_version: u32,
+}
+
+/// The next [`Gamestate::mirror_version`], none twice in a run.
+fn next_mirror_version() -> u32 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 impl Gamestate {
+    /// A `d` command's string into its slot.
+    pub fn set_configstring(&mut self, i: u16, s: Vec<u8>) {
+        use crate::hud::{CS_CODINFO, CS_CODINFO_VALUE};
+        const MIRROR: std::ops::Range<u16> =
+            CS_CODINFO..CS_CODINFO_VALUE + (CS_CODINFO_VALUE - CS_CODINFO);
+        if MIRROR.contains(&i) || crate::shock::CS_NAMES.contains(&i) {
+            self.mirror_version = next_mirror_version();
+        }
+        self.configstrings.insert(i, s);
+    }
+
     /// A slot as the client holds it: the string sent, else on 1.7 the
     /// slot's `constantConfigStrings` default, else `""`.
     pub fn configstring(&self, i: u16) -> &[u8] {
@@ -707,6 +728,7 @@ pub fn parse_gamestate(r: &mut MsgReader, dialect: Dialect) -> Result<Gamestate>
     let mut gs = Gamestate {
         dialect,
         server_command_sequence: r.read_long(),
+        mirror_version: next_mirror_version(),
         ..Gamestate::default()
     };
     let mut last_entity = -1;

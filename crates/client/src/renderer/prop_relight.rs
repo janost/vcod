@@ -113,8 +113,8 @@ impl Renderer {
             return;
         };
         let scene = model_scene_lights(
-            &self.dynamic.scene_lights,
-            &self.dynamic.entity_scene_lights,
+            &self.level.scene_lights,
+            &self.level.entity_scene_lights,
             self.dynamic_light,
         );
         let writes = relight.frame(lighting, &scene);

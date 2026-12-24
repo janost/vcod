@@ -119,7 +119,7 @@ impl Cod4Session {
                 s.menus.set_stats(stats);
                 s.profile = Some(p);
             }
-            s.loaded_map = s.map_name();
+            s.set_loaded();
             return Ok(s);
         }
         bail!("{addr}: still missing files after 16 reconnects")
