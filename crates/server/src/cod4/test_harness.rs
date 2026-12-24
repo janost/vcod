@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use vcod_cod4::net::capture::{self, Item, Line, Session};
 use vcod_cod4::net::clmsg::{CmdBaseSide, CmdWire, compress_ops};
+use vcod_cod4::net::conn::apply_configstrings;
 use vcod_cod4::net::parse::{Client as Parser, Op, Snapshot};
 use vcod_common::net::netchan::{Netchan, scramble_client_ops};
 
@@ -68,6 +69,8 @@ pub(super) struct Probe {
     challenge: i32,
     chan: Netchan,
     parser: Parser,
+    /// The newest server command [`apply_configstrings`] took.
+    applied: i32,
     seq: u32,
     /// The messageAcknowledge each packet carries: the last message read.
     pub(super) ack: i32,
@@ -132,6 +135,7 @@ impl Probe {
             challenge: 0,
             chan: Netchan::with_params(0, 0, NetchanParams::COD2),
             parser: Parser::new(),
+            applied: 0,
             seq: 1,
             ack: 0,
             commands: Vec::new(),
@@ -444,22 +448,7 @@ impl Probe {
         self.commands_acked = self.commands_acked.max(rack);
         let parsed = self.parser.parse(s, &msg[4..]).unwrap();
         self.ack = s as i32;
-        // `CL_ConfigstringModified`: a `d <index> <string>` into the table.
-        for op in &parsed.ops {
-            if let Op::ServerCommand { text, .. } = op
-                && let Some(rest) = text.strip_prefix(b"d ")
-                && let Some(gs) = self.parser.gamestate.as_mut()
-            {
-                let at = rest.iter().position(|&b| b == b' ').unwrap_or(rest.len());
-                if let Ok(i) = std::str::from_utf8(&rest[..at])
-                    .unwrap_or("")
-                    .parse::<u16>()
-                {
-                    let v = rest.get(at + 1..).unwrap_or(&[]).to_vec();
-                    gs.configstrings.insert(i, v);
-                }
-            }
-        }
+        apply_configstrings(&mut self.parser, &mut self.applied, &parsed);
         // One `cp` a gamestate.
         let feed = self.parser.gamestate.as_ref().map(|g| g.checksum_feed);
         if parsed.ops.iter().any(|o| matches!(o, Op::Gamestate)) && self.cp_feed != feed {
