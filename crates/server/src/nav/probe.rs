@@ -741,6 +741,28 @@ mod tests {
         );
     }
 
+    /// United Offensive's deep water kills at a touch. mp_sicily's sea bed,
+    /// where the bots' goals off the beach lay, and mp_rhinevalley's river
+    /// are hazards, and no spawn is.
+    #[test]
+    fn united_offensives_deep_water_is_a_hazard() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        for (map, wet) in [
+            ("mp_sicily", [913.0, 1001.0, 456.0]),
+            ("mp_rhinevalley", [-4747.0, 956.0, 718.0]),
+        ] {
+            let entry = fs.resolve_map(map).expect("a stock map");
+            let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+            let world = crate::world::World::from_bsp(&bsp, Some(&fs));
+            assert!(hazard(&world.hazards, Vec3::from(wet)), "{map}");
+            let spawn =
+                (world.spawn_points.iter()).find(|&&s| hazard(&world.hazards, Vec3::from(s)));
+            assert_eq!(spawn, None, "{map}: a spawn in a hazard");
+        }
+    }
+
     /// mp_ship's crow's nest rail at 1254 is 4 units across, the deck 582
     /// under its outer side: a bot walking along it, its feet 16 off it,
     /// stands on narrow footing, and so does one on the nest's floor, the

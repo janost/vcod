@@ -175,8 +175,8 @@ pub struct BotView {
     /// while there is no path, and the bot wanders.
     pub waypoint: Option<[f32; 3]>,
     /// Per compass octant (0 is +x, counter-clockwise by 45 degrees), a
-    /// minefield or `trigger_hurt` [`HAZARD_LOOK`] units that way. A wander
-    /// heading keeps out of them; the graph already does.
+    /// brush that kills (`World::hazards`) [`HAZARD_LOOK`] units that way. A
+    /// wander heading keeps out of them; the graph already does.
     pub hazard_ahead: [bool; 8],
     /// Per octant as [`Self::hazard_ahead`], the depth of a drop deeper
     /// than a jump within [`HAZARD_LOOK`] that way, before a wall
