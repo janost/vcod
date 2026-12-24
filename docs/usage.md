@@ -156,7 +156,7 @@ Common ones:
 | `g_password` | Private server, checked at connect, `map_restart` and map change. |
 | `sv_privateClients`, `sv_privatePassword` | Reserve the first N slots for clients that send that password. |
 | `sv_mapRotation` | The map cycle `map_rotate` walks: `gametype <g>` and `map <m>` words, plus UO's three (below). |
-| `fs_game` | Run a mod: its paks go over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). |
+| `fs_game` | Run a mod: its folder in the game dir goes over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). |
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |
 | `protocol` | CoD1: `1`, `6` or `22` overrides the install's protocol. |
 | `g_log`, `g_logSync` | `games_mp.log` (below): empty `g_log` turns it off, `g_logSync 1` flushes every line. A `g_log` holding `..` or a colon, or starting at the root, logs nothing. |

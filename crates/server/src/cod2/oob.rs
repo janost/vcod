@@ -155,6 +155,7 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
 /// whose writes rewrite it; a script's `setCvar(name, value, true)` adds the
 /// stock `scr_friendlyfire` and `scr_killcam` (15.4.1.5).
 pub(super) const SERVERINFO: &[&str] = &[
+    "fs_game",
     "g_antilag",
     "gamename",
     "protocol",
@@ -248,6 +249,7 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
 pub(super) const SYSTEMINFO: &[&str] = &[
     "bg_fallDamageMaxHeight",
     "bg_fallDamageMinHeight",
+    "fs_game",
     "g_synchronousClients",
     "sv_cheats",
     "sv_disableClientConsole",

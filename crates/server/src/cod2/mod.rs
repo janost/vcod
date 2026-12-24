@@ -1942,7 +1942,9 @@ pub(crate) fn intermission_spot(world: &MapWorld) -> (Vec3, [f32; 3]) {
         })
 }
 
-/// `SV_SpawnServer`'s iwd lists over what the load read.
+/// `SV_SpawnServer`'s iwd lists over what the load read. The referenced ones
+/// take every iwd of a mod folder, read or not: the test is `main` over the
+/// folder's first four letters (cod2-protocol.md 11.3).
 fn pure_lists(fs: &Pk3Fs, feed: i32) -> Iwds {
     let mut out = Iwds::default();
     for p in fs.paks().filter(|p| !p.localized) {
@@ -1950,10 +1952,14 @@ fn pure_lists(fs: &Pk3Fs, feed: i32) -> Iwds {
         out.names.push(p.name.clone());
         out.keyed.push(p.pure_checksum(feed));
     }
+    let in_main = |game: &str| {
+        game.get(..4)
+            .is_some_and(|g| g.eq_ignore_ascii_case("main"))
+    };
     out.referenced = fs
-        .referenced_paks()
-        .into_iter()
-        .map(|p| (p.checksum, p.qualified_name()))
+        .paks_read()
+        .filter(|(p, read)| *read || !in_main(&p.game))
+        .map(|(p, _)| (p.checksum, p.qualified_name()))
         .collect();
     out
 }

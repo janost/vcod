@@ -1939,6 +1939,18 @@ renamed. VERIFIED (strings at `SV_Init`). On the stock 1.3 install,
 sums and `sv_referencedIwdNames`
 `main/iw_15 main/iw_13 main/iw_08 main/iw_07 main/iw_06 main/iw_04`.
 
+The directory test of the two referenced lists is a case-blind compare of the
+name at `iwd+0x200` with `main` (0x8141196) over four letters
+(0x8065ac0..0x8065ae5, 0x8065b6f..0x8065b94). VERIFIED (the instructions). So
+a mod's iwd is listed read or not, under the whole `fs_game`: with
+`+set fs_game mods/Tt` and two iwds there, `Z_t` overriding `dm.gsc` and
+`y_unread` holding a text file no load reads, `sv_iwdNames` led with
+`Z_t y_unread iw_15` and `sv_referencedIwdNames` was `mods/Tt/Z_t
+mods/Tt/y_unread` ahead of the six above; `systeminfo` and the log's
+`InitGame:` line (the serverinfo) both carry `fs_game` `mods/Tt`. VERIFIED
+live. vcod: `cod2::pure_lists` over `Pk3Fs::paks_read`, `PakInfo::game` the
+folder below the install root.
+
 The client hands `sv_iwds` and `sv_iwdNames` to `FS_PureServerSetLoadedIwds`
 (Mac 0x4706a, Linux 0x8065d9a), which keeps the pairs (a count mismatch is
 `iwd sum/name mismatch`) and prints `Connected to a pure server.` VERIFIED.
@@ -4564,7 +4576,7 @@ HTTP (`vcod_common::net::http`); `take_reopen` says when the search path must
 open again (a file landed, or `fs_game` moved), the app reopens it
 (`App::reopen_cod2_fs`) before the map loads, and the `cp` goes from the first
 frame after the load. vcod refuses only names that would leave the homepath
-(`.`/`..`, more than one directory, a backslash, a colon, a control character)
+(`.`/`..`, no directory, a backslash, a colon, a control character)
 and passes them over as `Could not create` does; a refusal ends the join with
 the server's text, localized in the popup. A file whose checksum is not the
 listed one is deleted and the join goes on without it, where retail keeps it.
@@ -4590,7 +4602,10 @@ beside it, the server referenced both, the probe wrote
 `sv_wwwBaseURL` at a local HTTP server fetched both over HTTP (`wwwdl ack`,
 `wwwdl done`) and was kept. vcod-server gave the same over UDP and over HTTP,
 and with `sv_allowDownload 0` the probe ended with
-`EXE_AUTODL_SERVERDISABLED_PURE\x15main/z_dltest.iwd` and no panic.
+`EXE_AUTODL_SERVERDISABLED_PURE\x15main/z_dltest.iwd` and no panic. Under
+vcod-server's own `fs_game mods/Tt` with 11.3's two iwds, `systeminfo` answered
+over rcon as retail's did there, line for line, and the probe wrote both into
+`<install>/mods/Tt/`, reopened over it and its `cp` was kept.
 
 ### 17.6 The master
 

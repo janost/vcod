@@ -523,13 +523,29 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
     Ok((server, (sock, packets)))
 }
 
+/// CoD2's search path: `--mod-dir`'s iwds, and over them those of the
+/// `fs_game` folder, as retail's `+set fs_game` layers it.
+fn cod2_search_path(args: &Args) -> Result<Pk3Fs> {
+    let base = args.game_dir.join(&args.mod_dir);
+    let game = match last_set(&args.set, "fs_game") {
+        None | Some("") => None,
+        Some(g) => {
+            let dir = vcod_common::game_dir::confined(&args.game_dir, g)
+                .with_context(|| format!("fs_game {g:?} does not name a folder in the game dir"))?;
+            if !dir.is_dir() {
+                log::warn!("fs_game: no folder {}, no mod loads", dir.display());
+            }
+            Some(dir).filter(|d| *d != base)
+        }
+    };
+    Pk3Fs::open_iwd(&base, game.as_deref())
+        .with_context(|| format!("opening the iwds in {}", args.game_dir.display()))
+}
+
 /// `--game cod2`: the CoD2 engine (`vcod_server::cod2`) over the
 /// install's iwds, the level loaded, listening.
 fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Server, Net)> {
-    let fs = std::rc::Rc::new(
-        Pk3Fs::open_iwd(&args.game_dir.join(&args.mod_dir), None)
-            .with_context(|| format!("opening the iwds in {}", args.game_dir.display()))?,
-    );
+    let fs = std::rc::Rc::new(cod2_search_path(&args)?);
     let seed = wall_seed();
     let (gametype, overlay) = gametype_overlay(&args)?;
     let stem = overlay.as_ref().map(|(stem, _)| stem.as_str());
@@ -1084,6 +1100,35 @@ mod tests {
             let e = start(&format!("sv_maxclients={bad}"), "0").unwrap_err();
             assert!(e.to_string().contains("not in 1..=64"), "{e}");
         }
+    }
+
+    /// `--set fs_game=mods/t` puts the folder's iwds over `main`'s; none,
+    /// an empty one, `main` itself and a missing folder leave `main` alone,
+    /// and a name that leaves the game dir is refused.
+    #[test]
+    fn cod2_layers_the_fs_game_folder_over_main() {
+        let root = tempfile::tempdir().unwrap();
+        for (dir, name) in [("main", "iw_00.iwd"), ("mods/t", "z_t.iwd")] {
+            let dir = root.path().join(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let iwd = vcod_common::testing::pk3_with(&[("a.gsc", name.as_bytes())]);
+            std::fs::write(dir.join(name), iwd).unwrap();
+        }
+        let game_dir = root.path().to_str().unwrap();
+        let paks = |sets: &[&str]| {
+            let mut argv = vec!["x", "--game-dir", game_dir];
+            argv.extend(sets.iter().flat_map(|s| ["--set", *s]));
+            let fs = cod2_search_path(&parse(&argv).1)?;
+            Ok::<_, anyhow::Error>(fs.paks().map(|p| p.qualified_name()).collect::<Vec<_>>())
+        };
+        assert_eq!(
+            paks(&["fs_game=mods/t"]).unwrap(),
+            ["mods/t/z_t", "main/iw_00"]
+        );
+        for set in ["a=b", "fs_game=", "fs_game=main", "fs_game=mods/none"] {
+            assert_eq!(paks(&[set]).unwrap(), ["main/iw_00"], "{set}");
+        }
+        assert!(paks(&["fs_game=../t"]).is_err());
     }
 
     /// A start with no script for its gametype ends with the names the

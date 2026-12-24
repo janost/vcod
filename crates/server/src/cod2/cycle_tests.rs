@@ -666,6 +666,73 @@ fn the_engine_reads_the_dvars_a_script_sets() {
     assert!(reply.contains("INVALIDPASSWORD"), "{reply}");
 }
 
+/// Under `fs_game mods/t` the level runs the mod's scripts, the pure lists
+/// name its iwds, one no file was read from too, and each referenced name is
+/// a file a download finds. Without it nothing names the mod.
+#[test]
+fn a_mod_folder_s_iwds_run_on_the_server_and_are_offered() {
+    let Some(stock) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let main = stock.dirs()[0].clone();
+    let root = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&main, root.path().join("main")).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(&main, root.path().join("main")).unwrap();
+    let dm = "maps/mp/gametypes/dm.gsc";
+    let script = String::from_utf8_lossy(&stock.read(dm).unwrap()).replacen(
+        "{",
+        "{ logPrint(\"the mod's dm\\n\");",
+        1,
+    );
+    let game = root.path().join("mods/t");
+    std::fs::create_dir_all(&game).unwrap();
+    for (name, entry) in [
+        ("z_t.iwd", (dm, script.as_bytes())),
+        ("a_unread.iwd", ("readme.txt", b"hi".as_slice())),
+    ] {
+        std::fs::write(game.join(name), vcod_common::testing::pk3_with(&[entry])).unwrap();
+    }
+    let base = root.path().to_str().unwrap();
+    let start = |fs_game: Option<&str>| {
+        let mut sv = Cod2Server::new(super::tests::cfg("mp_toujane"), 7, Instant::now());
+        if let Some(g) = fs_game {
+            sv.set_cvar("fs_game", g);
+        }
+        let game = fs_game.map(|g| root.path().join(g));
+        let fs = Pk3Fs::open_iwd(&root.path().join("main"), game.as_deref()).unwrap();
+        sv.load(Some(Rc::new(fs))).unwrap();
+        let log = sv.game.level.as_ref().unwrap().rt.script_log().join("");
+        for i in [0, 1] {
+            let named = vcod_common::net::info_value_for_key(sv.configstring(i), "fs_game");
+            assert_eq!(named, fs_game, "configstring {i}");
+        }
+        let cs = sv.configstring(1);
+        let list = |key| {
+            let v = vcod_common::net::info_value_for_key(cs, key).unwrap();
+            v.split(' ').map(str::to_string).collect::<Vec<_>>()
+        };
+        (
+            log.contains("the mod's dm"),
+            list("sv_iwdNames"),
+            list("sv_referencedIwdNames"),
+        )
+    };
+    let (ran, loaded, referenced) = start(Some("mods/t"));
+    assert!(ran);
+    assert_eq!(loaded[..2], ["z_t", "a_unread"]);
+    assert_eq!(referenced[..2], ["mods/t/z_t", "mods/t/a_unread"]);
+    for name in &referenced {
+        let name = format!("{name}.iwd");
+        assert!(house::open_download(base, base, &name).is_some(), "{name}");
+    }
+    let (ran, loaded, referenced) = start(None);
+    assert!(!ran);
+    assert!(!loaded.iter().any(|n| n == "z_t"));
+    assert!(referenced.iter().all(|n| n.starts_with("main/")));
+}
+
 /// A `map_restart` or a `fast_restart` takes the level's map parts instead
 /// of reading them again, and still references the iwds a fresh load
 /// does; another map reads its own.
