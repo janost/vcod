@@ -4,7 +4,7 @@
 //! `PM_CheckDuck` and `PM_ViewHeightAdjust`: the stance and the eye curves.
 
 use super::jump::JUMP_PENALTY_MS;
-use super::prone::{PRONE_CHECK_LENGTH, ProneQuery, check_prone, enter_prone};
+use super::prone::{ProneQuery, check_prone, enter_prone};
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use super::{
     HALF_WIDTH, HEIGHT_CROUCH, HEIGHT_STAND, SCALE_CROUCH, SCALE_PRONE, VIEW_CROUCH, VIEW_PRONE,
@@ -120,12 +120,8 @@ pub(super) fn update_stance(
             // 1.5 drops an airborne press without a word (0x237d6).
         } else if before != Stance::Prone {
             let q = ProneQuery {
-                origin: ps.origin,
-                yaw_deg: ps.yaw.to_degrees(),
                 entry: true,
-                ground: ps.on_ground,
-                length: PRONE_CHECK_LENGTH,
-                rules: ps.rules,
+                ..ProneQuery::of(ps, ps.yaw.to_degrees())
             };
             match check_prone(world, q) {
                 Some(body) => {
