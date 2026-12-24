@@ -116,24 +116,25 @@ pub fn missing_iwds(systeminfo: &str, have: impl Fn(i32) -> bool) -> Vec<String>
         .collect()
 }
 
-/// The iwd named `<game>/<file>.iwd` as a path under the homepath. Retail
+/// The iwd named `<game>/<file>.iwd` as a path under the homepath, `<game>`
+/// one directory or more (`fs_game mods/x`). Retail
 /// writes whatever `<game>/<name>` the server references
 /// (`FS_SV_FOpenFileWrite`, Mac 0x46304, checks no character), so a mod
 /// directory and the `~`-padded names servers sort their iwds with pass;
-/// vcod refuses only what would leave the homepath: more or fewer than
-/// two components, `.` or `..`, a backslash, a drive colon, a control
-/// character or a name Windows reads as another ([`plain_component`]).
+/// vcod refuses only what would leave the homepath: no directory, an empty
+/// component, `.` or `..`, a backslash, a drive colon, a control character
+/// or a name Windows reads as another ([`plain_component`]).
 pub fn safe_iwd_path(remote: &str) -> Option<PathBuf> {
     remote.strip_suffix(".iwd")?;
-    let (dir, file) = remote.split_once('/')?;
+    let parts: Vec<&str> = remote.split('/').collect();
     let ok = |c: &str| {
         !c.is_empty()
             && plain_component(c)
             && !c
                 .bytes()
-                .any(|b| b < b' ' || b == 0x7f || matches!(b, b'/' | b'\\' | b':'))
+                .any(|b| b < b' ' || b == 0x7f || matches!(b, b'\\' | b':'))
     };
-    (ok(dir) && ok(file)).then(|| Path::new(dir).join(file))
+    (parts.len() > 1 && parts.iter().all(|c| ok(c))).then(|| parts.iter().collect())
 }
 
 /// `FS_CompareIwds`' local name (Mac 0x47b14): `<name>.iwd`, or
@@ -167,7 +168,7 @@ pub fn held_checksums(root: &Path, fs_game: Option<&str>) -> Vec<i32> {
 }
 
 /// The systeminfo's `fs_game` as a directory beside `main`: `None` when
-/// unset, `main` itself, or not one path component.
+/// unset, `main` itself, or no path below the install.
 pub fn fs_game(systeminfo: &str) -> Option<String> {
     let g = super::oob::info_value_for_key(systeminfo, "fs_game")?;
     safe_iwd_path(&format!("{g}/x.iwd"))
@@ -501,10 +502,16 @@ mod tests {
             safe_iwd_path("veteran/rt.iwd"),
             Some(Path::new("veteran").join("rt.iwd"))
         );
+        assert_eq!(
+            safe_iwd_path("mods/x/z_x.iwd"),
+            Some(Path::new("mods").join("x").join("z_x.iwd"))
+        );
         for bad in [
             "main/../x.iwd",
             "../main/x.iwd",
-            "main/a/b.iwd",
+            "x.iwd",
+            "mods//x.iwd",
+            "mods/../x.iwd",
             "main\\x.iwd",
             "c:/x.iwd",
             "main/x.pk3",
@@ -531,8 +538,9 @@ mod tests {
     }
 
     #[test]
-    fn fs_game_names_one_directory_beside_main() {
+    fn fs_game_names_a_directory_below_the_install() {
         assert_eq!(fs_game("\\fs_game\\veteran"), Some("veteran".into()));
+        assert_eq!(fs_game("\\fs_game\\mods/x"), Some("mods/x".into()));
         assert_eq!(fs_game("\\fs_game\\MAIN"), None);
         assert_eq!(fs_game("\\fs_game\\main."), None);
         assert_eq!(fs_game("\\fs_game\\"), None);
@@ -666,10 +674,10 @@ mod tests {
     #[test]
     fn a_refusal_fails_and_an_unwritable_name_is_passed_over() {
         let dir = tempfile::tempdir().unwrap();
-        let si = "\\sv_referencedIwds\\1 2 \\sv_referencedIwdNames\\main/a/b main/z";
+        let si = "\\sv_referencedIwds\\1 2 \\sv_referencedIwdNames\\main/../b main/z";
         let mut dls = Downloads::new(dir.path(), si, missing_iwds(si, |_| false));
         let evs = dls.next_download();
-        assert!(matches!(&evs[0], DownloadEvent::Skipped(m) if m.contains("main/a/b.iwd")));
+        assert!(matches!(&evs[0], DownloadEvent::Skipped(m) if m.contains("main/../b.iwd")));
         assert_eq!(commands(&evs), ["download main/z.iwd"]);
         let why = "EXE_AUTODL_FILENOTONSERVER\x15main/z.iwd";
         assert_eq!(

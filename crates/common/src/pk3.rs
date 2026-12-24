@@ -200,8 +200,8 @@ pub struct Pk3Fs {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PakInfo {
     pub path: PathBuf,
-    /// The directory it sits in (`main`, a mod's), the `<game>/` of
-    /// `sv_referencedPakNames`.
+    /// Its directory below the install root (`main`, `mods/x`), the
+    /// `<game>/` of `sv_referencedPakNames`.
     pub game: String,
     /// The file name without `.pk3` or `.iwd`.
     pub name: String,
@@ -430,6 +430,31 @@ pub fn search_paks(dirs: &[&Path]) -> Vec<PakInfo> {
     search_archives(dirs, ArchiveKind::Pk3)
 }
 
+/// `dir` below the install root, which holds the search path's first
+/// directory `base`, as `FS_AddGameDirectory` gets it: a nested `fs_game`
+/// whole. A directory outside the root goes by its last name.
+pub fn game_name(base: &Path, dir: &Path) -> String {
+    use std::path::Component;
+    let below = base
+        .parent()
+        .and_then(|root| dir.strip_prefix(root).ok())
+        .and_then(|rel| {
+            rel.components()
+                .map(|c| match c {
+                    Component::Normal(n) => Some(n.to_string_lossy()),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()
+        });
+    match below {
+        Some(parts) => parts.join("/"),
+        None => dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    }
+}
+
 /// [`search_paks`] over `kind`'s archives. CoD2 orders its directories and
 /// its `localized_*` iwds the same way (`FS_AddGameDirectory`, cod2mp Mac
 /// 1.3 0x34ffe).
@@ -437,10 +462,7 @@ pub fn search_archives(dirs: &[&Path], kind: ArchiveKind) -> Vec<PakInfo> {
     let mut main = Vec::new();
     let mut localized = Vec::new();
     for dir in dirs.iter().rev() {
-        let game = dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let game = game_name(dirs[0], dir);
         for path in archives_in(dir, kind).unwrap_or_default() {
             let crcs = match std::fs::File::open(&path)
                 .map_err(anyhow::Error::from)
@@ -1302,6 +1324,24 @@ mod tests {
             z.write_all(content.as_bytes()).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    /// A nested mod's paks go by its whole folder below the install root, one
+    /// outside the root by its last name.
+    #[test]
+    fn a_nested_mods_paks_carry_the_whole_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = ["g/main", "g/mods/T", "other/mods/x"].map(|d| dir.path().join(d));
+        for d in &dirs {
+            std::fs::create_dir_all(d).unwrap();
+            make_pk3(d, "z_t.iwd", &[("a.gsc", "")]);
+        }
+        let refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
+        let names: Vec<String> = search_archives(&refs, ArchiveKind::Iwd)
+            .iter()
+            .map(PakInfo::qualified_name)
+            .collect();
+        assert_eq!(names, ["x/z_t", "mods/T/z_t", "main/z_t"]);
     }
 
     /// CoD4 1.7's `exec` off the disk (cod4-handshake.md 14.1): a home

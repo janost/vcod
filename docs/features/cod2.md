@@ -35,9 +35,9 @@ rects placed by their screen alignment
   checksums ([cod2-protocol.md](../research/cod2-protocol.md) 11).
 - Downloads the non-stock iwds the server references and the install
   lacks (`cl_allowDownload`; UDP, or a www redirect's HTTP under
-  `cl_wwwDownload`) into `main/` or the server's `fs_game`, with progress
-  on the connect screen, then reopens the search path over them
-  (cod2-protocol.md 17.5). A refused download or a map that will not load
+  `cl_wwwDownload`) into `main/` or the server's `fs_game` (`mods/x`
+  too), with progress on the connect screen, then reopens the search path
+  over them (cod2-protocol.md 17.5). A refused download or a map that will not load
   returns to the menu with retail's message. Redirects and paks are
   checked as CoD1's.
 - Reads loose files beside the iwds, each directory's under its own iwds,
@@ -214,9 +214,12 @@ levelshot` writes a resampled 128 x 128 `levelshots/<map>.tga`,
 - `rate` and `snaps` pace off-LAN clients; a fragmented message goes a
   fragment a turn; a dropped client is a zombie for `sv_zombietime`; a
   silent one times out on `sv_timeout`; `sv_floodProtect`.
-- Serves any file a client asks for from `fs_homepath`, then the game
+- Serves any `.iwd` a client asks for from `fs_homepath`, then the game
   dir, over UDP (`sv_allowDownload`; stock paks refused as retail does),
   or redirects to `sv_wwwBaseURL` (`sv_wwwDownload`).
+- `--set fs_game=<folder>` (`mods/x` too) runs a mod: its iwds go over
+  `main/`, and each one, read or not, is on the list a client downloads
+  from (11.3).
 - `--set dedicated=2` heartbeats `master.cod.pm:20710` every three
   minutes, or the master `sv_master1` names, plus any in
   `sv_master2`..`5`, and sends each a status every 10 minutes as retail
