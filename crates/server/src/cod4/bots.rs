@@ -742,6 +742,7 @@ mod tests {
     use super::*;
     use crate::engine::GameModule;
     use crate::game::cod4::bot_feed::Cod4Objectives;
+    use crate::game::cod4::level::Cod4Level;
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::rcon::Redirect;
     use std::rc::Rc;
@@ -1340,14 +1341,14 @@ mod tests {
     }
 
     /// `bots` non-shooting bots on `map` under `gametype` for up to `ticks`
-    /// ticks, `done` asked of the objectives each tick: the tick it held,
-    /// or `None`. Needs `COD4_DIR`.
+    /// ticks, `done` asked of the objectives and the level each tick: the
+    /// tick it held, or `None`. Needs `COD4_DIR`.
     fn objective_run(
         map: &str,
         gametype: &str,
         bots: usize,
         ticks: usize,
-        mut done: impl FnMut(&crate::game::cod4::bot_feed::Cod4Objectives) -> bool,
+        mut done: impl FnMut(&Cod4Objectives, &Cod4Level) -> bool,
     ) -> Option<Option<usize>> {
         let install = vcod_cod4::testing::cod4_install()?;
         let mut sv = Cod4Server::new(
@@ -1382,7 +1383,7 @@ mod tests {
                     }
                 }
             }
-            if level.objectives().is_some_and(|o| done(&o)) {
+            if level.objectives().is_some_and(|o| done(&o, level)) {
                 return Some(Some(tick));
             }
         }
@@ -1574,7 +1575,7 @@ mod tests {
     #[test]
     fn cod4_bots_take_plant_and_defuse_the_sd_bomb() {
         let mut planted = false;
-        let Some(t) = objective_run("mp_crash", "sd", 2, 4000, |o| {
+        let Some(t) = objective_run("mp_crash", "sd", 2, 4000, |o, _| {
             let Cod4Objectives::Bomb(g) = o else {
                 return false;
             };
@@ -1592,7 +1593,7 @@ mod tests {
     #[test]
     fn cod4_bots_take_plant_and_defuse_the_sab_bomb() {
         let mut planted = false;
-        let Some(t) = objective_run("mp_crash", "sab", 2, 4000, |o| {
+        let Some(t) = objective_run("mp_crash", "sab", 2, 4000, |o, _| {
             let Cod4Objectives::Bomb(g) = o else {
                 return false;
             };
@@ -1605,10 +1606,15 @@ mod tests {
     }
 
     /// Two bots on mp_crash `dom`: each team takes a flag by standing in
-    /// its zone.
+    /// its zone, and a playerstate shows a sprint on the way
+    /// (`PMF_SPRINTING`), the key worked by `bots::cod4::sprint_key`.
     #[test]
-    fn cod4_bots_capture_dom_flags() {
-        let Some(t) = objective_run("mp_crash", "dom", 2, 2000, |o| {
+    fn cod4_bots_sprint_to_dom_flags_and_capture_them() {
+        let mut sprinted = false;
+        let Some(t) = objective_run("mp_crash", "dom", 2, 2000, |o, level| {
+            sprinted |= (0..2)
+                .filter_map(|s| level.pm_state(s))
+                .any(|ps| ps.pm_flags & vcod_cod4::pmove::pmf::SPRINTING != 0);
             let Cod4Objectives::Zones(z) = o else {
                 return false;
             };
@@ -1619,45 +1625,7 @@ mod tests {
             return;
         };
         assert!(t.is_some());
-    }
-
-    /// Four shooting bots on mp_crash `dom` over 2000 ticks: some bot's
-    /// playerstate shows a sprint (`PMF_SPRINTING`), the key worked by
-    /// `bots::cod4::sprint_key`. Needs `COD4_DIR`.
-    #[test]
-    fn cod4_bots_sprint_on_crash() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        let mut sv = Cod4Server::new(
-            super::super::Cod4Config {
-                map: "mp_crash".into(),
-                gametype: "dom".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-            },
-            3,
-        );
-        sv.set_cvar("sv_pure", "0");
-        sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(4, true);
-        sv.game.bots.as_mut().unwrap().wait_for_graph();
-        let mut now = Instant::now();
-        let mut sprinted = 0;
-        for _ in 0..2000 {
-            now += Duration::from_millis(50);
-            super::super::Cod4Game::drain_console(&mut sv, now);
-            sv.tick_frames(now, 1);
-            sv.take_outgoing();
-            let level = sv.game.level.as_ref().unwrap();
-            sprinted += slots
-                .iter()
-                .filter_map(|&s| level.pm_state(s))
-                .filter(|ps| ps.pm_flags & vcod_cod4::pmove::pmf::SPRINTING != 0)
-                .count();
-        }
-        eprintln!("{sprinted} sprinted bot-ticks");
-        assert!(sprinted > 0, "no bot sprinted");
+        assert!(sprinted, "no bot sprinted");
     }
 
     /// A bot on mp_crash `koth` takes the radio: its stand is on the floor
@@ -1665,7 +1633,7 @@ mod tests {
     /// in.
     #[test]
     fn cod4_bots_capture_the_koth_radio_on_mp_crash() {
-        let Some(t) = objective_run("mp_crash", "koth", 1, 4000, |o| {
+        let Some(t) = objective_run("mp_crash", "koth", 1, 4000, |o, _| {
             let Cod4Objectives::Zones(z) = o else {
                 return false;
             };
@@ -1811,22 +1779,6 @@ mod tests {
             "handed {held} over on its camo: {items:?}"
         );
         assert!(!ps.has_weapon(held));
-    }
-
-    /// A bot on mp_backlot `koth`: the radio comes up and it takes it by
-    /// standing in its trigger (two non-shooting bots of the two teams in it
-    /// hold the capture still, `updateUseRate`).
-    #[test]
-    fn cod4_bots_capture_the_koth_radio() {
-        let Some(t) = objective_run("mp_backlot", "koth", 1, 3000, |o| {
-            let Cod4Objectives::Zones(z) = o else {
-                return false;
-            };
-            z.iter().any(|r| r.live && r.team != 0)
-        }) else {
-            return;
-        };
-        assert!(t.is_some());
     }
 
     /// A stock `sd` level on mp_crash, its script run 10 frames, and the

@@ -470,8 +470,9 @@ fn a_cod2_message_past_the_command_cap_runs_nothing() {
 }
 
 /// `heartbeat COD-2` to cod.pm's CoD2 port at `dedicated 2` only, every
-/// three minutes, and the flatline on `quit`; a loopback fake stands in
-/// for the master.
+/// three minutes, at once on a first client (`SV_Heartbeat_f`, retail's
+/// master log; cod2-protocol.md 17.6), and the flatline on `quit`; a
+/// loopback fake stands in for the master.
 #[test]
 fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     let now = Instant::now();
@@ -495,6 +496,12 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     sv.push_console("heartbeat");
     sv.drain_console(now);
     assert!(beats(&mut sv, 1).is_empty());
+    // The status goes a second after the beat, no other beat does.
+    for _ in 0..40 {
+        assert!(!(beats(&mut sv, 1).iter()).any(|b| b.starts_with("heartbeat")));
+    }
+    connect(&mut sv, now);
+    assert_eq!(beats(&mut sv, 1), ["heartbeat COD-2\n"]);
     let frames = (crate::master::HEARTBEAT_MS / FRAME_MS) as u32;
     assert_eq!(beats(&mut sv, frames), ["heartbeat COD-2\n"]);
     sv.push_console("quit");

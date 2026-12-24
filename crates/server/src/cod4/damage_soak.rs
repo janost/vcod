@@ -5,8 +5,8 @@
 //! autoassign, spectator and back, a cooked grenade, a melee kill, a
 //! firefight, a suicide during the other's killcam, a disconnect and a new
 //! join), and after each one each fires at the other's head and the victim
-//! must lose health; once with the cmds on the server's clock, once a
-//! 120 ms link behind it, so every shot rewinds the bodies
+//! must lose health; the cmds come a 120 ms link behind the server's
+//! clock, so every shot rewinds the bodies
 //! (docs/research/cod4-combat.md 10.7). Needs `COD4_DIR`.
 //!
 //! `SOAK_REPORT=1` prints every step.
@@ -459,24 +459,6 @@ impl Soak {
     }
 }
 
-/// Every transition of [`PLAN`], then a round each way that hurts.
-#[test]
-fn cod4_damage_survives_every_transition() {
-    let run = soak_run(PLAN, &[], 0);
-    // Every corpse falls: the team and spectator switches' `suicide`
-    // draws a death anim as a kill does (cod4-combat.md 5).
-    let standing: Vec<_> = run
-        .corpse_anims
-        .iter()
-        .filter(|n| !n.contains("death"))
-        .collect();
-    assert!(
-        standing.is_empty(),
-        "corpses on {standing:?} of {:?}",
-        run.corpse_anims
-    );
-}
-
 /// [`PLAN`]'s steps, the two playing on with the remaining cvars set, and
 /// a round each way that hurts after each; the soak's log on failure.
 /// Returns the `sv_serverid` of every level the two played on, in order:
@@ -669,33 +651,13 @@ fn soak_run(plan: &'static [Act], cvars: &[(&str, &str)], lag_ms: i32) -> SoakRu
     run
 }
 
-/// Checks across the end of a one-minute match: `endGame` sets
-/// `game["state"]` to `postgame`, which `Callback_PlayerDamage` returns on,
-/// and the intermission's `exitLevel(false)` runs `map_rotate`, which
-/// spawns the rotation's next map, a new gamestate for both
-/// (cod4-combat.md 10.7, cod4-map-cycle.md 1, 3).
-#[test]
-fn cod4_damage_survives_the_time_limit() {
-    let levels = soak(
-        &[Act::Check; 12],
-        &[
-            ("scr_war_timelimit", "1"),
-            ("sv_mapRotation", "gametype war map mp_crash"),
-        ],
-        0,
-    );
-    if levels.is_empty() {
-        return;
-    }
-    assert!(levels.len() >= 2, "no map change: {levels:?}");
-    assert_ne!(levels[1] & 0xf0, levels[0] & 0xf0, "{levels:?}");
-}
-
 /// A ranked match's end (`sv_pure 1`, `level.rankedMatch`): `endGame`
 /// runs `setXenonRanks` and its `sendRanks` (empty on the PC build), both
 /// clients go to the intermission, which the client draws as the
-/// scoreboard (`pm_type` 5), the rotation's next map comes up and damage
-/// works there, with no script error on any level.
+/// scoreboard (`pm_type` 5), `exitLevel(false)` runs `map_rotate`, which
+/// spawns the rotation's next map, a new gamestate for both
+/// (cod4-combat.md 10.7, cod4-map-cycle.md 1, 3), and damage works there,
+/// with no script error on any level.
 #[test]
 fn cod4_ranked_match_ends_with_the_scoreboard_and_rotates() {
     let run = soak_run(
@@ -711,6 +673,13 @@ fn cod4_ranked_match_ends_with_the_scoreboard_and_rotates() {
         return;
     }
     assert!(run.levels.len() >= 2, "no map change: {:?}", run.levels);
+    // A map's id steps the high nibble, a restart's the low one.
+    assert_ne!(
+        run.levels[1] & 0xf0,
+        run.levels[0] & 0xf0,
+        "{:?}",
+        run.levels
+    );
     assert_eq!(run.intermission, [true; 2], "no intermission");
     assert!(run.aborts.is_empty(), "script errors:\n{:?}", run.aborts);
     // The leader dialog reaches each client as `playLocalSound`'s `s <n>`,
@@ -746,7 +715,8 @@ fn local_sounds(cmds: &[String]) -> Vec<String> {
     out
 }
 
-/// The same with a rotation that names no map (over `server_map.cfg`'s):
+/// An unranked match's end, the rotation naming no map (over
+/// `server_map.cfg`'s):
 /// `map_rotate` falls back to `fast_restart`, the level restarted in place
 /// under `B` (cod4-map-cycle.md 2).
 #[test]
@@ -766,11 +736,25 @@ fn cod4_damage_survives_the_time_limit_restarted() {
     assert_eq!(levels[1], crate::engine::conn::restart_server_id(levels[0]));
 }
 
-/// [`PLAN`] with each client's cmds a link behind the server's clock, so
-/// every shot rewinds the bodies (`g_antilag`).
+/// Every transition of [`PLAN`], then a round each way that hurts, with
+/// each client's cmds a link behind the server's clock, so every shot
+/// rewinds the bodies (`g_antilag`). `combat_ab` and `capture_ab` fire with
+/// none.
 #[test]
 fn cod4_damage_survives_every_transition_on_a_lagged_link() {
-    soak(PLAN, &[], 120);
+    let run = soak_run(PLAN, &[], 120);
+    // Every corpse falls: the team and spectator switches' `suicide`
+    // draws a death anim as a kill does (cod4-combat.md 5).
+    let standing: Vec<_> = run
+        .corpse_anims
+        .iter()
+        .filter(|n| !n.contains("death"))
+        .collect();
+    assert!(
+        standing.is_empty(),
+        "corpses on {standing:?} of {:?}",
+        run.corpse_anims
+    );
 }
 
 /// One side leaves for the spectators past the forfeit's 20 s and comes
@@ -791,8 +775,9 @@ fn cod4_damage_survives_a_long_spectate() {
 }
 
 /// On every stock map both teams' bodies pose their head boxes once they
-/// play, and each class's: the hit boxes a shot or a knife needs
-/// (`SOAK_MAPS` narrows the list).
+/// play, and each class's: the hit boxes a shot or a knife needs. No
+/// script fails on the way: every spawn point the frame update walks reads
+/// as one (`SOAK_MAPS` narrows the list).
 #[test]
 #[ignore = "every stock map: COD4_DIR, ~7 min with the release build"]
 fn cod4_every_map_poses_both_teams() {
@@ -890,6 +875,8 @@ fn cod4_every_map_poses_both_teams() {
             }
         }
         eprintln!("{map}: {} classes {seen:?}", class);
+        let aborts = sv.game.level.as_ref().unwrap().rt.aborts();
+        bad.extend(aborts.into_iter().map(|e| format!("{map}: {e}")));
         if class < classes.len() {
             bad.push(format!("{map}: only {class} classes played"));
         }
