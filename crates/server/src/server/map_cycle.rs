@@ -1473,7 +1473,7 @@ mod tests {
                 }
                 now += Duration::from_millis(50);
                 sv.tick(now);
-                let fatal = sv.take_fatal();
+                let fatal = sv.fatal();
                 assert!(fatal.is_none(), "{build} {lines:?}: {fatal:?}");
                 assert!(sv.game.module.script.is_some(), "{build} {lines:?}");
                 assert_eq!(

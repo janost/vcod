@@ -61,8 +61,8 @@ pub struct EngineCore<C> {
     /// 1.1 and CoD2 step it one frame a tick; 1.5 advances it by
     /// `timescale` and keeps `svs.time` apart (`Server::svs_time_ms`).
     pub sv_time_ms: i32,
-    /// A `quit` ran: the flatline is in the outbox and the binary exits once
-    /// it has flushed it.
+    /// A `quit` ran, or a failure no level survives: the flatline is in the
+    /// outbox and the binary exits once it has flushed it.
     pub quit: bool,
     /// The panics the boundaries caught (`engine::contain`).
     pub panics: super::contain::Panics,

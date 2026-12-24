@@ -369,7 +369,29 @@ impl crate::engine::GameModule for Cod4Game {
         e.send_voice(slot);
     }
     fn heartbeat(e: &mut Cod4Server) {
-        e.heartbeat();
+        e.heartbeat(false);
+    }
+    fn frame_head(e: &mut Cod4Server, _now: Instant, _frames: u32) -> bool {
+        !e.game.killed
+    }
+    /// 0x81743a8 (cod4-handshake.md 10): nothing answers after it (VERIFIED
+    /// live: neither rcon nor `getinfo`, the process still up).
+    fn shutdown(e: &mut Cod4Server, reason: &str) {
+        if e.game.killed {
+            return;
+        }
+        for slot in e.bot_slots() {
+            if let Some(b) = e.game.bots.as_mut() {
+                b.remove(slot);
+            }
+        }
+        e.final_messages(reason);
+        e.shutdown_game_log();
+        e.heartbeat(true);
+        if let Some(mut old) = e.game.level.take() {
+            e.game.cvars = std::mem::take(&mut old.rt.host.cvars);
+        }
+        e.game.killed = true;
     }
     fn take_fatal(e: &mut Cod4Server) -> Option<anyhow::Error> {
         e.game.fatal.take()
@@ -451,6 +473,9 @@ impl conn::ConnGame for Cod4Game {
     }
     fn exec(e: &mut Cod4Server, line: &str, out: &mut crate::rcon::Redirect) {
         e.exec(line, out);
+    }
+    fn send_now(e: &mut Cod4Server, slot: usize) {
+        e.send_message(slot, &[], &Default::default());
     }
 
     const PROTOCOL: i32 = oob::PROTOCOL as i32;
@@ -1055,20 +1080,22 @@ impl Cod4Server {
     /// `SV_MasterHeartbeat("COD-4")` (0x81780e4): at `dedicated 2` only,
     /// every 180 s (cod4-server-frame.md 5), to `sv_master1..5`, with
     /// `master.cod.pm` while `sv_master1` is empty, on the CoD4 port,
-    /// through the masters every game beats ([`crate::master::Masters`]).
-    fn heartbeat(&mut self) {
+    /// through the masters every game beats ([`crate::master::Masters`]);
+    /// `flatline` is `SV_Shutdown`'s, past the timer (0x817847a).
+    fn heartbeat(&mut self, flatline: bool) {
         let cvars = self.game.cvars();
         self.core
             .masters
             .sync_cvars(vcod_common::net::master::COD4_MASTER.host, |n| cvars.get(n));
         let dedicated = self.int("dedicated");
         let mut resolve = self.core.resolver;
-        let beats = self.core.masters.heartbeat(
-            dedicated,
-            self.core.sv_time_ms,
-            crate::master::HEARTBEAT_GAME_COD4,
-            &mut resolve,
-        );
+        let (masters, now) = (&mut self.core.masters, self.core.sv_time_ms);
+        let beats = if flatline {
+            masters.shutdown(dedicated, now, &mut resolve)
+        } else {
+            let text = crate::master::HEARTBEAT_GAME_COD4;
+            masters.heartbeat(dedicated, now, text, &mut resolve)
+        };
         self.core.outbox.extend(beats);
     }
 
@@ -2237,19 +2264,19 @@ mod heartbeat_tests {
         };
         let mut sv = Cod4Server::new(cfg, 7);
         sv.core.resolver = resolve;
-        sv.heartbeat();
+        sv.heartbeat(false);
         assert!(sv.core.outbox.is_empty());
         sv.set_cvar("dedicated", "2");
-        sv.heartbeat();
+        sv.heartbeat(false);
         let (to, pkt) = sv.core.outbox.pop().expect("a heartbeat");
         assert_eq!(to, "198.51.100.4:20810".parse().unwrap());
         assert!(pkt.ends_with(b"heartbeat COD-4\n"));
-        sv.heartbeat();
+        sv.heartbeat(false);
         assert!(sv.core.outbox.is_empty(), "the next is 180 s on");
         sv.set_cvar("sv_master1", "198.51.100.9");
         sv.push_console("heartbeat");
         sv.run_console();
-        sv.heartbeat();
+        sv.heartbeat(false);
         let (to, _) = sv.core.outbox.pop().expect("a forced heartbeat");
         assert_eq!(to, "198.51.100.9:20810".parse().unwrap());
         // `sv_master2` beats alongside the default `sv_master1`.
@@ -2258,7 +2285,7 @@ mod heartbeat_tests {
         sv.push_console("heartbeat");
         sv.run_console();
         sv.core.sv_time_ms += 1000;
-        sv.heartbeat();
+        sv.heartbeat(false);
         let to: Vec<SocketAddr> = sv.core.outbox.drain(..).map(|(to, _)| to).collect();
         let want: [SocketAddr; 2] = [
             "198.51.100.4:20810".parse().unwrap(),

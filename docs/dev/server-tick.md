@@ -103,6 +103,9 @@ off and see a panic unwind as before.
 - The fourth level panic inside 60 s, or one with no map named, ends the
   process through `Engine::fatal`, as the failed level load does: a panic
   the load itself repeats then stops instead of looping.
+- `Engine::fatal` runs `GameModule::shutdown` before the process ends, as
+  `quit` and `killserver` do: each client is told and sent his last message
+  whole, the log takes its last lines, the masters their flatline.
 - Retail's `Com_Error(ERR_DROP)` path is not recorded for these servers;
   loading the map again is vcod's choice. Exiting would end every player's
   game for one bad input, and the reload replaces the level's state, the

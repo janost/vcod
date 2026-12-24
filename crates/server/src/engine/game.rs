@@ -68,7 +68,8 @@ impl<G: GameModule> Engine<G> {
         std::mem::take(&mut self.core.outbox)
     }
 
-    /// Whether `quit` ran; the binary flushes the outbox and exits.
+    /// Whether `quit` ran or [`Self::fatal`] shut the server down; the
+    /// binary flushes the outbox and exits.
     pub fn quit_requested(&self) -> bool {
         self.core.quit
     }
@@ -274,8 +275,13 @@ pub trait GameModule: Sized {
     /// `SV_MasterHeartbeat`.
     fn heartbeat(e: &mut Engine<Self>);
 
-    /// A level load failed with the level already torn down: the loop
-    /// ends the process (vcod's choice, `Server::take_fatal`).
+    /// `SV_Shutdown(reason)`: every client told `reason` and sent his last
+    /// message whole and at once, the level gone, its log closed, the
+    /// `flatline` queued, and no packet answered until a console `map`. It
+    /// works with no level up, and does nothing on a server already down.
+    fn shutdown(e: &mut Engine<Self>, reason: &str);
+    /// The load failure that left no level, taken: the loop ends the process
+    /// on it (vcod's choice, `Server::take_fatal`).
     fn take_fatal(_e: &mut Engine<Self>) -> Option<anyhow::Error> {
         None
     }
@@ -529,6 +535,9 @@ mod tests {
         fn heartbeat(e: &mut Engine<Self>) {
             e.game.0.push("heartbeat");
         }
+        fn shutdown(e: &mut Engine<Self>, _reason: &str) {
+            e.game.0.push("shutdown");
+        }
     }
 
     fn engine() -> Engine<Steps> {
@@ -576,7 +585,10 @@ mod tests {
         inject::arm(inject::Site::Frame);
         e.tick_frames(t, 1);
         assert!(e.core.console.is_empty());
+        assert!(!e.quit_requested());
         assert!(e.fatal().is_some());
+        assert_eq!(e.game.0.last(), Some(&"shutdown"));
+        assert!(e.quit_requested());
     }
 
     #[test]

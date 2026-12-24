@@ -444,6 +444,14 @@ impl crate::engine::GameModule for Cod1Game {
         e.master_heartbeat();
     }
 
+    /// 0x808ad8c (cod11-server-handshake.md, "Shutdown").
+    fn shutdown(e: &mut Server, reason: &str) {
+        if e.game.killed {
+            return;
+        }
+        e.final_message(reason);
+        e.shutdown();
+    }
     fn take_fatal(e: &mut Server) -> Option<anyhow::Error> {
         e.take_fatal()
     }

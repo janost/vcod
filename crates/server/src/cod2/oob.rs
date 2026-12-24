@@ -5,9 +5,9 @@
 use std::net::SocketAddr;
 use std::time::Instant;
 
-use super::{Cod2Server, State};
+use super::{Cod2Game, Cod2Server, State};
 use crate::cvars::Domain;
-use crate::engine::conn;
+use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
 
@@ -491,22 +491,10 @@ impl Cod2Server {
             }
             "listbots" => bot_admin::list_bots(self, out),
             "heartbeat" => self.core.masters.force(),
+            // `SV_KillServer_f`, `SV_Shutdown` with the process kept up.
+            "killserver" => Cod2Game::shutdown(self, "EXE_SERVERKILLED"),
             "quit" => {
-                // `SV_Shutdown`: each client's last message goes out at once,
-                // then the master's `flatline`.
-                for slot in 0..self.core.clients.len() {
-                    if self.core.clients[slot].is_some() {
-                        self.drop_client(slot, "EXE_SERVERQUIT");
-                        self.send_client_message(slot);
-                        if let Some(c) = self.core.clients[slot].as_mut() {
-                            let to = c.link.addr;
-                            let rest: Vec<_> = c.link.unsent.drain(..).collect();
-                            self.core.outbox.extend(rest.into_iter().map(|p| (to, p)));
-                        }
-                    }
-                }
-                self.shutdown_game_log();
-                self.heartbeat(true);
+                Cod2Game::shutdown(self, "EXE_SERVERQUIT");
                 self.core.quit = true;
             }
             "set" | "seta" | "sets" => {

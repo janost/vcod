@@ -440,8 +440,7 @@ impl Server {
         self.core.outbox.extend(sent.into_iter().map(|p| (addr, p)));
     }
 
-    /// `SV_FinalMessage` (0x808ad8c), which `SV_Shutdown` runs before the
-    /// process exits: twice over, every client past `CS_ZOMBIE` is queued
+    /// `SV_FinalMessage` (0x808ad8c), which `SV_Shutdown` runs first: twice over, every client past `CS_ZOMBIE` is queued
     /// `e "<message>"` and a bare `w` and sent a snapshot carrying them,
     /// built fresh as `SV_SendClientSnapshot` builds every one: the clock
     /// has not moved, the playerstate has (handshake doc, Shutdown).
@@ -460,6 +459,11 @@ impl Server {
                 self.send_server_command(slot, &notice);
                 self.send_server_command(slot, "w");
                 self.send_client_snapshot(slot, &snaps);
+                // No turn is left for the later fragments.
+                if let Some(c) = self.core.clients[slot].as_mut() {
+                    let (to, rest) = (c.link.addr, std::mem::take(&mut c.link.unsent));
+                    self.core.outbox.extend(rest.into_iter().map(|p| (to, p)));
+                }
             }
         }
     }

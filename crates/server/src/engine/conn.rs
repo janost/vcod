@@ -65,6 +65,8 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     }
     /// One console line.
     fn exec(e: &mut Engine<Self>, line: &str, out: &mut Redirect);
+    /// The client's next message now, outside the pacing.
+    fn send_now(e: &mut Engine<Self>, slot: usize);
 
     /// `PROTOCOL_VERSION`, and the version a refused `connect` names.
     const PROTOCOL: i32;
@@ -541,6 +543,23 @@ impl<G: ConnGame> Engine<G> {
         let left = pkt.len() - 10 + c.link.unsent.iter().map(|p| p.len() - 10).sum::<usize>();
         c.link.next_message_ms = svs + link::rate_msec(left, c.rates.send_rate(max_rate));
         Some((c.link.addr, pkt))
+    }
+
+    /// The clients' half of `SV_Shutdown`: everyone dropped with `reason`,
+    /// his last message in the outbox to its last fragment, every slot free.
+    pub(crate) fn final_messages(&mut self, reason: &str) {
+        for slot in 0..self.core.clients.len() {
+            G::drop_client(self, slot, reason);
+        }
+        for slot in 0..self.core.clients.len() {
+            if self.core.clients[slot].as_ref().is_some_and(|c| !c.bot) {
+                G::send_now(self, slot);
+            }
+            if let Some(c) = self.core.clients[slot].take() {
+                let rest = c.link.unsent.into_iter().map(|p| (c.link.addr, p));
+                self.core.outbox.extend(rest);
+            }
+        }
     }
 
     /// `SV_PreGameUserVoice` (cod2_lnxded 0x809c3c6, cod4_lnxded

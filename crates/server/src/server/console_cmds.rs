@@ -1,6 +1,7 @@
 //! The server console: its commands, kick and ban, status and cvars.
 
 use super::*;
+use crate::engine::GameModule;
 
 impl Server {
     /// What [`Self::drain_console`] does with a level load's outcome.
@@ -229,18 +230,12 @@ impl Server {
                 }
             }
             console::Command::Quit => {
-                self.final_message("EXE_SERVERQUIT");
-                self.shutdown_game_log();
-                let mut resolve = self.core.resolver;
-                let beats = self.core.masters.shutdown(
-                    self.game.dedicated,
-                    self.svs_time_ms(),
-                    &mut resolve,
-                );
-                self.core.outbox.extend(beats);
+                Cod1Game::shutdown(self, "EXE_SERVERQUIT");
                 self.core.quit = true;
             }
-            console::Command::KillServer => self.kill_server(),
+            // `SV_KillServer_f` (0x8084d3c): the process stays, idle until a
+            // console `map` (cod11-server-handshake.md, "Shutdown").
+            console::Command::KillServer => Cod1Game::shutdown(self, "EXE_SERVERKILLED"),
             console::Command::BanUser(arg) => {
                 let Some(arg) = arg else {
                     self.print("Usage: banUser <player name>\n");
@@ -541,16 +536,6 @@ impl Server {
         names
     }
 
-    /// `SV_KillServer_f` (0x8084d3c) into `SV_Shutdown("EXE_SERVERKILLED")`:
-    /// the final message to every client, the flatline to the masters,
-    /// every slot freed and the level gone. The process stays; it reads
-    /// no packet and runs no frame until a console `map` loads a level
-    /// (docs/research/cod11-server-handshake.md, "Shutdown").
-    pub(super) fn kill_server(&mut self) {
-        self.final_message("EXE_SERVERKILLED");
-        self.shutdown();
-    }
-
     /// `Com_Error(ERR_DROP)` (cod_lnxded 0x806b93c) on a dedicated server:
     /// the `ERROR:` banner, then `SV_Shutdown` with `com_errorEntered` set,
     /// which skips `SV_FinalMessage`, so a client hears nothing and times
@@ -561,7 +546,9 @@ impl Server {
         self.shutdown();
     }
 
-    /// `SV_Shutdown` past its final message.
+    /// `SV_Shutdown` past its final message: the flatline to the masters,
+    /// every slot freed and the level gone. The process reads no packet and
+    /// runs no frame until a console `map` loads a level.
     pub(super) fn shutdown(&mut self) {
         if let Some(rt) = self.game.module.script.as_ref() {
             self.game.shutdown_log = rt.script_log().to_vec();
@@ -602,11 +589,11 @@ impl Server {
     /// [`Self::shutdown_game_log`] with `word`: 1.1's `G_ShutdownGame(1)`
     /// writes `RestartGame:` (VERIFIED live, cod11-map-cycle.md 9).
     pub(super) fn close_game_log(&mut self, word: &str) {
-        if let Some(rt) = self.game.module.script.as_mut() {
-            let lines = std::mem::take(&mut rt.host.game_log);
-            let at = rt.host.level_time_ms;
-            self.game.game_log.shutdown(lines, at, word);
-        }
+        let (lines, at) = match self.game.module.script.as_mut() {
+            Some(rt) => (std::mem::take(&mut rt.host.game_log), rt.host.level_time_ms),
+            None => (Vec::new(), self.core.sv_time_ms),
+        };
+        self.game.game_log.shutdown(lines, at, word);
     }
 
     /// `sv_cheats`, which only `SV_Map_f` writes: into systeminfo on the
@@ -1609,6 +1596,29 @@ mod tests {
         assert!(sv.configstring(0).contains("\\sv_hostname\\newname"));
     }
 
+    /// A client whose next message is not due and too long for one packet
+    /// reads all of its last one.
+    #[test]
+    fn a_shutdown_sends_the_whole_last_message() {
+        let t = Instant::now();
+        let mut sv = Server::new(cfg(), t);
+        let mut nc = begun(&mut sv, t);
+        sv.tick(t);
+        let huff = Huffman::new();
+        for (_, pkt) in sv.take_outgoing() {
+            let _ = nc.process_in(&pkt, &huff);
+        }
+        for i in 0..8 {
+            sv.send_server_command(0, &format!("v probe_{i} \"{}\"", "x".repeat(700)));
+        }
+        sv.push_console("quit");
+        sv.tick(t);
+        let whole = (sv.take_outgoing().into_iter())
+            .filter_map(|(_, pkt)| nc.process_in(&pkt, &huff).unwrap())
+            .count();
+        assert_eq!(whole, 2, "both of `SV_FinalMessage`'s passes");
+    }
+
     /// `quit` runs `SV_FinalMessage("EXE_SERVERQUIT")` and exits without
     /// answering the rcon that asked for it.
     #[test]
@@ -1713,10 +1723,13 @@ mod tests {
             &mut sv,
             crate::game::script::ScriptRuntime::for_test("main() {}"),
         );
-        crate::stdin_console::StdinConsole::read_now(b"set scr_dm_timelimit 5\nquit\n")
-            .queue(&mut sv);
-        sv.drain_console(t);
-        assert_eq!(sv.script_cvar("scr_dm_timelimit").as_deref(), Some("5"));
+        let mut run = |input: &[u8]| {
+            crate::stdin_console::StdinConsole::read_now(input).queue(&mut sv);
+            sv.drain_console(t);
+            sv.script_cvar("scr_dm_timelimit")
+        };
+        assert_eq!(run(b"set scr_dm_timelimit 5\n").as_deref(), Some("5"));
+        run(b"quit\n");
         assert!(sv.quit_requested());
     }
 
@@ -1910,7 +1923,7 @@ mod tests {
         sv.game.fs = Some(Rc::new(fs));
         sv.push_console("map mp_carentan");
         sv.tick(later);
-        assert!(sv.take_fatal().is_none());
+        assert!(sv.fatal().is_none());
         sv.take_outgoing();
         sv.handle_packet(addr(6), &oob("getinfo x"), later);
         assert_eq!(reply(&mut sv).1, "infoResponse");
