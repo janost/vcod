@@ -394,14 +394,14 @@ impl<G: DownloadWire> Download<G> {
         open: &dyn Fn(&str) -> Option<DownloadFile>,
     ) -> Option<DownloadFile> {
         let key = if !cvars.allow {
-            log::info!("clientDownload: {:?} download disabled", self.name);
+            log::debug!("clientDownload: {:?} download disabled", self.name);
             if cvars.pure {
                 "EXE_AUTODL_SERVERDISABLED_PURE"
             } else {
                 "EXE_AUTODL_SERVERDISABLED"
             }
         } else if vcod_common::pak_checksum::fs_iw_iwd(&self.name, "main") {
-            log::info!(
+            log::debug!(
                 "clientDownload: {:?} cannot download IW iwd files",
                 self.name
             );
@@ -409,7 +409,7 @@ impl<G: DownloadWire> Download<G> {
         } else if let Some(file) = open(&self.name).filter(|f| !f.is_empty()) {
             return Some(file);
         } else {
-            log::info!("clientDownload: {:?} file not found on server", self.name);
+            log::debug!("clientDownload: {:?} file not found on server", self.name);
             "EXE_AUTODL_FILENOTONSERVER"
         };
         G::write_refusal(w, format!("{key}\x15{}", self.name));
@@ -427,7 +427,7 @@ impl<G: DownloadWire> Download<G> {
         file: &DownloadFile,
     ) {
         let url = format!("{}/{}", cvars.www_base_url, self.name);
-        log::info!("Redirecting client to {url}");
+        log::debug!("Redirecting client to {url}");
         self.www.redirected = true;
         G::write_redirect(w, url, file.size(), i32::from(cvars.www_disconnected));
         self.name.clear();

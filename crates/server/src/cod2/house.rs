@@ -73,7 +73,7 @@ impl Download {
             let Some(file) = self.open_checked(w, cvars, open) else {
                 return;
             };
-            log::info!("clientDownload: beginning {:?}", self.name);
+            log::debug!("clientDownload: beginning {:?}", self.name);
             self.transfer.start(file);
         }
         self.write_blocks(w, svs_ms, budget);

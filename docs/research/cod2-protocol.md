@@ -793,6 +793,8 @@ VERIFIED. That rule (`SV_ClientCommand`, 0x8090bac): on a client in the world
 with `sv_floodProtect` on, a command other than `team `, `score ` and `mr `
 (prefixes, case folded) inside 800 ms of the last non-exempt one skips the
 game, and every non-exempt command pushes the window to now + 800. VERIFIED.
+vcod keeps no control character of a `userinfo` or `connect` (`kept_userinfo`,
+CoD4 too): a newline in a name would start a forged line of games_mp.log.
 
 In `ClientCommand` (lnxded 0x8100e62) `say`, `say_team` and `score` come
 first; a client whose `pm_type` (gclient+4) is 5, the intermission, gets
@@ -812,7 +814,7 @@ under `map` and once under `devmap`).
 | `callvote`, `vote` | below |
 | `setviewpos x y z yaw` | `sv_cheats` only (no alive test): `GAME_CHEATSNOTENABLED`, or with other than four arguments `GAME_USAGE\x15: setviewpos x y z yaw`; else `TeleportPlayer` to z minus `viewHeightCurrent` (ps+0xf8), view (0, yaw, 0) |
 | `entitycount` | under `sv_cheats` the server console's `entity count = <level.num_entities>`; nothing to the client |
-| `printentities` | the server console's `%4i: '%s', origin: %f %f %f` per slot below `level.num_entities`, classname and origin, free slots `''` at 0 (`G_PrintEntities`, Mac 0x1b5b18) |
+| `printentities` | the server console's `%4i: '%s', origin: %f %f %f` per slot below `level.num_entities`, classname and origin, free slots `''` at 0 (`G_PrintEntities`, Mac 0x1b5b18); any client, no cheat test. vcod answers under `sv_cheats` only: 300 to 650 log lines a command would let one client fill the disk |
 | `give`, `take` | `CheatsOk`, below |
 
 `CheatsOk` (Mac 0x1a5190) answers `GAME_CHEATSNOTENABLED` while `sv_cheats` is
@@ -3513,7 +3515,10 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   `iprintln(&"MP_CONNECTED", self)` arrives as
   ` "MP_CONNECTED\x15vcodspec^7"`. VERIFIED live (8): the client sees a
   command whose letter is a space. That two player arguments send the last
-  even one's `"<name>^7"` as the word is INFERRED from the same buffers.
+  even one's `"<name>^7"` as the word is INFERRED from the same buffers
+  (0x80b7fa6 toggles the two). vcod sends `f` there on purpose, on CoD4 too: a
+  player named `w x` would drop every client, as the name would stand where
+  the command word does.
 - `giveWeapon` (0x80f9b8c) sends `I "1"` after `G_GivePlayerWeapon`
   (0x8120b26) returns 1, which it does for a weapon the player lacked (not
   class 7 or 8); a first offhand inside it sends `C <index>` (0x8120e44)

@@ -205,9 +205,8 @@ impl ScriptRuntime {
             // The body queue is not in the object table; a corpse's only
             // work is its think.
             if (BODY_FIRST..BODY_FIRST + BODY_QUEUE_SIZE as u32).contains(&n) {
-                self.host
-                    .bodies
-                    .run_think(n, now_ms, &vcod_common::net::protocol::PROTOCOL_V1);
+                let p = self.host.defs.proto;
+                self.host.bodies.run_think(n, now_ms, p);
                 pass.next += 1;
                 continue;
             }

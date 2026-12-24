@@ -148,6 +148,14 @@ pub fn oob_line(payload: &[u8]) -> String {
         .collect()
 }
 
+/// A client's userinfo as CoD2's and CoD4's server keeps it: retail's 1024
+/// bytes (`SV_UpdateUserinfo_f`, CoD4 0x8170536), and no control character, which no stock client can type: a
+/// newline in a name would start a forged line of games_mp.log.
+pub fn kept_userinfo(sent: &str) -> String {
+    let typed = sent.chars().filter(|c| !c.is_ascii_control());
+    typed.take(commands::CLIENT_STRING).collect()
+}
+
 /// What [`incoming`] made of a netchan packet.
 pub enum Incoming {
     /// No slot holds the address and qport.

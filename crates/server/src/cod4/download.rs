@@ -71,7 +71,7 @@ impl Download {
                 self.redirect(w, cvars, &file);
                 return;
             }
-            log::info!("clientDownload: beginning {:?}", self.name);
+            log::debug!("clientDownload: beginning {:?}", self.name);
             self.start(file);
         }
         self.write_blocks(w, svs_ms, budget);

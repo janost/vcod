@@ -1573,6 +1573,59 @@ mod tests {
         );
     }
 
+    /// The script strings one address may add in a level go with it: a
+    /// player who takes the slot from another address has his own, the one
+    /// who spent them has none after a reconnect.
+    #[test]
+    fn a_spent_string_budget_stays_with_its_address() {
+        let mut now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        install_script(
+            &mut sv,
+            crate::game::script::ScriptRuntime::for_test_at(
+                crate::game::script::CALLBACK_SETUP,
+                "main() {}\n\
+                 CodeCallback_PlayerConnect() { for (;;) { \
+                     self waittill(\"menuresponse\", menu, response); \
+                     level.heard = response; } }\n",
+            ),
+        );
+        let spender = SocketAddr::from(([203, 0, 113, 1], 28960));
+        let other = SocketAddr::from(([203, 0, 113, 2], 28960));
+        let mut answer = |sv: &mut Server, texts: &[String]| {
+            now += Duration::from_millis(50);
+            sv.tick(now);
+            for text in texts {
+                let c = sv.core.clients[0].as_ref().unwrap();
+                let (seq, sid) = (c.link.last_client_command + 1, sv.game.server_id);
+                assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}")));
+            }
+            now += Duration::from_millis(50);
+            sv.tick(now);
+            let rt = sv.game.module.script.as_mut().unwrap();
+            rt.level_field_str("heard")
+        };
+        let t = Instant::now();
+        active_at(&mut sv, spender, t);
+        assert_eq!(answer(&mut sv, &["first".into()]), "first");
+        for frame in 0..5 {
+            let texts: Vec<String> = (0..16).map(|i| format!("{frame}{i:0>999}")).collect();
+            answer(&mut sv, &texts);
+        }
+        for (from, c, heard) in [(spender, "a", false), (other, "b", true)] {
+            let text = c.repeat(1000);
+            assert_ne!(answer(&mut sv, std::slice::from_ref(&text)), text);
+            sv.drop_client(0, "EXE_DISCONNECTED");
+            sv.game.zombies[0] = None;
+            active_at(&mut sv, from, t + 2 * RECONNECT_LIMIT);
+            assert_eq!(
+                answer(&mut sv, std::slice::from_ref(&text)) == text,
+                heard,
+                "{from}"
+            );
+        }
+    }
+
     /// `score ` is flood-exempt: however many of them come in a frame, one
     /// scoreboard is built. One a frame later gets its own.
     #[test]

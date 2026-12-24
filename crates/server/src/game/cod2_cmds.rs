@@ -143,9 +143,15 @@ impl Cod2Level {
                     Vec::new()
                 },
             },
+            // Under `sv_cheats` too, where retail answers anybody: a line a
+            // slot is a log anybody could fill.
             "printentities" => CmdOut {
                 sends: Vec::new(),
-                prints: self.print_entities(),
+                prints: if self.cheats() {
+                    self.print_entities()
+                } else {
+                    Vec::new()
+                },
             },
             _ => CmdOut::reply(slot, format!("e \"GAME_UNKNOWNCLIENTCOMMAND\u{15}{cmd}\"")),
         }
@@ -901,6 +907,26 @@ mod tests {
                 assert_eq!(rounds.ammo[d.ammo_index], d.max_ammo as i16, "{name} ammo");
             }
         }
+    }
+
+    /// `printentities` prints a line a slot, and only under `sv_cheats`
+    /// (retail for anybody).
+    #[test]
+    fn printentities_prints_nothing_without_cheats() {
+        let Some((mut level, _)) = level() else {
+            return;
+        };
+        let prints = |level: &mut Cod2Level| {
+            let out = level.client_command(0, &argv("printentities"));
+            assert!(out.sends.is_empty());
+            out.prints.len()
+        };
+        assert_eq!(prints(&mut level), 0);
+        level.rt.host.cvars.set("sv_cheats", "1");
+        assert_eq!(
+            prints(&mut level),
+            level.rt.host.ents.num_entities() as usize
+        );
     }
 
     /// The cheats behind `sv_cheats`, as retail answered them live

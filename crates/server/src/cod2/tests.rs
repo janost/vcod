@@ -1517,3 +1517,59 @@ fn a_cod2_test_client_past_sv_maxclients_is_undefined() {
     assert_eq!(level.rt.level_field_str("third"), "0");
     assert!(sv.core.clients.iter().all(Option::is_some));
 }
+
+/// The script strings one address may add in a level go with it, not with
+/// the slot: whoever holds the slot from another address has his own.
+/// Needs `COD2_DIR`.
+#[test]
+fn a_cod2_spent_string_budget_stays_with_its_address() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let fs = Rc::new(fs);
+    let mut now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(Some(fs.clone())).unwrap();
+    let mut cl = connect(&mut sv, now);
+    run(&mut sv, &mut cl, Some(&fs), 1);
+    now += Duration::from_secs(1);
+    let mr = |sv: &mut Cod2Server, text: &str| {
+        let c = sv.core.clients[0].as_ref().unwrap();
+        let (seq, sid) = (c.link.last_client_command + 1, sv.game.server_id);
+        assert!(sv.client_command(0, seq, format!("mr {sid} 0 {text}")));
+        let level = sv.game.level.as_ref().unwrap();
+        level.rt.interned_for_test(text)
+    };
+    let mut taken = 0;
+    for i in 0..80 {
+        if i % 16 == 0 {
+            now += Duration::from_millis(50);
+            sv.tick_frames(now, 1);
+        }
+        taken += usize::from(mr(&mut sv, &format!("{i:0>1000}")));
+    }
+    assert!((60..70).contains(&taken), "{taken} answers of 1000 bytes");
+    now += Duration::from_millis(50);
+    sv.tick_frames(now, 1);
+    let text = |c: &str| c.repeat(1000);
+    assert!(!mr(&mut sv, &text("a")));
+    let link = &mut sv.core.clients[0].as_mut().unwrap().link;
+    link.addr = SocketAddr::from(([203, 0, 113, 2], 28960));
+    assert!(mr(&mut sv, &text("b")));
+}
+
+/// A quoted `userinfo` may hold a newline: it stays out of the name, which
+/// the scripts write into games_mp.log and the server into its own.
+#[test]
+fn a_cod2_name_cannot_start_a_line_of_the_log() {
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(None).unwrap();
+    connect(&mut sv, now);
+    let c = sv.core.clients[0].as_ref().unwrap();
+    let seq = c.link.last_client_command + 1;
+    let text = "userinfo \"\\name\\a\nK;0\r\u{1b}\\rate\\9000\"";
+    assert!(sv.client_command(0, seq, text.into()));
+    let c = sv.core.clients[0].as_ref().unwrap();
+    assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
+}

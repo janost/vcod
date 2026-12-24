@@ -245,7 +245,8 @@ pub fn write_server_command(w: &mut MsgWriter, seq: i32, cmd: &str) {
 
 /// Inverse of [`read_delta_entity`]. The caller has written the entity number;
 /// `None` writes a remove. Slots compare as raw ints, as in the C, so `-0.0`
-/// is a change from `0.0`.
+/// is a change from `0.0`. A state in another protocol's field table goes out
+/// as unchanged: a bug on the server, and no reason to end the level.
 pub fn write_delta_entity(
     w: &mut MsgWriter,
     p: &Cod1Wire,
@@ -259,8 +260,24 @@ pub fn write_delta_entity(
         w.write_bits(1, 1); // removed
         return;
     };
-    // zip would silently truncate a mismatched pair.
-    debug_assert_eq!(from.fields.len(), to.fields.len());
+    let n = p.entity_fields.len();
+    if from.fields.len() != n || to.fields.len() != n {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        LOGGED.call_once(|| {
+            log::error!(
+                "entity {} is not in protocol {}'s field table ({} fields from {}, not {n}); sent as unchanged",
+                to.number,
+                p.transport.version,
+                to.fields.len(),
+                from.fields.len(),
+            )
+        });
+        if !p.vehicle_fields.is_empty() {
+            w.write_bits(0, 1);
+        }
+        w.write_bits(0, 2); // kept, no delta
+        return;
+    }
     let vehicle = is_vehicle(p, to);
     if !p.vehicle_fields.is_empty() {
         w.write_bits(i32::from(vehicle), 1);
@@ -1421,6 +1438,28 @@ mod tests {
 
         assert!(read_delta_entity(&mut r, p, &a, 7).is_none());
         assert!(!r.is_overflowed());
+    }
+
+    /// A state in another protocol's table (1.1's 59 fields on UO's 60, a
+    /// corpse built wrong) reads back as no change, and the message after it
+    /// is still in step.
+    #[test]
+    fn an_entity_in_another_field_table_goes_out_unchanged() {
+        use crate::net::protocol::PROTOCOL_V22;
+        let h = Huffman::new();
+        for (p, other) in [(&PROTOCOL_V22, &PROTOCOL_V1), (&PROTOCOL_V1, &PROTOCOL_V22)] {
+            let (null, mut wrong) = (EntityState::null(p), EntityState::null(other));
+            wrong.fields.fill(3);
+            let mut w = MsgWriter::new(&h);
+            write_delta_entity(&mut w, p, &null, Some(&wrong));
+            write_delta_entity(&mut w, p, &wrong, Some(&null));
+            w.write_byte(0x5a);
+            let mut r = MsgReader::new(&w.finish(), &h);
+            for _ in 0..2 {
+                assert_eq!(read_delta_entity(&mut r, p, &null, 0).unwrap(), null);
+            }
+            assert_eq!(r.read_byte(), 0x5a);
+        }
     }
 
     #[test]

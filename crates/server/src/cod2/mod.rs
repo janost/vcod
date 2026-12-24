@@ -1145,12 +1145,7 @@ impl Cod2Server {
                 return false;
             }
             "userinfo" => {
-                c.link.userinfo = args
-                    .get(1)
-                    .map_or("", String::as_str)
-                    .chars()
-                    .take(1023)
-                    .collect();
+                c.link.userinfo = conn::kept_userinfo(args.get(1).map_or("", String::as_str));
                 self.userinfo_changed(slot);
             }
             "vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl" => {
@@ -1241,9 +1236,11 @@ impl Cod2Server {
     /// compare order (cod2-protocol.md 3.4.1).
     fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
         let svs = self.core.sv_time_ms;
+        let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
         let Some(level) = self.game.level.as_mut() else {
             return;
         };
+        level.rt.host.clients[slot].addr = addr;
         let cmd = args[0].to_ascii_lowercase();
         let mut sends: crate::game::vote::Sends = Vec::new();
         match cmd.as_str() {

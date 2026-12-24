@@ -224,9 +224,9 @@ pub enum TriggerWire {
 
 /// The message builtins' rules.
 pub struct PrintRules {
-    /// `iPrintLn`'s command letter comes off its arguments' `va` buffers
-    /// (CoD2's, cod2-protocol.md 15.5); else `f`.
-    pub letter_from_args: bool,
+    /// `iPrintLn` with one player argument sends no command word (CoD2's,
+    /// cod2-protocol.md 15.5); else the word is `f`.
+    pub one_player_print_has_no_word: bool,
     /// The localized-string packer has neither the trailing `\x15` nor the
     /// letters arm (CoD2's 0x8110720).
     pub plain_packer: bool,
@@ -398,7 +398,7 @@ const fn cod1(
             VoteRules::COD1_15
         },
         print: PrintRules {
-            letter_from_args: false,
+            one_player_print_has_no_word: false,
             plain_packer: false,
         },
         color_dvars: &[],
@@ -523,7 +523,7 @@ pub static COD2: HostProfile = HostProfile {
     },
     votes: VoteRules::COD2,
     print: PrintRules {
-        letter_from_args: true,
+        one_player_print_has_no_word: true,
         plain_packer: true,
     },
     color_dvars: crate::game::builtins::cvar::COD2_COLOR_DVARS,
@@ -629,7 +629,7 @@ pub static COD4: HostProfile = HostProfile {
     },
     votes: VoteRules::COD4,
     print: PrintRules {
-        letter_from_args: true,
+        one_player_print_has_no_word: true,
         plain_packer: true,
     },
     color_dvars: crate::game::builtins::cvar::COD4_COLOR_DVARS,
