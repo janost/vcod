@@ -4,30 +4,13 @@
 
 use std::time::{Duration, Instant};
 
-use super::test_harness::Probe;
+use super::test_harness::{Probe, bare_joined};
 use super::*;
 
-/// A bare server and a probe in the world past its first snapshots.
+/// [`bare_joined`]'s server and one probe.
 fn joined() -> (Cod4Server, Probe, Instant) {
-    let mut sv = Cod4Server::new(
-        Cod4Config {
-            map: "mp_crash".into(),
-            gametype: "war".into(),
-            hostname: "vcod".into(),
-            max_clients: 4,
-        },
-        7,
-    );
-    sv.set_cvar("sv_pure", "0");
-    sv.load(None).unwrap();
-    let mut p = Probe::new("conn", 0, 28990, 0, &[]);
-    let mut now = Instant::now();
-    p.join(&mut sv, now);
-    for _ in 0..40 {
-        step(&mut sv, &mut p, &mut now);
-    }
-    assert_eq!(sv.core.clients[0].as_ref().unwrap().state, State::Active);
-    (sv, p, now)
+    let (sv, mut probes, now) = bare_joined(1);
+    (sv, probes.remove(0), now)
 }
 
 /// One probe message, one frame, the probe reads what came.
@@ -635,4 +618,52 @@ fn a_panic_over_cod4_rcon_loads_the_map_again() {
     assert_eq!(sv.core.console, ["map mp_crash"]);
     assert_eq!(sv.core.panics.recent.count(), 1);
     assert!(sv.fatal().is_none());
+}
+
+/// A message whose reliableAcknowledge is i32::MIN, or a `clc_move` whose
+/// messageAcknowledge is, is dropped on a bare level: the server takes
+/// neither ack nor a delta base from it and its next frames go out as
+/// before. The first is retail's clamp, which keeps the sequence
+/// (cod2-protocol.md 2.2).
+#[test]
+fn cod4_a_message_with_an_acknowledge_near_i32_min_is_ignored() {
+    let (mut sv, mut p, mut now) = joined();
+    let state = |sv: &Cod4Server| {
+        let c = sv.core.clients[0].as_ref().unwrap();
+        (
+            c.link.netchan.incoming_sequence,
+            c.link.reliable_ack,
+            c.delta_message,
+        )
+    };
+    let c = sv.core.clients[0].as_ref().unwrap();
+    assert!(c.state == State::Active && c.delta_message > 0);
+
+    let mut want = state(&sv);
+    // reliableAcknowledge is the plain header's last long.
+    let mut pkt = p.packet(sv.core.sv_time_ms);
+    pkt[11..15].copy_from_slice(&i32::MIN.to_le_bytes());
+    want.0 = u32::from_le_bytes(pkt[..4].try_into().unwrap());
+    sv.handle_packet(p.addr, &pkt, now);
+    assert_eq!(state(&sv), want, "reliableAcknowledge i32::MIN");
+    now += Duration::from_millis(FRAME_MS as u64);
+    sv.tick_frames(now, 1);
+    assert!(!sv.take_outgoing().is_empty());
+
+    // The move is keyed and scrambled under the bad messageAcknowledge, as
+    // a client sending it would.
+    let ack = std::mem::replace(&mut p.ack, i32::MIN);
+    let pkt = p.packet(sv.core.sv_time_ms);
+    p.ack = ack;
+    let before = state(&sv);
+    sv.handle_packet(p.addr, &pkt, now);
+    assert_eq!(state(&sv), before, "messageAcknowledge i32::MIN");
+    now += Duration::from_millis(FRAME_MS as u64);
+    sv.tick_frames(now, 1);
+    assert!(!sv.take_outgoing().is_empty());
+
+    // The same move under good acks is taken.
+    let pkt = p.packet(sv.core.sv_time_ms);
+    sv.handle_packet(p.addr, &pkt, now);
+    assert_eq!(state(&sv).2, ack);
 }

@@ -4,13 +4,11 @@
 //! `notify`, `run_frame`) lives in `sched`. Both are child modules, not
 //! siblings, because they read `Vm`'s private fields directly.
 
-use std::collections::HashMap;
-
-use crate::fxhash::FxHashMap;
 use std::rc::Rc;
 
 use crate::atom::{Atom, Interner};
 use crate::bytecode::Function;
+use crate::fxhash::FxHashMap;
 use crate::heap::{ArrayKey, Heap};
 use crate::value::{ArrayId, EntId, FuncRef, StructId, Value};
 use profile::{NumberEq, SwitchOther};
@@ -344,6 +342,10 @@ pub enum ErrorKind {
     /// ceiling (`interp::MAX_VARIABLES`): retail's `exceeded maximum number
     /// of script variables`. Ends the thread whose op allocated.
     TooManyVariables,
+    /// A pass a cap cut short (`Vm::MAX_THREADS_PER_FRAME`,
+    /// `Vm::MAX_PASS_INSTRUCTIONS`). Logged, never raised: the thread it
+    /// names lives on.
+    PassCap,
     /// A builtin panicked, with the panic's text, under
     /// [`contain_builtin_panics`]: the thread dies; what the builtin had
     /// done before the panic stands.
@@ -447,7 +449,7 @@ pub struct ScriptError {
     pub kind: ErrorKind,
 }
 
-/// What [`Vm::record_error`] dedups on: where, how the thread fared and
+/// What [`Vm::log_repeating`] dedups on: where, how the thread fared and
 /// which kind of error, never its text, which may carry script values.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct ErrorKey {
@@ -857,19 +859,19 @@ pub struct Vm {
     spawn_depth: u32,
     /// The threads that have died of an error, in the order they died, up
     /// to `MAX_RECORDED_ABORTS`; with `recover_errors` on, every runtime
-    /// error, the threads having run on past them. `run_frame` returns its own pass's errors
-    /// and `call_now` returns its own, but `start_thread` has none: its
-    /// signature is `-> ThreadId`, so an abort in a thread it started
-    /// reached nothing but `log::warn!`, which a test harness with no
-    /// logger installed cannot see. Read it back with `aborts`.
+    /// error, the threads having run on past them. `run_frame` returns the
+    /// part its own pass added; `start_thread` returns none, so read its
+    /// threads' back with `aborts`.
     aborts: Vec<ScriptError>,
     /// How many threads have died in total, including the ones `aborts`
     /// stopped recording, so a truncated list cannot pass for a whole one.
     aborts_seen: u32,
+    /// A thread raised [`ErrorKind::GameError`] since the pass began.
+    game_error: bool,
     /// Each logged error's place and kind, its payload aside: the text it
     /// was first logged with, when it was last logged and how often it came
-    /// again since ([`Vm::record_error`]).
-    error_log: HashMap<ErrorKey, (String, std::time::Instant, u32)>,
+    /// again since ([`Vm::log_repeating`]).
+    error_log: FxHashMap<ErrorKey, (String, std::time::Instant, u32)>,
     /// Retail's mode below `developer 1`: a runtime error leaves the failed
     /// instruction's results undefined and the thread runs on
     /// (`step_frames`). Off, as at `developer 1`, the thread dies.
@@ -911,6 +913,8 @@ pub struct Vm {
     /// them.
     max_vars: u64,
     max_string_bytes: usize,
+    /// The level's one warning at half of either ceiling is out.
+    leak_warned: bool,
 }
 
 impl Default for Vm {
@@ -963,7 +967,8 @@ impl Vm {
             spawn_depth: 0,
             aborts: Vec::new(),
             aborts_seen: 0,
-            error_log: HashMap::new(),
+            game_error: false,
+            error_log: FxHashMap::default(),
             recover_errors: false,
             newest_waiter_first: false,
             frame_waits: false,
@@ -980,6 +985,7 @@ impl Vm {
             deferred: Default::default(),
             max_vars: interp::MAX_VARIABLES,
             max_string_bytes: interp::MAX_STRING_BYTES,
+            leak_warned: false,
         }
     }
 
@@ -1091,11 +1097,40 @@ impl Vm {
         self.kill_mid_step = on;
     }
 
-    /// Whether the heap and the threads, or the interned strings, are past
-    /// the level's ceiling.
-    pub(crate) fn over_ceiling(&self) -> bool {
-        self.heap.vars() + self.threads.len() as u64 > self.max_vars
-            || self.interner.bytes() > self.max_string_bytes
+    /// What counts against `interp::MAX_VARIABLES`: the heap's variables
+    /// and the live threads.
+    fn vars(&self) -> u64 {
+        self.heap.vars() + self.threads.len() as u64 * interp::THREAD_VARIABLES
+    }
+
+    /// Whether the variables or the interned strings are past half of the
+    /// level's ceiling, where [`Self::over_ceiling`] takes over.
+    #[inline]
+    pub(crate) fn near_ceiling(&self) -> bool {
+        self.vars() > self.max_vars / 2 || self.interner.memory() > self.max_string_bytes / 2
+    }
+
+    /// Whether the variables or the interned strings are past the level's
+    /// ceiling. The first call that finds them under it logs the count and
+    /// `at`, the op that allocated.
+    #[cold]
+    pub(crate) fn over_ceiling(&mut self, at: impl FnOnce() -> ScriptError) -> bool {
+        let (vars, bytes) = (self.vars(), self.interner.memory());
+        if vars > self.max_vars || bytes > self.max_string_bytes {
+            return true;
+        }
+        if !self.leak_warned {
+            self.leak_warned = true;
+            let (max_vars, max_bytes) = (self.max_vars, self.max_string_bytes);
+            self.log_repeating(&at(), true, |vm, e| {
+                format!(
+                    "the scripts may leak: they hold {vars} of at most {max_vars} variables \
+                     and {bytes} of at most {max_bytes} bytes of strings, the last from {}",
+                    vm.place(e)
+                )
+            });
+        }
+        false
     }
 
     /// Frees every struct and array neither the VM nor `host` holds
@@ -1289,30 +1324,40 @@ impl Vm {
     /// How often a repeating error's count is logged.
     const REPEAT_LOG: std::time::Duration = std::time::Duration::from_secs(10);
 
-    /// Places [`Self::record_error`] tracks before it starts over. vcod's;
+    /// Places [`Self::log_repeating`] tracks before it starts over. vcod's;
     /// the key is a source position, so only a script with this many
     /// failing lines reaches it.
     const MAX_ERROR_PLACES: usize = 4096;
 
-    /// Logs a dead thread, counts it, and keeps it in `aborts` up to the cap.
-    fn record_abort(&mut self, e: &ScriptError) {
-        self.record_error(e, false);
-    }
-
     /// Logs a runtime error, counts it, and keeps it in `aborts` up to the
     /// cap, whether the thread died of it or ran on (`recovered`).
-    /// An error a loop hits every frame logs once, then its count every
-    /// [`Self::REPEAT_LOG`]; one place and kind count as one error whatever
-    /// script value its text names. Retail prints every one, and only under
-    /// `developer` or `logfile` (cod11-gsc-language.md, "Runtime errors
-    /// below developer 1"); a line a frame buries a dedicated server's log,
-    /// so this divergence is in the log only.
-    pub(crate) fn record_error(&mut self, e: &ScriptError, recovered: bool) {
-        let text = if recovered {
-            format!("script error, thread runs on, in {}", self.describe(e))
-        } else {
-            format!("thread aborted in {}", self.describe(e))
-        };
+    pub(crate) fn record_error(&mut self, e: ScriptError, recovered: bool) {
+        self.log_repeating(&e, recovered, |vm, e| {
+            let how = if recovered {
+                "script error, thread runs on, in"
+            } else {
+                "thread aborted in"
+            };
+            format!("{how} {}", vm.describe(e))
+        });
+        self.aborts_seen = self.aborts_seen.saturating_add(1);
+        if self.aborts.len() < Self::MAX_RECORDED_ABORTS {
+            self.aborts.push(e);
+        }
+    }
+
+    /// Logs `text` of `e` the first time its place and kind come up, then
+    /// their count every [`Self::REPEAT_LOG`], whatever script value the
+    /// text names. Retail prints every error, and only under `developer` or
+    /// `logfile` (cod11-gsc-language.md, "Runtime errors below developer
+    /// 1"); a line a frame buries a dedicated server's log, so this
+    /// divergence is in the log only.
+    fn log_repeating(
+        &mut self,
+        e: &ScriptError,
+        recovered: bool,
+        text: impl FnOnce(&Self, &ScriptError) -> String,
+    ) {
         let now = std::time::Instant::now();
         let key = ErrorKey {
             file: e.file,
@@ -1323,6 +1368,7 @@ impl Vm {
         };
         match self.error_log.get_mut(&key) {
             None => {
+                let text = text(self, e);
                 log::warn!("gsc: {text}");
                 if self.error_log.len() >= Self::MAX_ERROR_PLACES {
                     self.error_log.clear();
@@ -1340,10 +1386,6 @@ impl Vm {
                     *n = 0;
                 }
             }
-        }
-        self.aborts_seen = self.aborts_seen.saturating_add(1);
-        if self.aborts.len() < Self::MAX_RECORDED_ABORTS {
-            self.aborts.push(e.clone());
         }
     }
 
@@ -1376,8 +1418,13 @@ impl Vm {
             }
             other => format!("{other:?}"),
         };
+        format!("{}: {kind}", self.place(e))
+    }
+
+    /// `file::func:line`.
+    fn place(&self, e: &ScriptError) -> String {
         format!(
-            "{}::{}:{}: {kind}",
+            "{}::{}:{}",
             self.interner.resolve(e.file),
             self.interner.resolve(e.func),
             e.line,
@@ -1595,6 +1642,7 @@ pub(crate) mod tests {
                 "isdefined" => Ok(Value::Int((args[0] != Value::Undefined) as i32)),
                 "spawnstruct" => Ok(Value::Struct(cx.new_struct())),
                 "boom" => panic!("boom"),
+                "fatal" => Err(ErrorKind::GameError("fatal")),
                 _ => Ok(Value::Undefined),
             }
         }
@@ -1646,7 +1694,8 @@ pub(crate) mod tests {
     /// A script that keeps allocating ends at the level's ceiling with
     /// `TooManyVariables`, in both error modes, instead of growing the heap,
     /// the thread list or the interner until the host runs out of memory.
-    /// The ceilings are lowered here so each case stays small.
+    /// The ceilings are lowered here so each case stays small. Half way
+    /// there one warning, and no more, names the script and its count.
     #[test]
     fn a_leaking_script_ends_at_the_variable_ceiling() {
         for src in [
@@ -1663,14 +1712,18 @@ pub(crate) mod tests {
                 vm.install(fns).unwrap();
                 vm.set_recover_errors(recover);
                 vm.max_vars = vm.heap.vars() + 5_000;
-                vm.max_string_bytes = vm.interner.bytes() + 50_000;
+                vm.max_string_bytes = vm.interner.memory() + 50_000;
                 let main = vm.func_ref("test/script", "main");
                 let e = vm
                     .call_now(&mut TestHost::default(), main, None, vec![])
                     .unwrap_err();
                 assert_eq!(e.kind, ErrorKind::TooManyVariables, "{src}");
-                assert!(vm.heap.vars() + (vm.thread_count() as u64) < vm.max_vars + 10);
-                assert!(vm.interner.bytes() < vm.max_string_bytes + 100);
+                assert!(vm.vars() < vm.max_vars + 10);
+                assert!(vm.interner.memory() < vm.max_string_bytes + 500);
+                let warned: Vec<_> = vm.error_log.values().map(|(text, ..)| text).collect();
+                assert_eq!(warned.len(), 1, "{warned:?}");
+                assert!(warned[0].contains("may leak"), "{warned:?}");
+                assert!(warned[0].contains("from test/script::main:1"), "{warned:?}");
             }
         }
     }

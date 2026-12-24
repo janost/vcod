@@ -39,8 +39,6 @@ mod house;
 mod oob;
 mod voice;
 
-pub use cycle::{Rotation, rotate};
-
 use crate::game::commands::Recipient;
 use std::collections::BTreeMap;
 use std::net::SocketAddr;

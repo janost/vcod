@@ -4634,7 +4634,7 @@ behind the heartbeat, where retail sends both together.
 `the_master_gets_a_status_every_ten_minutes` gates it against a loopback
 address only. `SV_Heartbeat_f`'s forced beat on a first or full server and on
 the last client's drop are the connect's and `drop_client`'s calls into it;
-`a_first_client_forces_a_heartbeat` gates the first.
+`a_cod2_server_heartbeats_only_at_dedicated_2` gates the first.
 
 ### 17.7 Bans
 

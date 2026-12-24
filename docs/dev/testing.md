@@ -312,20 +312,20 @@ ignored_tests_named` fails on one that is not.
 | the bot guard posts (`bots::posts`'s `classify`) | `cargo test -p vcod-server --test server post_census -- --ignored --nocapture` (`post_census` at a 1.1 install, `post_census_uo` at a UO one; each returns at once at the other) | ~65 s at 1.1; ~18 min at UO |
 | the cost of the guard posts' builds (`bots::posts`'s survey, outposts and cover lists, `Posts`' memo) | `cargo test -p vcod-server --release --test server -- --ignored --nocapture --test-threads 1 cover_build::` with `COD_DIR` (1.1 for `cover_build_11`, UO for `cover_build_uo`), `COD2_DIR` or `COD4_DIR`; each returns at once without its install | a timing, not a gate: per objective and band, wall ms, instructions, traces and a digest of the posts, equal only for equal lists; ~10 s at 1.1, ~2 min at UO, ~15 s for CoD2 or CoD4 |
 | the cost of a bot's line-of-sight trace (`CollisionWorld::shot_trace`) | `cargo test -p vcod-server --release --test server trace_cost -- --ignored --nocapture` with `COD_DIR` (1.1, else UO), `COD2_DIR` and `COD4_DIR` set; a family without its install prints a skip | a timing, not a gate: it times 2000 traces at about 500, 1500 and 3000 units on one stock map per family (mp_carentan or mp_rhinevalley, mp_toujane, mp_crash), ~1 min with the graph builds |
-| bots | `cargo test -p vcod-server --test server -- --ignored bots::` | ~35 s at 1.1; ~6.5 min at UO |
+| bots | `cargo test -p vcod-server --test server -- --ignored bots:: --skip bas_round` | ~20 s at 1.1; ~3 min at UO |
 | S&D defenders retaking a planted bomb (`Bot::retake`, `bot_match`'s `RETAKE`) | `cargo test -p vcod-server --test server -- --ignored bots::a_retake_goes_in_by_two_ways_on_carentan` with `COD_DIR` at 1.1; it returns at once without it | ~3 s |
 | bots answering a player's "Follow me" (`vc_bot_follow`) | `cargo test -p vcod-server --test server -- --ignored bots::a_follow_me_draws_escorts_on_carentan bots::escorts_` with `COD_DIR` at 1.1: the call, escorts that hold while the player looks about, and escorts that fall in again after a fight; they return at once without it. CoD4's call and the escort's "Yes sir" as a client hears and reads it: `cargo test -p vcod-server --lib a_cod4_follow_me_draws_an_escort` with `COD4_DIR`, not ignored | ~3 s; ~2 s for CoD4 |
 | the bots' yells (`bots::yell`) | `cargo test -p vcod-server --lib -- yell balance_tests` and `cargo test -p vcod-server --test server -- bot_yells`, not ignored: each game's rows and the quiet, and a fighting bot's yell at the install `COD_DIR` holds (1.1, 1.5 or UO) and with `COD2_DIR`; a bot moved to the other team right after its yell, by the server's balancer or by `scr_teambalance` (`bots/balance_tests.rs`), at each install; with `COD4_DIR` each CoD4 row's alias and text as a client gets them | ~10 s |
 | a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
 | where bots' enemies come from (`BotView::enemy_from`: spawn sides by gametype) | `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::` with `COD_DIR` (1.1 for the carentan `sd` and `tdm` tests, UO for foy `bas`), `COD2_DIR` (toujane `sd`) and `COD4_DIR` (crash `sd`); each returns at once without its install | ~10 s per test, most of it the nav graph build |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
-| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; `tdm` and `sd`, UO `ctf` and `dom`, CoD4 `dom`) | ~45 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
+| the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; one match an engine: 1.1 and CoD2 `sd`, UO `ctf`, CoD4 `dom`) | ~16 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
 | the takers' deal in UO `bas`, or the threads there | `cargo test -p vcod-server --test server -- --ignored bot_threads::uo_bas` at a UO install | 26 to 44 s on a busy machine, half of it mp_ponyri's nav graph |
 | UO bot vehicles | `-- --ignored bot_vehicles::` at a UO install | ~21 s |
 | CoD4 bots | `cargo test -p vcod-server --lib -- --ignored cod4::bots::` (`COD4_DIR`) | ~14 s, most of it the mp_crash match |
 | CoD2 bots | `cargo test -p vcod-server --lib -- --ignored cod2::bots::` (`COD2_DIR`) | ~1 s |
 | the bots' S&D fuse and defuse hold (`BotWorld::bomb_fuse_ms`, `BotWorld::defuse_ms`) | `the_fuse_matches_the_stock_script` and `the_defuse_time_matches_the_stock_script`, one pair per engine, each against its install's stock `sd.gsc`: in `bots::` above at a 1.1, 1.5 or UO install (UO's `uo/` and its `main/` both, with `the_bomb_times_are_none_off_sd`), in `cod2::bots::` (`COD2_DIR`) and in `cod4::bots::` (`COD4_DIR`); each returns at once without its install | each loads a level: ~1 s at 1.1, ~1.5 s at UO, ~1 s for CoD2, ~2 s for CoD4 |
-| CoD4 bot sprints (`bots::cod4::sprint_key`, `BotView::breath`) | `cargo test -p vcod-server --lib -- cod4::bots::tests::cod4_bots_sprint_on_crash` (`COD4_DIR`). It is not ignored: the lib suite runs it whenever `COD4_DIR` is set (the gate's suite step), and `--ignored cod4::bots::` above does not | ~10 s with the graph build |
+| CoD4 bot sprints (`bots::cod4::sprint_key`, `BotView::breath`) | `cargo test -p vcod-server --lib -- cod4::bots::tests::cod4_bots_sprint_to_dom_flags_and_capture_them` (`COD4_DIR`). It is not ignored: the lib suite runs it whenever `COD4_DIR` is set (the gate's suite step), and `--ignored cod4::bots::` above does not | ~10 s with the graph build |
 | CoD4 hit boxes per map | `--lib -- --ignored cod4_every_map_poses_both_teams` (`COD4_DIR`) | ~22 s |
 | CoD2 gametypes | `--lib -- --ignored cod2_gametype_census` (`COD2_DIR`) | ~18 s |
 | CoD2 play: level effects, model pipelines, view weapons, muzzle flash and brass | `cargo test -p vcod --lib -- --ignored play::cod2_soak::cod2_live_` (`COD2_DIR`, a Vulkan adapter) | each plays 16 ms frames for its seconds after the spawn, client and server on one `sim` clock (`harness::run_held`), with a 120 to 180 s deadline on it |
@@ -701,6 +701,14 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
 
 Bot play is measured, not eyeballed. Retail has no bots, so these are the
 only yardstick.
+
+No gate test asserts the outcome of free play under a fixed seed. A gate
+test puts the bots into a set state (a scenario line, a unit test) and checks
+one rule: any change to a random draw plays a seeded match out afresh, so a
+red there names no rule and no culprit. Free play is judged over many
+matches; a red there opens a ticket and reverts nothing. The three
+`bas_round` tests are free play: run them by name for a change to `bas`
+play, they are in no gate.
 
 - `cargo run --release -p vcod-server --example bot_match -- [seed...]
   [KEY=VALUE...]` runs seeded bot-vs-bot matches in every game. It is the

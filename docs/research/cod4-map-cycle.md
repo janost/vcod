@@ -136,7 +136,8 @@ Its arms:
 - On ours a one-minute `war` match ends, rotates to the next map (or,
   with a rotation naming no map, restarts in place), and both players
   hurt each other again there. VERIFIED
-  (`cod4_damage_survives_the_time_limit` and `..._restarted`).
+  (`cod4_ranked_match_ends_with_the_scoreboard_and_rotates` and
+  `cod4_damage_survives_the_time_limit_restarted`).
 - `default_mp.cfg` (in `localized_english_iw00.iwd`) execs
   `server_map.cfg` (in `iw_00.iwd`), which sets `sv_mapRotation` to 15
   stock maps (`map mp_backlot map mp_bloc ...`, no `gametype`), so a
