@@ -583,8 +583,10 @@ fn update_prone_view_v15(
         }
         let mut cand = ps.prone_direction;
         let mut searching = true;
+        // Checked again only when `cand` moves: a pass that turns the view
+        // alone leaves the answer.
+        let mut fit = fits45(cand);
         loop {
-            let fit = fits45(cand);
             if fit && swing_fits(&mut body, cand, view) {
                 break;
             }
@@ -602,6 +604,7 @@ fn update_prone_view_v15(
             d = delta(ps.prone_direction, view);
             if !fit {
                 cand = normalize360_accurate(cand + d);
+                fit = fits45(cand);
             }
         }
         ps.prone_direction = cand;
