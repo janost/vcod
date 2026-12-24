@@ -696,8 +696,8 @@ mod tests {
         for (_, v) in views.iter_mut() {
             *v = hq(v.origin[0], RADIO, true);
         }
-        let held = tick(&mut kept, 2000, &mut views, &teams);
-        assert!(held.iter().all(|p| p.1.is_none()), "{held:?}");
+        tick(&mut kept, 2000, &mut views, &teams);
+        assert!(kept[0].parts.is_empty(), "{:?}", kept[0].parts);
         // Lost again: a fresh deal, each part after its delay.
         for (_, v) in views.iter_mut() {
             *v = hq(v.origin[0], RADIO, false);
