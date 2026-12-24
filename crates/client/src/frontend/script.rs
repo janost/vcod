@@ -140,6 +140,7 @@ impl Ui {
             let arg = |i: usize| cmd.get(i).map(String::as_str).unwrap_or("");
             match cmd[0].to_ascii_lowercase().as_str() {
                 "play" => out.push(UiEffect::Sound(arg(1).to_string())),
+                "open" if self.keeps_menu(menu, arg(1)) => {}
                 "open" => self.open_menu(arg(1), shell, out),
                 "close" => self.close_menu(arg(1), shell, out),
                 "show" | "hide" => {
@@ -290,7 +291,8 @@ impl Ui {
         };
         self.set_cvar("ui_cdkeyvalid", text, out);
         if ok {
-            cdkey::store(self.key_game.0, &key, &check, self.key_game.1);
+            let saved = cdkey::store(self.key_game.0, &key, &check, self.key_game.1);
+            out.extend(saved.err().map(UiEffect::Tell));
         }
     }
 

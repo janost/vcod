@@ -513,34 +513,12 @@ impl Cod2Server {
                 }
             }
             name => match self.live_cvars().query(name) {
-                Some(_) if args.len() >= 2 => self.console_set(name, &args[1..].join(" "), out),
+                Some(_) if args.len() >= 2 => {
+                    self.console_set(name, &args[1..].join(" "), out);
+                }
                 Some(query) => out.print(&query),
                 None => log::info!("cod2: unknown command {line:?}"),
             },
-        }
-    }
-
-    /// A console write of a dvar (0x80b2afa): `set_cvar`, unless the live
-    /// table refuses it (`Cvars::cod2_refusal`: off the domain, read only,
-    /// write protected, cheat protected) or the dvar latches, when the
-    /// value waits in both tables for the next load (cod2-protocol.md
-    /// 15.4.1.2). A file root (`crate::cvars::FILE_ROOTS`) is refused even
-    /// with no row to carry its flag.
-    fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) {
-        if let Some(msg) = self.live_cvars().cod2_refusal(name, value) {
-            out.print(&msg);
-        } else if crate::cvars::is_file_root(name) {
-            out.print(&format!("{name} is write protected.\n"));
-        } else if let Some(msg) = self.game.cvars.cod2_latch(name, value) {
-            let msg = match self.game.level.as_mut() {
-                Some(level) => level.rt.host.cvars.cod2_latch(name, value).flatten(),
-                None => msg,
-            };
-            if let Some(msg) = msg {
-                out.print(&msg);
-            }
-        } else {
-            self.set_cvar(name, value);
         }
     }
 

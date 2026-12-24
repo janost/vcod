@@ -1038,6 +1038,7 @@ impl ScriptMenus {
                     };
                     self.close_named(m, gs, out, depth + 1);
                 }
+                Cmd::Open(m) if self.keeps_menu(menu, m) => {}
                 Cmd::Open(m) => self.push_menu(m, gs, out, depth + 1),
                 Cmd::OpenMenuOnDvar {
                     dvar,

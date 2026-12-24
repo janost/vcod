@@ -326,8 +326,9 @@ impl Cod2Session {
         progress: Option<Arc<std::sync::Mutex<Option<Progress>>>>,
         cancel: Option<&AtomicBool>,
     ) -> anyhow::Result<Self> {
-        let to = vcod_common::net::master::parse_address(addr)
-            .with_context(|| format!("cannot resolve {addr}"))?;
+        // Shown as it is, with no "cannot connect" ahead of it.
+        let to = vcod_common::net::master::resolve(addr)
+            .map_err(|e| super::ServerError(e.to_string()))?;
         let cancel = Cancel::new(cancel, std::net::SocketAddr::V4(to));
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.connect(to)
@@ -601,6 +602,30 @@ mod tests {
             .unwrap();
         let more = server.recv_from(&mut [0u8; 2048]);
         assert!(more.is_err(), "a packet after the cancel");
+    }
+
+    /// A quit waits for the thread's goodbye, and no longer than it was
+    /// told for one that waits on the server.
+    #[test]
+    fn a_quit_waits_for_the_connect_only_so_long() {
+        let (server, addr) = silent();
+        let c = join(&addr);
+        let from = packet(&server, "getchallenge");
+        let t0 = Instant::now();
+        c.leave(Duration::from_secs(4));
+        assert!(t0.elapsed() < Duration::from_secs(2), "nothing to wait for");
+        let c = join(&addr);
+        let again = packet(&server, "getchallenge");
+        assert_ne!(from, again);
+        server
+            .send_to(&oob::packet("challengeResponse 9"), again)
+            .unwrap();
+        packet(&server, "connect");
+        let t0 = Instant::now();
+        c.leave(Duration::from_millis(300));
+        let waited = t0.elapsed();
+        assert!(waited >= Duration::from_millis(300), "{waited:?}");
+        assert!(waited < Duration::from_secs(2), "{waited:?}");
     }
 
     /// Esc with `connect` sent: the server may hold a slot, so the thread

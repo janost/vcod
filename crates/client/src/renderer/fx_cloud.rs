@@ -303,6 +303,7 @@ impl CloudPass {
                 .map(|s| (s.clip.clone(), s.mins, s.maxs));
             let name = map.to_string();
             let job = std::thread::spawn(move || {
+                vcod_common::contain::job();
                 let t0 = std::time::Instant::now();
                 let built = src
                     .ok_or_else(|| anyhow::anyhow!("the load kept no collision"))

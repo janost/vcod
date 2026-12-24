@@ -730,6 +730,7 @@ impl StaticLighting {
         let sun = self.sun()?.dir;
         let world = self.collision.clone()?;
         Some(std::thread::spawn(move || {
+            crate::contain::job();
             sun_keep_regions(&samples, sun, &world, false, reach)
         }))
     }

@@ -224,6 +224,7 @@ impl Server {
         self.game.fs = Some(fs.clone());
         let map = self.game.cfg.map.clone();
         self.exec_map_cfg(&map);
+        self.change_max_clients();
         self.load_scripts_with(fs, None, crate::game::script::Carry::default(), false)?;
         // Configstring 0 from the cvar table the scripts now own, as the
         // first frame's flush would write it.
@@ -312,6 +313,18 @@ impl Server {
                 }
                 self.game.cfg.gametype.clone()
             }
+        };
+        let gametype = if self.gametype_valid(&fs, &gametype) {
+            gametype
+        } else {
+            use crate::engine::gametype::{DIR, FALLBACK, fall_back, names};
+            let line = fall_back(&gametype, &names(&fs.file_list(DIR, ".gsc")));
+            if let Some(r) = self.game.redirect.as_mut() {
+                r.print(&line);
+            }
+            self.force_gametype(FALLBACK);
+            cvars.set("g_gametype", FALLBACK);
+            FALLBACK.to_string()
         };
         // `G_RegisterCvars` fills the game's copy at a load; a persisting
         // restart skips it and loads by the copy, so both end up here.
@@ -431,6 +444,15 @@ impl Server {
         // included, and the new level's `main` turns it back on.
         self.game.archive.clear();
         Ok(())
+    }
+
+    /// `Scr_IsValidGameType`, asked of the overlaid script and the paks.
+    fn gametype_valid(&self, fs: &vcod_common::pk3::Pk3Fs, gametype: &str) -> bool {
+        crate::engine::gametype::is_valid(gametype, |path| {
+            (self.game.module.script_overlay.as_ref())
+                .is_some_and(|(p, _)| p.eq_ignore_ascii_case(path))
+                || fs.contains(&format!("{path}.gsc"))
+        })
     }
 
     /// The four pak lists for a level `rt` has just loaded off `fs`

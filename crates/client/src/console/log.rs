@@ -2,6 +2,7 @@
 //! every [`print`] lands here as well as on the terminal, and the console
 //! drains it each frame.
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 /// Lines nobody drained (a headless `--net-probe` never does) stop here.
@@ -9,7 +10,23 @@ const PENDING_CAP: usize = 4096;
 
 static PENDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The newest lines, for the error log.
+const LAST: usize = 30;
+static NEWEST: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+
+/// The last [`LAST`] lines, oldest first; none while another thread adds one.
+pub fn last_lines() -> Vec<String> {
+    let lines = NEWEST.try_lock().map(|l| l.iter().cloned().collect());
+    lines.unwrap_or_default()
+}
+
 fn push(line: String) {
+    let mut last = NEWEST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.len() == LAST {
+        last.pop_front();
+    }
+    last.push_back(line.clone());
+    drop(last);
     let mut p = PENDING.lock().unwrap_or_else(|e| e.into_inner());
     if p.len() < PENDING_CAP {
         p.push(line);

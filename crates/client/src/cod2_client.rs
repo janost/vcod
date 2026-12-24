@@ -53,6 +53,9 @@ pub(crate) struct Cod2Client {
     /// The frame's effects on the view weapon's tags, held from
     /// [`Self::effects`] until [`Self::view`] has placed the gun.
     view_plays: Vec<FxPlay>,
+    /// vcod's own lines for the chat window (`App::tell_player`), shown by
+    /// the next [`Self::pump`].
+    pub(crate) notices: Vec<String>,
     /// The predicted player entity's flash flag (`cent + 0x1e2`): set by
     /// the playerstate's shot, cleared the next time the gun is placed.
     view_flash: bool,
@@ -94,6 +97,7 @@ impl Cod2Client {
             #[cfg(test)]
             tag_spawned: Vec::new(),
             voice: None,
+            notices: Vec::new(),
         }
     }
 
@@ -145,6 +149,9 @@ impl Cod2Client {
         for (_, line) in s.take_chat() {
             let line = cx.localized.message(&line);
             console::log::print(&line);
+            self.hud.chat.push(&line, chat_ms);
+        }
+        for line in std::mem::take(&mut self.notices) {
             self.hud.chat.push(&line, chat_ms);
         }
         // `score` again every 2 s while Tab is held.
