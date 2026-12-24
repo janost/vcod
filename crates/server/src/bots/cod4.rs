@@ -2408,6 +2408,36 @@ fn blasts(
 mod tests {
     use super::*;
 
+    /// `map`'s clip map, the bots' world over it with `brushes` linked, and
+    /// the graph CoD4's bots walk there. Every test of a map shares one
+    /// build (`NavJob`'s cache).
+    fn graph_with(
+        map: &str,
+        zones: &crate::game::cod4::Cod4Zones,
+        brushes: Vec<crate::game::cod4::clip::Brush4>,
+    ) -> (Arc<ClipMap>, Rc<World>, Arc<NavGraph>) {
+        let clip = zones.clip.clone().unwrap();
+        let key = format!("cod4 {map}{}", brush_key(&brushes));
+        let world = bot_world(clip.clone(), &zones.map.entities, brushes);
+        let probe = mantle_probe(clip.clone(), vcod_cod4::pmove::Rules::default());
+        let mut job =
+            moving(|| NavJob::start_opts(&key, &world, GRAPH_RULES, Some(probe), None, LIP));
+        let g = job.poll(true).expect("the graph");
+        (clip, world, g)
+    }
+
+    /// [`graph_with`] over the clip map alone. Needs `COD4_DIR`.
+    fn graph(map: &str) -> Option<(Arc<ClipMap>, Rc<World>, Arc<NavGraph>)> {
+        let install = vcod_cod4::testing::cod4_install()?;
+        let zones = crate::game::cod4::Cod4Zones::load(&install, map).unwrap();
+        Some(graph_with(map, &zones, Vec::new()))
+    }
+
+    /// The first node of `g` within `within` of `at`.
+    fn node(g: &NavGraph, at: Vec3, within: f32) -> Option<u32> {
+        (0..g.nodes.len() as u32).find(|&n| g.nodes[n as usize].distance(at) < within)
+    }
+
     /// The brain's aim goes out as 1.7 rounds it off the float delta;
     /// truncated shorts less the truncated delta send 2366 for each.
     #[test]
@@ -2605,23 +2635,9 @@ mod tests {
     /// trigger, not 560 units off behind the yard's south wall.
     #[test]
     fn a_zone_stand_comes_from_the_floor_the_spawns_flood() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((_, _, g)) = graph("mp_shipment") else {
             return;
         };
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_shipment").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
-        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
-        let mut job = moving(|| {
-            crate::nav::NavJob::start_with(
-                "cod4 mp_shipment",
-                &world,
-                GRAPH_RULES,
-                Some(probe),
-                None,
-            )
-        });
-        let g = job.poll(true).expect("the graph");
         let (lo, hi) = ([-113.0, -89.0, 261.0], [121.0, 129.0, 289.0]);
         let stand = g.zone_stand(lo, hi).expect("a stand");
         assert!(
@@ -2635,26 +2651,16 @@ mod tests {
     /// fell 27 units west of the trigger, outside the room's wall. The
     /// graph floods on from the radio's trigger, so the stand is inside
     /// it and a spawn walks there and back.
+    ///
+    /// The map's pool at (160, -5540, -24) is reached only down off a
+    /// mantle's top and left only by a mantle over its rim: probed once,
+    /// before the flood off the tops had found the pool's floor, the
+    /// graph held it as a pocket with no way out.
     #[test]
-    fn a_radio_room_off_the_lattice_holds_its_stand() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+    fn mp_blocs_radio_room_holds_its_stand_and_its_pool_has_a_way_out() {
+        let Some((_, world, g)) = graph("mp_bloc") else {
             return;
         };
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_bloc").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
-        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
-        let mut job = moving(|| {
-            crate::nav::NavJob::start_opts(
-                "cod4 mp_bloc",
-                &world,
-                GRAPH_RULES,
-                Some(probe),
-                None,
-                LIP,
-            )
-        });
-        let g = job.poll(true).expect("the graph");
         let (lo, hi) = ([-2085.0, -4647.0, 52.0], [-1869.0, -4277.0, 180.0]);
         let stand = g.zone_stand(lo, hi).expect("a stand");
         assert!(
@@ -2664,6 +2670,14 @@ mod tests {
         let spawn = g.nearest(world.spawn_points[0]).expect("a spawn node");
         let at = g.nearest(stand).expect("the stand's node");
         assert!(g.path(spawn, at).is_some() && g.path(at, spawn).is_some());
+
+        let pool = g.nearest([51.0, -5709.0, -20.0]).unwrap();
+        let site = g.nearest([-864.0, -6044.0, 0.0]).unwrap();
+        assert!(
+            g.nodes[pool as usize].z < -16.0,
+            "a node on the pool's floor"
+        );
+        assert!(g.reaches(pool, site) && g.reaches(site, pool));
     }
 
     /// mp_carentan's curb at (881, 1880): a terrain partition's border 8.3
@@ -2697,23 +2711,11 @@ mod tests {
     /// graph keeps, it climbs.
     #[test]
     fn a_mantle_edge_keeps_the_landing_its_probe_climbed_to() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((clip, _, g)) = graph("mp_crash") else {
             return;
         };
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_crash").unwrap();
-        let clip = zones.clip.clone().unwrap();
         let rules = vcod_cod4::pmove::Rules::default();
-        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
-        let probe = mantle_probe(clip.clone(), rules);
-        let mut job = moving(|| {
-            crate::nav::NavJob::start_with("cod4 mp_crash", &world, GRAPH_RULES, Some(probe), None)
-        });
-        let g = job.poll(true).expect("the graph");
-        let node = |p: Vec3| {
-            (0..g.nodes.len() as u32)
-                .find(|&n| g.nodes[n as usize].distance(p) < 4.0)
-                .expect("a node")
-        };
+        let node = |p: Vec3| node(&g, p, 4.0).expect("a node");
         let (a, b) = (
             node(Vec3::new(704.0, 964.0, 174.0)),
             node(Vec3::new(800.0, 964.0, 139.0)),
@@ -2738,30 +2740,11 @@ mod tests {
     /// top stays a plain jump.
     #[test]
     fn a_cod4_graph_keeps_no_leap_its_bots_cannot_jump() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((_, _, g)) = graph("mp_killhouse") else {
             return;
         };
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_killhouse").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
-        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
-        let mut job = moving(|| {
-            crate::nav::NavJob::start_opts(
-                "cod4 mp_killhouse",
-                &world,
-                GRAPH_RULES,
-                Some(probe),
-                None,
-                LIP,
-            )
-        });
-        let g = job.poll(true).expect("the graph");
         assert!(g.edges_where(|k| k.leap).next().is_none());
-        let node = |p: Vec3| {
-            (0..g.nodes.len() as u32)
-                .find(|&n| g.nodes[n as usize].distance(p) < 4.0)
-                .expect("a node")
-        };
+        let node = |p: Vec3| node(&g, p, 4.0).expect("a node");
         let top = node(Vec3::new(1310.0, 2557.0, 97.0));
         for foot in [
             Vec3::new(1280.0, 2496.0, 60.0),
@@ -2780,24 +2763,9 @@ mod tests {
     /// mantle that long, and the roof keeps its drops.
     #[test]
     fn a_cod4_graph_keeps_no_edge_its_follower_drops() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((_, _, g)) = graph("mp_crash") else {
             return;
         };
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_crash").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
-        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
-        let mut job = moving(|| {
-            crate::nav::NavJob::start_opts(
-                "cod4 mp_crash",
-                &world,
-                GRAPH_RULES,
-                Some(probe),
-                None,
-                LIP,
-            )
-        });
-        let g = job.poll(true).expect("the graph");
         let reach = 4.0 * g.spacing;
         for (a, out) in g.edges.iter().enumerate() {
             for e in out {
@@ -2811,11 +2779,7 @@ mod tests {
                 );
             }
         }
-        let node = |p: Vec3| {
-            (0..g.nodes.len() as u32)
-                .find(|&n| g.nodes[n as usize].distance(p) < 4.0)
-                .expect("a node")
-        };
+        let node = |p: Vec3| node(&g, p, 4.0).expect("a node");
         let roof = node(Vec3::new(63.8, -643.5, 313.1));
         assert!(g.next(roof).any(|b| g.nodes[b as usize].z < 280.0));
     }
@@ -2831,28 +2795,16 @@ mod tests {
             return;
         };
         let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_cargoship").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let graph = |brushes: Vec<crate::game::cod4::clip::Brush4>| {
-            let key = format!("cod4 mp_cargoship{}", brush_key(&brushes));
-            let world = bot_world(clip.clone(), &zones.map.entities, brushes);
-            let probe = mantle_probe(clip.clone(), vcod_cod4::pmove::Rules::default());
-            let mut job = moving(|| {
-                crate::nav::NavJob::start_opts(&key, &world, GRAPH_RULES, Some(probe), None, LIP)
-            });
-            job.poll(true).expect("the graph")
-        };
+        let graph = |brushes| graph_with("mp_cargoship", &zones, brushes).2;
         let pipe = map_brushes(&zones.map.entities)
             .into_iter()
             .filter(|b| b.model == 76)
             .collect::<Vec<_>>();
         assert_eq!(pipe.len(), 1);
         let step = |g: &NavGraph| {
-            let near = |p: Vec3| {
-                (0..g.nodes.len() as u32).find(|&n| g.nodes[n as usize].distance(p) < 8.0)
-            };
             let (Some(a), Some(b)) = (
-                near(Vec3::new(1345.0, 36.0, 52.0)),
-                near(Vec3::new(1313.0, 36.0, 80.0)),
+                node(g, Vec3::new(1345.0, 36.0, 52.0), 8.0),
+                node(g, Vec3::new(1313.0, 36.0, 80.0), 8.0),
             ) else {
                 return false;
             };
@@ -2900,63 +2852,15 @@ mod tests {
         assert!(!ps.on_ground && ps.sliding(), "{}", ps.origin);
     }
 
-    /// mp_bloc's pool at (160, -5540, -24) is reached only down off a
-    /// mantle's top and left only by a mantle over its rim: probed once,
-    /// before the flood off the tops had found the pool's floor, the
-    /// graph held it as a pocket with no way out.
-    #[test]
-    fn a_cod4_graph_mantles_out_of_mp_blocs_pool() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_bloc").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
-        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
-        let mut job = moving(|| {
-            crate::nav::NavJob::start_opts(
-                "cod4 mp_bloc",
-                &world,
-                GRAPH_RULES,
-                Some(probe),
-                None,
-                LIP,
-            )
-        });
-        let g = job.poll(true).expect("the graph");
-        let pool = g.nearest([51.0, -5709.0, -20.0]).unwrap();
-        let site = g.nearest([-864.0, -6044.0, 0.0]).unwrap();
-        assert!(
-            g.nodes[pool as usize].z < -16.0,
-            "a node on the pool's floor"
-        );
-        assert!(g.reaches(pool, site) && g.reaches(site, pool));
-    }
-
     /// mp_overgrown's gully at (400, -4440, -205): its east wall is a band
     /// too steep to stand on, climbed only by a run straight from the node
     /// at the graph's pace. The graph keeps no walk up it, and the gully
     /// still reaches the top by the gentler way.
     #[test]
     fn a_cod4_graph_keeps_no_walk_up_mp_overgrowns_steep_band() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some((_, _, g)) = graph("mp_overgrown") else {
             return;
         };
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_overgrown").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
-        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
-        let mut job = moving(|| {
-            crate::nav::NavJob::start_opts(
-                "cod4 mp_overgrown",
-                &world,
-                GRAPH_RULES,
-                Some(probe),
-                None,
-                LIP,
-            )
-        });
-        let g = job.poll(true).expect("the graph");
         let foot = g.nearest([380.0, -4375.0, -217.0]).unwrap();
         let top = g.nearest([427.0, -4373.0, -172.0]).unwrap();
         assert!(g.nodes[top as usize].z > g.nodes[foot as usize].z + 40.0);

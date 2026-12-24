@@ -5,6 +5,7 @@
 //! `ClientThink`, `G_RunFrame`, the script callbacks).
 
 use super::*;
+use crate::engine::rotation::{Keywords, Words};
 use crate::game::commands::Recipient;
 
 /// What `configstrings::systeminfo` reads: the server id, the fall
@@ -110,8 +111,8 @@ pub struct Cod1Game {
     /// `svs.time` of the last spawn or restart, for the same-frame guard
     /// (doc section 4 step 1).
     pub(super) last_spawn_tick: Option<i32>,
-    /// A level load that failed with the level already torn down
-    /// ([`LoadFailure::Fatal`]), waiting for `main` to end the process on it.
+    /// The load failure that left no level and no map to go back to, waiting
+    /// for `main` to end the process on it.
     pub(super) fatal: Option<anyhow::Error>,
     /// `SV_AddTestClient`'s process-wide `bot%d` counter (cod_lnxded
     /// 0x80e2f9c), which `addTestClient` advances through the host's copy.
@@ -444,8 +445,41 @@ impl crate::engine::GameModule for Cod1Game {
         e.master_heartbeat();
     }
 
+    /// 0x808ad8c (cod11-server-handshake.md, "Shutdown").
+    fn shutdown(e: &mut Server, reason: &str) {
+        if e.game.killed {
+            return;
+        }
+        e.final_message(reason);
+        e.shutdown();
+    }
+    fn level_up(e: &Server) -> bool {
+        e.game.module.script.is_some()
+    }
+    fn map_exists(e: &Server, name: &str) -> bool {
+        e.map_exists(name)
+    }
+    fn gametype_exists(e: &Server, name: &str) -> bool {
+        (e.game.fs.as_ref()).is_none_or(|fs| e.gametype_valid(fs, name))
+    }
+    fn rotation(e: &Server) -> &str {
+        let script = e.table().map_or("", |c| c.get("sv_mapRotation"));
+        if script.is_empty() {
+            &e.game.sv_map_rotation
+        } else {
+            script
+        }
+    }
+    fn rotation_words(e: &Server) -> (Words, Keywords) {
+        let keywords = if e.game.proto.is_uo() {
+            Keywords::Uo
+        } else {
+            Keywords::Base
+        };
+        (Words::Cod1, keywords)
+    }
     fn take_fatal(e: &mut Server) -> Option<anyhow::Error> {
-        e.take_fatal()
+        e.game.fatal.take()
     }
     fn frame_sent(e: &mut Server, at: Instant) {
         e.frame_sent(at);

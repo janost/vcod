@@ -125,7 +125,7 @@ impl Cod2Client {
     }
 
     /// The session's frame read off the wire: the camera flies or follows,
-    /// a restart clears the effects, scores and chat land in the HUD and
+    /// a restart ends the effects, marks and sounds, scores and chat land in the HUD and
     /// the console. False with no session (the caller flies freely).
     pub(crate) fn pump(&mut self, cx: &mut ClientFrame, cam: &mut FlyCamera) -> bool {
         let Some(s) = self.session.as_deref_mut() else {
@@ -139,8 +139,12 @@ impl Cod2Client {
         let Some(s) = self.session.as_deref_mut() else {
             return false;
         };
+        // `CG_MapRestart` (Mac `CG_InitMarkPolys`, `FX_FreeActive`,
+        // `SND_StopSounds(0)`): this frame starts the ambient again.
         if s.take_restart() {
             cx.fx.clear();
+            cx.r.clear_marks();
+            cx.audio.stop_all();
         }
         if let Some(b) = s.take_scores() {
             self.hud.scoreboard.on_server_command(&b);
@@ -466,6 +470,7 @@ impl Cod2Client {
             s.gun_kick(),
             s.predicting(),
             s.land_gun(),
+            s.rules().bob,
         );
         s.input.shellshock = out.shock.slowed;
         audio.set_shellshock(cx.fs, &out.shock.sound);

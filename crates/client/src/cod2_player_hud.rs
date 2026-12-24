@@ -657,7 +657,7 @@ pub struct PlayerHud {
     last_damage_event: Option<i32>,
     damage: [DamageIcon; 8],
     rng: u32,
-    /// `(clientNum, stats[5])` of the spawn the clocks were set for.
+    /// The `cod2_input::spawn_key` the clocks were set for.
     spawn: Option<(i32, i32)>,
     /// `CG_DamageFeedback`'s kick and red flash.
     kick: DamageKick,
@@ -1175,7 +1175,11 @@ impl PlayerHud {
     /// health pulse and the damage icons.
     fn track(&mut self, frame: &Frame, now: i32, input: &HudInput) {
         let ps = &frame.snap.ps;
-        self.reset_for_spawn((ps.client_num, ps.raw.stats[5]), ps.pm_flags & 3, now);
+        self.reset_for_spawn(
+            crate::play::cod2_input::spawn_key(&ps.raw),
+            ps.pm_flags & 3,
+            now,
+        );
         let stance = ps.pm_flags & (PMF_PRONE | PMF_CROUCH);
         // INFERRED: a refused stance change came off a stance key, which
         // `CG_CheckTimedMenus` (Mac 0x1ce0ae) answers by showing the

@@ -125,6 +125,24 @@ pub fn trim_heap() {
     }
 }
 
+/// Holds the resident set near the live heap over a server's map changes:
+/// blocks of 1 MB and up come from the system and go back to it when freed,
+/// and so does a heap's free top past 1 MB. Left alone, glibc raises the
+/// first bound to 32 MB as big blocks are freed, and a load's files, meshes
+/// and scratch buffers then stay behind in the arena of each thread it ran
+/// (cod2-client-perf.md 5.3). Call it before the first thread starts.
+/// Nothing off glibc.
+pub fn steady_heap() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    for what in [libc::M_MMAP_THRESHOLD, libc::M_TRIM_THRESHOLD] {
+        // SAFETY: mallopt sets one word of the allocator's own state.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::mallopt(what, 1 << 20)
+        };
+    }
+}
+
 /// VmRSS in kB off `/proc/self/status`; 0 where unread.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn rss_kb() -> u64 {

@@ -8,8 +8,10 @@ use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use vcod_cod4::assets::Assets;
+use vcod_cod4::assets::weapon::Weapon;
 use vcod_cod4::map::stub_name;
 use vcod_cod4::sound::{Alias, ChannelDef, SURFACES, SoundSet};
+use vcod_cod4::weapon_file::TextWeapon;
 
 use crate::audio::alias::{AliasRow, AliasTable, Channel, MAX_PROBABILITY, MasterSlave};
 use crate::audio::cod2::{PROBABILITY_SCALE, VfCurve};
@@ -81,6 +83,34 @@ pub struct WeaponAv {
 }
 
 impl WeaponAv {
+    /// `w`'s fields over `table`, the penetration depths by
+    /// `penetrateType`.
+    fn of(w: &Weapon, table: &[[f32; 29]], effects: HashMap<&'static str, String>) -> WeaponAv {
+        let word = |at: usize| {
+            w.raw
+                .get(at..at + 4)
+                .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()))
+        };
+        WeaponAv {
+            sounds: w.sounds.clone(),
+            bounce: w.bounce_sounds.clone(),
+            impact_type: word(IMPACT_TYPE),
+            effects,
+            quiet_empty: [1280, 1288].iter().any(|&o| word(o) != 0),
+            penetration: table
+                .get(word(PENETRATE_TYPE) as usize)
+                .copied()
+                .unwrap_or_default(),
+            explosion_radius: word(EXPLOSION_RADIUS) as i32 as f32,
+            night_vision_anims: NIGHT_VISION_ANIMS.map(|k| {
+                w.xanims
+                    .get(k)
+                    .and_then(Option::as_deref)
+                    .is_some_and(|a| !a.is_empty())
+            }),
+        }
+    }
+
     fn sound(&self, field: &str) -> Option<&str> {
         self.sounds
             .get(field)
@@ -126,8 +156,13 @@ pub fn penetration_table(text: &str) -> Option<[[f32; 29]; 4]> {
     Some(t)
 }
 
-/// The weapons `zones` define, the first zone holding one winning.
-pub fn weapons_from(zones: &[&Assets]) -> HashMap<String, WeaponAv> {
+/// The weapons `zones` define, the first zone holding one winning, each in
+/// `files` (`weapon_file::load_overlay`'s) in place of the zone's. A file
+/// carries no effect names, so an overlaid weapon keeps its zone's.
+pub fn weapons_from(
+    zones: &[&Assets],
+    files: &[(String, TextWeapon)],
+) -> HashMap<String, WeaponAv> {
     let table = zones
         .iter()
         .flat_map(|a| &a.raw_files)
@@ -145,39 +180,18 @@ pub fn weapons_from(zones: &[&Assets]) -> HashMap<String, WeaponAv> {
                 .iter()
                 .map(|(k, id)| (*k, stub_name(&a.fx[id.index()].name).to_string()))
                 .collect();
-            let impact_type = w
-                .raw
-                .get(IMPACT_TYPE..IMPACT_TYPE + 4)
-                .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
-            out.insert(
-                w.name.clone(),
-                WeaponAv {
-                    sounds: w.sounds.clone(),
-                    bounce: w.bounce_sounds.clone(),
-                    impact_type,
-                    effects,
-                    quiet_empty: [1280, 1288]
-                        .iter()
-                        .any(|&o| w.raw.get(o..o + 4).is_some_and(|b| b != [0; 4])),
-                    penetration: w
-                        .raw
-                        .get(PENETRATE_TYPE..PENETRATE_TYPE + 4)
-                        .and_then(|b| table.get(u32::from_le_bytes(b.try_into().unwrap()) as usize))
-                        .copied()
-                        .unwrap_or_default(),
-                    explosion_radius: w
-                        .raw
-                        .get(EXPLOSION_RADIUS..EXPLOSION_RADIUS + 4)
-                        .map_or(0.0, |b| i32::from_le_bytes(b.try_into().unwrap()) as f32),
-                    night_vision_anims: NIGHT_VISION_ANIMS.map(|k| {
-                        w.xanims
-                            .get(k)
-                            .and_then(Option::as_deref)
-                            .is_some_and(|a| !a.is_empty())
-                    }),
-                },
-            );
+            out.insert(w.name.clone(), WeaponAv::of(w, &table, effects));
         }
+    }
+    let spelled: HashMap<String, String> = out
+        .keys()
+        .map(|n| (n.to_ascii_lowercase(), n.clone()))
+        .collect();
+    for (name, t) in files {
+        let av = out
+            .entry(spelled.get(name).unwrap_or(name).clone())
+            .or_default();
+        *av = WeaponAv::of(&t.weapon, &table, std::mem::take(&mut av.effects));
     }
     out
 }
@@ -860,6 +874,40 @@ mod tests {
     use super::*;
     use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
 
+    /// A mod's weapon file gives the weapon's sounds and impact in place of
+    /// the zone's; the effects, which a file does not carry over, stay.
+    #[test]
+    fn a_mods_weapon_file_gives_the_sounds_and_the_impact() {
+        use vcod_cod4::assets::{Id, fx::Fx};
+        let file = |sound: &str, impact: &str| {
+            let text =
+                format!("WEAPONFILE\\fireSound\\{sound}\\impactType\\{impact}\\explosionRadius\\7");
+            vcod_cod4::weapon_file::parse("ak47_mp", text.as_bytes(), &[]).unwrap()
+        };
+        let mut zone = Assets::default();
+        zone.fx.push(Fx {
+            name: "muzzleflashes/ak47".into(),
+            flags: 0,
+            msec_looping_life: 0,
+            looping: 0,
+            one_shot: 0,
+            emission: 0,
+            elems: Vec::new(),
+        });
+        let mut w = file("weap_ak47_fire", "bullet_small").weapon;
+        w.effects.insert("worldFlashEffect", Id::new(0));
+        zone.weapons.push(w);
+        let of = |files: &[(String, TextWeapon)]| {
+            let w = weapons_from(&[&zone], files).remove("ak47_mp").unwrap();
+            let sound = w.sound("fireSound").unwrap().to_string();
+            assert_eq!(w.effects["worldFlashEffect"], "muzzleflashes/ak47");
+            (sound, w.impact_type)
+        };
+        assert_eq!(of(&[]), ("weap_ak47_fire".into(), 1));
+        let files = [("ak47_mp".into(), file("my_fire", "shotgun"))];
+        assert_eq!(of(&files), ("my_fire".into(), 4));
+    }
+
     /// The whizby window: 64 clear of both ends, 140 from the line.
     #[test]
     fn a_round_whizzes_past_only_mid_flight() {
@@ -1404,11 +1452,14 @@ mod tests {
     /// its loop, and each one's voices, its secondaries' too, stop on that
     /// frame's reap, the deleted first; the fourth's ring on. 1.7's server
     /// has no `stopSounds`, so no stock path sends `EV_STOPSOUNDS`
-    /// (cod4-sound.md 4). Needs `COD4_DIR` and an adapter with BC
-    /// textures (lavapipe will do).
+    /// (cod4-sound.md 4). Then a `fast_restart` ends the round's sounds,
+    /// marks and particles (`CG_MapRestart`, cod4-world.md 13.7). Needs
+    /// `COD4_DIR` and an adapter with BC textures (lavapipe will do).
     #[test]
     fn cod4_live_entity_loops_stop_when_their_entity_goes() {
-        use vcod_server::cod4::{Cod4Config, Cod4Server};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
+        use vcod_server::engine::GameModule;
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
@@ -1431,8 +1482,22 @@ mod tests {
             vcod_common::manifest_path!("/../cod4/tests/fixtures/gsc/loop_stop").into(),
         );
         sv.load(Some(&install)).unwrap();
-        let Some(frames) = run_held(&mut sv, move |addr| hear_loops(&root, addr), |_, _, _| true)
-        else {
+        let over = Arc::new(AtomicBool::new(false));
+        let restart = over.clone();
+        let mut asked = false;
+        let Some(frames) = run_held(
+            &mut sv,
+            move |addr| hear_loops(&root, addr, &over),
+            move |sv, now, next| {
+                if !asked && restart.load(Ordering::Relaxed) {
+                    asked = true;
+                    sv.core.console.push_back("fast_restart".into());
+                    Cod4Game::drain_console(sv, now);
+                    *next = now;
+                }
+                true
+            },
+        ) else {
             return;
         };
         // The frame each group was last heard on.
@@ -1639,8 +1704,13 @@ mod tests {
     /// The client's half of
     /// [`cod4_live_entity_loops_stop_when_their_entity_goes`]: each frame's
     /// looping voices by alias, from the probe's loops on; `None` without
-    /// an adapter.
-    fn hear_loops(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Vec<Vec<String>>> {
+    /// an adapter. `over` asks for the round's restart, which it then
+    /// checks.
+    fn hear_loops(
+        root: &std::path::Path,
+        addr: std::net::SocketAddr,
+        over: &std::sync::atomic::AtomicBool,
+    ) -> Option<Vec<Vec<String>>> {
         use crate::audio::{AudioOpts, AudioSystem, bank};
         use crate::play::cod4::Cod4Session;
         use crate::renderer::Renderer;
@@ -1698,8 +1768,34 @@ mod tests {
         let mut frames: Vec<Vec<String>> = Vec::new();
         let start = clk_now();
         let mut last = start;
-        // Past the probe's last step (9 s after the spawn) and a second.
-        while clk_since(start) < Duration::from_secs(12) {
+        // The round's leavings: a voice, and the restarts before it.
+        let mut left = None;
+        loop {
+            // Past the probe's last step (9 s after the spawn) and a second.
+            if clk_since(start) >= Duration::from_secs(12) && left.is_none() {
+                let floor = {
+                    let clip = &c.session.world().unwrap().clip;
+                    let down = cam.pos - Vec3::Z * 200.0;
+                    let t = clip.trace(cam.pos, down, Vec3::ZERO, Vec3::ZERO, 1);
+                    cam.pos.lerp(down, t.fraction)
+                };
+                let hole = crate::marks::MarkRequest {
+                    shader: "white".into(),
+                    origin: floor,
+                    dir: Vec3::Z,
+                    orientation: 0.0,
+                    rgba: [1.0; 4],
+                    alpha_fade: true,
+                    radius: 8.0,
+                    life_ms: 60_000,
+                };
+                r.set_marks(&fs, &[hole], &[], clk_since(start).as_secs_f64(), true);
+                assert!(r.mark_count() > 0, "no mark at {floor}");
+                let voice = audio.play_local(&fs, "mp_level_up").unwrap();
+                left = Some((voice, c.session.restarts));
+                over.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            assert!(clk_since(start) < Duration::from_secs(20), "no restart");
             let now = clk_now();
             let dt = now.duration_since(last).as_secs_f32();
             last = now;
@@ -1717,6 +1813,16 @@ mod tests {
             };
             c.pump(&mut cx, &mut cam);
             c.session.take_commands();
+            if let Some((voice, before)) = left {
+                if c.session.restarts == before {
+                    assert!(audio.voice_source(voice).is_some(), "ended by itself");
+                    clk_sleep(Duration::from_millis(16));
+                    continue;
+                }
+                assert!(audio.voice_source(voice).is_none(), "the round's voice");
+                assert_eq!(r.mark_count(), 0, "the round's marks");
+                break;
+            }
             let (f, rt, u) = crate::camera::basis(cam.yaw, cam.pitch);
             audio.set_listener(cam.pos, f, rt, u, u32::MAX);
             let looping: Vec<String> = audio

@@ -853,6 +853,13 @@ impl Pk3Fs {
         &self.dirs
     }
 
+    /// Every read off disk takes the same file on `other`: the directories,
+    /// the paks and the loose files a server's lists leave are the same.
+    pub fn reads_same(&self, other: &Pk3Fs) -> bool {
+        let sums = |fs: &Pk3Fs| -> Vec<i32> { fs.paks().map(|p| p.checksum).collect() };
+        self.dirs == other.dirs && sums(self) == sums(other) && self.loose.reads_same(&other.loose)
+    }
+
     /// The search path's paks, highest priority first.
     pub fn paks(&self) -> impl Iterator<Item = &PakInfo> {
         self.paks.iter().rev()

@@ -4,6 +4,11 @@
 //! every tick, on CoD1 (1.1, or UO at a UO install), CoD2 and CoD4 (and
 //! CoD4's end-frame poses, also taken on the workers). Each
 //! needs its install and returns early without it.
+//!
+//! One match an engine, of a gametype with objectives: the threads are the
+//! shared driver's, and a team match's thinking is all in it. Another
+//! gametype earns its two matches only with a deal of its own between the
+//! bots, as `bas` does.
 
 use crate::common;
 use std::rc::Rc;
@@ -16,7 +21,10 @@ const FRAME: Duration = Duration::from_millis(50);
 /// Ticks a `dom` or `bas` match plays on past the first flag held or
 /// charge set, while the takers' deal gives the parts anew.
 const PLAYS_ON: usize = 400;
-/// The most ticks a `dom` or `bas` match waits for that.
+/// The same for `sd` past its first kill and plant, which deal the retake
+/// and the defuse, and for `ctf` past its first kill.
+const FOUGHT_ON: usize = 100;
+/// The most ticks a match waits for that.
 const DEALT_BY: usize = 3000;
 
 /// FNV-1a 64 over a tick's bots, floats by their bits.
@@ -43,36 +51,53 @@ impl Fnv {
     }
 }
 
-/// What a `dom` or `bas` match showed of the takers' deal.
+/// What a match showed of play: two runs of bots that did nothing are alike
+/// on any threads.
 #[derive(Default)]
 struct Dealt {
     /// A bot played a taker's part.
     taker: bool,
+    /// The script log had a kill, and a bomb planted: a round's restart
+    /// empties the log.
+    kill: bool,
+    plant: bool,
     /// Ticks since a side first held a flag, or set a charge on a breached
-    /// base.
+    /// base; in `sd` since the first kill and plant, in `ctf` the first kill.
     since: usize,
 }
 
 impl Dealt {
-    /// Reads a tick's objectives; whether the match goes on.
-    fn goes_on(&mut self, objectives: Option<ObjProbe>) -> bool {
-        let Some(p) = objectives else {
-            return true;
+    /// Reads a tick's objectives and script log; whether the match goes on.
+    fn goes_on(&mut self, gametype: &str, objectives: Option<ObjProbe>, log: &[String]) -> bool {
+        let taken = match gametype {
+            "sd" | "ctf" => {
+                self.kill |= log.iter().any(|l| l.contains("K;"));
+                self.plant |= log.iter().any(|l| l.contains(";bomb_plant"));
+                self.kill && (self.plant || gametype == "ctf")
+            }
+            _ => objectives.is_some_and(|p| {
+                self.taker |= !p.takers.is_empty();
+                p.zones.iter().any(|t| *t != TEAM_NONE)
+                    || (p.bases.iter()).any(|(_, breached, _, charged)| *breached && *charged)
+            }),
         };
-        self.taker |= !p.takers.is_empty();
-        let taken = p.zones.iter().any(|t| *t != TEAM_NONE)
-            || (p.bases.iter()).any(|(_, breached, _, charged)| *breached && *charged);
         self.since += usize::from(taken || self.since > 0);
-        self.since < PLAYS_ON
+        self.since
+            < match gametype {
+                "sd" | "ctf" => FOUGHT_ON,
+                _ => PLAYS_ON,
+            }
     }
 
-    /// A `dom` or `bas` match that played no part would pass and say
-    /// nothing of the deal.
     fn check(&self, gametype: &str) {
         if matches!(gametype, "dom" | "bas") {
             assert!(self.taker, "{gametype}: no taker dealt");
-            assert!(self.since > 0, "{gametype}: no objective taken");
         }
+        let (kill, plant) = (self.kill, self.plant);
+        assert!(
+            self.since > 0,
+            "{gametype}: no objective taken (kill {kill}, plant {plant})"
+        );
     }
 }
 
@@ -111,15 +136,14 @@ fn cod1_tick(sv: &vcod_server::Server) -> u64 {
     h.0
 }
 
-/// `bots` shooting bots on `map` under `gametype` for `ticks` at most
-/// ([`Dealt::goes_on`]), on 1.1's or (with `uo`) UO's protocol.
+/// `bots` shooting bots on `map` under `gametype` for as long as
+/// [`Dealt::goes_on`], on 1.1's or (with `uo`) UO's protocol.
 fn cod1_match(
     fs: vcod_common::pk3::Pk3Fs,
     map: &str,
     gametype: &str,
     uo: bool,
     bots: usize,
-    ticks: usize,
 ) -> Vec<u64> {
     let cfg = vcod_server::ServerConfig {
         max_clients: bots + 2,
@@ -138,11 +162,11 @@ fn cod1_match(
     }
     .start(fs);
     let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
-    for _ in 0..ticks {
+    for _ in 0..DEALT_BY {
         now += FRAME;
         sv.tick(now);
         hashes.push(cod1_tick(&sv));
-        if !dealt.goes_on(sv.test_obj_state()) {
+        if !dealt.goes_on(gametype, sv.test_obj_state(), sv.script_log()) {
             break;
         }
     }
@@ -150,47 +174,29 @@ fn cod1_match(
     hashes
 }
 
-/// 1.1: eight bots on mp_carentan `tdm`, then `sd` (the objective
-/// roles, posts and hot sites), for 60 s each. Needs `COD_DIR` at 1.1.
+/// 1.1: eight bots on mp_carentan `sd` (the objective roles, posts and hot
+/// sites) until 5 s past the plant. Needs `COD_DIR` at 1.1.
 #[test]
 fn cod1_bots_move_alike_on_threads() {
     if vcod_common::testing::game_fs_11().is_none() {
         return;
     }
-    for gt in ["tdm", "sd"] {
-        same_on_threads(&format!("1.1 {gt}"), || {
-            let fs = vcod_common::testing::game_fs_11().unwrap();
-            cod1_match(fs, "mp_carentan", gt, false, 8, 1200)
-        });
-    }
+    same_on_threads("1.1 sd", || {
+        let fs = vcod_common::testing::game_fs_11().unwrap();
+        cod1_match(fs, "mp_carentan", "sd", false, 8)
+    });
 }
 
-/// UO: eight bots on mp_cassino `tdm`, vehicles and all, then `ctf`, for
-/// 60 s each. Needs `COD_DIR` at a UO install.
+/// UO: eight bots on mp_cassino `ctf`, vehicles and all, until 5 s past the
+/// first kill. Needs `COD_DIR` at a UO install.
 #[test]
 fn uo_bots_move_alike_on_threads() {
     if vcod_common::testing::uo_fs().is_none() {
         return;
     }
-    for gt in ["tdm", "ctf"] {
-        same_on_threads(&format!("UO {gt}"), || {
-            let fs = vcod_common::testing::uo_fs().unwrap();
-            cod1_match(fs, "mp_cassino", gt, true, 8, 1200)
-        });
-    }
-}
-
-/// UO: ten bots on mp_cassino `dom` until 20 s past the first flag, two
-/// takers a flag. Of eight, none is left to hold a post by then. Needs
-/// `COD_DIR` at a UO install.
-#[test]
-fn uo_dom_bots_move_alike_on_threads() {
-    if vcod_common::testing::uo_fs().is_none() {
-        return;
-    }
-    same_on_threads("UO dom", || {
+    same_on_threads("UO ctf", || {
         let fs = vcod_common::testing::uo_fs().unwrap();
-        cod1_match(fs, "mp_cassino", "dom", true, 10, DEALT_BY)
+        cod1_match(fs, "mp_cassino", "ctf", true, 8)
     });
 }
 
@@ -206,31 +212,29 @@ fn uo_bas_bots_move_alike_on_threads() {
     }
     same_on_threads("UO bas", || {
         let fs = vcod_common::testing::uo_fs().unwrap();
-        cod1_match(fs, "mp_ponyri", "bas", true, 10, DEALT_BY)
+        cod1_match(fs, "mp_ponyri", "bas", true, 10)
     });
 }
 
-/// CoD2: ten bots on mp_toujane `tdm`, then `sd`, for 60 s each. Needs
+/// CoD2: ten bots on mp_toujane `sd` until 5 s past the plant. Needs
 /// `COD2_DIR`.
 #[test]
 fn cod2_bots_move_alike_on_threads() {
     if vcod_common::testing::cod2_fs().is_none() {
         return;
     }
-    for gt in ["tdm", "sd"] {
-        same_on_threads(&format!("CoD2 {gt}"), || cod2_match(gt));
-    }
+    same_on_threads("CoD2 sd", cod2_match);
 }
 
 /// Each CoD2 bot's last cmd and body per tick over one seeded match.
-fn cod2_match(gametype: &str) -> Vec<u64> {
+fn cod2_match() -> Vec<u64> {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
     {
         let fs = Rc::new(vcod_common::testing::cod2_fs().unwrap());
         let mut now = Instant::now();
         let cfg = Cod2Config {
             map: "mp_toujane".into(),
-            gametype: gametype.into(),
+            gametype: "sd".into(),
             hostname: "vcod test".into(),
             max_clients: 12,
             gametype_script: None,
@@ -240,46 +244,38 @@ fn cod2_match(gametype: &str) -> Vec<u64> {
         let mut slots = sv.add_bots(10, true);
         slots.sort_unstable();
         sv.bots_mut().unwrap().wait_for_graph();
-        (0..1200)
-            .map(|_| {
-                now += FRAME;
-                sv.drain_console(now);
-                sv.tick_frames(now, 1);
-                sv.take_outgoing();
-                let mut h = Fnv::new();
-                let level = sv.level().unwrap();
-                for &slot in &slots {
-                    h.bytes(&(slot as u32).to_le_bytes());
-                    let Some(p) = level.players.get(slot).and_then(Option::as_ref) else {
-                        h.bytes(&[0]);
-                        continue;
-                    };
-                    let c = p.oldcmd;
-                    h.i32s(&[
-                        c.server_time,
-                        c.buttons,
-                        level.rt.client_vitals(slot).health,
-                    ]);
-                    h.i32s(&c.angles);
-                    h.bytes(&[c.weapon, c.forward_move as u8, c.right_move as u8]);
-                    h.f32s(&p.ps.origin.to_array());
-                    h.f32s(&p.ps.velocity.to_array());
-                }
-                h.0
-            })
-            .collect()
-    }
-}
-
-/// CoD4: ten bots on mp_crash `war`, then `sd`, for 60 s each. Needs
-/// `COD4_DIR`.
-#[test]
-fn cod4_bots_move_alike_on_threads() {
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    for gt in ["war", "sd"] {
-        same_on_threads(&format!("CoD4 {gt}"), || cod4_match(&install, gt, 10, 1200));
+        let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
+        for _ in 0..DEALT_BY {
+            now += FRAME;
+            sv.drain_console(now);
+            sv.tick_frames(now, 1);
+            sv.take_outgoing();
+            let mut h = Fnv::new();
+            let level = sv.level().unwrap();
+            for &slot in &slots {
+                h.bytes(&(slot as u32).to_le_bytes());
+                let Some(p) = level.players.get(slot).and_then(Option::as_ref) else {
+                    h.bytes(&[0]);
+                    continue;
+                };
+                let c = p.oldcmd;
+                h.i32s(&[
+                    c.server_time,
+                    c.buttons,
+                    level.rt.client_vitals(slot).health,
+                ]);
+                h.i32s(&c.angles);
+                h.bytes(&[c.weapon, c.forward_move as u8, c.right_move as u8]);
+                h.f32s(&p.ps.origin.to_array());
+                h.f32s(&p.ps.velocity.to_array());
+            }
+            hashes.push(h.0);
+            if !dealt.goes_on("sd", None, level.rt.script_log()) {
+                break;
+            }
+        }
+        dealt.check("sd");
+        hashes
     }
 }
 
@@ -290,34 +286,28 @@ fn cod4_dom_bots_move_alike_on_threads() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    same_on_threads("CoD4 dom", || cod4_match(&install, "dom", 10, DEALT_BY));
+    same_on_threads("CoD4 dom", || cod4_match(&install));
 }
 
-/// Each CoD4 bot's last cmd and body per tick over one seeded match of
-/// `ticks` at most ([`Dealt::goes_on`]).
-fn cod4_match(
-    install: &vcod_cod4::install::Install,
-    gametype: &str,
-    bots: usize,
-    ticks: usize,
-) -> Vec<u64> {
+/// Each CoD4 bot's last cmd and body per tick over one seeded match.
+fn cod4_match(install: &vcod_cod4::install::Install) -> Vec<u64> {
     use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
     use vcod_server::engine::GameModule;
     {
         let mut now = Instant::now();
         let cfg = Cod4Config {
             map: "mp_crash".into(),
-            gametype: gametype.into(),
+            gametype: "dom".into(),
             hostname: "vcod test".into(),
             max_clients: 12,
         };
         let mut sv = Cod4Server::new(cfg, 3);
         sv.load(Some(install)).expect("load the level");
-        let mut slots = sv.add_bots(bots, true);
+        let mut slots = sv.add_bots(10, true);
         slots.sort_unstable();
         sv.bots_mut().unwrap().wait_for_graph();
         let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
-        for _ in 0..ticks {
+        for _ in 0..DEALT_BY {
             now += FRAME;
             Cod4Game::drain_console(&mut sv, now);
             sv.tick_frames(now, 1);
@@ -359,11 +349,11 @@ fn cod4_match(
                 h.f32s(&b.eased_controls.head);
             }
             hashes.push(h.0);
-            if !dealt.goes_on(sv.test_obj_state()) {
+            if !dealt.goes_on("dom", sv.test_obj_state(), &[]) {
                 break;
             }
         }
-        dealt.check(gametype);
+        dealt.check("dom");
         hashes
     }
 }

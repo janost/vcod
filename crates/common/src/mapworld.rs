@@ -774,6 +774,33 @@ impl Visibility {
         }
     }
 
+    /// Test helper: two halves of a map apart at `x` 0, each its own area
+    /// with no portal between, so neither is sent what stands in the other.
+    #[doc(hidden)]
+    pub fn two_halves() -> Self {
+        let leafs = [0, 1].map(|n| Leaf {
+            cluster: n,
+            area: n,
+            cell: 0,
+        });
+        Visibility {
+            planes: vec![Plane {
+                normal: [1.0, 0.0, 0.0],
+                dist: 0.0,
+            }],
+            nodes: vec![Node {
+                plane: 0,
+                children: [-1, -2],
+                mins: [0; 3],
+                maxs: [0; 3],
+            }],
+            portals: AreaPortals::new(&leafs),
+            leafs: leafs.to_vec(),
+            pvs: None,
+            models: Vec::new(),
+        }
+    }
+
     /// Inline model `n`'s bounds, `None` past the model count.
     pub fn model_bounds(&self, n: usize) -> Option<([f32; 3], [f32; 3])> {
         self.models.get(n).copied()

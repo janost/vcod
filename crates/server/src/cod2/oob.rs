@@ -5,9 +5,9 @@
 use std::net::SocketAddr;
 use std::time::Instant;
 
-use super::{Cod2Server, State};
+use super::{Cod2Game, Cod2Server, State};
 use crate::cvars::Domain;
-use crate::engine::conn;
+use crate::engine::{GameModule, conn};
 use crate::rcon::Redirect;
 use crate::server::bot_admin;
 
@@ -398,6 +398,8 @@ impl Cod2Server {
     /// the map commands, `quit`, `set` and a bare cvar name to read or
     /// write. An unknown command prints nothing back (cod2-protocol.md 1.6).
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
+        #[cfg(test)]
+        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         let args = crate::game::say::tokenize(line);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
@@ -472,7 +474,7 @@ impl Cod2Server {
                 }
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
                 let r = self.map_command(&name, devmap);
-                self.load_failed(&format!("map {name}"), r);
+                self.game.fatal = self.go_on("cod2", r).or(self.game.fatal.take());
             }
             // `SV_MapRestart_f`, `SV_FastRestart_f` and `SV_MapRotate_f`.
             "map_restart" | "fast_restart" | "map_rotate" => {
@@ -481,7 +483,7 @@ impl Cod2Server {
                     "fast_restart" => self.fast_restart(),
                     _ => self.map_rotate(),
                 };
-                self.load_failed(cmd, r);
+                self.game.fatal = self.go_on("cod2", r).or(self.game.fatal.take());
             }
             // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
             "addbot" => bot_admin::add_bot_command(self, &args[1..], out),
@@ -491,22 +493,10 @@ impl Cod2Server {
             }
             "listbots" => bot_admin::list_bots(self, out),
             "heartbeat" => self.core.masters.force(),
+            // `SV_KillServer_f`, `SV_Shutdown` with the process kept up.
+            "killserver" => Cod2Game::shutdown(self, "EXE_SERVERKILLED"),
             "quit" => {
-                // `SV_Shutdown`: each client's last message goes out at once,
-                // then the master's `flatline`.
-                for slot in 0..self.core.clients.len() {
-                    if self.core.clients[slot].is_some() {
-                        self.drop_client(slot, "EXE_SERVERQUIT");
-                        self.send_client_message(slot);
-                        if let Some(c) = self.core.clients[slot].as_mut() {
-                            let to = c.link.addr;
-                            let rest: Vec<_> = c.link.unsent.drain(..).collect();
-                            self.core.outbox.extend(rest.into_iter().map(|p| (to, p)));
-                        }
-                    }
-                }
-                self.shutdown_game_log();
-                self.heartbeat(true);
+                Cod2Game::shutdown(self, "EXE_SERVERQUIT");
                 self.core.quit = true;
             }
             "set" | "seta" | "sets" => {

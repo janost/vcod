@@ -438,6 +438,10 @@ pub(crate) fn cap_view(pm: &mut Pmove) {
     if !(delta < -cap || cap < delta) {
         return;
     }
+    if cap < 1.0 {
+        // Retail's loops never end on a cap of 0 and crawl on a small one.
+        delta = if cap > 0.0 { delta % cap } else { 0.0 };
+    }
     while delta < -cap {
         delta = (d(delta) + d(cap)) as f32;
     }

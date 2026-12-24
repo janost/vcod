@@ -57,6 +57,7 @@ const RELOAD: i32 = 0x10;
 const ADS: i32 = 0x1000;
 const FRAG: i32 = 0x1_0000;
 const BREATH: i32 = 0x8000;
+const TALK: i32 = 0x4_0000;
 
 /// One stretch of held input: buttons, the move keys, and the view's turn
 /// off the spawn view in degrees.
@@ -154,6 +155,28 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             turn(idle(1500), 50.0),
             turn(ph(2000, PRONE, 0, 0), 50.0),
             turn(idle(2000), 50.0),
+        ],
+        // The cmds `PmoveSingle` masks ahead of the weapon: the sight taken
+        // and a shot fired prone with the forward key held, a second move
+        // key that leaves the sight, then the sight, attack, reload and
+        // melee keys under the talk bit, and a shot after it.
+        "masked" => vec![
+            idle(1000),
+            ph(1800, PRONE, 0, 0),
+            ph(800, PRONE, F, 0),
+            ph(1200, PRONE | ADS, F, 0),
+            ph(100, PRONE | ADS | ATTACK, F, 0),
+            ph(1500, PRONE | ADS, F, 0),
+            ph(600, PRONE | ADS, F, F),
+            ph(600, PRONE, F, 0),
+            idle(1800),
+            ph(600, TALK | ATTACK, F, 0),
+            ph(300, TALK | RELOAD, 0, 0),
+            ph(300, TALK | MELEE, 0, 0),
+            ph(600, TALK | ADS, 0, 0),
+            idle(500),
+            ph(100, ATTACK, 0, 0),
+            idle(1500),
         ],
         // Hard reversals: the inertia clamp.
         "reverse" => vec![

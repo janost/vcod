@@ -10,9 +10,8 @@
 //! row's start (keeping only `oldVelocity`, which is not on the wire), so
 //! each row tests one snapshot's worth of cmds; a field it finds wrong must
 //! be named in [`GAPS`] for that script. Needs `COD2_DIR`.
-//! Beside the move each cmd runs the weapon half as vcod-server does
-//! (`update_sight_flag`, `adjust_aim_spread`, then `pm_weapon` after the
-//! move), on the weapon table the capture's `# weapons` line names
+//! Each cmd runs the weapon inside the step, as vcod-server does
+//! (`armed_step`), on the weapon table the capture's `# weapons` line names
 //! (`probe_moves.gsc`'s kar98k at retail's index 3 without one), with
 //! `ammo[]` and `ammoclip[]` compared too.
 //! What the server writes into the playerstate outside pmove, the replay
@@ -48,6 +47,7 @@ pub(crate) const CAPTURES: &[&str] = &[
     "mantle_turn",
     "mantle_crouch",
     "ladder",
+    "masked",
     // `moveSpeedScale` 0.9 and 1.1 (probe_weapon bar_mp, colt_mp).
     "walk_bar",
     "stance_colt",

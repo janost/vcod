@@ -378,11 +378,16 @@ impl Cod2Bots {
     pub(crate) fn nav_tick(&mut self, level: &Cod2Level, map: &str) {
         if self.driver.nav.is_none() {
             let job = self.driver.nav_job.get_or_insert_with(|| {
+                // A kept graph's key does not name the movement dvars.
+                let rules = vcod_cod2::pmove::Rules {
+                    mantle_anims: level.rules.mantle_anims,
+                    ..Default::default()
+                };
                 NavJob::start_opts(
                     map,
                     &level.world,
                     GRAPH_RULES,
-                    Some(mantle_probe(level.rules)),
+                    Some(mantle_probe(rules)),
                     None,
                     LIP,
                 )
@@ -1896,7 +1901,126 @@ pub fn to_cmd2(cmd: &UserCmd) -> UserCmd2 {
 }
 
 #[cfg(test)]
+mod rig {
+    use super::*;
+    use crate::cod2::{Cod2Config, Cod2Server};
+    use std::time::{Duration, Instant};
+
+    /// A CoD2 server with bots, stepped a frame at a time.
+    pub struct Cod2Rig {
+        pub sv: Cod2Server,
+        /// The bots' slots, in the order they were added.
+        pub slots: Vec<usize>,
+        /// Frames run.
+        pub tick: u64,
+        start: Instant,
+    }
+
+    impl Cod2Rig {
+        /// `map` under `gametype` with `bots` bots and their graph built.
+        /// `None` without `COD2_DIR`.
+        pub fn start(map: &str, gametype: &str, bots: usize, shoot: bool) -> Option<Cod2Rig> {
+            let fs = vcod_common::testing::cod2_fs()?;
+            let start = Instant::now();
+            let cfg = Cod2Config {
+                map: map.into(),
+                gametype: gametype.into(),
+                hostname: "bots".into(),
+                max_clients: 8,
+                gametype_script: None,
+            };
+            let mut sv = Cod2Server::new(cfg, 3, start);
+            sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+            let slots = sv.add_bots(bots, shoot);
+            assert_eq!(slots.len(), bots);
+            sv.bots_mut().unwrap().wait_for_graph();
+            Some(Cod2Rig {
+                sv,
+                slots,
+                tick: 0,
+                start,
+            })
+        }
+
+        /// One frame, the script's console lines (an `sd` round's
+        /// `map_restart`) ahead of it.
+        pub fn step(&mut self) {
+            self.tick += 1;
+            let now = self.start + Duration::from_millis(50 * self.tick);
+            self.sv.drain_console(now);
+            self.sv.tick_frames(now, 1);
+        }
+
+        pub fn steps(&mut self, n: usize) {
+            for _ in 0..n {
+                self.step();
+            }
+        }
+
+        /// Steps until every slot of `slots` plays.
+        pub fn all_play(&mut self) {
+            for _ in 0..400 {
+                let level = self.sv.level().unwrap();
+                if self.slots.iter().all(|&s| level.playing(s)) {
+                    return;
+                }
+                self.step();
+            }
+            panic!("the bots never spawned");
+        }
+
+        /// Steps until the bot in `slot` has played 20 ticks: past its
+        /// life's first second, whose start drops its memory and a throw.
+        pub fn play_in(&mut self, slot: usize) {
+            let mut life = 0;
+            for _ in 0..600 {
+                self.step();
+                life += u32::from(self.sv.level().unwrap().playing(slot));
+                if life == 20 {
+                    return;
+                }
+            }
+            panic!("the bot in {slot} never played");
+        }
+
+        pub fn ps(&self, slot: usize) -> &vcod_cod2::pmove::PlayerState {
+            &self.sv.level().unwrap().players[slot].as_ref().unwrap().ps
+        }
+
+        /// Stands `slot` still at `at`.
+        pub fn pin(&mut self, slot: usize, at: Vec3) {
+            let p = self.sv.level_mut().unwrap().players[slot].as_mut().unwrap();
+            (p.ps.origin, p.ps.velocity) = (at, Vec3::ZERO);
+        }
+
+        /// [`Self::pin`] for a bot that plans its way afresh from there.
+        pub fn place(&mut self, slot: usize, at: Vec3) {
+            self.pin(slot, at);
+            self.sv.bots_mut().unwrap().driver.paths.remove(&slot);
+        }
+
+        /// Leaves `slot` no round for any weapon.
+        pub fn dry(&mut self, slot: usize) {
+            self.sv.level_mut().unwrap().rt.with_host(|host, _| {
+                let ammo = &mut host.clients[slot].ammo;
+                ammo.clip.iter_mut().for_each(|c| *c = 0);
+                ammo.ammo.iter_mut().for_each(|a| *a = 0);
+            });
+        }
+
+        /// The number of the map's frag grenade.
+        pub fn frag(&self) -> usize {
+            let weapons = &self.sv.level().unwrap().combat.weapons;
+            (weapons.iter())
+                .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
+                .expect("a frag")
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    use super::rig::Cod2Rig;
     use super::*;
     use vcod_common::net::msg;
 
@@ -1928,25 +2052,10 @@ mod tests {
     /// somebody else. Needs `COD2_DIR`; without it the test passes.
     #[test]
     fn cod2_bots_join_roam_and_fight_on_mp_toujane() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 4, true) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slots = sv.add_bots(4, true);
-        assert_eq!(slots.len(), 4);
-        sv.bots_mut().unwrap().wait_for_graph();
+        let slots = rig.slots.clone();
         let mut mantles = 0;
         let mut mantling = [false; 4];
         let mut walked = [0.0f32; 4];
@@ -1958,9 +2067,9 @@ mod tests {
             if tick > 1200 && mantles > 0 {
                 break;
             }
-            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
+            rig.step();
             // A hit felt names another bot and a direction.
-            let bots = sv.bots_mut().unwrap();
+            let bots = rig.sv.bots_mut().unwrap();
             for (slot, (_, hit)) in &bots.own.hits {
                 if let Some((a, at, dir)) = hit
                     && *at == bots.own.last_tick
@@ -1971,7 +2080,7 @@ mod tests {
                     hits_felt += 1;
                 }
             }
-            let level = sv.level().unwrap();
+            let level = rig.sv.level().unwrap();
             for (i, &slot) in slots.iter().enumerate() {
                 let p = level.players[slot].as_ref().unwrap();
                 if !level.playing(slot) {
@@ -1989,7 +2098,7 @@ mod tests {
                 last[i] = Some(p.ps.origin);
             }
         }
-        let level = sv.level().unwrap();
+        let level = rig.sv.level().unwrap();
         let aborts: Vec<_> = level
             .rt
             .aborts()
@@ -2010,7 +2119,7 @@ mod tests {
         assert!(kills > 0, "no kills in a minute");
         assert!(hits_felt > 0, "no hit felt");
         // The graph's mantle edges, and bots that climb them.
-        let g = sv.bots_mut().unwrap().graph().unwrap().clone();
+        let g = rig.sv.bots_mut().unwrap().graph().unwrap().clone();
         assert!(
             g.edges_where(|k| k.mantle).count() > 100,
             "{} mantle edges",
@@ -2022,42 +2131,27 @@ mod tests {
         );
     }
 
-    /// Four shooting bots on mp_toujane `tdm` until one yells: its `mr` on
-    /// a quick-message menu runs `_quickmessages.gsc`'s `doQuickMessage`,
-    /// the one stock script that sets the `talkingicon` head icon
-    /// (`bots::yell`). Needs `COD2_DIR`; without it the test passes.
+    /// A bot on mp_toujane `tdm` whose brain asks for a "Yes sir", the one
+    /// yell no roll holds back: the driver's `mr` on the quick-message menu
+    /// runs `_quickmessages.gsc`'s `doQuickMessage`, the one stock script
+    /// that sets the `talkingicon` head icon. When a brain asks is its own
+    /// tests' to say (`bots`, `bots::yell`). Needs `COD2_DIR`; without it
+    /// the test passes.
     #[test]
-    fn a_fighting_cod2_bot_yells_a_stock_quick_message() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+    fn a_cod2_bots_yell_is_a_stock_quick_message() {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "tdm", 1, false) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "tdm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slots = sv.add_bots(4, true);
-        sv.bots_mut().unwrap().wait_for_graph();
-        // A yell is a roll (`bots::yell`); five minutes give a few dozen.
-        for tick in 1..=6000u64 {
-            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-            let level = sv.level_mut().unwrap();
-            if slots
-                .iter()
-                .any(|&s| level.rt.client_field(s, "headicon").as_deref() == Some("talkingicon"))
-            {
-                return;
-            }
-        }
-        panic!("five minutes of tdm on mp_toujane and no bot yelled");
+        let slot = rig.slots[0];
+        rig.play_in(slot);
+        let bots = rig.sv.bots_mut().unwrap().bots_mut();
+        (bots.get_mut(&slot).unwrap()).want_yell(crate::bots::yell::Yell::Yes);
+        let talks = (0..20).any(|_| {
+            rig.step();
+            let rt = &mut rig.sv.level_mut().unwrap().rt;
+            rt.client_field(slot, "headicon").as_deref() == Some("talkingicon")
+        });
+        assert!(talks, "no head icon in a second");
     }
 
     /// mp_decoy's pit at (8650, -12570, -530) lies 35 to 55 under the
@@ -2067,26 +2161,11 @@ mod tests {
     /// up out of it. Needs `COD2_DIR`.
     #[test]
     fn a_cod2_graph_keeps_no_leap_and_a_jump_out_of_decoys_pit() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_decoy", "tdm", 1, false) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_decoy".into(),
-                gametype: "tdm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        sv.add_bots(1, false);
-        sv.bots_mut().unwrap().wait_for_graph();
-        sv.tick_frames(now + std::time::Duration::from_millis(50), 1);
-        let g = sv.bots_mut().unwrap().graph().unwrap().clone();
+        rig.step();
+        let g = rig.sv.bots_mut().unwrap().graph().unwrap().clone();
         assert!(
             g.edges_where(|k| k.leap).next().is_none(),
             "{} leaps",
@@ -2107,47 +2186,22 @@ mod tests {
     /// the first. Needs `COD2_DIR`.
     #[test]
     fn a_bot_carried_over_a_wall_does_not_climb_back() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_burgundy", "dm", 1, false) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_burgundy".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, false)[0];
-        sv.bots_mut().unwrap().wait_for_graph();
-        let mut tick = 0;
-        let mut step = |sv: &mut crate::cod2::Cod2Server| {
-            tick += 1;
-            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-        };
-        let mut life = 0;
-        while life < 20 {
-            step(&mut sv);
-            life += u32::from(sv.level().unwrap().playing(slot));
-        }
+        let slot = rig.slots[0];
+        rig.play_in(slot);
         for (from, to) in [
             ([-480.6, 2173.5, 0.9], [-440.4, 2240.1, 0.1]),
             ([-608.0, 2759.4, -0.1], [-642.4, 2685.2, -3.2]),
         ] {
-            let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
-            (p.ps.origin, p.ps.velocity) = (from.into(), Vec3::ZERO);
-            let bots = sv.bots_mut().unwrap();
-            bots.driver.paths.remove(&slot);
+            rig.place(slot, from.into());
+            let bots = rig.sv.bots_mut().unwrap();
             (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
             let (mut climbs, mut climbing) = (0, false);
             let there = (0..160).any(|_| {
-                step(&mut sv);
-                let ps = &sv.level().unwrap().players[slot].as_ref().unwrap().ps;
+                rig.step();
+                let ps = rig.ps(slot);
                 let climbs_now = ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0;
                 climbs += u32::from(climbs_now && !climbing);
                 climbing = climbs_now;
@@ -2179,43 +2233,18 @@ mod tests {
             ),
             ("mp_matmata", &rail[..], [3602.7, 5719.2, 129.1]),
         ] {
-            let Some(fs) = vcod_common::testing::cod2_fs() else {
+            let Some(mut rig) = Cod2Rig::start(map, "dm", 1, false) else {
                 return;
             };
-            let now = std::time::Instant::now();
-            let mut sv = crate::cod2::Cod2Server::new(
-                crate::cod2::Cod2Config {
-                    map: map.into(),
-                    gametype: "dm".into(),
-                    hostname: "bots".into(),
-                    max_clients: 8,
-                    gametype_script: None,
-                },
-                3,
-                now,
-            );
-            sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-            let slot = sv.add_bots(1, false)[0];
-            sv.bots_mut().unwrap().wait_for_graph();
-            let mut tick = 0;
-            let mut step = |sv: &mut crate::cod2::Cod2Server| {
-                tick += 1;
-                sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-            };
-            let mut life = 0;
-            while life < 20 {
-                step(&mut sv);
-                life += u32::from(sv.level().unwrap().playing(slot));
-            }
+            let slot = rig.slots[0];
+            rig.play_in(slot);
             for &from in starts {
-                let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
-                (p.ps.origin, p.ps.velocity) = (from.into(), Vec3::ZERO);
-                let bots = sv.bots_mut().unwrap();
-                bots.driver.paths.remove(&slot);
+                rig.place(slot, from.into());
+                let bots = rig.sv.bots_mut().unwrap();
                 (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
                 let up = (0..100).any(|_| {
-                    step(&mut sv);
-                    let ps = &sv.level().unwrap().players[slot].as_ref().unwrap().ps;
+                    rig.step();
+                    let ps = rig.ps(slot);
                     ps.on_ground() && ps.origin.distance(to.into()) < 40.0
                 });
                 assert!(up, "{map}: never up from {from:?}");
@@ -2231,31 +2260,19 @@ mod tests {
     /// `COD2_DIR`.
     #[test]
     fn a_bot_off_its_path_does_not_climb_the_edge() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, false) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, false)[0];
-        for tick in 1..100 {
-            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-        }
-        let ps = &mut sv.level_mut().unwrap().players[slot].as_mut().unwrap().ps;
+        let slot = rig.slots[0];
+        rig.play_in(slot);
+        let ps = &mut rig.sv.level_mut().unwrap().players[slot]
+            .as_mut()
+            .unwrap()
+            .ps;
         ps.mantle.flags |= vcod_cod2::pmove::mantle::flag::HINT;
         assert!(ps.on_ground());
-        let mut bots = std::mem::replace(sv.bots_mut().unwrap(), Cod2Bots::new(true));
-        let level = sv.level().unwrap();
+        let mut bots = std::mem::replace(rig.sv.bots_mut().unwrap(), Cod2Bots::new(true));
+        let level = rig.sv.level().unwrap();
         let view = bots.view(level, slot, None).unwrap();
         let mut jumps = |fight_keys: bool, stage: crate::bots::Stage| {
             bots.own.mantling.insert(slot, false);
@@ -2279,26 +2296,11 @@ mod tests {
     #[test]
     fn a_cod2_radio_stand_is_inside_the_capture() {
         use crate::bots::{RADIO_HEIGHT_COD2, RADIO_MARGIN};
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_trainstation", "hq", 1, false) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_trainstation".into(),
-                gametype: "hq".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        sv.add_bots(1, false);
-        sv.bots_mut().unwrap().wait_for_graph();
-        sv.tick_frames(now + std::time::Duration::from_millis(50), 1);
-        let bots = sv.bots_mut().unwrap();
+        rig.step();
+        let bots = rig.sv.bots_mut().unwrap();
         let g = bots.graph().expect("the graph").clone();
         let at = Vec3::new(7680.83, -3602.28, 18.0);
         let counts = |p: Vec3| {
@@ -2321,40 +2323,17 @@ mod tests {
     /// `linkTo`) and the defender defuses. Needs `COD2_DIR`.
     #[test]
     fn cod2_bots_plant_and_defuse_on_mp_toujane() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "sd", 2, false) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "sd".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        sv.add_bots(2, false);
-        sv.bots_mut().unwrap().wait_for_graph();
-        let actions = |sv: &crate::cod2::Cod2Server| -> Vec<String> {
-            let log = sv.level().unwrap().rt.script_log();
-            log.iter()
-                .filter_map(|l| {
-                    let f: Vec<&str> = l.trim_end().split(';').collect();
-                    (f[0] == "A" && f.len() >= 6).then(|| f[5].to_string())
-                })
-                .collect()
-        };
         let mut seen = Vec::new();
-        for tick in 1..=2400u64 {
-            let at = now + std::time::Duration::from_millis(50 * tick);
-            // The round's `map_restart` runs off the console.
-            sv.drain_console(at);
-            sv.tick_frames(at, 1);
-            seen.extend(actions(&sv));
+        for _ in 0..2400 {
+            rig.step();
+            let log = rig.sv.level().unwrap().rt.script_log();
+            seen.extend(log.iter().filter_map(|l| {
+                let f: Vec<&str> = l.trim_end().split(';').collect();
+                (f[0] == "A" && f.len() >= 6).then(|| f[5].to_string())
+            }));
             if seen.iter().any(|a| a == "bomb_defuse") {
                 break;
             }
@@ -2413,42 +2392,18 @@ mod tests {
     #[test]
     fn a_hurt_bot_with_a_foe_in_sight_throws_its_smoke() {
         use crate::bots::gun::floor_spot;
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 2, true) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slots = sv.add_bots(2, true);
-        let (thrower, foe) = (slots[0], slots[1]);
-        sv.bots_mut().unwrap().wait_for_graph();
+        let (thrower, foe) = (rig.slots[0], rig.slots[1]);
         // Eyes off: the pinned thrower spots its still foe at once, not by chance.
-        for b in sv.bots_mut().unwrap().bots_mut().values_mut() {
+        for b in rig.sv.bots_mut().unwrap().bots_mut().values_mut() {
             b.eyes = false;
         }
-        let at = |t: u64| now + std::time::Duration::from_millis(50 * t);
-        let mut tick = 0;
-        let playing = |sv: &crate::cod2::Cod2Server| {
-            let l = sv.level().unwrap();
-            l.playing(thrower) && l.playing(foe)
-        };
-        while tick < 400 && !playing(&sv) {
-            tick += 1;
-            sv.tick_frames(at(tick), 1);
-        }
+        rig.all_play();
         // A graph node with a floor 600 off in clear sight from its eye.
-        let g = sv.bots_mut().unwrap().graph().unwrap().clone();
-        let level = sv.level_mut().unwrap();
+        let g = rig.sv.bots_mut().unwrap().graph().unwrap().clone();
+        let level = rig.sv.level_mut().unwrap();
         let w = &level.world.collision;
         let eye = Vec3::Z * 60.0;
         let (from, to) = (g.nodes.iter())
@@ -2465,28 +2420,18 @@ mod tests {
                 })
             })
             .expect("a node with a floor 600 off in sight");
-        let pin = |sv: &mut crate::cod2::Cod2Server, slot: usize, to: Vec3| {
-            let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
-            p.ps.origin = to + Vec3::Z;
-            p.ps.velocity = Vec3::ZERO;
-        };
         for k in 0..400 {
-            tick += 1;
             // Dried every tick: the foe rearmed once and shot the thrower dead mid-throw.
-            sv.level_mut().unwrap().rt.with_host(|host, _| {
-                let ammo = &mut host.clients[foe].ammo;
-                ammo.clip.iter_mut().for_each(|c| *c = 0);
-                ammo.ammo.iter_mut().for_each(|a| *a = 0);
-            });
-            pin(&mut sv, foe, to);
+            rig.dry(foe);
+            rig.pin(foe, to + Vec3::Z);
             if k < 40 {
-                pin(&mut sv, thrower, from);
+                rig.pin(thrower, from + Vec3::Z);
             } else if k == 40 {
-                let level = sv.level_mut().unwrap();
+                let level = rig.sv.level_mut().unwrap();
                 level.rt.host.clients[thrower].vitals.health = 30;
             }
-            sv.tick_frames(at(tick), 1);
-            if sv.bots_mut().unwrap().smokes() > 0 {
+            rig.step();
+            if rig.sv.bots_mut().unwrap().smokes() > 0 {
                 return;
             }
         }
@@ -2499,51 +2444,26 @@ mod tests {
     /// it came back down beside him. Needs `COD2_DIR`.
     #[test]
     fn a_frag_turned_away_goes_off_clear_of_its_thrower() {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
+            return;
+        };
+        let slot = rig.slots[0];
         for (from, away) in [
             (Vec3::new(540.0, 1570.0, 4.2), 176.0),
             (Vec3::new(1067.0, 1642.0, 156.2), 45.0),
         ] {
-            let Some(fs) = vcod_common::testing::cod2_fs() else {
-                return;
-            };
-            let now = std::time::Instant::now();
-            let mut sv = crate::cod2::Cod2Server::new(
-                crate::cod2::Cod2Config {
-                    map: "mp_toujane".into(),
-                    gametype: "dm".into(),
-                    hostname: "bots".into(),
-                    max_clients: 8,
-                    gametype_script: None,
-                },
-                3,
-                now,
-            );
-            sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-            let slot = sv.add_bots(1, true)[0];
-            sv.bots_mut().unwrap().wait_for_graph();
-            let mut tick = 0;
-            let mut step = |sv: &mut crate::cod2::Cod2Server| {
-                tick += 1;
-                sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-            };
-            // In, and past its first second: a life's start drops a throw.
-            let mut life = 0;
-            while life < 20 {
-                step(&mut sv);
-                life += u32::from(sv.level().unwrap().playing(slot));
-            }
-            let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
-            (p.ps.origin, p.ps.velocity) = (from, Vec3::ZERO);
-            let bot = sv.bots_mut().unwrap().bots_mut().get_mut(&slot).unwrap();
+            rig.play_in(slot);
+            rig.pin(slot, from);
+            let ammo = rig.sv.level().unwrap().rt.host.clients[slot].ammo;
+            let bots = rig.sv.bots_mut().unwrap();
+            let bot = bots.bots_mut().get_mut(&slot).unwrap();
             bot.stage = crate::bots::Stage::ToGrenade;
             bot.throw_away = Some(away);
             let mut thrown = None;
             let burst = (0..200).find_map(|_| {
-                step(&mut sv);
-                let level = sv.level().unwrap();
-                let m = level.combat.missiles.last()?;
-                let at = level.players[slot].as_ref().unwrap().ps.origin;
-                thrown.get_or_insert(at);
+                rig.step();
+                let m = rig.sv.level().unwrap().combat.missiles.last()?;
+                thrown.get_or_insert(rig.ps(slot).origin);
                 m.exploded_at.map(|_| m.origin)
             });
             let (burst, thrown) = (burst.expect("no throw"), thrown.unwrap());
@@ -2551,6 +2471,11 @@ mod tests {
                 burst.distance(thrown) > 256.0,
                 "thrown from {thrown}, went off at {burst}"
             );
+            // The bot's frag back for the next spot, and this one gone.
+            let level = rig.sv.level_mut().unwrap();
+            level.rt.host.clients[slot].ammo = ammo;
+            rig.steps(100);
+            assert!(rig.sv.level().unwrap().combat.missiles.is_empty());
         }
     }
 
@@ -2560,29 +2485,10 @@ mod tests {
     /// spots in matches. Needs `COD2_DIR`.
     #[test]
     fn a_bot_in_a_corner_runs_out_of_its_frags_blast() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, true)[0];
-        sv.bots_mut().unwrap().wait_for_graph();
-        let mut tick = 0;
-        let mut step = |sv: &mut crate::cod2::Cod2Server| {
-            tick += 1;
-            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-        };
+        let slot = rig.slots[0];
         for (at, frag) in [
             ([535.0, 1593.0, 4.2], [516.0, 1578.0, 6.0]),
             ([1147.0, 1698.0, 32.2], [1172.0, 1636.0, 24.0]),
@@ -2590,30 +2496,18 @@ mod tests {
             ([2083.0, 752.0, 48.2], [2099.0, 755.0, 49.0]),
         ] {
             let (at, frag) = (Vec3::from(at), Vec3::from(frag));
-            // In, and past its first second: a life's start drops its memory.
-            let mut life = 0;
-            while life < 20 {
-                step(&mut sv);
-                life += u32::from(sv.level().unwrap().playing(slot));
-            }
-            let level = sv.level_mut().unwrap();
-            let weapon = (level.combat.weapons.iter())
-                .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
-                .expect("a frag");
-            let p = level.players[slot].as_mut().unwrap();
-            (p.ps.origin, p.ps.velocity) = (at, Vec3::ZERO);
+            rig.play_in(slot);
+            rig.pin(slot, at);
+            let weapon = rig.frag();
+            let level = rig.sv.level_mut().unwrap();
             (level.fire_grenade(Some(slot), weapon as u8, frag, Vec3::ZERO, 3000)).unwrap();
             let burst = (0..80).find_map(|_| {
-                step(&mut sv);
-                let m = sv.level().unwrap().combat.missiles.last()?;
+                rig.step();
+                let m = rig.sv.level().unwrap().combat.missiles.last()?;
                 m.exploded_at.map(|_| m.origin)
             });
             let burst = burst.expect("no blast");
-            let stood = sv.level().unwrap().players[slot]
-                .as_ref()
-                .unwrap()
-                .ps
-                .origin;
+            let stood = rig.ps(slot).origin;
             assert!(
                 burst.distance(stood) > 256.0,
                 "from {at} with a frag at {frag}: at {stood}, {:.0} off",
@@ -2627,59 +2521,36 @@ mod tests {
     /// it last saw it, and until it goes off. Needs `COD2_DIR`.
     #[test]
     fn a_bot_remembers_a_frag_it_saw() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, true)[0];
-        sv.bots_mut().unwrap().wait_for_graph();
-        let mut tick = 0;
+        let slot = rig.slots[0];
+        rig.play_in(slot);
+        let weapon = rig.frag();
         // A tick with the bot at a street corner, its view along `yaw`: the
         // frag its goal runs from.
         let at = Vec3::new(1147.0, 1698.0, 32.2);
-        let mut step = |sv: &mut crate::cod2::Cod2Server, yaw: Option<f32>| {
-            if let (Some(yaw), Some(p)) = (yaw, &mut sv.level_mut().unwrap().players[slot]) {
-                (p.ps.origin, p.ps.velocity) = (at, Vec3::ZERO);
-                p.ps.view_angles = [0.0, yaw, 0.0];
-            }
-            tick += 1;
-            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-            match sv.bots_mut().unwrap().driver.paths[&slot].last_goal() {
+        let look = |rig: &mut Cod2Rig, yaw: f32| {
+            rig.pin(slot, at);
+            let p = &mut rig.sv.level_mut().unwrap().players[slot];
+            p.as_mut().unwrap().ps.view_angles = [0.0, yaw, 0.0];
+            rig.step();
+            match rig.sv.bots_mut().unwrap().driver.paths[&slot].last_goal() {
                 Some(crate::bots::Goal::Clear(f)) => Some(Vec3::from(f)),
                 _ => None,
             }
         };
-        let mut life = 0;
-        while life < 20 {
-            step(&mut sv, None);
-            life += u32::from(sv.level().unwrap().playing(slot));
-        }
-        let level = sv.level_mut().unwrap();
-        let weapon = (level.combat.weapons.iter())
-            .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
-            .expect("a frag");
+        let level = rig.sv.level_mut().unwrap();
         let frag = at + Vec3::new(160.0, 0.0, 2.0);
         (level.fire_grenade(Some(7), weapon as u8, frag, Vec3::ZERO, 2000)).unwrap();
-        assert_eq!(step(&mut sv, Some(180.0)), None, "behind its back");
-        let seen = step(&mut sv, Some(0.0)).expect("in its view");
+        assert_eq!(look(&mut rig, 180.0), None, "behind its back");
+        let seen = look(&mut rig, 0.0).expect("in its view");
         assert!(seen.distance(frag) < 40.0, "{seen} for {frag}");
         // It rolls off behind the bot's back.
-        let level = sv.level_mut().unwrap();
+        let level = rig.sv.level_mut().unwrap();
         level.combat.missiles.last_mut().unwrap().origin += Vec3::Y * 60.0;
-        assert_eq!(step(&mut sv, Some(180.0)), Some(seen));
-        let ran = (0..60).find(|_| step(&mut sv, Some(180.0)).is_none());
+        assert_eq!(look(&mut rig, 180.0), Some(seen));
+        let ran = (0..60).find(|_| look(&mut rig, 180.0).is_none());
         assert!(matches!(ran, Some(30..=40)), "until it went off: {ran:?}");
     }
 
@@ -2688,32 +2559,14 @@ mod tests {
     /// [`away_probe`] gives the moving one. Needs `COD2_DIR`.
     #[test]
     fn a_turned_away_frag_is_probed_at_the_bots_pace() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, true)[0];
-        sv.bots_mut().unwrap().wait_for_graph();
-        for tick in 1..100 {
-            sv.tick_frames(now + std::time::Duration::from_millis(50 * tick), 1);
-        }
-        let g = sv.bots_mut().unwrap().graph().unwrap().clone();
-        let level = sv.level_mut().unwrap();
-        let weapon = (level.combat.weapons.iter())
-            .position(|d| (d.as_ref()).is_some_and(|d| d.name.starts_with("frag_grenade")))
-            .expect("a frag");
+        let slot = rig.slots[0];
+        rig.play_in(slot);
+        let g = rig.sv.bots_mut().unwrap().graph().unwrap().clone();
+        let weapon = rig.frag();
+        let level = rig.sv.level_mut().unwrap();
         let pace = Vec3::new(190.0, 0.0, 0.0);
         let differs = g.nodes.iter().step_by(7).any(|&at| {
             let p = level.players[slot].as_mut().unwrap();
