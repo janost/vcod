@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail, ensure};
 use vcod_common::game_dir::confined_rel_path;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{Block, Download, UdpFile};
+use vcod_common::net::download::{Block, Download, UdpFile, check_archive};
 use vcod_common::net::http::Fetch;
 use vcod_common::net::info_value_for_key;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
@@ -929,7 +929,7 @@ impl Current {
 
     /// Why the landed spool is not the file the server listed: short of
     /// its announced size, a fastfile off its listed size, an iwd off its
-    /// listed checksum.
+    /// listed checksum or one made to inflate without end.
     fn check(&self) -> Option<String> {
         let (got, size) = (self.udp.spool.received, self.udp.size);
         if size > 0 && got != size {
@@ -940,10 +940,14 @@ impl Current {
         {
             return Some(format!("{got} bytes, the server lists {listed}"));
         }
-        if let Some(sum) = self.wanted.checksum
-            && iwd_file_checksum(self.udp.spool.spooled()) != Some(sum)
-        {
-            return Some(format!("not the iwd of checksum {sum}"));
+        if let Some(sum) = self.wanted.checksum {
+            let spooled = self.udp.spool.spooled();
+            if iwd_file_checksum(spooled) != Some(sum) {
+                return Some(format!("not the iwd of checksum {sum}"));
+            }
+            if let Err(e) = check_archive(spooled) {
+                return Some(format!("not a valid iwd: {e}"));
+            }
         }
         if let Some(crc) = self.crc
             && file_crc(self.udp.spool.spooled()) != Some(crc)
@@ -1291,6 +1295,35 @@ mod tests {
         assert_eq!(evs.len(), 3);
         assert!(!root.join("mods/m/z.iwd.tmp").exists());
         assert!(!root.join("mods/m/z.iwd").exists());
+    }
+
+    /// An iwd of the listed checksum whose entries share their bytes is
+    /// refused all the same.
+    #[test]
+    fn a_zip_bomb_never_lands() {
+        let bomb = vcod_common::testing::zip_bomb();
+        let crcs = vcod_common::pak_checksum::entry_crcs(std::io::Cursor::new(&bomb)).unwrap();
+        let (tmp, mut dls) = queued(Wanted {
+            remote: "mods/m/z.iwd".into(),
+            checksum: Some(crate::net::pure::iwd_checksum(&crcs, 0)),
+            size: None,
+        });
+        dls.on_message(&DownloadMsg::Block {
+            block: 0,
+            size: Some(bomb.len() as i32),
+            data: bomb,
+        });
+        let evs = dls.on_message(&DownloadMsg::Block {
+            block: 1,
+            size: None,
+            data: Vec::new(),
+        });
+        assert!(
+            matches!(evs.last(), Some(DownloadEvent::Failed(w)) if w.contains("mods/m/z.iwd: not a valid iwd")),
+            "{evs:?}"
+        );
+        let left = std::fs::read_dir(tmp.path().join("mods/m")).unwrap();
+        assert_eq!(left.count(), 0);
     }
 
     /// A CoD4x server's `cmd 5` body: the length word's message after it.

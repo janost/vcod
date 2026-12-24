@@ -573,6 +573,23 @@ pub fn pk3_bytes() -> Vec<u8> {
     pk3_with(&[("maps/mp/foo.bsp", b"IBSP")])
 }
 
+/// Where `zip`'s central directory entries start.
+pub fn central_entries(zip: &[u8]) -> Vec<usize> {
+    (0..zip.len())
+        .filter(|&i| zip[i..].starts_with(b"PK\x01\x02"))
+        .collect()
+}
+
+/// A zip whose two entries point at one local header, so at the same
+/// compressed bytes.
+pub fn zip_bomb() -> Vec<u8> {
+    let mut zip = pk3_with(&[("a.shader", b"x"), ("b.shader", b"x")]);
+    let at = central_entries(&zip);
+    let first: [u8; 4] = zip[at[0] + 42..at[0] + 46].try_into().unwrap();
+    zip[at[1] + 42..at[1] + 46].copy_from_slice(&first);
+    zip
+}
+
 /// A stored pk3 holding `entries`, in order.
 pub fn pk3_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
     use std::io::{Cursor, Write};
