@@ -1877,13 +1877,13 @@ fn spawn_e_flags(old: u32) -> u32 {
     (old & (super::cod2_cmds::EF_VOTED | EF_TELEPORT_BIT)) ^ EF_TELEPORT_BIT
 }
 
-/// The spectator's `speed`, `gravity` and `pm_flags` as a retail
-/// spectator's playerstate reads (cod2-protocol.md 9); its teleport bit
-/// is whatever its spawns left.
 fn set_bit(flags: &mut u32, bit: u32, on: bool) {
     *flags = if on { *flags | bit } else { *flags & !bit };
 }
 
+/// The spectator's `speed`, `gravity` and `pm_flags` as a retail
+/// spectator's playerstate reads (cod2-protocol.md 9); its teleport bit
+/// is whatever its spawns left.
 fn set_spectator(ps: &mut PlayerState) {
     ps.pm_type = pm_type::SPECTATOR;
     ps.speed = 400;
