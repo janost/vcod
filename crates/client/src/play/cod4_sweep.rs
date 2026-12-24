@@ -10,13 +10,12 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 use glam::Vec3;
 
-use super::cod4::Cod4Session;
+use super::cod4::{Cod4Session, Connect};
 use super::cod4_menus::Join as MenuJoin;
 #[cfg(test)]
 use crate::harness::run_held;
 use crate::harness::{clk_now, clk_sleep, since as clk_since};
 use crate::play::input::Action;
-use vcod_cod4::net::conn::Cp;
 
 /// The client and what it draws and plays through, joined and loaded.
 pub(crate) struct Rig {
@@ -40,7 +39,7 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
         team: Some("autoassign".into()),
         class: Some(super::cod4_menus::DEFAULT_CLASS.into()),
     };
-    let mut s = Cod4Session::connect(addr, "sweeper", Cp::Bare, join)?;
+    let mut s = Cod4Session::connect(addr, Connect::new("sweeper", join))?;
     let t0 = clk_now();
     while s.gamestate().is_none() && clk_since(t0) < Duration::from_secs(60) {
         s.step(clk_since(t0).as_secs_f64() * 1000.0)?;
