@@ -3,10 +3,9 @@
 
 use super::mantle;
 
-/// The movement dvars pmove reads. [`Rules::default`] holds 1.7's
-/// registered defaults, which the walk capture's dvar mirror (CS 36..124
-/// names, the values 128 slots on) carries unchanged
-/// (docs/research/cod4-pmove.md 12). [`Rules::set`] takes one by name.
+/// The movement dvars pmove reads, at 1.7's registered defaults
+/// (cod4-pmove.md 12). A server mirrors them to every client, whose
+/// prediction runs with them: [`Rules::set`] takes one by name.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rules {
     pub friction: f32,

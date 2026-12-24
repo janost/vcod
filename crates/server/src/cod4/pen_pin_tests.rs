@@ -631,7 +631,7 @@ fn damage_reads_the_dmgtimer_dvars_and_links_the_dead() {
     t.place([(A_SPOT, -90.0), (B_SPOT, -90.0), (IN_ROOM, 90.0)]);
     let mut log = Vec::new();
     for (per_point, max_time, damage, before, pm_type, fatal) in [
-        ("", "", 3, 0, 0, false),
+        ("100", "750", 3, 0, 0, false),
         ("7.5", "400.9", 3, 0, 0, false),
         ("7.5", "400.9", 3, 390, 0, false),
         ("7.5", "400.9", 40, 100, 0, false),

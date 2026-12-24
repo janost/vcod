@@ -392,11 +392,9 @@ const DVARS: &[(&str, &str, Domain, u16)] = &[
     ("g_compassShowEnemies", "0", Domain::Bool, 0x84),
 ];
 
-/// `G_InitGame`'s registrations over `cvars`. The first clamps a value the
-/// command line set into the domain ([`Cvars::constrain`]); each one, so
-/// each level, puts a cheat protected dvar back to its default while
-/// `sv_cheats` is 0 (0x81a129b..0x81a12ae, 0x81a14a3), where CoD2's later
-/// ones keep it.
+/// `G_InitGame`'s registrations over `cvars`. Each one, so each level, puts
+/// a cheat protected dvar back to its default while `sv_cheats` is 0
+/// (0x81a129b..0x81a12ae, 0x81a14a3; cod4-handshake.md 14.5).
 pub fn register(cvars: &mut Cvars) {
     let cheats = vcod_common::text::atoi(cvars.get("sv_cheats")) != 0;
     for &(name, default, domain, flags) in DVARS {

@@ -81,10 +81,9 @@ fn modwarfare_boots_its_own_scripts_and_names_the_mod_as_retail() {
     );
 }
 
-/// Enough mod iwds take the systeminfo past one command, so a
-/// `fast_restart` sends it in pieces no longer than the 1023 bytes a 1.7
-/// client keeps (cod4-handshake.md 5); the client joins them and has the
-/// new `sv_serverid`.
+/// With many mod iwds a `fast_restart` sends the systeminfo in pieces of
+/// at most the 1023 bytes a 1.7 client keeps (cod4-handshake.md 5); the
+/// client joins them and has the new `sv_serverid`.
 #[test]
 fn cod4_a_long_systeminfo_goes_in_chunks() {
     let Some((mut sv, mut probes, mut now)) = two_playing_with(&[]) else {
