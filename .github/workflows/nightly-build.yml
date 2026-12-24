@@ -57,7 +57,13 @@ jobs:
         shell: bash
         run: echo "VCOD_GIT_SHA=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
 
+      # crt-static: Windows does not ship the Visual C++ runtime DLL. Cargo
+      # reads that variable for the Windows target alone. The binaries keep
+      # their function names here; Stage moves them out of the archive.
       - name: Build
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: debuginfo
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --workspace --locked --target ${{ inputs.target }}
 
       # The floor README.md states. libm and libc symbols bind to the newest
@@ -74,20 +80,46 @@ jobs:
           [ "$(printf '%s\n' "$newest" "$floor" | sort -V | tail -1)" = "$floor" ] ||
             { echo "::error::the binaries need glibc $newest, above the $floor floor"; exit 1; }
 
+      # The runner has Visual Studio, so running the programs proves nothing.
+      - name: No Visual C++ runtime DLL
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          rustup component add llvm-tools
+          objdump="$(rustc --print sysroot)/lib/rustlib/${{ inputs.target }}/bin/llvm-objdump.exe"
+          for bin in vcod vcod-server; do
+            dlls=$("$objdump" -p "target/${{ inputs.target }}/release/$bin.exe" | grep 'DLL Name')
+            printf '%s:\n%s\n' "$bin.exe" "$dlls"
+            if grep -qiE 'vcruntime|msvcp' <<< "$dlls"; then
+              echo "::error::$bin.exe needs the Visual C++ runtime DLL"
+              exit 1
+            fi
+          done
+
       - name: Stage
         shell: bash
         run: |
           dir=vcod-${{ inputs.name }}
-          mkdir "$dir"
+          mkdir "$dir" symbols
           for bin in vcod vcod-server; do
             src=target/${{ inputs.target }}/release/$bin
-            if [ -f "$src.exe" ]; then src=$src.exe; fi
-            cp "$src" "$dir/"
+            if [ "$RUNNER_OS" = Windows ]; then
+              cp "$src.exe" "$dir/"
+              cp "$src.exe" "target/${{ inputs.target }}/release/${bin//-/_}.pdb" symbols/
+            else
+              cp "$src" symbols/
+              cp "$src" "$dir/"
+              strip "$dir/$bin"
+            fi
           done
           cp README.md LICENSE NOTICE "$dir/"
-          # The linked crates' licence notices (NOTICE points here).
+          # The licence notices of what the binaries link (NOTICE points here).
           if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
           "$py" -I tools/third_party_licenses.py ${{ inputs.target }} "$dir/THIRD-PARTY-LICENSES"
+          for text in 'Russell L. Smith' 'Copyright notices for The Rust Standard Library'; do
+            grep -qF "$text" "$dir/THIRD-PARTY-LICENSES" ||
+              { echo "::error::THIRD-PARTY-LICENSES lacks: $text"; exit 1; }
+          done
           # The build's own `<version>-<sha>`, for issue reports.
           "$dir/vcod" --version > "$dir/VERSION"
 
@@ -105,4 +137,14 @@ jobs:
         with:
           name: vcod-${{ inputs.name }}
           path: vcod-${{ inputs.name }}.*
+          if-no-files-found: error
+
+      # The function names of this build, which tools/symbolize.py puts on a
+      # crash report's stack. Not in the release: a report is mostly of an
+      # older nightly, whose run still has them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-${{ inputs.name }}
+          path: symbols
+          retention-days: 90
           if-no-files-found: error

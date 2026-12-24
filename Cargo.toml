@@ -55,8 +55,9 @@ vcod-common = { path = "crates/common" }
 vcod-gsc = { path = "crates/gsc" }
 vcod-workspace-hack = { path = "crates/workspace-hack" }
 
-# Release binaries ship to the nightly release; the symbol table is most of
-# their size and nothing reads it. Panic backtraces lose function names.
+# Release binaries ship to the nightly release without their symbol table, a
+# fifth of their size and the 48 ms a server's first caught panic takes to
+# name its stack. The nightly run keeps it for tools/symbolize.py.
 [profile.release]
 strip = "symbols"
 

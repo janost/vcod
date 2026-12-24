@@ -81,6 +81,20 @@ The game is the detected install's (or `--game`'s).
   ms (`start-over` marks the square) and every 120 readbacks the smoothed
   dynamic, mask and CPU ms.
 
+### Crash reports
+
+A panic's message comes with its stack (`vcod_common::contain::stack`): in
+the server's log or on its stderr, and in the client's `vcod-error.log`. A
+nightly holds no function names, so its stack is addresses. The names are in
+the `symbols-<platform>` artifact of the nightly run that built the report's
+commit, kept 90 days:
+
+```
+gh run list --workflow nightly.yml --commit <sha>
+gh run download <run> --name symbols-linux-amd64 --dir symbols
+tools/symbolize.py symbols/vcod < vcod-error.log
+```
+
 ### Every env var
 
 `env_vars_documented` (`crates/common/tests`) fails on a `VCOD_*` or

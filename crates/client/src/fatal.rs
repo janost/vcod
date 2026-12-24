@@ -137,19 +137,15 @@ pub fn install_hook() {
             log::error!("a background job failed: {info}");
             return;
         }
-        let trace = std::backtrace::Backtrace::capture();
-        let text = match trace.status() {
-            std::backtrace::BacktraceStatus::Captured => format!("{info}\n{trace}"),
-            _ => info.to_string(),
-        };
+        let entry = format!("{info}\n{}", contain::stack());
         if contain::catching() || std::thread::current().id() != main {
-            record(&text);
-            log::error!("{text}");
+            record(&entry);
+            log::error!("{info}");
             return;
         }
         eprintln!("{TITLE} panicked");
         default_panic(info);
-        record(&text);
+        record(&entry);
     }));
 }
 

@@ -136,7 +136,7 @@ if [[ $SESSION != 1 ]]; then
 	export WAYLAND_DISPLAY=$S
 fi
 JOIN=(--team spectator)
-[[ -n ${MG:-} ]] && JOIN=(--team "${TEAM:-axis}" --class assault_mp,0)
+[[ -n ${MG:-} ]] && JOIN=(--team "${TEAM:-axis}" --class "assault_mp,0")
 for a in "$@"; do [[ $a == --team ]] && JOIN=(); done
 SWEEP_ARGS=()
 if [[ $SWEEP == 1 ]]; then

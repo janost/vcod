@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034 # its callers read the variables
 # Sourced by run_server.sh and run_probe.sh: picks the retail server, checks
 # what it needs, and picks its homepath.
 #
