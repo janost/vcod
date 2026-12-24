@@ -423,12 +423,6 @@ fn predicted_walk_into_a_body_follows_the_server() {
     assert!(apart < 1.5, "{apart}");
 }
 
-/// The own events the prediction fires on top of the snapshots', by
-/// capture. Empty since the weapon half models `Mantle_IsWeaponInactive`
-/// (cod4-pmove.md 17.4): the mantle's putaway is predicted as retail
-/// sends it.
-const OWN_EVENT_GAPS: &[(&str, &str, usize)] = &[];
-
 /// Our own ring's events as the window fires them off the prediction,
 /// against the snapshots' ring read straight: each capture's own
 /// events (shots, reloads, switches, footsteps, the jumps) fire once,
@@ -475,11 +469,6 @@ fn predicted_own_events_fire_once() {
             seen = Some(seq);
         }
         println!("{name}: predicted {ours:?}\n  snapshots {theirs:?}");
-        for &(gap, event, n) in OWN_EVENT_GAPS {
-            if gap == name {
-                *theirs.entry(event).or_default() += n;
-            }
-        }
         assert_eq!(ours, theirs, "{name}");
     }
 }

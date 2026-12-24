@@ -801,7 +801,7 @@ press, not from every select. INFERRED (vcod's design). vcod
 rest; the selected weapon goes in the cmd's weapon byte, which the
 server's pmove switches to (cod4-combat.md 10.3,
 `the_grenade_launcher_fires_its_grenade`). VERIFIED (the gate
-`cod4_actionslot_3_toggles_the_grenade_launcher`).
+`play::cod4_input::tests::cod4_input_action_slot_picks`).
 
 ## 10. Out of ammo
 

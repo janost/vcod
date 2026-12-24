@@ -25,8 +25,15 @@ pub struct Walk {
     pub side: Vec<(bool, Vec<u8>)>,
 }
 
+/// A 1.7 capture walked. No snapshot names a player outside it
+/// (`iCompassPlayerInfo` 0, cod4-hud.md 15.3).
 pub fn walk(name: &str) -> Walk {
-    walk_as(name, Dialect::V17, None)
+    let w = walk_as(name, Dialect::V17, None);
+    for s in &w.client.snapshots {
+        let info = s.ps.word(vcod_cod4::ps_word!("iCompassPlayerInfo"));
+        assert_eq!(info, 0, "{name} at {:?}", s.server_time);
+    }
+    w
 }
 
 /// [`walk`] in `dialect`, keeping only the lines of `peer` when named.

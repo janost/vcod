@@ -2937,8 +2937,8 @@ What the gates once listed, each closed:
   with no wrap (0x804d5fb..0x804d652). VERIFIED (the instructions). Such
   a yaw swings the control toward 0 and 360 in turn, up to 18 degrees a
   frame: on ours a corpse placed at yaw 360 kicked its ragdoll's neck to
-  33 degrees (`cod4_live_ragdolls_hold_still_once_down`). VERIFIED (the
-  test). `iw3mp.exe` folds in floats too, every step stored
+  33 degrees (six held bots killed on open floor, each pose measured).
+  VERIFIED (the run). `iw3mp.exe` folds in floats too, every step stored
   (`AngleSubtract` 0x561690, `AnglesSubtract` 0x561530,
   `BG_SwingAngles` 0x4062b0), and its `AngleNormalize360` (0x561610)
   stores `(x - floor(x)) * 360` before it takes 360 off one that reaches
