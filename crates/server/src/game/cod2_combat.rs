@@ -1014,8 +1014,8 @@ impl Cod2Level {
         let ignore = skip.and_then(|s| self.rt.client_entity(s));
         let (fraction, normal, id, surface_flags) = self
             .rt
-            .with_host(|h, cx| entity_hit(h, cx, start, end, ignore))?;
-        (fraction < limit).then_some(Contact {
+            .with_host(|h, cx| entity_hit(h, cx, start, end, limit, ignore))?;
+        Some(Contact {
             fraction,
             normal,
             surface_flags,
@@ -2650,34 +2650,34 @@ impl Cod2Level {
     }
 }
 
-/// The entity with no client a segment meets: a linked brush model
-/// (`SV_Trace`'s entity clip, under CoD2's shot mask; the shared
-/// `shot_trace` holds 1.1's) or, nearer, a script model's xmodel collision
-/// through the host's `bulletTrace` pass, passing `ignore`. The fraction,
-/// normal, entity and surface flags.
+/// The entity with no client a segment meets before `limit`: a linked brush
+/// model (`SV_Trace`'s entity clip) or, nearer, a script model's xmodel
+/// collision, passing `ignore`. The fraction, normal, entity and surface
+/// flags. A `limit` of 0 meets nothing and still loads the models.
 pub(super) fn entity_hit(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
     start: Vec3,
     end: Vec3,
+    limit: f32,
     ignore: Option<EntId>,
 ) -> Option<(f32, Vec3, EntId, u32)> {
     let brush = host.world.as_ref().and_then(|w| {
-        let t = w
-            .collision
-            .point_trace(start, end, MASK_SHOT & !CONTENTS_BODY, false);
-        let n = w.collision.entity_num(&t);
-        (t.fraction < 1.0 && n < vcod_common::net::protocol::ENTITYNUM_WORLD).then_some((t, n))
+        let w = &w.collision;
+        let t = w.entity_trace(start, end, MASK_SHOT & !CONTENTS_BODY, limit)?;
+        Some((t.fraction, t.normal, w.entity_num(&t), t.surface_flags))
     });
-    let brush = brush
-        .and_then(|(t, n)| Some((t.fraction, t.normal, host.ents.handle(n)?, t.surface_flags)));
-    let (model, _) = super::builtins::combat::bullet_hit(host, cx, start, end, false, ignore);
-    let model = model.and_then(|(f, n, id, sf)| Some((f, n, id?, sf)));
-    match (brush, model) {
-        (Some(b), Some(m)) if m.0 < b.0 => Some(m),
-        (Some(b), _) => Some(b),
-        (None, m) => m,
-    }
+    // A submodel no entity links names the world.
+    let entity = |n| {
+        (n < vcod_common::net::protocol::ENTITYNUM_WORLD)
+            .then(|| host.ents.handle(n))
+            .flatten()
+    };
+    let brush = brush.map(|(f, n, num, sf)| (f, n, entity(num), sf));
+    let best = brush.map_or(limit, |b| b.0);
+    super::builtins::combat::script_model_hit(host, cx, start, end, ignore, best)
+        .and_then(|(f, n, id, sf)| Some((f, n, id?, sf)))
+        .or_else(|| brush.and_then(|(f, n, id, sf)| Some((f, n, id?, sf))))
 }
 
 #[cfg(test)]

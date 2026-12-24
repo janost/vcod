@@ -331,6 +331,36 @@ impl CollisionWorld {
         self.trace_with_mask(start, end, Vec3::ZERO, Vec3::ZERO, mask, statics, None)
     }
 
+    /// The nearest entity a point segment meets before `limit`: the linked
+    /// submodels, posed ones, world copies and model instances, on a world
+    /// whose model 0 is its [`WorldClip`](super::WorldClip). What a trace
+    /// adds to a world pass the caller has made.
+    pub fn entity_trace(&self, start: Vec3, end: Vec3, mask: u32, limit: f32) -> Option<Trace> {
+        sweep(start, end, Vec3::ZERO, Vec3::ZERO);
+        let mut trace = Trace::clear(end);
+        trace.fraction = limit;
+        let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
+        let sw = TraceInput {
+            start,
+            end,
+            mins: Vec3::ZERO,
+            maxs: Vec3::ZERO,
+            capsule,
+            mask,
+            skip: None,
+            world_only: false,
+            boxed: false,
+            sphere: capsule.offset,
+            sight: false,
+        };
+        self.walk_tree(sw, &mut trace);
+        self.trace_moved(&sw, None, &mut trace);
+        (trace.fraction < limit).then(|| {
+            trace.endpos = sv_trace_endpos(start, end, trace.fraction, self.arith());
+            trace
+        })
+    }
+
     /// A point segment against inline model 0 alone (brushes, terrain and
     /// patches; no submodel, world copy, model instance or static model):
     /// `CM_BoxTrace` with model 0, which walks the world's tree from node 0
@@ -477,7 +507,6 @@ impl CollisionWorld {
         };
         let mut trace = Trace::clear(end);
 
-        let mut scratch = Vec::new();
         let capsule = if boxed {
             Capsule::wide(mins, maxs)
         } else {
@@ -504,31 +533,7 @@ impl CollisionWorld {
         if statics {
             self.clip_statics(&sw, &mut trace);
         }
-        self.trace_posed(
-            start,
-            end,
-            mins,
-            maxs,
-            capsule,
-            mask,
-            skip_model,
-            boxed,
-            &mut trace,
-            &mut scratch,
-        );
-        self.trace_copies(start, end, mins, maxs, mask, skip_copy, boxed, &mut trace);
-        self.trace_instances(
-            start,
-            end,
-            if boxed {
-                Shape::Box(mins, maxs)
-            } else {
-                Shape::Capsule(capsule, mins, maxs)
-            },
-            mask,
-            skip_copy,
-            &mut trace,
-        );
+        self.trace_moved(&sw, skip_copy, &mut trace);
         let arith = self.arith();
         trace.endpos = if arith != Arith::Msvc && trace.fraction < world_fraction {
             sv_trace_endpos(start, end, trace.fraction, arith)
@@ -536,6 +541,33 @@ impl CollisionWorld {
             cm_endpos(start, end, mins, maxs, trace.fraction, arith)
         };
         trace
+    }
+
+    /// The half of a trace the tree does not hold: the posed submodels, the
+    /// world copies and the model instances.
+    fn trace_moved(&self, sw: &TraceInput, skip_copy: Option<u32>, trace: &mut Trace) {
+        let TraceInput {
+            start,
+            end,
+            mins,
+            maxs,
+            capsule,
+            mask,
+            skip,
+            boxed,
+            ..
+        } = *sw;
+        let scratch = &mut Vec::new();
+        self.trace_posed(
+            start, end, mins, maxs, capsule, mask, skip, boxed, trace, scratch,
+        );
+        self.trace_copies(start, end, mins, maxs, mask, skip_copy, boxed, trace);
+        let shape = if boxed {
+            Shape::Box(mins, maxs)
+        } else {
+            Shape::Capsule(capsule, mins, maxs)
+        };
+        self.trace_instances(start, end, shape, mask, skip_copy, trace);
     }
 }
 

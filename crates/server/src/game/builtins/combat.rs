@@ -981,7 +981,7 @@ fn body_hit(
 /// The nearest live `script_model` or UO vehicle a `bulletTrace` segment
 /// crosses closer than `best`: fraction, world normal, entity. A vehicle
 /// the ignored entity drives is passed, as the trace's pass rule has it.
-fn script_model_hit(
+pub(crate) fn script_model_hit(
     host: &mut GameHost,
     cx: &mut Cx,
     start: Vec3,
