@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 /// How many live CoD4 servers this test binary runs at once: each holds
-/// a loaded map, a client and its session, about 2.5 GB at the peak
+/// a loaded map, a client and its session, up to 0.8 GB at the peak
 /// (docs/dev/testing.md, "CoD4 live tests"). `VCOD_LIVE_SLOTS` sets it.
 #[cfg(test)]
 fn live_slots() -> usize {
@@ -15,7 +15,7 @@ fn live_slots() -> usize {
         std::env::var("VCOD_LIVE_SLOTS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(3)
+            .unwrap_or(5)
             .max(1)
     })
 }
