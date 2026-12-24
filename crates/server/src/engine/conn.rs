@@ -318,16 +318,19 @@ impl<G: ConnGame> Engine<G> {
     }
 
     /// Whether `from`'s address holds its share of slots
-    /// ([`link::per_ip_full`]); bots and zombies hold none. A refused
-    /// address is told so.
+    /// ([`link::per_ip_full`]); bots hold none. A refused address is told
+    /// so.
     pub(crate) fn refuse_per_ip(&mut self, from: SocketAddr, exact: bool) -> bool {
         let held = self.core.clients.iter().flatten();
-        let held = held.filter(|c| !c.bot && c.state > State::Zombie);
+        let held = held.filter(|c| !c.bot).map(|c| link::HeldSlot {
+            addr: c.link.addr,
+            zombie: c.state == State::Zombie,
+        });
         let cap = self.int(link::PER_IP_CVAR);
-        if !link::per_ip_full(cap, from, exact, held.map(|c| c.link.addr)) {
+        if !link::per_ip_full(cap, self.core.clients.len(), from, exact, held) {
             return false;
         }
-        log::info!("{from}: refused, its address holds {cap} slots");
+        log::debug!("{from}: refused, its address holds its share of slots");
         self.send_oob(from, link::PER_IP_REFUSAL);
         true
     }
@@ -723,7 +726,7 @@ impl<G: ConnGame> Engine<G> {
             self.send_oob(from, "error\nEXE_BAD_CHALLENGE");
             return None;
         };
-        log::info!("Client {ci} connecting with {ping} challenge ping from {from}");
+        log::debug!("Client {ci} connecting with {ping} challenge ping from {from}");
         if !link::Lan::Cod2.is_lan(from.ip()) {
             let (min, max) = (self.int("sv_minPing"), self.int("sv_maxPing"));
             if min != 0 && ping < min {
@@ -752,7 +755,7 @@ impl<G: ConnGame> Engine<G> {
                         && c.link.netchan.challenge != challenge
                         && svs.wrapping_sub(c.link.last_packet_ms) < RECONNECT_SILENCE_MS
                 }) {
-                    log::info!(
+                    log::debug!(
                         "{from}: connect with a foreign challenge refused, client {slot} is live"
                     );
                     return None;

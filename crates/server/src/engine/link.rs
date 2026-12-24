@@ -47,26 +47,43 @@ pub fn per_ip_capped(ip: IpAddr) -> bool {
     }
 }
 
-/// Whether `from` already holds `cap` of the human slots at `held` and is
-/// not one of them (`exact` takes the port into account: a `getchallenge`
-/// from a held socket is that client reconnecting).
+/// A human slot as [`per_ip_full`] counts it.
+#[derive(Clone, Copy, Debug)]
+pub struct HeldSlot {
+    pub addr: SocketAddr,
+    /// Dropped, and kept from anybody else until `sv_zombietime` is over.
+    pub zombie: bool,
+}
+
+/// Whether `from`'s address has its share of a server of `slots` slots and
+/// `from` holds none of them (`exact` takes the port into account: a
+/// `getchallenge` from a held socket is that client reconnecting). The
+/// share is `cap` live slots, or with the zombies twice that, though no
+/// more than half the server where that is above `cap`: connecting and
+/// leaving on one port after another would else fill every slot with
+/// zombies, while a household still has room to drop out and rejoin.
 pub fn per_ip_full(
     cap: i32,
+    slots: usize,
     from: SocketAddr,
     exact: bool,
-    held: impl IntoIterator<Item = SocketAddr>,
+    held: impl IntoIterator<Item = HeldSlot>,
 ) -> bool {
     if cap <= 0 || !per_ip_capped(from.ip()) {
         return false;
     }
-    let mut same_ip = 0;
-    for a in held {
-        if exact && a == from {
+    let cap = cap as usize;
+    let (mut live, mut all) = (0, 0);
+    for h in held {
+        if exact && h.addr == from {
             return false;
         }
-        same_ip += usize::from(a.ip() == from.ip());
+        if h.addr.ip() == from.ip() {
+            all += 1;
+            live += usize::from(!h.zombie);
+        }
     }
-    same_ip >= cap as usize
+    live >= cap || all >= cap.saturating_mul(2).min(cap.max(slots / 2))
 }
 
 /// What `SV_UserinfoChanged` (cod_lnxded 0x8086ab4, cod2_lnxded
@@ -209,24 +226,23 @@ mod tests {
     #[test]
     fn per_ip_full_counts_one_public_address() {
         let at = |ip: [u8; 4], port| SocketAddr::from((ip, port));
+        let slots = |ip, n: u16, zombie| {
+            (0..n).map(move |p| HeldSlot {
+                addr: at(ip, 28960 + p),
+                zombie,
+            })
+        };
         let wan = [203, 0, 113, 5];
-        let held: Vec<_> = (0..4).map(|p| at(wan, 28960 + p)).collect();
-        assert!(!per_ip_full(
-            4,
-            at(wan, 1),
-            false,
-            held[..3].iter().copied()
-        ));
-        assert!(per_ip_full(4, at(wan, 1), false, held.iter().copied()));
-        assert!(per_ip_full(4, at(wan, 28960), false, held.iter().copied()));
-        assert!(!per_ip_full(4, at(wan, 28960), true, held.iter().copied()));
-        assert!(!per_ip_full(
-            4,
-            at([203, 0, 113, 6], 1),
-            false,
-            held.iter().copied()
-        ));
-        assert!(!per_ip_full(0, at(wan, 1), false, held.iter().copied()));
+        let full = |cap, port, exact, live| {
+            per_ip_full(cap, 64, at(wan, port), exact, slots(wan, live, false))
+        };
+        assert!(!full(4, 1, false, 3));
+        assert!(full(4, 1, false, 4));
+        assert!(full(4, 28960, false, 4));
+        assert!(!full(4, 28960, true, 4));
+        assert!(!full(0, 1, false, 4));
+        let other = at([203, 0, 113, 6], 1);
+        assert!(!per_ip_full(4, 64, other, false, slots(wan, 4, false)));
         for lan in [
             [127, 0, 0, 1],
             [10, 1, 2, 3],
@@ -234,8 +250,16 @@ mod tests {
             [192, 168, 1, 2],
             [169, 254, 0, 9],
         ] {
-            let held = (0..8).map(|p| at(lan, p));
-            assert!(!per_ip_full(4, at(lan, 99), false, held), "{lan:?}");
+            let held = slots(lan, 32, true).chain(slots(lan, 8, false));
+            assert!(!per_ip_full(4, 64, at(lan, 99), false, held), "{lan:?}");
+        }
+        // Three at home and `n` of them back from a drop, by server size.
+        for (size, room) in [(4, 0), (8, 0), (12, 2), (16, 4), (64, 4)] {
+            for n in 0..6 {
+                let held = slots(wan, 3, false).chain(slots(wan, n, true));
+                let full = per_ip_full(4, size, at(wan, 1), false, held);
+                assert_eq!(full, n > room, "{n} zombies on {size} slots");
+            }
         }
     }
 

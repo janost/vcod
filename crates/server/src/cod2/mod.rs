@@ -947,8 +947,13 @@ impl Cod2Server {
         let (slot, m) = match conn::incoming(&mut self.core, from, pkt) {
             conn::Incoming::Message(slot, m) => (slot, m),
             // `SV_PacketEvent` (0x80960e2): a sender no slot holds is told
-            // to go away (17.3).
-            conn::Incoming::NoSlot => return self.send_oob(from, "disconnect"),
+            // to go away (17.3), at vcod's rate (`engine::ratelimit`).
+            conn::Incoming::NoSlot => {
+                if !self.core.limiter.stray_limited(from.ip(), now) {
+                    self.send_oob(from, "disconnect");
+                }
+                return;
+            }
             conn::Incoming::Dropped => return,
         };
         let svs = self.core.sv_time_ms;

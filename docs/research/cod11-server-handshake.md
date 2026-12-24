@@ -2180,8 +2180,12 @@ writes).
   `getchallenge` from a socket that holds no slot and a `connect` into a new
   slot get `error\n\x15Too many clients from your address`, before the
   challenge or the client slot is taken. Loopback, RFC 1918 and link-local
-  addresses are exempt; bots and zombies hold none
-  (`engine::link::per_ip_full`). Retail has no cap; off the LAN its
+  addresses are exempt; bots hold none. Zombies count for a new slot too: an
+  address is refused as well once its live slots and zombies together reach
+  twice the cap, or half the server where that is less but no less than the
+  cap (`engine::link::per_ip_full`). A zombie keeps its slot from everybody
+  else for `sv_zombietime`, so connecting and leaving on one port after
+  another would fill the server under a cap of live slots. Retail has no cap; off the LAN its
   authorize server stands in front of the challenge, which vcod skips.
 
 ### Message pacing (`SV_SendClientMessages` 0x809045c)

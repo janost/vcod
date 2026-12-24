@@ -460,13 +460,13 @@ impl Cod4Server {
             return;
         };
         if idx >= STAT_PACKETS {
-            log::warn!("Invalid stat packet {idx} of stats data");
+            log::debug!("Invalid stat packet {idx} of stats data");
             return;
         }
         let start = idx * STAT_CHUNK;
         let len = STAT_CHUNK.min(STATS_BYTES - start);
         if data.len() < len {
-            log::warn!("Truncated stat packet {idx} from client");
+            log::debug!("Truncated stat packet {idx} from client");
             return;
         }
         let svs = self.core.sv_time_ms;
@@ -1274,5 +1274,35 @@ mod query_tests {
         let other = SocketAddr::from(([198, 51, 100, 3], 1));
         let c = challenge(&mut sv, other);
         assert!(connect(&mut sv, other, &c)[0].starts_with("connectResponse"));
+    }
+
+    /// As CoD2's: a flood of `connect`s draws the address's burst of
+    /// replies, leaving slots as zombies its share of them, and anybody
+    /// else still gets in.
+    #[test]
+    fn cod4_one_address_cannot_flood_connects_or_zombies() {
+        let mut sv = bare();
+        let now = Instant::now();
+        let at = |ip: u8, port: u16| SocketAddr::from(([198, 51, 100, ip], port));
+        let replies: usize = (0..100)
+            .map(|_| ask(&mut sv, at(2, 1), "connect \"\\protocol\\5\"", now).len())
+            .sum();
+        assert_eq!(replies, 10);
+        let join = |sv: &mut Cod4Server, from: SocketAddr| {
+            sv.core.sv_time_ms += 50;
+            let c = ask(sv, from, "getchallenge 0 \"ab\"", now).remove(0);
+            let Some(c) = c.strip_prefix("challengeResponse ") else {
+                return c;
+            };
+            let ui = format!("\\protocol\\6\\challenge\\{c}\\qport\\{}", from.port());
+            ask(sv, from, &format!("connect \"{ui}\""), now).remove(0)
+        };
+        for slot in 0..4 {
+            let reply = join(&mut sv, at(3, 100 + slot));
+            assert!(reply.starts_with("connectResponse"), "{reply:?}");
+            sv.drop_client(usize::from(slot), "EXE_DISCONNECTED");
+        }
+        assert!(join(&mut sv, at(3, 200)).contains("Too many clients"));
+        assert!(join(&mut sv, at(4, 1)).starts_with("connectResponse"));
     }
 }
