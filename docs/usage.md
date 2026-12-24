@@ -351,7 +351,7 @@ below it.
 | V | Quick message menu |
 | F1 / F2 | Vote yes / no |
 | F12 | Screenshot (`screenshotJPEG`) |
-| Esc | Script menu, as retail; its Main Menu tab opens the main menu (Back to Game, Disconnect, Quit) |
+| Esc | Script menu, as retail (team, or weapon once you have a team); its Main Menu tab opens the main menu (Back to Game, Disconnect, Quit) |
 
 CoD2 changes: the right button toggles the sight, 1 and 2 are the next
 weapon, G or the middle button throws a frag and 4 a smoke, B is the
@@ -387,8 +387,8 @@ The keys go through the binds, as in a game, once the mouse is captured.
 | Input | Action |
 |---|---|
 | `` ` `` / ~ | Console |
-| F3 | Debug overlay |
-| F4 | Culling: on, locked, off |
+| F3, while no command is bound to it | Debug overlay (`toggle_overlay`) |
+| F4, while no command is bound to it | Culling: on, locked, off (`cycle_cull`) |
 | Alt+Enter | Windowed / borderless fullscreen |
 
 ## Console
@@ -411,6 +411,8 @@ separates commands.
 | `set`, `seta`, `toggle`, `<cvar> [value]` | Cvars; `seta` also saves |
 | `cvarlist`, `cmdlist`, `echo`, `clear` | The usual |
 | `exec <file>` | Run a config from the paks or `main/`. `.cfg` is added to a name without an extension. A menu's `exec` reads only a `.cfg` |
+| `togglemenu` | What Esc does in a game. An older vcod had it on M; the config of one keeps it there |
+| `toggle_overlay`, `cycle_cull` | F3's debug overlay; the culling's next mode (on, locked, off). A first start has F4 on the scoreboard: `/bind F4 cycle_cull`, or any free key |
 | `ui_load` | Reload the menus off the list `ui_menuFiles` names |
 | `record [name]`, `stoprecord` | Record a demo to `demos/` in the game directory (the mod's first) |
 | `demo <name>` | Play one back (`.dm_1`, `.dm_2` or `.dm_3`, found without the extension). `cl_freezeDemo 1` pauses it; `nextdemo` holds a command to run at its end |
@@ -672,7 +674,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
 - `vcod --game cod4 --capture <file>` replays a `cod4_probe` capture
   (`crates/cod4/tests/fixtures/net/play-1.7-*.txt`) on its own clock.
 - F3 (`--debug-overlay`) shows frame, draw, vis, audio, clock, net and
-  prediction counters; F4 cycles culling on, locked (the visible set
+  prediction counters; `cycle_cull` cycles culling on, locked (the visible set
   frozen) and off.
 - Server: `--trace` logs every snapshot per client and a per-second tick
   summary; `--test-entities <n>` adds up to 32 invisible moving entities

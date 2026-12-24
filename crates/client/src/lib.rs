@@ -3620,6 +3620,13 @@ impl App {
                     }
                 }
                 Effect::ToggleConsole => self.toggle_console(),
+                Effect::ToggleMenu if self.in_game() => self.toggle_menu(event_loop),
+                Effect::ToggleMenu => {}
+                Effect::ToggleOverlay => self.debug_overlay = !self.debug_overlay,
+                Effect::CycleCull => {
+                    self.cull_mode = self.cull_mode.next();
+                    console::log::print(&format!("culling {}", self.cull_mode));
+                }
                 Effect::Userinfo => {
                     if let Mode::Online { net, .. } = &mut self.mode {
                         net.set_userinfo(self.shell.userinfo());
@@ -4902,6 +4909,22 @@ impl App {
         } else {
             self.set_grab(false);
             self.clear_held_keys();
+        }
+    }
+
+    /// `togglemenu`, and Esc under the console: Esc in a game. A CoD4
+    /// session's script menus take it first (`Cod4Client::menu_key`), then
+    /// it frees the mouse.
+    fn toggle_menu(&mut self, event_loop: &ActiveEventLoop) {
+        if matches!(self.session, session::Session::Cod4(_)) {
+            if self.session.chat_key(KeyCode::Escape, None) != Some(true) {
+                self.escape();
+            }
+        } else if self.ui.active() {
+            let (_, effects) = self.ui.key(KeyCode::Escape, &self.shell);
+            self.ui_effects(event_loop, effects);
+        } else {
+            self.escape();
         }
     }
 

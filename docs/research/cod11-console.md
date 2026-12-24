@@ -400,7 +400,9 @@ so the stock keys go in only on a start that read no config
 once added two defaults at every start: UO's ALT `+sprint` and CoD2's Z
 `+talk`. A config of stamp 2 has had them, so one below it gets each once,
 where the key is free and no key holds the command
-(`console::shell::LATE_BINDS`).
+(`console::shell::LATE_BINDS`). Below stamp 3 a CoD1 or UO config also
+gets M `togglemenu`: M opened the script menu until then, whatever it was
+bound to.
 
 ## 9. Stance commands
 

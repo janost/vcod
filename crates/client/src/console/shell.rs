@@ -54,6 +54,14 @@ pub enum Effect {
         team: bool,
     },
     ToggleConsole,
+    /// `togglemenu`, a command from CoD2 on (`CoD2MP_s.exe` 0x4107b0),
+    /// which every game's `default_mp.cfg` binds Esc to: what Esc does in a
+    /// game.
+    ToggleMenu,
+    /// `toggle_overlay`, vcod's own: the debug overlay.
+    ToggleOverlay,
+    /// `cycle_cull`, vcod's own: the next `CullMode`.
+    CycleCull,
     /// A userinfo cvar (`name`) changed.
     Userinfo,
     /// A bind or an archived cvar changed.
@@ -281,6 +289,7 @@ const COMMANDS: &[&str] = &[
     "cmdlist",
     "connect",
     "cvarlist",
+    "cycle_cull",
     "demo",
     "disconnect",
     "echo",
@@ -310,9 +319,11 @@ const COMMANDS: &[&str] = &[
     "snd_restart",
     "stoprecord",
     "toggle",
+    "toggle_overlay",
     "toggleads",
     "toggleconsole",
     "togglecrouch",
+    "togglemenu",
     "toggleprone",
     "ui_load",
     "unbind",
@@ -478,7 +489,7 @@ const COD4_BINDS: &[(&str, &str)] = &[
     ("X", ""),
 ];
 
-/// Default binds older vcods lacked: (the stamp from which every config has
+/// Binds a config of an older vcod lacks: (the stamp from which every config has
 /// had the choice, key, command, game, whether only on UO). A vcod config
 /// stamped below it gets the bind once, where the key is free and no other
 /// key holds the command ([`Shell::upgrade_config`]). A plain new default has
@@ -488,6 +499,8 @@ const LATE_BINDS: &[(u32, &str, &str, Game, bool)] = &[
     // one without them was cleared.
     (2, "ALT", "+sprint", Game::Cod1, true),
     (2, "Z", "+talk", Game::Cod2, false),
+    // M opened the menu whatever it was bound to until stamp 3.
+    (3, "M", "togglemenu", Game::Cod1, false),
 ];
 
 /// The archived cvars the stock options screens set beyond the ones above,
@@ -1267,6 +1280,16 @@ impl Shell {
         self.binds.get(key).map(String::as_str)
     }
 
+    /// What F3 and F4 do while nothing is bound to them.
+    pub fn unbound_key(&self, key: &str) -> Option<Effect> {
+        let effect = match key {
+            "F3" => Effect::ToggleOverlay,
+            "F4" => Effect::CycleCull,
+            _ => return None,
+        };
+        (!self.binds.contains_key(key)).then_some(effect)
+    }
+
     /// Binds `key` to `cmd` when no key holds `cmd` yet and `key` holds
     /// nothing. Returns whether it bound.
     fn bind_if_free(&mut self, key: &str, cmd: &str) -> bool {
@@ -1737,6 +1760,9 @@ impl Shell {
             "chatmodepublic" => out.push(Effect::MessageMode { team: false }),
             "chatmodeteam" => out.push(Effect::MessageMode { team: true }),
             "toggleconsole" => out.push(Effect::ToggleConsole),
+            "togglemenu" => out.push(Effect::ToggleMenu),
+            "toggle_overlay" => out.push(Effect::ToggleOverlay),
+            "cycle_cull" => out.push(Effect::CycleCull),
             "clear" => out.push(Effect::Clear),
             "echo" => print(out, args_from(&tokens, 1)),
             "version" => print(out, concat!("vcod ", env!("VCOD_VERSION")).into()),
@@ -2599,6 +2625,34 @@ mod tests {
         assert_eq!(bind("seta vc_cfgVersion 2", Game::Cod1, true, "ALT"), None);
         assert_eq!(bind("", Game::Cod2, false, "Z").as_deref(), Some("+talk"));
         assert_eq!(bind("seta vc_cfgVersion 2", Game::Cod2, false, "Z"), None);
+        // M goes on opening the menu, but for a player who bound it.
+        for uo in [false, true] {
+            assert_eq!(
+                bind("seta vc_cfgVersion 2", Game::Cod1, uo, "M").as_deref(),
+                Some("togglemenu")
+            );
+            assert_eq!(
+                bind("bind M +melee", Game::Cod1, uo, "M").as_deref(),
+                Some("+melee")
+            );
+        }
+        assert_eq!(bind("", Game::Cod2, false, "M"), None);
+    }
+
+    /// F3 and F4 run vcod's debug commands only while the player has them
+    /// free; else their bind.
+    #[test]
+    fn f3_and_f4_give_way_to_a_bind() {
+        let mut s = Shell::new();
+        s.execute("unbindall");
+        assert_eq!(s.unbound_key("F3"), Some(Effect::ToggleOverlay));
+        assert_eq!(s.unbound_key("F4"), Some(Effect::CycleCull));
+        assert_eq!(s.unbound_key("F5"), None);
+        s.execute("bind f4 +scores; bind F3 weapalt; bind K cycle_cull; bind L toggle_overlay");
+        assert_eq!((s.unbound_key("F3"), s.unbound_key("F4")), (None, None));
+        assert_eq!(s.key_event("F4", true), [Effect::Scores(true)]);
+        assert_eq!(s.key_event("K", true), [Effect::CycleCull]);
+        assert_eq!(s.key_event("L", true), [Effect::ToggleOverlay]);
     }
 
     /// A config an older vcod wrote keeps every key: neither a new default
