@@ -3302,32 +3302,21 @@ impl App {
                 return;
             }
         }
-        // While held the board takes the wheel and the page keys
-        // (cgame 0x30027180), `cg_scoreboardScrollStep` items a press.
         let board = match (&mut self.hud, &self.mode) {
             (Some(hud), Mode::Online { .. }) => Some(&mut hud.scoreboard),
             _ if self.session.live() => self.session.scoreboard_mut(),
             _ => None,
         };
         if let Some(board) = board
-            && board.held()
+            && let Some(down) = board_takes(key, pressed, board.held())
         {
             let step = self.shell.cvar_f32("cg_scoreboardScrollStep") as i32;
-            match key {
-                "MWHEELUP" | "PGUP" | "KP_PGUP" => {
-                    if pressed {
-                        board.scroll_up(step);
-                    }
-                    return;
-                }
-                "MWHEELDOWN" | "PGDN" | "KP_PGDN" => {
-                    if pressed {
-                        board.scroll_down(step);
-                    }
-                    return;
-                }
-                _ => {}
+            if down {
+                board.scroll_down(step);
+            } else {
+                board.scroll_up(step);
             }
+            return;
         }
         self.keys_down.retain(|k| k != key);
         if pressed {
@@ -5173,6 +5162,20 @@ impl App {
     }
 }
 
+/// Whether a held scoreboard takes the edge of `key`, and scrolls down for
+/// it: the wheel's and the page keys' presses, `cg_scoreboardScrollStep`
+/// items each (cgame 0x30027180). A release goes on to its bind.
+fn board_takes(key: &str, pressed: bool, held: bool) -> Option<bool> {
+    if !(pressed && held) {
+        return None;
+    }
+    match key {
+        "MWHEELUP" | "PGUP" | "KP_PGUP" => Some(false),
+        "MWHEELDOWN" | "PGDN" | "KP_PGDN" => Some(true),
+        _ => None,
+    }
+}
+
 /// The cgame's key text for `cmd` (0x30046940), for a command in its bind
 /// table only (`hud::bind_commands`).
 fn bound_key(
@@ -5282,6 +5285,18 @@ mod tests {
         assert!(!is_local_server("127.0.0.1:28961", 28960));
         assert!(!is_local_server("10.0.0.1", 28960));
         assert!(!is_local_server("", 28960));
+    }
+
+    /// The board eats a page key's press alone: its release still ends what
+    /// the key held before the board came up.
+    #[test]
+    fn a_held_board_takes_presses_and_no_release() {
+        for (key, down) in [("PGUP", false), ("MWHEELUP", false), ("KP_PGDN", true)] {
+            assert_eq!(board_takes(key, true, true), Some(down), "{key}");
+            assert_eq!(board_takes(key, false, true), None, "{key} let go");
+            assert_eq!(board_takes(key, true, false), None, "{key}, no board");
+        }
+        assert_eq!(board_takes("W", true, true), None);
     }
 
     /// A probe flag needs `--net-probe`; a default-valued one (`--probe-secs`
