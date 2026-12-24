@@ -136,8 +136,10 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   runs there; they run only on a machine with an install, save the taped
   replays ([Trace tapes](#trace-tapes)). It pins the
   toolchain (`RUST_TOOLCHAIN`, bumped on purpose), passes `--locked`, and
-  also checks the workspace on Windows, macOS and the 1.95 MSRV, and runs
-  the suite on Windows and macOS. A second Linux step runs the client's
+  also checks the workspace on Windows and the 1.95 MSRV, and runs the suite
+  on Windows. `macos.yml` does the same on macOS once a day at 03:00 UTC, or
+  by hand: GitHub drops a job that finds no free macOS runner, which turned
+  every push red. A second Linux step runs the client's
   render tests on lavapipe with `VCOD_REQUIRE_GPU=1`: a headless test takes
   its adapter through `renderer::headless::test_adapter`, so one that finds
   none fails there. Lavapipe is installed in that step only: with it present
@@ -146,7 +148,12 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   understood.
 - `nightly.yml` rebuilds the rolling `nightly` release from master every day
   at 05:00 UTC (06:00 CET), skipping the build when the `nightly` tag is
-  already at master's tip. `workflow_dispatch` forces one. Its call of
+  already at master's tip. `workflow_dispatch` forces one. When the macOS
+  build fails or finds no runner, Linux and Windows are published without
+  it: the release keeps its old macOS archive, its notes say which commit
+  that is from, and the next scheduled run builds again. The tag moves last,
+  so a publish that failed halfway is repeated too. Each platform's steps
+  are in `nightly-build.yml`. The nightly's call of
   `ci.yml` sees the `schedule` event, so `ci.yml` takes a scheduled run
   under its own name only as the weekly advisory scan. It runs `ci.yml`
   first and publishes only a green tip, fails the Linux build if a strong

@@ -1,0 +1,108 @@
+name: Nightly build
+
+# One platform's archive for nightly.yml, uploaded as an artifact of its run.
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      name:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # ci.yml's toolchain; bump both together.
+  RUST_TOOLCHAIN: "1.100.0"
+
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    # About ten times a warm build's 5 min. publish has none: a cut publish
+    # would leave the release half replaced.
+    timeout-minutes: 60
+    # A newer run cancels this build, never a publish in progress.
+    concurrency:
+      group: nightly-build-${{ inputs.name }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends libasound2-dev
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install ${{ env.RUST_TOOLCHAIN }} --profile minimal --target ${{ inputs.target }}
+          rustup default ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ inputs.target }}
+
+      # crates/version.rs reads the sha from here, not from git.
+      - name: Version sha
+        shell: bash
+        run: echo "VCOD_GIT_SHA=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: cargo build --release --workspace --locked --target ${{ inputs.target }}
+
+      # The floor README.md states. libm and libc symbols bind to the newest
+      # version the build image has, so a new image would raise it silently.
+      # Weak imports (pidfd_spawnp at 2.39) are left out: the binaries load
+      # without them.
+      - name: glibc floor
+        if: runner.os == 'Linux'
+        run: |
+          floor=2.35
+          newest=$(objdump -T target/${{ inputs.target }}/release/vcod target/${{ inputs.target }}/release/vcod-server |
+            grep -v '^[0-9a-f]*  w ' | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+          echo "newest glibc symbol version: $newest (floor $floor)"
+          [ "$(printf '%s\n' "$newest" "$floor" | sort -V | tail -1)" = "$floor" ] ||
+            { echo "::error::the binaries need glibc $newest, above the $floor floor"; exit 1; }
+
+      - name: Stage
+        shell: bash
+        run: |
+          dir=vcod-${{ inputs.name }}
+          mkdir "$dir"
+          for bin in vcod vcod-server; do
+            src=target/${{ inputs.target }}/release/$bin
+            if [ -f "$src.exe" ]; then src=$src.exe; fi
+            cp "$src" "$dir/"
+          done
+          cp README.md LICENSE NOTICE "$dir/"
+          # The linked crates' licence notices (NOTICE points here).
+          if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
+          "$py" -I tools/third_party_licenses.py ${{ inputs.target }} "$dir/THIRD-PARTY-LICENSES"
+          # The build's own `<version>-<sha>`, for issue reports.
+          "$dir/vcod" --version > "$dir/VERSION"
+
+      # Piped through the zstd binary rather than `tar --zstd`, which the
+      # macOS runner's bsdtar does not carry.
+      - name: Archive (tar.zst)
+        if: runner.os != 'Windows'
+        run: tar cf - vcod-${{ inputs.name }} | zstd -19 -T0 -o vcod-${{ inputs.name }}.tar.zst
+
+      - name: Archive (zip)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path vcod-${{ inputs.name }} -DestinationPath vcod-${{ inputs.name }}.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vcod-${{ inputs.name }}
+          path: vcod-${{ inputs.name }}.*
+          if-no-files-found: error
