@@ -104,6 +104,8 @@ struct Hit {
     client: Option<usize>,
     /// A damageable entity the round met (`entity_damage`).
     entity: Option<vcod_gsc::EntId>,
+    /// A helicopter the round met.
+    heli: Option<vcod_gsc::EntId>,
     /// The number of whatever entity it met, `None` the world
     /// (`Trace_GetEntityHitId`).
     number: Option<u32>,
@@ -157,7 +159,7 @@ impl Cod4Level {
     /// `Bullet_Trace`: the clip map and the static models under the shot
     /// mask, then every playing body's hit boxes but the passed one's
     /// before the world, the corpses, script models (a model-less one a
-    /// point), grenades and brush entities; a body reads flesh. `last` fills a surface of
+    /// point), grenades, brush entities and helicopters; a body reads flesh. `last` fills a surface of
     /// type 0. `ease` steps the bodies' controls (the round's first leg).
     fn bullet_trace(
         &mut self,
@@ -356,6 +358,21 @@ impl Cod4Level {
                 }
             }
         }
+        // The helicopters, by their posed model's collision (contents 0x2080,
+        // cod4-gsc.md 3.2).
+        let skip = bp.ignore.and_then(|n| self.rt.host.ents.handle(n));
+        if let Some(h) = self.heli_trace(start, end, fraction, skip, MASK_SHOT) {
+            fraction = h.fraction;
+            hit = Hit {
+                normal: h.normal,
+                surface_flags: h.surface_flags,
+                contents: 0x2000,
+                heli: Some(h.id),
+                number: Some(h.id.0),
+                ..Default::default()
+            };
+            found = true;
+        }
         if !found {
             return None;
         }
@@ -392,33 +409,27 @@ impl Cod4Level {
         if impact {
             self.impact_event(bp.shooter, d, h, h.normal, 0);
         }
-        if let Some(id) = h.entity {
-            let damage = bullet_damage(d, h.pos.distance(bp.orig_start));
-            let damage = (f64::from(damage) * f64::from(bp.mult)) as i32;
+        let damage = bullet_damage(d, h.pos.distance(bp.orig_start));
+        let damage = (f64::from(damage) * f64::from(bp.mult)) as i32;
+        if h.entity.is_some() || h.heli.is_some() {
             let mod_ = if d.rifle_bullet {
                 "MOD_RIFLE_BULLET"
             } else {
                 "MOD_PISTOL_BULLET"
             };
             let dflags = dflags | if d.armor_piercing { 2 } else { 0 };
-            let [m, t, p] = &h.names;
-            self.damage_entity(
-                id,
-                Some(slot),
-                damage,
-                dflags,
-                mod_,
-                bp.dir,
-                h.pos,
-                [m, t, p],
-            );
+            if let Some(id) = h.heli {
+                self.damage_heli(id, Some(slot), d, damage, dflags, mod_, bp.dir, h.pos);
+            }
+            if let Some(id) = h.entity {
+                let names = h.names.each_ref().map(|n| &**n);
+                self.damage_entity(id, Some(slot), damage, dflags, mod_, bp.dir, h.pos, names);
+            }
             return false;
         }
         let Some(victim) = h.client.filter(|&v| v != slot) else {
             return false;
         };
-        let damage = bullet_damage(d, h.pos.distance(bp.orig_start));
-        let damage = (f64::from(damage) * f64::from(bp.mult)) as i32;
         let who = Parties {
             victim,
             attacker: slot,

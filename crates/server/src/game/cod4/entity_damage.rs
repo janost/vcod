@@ -187,11 +187,15 @@ fn shot_boxes(host: &mut GameHost, cx: &mut Cx) -> Vec<DamageBox> {
     entity_boxes(host, cx, super::combat::MASK_SHOT)
 }
 
-/// The entities open to damage and [`script_model_boxes`] under `mask`,
-/// by their models' collision, in entity order.
+/// The entities open to damage but the helicopters, which `heli_trace`
+/// meets posed, and [`script_model_boxes`] under `mask`, by their models'
+/// collision, in entity order.
 pub(crate) fn entity_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<DamageBox> {
     let mut ids: std::collections::BTreeSet<EntId> =
         host.script_takedamage.iter().copied().collect();
+    for h in &host.cod4().helis {
+        ids.remove(&h.id);
+    }
     ids.extend(script_models(host, mask));
     boxes_of(host, cx, ids.into_iter().collect())
 }

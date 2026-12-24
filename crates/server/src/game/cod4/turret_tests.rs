@@ -1,12 +1,13 @@
 //! Live pins of the mount, the gunner's frame, the release and the cursor
-//! hint's pick on mp_backlot's crouch SAW 393 (cod4-gsc.md 9.1, 9.2).
+//! hint's pick on mp_backlot's crouch SAW 393 (cod4-gsc.md 9.1, 9.2), and
+//! of the rounds of a gun.
 //! Each test loads the level; all need `COD4_DIR`.
 
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use vcod_cod4::net::clmsg::UserCmd;
-use vcod_gsc::{EntId, Host};
+use vcod_gsc::{EntId, Host, Value};
 
 use super::level::{Cod4Level, ps};
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
@@ -465,6 +466,74 @@ fn a_mounted_guns_impacts_name_the_gun() {
     }
     assert!(!shooters.is_empty());
     assert!(shooters.iter().all(|&s| s == GUN), "{shooters:?}");
+}
+
+/// A builtin of `cod4_vehicle` on the live host.
+fn vehicle_call(level: &mut Cod4Level, name: &str, on: Option<EntId>, args: &[Value]) -> Value {
+    let table = crate::game::builtins::cod4_vehicle::NAMES;
+    let f = table.iter().find(|(n, _)| *n == name).unwrap().1;
+    (level.rt).with_host(|h, cx| f(h, cx, on.map(vcod_gsc::Target::Entity), args).unwrap())
+}
+
+/// `owner`'s stock helicopter at `at` with its nose along `angles`.
+fn helicopter(level: &mut Cod4Level, owner: usize, at: Vec3, angles: Vec3) -> EntId {
+    let owner = level.rt.client_entity(owner).unwrap();
+    let [info, model] = (level.rt).with_host(|_, cx| {
+        ["cobra_mp", "vehicle_cobra_helicopter_fly"].map(|n| Value::String(cx.intern_exact(n)))
+    });
+    let place = [at, angles].map(|v| Value::Vector(v.to_array()));
+    let args = [Value::Entity(owner), place[0], place[1], info, model];
+    let Value::Entity(id) = vehicle_call(level, "spawnhelicopter", None, &args) else {
+        panic!("no helicopter");
+    };
+    id
+}
+
+/// A mounted gun's rounds hit a helicopter in their line, as a player's do
+/// (contents 0x2080 under the round's mask, cod4-gsc.md 3.2).
+#[test]
+fn a_mounted_gun_hits_the_helicopter_in_its_line() {
+    let Some(mut run) = Run::backlot(1) else {
+        return;
+    };
+    let slot = run.slots[0];
+    run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
+    run.tick();
+    run.tick();
+    let view = [-10.0, 0.0];
+    assert!(run.level().use_turret_for_test(slot, GUN));
+    let mut line = None;
+    for _ in 0..20 {
+        run.think(slot, view, 1);
+        run.tick();
+        let level = run.level();
+        line = level
+            .combat_shots()
+            .last()
+            .map(|&(_, _, from, _, to)| (from, to))
+            .or(line);
+    }
+    let (from, to) = line.expect("the gun fires");
+    let dir = (to - from).normalize();
+    let level = run.level();
+    let clear = level.shot_trace_for_test(from, to).fraction * from.distance(to);
+    assert!(clear > 200.0, "a wall {clear} ahead of the gun");
+    let id = helicopter(
+        level,
+        slot,
+        from + dir * (clear - 50.0).min(1500.0),
+        Vec3::ZERO,
+    );
+    let health = |level: &Cod4Level| {
+        let c4 = level.rt.host.cod4();
+        c4.helis.iter().find(|h| h.id == id).unwrap().health
+    };
+    let before = health(level);
+    for _ in 0..4 {
+        run.think(slot, view, 1);
+        run.tick();
+    }
+    assert!(health(run.level()) < before);
 }
 
 /// Two manned frames of a gdb log of `G_PlayerTurretPositionAndBlend` on

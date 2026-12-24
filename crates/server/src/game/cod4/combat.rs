@@ -867,28 +867,6 @@ impl Cod4Level {
             let end = bullet_end(game_time + shot, spread, start, &axis, range);
             let aimed = start + axis[0] * range;
             self.combat.shots.push((slot, game_time, start, aimed, end));
-            let dir = (end - start).normalize_or_zero();
-            let priority = if d.rifle_bullet {
-                &RIFLE_PRIORITY
-            } else {
-                &BULLET_PRIORITY
-            };
-            let c = self.locational_trace(start, end, slot, priority, &origins);
-            // A helicopter on the way: its collision under the shot mask
-            // (`SV_ClipMoveToEntity`'s model trace).
-            if let Some(h) = self.heli_trace(start, end, c.fraction, None, MASK_SHOT) {
-                // `Bullet_Trace`'s point (0x8089fc2..0x8089ff2).
-                let hit = vcod_common::x87::lerp_stored(start, end, h.fraction);
-                let damage = bullet_damage(&d, hit.distance(start));
-                let mod_ = if d.rifle_bullet {
-                    "MOD_RIFLE_BULLET"
-                } else {
-                    "MOD_PISTOL_BULLET"
-                };
-                let dflags = if d.armor_piercing { 2 } else { 0 };
-                self.damage_heli(h.id, Some(slot), &d, damage, dflags, mod_, dir, hit);
-                continue;
-            }
             self.bullet_fire_round(slot, slot as u32, &d, start, end, game_time, &origins);
         }
         self.rt.host.cod4_mut().antilag.clear();
