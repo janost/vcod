@@ -2235,6 +2235,8 @@ mod join_tests;
 #[cfg(test)]
 mod light_ab;
 #[cfg(test)]
+mod method_tests;
+#[cfg(test)]
 mod mod_tests;
 #[cfg(test)]
 mod oob_ab;

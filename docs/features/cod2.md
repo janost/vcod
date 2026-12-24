@@ -20,7 +20,8 @@ rects placed by their screen alignment
 
 - The server browser lists LAN servers (a `getinfo` broadcast),
   `master.cod.pm`'s protocol 118 list and favourites, in CoD2's eleven
-  columns, maps by their arena long name. It joins the server picked.
+  columns, maps by their arena long name, sorted by column as retail
+  sorts them. It joins the server picked.
 - Start New Server runs `vcod-server --game cod2` beside `vcod`.
 - The options screens set binds, mouse, graphics (the monitor's video
   modes and refresh rates) and `snd_volume`.

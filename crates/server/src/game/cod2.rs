@@ -890,21 +890,10 @@ impl Cod2Level {
     }
 
     /// `Cmd_Kill_f`: nothing unless `sessionstate` is playing, then the
-    /// god bits off and `player_die(self, self, self, 100000,
-    /// MOD_SUICIDE)`, the death the `suicide` builtin gives.
+    /// death the `suicide` builtin gives.
     pub fn kill(&mut self, slot: usize) {
         if self.playing(slot) {
-            // God and demigod go first, so the suicide lands.
-            self.rt.host.cod2_mut().clients[slot].flags &= !3;
-            // `player_die` draws the death anim, whose duration the killed
-            // callback hands `cloneplayer` (cod2-combat.md 5).
-            let duration = crate::game::builtins::cod2::draw_death_anim(&mut self.rt.host, slot);
-            self.rt.host.cod2_mut().callback = crate::game::host::Cod2CallbackArgs {
-                time_offset: 0,
-                death_anim_duration: duration,
-            };
             self.rt.kill_client(slot);
-            self.rt.host.cod2_mut().callback = Default::default();
         }
     }
 
@@ -990,6 +979,8 @@ impl Cod2Level {
         if let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) {
             p.latched_buttons |= cmd.buttons & !p.buttons;
             p.buttons = cmd.buttons;
+            let frozen = self.rt.host.clients[slot].life.frozen;
+            set_bit(&mut p.ps.pm_flags, vcod_cod2::pmove::pmf::FROZEN, frozen);
         }
         self.mirror_buttons(slot);
         // `SpectatorThink` (Mac 0x1a2a08): the follow buttons, and no move
@@ -1343,8 +1334,7 @@ impl Cod2Level {
         }
     }
 
-    /// A player's `setOrigin` and `setPlayerAngles` onto its playerstate.
-    /// The other ops a CoD2 level has no path for yet are dropped.
+    /// What the scripts did to each playerstate, in call order.
     fn apply_sim_ops(&mut self) {
         for (slot, op) in self.rt.take_sim_ops() {
             let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
@@ -1361,20 +1351,44 @@ impl Cod2Level {
                     self.rt.host.client_sim_ops.push((slot, op));
                     self.apply_damage_ops();
                 }
-                // A pickup's event on the player (`Touch_Item`, Mac 0x1b1bea:
-                // 0x90 with a weapon given, 0x91 with only rounds).
+                // The shared builtins raise 1.1's numbers: a pickup's
+                // (`Touch_Item`, Mac 0x1b1bea), `playFxOnTag`'s.
                 SimOp::Event { event, parm } => {
-                    use vcod_common::net::event_ids as v1;
-                    let event = match event {
-                        v1::EV_ITEM_PICKUP => vcod_cod2::net::events::EV_ITEM_PICKUP,
-                        v1::EV_AMMO_PICKUP => vcod_cod2::net::events::EV_AMMO_PICKUP,
-                        _ => continue,
-                    };
-                    p.ps.add_event(event, parm);
+                    if let Some(event) = super::cod2_wire::event_to_cod2(event) {
+                        p.ps.add_event(event, parm);
+                    }
                 }
-                _ => {}
+                SimOp::WeaponDisabled(on) => {
+                    let bit = vcod_cod2::pmove::weapon::wpf::DISABLED;
+                    set_bit(&mut p.ps.pm_flags, bit, on);
+                }
+                SimOp::ShellshockAnim => self.shellshock_anim(slot),
+                // UO's vehicles, CoD1's guns (`cod2_turret` has CoD2's) and
+                // `viewKick`, which no stock CoD2 script calls.
+                SimOp::Mount { .. } | SimOp::VehiclePain { .. } | SimOp::ViewKick { .. } => {}
             }
         }
+    }
+
+    /// `shellShock`'s `BG_AnimScriptEvent(ps, ANIM_ET_SHELLSHOCK, 0, 1)`
+    /// (lnxded 0x81163fc): the clause's torso anim, one `rand()` for the
+    /// pick (cod2-player-anims.md 9).
+    fn shellshock_anim(&mut self, slot: usize) {
+        let (Some(table), Some(p)) = (self.anims.as_deref(), self.players[slot].as_mut()) else {
+            return;
+        };
+        let held = self.combat.weapons.get(usize::from(p.ws.weapon));
+        let held = held.and_then(Option::as_ref);
+        let input = vcod_cod2::pmove::AnimInput {
+            table,
+            player_anim_type: held.map_or(0, |w| w.player_anim_type),
+            weapon_class: held.map_or(0, |w| w.weap_class),
+            pick: None,
+        };
+        let pick = |n: usize| self.combat.rand.rand() as usize % n;
+        let flags = (false, true);
+        let buttons = p.oldcmd.buttons;
+        vcod_cod2::pmove::anim::script_event(&mut p.ps, buttons, &input, "shellshock", pick, flags);
     }
 
     /// The other players a cmd's move clips: every client whose
@@ -1534,6 +1548,13 @@ impl Cod2Level {
                 p.ps.speed = speed;
                 p.ps.gravity = gravity;
                 p.spread_scale = p.ps.aim_spread_scale / 255.0;
+                // `pingPlayer`'s flash, off once its time is up (0x80f76d3).
+                let pinged = self.rt.host.clients[slot].life.ping_until > now;
+                set_bit(
+                    &mut p.ps.e_flags,
+                    vcod_cod2::net::flags::EF_PING as u32,
+                    pinged,
+                );
                 let max_health = self.rt.client_vitals(slot).max_health;
                 damage_feedback(p, max_health, now);
                 // `G_SetClientContents` (lnxded 0x80f5682): no body under
@@ -1852,6 +1873,10 @@ const EF_TELEPORT_BIT: u32 = vcod_cod2::net::flags::EF_TELEPORT_BIT as u32;
 /// memset), so its first spawn reads 2 (cod2-killcam.md 5).
 fn spawn_e_flags(old: u32) -> u32 {
     (old & (super::cod2_cmds::EF_VOTED | EF_TELEPORT_BIT)) ^ EF_TELEPORT_BIT
+}
+
+fn set_bit(flags: &mut u32, bit: u32, on: bool) {
+    *flags = if on { *flags | bit } else { *flags & !bit };
 }
 
 /// The spectator's `speed`, `gravity` and `pm_flags` as a retail

@@ -242,12 +242,6 @@ fn walk_snapshot(
     }
     let mut new_rings = HashMap::new();
     let mut new_temps = HashSet::new();
-    let names: HashMap<u32, String> = s
-        .clients
-        .iter()
-        .map(|cl| (cl.0[0], client_name(cl)))
-        .collect();
-    let weapons = c.gamestate.as_ref().map(weapon_list).unwrap_or_default();
     for e in &s.entities {
         let n = e.number();
         if e.etype() >= ET_EVENTS {
@@ -273,11 +267,10 @@ fn walk_snapshot(
             }
             if id == EV_OBITUARY {
                 let who = |k: u32| {
-                    names
-                        .get(&k)
-                        .cloned()
-                        .unwrap_or_else(|| format!("entity {k}"))
+                    let client = s.clients.iter().find(|cl| cl.0[0] == k);
+                    client.map_or_else(|| format!("entity {k}"), client_name)
                 };
+                let weapons = c.gamestate.as_ref().map(weapon_list).unwrap_or_default();
                 let victim = ent_u32(e, "otherEntityNum");
                 let attacker = ent_u32(e, "attackerEntityNum");
                 let weapon = weapon_name(&weapons, ent_u32(e, "eventParm")).unwrap_or_default();
