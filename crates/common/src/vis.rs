@@ -202,7 +202,17 @@ struct PortalQueue {
     parent: Vec<Option<usize>>,
     ancestor: Vec<bool>,
     heap: std::collections::BinaryHeap<std::cmp::Reverse<(OrdF32, usize)>>,
+    /// The portals the eye stands in that the current visit nests in.
+    direct: u32,
 }
+
+/// The steps one queued walk may take ([`VisStats::work`]). A stock map
+/// takes up to 780,000 from a spawn point (CoD2's mp_breakout) and 5.1
+/// million from inside a portal (CoD4's mp_crossfire).
+const PORTAL_WORK_MAX: usize = 1 << 23;
+
+/// How deep portals the eye stands in may nest: a stock map nests two.
+const DIRECT_DEPTH_MAX: u32 = 64;
 
 #[derive(Clone, Copy, PartialEq)]
 struct OrdF32(f32);
@@ -232,13 +242,10 @@ impl PortalQueue {
 
     /// `R_SetAncestorListStatus`: the portal and the parents it was queued
     /// by, while they have one.
-    fn set_ancestors(&mut self, mut p: Option<usize>, on: bool) {
-        let mut steps = self.ancestor.len();
-        while let Some(pi) = p {
-            if steps == 0 || self.ancestor[pi] == on {
-                break;
-            }
-            steps -= 1;
+    fn set_ancestors(&mut self, mut p: Option<usize>, on: bool, work: &mut usize) {
+        // a set mark ends a cycle
+        while let Some(pi) = p.filter(|&pi| self.ancestor[pi] != on) {
+            *work += 1;
             self.ancestor[pi] = on;
             p = self.parent[pi];
         }
@@ -328,7 +335,26 @@ fn point_in_winding(p: Vec3, verts: &[Vec3], n: Vec3) -> bool {
             sign = s.signum();
         }
     }
-    true
+    // no side at all: a winding or a normal without area
+    sign != 0.0
+}
+
+/// `poly` cut by `planes`, all but `near`, until it has no area or `work`
+/// runs out.
+fn clip_to_frustum(
+    mut poly: Vec<Vec3>,
+    planes: &[(Vec3, f32)],
+    near: Option<(Vec3, f32)>,
+    work: &mut usize,
+) -> Vec<Vec3> {
+    for &plane in planes.iter().filter(|&&p| Some(p) != near) {
+        if poly.len() < 3 || *work > PORTAL_WORK_MAX {
+            break;
+        }
+        *work += poly.len();
+        poly = clip_polygon(&poly, plane);
+    }
+    poly
 }
 
 /// Below this angular width (radians) a clipped portal is a numerical sliver
@@ -389,8 +415,14 @@ pub struct VisStats {
     pub occluders: usize,
     /// Portals hidden because they sat behind an occluder volume.
     pub portals_occluded: usize,
-    /// No camera cell: every tree and cull group was frustum-tested.
+    /// No camera cell, or the walk was cut: every tree and cull group was
+    /// frustum-tested.
     pub fallback: bool,
+    /// The queued walk's steps: portals looked at, points against planes,
+    /// boxes against four planes.
+    pub work: usize,
+    /// The walk ran out of steps and the frustum decided alone.
+    pub cut: bool,
 }
 
 pub struct Visible {
@@ -416,6 +448,10 @@ struct Occ {
 }
 
 pub struct WorldVis {
+    /// [`MapWorld::name`].
+    name: String,
+    /// A cut walk was logged.
+    cut_logged: std::sync::atomic::AtomicBool,
     soup_bounds: Vec<(Vec3, Vec3)>,
     node_bounds: Vec<(Vec3, Vec3)>,
     /// Preorder end of each node's subtree; 0 for nodes no cell reaches.
@@ -604,6 +640,8 @@ impl WorldVis {
             .map(|r| (r.clone().fold(EMPTY, |b, s| union(b, soup_bounds[s])), r))
             .collect();
         WorldVis {
+            name: bsp.name.clone(),
+            cut_logged: Default::default(),
             portals_only: bsp.portals_only,
             min_clip_area: bsp.portal_min_clip_area,
             min_recurse_depth: bsp.portal_min_recurse_depth,
@@ -731,6 +769,22 @@ impl WorldVis {
         };
         if self.portals_only {
             self.walk_queued(cell, frustum, &mut w);
+            // too much drawn, never too little
+            if w.vis.stats.work > PORTAL_WORK_MAX {
+                if !self
+                    .cut_logged
+                    .swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    log::warn!(
+                        "map {}: its portals take over {PORTAL_WORK_MAX} steps a view; the frustum alone decides what such a view draws",
+                        self.name
+                    );
+                }
+                let mut vis = self.visible_fallback(frustum);
+                vis.stats.work = w.vis.stats.work;
+                vis.stats.cut = true;
+                return vis;
+            }
             self.mark_brush_models(frustum, &mut w.vis);
             w.vis.stats.soups = w.vis.soups.iter().filter(|&&s| s).count();
             return w.vis;
@@ -887,20 +941,22 @@ impl WorldVis {
             parent: vec![None; n],
             ancestor: vec![false; n],
             heap: std::collections::BinaryHeap::new(),
+            direct: 0,
         };
         self.visit_queued(cell, None, 0, frustum, w, &mut q, true);
         // retail stops at 256 queued portals (`Com_Error`); a hostile graph
-        // that requeues forever stops here instead
-        let mut budget = 64 * n.max(1);
+        // that requeues forever stops at the work budget instead
         while let Some((_, pi)) = q.pop() {
             let points = std::mem::take(&mut q.points[pi]);
-            budget -= 1;
-            if budget == 0 {
-                break;
-            }
             let p = self.portals[pi];
             let (pn, _) = self.planes[p.plane as usize];
             let hull = convex_hull_on_plane(&points, pn);
+            // `angular_width` measures every pair of its points
+            let pairs = hull.len() * hull.len();
+            w.vis.stats.work += points.len() + pairs.min(PORTAL_WORK_MAX);
+            if w.vis.stats.work > PORTAL_WORK_MAX {
+                return;
+            }
             if hull.len() < 3 || angular_width(w.eye, &hull) < SLIVER_EPS {
                 continue;
             }
@@ -951,7 +1007,7 @@ impl WorldVis {
         w.vis.stats.cells_visited += 1;
         let c = self.cells[cell];
         self.mark_cell(cell, frustum, &mut w.vis);
-        q.set_ancestors(parent, true);
+        q.set_ancestors(parent, true, &mut w.vis.stats.work);
         let volumes = w.volumes[cell]
             .get_or_insert_with(|| std::rc::Rc::new(self.occluder_volumes(cell, w.eye)))
             .clone();
@@ -962,6 +1018,7 @@ impl WorldVis {
         if let (false, Some(pp)) = (clip_children, parent) {
             let (pn, pd) = self.planes[self.portals[pp].plane as usize];
             let mut list = Vec::new();
+            let work = &mut w.vis.stats.work;
             self.further_cells(
                 cell,
                 (pn, -pd),
@@ -971,16 +1028,22 @@ impl WorldVis {
                 w.eye,
                 q,
                 &mut list,
+                work,
             );
             for c in list {
                 w.vis.cells[c] = true;
                 w.vis.stats.cells_visited += 1;
                 self.mark_cell(c, frustum, &mut w.vis);
             }
-            q.set_ancestors(parent, false);
+            q.set_ancestors(parent, false, &mut w.vis.stats.work);
             return;
         }
+        let occluder_planes: usize = volumes.iter().map(Vec::len).sum();
         for pi in c.first_portal as usize..(c.first_portal + c.portal_count) as usize {
+            if w.vis.stats.work > PORTAL_WORK_MAX {
+                return;
+            }
+            w.vis.stats.work += 1;
             if q.ancestor[pi] {
                 continue;
             }
@@ -992,6 +1055,7 @@ impl WorldVis {
             }
             let verts =
                 &self.portal_verts[p.first_vert as usize..(p.first_vert + p.vert_count) as usize];
+            w.vis.stats.work += verts.len() * (1 + occluder_planes);
             if !volumes.is_empty() && self.portal_in_occluders(&p, &volumes) {
                 w.vis.stats.portals_occluded += 1;
                 continue;
@@ -1000,6 +1064,11 @@ impl WorldVis {
                 // the eye stands in the portal: enter it unnarrowed when the
                 // eye lies inside its winding
                 if point_in_winding(w.eye, verts, n) && !w.on_stack[pi] {
+                    if q.direct == DIRECT_DEPTH_MAX {
+                        w.vis.stats.work = PORTAL_WORK_MAX + 1;
+                        return;
+                    }
+                    q.direct += 1;
                     w.on_stack[pi] = true;
                     self.visit_queued(
                         p.cell as usize,
@@ -1011,6 +1080,7 @@ impl WorldVis {
                         clip_children,
                     );
                     w.on_stack[pi] = false;
+                    q.direct -= 1;
                 }
                 continue;
             }
@@ -1021,12 +1091,7 @@ impl WorldVis {
                 let (pn, pd) = self.planes[self.portals[pp].plane as usize];
                 poly = clip_polygon(&poly, (pn, -pd));
             }
-            for &plane in frustum.planes.iter().filter(|&&p| Some(p) != near) {
-                if poly.len() < 3 {
-                    break;
-                }
-                poly = clip_polygon(&poly, plane);
-            }
+            let poly = clip_to_frustum(poly, &frustum.planes, near, &mut w.vis.stats.work);
             if poly.len() < 3 {
                 continue;
             }
@@ -1048,7 +1113,7 @@ impl WorldVis {
                 q.push(far, pi);
             }
         }
-        q.set_ancestors(parent, false);
+        q.set_ancestors(parent, false, &mut w.vis.stats.work);
     }
 
     /// `R_GetFurtherCellList_r` (CoD2 Mac 0xef68a): through each portal of
@@ -1069,9 +1134,15 @@ impl WorldVis {
         eye: Vec3,
         q: &PortalQueue,
         list: &mut Vec<usize>,
+        work: &mut usize,
     ) {
         let c = &self.cells[cell];
+        let occluder_planes: usize = volumes.iter().map(Vec::len).sum();
         for pi in c.first_portal as usize..(c.first_portal + c.portal_count) as usize {
+            if *work > PORTAL_WORK_MAX {
+                return;
+            }
+            *work += 1 + list.len() / 8;
             let p = self.portals[pi];
             let next = p.cell as usize;
             if list.contains(&next) || q.ancestor[pi] {
@@ -1081,23 +1152,19 @@ impl WorldVis {
             if n.dot(eye) - dist > 0.0 {
                 continue;
             }
+            *work += p.vert_count as usize * (1 + occluder_planes);
             if !volumes.is_empty() && self.portal_in_occluders(&p, volumes) {
                 continue;
             }
             let verts =
                 &self.portal_verts[p.first_vert as usize..(p.first_vert + p.vert_count) as usize];
-            let mut poly = clip_polygon(verts, enter);
-            for &plane in frustum.planes.iter().filter(|&&p| Some(p) != near) {
-                if poly.len() < 3 {
-                    break;
-                }
-                poly = clip_polygon(&poly, plane);
-            }
+            let poly = clip_polygon(verts, enter);
+            let poly = clip_to_frustum(poly, &frustum.planes, near, work);
             if poly.len() < 3 || list.len() >= 384 {
                 continue;
             }
             list.push(next);
-            self.further_cells(next, enter, frustum, near, volumes, eye, q, list);
+            self.further_cells(next, enter, frustum, near, volumes, eye, q, list, work);
         }
     }
 
@@ -1122,8 +1189,10 @@ impl WorldVis {
         // the marks are the flat list's
         let range = self.cell_groups[cell].clone();
         let mut i = range.start;
+        let mut tests = 0;
         while i < range.end {
             let n = self.group_nodes[i as usize];
+            tests += 1 + n.count as usize;
             if !planes.hold(n.lo, n.hi) {
                 i = n.end;
                 continue;
@@ -1141,6 +1210,7 @@ impl WorldVis {
             }
             i += 1;
         }
+        vis.stats.work += tests * planes.0.len();
     }
 
     /// The cell's occluder volumes against `eye` (CoDMP 0x4e2860): each
@@ -1241,6 +1311,8 @@ impl WorldVis {
         let end = self.tree_end[root] as usize;
         let mut i = root;
         let mut root_hit = false;
+        let mut soups = 0;
+        let nodes = vis.stats.nodes_tested;
         while i < end {
             vis.stats.nodes_tested += 1;
             let (lo, hi) = self.node_bounds[i];
@@ -1252,6 +1324,7 @@ impl WorldVis {
                 root_hit = true;
             }
             let node = &self.aabb_nodes[i];
+            soups += node.soup_count as usize;
             // a soup an earlier visit marked stays marked: no test
             for s in node.first_soup as usize..(node.first_soup + node.soup_count) as usize {
                 if !vis.soups[s] {
@@ -1261,6 +1334,7 @@ impl WorldVis {
             }
             i += 1;
         }
+        vis.stats.work += (vis.stats.nodes_tested - nodes + soups) * planes.0.len();
         root_hit
     }
 
@@ -2000,6 +2074,109 @@ mod tests {
             .map(|i| (hull[i] - hull[0]).cross(hull[i + 1] - hull[0]).z * 0.5)
             .sum();
         assert!((area.abs() - 200.0).abs() < 1e-3, "{area}");
+    }
+
+    /// A world of cells A and B with `n` portals each way, every one on
+    /// `plane` with the winding `verts`.
+    fn many_portals(n: usize, plane: Plane, verts: Vec<[f32; 3]>) -> MapWorld {
+        let mut b = two_cell_world();
+        b.portals_only = true;
+        b.planes.push(plane);
+        let portal = |cell: u32| Portal {
+            plane: b.planes.len() as u32 - 1,
+            cell,
+            first_vert: 0,
+            vert_count: verts.len() as u32,
+        };
+        b.portals = [vec![portal(1); n], vec![portal(0); n]].concat();
+        b.portal_verts = verts;
+        for (i, c) in b.cells.iter_mut().enumerate() {
+            c.first_portal = (i * n) as _;
+            c.portal_count = n as _;
+        }
+        b
+    }
+
+    /// A square on x = 0 around the origin.
+    fn square() -> Vec<[f32; 3]> {
+        [(-50.0, -50.0), (50.0, -50.0), (50.0, 50.0), (-50.0, 50.0)]
+            .map(|(y, z)| [0.0, y, z])
+            .to_vec()
+    }
+
+    /// The walk ends at its budget and draws what the frustum holds.
+    fn assert_cut(name: &str, b: &MapWorld, eye: Vec3) {
+        let vis = WorldVis::build(b);
+        let f = frustum_at(eye, Vec3::X);
+        let v = vis.visible(eye, &f, None);
+        assert!(v.stats.cut && v.stats.fallback, "{name}: {:?}", v.stats);
+        assert!(
+            v.stats.work < 2 * PORTAL_WORK_MAX,
+            "{name}: {} steps",
+            v.stats.work
+        );
+        assert_eq!(v.soups, vis.visible_fallback(&f).soups, "{name}");
+        assert!(v.soups[2], "{name}: B's soup");
+    }
+
+    /// Portals the eye stands in open one another once per path: 12 each
+    /// way are 12 factorial squared paths.
+    #[test]
+    fn portals_around_the_eye_stop_at_the_work_budget() {
+        let eye = Vec3::new(-50.0, 0.0, 0.0);
+        let tiny = |x: f32| Plane {
+            normal: [x, 0.0, 0.0],
+            dist: 0.0,
+        };
+        assert_cut("tiny normals", &many_portals(12, tiny(1e-6), square()), eye);
+        // a normal of nothing puts the eye inside no winding
+        let b = many_portals(12, tiny(0.0), square());
+        let v = WorldVis::build(&b).visible(eye, &frustum_at(eye, Vec3::X), None);
+        assert!(!v.stats.cut && v.stats.cells_visited == 1, "{:?}", v.stats);
+    }
+
+    /// Portals that queue each other without end, and one whose winding has
+    /// so many points that a single look at it passes the budget.
+    #[test]
+    fn queued_portals_stop_at_the_work_budget() {
+        let eye = Vec3::new(-50.0, 0.0, 0.0);
+        let facing = || Plane {
+            normal: [1.0, 0.0, 0.0],
+            dist: 0.0,
+        };
+        assert_cut("512 portals", &many_portals(512, facing(), square()), eye);
+        let round = (0..20_000)
+            .map(|i| {
+                let (s, c) = (i as f32 / 20_000.0 * std::f32::consts::TAU).sin_cos();
+                [0.0, 20.0 * c, 20.0 * s]
+            })
+            .collect();
+        assert_cut("20,000 points", &many_portals(1, facing(), round), eye);
+    }
+
+    /// 20,000 cells in a row, each entered from the last by a portal the eye
+    /// stands in, on the 1 MB stack Windows gives the main thread.
+    #[test]
+    fn a_chain_of_portals_around_the_eye_keeps_the_stack() {
+        let n = 20_000;
+        let plane = Plane {
+            normal: [1e-6, 0.0, 0.0],
+            dist: 0.0,
+        };
+        let mut b = many_portals(1, plane, square());
+        let (portal, cell) = (b.portals[0], b.cells[1]);
+        b.portals = (1..=n).map(|cell| Portal { cell, ..portal }).collect();
+        b.cells.resize(n as usize + 1, cell);
+        for (i, c) in b.cells.iter_mut().enumerate() {
+            c.first_portal = i as _;
+            c.portal_count = u32::from(i < n as usize) as _;
+        }
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(move || assert_cut("chain", &b, Vec3::new(-50.0, 0.0, 0.0)))
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]

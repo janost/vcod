@@ -444,6 +444,9 @@ pub struct LightGrid {
 /// its doc names the format.
 #[derive(Debug, Default)]
 pub struct MapWorld {
+    /// CoD2 and CoD4: the map's file, for the log. Empty when nobody named it.
+    pub name: String,
+
     // Materials and render geometry.
     pub materials: Vec<Material>,
     /// 512 x 512 RGB pages ([`LIGHTMAP_SIZE`]), what a soup's `lightmap`

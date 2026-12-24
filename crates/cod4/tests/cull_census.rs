@@ -158,11 +158,15 @@ fn cull_census() {
         turn(&name, &w, &vis, step);
     }
     let mut rows = Vec::new();
+    let mut work = 0;
     for eye in spawn_eyes(&w) {
         for yaw in (0..360).step_by(45) {
             for pitch in [-20.0, 0.0, 25.0] {
                 let (wt, st, n, c) = drawn(&w, &vis, eye, yaw as f32, pitch);
                 rows.push((wt + st, wt, st, n, c, eye, yaw, pitch));
+                let m = view(eye, yaw as f32, pitch);
+                let v = vis.visible(eye, &Frustum::from_view_proj(m), Some(m));
+                work = work.max(v.stats.work);
             }
         }
     }
@@ -184,6 +188,7 @@ fn cull_census() {
         );
     }
     println!("{name} median tris {}", rows[k / 2].0);
+    println!("{name} walk: {work} steps at most (PORTAL_WORK_MAX)");
     for r in top.iter().rev().take(12) {
         println!(
             "  {} world {} smodel {} soups {} cells {} eye {:?} yaw {} pitch {}",

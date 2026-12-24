@@ -347,7 +347,8 @@ fn download_line(p: &vcod_cod2::net::download::Progress, loc: impl Fn(&str) -> S
 pub(crate) fn parse_map(data: &[u8], path: &str) -> Result<(vcod_cod2::map::MapFile, MapWorld)> {
     std::panic::catch_unwind(|| {
         let file = vcod_cod2::map::MapFile::parse(data)?;
-        let bsp = file.world();
+        let mut bsp = file.world();
+        bsp.name = path.to_string();
         anyhow::Ok((file, bsp))
     })
     .map_err(|_| anyhow::anyhow!("the parser panicked"))
