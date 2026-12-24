@@ -64,7 +64,12 @@ fn every_test_that_draws_is_in_the_render_gate() {
         let rel = f.strip_prefix(&src).unwrap().with_extension("");
         let parts: Vec<_> = rel.iter().map(|p| p.to_str().unwrap()).collect();
         let module = format!("{}::", parts.join("::").trim_end_matches("::mod"));
-        let text = std::fs::read_to_string(&f).unwrap();
+        // Comments aside: the merge gate runs no test on a diff of those.
+        let text: String = std::fs::read_to_string(&f)
+            .unwrap()
+            .split_inclusive('\n')
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect();
         // The tools' and the probe's rigs draw for the example, which has
         // no tests, and the soak's for the gate's cod2 area, which runs
         // ignored tests alone.
