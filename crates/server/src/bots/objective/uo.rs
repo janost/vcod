@@ -123,8 +123,8 @@ impl Bot {
                     let n = d.flags.len();
                     return (n > 0).then(|| far(d.flags[rank % n].site.stand));
                 }
-                // The takers' deal: a post round `koth`'s radio or a `dom`
-                // flag, or the open flag this bot takes.
+                // The takers' deal: a post round a `dom` flag, or the open
+                // flag this bot takes.
                 match view.take_part {
                     Some(TakePart::Post(at)) => return Some(far(at)),
                     Some(TakePart::Taker(i)) if open.contains(&i) => {
@@ -139,17 +139,15 @@ impl Bot {
                     .unwrap_or_else(|| self.dom_pick(view, d, &open, rank));
                 Some(ObjTarget::Occupy(d.flags[pick].site))
             }
-            UoView::Hq(h) => match (h.radio, view.take_part) {
-                (Some(r), _) if r.ours => Some(far(r.at)),
-                // A post the takers' deal gave; a taker takes the radio.
-                (Some(_), Some(TakePart::Post(at))) => Some(far(at)),
-                (Some(r), _) => Some(ObjTarget::Radio {
+            UoView::Hq(h) => match h.radio {
+                Some(r) if r.ours => Some(far(r.at)),
+                Some(r) => Some(ObjTarget::Radio {
                     at: r.at,
                     radius: r.radius,
                     height: r.height,
                     stand: r.stand,
                 }),
-                (None, _) => h.next.map(guard),
+                None => h.next.map(guard),
             },
             UoView::Bas(b) => {
                 let side = |ours: bool| -> Vec<&BasBaseView> {

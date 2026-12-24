@@ -429,7 +429,7 @@ pub struct BotView {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TakePart {
     /// Takes the view's objective `i`: a `dom` flag's or a `bas` base's
-    /// index, 0 for a radio or a `sab` carrier.
+    /// index.
     Taker(usize),
     /// Holds a guard round the point: a far one, but near a `bas` charge.
     Post([f32; 3]),
@@ -602,9 +602,6 @@ pub struct SdView {
     /// With a bomb down and [`Bot::retake`] on, the bot's part in its
     /// side's retake (`driver::retake`); `None` plays as before.
     pub retake: Option<RetakeView>,
-    /// CoD4's `sab`, one site a side and one bomb both sides fight over,
-    /// not `sd`: the takers' deal escorts its carrier ([`Bot::sab_take`]).
-    pub sab: bool,
 }
 
 /// A defender's part in the retake of a planted bomb ([`SdView::retake`]).
@@ -628,9 +625,6 @@ pub struct KeyBomb {
     pub fetch: Option<[f32; 3]>,
     /// The bot carries it: the rest of its team guard the site.
     pub mine: bool,
-    /// A teammate carries it: his feet, which the bot's own eyes and
-    /// compass show.
-    pub carrier: Option<[f32; 3]>,
     /// How long a plant and a defuse hold use.
     pub plant_ticks: u32,
     pub defuse_ticks: u32,

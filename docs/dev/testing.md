@@ -730,43 +730,35 @@ only yardstick.
   it picked up again before the flag went home, the ticks the flag lay
   out before each, and the carry ticks with a playing teammate within
   500 u of the carrier), `sab` (plants, detonations, defuses, carriers
-  killed, then a `sab escort` line a team: its bot-ticks escorting the
-  carrier and those within 500 u of him, its ticks carrying the bomb and
-  those with a teammate within 500 u, and the ticks from each plant's
-  pickup to it) and `bas` (bases breached and killed, plants, defuses,
+  killed, then a `sab escort` line a team: its bot-ticks dealt as the
+  carrier's escort and those within 500 u of him (both 0, as no deal
+  reaches `sab`), its ticks carrying the bomb and those with a teammate
+  within 500 u, and the ticks from each plant's pickup to it) and `bas` (bases breached and killed, plants, defuses,
   then a `bas room` line a team: the ticks a base of the other side lay
   breached with no charge, its playing bot-ticks within 500 u of that
   base's charge spot and the ticks with two or more there; the same at a
   charge ticking on its own base; and its bot-ticks dealt a taker's
   part), each with the team's deaths; `Respawn` in the example defines
   each. `ROAM=` is the `tdm` and `war` roam scored by the threat board
-  (on unless set to `none`). `HQTAKE=` turns on the takers' deal in `hq`
-  and CoD4 `koth`: two bots (four on `koth`) take a radio not their
-  side's and the rest hold far posts round it (off unless set); the
-  `zone` line's `takers` counts the bot-ticks playing a taker's part.
-  `DOMTAKE=` sets the takers' deal in `dom` (not `koth`): two bots
-  (three on CoD4) take each flag not their side's, nearest the side
-  first; two more hold far posts round each held flag, those shown
-  losing first (with none held, round the open flag nearest the side),
-  and the rest occupy an open flag by rank as before (on unless set to
-  `none`). No mode's deal gives a part to a bot escorting a player.
-  `SABTAKE=` turns on the takers' deal in CoD4 `sab`: while a teammate
-  carries the bomb, the bot nearest him escorts him, one holds a far
-  post round the site he plants at and the rest guard its stand as
-  before; the carrier, the bot sent to take
-  the bomb lying, every bot once it is down, and CoD4 `sd` play as before
-  (off unless set). `BASTAKE=` sets the takers' deal in `bas`: at a
-  charge ticking on one of the side's bases that a defuse can still beat,
-  the defend half and the bots near it whose run and hold fit in the time
-  left are dealt, the nearest defuses and the rest hold its room; else at
-  each base of the other side breached with no charge, the attack half is
-  dealt, the nearest plants, up to two more hold its room and the rest play as
-  before. A plant under way goes on when the deal turns to a defuse. A
-  tank's driver, a dry bot's fetch, a post whose pick is a charge of its
-  side's or a standing base it holds a rocket for, and the defend half on
-  a standing base play as before; a tank's driver with a base left to
-  shell is not dealt, nor is any bot at `vc_bot_shoot 0` (on unless set to
-  `none`).
+  (on unless set to `none`). `DOMTAKE=` sets the takers' deal in `dom`
+  (not `koth`): two bots (three on CoD4) take each flag not their side's,
+  nearest the side first; two more hold far posts round each held flag,
+  those shown losing first (with none held, round the open flag nearest
+  the side), and the rest occupy an open flag by rank as before (on unless
+  set to `none`). The `zone` line's `takers` counts the bot-ticks playing
+  a taker's part, 0 on `hq` and `koth`, which have no deal. No mode's deal
+  gives a part to a bot escorting a player. `BASTAKE=` sets the takers'
+  deal in `bas`: at a charge ticking on one of the side's bases that a
+  defuse can still beat, the defend half and the bots near it whose run
+  and hold fit in the time left are dealt, the nearest defuses and the
+  rest hold its room; else at each base of the other side breached with no
+  charge, the attack half is dealt, the nearest plants, up to two more hold
+  its room and the rest play as before. A plant under way goes on when the
+  deal turns to a defuse. A tank's driver, a dry bot's fetch, a post whose
+  pick is a charge of its side's or a standing base it holds a rocket for,
+  and the defend half on a standing base play as before; a tank's driver
+  with a base left to shell is not dealt, nor is any bot at
+  `vc_bot_shoot 0` (on unless set to `none`).
   `lockstep` lines (`{key}: lockstep P% of N side S`) key as the lines
   above. A `{team}: lockstep-team ...` line a team (`axis`, `allies`)
   counts the same goal changes by team: 1.1 and UO key an armless run's

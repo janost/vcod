@@ -894,30 +894,12 @@ impl Server {
         }
     }
 
-    /// Test-facing: the takers' deal in `hq` on or off for one bot
-    /// (`Bot::hq_take`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_hq_take(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.hq_take = on;
-        }
-    }
-
     /// Test-facing: the takers' deal in `dom` on or off for one bot
     /// (`Bot::dom_take`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_dom_take(&mut self, slot: usize, on: bool) {
         if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
             bot.dom_take = on;
-        }
-    }
-
-    /// Test-facing: the takers' deal in CoD4 `sab` on or off for one bot
-    /// (`Bot::sab_take`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_sab_take(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.sab_take = on;
         }
     }
 

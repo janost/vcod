@@ -54,10 +54,10 @@
 //! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
 //! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
 //! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=`, `HQTAKE=` and `SABTAKE=` turn on
-//! rules that are off by default; `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=`,
-//! `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=`,
-//! `ROAM=` and `BASTAKE=` are on unless set to `none`.
+//! allies'. `ESCORT=` to `NEAROUT=` turn on rules that are off by default;
+//! `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=`, `EYES=`, `FOLLOW=`, `QUIET=`,
+//! `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=`, `ROAM=` and `BASTAKE=` are on
+//! unless set to `none`.
 //! `PUSH=`'s parts `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or
 //! its pre-aim off alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
@@ -192,9 +192,10 @@
 //! home, the ticks the flag lay out before each, and the carry ticks with
 //! a playing teammate within 500 u of the carrier), `sab plants P blown B defuses X carrier-deaths Q deaths D`
 //! (then a `sab escort E near N of T carry C escorted A to-plant W` line a
-//! team: its bot-ticks escorting the carrier, those within 500 u of him, of
-//! its playing bot-ticks, its ticks carrying the bomb, those with a playing
-//! teammate within 500 u, and the ticks from each plant's pickup to it)
+//! team: its bot-ticks dealt as the carrier's escort and those within 500 u
+//! of him (both 0, as no deal reaches `sab`), of its playing bot-ticks, its
+//! ticks carrying the bomb, those with a playing teammate within 500 u, and
+//! the ticks from each plant's pickup to it)
 //! and `bas breached B killed K plants P defuses X deaths D` (then a `bas
 //! room open O near N cover C ticking T near M cover K takers X of P` line
 //! a team: the ticks a base of the other side lay breached with no charge,
@@ -496,22 +497,10 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "tdm and war: the roam scored by the threat board",
     ),
     (
-        "HQTAKE",
-        "off",
-        Kind::Arm,
-        "hq and koth: takers dealt to the radio; off unless set",
-    ),
-    (
         "DOMTAKE",
         "all",
         Kind::Arm,
         "dom: takers dealt to the flags, the rest guard the held ones",
-    ),
-    (
-        "SABTAKE",
-        "off",
-        Kind::Arm,
-        "CoD4 sab: one escort dealt to the bomb carrier, one far post round the site; off unless set",
     ),
     (
         "BASTAKE",
@@ -927,22 +916,22 @@ struct Opts {
     /// cover, retreat, team play, awareness, footwork, wariness, squad,
     /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
     /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
-    /// steps, eyes, follow, retake, plant, push, quiet, roam, hqtake,
-    /// domtake, sabtake, bastake.
-    arms: [Arm; 37],
+    /// steps, eyes, follow, retake, plant, push, quiet, roam, domtake,
+    /// bastake.
+    arms: [Arm; 35],
 }
 
-const FEATURES: [&str; 37] = [
+const FEATURES: [&str; 35] = [
     "cover", "retreat", "teamplay", "aware", "footwork", "wary", "squad", "aim", "tactics",
     "converge", "lanes", "far", "cues", "travel", "carry", "escort", "route", "hold", "sprint",
     "watch", "close", "nearout", "posts", "duck", "patrol", "steps", "eyes", "follow", "retake",
-    "plant", "push", "quiet", "roam", "hqtake", "domtake", "sabtake", "bastake",
+    "plant", "push", "quiet", "roam", "domtake", "bastake",
 ];
-const ARMS: [&str; 37] = [
+const ARMS: [&str; 35] = [
     "COVER", "RETREAT", "TEAMPLAY", "AWARE", "FOOTWORK", "WARY", "SQUAD", "AIM", "TACTICS",
     "CONVERGE", "LANES", "FAR", "CUES", "TRAVEL", "CARRY", "ESCORT", "ROUTE", "HOLD", "SPRINT",
     "WATCH", "CLOSE", "NEAROUT", "POSTS", "DUCK", "PATROL", "STEPS", "EYES", "FOLLOW", "RETAKE",
-    "PLANT", "PUSH", "QUIET", "ROAM", "HQTAKE", "DOMTAKE", "SABTAKE", "BASTAKE",
+    "PLANT", "PUSH", "QUIET", "ROAM", "DOMTAKE", "BASTAKE",
 ];
 
 /// The side a client's arms follow: its team, or in `dm` its slot's
@@ -1302,10 +1291,10 @@ fn sight_team(team: &str) -> &str {
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
 /// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ESCORT=`, `HQTAKE=` and `SABTAKE=` are off by default,
+/// and CoD4. `ESCORT=` is off by default,
 /// `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=`,
 /// `ROAM=` and `BASTAKE=` on. CoD1 sets them through its test hooks.
-const OFF_ARMS: [(&str, SetFlag); 12] = [
+const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
     ("FOLLOW", |b, on| b.follow = on),
@@ -1314,9 +1303,7 @@ const OFF_ARMS: [(&str, SetFlag); 12] = [
     ("PUSH", |b, on| b.push = on),
     ("QUIET", |b, on| b.quiet = on),
     ("ROAM", |b, on| b.roam_board = on),
-    ("HQTAKE", |b, on| b.hq_take = on),
     ("DOMTAKE", |b, on| b.dom_take = on),
-    ("SABTAKE", |b, on| b.sab_take = on),
     ("BASTAKE", |b, on| b.bas_take = on),
 ];
 
@@ -5093,9 +5080,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 push,
                 quiet,
                 roam,
-                hqtake,
                 domtake,
-                sabtake,
                 bastake,
             ] = o.arms;
             if cover != Arm::All {
@@ -5198,17 +5183,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             if given("ROAM") {
                 sv.test_bot_roam(slot, roam.on(team, seed));
             }
-            // The takers' deal in `hq`, off until its flip.
-            if given("HQTAKE") {
-                sv.test_bot_hq_take(slot, hqtake.on(team, seed));
-            }
             // The takers' deal in `dom`, on unless set to `none`.
             if given("DOMTAKE") {
                 sv.test_bot_dom_take(slot, domtake.on(team, seed));
-            }
-            // The takers' deal in CoD4 `sab`, off until its flip.
-            if given("SABTAKE") {
-                sv.test_bot_sab_take(slot, sabtake.on(team, seed));
             }
             // The takers' deal in `bas`, on unless set to `none`.
             if given("BASTAKE") {
@@ -7142,8 +7119,8 @@ mod cod2 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `SABTAKE=` and `BASTAKE=`, set
-            // only when given; arms as `POSTS=`.
+            // `ROAM=`, `DOMTAKE=` and `BASTAKE=`, set only when given; arms
+            // as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -8580,8 +8557,8 @@ mod cod4 {
                 }
             }
             // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `HQTAKE=`, `DOMTAKE=`, `SABTAKE=` and `BASTAKE=`, set
-            // only when given; arms as `POSTS=`.
+            // `ROAM=`, `DOMTAKE=` and `BASTAKE=`, set only when given; arms
+            // as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -10818,20 +10795,15 @@ mod respawn {
     }
 
     /// The plan's arms parse as any arm; `DOMTAKE=`, `ROAM=` and `BASTAKE=`
-    /// are on unless set to `none`, the rest off unless set.
+    /// are on unless set to `none`.
     #[test]
     fn the_new_arms_parse_and_take_their_defaults() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
         let parse = |a: &str| parse_args(std::iter::once(a.to_string()));
-        for k in ["ROAM", "HQTAKE", "DOMTAKE", "SABTAKE", "BASTAKE"] {
+        for k in ["ROAM", "DOMTAKE", "BASTAKE"] {
             let i = ARMS.iter().position(|a| *a == k).unwrap();
             assert_eq!(FEATURES[i], k.to_lowercase());
-            let default = if matches!(k, "DOMTAKE" | "ROAM" | "BASTAKE") {
-                "all"
-            } else {
-                "off"
-            };
-            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == default), "{k}");
+            assert!(KNOBS.iter().any(|n| n.0 == k && n.1 == "all"), "{k}");
             for v in ["all", "none", "axis", "allies", "alt", "0", "1"] {
                 assert!(parse(&format!("{k}={v}")).is_ok(), "{k}={v}");
             }

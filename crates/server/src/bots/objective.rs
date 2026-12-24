@@ -486,21 +486,12 @@ impl Bot {
                     inner: team::COVER_INNER,
                     hold: GuardHold::Near,
                 }),
-                // `sab`'s takers' deal: the carrier's escort, a post round
-                // his site held from its ways in, or the rest on its stand.
-                (Some(k), None) if !k.mine => match (view.take_part, k.carrier) {
-                    (Some(TakePart::Taker(_)), Some(at)) => Some(ObjTarget::Escort(at)),
-                    (Some(TakePart::Post(at)), _) => Some(ObjTarget::Guard {
-                        at,
-                        inner: 0.0,
-                        hold: GuardHold::Far,
-                    }),
-                    _ => site().map(|s| ObjTarget::Guard {
-                        at: s.stand,
-                        inner: 0.0,
-                        hold: GuardHold::Near,
-                    }),
-                },
+                // A key bomb's other attackers hold their site's stand.
+                (Some(k), None) if !k.mine => site().map(|s| ObjTarget::Guard {
+                    at: s.stand,
+                    inner: 0.0,
+                    hold: GuardHold::Near,
+                }),
                 _ => site().map(ObjTarget::Plant),
             },
             // A retaker holds its gather until its go, the defuser until
@@ -1410,43 +1401,18 @@ mod tests {
         }
     }
 
-    /// A post the takers' deal gave holds far round its point, on an `hq`
-    /// radio, CoD4 `koth`'s zone and a `dom` flag; a taker, or no part,
-    /// takes the radio or zone.
+    /// A post the takers' deal gave holds far round its `dom` flag; a
+    /// taker takes the zone.
     #[test]
-    fn a_post_is_a_far_guard_round_the_radio() {
+    fn a_dom_post_is_a_far_guard_round_its_flag() {
         let bot = Bot::new("allies", true, 1);
-        let radio = [500.0, 0.0, 0.0];
-        let mut v = view();
-        v.uo = Some(UoView::Hq(HqView {
-            radio: Some(HqRadioView {
-                at: radio,
-                radius: 120.0,
-                height: 60.0,
-                stand: radio,
-                ours: false,
-                losing: false,
-            }),
-            next: None,
-            rank: 0,
-        }));
-        let far = |t: Option<ObjTarget>, p: [f32; 3]| matches!(t, Some(ObjTarget::Guard { at, inner: 0.0, hold: GuardHold::Far }) if at == p);
-        for part in [None, Some(TakePart::Taker(0))] {
-            v.take_part = part;
-            assert!(
-                matches!(bot.objective_target(&v), Some(ObjTarget::Radio { at, .. }) if at == radio)
-            );
-        }
-        v.take_part = Some(TakePart::Post(radio));
-        assert!(far(bot.objective_target(&v), radio));
         let mut v = dom_zone_view([900.0, 0.0, 0.0], false);
         let stand = [200.0, 100.0, 0.0];
         v.take_part = Some(TakePart::Post(stand));
-        assert!(far(bot.objective_target(&v), stand), "a dom post");
-        if let Some(UoView::Dom(d)) = v.uo.as_mut() {
-            d.koth = true;
-        }
-        assert!(far(bot.objective_target(&v), stand));
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Guard { at, inner: 0.0, hold: GuardHold::Far }) if at == stand
+        ));
         v.take_part = Some(TakePart::Taker(0));
         assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Occupy(s)) if s.stand == stand));
     }
@@ -1605,37 +1571,30 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 0.0, 64.0]));
     }
 
-    /// In `sab` the takers' deal turns a carrier's teammate into his escort
-    /// or a far guard round the site; with no part it guards the site's
-    /// stand as before. The carrier plants and the fetcher takes the bomb
-    /// whatever part it holds.
+    /// A key bomb's carrier plants and the bot sent for it takes it; the
+    /// other attackers guard the site's stand.
     #[test]
-    fn a_sab_escort_keeps_by_the_carrier_and_a_post_holds_far() {
+    fn a_key_bombs_attackers_guard_the_stand_but_its_carrier_and_fetcher() {
         let bot = attacker();
         let mut v = sd_view(ObjRole::Attack);
         v.origin = [-3000.0, 0.0, 64.0];
-        let carrier = [-1200.0, 300.0, 64.0];
         let sd = v.sd.as_mut().unwrap();
-        sd.sab = true;
         sd.lead = false;
         sd.key = Some(KeyBomb {
             fetch: None,
             mine: false,
-            carrier: Some(carrier),
             plant_ticks: 100,
             defuse_ticks: 100,
         });
         let stand = [0.0, 0.0, 64.0];
-        let guard = |t: Option<ObjTarget>, h: GuardHold| matches!(t, Some(ObjTarget::Guard { at, inner: 0.0, hold }) if at == stand && hold == h);
-        assert!(guard(bot.objective_target(&v), GuardHold::Near));
-        v.take_part = Some(TakePart::Taker(0));
-        assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Escort(at)) if at == carrier));
-        v.take_part = Some(TakePart::Post(stand));
-        assert!(guard(bot.objective_target(&v), GuardHold::Far));
+        assert!(matches!(
+            bot.objective_target(&v),
+            Some(ObjTarget::Guard { at, inner: 0.0, hold: GuardHold::Near }) if at == stand
+        ));
         fn key(v: &mut BotView) -> &mut KeyBomb {
             v.sd.as_mut().unwrap().key.as_mut().unwrap()
         }
-        (key(&mut v).mine, key(&mut v).carrier) = (true, None);
+        key(&mut v).mine = true;
         assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Plant(s)) if s.stand == stand));
         let lies = [-2000.0, 0.0, 64.0];
         (key(&mut v).mine, key(&mut v).fetch) = (false, Some(lies));
