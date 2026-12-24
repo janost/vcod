@@ -682,7 +682,7 @@ impl Cod4Client {
         // weapon tags.
         prof.next(Stage::Scene);
         self.session.third_person =
-            crate::play::cod4_third_person::Dvars::read(|n| cx.shell.cvar(n).map(str::to_string));
+            crate::play::cod4_third_person::Dvars::read(|n| cx.shell.cvar_f32(n));
         self.session.night_vision_off = cx.shell.cvar_f32("nightVisionDisableEffects") != 0.0;
         self.share_body_pool();
         let scene = self.session.scene();

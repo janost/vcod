@@ -10,13 +10,14 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use vcod_common::files;
 use vcod_common::net::master::{
     GETINFO, LAN_PORTS, Master, ServerInfo, parse_address, parse_servers_response,
 };
 use vcod_common::net::server_cache::{self, Entry, Layout};
 use vcod_common::net::wire::Transport;
 
-use super::scan::{MASTER_TIMEOUT, Reply, ServerScan, write_cache};
+use super::scan::{MASTER_TIMEOUT, Reply, ServerScan};
 
 /// `MAX_PINGREQUESTS`: the ping slots (CoDMP.exe 0x15ca660, 16 of
 /// `0x41c` bytes).
@@ -789,7 +790,7 @@ impl Browser {
             );
             return;
         };
-        if let Err(e) = write_cache(path, &bytes) {
+        if let Err(e) = files::write_whole(path, &bytes) {
             log::warn!("browser: cannot write {}: {e}", path.display());
         }
     }

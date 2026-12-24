@@ -20,6 +20,7 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::localize::Localized;
 use vcod_common::net::protocol::CsRange;
 use vcod_common::pk3::Pk3Fs;
+use vcod_common::text::cvar_float;
 
 pub use crate::cod2_player_hud::VoiceShown;
 use crate::cod2_player_hud::{HudInput, PlayerHud};
@@ -105,7 +106,7 @@ pub fn team_rgb(configstrings: &[String], team: i32) -> [f32; 3] {
     let floats = server_dvar(configstrings, name)
         .unwrap_or("")
         .split_whitespace()
-        .map_while(|f| f.parse::<f32>().ok());
+        .map_while(|f| f.parse::<f32>().ok().filter(|f| f.is_finite()));
     for (slot, f) in c.iter_mut().zip(floats) {
         *slot = f.clamp(0.0, 1.0);
     }
@@ -225,14 +226,10 @@ impl HudDvars {
         let d = HudDvars::default();
         let vec2 = |name: &str, def: [f32; 2]| {
             let Some(v) = cvar(name) else { return def };
-            let mut it = v
-                .split_whitespace()
-                .map(|t| t.parse::<f32>().unwrap_or(0.0));
+            let mut it = v.split_whitespace().map(cvar_float);
             [it.next().unwrap_or(0.0), it.next().unwrap_or(0.0)]
         };
-        let on = |name: &str| {
-            cvar(name).is_some_and(|v| v.trim().parse::<f32>().is_ok_and(|f| f != 0.0))
-        };
+        let on = |name: &str| cvar(name).is_some_and(|v| cvar_float(v) != 0.0);
         HudDvars {
             chat: chat::Rules::read(&cvar, false),
             chat_pos: vec2("cg_hudChatPosition", d.chat_pos),
@@ -242,9 +239,7 @@ impl HudDvars {
                     .filter_map(|c| Some((c, keys(c)?)))
                     .collect()
             }),
-            hint_fade_ms: cvar("cg_hintFadeTime").map_or(d.hint_fade_ms, |v| {
-                v.trim().parse::<f32>().map_or(0, |f| f as i32)
-            }),
+            hint_fade_ms: cvar("cg_hintFadeTime").map_or(d.hint_fade_ms, |v| cvar_float(v) as i32),
         }
     }
 }

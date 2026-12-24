@@ -32,6 +32,7 @@ impl App {
     pub(crate) fn connect_cod2(&mut self, addr: String) {
         if self.in_game() || self.session.busy() {
             self.leave_cod2();
+            self.shell.forget_server_cvars();
             self.unload_world();
             self.mode = Mode::Idle;
         }

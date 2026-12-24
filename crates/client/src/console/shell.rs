@@ -3,12 +3,12 @@
 //! Commands that act on the window or the connection come back as
 //! [`Effect`]s for `lib.rs` to carry out; the rest run here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use vcod_common::game::Game;
 use vcod_common::localize::Localized;
 use vcod_common::net::{self, Userinfo};
-use vcod_common::text::{atoi_msvc, with_ascii_lowercase};
+use vcod_common::text::{atoi_msvc, cvar_float, with_ascii_lowercase};
 
 use crate::play::input::Action;
 
@@ -142,7 +142,7 @@ pub fn is_local(name: &str) -> bool {
 impl Origin {
     /// Whether the player wrote the line himself, a config or bind of his
     /// included.
-    fn is_players(self) -> bool {
+    pub fn is_players(self) -> bool {
         matches!(self, Origin::Console | Origin::Key | Origin::Config)
     }
 
@@ -610,6 +610,10 @@ const COD4_OPTION_DVARS: [(&str, &str, u32); 58] = [
 /// `r_aspectRatio`'s names (iw3mp.exe 0x71c5f0), its enum's order.
 pub const COD4_ASPECT_RATIOS: [&str; 4] = ["auto", "standard", "wide 16:10", "wide 16:9"];
 
+/// Retail's cvar table size: `Cvar_Get` stops at 1024 (CoDMP.exe 0x4394bb,
+/// `MAX_CVARS` 0x562368). A server makes at most this many new names.
+pub const MAX_CVARS: usize = 1024;
+
 /// How many files one command or config may exec, whatever their nesting.
 const MAX_EXECS: u32 = 64;
 
@@ -662,6 +666,9 @@ pub struct Shell {
     /// Cvars set for this run only ([`Shell::set_for_run`]), keyed like
     /// `cvars`, with the value the config keeps for them.
     run_only: BTreeMap<String, String>,
+    /// The names in `cvars` a server made, keyed like it
+    /// ([`Shell::forget_server_cvars`]).
+    server_made: BTreeSet<String>,
     /// The commands and cvars refused so far, each logged once.
     refused: std::collections::HashSet<String>,
     /// Whether the last write to `nextdemo`, a command line, was the
@@ -729,6 +736,7 @@ impl Shell {
             cvars: Counted::default(),
             binds: Counted::default(),
             run_only: BTreeMap::new(),
+            server_made: BTreeSet::new(),
             refused: Default::default(),
             nextdemo_sent: false,
             execs_left: MAX_EXECS,
@@ -1094,20 +1102,43 @@ impl Shell {
     /// `Cvar_Set` (`Cvar_Set2` with `force`), as the UI's `RunMod` sets
     /// `fs_game`. Returns what the set asks of the caller.
     pub fn force(&mut self, name: &str, value: &str) -> Vec<Effect> {
+        self.server_made.remove(&name.to_ascii_lowercase());
         let mut out = Vec::new();
         self.set_forced(name, value, &mut out);
         out
     }
 
     /// A cvar the server writes (`v`, the mirror, a systeminfo key):
-    /// [`Self::force`], as retail, but for the [`LOCAL_CVARS`].
+    /// [`Self::force`], as retail, but for the [`LOCAL_CVARS`] and a name
+    /// past the [`MAX_CVARS`] a server may make, where retail's table is
+    /// full and errors.
     pub fn server_set(&mut self, name: &str, value: &str) -> Vec<Effect> {
         if is_local(name) {
             self.refuse(name, Origin::Server);
             return Vec::new();
         }
+        let key = name.to_ascii_lowercase();
+        if !self.cvars.contains_key(&key) {
+            if self.server_made.len() >= MAX_CVARS {
+                return Vec::new();
+            }
+            self.server_made.insert(key);
+            if self.server_made.len() == MAX_CVARS {
+                log::warn!("cvars: the server made {MAX_CVARS}, no more of its new names");
+            }
+        }
         self.wrote(name, Origin::Server);
-        self.force(name, value)
+        let mut out = Vec::new();
+        self.set_forced(name, value, &mut out);
+        out
+    }
+
+    /// The connection ended: the cvars the server made go, but for one the
+    /// player or the client set since.
+    pub fn forget_server_cvars(&mut self) {
+        for key in std::mem::take(&mut self.server_made) {
+            self.cvars.edit().remove(&key);
+        }
     }
 
     fn wrote(&mut self, name: &str, origin: Origin) {
@@ -1188,7 +1219,7 @@ impl Shell {
         }
     }
 
-    /// Q3's `atof`: a non-number reads 0.
+    /// The cvar's `value` ([`cvar_float`]): a non-number reads 0.
     pub fn cvar_f32(&self, name: &str) -> f32 {
         let Some(c) = with_ascii_lowercase(name, |n| self.cvars.get(n)) else {
             return 0.0;
@@ -1196,7 +1227,7 @@ impl Shell {
         match c.parsed.get() {
             Some((stamp, v)) if stamp == self.cvars.writes => v,
             _ => {
-                let v = c.value.trim().parse().unwrap_or(0.0);
+                let v = cvar_float(&c.value);
                 c.parsed.set(Some((self.cvars.writes, v)));
                 v
             }
@@ -1706,7 +1737,7 @@ impl Shell {
             "chatmodeteam" => out.push(Effect::MessageMode { team: true }),
             "toggleconsole" => out.push(Effect::ToggleConsole),
             "clear" => out.push(Effect::Clear),
-            "echo" => print(out, args_from(line, 1)),
+            "echo" => print(out, args_from(&tokens, 1)),
             "version" => print(out, concat!("vcod ", env!("VCOD_VERSION")).into()),
             "quit" => out.push(Effect::Quit),
             "disconnect" => out.push(Effect::Disconnect),
@@ -1738,8 +1769,11 @@ impl Shell {
             },
             "rcon" => out.push(Effect::Rcon(tokens[1..].to_vec())),
             "say" | "say_team" => out.push(Effect::Forward(line.trim().to_string())),
-            "cmd" => out.push(Effect::Forward(args_from(line, 1))),
-            "bind" => self.cmd_bind(&tokens, line, out),
+            "cmd" => out.push(Effect::Forward(match tokens.as_slice() {
+                [_, one] => one.clone(),
+                _ => rest_of_line(line).to_string(),
+            })),
+            "bind" => self.cmd_bind(&tokens, out),
             "unbind" => match arg(1) {
                 None => print(out, "unbind <key> : remove commands from a key".into()),
                 Some(k) => match keys::canonical(k) {
@@ -1764,7 +1798,7 @@ impl Shell {
                     print(out, format!("usage: {word} <variable> <value>"));
                     return;
                 };
-                let value = args_from(line, 2);
+                let value = args_from(&tokens, 2);
                 self.set(name, &value, word == "seta", origin, out);
             }
             "toggle" => self.cmd_toggle(&tokens, origin, out),
@@ -1851,7 +1885,7 @@ impl Shell {
                         ),
                         Some(_) => {
                             let name = c.name.clone();
-                            self.set(&name, &args_from(line, 1), false, origin, out);
+                            self.set(&name, &args_from(&tokens, 1), false, origin, out);
                         }
                     }
                     return;
@@ -1872,7 +1906,7 @@ impl Shell {
         }
     }
 
-    fn cmd_bind(&mut self, tokens: &[String], line: &str, out: &mut Vec<Effect>) {
+    fn cmd_bind(&mut self, tokens: &[String], out: &mut Vec<Effect>) {
         let Some(k) = tokens.get(1) else {
             out.push(Effect::Print(
                 "bind <key> [command] : attach a command to a key".into(),
@@ -1890,11 +1924,19 @@ impl Shell {
             }));
             return;
         }
-        // `bind k "a; b"` keeps the quoted text whole; `bind k +attack` too.
-        let cmd = if tokens.len() == 3 {
-            tokens[2].clone()
-        } else {
-            args_from(line, 2)
+        // CoD2's and CoD4's `Key_Bind_f` quotes a word with a space again
+        // when it is not the only one, so `bind k say "a b"` runs as typed;
+        // CoD1's joins them bare (cod11-console.md 11).
+        let cmd = match &tokens[2..] {
+            [one] => one.clone(),
+            words => words
+                .iter()
+                .map(|w| match w.contains(' ') {
+                    true => format!("\"{w}\""),
+                    false => w.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
         };
         self.binds.edit().insert(key, cmd);
         out.push(Effect::SaveConfig);
@@ -1910,7 +1952,7 @@ impl Shell {
         };
         let current = self.cvar(name).unwrap_or("").to_string();
         let next = if tokens.len() <= 3 {
-            if current.trim().parse::<f32>().unwrap_or(0.0) != 0.0 {
+            if cvar_float(&current) != 0.0 {
                 "0".to_string()
             } else {
                 "1".to_string()
@@ -1947,8 +1989,12 @@ impl Shell {
             None => value.to_string(),
         };
         let value = value.as_str();
-        // An explicit set makes a run-only value the user's own.
+        // An explicit set makes a run-only value the user's own, and a
+        // server's cvar no longer the server's.
         self.run_only.remove(&key);
+        if origin != Origin::Server {
+            self.server_made.remove(&key);
+        }
         let c = self.cvars.edit().entry(key).or_insert_with(|| Cvar {
             name: name.to_string(),
             value: String::new(),
@@ -2169,8 +2215,9 @@ pub fn enum_entry<'a>(entries: &'a [String], value: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// `Cmd_TokenizeString`: whitespace splits, a quoted run is one token
-/// (quotes dropped), `//` ends the line.
+/// `Cmd_TokenizeString` (cod11-console.md 11): whitespace splits, a quoted
+/// run is one token (quotes dropped), `//` ends the line and `/* */` is
+/// skipped; both end an unquoted token.
 pub fn tokenize(line: &str) -> Vec<String> {
     let b = line.as_bytes();
     let mut out = Vec::new();
@@ -2181,6 +2228,13 @@ pub fn tokenize(line: &str) -> Vec<String> {
         }
         if i >= b.len() || b[i..].starts_with(b"//") {
             return out;
+        }
+        if b[i..].starts_with(b"/*") {
+            match line[i + 2..].find("*/") {
+                Some(end) => i += 2 + end + 2,
+                None => return out,
+            }
+            continue;
         }
         let start;
         if b[i] == b'"' {
@@ -2193,7 +2247,12 @@ pub fn tokenize(line: &str) -> Vec<String> {
             i += 1;
         } else {
             start = i;
-            while i < b.len() && b[i] > b' ' && b[i] != b'"' && !b[i..].starts_with(b"//") {
+            while i < b.len()
+                && b[i] > b' '
+                && b[i] != b'"'
+                && !b[i..].starts_with(b"//")
+                && !b[i..].starts_with(b"/*")
+            {
                 i += 1;
             }
             out.push(line[start..i].to_string());
@@ -2201,36 +2260,17 @@ pub fn tokenize(line: &str) -> Vec<String> {
     }
 }
 
-/// The raw text from token `n` on, quotes kept, as `Cmd_ArgsFrom` gives it.
-/// Leading and trailing whitespace go.
-fn args_from(line: &str, n: usize) -> String {
-    let b = line.as_bytes();
-    let mut i = 0;
-    for _ in 0..n {
-        while i < b.len() && b[i] <= b' ' {
-            i += 1;
-        }
-        if i < b.len() && b[i] == b'"' {
-            i += 1;
-            while i < b.len() && b[i] != b'"' {
-                i += 1;
-            }
-            i += 1;
-        } else {
-            while i < b.len() && b[i] > b' ' && b[i] != b'"' {
-                i += 1;
-            }
-        }
-    }
-    let rest = line.get(i.min(line.len())..).unwrap_or("").trim();
-    // A lone quoted argument comes back without its quotes.
-    if n > 0 {
-        let toks = tokenize(rest);
-        if toks.len() == 1 && rest.starts_with('"') {
-            return toks[0].clone();
-        }
-    }
-    rest.to_string()
+/// `Cmd_ArgsFrom`: the tokens from `n` on, a space between each two.
+fn args_from(tokens: &[String], n: usize) -> String {
+    tokens.get(n..).unwrap_or_default().join(" ")
+}
+
+/// The raw text after a line's first word, quotes kept, for `cmd`: the
+/// server splits it again.
+fn rest_of_line(line: &str) -> &str {
+    let line = line.trim();
+    line.find(|c: char| c <= ' ' || c == '"')
+        .map_or("", |i| line[i..].trim_start())
 }
 
 /// `s` for a quoted argument of a console line built from server, menu or
@@ -2401,6 +2441,19 @@ mod tests {
         s.execute("set vc_bloom 3");
         assert_eq!(s.cvar_f32("vc_bloom"), 3.0);
         assert_eq!(s.cvar_f32("no_such_cvar"), 0.0);
+        for (text, want) in [
+            ("nan", 0.0),
+            ("inf", 0.0),
+            ("1e39", 0.0),
+            ("-1e39", 0.0),
+            ("5x", 5.0),
+            ("1.5;", 1.5),
+            ("2", 2.0),
+            ("", 0.0),
+        ] {
+            s.force("vc_bloom", text);
+            assert_eq!(s.cvar_f32("vc_bloom"), want, "{text:?}");
+        }
     }
 
     #[test]
@@ -2532,6 +2585,43 @@ mod tests {
         );
         assert_eq!(tokenize("a\"b c\"d"), ["a", "b c", "d"]);
         assert!(tokenize("   // all comment").is_empty());
+        assert_eq!(tokenize("a/* b */c /**/ d/*"), ["a", "c", "d"]);
+        assert_eq!(tokenize("x /*/ y"), ["x"]);
+        assert_eq!(tokenize("\"a // b\" \"/* c */\""), ["a // b", "/* c */"]);
+    }
+
+    /// A comment behind a value or a bind is no part of it, and quoted text
+    /// stays as it was typed.
+    #[test]
+    fn a_value_ends_at_its_comment() {
+        let mut s = Shell::new();
+        for line in [
+            "sensitivity 3 // low",
+            "set sensitivity 3// low",
+            "seta sensitivity 3 /* low */",
+            "seta sensitivity \"3\" // \"low\"",
+        ] {
+            s.execute("set sensitivity 9");
+            s.execute(line);
+            assert_eq!(s.cvar("sensitivity"), Some("3"), "{line}");
+            assert_eq!(s.cvar_f32("sensitivity"), 3.0);
+        }
+        s.execute("bind 1 weaponslot primary // rifle");
+        assert_eq!(s.bind("1"), Some("weaponslot primary"));
+        s.execute("bind 2 say \"well done\" all // chat");
+        assert_eq!(s.bind("2"), Some("say \"well done\" all"));
+        s.execute("bind 3 \"say hi // x\" // y");
+        assert_eq!(s.bind("3"), Some("say hi // x"));
+        s.execute("name \"Big Bob\"");
+        assert_eq!(s.cvar("name"), Some("Big Bob"));
+        s.execute("name Big   Bob");
+        assert_eq!(s.cvar("name"), Some("Big Bob"));
+        for (line, sent) in [
+            ("cmd say \"a b\"", "say \"a b\""),
+            ("cmd \"say hi\"", "say hi"),
+        ] {
+            assert_eq!(s.execute(line), [Effect::Forward(sent.into())]);
+        }
     }
 
     #[test]

@@ -208,7 +208,7 @@ impl UiEffect {
 
     /// Whether an `ExecOnCvar`'s test passes on `current`.
     pub fn cvar_matches(current: &str, value: f32, int: bool) -> bool {
-        let cur = current.trim().parse::<f32>().unwrap_or(0.0);
+        let cur = vcod_common::text::cvar_float(current);
         if int {
             cur as i32 == value as i32
         } else {

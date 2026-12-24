@@ -9,10 +9,6 @@ use std::collections::{HashMap, HashSet};
 use crate::console::shell::{Effect, Shell, is_local};
 use vcod_common::net::protocol::{CS_LAYOUT_V1, CsLayout};
 
-/// Retail's cvar table size: `Cvar_Get` stops at 1024 (CoDMP.exe 0x4394bb,
-/// `MAX_CVARS` 0x562368). The server makes at most this many new names.
-const MAX_CVARS: usize = 1024;
-
 /// The names the server set this connection, keyed lowercase; their
 /// values are the console's. A name not yet written reads the 140/204
 /// mirror, which CoD2's menus look through.
@@ -49,20 +45,12 @@ impl ClientCvars {
     /// `Cvar_Set2` with `force` (`Shell::server_set`), so a server-set cvar
     /// lands in the console's store whatever its flags. Returns what the
     /// set asks of the caller (a userinfo push, a config save).
-    /// A name the console lacks, once the server set [`MAX_CVARS`] names,
-    /// is dropped: retail's table would be full (it errors), and the store
-    /// stays bounded.
     fn server_set(&mut self, shell: &mut Shell, name: &str, value: &str) -> Vec<Effect> {
-        if is_local(name) {
-            return shell.server_set(name, value);
+        let out = shell.server_set(name, value);
+        if !is_local(name) && shell.cvar(name).is_some() {
+            self.set.insert(name.to_lowercase());
         }
-        let key = name.to_lowercase();
-        if !self.set.contains(&key) && self.set.len() >= MAX_CVARS && shell.cvar(name).is_none() {
-            log::warn!("cvars: the server's cvar {name:?} is past {MAX_CVARS}, dropped");
-            return Vec::new();
-        }
-        self.set.insert(key);
-        shell.server_set(name, value)
+        out
     }
 
     /// `v <name> "<value>"` (cgame 0x30030550, UO 0x3003d570): the cgame
@@ -175,6 +163,7 @@ impl ClientCvars {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::console::shell::MAX_CVARS;
 
     fn toks(s: &str) -> Vec<String> {
         s.split(' ').map(str::to_string).collect()
@@ -195,6 +184,34 @@ mod tests {
         c.on_server_command(&toks("v cg_drawGun 0"), &mut shell);
         assert_eq!(shell.cvar("junk0"), Some("2"));
         assert_eq!(shell.cvar("cg_drawGun"), Some("0"));
+
+        // A systeminfo shares the count; the console's own names still set.
+        let info: String = (0..1100).map(|i| format!(r"\info{i}\1")).collect();
+        let info = format!(r"{info}\rate\5000\sv_cheats\1\fs_game\m");
+        shell.apply_systeminfo(&info);
+        assert_eq!(shell.cvar("info0"), None);
+        for (name, value) in [("rate", "5000"), ("sv_cheats", "1"), ("fs_game", "m")] {
+            assert_eq!(shell.cvar(name), Some(value));
+        }
+    }
+
+    /// A systeminfo alone stops at the same size, and the end of the
+    /// connection takes back what the server made, not what it only set or
+    /// what the player set since.
+    #[test]
+    fn the_servers_cvars_go_with_the_connection() {
+        let mut shell = Shell::new();
+        let info: String = (0..1100).map(|i| format!(r"\info{i}\1")).collect();
+        shell.apply_systeminfo(&format!(r"{info}\rate\5000"));
+        assert_eq!(shell.cvar(&format!("info{}", MAX_CVARS - 1)), Some("1"));
+        assert_eq!(shell.cvar(&format!("info{MAX_CVARS}")), None);
+        shell.execute("seta info1 mine");
+        shell.forget_server_cvars();
+        assert_eq!(shell.cvar("info0"), None);
+        assert_eq!(shell.cvar("info1"), Some("mine"));
+        assert_eq!(shell.cvar("rate"), Some("5000"));
+        shell.apply_systeminfo(r"\next\1");
+        assert_eq!(shell.cvar("next"), Some("1"));
     }
 
     /// `v` and the mirror leave `cl_avidemo`, which writes a file a frame,

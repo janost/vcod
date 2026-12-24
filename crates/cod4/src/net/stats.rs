@@ -119,6 +119,11 @@ impl Stats {
         self.0[..4].copy_from_slice(&c.to_le_bytes());
     }
 
+    /// Whether bytes 0..4 are the checksum [`Self::seal`] writes.
+    pub fn sealed(&self) -> bool {
+        self.0[..4] == block_checksum_key32(&self.0[4..], 0).to_le_bytes()
+    }
+
     /// The bytes `stats` packet `idx` carries; empty past the block.
     pub fn packet(&self, idx: usize) -> &[u8] {
         let start = STAT_CHUNK.saturating_mul(idx);

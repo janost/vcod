@@ -854,7 +854,7 @@ fn team_color(team: i32, cvar: &dyn Fn(&str) -> Option<String>) -> [f32; 3] {
     let s = cvar(name).unwrap_or_default();
     let mut c = [0.0; 3];
     for (slot, f) in c.iter_mut().zip(s.split_whitespace()) {
-        *slot = f.parse::<f32>().unwrap_or(0.0);
+        *slot = vcod_common::text::cvar_float(f);
     }
     c.map(|v| v.clamp(0.0, 1.0))
 }
