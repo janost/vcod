@@ -5,7 +5,7 @@
 //! reads a new contact only after its own hashed delay ([`delay`]), so two
 //! teammates seldom act on one contact on the same tick. A tally counts,
 //! by 2D cell, where the side's contacts kept turning up over the round
-//! ([`Board::count`]); a roam reads both ([`Board::roam_pulls`]).
+//! ([`Tally`]); a roam reads both ([`Board::roam_pulls`]).
 
 use super::dist_sq;
 use crate::nav::Pull;
@@ -226,6 +226,7 @@ impl Board {
     }
 
     /// The writes counted in `at`'s tally cell this round.
+    #[cfg(test)]
     pub fn count(&self, at: [f32; 3]) -> u32 {
         let cell = tally_cell(at);
         self.tally

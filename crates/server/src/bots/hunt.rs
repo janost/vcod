@@ -26,7 +26,8 @@ const HUNT_TICKS: [u32; 4] = [70, 70, 60, 50];
 /// The least and most of [`Bot::hunt_ticks`] a bot whose roam reads the
 /// board hunts a lost enemy for, on a level that roams by it: its own share,
 /// hashed from its slot and its clock as it last saw him, so teammates who
-/// lose one enemy together give up on him at different moments.
+/// lose one enemy together give up on him at different moments. The most is
+/// `Skill::memory_ticks` where that is less, as it is on easy.
 pub(super) const SEARCH_SPREAD: (f32, f32) = (0.6, 1.4);
 /// Salts the search draw apart from the other `posts::draw`s.
 const SEARCH_SALT: u32 = 0x7365_6172;
@@ -92,23 +93,27 @@ impl Bot {
 
     /// [`Bot::search_ticks`] for this tick's sight of an enemy: with
     /// `Bot::roam_board` on a level that roams by the board, its own share
-    /// of [`Bot::hunt_ticks`] in [`SEARCH_SPREAD`]; else 0.
+    /// of [`Bot::hunt_ticks`] in [`SEARCH_SPREAD`], drawn from no more than
+    /// `Skill::memory_ticks` (cut off at it after the draw, half the easy
+    /// bots' shares were one number); else 0.
     pub(super) fn search_draw(&self, view: &BotView) -> u32 {
         if !(self.roam_board && view.board_roams) {
             return 0;
         }
+        let hunt = self.hunt_ticks() as f32;
         let (lo, hi) = SEARCH_SPREAD;
+        let hi = hi.min(self.skill.memory_ticks as f32 / hunt);
         let d = super::posts::draw(self.slot, self.clock, SEARCH_SALT);
         let f = lo + (hi - lo) * (d % 1024) as f32 / 1023.0;
-        ((self.hunt_ticks() as f32 * f).round() as u32).max(1)
+        ((hunt * f).round() as u32).max(1)
     }
 
     /// Ticks the enemy last lost is hunted: [`Bot::search_ticks`] where
-    /// drawn, never past `Skill::memory_ticks`, else [`Bot::hunt_ticks`].
+    /// drawn, else [`Bot::hunt_ticks`].
     fn hunt_limit(&self) -> u32 {
         match self.search_ticks {
             0 => self.hunt_ticks(),
-            n => n.min(self.skill.memory_ticks),
+            n => n,
         }
     }
 
@@ -154,6 +159,8 @@ impl Bot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots::Skill;
+    use crate::bots::skill::DEFAULT_LEVEL;
 
     /// A row of nodes along +x, 40 apart, a wall at x 200..210 hiding the
     /// spot past it from all but the nodes at y 120 and over.
@@ -202,7 +209,13 @@ mod tests {
     /// Bot `slot` with its roam on the board, as it sees an enemy, its
     /// clock at `clock`, on a level that roams by the board or not.
     fn searcher(slot: usize, clock: u32, roam: bool, board_roams: bool) -> Bot {
+        searcher_at(DEFAULT_LEVEL, slot, clock, roam, board_roams)
+    }
+
+    /// [`searcher`] at `level` of `vc_bot_skill`.
+    fn searcher_at(level: u8, slot: usize, clock: u32, roam: bool, board_roams: bool) -> Bot {
         let mut b = Bot::new("axis", true, slot as u64);
+        b.skill = Skill::level(level);
         (b.slot, b.clock, b.roam_board) = (slot, clock, roam);
         let mut v = crate::bots::tests::view();
         v.board_roams = board_roams;
@@ -247,6 +260,29 @@ mod tests {
             let b = searcher(1, 100, roam, board_roams);
             assert_eq!((b.search_ticks, b.hunt_limit()), (0, base));
         }
+    }
+
+    /// An easy bot forgets an enemy as its `hunt_ticks` end, so its share
+    /// is drawn below that and few land on one time. The other levels
+    /// remember him past the whole of `SEARCH_SPREAD`: their shares, as
+    /// drawn before the memory bounded the draw, stand.
+    #[test]
+    fn easy_roamers_hunts_spread_under_their_memory() {
+        let limits = |level: u8, slots: std::ops::RangeInclusive<usize>| -> Vec<u32> {
+            slots
+                .map(|s| searcher_at(level, s, 100, true, true).hunt_limit())
+                .collect()
+        };
+        let easy = limits(0, 1..=64);
+        assert!(easy.iter().all(|l| (42..=70).contains(l)), "{easy:?}");
+        let most = (42..=70)
+            .map(|t| easy.iter().filter(|l| **l == t).count())
+            .max()
+            .unwrap();
+        assert!(most <= 8, "{most} of 64 hunt for one time: {easy:?}");
+        assert_eq!(limits(1, 1..=8), [58, 42, 63, 53, 95, 46, 44, 73]);
+        assert_eq!(limits(2, 1..=8), [49, 36, 54, 45, 81, 40, 37, 63]);
+        assert_eq!(limits(3, 1..=8), [41, 30, 45, 38, 68, 33, 31, 52]);
     }
 
     #[test]

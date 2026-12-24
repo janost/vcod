@@ -16,8 +16,9 @@
 #
 # Areas (the ignored gates, testing.md "Ignored tests"):
 #   nav     nav_census at COD_DIR and COD_UO_DIR
-#   bots    bots:: at both, bot_objectives:: at COD_UO_DIR, bot_threads::,
-#           cod2::bots:: with COD2_DIR, cod4::bots:: with COD4_DIR
+#   bots    bots:: at both, bot_objectives:: at COD_UO_DIR, bot_threads::
+#           and its ignored bas test at COD_UO_DIR, cod2::bots:: with
+#           COD2_DIR, cod4::bots:: with COD4_DIR
 #   render  tools/render_gate.sh: the client's tests that draw (needs a
 #           Vulkan adapter; LVP_ICD names lavapipe's ICD json to use it)
 #   cod2    cod2_gametype_census with COD2_DIR; the client's
@@ -132,6 +133,7 @@ for area in "$@"; do
 			[[ -n ${COD_UO_DIR:-} ]] && check "bots (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bots::
 			[[ -n ${COD_UO_DIR:-} ]] && check "bot_objectives (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
 			check "bot_threads" "${base[@]}" -- "${srv[@]}" bot_threads::
+			[[ -n ${COD_UO_DIR:-} ]] && check "bot_threads (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_threads::
 			[[ -n ${COD2_DIR:-} ]] && check "cod2 bots" "${base[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod2::bots::
 			[[ -n ${COD4_DIR:-} ]] && check "cod4 bots" "${base[@]}" -- \
