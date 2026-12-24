@@ -83,6 +83,7 @@ fn cover_build_uo() {
 #[ignore = "builds a nav graph and runs a match; needs COD2_DIR"]
 fn cover_build_cod2() {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
+    vcod_server::nav::testing::keep_graphs();
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
@@ -113,6 +114,7 @@ fn cover_build_cod2() {
 fn cover_build_cod4() {
     use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
     use vcod_server::engine::GameModule;
+    vcod_server::nav::testing::keep_graphs();
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };

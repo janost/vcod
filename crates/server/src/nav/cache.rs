@@ -13,7 +13,7 @@ pub(super) type CacheKey = (
     usize,
     usize,
     usize,
-    usize,
+    u64,
     Vec<[u32; 3]>,
     Vec<[u32; 3]>,
     Vec<[u32; 3]>,
@@ -72,7 +72,7 @@ fn cache_key(
         c.brushes.len(),
         c.tris.len(),
         c.model_tris.len(),
-        world.hazards.len(),
+        hazards_hash(&world.hazards),
         world
             .spawn_points
             .iter()
@@ -91,6 +91,23 @@ fn cache_key(
         (0..c.model_count()).map(|m| c.model_linked(m)).collect(),
         c.placements(),
     )
+}
+
+/// The planes of `hazards`, 0 for none: the graph keeps out of them.
+fn hazards_hash(hazards: &[BrushHull]) -> u64 {
+    let mut bytes = Vec::new();
+    for h in hazards {
+        bytes.extend((h.planes.len() as u64).to_le_bytes());
+        for (n, d) in &h.planes {
+            for v in [n.x, n.y, n.z, *d] {
+                bytes.extend(v.to_bits().to_le_bytes());
+            }
+        }
+    }
+    if bytes.is_empty() {
+        return 0;
+    }
+    disk::fnv(disk::FNV_BASIS, &bytes)
 }
 
 /// The heap [`Cache::memos`] keeps at most, the newest always: mp_foy's
@@ -221,14 +238,44 @@ pub fn graph_for(map: &str, world: &crate::world::World) -> Arc<NavGraph> {
 
 /// Where a mantle off a node lands: the body's feet at the node, facing the
 /// yaw (degrees), and the feet where the climb leaves it standing, if the
-/// wall ahead takes one. The CoD2 bots hand one in
-/// (`crate::bots::cod2::mantle_probe`); CoD1 has no mantle.
-pub type MantleProbe = Arc<dyn Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + Send + Sync>;
+/// wall ahead takes one. CoD2's and CoD4's bots hand one in
+/// ([`cod2::mantle_probe`], [`cod4::mantle_probe`]); CoD1 has no mantle.
+type Land = dyn Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + Send + Sync;
+
+/// The [`Land`] a graph's mantles are found by.
+#[derive(Clone)]
+pub struct MantleProbe {
+    /// The code the graph is built by with it.
+    pub(super) sources: Sources,
+    /// A hash of the rules it climbs by, its anims' root motion included.
+    pub(super) rules: u64,
+    land: Arc<Land>,
+}
+
+impl MantleProbe {
+    /// `land` for a graph of `sources`; what it goes by besides the
+    /// collision is all in `rules`' `Debug` form, which keys the graph.
+    pub fn new(
+        sources: Sources,
+        rules: &impl std::fmt::Debug,
+        land: impl Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + Send + Sync + 'static,
+    ) -> MantleProbe {
+        MantleProbe {
+            sources,
+            rules: disk::fnv(disk::FNV_BASIS, format!("{rules:?}").as_bytes()),
+            land: Arc::new(land),
+        }
+    }
+
+    pub fn land(&self, world: &CollisionWorld, from: Vec3, yaw: f32) -> Option<Vec3> {
+        (self.land)(world, from, yaw)
+    }
+}
 
 /// The collision a [`NavJob`] builds over: a copy of `world`'s as it
 /// stands now, without the rubble and without the vehicles' collmaps,
 /// whose nodes the followers block where one parks.
-fn job_collision(world: &crate::world::World) -> CollisionWorld {
+pub(super) fn job_collision(world: &crate::world::World) -> CollisionWorld {
     let collision = world.collision.clone();
     for &m in &world.rubble {
         collision.set_model_linked(m, false);
@@ -281,9 +328,10 @@ impl NavJob {
     ) -> NavJob {
         let collision = job_collision(world);
         let mut key = with_step(step.clone(), || cache_key(map, &collision, world, rules));
-        if mantle.is_some() {
-            key.0.push_str(" (mantles)");
-        }
+        let sources = mantle.as_ref().map_or(Sources::Cod1, |m| {
+            key.0.push_str(&format!(" (mantles {:016x})", m.rules));
+            m.sources
+        });
         if !lip {
             key.0.push_str(" (no lip)");
         }
@@ -309,7 +357,7 @@ impl NavJob {
             SPARE_CORE.set(true);
             CANCEL.set(Some(cancelled));
             FALLS.set(falls);
-            let disk = disk::key(&key, &collision);
+            let disk = disk::key(&key, sources, &collision);
             cached(key.clone(), || {
                 if let Some(g) = disk
                     .as_ref()

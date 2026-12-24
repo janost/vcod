@@ -763,15 +763,18 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   the map file's checksum (`CollisionWorld::source`), the static models'
   content (`CollisionWorld::statics_hash`; the paks hold them, not the map
   file), the binary's own hash and the in-memory key. A world with no
-  source (every test world, `nav_build`, the in-process gates) never reads
-  or writes one, and the library keeps none until `nav::set_disk_cache`
-  names a directory, which only `main.rs` does. A change to the build needs
-  no version bump: a new binary misses every file an old one wrote.
-- The measuring tools' graphs (`NAVCACHE=`, `set_disk_cache_by_sources`,
-  1.1 and UO) are keyed by a hash of the graph code's sources in place of
-  the binary's, so they load into another build. What a graph is built by
-  has to be in `crates/server/nav_sources.rs`: a file missing there loads
-  stale graphs into a measurement.
+  source (`nav_build`, a test that builds its world itself) never reads or
+  writes one, and the library keeps none until `nav::set_disk_cache` names a
+  directory, which only `main.rs` does. A change to the build needs no
+  version bump: a new binary misses every file an old one wrote.
+- The measuring tools' and the tests' graphs (`NAVCACHE=`,
+  `set_disk_cache_by_sources`, `nav::testing::keep_graphs`) are keyed by a
+  hash of the graph code's sources in place of the binary's, so they load
+  into another build. What a game's graph is built by has to be in its list
+  in `crates/server/nav_sources.rs`: a file missing there loads stale graphs
+  into a measurement. What a graph reads beside the map file goes into the
+  key by content: `MantleProbe` hashes its rules, and CoD2's are the stock
+  ones whatever the movement dvars say (`nav::cod2::mantle_rules`).
 - A `ctf` carrier waits round his goal for teammates to bring his flag
   back, but not when he is his side's only player (`CtfView::alone`): he
   returns it from anywhere and hunts its carrier. Waiting, two lone
@@ -2290,7 +2293,7 @@ otherwise.
 ### CoD4 bots
 
 - A CoD4 nav graph clips the brush entities standing once the level has run a
-  frame (`bots::cod4::BrushedClip`), and its cache key carries their set. A
+  frame (`nav::cod4::BrushedClip`), and its cache key carries their set. A
   level on the same map keeps the world and graph only while that set reads
   the same after its first frame: another gametype rebuilds them. A test's
   `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.

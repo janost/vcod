@@ -1,6 +1,20 @@
 //! Spawn points by side and gametype: where each side's players start, for
 //! the bots' idea of where the enemy comes from.
 
+/// Every spawn point in an ents lump: the gametypes' `mp_*_spawn*` classes
+/// and `info_player_start`.
+pub fn spawn_points(entities: &str) -> Vec<[f32; 3]> {
+    vcod_common::bsp::entity_blocks(entities)
+        .iter()
+        .filter(|b| {
+            b.get("classname").is_some_and(|c| {
+                c == "info_player_start" || (c.starts_with("mp_") && c.contains("_spawn"))
+            })
+        })
+        .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?))
+        .collect()
+}
+
 /// Which side a spawn class belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SpawnSide {

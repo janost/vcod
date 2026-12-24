@@ -1554,7 +1554,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
         }
         if svs == ACT_MS {
             let zones = zones.unwrap();
-            let world = crate::bots::cod4::bot_world(
+            let world = crate::nav::cod4::bot_world(
                 zones.clip.clone().unwrap(),
                 &zones.map.entities,
                 level.brushes().to_vec(),
