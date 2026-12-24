@@ -1004,12 +1004,9 @@ mod tests {
                 _ => &["vcod_common", "vcod_gsc::fxhash", "vcod_cod2", "vcod_cod4"],
             };
             assert!(ours.len() > 10, "{ours:?}");
-            for &rel in &ours {
-                let (_, text) = files
-                    .iter()
-                    .find(|(n, _)| n == &format!("src/{rel}"))
-                    .unwrap();
-                let code = nav_code(rel, text).unwrap();
+            for rel in ours.iter().copied().chain(["nav.rs"]) {
+                let text = std::fs::read_to_string(src.join(rel)).unwrap();
+                let code = nav_code(rel, &text).unwrap();
                 let in_nav = rel.starts_with("nav/");
                 let line = |i: usize| {
                     let start = code[..i].rfind('\n').map_or(0, |n| n + 1);
@@ -1021,13 +1018,14 @@ mod tests {
                 // The path at `i`, a module of the crate and names of it.
                 let path = |i: usize, name: &str| {
                     let ok = if let Some(n) = name.strip_prefix("nav::") {
-                        listed(n)
-                            .iter()
-                            .all(|n| hashed(&format!("nav/{}", from[n])))
+                        // What `nav.rs` has from elsewhere is checked there.
+                        let nav_module = |n| from.get(n).is_none_or(|m| hashed(&format!("nav/{m}")));
+                        listed(n).into_iter().all(nav_module)
                     } else {
                         let dirs = name
                             .split("::")
-                            .map(|p| words(p).next().map_or("", |w| w.1));
+                            .map(|p| words(p).next().map_or("", |w| w.1))
+                            .take(4);
                         let mut at = String::new();
                         dirs.into_iter().any(|d| {
                             at = if at.is_empty() {
@@ -1044,6 +1042,9 @@ mod tests {
                     path(i, &code[i + w.len()..]);
                 }
                 for (i, w) in code.match_indices("super::") {
+                    if rel == "nav.rs" {
+                        continue;
+                    }
                     assert!(
                         in_nav && !code[..i].ends_with("super::"),
                         "{} leaves it",

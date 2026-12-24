@@ -45,10 +45,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "`eFlags` (entity and playerstate, 24 bits).",
     ),
     (
-        "crates/cod4/src/collision/mod.rs",
-        "A hash of every array of `c` the clip reads, each led by its length.",
-    ),
-    (
         "crates/common/src/animscript.rs",
         "`legsAnim` in both retail deaths, cod11-combat.md section 8).",
     ),
