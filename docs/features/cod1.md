@@ -190,7 +190,7 @@ Rendering and sound:
   entities glow around their lamps seen from below. `r_flares 2` (a
   cheat) adds a flare on every dynamic light.
 - Culls with retail's cells, portals and occluders, and drops the world
-  past a linear fog's end as retail does. F4 freezes or disables culling
+  past a linear fog's end as retail does. `cycle_cull` freezes or disables culling
   so you can fly out and see what the camera drew. `r_zfar` (a cheat)
   culls the world and ends linear fog at its distance.
 - Models switch LODs with distance, zoom and Model Detail by retail's rule,

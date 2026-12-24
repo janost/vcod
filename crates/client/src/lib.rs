@@ -1075,13 +1075,8 @@ fn run() -> Result<()> {
             }
         }
     }
-    // UO writes its own `uoconfig_mp.cfg` from a `default_mp.cfg` that binds
-    // ALT to `+sprint`; a UO config vcod wrote before it had the sprint
-    // has no such line, so it gets the default where ALT is free
-    // (docs/research/coduo-movement.md, 8).
-    if net::protocol::install_protocol(&fs).is_uo() && shell.bind_if_free("ALT", "+sprint") {
-        log::info!("{CONFIG_FILE}: bound ALT to +sprint, United Offensive's default");
-    }
+    let uo = game == Game::Cod1 && net::protocol::install_protocol(&fs).is_uo();
+    shell.use_stock_binds(game, uo, config_text.is_some());
     if fs.vanilla() {
         shell.set_rom("vc_vanilla", "1");
     }
@@ -1090,26 +1085,20 @@ fn run() -> Result<()> {
     if game == Game::Cod1 {
         shell.latch_video_mode();
     }
-    // CoD4's stock keys are CoD2's where vcod has them (frag, smoke,
-    // `toggleads`, `+melee_breath`).
     if game == Game::Cod4 {
         shell.register_cod4_options();
-        let n = shell.use_cod4_defaults(config_text.is_some());
-        log::debug!("{CONFIG_FILE}: {n} keys take CoD2's and CoD4's default binds for CoD4");
     }
     if game == Game::Cod2 {
         shell.use_cod2_cvars();
         if let Some(p) = &profile {
             shell.execute(&format!("set com_playerProfile \"{p}\""));
         }
-        let n = shell.use_cod2_binds();
-        log::debug!("{CONFIG_FILE}: {n} keys take CoD2's default binds");
     }
     // `cl_language` registers after the config ran, taking its value.
     shell.apply_latched();
     check_language(&mut shell, &fs);
     // vcod's old defaults a config still holds go (cod11-console.md 8).
-    let (reset, upgraded) = shell.upgrade_config(game);
+    let (reset, upgraded) = shell.upgrade_config(game, uo);
     for name in &reset {
         log::info!(
             "{CONFIG_FILE}: {name} was an old vcod default, now {:?}",
@@ -1810,7 +1799,7 @@ fn load_profile_config(
             let dir = config.path().parent();
             let mut read = |file: &str| exec_text(fs, dir, file, console::shell::Origin::Config);
             let _ = shell.exec_config(&text, &mut read);
-            shell.upgrade_config(vcod_common::game::Game::Cod2).1
+            shell.upgrade_config(vcod_common::game::Game::Cod2, false).1
         }
         None => true,
     };
@@ -3313,32 +3302,21 @@ impl App {
                 return;
             }
         }
-        // While held the board takes the wheel and the page keys
-        // (cgame 0x30027180), `cg_scoreboardScrollStep` items a press.
         let board = match (&mut self.hud, &self.mode) {
             (Some(hud), Mode::Online { .. }) => Some(&mut hud.scoreboard),
             _ if self.session.live() => self.session.scoreboard_mut(),
             _ => None,
         };
         if let Some(board) = board
-            && board.held()
+            && let Some(down) = board_takes(key, pressed, board.held())
         {
             let step = self.shell.cvar_f32("cg_scoreboardScrollStep") as i32;
-            match key {
-                "MWHEELUP" | "PGUP" | "KP_PGUP" => {
-                    if pressed {
-                        board.scroll_up(step);
-                    }
-                    return;
-                }
-                "MWHEELDOWN" | "PGDN" | "KP_PGDN" => {
-                    if pressed {
-                        board.scroll_down(step);
-                    }
-                    return;
-                }
-                _ => {}
+            if down {
+                board.scroll_down(step);
+            } else {
+                board.scroll_up(step);
             }
+            return;
         }
         self.keys_down.retain(|k| k != key);
         if pressed {
@@ -3631,6 +3609,13 @@ impl App {
                     }
                 }
                 Effect::ToggleConsole => self.toggle_console(),
+                Effect::ToggleMenu if self.in_game() => self.toggle_menu(event_loop),
+                Effect::ToggleMenu => {}
+                Effect::ToggleOverlay => self.debug_overlay = !self.debug_overlay,
+                Effect::CycleCull => {
+                    self.cull_mode = self.cull_mode.next();
+                    console::log::print(&format!("culling {}", self.cull_mode));
+                }
                 Effect::Userinfo => {
                     if let Mode::Online { net, .. } = &mut self.mode {
                         net.set_userinfo(self.shell.userinfo());
@@ -4916,6 +4901,22 @@ impl App {
         }
     }
 
+    /// `togglemenu`, and Esc under the console: Esc in a game. A CoD4
+    /// session's script menus take it first (`Cod4Client::menu_key`), then
+    /// it frees the mouse.
+    fn toggle_menu(&mut self, event_loop: &ActiveEventLoop) {
+        if matches!(self.session, session::Session::Cod4(_)) {
+            if self.session.chat_key(KeyCode::Escape, None) != Some(true) {
+                self.escape();
+            }
+        } else if self.ui.active() {
+            let (_, effects) = self.ui.key(KeyCode::Escape, &self.shell);
+            self.ui_effects(event_loop, effects);
+        } else {
+            self.escape();
+        }
+    }
+
     /// `cl_bypassMouseInput` 1, which the quick message menus set: the
     /// mouse stays on the view and its buttons reach the binds
     /// (CoDMP.exe 0x40b0a0, 0x40dfa7).
@@ -5161,6 +5162,20 @@ impl App {
     }
 }
 
+/// Whether a held scoreboard takes the edge of `key`, and scrolls down for
+/// it: the wheel's and the page keys' presses, `cg_scoreboardScrollStep`
+/// items each (cgame 0x30027180). A release goes on to its bind.
+fn board_takes(key: &str, pressed: bool, held: bool) -> Option<bool> {
+    if !(pressed && held) {
+        return None;
+    }
+    match key {
+        "MWHEELUP" | "PGUP" | "KP_PGUP" => Some(false),
+        "MWHEELDOWN" | "PGDN" | "KP_PGDN" => Some(true),
+        _ => None,
+    }
+}
+
 /// The cgame's key text for `cmd` (0x30046940), for a command in its bind
 /// table only (`hud::bind_commands`).
 fn bound_key(
@@ -5270,6 +5285,18 @@ mod tests {
         assert!(!is_local_server("127.0.0.1:28961", 28960));
         assert!(!is_local_server("10.0.0.1", 28960));
         assert!(!is_local_server("", 28960));
+    }
+
+    /// The board eats a page key's press alone: its release still ends what
+    /// the key held before the board came up.
+    #[test]
+    fn a_held_board_takes_presses_and_no_release() {
+        for (key, down) in [("PGUP", false), ("MWHEELUP", false), ("KP_PGDN", true)] {
+            assert_eq!(board_takes(key, true, true), Some(down), "{key}");
+            assert_eq!(board_takes(key, false, true), None, "{key} let go");
+            assert_eq!(board_takes(key, true, false), None, "{key}, no board");
+        }
+        assert_eq!(board_takes("W", true, true), None);
     }
 
     /// A probe flag needs `--net-probe`; a default-valued one (`--probe-secs`

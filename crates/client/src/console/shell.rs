@@ -54,6 +54,14 @@ pub enum Effect {
         team: bool,
     },
     ToggleConsole,
+    /// `togglemenu`, a command from CoD2 on (`CoD2MP_s.exe` 0x4107b0),
+    /// which every game's `default_mp.cfg` binds Esc to: what Esc does in a
+    /// game.
+    ToggleMenu,
+    /// `toggle_overlay`, vcod's own: the debug overlay.
+    ToggleOverlay,
+    /// `cycle_cull`, vcod's own: the next `CullMode`.
+    CycleCull,
     /// A userinfo cvar (`name`) changed.
     Userinfo,
     /// A bind or an archived cvar changed.
@@ -281,6 +289,7 @@ const COMMANDS: &[&str] = &[
     "cmdlist",
     "connect",
     "cvarlist",
+    "cycle_cull",
     "demo",
     "disconnect",
     "echo",
@@ -310,9 +319,11 @@ const COMMANDS: &[&str] = &[
     "snd_restart",
     "stoprecord",
     "toggle",
+    "toggle_overlay",
     "toggleads",
     "toggleconsole",
     "togglecrouch",
+    "togglemenu",
     "toggleprone",
     "ui_load",
     "unbind",
@@ -393,9 +404,10 @@ fn weapon_slot(arg: &str) -> usize {
         })
 }
 
-/// The binds `vcod` starts with when it has no config: the stock keys
-/// `lib.rs` hard-coded before the console existed, and the vote keys
-/// `default_mp.cfg` (localized_english_pak0) binds.
+/// The binds a CoD1 start with no config takes: 1.1's and 1.5's
+/// `default_mp.cfg` (`localized_english_pak*.pk3`), but for MOUSE2, whose
+/// stock `toggle cl_run` is a toggled sight, and ALT, which they leave free.
+/// The other games' tables change it ([`Shell::use_stock_binds`]).
 pub const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("TAB", "+scores"),
     ("SPACE", "+gostand"),
@@ -409,6 +421,7 @@ pub const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("D", "+moveright"),
     ("E", "+leanright"),
     ("F", "+activate"),
+    ("M", "weapalt"),
     ("Q", "+leanleft"),
     ("R", "+reload"),
     ("S", "+back"),
@@ -418,9 +431,11 @@ pub const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("Y", "messagemode2"),
     ("F1", "vote yes"),
     ("F2", "vote no"),
+    ("F4", "+scores"),
+    ("F12", "screenshotJPEG"),
     ("CTRL", "goprone"),
-    // United Offensive's `default_mp.cfg`; 1.1 leaves ALT unbound and
-    // its cmd has no sprint bit.
+    // United Offensive's sprint. The cmds of CoD1 and CoD2 have no sprint
+    // bit: there it is only the fly camera's boost.
     ("ALT", "+sprint"),
     ("SHIFT", "+melee"),
     ("MOUSE1", "+attack"),
@@ -429,28 +444,41 @@ pub const DEFAULT_BINDS: &[(&str, &str)] = &[
     ("MWHEELUP", "weapprev"),
 ];
 
+/// What UO's `default_mp.cfg` (`localized_english_pakuo01.pk3`) binds
+/// beyond [`DEFAULT_BINDS`], but for G's `mp_quickmap`, which vcod has not.
+const UO_BINDS: &[(&str, &str)] = &[
+    ("5", "weaponslot smokegrenade"),
+    ("6", "weaponslot satchel"),
+    ("7", "weaponslot binocular"),
+];
+
 /// CoD2 1.3's `default_mp.cfg` binds (`iw_00.iwd`) where they differ
-/// from [`DEFAULT_BINDS`]: [`Shell::use_cod2_binds`] puts each on a key
-/// still holding vcod's CoD1 default or none.
-pub const COD2_BINDS: &[(&str, &str)] = &[
+/// from [`DEFAULT_BINDS`]; "" is a key the file leaves free.
+const COD2_BINDS: &[(&str, &str)] = &[
     ("SHIFT", "+melee_breath"),
     ("MOUSE2", "toggleads"),
     ("1", "weapnext"),
     ("2", "weapnext"),
+    ("3", ""),
     ("MOUSE3", "+frag"),
     ("G", "+frag"),
     ("4", "+smoke"),
     ("B", "+binoculars"),
+    ("M", ""),
+    ("T", "chatmodepublic"),
     ("X", "openscriptmenu ingame changeweapon"),
+    ("Y", "chatmodeteam"),
     ("Z", "+talk"),
+    ("MWHEELDOWN", ""),
+    ("MWHEELUP", ""),
 ];
 
 /// CoD4 1.7's `default_mp_controls.cfg` binds (a rawfile of
-/// `localized_code_post_gfx_mp.ff`) where they differ from CoD2's:
-/// [`Shell::use_cod4_binds`] puts each on a key still holding vcod's CoD1
-/// or CoD2 default, or none.
-pub const COD4_BINDS: &[(&str, &str)] = &[
+/// `localized_code_post_gfx_mp.ff`) where they differ from CoD2's; "" is a
+/// key the file leaves free.
+const COD4_BINDS: &[(&str, &str)] = &[
     ("SHIFT", "+breath_sprint"),
+    ("ALT", ""),
     ("MOUSE2", "+toggleads_throw"),
     ("V", "+melee"),
     ("B", "mp_QuickMessage"),
@@ -458,8 +486,21 @@ pub const COD4_BINDS: &[(&str, &str)] = &[
     ("5", "+actionslot 3"),
     ("6", "+actionslot 4"),
     ("7", "+actionslot 2"),
-    ("T", "chatmodepublic"),
-    ("Y", "chatmodeteam"),
+    ("X", ""),
+];
+
+/// Binds a config of an older vcod lacks: (the stamp from which every config has
+/// had the choice, key, command, game, whether only on UO). A vcod config
+/// stamped below it gets the bind once, where the key is free and no other
+/// key holds the command ([`Shell::upgrade_config`]). A plain new default has
+/// no row: a player's config keeps its keys.
+const LATE_BINDS: &[(u32, &str, &str, Game, bool)] = &[
+    // Added at each start until stamp 3, so a stamp 2 config has had them:
+    // one without them was cleared.
+    (2, "ALT", "+sprint", Game::Cod1, true),
+    (2, "Z", "+talk", Game::Cod2, false),
+    // M opened the menu whatever it was bound to until stamp 3.
+    (3, "M", "togglemenu", Game::Cod1, false),
 ];
 
 /// The archived cvars the stock options screens set beyond the ones above,
@@ -620,9 +661,9 @@ const MAX_EXECS: u32 = 64;
 /// How deep `exec` nests before a file that execs itself is skipped.
 pub const EXEC_DEPTH: u8 = 8;
 
-/// The stamp [`Shell::config_text`] writes as `vc_cfgVersion`; one past
-/// the newest [`STALE_DEFAULTS`] row's version (cod11-console.md 8).
-pub const CONFIG_VERSION: u32 = 2;
+/// The stamp [`Shell::config_text`] writes as `vc_cfgVersion`: the newest
+/// one [`STALE_DEFAULTS`] and [`LATE_BINDS`] speak of (cod11-console.md 8).
+pub const CONFIG_VERSION: u32 = 3;
 
 /// The first line of every config vcod writes, since the first one.
 const CONFIG_HEADER: &str = "// generated by vcod, do not modify";
@@ -1239,9 +1280,19 @@ impl Shell {
         self.binds.get(key).map(String::as_str)
     }
 
+    /// What F3 and F4 do while nothing is bound to them.
+    pub fn unbound_key(&self, key: &str) -> Option<Effect> {
+        let effect = match key {
+            "F3" => Effect::ToggleOverlay,
+            "F4" => Effect::CycleCull,
+            _ => return None,
+        };
+        (!self.binds.contains_key(key)).then_some(effect)
+    }
+
     /// Binds `key` to `cmd` when no key holds `cmd` yet and `key` holds
     /// nothing. Returns whether it bound.
-    pub fn bind_if_free(&mut self, key: &str, cmd: &str) -> bool {
+    fn bind_if_free(&mut self, key: &str, cmd: &str) -> bool {
         if !self.keys_bound_to(cmd).is_empty() || self.binds.contains_key(key) {
             return false;
         }
@@ -1445,55 +1496,28 @@ impl Shell {
         }
     }
 
-    /// [`COD2_BINDS`] on every key unbound or still at its
-    /// [`DEFAULT_BINDS`] command, for a CoD2 install. Returns how many.
-    pub fn use_cod2_binds(&mut self) -> usize {
-        let mut n = 0;
-        for (key, cmd) in COD2_BINDS {
-            let cod1 = DEFAULT_BINDS.iter().find(|(k, _)| k == key).map(|b| b.1);
-            if self
-                .binds
-                .get(*key)
-                .is_none_or(|b| Some(b.as_str()) == cod1)
-            {
-                self.binds.edit().insert(key.to_string(), cmd.to_string());
-                n += 1;
-            }
-        }
-        n
-    }
-
-    /// [`COD4_BINDS`] on every key unbound or still at its [`DEFAULT_BINDS`]
-    /// or [`COD2_BINDS`] command, for a CoD4 install, after
-    /// [`Self::use_cod2_binds`]. Returns how many.
-    pub fn use_cod4_binds(&mut self) -> usize {
-        let mut n = 0;
-        for (key, cmd) in COD4_BINDS {
-            fn stock(t: &[(&str, &'static str)], key: &str) -> Option<&'static str> {
-                t.iter().find(|(k, _)| *k == key).map(|b| b.1)
-            }
-            let (cod1, cod2) = (stock(DEFAULT_BINDS, key), stock(COD2_BINDS, key));
-            if self
-                .binds
-                .get(*key)
-                .is_none_or(|b| Some(b.as_str()) == cod1 || Some(b.as_str()) == cod2)
-            {
-                self.binds.edit().insert(key.to_string(), cmd.to_string());
-                n += 1;
-            }
-        }
-        n
-    }
-
-    /// A CoD4 start's stock keys ([`Self::use_cod2_binds`], then
-    /// [`Self::use_cod4_binds`]), only when no config was read: a saved
+    /// A start's stock keys over [`DEFAULT_BINDS`], for `game`'s install
+    /// (`uo` a United Offensive one), only when no config was read: a saved
     /// config holds every bind after its `unbindall`, so a key it leaves
-    /// free was cleared in the bind menu and stays free. Returns how many.
-    pub fn use_cod4_defaults(&mut self, config_read: bool) -> usize {
+    /// free was cleared and stays free.
+    pub fn use_stock_binds(&mut self, game: Game, uo: bool, config_read: bool) {
         if config_read {
-            return 0;
+            return;
         }
-        self.use_cod2_binds() + self.use_cod4_binds()
+        let tables: &[&[(&str, &str)]] = match game {
+            Game::Cod1 if uo => &[UO_BINDS],
+            Game::Cod1 => &[],
+            Game::Cod2 => &[COD2_BINDS],
+            Game::Cod4 => &[COD2_BINDS, COD4_BINDS],
+        };
+        let binds = self.binds.edit();
+        for (key, cmd) in tables.concat() {
+            if cmd.is_empty() {
+                binds.remove(key);
+            } else {
+                binds.insert(key.to_string(), cmd.to_string());
+            }
+        }
     }
 
     /// Moves on every write to a cvar, a bind or an enum domain and on
@@ -1736,6 +1760,9 @@ impl Shell {
             "chatmodepublic" => out.push(Effect::MessageMode { team: false }),
             "chatmodeteam" => out.push(Effect::MessageMode { team: true }),
             "toggleconsole" => out.push(Effect::ToggleConsole),
+            "togglemenu" => out.push(Effect::ToggleMenu),
+            "toggle_overlay" => out.push(Effect::ToggleOverlay),
+            "cycle_cull" => out.push(Effect::CycleCull),
             "clear" => out.push(Effect::Clear),
             "echo" => print(out, args_from(&tokens, 1)),
             "version" => print(out, concat!("vcod ", env!("VCOD_VERSION")).into()),
@@ -2156,10 +2183,11 @@ impl Shell {
     /// After a config ran and every late cvar registered: each
     /// [`STALE_DEFAULTS`] row past the config's stamp whose cvar still holds
     /// the old default (or has it latched) takes the current default; any
-    /// other value stays. Then the stamp is this build's. Returns the
+    /// other value stays. The [`LATE_BINDS`] past it join (`uo`: a United
+    /// Offensive install). Then the stamp is this build's. Returns the
     /// cvars reset, and whether anything moved, the stamp included, so the
     /// caller writes the config.
-    pub fn upgrade_config(&mut self, game: Game) -> (Vec<String>, bool) {
+    pub fn upgrade_config(&mut self, game: Game, uo: bool) -> (Vec<String>, bool) {
         let stamp = self.cvar("vc_cfgVersion").map_or(0, atoi_msvc);
         if stamp >= CONFIG_VERSION as i32 {
             return (Vec::new(), false);
@@ -2174,6 +2202,15 @@ impl Shell {
                 c.value.clone_from(&c.default);
                 c.latched = None;
                 reset.push(c.name.clone());
+            }
+        }
+        for &(version, key, cmd, for_game, uo_only) in LATE_BINDS {
+            if version as i32 > stamp
+                && for_game == game
+                && (uo || !uo_only)
+                && self.bind_if_free(key, cmd)
+            {
+                log::info!("bound {key} to {cmd}, a default this config is older than");
             }
         }
         self.set_rom("vc_cfgVersion", &CONFIG_VERSION.to_string());
@@ -2489,7 +2526,7 @@ mod tests {
         let mut s = Shell::new();
         s.exec_config(text, &mut |_| None);
         s.register_aa_samples();
-        let (reset, moved) = s.upgrade_config(game);
+        let (reset, moved) = s.upgrade_config(game, false);
         (s, reset, moved)
     }
 
@@ -2542,7 +2579,7 @@ mod tests {
     fn a_fresh_config_gets_the_stamp() {
         let mut s = Shell::new();
         s.register_aa_samples();
-        assert_eq!(s.upgrade_config(Game::Cod1), (Vec::new(), false));
+        assert_eq!(s.upgrade_config(Game::Cod1, false), (Vec::new(), false));
         assert!(
             s.config_text()
                 .contains(&format!("seta vc_cfgVersion \"{CONFIG_VERSION}\"\n"))
@@ -2560,21 +2597,194 @@ mod tests {
         assert!(!s.config_text().contains("r_vc_depthprepass"));
     }
 
-    /// An old UO config (`unbindall` and no `+sprint`) gets ALT back; one
-    /// that moved the sprint or used ALT keeps its choice.
+    /// A UO config from before the sprint gets ALT back once; one that moved
+    /// the sprint or used ALT keeps its choice, as does one whose stamp says
+    /// it has had the default. CoD2's Z likewise.
     #[test]
-    fn a_config_without_the_sprint_gets_alt_only_where_free() {
+    fn a_config_older_than_a_default_bind_gets_it_once_where_free() {
+        let upgraded = |lines: &str, game, uo| {
+            let mut s = Shell::new();
+            s.exec_config(&format!("{CONFIG_HEADER}\nunbindall\n{lines}"), &mut |_| {
+                None
+            });
+            s.use_stock_binds(game, uo, true);
+            assert!(s.upgrade_config(game, uo).1);
+            s
+        };
+        let bind = |lines: &str, game, uo, key: &str| {
+            upgraded(lines, game, uo).bind(key).map(str::to_string)
+        };
+        let sprint = Some("+sprint".to_string());
+        assert_eq!(bind("bind W +forward", Game::Cod1, true, "ALT"), sprint);
+        assert_eq!(bind("bind W +forward", Game::Cod1, false, "ALT"), None);
+        assert_eq!(bind("bind F +sprint", Game::Cod1, true, "ALT"), None);
+        assert_eq!(
+            bind("bind ALT +melee", Game::Cod1, true, "ALT").as_deref(),
+            Some("+melee")
+        );
+        assert_eq!(bind("seta vc_cfgVersion 2", Game::Cod1, true, "ALT"), None);
+        assert_eq!(bind("", Game::Cod2, false, "Z").as_deref(), Some("+talk"));
+        assert_eq!(bind("seta vc_cfgVersion 2", Game::Cod2, false, "Z"), None);
+        // M goes on opening the menu, but for a player who bound it.
+        for uo in [false, true] {
+            assert_eq!(
+                bind("seta vc_cfgVersion 2", Game::Cod1, uo, "M").as_deref(),
+                Some("togglemenu")
+            );
+            assert_eq!(
+                bind("bind M +melee", Game::Cod1, uo, "M").as_deref(),
+                Some("+melee")
+            );
+        }
+        assert_eq!(bind("", Game::Cod2, false, "M"), None);
+    }
+
+    /// F3 and F4 run vcod's debug commands only while the player has them
+    /// free; else their bind.
+    #[test]
+    fn f3_and_f4_give_way_to_a_bind() {
         let mut s = Shell::new();
-        s.execute("unbindall\nbind W +forward");
-        assert!(s.bind_if_free("ALT", "+sprint"));
-        assert_eq!(s.bind("ALT"), Some("+sprint"));
+        s.execute("unbindall");
+        assert_eq!(s.unbound_key("F3"), Some(Effect::ToggleOverlay));
+        assert_eq!(s.unbound_key("F4"), Some(Effect::CycleCull));
+        assert_eq!(s.unbound_key("F5"), None);
+        s.execute("bind f4 +scores; bind F3 weapalt; bind K cycle_cull; bind L toggle_overlay");
+        assert_eq!((s.unbound_key("F3"), s.unbound_key("F4")), (None, None));
+        assert_eq!(s.key_event("F4", true), [Effect::Scores(true)]);
+        assert_eq!(s.key_event("K", true), [Effect::CycleCull]);
+        assert_eq!(s.key_event("L", true), [Effect::ToggleOverlay]);
+    }
+
+    /// A config an older vcod wrote keeps every key: neither a new default
+    /// nor a stock key the player cleared comes back, on any game.
+    #[test]
+    fn an_older_vcods_config_keeps_every_key() {
+        let old = [
+            ("G", None),
+            ("MOUSE2", Some("+speed")),
+            ("SHIFT", Some("+melee")),
+            ("1", Some("weaponslot primary")),
+            ("3", Some("weaponslot pistol")),
+            ("5", None),
+            ("ALT", None),
+            ("F4", None),
+            ("F12", None),
+            ("T", Some("messagemode")),
+            ("V", None),
+            ("Z", None),
+            ("MWHEELUP", Some("weapprev")),
+        ];
+        let mut text = format!("{CONFIG_HEADER}\nunbindall\n");
+        for (key, cmd) in old {
+            if let Some(cmd) = cmd {
+                text.push_str(&format!("bind {key} \"{cmd}\"\n"));
+            }
+        }
+        text.push_str("seta vc_cfgVersion \"2\"\n");
+        for (game, uo) in [
+            (Game::Cod1, false),
+            (Game::Cod1, true),
+            (Game::Cod2, false),
+            (Game::Cod4, false),
+        ] {
+            let mut s = Shell::new();
+            s.exec_config(&text, &mut |_| None);
+            s.use_stock_binds(game, uo, true);
+            s.upgrade_config(game, uo);
+            // What it saves reads back the same at the next start.
+            let mut again = Shell::new();
+            again.exec_config(&s.config_text(), &mut |_| None);
+            again.use_stock_binds(game, uo, true);
+            assert!(!again.upgrade_config(game, uo).1);
+            for s in [&s, &again] {
+                for (key, cmd) in old {
+                    assert_eq!(s.bind(key), cmd, "{game:?} uo {uo}: {key}");
+                }
+            }
+        }
+    }
+
+    /// `cfg`'s binds, by key, but for the ones vcod differs in on purpose.
+    fn stock_binds(cfg: &str, differ: &[&str]) -> BTreeMap<String, String> {
+        // `toggle cl_paused` pauses no net game, and Esc needs no bind.
+        let differ: Vec<&str> = ["PAUSE", "ESCAPE"].iter().chain(differ).copied().collect();
+        let binds: BTreeMap<_, _> = cfg
+            .lines()
+            .map(tokenize)
+            .filter(|t| t.first().is_some_and(|w| w == "bind"))
+            .map(|t| (keys::canonical(&t[1]).unwrap(), t[2..].join(" ")))
+            .filter(|(k, _)| !differ.contains(&k.as_str()))
+            .collect();
+        assert!(binds.len() > 25, "{cfg}");
+        binds
+    }
+
+    /// The first start's binds on `game`, but for `differ`.
+    fn first_start(game: Game, uo: bool, differ: &[&str]) -> BTreeMap<String, String> {
         let mut s = Shell::new();
-        s.execute("unbindall\nbind F +sprint");
-        assert!(!s.bind_if_free("ALT", "+sprint"));
-        let mut s = Shell::new();
-        s.execute("unbindall\nbind ALT +melee");
-        assert!(!s.bind_if_free("ALT", "+sprint"));
-        assert_eq!(s.bind("ALT"), Some("+melee"));
+        s.use_stock_binds(game, uo, false);
+        s.binds()
+            .filter(|(k, _)| !differ.contains(k))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_first_start_takes_cod1s_and_uos_stock_keys() {
+        use vcod_common::net::protocol::install_protocol;
+        let Some(fs) = vcod_common::testing::stock_fs() else {
+            return;
+        };
+        let cfg = |fs: &vcod_common::pk3::Pk3Fs| {
+            vcod_common::text::utf8_or_latin1(fs.read("default_mp.cfg").unwrap())
+        };
+        let differ = ["MOUSE2", "ALT"];
+        assert_eq!(
+            first_start(Game::Cod1, false, &differ),
+            stock_binds(&cfg(&fs), &differ),
+            "protocol {}",
+            install_protocol(&fs).transport.version
+        );
+        let Some(uo) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let differ = ["MOUSE2", "G"];
+        assert_eq!(
+            first_start(Game::Cod1, true, &differ),
+            stock_binds(&cfg(&uo), &differ)
+        );
+    }
+
+    #[test]
+    fn a_first_start_takes_cod2s_stock_keys() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let cfg = vcod_common::text::utf8_or_latin1(fs.read("default_mp.cfg").unwrap());
+        assert_eq!(
+            first_start(Game::Cod2, false, &["ALT"]),
+            stock_binds(&cfg, &["ALT"])
+        );
+    }
+
+    #[test]
+    fn a_first_start_takes_cod4s_stock_keys() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let path = install.zone("english", "localized_code_post_gfx_mp");
+        let zone = vcod_cod4::zone::Zone::open_path(&path).unwrap();
+        let assets = vcod_cod4::walk::walk(zone, Default::default())
+            .unwrap()
+            .assets;
+        // `default_mp.cfg` only execs it.
+        let cfg = assets
+            .raw_files
+            .iter()
+            .find(|r| r.name == "default_mp_controls.cfg")
+            .unwrap();
+        let cfg = vcod_common::text::utf8_or_latin1(cfg.data.clone());
+        assert_eq!(first_start(Game::Cod4, false, &[]), stock_binds(&cfg, &[]));
     }
 
     #[test]
@@ -3083,22 +3293,6 @@ mod tests {
         assert_eq!(s.cvar("vc_vanilla"), Some("0"));
         s.set_rom("vc_vanilla", "1");
         assert_eq!(s.cvar("vc_vanilla"), Some("1"));
-    }
-
-    /// A CoD4 config whose melee moved from V to B keeps V free on the
-    /// next start; a first start takes the stock keys.
-    #[test]
-    fn a_cod4_config_keeps_a_cleared_key_free() {
-        let mut s = Shell::new();
-        assert!(s.use_cod4_defaults(false) > 0);
-        assert_eq!(s.bind("V"), Some("+melee"));
-        s.execute("unbind V; bind B +melee");
-        let saved = s.config_text();
-        let mut s = Shell::new();
-        s.execute(&saved);
-        assert_eq!(s.use_cod4_defaults(true), 0);
-        assert_eq!(s.bind("V"), None);
-        assert_eq!(s.bind("B"), Some("+melee"));
     }
 
     /// `Dvar_GetInt` reads an enum dvar as its entry's index; vcod's own

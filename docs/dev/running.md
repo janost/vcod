@@ -166,7 +166,8 @@ drawn into each, and both passes' GPU ms (`cod4_sunshadow`, cod4-world.md
 
 ## Other debug keys and habits
 
-- F4 cycles culling `on -> locked -> off`. `locked` freezes the visible set
+- `cycle_cull` cycles culling `on -> locked -> off` (F4, while no command
+  is bound to it; a first start binds it to `+scores`). `locked` freezes the visible set
   so you can fly out and inspect it.
 - To reproduce a screenshot spot in fly mode, copy the F3 camera line's
   numbers into `vcod <map> --pos "x y z yaw pitch"`.

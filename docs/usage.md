@@ -330,9 +330,13 @@ Click to capture the mouse, Esc to release it.
 
 ### Playing
 
-The stock `config_mp.cfg` binds, the sight on the right mouse button as
-`+speed`. `/bind MOUSE2 "toggle cl_run"` makes the sight a toggle. CoD2
-and CoD4 use their own games' default binds.
+A first start takes the game's own `default_mp.cfg` binds, but for two
+keys. The sight on the right mouse button is held (`+speed`) on CoD1 and
+UO, where `/bind MOUSE2 "toggle cl_run"` makes it a toggle. UO's G
+(`mp_quickmap`) is free, as vcod has no such command. Once `vcod_mp.cfg` is
+there its keys stay as they are; Reset Controls in the options takes the
+game's file. The table is CoD1's and UO's; the changes of CoD2 and CoD4 are
+below it.
 
 | Input | Action |
 |---|---|
@@ -346,12 +350,23 @@ and CoD4 use their own games' default binds.
 | Shift | Melee |
 | F | Use: pick up, mount an MG, plant, defuse, respawn |
 | 1 / 2 / 3 / 4 | Primary, second primary, pistol, grenade |
+| 5 / 6 / 7 | UO: smoke grenade, satchel, binoculars |
+| M | Fire mode, or the rifle grenade (`weapalt`) |
 | Scroll | Next / previous weapon |
-| Tab | Scoreboard (held); Page Up / Page Down or the wheel scroll a long one |
+| Tab, F4 | Scoreboard (held); Page Up / Page Down or the wheel scroll a long one |
 | T / Y | Chat to everyone / your team |
 | V | Quick message menu |
-| M | Script menu: team, or weapon once you have a team |
-| Esc | Script menu, as retail; its Main Menu tab opens the main menu (Back to Game, Disconnect, Quit) |
+| F1 / F2 | Vote yes / no |
+| F12 | Screenshot (`screenshotJPEG`) |
+| Esc | Script menu, as retail (team, or weapon once you have a team); its Main Menu tab opens the main menu (Back to Game, Disconnect, Quit) |
+
+CoD2 changes: the right button toggles the sight, 1 and 2 are the next
+weapon, G or the middle button throws a frag and 4 a smoke, B is the
+binoculars, X the weapon menu, Z the microphone, Shift melee and hold
+breath. CoD4 is CoD2 but for Shift (sprint, hold breath), V (melee), B
+(quick messages), N, 5, 6 and 7 (the action slots) and X, which is free.
+In both 3, M and the wheel are free: `/bind MWHEELDOWN weapnext` and
+`/bind MWHEELUP weapprev` switch weapons with it.
 
 A script menu works as in the game: the cursor shows, the item under it
 takes the focus, a click or its digit picks it, Tab and the arrows step
@@ -379,8 +394,8 @@ The keys go through the binds, as in a game, once the mouse is captured.
 | Input | Action |
 |---|---|
 | `` ` `` / ~ | Console |
-| F3 | Debug overlay |
-| F4 | Culling: on, locked, off |
+| F3, while no command is bound to it | Debug overlay (`toggle_overlay`) |
+| F4, while no command is bound to it | Culling: on, locked, off (`cycle_cull`) |
 | Alt+Enter | Windowed / borderless fullscreen |
 
 ## Console
@@ -403,6 +418,8 @@ separates commands.
 | `set`, `seta`, `toggle`, `<cvar> [value]` | Cvars; `seta` also saves |
 | `cvarlist`, `cmdlist`, `echo`, `clear` | The usual |
 | `exec <file>` | Run a config from the paks or `main/`. `.cfg` is added to a name without an extension. A menu's `exec` reads only a `.cfg` |
+| `togglemenu` | What Esc does in a game. An older vcod had it on M; the config of one keeps it there |
+| `toggle_overlay`, `cycle_cull` | F3's debug overlay; the culling's next mode (on, locked, off). A first start has F4 on the scoreboard: `/bind F4 cycle_cull`, or any free key |
 | `ui_load` | Reload the menus off the list `ui_menuFiles` names |
 | `record [name]`, `stoprecord` | Record a demo to `demos/` in the game directory (the mod's first) |
 | `demo <name>` | Play one back (`.dm_1`, `.dm_2` or `.dm_3`, found without the extension). `cl_freezeDemo 1` pauses it; `nextdemo` holds a command to run at its end |
@@ -664,7 +681,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
 - `vcod --game cod4 --capture <file>` replays a `cod4_probe` capture
   (`crates/cod4/tests/fixtures/net/play-1.7-*.txt`) on its own clock.
 - F3 (`--debug-overlay`) shows frame, draw, vis, audio, clock, net and
-  prediction counters; F4 cycles culling on, locked (the visible set
+  prediction counters; `cycle_cull` cycles culling on, locked (the visible set
   frozen) and off.
 - Server: `--trace` logs every snapshot per client and a per-second tick
   summary; `--test-entities <n>` adds up to 32 invisible moving entities
