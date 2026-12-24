@@ -73,12 +73,17 @@ pub enum Request {
     LoadProfile(String),
     /// `uiScript deletePlayerProfile` removed this profile's directory.
     ProfileDeleted(String),
+    /// A script failed: what `App::tell_player` shows.
+    Tell(String),
 }
 
 /// The front end's state past the menus.
 #[derive(Clone, Debug, Default)]
 pub struct Front {
     pub requests: Vec<Request>,
+    /// `error_popmenu` holds an `App::tell_player` line, over a menu it
+    /// goes back to ([`ScriptMenus::tell`]).
+    told: bool,
     /// The aliases the menus' `play` played.
     pub sounds: Vec<String>,
     /// The install root, whose `mods/` the list reads.
@@ -217,8 +222,40 @@ fn find_dir(dir: &Path, name: &str) -> Option<PathBuf> {
 }
 
 impl ScriptMenus {
+    /// `text` in `error_popmenu` over the menu that is up, which the popup
+    /// goes back to. False with no such menu in the zones, or while it
+    /// shows another text.
+    pub fn tell(
+        &mut self,
+        title: String,
+        text: &str,
+        gs: &Gamestate,
+        out: &mut Vec<String>,
+    ) -> bool {
+        let popup = crate::cod4_front::ERROR_POPUP;
+        let up = |m: &super::OpenMenu| m.name.eq_ignore_ascii_case(popup);
+        if !self.defs.contains_key(popup) || self.below.iter().chain(&self.open).any(up) {
+            return false;
+        }
+        self.ui.dvars.insert("com_errortitle".into(), title);
+        self.ui
+            .dvars
+            .insert("com_errormessage".into(), text.to_string());
+        self.front.told = self.open.is_some();
+        out.extend(self.open_by_name(popup, gs));
+        true
+    }
+
+    /// The popup's `open main` (its Exit and Esc) after a [`Self::tell`]:
+    /// left out, once, so that the menu under it stays.
+    pub(super) fn keeps_menu(&mut self, from: &str, opens: &str) -> bool {
+        from.eq_ignore_ascii_case(crate::cod4_front::ERROR_POPUP)
+            && opens.eq_ignore_ascii_case("main")
+            && std::mem::take(&mut self.front.told)
+    }
+
     /// A front-end `uiScript`; false when it is not one.
-    pub(super) fn front_script(
+    pub(crate) fn front_script(
         &mut self,
         name: &str,
         args: &[String],
@@ -330,7 +367,8 @@ impl ScriptMenus {
                     .to_string();
                 self.set_dvar("ui_cdkeyvalid", &text);
                 if ok {
-                    cdkey::store(KeyGame::Cod4, &key, &check, false);
+                    let saved = cdkey::store(KeyGame::Cod4, &key, &check, false);
+                    self.front.requests.extend(saved.err().map(Request::Tell));
                 }
             }
             // No single player, no list refresh in the front end's own
@@ -470,7 +508,8 @@ impl ScriptMenus {
             .and_then(|i| self.lists.gametypes.get(i))
             .map(|(g, _)| g.clone());
         let (Some(map), Some(gametype)) = (map, gametype) else {
-            log::warn!("cod4 front end: StartServer with no map or game type picked");
+            let why = crate::frontend::create::NO_MAP.into();
+            self.front.requests.push(Request::Tell(why));
             return;
         };
         let dedicated = atoi(&self.dvar("ui_dedicated").unwrap_or_default()).clamp(0, 2);

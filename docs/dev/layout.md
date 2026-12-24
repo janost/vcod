@@ -370,6 +370,12 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   census (`vcod::tools`, built under the `testing` feature outside
   `cfg(test)`). `examples/client_tools.rs` runs them and
   `renderer/hud_shot.rs`'s CoD2 shots and `renderer/cod2_profile.rs`'s profiles by name.
+- `tell.rs`: `App::tell_player`, the way a failure that follows a player's
+  action gets on the screen in every front end and game.
+- `fatal.rs`: `vcod-error.log`, the panic hook and what a failed start or a
+  crash tells the player; `dialog.rs` is the desktop's message box. A thread
+  whose dropped `join` costs only its result starts with `contain::job`.
+- `retail_config.rs`: what the first start takes from the retail config.
 - `config_file.rs`: the player's config on disk, when it is written and
   when it must not be.
 - `lib.rs`: the module list, the arguments, `main`, `App` and its

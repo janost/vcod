@@ -157,7 +157,7 @@ fn main() -> Result<()> {
     let game = Game::resolve(args.game, &args.game_dir);
     // Everything that can fail without the game's data fails here, before
     // a level loads for seconds.
-    check_game_flags(&matches, game)?;
+    vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     set_max_clients(&mut args)?;
     check_args(&args)?;
     vcod_server::nav::set_disk_cache(nav_cache_dir(&args));
@@ -273,22 +273,14 @@ const GAME_FLAGS: [(&str, &[Game]); 6] = [
     ("script_dir", &[Game::Cod4]),
 ];
 
-/// Refuses a flag `game` would accept and ignore.
-fn check_game_flags(matches: &ArgMatches, game: Game) -> Result<()> {
-    for (id, games) in GAME_FLAGS {
-        // `--mod-dir main` names the default, which every game reads.
-        let default =
-            id == "mod_dir" && matches.get_one::<String>(id).map(String::as_str) == Some("main");
-        if !games.contains(&game) && from_command_line(matches, id) && !default {
-            let names: Vec<String> = games.iter().map(|g| format!("{g:?}")).collect();
-            bail!(
-                "--{} is {} only; this is {game:?}",
-                id.replace('_', "-"),
-                names.join(" and ")
-            );
-        }
+/// The flags given, for `check_flags`: `--mod-dir main` names the default,
+/// which every game reads.
+fn given(matches: &ArgMatches) -> impl Fn(&str) -> bool {
+    |id| {
+        from_command_line(matches, id)
+            && !(id == "mod_dir"
+                && matches.get_one::<String>(id).map(String::as_str) == Some("main"))
     }
-    Ok(())
 }
 
 impl Args {
@@ -1116,14 +1108,24 @@ mod tests {
     /// default is not a flag given.
     #[test]
     fn flags_for_another_game_are_refused() {
+        let check_game_flags =
+            |m: &ArgMatches, g| vcod_common::game::check_flags(&GAME_FLAGS, g, given(m));
         let (m, _) = parse(&["mp_crash", "--vanilla", "--mod-dir", "uo"]);
         assert!(check_game_flags(&m, Game::Cod1).is_ok());
         let e = check_game_flags(&m, Game::Cod4).unwrap_err().to_string();
-        assert_eq!(e, "--vanilla is Cod1 only; this is Cod4");
+        assert_eq!(
+            e,
+            "--vanilla works with Call of Duty 1 and United Offensive only; this folder holds \
+             Call of Duty 4."
+        );
         let (m, _) = parse(&["mp_crash", "--mod-dir", "uo"]);
         assert!(check_game_flags(&m, Game::Cod2).is_ok());
         let e = check_game_flags(&m, Game::Cod4).unwrap_err().to_string();
-        assert_eq!(e, "--mod-dir is Cod1 and Cod2 only; this is Cod4");
+        assert_eq!(
+            e,
+            "--mod-dir works with Call of Duty 1, United Offensive and Call of Duty 2 only; this \
+             folder holds Call of Duty 4."
+        );
         // Start New Server passes the default on every game.
         let (m, _) = parse(&["mp_crash", "--mod-dir", "main"]);
         assert!(check_game_flags(&m, Game::Cod4).is_ok());
