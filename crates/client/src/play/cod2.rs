@@ -98,6 +98,8 @@ const PS_VIEWLOCKED_ENT_NUM: usize = vcod_cod2::field!(
 
 mod connect;
 mod demo;
+#[cfg(test)]
+mod restart_tests;
 use demo::DemoPlay;
 mod probe;
 pub use connect::{ConnectOpts, Connecting, Join, home_of};

@@ -566,7 +566,7 @@ impl App {
         self.session = Session::Cod4Menu(front);
         let fs_game = self.cod4_fs_game();
         match cod4_fly::open_fs(&self.game_dir, fs_game.as_deref(), None) {
-            Ok(fs) => self.fs = fs,
+            Ok(fs) => cod4_fly::swap_fs(&mut self.fs, fs, self.renderer.as_mut()),
             Err(e) => self.tell_player(crate::unopened(&e)),
         }
     }

@@ -7,7 +7,7 @@ use vcod_common::net::protocol::CsLayout;
 /// Calls `f` with each mirrored dvar's lower-case name and its value as a
 /// finite float. An empty slot, a name past 64 bytes (longer than any dvar
 /// the readers know) and a value that is no finite float are passed over.
-/// Allocates nothing: CoD4 reads its rules every frame.
+/// Allocates nothing.
 pub fn each_float<'a>(
     layout: &CsLayout,
     cs: impl Fn(usize) -> &'a [u8],

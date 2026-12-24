@@ -55,7 +55,9 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
 - `--fs-game mods/<name>` or a joined server's `fs_game` loads the mod's
   `mod.ff` and iwds over the stock zones and `main/` in 1.7's order. The
   HUD and script menus read `mod.ff` too (ModWarfare's class menus).
-  Prediction uses the mod's weapon files off its iwds, as the server does.
+  Prediction, the HUD and the guns' sounds and impacts use the mod's weapon
+  files off its iwds, as the server does; their effects and models come from
+  the zones.
 - Loose files under a mod's directory read under its iwds, as 1.7 reads
   them; out of `main/` only `.cfg` files and `ban.txt` (cod4-handshake.md
   14.1).
@@ -464,7 +466,8 @@ units, mute lists, `isTalking()`.
 `map`, `devmap`, `map_restart`, `fast_restart` and `map_rotate` over
 `sv_mapRotation` (`server_map.cfg` fills it with the stock maps). A match
 that ends rotates or restarts through the intermission's scoreboard,
-ranked (`sv_pure 1`) included. `callvote` and `vote` run 1.7's engine
+ranked (`sv_pure 1`) included. A map that is missing or does not load is
+passed over ([usage.md](../usage.md)). `callvote` and `vote` run 1.7's engine
 vote. A client that leaves or reconnects into its own slot leaves no
 stale player in the scripts.
 

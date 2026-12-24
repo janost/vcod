@@ -69,9 +69,9 @@ client's half is `vcod_cod4::net::conn` and `play::cod4`.
   highest slot in use, as CoD2 1.3 does (`Engine::change_max_clients`,
   cod2-protocol.md 15.4.1.3).
 - A spawn or restart whose load fails (a script that does not compile)
-  leaves no level: vcod hands the dvar table back and
-  ends the process (`GameModule::take_fatal`), where retail raises
-  `Com_Error`. vcod's choice, as CoD1's and CoD2's.
+  leaves no level, and retail raises `Com_Error`. vcod keeps the dvar
+  table and goes on to another map, on purpose, as CoD1's and CoD2's
+  servers do (cod11-map-cycle.md 5.4.1).
 
 ## 2. The restart: `fast_restart`, `map_restart`
 
@@ -232,9 +232,14 @@ two menus sends them apart.
 - A gamestate naming another map makes vcod load it as the start-up does
   (`cod4_fly::load` over the gamestate's models and weapons) and start
   the level's prediction, event rings and menus over; one for the same
-  map keeps the world. VERIFIED on ours
-  (`cod4_live_map_change_names_the_new_map_and_spawns_there`). How the
+  map keeps the world as long as it names no model or weapon the level was
+  not loaded with. A gametype that precaches others (dom's flags, sd's
+  bomb) loads the map again, the zones out of the cache. VERIFIED on ours
+  (`cod4_live_map_change_names_the_new_map_and_spawns_there`,
+  `cod4_live_a_new_gametype_loads_the_same_map_again`). How the
   drawn map looks across the change is pending a hand check.
+- Every new gamestate, and an `n` or a `B`, ends the round's effects, marks
+  and sounds (cod4-world.md 13.7).
 - The zones, the world and the level's search path load on a worker
   (`cod4_loading::Loader::start_map`) while the window draws the loading
   screen over the new map's levelshot and load bar; the world's GPU state

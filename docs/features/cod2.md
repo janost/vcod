@@ -290,7 +290,8 @@ player; a gunner killed on the gun lets it go.
 **Map cycle** ([cod2-map-cycle.md](../research/cod2-map-cycle.md)).
 `map`, `devmap`, `map_restart`, `fast_restart` and `map_rotate` over
 `sv_mapRotation`, the script's `map_restart(persist)` and `exitLevel`.
-Joined clients follow.
+Joined clients follow. A map that is missing or does not load is passed
+over ([usage.md](../usage.md)).
 
 **Client commands and rcon** (cod2-protocol.md 3.4.2, 17.7):
 
@@ -308,8 +309,8 @@ Joined clients follow.
   retail runs for anybody.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `kick`, `clientkick`, `tempBan*` (for `sv_kickBanTime`), `banUser`,
-  `banClient`, `unbanUser` into `ban.txt` (`--ban-file` keeps it), and
-  the map commands. Each runs from stdin too (cod2-protocol.md 17.8).
+  `banClient`, `unbanUser` into `ban.txt` (`--ban-file` keeps it),
+  `killserver` and the map commands. Each runs from stdin too (cod2-protocol.md 17.8).
 
 ### Bots
 

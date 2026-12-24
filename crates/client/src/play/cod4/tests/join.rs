@@ -74,6 +74,81 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
     );
 }
 
+/// A `map_restart` sends a gamestate that names nothing the level was not
+/// loaded with, so the caller keeps it; the same map under a gametype with
+/// models of its own is loaded again (cod4-map-cycle.md 6).
+#[test]
+fn cod4_live_a_new_gametype_loads_the_same_map_again() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
+    use vcod_server::engine::GameModule;
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let _live = live_slot();
+    let mut sv = Cod4Server::new(
+        Cod4Config {
+            map: "mp_crash".into(),
+            gametype: "war".into(),
+            hostname: "vcod".into(),
+            max_clients: 4,
+        },
+        7,
+    );
+    sv.load(Some(&install)).unwrap();
+    let levels = Arc::new(AtomicU32::new(0));
+    let seen = levels.clone();
+    let mut asked = 0;
+    let changes = run_held(
+        &mut sv,
+        move |addr| {
+            let join = MenuJoin {
+                team: Some("allies".into()),
+                class: Some("assault_mp,0".into()),
+            };
+            let mut s = Cod4Session::connect(addr, "joiner", Cp::Bare, join).unwrap();
+            let t0 = clk_now();
+            let mut changes: Vec<Option<String>> = Vec::new();
+            let mut names = vec![s.entity_assets()];
+            while since(t0) < Duration::from_secs(60) && changes.len() < 2 {
+                let before = s.gamestate_count();
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.take_commands();
+                let change = s.take_map_change();
+                if s.gamestate_count() != before {
+                    changes.push(change);
+                    names.push(s.entity_assets());
+                }
+                if s.spawn().is_some() {
+                    seen.store(changes.len() as u32 + 1, Ordering::Relaxed);
+                }
+                clk_sleep(Duration::from_millis(16));
+            }
+            s.disconnect();
+            assert!(names[0].holds(&names[1]) && !names[0].holds(&names[2]));
+            changes
+        },
+        move |sv, now, next| {
+            let level = levels.load(Ordering::Relaxed);
+            if level > asked {
+                asked = level;
+                let lines: &[&str] = match level {
+                    1 => &["map_restart"],
+                    _ => &["set g_gametype dom", "map mp_crash"],
+                };
+                for l in lines {
+                    sv.core.console.push_back(l.to_string());
+                }
+                Cod4Game::drain_console(sv, now);
+                *next = now;
+            }
+            true
+        },
+    );
+    assert_eq!(changes, [None, Some("mp_crash".to_string())]);
+}
+
 /// The server goes quiet for 6 s under a spawned client, then loads the
 /// next level: the client's cmd clock ran into its cap, 5 s past the old
 /// level's last snapshot, before the gamestate came. The gamestate clears

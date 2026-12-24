@@ -177,9 +177,9 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     `DownloadWire`; each game keeps its first write (CoD1's in
     `crate::download`).
   - `link.rs` the LAN test, rates, pacing, ping. `archive.rs` the killcam
-    ring. `rotation.rs` `map_rotate`'s walk. `challenge.rs` the challenge
-    table. `ratelimit.rs` the query limiter. `bans.rs` `ban.txt` and the temporary bans. `gamelog.rs`
-    `games_mp.log`.
+    ring. `rotation.rs` `map_rotate`'s walk and what follows a failed load.
+    `challenge.rs` the challenge table. `ratelimit.rs` the query limiter.
+    `bans.rs` `ban.txt` and the temporary bans. `gamelog.rs` `games_mp.log`.
 - CoD1: `server.rs` (the types, construction, the packet entry and the
   test helpers several seams share), `server/cod1_game.rs` (`Cod1Game`),
   `server/cod1_frame.rs`, `spectate.rs` (usercmds in, playerstate out),

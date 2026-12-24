@@ -1282,6 +1282,32 @@ and 5.2's keyword loop (`rotate`), which CoD2's and CoD4's servers run too.
 sets `sv_cheats` after the load (handshake doc, "Console commands over
 rcon").
 
+#### 5.4.1 Past retail on purpose: a map that is missing or does not load
+
+All four of vcod's servers go on where retail stops. Keep it: on a public
+server one bad entry otherwise ends the match night, or leaves everyone on
+the scoreboard, since `ExitLevel` works once a level (section 2).
+
+- Retail: `map_rotate` runs `map <m>` whatever `<m>` is, `SV_Map_f` prints
+  `Can't find map` for a missing one and returns, and nothing asks for the
+  next entry. A load that fails raises `Com_Error`. INFERRED (5.2, 5.3,
+  cod11-movers.md 18). The stock 1.1 `server.cfg` (`pak0.pk3`) ends its
+  rotation in `gametype re map ship`, and the paks hold `maps/ship.bsp` but
+  no `maps/mp/ship.bsp`. VERIFIED (the files).
+- vcod's walk (`engine::rotation::next_map`) reads on past a map
+  `GameModule::map_exists` does not find, one pass at most; then
+  `sv_mapRotation names no map this server has` and a `map_restart`.
+- A load refused ahead of the teardown (a map file that does not read, no
+  map script, on CoD1 a static model at scale 0) keeps the level. One that
+  fails past it (a script that does not compile) leaves none.
+- What follows is `engine::rotation::Loads::failed`: from `map_rotate` the
+  next entry, three in a row at most; then a restart of the level still up,
+  or the last map that ran under its gametype; and with that one failed too
+  `Engine::fatal`, which shuts the server down (`GameModule::shutdown`) and
+  ends the process.
+- `engine::rotation::check` names the entries a server cannot run whenever
+  `sv_mapRotation` changes.
+
 ### 5.5 `map` and `devmap` of the running map, per build and live
 
 - 1.1d: the `SV_MapRestart_f` call at `0x8083d96` is followed by a `jmp` to
