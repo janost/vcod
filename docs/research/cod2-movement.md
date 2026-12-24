@@ -675,7 +675,9 @@ is outside the cap, it is wrapped into the cap by whole caps,
 the view yaw becomes `AngleNormalize360Accurate(yaw - cap)` for a positive
 difference, `yaw + cap` otherwise. VERIFIED, the decompile. `mantle_turn`
 turns the view 90 off the wall during the climb, and retail holds it at
-59.99 (`delta_angles[1]` 0xeaab). VERIFIED, the capture.
+59.99 (`delta_angles[1]` 0xeaab). VERIFIED, the capture. Trap: on a cap of 0,
+which the dvar's domain takes, the wrap never ends; under a cap of 1 vcod
+takes the remainder at once.
 
 **The weapon.** `Mantle_IsWeaponInactive` (0x80de5d4) holds under
 `mantle_enable` and `pm_flags` 4 when the row's over anim is not 10, so
@@ -1444,6 +1446,10 @@ Measured:
   mantle. VERIFIED. That run predates the mantle's port.
 - Against `vcod-server --game cod2` (34 s, the same loop): 3956 frames, no
   correction at all. VERIFIED.
+- Against retail with `+set sv_cheats 1 +set jump_height 64 +set
+  jump_slowdownEnable 0` (60 s, the same loop): no correction in 27101
+  frames on the mirror's values. A client on the defaults had 7 past 0.1,
+  the longest 9.7 units. VERIFIED.
 
 The mantle is predicted once `Cod2Session` hands the predictor the anims
 (`mantle::anims`, when the map's collision is built), the weapon with its
