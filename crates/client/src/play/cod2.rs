@@ -842,6 +842,15 @@ impl Cod2Session {
         let words = crate::console::shell::tokenize(&vcod_cod2::net::latin1(text));
         match words.first().map(String::as_str) {
             Some("t") => {}
+            // `J <n>`: client `n` left, its mute goes
+            // (`CL_ResetPlayerMuting`, Mac 0x161d1e).
+            Some("J") => {
+                let n = words.get(1).and_then(|w| w.parse::<u32>().ok());
+                if let Some(n) = n.filter(|&n| self.muted.get(n as usize) == Some(&true)) {
+                    self.toggle_mute(n);
+                }
+                return;
+            }
             // `u` closes the script popup, `K` the in-game menu
             // (`CL_CloseInGameMenu`, Mac 0x17afbe), `v` sets a client cvar
             // (`CG_SetClientDvarFromServer`, Mac 0x1e2676): the UI's.
@@ -2441,6 +2450,13 @@ mod tests {
         s.toggle_mute(5);
         assert_eq!(s.client.reliable_command(seq + 2), b"unmuteplayer 5");
         assert!(!s.muted[5]);
+        // The server's `J`: another client's slot, then the muted one's.
+        s.toggle_mute(5);
+        s.server_command(b"J 4");
+        assert!(s.muted[5]);
+        s.server_command(b"J 5");
+        assert!(!s.muted[5]);
+        assert_eq!(s.client.reliable_command(seq + 4), b"unmuteplayer 5");
 
         s.voice.queue(vec![9; 10]);
         s.transmit_voice();

@@ -1586,15 +1586,14 @@ mod tests {
     /// from it each frame; `None` without an adapter.
     fn hear_turn(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Vec<(f32, Vec3)>> {
         use crate::audio::{AudioOpts, AudioSystem, bank};
-        use crate::play::cod4::Cod4Session;
+        use crate::play::cod4::{Cod4Session, Connect};
         use crate::renderer::Renderer;
         use std::time::Duration;
         let join = crate::play::cod4_menus::Join {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s =
-            Cod4Session::connect(addr, "joiner", vcod_cod4::net::conn::Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let t0 = clk_now();
         while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
             s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -1712,15 +1711,14 @@ mod tests {
         over: &std::sync::atomic::AtomicBool,
     ) -> Option<Vec<Vec<String>>> {
         use crate::audio::{AudioOpts, AudioSystem, bank};
-        use crate::play::cod4::Cod4Session;
+        use crate::play::cod4::{Cod4Session, Connect};
         use crate::renderer::Renderer;
         use std::time::Duration;
         let join = crate::play::cod4_menus::Join {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s =
-            Cod4Session::connect(addr, "joiner", vcod_cod4::net::conn::Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let t0 = clk_now();
         while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
             s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();

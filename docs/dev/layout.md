@@ -365,7 +365,7 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   boxes and the browser's poll, `paint.rs` the `Painter` and drawing.
   `scan.rs` is the socket, master query and LAN broadcast
   both server browsers (this one and CoD4's `play/cod4_menus/browser.rs`)
-  run on; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
+  run on, and `Lookup`, a host name's address off the window's thread; `item_rules.rs` the item rules `Ui` and CoD4's `ScriptMenus`
   share.
 - `play/`: join, input, cmd clock, prediction, events, the replay and
   loopback gates, the client rigs the soaks and the sweep play through

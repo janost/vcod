@@ -6,6 +6,7 @@
 //! (docs/research/cod11-front-end.md, "Master query", "Local servers",
 //! "Favourites").
 
+use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -25,6 +26,8 @@ const MAX_IN_FLIGHT: usize = 16;
 /// `cl_maxPing`'s default and floor (CoDMP.exe 0x41228d, 0x413a7d), ms.
 pub const MAX_PING_DEFAULT: u32 = 800;
 const MAX_PING_FLOOR: u32 = 100;
+/// How long a Local refresh waits before the menu says that nobody answered.
+const LOCAL_WAIT: Duration = Duration::from_secs(1);
 /// `MAX_OTHER_SERVERS`, the Local list's cap.
 const MAX_LOCAL: usize = 0x80;
 
@@ -193,6 +196,8 @@ pub struct Browser {
     pub sort_dir: bool,
     /// What each list column shows, set off the loaded `joinserver.menu`.
     pub columns: &'static [Column],
+    /// CoD2: the arenas' `longname`s by lower-case map name, else empty.
+    pub map_names: HashMap<String, String>,
     pub filter: Filter,
     /// Where a Local refresh sends its broadcasts; tests empty it.
     pub(super) lan_targets: Vec<SocketAddrV4>,
@@ -207,13 +212,18 @@ pub struct Browser {
     failure: Option<String>,
     /// The cached favourites as read, by address: a save writes their
     /// bytes back with what this run learnt.
-    cached: std::collections::HashMap<SocketAddrV4, Entry>,
+    cached: HashMap<SocketAddrV4, Entry>,
     /// Favourites vcod cannot address (IPX, loopback), written back as read.
     foreign: Vec<Entry>,
     /// 1.1's master addresses past the 2048 Internet entries, which take
     /// the place of entries that timed out, from the end
     /// (`CL_UpdateVisiblePings` 0x4140a7).
     overflow: Vec<SocketAddrV4>,
+    /// Whether the Internet list is the one the master sent for this refresh:
+    /// its end alone may drop servers from the cache.
+    whole: bool,
+    /// A Local refresh has waited [`LOCAL_WAIT`] and nobody answered.
+    pub nobody: bool,
     /// Refreshes started since the UI last dated them: the source and the
     /// local time, for `ui_lastServerRefresh_<source>`.
     pub(super) stamps: Vec<(Source, jiff::civil::DateTime)>,
@@ -235,6 +245,7 @@ impl Default for Browser {
             sort: None,
             sort_dir: false,
             columns: &COLUMNS_V1,
+            map_names: Default::default(),
             filter: Filter::default(),
             lan_targets: LAN_PORTS
                 .iter()
@@ -247,6 +258,8 @@ impl Default for Browser {
             cached: Default::default(),
             foreign: Vec::new(),
             overflow: Vec::new(),
+            whole: false,
+            nobody: false,
             stamps: Vec::new(),
             max_ping: MAX_PING_DEFAULT,
         }
@@ -357,11 +370,13 @@ impl Browser {
         }
     }
 
-    /// `RefreshServers`: drops the source's list and asks again: the master
-    /// for Internet, a broadcast for Local; favourites are pinged again.
+    /// `RefreshServers`: asks again: the master for Internet, whose old list
+    /// stays until the new one comes, a broadcast for Local; favourites are
+    /// pinged again.
     pub fn refresh(&mut self) {
         self.stamp();
         self.failure = None;
+        (self.whole, self.nobody) = (false, false);
         if !self.scan.reopen() {
             self.status = Status::Failed;
             self.failure = Some(super::scan::NO_SOCKET.into());
@@ -378,8 +393,6 @@ impl Browser {
                 self.scan.close();
             }
             (Source::Internet, Some(q)) => {
-                self.list_mut().clear();
-                self.overflow.clear();
                 self.scan.ask_master(q.master.host, q.master.port);
                 self.status = Status::Master;
             }
@@ -433,6 +446,7 @@ impl Browser {
             return self.refresh();
         }
         self.stamp();
+        self.whole = false;
         if !self.scan.reopen() {
             self.failure = Some(super::scan::NO_SOCKET.into());
             return;
@@ -447,8 +461,13 @@ impl Browser {
     pub fn stop(&mut self) {
         self.scan.close();
         self.scan.stop_master();
-        if matches!(self.status, Status::Master | Status::Pinging) {
-            self.finish();
+        match self.status {
+            Status::Master => self.status = Status::Idle,
+            Status::Pinging => {
+                self.whole = false;
+                self.finish();
+            }
+            Status::Idle | Status::Done | Status::Failed => {}
         }
     }
 
@@ -505,6 +524,11 @@ impl Browser {
         for reply in self.scan.recv() {
             match reply {
                 Reply::Servers(body) => {
+                    if self.status == Status::Master {
+                        self.list_mut().clear();
+                        self.overflow.clear();
+                        self.whole = true;
+                    }
                     self.add_master_servers(parse_servers_response(&body));
                     self.status = Status::Pinging;
                 }
@@ -588,6 +612,7 @@ impl Browser {
             }
         }
         let wait = self.source == Source::Local && self.list().is_empty();
+        self.nobody = wait && since >= LOCAL_WAIT;
         if !acted && !wait {
             self.finish();
         }
@@ -626,12 +651,13 @@ impl Browser {
 
     /// The sort key in force: the last `ServerSort`'s, else the one the UI's
     /// init sorts on, 1 (the name) on 1.1 (ui_mp_x86.dll 0x4000d667) and 8
-    /// (the ping) on 1.5 (0x4000de41) and UO (0x4000fd45). CoD2 lists in
-    /// arrival order until a `ServerSort`.
+    /// (the ping) on 1.5 (0x4000de41) and UO (0x4000fd45), 10 (the ping) on
+    /// CoD2 (CoD2MP_s.exe 0x5381f6).
     pub fn sort_key(&self) -> Option<usize> {
         self.sort.or(match self.columns.len() {
             6 => Some(1),
             9 => Some(8),
+            11 => Some(10),
             _ => None,
         })
     }
@@ -656,48 +682,24 @@ impl Browser {
         };
         let blank = ServerInfo::default();
         let dir = self.sort_dir;
-        let of = |s| Compared::of(s, &blank);
+        let of = |s| Compared::of(s, &blank, self);
         match self.columns.len() {
             6 => rows.sort_by(|a, b| compare_v1(key, dir, &of(a), &of(b))),
-            9 => rows.sort_by(|a, b| compare_v5(key, dir, &of(a), &of(b))),
-            _ => self.sort_cod2(&mut rows, key),
+            _ => {
+                if let Some(&col) = self.columns.get(key) {
+                    rows.sort_by(|a, b| compare_v5(col, dir, &of(a), &of(b)));
+                }
+            }
         }
         rows
     }
 
-    /// CoD2's list, on vcod's own keys: its `LAN_CompareServers` is unread.
-    fn sort_cod2(&self, rows: &mut [&Server], key: usize) {
-        let blank = ServerInfo::default();
-        let Some(&col) = self.columns.get(key) else {
-            return;
-        };
-        fn of<'a>(s: &'a Server, blank: &'a ServerInfo) -> &'a ServerInfo {
-            s.info.as_ref().unwrap_or(blank)
-        }
-        match col {
-            Column::Name => {
-                rows.sort_by_cached_key(|s| strip(&of(s, &blank).hostname).to_lowercase())
-            }
-            Column::Map => rows.sort_by_cached_key(|s| of(s, &blank).mapname.to_lowercase()),
-            Column::GameType => rows.sort_by_cached_key(|s| strip(&of(s, &blank).gametype)),
-            _ => rows.sort_by(|a, b| {
-                let (ia, ib) = (of(a, &blank), of(b, &blank));
-                match col {
-                    Column::Players => ib.clients.cmp(&ia.clients),
-                    Column::Ping => a.ping.cmp(&b.ping),
-                    Column::Hardware | Column::Hardware2 => ia.hardware.cmp(&ib.hardware),
-                    Column::PunkBuster | Column::PunkBusterText => {
-                        ia.punkbuster.cmp(&ib.punkbuster)
-                    }
-                    Column::Voice => ia.voice.cmp(&ib.voice),
-                    Column::Pure => ia.pure.cmp(&ib.pure),
-                    Column::Mod => ia.modded.cmp(&ib.modded),
-                    Column::Name | Column::Map | Column::GameType | Column::Password => {
-                        std::cmp::Ordering::Equal
-                    }
-                }
-            }),
-        }
+    /// CoD2's `UI_GetMapDisplayName` (CoD2MP_s.exe 0x532cd0): the arena's
+    /// `longname`, or `map` itself.
+    pub fn map_name<'a>(&'a self, map: &'a str) -> &'a str {
+        self.map_names
+            .get(&map.to_ascii_lowercase())
+            .map_or(map, String::as_str)
     }
 
     /// The source's list length (`LAN_GetServerCount`) and how many
@@ -742,30 +744,46 @@ impl Browser {
 
     /// The Internet list into the server cache, as [`Browser::save`] writes
     /// the favourites: each with its row and ping, 0 for one that timed out
-    /// (`CL_GetPing`), -1 for one never answered.
+    /// (`CL_GetPing`), -1 for one never answered. A list that is not
+    /// [`Browser::whole`], or empty, drops nothing: the file keeps its row of
+    /// a server that is not listed or not answered yet.
     fn save_internet(&self) {
         let Some((_, layout)) = &self.cache else {
             return;
         };
-        let entries: Vec<Entry> = self.lists[Source::Internet as usize]
-            .iter()
-            .map(|s| {
-                let mut e = Entry::new(*layout, s.addr, &s.name);
-                let blank = ServerInfo {
-                    hostname: s.name.clone(),
-                    ..ServerInfo::default()
-                };
-                let ping = match s.ping {
-                    Some(p) => p as i32,
-                    None if s.timed_out => 0,
-                    None => -1,
-                };
-                e.set_info(s.info.as_ref().unwrap_or(&blank), ping);
-                e
-            })
-            .collect();
+        let list = &self.lists[Source::Internet as usize];
+        let merge = !self.whole || list.is_empty();
+        let entry = |s: &Server| {
+            let mut e = Entry::new(*layout, s.addr, &s.name);
+            let blank = ServerInfo {
+                hostname: s.name.clone(),
+                ..ServerInfo::default()
+            };
+            let ping = match s.ping {
+                Some(p) => p as i32,
+                None if s.timed_out => 0,
+                None => -1,
+            };
+            e.set_info(s.info.as_ref().unwrap_or(&blank), ping);
+            e
+        };
         let new = |old: Option<&[u8]>| {
-            server_cache::write_internet(*layout, old, &entries, &self.overflow)
+            let (mut kept, mut spill) = (Vec::new(), Vec::new());
+            if merge && let Some(old) = old {
+                kept = server_cache::read_internet(*layout, old).unwrap_or_default();
+                spill = server_cache::read_overflow(*layout, old);
+            }
+            let answered = |s: &&Server| s.ping.is_some() || s.timed_out;
+            let rows = list.iter().filter(answered).map(entry);
+            let waiting = list.iter().filter(|s| !answered(s)).map(entry);
+            let mut seen = HashSet::new();
+            let entries: Vec<Entry> = (rows.chain(kept).chain(waiting))
+                .filter(|e| e.addr().is_none_or(|a| seen.insert(a)))
+                .collect();
+            let overflow: Vec<SocketAddrV4> = (self.overflow.iter().copied().chain(spill))
+                .filter(|a| seen.insert(*a))
+                .collect();
+            server_cache::write_internet(*layout, old, &entries, &overflow)
         };
         // The next refresh brings the list again: nothing of the player's.
         if let Err(e) = self.write(new) {
@@ -822,20 +840,6 @@ impl Browser {
     }
 }
 
-/// `text` without `^N` colour codes.
-pub fn strip(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '^' && chars.peek().is_some_and(|d| d.is_ascii_digit()) {
-            chars.next();
-            continue;
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// A list entry as `LAN_CompareServers` reads it: the strings cut to their
 /// 32-byte fields, the 1.5 entry's bytes and short ping
 /// (cod15-protocol-diff.md 11; 1.1's int fields, cod11-front-end.md 8).
@@ -848,23 +852,27 @@ struct Compared<'a> {
     clients: u32,
     punkbuster: bool,
     modded: bool,
+    voice: bool,
+    pure: bool,
     /// -1 unpinged, as `LAN_ResetPings` leaves it.
     ping: i32,
 }
 
 impl<'a> Compared<'a> {
-    fn of(s: &'a Server, blank: &'a ServerInfo) -> Compared<'a> {
+    fn of(s: &'a Server, blank: &'a ServerInfo, b: &'a Browser) -> Compared<'a> {
         let i = s.info.as_ref().unwrap_or(blank);
-        let field = |t: &'a str| &t.as_bytes()[..t.len().min(31)];
+        let field = |t: &'a str| &t[..t.floor_char_boundary(31)];
         Compared {
             password: i.password,
             hardware: i.hardware as u8,
-            hostname: field(&i.hostname),
-            mapname: field(&i.mapname),
-            gametype: field(&i.gametype),
+            hostname: field(&i.hostname).as_bytes(),
+            mapname: b.map_name(field(&i.mapname)).as_bytes(),
+            gametype: field(&i.gametype).as_bytes(),
             clients: i.clients,
             punkbuster: i.punkbuster,
             modded: i.modded,
+            voice: i.voice,
+            pure: i.pure,
             ping: s.ping.map_or(-1, |p| p as i32),
         }
     }
@@ -915,27 +923,30 @@ fn compare_v1(key: usize, dir: bool, a: &Compared, b: &Compared) -> std::cmp::Or
 }
 
 /// 1.5's and UO's `LAN_CompareServers` (CoDMP.exe 1.5 0x419c00, UO
-/// 0x41b110): the key's difference under `sortDir`; a tie (and key 8)
-/// goes on to ping, game type and name, a tie ascending whatever `sortDir`.
-fn compare_v5(key: usize, dir: bool, a: &Compared, b: &Compared) -> std::cmp::Ordering {
+/// 0x41b110) and CoD2's (CoD2MP_s.exe 0x4154e0): the key's difference under
+/// `sortDir`; a tie (and the ping) goes on to ping, game type and name, a tie
+/// ascending whatever `sortDir`.
+fn compare_v5(col: Column, dir: bool, a: &Compared, b: &Compared) -> std::cmp::Ordering {
     let byte = |x: bool, y: bool| i32::from(x) - i32::from(y);
-    let first = match key {
-        0 => byte(a.password, b.password),
-        1 => match i32::from(a.hardware) - i32::from(b.hardware) {
+    let first = match col {
+        Column::Password => byte(a.password, b.password),
+        Column::Hardware | Column::Hardware2 => match i32::from(a.hardware) - i32::from(b.hardware)
+        {
             0 => 0,
             // an unknown `hw` after every known one (0x419c4d)
             r if r < 0 && a.hardware == 0 => return directed(1, dir),
             r if r > 0 && b.hardware == 0 => return directed(-1, dir),
             r => return directed(r, dir),
         },
-        2 => hostname_v5(a, b),
-        3 => q_stricmp(a.mapname, b.mapname),
-        4 => i32::from(a.clients as u8) - i32::from(b.clients as u8),
-        5 => q_stricmp(a.gametype, b.gametype),
-        6 => byte(a.punkbuster, b.punkbuster),
-        7 => byte(a.modded, b.modded),
-        8 => return directed(ping_chain_v5(a, b), dir),
-        _ => return std::cmp::Ordering::Equal,
+        Column::Name => hostname_v5(a, b),
+        Column::Map => q_stricmp(a.mapname, b.mapname),
+        Column::Players => i32::from(a.clients as u8) - i32::from(b.clients as u8),
+        Column::GameType => q_stricmp(a.gametype, b.gametype),
+        Column::PunkBuster | Column::PunkBusterText => byte(a.punkbuster, b.punkbuster),
+        Column::Mod => byte(a.modded, b.modded),
+        Column::Ping => return directed(ping_chain_v5(a, b), dir),
+        Column::Voice => byte(a.voice, b.voice),
+        Column::Pure => byte(a.pure, b.pure),
     };
     match first {
         0 => directed(ping_chain_v5(a, b), false),
@@ -1222,6 +1233,37 @@ mod tests {
         b.server_sort(0);
         assert!(b.sort_dir);
         assert_eq!(names(&b), ["^1zed", "[a]", "c", "b"]);
+    }
+
+    /// CoD2 sorts by 1.5's compare over its own eleven columns: on the ping
+    /// from the start, and a map by its arena's name.
+    #[test]
+    fn the_cod2_list_sorts_by_its_columns_both_ways() {
+        let mut b = Browser {
+            columns: &COLUMNS_V118,
+            ..Browser::default()
+        };
+        let mut open = server("open", 2, 90);
+        let info = open.info.as_mut().unwrap();
+        (info.password, info.mapname, info.voice) = (false, "mp_z".into(), true);
+        info.gametype = "^7DM".into();
+        b.lists[0] = vec![open, server("b", 5, 40), server("a", 1, 60)];
+        b.map_names.insert("mp_z".into(), "Aachen".into());
+        b.map_names.insert("mp_harbor".into(), "Harbor".into());
+        assert_eq!(names(&b), ["b", "a", "open"]);
+        b.server_sort(10);
+        assert_eq!(names(&b), ["open", "a", "b"]);
+        b.server_sort(10);
+        for (column, order) in [
+            (0, ["open", "b", "a"]),
+            (3, ["open", "b", "a"]),
+            (4, ["a", "open", "b"]),
+            (5, ["b", "a", "open"]),
+            (6, ["b", "a", "open"]),
+        ] {
+            b.server_sort(column);
+            assert_eq!(names(&b), order, "column {column}");
+        }
     }
 
     #[test]
@@ -1546,6 +1588,87 @@ mod tests {
             assert_eq!(info.hardware, if layout == Layout::Cod11 { 0 } else { 2 });
             assert!(net[1].info.is_none() && net[1].ping.is_none());
         }
+    }
+
+    fn listed_after(path: &std::path::Path) -> Vec<(String, Option<u32>)> {
+        let b = Browser::with_cache(path.to_path_buf(), Layout::Cod11);
+        let row = |s: &Server| (s.addr.to_string(), s.ping);
+        b.lists[1].iter().map(row).collect()
+    }
+
+    /// A refresh the player leaves drops no server from the cache, which the
+    /// retail game reads too: not before the master answered, not halfway
+    /// through its list and not in a Quick Refresh. A whole one replaces it.
+    #[test]
+    fn an_abandoned_refresh_drops_no_cached_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("servercache.dat");
+        let (addr, late) = ("203.0.113.4:28960", "203.0.113.5:28960");
+        let internet = || Browser {
+            source: Source::Internet,
+            master_query: None,
+            ..Browser::with_cache(path.clone(), Layout::Cod11)
+        };
+        let master = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut b = internet();
+        let second = Server {
+            addr: late.parse().unwrap(),
+            ..server("late", 2, 60)
+        };
+        b.lists[1] = vec![server("up", 3, 48), second];
+        b.overflow = vec!["203.0.113.9:28960".parse().unwrap()];
+        (b.whole, b.status) = (true, Status::Pinging);
+        b.finish();
+        let both = [(addr.to_string(), Some(48)), (late.to_string(), Some(60))];
+        assert_eq!(listed_after(&path), both);
+
+        let mut b = internet();
+        b.master_query = Some(MasterQuery {
+            master: Master {
+                host: "127.0.0.1",
+                port: master.local_addr().unwrap().port(),
+            },
+            protocol: 1,
+        });
+        b.refresh();
+        assert_eq!(b.rows().len(), 2, "the old rows stay until the new list");
+        b.stop();
+        assert_eq!((b.status, b.rows().len()), (Status::Idle, 2));
+        assert_eq!(listed_after(&path), both);
+
+        // The first packet of the master's list, then Esc.
+        b.refresh();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !b.scan.asked_master() && Instant::now() < until {
+            b.poll(Instant::now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut buf = [0u8; 256];
+        let (_, from) = master.recv_from(&mut buf).unwrap();
+        let mut list = build_oob("getserversResponse\n");
+        list.extend_from_slice(b"\\\x7f\x00\x00\x01\x00\x01\\EOT");
+        master.send_to(&list, from).unwrap();
+        while b.status == Status::Master && Instant::now() < until {
+            b.poll(Instant::now());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(b.listed(Source::Internet), ["127.0.0.1:1".parse().unwrap()]);
+        b.stop();
+        let mut after = listed_after(&path);
+        assert_eq!(after.pop(), Some(("127.0.0.1:1".into(), None)));
+        assert_eq!(after, both);
+        assert_eq!(internet().overflow, ["203.0.113.9:28960".parse().unwrap()]);
+
+        let mut b = internet();
+        b.requery();
+        b.stop();
+        assert_eq!(listed_after(&path)[..2], both);
+
+        let mut b = internet();
+        b.lists[1] = vec![server("up", 3, 30)];
+        (b.whole, b.status) = (true, Status::Pinging);
+        b.finish();
+        assert_eq!(listed_after(&path), [(addr.to_string(), Some(30))]);
     }
 
     /// A master that never answers is told once, not left as an empty list.

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use winit::keyboard::KeyCode;
 
 use super::input::exec_key;
-use super::script::{Trigger, unsupported};
+use super::script::{Trigger, refusal, unsupported};
 use super::{
     UIMENU_INGAME, UIMENU_MAIN, UIMENU_NONE, UIMENU_SCRIPT_POPUP, UIMENU_WM_QUICKMESSAGE, Ui,
     UiEffect,
@@ -340,7 +340,7 @@ impl Ui {
     pub(super) fn open_menu(&mut self, name: &str, shell: &Shell, out: &mut Vec<UiEffect>) {
         self.start_budget();
         let Some(m) = self.find(name).filter(|_| !unsupported(name)) else {
-            crate::console::log::print(&format!("The {name} menu is not in vcod yet."));
+            crate::console::log::print(&format!("menu {name}: {}", refusal(name)));
             return;
         };
         if self.opens_left == 0 {
