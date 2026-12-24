@@ -70,20 +70,47 @@ impl Game {
         }
     }
 
-    /// Fails, before anything opens the game's data, when the client was
-    /// asked for a CoD1-only mode (`--walk`, `--list`) on another game.
-    pub fn ensure_supported(self) -> anyhow::Result<()> {
-        let name = match self {
-            Game::Cod1 => return Ok(()),
-            Game::Cod2 => "CoD2",
-            Game::Cod4 => "CoD4",
+    /// The name on its box, for a message to the player.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Game::Cod1 => "Call of Duty 1",
+            Game::Cod2 => "Call of Duty 2",
+            Game::Cod4 => "Call of Duty 4",
+        }
+    }
+}
+
+/// Refuses a flag that `game` would take and ignore. `table` holds the clap
+/// ids of the flags only some games read, with those games; `given` answers
+/// whether the command line has one.
+pub fn check_flags(
+    table: &[(&str, &[Game])],
+    game: Game,
+    given: impl Fn(&str) -> bool,
+) -> anyhow::Result<()> {
+    for (id, games) in table {
+        if games.contains(&game) || !given(id) {
+            continue;
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for g in *games {
+            names.push(g.title());
+            if *g == Game::Cod1 {
+                names.push("United Offensive");
+            }
+        }
+        let last = names.pop().unwrap_or_default();
+        let list = match names.is_empty() {
+            true => last.to_string(),
+            false => format!("{} and {last}", names.join(", ")),
         };
         anyhow::bail!(
-            "--walk and --list are CoD1 only, and this is a {name} install: \
-             `vcod <map>` flies a map, `--connect <host>` joins a server, no \
-             arguments opens the menu; `--game` overrides the detection"
-        )
+            "--{} works with {list} only; this folder holds {}.",
+            id.replace('_', "-"),
+            game.title()
+        );
     }
+    Ok(())
 }
 
 impl std::str::FromStr for Game {
@@ -157,9 +184,6 @@ mod tests {
         assert_eq!(Game::resolve(None, root.path()), Game::Cod2);
         assert_eq!("CoD4".parse::<Game>(), Ok(Game::Cod4));
         assert!("cod3".parse::<Game>().is_err());
-        assert!(Game::Cod1.ensure_supported().is_ok());
-        let e = Game::Cod2.ensure_supported().unwrap_err().to_string();
-        assert!(e.starts_with("--walk and --list are CoD1 only"), "{e}");
         let e = "uo".parse::<Game>().unwrap_err();
         assert!(e.contains("--mod-dir uo"), "{e}");
     }

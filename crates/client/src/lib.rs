@@ -76,6 +76,7 @@ mod quick_chat;
 mod quit;
 mod redraw;
 mod renderer;
+mod retail_config;
 mod scene_copy;
 mod screen_blend;
 mod screenshot;
@@ -171,10 +172,8 @@ struct Args {
     /// Pk3 subdirectory: main for CoD1, uo for United Offensive
     #[arg(long, default_value = "main")]
     mod_dir: String,
-    /// Which game the install is: cod1, cod2 or cod4. Defaults to what the
-    /// game dir holds. cod2 runs fly mode (`vcod <map>`), spectates a server
-    /// (`--connect`), probes one headless (`--net-probe`) and, with none of
-    /// those, opens its main menu.
+    /// Which game the folder holds: cod1, cod2 or cod4. Default: found from
+    /// the files.
     #[arg(long)]
     game: Option<vcod_common::game::Game>,
     /// Load only the install's stock retail paks (the patch's numbered paks,
@@ -193,7 +192,7 @@ struct Args {
     walk: bool,
     /// Fly mode (`vcod <map>`): start at "x y z yaw [pitch]", the order and
     /// degrees the F3 overlay's camera line prints, instead of the first spawn
-    #[arg(long, value_name = "X Y Z YAW [PITCH]", allow_hyphen_values = true,
+    #[arg(long, value_name = "X Y Z YAW [PITCH]", allow_hyphen_values = true, requires = "map",
           value_parser = FlyCamera::parse_view)]
     pos: Option<FlyCamera>,
     /// Start with the debug overlay visible (F3 toggles it at runtime)
@@ -266,6 +265,32 @@ struct Args {
     /// with it (docs/research/cod4-client-perf.md 25).
     #[arg(long)]
     exec_after: Vec<String>,
+}
+
+/// The flags only some games read, by clap id, and those games.
+const GAME_FLAGS: [(&str, &[vcod_common::game::Game]); 9] = {
+    use vcod_common::game::Game::{Cod1, Cod2, Cod4};
+    [
+        ("vanilla", &[Cod1]),
+        ("walk", &[Cod1]),
+        ("list", &[Cod1]),
+        ("mod_dir", &[Cod1, Cod2]),
+        ("weapon", &[Cod1, Cod2]),
+        ("probe_demo", &[Cod2]),
+        ("fs_game", &[Cod4]),
+        ("class", &[Cod4]),
+        ("capture", &[Cod4]),
+    ]
+};
+
+/// The flags given on the command line, for `check_flags`: `--mod-dir main`
+/// names the default, which every game reads.
+fn given(matches: &clap::ArgMatches) -> impl Fn(&str) -> bool {
+    |id| {
+        matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
+            && !(id == "mod_dir"
+                && matches.get_one::<String>(id).map(String::as_str) == Some("main"))
+    }
 }
 
 /// The map every mode reads: the renderer builds from it, entities resolve
@@ -871,6 +896,7 @@ fn run() -> Result<()> {
     quit::install();
     use vcod_common::game::Game;
     let game = Game::resolve(args.game, &args.game_dir);
+    vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
         // The CoD2 and CoD4 probes read only these; the rest are CoD1's.
         let read: Option<&[&str]> = match game {
@@ -976,6 +1002,7 @@ fn run() -> Result<()> {
         && args.net_probe.is_none()
         && !args.walk
         && !args.list;
+    // `--walk` and `--list` are refused by then (`GAME_FLAGS`).
     let cod2 = cod2_fly || cod2_connect || cod2_menu;
     // Bare `vcod` on a CoD4 install opens 1.7's main menu (cod4_front).
     let cod4_menu = game == Game::Cod4
@@ -984,9 +1011,6 @@ fn run() -> Result<()> {
         && args.net_probe.is_none()
         && !args.walk
         && !args.list;
-    if !cod2 && !cod4_fly && !cod4_watch && !cod4_menu {
-        game.ensure_supported()?;
-    }
 
     let dir = args.game_dir.join(&args.mod_dir);
 
@@ -1014,6 +1038,8 @@ fn run() -> Result<()> {
         return probe::probe(addr, args.probe, fs.as_ref());
     }
 
+    let chosen = vcod_common::game_dir::chosen_by(given(&matches)("game_dir"));
+    vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     let mut fs = if cod4_fly || cod4_watch || cod4_menu {
         cod4_fly::open_fs(&args.game_dir, args.fs_game.as_deref(), args.map.as_deref())
     } else if cod2 {
@@ -1030,6 +1056,11 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
+
+    let wrong_patch = match game {
+        Game::Cod1 => net::protocol::patch_warning_of(fs.paks()),
+        _ => vcod_common::game_dir::patch_warning(&args.game_dir, game),
+    };
 
     // The config's binds and cvars, or the defaults when there is none yet.
     // On CoD2 the active profile's (`players/active.txt`) holds it, seeded
@@ -1076,7 +1107,13 @@ fn run() -> Result<()> {
         }
     }
     let uo = game == Game::Cod1 && net::protocol::install_protocol(&fs).is_uo();
-    shell.use_stock_binds(game, uo, config_text.is_some());
+    let retail = config_text.is_none()
+        && game != Game::Cod4
+        && retail_config::take(&mut shell, config.path(), uo);
+    if retail {
+        config.mark();
+    }
+    shell.use_stock_binds(game, uo, config_text.is_some() || retail);
     if fs.vanilla() {
         shell.set_rom("vc_vanilla", "1");
     }
@@ -1109,7 +1146,7 @@ fn run() -> Result<()> {
         config.mark();
         config.flush(&shell);
     }
-    let unsaved = config.path().parent().and_then(config_file::unwritable);
+    let unsaved = config.check_folder();
     if let Some(v) = args.volume {
         shell.execute(&format!("set mss_volume {v}"));
     }
@@ -1217,7 +1254,12 @@ fn run() -> Result<()> {
                 .cloned()
                 .collect();
             let suggestions = if similar.is_empty() { all } else { similar };
-            bail!("map '{map}' not found; similar: {}", suggestions.join(", "));
+            let hint = vcod_common::game_dir::uo_map_hint(&args.game_dir, &args.mod_dir)
+                .map_or(String::new(), |h| format!(" ({h})"));
+            bail!(
+                "map '{map}' not found{hint}; similar: {}",
+                suggestions.join(", ")
+            );
         };
         let t0 = Instant::now();
         let data = fs
@@ -1421,7 +1463,7 @@ fn run() -> Result<()> {
     } else if matches!(app.mode, Mode::Idle) && app.cod4_loading.is_none() {
         app.enter_menu(None);
     }
-    if let Some(why) = unsaved {
+    for why in wrong_patch.into_iter().chain(unsaved) {
         app.tell_player(why);
     }
     vcod_common::contain::enable();
@@ -1786,9 +1828,9 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
     vcod_common::text::utf8_or_latin1(bytes)
 }
 
-/// A CoD2 profile's config into `shell`: run when the file is there,
-/// written from what is set now only when it is absent, so a file that
-/// fails to read is never overwritten.
+/// A CoD2 profile's config into `shell`: vcod's when the file is there, else
+/// what the retail one holds over what is set now, written at once. A file
+/// that fails to read is never overwritten.
 fn load_profile_config(
     shell: &mut console::shell::Shell,
     fs: &Pk3Fs,
@@ -1801,7 +1843,10 @@ fn load_profile_config(
             let _ = shell.exec_config(&text, &mut read);
             shell.upgrade_config(vcod_common::game::Game::Cod2, false).1
         }
-        None => true,
+        None => {
+            retail_config::take(shell, config.path(), false);
+            true
+        }
     };
     if write {
         config.mark();
@@ -5330,6 +5375,38 @@ mod tests {
         assert_eq!(ok.probe.probe_secs, 5);
         // Flags inside the group keep their own `requires`.
         assert!(parse(&["--net-probe", "x", "--slope-every-state"]).is_err());
+    }
+
+    /// Every flag of the table is one of the command line's and is refused
+    /// on the games that would ignore it.
+    #[test]
+    fn flags_of_another_game_are_refused() {
+        use vcod_common::game::Game;
+        let cmd = Args::command();
+        for (id, games) in GAME_FLAGS {
+            assert!(cmd.get_arguments().any(|a| a.get_id() == id), "{id}");
+            for game in [Game::Cod1, Game::Cod2, Game::Cod4] {
+                let r = vcod_common::game::check_flags(&GAME_FLAGS, game, |f| f == id);
+                assert_eq!(r.is_ok(), games.contains(&game), "{id} on {game:?}");
+            }
+        }
+        let m = |args: &[&str]| cmd.clone().try_get_matches_from(args).unwrap();
+        let refused = |m: &clap::ArgMatches, g| {
+            let r = vcod_common::game::check_flags(&GAME_FLAGS, g, given(m));
+            r.err().map(|e| e.to_string())
+        };
+        assert_eq!(
+            refused(&m(&["vcod", "--vanilla"]), Game::Cod2).as_deref(),
+            Some(
+                "--vanilla works with Call of Duty 1 and United Offensive only; this folder \
+                 holds Call of Duty 2."
+            )
+        );
+        assert_eq!(
+            refused(&m(&["vcod", "--mod-dir", "main"]), Game::Cod4),
+            None
+        );
+        assert!(Args::try_parse_from(["vcod", "--pos", "1 2 3 4"]).is_err());
     }
 
     /// The CoD2 and CoD4 probes refuse a flag they would drop.

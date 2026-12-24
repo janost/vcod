@@ -67,6 +67,14 @@ impl ConfigFile {
         }
     }
 
+    /// What to tell the player at the start when the config's folder takes no
+    /// file; the writes that fail then say nothing more.
+    pub fn check_folder(&mut self) -> Option<String> {
+        let why = unwritable(self.path.parent()?)?;
+        self.told = true;
+        Some(why)
+    }
+
     /// Why the last read or write failed, once, for `App::tell_player`.
     pub fn take_failure(&mut self) -> Option<String> {
         self.failure.take()
@@ -127,7 +135,7 @@ pub(crate) fn name_profile(dir: &Path, profile: &str) -> Option<String> {
 }
 
 /// What to tell the player at the start when `dir` takes no file.
-pub(crate) fn unwritable(dir: &Path) -> Option<String> {
+fn unwritable(dir: &Path) -> Option<String> {
     use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
     let e = files::takes_files(dir).err()?;
     let why = match e.kind() {

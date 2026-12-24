@@ -245,9 +245,10 @@ pub fn patch_warning_of<'a>(
     }
     let c = pak0?;
     (c != PAK0_V1_CHECKSUM && c != PAK0_V6_CHECKSUM).then(|| {
-        format!(
-            "main/pak0.pk3's checksum {c} is neither 1.1's nor 1.5's: vcod supports \
-             CoD 1.1 and 1.5 and runs this install as 1.1"
+        crate::game_dir::wrong_patch(
+            crate::game::Game::Cod1.title(),
+            "1.1 or 1.5",
+            &format!("the checksum of main/pak0.pk3 is {c}"),
         )
     })
 }
@@ -388,7 +389,11 @@ mod tests {
         );
         assert!(install_protocol_of(&uo).is_uo());
         assert!(!PROTOCOL_V6.is_uo() && !PROTOCOL_V6.is_v1());
-        assert!(patch_warning_of(&v1).unwrap().contains("checksum 7"));
+        assert!(
+            patch_warning_of(&v1)
+                .unwrap()
+                .contains("main/pak0.pk3 is 7")
+        );
         assert_eq!(patch_warning_of(&v6), None);
         assert_eq!(patch_warning_of(&[pak("main", "pak0", -363_972_028)]), None);
         assert_eq!(
