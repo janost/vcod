@@ -80,9 +80,7 @@ fn load_world(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> (CollisionWorld, Strin
 /// What a client decodes: the playerstate written as a delta from the null
 /// state and read back, so every field arrives at its netfield width.
 fn over_the_wire(p: &Cod1Wire, w: &msg::PlayerState) -> msg::PlayerState {
-    // Built once: the tree costs a debug build over 200 ms.
-    static HUFF: std::sync::OnceLock<Huffman> = std::sync::OnceLock::new();
-    let huff = HUFF.get_or_init(Huffman::new);
+    let huff = &Huffman::new();
     let null = msg::PlayerState::null(p);
     let mut writer = msg::MsgWriter::new(huff);
     msg::write_delta_playerstate(&mut writer, p, &null, w);
