@@ -579,6 +579,8 @@ Client:
   `speex.dll`) beside `vcod.exe`; only that directory and System32 are
   searched. On macOS vcod looks in `/opt/homebrew/lib`, `/usr/local/lib` and
   `/usr/lib`. The library loads the first time voice is sent or heard.
+  With no libspeex or no microphone the talk key says so once and the talk
+  icon stays off.
   The scoreboard marks talkers and muted players, the talker list shows
   at the top left, and Esc's Mute Players menu mutes a player for the
   session. `VCOD_VOICE_INPUT=tone` sends a test tone (below).

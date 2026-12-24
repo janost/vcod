@@ -183,7 +183,7 @@ impl Cod2Client {
         let active = s.frame().is_some();
         let held = s.input.held(play::input::Action::Talk);
         s.set_cl_voice(cl_voice);
-        crate::voice::step(
+        let why = crate::voice::step(
             &mut self.voice,
             vcod_cod2::net::voice::SAMPLE_RATE,
             &mut s.voice,
@@ -193,9 +193,10 @@ impl Cod2Client {
             cx.audio,
             cx.fs.dirs().first().map(std::path::PathBuf::as_path),
         );
+        self.notices.extend(why.map(str::to_string));
         s.transmit_voice();
         self.hud.voice = cod2_hud::VoiceShown {
-            own: crate::voice::cod2_own_talking(held, sv_voice, cl_voice),
+            own: crate::voice::cod2_own_talking(held, sv_voice, cl_voice, s.voice.state),
             talkers: s.talkers(),
             muted: s
                 .muted

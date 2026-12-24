@@ -644,7 +644,8 @@ impl Cod4Session {
     pub fn is_talking(&self, client: u32) -> bool {
         if Some(client) == self.own_client() {
             let held = self.input.held(crate::play::input::Action::Talk);
-            return crate::voice::own_talking(held, self.voice_settings().0, self.voice.enabled);
+            let (sv_voice, link) = (self.voice_settings().0, &self.voice);
+            return crate::voice::own_talking(held, sv_voice, link.enabled, link.state);
         }
         self.voice.talking(client, self.now_ms)
     }

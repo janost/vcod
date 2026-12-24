@@ -918,7 +918,7 @@ impl Cod4Client {
         let active = self.session.client().snapshots.last().is_some();
         let held = self.session.input.held(crate::play::input::Action::Talk);
         self.session.voice.enabled = cl_voice;
-        crate::voice::step(
+        let why = crate::voice::step(
             &mut self.voice,
             vcod_cod4::net::voice::SAMPLE_RATE,
             &mut self.session.voice,
@@ -928,6 +928,7 @@ impl Cod4Client {
             cx.audio,
             cx.fs.dirs().first().map(std::path::PathBuf::as_path),
         );
+        self.hud.notices.extend(why.map(str::to_string));
     }
 
     /// The drawn snapshot's shellshock at the render time `now`
