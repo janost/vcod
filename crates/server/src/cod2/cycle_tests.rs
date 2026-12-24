@@ -594,6 +594,78 @@ fn a_gametype_script_from_disk_runs() {
     assert_eq!(probe(&mut sv), "mp_carentan");
 }
 
+/// mp_toujane under a gametype whose `StartGameType` waits a moment, then
+/// runs `body`, run for a second of frames.
+fn scripted(body: &str, set: &[(&str, &str)]) -> Option<(Cod2Server, Instant)> {
+    let fs = Rc::new(vcod_common::testing::cod2_fs()?);
+    let mut cfg = super::tests::cfg("mp_toujane");
+    cfg.gametype = "probe_sets".into();
+    cfg.gametype_script = Some((
+        "maps/mp/gametypes/probe_sets".into(),
+        format!(
+            "main() {{ maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
+             level.callbackStartGameType = ::start; }}\n\
+             start() {{ wait 0.5; {body} }}\n"
+        ),
+    ));
+    let mut now = Instant::now();
+    let mut sv = Cod2Server::new(cfg, 7, now);
+    for (k, v) in set {
+        sv.set_cvar(k, v);
+    }
+    sv.load(Some(fs)).unwrap();
+    for _ in 0..20 {
+        now += Duration::from_millis(50);
+        sv.drain_console(now);
+        sv.tick_frames(now, 1);
+    }
+    Some((sv, now))
+}
+
+/// A map vote mod's way to the next map: the script sets
+/// `sv_mapRotationCurrent` and `exitLevel` runs it, not `sv_mapRotation`.
+#[test]
+fn a_script_picks_the_next_map_through_the_rotation() {
+    let Some((sv, _)) = scripted(
+        "setCvar(\"sv_mapRotationCurrent\", \" gametype dm map mp_carentan\"); exitLevel(false);",
+        &[("sv_mapRotation", "gametype tdm map mp_toujane")],
+    ) else {
+        return;
+    };
+    assert_eq!(
+        (sv.game.cfg.map.as_str(), sv.game.cfg.gametype.as_str()),
+        ("mp_carentan", "dm")
+    );
+    assert_eq!(sv.cvar("sv_mapRotationCurrent"), "");
+}
+
+/// The engine reads the dvars a script sets: `g_password` refuses the next
+/// connect and `sv_hostname` names the server in both info replies.
+#[test]
+fn the_engine_reads_the_dvars_a_script_sets() {
+    let Some((mut sv, now)) = scripted(
+        "setCvar(\"g_password\", \"x\"); setCvar(\"sv_hostname\", \"voted\");",
+        &[],
+    ) else {
+        return;
+    };
+    let from = SocketAddr::from(([127, 0, 0, 1], 28961));
+    let mut ask = |packet: &[u8]| {
+        sv.take_outgoing();
+        sv.handle_packet(from, packet, now);
+        oob::parse_reply(oob::payload(&sv.take_outgoing()[0].1).unwrap())
+    };
+    for packet in [oob::getinfo("a"), oob::packet("getstatus a")] {
+        let reply = format!("{:?}", ask(&packet));
+        assert!(reply.contains("voted"), "{reply}");
+    }
+    let Reply::Challenge(c) = ask(&oob::getchallenge(None)) else {
+        panic!("no challenge");
+    };
+    let reply = format!("{:?}", ask(&oob::connect("\\name\\p", c, 4660)));
+    assert!(reply.contains("INVALIDPASSWORD"), "{reply}");
+}
+
 /// A `map_restart` or a `fast_restart` takes the level's map parts instead
 /// of reading them again, and still references the iwds a fresh load
 /// does; another map reads its own.
@@ -675,7 +747,7 @@ fn a_map_change_resumes_the_gametype_compile_where_a_fresh_one_lands() {
     let mut over = Cod2Server::new(cfg, 7, Instant::now());
     over.load(Some(fs)).unwrap();
     let overlaid = compiled(&over);
-    over.game.level = None;
+    over.game.retire_level();
     over.game.cfg.gametype_script = None;
     over.load_with(
         over.game.fs.clone(),
@@ -888,7 +960,7 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_reports_fatal() {
     sv.drain_console(Instant::now());
     assert_eq!(sv.game.server_id, 17, "not in place");
     assert_eq!(sv.game.cfg.gametype, "tdm");
-    assert_eq!(sv.live_cvars().get("g_gametype"), "dm");
+    assert_eq!(sv.game.cvars().get("g_gametype"), "dm");
     // A script's set goes live; the spawn loads `dm`.
     sv.set_cvar("g_gametype", "bogus");
     sv.push_console("map_restart");

@@ -324,7 +324,7 @@ impl Cod2Server {
         } else if self.core.temp_bans.banned(
             guid,
             self.core.sv_time_ms,
-            crate::game::builtins::cvar::atof(self.game.cvars.get("sv_kickBanTime")),
+            crate::game::builtins::cvar::atof(self.game.cvars().get("sv_kickBanTime")),
         ) {
             "temporarily"
         } else {
@@ -368,7 +368,7 @@ impl Cod2Server {
     /// reads its second name as `challenge`.
     pub(super) fn status_argv1(&mut self) {
         if self.pure()
-            && self.game.cvars.get("fs_game").is_empty()
+            && self.game.cvars().get("fs_game").is_empty()
             && !self.game.iwds.referenced.is_empty()
         {
             self.game.argv1 = self
@@ -384,7 +384,7 @@ impl Cod2Server {
     /// not a stock `iw_` one (1.4).
     pub(super) fn modded(&self) -> bool {
         !self.pure()
-            || !self.game.cvars.get("fs_game").is_empty()
+            || !self.game.cvars().get("fs_game").is_empty()
             || self.game.iwds.referenced.iter().any(|(_, n)| {
                 !n.strip_prefix("main/iw_")
                     .is_some_and(|d| d.len() == 2 && d.bytes().all(|b| b.is_ascii_digit()))
@@ -512,7 +512,7 @@ impl Cod2Server {
                     self.console_set(name, &value, out);
                 }
             }
-            name => match self.live_cvars().query(name) {
+            name => match self.game.cvars().query(name) {
                 Some(_) if args.len() >= 2 => {
                     self.console_set(name, &args[1..].join(" "), out);
                 }
