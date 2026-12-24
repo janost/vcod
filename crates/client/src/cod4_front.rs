@@ -15,7 +15,6 @@ use std::time::Instant;
 
 use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
-use vcod_common::files;
 use winit::keyboard::KeyCode;
 
 use anyhow::Context;
@@ -34,7 +33,7 @@ use crate::{App, Mode, cod4_fly, console, version_tag};
 /// The menu `UI_SetActiveMenu(UIMENU_MAIN)` opens, and the one it opens
 /// over it when `com_errorMessage` is set.
 const MAIN: &str = "main";
-const ERROR_POPUP: &str = "error_popmenu";
+pub(crate) const ERROR_POPUP: &str = "error_popmenu";
 
 pub(crate) struct Cod4Front {
     /// The install root (`main/`, `zone/`, `mods/`, `players/`).
@@ -187,6 +186,16 @@ impl Cod4Front {
         let players = self.menus.front.players_root.as_deref();
         let profile = players.and_then(active_profile).unwrap_or_default();
         dvars.insert("com_playerprofile".into(), profile);
+    }
+
+    /// `text` over the menu that is up ([`ScriptMenus::tell`]); false when
+    /// it cannot show now.
+    pub(crate) fn tell(&mut self, text: &str) -> bool {
+        let title = self.translate("MENU_ERROR");
+        let mut out = Vec::new();
+        let shown = self.menus.tell(title, text, &self.gs, &mut out);
+        log_unsent(out);
+        shown
     }
 
     fn translate(&self, key: &str) -> String {
@@ -557,7 +566,7 @@ impl App {
         let fs_game = self.cod4_fs_game();
         match cod4_fly::open_fs(&self.game_dir, fs_game.as_deref(), None) {
             Ok(fs) => self.fs = fs,
-            Err(e) => log::error!("cod4: {e:#}"),
+            Err(e) => self.tell_player(crate::unopened(&e)),
         }
     }
 
@@ -600,6 +609,10 @@ impl App {
         }
         let join = f.frame(Instant::now());
         let requests = f.take_requests();
+        let failed = f.menus.browser.take_failure();
+        if let Some(text) = failed {
+            self.tell_player(text);
+        }
         if let Some(j) = join {
             self.connect_cod4(j.addr.to_string(), j.password);
         }
@@ -614,6 +627,7 @@ impl App {
                 Request::RunMod(game) => self.run_cod4_mod(game),
                 Request::LoadProfile(name) => self.load_cod4_profile(&name),
                 Request::ProfileDeleted(name) => self.cod4_profile_deleted(&name),
+                Request::Tell(text) => self.tell_player(text),
             }
         }
     }
@@ -658,11 +672,7 @@ impl App {
                 ));
                 self.server_process = Some(server);
             }
-            Err(e) => {
-                let why = format!("{e:#}");
-                log::error!("{why}");
-                self.enter_cod4_menu(Some((&why, false)));
-            }
+            Err(e) => self.tell_player(format!("The server did not start: {e:#}")),
         }
     }
 
@@ -674,18 +684,24 @@ impl App {
     /// as `Com_SetPlayerProfile` gives an empty one. The config is written
     /// at once, as every later change writes it; a latched cvar left
     /// pending runs `snd_restart` (cod4-front-end.md 3).
-    fn load_cod4_profile(&mut self, name: &str) {
+    pub(crate) fn load_cod4_profile(&mut self, name: &str) {
         let fs = &self.fs;
         let mut read = |file: &str| fs.read(file);
-        let Some(snd_restart) = change_profile(
+        let Some((snd_restart, unnamed)) = change_profile(
             &self.game_dir,
             name,
             &mut self.shell,
             &mut self.config,
             &mut read,
         ) else {
+            self.tell_player(format!(
+                "The profile {name} is gone from players/profiles. Pick or create another."
+            ));
             return;
         };
+        if let Some(why) = unnamed {
+            self.tell_player(why);
+        }
         if snd_restart {
             self.ui_pending
                 .push(crate::frontend::UiEffect::Command("snd_restart".into()));
@@ -731,7 +747,7 @@ impl App {
         crate::play::cod4_profile::set_context(&self.game_dir, &value);
         match cod4_fly::open_fs(&self.game_dir, game.as_deref(), None) {
             Ok(fs) => self.fs = fs,
-            Err(e) => log::error!("cod4: {e:#}"),
+            Err(e) => self.tell_player(crate::unopened(&e)),
         }
         if let Some(r) = &mut self.renderer {
             r.reopen(&self.fs);
@@ -754,25 +770,19 @@ fn cod4_mod_dir(value: &str) -> Option<String> {
 /// `language.cfg` run through `read`, then the profile's config (vcod's,
 /// else 1.7's), `name` given the profile's when it has none, and vcod's
 /// config written there, `config` from now on. Returns whether a latched
-/// cvar asks for `snd_restart`; `None` when the profile's directory is
-/// gone.
+/// cvar asks for `snd_restart` and why `active.txt` was not written; `None`
+/// when the profile's directory is gone.
 fn change_profile(
     root: &std::path::Path,
     name: &str,
     shell: &mut Shell,
     config: &mut crate::config_file::ConfigFile,
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-) -> Option<bool> {
+) -> Option<(bool, Option<String>)> {
     use crate::play::cod4_menus::front::{profile_dir, profiles_root};
-    let Some(dir) = profile_dir(root, name) else {
-        log::warn!("cod4: no profile {name:?}");
-        return None;
-    };
+    let dir = profile_dir(root, name)?;
     config.flush(shell);
-    let active = profiles_root(root).join("active.txt");
-    if let Err(e) = files::write_whole(&active, name.as_bytes()) {
-        log::warn!("cannot write {}: {e}", active.display());
-    }
+    let unnamed = crate::config_file::name_profile(&profiles_root(root), name);
     let reset = shell.reset_cvars();
     let execs = shell.execute("exec default_mp.cfg\nexec language.cfg");
     for e in reset.into_iter().chain(shell.run_execs(execs, read)) {
@@ -786,13 +796,13 @@ fn change_profile(
         let _ = shell.exec_config(t, &mut |_| None);
     }
     // the config is written below either way
-    let _ = shell.upgrade_config(vcod_common::game::Game::Cod4);
+    let _ = shell.upgrade_config(vcod_common::game::Game::Cod4, false);
     if text.is_none() || shell.cvar("name").is_none_or(str::is_empty) {
         let _ = shell.force("name", name);
     }
     config.mark();
     config.flush(shell);
-    Some(shell.latch_pending())
+    Some((shell.latch_pending(), unnamed))
 }
 
 /// With no server the menus answer nobody: a `scriptMenuResponse` in a
@@ -804,7 +814,7 @@ fn log_unsent(out: Vec<String>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::config_file::ConfigFile;
     use glam::Vec3;
@@ -822,7 +832,7 @@ mod tests {
 
     /// The front end over the `COD4_DIR` install, its main menu up with
     /// vcod's stock CoD4 console, and its profile directory (removed on drop).
-    fn front() -> Option<(Cod4Front, Shell, tempfile::TempDir)> {
+    pub(crate) fn front() -> Option<(Cod4Front, Shell, tempfile::TempDir)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let mut f = Cod4Front::new(install.root().to_path_buf());
         // A profile of the test's own, active, so `main` opens over no
@@ -838,7 +848,7 @@ mod tests {
         f.menus.browser.lan_targets.clear();
         assert!(f.load(None), "the front end's zones load");
         let mut shell = Shell::new();
-        shell.use_cod4_defaults(false);
+        shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         f.open_main(&shell, None);
         // The console runs what the menus set: the fresh profile's class
         // names.
@@ -1660,6 +1670,23 @@ mod tests {
             f.menus.ui.dvars.get("com_errormessage").map(String::as_str),
             Some("")
         );
+    }
+
+    /// A failure told over the browser goes back to the browser, not to the
+    /// main menu a drop's popup opens.
+    #[test]
+    fn cod4_front_popup_of_a_failure_keeps_the_menu_under_it() {
+        let Some((mut f, _, _players)) = front() else {
+            return;
+        };
+        let gs = Gamestate::default();
+        f.menus.open_by_name("pc_join_unranked", &gs);
+        let under = stack(&f);
+        assert!(f.tell("no list"));
+        assert!(!f.tell("another"), "one at a time");
+        assert_eq!(stack(&f).last().map(String::as_str), Some("error_popmenu"));
+        assert!(f.key(KeyCode::Escape, None));
+        assert_eq!(stack(&f), under);
     }
 
     /// The front end's quads drawn by the real renderer, headless, off the

@@ -8,6 +8,7 @@ use crate::renderer::VmDraw;
 use crate::viewmodel::{self, ViewWeapon};
 use glam::{Mat4, Vec3};
 use vcod_common::net::msg;
+use vcod_common::net::msg::PsField;
 use vcod_common::net::protocol::{CS_MODELS_V1, Cod1Wire};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim;
@@ -72,21 +73,21 @@ impl ViewPs {
     }
 
     pub fn from_snapshot(p: &Cod1Wire, ps: &msg::PlayerState) -> ViewPs {
-        let f = |name: &str| ps.field_f32(p, name);
+        let f = |name: PsField| ps.get_f32(p, name);
         ViewPs {
-            weapon: ps.field_i32(p, "weapon") as u8,
-            viewmodel_index: ps.field_i32(p, "viewmodelIndex"),
-            weap_anim: ps.field_i32(p, "weapAnim"),
-            ads_frac: f("fWeaponPosFrac"),
-            lean: f("leanf"),
+            weapon: ps.get(p, PsField::Weapon) as u8,
+            viewmodel_index: ps.get(p, PsField::ViewmodelIndex),
+            weap_anim: ps.get(p, PsField::WeapAnim),
+            ads_frac: f(PsField::FWeaponPosFrac),
+            lean: f(PsField::Leanf),
             ammoclip: ps.arrays.ammoclip,
-            pm_type: ps.field_i32(p, "pm_type"),
-            mounted: ps.field_i32(p, "eFlags") & vcod_common::net::flags::EF_MOUNTED != 0,
-            pm_flags: ps.field_i32(p, "pm_flags"),
+            pm_type: ps.get(p, PsField::PmType),
+            mounted: ps.get(p, PsField::EFlags) & vcod_common::net::flags::EF_MOUNTED != 0,
+            pm_flags: ps.get(p, PsField::PmFlags),
             eye: Vec3::new(
-                f("origin[0]"),
-                f("origin[1]"),
-                f("origin[2]") + f("viewHeightCurrent"),
+                f(PsField::Origin0),
+                f(PsField::Origin1),
+                f(PsField::Origin2) + f(PsField::ViewHeightCurrent),
             ),
             seat: None,
         }
@@ -110,9 +111,8 @@ pub fn interpolated_ps(
         return out;
     }
     let f = f64::from((f64::from(time - prev_time) / f64::from(next_time - prev_time)) as f32);
-    let field = |name: &str| msg::PlayerState::field_index(p, name);
     let float = |ps: &msg::PlayerState, i: usize| f64::from(f32::from_bits(ps.fields[i] as u32));
-    if let Some(i) = field("bobCycle") {
+    if let Some(i) = PsField::BobCycle.slot(p) {
         let (a, mut b) = (prev.fields[i], next.fields[i]);
         if b < a {
             b += 256;
@@ -120,26 +120,23 @@ pub fn interpolated_ps(
         out.fields[i] = a + (f64::from(b - a) * f) as i32;
     }
     let lerped = [
-        "aimSpreadScale",
-        "origin[0]",
-        "origin[1]",
-        "origin[2]",
-        "velocity[0]",
-        "velocity[1]",
-        "velocity[2]",
-        "viewHeightCurrent",
-        "leanf",
-        "fWeaponPosFrac",
+        PsField::AimSpreadScale,
+        PsField::Origin0,
+        PsField::Origin1,
+        PsField::Origin2,
+        PsField::Velocity0,
+        PsField::Velocity1,
+        PsField::Velocity2,
+        PsField::ViewHeightCurrent,
+        PsField::Leanf,
+        PsField::FWeaponPosFrac,
     ];
-    for i in lerped.iter().filter_map(|n| field(n)) {
+    for i in lerped.into_iter().filter_map(|n| n.slot(p)) {
         let a = float(prev, i);
         out.fields[i] = ((a + (float(next, i) - a) * f) as f32).to_bits() as i32;
     }
     // `LerpAngle` (0x3003c2a0): the short way round, unwrapped.
-    for i in ["viewangles[0]", "viewangles[1]", "viewangles[2]"]
-        .iter()
-        .filter_map(|n| field(n))
-    {
+    for i in PsField::VIEWANGLES.into_iter().filter_map(|n| n.slot(p)) {
         let (a, mut b) = (float(prev, i) as f32, float(next, i) as f32);
         if b - a > 180.0 {
             b -= 360.0;

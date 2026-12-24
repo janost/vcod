@@ -6,6 +6,7 @@
 
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
+use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
 
 use super::bodies::Body;
@@ -114,7 +115,7 @@ impl super::cod2::Cod2Level {
                 continue;
             };
             let Some(c) = body.cod2 else { continue };
-            let legs = super::corpse::field(&body.state, p, "legsAnim");
+            let legs = body.state.get(p, EsField::LegsAnim);
             let clip = |wire: i32, combat: &mut super::cod2_combat::Combat| {
                 fs.as_ref().and_then(|fs| combat.anim_clip(&**fs, wire))
             };
@@ -158,7 +159,7 @@ impl super::cod2::Cod2Level {
 mod tests {
     use super::*;
     use crate::game::bodies::BodyQueue;
-    use crate::game::corpse::{field, field_vec};
+    use crate::game::corpse::field_vec;
     use vcod_common::collision::test_world;
     use vcod_common::net::msg::EntityState;
 
@@ -180,21 +181,26 @@ mod tests {
         let mut q = BodyQueue::new(2);
         let n = q.push_raw(EntityState::null(p), 1000, None, p, None);
         let body = q.body_mut(n).unwrap();
-        crate::game::corpse::put_vec(&mut body.state, p, "apos.trBase", Vec3::new(0.0, yaw, 0.0));
+        crate::game::corpse::put_vec(
+            &mut body.state,
+            p,
+            EsField::APOS_TR_BASE,
+            Vec3::new(0.0, yaw, 0.0),
+        );
         launch(body, at, velocity, 1000, MAX_VELOCITY, p);
         (1..=16)
             .map(|k| {
                 let moved = run(world, body, 1000 + 50 * k, delta, p);
                 let e = &body.state;
-                let bits = |f: &str| field_vec(e, p, f).to_array().map(f32::to_bits);
+                let bits = |f: [EsField; 3]| field_vec(e, p, f).to_array().map(f32::to_bits);
                 let origin = body.cod2.map(|c| c.origin.to_array().map(f32::to_bits));
                 format!(
                     "{moved:?} {origin:x?} {} {} {:x?} {:x?} {:x}",
-                    field(e, p, "pos.trType"),
-                    field(e, p, "groundEntityNum"),
-                    bits("pos.trBase"),
-                    bits("pos.trDelta"),
-                    bits("apos.trBase")[1],
+                    e.get(p, EsField::PosTrType),
+                    e.get(p, EsField::GroundEntityNum),
+                    bits(EsField::POS_TR_BASE),
+                    bits(EsField::POS_TR_DELTA),
+                    bits(EsField::APOS_TR_BASE)[1],
                 )
             })
             .collect()

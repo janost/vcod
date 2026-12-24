@@ -11,7 +11,7 @@ use vcod_common::net::flags::{
 pub use vcod_common::net::flags::{
     EF_TELEPORT_BIT, PM_DEAD, PM_DEAD_LINKED, PM_INTERMISSION, PM_NORMAL_LINKED, PM_SPECTATOR,
 };
-use vcod_common::net::msg::{self, UserCmd};
+use vcod_common::net::msg::{self, EsField, PsField, UserCmd};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::trajectory;
 use vcod_common::pmove::cmd::{self, ANGLE2SHORT, EventRing, view_angles};
@@ -554,31 +554,31 @@ struct Residue {
 /// What a free spectator's frame writes over a stopped follow's copy:
 /// `StopFollowing`'s stores (0x46a28), `SpectatorThink`'s flight and
 /// `SpectatorClientEndFrame`'s (spectator-follow doc, 7 and 5).
-const SPECTATOR_OWNED: &[&str] = &[
-    "commandTime",
-    "clientNum",
-    "origin[0]",
-    "origin[1]",
-    "origin[2]",
-    "velocity[0]",
-    "velocity[1]",
-    "velocity[2]",
-    "viewangles[0]",
-    "viewangles[1]",
-    "viewangles[2]",
-    "delta_angles[0]",
-    "delta_angles[1]",
-    "delta_angles[2]",
-    "fWeaponPosFrac",
-    "viewHeightTarget",
-    "viewHeightCurrent",
-    "viewmodelIndex",
-    "viewlocked",
-    "viewlocked_entNum",
-    "gunfx",
-    "shellshockIndex",
-    "shellshockTime",
-    "shellshockDuration",
+const SPECTATOR_OWNED: [PsField; 24] = [
+    PsField::CommandTime,
+    PsField::ClientNum,
+    PsField::Origin0,
+    PsField::Origin1,
+    PsField::Origin2,
+    PsField::Velocity0,
+    PsField::Velocity1,
+    PsField::Velocity2,
+    PsField::Viewangles0,
+    PsField::Viewangles1,
+    PsField::Viewangles2,
+    PsField::DeltaAngles0,
+    PsField::DeltaAngles1,
+    PsField::DeltaAngles2,
+    PsField::FWeaponPosFrac,
+    PsField::ViewHeightTarget,
+    PsField::ViewHeightCurrent,
+    PsField::ViewmodelIndex,
+    PsField::Viewlocked,
+    PsField::ViewlockedEntNum,
+    PsField::Gunfx,
+    PsField::ShellshockIndex,
+    PsField::ShellshockTime,
+    PsField::ShellshockDuration,
 ];
 
 /// Everything the animscript needs that the sim does not own: the script
@@ -2776,67 +2776,65 @@ impl ClientSim {
     pub fn to_entity(&self, p: &Cod1Wire, slot: usize, command_time: i32) -> msg::EntityState {
         let mut e = msg::EntityState::null(p);
         e.number = slot as u32;
-        let mut set = |name: &str, v: i32| {
-            if let Some(i) = msg::EntityState::field_index(p, name) {
-                e.fields[i] = v;
-            }
-        };
-        set("eType", ET_PLAYER);
-        set("clientNum", slot as i32);
-        set("eFlags", self.entity_eflags());
+        let mut set = |f: EsField, v: i32| e.set(p, f, v);
+        set(EsField::EType, ET_PLAYER);
+        set(EsField::ClientNum, slot as i32);
+        set(EsField::EFlags, self.entity_eflags());
         // Packed at link time: docs/research/cod11-player-clip.md.
-        set("solid", self.linked_solid);
-        set("legsAnim", self.anim.legs());
+        set(EsField::Solid, self.linked_solid);
+        set(EsField::LegsAnim, self.anim.legs());
         // The torso travels too: the shoot, reload and putaway poses are the
         // weapon's.
-        set("torsoAnim", self.anim.torso());
-        set("weapon", i32::from(self.ps.weapon));
-        set("iHeadIcon", self.head_icon);
-        set("iHeadIconTeam", self.head_icon_team);
+        set(EsField::TorsoAnim, self.anim.torso());
+        set(EsField::Weapon, i32::from(self.ps.weapon));
+        set(EsField::IHeadIcon, self.head_icon);
+        set(EsField::IHeadIconTeam, self.head_icon_team);
         // The gun a gunner mans (turrets doc, 4.4); 0 off one, as release
         // writes it.
         set(
-            "otherEntityNum",
+            EsField::OtherEntityNum,
             self.mounted_on.map_or(0, |(gun, _)| gun as i32),
         );
         // A rider: the vehicle, and the seat, kind and motion packed
         // (`BG_PlayerStateToEntityState`, coduo-vehicles.md 11).
         if let Some(seat) = self.seat {
-            set("otherEntityNum", seat.vehicle as i32);
-            set("surfType", seat.pos | seat.kind << 3 | seat.motion << 6);
+            set(EsField::OtherEntityNum, seat.vehicle as i32);
+            set(
+                EsField::SurfType,
+                seat.pos | seat.kind << 3 | seat.motion << 6,
+            );
         }
-        self.body_ring.write(&mut set);
-        set("eventParm", self.body_parm);
-        set("groundEntityNum", self.ps.ground_entity_num() as i32);
+        set(EsField::EventParm, self.body_parm);
+        set(EsField::GroundEntityNum, self.ps.ground_entity_num() as i32);
         // The lean the other client draws, the same -1..1 the playerstate
         // carries. Without it a leaning player stands straight to everyone
         // else.
-        set("leanf", self.ps.lean.to_bits() as i32);
+        set(EsField::Leanf, self.ps.lean.to_bits() as i32);
         // How the prone body bends over the ground (mantle doc, "The ground
         // samples").
         let body = self.entity_prone_body(command_time);
-        set("fTorsoHeight", body.torso_height.to_bits() as i32);
-        set("fTorsoPitch", body.torso_pitch.to_bits() as i32);
-        set("fWaistPitch", body.waist_pitch.to_bits() as i32);
-        set("pos.trType", trajectory::TR_LINEAR_STOP);
+        set(EsField::FTorsoHeight, body.torso_height.to_bits() as i32);
+        set(EsField::FTorsoPitch, body.torso_pitch.to_bits() as i32);
+        set(EsField::FWaistPitch, body.waist_pitch.to_bits() as i32);
+        set(EsField::PosTrType, trajectory::TR_LINEAR_STOP);
         // The time the position was simulated at, not the frame's: retail's
         // capture has trTime 2 to 18 ms behind the snapshot's serverTime,
         // which is the last usercmd's clock. Sending the frame time makes the
         // receiving client extrapolate from a base in its own future, and a
         // player standing still on a slope shivers.
-        set("pos.trTime", command_time);
-        set("pos.trDuration", PLAYER_TR_DURATION);
-        set("apos.trType", trajectory::TR_INTERPOLATE);
+        set(EsField::PosTrTime, command_time);
+        set(EsField::PosTrDuration, PLAYER_TR_DURATION);
+        set(EsField::AposTrType, trajectory::TR_INTERPOLATE);
         // The origin truncated to whole units: both writers snap `trBase`
         // under a 0xc00 control word on all three servers
         // (docs/research/coduo-vehicles.md 15.2, "The player's trBase").
         for axis in 0..3 {
             set(
-                &format!("pos.trBase[{axis}]"),
+                EsField::POS_TR_BASE[axis],
                 (self.ps.origin[axis] as i32 as f32).to_bits() as i32,
             );
             set(
-                &format!("pos.trDelta[{axis}]"),
+                EsField::POS_TR_DELTA[axis],
                 self.ps.velocity[axis].to_bits() as i32,
             );
         }
@@ -2845,7 +2843,7 @@ impl ClientSim {
         // 1 over the extrapolated write's time, duration and delta
         // (docs/research/coduo-vehicles.md 11.4).
         if self.seat.is_some() {
-            set("pos.trType", trajectory::TR_INTERPOLATE);
+            set(EsField::PosTrType, trajectory::TR_INTERPOLATE);
         }
         // `ps.viewangles` whole, truncated to degrees the way
         // `BG_PlayerStateToEntityState` snaps it (0x2ccb4..0x2cd41): the
@@ -2853,14 +2851,18 @@ impl ClientSim {
         // the pitch (combat doc 16.3).
         for (axis, a) in self.view_angles.iter().enumerate() {
             set(
-                &format!("apos.trBase[{axis}]"),
+                EsField::APOS_TR_BASE[axis],
                 (*a as i32 as f32).to_bits() as i32,
             );
         }
         // The legs' heading off the view, retail's `ps.movementDir` verbatim
         // (`BG_PlayerStateToEntityStateExtrapolate` @0x2d06d). Without it a
         // strafing player runs sideways with its legs pointing forward.
-        set("angles2[1]", (self.ps.movement_dir as f32).to_bits() as i32);
+        set(
+            EsField::Angles2_1,
+            (self.ps.movement_dir as f32).to_bits() as i32,
+        );
+        self.body_ring.write_entity(p, &mut e);
         e
     }
 
@@ -2891,32 +2893,34 @@ impl ClientSim {
         let mut w = msg::PlayerState::null(p);
         // A field the protocol lacks (UO dropped `gunfx`, 1.1 has no sprint
         // fields) is left out.
-        let mut set = |name: &str, v: i32| {
-            if let Some(i) = msg::PlayerState::field_index(p, name) {
-                w.fields[i] = v;
-            }
-        };
-        set("clientNum", client_num);
-        set("iCompassFriendInfo", self.compass_friend);
+        let mut set = |f: PsField, v: i32| w.set(p, f, v);
+        set(PsField::ClientNum, client_num);
+        set(PsField::ICompassFriendInfo, self.compass_friend);
         let command_time = self.frozen_command_time.unwrap_or(command_time);
-        set("commandTime", command_time);
+        set(PsField::CommandTime, command_time);
         let (legs_timer, torso_timer) = self.anim.timers(command_time);
-        set("legsTimer", legs_timer);
-        set("torsoTimer", torso_timer);
+        set(PsField::LegsTimer, legs_timer);
+        set(PsField::TorsoTimer, torso_timer);
         // Mode-dependent.
-        set("pm_type", self.wire_pm_type());
-        set("eFlags", self.ps_eflags());
-        set("speed", self.ps.speed as i32);
-        set("gravity", if player { self.ps.gravity as i32 } else { 0 });
+        set(PsField::PmType, self.wire_pm_type());
+        set(PsField::EFlags, self.ps_eflags());
+        set(PsField::Speed, self.ps.speed as i32);
+        set(
+            PsField::Gravity,
+            if player { self.ps.gravity as i32 } else { 0 },
+        );
         // The footstep phase, which a spectator's step pushes on too. The
         // predictor rebuilds from this on every wire round-trip
         // (`vcod_common::pmove::predict::from_wire`), so a stale 0 here
         // restarts the phase and shifts its footstep events onto other cmds
         // than the ones that raised them server-side.
-        set("bobCycle", i32::from(self.ps.bob_cycle));
+        set(PsField::BobCycle, i32::from(self.ps.bob_cycle));
         if player {
             // Retail leaves all three at zero for a spectator.
-            set("viewHeightCurrent", self.ps.view_height().to_bits() as i32);
+            set(
+                PsField::ViewHeightCurrent,
+                self.ps.view_height().to_bits() as i32,
+            );
             // `PM_CheckDuck` (cgame 0x30009de0) targets `deadViewHeight` for
             // `pm_type >= 6`; the client re-derives it, so this only keeps the
             // wire honest.
@@ -2932,8 +2936,8 @@ impl ClientSim {
                 }
                 _ => target,
             };
-            set("viewHeightTarget", target as i32);
-            set("groundEntityNum", self.ps.ground_entity_num() as i32);
+            set(PsField::ViewHeightTarget, target as i32);
+            set(PsField::GroundEntityNum, self.ps.ground_entity_num() as i32);
             // All three come out of one `ClientEndFrame` block a spectator
             // never reaches. Its guards are `sessionstate` playing,
             // `ps.clientNum == self` and, for the hint, `health > 0`. This
@@ -2996,7 +3000,7 @@ impl ClientSim {
                 0
             };
             set(
-                "pm_flags",
+                PsField::PmFlags,
                 PMF_OWN_VIEW
                     | overheated
                     | sprint
@@ -3020,16 +3024,19 @@ impl ClientSim {
                         pmove::weapon::ads_pm_flags(&self.ps)
                     },
             );
-            set("pm_time", self.ps.knockback_ms as i32);
-            set("jumpTime", self.jump_time);
-            set("fJumpPeak", self.ps.jump_origin_z.to_bits() as i32);
+            set(PsField::PmTime, self.ps.knockback_ms as i32);
+            set(PsField::JumpTime, self.jump_time);
+            set(PsField::FJumpPeak, self.ps.jump_origin_z.to_bits() as i32);
             // The client predicts its own eye lerp; without these it restarts
             // from our value every snapshot and the view shakes for as long
             // as the lerp lasts.
-            set("viewHeightLerpTarget", self.ps.view_lerp_target as i32);
+            set(
+                PsField::ViewHeightLerpTarget,
+                self.ps.view_lerp_target as i32,
+            );
             // The stance lerp's stamp; the dead eye's drop is not one.
             set(
-                "viewHeightLerpTime",
+                PsField::ViewHeightLerpTime,
                 if self.dead_eye {
                     0
                 } else {
@@ -3037,105 +3044,127 @@ impl ClientSim {
                 },
             );
             // The four feedback fields hold their last values (section 6).
-            set("damageEvent", self.feedback.event & 0xff);
-            set("damageCount", self.feedback.count);
-            set("damageYaw", self.feedback.yaw & 0xff);
-            set("damagePitch", self.feedback.pitch & 0xff);
+            set(PsField::DamageEvent, self.feedback.event & 0xff);
+            set(PsField::DamageCount, self.feedback.count);
+            set(PsField::DamageYaw, self.feedback.yaw & 0xff);
+            set(PsField::DamagePitch, self.feedback.pitch & 0xff);
             // The body's own yaw while prone; the client centres its view cone
             // on it, so a zero here aims the cone at world north.
-            set("proneDirection", self.ps.prone_direction.to_bits() as i32);
+            set(
+                PsField::ProneDirection,
+                self.ps.prone_direction.to_bits() as i32,
+            );
             // The ground's pitch under the body and under the view; the
             // client centres its prone pitch cap on the second.
             set(
-                "proneDirectionPitch",
+                PsField::ProneDirectionPitch,
                 self.ps.prone_direction_pitch.to_bits() as i32,
             );
             set(
-                "proneTorsoPitch",
+                PsField::ProneTorsoPitch,
                 self.ps.prone_torso_pitch.to_bits() as i32,
             );
             // The last ladder's normal, kept off the rungs as retail keeps
             // it: the client's ladder probe and yaw cap read it.
             for (i, n) in self.ps.ladder_normal.to_array().into_iter().enumerate() {
-                set(&format!("vLadderVec[{i}]"), n.to_bits() as i32);
+                set(PsField::V_LADDER_VEC[i], n.to_bits() as i32);
             }
             let body = self.ps.prone_body;
-            set("fTorsoHeight", body.torso_height.to_bits() as i32);
-            set("fTorsoPitch", body.torso_pitch.to_bits() as i32);
-            set("fWaistPitch", body.waist_pitch.to_bits() as i32);
+            set(PsField::FTorsoHeight, body.torso_height.to_bits() as i32);
+            set(PsField::FTorsoPitch, body.torso_pitch.to_bits() as i32);
+            set(PsField::FWaistPitch, body.waist_pitch.to_bits() as i32);
             // 8 bits on the wire, so a leftward angle travels as its
             // unsigned byte; `angles2[1]` on the entity carries the signed
             // value as a float.
-            set("movementDir", self.ps.movement_dir & 0xff);
-            set("viewHeightLerpDown", i32::from(self.ps.view_lerp_down));
-            // -1..1, left negative, the same convention retail sends.
-            set("leanf", self.ps.lean.to_bits() as i32);
-            set("serverCursorHint", self.cursor_hint & 0xff);
-            set("serverCursorHintVal", self.cursor_hint_val & 0xff);
+            set(PsField::MovementDir, self.ps.movement_dir & 0xff);
             set(
-                "serverCursorHintString",
+                PsField::ViewHeightLerpDown,
+                i32::from(self.ps.view_lerp_down),
+            );
+            // -1..1, left negative, the same convention retail sends.
+            set(PsField::Leanf, self.ps.lean.to_bits() as i32);
+            set(PsField::ServerCursorHint, self.cursor_hint & 0xff);
+            set(PsField::ServerCursorHintVal, self.cursor_hint_val & 0xff);
+            set(
+                PsField::ServerCursorHintString,
                 if self.cursor_hint_string < 0 {
                     NO_CURSOR_HINT_STRING
                 } else {
                     self.cursor_hint_string
                 },
             );
-            set("viewmodelIndex", self.viewmodel_index);
-            set("legsAnim", self.anim.legs());
-            set("torsoAnim", self.anim.torso());
+            set(PsField::ViewmodelIndex, self.viewmodel_index);
+            set(PsField::LegsAnim, self.anim.legs());
+            set(PsField::TorsoAnim, self.anim.torso());
             // Both are netfields the client predicts from, so a constant
             // here fights its own prediction once a snapshot: the ADS lerp
             // restarts and the spread reads a stale scale. Both come out of
             // the shared pmove code the client predicts with (combat doc,
             // 1.13 and 2.1).
-            set("fWeaponPosFrac", self.ps.weapon_pos_frac.to_bits() as i32);
-            set("aimSpreadScale", self.ps.aim_spread_scale.to_bits() as i32);
+            set(
+                PsField::FWeaponPosFrac,
+                self.ps.weapon_pos_frac.to_bits() as i32,
+            );
+            set(
+                PsField::AimSpreadScale,
+                self.ps.aim_spread_scale.to_bits() as i32,
+            );
         }
         if !player && self.respawned {
-            set("pm_flags", PMF_RESPAWNED);
+            set(PsField::PmFlags, PMF_RESPAWNED);
         }
         // The spawn's standing eye, which the intermission's think never
         // moves: retail's 1.1d `probe_states` capture reads 60 and 60
         // (cod11-player-clip.md 1.1).
         if self.pm_type == PmType::Intermission {
-            set("viewHeightCurrent", self.ps.view_height().to_bits() as i32);
-            set("viewHeightTarget", self.ps.stance.view_height() as i32);
+            set(
+                PsField::ViewHeightCurrent,
+                self.ps.view_height().to_bits() as i32,
+            );
+            set(
+                PsField::ViewHeightTarget,
+                self.ps.stance.view_height() as i32,
+            );
         }
-        set("viewlocked", i32::from(self.viewlocked));
-        set("shellshockIndex", self.shellshock[0]);
-        set("shellshockTime", self.shellshock[1]);
-        set("shellshockDuration", self.shellshock[2]);
-        set("viewlocked_entNum", self.viewlocked_ent as i32);
+        set(PsField::Viewlocked, i32::from(self.viewlocked));
+        set(PsField::ShellshockIndex, self.shellshock[0]);
+        set(PsField::ShellshockTime, self.shellshock[1]);
+        set(PsField::ShellshockDuration, self.shellshock[2]);
+        set(PsField::ViewlockedEntNum, self.viewlocked_ent as i32);
         // An exit clears `vehPos` and leaves `vehType` and `vehMotion`.
-        set("vehType", self.veh_type);
-        set("vehMotion", self.veh_motion);
+        set(PsField::VehType, self.veh_type);
+        set(PsField::VehMotion, self.veh_motion);
         if let Some(seat) = self.seat {
-            set("vehPos", seat.pos);
+            set(PsField::VehPos, seat.pos);
         }
-        set("gunfx", i32::from(self.gunfx));
+        set(PsField::Gunfx, i32::from(self.gunfx));
         // What the client holds; both layouts are in the object model doc,
         // section 20. The sim owns all of it: the script host's copy is
         // mirrored into `ps` every frame, and the weapon machine writes
         // `ps.weapon` itself through a switch.
-        set("weapons[0]", self.ps.weapons_held as u32 as i32);
-        set("weapons[1]", (self.ps.weapons_held >> 32) as u32 as i32);
-        let [lo, hi] = pmove::weapon::slot_words(&self.ps);
-        set("weaponslots[0]", lo);
-        set("weaponslots[4]", hi);
-        set("weapon", i32::from(self.ps.weapon));
-        // The weapon machine's own state (combat doc, section 1), and the
-        // event ring both this and the entity carry.
-        set("weaponstate", i32::from(self.ps.weaponstate));
-        set("weapAnim", self.ps.weap_anim);
-        set("weaponTime", self.ps.weapon_time_ms);
-        set("weaponDelay", self.ps.weapon_delay_ms);
-        set("grenadeTimeLeft", self.ps.grenade_time_left_ms);
-        set("weaponrechamber[0]", self.ps.weapon_rechamber as u32 as i32);
+        set(PsField::Weapons0, self.ps.weapons_held as u32 as i32);
         set(
-            "weaponrechamber[1]",
+            PsField::Weapons1,
+            (self.ps.weapons_held >> 32) as u32 as i32,
+        );
+        let [lo, hi] = pmove::weapon::slot_words(&self.ps);
+        set(PsField::Weaponslots0, lo);
+        set(PsField::Weaponslots4, hi);
+        set(PsField::Weapon, i32::from(self.ps.weapon));
+        // The weapon machine's own state (combat doc, section 1).
+        set(PsField::Weaponstate, i32::from(self.ps.weaponstate));
+        set(PsField::WeapAnim, self.ps.weap_anim);
+        set(PsField::WeaponTime, self.ps.weapon_time_ms);
+        set(PsField::WeaponDelay, self.ps.weapon_delay_ms);
+        set(PsField::GrenadeTimeLeft, self.ps.grenade_time_left_ms);
+        set(
+            PsField::Weaponrechamber0,
+            self.ps.weapon_rechamber as u32 as i32,
+        );
+        set(
+            PsField::Weaponrechamber1,
             (self.ps.weapon_rechamber >> 32) as u32 as i32,
         );
-        self.ring.write(&mut set);
         // Mode-independent: both captures agree on all of these. The box is
         // the standing one whatever the stance: retail transmits `maxs[2]`
         // 70 while crouched and prone too, and the mover derives its own
@@ -3149,61 +3178,55 @@ impl ClientSim {
                 pmove::Stance::Stand.height(),
             ),
         );
-        for (i, (lo, hi)) in ["mins[0]", "mins[1]", "mins[2]"]
-            .iter()
-            .zip(["maxs[0]", "maxs[1]", "maxs[2]"])
-            .enumerate()
-        {
-            set(lo, mins[i].to_bits() as i32);
-            set(hi, maxs[i].to_bits() as i32);
+        for i in 0..3 {
+            set(PsField::MINS[i], mins[i].to_bits() as i32);
+            set(PsField::MAXS[i], maxs[i].to_bits() as i32);
         }
-        set("proneViewHeight", pmove::VIEW_PRONE as i32);
-        set("crouchViewHeight", pmove::VIEW_CROUCH as i32);
-        set("standViewHeight", pmove::VIEW_STAND as i32);
-        set("deadViewHeight", pmove::VIEW_DEAD as i32);
-        set("walkSpeedScale", pmove::SCALE_WALK.to_bits() as i32);
-        set("runSpeedScale", 1f32.to_bits() as i32);
-        set("proneSpeedScale", pmove::SCALE_PRONE.to_bits() as i32);
-        set("crouchSpeedScale", pmove::SCALE_CROUCH.to_bits() as i32);
+        set(PsField::ProneViewHeight, pmove::VIEW_PRONE as i32);
+        set(PsField::CrouchViewHeight, pmove::VIEW_CROUCH as i32);
+        set(PsField::StandViewHeight, pmove::VIEW_STAND as i32);
+        set(PsField::DeadViewHeight, pmove::VIEW_DEAD as i32);
+        set(PsField::WalkSpeedScale, pmove::SCALE_WALK.to_bits() as i32);
+        set(PsField::RunSpeedScale, 1f32.to_bits() as i32);
+        set(
+            PsField::ProneSpeedScale,
+            pmove::SCALE_PRONE.to_bits() as i32,
+        );
+        set(
+            PsField::CrouchSpeedScale,
+            pmove::SCALE_CROUCH.to_bits() as i32,
+        );
         // The three axis scales the mover does not read; captured values.
-        set("strafeSpeedScale", 0.8f32.to_bits() as i32);
-        set("backSpeedScale", 0.7f32.to_bits() as i32);
-        set("leanSpeedScale", 0.4f32.to_bits() as i32);
-        set("friction", 1f32.to_bits() as i32);
+        set(PsField::StrafeSpeedScale, 0.8f32.to_bits() as i32);
+        set(PsField::BackSpeedScale, 0.7f32.to_bits() as i32);
+        set(PsField::LeanSpeedScale, 0.4f32.to_bits() as i32);
+        set(PsField::Friction, 1f32.to_bits() as i32);
         // United Offensive's: the sprint scale is constant, the fatigue
         // clock the sim's (docs/research/coduo-movement.md 3, 4).
-        set("sprintSpeedScale", pmove::SCALE_SPRINT.to_bits() as i32);
-        set("fatigueScale", self.ps.fatigue.to_bits() as i32);
-        set("lastSprintTime", self.ps.last_sprint_time);
+        set(
+            PsField::SprintSpeedScale,
+            pmove::SCALE_SPRINT.to_bits() as i32,
+        );
+        set(PsField::FatigueScale, self.ps.fatigue.to_bits() as i32);
+        set(PsField::LastSprintTime, self.ps.last_sprint_time);
         // The last winded breath: a predictor rebuilt without it breathes on
         // every snapshot (coduo-movement.md 4).
-        set("iFatigueSoundTime", self.ps.fatigue_sound_time);
+        set(PsField::IFatigueSoundTime, self.ps.fatigue_sound_time);
         // Dynamic.
-        for (i, axis) in ["origin[0]", "origin[1]", "origin[2]"].iter().enumerate() {
-            set(axis, self.ps.origin[i].to_bits() as i32);
-        }
-        for (i, axis) in ["velocity[0]", "velocity[1]", "velocity[2]"]
-            .iter()
-            .enumerate()
-        {
-            set(axis, self.ps.velocity[i].to_bits() as i32);
+        for i in 0..3 {
+            set(PsField::ORIGIN[i], self.ps.origin[i].to_bits() as i32);
+            set(PsField::VELOCITY[i], self.ps.velocity[i].to_bits() as i32);
         }
         // Every mode's: `PM_UpdateViewAngles` writes it for a `pm_type`
         // below 5, and a spawn's `SetClientViewAngle` is all the
         // intermission camera and a dead player keep (docs/protocol-1.1.md,
         // "View angles").
-        for (i, axis) in ["viewangles[0]", "viewangles[1]", "viewangles[2]"]
-            .iter()
-            .enumerate()
-        {
-            set(axis, self.view_angles[i].to_bits() as i32);
+        for i in 0..3 {
+            set(PsField::VIEWANGLES[i], self.view_angles[i].to_bits() as i32);
+            set(PsField::DELTA_ANGLES[i], self.delta_angles[i]);
         }
-        for (i, axis) in ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"]
-            .iter()
-            .enumerate()
-        {
-            set(axis, self.delta_angles[i]);
-        }
+        // The event ring both this and the entity carry.
+        self.ring.write_player(p, &mut w);
         // The two ammo arrays are not netfields: they travel in the
         // playerstate's array blocks (docs/protocol-1.1.md, "How `ammo[]` and
         // `ammoclip[]` are indexed"), so they are written last, once the
@@ -3235,23 +3258,25 @@ impl Residue {
     /// follow and ADS bits (0x46bb1), and its `eFlags` with the mount bits
     /// cleared (0x46b8c) and the teleport bit the sim flips.
     fn under(&self, own: msg::PlayerState, p: &Cod1Wire) -> msg::PlayerState {
-        let idx = |name| msg::PlayerState::field_index(p, name).unwrap();
         let mut w = self.wire.clone();
-        w.fields[idx("pm_flags")] &= !(crate::follow::PMF_FOLLOW | pmove::weapon::PMF_ADS);
-        let flown: &[&str] = if self.moved {
-            &["pm_type", "speed"]
+        let pm_flags = w.get(p, PsField::PmFlags);
+        w.set(
+            p,
+            PsField::PmFlags,
+            pm_flags & !(crate::follow::PMF_FOLLOW | pmove::weapon::PMF_ADS),
+        );
+        let flown: &[PsField] = if self.moved {
+            &[PsField::PmType, PsField::Speed]
         } else {
             &[]
         };
-        // UO has no `gunfx` (coduo-diff.md 7), so a name the table lacks is skipped.
-        for name in SPECTATOR_OWNED.iter().chain(flown) {
-            if let Some(i) = msg::PlayerState::field_index(p, name) {
-                w.fields[i] = own.fields[i];
-            }
+        // UO has no `gunfx` (coduo-diff.md 7), so it is skipped there.
+        for &f in SPECTATOR_OWNED.iter().chain(flown) {
+            w.set(p, f, own.get(p, f));
         }
-        let ef = idx("eFlags");
-        w.fields[ef] = (w.fields[ef] & !(EF_MOUNTED_STAND | EF_TELEPORT_BIT))
-            | (own.fields[ef] & EF_TELEPORT_BIT);
+        let eflags = (w.get(p, PsField::EFlags) & !(EF_MOUNTED_STAND | EF_TELEPORT_BIT))
+            | (own.get(p, PsField::EFlags) & EF_TELEPORT_BIT);
+        w.set(p, PsField::EFlags, eflags);
         w
     }
 }

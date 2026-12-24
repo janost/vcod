@@ -2,6 +2,7 @@
 
 use super::fixture::{serverinfo_key, tagged_name, write_fixture_file};
 use super::*;
+use vcod_common::net::msg::EsField;
 
 /// One leg of the `--probe-pvs` route: a heading relative to where the spawn
 /// faced, walked for `walk_ms`, then stood still until the station is taken.
@@ -84,10 +85,10 @@ struct EntInfo {
 impl EntInfo {
     fn of(p: &net::protocol::Cod1Wire, e: &net::msg::EntityState) -> Self {
         EntInfo {
-            etype: e.field_i32(p, "eType"),
-            index: e.field_i32(p, "index"),
-            solid: e.field_i32(p, "solid"),
-            client_num: e.field_i32(p, "clientNum"),
+            etype: e.get(p, EsField::EType),
+            index: e.get(p, EsField::Index),
+            solid: e.get(p, EsField::Solid),
+            client_num: e.get(p, EsField::ClientNum),
             origin: e.origin(p),
         }
     }

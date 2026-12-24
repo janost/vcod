@@ -7,7 +7,7 @@
 use glam::Vec3;
 use vcod_common::net::event_ids::{EV_EARTHQUAKE, EV_FIRE_WEAPON_MG42};
 use vcod_common::net::events::GameEvent;
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 
 /// One quake: what `0x30017dd0` copies into a slot.
@@ -56,17 +56,17 @@ pub fn from_event(
         EV_EARTHQUAKE if p.is_uo() => {
             let es = es?;
             (
-                es.field_f32(p, "angles2[0]"),
-                es.field_f32(p, "angles2[2]") as i32,
-                es.field_f32(p, "angles2[1]"),
+                es.get_f32(p, EsField::Angles2_0),
+                es.get_f32(p, EsField::Angles2_2) as i32,
+                es.get_f32(p, EsField::Angles2_1),
             )
         }
         EV_EARTHQUAKE => {
             let es = es?;
             (
-                es.field_f32(p, "angles2[0]"),
-                es.field_i32(p, "time"),
-                es.field_f32(p, "angles2[1]"),
+                es.get_f32(p, EsField::Angles2_0),
+                es.get(p, EsField::Time),
+                es.get_f32(p, EsField::Angles2_1),
             )
         }
         _ => return None,

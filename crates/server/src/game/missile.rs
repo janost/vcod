@@ -17,7 +17,7 @@ use crate::spectate::{ClientSim, PmType};
 use glam::Vec3;
 use vcod_common::collision::{CONTENTS_WATER, CollisionWorld, sound_material};
 use vcod_common::net::events::dir_to_byte;
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE, ENTITYNUM_WORLD};
 use vcod_common::net::trajectory::{
     DEFAULT_GRAVITY, TR_GRAVITY, TR_LINEAR, TR_STATIONARY, Trajectory,
@@ -1230,28 +1230,30 @@ impl Missile {
     fn to_entity(&self, p: &Cod1Wire) -> EntityState {
         let mut e = EntityState::null(p);
         e.number = self.id.0;
-        let mut set = |name: &str, v: i32| {
-            if let Some(i) = EntityState::field_index(p, name) {
-                e.fields[i] = v;
-            }
-        };
+        let mut set = |f: EsField, v: i32| e.set(p, f, v);
         let exploded = self.exploded_ms.is_some();
         // A popped smoke grenade stays a missile; an impact sets no explode
         // flag, the fuse does, a shell's or a rocket's too (UO 0x5e435,
         // 1.5b 0x547dc; combat doc 13.7).
         let general = exploded && self.free_at_ms.is_none();
-        set("eType", if general { ET_GENERAL } else { ET_MISSILE });
+        set(
+            EsField::EType,
+            if general { ET_GENERAL } else { ET_MISSILE },
+        );
         let flag = general && self.fused;
-        set("eFlags", self.eflags | if flag { EF_NODRAW } else { 0 });
-        set("weapon", i32::from(self.weapon));
-        set("surfType", self.surf_type);
+        set(
+            EsField::EFlags,
+            self.eflags | if flag { EF_NODRAW } else { 0 },
+        );
+        set(EsField::Weapon, i32::from(self.weapon));
+        set(EsField::SurfType, self.surf_type);
         if exploded && self.uo {
-            set("_union.scale", self.explosion_type);
+            set(EsField::Scale, self.explosion_type);
         }
-        set("groundEntityNum", self.ground);
-        self.events.write(&mut set);
-        self.traj.write(&mut e, p, "pos");
-        self.apos.write(&mut e, p, "apos");
+        set(EsField::GroundEntityNum, self.ground);
+        self.events.write_entity(p, &mut e);
+        self.traj.write(&mut e, p, Trajectory::POS);
+        self.apos.write(&mut e, p, Trajectory::APOS);
         e
     }
 }

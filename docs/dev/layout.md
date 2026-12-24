@@ -58,6 +58,8 @@ Grep the module header comments for more; each one names its research doc.
     and frame carries; its arithmetic wraps as retail's `int` does.
   - `net/voice.rs`: voice chat's out-of-band packets, CoD2's and CoD4's.
   - `net/cod1/`: CoD1's tables, configstring layouts and 1.1 numbering.
+    `fields.rs` names the netfields: `EsField`, `PsField` and `CsField`,
+    each protocol's slots resolved in the build.
 - `contain`: the panic boundary both binaries catch with (`server-tick.md`,
   "Panics"; the client's is `App::guarded`).
 - `testing`: the install fixtures tests take (`docs/dev/testing.md`).
@@ -370,6 +372,12 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   census (`vcod::tools`, built under the `testing` feature outside
   `cfg(test)`). `examples/client_tools.rs` runs them and
   `renderer/hud_shot.rs`'s CoD2 shots and `renderer/cod2_profile.rs`'s profiles by name.
+- `tell.rs`: `App::tell_player`, the way a failure that follows a player's
+  action gets on the screen in every front end and game.
+- `fatal.rs`: `vcod-error.log`, the panic hook and what a failed start or a
+  crash tells the player; `dialog.rs` is the desktop's message box. A thread
+  whose dropped `join` costs only its result starts with `contain::job`.
+- `retail_config.rs`: what the first start takes from the retail config.
 - `config_file.rs`: the player's config on disk, when it is written and
   when it must not be.
 - `lib.rs`: the module list, the arguments, `main`, `App` and its

@@ -16,7 +16,9 @@
 
 use std::time::Instant;
 use vcod_common::net::flags::ET_MISSILE;
-use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_MELEE, BUTTON_USE, UserCmd};
+use vcod_common::net::msg::{
+    BUTTON_ADS, BUTTON_ATTACK, BUTTON_MELEE, BUTTON_USE, EsField, PsField, UserCmd,
+};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
 
@@ -480,8 +482,8 @@ impl VehicleProbe {
         let seated = |mask: i32| {
             newest.is_some_and(|s| {
                 s.entities.values().any(|e| {
-                    e.field_i32(p, "eType") == vcod_common::net::flags::ET_VEHICLE_V22
-                        && e.field_i32(p, "animMovetype") & mask == mask
+                    e.get(p, EsField::EType) == vcod_common::net::flags::ET_VEHICLE_V22
+                        && e.get(p, EsField::AnimMovetype) & mask == mask
                 })
             })
         };
@@ -579,7 +581,7 @@ impl VehicleProbe {
             return;
         }
         self.last_snap = Some(s.message_num);
-        let ps = |n: &str| s.ps.field_i32(p, n);
+        let ps = |n: PsField| s.ps.get(p, n);
         let (o, v) = (s.ps.origin(p), s.ps.viewangles(p));
         println!(
             "VEH {} ps pos {:.1} {:.1} {:.1} view {:.2} {:.2} vehPos {} vehType {} vehMotion {} \
@@ -591,30 +593,30 @@ impl VehicleProbe {
             o[2],
             v[0],
             v[1],
-            ps("vehPos"),
-            ps("vehType"),
-            ps("vehMotion"),
-            ps("viewlocked_entNum"),
-            ps("pm_flags"),
-            ps("eFlags"),
-            ps("weapon"),
-            ps("pm_type"),
-            ps("delta_angles[0]") as u16 as i16,
-            ps("delta_angles[1]") as u16 as i16,
-            s.ps.field_f32(p, "fWeaponPosFrac"),
-            ps("serverCursorHint"),
-            ps("serverCursorHintString"),
+            ps(PsField::VehPos),
+            ps(PsField::VehType),
+            ps(PsField::VehMotion),
+            ps(PsField::ViewlockedEntNum),
+            ps(PsField::PmFlags),
+            ps(PsField::EFlags),
+            ps(PsField::Weapon),
+            ps(PsField::PmType),
+            ps(PsField::DeltaAngles0) as u16 as i16,
+            ps(PsField::DeltaAngles1) as u16 as i16,
+            s.ps.get_f32(p, PsField::FWeaponPosFrac),
+            ps(PsField::ServerCursorHint),
+            ps(PsField::ServerCursorHintString),
             s.ps.health(),
-            ps("weaponstate"),
-            ps("commandTime"),
+            ps(PsField::Weaponstate),
+            ps(PsField::CommandTime),
             o[2],
-            ps("bobCycle"),
-            s.ps.field_f32(p, "velocity[0]"),
-            s.ps.field_f32(p, "velocity[1]"),
-            s.ps.field_f32(p, "velocity[2]"),
-            ps("origin[0]"),
-            ps("origin[1]"),
-            ps("origin[2]"),
+            ps(PsField::BobCycle),
+            s.ps.get_f32(p, PsField::Velocity0),
+            s.ps.get_f32(p, PsField::Velocity1),
+            s.ps.get_f32(p, PsField::Velocity2),
+            ps(PsField::Origin0),
+            ps(PsField::Origin1),
+            ps(PsField::Origin2),
         );
         let vehicle = vcod_common::net::flags::ET_VEHICLE_V22;
         let seated = vcod_common::net::flags::EF_IN_VEHICLE_V22;
@@ -622,10 +624,10 @@ impl VehicleProbe {
         self.missiles
             .retain(|n| s.entities.contains_key(&(*n as _)));
         for (num, e) in &s.entities {
-            let i = |n: &str| e.field_i32(p, n);
-            let f = |n: &str| e.field_f32(p, n);
+            let i = |n: EsField| e.get(p, n);
+            let f = |n: EsField| e.get_f32(p, n);
             let o = e.origin(p);
-            if i("eType") == vehicle {
+            if i(EsField::EType) == vehicle {
                 println!(
                     "VEH {} ent {num} pos {:.1} {:.1} {:.1} ang {:.2} {:.2} {:.2} time {} time2 {} \
                      origin2 {} {:.2} {} angles2 {:.2} {:.2} {:.2} leanf {:.2} seats {} driver {} \
@@ -634,47 +636,47 @@ impl VehicleProbe {
                     o[0],
                     o[1],
                     o[2],
-                    f("apos.trBase[0]"),
-                    f("apos.trBase[1]"),
-                    f("apos.trBase[2]"),
-                    i("time"),
-                    i("time2"),
-                    i("origin2[0]"),
-                    f("origin2[1]"),
-                    i("origin2[2]"),
-                    f("angles2[0]"),
-                    f("angles2[1]"),
-                    f("angles2[2]"),
-                    f("leanf"),
-                    i("animMovetype"),
-                    i("otherEntityNum"),
-                    i("weapon"),
-                    i("surfType"),
-                    i("eFlags"),
-                    i("eventSequence"),
+                    f(EsField::AposTrBase0),
+                    f(EsField::AposTrBase1),
+                    f(EsField::AposTrBase2),
+                    i(EsField::Time),
+                    i(EsField::Time2),
+                    i(EsField::Origin2_0),
+                    f(EsField::Origin2_1),
+                    i(EsField::Origin2_2),
+                    f(EsField::Angles2_0),
+                    f(EsField::Angles2_1),
+                    f(EsField::Angles2_2),
+                    f(EsField::Leanf),
+                    i(EsField::AnimMovetype),
+                    i(EsField::OtherEntityNum),
+                    i(EsField::Weapon),
+                    i(EsField::SurfType),
+                    i(EsField::EFlags),
+                    i(EsField::EventSequence),
                 );
-            } else if let Some(ev) = p.event_of(i("eType")) {
+            } else if let Some(ev) = p.event_of(i(EsField::EType)) {
                 println!(
                     "VEH {} temp {num} ev {ev} parm {} other {} pos {:.1} {:.1} {:.1} \
                      surf {} scale {} weapon {}",
                     s.server_time,
-                    i("eventParm"),
-                    i("otherEntityNum"),
+                    i(EsField::EventParm),
+                    i(EsField::OtherEntityNum),
                     o[0],
                     o[1],
                     o[2],
-                    i("surfType"),
-                    i("_union.scale"),
-                    i("weapon"),
+                    i(EsField::SurfType),
+                    i(EsField::Scale),
+                    i(EsField::Weapon),
                 );
-            } else if i("eType") == ET_MISSILE
+            } else if i(EsField::EType) == ET_MISSILE
                 || self.missiles.contains(&(*num as i32))
                 // A missile that went off on its first move reaches the
                 // wire already exploded: `eType` 0 with its weapon and event.
-                || (i("eType") == 0 && i("weapon") != 0 && i("eventSequence") != 0)
+                || (i(EsField::EType) == 0 && i(EsField::Weapon) != 0 && i(EsField::EventSequence) != 0)
             {
                 self.missiles.insert(*num as i32);
-                let slot = (i("eventSequence") - 1) & 3;
+                let slot = (i(EsField::EventSequence) - 1) & 3;
                 // The base's bits, for a rest height to the last bit; the
                 // angles and the delta print round-trip exact.
                 println!(
@@ -682,33 +684,34 @@ impl VehicleProbe {
                      ground {} weapon {} etype {} evseq {} ev {} parm {} \
                      apos {} {} {} atraj {} {} {} {} {} traj {} {} {} {}",
                     s.server_time,
-                    i("pos.trType"),
-                    f("pos.trBase[0]"),
-                    f("pos.trBase[1]"),
-                    f("pos.trBase[2]"),
-                    i("pos.trBase[0]"),
-                    i("pos.trBase[1]"),
-                    i("pos.trBase[2]"),
-                    i("groundEntityNum"),
-                    i("weapon"),
-                    i("eType"),
-                    i("eventSequence"),
-                    i(&format!("events[{slot}]")),
-                    i(&format!("eventParms[{slot}]")),
-                    f("apos.trBase[0]"),
-                    f("apos.trBase[1]"),
-                    f("apos.trBase[2]"),
-                    i("apos.trType"),
-                    i("apos.trTime"),
-                    f("apos.trDelta[0]"),
-                    f("apos.trDelta[1]"),
-                    f("apos.trDelta[2]"),
-                    i("pos.trTime"),
-                    f("pos.trDelta[0]"),
-                    f("pos.trDelta[1]"),
-                    f("pos.trDelta[2]"),
+                    i(EsField::PosTrType),
+                    f(EsField::PosTrBase0),
+                    f(EsField::PosTrBase1),
+                    f(EsField::PosTrBase2),
+                    i(EsField::PosTrBase0),
+                    i(EsField::PosTrBase1),
+                    i(EsField::PosTrBase2),
+                    i(EsField::GroundEntityNum),
+                    i(EsField::Weapon),
+                    i(EsField::EType),
+                    i(EsField::EventSequence),
+                    i(EsField::EVENTS[slot as usize]),
+                    i(EsField::EVENT_PARMS[slot as usize]),
+                    f(EsField::AposTrBase0),
+                    f(EsField::AposTrBase1),
+                    f(EsField::AposTrBase2),
+                    i(EsField::AposTrType),
+                    i(EsField::AposTrTime),
+                    f(EsField::AposTrDelta0),
+                    f(EsField::AposTrDelta1),
+                    f(EsField::AposTrDelta2),
+                    i(EsField::PosTrTime),
+                    f(EsField::PosTrDelta0),
+                    f(EsField::PosTrDelta1),
+                    f(EsField::PosTrDelta2),
                 );
-            } else if i("eFlags") & seated != 0 || i("eType") == vcod_common::net::flags::ET_PLAYER
+            } else if i(EsField::EFlags) & seated != 0
+                || i(EsField::EType) == vcod_common::net::flags::ET_PLAYER
             {
                 println!(
                     "VEH {} rider {num} pos {:.1} {:.1} {:.1} ang {:.2} {:.2} {:.2} veh {} surf {:#x} \
@@ -717,15 +720,15 @@ impl VehicleProbe {
                     o[0],
                     o[1],
                     o[2],
-                    f("apos.trBase[0]"),
-                    f("apos.trBase[1]"),
-                    f("apos.trBase[2]"),
-                    i("otherEntityNum"),
-                    i("surfType"),
-                    i("legsAnim"),
-                    i("torsoAnim"),
-                    i("eFlags"),
-                    i("pos.trType"),
+                    f(EsField::AposTrBase0),
+                    f(EsField::AposTrBase1),
+                    f(EsField::AposTrBase2),
+                    i(EsField::OtherEntityNum),
+                    i(EsField::SurfType),
+                    i(EsField::LegsAnim),
+                    i(EsField::TorsoAnim),
+                    i(EsField::EFlags),
+                    i(EsField::PosTrType),
                 );
             }
         }

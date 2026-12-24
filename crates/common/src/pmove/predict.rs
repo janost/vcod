@@ -12,7 +12,7 @@ use crate::net::flags::{
     PMF_BACKWARDS_RUN, PMF_DUCKED, PMF_JUMP_HELD, PMF_JUMP_PENALTY, PMF_LADDER, PMF_PRONE,
     PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, PMF_RESPAWNED, PMF_SPRINT_V22, PMF_WINDED_V22,
 };
-use crate::net::msg::{self, UserCmd};
+use crate::net::msg::{self, PsField, UserCmd};
 use crate::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
 use crate::weapon::WeaponDef;
 use glam::Vec3;
@@ -54,35 +54,30 @@ pub fn on_foot(pm_type: i32) -> bool {
 /// few sim fields the wire does not carry; `None` leaves them at their spawn
 /// values.
 pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>) -> Predicted {
-    let int = |name: &str| w.field_i32(p, name);
+    let int = |name: PsField| w.get(p, name);
     // A NaN or infinite float is no retail state: 0, as the guards in
     // `crate::fguard` expect.
-    let float = |name: &str| fguard::finite(w.field_f32(p, name));
+    let float = |name: PsField| fguard::finite(w.get_f32(p, name));
     // The wire reads signed fields back unsigned.
-    let s16 = |name: &str| i32::from(int(name) as u16 as i16);
-    let s8 = |name: &str| i32::from(int(name) as u8 as i8);
-    let vec3 = |name: &str| {
-        Vec3::new(
-            float(&format!("{name}[0]")),
-            float(&format!("{name}[1]")),
-            float(&format!("{name}[2]")),
-        )
-    };
-    let u64_pair = |lo: &str, hi: &str| u64::from(int(lo) as u32) | u64::from(int(hi) as u32) << 32;
+    let s16 = |name: PsField| i32::from(int(name) as u16 as i16);
+    let s8 = |name: PsField| i32::from(int(name) as u8 as i8);
+    let vec3 = |f: [PsField; 3]| Vec3::from(f.map(float));
+    let u64_pair =
+        |lo: PsField, hi: PsField| u64::from(int(lo) as u32) | u64::from(int(hi) as u32) << 32;
 
-    let pm_type = int("pm_type");
-    let command_time = int("commandTime");
-    let view_lerp_start = int("viewHeightLerpTime");
+    let pm_type = int(PsField::PmType);
+    let command_time = int(PsField::CommandTime);
+    let view_lerp_start = int(PsField::ViewHeightLerpTime);
     let view = w.viewangles(p).map(fguard::finite);
     let mut ps = PlayerState::spawn(Vec3::from(w.origin(p).map(fguard::finite)), view[1]);
     ps.rules = super::MoveRules::for_protocol(p);
     ps.pitch = (-view[0]).to_radians();
-    ps.velocity = vec3("velocity");
-    ps.speed = int("speed") as f32;
-    ps.gravity = int("gravity") as f32;
+    ps.velocity = vec3(PsField::VELOCITY);
+    ps.speed = int(PsField::Speed) as f32;
+    ps.gravity = int(PsField::Gravity) as f32;
 
-    let eflags = int("eFlags");
-    let pm_flags = int("pm_flags");
+    let eflags = int(PsField::EFlags);
+    let pm_flags = int(PsField::PmFlags);
     ps.stance = match ps.rules {
         super::MoveRules::V1_1 if eflags & EF_PRONE != 0 => Stance::Prone,
         super::MoveRules::V1_1 if eflags & EF_CROUCH != 0 => Stance::Crouch,
@@ -95,12 +90,12 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
         }
         super::MoveRules::V1_5 | super::MoveRules::Uo => Stance::Stand,
     };
-    ps.view_target = int("viewHeightTarget") as f32;
+    ps.view_target = int(PsField::ViewHeightTarget) as f32;
     // The vehicle's angles are the caller's (`VehicleSeat::angles`).
     if ps.rules == super::MoveRules::Uo && eflags & EF_IN_VEHICLE_V22 != 0 {
         ps.seat = Some(super::VehicleSeat {
-            kind: int("vehType"),
-            pos: int("vehPos"),
+            kind: int(PsField::VehType),
+            pos: int(PsField::VehPos),
             angles: [0.0; 3],
         });
     }
@@ -110,33 +105,33 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
         EF_MOUNTED_PRONE => Some(Stance::Prone),
         _ => None,
     };
-    let ground = int("groundEntityNum") as u32;
+    let ground = int(PsField::GroundEntityNum) as u32;
     ps.on_ground = ground != ENTITYNUM_NONE;
     if ps.on_ground {
         ps.ground_entity = ground;
     }
-    ps.lean = float("leanf");
-    ps.prone_direction = float("proneDirection");
-    ps.prone_direction_pitch = float("proneDirectionPitch");
-    ps.prone_torso_pitch = float("proneTorsoPitch");
+    ps.lean = float(PsField::Leanf);
+    ps.prone_direction = float(PsField::ProneDirection);
+    ps.prone_direction_pitch = float(PsField::ProneDirectionPitch);
+    ps.prone_torso_pitch = float(PsField::ProneTorsoPitch);
     ps.prone_body = super::ProneBody {
-        torso_height: float("fTorsoHeight"),
-        torso_pitch: float("fTorsoPitch"),
-        waist_pitch: float("fWaistPitch"),
+        torso_height: float(PsField::FTorsoHeight),
+        torso_pitch: float(PsField::FTorsoPitch),
+        waist_pitch: float(PsField::FWaistPitch),
     };
-    ps.movement_dir = s8("movementDir");
-    ps.bob_cycle = int("bobCycle") as u8;
+    ps.movement_dir = s8(PsField::MovementDir);
+    ps.bob_cycle = int(PsField::BobCycle) as u8;
 
     // Last frame's ladder flag and the ladder's normal: the airborne
     // ladder probe and the yaw cap read both.
     ps.on_ladder = pm_flags & PMF_LADDER != 0;
-    ps.ladder_normal = vec3("vLadderVec");
+    ps.ladder_normal = vec3(PsField::V_LADDER_VEC);
     ps.ducked = pm_flags & PMF_DUCKED != 0;
     ps.prone_dive = pm_flags & PMF_PRONE_DIVE != 0;
     ps.prone_blocked = pm_flags & PMF_PRONE_BLOCKED != 0;
     ps.jump_latched = pm_flags & PMF_JUMP_HELD != 0;
-    ps.since_jump_ms = command_time.wrapping_sub(int("jumpTime")) as f32;
-    ps.jump_origin_z = float("fJumpPeak");
+    ps.since_jump_ms = command_time.wrapping_sub(int(PsField::JumpTime)) as f32;
+    ps.jump_origin_z = float(PsField::FJumpPeak);
     ps.backwards_run = pm_flags & PMF_BACKWARDS_RUN != 0;
     ps.ads_active = pm_flags & weapon::PMF_ADS != 0;
     ps.knockback_flags = pm_flags & (super::PMF_TIME_KNOCKBACK | super::PMF_TIME_DAMAGE);
@@ -146,44 +141,44 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     // running, and a running timer still keeps the slide's clips off the
     // velocity (cod15-movement.md 2).
     ps.knockback_ms = if ps.knockback_flags != 0 || ps.rules.v15() {
-        int("pm_time") as f32
+        int(PsField::PmTime) as f32
     } else {
         0.0
     };
 
-    ps.view_lerp_target = s8("viewHeightLerpTarget") as f32;
-    ps.view_lerp_down = int("viewHeightLerpDown") != 0;
-    ps.view_height_cur = float("viewHeightCurrent");
+    ps.view_lerp_target = s8(PsField::ViewHeightLerpTarget) as f32;
+    ps.view_lerp_down = int(PsField::ViewHeightLerpDown) != 0;
+    ps.view_height_cur = float(PsField::ViewHeightCurrent);
     ps.view_lerp_ms = (view_lerp_start != 0).then(|| command_time.wrapping_sub(view_lerp_start));
 
-    ps.weapon = int("weapon") as u8;
-    ps.weapons_held = u64_pair("weapons[0]", "weapons[1]");
-    let lo = int("weaponslots[0]").to_le_bytes();
-    let hi = int("weaponslots[4]").to_le_bytes();
+    ps.weapon = int(PsField::Weapon) as u8;
+    ps.weapons_held = u64_pair(PsField::Weapons0, PsField::Weapons1);
+    let lo = int(PsField::Weaponslots0).to_le_bytes();
+    let hi = int(PsField::Weaponslots4).to_le_bytes();
     ps.weapon_slots[..4].copy_from_slice(&lo);
     ps.weapon_slots[4..].copy_from_slice(&hi);
-    ps.weaponstate = int("weaponstate") as u8;
-    ps.weapon_time_ms = s16("weaponTime");
-    ps.weapon_delay_ms = s16("weaponDelay");
-    ps.weap_anim = int("weapAnim");
+    ps.weaponstate = int(PsField::Weaponstate) as u8;
+    ps.weapon_time_ms = s16(PsField::WeaponTime);
+    ps.weapon_delay_ms = s16(PsField::WeaponDelay);
+    ps.weap_anim = int(PsField::WeapAnim);
     ps.ammo = w.arrays.ammo;
     ps.ammoclip = w.arrays.ammoclip;
-    ps.weapon_rechamber = u64_pair("weaponrechamber[0]", "weaponrechamber[1]");
-    ps.weapon_pos_frac = float("fWeaponPosFrac").clamp(0.0, 1.0);
-    ps.aim_spread_scale = float("aimSpreadScale");
-    ps.grenade_time_left_ms = s16("grenadeTimeLeft");
+    ps.weapon_rechamber = u64_pair(PsField::Weaponrechamber0, PsField::Weaponrechamber1);
+    ps.weapon_pos_frac = float(PsField::FWeaponPosFrac).clamp(0.0, 1.0);
+    ps.aim_spread_scale = float(PsField::AimSpreadScale);
+    ps.grenade_time_left_ms = s16(PsField::GrenadeTimeLeft);
     ps.linked = pm_type == PM_NORMAL_LINKED || pm_type == PM_DEAD_LINKED;
 
     if ps.rules == super::MoveRules::Uo {
         ps.sprinting = pm_flags & PMF_SPRINT_V22 != 0;
         ps.winded = pm_flags & PMF_WINDED_V22 != 0;
-        ps.fatigue = float("fatigueScale");
-        ps.last_sprint_time = int("lastSprintTime");
-        ps.fatigue_sound_time = int("iFatigueSoundTime");
+        ps.fatigue = float(PsField::FatigueScale);
+        ps.last_sprint_time = int(PsField::LastSprintTime);
+        ps.fatigue_sound_time = int(PsField::IFatigueSoundTime);
         // `PM_UpdateAimDownSightFlag` (0x32c0b): hint 7, its value 1 for a
         // crouched mount.
-        ps.mount_hint = (int("serverCursorHint") == 7).then(|| {
-            if int("serverCursorHintVal") != 0 {
+        ps.mount_hint = (int(PsField::ServerCursorHint) == 7).then(|| {
+            if int(PsField::ServerCursorHintVal) != 0 {
                 Stance::Crouch
             } else {
                 Stance::Stand
@@ -204,24 +199,28 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     Predicted {
         ps,
         pm_type,
-        delta_angles: ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"]
-            .map(|n| int(n) & 0xffff),
+        delta_angles: PsField::DELTA_ANGLES.map(|n| int(n) & 0xffff),
         command_time,
         view_lerp_start,
         respawned: pm_flags & PMF_RESPAWNED != 0,
         // In 1.1's numbering, as pmove pushes them: the client's dedup
         // compares a rebuilt slot with the event it played there.
         ring: EventRing {
-            events: ["events[0]", "events[1]", "events[2]", "events[3]"]
-                .map(|n| (p.event_to_v1)(int(n))),
+            events: [
+                PsField::Events0,
+                PsField::Events1,
+                PsField::Events2,
+                PsField::Events3,
+            ]
+            .map(|n| (p.event_to_v1)(int(n))),
             parms: [
-                "eventParms[0]",
-                "eventParms[1]",
-                "eventParms[2]",
-                "eventParms[3]",
+                PsField::EventParms0,
+                PsField::EventParms1,
+                PsField::EventParms2,
+                PsField::EventParms3,
             ]
             .map(int),
-            seq: int("eventSequence") & 0xff,
+            seq: int(PsField::EventSequence) & 0xff,
             laps: 0,
         },
     }

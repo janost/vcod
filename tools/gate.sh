@@ -145,21 +145,37 @@ uo=(COD_DIR="${COD_UO_DIR:-}" COD4_DIR= VCOD_REQUIRE_INSTALL=cod1,uo)
 [[ -n ${COD_UO_DIR:-} ]] && check "suite (UO)" "${uo[@]}" -- test -p vcod-server --lib --bins --tests --no-fail-fast
 
 srv=(test -p vcod-server --test server --)
+# Each bot and nav test holds a server with its map and nav graph, up to
+# 1.2 GB: as many at once as the memory limit of this shell holds, at most 8.
+# Under CARGO_WRAP the limit is the wrapper's, and so is the thread count.
+bot=("${base[@]}") bot_uo=("${uo[@]}")
+if ((${#wrap[@]} == 0)); then
+	mb=$(cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup 2>/dev/null)/memory.max" 2>/dev/null)
+	if [[ $mb =~ ^[0-9]+$ ]]; then
+		mb=$((mb / 1048576))
+	else
+		mb=$(awk '/^MemTotal/ {print int($2 / 1024)}' /proc/meminfo 2>/dev/null)
+	fi
+	n=${RUST_TEST_THREADS:-8}
+	((n <= 8)) || n=8
+	((n <= ${mb:-9600} / 1200)) || n=$((mb < 1200 ? 1 : mb / 1200))
+	bot+=(RUST_TEST_THREADS="$n") bot_uo+=(RUST_TEST_THREADS="$n")
+fi
 for area in "$@"; do
 	case $area in
 		nav)
-			with COD_DIR "nav_census" "${base[@]}" -- "${srv[@]}" --ignored nav_census::
-			with COD_UO_DIR "nav_census (UO)" "${uo[@]}" -- "${srv[@]}" --ignored nav_census::
+			with COD_DIR "nav_census" "${bot[@]}" -- "${srv[@]}" --ignored nav_census::
+			with COD_UO_DIR "nav_census (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored nav_census::
 			;;
 		bots)
-			with COD_DIR "bots" "${base[@]}" -- "${srv[@]}" --ignored bots::
-			with COD_UO_DIR "bots (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bots:: --skip bas_round
-			with COD_UO_DIR "bot_objectives (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
-			check "bot_threads" "${base[@]}" -- "${srv[@]}" bot_threads::
-			with COD_UO_DIR "bot_threads (UO)" "${uo[@]}" -- "${srv[@]}" --ignored bot_threads::
-			with COD2_DIR "cod2 bots" "${base[@]}" -- \
+			with COD_DIR "bots" "${bot[@]}" -- "${srv[@]}" --ignored bots::
+			with COD_UO_DIR "bots (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bots:: --skip bas_round
+			with COD_UO_DIR "bot_objectives (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
+			check "bot_threads" "${bot[@]}" -- "${srv[@]}" bot_threads::
+			with COD_UO_DIR "bot_threads (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_threads::
+			with COD2_DIR "cod2 bots" "${bot[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod2::bots::
-			with COD4_DIR "cod4 bots" "${base[@]}" -- \
+			with COD4_DIR "cod4 bots" "${bot[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod4::bots::
 			;;
 		render)

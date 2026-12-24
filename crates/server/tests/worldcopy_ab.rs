@@ -585,7 +585,7 @@ fn send_at_probe_rate(cl: &mut NetClient<ClientEnd>) {
     let da = cl
         .snapshots()
         .newest()
-        .map(|s| vcod_common::net::DELTA_ANGLE_FIELDS.map(|n| s.ps.field_i32(cl.protocol(), n)));
+        .map(|s| vcod_common::net::msg::PsField::DELTA_ANGLES.map(|f| s.ps.get(cl.protocol(), f)));
     let cmds = [now - 34, now - 17, now].map(|t| {
         let mut c = input;
         c.server_time = t;

@@ -27,7 +27,7 @@ use vcod_common::net::flags::{
     EF_FIRING, EF_NODRAW, EF_TELEPORT_BIT, ET_CORPSE, ET_FX, ET_ITEM, ET_MOVER, ET_PLAYER,
     ET_SCRIPTMOVER, ET_SOUND_BLEND_V22, ET_TURRET, SOLID_BMODEL,
 };
-use vcod_common::net::msg::{EntityState, HudElem, MAX_HUD_ELEMS};
+use vcod_common::net::msg::{EntityState, EsField, HudElem, MAX_HUD_ELEMS, PsField};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE};
 use vcod_common::net::trajectory::{TR_INTERPOLATE, Trajectory};
 use vcod_gsc::EntId;
@@ -101,8 +101,8 @@ pub const ET_RAW: i32 = 0x100;
 /// is not 1023 as that entity: its flags, its broadcast time and its
 /// clusters, never the blend's own (coduo-vehicles.md 10.2).
 pub fn sound_blend_vehicle(p: &Cod1Wire, es: &EntityState) -> Option<u32> {
-    let other = es.field_i32(p, "otherEntityNum");
-    (es.field_i32(p, "eType") == (ET_RAW | ET_SOUND_BLEND_V22) && other != ENTITYNUM_NONE as i32)
+    let other = es.get(p, EsField::OtherEntityNum);
+    (es.get(p, EsField::EType) == (ET_RAW | ET_SOUND_BLEND_V22) && other != ENTITYNUM_NONE as i32)
         .then_some(other as u32)
 }
 
@@ -116,49 +116,36 @@ pub fn entity_to_protocol(p: &Cod1Wire, es: &mut EntityState) {
         return;
     }
     // A UO-only type rides above 1.1's event range ([`ET_RAW`]).
-    let raw = EntityState::field_index(p, "eType").filter(|&i| es.fields[i] & ET_RAW != 0);
-    {
-        let mut map = |name: &str, f: &dyn Fn(i32) -> i32| {
-            if let Some(i) = EntityState::field_index(p, name) {
-                es.fields[i] = f(es.fields[i]);
-            }
-        };
-        map("eFlags", &p.eflags_from_v1);
-        for k in 0..4 {
-            map(&format!("events[{k}]"), &p.event_from_v1);
-        }
+    let etype = es.get(p, EsField::EType);
+    es.set(
+        p,
+        EsField::EFlags,
+        (p.eflags_from_v1)(es.get(p, EsField::EFlags)),
+    );
+    for f in EsField::EVENTS {
+        es.set(p, f, (p.event_from_v1)(es.get(p, f)));
     }
-    if let Some(i) = raw {
-        es.fields[i] &= !ET_RAW;
+    if etype & ET_RAW != 0 {
+        es.set(p, EsField::EType, etype & !ET_RAW);
         return;
     }
     // UO's `G_DObjUpdate` (game.mp.uo 0x77df9) puts a model entity's model in
     // `s.xmodel` where 1.1's (0x66054) writes `s.index`; a brush model keeps
     // its inline number in `index` (coduo-diff.md 22).
-    let get = |es: &EntityState, n: &str| EntityState::field_index(p, n).map(|i| es.fields[i]);
-    if let (Some(x), Some(i)) = (
-        EntityState::field_index(p, "xmodel"),
-        EntityState::field_index(p, "index"),
-    ) && matches!(
-        get(es, "eType"),
-        Some(vcod_common::net::flags::ET_SCRIPTMOVER | vcod_common::net::flags::ET_TURRET)
-    ) && get(es, "solid") != Some(vcod_common::net::flags::SOLID_BMODEL)
+    if EsField::Xmodel.slot(p).is_some()
+        && matches!(
+            etype,
+            vcod_common::net::flags::ET_SCRIPTMOVER | vcod_common::net::flags::ET_TURRET
+        )
+        && es.get(p, EsField::Solid) != vcod_common::net::flags::SOLID_BMODEL
     {
-        es.fields[x] = es.fields[i];
-        es.fields[i] = 0;
+        es.set(p, EsField::Xmodel, es.get(p, EsField::Index));
+        es.set(p, EsField::Index, 0);
     }
-    let mut map = |name: &str, f: &dyn Fn(i32) -> i32| {
-        if let Some(i) = EntityState::field_index(p, name) {
-            es.fields[i] = f(es.fields[i]);
-        }
-    };
-    map("eType", &|t| {
-        if t >= vcod_common::net::events::ET_EVENTS {
-            p.et_events + (p.event_from_v1)(t - vcod_common::net::events::ET_EVENTS)
-        } else {
-            t
-        }
-    });
+    if etype >= vcod_common::net::events::ET_EVENTS {
+        let event = (p.event_from_v1)(etype - vcod_common::net::events::ET_EVENTS);
+        es.set(p, EsField::EType, p.et_events + event);
+    }
 }
 
 /// [`entity_to_protocol`] for a playerstate: its `eFlags` and its event
@@ -167,15 +154,13 @@ pub fn ps_to_protocol(p: &Cod1Wire, ps: &mut vcod_common::net::msg::PlayerState)
     if p.et_events == vcod_common::net::events::ET_EVENTS {
         return;
     }
-    use vcod_common::net::msg::PlayerState;
-    let mut map = |name: &str, f: &dyn Fn(i32) -> i32| {
-        if let Some(i) = PlayerState::field_index(p, name) {
-            ps.fields[i] = f(ps.fields[i]);
-        }
-    };
-    map("eFlags", &p.eflags_from_v1);
-    for k in 0..4 {
-        map(&format!("events[{k}]"), &p.event_from_v1);
+    ps.set(
+        p,
+        PsField::EFlags,
+        (p.eflags_from_v1)(ps.get(p, PsField::EFlags)),
+    );
+    for f in PsField::EVENTS {
+        ps.set(p, f, (p.event_from_v1)(ps.get(p, f)));
     }
 }
 
@@ -433,16 +418,8 @@ fn build(
     let n = host.profile.entities;
     let mut e = EntityState::null(p);
     e.number = id.0;
-    let seti = |e: &mut EntityState, name: &str, v: i32| {
-        if let Some(i) = EntityState::field_index(p, name) {
-            e.fields[i] = v;
-        }
-    };
-    let setf = |e: &mut EntityState, name: &str, v: f32| {
-        if let Some(i) = EntityState::field_index(p, name) {
-            e.fields[i] = v.to_bits() as i32;
-        }
-    };
+    let seti = |e: &mut EntityState, f: EsField, v: i32| e.set(p, f, v);
+    let setf = |e: &mut EntityState, f: EsField, v: f32| e.set_f32(p, f, v);
 
     // A mover's own trajectory groups, which are what the client
     // extrapolates between the two updates a move produces
@@ -466,16 +443,9 @@ fn build(
                     .unwrap_or([0.0; 3]);
                 apos.base = glam::Vec3::from_array(angles);
             }
-            for (group, tr) in [("pos", pos), ("apos", apos)] {
-                seti(&mut e, &format!("{group}.trType"), (n.tr_type)(tr.tr_type));
-                seti(&mut e, &format!("{group}.trTime"), tr.tr_time);
-                seti(&mut e, &format!("{group}.trDuration"), tr.tr_duration);
-                for (axis, v) in tr.base.to_array().iter().enumerate() {
-                    setf(&mut e, &format!("{group}.trBase[{axis}]"), *v);
-                }
-                for (axis, v) in tr.delta.to_array().iter().enumerate() {
-                    setf(&mut e, &format!("{group}.trDelta[{axis}]"), *v);
-                }
+            for (words, tr) in [(Trajectory::POS, pos), (Trajectory::APOS, apos)] {
+                let tr_type = (n.tr_type)(tr.tr_type);
+                Trajectory { tr_type, ..tr }.write(&mut e, p, words);
             }
         }
         None => {
@@ -490,14 +460,14 @@ fn build(
             // `TR_INTERPOLATE` at the pose (`G_GeneralLink` 0x68568,
             // docs/research/cod11-movers.md 15).
             if host.links.contains(id) {
-                seti(&mut e, "pos.trType", (n.tr_type)(TR_INTERPOLATE));
-                seti(&mut e, "apos.trType", (n.tr_type)(TR_INTERPOLATE));
+                seti(&mut e, EsField::PosTrType, (n.tr_type)(TR_INTERPOLATE));
+                seti(&mut e, EsField::AposTrType, (n.tr_type)(TR_INTERPOLATE));
             }
             for (axis, v) in origin.iter().enumerate() {
-                setf(&mut e, &format!("pos.trBase[{axis}]"), *v);
+                setf(&mut e, EsField::POS_TR_BASE[axis], *v);
             }
             for (axis, v) in angles.iter().enumerate() {
-                setf(&mut e, &format!("apos.trBase[{axis}]"), *v);
+                setf(&mut e, EsField::APOS_TR_BASE[axis], *v);
             }
         }
     }
@@ -513,77 +483,76 @@ fn build(
                 }
             }
         }
-        let mut set = |name: &str, v: i32| seti(&mut e, name, v);
-        ring.write(&mut set);
+        ring.write_entity(p, &mut e);
     }
 
     // `es.loopSound`, what `playLoopSound` left on the entity. State rather
     // than an event, so it rides every snapshot until `stopLoopSound` clears
     // it (sound doc, section 9).
     if let Some(idx) = host.ents.get(id).map(|e| e.loop_sound) {
-        seti(&mut e, "loopSound", idx);
+        seti(&mut e, EsField::LoopSound, idx);
     }
     if let Some(light) = host.ents.get(id).map(|e| e.constant_light) {
-        seti(&mut e, "constantLight", light);
+        seti(&mut e, EsField::ConstantLight, light);
     }
 
     // An item overwrites it with its own below.
     if let Some(g) = host.ents.get(id).map(|e| e.ground) {
-        seti(&mut e, "groundEntityNum", g);
+        seti(&mut e, EsField::GroundEntityNum, g);
     }
     match kind {
         Kind::Item(item) => {
-            seti(&mut e, "eType", n.et_item);
-            seti(&mut e, "index", i32::from(item.index));
+            seti(&mut e, EsField::EType, n.et_item);
+            seti(&mut e, EsField::Index, i32::from(item.index));
             let nodraw = if item.nodraw { n.ef_nodraw } else { 0 };
-            seti(&mut e, "eFlags", n.item_eflags | nodraw);
-            seti(&mut e, "groundEntityNum", item.ground);
+            seti(&mut e, EsField::EFlags, n.item_eflags | nodraw);
+            seti(&mut e, EsField::GroundEntityNum, item.ground);
             seti(
                 &mut e,
-                "clientNum",
+                EsField::ClientNum,
                 item.owner.map_or(ITEM_CLIENTNUM, i32::from),
             );
             // In the air the item's own trajectories, which `G_RunItem` and
             // the spin run (docs/research/cod11-items.md 8, 14).
-            for (group, tr) in [("pos", item.pos), ("apos", item.apos)] {
+            for (words, tr) in [(Trajectory::POS, item.pos), (Trajectory::APOS, item.apos)] {
                 if let Some(tr) = tr {
                     let tr_type = (n.tr_type)(tr.tr_type);
-                    Trajectory { tr_type, ..tr }.write(&mut e, p, group);
+                    Trajectory { tr_type, ..tr }.write(&mut e, p, words);
                 }
             }
         }
         Kind::ScriptMover(model) => {
-            seti(&mut e, "eType", n.et_scriptmover);
-            seti(&mut e, "index", model);
-            seti(&mut e, "eFlags", eflags_hidden(host, id));
+            seti(&mut e, EsField::EType, n.et_scriptmover);
+            seti(&mut e, EsField::Index, model);
+            seti(&mut e, EsField::EFlags, eflags_hidden(host, id));
         }
         Kind::Mover(model) => {
-            seti(&mut e, "eType", n.et_mover);
-            seti(&mut e, "index", model);
-            seti(&mut e, "solid", SOLID_BMODEL);
-            seti(&mut e, "eFlags", eflags_hidden(host, id));
+            seti(&mut e, EsField::EType, n.et_mover);
+            seti(&mut e, EsField::Index, model);
+            seti(&mut e, EsField::Solid, SOLID_BMODEL);
+            seti(&mut e, EsField::EFlags, eflags_hidden(host, id));
         }
         Kind::BrushModel(model) => {
-            seti(&mut e, "eType", n.et_scriptmover);
-            seti(&mut e, "index", model);
-            seti(&mut e, "solid", SOLID_BMODEL);
-            seti(&mut e, "eFlags", eflags_hidden(host, id));
+            seti(&mut e, EsField::EType, n.et_scriptmover);
+            seti(&mut e, EsField::Index, model);
+            seti(&mut e, EsField::Solid, SOLID_BMODEL);
+            seti(&mut e, EsField::EFlags, eflags_hidden(host, id));
         }
         // `InitScriptMover` (0x60214): `eType` 8, `svFlags` 0x80, which
         // `SP_script_origin` links (0x61055) with contents 0, so it has
         // no clusters and rides no snapshot until a `playSound` makes it
         // broadcast.
-        Kind::ScriptOrigin => seti(&mut e, "eType", n.et_scriptmover),
+        Kind::ScriptOrigin => seti(&mut e, EsField::EType, n.et_scriptmover),
         // `SP_light` sets no `eFlags` (0x80b88da); the level writes its
         // type, light and seed.
-        Kind::PrimaryLight => seti(&mut e, "eFlags", eflags_hidden(host, id)),
+        Kind::PrimaryLight => seti(&mut e, EsField::EFlags, eflags_hidden(host, id)),
         // A trigger's spawn sets `SVF_NOCLIENT` and, but on a
         // `trigger_use`, `eFlags` 2 (`InitTrigger` 0x65784,
         // `SP_trigger_use` 0x5742c, map-cycle doc 3.3).
         Kind::Trigger(t) => {
             if let Some(model) = host.ents.get(id).and_then(|e| e.brush_model) {
-                seti(&mut e, "index", model as i32);
-                seti(&mut e, "solid", SOLID_BMODEL);
+                seti(&mut e, EsField::Index, model as i32);
+                seti(&mut e, EsField::Solid, SOLID_BMODEL);
             }
             if host.profile.trigger_wire != TriggerWire::Cod1 {
                 // CoD2's `InitTrigger` (0x811c504) ORs in `eFlags` 1;
@@ -591,72 +560,70 @@ fn build(
                 // (0x810fe50), which stores the hint string slot and the
                 // cursor hint in `s+0xd8` and `s+0xdc` (cod2-protocol.md 15.6).
                 if t.kind == crate::game::trigger::TriggerKind::Use {
-                    seti(&mut e, "scale", t.hint_string & 0xff);
-                    seti(&mut e, "dmgFlags", t.cursor_hint);
+                    seti(&mut e, EsField::Scale, t.hint_string & 0xff);
+                    seti(&mut e, EsField::DmgFlags, t.cursor_hint);
                 } else if t.round.is_none() && t.kind != crate::game::trigger::TriggerKind::LookAt {
                     let flags = if host.profile.trigger_wire == TriggerWire::Cod4 {
                         COD4_EF_TRIGGER
                     } else {
                         COD2_EF_TRIGGER
                     };
-                    seti(&mut e, "eFlags", flags);
+                    seti(&mut e, EsField::EFlags, flags);
                 }
             } else if t.kind == crate::game::trigger::TriggerKind::Use {
                 // `ent+0xd8` and `ent+0xdc` sit inside the entity state.
-                seti(&mut e, "_union.scale", t.hint_string & 0xff);
-                seti(&mut e, "dmgFlags", t.cursor_hint);
+                seti(&mut e, EsField::Scale, t.hint_string & 0xff);
+                seti(&mut e, EsField::DmgFlags, t.cursor_hint);
             } else {
-                seti(&mut e, "eFlags", EF_TRIGGER);
+                seti(&mut e, EsField::EFlags, EF_TRIGGER);
             }
         }
         // `playLoopedFx` (game.mp 0x5b536..0x5b585).
         Kind::Fx(fx) => {
-            seti(&mut e, "eType", n.et_fx);
-            seti(&mut e, "_union.scale", fx.id);
+            seti(&mut e, EsField::EType, n.et_fx);
+            seti(&mut e, EsField::Scale, fx.id);
             for (axis, v) in fx.forward.iter().enumerate() {
-                setf(&mut e, &format!("origin2[{axis}]"), *v);
+                setf(&mut e, EsField::ORIGIN2[axis], *v);
             }
-            setf(&mut e, "angles2[0]", fx.cull);
-            setf(&mut e, "angles2[1]", fx.period_ms as f32);
-            seti(&mut e, "eventParm", fx.up);
+            setf(&mut e, EsField::Angles2_0, fx.cull);
+            setf(&mut e, EsField::Angles2_1, fx.period_ms as f32);
+            seti(&mut e, EsField::EventParm, fx.up);
         }
         Kind::SoundBlend(vehicle, (a, b, blend)) => {
-            seti(&mut e, "eType", ET_RAW | ET_SOUND_BLEND_V22);
-            seti(&mut e, "eventParm", a);
-            seti(&mut e, "_union.scale", b);
-            setf(&mut e, "angles2[1]", blend);
-            seti(&mut e, "otherEntityNum", vehicle as i32);
+            seti(&mut e, EsField::EType, ET_RAW | ET_SOUND_BLEND_V22);
+            seti(&mut e, EsField::EventParm, a);
+            seti(&mut e, EsField::Scale, b);
+            setf(&mut e, EsField::Angles2_1, blend);
+            seti(&mut e, EsField::OtherEntityNum, vehicle as i32);
         }
         Kind::Vehicle(model) => {
             crate::game::vehicle::write_wire(host, id, model, &mut |name, v| seti(&mut e, name, v))
         }
         Kind::Turret(model, weapon) => {
-            seti(&mut e, "eType", n.et_turret);
-            seti(&mut e, "index", model);
+            seti(&mut e, EsField::EType, n.et_turret);
+            seti(&mut e, EsField::Index, model);
             // The turret's own weapon, from its `weaponinfo` key: both gate
             // maps place `mg42_bipod_stand_mp`, configstring 7's 16.
-            seti(&mut e, "weapon", weapon);
+            seti(&mut e, EsField::Weapon, weapon);
             // Transcribed from the traces, not derived: every turret in both
             // captures carries 3 here and nothing in the module has been read
             // that says why. A link writes 1 instead, and its `G_EntUnlink`
             // 0 for good (movers doc 16).
             let angle_set = host.turrets.get(&id).is_some_and(|r| r.angle_set);
             if !host.links.contains(id) && !angle_set {
-                seti(&mut e, "apos.trType", (n.tr_type)(TURRET_APOS_TRTYPE));
+                seti(&mut e, EsField::AposTrType, (n.tr_type)(TURRET_APOS_TRTYPE));
             }
             // The barrel's own record, built at spawn (`game::turret`). A
             // host with no collision world built no record and sends the
             // entity with everything else at its zeroed default: rest pitch
             // 0, no view lock, no firing bit.
             if let Some(rec) = host.turrets.get(&id) {
-                setf(&mut e, "angles2[0]", rec.angles2[0]);
-                setf(&mut e, "angles2[1]", rec.angles2[1]);
+                setf(&mut e, EsField::Angles2_0, rec.angles2[0]);
+                setf(&mut e, EsField::Angles2_1, rec.angles2[1]);
                 if let Some(arcs) = rec.wire_arcs(host.defs.proto) {
-                    for (name, v) in ["leanf", "origin2[0]", "origin2[1]", "origin2[2]"]
-                        .into_iter()
-                        .zip(arcs)
-                    {
-                        setf(&mut e, name, v);
+                    let [x, y, z] = EsField::ORIGIN2;
+                    for (f, v) in [EsField::Leanf, x, y, z].into_iter().zip(arcs) {
+                        setf(&mut e, f, v);
                     }
                 }
                 let mut eflags = 0;
@@ -666,9 +633,9 @@ fn build(
                 if rec.firing {
                     eflags |= n.ef_firing;
                 }
-                seti(&mut e, "eFlags", eflags);
+                seti(&mut e, EsField::EFlags, eflags);
                 if rec.overheat_mark {
-                    seti(&mut e, "animMovetype", 1);
+                    seti(&mut e, EsField::AnimMovetype, 1);
                 }
             }
         }

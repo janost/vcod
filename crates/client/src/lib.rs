@@ -42,6 +42,7 @@ mod cod4_zones;
 mod config_file;
 mod console;
 mod corona;
+mod dialog;
 mod dlight;
 mod edge_probe;
 mod entities;
@@ -76,6 +77,7 @@ mod quick_chat;
 mod quit;
 mod redraw;
 mod renderer;
+mod retail_config;
 mod scene_copy;
 mod screen_blend;
 mod screenshot;
@@ -87,6 +89,7 @@ mod soft_particles;
 mod ssao;
 mod sun_flare;
 mod sun_shafts;
+mod tell;
 mod texture_settings;
 #[cfg(all(feature = "testing", not(test)))]
 pub mod tools;
@@ -105,6 +108,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use vcod_common::asset_source::{AssetSource, RawFile};
 use vcod_common::net::Msec;
+use vcod_common::net::msg::PsField;
 use vcod_common::text::atoi_msvc;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
@@ -119,6 +123,7 @@ use vcod_common::{bsp, collision, mesh, model, net, pmove, props, weapon};
 
 use camera::FlyCamera;
 use renderer::{DynamicModelInstance, Renderer};
+use tell::unopened;
 
 /// Window title and the version every surface names: the main menu, the
 /// console, F3, the log and a panic report.
@@ -169,10 +174,8 @@ struct Args {
     /// Pk3 subdirectory: main for CoD1, uo for United Offensive
     #[arg(long, default_value = "main")]
     mod_dir: String,
-    /// Which game the install is: cod1, cod2 or cod4. Defaults to what the
-    /// game dir holds. cod2 runs fly mode (`vcod <map>`), spectates a server
-    /// (`--connect`), probes one headless (`--net-probe`) and, with none of
-    /// those, opens its main menu.
+    /// Which game the folder holds: cod1, cod2 or cod4. Default: found from
+    /// the files.
     #[arg(long)]
     game: Option<vcod_common::game::Game>,
     /// Load only the install's stock retail paks (the patch's numbered paks,
@@ -191,7 +194,7 @@ struct Args {
     walk: bool,
     /// Fly mode (`vcod <map>`): start at "x y z yaw [pitch]", the order and
     /// degrees the F3 overlay's camera line prints, instead of the first spawn
-    #[arg(long, value_name = "X Y Z YAW [PITCH]", allow_hyphen_values = true,
+    #[arg(long, value_name = "X Y Z YAW [PITCH]", allow_hyphen_values = true, requires = "map",
           value_parser = FlyCamera::parse_view)]
     pos: Option<FlyCamera>,
     /// Start with the debug overlay visible (F3 toggles it at runtime)
@@ -264,6 +267,32 @@ struct Args {
     /// with it (docs/research/cod4-client-perf.md 25).
     #[arg(long)]
     exec_after: Vec<String>,
+}
+
+/// The flags only some games read, by clap id, and those games.
+const GAME_FLAGS: [(&str, &[vcod_common::game::Game]); 9] = {
+    use vcod_common::game::Game::{Cod1, Cod2, Cod4};
+    [
+        ("vanilla", &[Cod1]),
+        ("walk", &[Cod1]),
+        ("list", &[Cod1]),
+        ("mod_dir", &[Cod1, Cod2]),
+        ("weapon", &[Cod1, Cod2]),
+        ("probe_demo", &[Cod2]),
+        ("fs_game", &[Cod4]),
+        ("class", &[Cod4]),
+        ("capture", &[Cod4]),
+    ]
+};
+
+/// The flags given on the command line, for `check_flags`: `--mod-dir main`
+/// names the default, which every game reads.
+fn given(matches: &clap::ArgMatches) -> impl Fn(&str) -> bool {
+    |id| {
+        matches.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
+            && !(id == "mod_dir"
+                && matches.get_one::<String>(id).map(String::as_str) == Some("main"))
+    }
 }
 
 /// The map every mode reads: the renderer builds from it, entities resolve
@@ -848,7 +877,16 @@ fn hud_lines(
 
 /// The client binary's entry point (`src/main.rs`).
 pub fn main() -> Result<()> {
-    run().inspect_err(|e| fatal::record(TITLE, &format!("Error: {e:?}")))
+    match std::panic::catch_unwind(run) {
+        Ok(ran) => ran.inspect_err(|e| fatal::end(&format!("Error: {e:?}"), &format!("{e:#}"))),
+        // The hook logged it, and vcod could not go on.
+        Err(p) => {
+            let why = vcod_common::contain::message(&*p);
+            let shown = format!("vcod hit a bug and had to end: {why}");
+            fatal::end(&shown, &shown);
+            std::panic::resume_unwind(p)
+        }
+    }
 }
 
 fn run() -> Result<()> {
@@ -859,16 +897,16 @@ fn run() -> Result<()> {
     let matches = Args::command().get_matches();
     let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     log::info!("{TITLE}{}", if args.vanilla { " (vanilla)" } else { "" });
-    let default_panic = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        eprintln!("{TITLE} panicked");
-        default_panic(info);
-        // A caught one too (`App::guarded`): the popup sends the player here.
-        fatal::record(TITLE, &info.to_string());
-    }));
+    fatal::install_hook();
+    // Flags no player gives by hand.
+    if args.list || args.no_audio || args.net_probe.is_some() || args.probe_demo.is_some() {
+        fatal::set_scripted();
+    }
     quit::install();
     use vcod_common::game::Game;
     let game = Game::resolve(args.game, &args.game_dir);
+    fatal::playing(|p| p.game = game.title());
+    vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
         // The CoD2 and CoD4 probes read only these; the rest are CoD1's.
         let read: Option<&[&str]> = match game {
@@ -891,7 +929,7 @@ fn run() -> Result<()> {
     // Where 1.1's `main/codkey` sits (`net::cdkey`).
     net::cdkey::set_install(&args.game_dir);
     // Where the CD key menus save the key the registry would hold.
-    if let Some(dir) = net::cdkey::user_config_dir() {
+    if let Some(dir) = vcod_common::game_dir::user_config_dir() {
         net::cdkey::set_config_dir(dir);
     }
     // Where a CoD4 join reads and writes its profile's stats.
@@ -935,9 +973,7 @@ fn run() -> Result<()> {
     if game == Game::Cod4
         && let Some(addr) = &args.net_probe
     {
-        let addr = net::master::parse_address(addr)
-            .map(std::net::SocketAddr::V4)
-            .with_context(|| format!("cannot resolve {addr}"))?;
+        let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
         let cp = vcod_cod4::net::conn::Cp::Iwds(args.game_dir.join("main"));
         // Headless, a team that plays takes a class even with none named.
         let team = args.team.clone().or(args.probe.probe_team.clone());
@@ -976,6 +1012,7 @@ fn run() -> Result<()> {
         && args.net_probe.is_none()
         && !args.walk
         && !args.list;
+    // `--walk` and `--list` are refused by then (`GAME_FLAGS`).
     let cod2 = cod2_fly || cod2_connect || cod2_menu;
     // Bare `vcod` on a CoD4 install opens 1.7's main menu (cod4_front).
     let cod4_menu = game == Game::Cod4
@@ -984,9 +1021,6 @@ fn run() -> Result<()> {
         && args.net_probe.is_none()
         && !args.walk
         && !args.list;
-    if !cod2 && !cod4_fly && !cod4_watch && !cod4_menu {
-        game.ensure_supported()?;
-    }
 
     let dir = args.game_dir.join(&args.mod_dir);
 
@@ -1014,6 +1048,8 @@ fn run() -> Result<()> {
         return probe::probe(addr, args.probe, fs.as_ref());
     }
 
+    let chosen = vcod_common::game_dir::chosen_by(given(&matches)("game_dir"));
+    vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     let mut fs = if cod4_fly || cod4_watch || cod4_menu {
         cod4_fly::open_fs(&args.game_dir, args.fs_game.as_deref(), args.map.as_deref())
     } else if cod2 {
@@ -1030,6 +1066,11 @@ fn run() -> Result<()> {
         }
         return Ok(());
     }
+
+    let wrong_patch = match game {
+        Game::Cod1 => net::protocol::patch_warning_of(fs.paks()),
+        _ => vcod_common::game_dir::patch_warning(&args.game_dir, game),
+    };
 
     // The config's binds and cvars, or the defaults when there is none yet.
     // On CoD2 the active profile's (`players/active.txt`) holds it, seeded
@@ -1075,13 +1116,14 @@ fn run() -> Result<()> {
             }
         }
     }
-    // UO writes its own `uoconfig_mp.cfg` from a `default_mp.cfg` that binds
-    // ALT to `+sprint`; a UO config vcod wrote before it had the sprint
-    // has no such line, so it gets the default where ALT is free
-    // (docs/research/coduo-movement.md, 8).
-    if net::protocol::install_protocol(&fs).is_uo() && shell.bind_if_free("ALT", "+sprint") {
-        log::info!("{CONFIG_FILE}: bound ALT to +sprint, United Offensive's default");
+    let uo = game == Game::Cod1 && net::protocol::install_protocol(&fs).is_uo();
+    let retail = config_text.is_none()
+        && game != Game::Cod4
+        && retail_config::take(&mut shell, config.path(), uo);
+    if retail {
+        config.mark();
     }
+    shell.use_stock_binds(game, uo, config_text.is_some() || retail);
     if fs.vanilla() {
         shell.set_rom("vc_vanilla", "1");
     }
@@ -1090,26 +1132,20 @@ fn run() -> Result<()> {
     if game == Game::Cod1 {
         shell.latch_video_mode();
     }
-    // CoD4's stock keys are CoD2's where vcod has them (frag, smoke,
-    // `toggleads`, `+melee_breath`).
     if game == Game::Cod4 {
         shell.register_cod4_options();
-        let n = shell.use_cod4_defaults(config_text.is_some());
-        log::debug!("{CONFIG_FILE}: {n} keys take CoD2's and CoD4's default binds for CoD4");
     }
     if game == Game::Cod2 {
         shell.use_cod2_cvars();
         if let Some(p) = &profile {
             shell.execute(&format!("set com_playerProfile \"{p}\""));
         }
-        let n = shell.use_cod2_binds();
-        log::debug!("{CONFIG_FILE}: {n} keys take CoD2's default binds");
     }
     // `cl_language` registers after the config ran, taking its value.
     shell.apply_latched();
     check_language(&mut shell, &fs);
     // vcod's old defaults a config still holds go (cod11-console.md 8).
-    let (reset, upgraded) = shell.upgrade_config(game);
+    let (reset, upgraded) = shell.upgrade_config(game, uo);
     for name in &reset {
         log::info!(
             "{CONFIG_FILE}: {name} was an old vcod default, now {:?}",
@@ -1120,7 +1156,7 @@ fn run() -> Result<()> {
         config.mark();
         config.flush(&shell);
     }
-    let mut unsaved = config.path().parent().and_then(config_file::unwritable);
+    let unsaved = config.check_folder();
     if let Some(v) = args.volume {
         shell.execute(&format!("set mss_volume {v}"));
     }
@@ -1142,9 +1178,7 @@ fn run() -> Result<()> {
         }
         (None, Some(addr)) => {
             let server = addr.clone();
-            let addr = net::master::parse_address(addr)
-                .map(std::net::SocketAddr::V4)
-                .with_context(|| format!("cannot resolve {addr}"))?;
+            let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
             let name = shell.cvar("name").unwrap_or("vcod").to_string();
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
@@ -1230,7 +1264,12 @@ fn run() -> Result<()> {
                 .cloned()
                 .collect();
             let suggestions = if similar.is_empty() { all } else { similar };
-            bail!("map '{map}' not found; similar: {}", suggestions.join(", "));
+            let hint = vcod_common::game_dir::uo_map_hint(&args.game_dir, &args.mod_dir)
+                .map_or(String::new(), |h| format!(" ({h})"));
+            bail!(
+                "map '{map}' not found{hint}; similar: {}",
+                suggestions.join(", ")
+            );
         };
         let t0 = Instant::now();
         let data = fs
@@ -1432,16 +1471,19 @@ fn run() -> Result<()> {
     if let Some(addr) = args.connect.clone().filter(|_| cod2_connect) {
         app.start_cod2_connect(addr);
     } else if matches!(app.mode, Mode::Idle) && app.cod4_loading.is_none() {
-        app.enter_menu(unsaved.as_deref());
-        unsaved = None;
+        app.enter_menu(None);
     }
-    if let Some(why) = unsaved {
-        console::log::print(&why);
+    for why in wrong_patch.into_iter().chain(unsaved) {
+        app.tell_player(why);
     }
     vcod_common::contain::enable();
+    app.set_title(app.title.clone());
     fatal::inject::arm_from_env();
     let ran = event_loop.run_app(&mut app);
     app.config.flush(&app.shell);
+    if let Some(why) = app.config.take_failure() {
+        console::log::print(&why);
+    }
     frame_prof::flush();
     if let Some(soak) = &mut app.soak {
         soak.flush();
@@ -1797,9 +1839,9 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
     vcod_common::text::utf8_or_latin1(bytes)
 }
 
-/// A CoD2 profile's config into `shell`: run when the file is there,
-/// written from what is set now only when it is absent, so a file that
-/// fails to read is never overwritten.
+/// A CoD2 profile's config into `shell`: vcod's when the file is there, else
+/// what the retail one holds over what is set now, written at once. A file
+/// that fails to read is never overwritten.
 fn load_profile_config(
     shell: &mut console::shell::Shell,
     fs: &Pk3Fs,
@@ -1810,9 +1852,12 @@ fn load_profile_config(
             let dir = config.path().parent();
             let mut read = |file: &str| exec_text(fs, dir, file, console::shell::Origin::Config);
             let _ = shell.exec_config(&text, &mut read);
-            shell.upgrade_config(vcod_common::game::Game::Cod2).1
+            shell.upgrade_config(vcod_common::game::Game::Cod2, false).1
         }
-        None => true,
+        None => {
+            retail_config::take(shell, config.path(), false);
+            true
+        }
     };
     if write {
         config.mark();
@@ -2054,6 +2099,7 @@ fn start_loading(
     audio.on_gamestate(&map);
     fx.restart_cgame();
     *title = format!("{} — loading {map}", version_tag());
+    fatal::playing(|p| p.title.clone_from(title));
     if let Some(window) = window {
         window.set_title(title);
     }
@@ -2404,6 +2450,7 @@ fn load_map(
     // section 9); a fresh gamestate may have changed it.
     audio.set_ambient(fs, net::info_value_for_key(net.configstring(3), "n"));
     *title = format!("{} — {map}", version_tag());
+    fatal::playing(|p| p.title.clone_from(title));
     if let Some(window) = window {
         window.set_title(title);
     }
@@ -2717,6 +2764,8 @@ struct App {
     /// Nested `exec`s running.
     exec_depth: u8,
     error: Option<anyhow::Error>,
+    /// What [`App::tell_player`] has still to show.
+    told: std::collections::VecDeque<String>,
     /// The panics that ended a game ([`App::contain_game`]).
     panics: vcod_common::contain::Recent,
     /// The game's session: CoD2's or CoD4's client or CoD4's main menu,
@@ -2830,6 +2879,7 @@ impl App {
             timedemo: Default::default(),
             exec_depth: 0,
             error: None,
+            told: Default::default(),
             panics: Default::default(),
             session: session::Session::Cod1,
             wheel: console::keys::WheelNotches::default(),
@@ -3195,6 +3245,7 @@ impl App {
                 UiEffect::RunMod(game) => self.run_mod(game),
                 UiEffect::StartServer(req) => self.start_server(&req),
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
+                UiEffect::Tell(text) => self.tell_player(text),
                 UiEffect::MutePlayer(client) => {
                     if let Some(c) = self.session.cod2_mut() {
                         c.toggle_mute(client);
@@ -3241,11 +3292,7 @@ impl App {
                 ));
                 self.server_process = Some(server);
             }
-            Err(e) => {
-                let mut out = Vec::new();
-                self.ui.show_error(&format!("{e:#}"), &self.shell, &mut out);
-                self.ui_pending.extend(out);
-            }
+            Err(e) => self.tell_player(format!("The server did not start: {e:#}")),
         }
     }
 
@@ -3263,12 +3310,12 @@ impl App {
                 self.connect(addr);
             }
             Some(JoinStep::Fail(why)) => {
-                let text = format!("{why}, see {}", server.log.display());
-                log::error!("{text}");
+                let text = format!(
+                    "The server did not start: {why}. Its log says more: {}",
+                    server.log.display()
+                );
                 self.server_process = None;
-                let mut out = Vec::new();
-                self.ui.show_error(&text, &self.shell, &mut out);
-                self.ui_pending.extend(out);
+                self.tell_player(text);
             }
         }
     }
@@ -3313,32 +3360,21 @@ impl App {
                 return;
             }
         }
-        // While held the board takes the wheel and the page keys
-        // (cgame 0x30027180), `cg_scoreboardScrollStep` items a press.
         let board = match (&mut self.hud, &self.mode) {
             (Some(hud), Mode::Online { .. }) => Some(&mut hud.scoreboard),
             _ if self.session.live() => self.session.scoreboard_mut(),
             _ => None,
         };
         if let Some(board) = board
-            && board.held()
+            && let Some(down) = board_takes(key, pressed, board.held())
         {
             let step = self.shell.cvar_f32("cg_scoreboardScrollStep") as i32;
-            match key {
-                "MWHEELUP" | "PGUP" | "KP_PGUP" => {
-                    if pressed {
-                        board.scroll_up(step);
-                    }
-                    return;
-                }
-                "MWHEELDOWN" | "PGDN" | "KP_PGDN" => {
-                    if pressed {
-                        board.scroll_down(step);
-                    }
-                    return;
-                }
-                _ => {}
+            if down {
+                board.scroll_down(step);
+            } else {
+                board.scroll_up(step);
             }
+            return;
         }
         self.keys_down.retain(|k| k != key);
         if pressed {
@@ -3500,7 +3536,7 @@ impl App {
                             let delta = net
                                 .snapshots()
                                 .newest()
-                                .map_or(0, |s| s.ps.field_i32(net.protocol(), "delta_angles[0]"));
+                                .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
                             input.center_view(delta);
                         }
                     }
@@ -3529,7 +3565,7 @@ impl App {
                             play::input::Action::NextWeapon | play::input::Action::PrevWeapon
                         ) && let Some(s) = net.snapshots().newest()
                             && net.protocol().is_uo()
-                            && s.ps.field_i32(net.protocol(), "eFlags")
+                            && s.ps.get(net.protocol(), PsField::EFlags)
                                 & net::flags::EF_IN_VEHICLE_V22
                                 != 0
                         {
@@ -3631,6 +3667,13 @@ impl App {
                     }
                 }
                 Effect::ToggleConsole => self.toggle_console(),
+                Effect::ToggleMenu if self.in_game() => self.toggle_menu(event_loop),
+                Effect::ToggleMenu => {}
+                Effect::ToggleOverlay => self.debug_overlay = !self.debug_overlay,
+                Effect::CycleCull => {
+                    self.cull_mode = self.cull_mode.next();
+                    console::log::print(&format!("culling {}", self.cull_mode));
+                }
                 Effect::Userinfo => {
                     if let Mode::Online { net, .. } = &mut self.mode {
                         net.set_userinfo(self.shell.userinfo());
@@ -3665,7 +3708,7 @@ impl App {
                     } = &mut self.mode
                         && matches!(phase, Phase::Live(_))
                         && net.snapshots().newest().is_some_and(|s| {
-                            s.ps.field_i32(net.protocol(), "pm_flags")
+                            s.ps.get(net.protocol(), PsField::PmFlags)
                                 & vcod_common::net::flags::PMF_OWN_VIEW
                                 != 0
                         })
@@ -3991,13 +4034,16 @@ impl App {
     /// (docs/research/cod11-demos.md).
     fn play_demo(&mut self, name: &str) {
         let Some((path, proto)) = play::demos::find(&self.demo_dirs(), name) else {
-            console::log::print(&format!("Couldn't open demos/{name}"));
+            self.tell_player(format!(
+                "No demo named {name} in {}. Check the name and the folder.",
+                self.demo_dirs()[0].display()
+            ));
             return;
         };
         let data = match std::fs::read(&path) {
             Ok(d) => d,
             Err(e) => {
-                console::log::print(&format!("Couldn't open {}: {e}", path.display()));
+                self.tell_player(format!("The demo {} does not open: {e}", path.display()));
                 return;
             }
         };
@@ -4100,9 +4146,8 @@ impl App {
     }
 
     /// `rcon` (CoDMP.exe 0x40f880): to the server once its `connectResponse`
-    /// came, else to `rconAddress` (port 28960 when it names none). A bad
-    /// address sends nothing, as retail's `NA_BAD` does. CoD2 and CoD4 log
-    /// in instead (`Session::login_rcon`).
+    /// came, else to `rconAddress` (port 28960 when it names none). CoD2 and
+    /// CoD4 log in instead (`Session::login_rcon`).
     fn rcon(&mut self, args: &[String]) {
         use console::rcon;
         if let Some(lines) = self
@@ -4133,7 +4178,13 @@ impl App {
         }
         match net::master::parse_address(address) {
             Some(to) => self.rcon.send(to, &packet),
-            None => log::debug!("rcon: bad rconAddress {address:?}"),
+            None => {
+                let why = format!(
+                    "rconAddress \"{address}\" is not an address. Example: set rconAddress \
+                     1.2.3.4:28960"
+                );
+                self.tell_player(why);
+            }
         }
     }
 
@@ -4167,7 +4218,7 @@ impl App {
         let mut net = match net::NetClient::connect_from(&addr, install) {
             Ok(net) => net,
             Err(e) => {
-                log::error!("cannot open a socket to {addr}: {e:#}");
+                self.tell_player(format!("{e:#}"));
                 return;
             }
         };
@@ -4413,7 +4464,7 @@ impl App {
                     log::debug!("{e}");
                 }
             }
-            Err(e) => log::error!("cannot reopen {}: {e:#}", base.display()),
+            Err(e) => self.tell_player(unopened(&e)),
         }
     }
 
@@ -4443,13 +4494,14 @@ impl App {
     fn load_profile(&mut self, name: &str) {
         let players = self.game_dir.join(&self.mod_dir).join("players");
         let Some(dir) = vcod_common::game_dir::confined_component(&players, name) else {
-            log::warn!("player profile {name:?} refused");
+            self.tell_player(format!(
+                "The profile {name} has a name that no folder can have. Create one with another name."
+            ));
             return;
         };
         self.config.flush(&self.shell);
-        let active = players.join("active.txt");
-        if let Err(e) = vcod_common::files::write_whole(&active, name.as_bytes()) {
-            log::warn!("cannot write {}: {e}", active.display());
+        if let Some(why) = config_file::name_profile(&players, name) {
+            self.tell_player(why);
         }
         self.config.switch(dir.join(CONFIG_FILE));
         self.shell
@@ -4793,6 +4845,10 @@ impl App {
     }
 
     fn set_title(&mut self, title: String) {
+        fatal::playing(|p| {
+            p.title.clone_from(&title);
+            p.server = self.connect_addr.clone().unwrap_or_default();
+        });
         if let Some(window) = &self.window {
             window.set_title(&title);
         }
@@ -4913,6 +4969,22 @@ impl App {
         } else {
             self.set_grab(false);
             self.clear_held_keys();
+        }
+    }
+
+    /// `togglemenu`, and Esc under the console: Esc in a game. A CoD4
+    /// session's script menus take it first (`Cod4Client::menu_key`), then
+    /// it frees the mouse.
+    fn toggle_menu(&mut self, event_loop: &ActiveEventLoop) {
+        if matches!(self.session, session::Session::Cod4(_)) {
+            if self.session.chat_key(KeyCode::Escape, None) != Some(true) {
+                self.escape();
+            }
+        } else if self.ui.active() {
+            let (_, effects) = self.ui.key(KeyCode::Escape, &self.shell);
+            self.ui_effects(event_loop, effects);
+        } else {
+            self.escape();
         }
     }
 
@@ -5100,9 +5172,10 @@ impl App {
         if let Some(f) = self.session.cod4_front_mut().filter(|f| f.active()) {
             f.sync(&self.shell);
         }
+        self.config.tick(&self.shell, Instant::now());
+        self.show_told();
         self.sync_menu_mouse();
         self.sync_capture();
-        self.config.tick(&self.shell, Instant::now());
     }
 
     fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
@@ -5158,6 +5231,20 @@ impl App {
                 self.mouse.add(dx, dy);
             }
         }
+    }
+}
+
+/// Whether a held scoreboard takes the edge of `key`, and scrolls down for
+/// it: the wheel's and the page keys' presses, `cg_scoreboardScrollStep`
+/// items each (cgame 0x30027180). A release goes on to its bind.
+fn board_takes(key: &str, pressed: bool, held: bool) -> Option<bool> {
+    if !(pressed && held) {
+        return None;
+    }
+    match key {
+        "MWHEELUP" | "PGUP" | "KP_PGUP" => Some(false),
+        "MWHEELDOWN" | "PGDN" | "KP_PGDN" => Some(true),
+        _ => None,
     }
 }
 
@@ -5272,6 +5359,18 @@ mod tests {
         assert!(!is_local_server("", 28960));
     }
 
+    /// The board eats a page key's press alone: its release still ends what
+    /// the key held before the board came up.
+    #[test]
+    fn a_held_board_takes_presses_and_no_release() {
+        for (key, down) in [("PGUP", false), ("MWHEELUP", false), ("KP_PGDN", true)] {
+            assert_eq!(board_takes(key, true, true), Some(down), "{key}");
+            assert_eq!(board_takes(key, false, true), None, "{key} let go");
+            assert_eq!(board_takes(key, true, false), None, "{key}, no board");
+        }
+        assert_eq!(board_takes("W", true, true), None);
+    }
+
     /// A probe flag needs `--net-probe`; a default-valued one (`--probe-secs`
     /// unset) does not trip the rule; the rest of the line parses as before.
     #[test]
@@ -5293,6 +5392,38 @@ mod tests {
         assert_eq!(ok.probe.probe_secs, 5);
         // Flags inside the group keep their own `requires`.
         assert!(parse(&["--net-probe", "x", "--slope-every-state"]).is_err());
+    }
+
+    /// Every flag of the table is one of the command line's and is refused
+    /// on the games that would ignore it.
+    #[test]
+    fn flags_of_another_game_are_refused() {
+        use vcod_common::game::Game;
+        let cmd = Args::command();
+        for (id, games) in GAME_FLAGS {
+            assert!(cmd.get_arguments().any(|a| a.get_id() == id), "{id}");
+            for game in [Game::Cod1, Game::Cod2, Game::Cod4] {
+                let r = vcod_common::game::check_flags(&GAME_FLAGS, game, |f| f == id);
+                assert_eq!(r.is_ok(), games.contains(&game), "{id} on {game:?}");
+            }
+        }
+        let m = |args: &[&str]| cmd.clone().try_get_matches_from(args).unwrap();
+        let refused = |m: &clap::ArgMatches, g| {
+            let r = vcod_common::game::check_flags(&GAME_FLAGS, g, given(m));
+            r.err().map(|e| e.to_string())
+        };
+        assert_eq!(
+            refused(&m(&["vcod", "--vanilla"]), Game::Cod2).as_deref(),
+            Some(
+                "--vanilla works with Call of Duty 1 and United Offensive only; this folder \
+                 holds Call of Duty 2."
+            )
+        );
+        assert_eq!(
+            refused(&m(&["vcod", "--mod-dir", "main"]), Game::Cod4),
+            None
+        );
+        assert!(Args::try_parse_from(["vcod", "--pos", "1 2 3 4"]).is_err());
     }
 
     /// The CoD2 and CoD4 probes refuse a flag they would drop.
@@ -5464,7 +5595,7 @@ mod tests {
     }
 
     /// [`bare_app`] over `fs`.
-    fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
+    pub(crate) fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
         // A folder that is not there: nothing of it is read or written.
         let dir = std::path::Path::new("/nonexistent/vcod-test");
         let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
@@ -5481,7 +5612,7 @@ mod tests {
 
     /// [`bare_app`] in a CoD1 game of the server returned, which answered
     /// the handshake.
-    fn app_in_game() -> (App, std::net::UdpSocket) {
+    pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         server
             .set_read_timeout(Some(std::time::Duration::from_secs(5)))

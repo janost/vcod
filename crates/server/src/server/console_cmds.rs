@@ -35,6 +35,7 @@ impl Server {
     /// ahead of [`crate::engine::tick`], as `Com_Frame` runs it ahead of
     /// `SV_Frame`, so the time a command took is owed by the frames after it.
     pub fn drain_console(&mut self, now: Instant) {
+        self.core.execs = 0;
         while let Some(text) = self.core.console.pop_front() {
             let mut lines = console::split_commands(&text).into_iter();
             let Some(line) = lines.next() else {
@@ -329,8 +330,15 @@ impl Server {
     /// `Cmd_Exec_f` (UO 0x805fc9a): `arg` through the search path, `.cfg`
     /// added when its last component has no `.`. The text goes ahead of
     /// the rest of the buffer (`Cbuf_InsertText`), so its lines run once
-    /// the command that execed it is done.
+    /// the command that execed it is done. A drain runs
+    /// [`crate::engine::core::MAX_EXECS`] of them.
     pub(super) fn exec_file(&mut self, arg: &str) {
+        if let Some(line) = self.core.over_execs(&format!("exec {arg}")) {
+            if !line.is_empty() {
+                self.print(&line);
+            }
+            return;
+        }
         let has_ext = arg
             .rsplit(['/', '\\'])
             .next()
@@ -869,6 +877,32 @@ impl Server {
 mod tests {
     use super::*;
     use crate::server::tests::*;
+
+    /// Configs that exec each other end the drain with one line; every
+    /// other line runs, and the next drain execs again.
+    #[test]
+    fn a_config_that_execs_itself_ends_the_drain() {
+        let now = Instant::now();
+        let mut sv = Server::new(cfg(), now);
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        fs.overlay(
+            "loop.cfg",
+            b"exec loop\nexec loop\nset sv_hostname ran\n".to_vec(),
+        );
+        sv.game.fs = Some(Rc::new(fs));
+        for _ in 0..2 {
+            sv.set_cvar("sv_hostname", "x");
+            sv.game.redirect = Some(Default::default());
+            sv.push_console("exec loop; set sv_mapRotation after");
+            sv.drain_console(now);
+            let text = sv.game.redirect.take().unwrap().finish().concat();
+            assert_eq!(text.matches("execing loop").count(), 64, "{text}");
+            assert_eq!(text.matches("exec loop: skipped").count(), 1, "{text}");
+            assert_eq!(sv.game.cfg.hostname, "ran");
+            assert_eq!(sv.game.sv_map_rotation, "after");
+            assert!(sv.core.console.is_empty());
+        }
+    }
 
     /// A restart starts the level on the compile the outgoing level loaded;
     /// a map load and a new overlay compile again (map-cycle doc, 4.7).

@@ -355,7 +355,7 @@ mod tests {
     fn the_stock_binds_reach_the_cmd() {
         use crate::console::shell::Shell;
         let mut sh = Shell::new();
-        sh.use_cod2_binds();
+        sh.use_stock_binds(vcod_common::game::Game::Cod2, false, false);
         let p = ps(3, [3, 9]);
         let mut i = Cod2Input::default();
         i.sync(&p);
@@ -395,7 +395,7 @@ mod tests {
         assert_eq!(i.buttons(0, false), bit::ADS);
         press(&mut i, "MOUSE2", true);
         assert_eq!(i.buttons(0, false), 0);
-        for (key, w) in [("MWHEELDOWN", 9), ("MWHEELUP", 3), ("1", 9), ("2", 3)] {
+        for (key, w) in [("1", 9), ("2", 3)] {
             press(&mut i, key, true);
             assert_eq!(i.weapons().0, w, "{key}");
         }

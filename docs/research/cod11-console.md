@@ -353,7 +353,7 @@ Otherwise it goes to `rconAddress` from a socket of its own, which the
 main loop polls for `print` packets in every mode, the main menu
 included. A `rconAddress` that does not resolve sends nothing, where
 retail's `NET_StringToAdr` leaves a bad address that sends nothing either
-(INFERRED from Q3's `NET_SendPacket`, which drops `NA_BAD`).
+(INFERRED from Q3's `NET_SendPacket`, which drops `NA_BAD`); vcod says so.
 
 CoD2 1.3 and CoD4 1.7 have neither cvar nor the not-connected string:
 their `CL_Rcon_f` logs in (`rcon login`, `rcon host`). VERIFIED
@@ -393,6 +393,16 @@ has no row: `com_maxfps` 85 (vcod's for a day, then 0), `rate` 5000
 against each default it was ever registered with; nothing else in the
 client registers an archived cvar. A default change to an archived cvar
 adds a row and bumps `CONFIG_VERSION`.
+
+A config also keeps its keys. It holds every bind after its `unbindall`,
+so the stock keys go in only on a start that read no config
+(`Shell::use_stock_binds`), and a key the player cleared stays free. vcod
+once added two defaults at every start: UO's ALT `+sprint` and CoD2's Z
+`+talk`. A config of stamp 2 has had them, so one below it gets each once,
+where the key is free and no key holds the command
+(`console::shell::LATE_BINDS`). Below stamp 3 a CoD1 or UO config also
+gets M `togglemenu`: M opened the script menu until then, whatever it was
+bound to.
 
 ## 9. Stance commands
 

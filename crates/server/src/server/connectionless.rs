@@ -387,6 +387,7 @@ impl Server {
             Verdict::NoPassword => self.print(crate::rcon::NO_PASSWORD),
             Verdict::BadPassword => self.print(crate::rcon::BAD_PASSWORD),
             Verdict::Run(Some(line)) => {
+                self.core.execs = 0;
                 self.exec_console_line(&line, now);
             }
             Verdict::Run(None) | Verdict::Limited => {}

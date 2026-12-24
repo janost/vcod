@@ -7,8 +7,9 @@
 use glam::Vec3;
 /// On a playerstate: riding a mounted gun, one bit pair per gun stance.
 pub use vcod_common::net::flags::EF_MOUNTED;
-/// Flipped on a teleport, and on a turret's first mounted frame (turrets doc 6.2).
 use vcod_common::net::flags::EF_TELEPORT_BIT;
+/// Flipped on a teleport, and on a turret's first mounted frame (turrets doc 6.2).
+use vcod_common::net::msg::EsField;
 use vcod_common::pmove::aim::angle_subtract;
 pub use vcod_common::rng::MsvcRand;
 use vcod_common::skeleton::{PoseBuffer, Skeleton};
@@ -172,7 +173,12 @@ impl UoArcs {
     }
 
     /// The fields [`UoArcs::lerp`] reads, `origin2[0..3]` then `leanf`.
-    pub const FIELDS: [&str; 4] = ["origin2[0]", "origin2[1]", "origin2[2]", "leanf"];
+    pub const FIELDS: [EsField; 4] = [
+        EsField::Origin2_0,
+        EsField::Origin2_1,
+        EsField::Origin2_2,
+        EsField::Leanf,
+    ];
 
     /// The barrel the view asks for: each of pitch and yaw off `base`, put
     /// inside the arcs (0x30041646..0x300416a9, 0x3001ea77). Roll is kept.

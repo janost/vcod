@@ -14,6 +14,7 @@
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
+use vcod_common::net::msg::EsField;
 use vcod_gsc::{EntId, Value};
 
 use super::test_harness::{Probe, side};
@@ -1365,7 +1366,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 let next = level.level_time() + 50;
                 let n = level.rt.bodies().corpses().map(|(n, _)| n).last().unwrap();
                 let b = level.rt.bodies_mut().body_mut(n).unwrap();
-                crate::game::corpse::put(&mut b.state, p, "pos.trTime", next);
+                b.state.set(p, EsField::PosTrTime, next);
                 killed = Some((n, next));
             }
             let Some((corpse, born)) = killed else {
@@ -1381,7 +1382,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
             };
             let b = level.rt.bodies_mut().body_mut(corpse).unwrap();
             let origin = b.cod2.unwrap().origin.to_array().map(f32::to_bits);
-            let angles = crate::game::corpse::field_vec(&b.state, p, "apos.trBase");
+            let angles = crate::game::corpse::field_vec(&b.state, p, EsField::APOS_TR_BASE);
             let (want, turned) = round.clone.unwrap();
             if origin != want.to_array().map(f32::to_bits) || !angles.abs_diff_eq(turned, 1e-4) {
                 bad.push(format!(

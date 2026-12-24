@@ -8,6 +8,8 @@
 //! Pointers into the C's two 768-entry pools are indices here, `NIL` for NULL,
 //! so the two can be diffed side by side.
 
+use std::sync::LazyLock;
+
 const HMAX: usize = 256;
 /// Not-yet-transmitted; only the tree's initial node carries it.
 const NYT: i32 = HMAX as i32;
@@ -43,6 +45,7 @@ impl Node {
 }
 
 /// The frozen static tree.
+#[derive(Clone)]
 pub struct Huffman {
     nodes: Vec<Node>,
     root: i32,
@@ -393,8 +396,14 @@ pub fn decompress(buf: &mut Vec<u8>, offset: usize) {
 
 impl Huffman {
     /// `MSG_initHuffman`. One tree serves both directions, since neither side
-    /// adapts afterwards.
+    /// adapts afterwards. The first call builds it, over a million inserts;
+    /// every call copies that one.
     pub fn new() -> Self {
+        static TREE: LazyLock<Huffman> = LazyLock::new(Huffman::build);
+        TREE.clone()
+    }
+
+    fn build() -> Self {
         let mut b = Builder::new();
         for (i, &freq) in MSG_HDATA.iter().enumerate() {
             for _ in 0..freq {

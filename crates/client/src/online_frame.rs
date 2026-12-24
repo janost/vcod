@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::redraw::Tick;
+use vcod_common::net::msg::{CsField, PsField};
 
 impl App {
     pub(crate) fn online_frame(
@@ -527,7 +528,7 @@ impl App {
                     let quick_chat = self.quick_chat.on_server_command(&self.fs, tokens, |num| {
                         newest
                             .and_then(|s| s.clients.get(&num))
-                            .map(|c| c.field_i32(protocol, "team"))
+                            .map(|c| c.get(protocol, CsField::Team))
                     });
                     if !quick_chat {
                         self.audio
@@ -580,7 +581,7 @@ impl App {
             // text (cgame 0x3002d473).
             let voice = self.shell.cvar_f32("cg_noVoiceChats") == 0.0;
             if voice && let Some(s) = net.snapshots().newest() {
-                let viewer = s.ps.field_i32(net.protocol(), "clientNum");
+                let viewer = s.ps.get(net.protocol(), PsField::ClientNum);
                 let ms = f64::from(self.shell.cvar_f32("cg_voiceSpriteTime"));
                 self.quick_chat.show_sprite(&line, viewer, time, ms);
             }

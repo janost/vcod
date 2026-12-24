@@ -221,8 +221,8 @@ fn run_ours_patched(
                     wire.entry(n).or_default().insert(
                         s.server_time.raw(),
                         (
-                            Trajectory::read(e, p, "pos"),
-                            Trajectory::read(e, p, "apos"),
+                            Trajectory::read(e, p, Trajectory::POS),
+                            Trajectory::read(e, p, Trajectory::APOS),
                         ),
                     );
                 }

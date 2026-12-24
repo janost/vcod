@@ -83,6 +83,8 @@ pub(crate) enum Ctl {
     AddBot(std::sync::mpsc::Sender<String>),
     /// A line for the server console.
     Console(String),
+    /// The server writes a dvar itself, past the console's refusals.
+    Dvar(&'static str, &'static str),
     /// Slot 0 takes the damage along the direction (none: from no
     /// direction), without knockback and his health left alone.
     Hurt(i32, Option<[f32; 3]>),
@@ -268,6 +270,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
                 let l = sv.game.level.as_mut().unwrap();
                 l.hurt_for_test(0, damage, dir);
             }
+            Ok(Ctl::Dvar(name, value)) => sv.set_cvar(name, value),
             Ok(Ctl::Console(line)) => {
                 use vcod_server::engine::GameModule;
                 sv.core.console.push_back(line);
@@ -512,7 +515,7 @@ pub(crate) fn live_war_pair_with<T: Send + 'static>(
         // 1.7's `default_mp_controls.cfg` binds, as a client with no
         // config of its own starts.
         let mut shell = crate::console::shell::Shell::new();
-        shell.use_cod4_binds();
+        shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         let t0 = clk_now();
         let mut out = None;
         while since(t0) < Duration::from_secs(120) && out.is_none() {

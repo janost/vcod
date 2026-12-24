@@ -1004,6 +1004,33 @@ mod flow {
         }
     }
 
+    /// Every bind row of the stock menus shows its keys and takes a new
+    /// one.
+    #[test]
+    fn every_bind_row_shows_and_changes_its_keys() {
+        let Some((mut ui, mut shell)) = ui() else {
+            return;
+        };
+        shell.use_stock_binds(vcod_common::game::Game::Cod2, false, false);
+        let loc = Localized::load(&vcod_common::testing::cod2_fs().unwrap());
+        let rows: Vec<_> = (0..ui.menus.len())
+            .flat_map(|m| (0..ui.menus[m].items.len()).map(move |i| (m, i)))
+            .filter(|&(m, i)| ui.menus[m].items[i].kind == ITEM_TYPE_BIND)
+            .collect();
+        assert!(rows.len() > 30, "{} bind rows", rows.len());
+        for (m, i) in rows {
+            let cmd = ui.menus[m].items[i].cvar.clone().unwrap();
+            ui.options.waiting = Some((m, i));
+            let effects = ui.bind_key("K", &shell);
+            let bind = UiEffect::Command(format!("bind K \"{cmd}\""));
+            assert_eq!(effects.last(), Some(&bind));
+        }
+        assert_eq!(
+            super::super::options::bind_text("+frag", &loc, &shell),
+            "G or Middle Mouse"
+        );
+    }
+
     /// `uiScript openMenuOnDvar` and its kin (`UI_RunMenuScript`, Mac
     /// 0x1548e8): the graphics Apply opens the restart popup while
     /// `g_reloading` is 0, a missing dvar does nothing.

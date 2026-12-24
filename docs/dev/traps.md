@@ -2114,6 +2114,11 @@ otherwise.
   `SV_AddServerCommand` squashes only unsent ones; a squash of one already
   read moved the next level's team menu under the acknowledge, so no bot
   played past a map change.
+- The console's `set` of `g_gametype` and `sv_maxclients` waits for the
+  next spawn, `fast_restart` included. A test that wants a value now calls
+  `set_cvar`; one that runs a line which `exec`s calls `run_line`, not
+  `exec`, which leaves the file's lines in `EngineCore::inserted`
+  (`cod4-handshake.md` 14.5).
 - A `fast_restart` keeps the registered weapons (`Carry::cod4_weapons`)
   as it keeps the configstrings. A restart that registers them again from
   `defaultweapon_mp` sends 2258 and 2314 to every client; retail sends

@@ -8,7 +8,7 @@
 //! docs/protocol-1.1.md ("Spectator") hold what it measured.
 
 use std::time::{Duration, Instant};
-use vcod_common::net::msg::{UserCmd, WBUTTON_LEAN_LEFT, WBUTTON_LEAN_RIGHT};
+use vcod_common::net::msg::{EsField, PsField, UserCmd, WBUTTON_LEAN_LEFT, WBUTTON_LEAN_RIGHT};
 use vcod_common::net::{NetClient, NetEvent, NetState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -120,7 +120,7 @@ pub fn run(addr: &str, mode: EdgeMode, secs: u64, cmd_ms: u64) -> anyhow::Result
                     continue;
                 };
                 fresh_snapshot = true;
-                let f = |n: &str| f32::from_bits(s.ps.field_i32(p, n) as u32);
+                let f = |n: PsField| f32::from_bits(s.ps.get(p, n) as u32);
                 println!(
                     "EDGE snap t={} msg={} serverTime={} flags={} delta={} ct={} \
                      origin_z={:.3} vel_z={} vel_z_bits={:08x} ents={} hud_x={} \
@@ -130,31 +130,31 @@ pub fn run(addr: &str, mode: EdgeMode, secs: u64, cmd_ms: u64) -> anyhow::Result
                     s.server_time,
                     s.snap_flags,
                     s.delta_num,
-                    s.ps.field_i32(p, "commandTime"),
-                    f("origin[2]"),
-                    f("velocity[2]"),
-                    s.ps.field_i32(p, "velocity[2]") as u32,
+                    s.ps.get(p, PsField::CommandTime),
+                    f(PsField::Origin2),
+                    f(PsField::Velocity2),
+                    s.ps.get(p, PsField::Velocity2) as u32,
                     s.entities.len(),
                     hud_xs(&s.ps.arrays),
-                    s.ps.field_i32(p, "eFlags"),
-                    s.ps.field_i32(p, "viewlocked"),
-                    s.ps.field_i32(p, "viewlocked_entNum"),
+                    s.ps.get(p, PsField::EFlags),
+                    s.ps.get(p, PsField::Viewlocked),
+                    s.ps.get(p, PsField::ViewlockedEntNum),
                 );
                 if mode == EdgeMode::SpecFly {
                     println!(
                         "EDGE origin serverTime={} ct={} origin={:.3},{:.3},{:.3}",
                         s.server_time,
-                        s.ps.field_i32(p, "commandTime"),
-                        f("origin[0]"),
-                        f("origin[1]"),
-                        f("origin[2]"),
+                        s.ps.get(p, PsField::CommandTime),
+                        f(PsField::Origin0),
+                        f(PsField::Origin1),
+                        f(PsField::Origin2),
                     );
                 }
                 if mode == EdgeMode::Watch {
                     let ents = s
                         .entities
                         .iter()
-                        .map(|(n, e)| format!("{n}:{}", e.field_i32(p, "eType")))
+                        .map(|(n, e)| format!("{n}:{}", e.get(p, EsField::EType)))
                         .collect::<Vec<_>>()
                         .join(" ");
                     if ents != last_ents {

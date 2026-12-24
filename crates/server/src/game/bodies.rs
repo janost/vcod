@@ -10,7 +10,7 @@ use vcod_common::collision::CollisionWorld;
 // anim; `cloneplayer` sets `EF_CORPSE_FRESH`, which the think armed at
 // `level.time + 250` clears (`.so` 0x456DC, sections 5.2 and 5.3).
 use vcod_common::net::flags::{EF_CORPSE_FRESH, EF_DEAD, EF_TELEPORT_BIT};
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE, ENTITYNUM_WORLD};
 use vcod_common::net::trajectory::{TR_GRAVITY, TR_STATIONARY};
 use vcod_common::playerpose::EF_ADS;
@@ -45,21 +45,21 @@ const SETTLE_LIFT: f32 = 0.25;
 
 /// The fields `clone_of` and `settle` place a body with, which a refresh
 /// keeps from the clone.
-const PLACE_FIELDS: [&str; 14] = [
-    "pos.trType",
-    "pos.trTime",
-    "pos.trBase[0]",
-    "pos.trBase[1]",
-    "pos.trBase[2]",
-    "pos.trDelta[0]",
-    "pos.trDelta[1]",
-    "pos.trDelta[2]",
-    "apos.trBase[0]",
-    "apos.trBase[1]",
-    "apos.trBase[2]",
-    "groundEntityNum",
-    "apos.trType",
-    "apos.trTime",
+const PLACE_FIELDS: [EsField; 14] = [
+    EsField::PosTrType,
+    EsField::PosTrTime,
+    EsField::PosTrBase0,
+    EsField::PosTrBase1,
+    EsField::PosTrBase2,
+    EsField::PosTrDelta0,
+    EsField::PosTrDelta1,
+    EsField::PosTrDelta2,
+    EsField::AposTrBase0,
+    EsField::AposTrBase1,
+    EsField::AposTrBase2,
+    EsField::GroundEntityNum,
+    EsField::AposTrType,
+    EsField::AposTrTime,
 ];
 
 pub struct Body {
@@ -153,7 +153,7 @@ impl BodyQueue {
         self.toggles[i] = !self.toggles[i];
         let number = BODY_FIRST + i as u32;
         state.number = number;
-        if let Some(f) = EntityState::field_index(p, "eFlags") {
+        if let Some(f) = EsField::EFlags.slot(p) {
             state.fields[f] = state.fields[f] & !0x2 | if self.toggles[i] { 0x2 } else { 0 };
         }
         settle(&mut state, collision, p);
@@ -161,8 +161,7 @@ impl BodyQueue {
             state,
             born_ms: now_ms,
             source: None,
-            fresh: fresh
-                .and_then(|(bit, ms)| Some((EntityState::field_index(p, "eFlags")?, bit, ms))),
+            fresh: fresh.and_then(|(bit, ms)| Some((EsField::EFlags.slot(p)?, bit, ms))),
             cod2: None,
         });
         number
@@ -190,7 +189,7 @@ impl BodyQueue {
         let b = self.slots.get(i)?.as_ref()?;
         let mut at = [0.0; 3];
         for (k, v) in at.iter_mut().enumerate() {
-            let f = EntityState::field_index(p, &format!("pos.trBase[{k}]"))?;
+            let f = EsField::POS_TR_BASE[k].slot(p)?;
             *v = f32::from_bits(b.state.fields[f] as u32);
         }
         Some(Vec3::from(at))
@@ -231,10 +230,8 @@ impl BodyQueue {
                 );
                 // Where it lay at the clone: a gunner's release teleports
                 // the sim back to its mount spot after (turrets doc 8).
-                for name in PLACE_FIELDS {
-                    if let Some(f) = EntityState::field_index(p, name) {
-                        state.fields[f] = body.state.fields[f];
-                    }
+                for f in PLACE_FIELDS {
+                    state.set(p, f, body.state.get(p, f));
                 }
                 body.state = state;
             }
@@ -245,7 +242,7 @@ impl BodyQueue {
     /// `eFlags` bit 0x800 goes out (`.so` 0x456DC).
     /// `ScriptRuntime::run_entity_pass` runs it on the body's own number.
     pub fn run_think(&mut self, number: u32, now_ms: i32, p: &Cod1Wire) {
-        let Some(index) = EntityState::field_index(p, "eFlags") else {
+        let Some(index) = EsField::EFlags.slot(p) else {
             return;
         };
         let Some(body) = number
@@ -311,31 +308,30 @@ fn clone_of(
 ) -> EntityState {
     let mut e = EntityState::null(p);
     e.number = number;
-    let get = |name: &str| state.field_i32(p, name);
-    let mut set = |name: &str, v: i32| {
-        if let Some(i) = EntityState::field_index(p, name) {
-            e.fields[i] = v;
-        }
-    };
-    set("eType", ET_CORPSE);
-    set("clientNum", get("clientNum"));
-    set("legsAnim", get("legsAnim"));
-    set("torsoAnim", get("torsoAnim"));
+    let get = |name: EsField| state.get(p, name);
+    let mut set = |f: EsField, v: i32| e.set(p, f, v);
+    set(EsField::EType, ET_CORPSE);
+    set(EsField::ClientNum, get(EsField::ClientNum));
+    set(EsField::LegsAnim, get(EsField::LegsAnim));
+    set(EsField::TorsoAnim, get(EsField::TorsoAnim));
     // Retail copies `ps->eFlags`; the entity's word adds `EF_DEAD` and
     // `EF_ADS` on top (`BG_PlayerStateToEntityState`), so they come off.
     set(
-        "eFlags",
-        (get("eFlags") & !(EF_TELEPORT_BIT | EF_DEAD | EF_ADS))
+        EsField::EFlags,
+        (get(EsField::EFlags) & !(EF_TELEPORT_BIT | EF_DEAD | EF_ADS))
             | if toggle { EF_TELEPORT_BIT } else { 0 }
             | EF_CORPSE_FRESH,
     );
-    set("groundEntityNum", ENTITYNUM_NONE as i32);
-    set("pos.trType", TR_GRAVITY);
-    set("pos.trTime", now_ms);
+    set(EsField::GroundEntityNum, ENTITYNUM_NONE as i32);
+    set(EsField::PosTrType, TR_GRAVITY);
+    set(EsField::PosTrTime, now_ms);
     for axis in 0..3 {
-        for field in ["pos.trBase", "pos.trDelta", "apos.trBase"] {
-            let name = format!("{field}[{axis}]");
-            set(&name, get(&name));
+        for f in [
+            EsField::POS_TR_BASE[axis],
+            EsField::POS_TR_DELTA[axis],
+            EsField::APOS_TR_BASE[axis],
+        ] {
+            set(f, get(f));
         }
     }
     settle(&mut e, collision, p);
@@ -356,11 +352,11 @@ fn clone_of(
 /// collision world (every unit test, and any host built without a map)
 /// the body settles where it fell.
 fn settle(e: &mut EntityState, collision: Option<&CollisionWorld>, p: &Cod1Wire) {
-    set_field(e, p, "pos.trType", TR_STATIONARY);
-    set_field(e, p, "pos.trTime", 0);
-    set_field(e, p, "groundEntityNum", ENTITYNUM_WORLD as i32);
+    e.set(p, EsField::PosTrType, TR_STATIONARY);
+    e.set(p, EsField::PosTrTime, 0);
+    e.set(p, EsField::GroundEntityNum, ENTITYNUM_WORLD as i32);
     for axis in 0..3 {
-        set_field(e, p, &format!("pos.trDelta[{axis}]"), 0);
+        e.set(p, EsField::POS_TR_DELTA[axis], 0);
     }
     let Some(collision) = collision else { return };
     // `pos.trBase` is the player's origin, at the feet, so the trace box
@@ -380,13 +376,7 @@ fn settle(e: &mut EntityState, collision: Option<&CollisionWorld>, p: &Cod1Wire)
     }
     let endpos = trace.endpos + Vec3::Z * SETTLE_LIFT;
     for (axis, v) in endpos.to_array().iter().enumerate() {
-        set_field(e, p, &format!("pos.trBase[{axis}]"), v.to_bits() as i32);
-    }
-}
-
-fn set_field(e: &mut EntityState, p: &Cod1Wire, name: &str, v: i32) {
-    if let Some(i) = EntityState::field_index(p, name) {
-        e.fields[i] = v;
+        e.set(p, EsField::POS_TR_BASE[axis], v.to_bits() as i32);
     }
 }
 

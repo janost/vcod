@@ -63,8 +63,8 @@ fn cod4_live_sprint_out_of_a_crouch_stays_standing() {
 /// The client's cheat dvars follow the server's `sv_cheats` through
 /// the systeminfo, as `CL_SystemInfoChanged` (iw3mp.exe 0x473ab0)
 /// sets it: set at the server's start, `fx_draw` and `r_glow` take a
-/// 0; an rcon-style `sv_cheats 0` on the server's console reaches the
-/// client as `d 1`, locks them and puts them back; `sv_cheats 1`
+/// 0; the server's `sv_cheats 0`, as `map` writes it (the console may
+/// not), reaches the client as `d 1`, locks them and puts them back; 1
 /// unlocks them again (cod4-client-perf.md 20).
 #[test]
 fn cod4_live_cheat_dvars_follow_the_servers_sv_cheats() {
@@ -98,13 +98,13 @@ fn cod4_live_cheat_dvars_follow_the_servers_sv_cheats() {
         shell.execute("fx_draw 0");
         shell.execute("r_glow 0");
         out.push(shell.cvar("fx_draw") == Some("0") && shell.cvar("r_glow") == Some("0"));
-        ctl.send(Ctl::Console("sv_cheats 0".into())).unwrap();
+        ctl.send(Ctl::Dvar("sv_cheats", "0")).unwrap();
         out.push(follow(s, &mut shell, "0"));
         out.push(shell.cvar("fx_draw") == Some("1") && shell.cvar("r_glow") == Some("1"));
         out.push(
             shell.execute("fx_draw 0") == [Effect::Print("fx_draw is cheat protected.".into())],
         );
-        ctl.send(Ctl::Console("sv_cheats 1".into())).unwrap();
+        ctl.send(Ctl::Dvar("sv_cheats", "1")).unwrap();
         out.push(follow(s, &mut shell, "1"));
         shell.execute("fx_draw 0");
         out.push(shell.cvar("fx_draw") == Some("0"));
@@ -114,7 +114,7 @@ fn cod4_live_cheat_dvars_follow_the_servers_sv_cheats() {
     };
     assert_eq!(
         r, [true; 7],
-        "start, set at start, rcon 0, reset, locked, rcon 1, set again"
+        "start, set at start, server 0, reset, locked, server 1, set again"
     );
 }
 

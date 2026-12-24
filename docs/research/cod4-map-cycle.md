@@ -47,8 +47,29 @@ client's half is `vcod_cod4::net::conn` and `play::cod4`.
 - vcod-server walks the five common zones once and only the map's zone
   on a spawn, and resumes the last gametype's script compile when its
   files read the same (`Carry::gametype`). vcod's choice, not retail's.
-- A spawn or restart whose load fails (no gametype script, a script that
-  does not compile) leaves no level: vcod hands the dvar table back and
+- `SV_SetGametype` (0x817bffc) lowers the gametype and asks 0x80c25a2, a
+  case-blind search of the gametype list, for it. A miss prints `g_gametype
+  %s is not a valid gametype, defaulting to dm` (0x8232dd4, xref 0x817c092)
+  and sets `dm`. `SV_SpawnServer` calls it first (0x8174910),
+  `SV_MapRestart` at its head (0x816c33d). VERIFIED (the instructions).
+  It first registers `g_gametype` (0x817c023), which takes a latched value,
+  and on a level that keeps its persistence sets the running gametype
+  instead (0x817c033..0x817c0de), so the latched one is lost. VERIFIED (the
+  instructions).
+  vcod asks whether the script loader reads
+  `maps/mp/gametypes/<name>.gsc`, once the map's zones are up
+  (`Cod4Server::load_level`), so a script under `--script-dir` counts; the
+  `loadingnewmap` line ahead of the load still names what was asked for.
+- `SV_SpawnServer` registers `sv_maxclients`, which takes a latched value,
+  and clears its modified byte (0x8174a68..0x8174a7c); the client array is
+  fixed and nothing counts the clients in use. VERIFIED (the
+  instructions). A client past the new value is then never visited: he
+  hears nothing until he times out. INFERRED (the `loadingnewmap` loop
+  stops at the value, 0x81751c4). vcod's choice: the value is raised to the
+  highest slot in use, as CoD2 1.3 does (`Engine::change_max_clients`,
+  cod2-protocol.md 15.4.1.3).
+- A spawn or restart whose load fails (a script that does not compile)
+  leaves no level: vcod hands the dvar table back and
   ends the process (`GameModule::take_fatal`), where retail raises
   `Com_Error`. vcod's choice, as CoD1's and CoD2's.
 
@@ -59,11 +80,24 @@ Its arms:
 
 | Case | What it does | Label |
 |---|---|---|
-| argument 0, or `g_gametype` differs from the running one (compare at 0x816c3cf) | spawns the map instead (section 1) | VERIFIED |
-| `sv_maxclients` modified | spawns the map; vcod's fixed slot count never meets it | INFERRED |
+| argument 0 (0x816c3d8) | spawns the map instead (section 1) | VERIFIED |
+| `sv_maxclients` modified (0x816c36f) | drops `savePersist` and spawns the map | VERIFIED |
 | level already started or restarted this frame (`com_frameTime` against `sv.start_frameTime`, 0x816c3dc) | nothing | VERIFIED |
 | otherwise | OOB `fastrestart` (0x822ffec) to every client past `CS_ZOMBIE`; flips the snapshot's server-count bit (`xorl $4`, 0x816c45f); steps `sv_serverid`'s low nibble, keeps the high one (0x816c466); restarts the game; runs three frames 100 ms apart; per client past `CS_ZOMBIE` queues `n` (`savePersist`) or `B` (`0x6e` / `0x42`, 0x816c540), runs `ClientConnect`, and for one in the world (state 4) `SV_ClientEnterWorld` | VERIFIED |
 
+- The gametype compare at 0x816c3cf never differs: 0x816c34a..0x816c35d
+  has just copied `g_gametype` into the name it compares with. VERIFIED
+  (the instructions). So a `fast_restart` with a new `g_gametype` restarts
+  in place; that the running script then runs under the new value, as on
+  CoD2 (`cod2-protocol.md` 15.4.1.3), is INFERRED. vcod spawns the map
+  under the new gametype instead.
+- A latched `sv_maxclients` leaves the modified byte clear
+  (cod4-handshake.md 14.5). `G_InitGame` registers it again (0x80b47e6),
+  which takes the value, except on a restart that keeps its persistence
+  (0x80b5705..0x80b5719). VERIFIED (the instructions). So on retail a
+  `fast_restart` takes it in place and the next one spawns, and a round
+  restart leaves it waiting. INFERRED. vcod spawns at the first
+  `fast_restart` and leaves it waiting through a round restart.
 - Live, rcon `fast_restart` under a playing probe: `fastrestart`, then
   `B` and `d 1 <systeminfo>` with the new id. VERIFIED (the cycle run).
 - A message whose `serverId` shares the high nibble with the running id

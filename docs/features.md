@@ -43,9 +43,10 @@ still missing against retail, and what vcod adds that retail never had.
   format ([cod11-demos.md](research/cod11-demos.md),
   [cod2-demos.md](research/cod2-demos.md),
   [cod4-demos.md](research/cod4-demos.md)).
-- Retail's drop-down console, binds and cvars, saved to `vcod_mp.cfg`.
+- Retail's drop-down console, binds and cvars, saved to `vcod_mp.cfg`. The
+  first start takes your keys, name and mouse settings from the retail config.
 - F3 shows frame, draw, vis, audio, clock, net and prediction counters;
-  F4 freezes or disables culling.
+  `cycle_cull` freezes or disables culling.
 - Hor+ widescreen and ultrawide. CoD1, UO and CoD2 take `vc_widescreen`
   ([features/cod1.md](features/cod1.md#beyond-retail); on CoD2 it widens
   the view's fov only); CoD4 has its own
