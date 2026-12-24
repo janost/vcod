@@ -117,6 +117,17 @@ pub struct AudioSystem {
     /// `None` when disabled or no device opened; cues still resolve, nothing
     /// starts.
     manager: Option<Mixer>,
+    /// [`AudioOpts::enabled`]: `--no-audio` never looks for a device.
+    wanted: bool,
+    /// Whether the device still plays, and when to look for another.
+    watch: DeviceWatch,
+    /// Mixers open on the mock backend, and whether it has a device
+    /// ([`Self::mock_mixer`]).
+    #[cfg(any(test, feature = "testing"))]
+    mock: Option<bool>,
+    /// The main menu's looping sound, its music: the menu plays it once as
+    /// it opens, so a new device starts it again.
+    menu_loop: Option<String>,
     aliases_all: AliasTable,
     /// The game's sound rules, fixed when the session starts.
     profile: AudioProfile,
@@ -181,7 +192,7 @@ pub struct AudioSystem {
     warned_loops: HashSet<String>,
     /// The shellshock room's stand-in ([`ROOM_FEEDBACK`]) and its current
     /// wet level.
-    reverb: Option<(ReverbHandle, VolumeControlHandle)>,
+    reverb: Option<Room>,
     room_wet: f32,
     /// `shellshock_loop`'s voice and its picked volume, and the end cue's.
     shock_loop: Option<(VoiceId, f32)>,
@@ -367,9 +378,53 @@ struct FireLoop {
     voice: Option<VoiceId>,
 }
 
+/// Silence from the device this long means it is gone: kira pushes a value
+/// per device callback, some hundred a second.
+const DEVICE_DEAD_MS: f32 = 3000.0;
+/// The waits between two tries to open a device: doubled from the first up
+/// to the last.
+const RETRY_MS: (f32, f32) = (2000.0, 30_000.0);
+
+/// [`AudioSystem::watch_device`]'s clock.
+#[derive(Default)]
+struct DeviceWatch {
+    /// Since the device was last heard from or opened.
+    silent_ms: f32,
+    /// The wait before the next try; 0 while the device plays.
+    retry_ms: f32,
+}
+
+impl DeviceWatch {
+    /// The device is gone until [`Self::heard`]; whether that is news.
+    fn lose(&mut self) -> bool {
+        let news = self.retry_ms == 0.0;
+        self.silent_ms = 0.0;
+        self.retry_ms = (self.retry_ms * 2.0).clamp(RETRY_MS.0, RETRY_MS.1);
+        news
+    }
+
+    /// The device played; whether that is news.
+    fn heard(&mut self) -> bool {
+        std::mem::take(self).retry_ms > 0.0
+    }
+
+    /// `ms` more of silence; whether it is time to open a device.
+    fn silent(&mut self, ms: f32) -> bool {
+        self.silent_ms += ms;
+        self.silent_ms
+            >= match self.retry_ms {
+                0.0 => DEVICE_DEAD_MS,
+                wait => wait,
+            }
+    }
+}
+
+/// The shellshock room's effects on the main track.
+type Room = (ReverbHandle, VolumeControlHandle);
+
 /// The main track every mixer plays into, with the shellshock room's reverb
 /// and its wet level.
-fn main_track() -> (MainTrackBuilder, (ReverbHandle, VolumeControlHandle)) {
+fn main_track() -> (MainTrackBuilder, Room) {
     let mut main = MainTrackBuilder::new().sound_capacity(SOUND_CAPACITY);
     let room = (
         main.add_effect(
@@ -390,11 +445,35 @@ fn main_track() -> (MainTrackBuilder, (ReverbHandle, VolumeControlHandle)) {
 #[cfg_attr(any(test, feature = "testing"), expect(clippy::large_enum_variant))]
 enum Mixer {
     Device(AudioManager<DefaultBackend>),
+    /// With the blocks rendered since the last [`Mixer::beat`].
     #[cfg(any(test, feature = "testing"))]
-    Mock(AudioManager<kira::backend::mock::MockBackend>),
+    Mock(AudioManager<kira::backend::mock::MockBackend>, usize),
 }
 
 impl Mixer {
+    /// A mixer on the default output device.
+    fn open() -> Result<(Mixer, Room), kira::backend::cpal::Error> {
+        let (main, room) = main_track();
+        let m = AudioManager::<DefaultBackend>::new(AudioManagerSettings {
+            main_track_builder: main,
+            ..Default::default()
+        })?;
+        Ok((Mixer::Device(m), room))
+    }
+
+    /// Whether the device asked for sound since the last call. kira's error
+    /// queue does not tell: it also holds the errors kira got over by itself.
+    fn beat(&mut self) -> bool {
+        match self {
+            Mixer::Device(m) => {
+                let backend = m.backend_mut();
+                std::iter::from_fn(|| backend.pop_cpu_usage()).count() > 0
+            }
+            #[cfg(any(test, feature = "testing"))]
+            Mixer::Mock(_, blocks) => std::mem::take(blocks) > 0,
+        }
+    }
+
     fn play<D: kira::sound::SoundData>(
         &mut self,
         d: D,
@@ -402,7 +481,7 @@ impl Mixer {
         match self {
             Mixer::Device(m) => m.play(d),
             #[cfg(any(test, feature = "testing"))]
-            Mixer::Mock(m) => m.play(d),
+            Mixer::Mock(m, _) => m.play(d),
         }
     }
 }
@@ -428,26 +507,15 @@ impl AudioSystem {
     }
 
     fn build(opts: AudioOpts, aliases_all: AliasTable, profile: AudioProfile) -> AudioSystem {
-        let mut reverb = None;
-        let manager = if opts.enabled {
-            let (main, room) = main_track();
-            let settings = AudioManagerSettings {
-                main_track_builder: main,
-                ..Default::default()
-            };
-            match AudioManager::<DefaultBackend>::new(settings) {
-                Ok(m) => {
-                    reverb = Some(room);
-                    Some(Mixer::Device(m))
-                }
-                Err(e) => {
-                    log::warn!("audio: cannot open an output device ({e}); running silent");
-                    None
-                }
-            }
-        } else {
-            None
-        };
+        let mut watch = DeviceWatch::default();
+        let opened = opts.enabled.then(Mixer::open).and_then(|m| {
+            m.inspect_err(|e| {
+                log::warn!("audio: cannot open an output device ({e}); silent until one opens");
+                watch.lose();
+            })
+            .ok()
+        });
+        let (manager, reverb) = opened.unzip();
         let mut table = VoiceTable::new();
         if profile.slave_lerp {
             table.use_slave_lerp();
@@ -455,6 +523,11 @@ impl AudioSystem {
         AudioSystem {
             profile,
             manager,
+            wanted: opts.enabled,
+            watch,
+            #[cfg(any(test, feature = "testing"))]
+            mock: None,
+            menu_loop: None,
             cs_sounds: cues::CS_SOUNDS_V1,
             menu_aliases: aliases_all.for_map("menu"),
             aliases_all,
@@ -509,6 +582,55 @@ impl AudioSystem {
         self.master_volume = v.clamp(0.0, 1.0);
     }
 
+    /// A mixer on a device of its own; `None` when none opens or none is
+    /// wanted.
+    fn open_mixer(&self) -> Option<(Mixer, Room)> {
+        #[cfg(any(test, feature = "testing"))]
+        if let Some(there) = self.mock {
+            return there.then(|| self.open_mock());
+        }
+        if !self.wanted {
+            return None;
+        }
+        Mixer::open()
+            .inspect_err(|e| log::debug!("audio: no output device: {e}"))
+            .ok()
+    }
+
+    /// Once a frame in every mode, `ms` after the last: a device that went
+    /// away, or was not there at the start, is opened again, its streams
+    /// going on as over a `snd_restart` and the main menu's music from the
+    /// top. kira moves to another device by itself, but not once it found
+    /// none.
+    pub fn watch_device(&mut self, fs: &dyn AssetSource, ms: f32) {
+        if !self.wanted {
+            return;
+        }
+        if self.manager.as_mut().is_some_and(Mixer::beat) {
+            if self.watch.heard() {
+                crate::console::log::print("audio: output device open again");
+            }
+            return;
+        }
+        if !self.watch.silent(ms) {
+            return;
+        }
+        if self.watch.lose() {
+            crate::console::log::print("audio: output device lost");
+        }
+        let Some(mixer) = self.open_mixer() else {
+            // `step` ends the voices: nothing plays them out.
+            self.manager = None;
+            self.reverb = None;
+            return;
+        };
+        let menu = self.menu_loop.take().filter(|_| !self.in_game());
+        self.restart_on(fs, self.bank.rate, Some(mixer));
+        if let Some(alias) = menu {
+            self.play_menu(fs, &alias);
+        }
+    }
+
     /// `snd_restart`'s Miles shutdown and start-up at `rate`: every voice
     /// stops, the sounds decode again for the new mixer rate and the
     /// ambient starts over; entity loops restart with the next snapshot.
@@ -517,7 +639,17 @@ impl AudioSystem {
     /// fade goes on; `soundFade`'s master fade is back at full. With no game
     /// up nothing is saved: the main menu stops every sound and replays its
     /// music (research doc, section 10, "Mixer rate and `snd_restart`").
+    /// The device opens again too; one that does not (another program holds
+    /// it) leaves the old mixer up.
     pub fn restart(&mut self, fs: &dyn AssetSource, rate: u32) {
+        self.fade = SoundFade::FULL;
+        let mixer = self.open_mixer();
+        self.restart_on(fs, rate, mixer);
+    }
+
+    /// [`Self::restart`] past the master fade, onto `mixer` when there is
+    /// one.
+    fn restart_on(&mut self, fs: &dyn AssetSource, rate: u32, mixer: Option<(Mixer, Room)>) {
         let ambient = self.ambient.as_ref().map(|(alias, _)| alias.clone());
         let ambient_id = self.ambient.as_ref().map(|(_, id)| *id);
         let loops = self.owner_started();
@@ -546,7 +678,11 @@ impl AudioSystem {
         // Retail's save and restore walk the slots in order.
         saved.sort_by_key(|(id, _)| *id);
         self.stop_all();
-        self.fade = SoundFade::FULL;
+        // The room is dry after the stop, as a new mixer's is.
+        if let Some((mixer, room)) = mixer {
+            self.manager = Some(mixer);
+            self.reverb = Some(room);
+        }
         self.bank = SoundBank::at_rate(rate);
         // CoD2's comes back with the next `set_cod2_ambient`: `stop_all`
         // forgot configstring 3.
@@ -608,6 +744,7 @@ impl AudioSystem {
         }
         self.ambient = None;
         self.ambient_asked = None;
+        self.menu_loop = None;
         self.cod2_ambient = None;
         self.cod2_ambient_key = None;
         self.ambient_ramps.clear();
@@ -1392,8 +1529,11 @@ impl AudioSystem {
         // Over a game the cgame's end-of-frame reaper (syscall 0xd2,
         // 0x44e600) ends a looping voice nobody refreshes, so a menu's
         // looping music stops the frame it starts.
-        if menu && row.looping && self.in_game() {
-            return (None, secondary);
+        if menu && row.looping {
+            if self.in_game() {
+                return (None, secondary);
+            }
+            self.menu_loop = Some(cue.alias.clone());
         }
         let subtitle = row.subtitle.clone();
         let Some(started) = self.start_picked(fs, row, cue, count_cull) else {
@@ -2360,6 +2500,13 @@ impl AudioSystem {
     /// rendered only by [`Self::pump_mixer`]: no test opens an output.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn mock_mixer(&mut self) {
+        self.wanted = true;
+        self.mock = Some(true);
+        (self.manager, self.reverb) = self.open_mixer().unzip();
+    }
+
+    #[cfg(any(test, feature = "testing"))]
+    fn open_mock(&self) -> (Mixer, Room) {
         let (main, room) = main_track();
         let settings = AudioManagerSettings {
             main_track_builder: main,
@@ -2369,8 +2516,7 @@ impl AudioSystem {
             ..Default::default()
         };
         let m = AudioManager::new(settings).expect("the mock backend opens");
-        self.manager = Some(Mixer::Mock(m));
-        self.reverb = Some(room);
+        (Mixer::Mock(m, 0), room)
     }
 
     /// The mock mixer's rate: the bank's, 44.1 kHz where the bank keeps the
@@ -2389,11 +2535,13 @@ impl AudioSystem {
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn pump_mixer(&mut self, secs: f64) {
         let frames = (secs * f64::from(self.mock_rate())).ceil() as usize;
-        let Some(Mixer::Mock(m)) = &mut self.manager else {
+        let Some(Mixer::Mock(m, played)) = &mut self.manager else {
             return;
         };
         let b = m.backend_mut();
-        for _ in 0..frames.div_ceil(MOCK_BLOCK) {
+        let blocks = frames.div_ceil(MOCK_BLOCK);
+        *played += blocks;
+        for _ in 0..blocks {
             b.on_start_processing();
             b.process();
         }
@@ -4163,6 +4311,118 @@ mod tests {
         assert_eq!(a.ambient_asked.as_deref(), Some("amb"));
         a.stop_all();
         assert_eq!(a.ambient_asked, None, "the next level names its own");
+    }
+
+    /// `secs` of 60 fps frames, the mock device playing or `dead`.
+    fn frames(a: &mut AudioSystem, fs: &Pk3Fs, secs: f32, dead: bool) {
+        for _ in 0..(secs * 60.0) as usize {
+            if !dead {
+                a.pump_mixer(1.0 / 60.0);
+            }
+            a.watch_device(fs, 1000.0 / 60.0);
+            a.step(&HashMap::new(), &HashMap::new(), None);
+        }
+    }
+
+    /// `amb`, a streamed loop, on a mock device over its file.
+    fn on_a_device() -> (AudioSystem, Pk3Fs) {
+        let mut fs = Pk3Fs::empty();
+        fs.overlay("sound/amb.wav", silent_wav(22050));
+        let csv = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n\
+              amb,,amb.wav,1,,1,,,,,,local,streamed,,looping\n\
+              music_mainmenu,,amb.wav,1,,1,,,,,,local,streamed,,looping,,menu\n";
+        let mut a = silent(&fs, 0);
+        a.aliases_all = AliasTable::parse_csv(csv, "device.csv");
+        a.menu_aliases = a.aliases_all.for_map("menu");
+        a.mock_mixer();
+        (a, fs)
+    }
+
+    /// How many voices have a sound on the mixer.
+    fn playing(a: &AudioSystem) -> usize {
+        a.table
+            .ids()
+            .iter()
+            .filter(|id| a.handles.contains_key(*id))
+            .count()
+    }
+
+    /// `snd_restart` opens the device again and the ambient plays on it;
+    /// one that will not open a second time leaves the first mixer up.
+    #[test]
+    fn snd_restart_opens_the_device_again() {
+        let (mut a, fs) = on_a_device();
+        a.on_gamestate("mp_crash");
+        a.set_ambient(&fs, Some("amb"));
+        frames(&mut a, &fs, 0.1, false);
+        a.pump_mixer(0.1);
+        a.restart(&fs, 0);
+        assert!(!a.manager.as_mut().unwrap().beat(), "a new mixer");
+        a.pump_mixer(0.1);
+        assert_eq!(playing(&a), 1);
+        a.mock = Some(false);
+        a.restart(&fs, 0);
+        assert!(a.enabled());
+        assert_eq!(playing(&a), 1);
+        // Without a mixer the restart is the way back.
+        a.manager = None;
+        a.mock = Some(true);
+        a.restart(&fs, 0);
+        assert_eq!(playing(&a), 1);
+    }
+
+    /// The device goes away under a level: 3 s on its voices end, and the
+    /// ambient plays again within the retry wait once a device is back, at
+    /// the server's `soundFade` level.
+    #[test]
+    fn a_lost_device_comes_back_with_the_ambient() {
+        let (mut a, fs) = on_a_device();
+        a.on_gamestate("mp_crash");
+        a.set_ambient(&fs, Some("amb"));
+        a.sound_fade(0.5, 1);
+        frames(&mut a, &fs, 5.0, false);
+        assert_eq!((playing(&a), a.watch.retry_ms), (1, 0.0));
+        a.mock = Some(false);
+        frames(&mut a, &fs, 2.5, true);
+        assert!(a.enabled(), "a stall is no loss yet");
+        frames(&mut a, &fs, 1.0, true);
+        assert!(!a.enabled() && a.table.is_empty());
+        a.mock = Some(true);
+        frames(&mut a, &fs, 2.0, false);
+        assert_eq!((playing(&a), a.watch.retry_ms), (1, 0.0));
+        assert_eq!(a.fade.level, 0.5);
+        // Gone for good, it is looked for every 30 s at last.
+        a.mock = Some(false);
+        frames(&mut a, &fs, 70.0, true);
+        assert_eq!(a.watch.retry_ms, RETRY_MS.1);
+    }
+
+    /// The menu's music, played once by its `onOpen`, starts with the
+    /// first device; the level after it does not get it.
+    #[test]
+    fn a_device_found_in_the_menu_plays_its_music() {
+        let (mut a, fs) = on_a_device();
+        a.manager = None;
+        a.mock = Some(false);
+        a.on_gamestate("menu");
+        a.play_menu(&fs, "music_mainmenu").unwrap();
+        frames(&mut a, &fs, 4.0, true);
+        assert_eq!(a.table.len(), 0);
+        a.mock = Some(true);
+        frames(&mut a, &fs, 5.0, false);
+        assert_eq!(playing(&a), 1);
+        a.on_gamestate("mp_crash");
+        assert_eq!(a.menu_loop, None);
+    }
+
+    /// `--no-audio` never looks for a device.
+    #[test]
+    fn a_system_without_audio_stays_silent() {
+        let fs = Pk3Fs::empty();
+        let mut a = silent(&fs, 0);
+        frames(&mut a, &fs, 60.0, false);
+        a.restart(&fs, 0);
+        assert!(!a.enabled() && a.watch.silent_ms == 0.0);
     }
 
     /// `SND_PlayAmbientAlias`: a new track fades in on the other slot
