@@ -692,7 +692,7 @@ pub fn view_origin(ps: &vcod_cod4::pmove::PlayerState, time: i32) -> Vec3 {
 /// The melee's contact, the point it was met at and the entity met past
 /// the world and the bodies, if any, with `G_Damage`'s model, tag and part
 /// names.
-type MeleeContact = (Contact, Vec3, Option<(u32, [String; 3])>);
+type MeleeContact = (Contact, Vec3, Option<(u32, [std::rc::Rc<str>; 3])>);
 
 /// A trace's contact.
 #[derive(Clone, Copy, Debug)]
@@ -1104,19 +1104,11 @@ impl Cod4Level {
         [forward, right, up]: [Vec3; 3],
         bodies: &HashMap<usize, Vec3>,
     ) -> Option<MeleeContact> {
-        let mut models = self
-            .rt
-            .with_host(|h, cx| super::entity_damage::entity_boxes(h, cx, MASK_MELEE));
-        models.extend(
-            super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_MELEE)
-                .into_iter()
-                .filter(|(_, owner, _)| *owner != Some(slot as u32))
-                .map(|(b, _, _)| b),
-        );
-        let bare = self
-            .rt
-            .with_host(|h, cx| super::entity_damage::bare_script_models(h, cx, MASK_MELEE));
-        let corpses = self.shot_corpses();
+        let targets = super::entity_damage::Targets::of(self, MASK_MELEE);
+        let grenades = (targets.grenades.iter())
+            .filter(|(_, owner, _)| *owner != Some(slot as u32))
+            .map(|(b, _, _)| b);
+        let models: Vec<_> = targets.boxes.iter().chain(grenades).collect();
         let corners = melee_ends(eye, [forward, right, up]);
         let rays = corners.iter().map(|&end| (eye, end, false));
         let edges = [
@@ -1142,7 +1134,7 @@ impl Cod4Level {
                     met = Some((b.id.0, [h.model, h.tag, h.part]));
                 }
             }
-            for k in &corpses {
+            for k in &targets.corpses {
                 if let Some(h) = self
                     .corpse_trace(k, from, to, &BULLET_PRIORITY, c.fraction)
                     .filter(|h| h.fraction < c.fraction)
@@ -1157,7 +1149,7 @@ impl Cod4Level {
                     met = Some((k.number, Default::default()));
                 }
             }
-            for p in &bare {
+            for p in &targets.bare {
                 if let Some(t) = p.trace(from, to, c.fraction) {
                     c = Contact {
                         fraction: t.fraction,
