@@ -334,6 +334,9 @@ pub struct NetView {
     pub snap: Option<SnapshotView>,
     /// Bumped by each gamestate: a new level (or the first) to load.
     pub gamestates: u32,
+    /// Bumped by each gamestate and each change to a slot of the dvar
+    /// mirror (`CsLayout::cvar_names` and their values).
+    pub mirror_writes: u32,
     /// The kept snapshots before `prev`, oldest first.
     older: VecDeque<SnapshotView>,
     /// Each kept snapshot's message number and where its entities and
@@ -360,9 +363,16 @@ impl NetView {
             self.starts.clear();
             self.cgame = None;
             self.gamestates += 1;
+            self.mirror_writes += 1;
         }
+        let (first, last) = CS_LAYOUT_118.cvar_names;
+        let mirror = first..=CS_LAYOUT_118.cvar_values + last - first;
         for (_, text) in &parsed.commands {
-            self.configstrings.apply_command(text);
+            if let Some(i) = self.configstrings.apply_command(text)
+                && mirror.contains(&i)
+            {
+                self.mirror_writes += 1;
+            }
         }
         let Some(s) = parsed.snapshot.and_then(|n| parser.frame(n)) else {
             return;

@@ -2660,8 +2660,7 @@ mod tests {
     }
 
     /// A remembered spot past the end of a straight the bot has the breath
-    /// to sprint is run at along the path; one short of it turns the view
-    /// (seed 19 of `uo_bots_fight_and_sprint_in_tdm`).
+    /// to sprint is run at along the path; one short of it turns the view.
     #[test]
     fn a_uo_bot_sprints_toward_a_spot_past_the_straight() {
         let sprints = |c: &UserCmd| c.buttons & msg::BUTTON_SPRINT_V22 != 0;

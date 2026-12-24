@@ -142,7 +142,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Vec<(St
         level.run_frame(t);
         let world = level.world_entities(t);
         let r = roster(&mut level);
-        level.archive_frame(&world, &r);
+        level.archive_frame(Some(&world), &r);
     }
     let sides = [&target.side, &shooter.side];
     let mut done = [0i32; 2];
@@ -217,7 +217,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Vec<(St
         let (ents, archived) = level.snapshot_entities(&culled, 0, &ours);
         let team = level.rt.client_team(1);
         let shooter_ps = level.wire_playerstate(1, team).unwrap();
-        level.archive_frame(&world, &live);
+        level.archive_frame(Some(&world), &live);
         let row = format!("serverTime {t}");
         let retail_cn = word(&rt.ps, "clientNum");
         let in_killcam = retail_cn == 1;

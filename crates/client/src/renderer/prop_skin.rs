@@ -133,8 +133,16 @@ pub(super) fn prefetch_paths<'m>(
 /// The pak read [`colour_map_image`] of `material` marks, made without
 /// reading or decoding.
 pub(super) fn mark_colour_map(fs: &Pk3Fs, material: Option<&Material>) {
-    if let Some(ImageRef::Path(path)) = material.and_then(|m| m.texture(TexSemantic::Color)) {
+    if let Some(path) = colour_map_path(material) {
         fs.mark_read(path);
+    }
+}
+
+/// The file [`colour_map_image`] of `material` reads.
+pub(super) fn colour_map_path(material: Option<&Material>) -> Option<&str> {
+    match material.and_then(|m| m.texture(TexSemantic::Color)) {
+        Some(ImageRef::Path(path)) => Some(path),
+        _ => None,
     }
 }
 
@@ -145,9 +153,9 @@ pub(super) fn colour_map_image(
     material: Option<&Material>,
     prefetched: &assets::DecodedImages,
 ) -> Image {
-    match material.and_then(|m| m.texture(TexSemantic::Color)) {
-        Some(ImageRef::Path(path)) => prefetched.load_path_image(fs, path),
-        _ => {
+    match colour_map_path(material) {
+        Some(path) => prefetched.load_path_image(fs, path),
+        None => {
             log::debug!(
                 "cod2: {} has no colour map",
                 material.map_or("?", |m| &m.name)

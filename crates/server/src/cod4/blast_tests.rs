@@ -266,11 +266,22 @@ const SMOKE_CLOUD: &str = "(47950, 49, 589856, Some(108950)) [(47450, 0, [1016, 
 /// A burst at x -0.5 goes out at x +0: `G_TempEntity` makes its point
 /// whole through an integer (0x80cbdea..0x80cbe05), where `f32::trunc`
 /// keeps -0 and the entity carries a word its baseline does not.
+///
+/// No frame of the run leaves the blast noises (a script `radiusDamage`'s)
+/// or the weapon ops (the spawns' `TakeAll`s) the shared builtins queue for
+/// CoD1's engine.
 #[test]
 fn a_burst_point_under_zero_goes_out_at_plus_zero() {
     let mut origin = None;
+    let mut left = (0, 0);
     let ran = run(&mut |level, svs| {
+        let h = &mut level.rt.host;
+        left = (
+            left.0.max(h.blast_noises.len()),
+            left.1.max(h.client_weapon_ops.len()),
+        );
         if svs == ACT_MS {
+            h.blast_noises.push(([0.0; 3], Some(1)));
             let ps = level.pm_state(0).unwrap();
             let at = Vec3::new(-0.5, ps.origin.y, ps.origin.z - 0.75);
             assert!(level.burst_for_test(1, "smoke_grenade_mp", at));
@@ -281,6 +292,7 @@ fn a_burst_point_under_zero_goes_out_at_plus_zero() {
     if ran.is_none() {
         return;
     }
+    assert_eq!(left, (0, 0));
     let (got, want) = origin.unwrap();
     assert_eq!(got.x.to_bits(), 0, "{got}");
     assert_eq!((got.y, got.z), (want.y, want.z));
@@ -522,29 +534,6 @@ fn a_claymore_kill_runs_the_kill_scripts_clean() {
         "{splash:?}"
     );
     assert!(health <= 0, "{health}");
-}
-
-/// A frame leaves neither the blast noises (a script `radiusDamage`'s)
-/// nor the weapon ops (the spawns' `TakeAll`s) the shared builtins queue
-/// for CoD1's engine: both are gone past every frame.
-#[test]
-fn a_cod4_frame_keeps_no_blast_noise_or_weapon_op() {
-    let mut most = (0, 0);
-    let mut heard = false;
-    let ran = run(&mut |level, _| {
-        let h = &mut level.rt.host;
-        most = (
-            most.0.max(h.blast_noises.len()),
-            most.1.max(h.client_weapon_ops.len()),
-        );
-        if !std::mem::replace(&mut heard, true) {
-            h.blast_noises.push(([0.0; 3], Some(1)));
-        }
-    });
-    if ran.is_none() {
-        return;
-    }
-    assert_eq!(most, (0, 0));
 }
 
 /// The `damage` notifies queued on `id` since `queued`: (damage, means of

@@ -649,8 +649,8 @@ Client:
   that directory's iwds load too.
 - Joining downloads the mod and usermap files the server references and
   the install lacks, into the install at the server's path. A file
-  larger than the server announced, or off its listed size or checksum,
-  ends the join and is not kept. With `cl_allowDownload 0` the join is
+  larger than the server announced, off its listed size or checksum, or
+  that the install's folder does not take, ends the join and is not kept. With `cl_allowDownload 0` the join is
   refused instead.
 - Other modes exit with an error.
 

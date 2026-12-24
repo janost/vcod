@@ -2094,9 +2094,14 @@ fn pure_lists_in(main: &Path, feed: i32, out: &mut Iwds) -> anyhow::Result<()> {
     names.sort_by_key(|n| std::cmp::Reverse(n.to_ascii_lowercase()));
     for n in names {
         let path = main.join(&n);
-        let f = std::fs::File::open(&path).with_context(|| path.display().to_string())?;
-        let crcs = vcod_common::pak_checksum::entry_crcs(std::io::BufReader::new(f))
-            .with_context(|| path.display().to_string())?;
+        // The search path leaves out one that does not read too.
+        let crcs = match vcod_cod4::net::pure::iwd_crcs(&path) {
+            Ok(crcs) => crcs,
+            Err(e) => {
+                log::warn!("skipping unreadable iwd {}: {e:#}", path.display());
+                continue;
+            }
+        };
         out.sums.push(vcod_cod4::net::pure::iwd_checksum(&crcs, 0));
         out.keyed
             .push(vcod_cod4::net::pure::iwd_checksum(&crcs, feed));

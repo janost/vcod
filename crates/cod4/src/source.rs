@@ -37,12 +37,11 @@ pub struct Cod4Source {
 
 impl Cod4Source {
     /// The install's `main/*.iwd`, the level's usermap and `fs_game`
-    /// directories' over them ([`Install::iwd_dirs`]),
+    /// directories' over them ([`Install::open_iwds`]),
     /// with no zone yet. Opening the iwds reads the wavelet tables out of
     /// `iw3mp.exe` beside `main/`.
     pub fn open(install: &Install) -> Result<Self> {
-        let dirs = install.iwd_dirs();
-        let iwds = Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])?;
+        let iwds = install.open_iwds()?;
         Ok(Self {
             loaded: Vec::new(),
             next_seq: 0,

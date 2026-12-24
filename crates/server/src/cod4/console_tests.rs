@@ -1,10 +1,12 @@
 //! The server console on [`Cod4Server`] (cod4-handshake.md 14): `status`
 //! and `getstatus`' player lines with the script's scores, `say`, `tell`
 //! `kick all` and the bans, and the off-LAN admission (`sv_minPing`, the
-//! idle client's second). Two in-process clients on mp_crash `war`
-//! (`vote_tests::two_playing`). Needs `COD4_DIR`.
+//! idle client's second). Two in-process clients, on mp_crash `war`
+//! (`vote_tests::two_playing`, which needs `COD4_DIR`) where the scripts
+//! or a bot take part, else on a server with no level
+//! (`test_harness::bare_joined`).
 
-use super::test_harness::test_cfg;
+use super::test_harness::{Probe, bare_joined, test_cfg};
 use super::vote_tests::{run_ms, two_playing};
 use super::*;
 use crate::rcon::Redirect;
@@ -58,9 +60,7 @@ fn cod4_status_lines_carry_the_script_score() {
 /// wall time passed.
 #[test]
 fn cod4_status_lastmsg_reads_the_server_clock() {
-    let Some((mut sv, _, _)) = two_playing() else {
-        return;
-    };
+    let (mut sv, _, _) = bare_joined(2);
     let svs = sv.core.sv_time_ms;
     sv.core.clients[1].as_mut().unwrap().link.last_packet_ms = svs - 4321;
     let text = console(&mut sv, "status");
@@ -162,9 +162,7 @@ fn cod4_console_say_tell_and_kick_all() {
 /// the line.
 #[test]
 fn cod4_ban_user_refuses_the_guid_until_unbanned() {
-    let Some((mut sv, mut probes, mut now)) = two_playing() else {
-        return;
-    };
+    let (mut sv, mut probes, mut now) = bare_joined(2);
     let guid = sv.guid(0).unwrap().to_string();
     assert!(!guid.is_empty());
     assert_eq!(
@@ -210,25 +208,23 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
 /// back with another hex, or none, from another port is refused.
 #[test]
 fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
-    let Some((mut sv, _, now)) = two_playing() else {
-        return;
-    };
+    let (mut sv, _, now) = bare_joined(2);
     let ip = std::net::Ipv4Addr::new(203, 0, 113, 7);
     let addr_guid = (u32::from(ip) as i32).to_string();
     let join = |sv: &mut Cod4Server, slot: u32, port: u16| {
-        let mut p = super::test_harness::Probe::new("far", slot, port, 0, &[]);
+        let mut p = Probe::new("far", slot, port, 0, &[]);
         p.addr = std::net::SocketAddr::from((ip, port));
         p.join(sv, now);
         p
     };
-    let challenge = |sv: &mut Cod4Server, p: &mut super::test_harness::Probe, hex: &str| {
+    let challenge = |sv: &mut Cod4Server, p: &mut Probe, hex: &str| {
         let replies = p.oob(sv, format!("getchallenge 0 \"{hex}\"").as_bytes(), now);
         String::from_utf8_lossy(&replies[0][4..]).into_owned()
     };
     join(&mut sv, 2, 28990);
     assert_eq!(console(&mut sv, "banClient 2"), "2:far EXE_PLAYERKICKED\n");
     assert!(sv.core.bans.lists_guid(&addr_guid));
-    let mut back = super::test_harness::Probe::new("far", 2, 28991, 0, &[]);
+    let mut back = Probe::new("far", 2, 28991, 0, &[]);
     back.addr = std::net::SocketAddr::from((ip, 28991));
     for hex in ["0123456789abcdef0123456789abcdef", ""] {
         assert_eq!(
@@ -589,11 +585,9 @@ fn cod4_exec_reads_fastfiles_then_the_disk() {
 /// (`SV_DirectConnect`, 0x8171847).
 #[test]
 fn cod4_min_ping_refuses_only_off_the_lan() {
-    let Some((mut sv, mut probes, now)) = two_playing() else {
-        return;
-    };
+    let (mut sv, mut probes, now) = bare_joined(2);
     sv.set_cvar("sv_minPing", "100");
-    let connect = |p: &mut super::test_harness::Probe, sv: &mut Cod4Server| {
+    let connect = |p: &mut Probe, sv: &mut Cod4Server| {
         let challenge = format!("getchallenge 0 \"{}\"", vcod_cod4::net::conn::KEY_HASH);
         let reply = p.oob(sv, challenge.as_bytes(), now);
         let text = String::from_utf8_lossy(&reply[0][4..]).into_owned();
@@ -624,11 +618,9 @@ fn cod4_min_ping_refuses_only_off_the_lan() {
 /// frame.
 #[test]
 fn cod4_an_idle_off_lan_client_waits_a_second() {
-    let Some((mut sv, _, now)) = two_playing() else {
-        return;
-    };
+    let (mut sv, _, now) = bare_joined(2);
     for (slot, ip, next) in [(2u32, [203, 0, 113, 9], 1000), (3, [127, 0, 0, 1], -1)] {
-        let mut p = super::test_harness::Probe::new("far", slot, 28980 + slot as u16, 0, &[]);
+        let mut p = Probe::new("far", slot, 28980 + slot as u16, 0, &[]);
         p.addr = std::net::SocketAddr::from((ip, 28980 + slot as u16));
         p.join(&mut sv, now);
         let svs = sv.core.sv_time_ms;
@@ -646,13 +638,14 @@ fn cod4_an_idle_off_lan_client_waits_a_second() {
 /// (`SV_SendMessageToClient`, 0x8178c1a; cod4-server-frame.md 12).
 #[test]
 fn cod4_an_unacking_client_backs_off() {
-    let Some((mut sv, _, _)) = two_playing() else {
-        return;
-    };
+    let (mut sv, mut probes, mut now) = bare_joined(2);
+    // On past 28 messages: an acknowledge under 0 counts as none.
+    run_ms(&mut sv, &mut probes, &mut now, 2_000);
     let svs = sv.core.sv_time_ms;
     let c = sv.core.clients[0].as_mut().unwrap();
     assert_eq!(c.state, State::Active);
     c.delta_message = c.link.netchan.outgoing_sequence as i32 - 28;
+    assert!(c.delta_message >= 0);
     sv.transmit(0, Vec::new());
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!((c.link.next_message_ms, c.extra.stall_exp), (svs - 1, 0));

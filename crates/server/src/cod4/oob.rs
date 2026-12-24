@@ -1119,9 +1119,6 @@ impl Cod4Server {
     }
 }
 
-#[cfg(test)]
-pub(super) const COMMANDS_LEN: usize = COMMANDS.len();
-
 /// The commands `cmdlist` names: 1.7's (VERIFIED live, a dedicated
 /// server's `cmdlist`, in its order) that the console here runs.
 const COMMANDS: &[&str] = &[

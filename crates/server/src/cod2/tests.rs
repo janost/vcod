@@ -470,8 +470,9 @@ fn a_cod2_message_past_the_command_cap_runs_nothing() {
 }
 
 /// `heartbeat COD-2` to cod.pm's CoD2 port at `dedicated 2` only, every
-/// three minutes, and the flatline on `quit`; a loopback fake stands in
-/// for the master.
+/// three minutes, at once on a first client (`SV_Heartbeat_f`, retail's
+/// master log; cod2-protocol.md 17.6), and the flatline on `quit`; a
+/// loopback fake stands in for the master.
 #[test]
 fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     let now = Instant::now();
@@ -495,6 +496,12 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     sv.push_console("heartbeat");
     sv.drain_console(now);
     assert!(beats(&mut sv, 1).is_empty());
+    // The status goes a second after the beat, no other beat does.
+    for _ in 0..40 {
+        assert!(!(beats(&mut sv, 1).iter()).any(|b| b.starts_with("heartbeat")));
+    }
+    connect(&mut sv, now);
+    assert_eq!(beats(&mut sv, 1), ["heartbeat COD-2\n"]);
     let frames = (crate::master::HEARTBEAT_MS / FRAME_MS) as u32;
     assert_eq!(beats(&mut sv, frames), ["heartbeat COD-2\n"]);
     sv.push_console("quit");
@@ -1510,6 +1517,37 @@ fn a_cod2_broadcast_stamp_expires_on_the_frame_clock() {
     assert!(sv.world_entities().contains_key(&n));
     sv.tick_frames(now, 1);
     assert!(!sv.world_entities().contains_key(&n));
+}
+
+/// With only bots connected (here nobody) the killcam's archive keeps no
+/// entity, and a passed broadcast stamp still clears; a client brings the
+/// entities back, connecting already.
+#[test]
+fn a_cod2_archive_keeps_entities_once_a_client_is_there() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(Some(Rc::new(fs))).unwrap();
+    let level = sv.game.level.as_mut().unwrap();
+    level.rt.host.archive_on = true;
+    let (id, _) = level.rt.host.ents.iter_inuse().next().unwrap();
+    level.rt.host.ents.get_mut(id).unwrap().broadcast_time = 1;
+    let archived = |sv: &mut Cod2Server| {
+        sv.tick_frames(now, 1);
+        let archive = &sv.game.level.as_ref().unwrap().archive;
+        let f = archive
+            .frame(archive.lookup(&mut 50, false).unwrap())
+            .unwrap();
+        f.entities.len()
+    };
+    assert_eq!(archived(&mut sv), 0);
+    let ents = &sv.game.level.as_ref().unwrap().rt.host.ents;
+    assert_eq!(ents.get(id).unwrap().broadcast_time, 0);
+    let from = SocketAddr::from(([192, 0, 2, 1], 1));
+    sv.core.clients[0] = Some(sv.new_client(0, from, 0, 0, "\\name\\a"));
+    assert_ne!(archived(&mut sv), 0);
 }
 
 /// `addTestClient` searches `sv_maxclients` slots, not the level's 64: with

@@ -150,6 +150,7 @@ const PACKET_QUEUE: usize = 4 * MAX_PACKETS_PER_FRAME;
 const MAX_DATAGRAM: usize = 32768;
 
 fn main() -> Result<()> {
+    vcod_common::laps::steady_heap();
     // Only tests and gates read the script log.
     vcod_server::game::host::KEEP_SCRIPT_LOG.store(false, std::sync::atomic::Ordering::Relaxed);
     let matches = Args::command().get_matches();

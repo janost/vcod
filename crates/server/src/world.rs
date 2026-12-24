@@ -100,36 +100,9 @@ impl Viewer {
     }
 }
 
-/// The snapshot builder's whole test for an entity the viewer is not sent
-/// unconditionally: the areas, the clusters, then on 1.5 and UO the fog.
-/// `fog` is [`fog_cull`]'s squared distance.
-pub fn entity_seen(
-    vis: &mapworld::Visibility,
-    v: &Viewer,
-    e: &EntityState,
-    time: i32,
-    p: &Cod1Wire,
-    fog: Option<f32>,
-) -> bool {
-    let (link, lo, hi) = entity_link(vis, e, time, p);
-    vis.link_in_area(&link, v.area)
-        && vis.link_visible(v.cluster, &link)
-        && fog.is_none_or(|d| box_dist_sq(lo, hi, v.eye) <= d)
-}
-
-/// [`entity_seen`] for an entity culled off the box of its last link,
-/// `r.absmin`..`r.absmax`, in place of one rebuilt from its state.
-pub fn box_seen(
-    vis: &mapworld::Visibility,
-    v: &Viewer,
-    (lo, hi): ([f32; 3], [f32; 3]),
-    fog: Option<f32>,
-) -> bool {
-    let link = vis.link_clusters(lo, hi);
-    vis.link_in_area(&link, v.area)
-        && vis.link_visible(v.cluster, &link)
-        && fog.is_none_or(|d| box_dist_sq(lo, hi, v.eye) <= d)
-}
+/// An entity's link: the clusters and areas its box touches, and that box
+/// (`r.absmin`, `r.absmax`).
+pub type EntityLink = (mapworld::LinkClusters, [f32; 3], [f32; 3]);
 
 /// What 1.5's and United Offensive's snapshot builders cull past
 /// (`vmMain` 0x17, `level.fogOpaqueDistSqrd`, game.mp.uo 0x56ac0 and
@@ -188,7 +161,7 @@ pub fn in_snapshot(
 pub fn link_in_snapshot(
     vis: &mapworld::Visibility,
     eye: [f32; 3],
-    link: &(mapworld::LinkClusters, [f32; 3], [f32; 3]),
+    link: &EntityLink,
     v1: bool,
     fog: Option<f32>,
 ) -> bool {
@@ -201,7 +174,7 @@ pub fn link_in_snapshot(
 pub fn link_in_view(
     vis: &mapworld::Visibility,
     viewer: impl FnOnce() -> Viewer,
-    (link, lo, hi): &(mapworld::LinkClusters, [f32; 3], [f32; 3]),
+    (link, lo, hi): &EntityLink,
     v1: bool,
     fog: Option<f32>,
 ) -> bool {
@@ -224,7 +197,7 @@ pub fn entity_link(
     e: &EntityState,
     time: i32,
     p: &Cod1Wire,
-) -> (mapworld::LinkClusters, [f32; 3], [f32; 3]) {
+) -> EntityLink {
     let (o, angles) = link_pose(e, time, p);
     let bmodel = (e.get(p, EsField::Solid) == vcod_common::net::flags::SOLID_BMODEL)
         .then(|| e.get(p, EsField::Index) as usize);
@@ -241,7 +214,7 @@ pub fn link_at(
     angles: [f32; 3],
     bmodel: Option<usize>,
     own: ([f32; 3], [f32; 3]),
-) -> (mapworld::LinkClusters, [f32; 3], [f32; 3]) {
+) -> EntityLink {
     let (mins, maxs) = link_bounds(vis, bmodel, angles, own);
     let at = |b: [f32; 3], pad: f32| [o[0] + b[0] + pad, o[1] + b[1] + pad, o[2] + b[2] + pad];
     let (lo, hi) = (at(mins, -LINK_EPSILON), at(maxs, LINK_EPSILON));

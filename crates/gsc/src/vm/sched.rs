@@ -192,12 +192,10 @@ impl Vm {
             .expect("start_thread target must be installed");
         // Errors from this immediate run have nowhere to go through this
         // signature (`-> ThreadId`, matching the public API); they are
-        // still logged by `step_thread` as they happen. A caller that
-        // needs to observe them starts the thread suspended (e.g. behind
-        // a leading `wait 0;`) and lets `run_frame` step it instead.
-        let mut errors = Vec::new();
+        // still logged by `step_thread` as they happen and kept in
+        // `Vm::aborts`.
         self.reach_all(recv, &args);
-        self.spawn(host, func, f, recv, args, &mut errors)
+        self.spawn(host, f, recv, args)
     }
 
     /// The host hands script a thread's `self` and arguments
@@ -227,13 +225,11 @@ impl Vm {
     pub(crate) fn spawn(
         &mut self,
         host: &mut dyn Host,
-        func: FuncRef,
         f: Rc<Function>,
         recv: Option<Target>,
         args: Vec<Value>,
-        errors: &mut Vec<ScriptError>,
     ) -> ThreadId {
-        let frame = self.make_frame(func, f, recv, args);
+        let frame = self.make_frame(f, recv, args);
         let id = ThreadId(self.next_thread);
         self.next_thread += 1;
         let seq = self.queue_seq();
@@ -249,7 +245,7 @@ impl Vm {
         self.queue_ready(id);
         self.thread_returned = None;
         self.spawn_depth += 1;
-        let returned = self.step_thread(host, id, errors);
+        let returned = self.step_thread(host, id);
         self.spawn_depth -= 1;
         self.thread_returned = returned;
         id
@@ -542,24 +538,18 @@ impl Vm {
     /// tolerates it having vanished: a thread killed by an endon fired
     /// from a thread it itself spawned, mid-step, is simply gone by the
     /// time we look again, and there is nothing left to write back to.
-    /// Errors, whether this thread's own or a nested spawn's, are pushed
-    /// into `errors` as they occur; the caller (`run_frame`, or an
-    /// enclosing `step_thread` for a nested spawn) owns collecting them.
-    /// `Op::EndOn` inside `step_frames` writes straight into
-    /// `self.threads[..].endons` as soon as it executes (passed this
-    /// thread's own id), not through an accumulate-then-write-back vec
-    /// like `notifies`: an endon registered earlier in this very step has
-    /// to be visible to a notify a nested spawn fires later in the same
-    /// step (`main() { self endon("x"); thread killer(); ... }`, where
-    /// `killer`'s immediate run notifies `"x"` before this call ever
-    /// reaches its own suspend point to write anything back).
+    /// Errors, whether this thread's own or a nested spawn's, are recorded as
+    /// they occur ([`Vm::record_error`]). `Op::EndOn` inside `step_frames`
+    /// writes straight into `self.threads[..].endons` as soon as it executes
+    /// (passed this thread's own id), not through an accumulate-then-write-back
+    /// vec like `notifies`: an endon registered earlier in this very step has
+    /// to be visible to a notify a nested spawn fires later in the same step
+    /// (`main() { self endon("x"); thread killer(); ... }`, where `killer`'s
+    /// immediate run notifies `"x"` before this call ever reaches its own
+    /// suspend point to write anything back).
+    ///
     /// The value the thread returned, when this step ran it to its end.
-    fn step_thread(
-        &mut self,
-        host: &mut dyn Host,
-        id: ThreadId,
-        errors: &mut Vec<ScriptError>,
-    ) -> Option<Value> {
+    fn step_thread(&mut self, host: &mut dyn Host, id: ThreadId) -> Option<Value> {
         let idx = self.thread_index(id)?;
         if !matches!(self.threads[idx].state, ThreadState::Runnable) {
             return None;
@@ -571,14 +561,7 @@ impl Vm {
         // hands back what it did not use; any other step gets the budget.
         let nested = self.pool.take();
         let mut left = nested.unwrap_or(self.budget);
-        let result = self.step_frames(
-            host,
-            &mut frames,
-            &mut left,
-            Some(id),
-            &mut notifies,
-            errors,
-        );
+        let result = self.step_frames(host, &mut frames, &mut left, Some(id), &mut notifies);
         match nested {
             Some(_) => self.pool = Some(left),
             None => self.spent += u64::from(self.budget - left),
@@ -660,26 +643,14 @@ impl Vm {
                 let top = frames
                     .last()
                     .expect("budget exhaustion always leaves a frame on top");
-                let func = self
-                    .functions
-                    .get(&top.func)
-                    .expect("frame references an installed function");
-                let line = func.lines[(top.ip as usize).saturating_sub(1)];
-                let e = ScriptError {
-                    file: func.file,
-                    func: func.name,
-                    line,
-                    kind: ErrorKind::Budget,
-                };
-                self.record_abort(&e);
-                errors.push(e);
+                self.record_error(top.error(ErrorKind::Budget), false);
                 if let Some(idx) = self.thread_index(id) {
                     self.threads.remove(idx);
                 }
             }
             Err(e) => {
-                self.record_abort(&e);
-                errors.push(e);
+                self.game_error |= matches!(e.kind, ErrorKind::GameError(_));
+                self.record_error(e, false);
                 if let Some(idx) = self.thread_index(id) {
                     self.threads.remove(idx);
                 }
@@ -739,38 +710,43 @@ impl Vm {
     /// `level_ms`, each thread due before it running on its own due time,
     /// so a `wait` it takes counts from there. A thread due at `level_ms`
     /// itself waits for the next frame. A thread a notify woke runs on the
-    /// clock of the moment. The errors are collected and returned rather
-    /// than propagated, so one bad thread never stops the rest of the
-    /// server. Once enough has been allocated it ends with a sweep of the
+    /// clock of the moment. An error ends its own thread and never the rest
+    /// of the server: the pass's errors come back as the part of
+    /// [`Vm::aborts`] it added, none past that list's cap. Once enough has been allocated it ends with a sweep of the
     /// heap and the temporary strings ([`Vm::collect`]).
     ///
     /// The clock is 24-bit. On the frame `level.time` wraps it the walk's
     /// target is behind the clock, so the clock jumps there and only the
     /// current millisecond's threads run: one due in the gap waits until a
     /// later walk crosses its due time, hours on, as on retail.
-    pub fn run_frame(&mut self, host: &mut dyn Host, level_ms: i32) -> Vec<ScriptError> {
-        let errors = self.step_runnable(host, Some(level_ms & CLOCK_MASK));
+    pub fn run_frame(&mut self, host: &mut dyn Host, level_ms: i32) -> &[ScriptError] {
+        let before = self.aborts.len();
+        self.step_runnable(host, Some(level_ms & CLOCK_MASK));
         // `Scr_SetTime` leaves the clock on `level.time` whether or not it
         // walked forward; a pass a cap cut short deferred what it left.
         self.now_ms = level_ms & CLOCK_MASK;
         if self.heap.collect_due() || self.interner.collect_due() {
             self.collect(host);
         }
-        errors
+        &self.aborts[before..]
     }
 
     /// The first part of [`Vm::run_frame`], `Scr_RunCurrentThreads`: the
     /// threads due on the clock itself and any a notify woke, before the
     /// clock walks.
-    pub fn run_current(&mut self, host: &mut dyn Host) -> Vec<ScriptError> {
-        self.step_runnable(host, Some(self.now_ms))
+    pub fn run_current(&mut self, host: &mut dyn Host) -> &[ScriptError] {
+        let before = self.aborts.len();
+        self.step_runnable(host, Some(self.now_ms));
+        &self.aborts[before..]
     }
 
     /// The threads a notify woke since the last pass, and what they wake in
     /// turn, on the clock as it stands; none due on the clock runs. CoD4's
     /// last pass of a frame, after its per-frame notifies.
-    pub fn run_woken(&mut self, host: &mut dyn Host) -> Vec<ScriptError> {
-        self.step_runnable(host, None)
+    pub fn run_woken(&mut self, host: &mut dyn Host) -> &[ScriptError] {
+        let before = self.aborts.len();
+        self.step_runnable(host, None);
+        &self.aborts[before..]
     }
 
     /// The pick both passes share, measured against retail by
@@ -791,33 +767,23 @@ impl Vm {
     ///
     /// The threads a capped pass left (`Vm::deferred`) run first, in the
     /// order it would have picked them, on the clock as it stands.
-    fn step_runnable(&mut self, host: &mut dyn Host, level: Option<i32>) -> Vec<ScriptError> {
-        let mut errors = Vec::new();
+    fn step_runnable(&mut self, host: &mut dyn Host, level: Option<i32>) {
         let mut steps = 0;
         let start = self.spent;
+        let mut last = None;
+        self.game_error = false;
         loop {
-            let cap = if steps >= Self::MAX_THREADS_PER_FRAME {
-                Some((
-                    "MAX_THREADS_PER_FRAME",
-                    u64::from(Self::MAX_THREADS_PER_FRAME),
-                ))
-            } else if self.spent - start >= Self::MAX_PASS_INSTRUCTIONS {
-                Some(("MAX_PASS_INSTRUCTIONS", Self::MAX_PASS_INSTRUCTIONS))
-            } else {
-                None
-            };
-            if let Some((name, n)) = cap {
-                log::warn!(
-                    "gsc: {name} ({n}) reached in one pass; the threads still due run first in the next"
-                );
+            let ran = self.spent - start;
+            if steps >= Self::MAX_THREADS_PER_FRAME || ran >= Self::MAX_PASS_INSTRUCTIONS {
                 self.defer_due(level);
-                return errors;
+                self.log_pass_cap(last, steps, ran);
+                return;
             }
             let tid = match self.take_deferred() {
                 Some(tid) => tid,
                 None => {
                     let Some((at, _, tid)) = self.next_ready(self.now_ms, level) else {
-                        return errors;
+                        return;
                     };
                     self.now_ms = at;
                     tid
@@ -836,16 +802,36 @@ impl Vm {
                 continue;
             }
             self.threads[idx].state = ThreadState::Runnable;
-            self.step_thread(host, tid, &mut errors);
+            self.step_thread(host, tid);
+            last = Some(tid);
             steps += 1;
             // `G_Error` longjmps out of the frame.
-            if errors
-                .last()
-                .is_some_and(|e| matches!(e.kind, ErrorKind::GameError(_)))
-            {
-                return errors;
+            if self.game_error {
+                return;
             }
         }
+    }
+
+    /// Names the thread behind a capped pass: the last one stepped, which a
+    /// spin always is, or once that has ended the next one due.
+    #[cold]
+    fn log_pass_cap(&mut self, last: Option<ThreadId>, steps: u32, ran: u64) {
+        let next = self.deferred.front().map(|&(id, _)| id);
+        let top = [last, next]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.thread_index(id))
+            .find_map(|i| self.threads[i].frames.last());
+        let Some(e) = top.map(|f| f.error(ErrorKind::PassCap)) else {
+            return;
+        };
+        self.log_repeating(&e, true, |vm, e| {
+            format!(
+                "script looks stuck in {}: one frame ran {steps} thread steps, {ran} \
+                 instructions; other scripts wait for the next frame",
+                vm.place(e)
+            )
+        });
     }
 
     /// The next thread a capped pass left, its runnable key taken out of
@@ -909,24 +895,12 @@ impl Vm {
                 kind: ErrorKind::Custom("no such function".to_string()),
             })?;
         self.reach_all(recv, &args);
-        let mut frames = vec![self.make_frame(func, f, recv, args)];
+        let mut frames = vec![self.make_frame(f, recv, args)];
         let mut notifies = Vec::new();
-        // Errors from a threaded call spawned (and immediately run) during
-        // this call have nowhere to go through this function's `Result
-        // <Value, ScriptError>` either; they are still logged as they
-        // happen (`step_thread`), same as `start_thread`.
-        let mut errors = Vec::new();
         let mut left = self.budget;
         // No real thread to register an `endon` against here (`None`); a
         // one-shot `call_now` script that calls `endon` simply drops it.
-        let result = self.step_frames(
-            host,
-            &mut frames,
-            &mut left,
-            None,
-            &mut notifies,
-            &mut errors,
-        );
+        let result = self.step_frames(host, &mut frames, &mut left, None, &mut notifies);
         // A notify fired before the failure below still had its effect.
         for (target, event, args) in notifies {
             self.notify(target, event, &args);
@@ -940,31 +914,13 @@ impl Vm {
                 let top = frames
                     .last()
                     .expect("a suspend always leaves a frame on top");
-                let f = self
-                    .functions
-                    .get(&top.func)
-                    .expect("frame references an installed function");
-                Err(ScriptError {
-                    file: f.file,
-                    func: f.name,
-                    line: f.lines[(top.ip as usize).saturating_sub(1)],
-                    kind: ErrorKind::SuspendedInImmediateCall,
-                })
+                Err(top.error(ErrorKind::SuspendedInImmediateCall))
             }
             Step::Running => {
                 let top = frames
                     .last()
                     .expect("budget exhaustion always leaves a frame on top");
-                let f = self
-                    .functions
-                    .get(&top.func)
-                    .expect("frame references an installed function");
-                Err(ScriptError {
-                    file: f.file,
-                    func: f.name,
-                    line: f.lines[(top.ip as usize).saturating_sub(1)],
-                    kind: ErrorKind::Budget,
-                })
+                Err(top.error(ErrorKind::Budget))
             }
         }
     }
@@ -1051,18 +1007,47 @@ mod tests {
     }
 
     /// The record is capped, so a run that blows through it must not hand
-    /// back a list that passes for complete: the count keeps going.
+    /// back a list that passes for complete: the count keeps going. The log
+    /// gets the loop's error once.
     #[test]
     fn the_abort_record_is_capped_but_the_count_is_not() {
-        let mut vm = vm_with(r#"main() { double("not an int"); }"#);
+        let mut vm =
+            vm_with("main() { wait 0; for (i = 0; i < 100000; i++) x = level.unset + 1; done(); }");
+        vm.set_recover_errors(true);
+        vm.set_budget(2_000_000);
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
-        let n = Vm::MAX_RECORDED_ABORTS + 44;
-        for _ in 0..n {
-            vm.start_thread(&mut host, f, None, vec![]);
-        }
+        vm.start_thread(&mut host, f, None, vec![]);
+        let errors = vm.run_frame(&mut host, 0);
+        assert_eq!(errors.len(), Vm::MAX_RECORDED_ABORTS);
+        assert!(host.calls.iter().any(|(n, _)| n == "done"));
         assert_eq!(vm.aborts().len(), Vm::MAX_RECORDED_ABORTS);
-        assert_eq!(vm.abort_count() as usize, n);
+        assert_eq!(vm.abort_count(), 100_000);
+        assert_eq!(vm.error_log.len(), 1);
+    }
+
+    /// `G_Error` ends the pass though the thread that raised it was spawned
+    /// by one that fails after it: the other thread due waits for the next
+    /// pass. A plain error leaves the pass running.
+    #[test]
+    fn a_game_error_in_a_nested_spawn_ends_the_pass() {
+        for (call, ran) in [("fatal", false), ("double", true)] {
+            let mut vm = vm_with(&format!(
+                r#"other() {{ wait 0; done(); }}
+                main() {{ wait 0; thread bad(); double("a"); }}
+                bad() {{ {call}("a"); }}"#
+            ));
+            let mut host = TestHost::default();
+            for f in ["other", "main"] {
+                let f = vm.func_ref("test/script", f);
+                vm.start_thread(&mut host, f, None, vec![]);
+            }
+            let done = |h: &TestHost| h.calls.iter().any(|(n, _)| n == "done");
+            assert_eq!(vm.run_frame(&mut host, 0).len(), 2);
+            assert_eq!(done(&host), ran, "{call}");
+            vm.run_frame(&mut host, 50);
+            assert!(done(&host), "{call}");
+        }
     }
 
     /// A cast error whose text names a new script string each time is one
@@ -1623,6 +1608,9 @@ later() { wait 0.05; return 9; }"#;
         assert!(pass >= Vm::MAX_PASS_INSTRUCTIONS, "{pass}");
         assert!(pass < Vm::MAX_PASS_INSTRUCTIONS + 1_000_000, "{pass}");
         assert_ne!(level_string(&mut vm, "ran"), "Int(200)");
+        // The last thread stepped has ended: the log names the next one due.
+        let (text, ..) = vm.error_log.values().next().expect("the cap is logged");
+        assert!(text.contains("test/script::spin:1"), "{text}");
         for t in 1..4 {
             vm.run_frame(&mut host, 100 + 50 * t);
         }
@@ -1879,7 +1867,8 @@ later() { wait 0.05; return 9; }"#;
     /// A thread looping on `wait 0` is picked again after every turn, so it
     /// takes the whole pass; retail stalls the frame on it for good, and the
     /// cap here ends the pass instead, the other threads due waiting for the
-    /// next one.
+    /// next one. The log names the spinning script once, not every pass, and
+    /// the thread counts as no abort.
     #[test]
     fn a_wait_0_spin_ends_the_pass_at_the_cap() {
         let mut vm = vm_with(
@@ -1894,6 +1883,16 @@ later() { wait 0.05; return 9; }"#;
         vm.run_frame(&mut host, 100);
         assert!(!host.calls.iter().any(|(n, _)| n == "done"));
         assert_eq!(vm.thread_count(), 2);
+        for t in 3..7 {
+            vm.run_frame(&mut host, 50 * t);
+        }
+        assert_eq!(vm.abort_count(), 0);
+        let log: Vec<_> = vm.error_log.values().collect();
+        let [(text, _, again)] = log[..] else {
+            panic!("{log:?}");
+        };
+        assert!(text.contains("test/script::spin:2"), "{text}");
+        assert_eq!(*again, 4);
     }
 
     /// The threads a capped pass did not reach run first in the next pass,

@@ -90,6 +90,8 @@ struct Www {
     pub(super) spawned: Option<String>,
     /// Why the join ended before the world, if it did.
     pub(super) refused: Option<String>,
+    /// The client's search path reads the iwd's `vcod/f.bin` as served.
+    newest: bool,
 }
 
 /// vcod-server on mp_crash under `fs_game mods/test` (a generated iwd
@@ -103,23 +105,40 @@ fn live_www(
     deny: &'static [&'static str],
     pad: &'static [&'static str],
 ) -> Option<Www> {
+    let home = tempfile::tempdir().unwrap();
+    live_www_into(home.path(), 0, sets, deny, pad)
+}
+
+/// `root`'s stock directories, the install's own.
+fn link_stock(install: &vcod_cod4::install::Install, root: &std::path::Path) {
+    for d in ["main", "zone"] {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(install.root().join(d), root.join(d)).unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(install.root().join(d), root.join(d)).unwrap();
+    }
+}
+
+/// [`live_www`] with the client's install at `home`, the iwd's
+/// `vcod/f.bin` its `version`th.
+fn live_www_into(
+    home: &std::path::Path,
+    version: u32,
+    sets: &[(&str, &str)],
+    deny: &'static [&'static str],
+    pad: &'static [&'static str],
+) -> Option<Www> {
     use vcod_server::cod4::{Cod4Config, Cod4Server};
     let install = vcod_cod4::testing::cod4_install()?;
     let base = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    for d in ["main", "zone"] {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(install.root().join(d), base.path().join(d)).unwrap();
-        #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(install.root().join(d), base.path().join(d)).unwrap();
-    }
+    link_stock(&install, base.path());
     let game = base.path().join("mods/test");
     std::fs::create_dir_all(&game).unwrap();
     let stock = vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[])
         .unwrap()
         .read("weapons/mp/ak47_mp")
         .unwrap();
-    let filler: Vec<u8> = (0..20000u32)
+    let filler: Vec<u8> = (version..version + 20000)
         .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
         .collect();
     let iwd =
@@ -157,7 +176,7 @@ fn live_www(
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
     let addr = sock.local_addr().unwrap();
-    let root = home.path().to_path_buf();
+    let root = home.to_path_buf();
     let clock = sim::Clock::new();
     let client = sim::spawn(&clock, move || {
         let join = MenuJoin {
@@ -183,8 +202,12 @@ fn live_www(
         );
         let mut s = match joined {
             Ok(s) => s,
-            Err(e) => return (progress, None, Some(format!("{e:#}"))),
+            Err(e) => return (progress, None, Some(format!("{e:#}")), None),
         };
+        let map = s.map_name();
+        let reads = crate::cod4_fly::open_level_fs(&root, &s.server_path(), map.as_deref())
+            .ok()
+            .and_then(|fs| fs.read("vcod/f.bin"));
         let t0 = clk_now();
         let mut spawned = None;
         while since(t0) < Duration::from_secs(60) && spawned.is_none() {
@@ -194,7 +217,7 @@ fn live_www(
             clk_sleep(Duration::from_millis(16));
         }
         s.disconnect();
-        (progress, spawned, None)
+        (progress, spawned, None, reads)
     });
     // The fetch runs on the wall while the client's waits cost it next
     // to nothing: no server frame runs while one is in flight, or a
@@ -210,11 +233,11 @@ fn live_www(
         }
         true
     });
-    let (progress, spawned, refused) = client.join().unwrap();
+    let (progress, spawned, refused, reads) = client.join().unwrap();
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     let landed = [("z_test.iwd", iwd), ("mod.ff", ff)]
         .into_iter()
-        .map(|(n, b)| (std::fs::read(home.path().join("mods/test").join(n)).ok(), b))
+        .map(|(n, b)| (std::fs::read(home.join("mods/test").join(n)).ok(), b))
         .collect();
     let asked = asked.lock().unwrap().clone();
     Some(Www {
@@ -223,6 +246,7 @@ fn live_www(
         landed,
         spawned,
         refused,
+        newest: reads.is_some_and(|r| r == filler),
     })
 }
 
@@ -252,6 +276,40 @@ fn cod4_live_www_redirect_fetches_over_http_and_joins() {
     }
     assert_eq!(w.progress.last(), Some(&None));
     assert!(w.spawned.is_some());
+}
+
+/// A game folder that takes no file ends the join at once with the reason:
+/// asked for again on each gamestate, it once kept the join going for ever.
+#[test]
+fn cod4_live_a_folder_that_takes_no_file_ends_the_join() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(home.path().join("mods"), b"a file, no folder").unwrap();
+    let Some(w) = live_www_into(home.path(), 0, &[], &[], &[]) else {
+        return;
+    };
+    let why = w.refused.expect("the join went on");
+    assert!(why.contains("Cannot write mods/test/z_test.iwd: "), "{why}");
+    assert!(w.asked.is_empty(), "{:?}", w.asked);
+}
+
+/// A mod updated under its old name lands beside the old iwd, and the
+/// client reads the one the server lists.
+#[test]
+fn cod4_live_an_updated_mod_iwd_wins_over_the_old_one() {
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let home = tempfile::tempdir().unwrap();
+    link_stock(&install, home.path());
+    for version in [0, 1] {
+        let w = live_www_into(home.path(), version, &[], &[], &[]).unwrap();
+        assert!(w.spawned.is_some(), "{:?}", w.refused);
+        assert!(w.newest, "version {version}: another iwd's file was read");
+        let iwds = std::fs::read_dir(home.path().join("mods/test")).unwrap();
+        let iwds = iwds.flatten().map(|e| e.path());
+        let iwds = iwds.filter(|p| p.extension().is_some_and(|e| e == "iwd"));
+        assert_eq!(iwds.count(), version as usize + 1);
+    }
 }
 
 /// An HTTP failure answers `wwwdl fail`; the server sends the
