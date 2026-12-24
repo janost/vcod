@@ -242,9 +242,21 @@ struct ServerBody {
     built: Option<Built>,
 }
 
-/// The stamp, rig and bones a body was last built under, and whether every
-/// bone was (else only the traced ones).
-type Built = (u32, Rc<PlayerRig>, Rc<Vec<Mat>>, bool);
+/// The stamp and rig a body's controls were last eased under, and its bones
+/// once a trace walked them.
+#[derive(Clone)]
+struct Built {
+    stamp: u32,
+    rig: Rc<PlayerRig>,
+    pose: Option<BuiltPose>,
+}
+
+#[derive(Clone)]
+struct BuiltPose {
+    mats: Rc<Vec<Mat>>,
+    /// Every bone, else only the traced ones.
+    whole: bool,
+}
 
 /// Each built bone's place and turn in the model's frame, for the tests' tags.
 #[cfg(test)]
@@ -759,11 +771,39 @@ impl Cod2Level {
         slot: usize,
         origin: Vec3,
     ) -> Option<(Rc<PlayerRig>, Rc<Vec<Mat>>, BodyFrame)> {
-        let f = match self.combat.bodies[slot].frame {
-            Some(f) => BodyFrame { origin, ..f },
-            None => self.body_frame(slot, origin)?,
-        };
+        let f = self.last_frame(slot, origin)?;
         self.body_pose_at(slot, f, false)
+    }
+
+    /// What `slot`'s last end frame read, at `origin`.
+    fn last_frame(&self, slot: usize, origin: Vec3) -> Option<BodyFrame> {
+        match self.combat.bodies[slot].frame {
+            Some(f) => Some(BodyFrame { origin, ..f }),
+            None => self.body_frame(slot, origin),
+        }
+    }
+
+    /// The controller hook of a skeleton build: `slot`'s controls eased
+    /// toward `f`, once a stamp.
+    fn ease_body(&mut self, slot: usize, f: &BodyFrame) -> Option<Rc<PlayerRig>> {
+        let fs = self.rt.host.fs.clone()?;
+        let character = self.rt.client_character(slot)?;
+        let rig = self.combat.rig(&*fs, &character)?;
+        let frametime = self.frametime_ms();
+        let stamp = self.combat.stamp;
+        let anims = &self.combat.anims.as_ref()?.anims;
+        let b = &mut self.combat.bodies[slot];
+        let eased =
+            (b.built.as_ref()).is_some_and(|b| b.stamp == stamp && Rc::ptr_eq(&b.rig, &rig));
+        if !eased {
+            b.body.ease_controls(anims, f, frametime);
+            b.built = Some(Built {
+                stamp,
+                rig: rig.clone(),
+                pose: None,
+            });
+        }
+        Some(rig)
     }
 
     /// [`Self::body_pose`] with the controls eased toward `f`.
@@ -773,31 +813,21 @@ impl Cod2Level {
         f: BodyFrame,
         all: bool,
     ) -> Option<(Rc<PlayerRig>, Rc<Vec<Mat>>, BodyFrame)> {
+        let rig = self.ease_body(slot, &f)?;
         let fs = self.rt.host.fs.clone()?;
-        let character = self.rt.client_character(slot)?;
-        let rig = self.combat.rig(&*fs, &character)?;
         let now = self.level_time();
-        let stamp = self.combat.stamp;
-        let frametime = self.frametime_ms();
         let Combat { anims, bodies, .. } = &mut self.combat;
-        let set = anims.as_mut()?;
-        let b = &mut bodies[slot];
-        // The controls ease once a stamp; a whole build after a traced one
-        // in the same stamp builds off the same controls.
-        let same = b
-            .built
-            .as_ref()
-            .filter(|(s, r, ..)| *s == stamp && Rc::ptr_eq(r, &rig));
-        if let Some((_, _, pose, whole)) = same {
-            if *whole || !all {
-                return Some((rig, pose.clone(), f));
-            }
-        } else {
-            b.body.ease_controls(&set.anims, &f, frametime);
+        let ServerBody { body, built, .. } = &mut bodies[slot];
+        let pose = &mut built.as_mut()?.pose;
+        if let Some(p) = pose.as_ref().filter(|p| p.whole || !all) {
+            return Some((rig, p.mats.clone(), f));
         }
-        let pose = Rc::new(b.body.dobj_mats(&rig, set, &*fs, &f, now, !all)?);
-        b.built = Some((stamp, rig.clone(), pose.clone(), all));
-        Some((rig, pose, f))
+        let mats = Rc::new(body.dobj_mats(&rig, anims.as_mut()?, &*fs, &f, now, !all)?);
+        *pose = Some(BuiltPose {
+            mats: mats.clone(),
+            whole: all,
+        });
+        Some((rig, mats, f))
     }
 
     /// `G_DObjGetWorldTagMatrix`'s origin (lnxded 0x811e542) for `slot`'s
@@ -808,13 +838,8 @@ impl Cod2Level {
     fn world_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Vec3> {
         // The controller hook reads the `clientInfo_t` its last end frame
         // filled, not the playerstate the death since rewrote.
-        let (rig, pose, _) = match self.combat.bodies[slot].frame {
-            Some(f) => self.body_pose_at(slot, BodyFrame { origin, ..f }, true)?,
-            None => {
-                let f = self.body_frame(slot, origin)?;
-                self.body_pose_at(slot, f, true)?
-            }
-        };
+        let f = self.last_frame(slot, origin)?;
+        let (rig, pose, _) = self.body_pose_at(slot, f, true)?;
         let bone = rig.skeleton.bone_index(tag)?;
         let [lx, ly, lz] = pose.get(bone)?.trans.map(F80::from_f32);
         let yaw = self.players[slot].as_ref()?.ps.view_angles[1];
@@ -972,8 +997,9 @@ impl Cod2Level {
     /// a gate sets beside retail's dumped `DObjAnimMat`s.
     #[cfg(test)]
     pub(super) fn built_body_mats(&self, slot: usize) -> Option<Vec<Mat>> {
-        let (_, rig, pose, _) = self.combat.bodies[slot].built.as_ref()?;
-        Some(rig.skeleton.model_map(0).iter().map(|&i| pose[i]).collect())
+        let Built { rig, pose, .. } = self.combat.bodies[slot].built.as_ref()?;
+        let mats = &pose.as_ref()?.mats;
+        Some(rig.skeleton.model_map(0).iter().map(|&i| mats[i]).collect())
     }
 
     /// `slot`'s bones as [`Self::body_pose`] poses them, in the model's
@@ -1539,8 +1565,15 @@ impl Cod2Level {
             Some(w) if weapon != 0 && w.rifle_bullet => &RIFLE_PRIORITY,
             _ => &BULLET_PRIORITY,
         };
-        let tr = self.locational_trace(eye, end, Some(slot), MASK_LOOK, priority, &HashMap::new());
-        let Some(other) = tr.client else {
+        let met = match self.has_reader(slot) {
+            true => {
+                let origins = HashMap::new();
+                let tr = self.locational_trace(eye, end, Some(slot), MASK_LOOK, priority, &origins);
+                tr.client
+            }
+            false => self.look_at_bounds(slot, eye, end),
+        };
+        let Some(other) = met else {
             return;
         };
         let Some(o) = self.players.get(other).and_then(Option::as_ref) else {
@@ -1560,6 +1593,53 @@ impl Cod2Level {
         if let (Some(f), Some(p)) = (flag, self.players[slot].as_mut()) {
             p.ps.pm_flags |= f;
         }
+    }
+
+    /// Whether a client that is no bot plays `slot` or follows it, so that
+    /// its crosshair is on a screen now.
+    fn has_reader(&self, slot: usize) -> bool {
+        let reads = |s: usize| self.readers >> s & 1 != 0;
+        reads(slot)
+            || self.players.iter().enumerate().any(|(s, p)| {
+                let follow = p.as_ref().and_then(|p| p.follow.as_ref());
+                reads(s) && follow.is_some_and(|f| f.target == slot)
+            })
+    }
+
+    /// The look of a client nobody watches: the nearest body by its bounds,
+    /// not its bones, which only a later killcam shows. The bodies the line
+    /// nears still ease their controls, as a build does (cod2-combat.md 9.5).
+    fn look_at_bounds(&mut self, slot: usize, start: Vec3, end: Vec3) -> Option<usize> {
+        let mask = MASK_LOOK & !CONTENTS_BODY;
+        let clear = self
+            .locational_trace(
+                start,
+                end,
+                Some(slot),
+                mask,
+                &BULLET_PRIORITY,
+                &HashMap::new(),
+            )
+            .fraction;
+        let mut met: Option<(f32, usize)> = None;
+        for s in self.targets(Some(slot)) {
+            let ps = &self.players[s].as_ref().expect("a target plays").ps;
+            let (origin, mins, maxs) = (ps.origin, ps.mins, ps.maxs);
+            let (lo, hi) = (
+                origin + ACTOR_LOCATIONAL_MINS,
+                origin + ACTOR_LOCATIONAL_MAXS,
+            );
+            if self.combat.bodies[s].dobj
+                && segment_meets_box(start, end, lo, hi, clear)
+                && let Some(f) = self.last_frame(s, origin)
+            {
+                self.ease_body(s, &f);
+            }
+            let at = super::combat::ray_box(start, end, origin + mins, origin + maxs);
+            let best = met.map_or(clear, |(f, _)| f);
+            met = at.filter(|&f| f < best).map(|f| (f, s)).or(met);
+        }
+        met.map(|(_, s)| s)
     }
 
     /// Whether `slot`'s view line meets the box of any body it could stop on:
@@ -2690,6 +2770,54 @@ pub(super) fn entity_hit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Slot 0's crosshair `aside` units beside the other's chest, whose view
+    /// turns meanwhile: the flag, the controls the looks eased, and whether the
+    /// last look posed bones.
+    fn look(
+        readers: u64,
+        aside: f32,
+    ) -> Option<(bool, vcod_common::playerpose::Controllers, bool)> {
+        let mut f = crate::game::cod2_fight::fight()?;
+        f.face_off();
+        f.level.readers = readers;
+        let at = |s: usize| f.level.players[s].as_ref().unwrap().ps.origin;
+        f.aim[0][1] += (aside / at(0).distance(at(1))).atan().to_degrees();
+        f.aim[1] = [-30.0, f.aim[1][1] + 40.0];
+        f.frames(6);
+        let flags = f.level.players[0].as_ref().unwrap().ps.pm_flags;
+        let b = &f.level.combat.bodies[1];
+        let built = b.built.as_ref().unwrap();
+        assert_eq!(built.stamp, f.level.combat.stamp);
+        let posed = built.pose.is_some();
+        Some((flags & 0x20_0000 != 0, *b.body.controls(), posed))
+    }
+
+    /// A bot's crosshair reads the body's bounds and poses no bone, eases
+    /// the same controls a client's does, and a client who follows the bot
+    /// sees the bones' answer again. Needs `COD2_DIR`.
+    #[test]
+    fn a_bots_crosshair_eases_the_body_it_meets_and_poses_nothing() {
+        let (Some(client), Some(bot)) = (look(u64::MAX, 0.0), look(0, 0.0)) else {
+            return;
+        };
+        assert_eq!((client.0, client.2), (true, true));
+        assert_eq!((bot.0, bot.2), (true, false));
+        assert_eq!(client.1, bot.1);
+        // Inside the actor box, outside the bounds.
+        assert!(!look(0, 30.0).unwrap().0);
+
+        let mut f = crate::game::cod2_fight::fight().unwrap();
+        f.level.readers = 1 << 1;
+        assert!(!f.level.has_reader(0));
+        assert!(f.level.has_reader(1));
+        f.level.players[1].as_mut().unwrap().follow = Some(crate::game::cod2_cmds::FollowView {
+            target: 0,
+            team: 0,
+            forced: false,
+        });
+        assert!(f.level.has_reader(0));
+    }
 
     #[test]
     fn the_hitloc_table_parses_its_info_string() {

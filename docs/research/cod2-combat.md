@@ -1863,7 +1863,10 @@ vcod: `Combat`'s `ServerBody` per client (reset in `Cod2Level::connect`),
 word, cod2-player-anims.md 11) once per stamp in `body_pose`,
 `Cod2Level::packet` before each packet's cmds, and
 `Character::ignore_collision` stripping the boxes in
-`PlayerRig::assemble`. Trap: a fresh body posed per trace (legs 18
+`PlayerRig::assemble`. The look of a bot nobody follows
+(`Cod2Level::look_at_bounds`) eases every body whose actor box it meets
+before the world and builds no skeleton: its flag, which only a later
+killcam shows, comes off the nearest body's bounds. Trap: a fresh body posed per trace (legs 18
 degrees off the view, head and neck eased one step from 0) with the
 helmet scored lands every point 0.5 to 2.7 units nearer the shooter and
 moves the second round of `hit-head` and `hit-legs` to another bone.
