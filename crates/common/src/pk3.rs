@@ -443,12 +443,20 @@ pub fn game_name(base: &Path, dir: &Path) -> String {
                 })
                 .collect::<Option<Vec<_>>>()
         });
-    match below {
+    let name = match below {
         Some(parts) => parts.join("/"),
         None => dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
+    };
+    // A copy's `Main/` goes by the engine's own spelling.
+    match ["main", "uo"]
+        .iter()
+        .find(|b| b.eq_ignore_ascii_case(&name))
+    {
+        Some(base) => base.to_string(),
+        None => name,
     }
 }
 
@@ -558,8 +566,7 @@ pub fn base_dirs(base: &Path) -> Vec<PathBuf> {
         .file_name()
         .filter(|n| !n.eq_ignore_ascii_case("main"))
         .and_then(|_| base.parent())
-        .map(|p| p.join("main"))
-        .filter(|m| m.is_dir());
+        .and_then(|root| crate::game_dir::resolve_dir(root, "main"));
     main.into_iter().chain([base.to_path_buf()]).collect()
 }
 
@@ -1332,6 +1339,33 @@ mod tests {
             z.write_all(content.as_bytes()).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    /// An install and a mod copied with other cases: found, searched, and a
+    /// download for the server's spelling lands in the folder that is there.
+    #[test]
+    fn folders_in_another_case_are_found() {
+        use crate::game_dir::{check_install, mod_folder, resolve_ci, spelled};
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        for (dir, file) in [("Main", "PAK0.PK3"), ("MyMod", "z.pk3")] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+            make_pk3(&root.join(dir), file, &[("a.cfg", dir)]);
+        }
+        check_install(root, crate::game::Game::Cod1, "main", "x").unwrap();
+        let base = spelled(root, "main");
+        assert_eq!(base, "Main");
+        assert_eq!(mod_folder(root, "mymod").unwrap(), "MyMod");
+        let game = resolve_ci(root, Path::new("mymod"));
+        let fs = Pk3Fs::open_search(&root.join(&base), Some(&game), None, false).unwrap();
+        let names: Vec<_> = fs.paks().map(|p| p.qualified_name()).collect();
+        assert_eq!(names, ["MyMod/z", "main/PAK0"]);
+        // a base beside `main/`, as `uo/` is
+        assert_eq!(base_dirs(&game), [root.join("Main"), root.join("MyMod")]);
+        let rel = crate::net::download::safe_rel_path("mymod/new", &["Main", "mymod"]).unwrap();
+        assert_eq!(resolve_ci(root, &rel), root.join("MyMod/new.pk3"));
+        let rel = crate::net::download::safe_rel_path("main/new", &["Main"]).unwrap();
+        assert_eq!(root.join(rel), root.join("Main/new.pk3"));
     }
 
     /// Out of file handles ends the open with what to do; a broken pak is

@@ -447,12 +447,12 @@ pub enum JoinStep {
 pub const NO_MAP: &str = "No map is picked. Pick a game type and a map in the list, then start.";
 
 /// The join decision: connect once the server has answered, give up when
-/// the process ended (`exited` is its status) or the wait ran out.
+/// the process ended (`exited` says why) or the wait ran out.
 pub fn join_step(answered: bool, exited: Option<String>, waited: Duration) -> JoinStep {
     if answered {
         JoinStep::Connect
-    } else if let Some(status) = exited {
-        JoinStep::Fail(format!("vcod-server {status}"))
+    } else if let Some(why) = exited {
+        JoinStep::Fail(why)
     } else if waited >= JOIN_TIMEOUT {
         JoinStep::Fail(format!(
             "vcod-server did not answer in {} s",
@@ -534,9 +534,27 @@ impl ServerProcess {
         self.child.try_wait().ok().flatten()
     }
 
-    /// One frame of Dedicated No's wait. `None` when there is nothing to
-    /// wait for (a dedicated server, or the join already decided).
+    /// What [`Self::exited`] left in the log: the error `main` ended with,
+    /// else the status.
+    fn why(&self, status: std::process::ExitStatus) -> String {
+        std::fs::read(&self.log)
+            .ok()
+            .and_then(|log| error_of(&String::from_utf8_lossy(&log)))
+            .unwrap_or_else(|| format!("vcod-server {status}"))
+    }
+
+    /// One frame of Dedicated No's wait. A server the client does not join
+    /// only fails, when it ends with an error. `None` when there is nothing
+    /// to wait for.
     pub fn poll_join(&mut self, now: Instant) -> Option<JoinStep> {
+        if !self.joined {
+            let status = self.exited().filter(|s| !s.success())?;
+            return Some(JoinStep::Fail(self.why(status)));
+        }
+        let exited = match self.probe {
+            Some(_) => self.exited().map(|s| self.why(s)),
+            None => None,
+        };
         let probe = self.probe.as_mut()?;
         let mut answered = false;
         let mut buf = [0u8; 2048];
@@ -550,7 +568,6 @@ impl ServerProcess {
                 .send_to(b"\xff\xff\xff\xffgetinfo vcod", ("127.0.0.1", self.port));
         }
         let waited = now.saturating_duration_since(probe.started);
-        let exited = self.exited().map(|s| s.to_string());
         let step = join_step(answered, exited, waited);
         if step != JoinStep::Wait {
             self.probe = None;
@@ -577,6 +594,27 @@ impl Drop for ServerProcess {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The error a `vcod-server` log ends with, as `main` prints it: the
+/// message and its causes on one line.
+fn error_of(log: &str) -> Option<String> {
+    const SHOWN: usize = 400;
+    let at = log.rfind("\nError: ").map(|i| i + 1);
+    let at = at.or_else(|| log.starts_with("Error: ").then_some(0))?;
+    let text: Vec<&str> = log[at + "Error: ".len()..]
+        .lines()
+        .take_while(|l| !l.starts_with("Stack backtrace"))
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && *l != "Caused by:")
+        // several causes are numbered
+        .map(|l| match l.split_once(": ") {
+            Some((n, cause)) if n.parse::<u8>().is_ok() => cause,
+            _ => l,
+        })
+        .collect();
+    let text: String = text.join(": ").chars().take(SHOWN).collect();
+    Some(text.trim_end_matches('.').to_string())
 }
 
 /// How long a stopped server gets to run `quit` before it is killed.
@@ -615,6 +653,37 @@ mod tests {
         if line != "quit\n" {
             std::thread::sleep(Duration::from_secs(30));
         }
+    }
+
+    /// The screen says why a server ended: its error and the causes, or the
+    /// status when the log holds none. A stopped dedicated one says nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_server_that_ends_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let ended = |script: &str, join: bool| {
+            let args = ["-c", script].map(String::from);
+            let log = dir.path().join("server.log");
+            let mut s = ServerProcess::spawn(Path::new("/bin/sh"), &args, 9, log, join).unwrap();
+            s.child.wait().unwrap();
+            s.poll_join(Instant::now())
+        };
+        let refused = "echo '[x ERROR y] Error: no'; \
+             printf 'Error: fs_game x: no such folder\\n\\nCaused by:\\n    0: a\\n    1: b\\n'; exit 1";
+        for join in [true, false] {
+            assert_eq!(
+                ended(refused, join),
+                Some(JoinStep::Fail("fs_game x: no such folder: a: b".into()))
+            );
+            let Some(JoinStep::Fail(why)) = ended("exit 3", join) else {
+                panic!("no reason");
+            };
+            assert!(
+                why.starts_with("vcod-server ") && why.contains('3'),
+                "{why}"
+            );
+        }
+        assert_eq!(ended("exit 0", false), None);
     }
 
     /// Start with no map in the list says so on the screen.
@@ -752,8 +821,8 @@ mod tests {
         // An answer that raced the exit still joins; the connect reports it.
         assert_eq!(join_step(true, Some("exit 1".into()), t), JoinStep::Connect);
         assert_eq!(
-            join_step(false, Some("exit status: 1".into()), t),
-            JoinStep::Fail("vcod-server exit status: 1".into())
+            join_step(false, Some("no such map".into()), t),
+            JoinStep::Fail("no such map".into())
         );
         assert!(matches!(
             join_step(false, None, JOIN_TIMEOUT),

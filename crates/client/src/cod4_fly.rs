@@ -17,6 +17,7 @@ use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
 use vcod_cod4::walk::{WalkOptions, walk};
 use vcod_cod4::zone::Zone;
+use vcod_common::game_dir::main_dir;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::material::MaterialLib;
 use vcod_common::pk3::Pk3Fs;
@@ -162,7 +163,7 @@ pub fn open_fs(game_dir: &Path, fs_game: Option<&str>, map: Option<&str>) -> Res
 /// [`open_fs`] on a server ([`Install::open_iwds`]).
 pub fn open_level_fs(game_dir: &Path, at: &ServerPath, map: Option<&str>) -> Result<Pk3Fs> {
     vcod_common::iwi::load_wavelet_tables(game_dir);
-    let main = game_dir.join("main");
+    let main = main_dir(game_dir);
     match Install::at(game_dir) {
         Some(i) => at.over(i).with_map(map).open_iwds(),
         None => Pk3Fs::open_iwd_layers(&main, &[]),
@@ -708,7 +709,7 @@ pub fn load_with_hud(
 ) -> Result<(Cod4Map, crate::cod4_hud::LevelZones)> {
     let mut m = load_from(game_dir, at, map, Mode::Session(ents), stock, load)?;
     let t0 = std::time::Instant::now();
-    let z = crate::cod4_hud::Cod4Hud::read_level(&game_dir.join("main"), map, at, m.hud.take());
+    let z = crate::cod4_hud::Cod4Hud::read_level(&main_dir(game_dir), map, at, m.hud.take());
     vcod_common::laps::span(t0, || "cod4 hud".into());
     Ok((m, z))
 }

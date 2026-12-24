@@ -108,6 +108,7 @@ impl WaveletTables {
     /// `main/`) is `root`.
     pub fn from_install(root: &Path) -> Option<Self> {
         TABLE_SOURCES.iter().find_map(|name| {
+            let name = crate::game_dir::find_ci(root, name)?;
             let bin = std::fs::read(root.join(name)).ok()?;
             Self::find(&bin)
         })

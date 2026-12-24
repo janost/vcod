@@ -107,6 +107,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 use vcod_common::asset_source::{AssetSource, RawFile};
+use vcod_common::game_dir::resolve_ci;
 use vcod_common::net::Msec;
 use vcod_common::net::msg::PsField;
 use vcod_common::text::atoi_msvc;
@@ -900,7 +901,7 @@ fn run() -> Result<()> {
     frame_digest::init();
     frame_prof::init();
     let matches = Args::command().get_matches();
-    let args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     log::info!("{TITLE}{}", if args.vanilla { " (vanilla)" } else { "" });
     fatal::install_hook();
     // Flags no player gives by hand.
@@ -910,6 +911,7 @@ fn run() -> Result<()> {
     quit::install();
     use vcod_common::game::Game;
     let game = Game::resolve(args.game, &args.game_dir);
+    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &args.mod_dir);
     fatal::playing(|p| p.game = game.title());
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
     if args.net_probe.is_some() {
@@ -979,7 +981,7 @@ fn run() -> Result<()> {
         && let Some(addr) = &args.net_probe
     {
         let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
-        let cp = vcod_cod4::net::conn::Cp::Iwds(args.game_dir.join("main"));
+        let cp = vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&args.game_dir));
         // Headless, a team that plays takes a class even with none named.
         let team = args.team.clone().or(args.probe.probe_team.clone());
         let class = args.class.clone().or_else(|| {
@@ -1875,7 +1877,7 @@ fn demo_dirs(
     let mut dirs: Vec<_> = fs_game
         .iter()
         .chain(&fs_game_cvar)
-        .map(|g| game_dir.join(g))
+        .map(|g| resolve_ci(game_dir, g.as_ref()))
         .chain([base])
         .map(|d| d.join("demos"))
         .collect();
@@ -2108,14 +2110,14 @@ fn start_loading(
         });
     }
     // The pak candidates in search order; `MapLoader` caps them.
-    let exists = |rel: &std::path::Path| game_dir.join(rel).exists();
+    let exists = |rel: &std::path::Path| resolve_ci(game_dir, rel).exists();
     // The base dir's own base under it (`main/` under `uo/`), then the rest.
     let dir_paths: Vec<std::path::PathBuf> = dirs
         .iter()
         .enumerate()
         .flat_map(|(i, d)| match i {
-            0 => vcod_common::pk3::base_dirs(&game_dir.join(d)),
-            _ => vec![game_dir.join(d)],
+            0 => vcod_common::pk3::base_dirs(&resolve_ci(game_dir, d.as_ref())),
+            _ => vec![resolve_ci(game_dir, d.as_ref())],
         })
         .collect();
     let mut paks =
@@ -2162,7 +2164,7 @@ fn start_loading(
     let candidates = if allow_download {
         net::download::candidates_for_map(&systeminfo, proto, &map, dirs, have, exists)
             .into_iter()
-            .map(|(name, rel)| (format!("{name}.pk3"), game_dir.join(rel)))
+            .map(|(name, rel)| (format!("{name}.pk3"), resolve_ci(game_dir, &rel)))
             .collect()
     } else {
         // `CL_InitDownloads` with autodownload off: warn, then load what is
@@ -2245,8 +2247,8 @@ fn search_dirs(
     fs_game: &Option<String>,
 ) -> (std::path::PathBuf, Option<std::path::PathBuf>) {
     (
-        game_dir.join(mod_dir),
-        fs_game.as_ref().map(|g| game_dir.join(g)),
+        resolve_ci(game_dir, mod_dir.as_ref()),
+        fs_game.as_ref().map(|g| resolve_ci(game_dir, g.as_ref())),
     )
 }
 
@@ -3320,7 +3322,8 @@ impl App {
     }
 
     /// Dedicated No's wait for its server: connects once it answers
-    /// `getinfo`, shows the error popup when it ended or never answered.
+    /// `getinfo`. The error popup says why a server ended, whatever
+    /// Dedicated is, or that it never answered.
     fn poll_server_join(&mut self) {
         use frontend::create::JoinStep;
         let Some(server) = self.server_process.as_mut() else {
@@ -3333,10 +3336,11 @@ impl App {
                 self.connect(addr);
             }
             Some(JoinStep::Fail(why)) => {
-                let text = format!(
-                    "The server did not start: {why}. Its log says more: {}",
-                    server.log.display()
-                );
+                let what = match server.joined {
+                    true => "The server did not start",
+                    false => "The server ended",
+                };
+                let text = format!("{what}: {why}. Its log: {}", server.log.display());
                 self.server_process = None;
                 self.tell_player(text);
             }
@@ -4441,7 +4445,7 @@ impl App {
     /// under `fs_game`, else the base game's.
     fn gamedir(&self) -> std::path::PathBuf {
         let game = self.fs_game.as_deref().unwrap_or(&self.mod_dir);
-        self.game_dir.join(game)
+        resolve_ci(&self.game_dir, game.as_ref())
     }
 
     /// The `fs_game` cvar as the directory to layer over `mod_dir`: the

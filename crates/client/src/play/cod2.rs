@@ -2011,8 +2011,9 @@ impl std::error::Error for ServerError {}
 /// The search path over `home`'s `main/` and, when set, the `fs_game`
 /// directory beside it, as `FS_Startup` builds it.
 pub fn open_search(home: &Path, fs_game: Option<&str>) -> anyhow::Result<Pk3Fs> {
-    let game = fs_game.map(|g| home.join(g));
-    Pk3Fs::open_iwd(&home.join("main"), game.as_deref())
+    use vcod_common::game_dir::{main_dir, resolve_ci};
+    let game = fs_game.map(|g| resolve_ci(home, Path::new(g)));
+    Pk3Fs::open_iwd(&main_dir(home), game.as_deref())
 }
 
 /// The mod directory `fs` searches over `main/`, if any, as `fs_game`

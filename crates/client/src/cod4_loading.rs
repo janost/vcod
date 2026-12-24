@@ -158,7 +158,7 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
         a.addr,
         &a.name,
         &a.password,
-        vcod_cod4::net::conn::Cp::Iwds(a.game_dir.join("main")),
+        vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&a.game_dir)),
         a.join.clone(),
         Some(crate::play::cod4::Fetch {
             root: &a.game_dir,
@@ -383,7 +383,7 @@ impl<T: Send + 'static> Loader<T> {
             test_hold::install(hold);
             f(&p, &flag, &kept)
         });
-        let dir = game_dir.join("main");
+        let dir = vcod_common::game_dir::main_dir(&game_dir);
         let hud = std::thread::spawn(move || {
             vcod_common::contain::job();
             let mut h = Cod4Hud::default();

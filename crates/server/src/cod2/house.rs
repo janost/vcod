@@ -112,7 +112,7 @@ fn download_path(homepath: &str, basepath: &str, name: &str) -> Option<std::path
         .into_iter()
         .flatten()
         .filter(|root| !root.is_empty())
-        .map(|root| std::path::Path::new(root).join(&rel))
+        .map(|root| vcod_common::game_dir::resolve_ci(std::path::Path::new(root), &rel))
         .find(|path| path.is_file())
 }
 

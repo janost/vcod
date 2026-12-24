@@ -155,6 +155,7 @@ fn main() -> Result<()> {
     let matches = Args::command().get_matches();
     let mut args = Args::from_arg_matches(&matches)?;
     let game = Game::resolve(args.game, &args.game_dir);
+    args.mod_dir = vcod_common::game_dir::spelled(&args.game_dir, &args.mod_dir);
     // Everything that can fail without the game's data fails here, before
     // a level loads for seconds.
     vcod_common::game::check_flags(&GAME_FLAGS, game, given(&matches))?;
@@ -169,6 +170,7 @@ fn main() -> Result<()> {
         let chosen = vcod_common::game_dir::chosen_by(from_command_line(&matches, "game_dir"));
         vcod_common::game_dir::check_install(&args.game_dir, game, &args.mod_dir, chosen)?;
     }
+    let mod_folder = resolve_fs_game(&mut args)?;
     let tty = tty_console_wanted(&args, game);
     init_log(tty);
     let sock = bind(last_set(&args.set, "net_ip"), args.port)?;
@@ -184,6 +186,9 @@ fn main() -> Result<()> {
         vcod_server::VERSION,
         if args.vanilla { " (vanilla)" } else { "" }
     );
+    if let Some(line) = mod_folder {
+        log::info!("{line}");
+    }
     let default_panic = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         // A boundary catches it and the server runs on (`engine::contain`).
@@ -313,6 +318,35 @@ fn set_max_clients(args: &mut Args) -> Result<()> {
     Ok(())
 }
 
+/// `--set fs_game=` as its folder is spelled on disk, written back for
+/// everything that reads the cvar, and the line the start logs about it.
+/// A folder that is not there ends the start.
+fn resolve_fs_game(args: &mut Args) -> Result<Option<String>> {
+    let Some(name) = last_set(&args.set, "fs_game").filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let name = vcod_common::game_dir::mod_folder(&args.game_dir, name)?;
+    let files = std::fs::read_dir(args.game_dir.join(&name))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_ascii_lowercase());
+    let (mut paks, mut zone) = (0, "");
+    for f in files {
+        paks += usize::from(f.ends_with(".pk3") || f.ends_with(".iwd"));
+        if f == "mod.ff" {
+            zone = " and mod.ff";
+        }
+    }
+    let line = format!("fs_game {name}: {paks} paks{zone}");
+    for pair in &mut args.set {
+        if last_set(std::slice::from_ref(pair), "fs_game").is_some() {
+            *pair = format!("fs_game={name}");
+        }
+    }
+    Ok(Some(line))
+}
+
 /// The argument checks that need no game data.
 fn check_args(args: &Args) -> Result<()> {
     if let Some(pair) = args.set.iter().find(|p| !p.contains('=')) {
@@ -406,7 +440,7 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
     // (docs/research/cod11-server-handshake.md, "fs_restrict").
     let restricted = last_set(&args.set, "fs_restrict")
         .is_some_and(|v| vcod_server::game::builtins::cvar::atof(v) != 0.0);
-    let base = if restricted && args.mod_dir == "main" {
+    let base = if restricted && args.mod_dir.eq_ignore_ascii_case("main") {
         "demomain"
     } else {
         args.mod_dir.as_str()
@@ -423,7 +457,7 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
     {
         bail!("--vanilla runs no mod, but fs_game is {g}");
     }
-    let game = fs_game.map(|g| args.game_dir.join(g));
+    let game = fs_game.map(|g| args.game_dir.join(g)).filter(|d| *d != dir);
     let fs = std::rc::Rc::new(
         Pk3Fs::open_search(&dir, game.as_deref(), None, args.vanilla)
             .with_context(|| format!("opening game data in {}", dir.display()))?,
@@ -529,17 +563,10 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
 /// `fs_game` folder, as retail's `+set fs_game` layers it.
 fn cod2_search_path(args: &Args) -> Result<Pk3Fs> {
     let base = args.game_dir.join(&args.mod_dir);
-    let game = match last_set(&args.set, "fs_game") {
-        None | Some("") => None,
-        Some(g) => {
-            let dir = vcod_common::game_dir::confined(&args.game_dir, g)
-                .with_context(|| format!("fs_game {g:?} does not name a folder in the game dir"))?;
-            if !dir.is_dir() {
-                log::warn!("fs_game: no folder {}, no mod loads", dir.display());
-            }
-            Some(dir).filter(|d| *d != base)
-        }
-    };
+    let game = last_set(&args.set, "fs_game")
+        .filter(|v| !v.is_empty())
+        .map(|g| args.game_dir.join(g))
+        .filter(|d| *d != base);
     Pk3Fs::open_iwd(&base, game.as_deref())
         .with_context(|| format!("opening the iwds in {}", args.game_dir.display()))
 }
@@ -1105,12 +1132,12 @@ mod tests {
     }
 
     /// `--set fs_game=mods/t` puts the folder's iwds over `main`'s; none,
-    /// an empty one, `main` itself and a missing folder leave `main` alone,
-    /// and a name that leaves the game dir is refused.
+    /// an empty one and `main` itself leave `main` alone. The name takes the
+    /// folder's spelling, and one with no folder ends the start.
     #[test]
     fn cod2_layers_the_fs_game_folder_over_main() {
         let root = tempfile::tempdir().unwrap();
-        for (dir, name) in [("main", "iw_00.iwd"), ("mods/t", "z_t.iwd")] {
+        for (dir, name) in [("main", "iw_00.iwd"), ("Mods/T", "z_t.iwd")] {
             let dir = root.path().join(dir);
             std::fs::create_dir_all(&dir).unwrap();
             let iwd = vcod_common::testing::pk3_with(&[("a.gsc", name.as_bytes())]);
@@ -1120,17 +1147,20 @@ mod tests {
         let paks = |sets: &[&str]| {
             let mut argv = vec!["x", "--game-dir", game_dir];
             argv.extend(sets.iter().flat_map(|s| ["--set", *s]));
-            let fs = cod2_search_path(&parse(&argv).1)?;
+            let mut args = parse(&argv).1;
+            resolve_fs_game(&mut args)?;
+            let fs = cod2_search_path(&args)?;
             Ok::<_, anyhow::Error>(fs.paks().map(|p| p.qualified_name()).collect::<Vec<_>>())
         };
         assert_eq!(
             paks(&["fs_game=mods/t"]).unwrap(),
-            ["mods/t/z_t", "main/iw_00"]
+            ["Mods/T/z_t", "main/iw_00"]
         );
-        for set in ["a=b", "fs_game=", "fs_game=main", "fs_game=mods/none"] {
+        for set in ["a=b", "fs_game=", "fs_game=main"] {
             assert_eq!(paks(&[set]).unwrap(), ["main/iw_00"], "{set}");
         }
         assert!(paks(&["fs_game=../t"]).is_err());
+        assert!(paks(&["fs_game=mods/none"]).is_err());
     }
 
     /// A start with no script for its gametype ends with the names the
