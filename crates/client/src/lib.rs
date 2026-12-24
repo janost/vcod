@@ -1690,7 +1690,7 @@ pub(crate) fn cod4_options(shell: &console::shell::Shell) -> renderer::Cod4Optio
 fn cvar_on(shell: &console::shell::Shell, name: &str) -> bool {
     shell
         .cvar(name)
-        .is_none_or(|v| v.trim().parse::<f32>() != Ok(0.0))
+        .is_none_or(|v| vcod_common::text::cvar_float(v) != 0.0)
 }
 
 /// `--window`'s `WxH`.
@@ -4137,6 +4137,7 @@ impl App {
             net.disconnect();
         }
         self.leave_cod2();
+        self.shell.forget_server_cvars();
         let mut reason = reason.map(|r| self.localized.message(&r));
         // A server Start New Server launched that died says why in its log.
         if let (Some(r), Some(server)) = (&mut reason, &mut self.server_process)
@@ -5152,6 +5153,20 @@ mod tests {
             probe::ProbeArgs::unread(&m, &["probe_team", "probe_secs"]),
             ["--save-slope"]
         );
+    }
+
+    /// A forced `nan` or `inf` reads 0, so the clamps hold it: the picture
+    /// and the view stay, and the config gets a number back.
+    #[test]
+    fn a_nan_cvar_leaves_a_picture() {
+        let mut s = console::shell::Shell::new();
+        for bad in ["nan", "-nan", "inf"] {
+            s.execute(&format!("r_gamma {bad}"));
+            assert_eq!(gamma_cvar(&mut s), 0.5, "{bad}");
+            assert_eq!(s.cvar("r_gamma"), Some("0.5"));
+            s.apply_systeminfo(&format!(r"\cg_fov\{bad}"));
+            assert_eq!(cg_fov(&s), 80.0, "{bad}");
+        }
     }
 
     /// `exec`'s disk fallback reads a file beside the config, in a

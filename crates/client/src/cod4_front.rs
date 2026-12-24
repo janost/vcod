@@ -566,6 +566,7 @@ impl App {
         if self.server_process.as_ref().is_some_and(|s| s.joined) {
             self.server_process = None;
         }
+        self.shell.forget_server_cvars();
         self.unload_world();
         self.leave_cod4();
         self.mode = Mode::Idle;

@@ -400,7 +400,7 @@ impl Ui {
                     .is_some_and(|a| a.eq_ignore_ascii_case("ui_mousePitch")) =>
             {
                 if let Some(v) = self.options.pending("ui_mousePitch") {
-                    let on = v.trim().parse::<f32>().unwrap_or(0.0) != 0.0;
+                    let on = vcod_common::text::cvar_float(v) != 0.0;
                     let pitch = if on { "-0.022" } else { "0.022" };
                     self.set_cvar("m_pitch", pitch, out);
                 }

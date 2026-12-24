@@ -429,7 +429,7 @@ impl Ui {
                 .position(|(_, v)| v.eq_ignore_ascii_case(&cur));
             (at, item.str_list.len())
         } else {
-            let f = cur.trim().parse::<f32>().unwrap_or(0.0);
+            let f = vcod_common::text::cvar_float(&cur);
             let at = item.float_list.iter().position(|(_, v)| *v == f);
             (at, item.float_list.len())
         };

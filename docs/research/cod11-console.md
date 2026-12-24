@@ -507,3 +507,38 @@ back as `Effect::Then`, which the app runs once the file has
 `exec` lines in place through `Shell::exec_config`'s reader. vcod caps the
 nesting at `EXEC_DEPTH` (8); retail has no depth cap, only the buffer's
 `Cbuf_InsertText overflowed` (`0x564a2c`).
+
+## 11. Comments, quotes and numbers
+
+`Cmd_TokenizeString` is `0x4286d0`. VERIFIED (the instructions): it skips
+bytes at or below `0x20`; at a token's start `//` ends the line
+(`0x428730..0x428735`) and `/*` skips to the next `*/`
+(`0x42873b..0x428763`), or ends the line when there is none. A quoted token
+runs to the next `"`, its quotes dropped (`0x42877a..0x428792`). An
+unquoted one ends at a byte at or below `0x20`, a `"`, a `//` or a `/*`
+(`0x4287a3..0x4287d1`), so an unquoted `http://x` is `http:`. CoD2 1.3's
+(`Cmd_TokenizeStringInternal`, Mac `0x4e914`) and CoD4 1.7's (`iw3mp.exe`
+`0x4f96e0`) take comments the same way, VERIFIED (the decompilation and
+`0x4f9708..0x4f9753`, `0x4f97e1..0x4f97ee`); both also read `\"` inside
+quotes as a `"` (`0x4f9788..0x4f9792`), which vcod does not.
+
+What a command does with the tokens, so a trailing comment is never part of
+a value or a bind:
+
+- **`set`.** `0x439e40` joins tokens 2 on with a space (`0x568a9c`).
+  VERIFIED. CoD2's `Dvar_GetCombinedString` (Mac `0x4f798`) does the same.
+  VERIFIED.
+- **`<cvar> <value>`.** 1.1's `Cvar_Command` (`0x439c40`) sets token 1
+  alone, so `name Big Bob` is `Big`; CoD2's `Dvar_Command` (Mac `0x4f83a`)
+  joins tokens 1 on. VERIFIED. vcod joins in every game.
+- **`bind`.** 1.1's `Key_Bind_f` joins tokens 2 on with a space
+  (`0x40d8ff..0x40d96a`). VERIFIED. CoD2's (Mac `0x13fda6`) and CoD4's
+  (`0x467ae8..0x467bc0`) put a token that holds a space back in quotes when
+  the bind has more than one. VERIFIED. vcod does so in every game:
+  `bind k say "a b"` keeps its quotes.
+
+A cvar's number is `atof` of its text: CoD2's `Dvar_StringToValue` (Mac
+`0x512c6`, case 1). VERIFIED. So `5x` is 5. INFERRED: the Windows C
+runtime's `atof` gives 0 for `nan` and `inf`. vcod reads those through
+`Shell::cvar_f32`, and a number past a float (`1e39`) as 0 where retail
+stores an infinity.

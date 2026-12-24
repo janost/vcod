@@ -196,9 +196,12 @@ impl Cod4Hud {
                 let v = self
                     .server_dvar(s, "g_TeamColor_EnemyTeam")
                     .unwrap_or_default();
-                let mut c = v
-                    .split_whitespace()
-                    .map(|x| x.parse::<f32>().unwrap_or(1.0));
+                let mut c = v.split_whitespace().map(|x| {
+                    x.parse::<f32>()
+                        .ok()
+                        .filter(|c| c.is_finite())
+                        .unwrap_or(1.0)
+                });
                 for t in &mut text_rgba[..3] {
                     *t = c.next().unwrap_or(1.0);
                 }
