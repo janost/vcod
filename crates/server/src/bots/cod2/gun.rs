@@ -248,36 +248,15 @@ mod tests {
     /// [`IDLE_RELEASE_MS`] and a second. Needs `COD2_DIR`.
     #[test]
     fn a_bot_mans_a_free_gun_and_lets_go_with_no_foe_in_its_arc() {
+        use crate::bots::cod2::rig::Cod2Rig;
         use crate::bots::gun::{floor_spot, in_arc, mount_spot};
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 2, true) else {
             return;
         };
-        let now = std::time::Instant::now();
-        let mut sv = crate::cod2::Cod2Server::new(
-            crate::cod2::Cod2Config {
-                map: "mp_toujane".into(),
-                gametype: "dm".into(),
-                hostname: "bots".into(),
-                max_clients: 8,
-                gametype_script: None,
-            },
-            3,
-            now,
-        );
-        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slots = sv.add_bots(2, true);
-        let (gunner, foe) = (slots[0], slots[1]);
-        sv.bots_mut().unwrap().wait_for_graph();
-        let at = |t: u64| now + std::time::Duration::from_millis(50 * t);
-        let mut tick = 0;
-        while tick < 400
-            && !(sv.level().unwrap().playing(gunner) && sv.level().unwrap().playing(foe))
-        {
-            tick += 1;
-            sv.tick_frames(at(tick), 1);
-        }
+        let (gunner, foe) = (rig.slots[0], rig.slots[1]);
+        rig.all_play();
         // A gun with a floor behind it and one 400 ahead in clear sight.
-        let level = sv.level_mut().unwrap();
+        let level = rig.sv.level_mut().unwrap();
         let guns = level.rt.gun_list();
         let w = &level.world.collision;
         let (gun, back, front) = guns
@@ -291,38 +270,24 @@ mod tests {
             .expect("a gun with room in front");
         let behind = floor_spot(w, mount_spot(&gun, 300.0), MASK).unwrap_or(back);
         // The foe's gun runs dry, so only the gunner shoots.
-        level.rt.with_host(|host, _| {
-            let ammo = &mut host.clients[foe].ammo;
-            ammo.clip.iter_mut().for_each(|c| *c = 0);
-            ammo.ammo.iter_mut().for_each(|a| *a = 0);
-        });
-        let pin = |sv: &mut crate::cod2::Cod2Server, slot: usize, to: Vec3| {
-            let p = sv.level_mut().unwrap().players[slot].as_mut().unwrap();
-            p.ps.origin = to + Vec3::Z;
-            p.ps.velocity = Vec3::ZERO;
-        };
-        let mounted = |sv: &crate::cod2::Cod2Server| {
-            let p = sv.level().unwrap().players[gunner].as_ref().unwrap();
-            p.ps.e_flags & ef::TURRET != 0
-        };
+        rig.dry(foe);
+        let mounted = |rig: &Cod2Rig| rig.ps(gunner).e_flags & ef::TURRET != 0;
         let (mut hit, mut gone) = (false, None);
         for _ in 0..1200 {
-            tick += 1;
-            let on = mounted(&sv);
-            if !on && gone.is_none() {
-                pin(&mut sv, gunner, back);
+            if !mounted(&rig) && gone.is_none() {
+                rig.pin(gunner, back + Vec3::Z);
             }
-            pin(&mut sv, foe, if gone.is_some() { behind } else { front });
-            sv.tick_frames(at(tick), 1);
-            let health = sv.level().unwrap().rt.client_vitals(foe).health;
-            hit |= mounted(&sv) && health < 100;
+            rig.pin(foe, if gone.is_some() { behind } else { front } + Vec3::Z);
+            rig.step();
+            let health = rig.sv.level().unwrap().rt.client_vitals(foe).health;
+            hit |= mounted(&rig) && health < 100;
             if hit && gone.is_none() {
-                gone = Some(tick);
+                gone = Some(rig.tick);
             }
             if let Some(t) = gone
-                && !mounted(&sv)
+                && !mounted(&rig)
             {
-                let held = (tick - t) * 50;
+                let held = (rig.tick - t) * 50;
                 assert!(held >= IDLE_RELEASE_MS as u64, "let go after {held} ms");
                 assert!(
                     held <= IDLE_RELEASE_MS as u64 + 1000,
@@ -331,7 +296,7 @@ mod tests {
                 return;
             }
         }
-        panic!("hit {hit}, foe gone at {gone:?}, mounted {}", mounted(&sv));
+        panic!("hit {hit}, foe gone at {gone:?}, mounted {}", mounted(&rig));
     }
 
     #[test]

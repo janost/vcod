@@ -12,39 +12,6 @@ use vcod_common::text::atoi;
 use super::{Cod2Server, State};
 use crate::game::cod2::{Cod2Init, Cod2Level};
 
-/// What `SV_MapRotate_f` (0x808c132) does with `sv_mapRotationCurrent`
-/// (refilled from `sv_mapRotation` when empty or used up): the gametypes it
-/// sets on the way and the map it ends in, `None` for a `fast_restart`.
-/// The rest of the rotation is what `sv_mapRotationCurrent` keeps.
-#[derive(Debug, PartialEq)]
-pub struct Rotation {
-    pub gametype: Option<String>,
-    pub map: Option<String>,
-    pub rest: String,
-    /// The ending's line when there is no map (cod2-map-cycle.md 1.3).
-    pub warning: Option<&'static str>,
-}
-
-/// `SV_MapRotate_f`'s walk (`crate::engine::rotation`), each skipped word
-/// logged. VERIFIED, the branches and the strings.
-pub fn rotate(rotation: &str, current: &str) -> Rotation {
-    use crate::engine::rotation::{End, Keywords, Words};
-    let mut rest = current.to_string();
-    let walk = crate::engine::rotation::rotate(rotation, &mut rest, Words::Cod2, Keywords::Base);
-    for w in &walk.unknown {
-        log::info!("Unknown keyword '{w}' in sv_mapRotation.");
-    }
-    Rotation {
-        gametype: walk.gametype,
-        warning: walk.end.warning(),
-        map: match walk.end {
-            End::Map(m) => Some(m),
-            _ => None,
-        },
-        rest,
-    }
-}
-
 /// `SV_SpawnServer`'s `NET_Sleep(0xfa)` after `loadingnewmap`. VERIFIED.
 pub const SPAWN_SLEEP_MS: u64 = 250;
 
@@ -324,16 +291,19 @@ impl Cod2Server {
         }
     }
 
-    /// `map_rotate` (`SV_MapRotate_f`): the rotation's gametype into
+    /// `map_rotate` (`SV_MapRotate_f` 0x808c132): the rotation's gametype into
     /// `g_gametype` (dropping `savePersist` when it changes), then `map`
     /// of its map, else a `fast_restart`.
     pub(super) fn map_rotate(&mut self) -> anyhow::Result<()> {
-        let r = rotate(
-            self.game.cvars().get("sv_mapRotation"),
-            self.game.cvars().get("sv_mapRotationCurrent"),
-        );
-        self.set_cvar("sv_mapRotationCurrent", &r.rest);
-        if let Some(g) = &r.gametype {
+        use crate::engine::rotation::{End, Keywords, Words, rotate};
+        let rotation = self.game.cvars().get("sv_mapRotation");
+        let mut current = self.game.cvars().get("sv_mapRotationCurrent").to_string();
+        let walk = rotate(rotation, &mut current, Words::Cod2, Keywords::Base);
+        self.set_cvar("sv_mapRotationCurrent", &current);
+        for w in &walk.unknown {
+            log::info!("Unknown keyword '{w}' in sv_mapRotation.");
+        }
+        if let Some(g) = &walk.gametype {
             if !g.eq_ignore_ascii_case(self.game.cvars().get("g_gametype"))
                 && let Some(level) = self.game.level.as_mut()
             {
@@ -341,10 +311,10 @@ impl Cod2Server {
             }
             self.set_cvar("g_gametype", g);
         }
-        match r.map {
-            Some(map) => self.map_command(&map, false),
-            None => {
-                log::info!("{}", r.warning.unwrap_or_default());
+        match walk.end {
+            End::Map(map) => self.map_command(&map, false),
+            end => {
+                log::info!("{}", end.warning().unwrap_or_default());
                 self.fast_restart()
             }
         }
@@ -476,51 +446,5 @@ impl Cod2Server {
         self.game.boot_cvars = Default::default();
         self.game.level = Some(level);
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_rotation_walks_gametypes_to_a_map() {
-        let rot = "gametype tdm map mp_toujane gametype sd map mp_carentan";
-        let r = rotate(rot, "");
-        assert_eq!(r.gametype.as_deref(), Some("tdm"));
-        assert_eq!(r.map.as_deref(), Some("mp_toujane"));
-        let r2 = rotate(rot, &r.rest);
-        assert_eq!(
-            (r2.gametype.as_deref(), r2.map.as_deref()),
-            (Some("sd"), Some("mp_carentan"))
-        );
-        // Used up: the rotation starts over.
-        let r3 = rotate(rot, &r2.rest);
-        assert_eq!(r3.map.as_deref(), Some("mp_toujane"));
-        // No rotation: a fast_restart.
-        assert_eq!(rotate("", "").map, None);
-        assert_eq!(rotate("bogus map", "").map, None);
-    }
-
-    /// Each ending logs its own line (cod2_lnxded 0x81494e0, 0x8149540,
-    /// 0x81495c0); a map logs none.
-    #[test]
-    fn each_ending_has_retail_s_line() {
-        let warn = |rot: &str| rotate(rot, "").warning;
-        assert_eq!(
-            warn("bogus"),
-            Some("No map specified in sv_mapRotation - forcing map_restart.")
-        );
-        assert_eq!(
-            warn("gametype"),
-            Some(
-                "No gametype specified after 'gametype' keyword in sv_mapRotation - forcing map_restart."
-            )
-        );
-        assert_eq!(
-            warn("gametype tdm map"),
-            Some("No map specified after 'map' keyword in sv_mapRotation - forcing map_restart.")
-        );
-        assert_eq!(warn("map mp_toujane"), None);
     }
 }

@@ -719,6 +719,23 @@ pub(super) fn test_cfg(map: &str, gametype: &str) -> Cod4Config {
     }
 }
 
+/// A server with no level (`load(None)`) and `n` probes in the world past
+/// their first snapshots, `target` in slot 0 and `shooter` in 1.
+pub(super) fn bare_joined(n: usize) -> (Cod4Server, Vec<Probe>, Instant) {
+    let mut sv = Cod4Server::new(test_cfg("mp_crash", "war"), 7);
+    sv.set_cvar("sv_pure", "0");
+    sv.load(None).unwrap();
+    let mut probes: Vec<Probe> = (0..n)
+        .map(|i| Probe::new(["target", "shooter"][i], i as u32, 28961 + i as u16, 0, &[]))
+        .collect();
+    let mut now = Instant::now();
+    super::vote_tests::run_ms(&mut sv, &mut probes, &mut now, 2_000);
+    for c in &sv.core.clients[..n] {
+        assert_eq!(c.as_ref().unwrap().state, State::Active);
+    }
+    (sv, probes, now)
+}
+
 /// The frame loop to server time `until` (cod4-server-frame.md 2): each
 /// probe whose time has come joins, `hook` runs, each joined probe's
 /// packet goes in and is logged, the server runs a frame, and what it sent

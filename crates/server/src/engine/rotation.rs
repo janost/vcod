@@ -340,13 +340,33 @@ mod tests {
         }
     }
 
+    /// Each ending without a map logs its own line (cod2_lnxded 0x81494e0,
+    /// 0x8149540, 0x81495c0); a map logs none.
     #[test]
     fn the_three_endings() {
         let end = |rot: &str| rotate(rot, &mut String::new(), Words::Cod2, Keywords::Base).end;
         assert_eq!(end(""), End::NoMap);
-        assert_eq!(end("bogus"), End::NoMap);
-        assert_eq!(end("gametype"), End::NoGametype);
-        assert_eq!(end("gametype tdm map"), End::NoMapAfterMap);
+        for (rot, ending, line) in [
+            (
+                "bogus",
+                End::NoMap,
+                "No map specified in sv_mapRotation - forcing map_restart.",
+            ),
+            (
+                "gametype",
+                End::NoGametype,
+                "No gametype specified after 'gametype' keyword in sv_mapRotation - forcing map_restart.",
+            ),
+            (
+                "gametype tdm map",
+                End::NoMapAfterMap,
+                "No map specified after 'map' keyword in sv_mapRotation - forcing map_restart.",
+            ),
+        ] {
+            assert_eq!(end(rot), ending);
+            assert_eq!(ending.warning(), Some(line));
+        }
+        assert_eq!(end("map mp_toujane").warning(), None);
     }
 
     fn uo(rot: &str, cur: &mut String) -> Walk {
