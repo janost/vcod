@@ -51,6 +51,10 @@ pub(crate) struct BotDriver {
     /// of them with another body within [`STALL_NEAR`]: the measure of
     /// stalls on a body (`bot_match`, `ship_stalls`).
     pub(crate) edge_stalls: [u32; 2],
+    /// The routes walked ahead that the loop took, and those it walked
+    /// again, by what differed first ([`ROUTE_PLANS`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) route_plans: [u32; 6],
     /// The generation of [`Self::nav`]: [`Self::new_graph`] steps it, and
     /// [`super::posts::Posts`] keeps its surveys only under the one they
     /// were made in.
@@ -354,6 +358,8 @@ impl BotDriver {
             posts,
             nav_background: _,
             edge_stalls: _,
+            #[cfg(any(test, feature = "testing"))]
+                route_plans: _,
             graph: _,
             plans_short: _,
             trials: _,
@@ -463,6 +469,8 @@ impl BotDriver {
             bots: old.bots,
             nav_background: old.nav_background,
             edge_stalls: old.edge_stalls,
+            #[cfg(any(test, feature = "testing"))]
+            route_plans: old.route_plans,
             graph: old.graph,
             trials: old.trials,
             #[cfg(any(test, feature = "testing"))]
@@ -4322,14 +4330,10 @@ struct RouteIn {
     roam_pull: Vec<Pull>,
 }
 
-/// [`RouteIn`] for the bot in `slot`, its view `view`, as its route
-/// starts, its stuck flag taken.
-fn route_in<W: BotWorld>(w: &mut W, slot: usize, view: &BotView, cx: &Shared) -> RouteIn {
-    let stuck = w
-        .driver_mut()
-        .bots
-        .get_mut(&slot)
-        .is_some_and(|b| b.take_stuck());
+/// [`RouteIn`] for the bot in `slot`, its view `view` and its `stuck`
+/// flag: the loop's, which takes the flag, and the worker's ([`plan`]),
+/// which reads it.
+fn route_in<W: BotWorld>(w: &W, slot: usize, view: &BotView, cx: &Shared, stuck: bool) -> RouteIn {
     let d = w.driver();
     let bot = d.bots.get(&slot);
     RouteIn {
@@ -4424,6 +4428,22 @@ struct RoutePlan {
     stalled: Option<bool>,
 }
 
+/// What the loop read otherwise than the walk made ahead ([`RoutePlan`]),
+/// so that the bot's route is walked again, in the order it looks.
+#[derive(Clone, Copy)]
+enum Differs {
+    View = 1,
+    Input,
+    Goal,
+    Oncoming,
+    Budget,
+}
+
+/// [`BotDriver::route_plans`]' columns: the plans the loop took, then
+/// [`Differs`].
+#[cfg(any(test, feature = "testing"))]
+pub const ROUTE_PLANS: [&str; 6] = ["taken", "view", "input", "goal", "oncoming", "budget"];
+
 /// Takes what a walk made ahead used of a full plan budget from what the tick
 /// has left. `false`, with nothing taken, where less is left than a search's
 /// slice ([`crate::nav::PLAN_SLICE`]) or than it used (a run from a frag
@@ -4451,18 +4471,28 @@ fn route<W: BotWorld>(
     budget: &mut u32,
     planned: Option<RoutePlan>,
 ) {
-    let input = route_in(w, slot, view, cx);
+    let stuck = (w.driver_mut().bots.get_mut(&slot)).is_some_and(|b| b.take_stuck());
+    let input = route_in(w, slot, view, cx, stuck);
     let follower = w.driver_mut().paths.remove(&slot).unwrap_or_default();
     let gave_up = follower.gave_up;
     let d = w.driver();
     let on = || oncoming(&d.bots, &d.paths, slot, cx.standing);
-    let planned = planned.filter(|p| {
-        p.goal == goal
-            && p.input == input
-            && p.view == *view
-            && p.oncoming.as_ref().is_none_or(|o| *o == on())
-            && charge(budget, p.used)
+    let differs = planned.as_ref().and_then(|p| {
+        if p.view != *view {
+            Some(Differs::View)
+        } else if p.input != input {
+            Some(Differs::Input)
+        } else if p.goal != goal {
+            Some(Differs::Goal)
+        } else if p.oncoming.as_ref().is_some_and(|o| *o != on()) {
+            Some(Differs::Oncoming)
+        } else {
+            (!charge(budget, p.used)).then_some(Differs::Budget)
+        }
     });
+    #[cfg(any(test, feature = "testing"))]
+    let ahead = planned.is_some();
+    let planned = planned.filter(|_| differs.is_none());
     let (follower, rng, stalled) = match planned {
         Some(p) => {
             *view = p.after;
@@ -4490,6 +4520,10 @@ fn route<W: BotWorld>(
             (follower, rng, stalled)
         }
     };
+    #[cfg(any(test, feature = "testing"))]
+    if ahead {
+        w.driver_mut().route_plans[differs.map_or(0, |d| d as usize)] += 1;
+    }
     if let Some(near) = stalled {
         let tally = &mut w.driver_mut().edge_stalls;
         tally[0] += 1;
@@ -4930,29 +4964,12 @@ fn plan<W: BotWorld>(
         .map_or(0, |s| s + 1)
         .max(shared.teams.len());
     let bodies: Vec<Option<Body>> = (0..slots).map(|s| w.body(s)).collect();
-    let (sid, now) = (w.server_id(), w.now());
     let ins: Vec<(usize, &BotView, Option<&CoverStep>, RouteIn)> = views
         .iter()
         .enumerate()
         .map(|(i, (slot, view))| {
-            let bot = d.bots.get(slot);
-            let input = RouteIn {
-                sid,
-                squad: bot.is_some_and(|b| b.squad),
-                tactics: bot.is_some_and(|b| b.tactics),
-                travel: bot.is_some_and(|b| b.travel && b.team_play),
-                ctf_route: bot.is_some_and(|b| b.ctf_route && b.team_play),
-                stuck: bot.is_some_and(|b| b.stuck),
-                rng: bot.map_or(1, |b| b.rng),
-                blocked: W::YIELDS.then(|| w.blocked_nodes(*slot)),
-                body: bodies[*slot],
-                ps: w.move_ps(*slot),
-                fall_kills: w.fall_kills(*slot),
-                climbing: w.climbing(*slot),
-                keys_off: bot.is_some_and(|b| b.keys_off()),
-                in_throw: bot.is_some_and(|b| b.in_throw()),
-                roam_pull: roam_pull(d, *slot, view, now, shared),
-            };
+            let stuck = d.bots.get(slot).is_some_and(|b| b.stuck);
+            let input = route_in(w, *slot, view, shared, stuck);
             (*slot, view, covers.and_then(|c| c.get(i)), input)
         })
         .collect();

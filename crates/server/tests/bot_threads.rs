@@ -14,7 +14,7 @@ use crate::common;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use vcod_server::bots::{ObjProbe, with_threads};
+use vcod_server::bots::{ObjProbe, ROUTE_PLANS, with_threads};
 use vcod_server::game::script::TEAM_NONE;
 
 const FRAME: Duration = Duration::from_millis(50);
@@ -102,10 +102,17 @@ impl Dealt {
 }
 
 /// `run`'s per-tick hashes serial and on four threads, the first tick
-/// they part at named.
-fn same_on_threads(game: &str, run: impl Fn() -> Vec<u64>) {
-    let serial = with_threads(1, &run);
-    let parallel = with_threads(4, &run);
+/// they part at named; and the loop takes most routes the workers walked
+/// (`run`'s second, by [`ROUTE_PLANS`]) rather than walk them again.
+fn same_on_threads(game: &str, run: impl Fn() -> (Vec<u64>, [u32; 6])) {
+    let (serial, alone) = with_threads(1, &run);
+    let (parallel, routes) = with_threads(4, &run);
+    assert_eq!(alone, [0; 6], "{game}: a route walked ahead on one thread");
+    let ahead: u32 = routes.iter().sum();
+    assert!(
+        ahead > 1000 && routes[0] * 5 > ahead * 4,
+        "{game}: {ROUTE_PLANS:?} {routes:?}"
+    );
     assert!(serial.len() > 100, "{game}: {} ticks", serial.len());
     let parted = serial.iter().zip(&parallel).position(|(a, b)| a != b);
     assert_eq!(parted, None, "{game}: the bots part at tick {parted:?}");
@@ -144,7 +151,7 @@ fn cod1_match(
     gametype: &str,
     uo: bool,
     bots: usize,
-) -> Vec<u64> {
+) -> (Vec<u64>, [u32; 6]) {
     let cfg = vcod_server::ServerConfig {
         max_clients: bots + 2,
         bots,
@@ -171,7 +178,7 @@ fn cod1_match(
         }
     }
     dealt.check(gametype);
-    hashes
+    (hashes, sv.test_route_plans())
 }
 
 /// 1.1: eight bots on mp_carentan `sd` (the objective roles, posts and hot
@@ -227,7 +234,7 @@ fn cod2_bots_move_alike_on_threads() {
 }
 
 /// Each CoD2 bot's last cmd and body per tick over one seeded match.
-fn cod2_match() -> Vec<u64> {
+fn cod2_match() -> (Vec<u64>, [u32; 6]) {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
     {
         let fs = Rc::new(vcod_common::testing::cod2_fs().unwrap());
@@ -275,7 +282,7 @@ fn cod2_match() -> Vec<u64> {
             }
         }
         dealt.check("sd");
-        hashes
+        (hashes, sv.test_route_plans())
     }
 }
 
@@ -290,7 +297,7 @@ fn cod4_dom_bots_move_alike_on_threads() {
 }
 
 /// Each CoD4 bot's last cmd and body per tick over one seeded match.
-fn cod4_match(install: &vcod_cod4::install::Install) -> Vec<u64> {
+fn cod4_match(install: &vcod_cod4::install::Install) -> (Vec<u64>, [u32; 6]) {
     use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
     use vcod_server::engine::GameModule;
     {
@@ -354,6 +361,6 @@ fn cod4_match(install: &vcod_cod4::install::Install) -> Vec<u64> {
             }
         }
         dealt.check("dom");
-        hashes
+        (hashes, sv.test_route_plans())
     }
 }
