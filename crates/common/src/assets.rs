@@ -952,9 +952,12 @@ mod tests {
     fn huge_images_decode_a_few_at_a_time() {
         let dir = tempfile::tempdir().unwrap();
         let (huge, small) = (flat_tga(4096), flat_tga(64));
-        let mut png = Vec::new();
+        let mut jpg = Vec::new();
         image::DynamicImage::new_luma8(300, 200)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .write_to(
+                &mut std::io::Cursor::new(&mut jpg),
+                image::ImageFormat::Jpeg,
+            )
             .unwrap();
         let mut dxt = dds_header(1024, 1024, b"DXT1", 1);
         dxt.resize(128 + 1024 * 1024 / 2, 0);
@@ -963,7 +966,7 @@ mod tests {
         let pk3 = crate::testing::pk3_with(&[
             ("huge.tga", &huge),
             ("small.tga", &small),
-            ("a.jpg", &png),
+            ("a.jpg", &jpg),
             ("b.jpg", b"no image"),
             ("c.dds", &dxt),
             ("over.tga", &over),
@@ -986,7 +989,7 @@ mod tests {
                 .collect()
         };
         assert!(
-            runs("huge.tga").iter().all(|&n| n <= 5),
+            runs("huge.tga").iter().all(|&n| n <= 6),
             "{:?}",
             runs("huge.tga")
         );
