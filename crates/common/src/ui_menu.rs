@@ -226,11 +226,15 @@ pub struct UiMenu {
     pub window: UiItem,
 }
 
-/// `text` as tokens after the precompiler (`crate::menu_precomp`):
+/// The file `path`'s `text` as tokens after the precompiler (`crate::menu_precomp`):
 /// `#include`s inlined through `include`, conditionals resolved, every
 /// macro expanded.
-pub(crate) fn expand(text: &str, include: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
-    tokenize(&crate::menu_precomp::run(text, include))
+pub(crate) fn expand(
+    path: &str,
+    text: &str,
+    include: &dyn Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    tokenize(&crate::menu_precomp::run(path, text, include))
 }
 
 /// Every `menuDef` in `text`. `include` reads an `#include`d file.
@@ -249,7 +253,7 @@ pub struct MenuFile {
     /// (`ui_mp_x86.dll` 0x40008060).
     pub cursor: Option<String>,
     /// What retail's parser would refuse: a CoD2 file's keywords its
-    /// keyword tables lack. Not checked for CoD1.
+    /// keyword tables lack, the first [`MAX_ERRORS`]. Not checked for CoD1.
     pub errors: Vec<String>,
 }
 
@@ -267,13 +271,13 @@ impl Asset for MenuFile {
         let Some(text) = read(path) else {
             anyhow::bail!("{path} not found");
         };
-        Ok(parse_menu_file_in(src.game(), &text, &read))
+        Ok(parse_menu_file_in(src.game(), path, &text, &read))
     }
 }
 
 /// [`parse_file`] with the file's `assetGlobalDef` keys vcod reads.
 pub fn parse_menu_file(text: &str, include: &dyn Fn(&str) -> Option<String>) -> MenuFile {
-    parse_menu_file_in(Game::Cod1, text, include)
+    parse_menu_file_in(Game::Cod1, "menu", text, include)
 }
 
 /// [`parse_menu_file`] in `game`'s grammar. CoD2's renames each `cvar`
@@ -282,10 +286,11 @@ pub fn parse_menu_file(text: &str, include: &dyn Fn(&str) -> Option<String>) -> 
 /// (docs/research/cod2-fonts-menus.md, section 2).
 pub fn parse_menu_file_in(
     game: Game,
+    path: &str,
     text: &str,
     include: &dyn Fn(&str) -> Option<String>,
 ) -> MenuFile {
-    let tokens = expand(text, include);
+    let tokens = expand(path, text, include);
     let mut file = MenuFile::default();
     let mut i = 0;
     while i < tokens.len() {
@@ -309,12 +314,12 @@ pub fn parse_menu_file_in(
     file
 }
 
-/// `ui_mp/menus.txt`'s file names in order, as `UI_LoadMenus`
+/// The menu list `path`'s (`ui_mp/menus.txt`) file names in order, as `UI_LoadMenus`
 /// (`ui_mp_x86.dll` 0x400085b0) reads a menu list: tokens up to the first
 /// bare `}`, each `loadMenu { ... }` block naming one or more files, other
 /// tokens skipped (docs/research/cod11-front-end.md, section 1).
-pub fn menu_list(text: &str) -> Vec<String> {
-    let tokens = expand(text, &|_| None);
+pub fn menu_list(path: &str, text: &str) -> Vec<String> {
+    let tokens = expand(path, text, &|_| None);
     let mut files = Vec::new();
     let mut i = 0;
     while let Some(t) = tokens.get(i) {
@@ -522,6 +527,16 @@ fn rect_align(tokens: &[String], i: usize, align: &mut [i32; 2]) -> usize {
     5 + n
 }
 
+/// The errors a file keeps. A stock file has none.
+const MAX_ERRORS: usize = 256;
+
+/// Notes a keyword the tables lack, both names cut to a line's length.
+fn unknown_keyword(errors: &mut Vec<String>, owner: &str, kind: &str, word: &str) {
+    if errors.len() < MAX_ERRORS {
+        errors.push(format!("{owner:.64}: unknown {kind} keyword {word:.64}"));
+    }
+}
+
 fn parse_menu(body: &[String], game: Game, errors: &mut Vec<String>) -> UiMenu {
     let cod2 = game == Game::Cod2;
     let mut menu = UiMenu {
@@ -532,7 +547,7 @@ fn parse_menu(body: &[String], game: Game, errors: &mut Vec<String>) -> UiMenu {
     while i < body.len() {
         let key = body[i].to_ascii_lowercase();
         if cod2 && key != "{" && cod2::menu_arity(&key).is_none() {
-            errors.push(format!("{}: unknown menu keyword {}", menu.name, body[i]));
+            unknown_keyword(errors, &menu.name, "menu", &body[i]);
         }
         match key.as_str() {
             "name" => {
@@ -644,10 +659,7 @@ fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem
     while i < tokens.len() {
         let key = tokens[i].to_ascii_lowercase();
         if cod2 && key != "{" && cod2::item_arity(&key).is_none() {
-            errors.push(format!(
-                "{}: unknown menu item keyword {}",
-                item.name, tokens[i]
-            ));
+            unknown_keyword(errors, &item.name, "menu item", &tokens[i]);
         }
         let mut skip = 2;
         match key.as_str() {
@@ -1213,7 +1225,7 @@ mod tests {
               dvarFloatList { "@MENU_YES" 1 "@MENU_NO" 0 } special 0
               action { setdvar ui_x 1; execOnDvarIntValue ui_x 1 "quit" } visible 1 }
             itemDef { name b type 13 cvar "x" dvarEnumList "r_mode" } } }"#;
-        let file = parse_menu_file_in(Game::Cod2, text, &|_| None);
+        let file = parse_menu_file_in(Game::Cod2, "t.menu", text, &|_| None);
         let m = &file.menus[0];
         assert_eq!(
             (m.rect, m.align, m.blur_world),
@@ -1257,7 +1269,7 @@ mod tests {
         let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
         let mut files: Vec<String> = ["ui_mp/menus.txt", "ui_mp/ingame.txt", "ui_mp/hud.txt"]
             .iter()
-            .flat_map(|l| menu_list(&read(l).unwrap_or_else(|| panic!("{l} missing"))))
+            .flat_map(|l| menu_list(l, &read(l).unwrap_or_else(|| panic!("{l} missing"))))
             .collect();
         let listed = files.len();
         // The rest; `button_mainmenu.menu` and kin are `#include` pieces.
@@ -1266,14 +1278,19 @@ mod tests {
         for (n, path) in files.iter().enumerate() {
             // `menus.txt` names files the iwds lack, as CoD1's does.
             let Some(text) = read(path) else { continue };
-            let file = parse_menu_file_in(Game::Cod2, &text, &read);
+            let file = parse_menu_file_in(Game::Cod2, path, &text, &read);
             assert!(n >= listed || !file.menus.is_empty(), "{path}: no menuDef");
             menus += file.menus.len();
             errors.extend(file.errors.into_iter().map(|e| format!("{path}: {e}")));
         }
         assert!(errors.is_empty(), "{errors:#?}");
         assert!(menus >= 60, "{menus} menus in {} files", files.len());
-        let main = parse_menu_file_in(Game::Cod2, &read("ui_mp/main.menu").unwrap(), &read);
+        let main = parse_menu_file_in(
+            Game::Cod2,
+            "main.menu",
+            &read("ui_mp/main.menu").unwrap(),
+            &read,
+        );
         let resume = (main.menus.iter())
             .flat_map(|m| &m.items)
             .find(|i| i.name == "resume" && i.gate.is_some())
@@ -1423,10 +1440,10 @@ mod tests {
     loadMenu { "ui_mp/after.menu" }
 "#;
         assert_eq!(
-            menu_list(text),
+            menu_list("menus.txt", text),
             ["ui_mp/main.menu", "ui/quit.menu", "ui/error.menu"]
         );
-        assert!(menu_list("{ loadMenu \"x.menu\" }").is_empty());
+        assert!(menu_list("menus.txt", "{ loadMenu \"x.menu\" }").is_empty());
     }
 
     #[test]
@@ -1502,13 +1519,13 @@ mod tests {
         for n in ["1e30", "4000000000", "-5"] {
             let text = format!("menuDef {{ itemDef {{ type 6 columns {n} 1 2 3 visible 1 }} }}");
             for game in [Game::Cod1, Game::Cod2] {
-                let file = parse_menu_file_in(game, &text, &|_| None);
+                let file = parse_menu_file_in(game, "t.menu", &text, &|_| None);
                 let cols = file.menus[0].items[0].columns.len();
                 assert!(cols <= MAX_LB_COLUMNS, "{n}: {cols}");
             }
         }
         let text = "menuDef { itemDef { type 2147483647 } }";
-        let file = parse_menu_file_in(Game::Cod2, text, &|_| None);
+        let file = parse_menu_file_in(Game::Cod2, "t.menu", text, &|_| None);
         assert_eq!(file.menus[0].items[0].kind, i32::MAX);
     }
 
@@ -1576,6 +1593,20 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 15, "{checked}");
+    }
+
+    /// Every unknown keyword names its menu: a long name over many of them
+    /// must not multiply.
+    #[test]
+    fn a_menu_keeps_a_bounded_error_list() {
+        let text = format!(
+            "menuDef {{ name \"{}\" {} }}",
+            "n".repeat(10_000),
+            "bogus ".repeat(10_000)
+        );
+        let file = parse_menu_file_in(Game::Cod2, "t.menu", &text, &|_| None);
+        assert_eq!(file.errors.len(), MAX_ERRORS);
+        assert!(file.errors.iter().all(|e| e.len() < 200));
     }
 
     #[test]

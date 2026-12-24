@@ -53,10 +53,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "`legsAnim` in both retail deaths, cod11-combat.md section 8).",
     ),
     (
-        "crates/common/src/menu_precomp.rs",
-        "`text` with its directives carried out and every macro expanded.",
-    ),
-    (
         "crates/common/src/patch.rs",
         "`ChopWindingInPlace` (0x805046c): `None` when nothing is left in front.",
     ),

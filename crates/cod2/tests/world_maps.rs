@@ -324,7 +324,7 @@ fn cell_walks_side_by_side() {
         let recursive = WorldVis::build(&w);
         let (mut marks, mut only, mut visits, mut ms) =
             ([0usize; 2], [0usize; 2], [0usize; 2], [0f64; 2]);
-        let mut views = 0;
+        let (mut views, mut work) = (0, 0);
         for &p in &spawns(&w.entities) {
             let eye = p + Vec3::new(0.0, 0.0, 60.0);
             for k in 0..8 {
@@ -344,6 +344,8 @@ fn cell_walks_side_by_side() {
                     ms[i] += t.elapsed().as_secs_f64() * 1000.0;
                     marks[i] += v.stats.soups;
                     visits[i] += v.stats.cells_visited;
+                    // the recursive walk counts none
+                    work = work.max(if i == 1 { v.stats.work } else { 0 });
                     sets.push(v.soups);
                 }
                 for (&r, &q) in sets[0].iter().zip(&sets[1]) {
@@ -387,6 +389,7 @@ fn cell_walks_side_by_side() {
                 );
             }
         }
+        eprintln!("WORK {map}: {work} steps at most (PORTAL_WORK_MAX)");
         let per = |x: usize| x as f64 / views as f64;
         eprintln!(
             "WALK {map}: {views} views, {} cells; recursive {:.0} soups, {:.1} visits, {:.3} ms; queued {:.0} soups, {:.1} visits, {:.3} ms; only recursive {:.1}, only queued {:.1}",

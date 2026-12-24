@@ -83,6 +83,7 @@ fn from_bsp_with(b: &D3dBsp, lit: bool) -> MapWorld {
         .collect();
 
     MapWorld {
+        name: String::new(),
         materials: b
             .materials
             .iter()

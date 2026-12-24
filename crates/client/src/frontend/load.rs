@@ -33,7 +33,7 @@ fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<
         crate::console::log::print(&format!("^3menu file not found: {list}, using default"));
         read(MENU_LIST)
     });
-    let files = text.map_or_else(Vec::new, |t| ui_menu::menu_list(&t));
+    let files = text.map_or_else(Vec::new, |t| ui_menu::menu_list(list, &t));
     if files.is_empty() {
         log::warn!("ui: no menus in {list}");
     }
