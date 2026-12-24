@@ -905,7 +905,9 @@ fn bullet_entities(
     // fraction (1.5b 0x8099b18; cod11-combat.md 2.7).
     let arith = vcod_common::patch::Arith::for_protocol(host.defs.proto);
     let mut _p = crate::tick_profile::phase("bullet/models");
-    if let Some(e) = script_model_hit(host, cx, start, end, ignore, hit.map_or(1.0, |h| h.0)) {
+    let limit = hit.map_or(1.0, |h| h.0);
+    let mask = vcod_common::collision::MASK_SHOT;
+    if let Some(e) = script_model_hit(host, cx, (start, end), mask, ignore, limit) {
         point = crate::game::combat::trace_point(start, end, e.0, arith);
         hit = Some(e);
     }
@@ -978,14 +980,14 @@ fn body_hit(
     .map(|(slot, f, _)| (slot, f))
 }
 
-/// The nearest live `script_model` or UO vehicle a `bulletTrace` segment
-/// crosses closer than `best`: fraction, world normal, entity. A vehicle
+/// The nearest live `script_model` or UO vehicle a segment crosses under
+/// `mask` closer than `best`: fraction, world normal, entity. A vehicle
 /// the ignored entity drives is passed, as the trace's pass rule has it.
 pub(crate) fn script_model_hit(
     host: &mut GameHost,
     cx: &mut Cx,
-    start: Vec3,
-    end: Vec3,
+    (start, end): (Vec3, Vec3),
+    mask: u32,
     ignore: Option<EntId>,
     best: f32,
 ) -> Option<(f32, Vec3, Option<EntId>, u32)> {
@@ -995,7 +997,7 @@ pub(crate) fn script_model_hit(
         if Some(m.id) == ignore || ignore.is_some_and(|i| m.owner == Some(i.0)) {
             continue;
         }
-        if let Some((f, n, flags)) = m.clip(start, end, vcod_common::collision::MASK_SHOT, best) {
+        if let Some((f, n, flags)) = m.clip(start, end, mask, best) {
             best = f;
             hit = Some((f, n, Some(m.id), flags));
         }

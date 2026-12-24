@@ -77,7 +77,7 @@ pub fn passed(
         host.touch_shot_models(cx);
         return false;
     }
-    super::cod2_combat::entity_hit(host, cx, a, b, 1.0, ignore).is_none()
+    super::cod2_combat::entity_hit(host, cx, a, b, mask, 1.0, ignore).is_none()
 }
 
 /// `CanDamage`'s side offset (rodata 0x3264c4, 0x326534: 15 and -15).

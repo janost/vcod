@@ -1029,13 +1029,14 @@ impl Cod2Level {
         &mut self,
         start: Vec3,
         end: Vec3,
+        mask: u32,
         skip: Option<usize>,
         limit: f32,
     ) -> Option<Contact> {
         let ignore = skip.and_then(|s| self.rt.client_entity(s));
         let (fraction, normal, id, surface_flags) = self
             .rt
-            .with_host(|h, cx| entity_hit(h, cx, start, end, limit, ignore))?;
+            .with_host(|h, cx| entity_hit(h, cx, start, end, mask, limit, ignore))?;
         Some(Contact {
             fraction,
             normal,
@@ -1103,7 +1104,7 @@ impl Cod2Level {
             }
         }
         _p = crate::tick_profile::phase("trace/entities");
-        if let Some(e) = self.entity_contact(start, end, skip, best.fraction) {
+        if let Some(e) = self.entity_contact(start, end, mask, skip, best.fraction) {
             best = e;
         }
         if mask & CONTENTS_BODY == 0 {
@@ -2737,21 +2738,23 @@ impl Cod2Level {
     }
 }
 
-/// The entity with no client a segment meets before `limit`: a linked brush
-/// model (`SV_Trace`'s entity clip) or, nearer, a script model's xmodel
-/// collision, passing `ignore`. The fraction, normal, entity and surface
+/// The entity with no client a segment meets before `limit` under the
+/// trace's own `mask` (`SV_Trace`'s entity clip, cod2-combat.md 9.3): a
+/// linked brush model or, nearer, a script model's xmodel collision, passing
+/// `ignore`. The fraction, normal, entity and surface
 /// flags. A `limit` of 0 meets nothing and still loads the models.
 pub(super) fn entity_hit(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
     start: Vec3,
     end: Vec3,
+    mask: u32,
     limit: f32,
     ignore: Option<EntId>,
 ) -> Option<(f32, Vec3, EntId, u32)> {
     let brush = host.world.as_ref().and_then(|w| {
         let w = &w.collision;
-        let t = w.entity_trace(start, end, MASK_SHOT & !CONTENTS_BODY, limit)?;
+        let t = w.entity_trace(start, end, mask & !CONTENTS_BODY, limit)?;
         Some((t.fraction, t.normal, w.entity_num(&t), t.surface_flags))
     });
     // A submodel no entity links names the world.
@@ -2762,7 +2765,7 @@ pub(super) fn entity_hit(
     };
     let brush = brush.map(|(f, n, num, sf)| (f, n, entity(num), sf));
     let best = brush.map_or(limit, |b| b.0);
-    super::builtins::combat::script_model_hit(host, cx, start, end, ignore, best)
+    super::builtins::combat::script_model_hit(host, cx, (start, end), mask, ignore, best)
         .and_then(|(f, n, id, sf)| Some((f, n, id?, sf)))
         .or_else(|| brush.and_then(|(f, n, id, sf)| Some((f, n, id?, sf))))
 }
@@ -2817,6 +2820,41 @@ mod tests {
             forced: false,
         });
         assert!(f.level.has_reader(0));
+    }
+
+    /// A grenade meets a script model's missile clip (0x80), a round flies
+    /// through it: each trace clips the entities under its own mask.
+    #[test]
+    fn an_entity_is_clipped_under_the_traces_mask() {
+        use vcod_gsc::Host;
+        let (mut vm, mut host) = crate::game::testing::fixture();
+        let net = vcod_common::collision::ModelTri {
+            tri: [
+                Vec3::new(10.0, -50.0, 0.0),
+                Vec3::new(10.0, -50.0, 100.0),
+                Vec3::new(10.0, 150.0, 0.0),
+            ],
+            contents: 0x80,
+            surface_flags: 0,
+        };
+        host.xmodel_collision.insert(
+            "xmodel/net".into(),
+            Some((Arc::from(vec![net]), Default::default())),
+        );
+        vm.with_cx(|cx| {
+            let id = host.ents.spawn(cx).unwrap();
+            for (name, v) in [
+                ("classname", Value::String(cx.intern_exact("script_model"))),
+                ("model", Value::String(cx.intern_exact("xmodel/net"))),
+            ] {
+                let field = cx.intern_folded(name);
+                host.set_field(cx, id, field, v).unwrap();
+            }
+            let (a, b) = (Vec3::new(0.0, 0.0, 20.0), Vec3::new(20.0, 0.0, 20.0));
+            let mut hit = |mask| entity_hit(&mut host, cx, a, b, mask, 1.0, None).map(|h| h.2);
+            assert_eq!(hit(MASK_SHOT), None);
+            assert_eq!(hit(MASK_MISSILE), Some(id));
+        });
     }
 
     #[test]
