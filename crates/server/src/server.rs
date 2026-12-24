@@ -102,11 +102,6 @@ const MAX_PENDING_CMDS: usize = 64;
 /// Cmds a client replays per tick; past this only its newest runs on, over
 /// the whole span the dropped ones covered (vcod's flood bound, not retail's).
 const MAX_CMDS_PER_TICK: usize = 32;
-/// `SV_ClientCommand`'s flood window (`cod_lnxded` 0x8086f5f, `add eax,0x320`):
-/// a non-exempt client command opens 800 ms during which every further
-/// non-exempt one from an active client is dropped before the game sees it
-/// (`docs/protocol-1.1.md`, "Client commands are flood-protected").
-const FLOOD_WINDOW_MS: i32 = 800;
 /// How long the script's brush links hold still before the bots' graph
 /// is rebuilt over them (`Server::relink_nav`).
 const NAV_RELINK_MS: i32 = 2000;

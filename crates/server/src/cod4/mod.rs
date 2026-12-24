@@ -63,6 +63,8 @@ const SPAWN_FRAME_MS: i32 = 100;
 const SNAPFLAG_SERVERCOUNT: u8 = 4;
 /// `SV_CheckTimeouts`' stale calls before the drop (0x8175830).
 const TIMEOUT_CALLS: u32 = 5;
+/// A map's zone, parsed and walked.
+type LoadedMap = (vcod_cod4::map::Map, vcod_cod4::walk::Walked);
 /// The zones `com_startup` loads ahead of the map's (`HUD_ZONES` plus
 /// `ui_mp`), in load order.
 pub const COMMON_ZONES: [&str; 5] = [
@@ -628,12 +630,16 @@ impl Cod4Server {
         let fs_game = self.game.cvars().get("fs_game").to_ascii_lowercase();
         self.game.cvars_mut().set("fs_game", &fs_game);
         self.game.install = install.map(|i| i.clone().with_fs_game(Some(&fs_game)));
-        self.load_level(Default::default())
+        self.load_level(Default::default(), None)
     }
 
     /// [`Self::load`]'s spawn over the kept install, the last level's
-    /// `carry` handed to the new one.
-    fn load_level(&mut self, carry: crate::game::script::Carry) -> anyhow::Result<()> {
+    /// `carry` handed to the new one; `zone` is the map's when already read.
+    fn load_level(
+        &mut self,
+        carry: crate::game::script::Carry,
+        zone: Option<LoadedMap>,
+    ) -> anyhow::Result<()> {
         use anyhow::Context;
         self.game.killed = false;
         self.shutdown_game_log();
@@ -677,8 +683,11 @@ impl Cod4Server {
             }
         }
         let mut zones = self.game.common.clone();
-        let (map, walked) = vcod_cod4::map::Map::load(install, lang, &self.game.cfg.map)
-            .with_context(|| format!("loading {}", self.game.cfg.map))?;
+        let (map, walked) = match zone {
+            Some(zone) => zone,
+            None => vcod_cod4::map::Map::load(install, lang, &self.game.cfg.map)
+                .with_context(|| format!("loading {}", self.game.cfg.map))?,
+        };
         zones.push(Arc::new(walked.assets));
         self.game.zones = zones;
         // The engine's `default_mp.cfg` under the command line's sets, as
@@ -1181,7 +1190,7 @@ impl Cod4Server {
                     &self.game.iwds.keyed,
                     self.core.checksum_feed,
                 );
-                log::info!("cod4: client {slot} cp {}", if ok { "ok" } else { "bad" });
+                log::debug!("cod4: client {slot} cp {}", if ok { "ok" } else { "bad" });
                 c.pure = Some(ok);
             }
             Some("disconnect") => {
@@ -1211,8 +1220,20 @@ impl Cod4Server {
                     level.userinfo_changed(slot, &name);
                 }
             }
-            Some(_) if game_ok => self.game_command(slot, &args, &text),
-            Some(_) => log::debug!("client text ignored for {slot}: {text}"),
+            Some(cmd) => {
+                // vcod's limits, a loading client's window included.
+                let loading = c.state != State::Active && floodprotect != 0 && !flood_exempt(&text);
+                let limits = &mut c.link.game_commands;
+                let ok = game_ok
+                    && (c.bot
+                        || (!loading || limits.take_loading(svs, floodprotect))
+                            && limits.take(svs, cmd.eq_ignore_ascii_case("score")));
+                if ok {
+                    self.game_command(slot, &args, &text);
+                } else {
+                    log::debug!("client text ignored for {slot}: {text}");
+                }
+            }
             None => {}
         }
         self.core.clients[slot]
@@ -1239,7 +1260,7 @@ impl Cod4Server {
             }
             "stopdl" => {
                 if c.extra.download.active() {
-                    log::info!(
+                    log::debug!(
                         "clientDownload: {slot} : file {:?} aborted",
                         c.extra.download.name
                     );
@@ -1248,7 +1269,7 @@ impl Cod4Server {
             }
             // 0x816fd00: the transfer closed, then `SV_SendClientGameState`.
             "donedl" => {
-                log::info!("clientDownload: {slot} Done");
+                log::debug!("clientDownload: {slot} Done");
                 c.extra.download.close();
                 // One gamestate a message turn, however many `donedl`s ask.
                 if !conn::gamestate_last(c) {
@@ -2057,6 +2078,13 @@ fn info_sorted(pairs: impl Iterator<Item = (String, String)>) -> String {
     info.to_string()
 }
 
+/// The commands [`flood_check`] never counts.
+fn flood_exempt(text: &str) -> bool {
+    [&b"team "[..], b"score", b"mr "]
+        .iter()
+        .any(|p| text.as_bytes().starts_with(p))
+}
+
 /// `SV_ClientCommand`'s flood rule (`cod4_lnxded` 0x8170c97..0x8170f97,
 /// cod4-handshake.md 16): whether `text` may reach the game. Under
 /// `sv_floodprotect` n, an active client's command other than one opening
@@ -2066,10 +2094,7 @@ fn info_sorted(pairs: impl Iterator<Item = (String, String)>) -> String {
 /// one off it inside, and opens a new window. The engine's own commands
 /// run either way.
 fn flood_check(c: &mut Client, floodprotect: i32, svs: i32, text: &str) -> bool {
-    let exempt = [&b"team "[..], b"score", b"mr "]
-        .iter()
-        .any(|p| text.as_bytes().starts_with(p));
-    if floodprotect == 0 || c.state != State::Active || exempt {
+    if floodprotect == 0 || c.state != State::Active || flood_exempt(text) {
         return true;
     }
     let ok = c.extra.flood_count != 0 || svs >= c.link.next_reliable_ms;
@@ -2078,7 +2103,7 @@ fn flood_check(c: &mut Client, floodprotect: i32, svs: i32, text: &str) -> bool 
     } else {
         (c.extra.flood_count - 1).max(0)
     };
-    c.link.next_reliable_ms = svs.wrapping_add(800);
+    c.link.next_reliable_ms = svs.wrapping_add(crate::engine::commands::FLOOD_WINDOW_MS);
     ok
 }
 

@@ -86,8 +86,9 @@ impl Server {
     /// demoted to `CS_CONNECTED` and pulls one off the high-nibble branch of
     /// `handle_client_packet` on its next message (section 3.1).
     ///
-    /// The bsp is parsed before anything is torn down, so a `map` naming a
-    /// map the paks do not have leaves the level that is serving alone
+    /// The bsp is parsed and the map's script looked for before anything is
+    /// torn down, so a `map` naming a map the paks do not have, or a
+    /// single-player one, leaves the level that is serving alone
     /// ([`LoadFailure::KeptLevel`]); the script load past the teardown has no
     /// such way back and is [`LoadFailure::Fatal`]. A static model with no name
     /// or at scale 0 drops the level at step 15, as retail does
@@ -106,6 +107,12 @@ impl Server {
         // step 9's `FS_ClearPakReferences`.
         fs.clear_references();
         let bsp = vcod_common::mapworld::find(&*fs, map).map_err(kept)?;
+        let script = format!("maps/mp/{}", map.to_ascii_lowercase());
+        let overlaid = (self.game.module.script_overlay.as_ref())
+            .is_some_and(|(p, _)| p.eq_ignore_ascii_case(&script));
+        if !overlaid && !fs.contains(&format!("{script}.gsc")) {
+            return Err(kept(anyhow::anyhow!("{script}.gsc is not in the paks")));
+        }
 
         self.adopt_script_gametype();
         // Step 2: the flag is read off the outgoing level and handed to the

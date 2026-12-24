@@ -127,7 +127,13 @@ engine vote differs from CoD2's in three ways (code and strings at
 - The `map` and `typemap` kinds test the map only when the dvar at
   0x88a53f0 is 0. VERIFIED. That dvar is `useFastFile` (the fast file
   test), on in every 1.7 build, so any map name passes the call and a bad
-  one fails at the `map` command. INFERRED.
+  one fails at the `map` command. INFERRED. vcod refuses a name no zone
+  file answers to, and one that is not `mp_...` or ends in `_load`, with
+  CoD2's `e "\x15the server doesn't have that map"`
+  (`Install::has_mp_map`): `map` on a zone without a map ends the level.
+  Its `map` command loads the zone and finds `maps/mp/<map>.gsc` before it
+  gives the running level up, and prints `Can't find map "<map>".` when
+  either fails.
 - Configstring 13 is `%i %i`, the vote's end in `level.time` and
   `sv_serverId`; 14 the display string, 15 and 16 the counts. VERIFIED.
 
