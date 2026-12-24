@@ -225,8 +225,7 @@ impl WeaponStrip {
         }
         // C's `%`, which keeps the sign.
         let row = |k: i32| rows[(1 + k % n as i32) as usize];
-        let mut m = s.alt(sel);
-        while m != 0 && m != sel {
+        for m in alt_chain(sel, |a| s.alt(a)) {
             let (mut bw, mut bh) = (if s.wide(m) { 64.0 } else { 32.0 }, 32.0);
             let mut y = rows[2];
             if anim != 0.0 {
@@ -240,7 +239,6 @@ impl WeaponStrip {
             if let Some(i) = s.icon(m) {
                 out.push(v.quad(cx - bw * 0.5, y, bw, bh, grey(a), i));
             }
-            m = s.alt(m);
         }
         let bw = if s.wide(w) { 64.0 } else { 32.0 };
         let (y, k) = if anim == 0.0 {
@@ -323,11 +321,19 @@ mod tests {
             def("semi", true, 1),
             def("pistol", false, 0),
         ];
-        let s = view(&w, 3, [0; 8]);
-        assert_eq!(s.slot_of(3), 0);
+        let s = view(&w, 3, [0, 3, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(s.slot_of(3), 1);
         assert_eq!(s.modes(3), 3);
-        let mut strip = WeaponStrip::default();
-        quads(&mut strip, &s, 0);
+        let drawn = |s: &StripView| quads(&mut WeaponStrip::default(), s, 0).len();
+        assert_eq!(drawn(&s), 3, "both other modes and the one in hand");
+        // 1->2->3->2
+        let w = vec![
+            None,
+            def("a", true, 2),
+            def("b", true, 3),
+            def("c", true, 2),
+        ];
+        assert_eq!(drawn(&view(&w, 1, [0, 1, 0, 0, 0, 0, 0, 0])), 3);
     }
 
     fn quads(strip: &mut WeaponStrip, s: &StripView, now: i32) -> Vec<(String, [f32; 4])> {
