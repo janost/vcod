@@ -4202,7 +4202,12 @@ impl App {
         let Err(why) = contain::catch(false, || f(self)) else {
             return false;
         };
-        if !(up || self.game_or_join()) || !self.panics.note(Instant::now()) {
+        // A setting changed in the last second is kept, whether vcod goes on
+        // or ends. A marked config holds only finished changes: the mark
+        // comes after them, and what reads a whole config into the shell
+        // writes and unmarks it first (`config_file`).
+        let kept = contain::catch(false, || self.config.flush(&self.shell));
+        if kept.is_err() || !(up || self.game_or_join()) || !self.panics.note(Instant::now()) {
             // Logged where it was raised.
             std::panic::resume_unwind(Box::new(why));
         }
@@ -4210,10 +4215,22 @@ impl App {
         let dropped = contain::catch(false, || {
             self.renderer = None;
             // What the disconnect leaves alone and `f` may have been changing.
+            // A menu script or an exec cut short leaves its count of
+            // nested ones up, which would refuse the error popup.
             self.ui.close_all();
+            if self.game != vcod_common::game::Game::Cod4 {
+                restart_ui(
+                    &mut self.ui,
+                    &mut self.shell,
+                    &self.fs,
+                    &self.game_dir,
+                    &self.mod_dir,
+                );
+            }
             self.ui_pending.clear();
             self.key_releases.clear();
             self.exec_depth = 0;
+            self.shell.execs_done();
             self.shot = None;
             self.timedemo = Default::default();
             self.fx = fx::sim::FxSystem::new();
@@ -5427,10 +5444,14 @@ mod tests {
 
     /// An app over an empty search path: no window, no renderer, no menus.
     fn bare_app(game: vcod_common::game::Game) -> App {
+        bare_app_on(game, Pk3Fs::empty())
+    }
+
+    /// [`bare_app`] over `fs`.
+    fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
         // A folder that is not there: nothing of it is read or written.
         let dir = std::path::Path::new("/nonexistent/vcod-test");
         let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
-        let fs = Pk3Fs::empty();
         let opts = audio::AudioOpts {
             enabled: false,
             volume: 1.0,
@@ -5553,6 +5574,71 @@ mod tests {
             Some(""),
             "no error for one called off"
         );
+    }
+
+    /// A setting changed just before a panic is on disk after it, with a game
+    /// to go back from or none. A config that was only half read when the
+    /// panic came is not written over the file it was read from.
+    #[test]
+    fn a_panic_keeps_the_settings_changed_before_it() {
+        use std::panic::{AssertUnwindSafe, catch_unwind};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CONFIG_FILE);
+        let text = || std::fs::read_to_string(&path).unwrap();
+        let set = |app: &mut App, name: &str| {
+            app.shell.execute(&format!("seta name {name}"));
+            app.config.mark();
+        };
+        let (mut app, _server) = app_in_game();
+        app.config.switch(path.clone());
+        assert!(contained(&mut app, |app| {
+            set(app, "InGame");
+            panic!("a bug")
+        }));
+        assert!(text().contains("seta name \"InGame\""));
+
+        let ended = catch_unwind(AssertUnwindSafe(|| {
+            app.contain_game(|app| {
+                set(app, "InMenu");
+                panic!("a bug")
+            })
+        }));
+        assert!(ended.is_err(), "no game to end");
+        assert!(text().contains("seta name \"InMenu\""));
+
+        // Another profile's config, cut short after its `unbindall`.
+        let other = dir.path().join("other.cfg");
+        std::fs::write(&other, "bind X +fire").unwrap();
+        let (mut app, _server) = app_in_game();
+        app.config.switch(path.clone());
+        assert!(contained(&mut app, |app| {
+            set(app, "Before");
+            app.config.flush(&app.shell);
+            app.config.switch(other.clone());
+            app.config.read().unwrap();
+            app.shell.execute("unbindall");
+            panic!("a bug")
+        }));
+        assert!(text().contains("seta name \"Before\""));
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "bind X +fire");
+    }
+
+    /// A panic out of a menu's script, with its counts of nested opens up:
+    /// the popup still opens.
+    #[test]
+    fn a_panic_in_a_menu_script_still_shows_its_popup() {
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let (game, _server) = app_in_game();
+        let mut app = bare_app_on(vcod_common::game::Game::Cod1, fs);
+        app.mode = game.mode;
+        assert!(contained(&mut app, |app| {
+            app.ui.cut_short();
+            panic!("a bug")
+        }));
+        assert!(app.ui.active(), "no menu opens any more");
+        assert!(app.ui.has_menu("error_popmenu"));
     }
 
     /// A map's draw panics with the frame begun: the renderer goes with the
