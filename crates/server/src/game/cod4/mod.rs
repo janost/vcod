@@ -289,6 +289,10 @@ impl Cod4Zones {
                 if name.starts_with(',') || anim_clips.contains_key(&name) {
                     continue;
                 }
+                if let Err(e) = x.check_rates() {
+                    log::warn!("cod4: script anim {e:#}");
+                    continue;
+                }
                 let notes = x
                     .notify
                     .iter()

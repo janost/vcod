@@ -2,7 +2,8 @@
 //! Retail folds an angle with `while a > 180 { a -= 360 }`, which never
 //! ends once `a - 360 == a` (from about 2^33, or at infinity), and clamps
 //! with two compares, which Rust's `f32::clamp` turns into a panic when the
-//! bounds cross or one is NaN. Each guard returns its input untouched for
+//! bounds cross or one is NaN. Its clip clocks wrap by `while t >= 1 { t -= 1
+//! }`, endless from 2^24 on a float. Each guard returns its input untouched for
 //! every value a retail game produces, so the ported arithmetic keeps its
 //! bits.
 
@@ -43,6 +44,22 @@ pub fn near(target: f32, cur: f32) -> f32 {
         target
     } else {
         cur + turns(gap)
+    }
+}
+
+/// Past this many turns a clip time's wrap by 1 drops them at once.
+pub const WRAP_LIMIT: f64 = 65_536.0;
+
+/// A clip time a `while`-by-1 wrap finishes: the time itself under
+/// [`WRAP_LIMIT`], its positive fraction from there on, 0 when it is not
+/// finite.
+pub fn wrap_unit(t: f64) -> f64 {
+    if t.abs() < WRAP_LIMIT {
+        t
+    } else if t.is_finite() {
+        t.rem_euclid(1.0)
+    } else {
+        0.0
     }
 }
 
@@ -106,6 +123,18 @@ mod tests {
         }
         assert_eq!(near(f32::INFINITY, 5.0), 5.0);
         assert!(near(1e30, 0.0).abs() <= 360.0);
+    }
+
+    #[test]
+    fn a_wrap_drops_only_turns_no_clip_makes() {
+        for t in [0.0, -0.0, 0.999, 1.0, 37.25, -3.5, 65_535.9] {
+            assert_eq!(wrap_unit(t).to_bits(), t.to_bits());
+        }
+        assert_eq!(wrap_unit(65_536.25), 0.25);
+        assert_eq!(wrap_unit(-65_536.25), 0.75);
+        for t in [1e30, -1e30, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert!((0.0..1.0).contains(&wrap_unit(t)), "{t}");
+        }
     }
 
     #[test]

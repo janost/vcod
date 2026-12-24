@@ -50,6 +50,9 @@ not yet confirmed on 1.7.
   closing frame, so the clip lasts `numframes / framerate` seconds.
   INFERRED (`XAnimGetLength`); the
   last key of every track equals `numframes`. VERIFIED (same gate).
+  Every stock clip's `framerate` lies in 12..60, and its `frequency`
+  (+0x2c) in 0..30, 0 only at `numframes` 0. VERIFIED (every zone, client
+  and dedicated).
 
 ## 2. The root motion
 

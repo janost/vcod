@@ -6,7 +6,7 @@ use super::world::SharedBulk;
 use super::{Id, asset, push};
 use crate::walk::{Follow, Handle, S, W, u16s};
 use crate::zone::{Block, Pointer};
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use std::io::BufRead;
 
 /// `XModel`, 0xDC.
@@ -463,6 +463,25 @@ pub struct XAnim {
     pub indices: Vec<u8>,
     /// The root's motion, `None` for a clip without one.
     pub root: Option<DeltaPart>,
+}
+
+/// The most frames, or whole clips, a second a clip may play at. Stock
+/// ones play 12 to 60 frames.
+const MAX_ANIM_RATE: f32 = 1000.0;
+
+impl XAnim {
+    /// Refuses a clip whose rates no player can step or divide by: a frame
+    /// rate not above 0, a node rate below it, or either past
+    /// [`MAX_ANIM_RATE`] or not finite.
+    pub fn check_rates(&self) -> Result<()> {
+        let (rate, freq) = (self.framerate, self.frequency);
+        ensure!(
+            rate > 0.0 && rate <= MAX_ANIM_RATE && (0.0..=MAX_ANIM_RATE).contains(&freq),
+            "{}: {rate} frames and {freq} clips a second",
+            self.name
+        );
+        Ok(())
+    }
 }
 
 pub fn xanim<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id<XAnim>>> {

@@ -245,7 +245,7 @@ pub fn rotate_to(
     // Each target component is taken to within 180 of `r.currentAngles`,
     // `AngleSubtract(dest, cur) + cur` on the x87 stack (0x60ad0..0x60afb).
     let near = |d: f32, c: f32| {
-        let mut a = f64::from(d) - f64::from(c);
+        let mut a = vcod_common::fguard::turns64(f64::from(d) - f64::from(c));
         while a > 180.0 {
             a -= 360.0;
         }
@@ -436,6 +436,27 @@ mod tests {
             }
             let (pos, _) = host.movers.wire(e, host.level_time_ms).unwrap();
             assert_eq!(pos.base, Vec3::from(b));
+        });
+    }
+
+    /// `rotateTo` to an angle no turn at a time reaches still ends within
+    /// half a turn, and one in reach ends where it says.
+    #[test]
+    fn rotateto_a_huge_angle_returns() {
+        let (mut vm, mut host) = fixture();
+        vm.with_cx(|cx| {
+            for (angle, want) in [(1e30, None), (f32::INFINITY, None), (540.0, Some(180.0))] {
+                let e = mover(&mut host, cx, [0.0; 3]);
+                let t = Some(Target::Entity(e));
+                let dest = Value::Vector([angle, 0.0, 0.0]);
+                host.level_time_ms = 1000;
+                rotate_to(&mut host, cx, t, &[dest, Value::Int(1)]).unwrap();
+                host.level_time_ms = 2050;
+                crate::game::mover::run(&mut host, cx);
+                let x = host.vec_field(cx, e, "angles").x;
+                assert!((-180.0..=180.0).contains(&x), "{angle}: {x}");
+                assert!(want.is_none_or(|w| w == x), "{angle}: {x}");
+            }
         });
     }
 
