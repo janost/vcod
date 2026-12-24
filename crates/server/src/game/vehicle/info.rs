@@ -121,87 +121,12 @@ impl VehicleInfo {
 
     /// `ParseConfigStringToStruct` over one file's info string, the header
     /// already stripped, then the scalings. An error on a bad `type`, which
-    /// is retail's `Com_Error`, or on a number the drive step cannot take
-    /// ([`Self::check`]).
+    /// is retail's `Com_Error`, or, vcod's own, on numbers that would panic
+    /// or hang the drive step, where retail misbehaves: one past
+    /// [`MAX_MAGNITUDE`] or not finite, a negative one the step takes as a
+    /// size, a box whose mins pass its maxs, or no `maxSpeed` on a kind that
+    /// drives. Stock files are all inside these (coduo-vehicles.md 10.1).
     pub fn parse(name: &str, body: &str) -> Result<VehicleInfo, String> {
-        let info = Self::parse_fields(name, body).ok_or("unknown vehicle type")?;
-        info.check()?;
-        Ok(info)
-    }
-
-    /// vcod's: refuses a file whose numbers would panic or hang the drive
-    /// step, where retail misbehaves. A number past [`MAX_MAGNITUDE`] or not
-    /// finite, a negative rate, acceleration or distance the step takes as
-    /// a size, or a box whose mins pass its maxs. Stock files are all
-    /// inside these (coduo-vehicles.md 10.1).
-    fn check(&self) -> Result<(), String> {
-        let numbers = [
-            ("texureScrollScale", self.texture_scroll_scale),
-            ("maxSpeed", self.max_speed),
-            ("accel", self.accel),
-            ("rotRate", self.rot_rate),
-            ("rotAccel", self.rot_accel),
-            ("maxBodyPitch", self.max_body_pitch),
-            ("maxBodyRoll", self.max_body_roll),
-            ("collisionDamage", self.collision_damage),
-            ("collisionSpeed", self.collision_speed),
-            ("suspensionTravel", self.suspension_travel),
-            ("turretHorizSpanLeft", self.turret.horiz_left),
-            ("turretHorizSpanRight", self.turret.horiz_right),
-            ("turretVertSpanUp", self.turret.vert_up),
-            ("turretVertSpanDown", self.turret.vert_down),
-            ("turretRotRate", self.turret.rot_rate),
-            ("turretGunnerHorizSpanLeft", self.gunner.horiz_left),
-            ("turretGunnerHorizSpanRight", self.gunner.horiz_right),
-            ("turretGunnerVertSpanUp", self.gunner.vert_up),
-            ("turretGunnerVertSpanDown", self.gunner.vert_down),
-            ("turretGunnerRotRate", self.gunner.rot_rate),
-            ("engineSndSpeed", self.engine_snd_speed),
-            ("dmgScaleFront", self.dmg_scale_front),
-            ("dmgScaleSide", self.dmg_scale_side),
-            ("dmgScaleBehind", self.dmg_scale_behind),
-            ("dmgScaleUnder", self.dmg_scale_under),
-            ("dmgScaleBullet", self.dmg_scale_bullet),
-            ("minsX", self.mins[0]),
-            ("minsY", self.mins[1]),
-            ("minsZ", self.mins[2]),
-            ("maxsX", self.maxs[0]),
-            ("maxsY", self.maxs[1]),
-            ("maxsZ", self.maxs[2]),
-            ("accelFwdRollDegrees", self.accel_fwd_roll),
-            ("accelSideRollDegrees", self.accel_side_roll),
-            ("accelSpringTension", self.accel_spring_tension),
-            ("stepsize", self.stepsize),
-            ("collisionFrontDist", self.collision_front_dist),
-            ("collisionBackDist", self.collision_back_dist),
-        ];
-        if let Some((k, v)) = numbers
-            .iter()
-            .find(|(_, v)| !v.is_finite() || v.abs() > MAX_MAGNITUDE)
-        {
-            return Err(format!("{k} {v} is not a number within {MAX_MAGNITUDE}"));
-        }
-        let sizes = [
-            ("rotRate", self.rot_rate),
-            ("rotAccel", self.rot_accel),
-            ("turretRotRate", self.turret.rot_rate),
-            ("turretGunnerRotRate", self.gunner.rot_rate),
-            ("maxsX", self.maxs[0]),
-            ("collisionFrontDist", self.collision_front_dist),
-            ("collisionBackDist", self.collision_back_dist),
-            ("stepsize", self.stepsize),
-            ("suspensionTravel", self.suspension_travel),
-        ];
-        if let Some((k, v)) = sizes.iter().find(|(_, v)| *v < 0.0) {
-            return Err(format!("{k} {v} is negative"));
-        }
-        if (0..3).any(|i| self.mins[i] > self.maxs[i]) {
-            return Err("its mins pass its maxs".into());
-        }
-        Ok(())
-    }
-
-    fn parse_fields(name: &str, body: &str) -> Option<VehicleInfo> {
         let kv = info_pairs(body);
         let get = |k: &str| {
             kv.iter()
@@ -209,21 +134,34 @@ impl VehicleInfo {
                 .map(|(_, v)| v.as_str())
                 .unwrap_or("")
         };
-        let f = |k: &str| atof(get(k));
+        let bad = std::cell::OnceCell::new();
+        let number = |k: &str, scale: f32, min: f32| {
+            let v = atof(get(k)) * scale;
+            if !v.is_finite() || v.abs() > MAX_MAGNITUDE {
+                bad.get_or_init(|| format!("{k} {v} is not a number within {MAX_MAGNITUDE}"));
+            } else if v < min {
+                bad.get_or_init(|| format!("{k} {v} is negative"));
+            }
+            v
+        };
+        let f = |k: &str| number(k, 1.0, f32::MIN);
+        let mph = |k: &str| number(k, MPH, f32::MIN);
+        let size = |k: &str| number(k, 1.0, 0.0);
         let b = |k: &str| atoi(get(k)) != 0;
         let s = |k: &str| get(k).to_string();
         let kind_text = get("type");
         let kind = KINDS
             .iter()
-            .position(|t| t.eq_ignore_ascii_case(kind_text))? as i32;
+            .position(|t| t.eq_ignore_ascii_case(kind_text))
+            .ok_or("unknown vehicle type")? as i32;
         let spans = |pre: &str| Spans {
             horiz_left: f(&format!("{pre}HorizSpanLeft")),
             horiz_right: f(&format!("{pre}HorizSpanRight")),
             vert_up: f(&format!("{pre}VertSpanUp")),
             vert_down: f(&format!("{pre}VertSpanDown")),
-            rot_rate: f(&format!("{pre}RotRate")),
+            rot_rate: size(&format!("{pre}RotRate")),
         };
-        Some(VehicleInfo {
+        let info = VehicleInfo {
             name: name.to_string(),
             kind,
             steer_wheels: b("steerWheels"),
@@ -235,39 +173,49 @@ impl VehicleInfo {
             has_gunner: b("hasGunner"),
             num_passengers: atoi(get("numPassengers")),
             texture_scroll_scale: f("texureScrollScale"),
-            max_speed: f("maxSpeed") * MPH,
-            accel: f("accel") * MPH,
-            rot_rate: f("rotRate"),
-            rot_accel: f("rotAccel"),
+            max_speed: mph("maxSpeed"),
+            accel: mph("accel"),
+            rot_rate: size("rotRate"),
+            rot_accel: size("rotAccel"),
             max_body_pitch: f("maxBodyPitch"),
             max_body_roll: f("maxBodyRoll"),
             collision_damage: f("collisionDamage"),
-            collision_speed: f("collisionSpeed") * MPH,
-            suspension_travel: f("suspensionTravel"),
+            collision_speed: mph("collisionSpeed"),
+            suspension_travel: size("suspensionTravel"),
             turret_weapon: s("turretWeapon"),
             turret_alt_weapon: s("turretAltWeapon"),
             turret: spans("turret"),
             gunner_weapon: s("turretGunnerWeapon"),
             gunner: spans("turretGunner"),
             sounds: SOUND_KEYS.map(s),
-            engine_snd_speed: f("engineSndSpeed") * MPH,
+            engine_snd_speed: mph("engineSndSpeed"),
             dmg_scale_front: f("dmgScaleFront"),
             dmg_scale_side: f("dmgScaleSide"),
             dmg_scale_behind: f("dmgScaleBehind"),
             dmg_scale_under: f("dmgScaleUnder"),
             dmg_scale_bullet: f("dmgScaleBullet"),
             mins: [f("minsX"), f("minsY"), f("minsZ")],
-            maxs: [f("maxsX"), f("maxsY"), f("maxsZ")],
+            maxs: [size("maxsX"), f("maxsY"), f("maxsZ")],
             accel_fwd_roll: f("accelFwdRollDegrees"),
             accel_side_roll: f("accelSideRollDegrees"),
             accel_spring_tension: f("accelSpringTension"),
-            stepsize: f("stepsize"),
-            collision_front_dist: f("collisionFrontDist"),
-            collision_back_dist: f("collisionBackDist"),
+            stepsize: size("stepsize"),
+            collision_front_dist: size("collisionFrontDist"),
+            collision_back_dist: size("collisionBackDist"),
             use_hint_string: s("useHintString"),
             sound_index: [0; 7],
             hit_person_index: 0,
-        })
+        };
+        if let Some(why) = bad.into_inner() {
+            return Err(why);
+        }
+        if (0..3).any(|i| info.mins[i] > info.maxs[i]) {
+            return Err("its mins pass its maxs".into());
+        }
+        if matches!(kind, KIND_TANK | KIND_FOUR_WHEEL) && info.max_speed <= 0.0 {
+            return Err(format!("maxSpeed {} is not above 0", info.max_speed));
+        }
+        Ok(info)
     }
 }
 
@@ -350,9 +298,10 @@ mod tests {
 
     const PANZER: &str = r"\type\tank\steerWheels\0\texureScroll\1\quadBarrel\0\bulletDamage\0\grenadeDamage\1\projectileDamage\1\hasGunner\1\numPassengers\0\texureScrollScale\5.5\maxSpeed\15\accel\12.55\rotRate\50\rotAccel\70\maxBodyPitch\5\maxBodyRoll\5\collisionDamage\100\collisionSpeed\15\suspensionTravel\7\useHintString\GMI_VEHICLE_PANZERIV_HINT\turretWeapon\PanzerIV_turret_mp\turretAltWeapon\mg34_tank_mp\turretHorizSpanLeft\180\turretHorizSpanRight\180\turretVertSpanUp\30\turretVertSpanDown\15\turretRotRate\30\turretGunnerWeapon\mg42_turret_mp\turretGunnerHorizSpanLeft\180\turretGunnerHorizSpanRight\180\turretGunnerVertSpanUp\50\turretGunnerVertSpanDown\30\turretGunnerRotRate\360\lowIdleSnd\panzerIV_idle_low\highIdleSnd\panzerIV_idle_high\lowEngineSnd\panzerIV_engine_low\highEngineSnd\panzerIV_engine_high\turretSpinSnd\panzerIV_turret_spin\turretStopSnd\panzerIV_turret_stop\impactSnd\vehicle_impact\engineSndSpeed\10\dmgScaleFront\33\dmgScaleSide\50\dmgScaleBehind\100\dmgScaleBullet\100\dmgScaleUnder\200\minsX\-70\minsY\-70\minsZ\0\maxsX\70\maxsY\70\maxsZ\120\accelFwdRollDegrees\2.5\accelSideRollDegrees\2.5\accelSpringTension\1.2\stepsize\42\collisionFrontDist\105\collisionBackDist\112";
 
-    /// The three files that panicked or hung the drive step are skipped:
-    /// a negative turn rate, a negative box the dismount sizes its search
-    /// with, and a span that sent the turret's angle fold past 2^33.
+    /// The files that broke the drive step are skipped: a negative turn
+    /// rate, a negative box the dismount sizes its search with, a span that
+    /// sent the turret's angle fold past 2^33, and no `maxSpeed`, which a
+    /// bump divides by.
     #[test]
     fn a_file_the_drive_step_cannot_take_is_refused() {
         for (key, bad) in [
@@ -362,6 +311,8 @@ mod tests {
             (r"\collisionFrontDist\105", r"\collisionFrontDist\-500"),
             (r"\turretVertSpanUp\30", r"\turretVertSpanUp\-1e30"),
             (r"\maxSpeed\15", r"\maxSpeed\1e39"),
+            (r"\maxSpeed\15", r"\maxSpeed\0"),
+            (r"\maxSpeed\15", ""),
         ] {
             assert!(PANZER.contains(key), "{key}");
             let body = PANZER.replace(key, bad);
