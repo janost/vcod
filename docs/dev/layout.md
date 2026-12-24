@@ -60,6 +60,8 @@ Grep the module header comments for more; each one names its research doc.
   - `net/cod1/`: CoD1's tables, configstring layouts and 1.1 numbering.
 - `contain`: the panic boundary both binaries catch with (`server-tick.md`,
   "Panics"; the client's is `App::guarded`).
+- `os`: what Windows does its own way (the console window's X), so callers
+  hold no `cfg`.
 - `testing`: the install fixtures tests take (`docs/dev/testing.md`).
 
 ## vcod-cod2 (`crates/cod2`)

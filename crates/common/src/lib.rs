@@ -34,6 +34,7 @@ pub mod mesh;
 pub mod model;
 pub mod movetrace;
 pub mod net;
+pub mod os;
 pub mod pak_checksum;
 pub mod patch;
 pub mod pk3;
