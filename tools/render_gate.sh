@@ -22,8 +22,8 @@ read -ra wrap <<< "${CARGO_WRAP:-}"
 # The client modules with such tests, as libtest filters. The client's
 # every_test_that_draws_is_in_the_render_gate fails on a module missing here.
 gpu_tests=(renderer:: cod2_glow:: cod2_light:: cod4_front:: cod4_sunshadow::
-	entity_material:: play::cod4_menus::browser:: post:: screen_blend::
-	shadows::)
+	entity_material:: play::cod2::restart_tests:: play::cod4_menus::browser::
+	post:: screen_blend:: shadows::)
 live_tests=(_live:: cod4_audio:: cod4_client:: cod4_vehicles::
 	play::cod4_sweep::)
 

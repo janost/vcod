@@ -414,7 +414,7 @@ fn cod4_live_sweep_switches_change_the_frame() {
         shot(l, view, 1.0, None, name)
     };
     let base = frame(&mut l, Cod4Options::default(), "sweep_base");
-    let film = l.r.level_look.is_some_and(|k| k.film.is_some());
+    let film = l.r.level.look.is_some_and(|k| k.film.is_some());
     let off = Cod4Options::default();
     let mut switches = vec![
         (

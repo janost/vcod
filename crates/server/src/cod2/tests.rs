@@ -1519,6 +1519,37 @@ fn a_cod2_broadcast_stamp_expires_on_the_frame_clock() {
     assert!(!sv.world_entities().contains_key(&n));
 }
 
+/// With only bots connected (here nobody) the killcam's archive keeps no
+/// entity, and a passed broadcast stamp still clears; a client brings the
+/// entities back, connecting already.
+#[test]
+fn a_cod2_archive_keeps_entities_once_a_client_is_there() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(Some(Rc::new(fs))).unwrap();
+    let level = sv.game.level.as_mut().unwrap();
+    level.rt.host.archive_on = true;
+    let (id, _) = level.rt.host.ents.iter_inuse().next().unwrap();
+    level.rt.host.ents.get_mut(id).unwrap().broadcast_time = 1;
+    let archived = |sv: &mut Cod2Server| {
+        sv.tick_frames(now, 1);
+        let archive = &sv.game.level.as_ref().unwrap().archive;
+        let f = archive
+            .frame(archive.lookup(&mut 50, false).unwrap())
+            .unwrap();
+        f.entities.len()
+    };
+    assert_eq!(archived(&mut sv), 0);
+    let ents = &sv.game.level.as_ref().unwrap().rt.host.ents;
+    assert_eq!(ents.get(id).unwrap().broadcast_time, 0);
+    let from = SocketAddr::from(([192, 0, 2, 1], 1));
+    sv.core.clients[0] = Some(sv.new_client(0, from, 0, 0, "\\name\\a"));
+    assert_ne!(archived(&mut sv), 0);
+}
+
 /// `addTestClient` searches `sv_maxclients` slots, not the level's 64: with
 /// two slots the third call is undefined (BUG-041: slot 2 panicked the
 /// engine's install).
@@ -1606,4 +1637,73 @@ fn a_cod2_name_cannot_start_a_line_of_the_log() {
     assert!(sv.client_command(0, seq, text.into()));
     let c = sv.core.clients[0].as_ref().unwrap();
     assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
+}
+
+/// `SV_Shutdown` on a bare server: a client off the LAN whose next message
+/// is a second away reads all of its last one, fragments too, and a server
+/// at `dedicated 2` flatlines. After `killserver` nothing answers or beats.
+#[test]
+fn a_cod2_shutdown_reaches_every_client_and_the_master() {
+    for (line, reason) in [
+        ("quit", "EXE_SERVERQUIT"),
+        ("killserver", "EXE_SERVERKILLED"),
+    ] {
+        let now = Instant::now();
+        let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+        sv.load(None).unwrap();
+        let mut cl = connect(&mut sv, now);
+        run(&mut sv, &mut cl, None, 2);
+        for i in 0..8 {
+            sv.send_server_command(0, &format!("v probe_{i} \"{}\"", "x".repeat(700)));
+        }
+        let svs = sv.core.sv_time_ms;
+        let c = sv.core.clients[0].as_mut().unwrap();
+        c.lan = false;
+        c.link.next_message_ms = svs + 1000;
+        sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
+        sv.set_cvar("dedicated", "2");
+        sv.push_console(line);
+        sv.drain_console(now);
+        assert_eq!(sv.quit_requested(), line == "quit");
+        let (to_client, rest): (Vec<_>, Vec<_>) =
+            (sv.take_outgoing().into_iter()).partition(|(to, _)| *to == addr());
+        assert!(to_client.len() > 1, "{line}: one packet, no fragments");
+        for (_, pkt) in to_client {
+            cl.receive(&pkt).unwrap();
+        }
+        let last = cl.parser.server_command(cl.parser.server_command_sequence);
+        assert_eq!(last, format!("w \"{reason}\"").as_bytes());
+        assert_eq!(rest.len(), 1, "{line}");
+        assert!(rest[0].1.ends_with(b"heartbeat flatline\n"), "{line}");
+        sv.push_console("heartbeat");
+        sv.drain_console(now);
+        sv.tick_frames(now, 40);
+        sv.handle_packet(addr(), &oob::getinfo("x"), now);
+        assert!(sv.take_outgoing().is_empty(), "{line}: still talking");
+    }
+}
+
+/// A panic in a command run over rcon counts as a level panic: it is
+/// answered, and the map loads again through the console; one inside a load
+/// loads the last map that ran, under its gametype (`engine::contain`).
+#[test]
+fn a_panic_over_cod2_rcon_loads_the_map_again() {
+    use crate::engine::contain::{self, inject};
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.set_cvar("rcon_password", "pw");
+    sv.load(None).unwrap();
+    contain::enable();
+    inject::arm(inject::Site::Console);
+    let rcon = oob::packet("rcon pw map_restart");
+    sv.handle_packet(addr(), &rcon, now);
+    assert_eq!(sv.take_outgoing().len(), 1, "an answer");
+    assert_eq!(sv.core.console, ["map mp_toujane"]);
+    assert_eq!(sv.core.panics.recent.count(), 1);
+    sv.core.console.clear();
+    sv.core.loads.up("mp_carentan", "tdm");
+    inject::arm(inject::Site::Console);
+    sv.handle_packet(addr(), &rcon, now + Duration::from_secs(1));
+    assert_eq!(sv.core.console, ["g_gametype tdm", "map mp_carentan"]);
+    assert!(sv.fatal().is_none());
 }

@@ -318,6 +318,9 @@ picks configstring 3's `n` and hands `SND_PlayAmbientAlias` (0x4c806) the time
 left to `t`, 0 when past or while `cg.time` is 0. VERIFIED. It runs on the
 configstring's change (`CG_ServerCommand`'s `d 3`), at `CG_Init` and in
 `CG_MapRestart` after `SND_StopSounds`. VERIFIED (the three calls).
+`CG_MapRestart` (Mac) also clears the marks (`CG_InitMarkPolys`) and the
+effects (`FX_FreeActive`), for a `B` and an `n` alike. VERIFIED (its calls).
+vcod: `Cod2Client::pump` (`a_fast_restart_stops_the_rounds_sounds`).
 mp_toujane's is `ambient_africa`, a streamed loop. VERIFIED (the capture's
 configstring 3; iw_sound2.csv).
 

@@ -479,6 +479,9 @@ pub struct Cod2Level {
     pub anims: Option<Rc<vcod_cod2::pmove::AnimTable>>,
     /// The frames a killcam replays, kept while `setarchive` is on.
     pub archive: crate::game::cod2_archive::Cod2Archive,
+    /// The slots of clients that are no bot, a bit each: whose killcams show
+    /// the archive's entities ([`crate::engine::archive::FrameRing::lookup`]).
+    pub readers: u64,
     /// Each mantle's block entity, the level time its think frees it
     /// (lnxded 0x80f5c34) and the box other players' moves clip.
     mantle_blocks: crate::game::mantle_block::MantleBlocks<vcod_common::movetrace::ClipBox>,
@@ -725,6 +728,7 @@ impl Cod2Level {
             parts,
             anims,
             archive: Default::default(),
+            readers: 0,
             mantle_blocks: Default::default(),
             test_clients: Vec::new(),
             level_time: now_ms,

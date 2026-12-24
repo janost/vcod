@@ -161,11 +161,10 @@ pub fn primitive(
     };
     let mut p = Primitive::new(kind, e_index);
     p.name = fx.name.clone();
-    let range_i = |(base, amp): (i32, i32)| (base as f32, base.saturating_add(amp) as f32);
-    p.life = range_i(d.life_span_msec);
-    p.delay = range_i(d.spawn_delay_msec);
+    p.life = range_ms(d.life_span_msec);
+    p.delay = range_ms(d.spawn_delay_msec);
     match (role, looping) {
-        (Role::OneShot, _) => p.count = range_i(d.spawn),
+        (Role::OneShot, _) => p.count = range_ms(d.spawn),
         (_, Looping::Each) => p.count = (1.0, 1.0),
         (_, Looping::Spread) => {
             // `(intervalMsec, count)`: one element an interval, `count` in
@@ -445,6 +444,11 @@ fn trail_falloff(
     })
 }
 
+/// An `FxIntRange`'s (base, amplitude) as its two ends.
+fn range_ms((base, amp): (i32, i32)) -> (f32, f32) {
+    (base as f32, base.saturating_add(amp) as f32)
+}
+
 /// A converted primitive of element `d` (`e` its zone element) as the fx
 /// system's emitter.
 fn emitter(
@@ -454,9 +458,9 @@ fn emitter(
     d: &ElemDef,
     e: &vcod_cod4::assets::fx::FxElem,
 ) -> crate::fx::efx::Emitter {
-    let range_i = |(base, amp): (i32, i32)| crate::fx::efx::R1 {
-        a: base as f32,
-        b: (base + amp) as f32,
+    let range_i = |r| {
+        let (a, b) = range_ms(r);
+        crate::fx::efx::R1 { a, b }
     };
     let mut em = crate::fx::cod2::to_emitter(p, &|_| grid);
     if d.elem_type == Some(ElemType::Trail)
@@ -627,6 +631,18 @@ struct EntFx {
     trigger: i32,
 }
 
+/// What plays since the round began: all of it goes with
+/// [`Cod4Effects::restart`].
+#[derive(Default)]
+struct Running {
+    loopers: Vec<Looper>,
+    /// This frame's bolted tags.
+    tags: HashMap<TagBolt, TagPose>,
+    ents: HashMap<u32, EntFx>,
+    /// The map's createfx effects started.
+    ambience: bool,
+}
+
 /// What a watched session plays effects from: the zones' effects
 /// converted, the impact table and the weapons, the looping elements
 /// running and the map's createfx ambience.
@@ -648,15 +664,12 @@ pub(crate) struct Cod4Effects {
     /// The effects started, by name: the events' and
     /// [`Self::play_named`]'s.
     pub(crate) named: HashSet<String>,
-    loopers: Vec<Looper>,
+    running: Running,
     /// Looping spawns made, for the gates.
     pub(crate) loop_spawns: usize,
-    /// This frame's bolted tags.
-    tags: HashMap<TagBolt, TagPose>,
-    ents: HashMap<u32, EntFx>,
     /// The map's createfx effects (`CG_StartClientSideEffects`), started
-    /// on the first frame, and its client sounds.
-    ambience: Option<Vec<(Play, f32)>>,
+    /// on a round's first frame, and its client sounds.
+    ambience: Vec<(Play, f32)>,
     pub(crate) client_sounds: Vec<(Vec3, String)>,
     /// The tracer rolls' `rand()` state, and tracers spawned.
     rand: vcod_common::rng::MsvcRand,
@@ -735,15 +748,20 @@ impl Cod4Effects {
             spawned: 0,
             missing: HashSet::new(),
             named: HashSet::new(),
-            loopers: Vec::new(),
+            running: Running::default(),
             loop_spawns: 0,
-            tags: HashMap::new(),
-            ents: HashMap::new(),
-            ambience: Some(ambience),
+            ambience,
             client_sounds,
             rand: Default::default(),
             tracers: 0,
         }
+    }
+
+    /// `CG_MapRestart`'s part here (cod4-world.md 13.7): no looping
+    /// element and no entity's effect runs on, and the createfx effects
+    /// start again.
+    pub(crate) fn restart(&mut self) {
+        self.running = Running::default();
     }
 
     /// `cg_blood`, read on every hit.
@@ -825,13 +843,15 @@ impl Cod4Effects {
         if extra.is_empty() {
             return;
         }
-        self.tags.extend(extra.iter().map(|(&b, &p)| (b, p)));
-        fx.set_tag_bolts(&self.tags);
+        self.running
+            .tags
+            .extend(extra.iter().map(|(&b, &p)| (b, p)));
+        fx.set_tag_bolts(&self.running.tags);
     }
 
     /// The tags the looping effects ride.
     pub(crate) fn looper_bolts(&self) -> impl Iterator<Item = TagBolt> + '_ {
-        self.loopers.iter().filter_map(|l| l.bolt)
+        self.running.loopers.iter().filter_map(|l| l.bolt)
     }
 
     /// The fx system's key of effect `name`, when a zone holds it.
@@ -849,8 +869,8 @@ impl Cod4Effects {
         bodies: &HashMap<u32, WeaponTags>,
         view: Option<&(u32, WeaponTags)>,
     ) {
-        self.tags = tag_poses(bodies, view);
-        fx.set_tag_bolts(&self.tags);
+        self.running.tags = tag_poses(bodies, view);
+        fx.set_tag_bolts(&self.running.tags);
     }
 
     /// Starts `play` at `begin` on the fx clock (seconds; `now` is the
@@ -875,10 +895,10 @@ impl Cod4Effects {
             if spec.count <= 0 {
                 continue;
             }
-            if self.loopers.len() >= MAX_LOOPERS {
-                self.loopers.remove(0);
+            if self.running.loopers.len() >= MAX_LOOPERS {
+                self.running.loopers.remove(0);
             }
-            self.loopers.push(Looper {
+            self.running.loopers.push(Looper {
                 key: loop_key(&play.key, i),
                 spec,
                 at: play.at,
@@ -902,7 +922,7 @@ impl Cod4Effects {
         bolt: Option<TagBolt>,
         t: f64,
     ) -> Vec<FxSound> {
-        match bolt.and_then(|b| Some((b, *self.tags.get(&b)?))) {
+        match bolt.and_then(|b| Some((b, *self.running.tags.get(&b)?))) {
             Some((b, pose)) => fx.spawn_on_tag(fs, key, b, pose, t),
             None => fx.spawn(fs, key, at, t),
         }
@@ -918,9 +938,9 @@ impl Cod4Effects {
     ) -> Vec<FxSound> {
         let mut sounds = Vec::new();
         let mut left = MAX_LOOP_SPAWNS;
-        let mut loopers = std::mem::take(&mut self.loopers);
+        let mut loopers = std::mem::take(&mut self.running.loopers);
         loopers.retain_mut(|l| {
-            if l.bolt.is_some_and(|b| !self.tags.contains_key(&b)) {
+            if l.bolt.is_some_and(|b| !self.running.tags.contains_key(&b)) {
                 return false;
             }
             let interval = f64::from(l.spec.interval_ms) / 1000.0;
@@ -949,14 +969,14 @@ impl Cod4Effects {
             l.next < l.spec.count
         });
         // Loopers started while these ran go after them.
-        loopers.append(&mut self.loopers);
-        self.loopers = loopers;
+        loopers.append(&mut self.running.loopers);
+        self.running.loopers = loopers;
         sounds
     }
 
     /// Looping elements running, for F3 and the gates.
     pub(crate) fn loopers(&self) -> usize {
-        self.loopers.len()
+        self.running.loopers.len()
     }
 
     /// The `ET_FX` and `ET_LOOP_FX` entities of the drawn snapshot
@@ -981,8 +1001,9 @@ impl Cod4Effects {
             .filter(|e| matches!(e.etype(), ET_FX | ET_LOOP_FX))
             .map(|e| e.number())
             .collect();
-        self.ents.retain(|n, _| seen.contains(n));
-        self.loopers
+        self.running.ents.retain(|n, _| seen.contains(n));
+        self.running
+            .loopers
             .retain(|l| l.owner.is_none_or(|o| seen.contains(&o)));
         // Snapshot times wrap as retail's ints do.
         let at_ms = |t: i32| now + f64::from(t.wrapping_sub(render_ms)) / 1000.0;
@@ -996,12 +1017,17 @@ impl Cod4Effects {
             };
             if etype == ET_FX {
                 let time2 = ent_u32(e, "time2") as i32;
-                if self.ents.get(&num).is_some_and(|s| s.trigger == time2) {
+                if self
+                    .running
+                    .ents
+                    .get(&num)
+                    .is_some_and(|s| s.trigger == time2)
+                {
                     continue;
                 }
                 // `FX_ThroughWithEffect` on the last one.
-                self.loopers.retain(|l| l.owner != Some(num));
-                self.ents.insert(num, EntFx { trigger: time2 });
+                self.running.loopers.retain(|l| l.owner != Some(num));
+                self.running.ents.insert(num, EntFx { trigger: time2 });
                 sounds.extend(self.start(fx, fs, &play, at_ms(time2), Some(num)));
                 continue;
             }
@@ -1010,7 +1036,7 @@ impl Cod4Effects {
                 continue;
             }
             let period = (ent_u32(e, "lerp.u.loopFx.period") as i32).max(1);
-            let due = match self.ents.get(&num) {
+            let due = match self.running.ents.get(&num) {
                 None => Some(render_ms),
                 Some(s) if render_ms >= s.trigger => {
                     // Only the last of several due retriggers outlives the
@@ -1021,8 +1047,8 @@ impl Cod4Effects {
                 Some(_) => None,
             };
             if let Some(t) = due {
-                self.loopers.retain(|l| l.owner != Some(num));
-                self.ents.insert(
+                self.running.loopers.retain(|l| l.owner != Some(num));
+                self.running.ents.insert(
                     num,
                     EntFx {
                         trigger: t.wrapping_add(period),
@@ -1059,7 +1085,7 @@ impl Cod4Effects {
         })
     }
 
-    /// The map's createfx effects, once: each at its `delay` on the
+    /// The map's createfx effects, once a round: each at its `delay` on the
     /// cgame's clock, `render_ms` the drawn server time and `now` the fx
     /// clock at it (`CG_ParseEffect`'s `FX_SpawnOrientedEffect`).
     pub(crate) fn start_ambience(
@@ -1069,7 +1095,10 @@ impl Cod4Effects {
         (render_ms, now): (i32, f64),
     ) -> Vec<FxSound> {
         let mut sounds = Vec::new();
-        for (play, delay) in self.ambience.take().unwrap_or_default() {
+        if std::mem::replace(&mut self.running.ambience, true) {
+            return sounds;
+        }
+        for (play, delay) in self.ambience.clone() {
             if !self.names.contains(&play.key) {
                 self.missing.insert(play.key);
                 continue;
@@ -2342,7 +2371,8 @@ mod tests {
     /// and without Deep Impact. Pinned bit for bit off the build that
     /// first walked them, retaken under 1.7's brush kernel float model
     /// (cod4-effects.md 12.1, cod4-collision.md 2) and again under the
-    /// server's static model trace, kept on the stack (cod4-collision.md 4).
+    /// server's static model trace, kept on the stack (cod4-collision.md 4),
+    /// then with common_mp's rubble in the clip map, which one round meets.
     #[test]
     fn the_penetration_walk_holds_on_mp_crash() {
         use crate::play::cod4_predict::{Solid, SolidKind};
@@ -2432,7 +2462,7 @@ mod tests {
         }
         assert_eq!(
             (contacts, hash),
-            (301, 0x841a_1e3f_90e9_fc7f),
+            (301, 0x4e97_3932_7d86_83bc),
             "{contacts} {hash:#x}"
         );
         println!("{entry_legs} penetration legs the dynamic entities see");
@@ -2926,6 +2956,36 @@ mod tests {
         }
     }
 
+    /// A map restart ends every looping element, one no entity owns too,
+    /// and the createfx effects start again, once.
+    #[test]
+    fn a_restart_ends_the_loops_and_starts_the_ambience_again() {
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let (mut e, mut fx) = looping(&[LoopSpec {
+            interval_ms: 100,
+            count: i32::MAX,
+            reach_ms: 500,
+        }]);
+        e.ambience = vec![(play_t(), 0.0)];
+        for _ in 0..2 {
+            e.start_ambience(&mut fx, &fs, (0, 0.0));
+            assert_eq!(e.loopers(), 1);
+        }
+        e.start(&mut fx, &fs, &play_t(), 1.0, None);
+        assert_eq!(e.loopers(), 2);
+        e.restart();
+        assert_eq!(e.loopers(), 0);
+        e.start_ambience(&mut fx, &fs, (0, 0.0));
+        assert_eq!(e.loopers(), 1);
+    }
+
+    /// A range whose ends pass `i32::MAX` keeps to it.
+    #[test]
+    fn a_range_past_the_int_keeps_to_it() {
+        assert_eq!(range_ms((100, 50)), (100.0, 150.0));
+        assert_eq!(range_ms((i32::MAX, 5)), (i32::MAX as f32, i32::MAX as f32));
+    }
+
     /// `FX_SpawnLoopingElems`: one element an interval from the start,
     /// `count` in all; a start long past spawns only the intervals whose
     /// elements still show (cod4-effects.md 5).
@@ -3094,8 +3154,6 @@ mod tests {
         }
         let placed: Vec<Vec3> = e
             .ambience
-            .as_ref()
-            .unwrap()
             .iter()
             .map(|(p, _)| match p.at {
                 SpawnAt::Oriented { pos, .. } => pos,
@@ -3165,8 +3223,6 @@ mod tests {
         // firelp_small_pm's three placements (maps/createfx/mp_crash_fx.gsc)
         let fires: Vec<Vec3> = e
             .ambience
-            .as_ref()
-            .unwrap()
             .iter()
             .filter(|(p, _)| p.key.contains("firelp_small_pm."))
             .map(|(p, _)| match p.at {

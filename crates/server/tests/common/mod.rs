@@ -36,6 +36,10 @@ pub struct Queues {
 pub struct ClientEnd(pub Rc<RefCell<Queues>>);
 
 impl Transport for ClientEnd {
+    // Loopback, so a redirect may go to a test's own web server.
+    fn server_addr(&self) -> Option<std::net::SocketAddr> {
+        Some(([127, 0, 0, 1], 28960).into())
+    }
     fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize> {
         let p = self.0.borrow_mut().to_client.pop_front()?;
         buf[..p.len()].copy_from_slice(&p);

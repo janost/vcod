@@ -30,11 +30,13 @@ use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::model::XModelCollSurf;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::net::delta;
+use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::wire::PROTOCOL_17;
 use vcod_cod4::pmove::weapon::{WeaponDef, WeaponDefs};
 use vcod_cod4::pmove::{
     self, CONTENTS_BODY, Cmd, PlayerState, PmWorld, Pmove, Rules, Tr, WeaponMove,
 };
+use vcod_common::playerpose::LeanDvars;
 
 /// `cg_errordecay`'s default: `Dvar_RegisterFloat` (iw3mp.exe 0x43c3d6)
 /// of the name at 0x6ca2cc with the float 100.0 at 0x6f9e58
@@ -89,11 +91,12 @@ pub struct Cod4World {
 }
 
 impl Cod4World {
-    /// The clip map of `map` (a walked map zone) and the weapons of
-    /// `zones`, the first naming one winning; the mantle clips are read
+    /// The clip map of `map` (a walked map zone), the models it only names
+    /// out of `zones`, and the weapons of `zones`, the first naming one
+    /// winning; the mantle clips are read
     /// out of `zones` ([`vcod_cod4::pmove::mantle::install`]).
     pub fn from_assets(map: &Assets, zones: &[&Assets]) -> Result<Cod4World> {
-        let clip = Arc::new(ClipMap::from_assets(map)?);
+        let clip = Arc::new(ClipMap::from_zones(map, zones)?);
         let mantle = vcod_cod4::pmove::mantle::install(zones);
         let mut weapons = HashMap::new();
         let mut primaries = HashSet::new();
@@ -184,14 +187,11 @@ impl Cod4World {
     /// `weapon_files_on_disk` does (cod4-fastfile.md 13): every weapon the
     /// zones carry and every file there; a missing or broken file takes
     /// `defaultweapon_mp`'s under its own name, and the zone's struct
-    /// stays only when that fails too. Returns the files read, which the
-    /// HUD takes too (`HudAssets::overlay_weapon_files`).
-    pub fn overlay_weapon_files(
-        &mut self,
-        fs: &vcod_common::pk3::Pk3Fs,
-    ) -> Vec<(String, vcod_cod4::weapon_file::TextWeapon)> {
-        let files = vcod_cod4::weapon_file::load_overlay(fs, fs, self.defs.keys().cloned());
-        for (name, t) in &files {
+    /// stays only when that fails too. `files` are
+    /// `weapon_file::load_overlay`'s, which the HUD and the sounds take
+    /// too.
+    pub fn overlay_weapon_files(&mut self, files: &[(String, vcod_cod4::weapon_file::TextWeapon)]) {
+        for (name, t) in files {
             let name = name.clone();
             let w = &t.weapon;
             let Some(def) = WeaponDef::of(w) else {
@@ -211,7 +211,6 @@ impl Cod4World {
             }
             self.defs.insert(name, (def, refs));
         }
-        files
     }
 
     /// A weapon's move scales by its name in any case.
@@ -245,14 +244,15 @@ impl Cod4World {
     }
 
     /// [`Rules::shock_slows`] for the shellshock configstrings `cs`
-    /// (1955 on, one a `shellshockIndex` from 1).
-    pub fn shock_slows<'a>(&self, cs: impl Fn(u16) -> &'a [u8]) -> u16 {
-        (1..16u16)
-            .filter(|&i| {
-                let name = String::from_utf8_lossy(cs(1954 + i));
+    /// ([`vcod_cod4::shock::CS_NAMES`], one a `shellshockIndex` from 1).
+    fn shock_slows<'a>(&self, cs: impl Fn(u16) -> &'a [u8]) -> u16 {
+        (1..)
+            .zip(vcod_cod4::shock::CS_NAMES)
+            .filter(|&(_, i)| {
+                let name = String::from_utf8_lossy(cs(i));
                 !name.is_empty() && self.shock(&name).is_some_and(|p| p.movement)
             })
-            .fold(0, |bits, i| bits | 1 << i)
+            .fold(0, |bits, (k, _)| bits | 1u16 << k)
     }
 
     /// The level's weapon defs by number (0 the empty hand) off its weapon
@@ -294,19 +294,31 @@ impl Cod4World {
     }
 }
 
-/// What a client has fired of its own playerstate's ring: the sequence
-/// and the four events (`transPlayerState_t`'s).
+/// What a client has fired of a playerstate's ring: whose it is, the
+/// sequence and the four events (`transPlayerState_t`'s).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ring {
+    /// `clientNum` and the spawn count (`stats[4]`).
+    pub owner: (u32, i32),
     pub sequence: i32,
     pub events: [u32; 4],
 }
 
 impl Ring {
-    pub fn of(ps: &PlayerState) -> Ring {
+    /// `spawn`: the spawn count, which the predicted state does not hold.
+    pub fn of(ps: &PlayerState, spawn: i32) -> Ring {
         Ring {
+            owner: (ps.client_num, spawn),
             sequence: ps.event_sequence & 0xff,
             events: ps.events,
+        }
+    }
+
+    pub fn of_wire(ps: &delta::PlayerState) -> Ring {
+        Ring {
+            owner: (ps.word(vcod_cod4::ps_word!("clientNum")), ps.stats[4]),
+            sequence: (ps.word(vcod_cod4::ps_word!("eventSequence")) & 0xff) as i32,
+            events: vcod_cod4::ps_word!(4 "events").map(|w| ps.word(w)),
         }
     }
 }
@@ -317,7 +329,11 @@ impl Ring {
 /// each of the three under it whose event differs from `old`'s (a
 /// prediction the snapshot corrected). Sequences are the wire's 8 bits:
 /// an old one more than 64 past the new has wrapped and reads 256 lower.
+/// Another client's ring or another spawn's fires nothing.
 pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
+    if ps.owner != old.owner {
+        return Vec::new();
+    }
     let wrapped = old.sequence > ps.sequence + 64;
     let seen = old.sequence - if wrapped { 256 } else { 0 };
     let ring = ps.sequence - 4..ps.sequence;
@@ -328,29 +344,31 @@ pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
     corrected.chain(first_unseen..ring.end).map(slot).collect()
 }
 
-/// The lean dvars the body controllers read (`player_lean_shift_*`,
-/// `player_lean_rotate_*`) off the server's mirror, 1.7's defaults where
-/// it names none (cod4-player-anims.md 8).
-pub fn lean_from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> vcod_common::playerpose::LeanDvars {
-    let mut d = vcod_common::playerpose::LeanDvars::default();
-    each_mirrored(cs, |name, v| {
-        let Some(key) = name.strip_prefix("player_lean_") else {
-            return;
-        };
-        let slot = match key {
-            "shift_left" => &mut d.shift_left,
-            "shift_right" => &mut d.shift_right,
-            "shift_crouch_left" => &mut d.shift_crouch_left,
-            "shift_crouch_right" => &mut d.shift_crouch_right,
-            "rotate_left" => &mut d.rotate_left,
-            "rotate_right" => &mut d.rotate_right,
-            "rotate_crouch_left" => &mut d.rotate_crouch_left,
-            "rotate_crouch_right" => &mut d.rotate_crouch_right,
-            _ => return,
-        };
-        *slot = v;
-    });
-    d
+/// The server's dvars the client moves and poses by, read off the mirror
+/// once per [`Gamestate::mirror_version`].
+#[derive(Clone, Copy, Debug)]
+pub struct MirrorDvars {
+    pub version: u32,
+    pub rules: Rules,
+    pub lean: LeanDvars,
+}
+
+impl MirrorDvars {
+    pub fn read(gs: &Gamestate, world: Option<&Cod4World>) -> MirrorDvars {
+        let cs = |i| gs.configstring(i);
+        let (mut rules, lean) = from_mirror(cs);
+        if let Some(w) = world {
+            // The server's slowed walk under a concussion (cod4-combat.md
+            // 10.8).
+            rules.shock_slows = w.shock_slows(cs);
+            rules.mantle_anims = w.mantle;
+        }
+        MirrorDvars {
+            version: gs.mirror_version,
+            rules,
+            lean,
+        }
+    }
 }
 
 /// [`super::mirror::each_float`] over 1.7's mirror.
@@ -358,13 +376,24 @@ fn each_mirrored<'a>(cs: impl Fn(u16) -> &'a [u8], f: impl FnMut(&str, f32)) {
     super::mirror::each_float(&PROTOCOL_17.cs, |i| cs(i as u16), f);
 }
 
-/// The movement dvars off the server's mirror (`CS_CODINFO` names, the
-/// values 128 slots on): what a name the mirror carries says, held to the
-/// dvar's domain (cod4-pmove.md 12), the rest [`Rules::default`].
-pub fn rules_from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> Rules {
+/// The movement dvars and the lean dvars the body controllers read off the
+/// server's mirror (`CS_CODINFO` names, the values 128 slots on): what a
+/// name the mirror carries says, a movement one held to its domain
+/// (cod4-pmove.md 12, cod4-player-anims.md 8), the rest 1.7's defaults.
+fn from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> (Rules, LeanDvars) {
     let mut r = Rules::default();
+    let mut lean = LeanDvars::default();
+    const FREE: (f32, f32) = (f32::MIN, f32::MAX);
     each_mirrored(cs, |name, v| {
         let (slot, lo, hi) = match name {
+            "player_lean_shift_left" => (&mut lean.shift_left, FREE.0, FREE.1),
+            "player_lean_shift_right" => (&mut lean.shift_right, FREE.0, FREE.1),
+            "player_lean_shift_crouch_left" => (&mut lean.shift_crouch_left, FREE.0, FREE.1),
+            "player_lean_shift_crouch_right" => (&mut lean.shift_crouch_right, FREE.0, FREE.1),
+            "player_lean_rotate_left" => (&mut lean.rotate_left, FREE.0, FREE.1),
+            "player_lean_rotate_right" => (&mut lean.rotate_right, FREE.0, FREE.1),
+            "player_lean_rotate_crouch_left" => (&mut lean.rotate_crouch_left, FREE.0, FREE.1),
+            "player_lean_rotate_crouch_right" => (&mut lean.rotate_crouch_right, FREE.0, FREE.1),
             "friction" => (&mut r.friction, 0.0, 100.0),
             "stopspeed" => (&mut r.stopspeed, 0.0, 1000.0),
             "inertiamax" => (&mut r.inertia_max, 0.0, 1000.0),
@@ -420,7 +449,7 @@ pub fn rules_from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> Rules {
         };
         *slot = v.clamp(lo, hi);
     });
-    r
+    (r, lean)
 }
 
 /// `es.solid` of a brush model.
@@ -1093,7 +1122,8 @@ mod tests {
                 "player_sprintForwardMinimum" => "7",
                 _ => "0.4375",
             };
-            let got = rules_from_mirror(mirror(&[(name, value)]));
+            let (got, lean) = from_mirror(mirror(&[(name, value)]));
+            assert_eq!(lean, LeanDvars::default(), "{name}");
             let moved = moved(&base, &got);
             assert_eq!(moved.len(), 1, "{name} moved {moved:?}");
             if let Some(other) = owner.insert(moved[0].clone(), name) {
@@ -1105,12 +1135,13 @@ mod tests {
     /// The eight lean dvars each land in their own field.
     #[test]
     fn each_mirrored_lean_dvar_lands_in_its_own_field() {
-        let base = lean_from_mirror(|_| &[]);
+        let base = LeanDvars::default();
         let mut seen = std::collections::BTreeSet::new();
         for side in ["left", "right", "crouch_left", "crouch_right"] {
             for kind in ["shift", "rotate"] {
                 let name = format!("player_lean_{kind}_{side}");
-                let got = lean_from_mirror(mirror(&[(&name, "3.25")]));
+                let (rules, got) = from_mirror(mirror(&[(&name, "3.25")]));
+                assert_eq!(rules, Rules::default(), "{name}");
                 let moved = moved(&base, &got);
                 assert_eq!(moved.len(), 1, "{name} moved {moved:?}");
                 assert!(seen.insert(moved[0].clone()), "{name}: {}", moved[0]);
@@ -1143,7 +1174,7 @@ mod tests {
             ("stopspeed", "inf"),
             ("jump_height", "45"),
         ];
-        let r = rules_from_mirror(|i| {
+        let (r, _) = from_mirror(|i| {
             let k = usize::from(i.wrapping_sub(CS_CODINFO));
             let v = usize::from(i.wrapping_sub(CS_CODINFO_VALUE));
             match (pairs.get(k), pairs.get(v)) {
@@ -1164,7 +1195,11 @@ mod tests {
     /// for an equal ring.
     #[test]
     fn new_events_picks_new_and_corrected_slots() {
-        let ring = |sequence, events| Ring { sequence, events };
+        let ring = |sequence, events| Ring {
+            owner: (0, 1),
+            sequence,
+            events,
+        };
         let cases = [
             (ring(10, [1, 2, 3, 4]), ring(10, [1, 2, 3, 4]), vec![]),
             (ring(12, [1, 2, 3, 4]), ring(10, [1, 2, 3, 4]), vec![2, 3]),
@@ -1427,7 +1462,9 @@ fn cod4_weapon_files_replace_the_zone_defs_under_a_mod() {
     let mut world = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
     let zone = world.defs.clone();
     let fs = crate::cod4_fly::open_fs(install.root(), g, Some("mp_crash")).unwrap();
-    let n = world.overlay_weapon_files(&fs).len();
+    let files = vcod_cod4::weapon_file::load_overlay(&fs, &fs, zone.keys().cloned());
+    world.overlay_weapon_files(&files);
+    let n = files.len();
     assert!(n >= zone.len(), "{n} of {} weapons", zone.len());
     // 0.065 s: 64 in the zone, 65 off the file and on retail under a mod.
     let fire = |defs: &HashMap<String, (WeaponDef, [String; 3])>| {

@@ -369,6 +369,31 @@ enum Target {
     Offscreen(wgpu::Texture),
 }
 
+/// What the loaded map brought and its last frame set, which goes whole
+/// with the map ([`Renderer::unload_world`]).
+#[derive(Default)]
+struct LevelState {
+    /// The map's active sky (farbox + optional cloud dome); `None` without a
+    /// matching sky block.
+    sky: Option<SkyRender>,
+    /// The map's `corona` entities, drawn as sprites through `marks`.
+    coronas: Vec<bsp::Corona>,
+    /// `r_flares` 2 and 3's dlight flares, made at a CoD1 map's load.
+    light_flares: Option<crate::light_flare::LightFlareGpu>,
+    /// Global fog from configstring 12; the F3 `fog:` line.
+    fog: FogState,
+    /// A CoD4 level's look (`set_level_look`); `None` on CoD1 and CoD2.
+    look: Option<LevelLook>,
+    /// This frame's fx lights, for the entity pick.
+    scene_lights: Vec<SceneLight>,
+    /// The cgame's own scene lights this frame (`constantLight`,
+    /// `projectileDLight`), queued before the fx lights.
+    entity_scene_lights: Vec<SceneLight>,
+    /// This frame's lights as the dlight pass reads them, for the marks.
+    frame_dlights: Vec<dlight::Dlight>,
+    vis_counts: VisCounts,
+}
+
 pub struct Renderer {
     target: Target,
     device: wgpu::Device,
@@ -391,8 +416,6 @@ pub struct Renderer {
     stage_pipelines: [[[wgpu::RenderPipeline; 2]; 2]; STAGE_VARIANTS],
     offset_stages: stage::OffsetStages,
     dlight: dlight::DlightPass,
-    /// This frame's lights as the dlight pass reads them, for the marks.
-    frame_dlights: Vec<dlight::Dlight>,
     camera_layout: wgpu::BindGroupLayout,
     camera_buf: wgpu::Buffer,
     camera_bg: wgpu::BindGroup,
@@ -415,7 +438,7 @@ pub struct Renderer {
     /// `vc_bicubic`: lightmaps filter B-spline bicubic; rides `time_pad.z`.
     bicubic: bool,
     world: Option<WorldGpu>,
-    vis_counts: VisCounts,
+    level: LevelState,
     /// Stage draws emitted last frame; stages dropped at the current map's
     /// load; unique MaterialLib warnings. The F3 `shader:` line.
     shader_dropped: usize,
@@ -425,14 +448,10 @@ pub struct Renderer {
     fx: FxPass,
     /// Impact marks (`crate::marks`), drawn through the stage pipelines.
     marks: mark_pass::MarkPass,
-    /// The map's `corona` entities, drawn as sprites through `marks`.
-    coronas: Vec<bsp::Corona>,
     /// `r_flares`, an integer.
     flares: i32,
     /// `r_flareSize`, `r_flareFadeIn` and `r_flareFadeOut`.
     light_flare_params: crate::light_flare::Params,
-    /// `r_flares` 2 and 3's dlight flares, made at a CoD1 map's load.
-    light_flares: Option<crate::light_flare::LightFlareGpu>,
     /// The flares' depth probes, the sun's first, then one per dlight.
     flare_queries: wgpu::QuerySet,
     /// CoD1's `r_zfar`, 0 unset.
@@ -476,8 +495,6 @@ pub struct Renderer {
     effects_read_post: bool,
     /// `vc_grade`, `vc_vignette`, `vc_grain`, read every frame.
     post_settings: crate::post::PostSettings,
-    /// A CoD4 level's look (`set_level_look`); `None` on CoD1 and CoD2.
-    level_look: Option<LevelLook>,
     /// `vc_bloom` and `vc_bloomThreshold`; no bloom passes while the
     /// intensity is 0.
     bloom_intensity: f32,
@@ -575,11 +592,6 @@ pub struct Renderer {
     shaders: Arc<ShaderLib>,
     /// Parsed shader scripts; map materials are classified against it.
     shader_lib: MaterialLib,
-    /// The map's active sky (farbox + optional cloud dome); `None` without a
-    /// matching sky block.
-    sky: Option<SkyRender>,
-    /// Global fog from configstring 12; the F3 `fog:` line.
-    fog: FogState,
     hud_quad_cap_warned: bool,
     /// The fx quad and stage-draw caps warn once, not every frame.
     fx_cap_warned: bool,
@@ -1132,7 +1144,6 @@ impl Renderer {
             stage_pipelines,
             offset_stages,
             dlight,
-            frame_dlights: Vec::new(),
             camera_layout,
             camera_buf,
             camera_bg,
@@ -1147,17 +1158,15 @@ impl Renderer {
             white_lightmap,
             bicubic: false,
             world: None,
-            vis_counts: VisCounts::default(),
+            level: LevelState::default(),
             shader_dropped: 0,
             lib_warn_count: lib.warn_count(),
             vm_pass,
             dynamic,
             fx,
             marks,
-            coronas: Vec::new(),
             flares: 1,
             light_flare_params: crate::light_flare::Params::default(),
-            light_flares: None,
             flare_queries,
             zfar: 0.0,
             draw_sun: true,
@@ -1178,7 +1187,6 @@ impl Renderer {
             cod2_glow,
             effects_read_post: false,
             post_settings: Default::default(),
-            level_look: None,
             bloom_intensity: 0.0,
             bloom_threshold: 0.0,
             ssao,
@@ -1233,8 +1241,6 @@ impl Renderer {
             gpu_groups,
             shaders,
             shader_lib: lib,
-            sky: None,
-            fog: FogState::default(),
         }
     }
 }

@@ -13,7 +13,7 @@ pub(super) fn fog_cull_of(p: &Cod1Wire, configstrings: &[String]) -> Option<f32>
 
 /// A teammate's link as the compass cull reads it, built once a frame: the
 /// compass pass changes nothing it is built from.
-type FriendLink = (vcod_common::mapworld::LinkClusters, [f32; 3], [f32; 3]);
+type FriendLink = crate::world::EntityLink;
 
 /// `ClientEndFrame`'s call of `G_GetNonPVSFriendlyInfo` for `slot`
 /// (`crate::compass`): `None` when its session takes no end frame that
@@ -86,6 +86,52 @@ impl Server {
     /// 1.1's (`crate::world::fog_cull`).
     pub(super) fn fog_cull(&self) -> Option<f32> {
         fog_cull_of(self.game.proto, &self.core.configstrings)
+    }
+
+    /// Whether anyone can be sent this frame, now or as a replay: a client
+    /// that is no bot, connecting or in the world, or a zombie.
+    fn has_reader(&self) -> bool {
+        self.core.clients.iter().flatten().any(|c| !c.is_bot)
+            || self.game.zombies.iter().any(Option::is_some)
+    }
+
+    /// The frame's [`Self::build_world_frame`], or with no reader only what
+    /// the build changes in the game and an empty frame at its time.
+    pub(super) fn world_frame_if_read(&mut self) -> crate::archive::WorldFrame {
+        if self.has_reader() {
+            return self.build_world_frame();
+        }
+        self.refresh_newborn_bodies();
+        crate::archive::WorldFrame {
+            unread: true,
+            time: self.core.sv_time_ms,
+            ..Default::default()
+        }
+    }
+
+    /// A body born since the last build is re-read from its source client's
+    /// sim once, here: the script clones the player before it raises the
+    /// death animation, so the state the clone copied is a frame stale
+    /// (`crate::game::bodies`).
+    fn refresh_newborn_bodies(&mut self) {
+        let proto = self.game.proto;
+        let collision = self.game.world.as_ref().map(|w| &w.collision);
+        let clients = &self.core.clients;
+        if let Some(rt) = self.game.module.script.as_mut() {
+            // Straight off the sim, not the client's entity: the source is
+            // dead by now and has none. One dropped since it died left its
+            // sim with its zombie.
+            let zombies = &self.game.zombies;
+            rt.bodies_mut().refresh_newborn(
+                |slot| {
+                    let zombie = zombies.get(slot).and_then(Option::as_ref);
+                    let c = clients.get(slot)?.as_ref().or(zombie)?;
+                    Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
+                },
+                collision,
+                proto,
+            );
+        }
     }
 
     /// What every snapshot of this frame takes its entities and roster
@@ -192,28 +238,11 @@ impl Server {
             })
             .collect();
 
-        // A body born since the last build is re-read from its source
-        // client's sim once, here: the script clones the player before it
-        // raises the death animation, so the state the clone copied is a
-        // frame stale (`crate::game::bodies`). Then the queue's corpses join the map's
-        // entities; they are culled per client like anything else.
+        // The queue's corpses join the map's entities; they are culled per
+        // client like anything else.
         let proto = self.game.proto;
-        let collision = self.game.world.as_ref().map(|w| &w.collision);
-        let clients = &self.core.clients;
-        if let Some(rt) = self.game.module.script.as_mut() {
-            // Straight off the sim, not `client_entities`: the source is
-            // dead by now and has no entity there. One dropped since it
-            // died left its sim with its zombie.
-            let zombies = &self.game.zombies;
-            rt.bodies_mut().refresh_newborn(
-                |slot| {
-                    let zombie = zombies.get(slot).and_then(Option::as_ref);
-                    let c = clients.get(slot)?.as_ref().or(zombie)?;
-                    Some(c.sim.as_ref()?.to_entity(proto, slot, c.last_processed_st))
-                },
-                collision,
-                proto,
-            );
+        self.refresh_newborn_bodies();
+        if let Some(rt) = self.game.module.script.as_ref() {
             entities.extend(rt.body_entities(proto));
         }
 
@@ -279,6 +308,7 @@ impl Server {
             roster: Rc::new(roster),
             time: self.core.sv_time_ms,
             fog: self.fog_cull(),
+            unread: false,
             links: self
                 .game
                 .module
@@ -302,7 +332,7 @@ impl Server {
         wall: (Option<f32>, u32),
     ) -> Cod1Snapshots {
         let _p = crate::tick_profile::phase("messages/begin");
-        let live = self.build_world_frame();
+        let live = self.world_frame_if_read();
         // The game clock: what 1.5b and UO compare `r.broadcastTime` with
         // (cod15-protocol-diff.md 15), which a match timeout stands still.
         let now = self.core.sv_time_ms;
@@ -327,12 +357,19 @@ impl Server {
         // (0x808ef7c). Built up front, since the loop below holds each slot
         // mutably.
         let now = self.core.sv_time_ms;
+        // Each client's own playerstate, built once for its snapshot, its
+        // followers and the archive.
+        let wires: Vec<Option<msg::PlayerState>> = (self.core.clients.iter().enumerate())
+            .map(|(slot, c)| {
+                let c = c.as_ref()?;
+                let sim = c.sim.as_ref().filter(|s| s.own_view)?;
+                Some(sim.to_wire(self.game.proto, slot as i32, c.last_processed_st))
+            })
+            .collect();
         let follow_frames: Vec<Option<FollowFrame>> = (0..self.core.clients.len())
             .map(|slot| {
                 let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
                 let t = sim.follow.target.filter(|_| sim.follow.on)?;
-                let own = sim.to_wire(self.game.proto, slot as i32, 0);
-                let ef = PsField::EFlags.slot(self.game.proto).unwrap();
                 let (mut ps, eye, replay) = match sim.follow.copied.and_then(|c| c.frame) {
                     Some(index) => {
                         let f = self.game.archive.frame(index)?;
@@ -343,7 +380,9 @@ impl Server {
                     None => {
                         let tc = self.core.clients.get(t)?.as_ref()?;
                         let ts = tc.sim.as_ref()?;
-                        let mut ps = ts.to_wire(self.game.proto, t as i32, tc.last_processed_st);
+                        let mut ps = wires[t].clone().unwrap_or_else(|| {
+                            ts.to_wire(self.game.proto, t as i32, tc.last_processed_st)
+                        });
                         // The end-frame loop runs in slot order.
                         if let (true, Some(last)) = (slot < t, ts.end_frame_wire.as_ref()) {
                             follow::before_end_frame(&mut ps, last, self.game.proto);
@@ -355,7 +394,8 @@ impl Server {
                         (ps, ts.eye_origin(), false)
                     }
                 };
-                follow::patch_wire(&mut ps, self.game.proto, sim.follow.forced, own.fields[ef]);
+                let forced = sim.follow.forced;
+                follow::patch_wire(&mut ps, self.game.proto, forced, sim.ps_eflags());
                 Some(FollowFrame {
                     target: t,
                     ps,
@@ -367,20 +407,15 @@ impl Server {
 
         // What a follow leaves in the spectator's playerstate when it stops,
         // and each followable client's frame as this end frame left it.
-        for (slot, f) in follow_frames.iter().enumerate() {
-            let Some(c) = self.core.clients[slot].as_mut() else {
-                continue;
-            };
-            let command_time = c.last_processed_st;
-            let Some(sim) = c.sim.as_mut() else {
+        for (slot, (f, wire)) in follow_frames.iter().zip(wires).enumerate() {
+            let c = self.core.clients[slot].as_mut();
+            let Some(sim) = c.and_then(|c| c.sim.as_mut()) else {
                 continue;
             };
             if let Some(f) = f {
                 sim.follow_wire = Some(f.ps.clone());
             }
-            sim.end_frame_wire = sim
-                .own_view
-                .then(|| sim.to_wire(self.game.proto, slot as i32, command_time));
+            sim.end_frame_wire = wire;
             sim.ring_before_pain = None;
         }
 
@@ -393,7 +428,8 @@ impl Server {
                 let rt = self.game.module.script.as_mut()?;
                 let asked = rt.client_archive_ms(slot);
                 let mut age = asked;
-                let index = self.game.archive.lookup(&mut age);
+                let reader = self.core.clients[slot].as_ref().is_some_and(|c| !c.is_bot);
+                let index = self.game.archive.lookup(&mut age, reader);
                 if age != asked {
                     rt.set_client_archive_ms(slot, age);
                 }
@@ -404,6 +440,8 @@ impl Server {
 
         Cod1Snapshots {
             live,
+            live_cull: None,
+            replay_culls: BTreeMap::new(),
             teams,
             follow_frames,
             sources,
@@ -446,7 +484,7 @@ impl Server {
     /// delta against the frame it last acked when one is still in its
     /// ring, uncompressed otherwise, culled to what it can see, then its
     /// download's blocks.
-    pub(super) fn send_client_snapshot(&mut self, slot: usize, snaps: &Cod1Snapshots) {
+    pub(super) fn send_client_snapshot(&mut self, slot: usize, snaps: &mut Cod1Snapshots) {
         match &self.core.clients[slot] {
             None => return self.send_zombie(slot, snaps.max_rate),
             Some(c) if c.sim.is_none() => return self.send_unentered(slot, snaps),
@@ -457,6 +495,8 @@ impl Server {
         let collision_vis = self.game.world.as_ref().map(|w| &w.vis);
         let Cod1Snapshots {
             live,
+            live_cull,
+            replay_culls,
             teams,
             follow_frames,
             sources,
@@ -490,19 +530,31 @@ impl Server {
             // the list is per client rather than one list cloned into every
             // frame (docs/protocol-1.1.md, "Which entities a client is sent").
             let eye = follow_frame.map_or_else(|| sim.eye_origin(), |f| f.eye);
-            let (world, shift) = match sources[slot] {
-                Some((index, shift)) => (&self.game.archive.frame(index).unwrap().world, shift),
-                None => (live, 0),
+            let (world, links, shift) = match sources[slot] {
+                Some((index, shift)) => (
+                    &self.game.archive.frame(index).unwrap().world,
+                    replay_culls.entry(index).or_default(),
+                    shift,
+                ),
+                None => (&*live, live_cull, 0),
             };
             let cull = crate::tick_profile::phase("messages/snapshot/cull");
-            let visible =
-                world.entities_for(client_num, eye, collision_vis, shift, self.game.proto);
+            let visible = world.entities_for(
+                links,
+                client_num,
+                eye,
+                collision_vis,
+                shift,
+                self.game.proto,
+            );
             let roster = world.roster.clone();
             drop(cull);
 
             let mut ps = match follow_frame {
                 Some(f) => f.ps.clone(),
-                None => sim.to_wire(self.game.proto, client_num as i32, command_time),
+                // [`Self::snapshots_begin`]'s, of a client with its own view.
+                None => (sim.end_frame_wire.clone())
+                    .unwrap_or_else(|| sim.to_wire(self.game.proto, slot as i32, command_time)),
             };
             let pm = PsField::PmFlags.slot(self.game.proto).unwrap();
             ps.fields[pm] |= sim.spectate_flags;
@@ -600,7 +652,7 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
             let base_num = base.map(|b| b.message_num);
             c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
             c.record_frame(frame);
-            write_download(c, &mut w, svs_ms, rate, &open, www.as_ref());
+            write_download(c, &mut w, svs_ms, rate, open, www.as_ref());
 
             let ops = w.into_ops();
 
@@ -668,14 +720,15 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
                 sim.hud_cleared = false;
             }
         }
-        self.archive_frame(snaps.live);
+        self.archive_frame(snaps.live, true);
     }
 
     /// `SV_ArchiveSnapshot` (`cod_lnxded` 0x808fb84), after the frame's
     /// snapshots: the entities and roster they were built from, and every
     /// client's own view as `GetFollowPlayerState` would answer it, which a
-    /// spectating or intermission client has none of.
-    pub(super) fn archive_frame(&mut self, world: crate::archive::WorldFrame) {
+    /// spectating or intermission client has none of. `sent` is whether this
+    /// frame's [`Self::snapshots_begin`] ran, whose playerstates it keeps.
+    pub(super) fn archive_frame(&mut self, world: crate::archive::WorldFrame, sent: bool) {
         if !self.game.archive.is_on() {
             return;
         }
@@ -683,7 +736,10 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
             .map(|slot| {
                 let c = self.core.clients[slot].as_ref()?;
                 let sim = c.sim.as_ref().filter(|s| s.own_view)?;
-                let mut ps = sim.to_wire(self.game.proto, slot as i32, c.last_processed_st);
+                let wire = sim.end_frame_wire.as_ref().filter(|_| sent);
+                let mut ps = wire.cloned().unwrap_or_else(|| {
+                    sim.to_wire(self.game.proto, slot as i32, c.last_processed_st)
+                });
                 if let Some(rt) = self.game.module.script.as_mut() {
                     let team = rt.client_team(slot);
                     ps.arrays.hud_archived = rt.hud_elems(slot, team).0;

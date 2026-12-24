@@ -219,3 +219,16 @@ fn a_server_without_downloads_refuses_with_retails_key() {
     );
     assert!(!home.path().join("mods/test/z_test.iwd").exists());
 }
+
+/// An `.iwd` that is no zip is left out of the pure lists; the level still
+/// loads.
+#[test]
+fn an_unreadable_iwd_is_left_out_of_the_pure_lists() {
+    let main = tempfile::tempdir().unwrap();
+    let iwd = vcod_common::testing::pk3_bytes();
+    std::fs::write(main.path().join("good.iwd"), &iwd).unwrap();
+    std::fs::write(main.path().join("bad.iwd"), b"no zip").unwrap();
+    let lists = pure_lists(&[main.path().to_path_buf()], 7).unwrap();
+    assert_eq!(lists.names, ["good"]);
+    assert_eq!((lists.sums.len(), lists.keyed.len()), (1, 1));
+}

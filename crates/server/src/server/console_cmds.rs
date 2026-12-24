@@ -1,24 +1,55 @@
 //! The server console: its commands, kick and ban, status and cvars.
 
 use super::*;
+use crate::engine::GameModule;
 
 impl Server {
-    /// What [`Self::drain_console`] does with a level load's outcome.
-    /// Returns whether the console may keep running.
-    fn absorb_load(&mut self, what: &str, r: Result<(), LoadFailure>) -> bool {
-        match r {
-            Ok(()) => true,
-            Err(LoadFailure::KeptLevel(e)) => {
-                log::error!("{what}: {e:#}");
-                true
-            }
-            Err(LoadFailure::Fatal(e)) => {
-                self.game.fatal = Some(e.context(what.to_string()));
-                false
-            }
-            // `Com_Error`'s longjmp leaves the rest of the frame.
-            Err(LoadFailure::Dropped) => false,
+    /// A level load failed: queues what follows it
+    /// ([`crate::engine::rotation::Loads::failed`]) ahead of the console's
+    /// lines. False when nothing can, which ends the process.
+    fn load_failed(&mut self, what: &str, rotating: bool, e: LoadFailure) -> bool {
+        use crate::engine::rotation::Next;
+        let (LoadFailure::KeptLevel(e) | LoadFailure::Gone(e)) = e;
+        let up = self.game.module.script.is_some();
+        // A server with no paks (a test's) has nothing to load.
+        let next = if self.game.fs.is_none() {
+            Next::Keep
+        } else {
+            let cfg = &self.game.cfg;
+            (self.core.loads).failed(rotating, &cfg.map, &cfg.gametype, up)
+        };
+        if next == Next::End {
+            self.game.fatal = Some(e.context(what.to_string()));
+            return false;
         }
+        log::error!("{what} failed to load: {e:#}; {next}");
+        let line = match next {
+            Next::Keep | Next::End => return true,
+            Next::Rotate => "map_rotate".into(),
+            Next::Restart => "map_restart".into(),
+            Next::Map { map, gametype } => {
+                self.force_gametype(&gametype);
+                format!("map {map}")
+            }
+        };
+        self.core.console.push_front(line);
+        true
+    }
+
+    /// The cvar table: the level's, or the one the last level left.
+    pub(super) fn table(&self) -> Option<&crate::cvars::Cvars> {
+        match self.game.module.script.as_ref() {
+            Some(rt) => Some(rt.cvars()),
+            None => self.game.carried_cvars.as_ref(),
+        }
+    }
+
+    /// `SV_Map_f`'s test: a bsp in `maps/mp/`.
+    pub(super) fn map_exists(&self, name: &str) -> bool {
+        let name = (name.strip_prefix("mp/"))
+            .or(name.strip_prefix("mp\\"))
+            .unwrap_or(name);
+        (self.game.fs.as_ref()).is_none_or(|fs| fs.resolve_mp_map(name).is_some())
     }
 
     /// A command-line `+set` placed after `+map`: `Com_AddStartupCommands`
@@ -58,10 +89,10 @@ impl Server {
     /// A load that failed before the teardown (no paks, a map the paks do
     /// not have, a bsp that would not parse) leaves the level that is
     /// serving alone and is logged. One that failed after it (the map or
-    /// gametype scripts) has no level left to fall back to, so it ends the
-    /// process through [`Self::take_fatal`], unless it is a drop whose retail
-    /// path is read, which leaves the process idle ([`LoadFailure::Dropped`]).
+    /// gametype scripts) goes on to another map ([`Self::load_failed`]).
     pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
+        #[cfg(test)]
+        crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         // Whatever the line reads of the `g_gametype` latch.
         self.adopt_script_gametype();
         self.game.argv1 = crate::game::say::tokenize(line)
@@ -75,12 +106,8 @@ impl Server {
                 cheats,
                 noautoexec,
             } => {
-                if self
-                    .game
-                    .fs
-                    .as_ref()
-                    .is_some_and(|fs| fs.resolve_mp_map(&map).is_none())
-                {
+                let rotating = std::mem::take(&mut self.core.loads.rotating);
+                if !self.map_exists(&map) {
                     self.print(&format!("Can't find map {bsp}\n"));
                     return true;
                 }
@@ -99,8 +126,8 @@ impl Server {
                 } else {
                     self.spawn_server(&map)
                 };
-                if !self.absorb_load(&format!("map {map}"), r) {
-                    return false;
+                if let Err(e) = r {
+                    return self.load_failed(&format!("map {map}"), rotating, e);
                 }
                 // After the load, so the gamestate it sent still carries the
                 // old value and the change follows as a configstring update.
@@ -112,27 +139,22 @@ impl Server {
             console::Command::MapRestart => {
                 let _p = crate::tick_profile::phase("console/map_restart");
                 let r = self.map_restart();
-                return self.absorb_load("map_restart", r);
+                if let Err(e) = r {
+                    return self.load_failed("map_restart", false, e);
+                }
             }
             console::Command::MapRotate => {
                 // Both rotation cvars are the one table a script's
                 // `setCvar` and `getCvar` reach on retail (doc section 5.2).
-                let mut full = self.game.sv_map_rotation.clone();
+                let full = Cod1Game::rotation(self).to_string();
+                let mut rotation = std::mem::take(&mut self.game.rotation);
                 if let Some(rt) = self.game.module.script.as_ref() {
-                    let script = rt.host.cvars.get("sv_mapRotation");
-                    if !script.is_empty() {
-                        full = script.to_string();
-                    }
-                    self.game.rotation.current =
-                        rt.host.cvars.get("sv_mapRotationCurrent").to_string();
+                    rotation.current = rt.host.cvars.get("sv_mapRotationCurrent").to_string();
                 }
                 let mut token = String::new();
-                let keywords = if self.game.proto.is_uo() {
-                    crate::engine::rotation::Keywords::Uo
-                } else {
-                    crate::engine::rotation::Keywords::Base
-                };
-                let next = self.game.rotation.rotate(&full, &mut token, keywords);
+                let (_, keywords) = Cod1Game::rotation_words(self);
+                let next = rotation.rotate(&full, &mut token, keywords, |m| self.map_exists(m));
+                self.game.rotation = rotation;
                 if let Some(rt) = self.game.module.script.as_mut() {
                     rt.host
                         .cvars
@@ -161,7 +183,17 @@ impl Server {
                 match next {
                     console::Rotate::Map { map, noautoexec } => {
                         let flag = if noautoexec { " noautoexec" } else { "" };
+                        self.core.loads.rotating = true;
                         self.core.console.push_front(format!("map {map}{flag}"))
+                    }
+                    // After a failed load no level is up to restart.
+                    console::Rotate::Restart
+                        if self.game.module.script.is_none()
+                            && self.game.fs.is_some()
+                            && !self.game.killed =>
+                    {
+                        let map = &self.game.cfg.map;
+                        self.core.console.push_front(format!("map {map}"))
                     }
                     console::Rotate::Restart => self.core.console.push_front("map_restart".into()),
                 }
@@ -229,18 +261,12 @@ impl Server {
                 }
             }
             console::Command::Quit => {
-                self.final_message("EXE_SERVERQUIT");
-                self.shutdown_game_log();
-                let mut resolve = self.core.resolver;
-                let beats = self.core.masters.shutdown(
-                    self.game.dedicated,
-                    self.svs_time_ms(),
-                    &mut resolve,
-                );
-                self.core.outbox.extend(beats);
+                Cod1Game::shutdown(self, "EXE_SERVERQUIT");
                 self.core.quit = true;
             }
-            console::Command::KillServer => self.kill_server(),
+            // `SV_KillServer_f` (0x8084d3c): the process stays, idle until a
+            // console `map` (cod11-server-handshake.md, "Shutdown").
+            console::Command::KillServer => Cod1Game::shutdown(self, "EXE_SERVERKILLED"),
             console::Command::BanUser(arg) => {
                 let Some(arg) = arg else {
                     self.print("Usage: banUser <player name>\n");
@@ -272,14 +298,9 @@ impl Server {
                 }
             }
             console::Command::CvarList(filter) => {
-                let text = match self.game.module.script.as_ref() {
-                    Some(rt) => rt.cvars().list(filter.as_deref()),
-                    None => self
-                        .game
-                        .carried_cvars
-                        .clone()
-                        .unwrap_or_default()
-                        .list(filter.as_deref()),
+                let text = match self.table() {
+                    Some(cvars) => cvars.list(filter.as_deref()),
+                    None => crate::cvars::Cvars::default().list(filter.as_deref()),
                 };
                 self.print(&text);
             }
@@ -528,27 +549,13 @@ impl Server {
             .chain(extra)
             .map(|c| c.to_string())
             .collect();
-        let cvars = match self.game.module.script.as_ref() {
-            Some(rt) => Some(rt.cvars()),
-            None => self.game.carried_cvars.as_ref(),
-        };
         names.extend(
-            cvars
+            self.table()
                 .into_iter()
                 .flat_map(|c| c.names())
                 .map(str::to_string),
         );
         names
-    }
-
-    /// `SV_KillServer_f` (0x8084d3c) into `SV_Shutdown("EXE_SERVERKILLED")`:
-    /// the final message to every client, the flatline to the masters,
-    /// every slot freed and the level gone. The process stays; it reads
-    /// no packet and runs no frame until a console `map` loads a level
-    /// (docs/research/cod11-server-handshake.md, "Shutdown").
-    pub(super) fn kill_server(&mut self) {
-        self.final_message("EXE_SERVERKILLED");
-        self.shutdown();
     }
 
     /// `Com_Error(ERR_DROP)` (cod_lnxded 0x806b93c) on a dedicated server:
@@ -561,7 +568,9 @@ impl Server {
         self.shutdown();
     }
 
-    /// `SV_Shutdown` past its final message.
+    /// `SV_Shutdown` past its final message: the flatline to the masters,
+    /// every slot freed and the level gone. The process reads no packet and
+    /// runs no frame until a console `map` loads a level.
     pub(super) fn shutdown(&mut self) {
         if let Some(rt) = self.game.module.script.as_ref() {
             self.game.shutdown_log = rt.script_log().to_vec();
@@ -602,11 +611,11 @@ impl Server {
     /// [`Self::shutdown_game_log`] with `word`: 1.1's `G_ShutdownGame(1)`
     /// writes `RestartGame:` (VERIFIED live, cod11-map-cycle.md 9).
     pub(super) fn close_game_log(&mut self, word: &str) {
-        if let Some(rt) = self.game.module.script.as_mut() {
-            let lines = std::mem::take(&mut rt.host.game_log);
-            let at = rt.host.level_time_ms;
-            self.game.game_log.shutdown(lines, at, word);
-        }
+        let (lines, at) = match self.game.module.script.as_mut() {
+            Some(rt) => (std::mem::take(&mut rt.host.game_log), rt.host.level_time_ms),
+            None => (Vec::new(), self.core.sv_time_ms),
+        };
+        self.game.game_log.shutdown(lines, at, word);
     }
 
     /// `sv_cheats`, which only `SV_Map_f` writes: into systeminfo on the
@@ -1609,6 +1618,47 @@ mod tests {
         assert!(sv.configstring(0).contains("\\sv_hostname\\newname"));
     }
 
+    /// A client whose next message is not due and too long for one packet
+    /// reads all of its last one.
+    #[test]
+    fn a_shutdown_sends_the_whole_last_message() {
+        let t = Instant::now();
+        let mut sv = Server::new(cfg(), t);
+        let mut nc = begun(&mut sv, t);
+        sv.tick(t);
+        let huff = Huffman::new();
+        for (_, pkt) in sv.take_outgoing() {
+            let _ = nc.process_in(&pkt, &huff);
+        }
+        for i in 0..8 {
+            sv.send_server_command(0, &format!("v probe_{i} \"{}\"", "x".repeat(700)));
+        }
+        sv.push_console("quit");
+        sv.tick(t);
+        let whole = (sv.take_outgoing().into_iter())
+            .filter_map(|(_, pkt)| nc.process_in(&pkt, &huff).unwrap())
+            .count();
+        assert_eq!(whole, 2, "both of `SV_FinalMessage`'s passes");
+    }
+
+    /// A panic in a command run over rcon counts as a level panic: it is
+    /// answered, the redirect ends, and the map loads again through the
+    /// console.
+    #[test]
+    fn a_panic_over_rcon_loads_the_map_again() {
+        use crate::engine::contain::{self, inject};
+        let t = Instant::now();
+        let mut sv = Server::new(cfg(), t);
+        sv.set_cvar("rconpassword", "pw");
+        contain::enable();
+        inject::arm(inject::Site::Console);
+        assert_eq!(rcon(&mut sv, "pw map_restart", t), ["print\n"]);
+        assert_eq!(sv.core.console, ["map mp_carentan"]);
+        assert_eq!(sv.core.panics.recent.count(), 1);
+        assert!(sv.game.redirect.is_none());
+        assert!(sv.fatal().is_none());
+    }
+
     /// `quit` runs `SV_FinalMessage("EXE_SERVERQUIT")` and exits without
     /// answering the rcon that asked for it.
     #[test]
@@ -1713,10 +1763,13 @@ mod tests {
             &mut sv,
             crate::game::script::ScriptRuntime::for_test("main() {}"),
         );
-        crate::stdin_console::StdinConsole::read_now(b"set scr_dm_timelimit 5\nquit\n")
-            .queue(&mut sv);
-        sv.drain_console(t);
-        assert_eq!(sv.script_cvar("scr_dm_timelimit").as_deref(), Some("5"));
+        let mut run = |input: &[u8]| {
+            crate::stdin_console::StdinConsole::read_now(input).queue(&mut sv);
+            sv.drain_console(t);
+            sv.script_cvar("scr_dm_timelimit")
+        };
+        assert_eq!(run(b"set scr_dm_timelimit 5\n").as_deref(), Some("5"));
+        run(b"quit\n");
         assert!(sv.quit_requested());
     }
 
@@ -1910,7 +1963,7 @@ mod tests {
         sv.game.fs = Some(Rc::new(fs));
         sv.push_console("map mp_carentan");
         sv.tick(later);
-        assert!(sv.take_fatal().is_none());
+        assert!(sv.fatal().is_none());
         sv.take_outgoing();
         sv.handle_packet(addr(6), &oob("getinfo x"), later);
         assert_eq!(reply(&mut sv).1, "infoResponse");

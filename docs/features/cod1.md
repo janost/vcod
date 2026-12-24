@@ -68,7 +68,8 @@ Joining:
   (`cl_wwwDownload 0` turns it down; same doc, 14). A pak whose checksum
   is wrong is deleted before anything loads it; a bad redirected one is
   asked for again and a later redirect of it refused, so the server sends
-  it over UDP.
+  it over UDP. A server on the internet cannot redirect to an address on
+  your own network, and a pak made to unpack without end is refused.
 - Sends pure servers its pak checksums.
 - Reads loose files beside the paks, each directory's under its own paks
   and over the next one's, as retail does; on a pure server only the
@@ -356,8 +357,9 @@ Game:
   shut for the snapshot cull. 1.1d, 1.5b and UO captures replay
   against ours ([cod11-movers.md](../research/cod11-movers.md) 26).
 - Intermission, `map_restart` and `sv_mapRotation` as retail runs them, a
-  rotation a script `setCvar`s included. Spectator follow and the killcam,
-  replayed from a ring of archived frames.
+  rotation a script `setCvar`s included, but a map that is missing or does
+  not load is passed over ([usage.md](../usage.md)). Spectator follow and
+  the killcam, replayed from a ring of archived frames.
 - Votes with retail's kinds, refusals, configstrings, pass rule, 30 s
   timeout and 3 s delay: 1.1's seven kinds under `g_allowVote`, 1.5's
   twelve under their `g_allowVote*` gates. A script's `allowComplaint`

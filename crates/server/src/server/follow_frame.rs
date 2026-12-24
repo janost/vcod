@@ -88,6 +88,7 @@ pub(super) fn follow_end_frame(
                 .is_some_and(|&team| follow::can_spectate(mask, team))
     };
     let mut age = session.archive_ms;
+    let reader = clients[slot].as_ref().is_some_and(|c| !c.is_bot);
     let mut forced = session.spectator_client;
     let mut target = sim_mut(clients, slot).follow.target;
     let mut source = Source::None;
@@ -96,7 +97,7 @@ pub(super) fn follow_end_frame(
         target = Some(t);
         loop {
             age = age.max(0);
-            source = archive.player_state(t, &mut age, followable(clients, t));
+            source = archive.player_state(t, &mut age, followable(clients, t), reader);
             if !allowed(t) {
                 source = Source::None;
             }
@@ -120,7 +121,7 @@ pub(super) fn follow_end_frame(
         && let Some(t) = target
         && allowed(t)
     {
-        source = archive.player_state(t, &mut age, followable(clients, t));
+        source = archive.player_state(t, &mut age, followable(clients, t), reader);
     }
     if age != session.archive_ms {
         rt.set_client_archive_ms(slot, age);
@@ -279,12 +280,22 @@ mod tests {
             p: &'static Cod1Wire,
             decode: &'static Cod1Wire,
         ) -> Self {
+            let vis = vcod_common::bsp::Visibility::single_cluster();
+            Self::with_vis(rt, p, decode, vis)
+        }
+
+        fn with_vis(
+            rt: crate::game::script::ScriptRuntime,
+            p: &'static Cod1Wire,
+            decode: &'static Cod1Wire,
+            vis: vcod_common::bsp::Visibility,
+        ) -> Self {
             let now = Instant::now();
             let mut sv = Server::new(cfg(), now);
             sv.set_protocol(p);
             sv.load_world(World {
                 collision: test_world(&[]),
-                vis: vcod_common::bsp::Visibility::single_cluster(),
+                vis,
                 spawn: ([0.0, 0.0, 64.0], 0.0),
                 spawn_points: Vec::new(),
                 spawns: Vec::new(),
@@ -883,7 +894,7 @@ mod tests {
             .sv
             .game
             .archive
-            .frame(rig.sv.game.archive.lookup(&mut 1000).unwrap())
+            .frame(rig.sv.game.archive.lookup(&mut 1000, true).unwrap())
             .unwrap()
             .world
             .culled[&2]
@@ -922,6 +933,54 @@ mod tests {
             rig.script().client_field(0, "archivetime").as_deref(),
             Some(format!("{}", age as f32 / 1000.0).as_str())
         );
+    }
+
+    /// With only bots connected a frame keeps its clients' views and no
+    /// entity. The bots' own killcams reach all of it; one of a client that
+    /// came later reaches back to where it came.
+    #[test]
+    fn frames_nobody_could_read_are_archived_empty_and_never_shown() {
+        let mut rig = FollowRig::new();
+        rig.script().host.archive_on = true;
+        rig.step(0);
+        let newest = |rig: &FollowRig| {
+            let archive = &rig.sv.game.archive;
+            archive
+                .frame(archive.lookup(&mut 50, false).unwrap())
+                .cloned()
+        };
+        let full = newest(&rig).unwrap();
+        assert_eq!(
+            full.world.culled.keys().copied().collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(full.world.roster.len(), 3);
+        // Slot 0 as a bot for two seconds.
+        rig.sv.core.clients[0].as_mut().unwrap().is_bot = true;
+        for _ in 0..40 {
+            rig.now += Duration::from_millis(50);
+            rig.sv.tick(rig.now);
+        }
+        let bare = newest(&rig).unwrap();
+        assert!(bare.world.culled.is_empty() && bare.world.roster.is_empty());
+        assert_eq!(bare.world.time, rig.sv.core.sv_time_ms);
+        assert!(bare.clients[1].is_some());
+        let mut age = 1500;
+        rig.sv.game.archive.lookup(&mut age, false);
+        assert_eq!(age, 1500);
+        rig.sv.core.clients[0].as_mut().unwrap().is_bot = false;
+        for _ in 0..10 {
+            rig.step(0);
+        }
+        rig.script()
+            .set_client_field_for_test(0, "spectatorclient", vcod_gsc::Value::Int(1));
+        rig.script()
+            .set_client_field_for_test(0, "archivetime", vcod_gsc::Value::Float(9.0));
+        let s = rig.step(0);
+        assert_eq!(ps_i32(&s, "deltaTime"), 500);
+        assert_eq!(rig.script().client_archive_ms(0), 500);
+        assert!(s.entities.contains_key(&2), "{:?}", s.entities.keys());
+        assert_eq!(s.clients.len(), 3);
     }
 
     /// A frame where the followed client had no view of its own (it was
@@ -990,6 +1049,85 @@ mod tests {
             s.entities[&2].origin(&PROTOCOL_V1),
             trail[&(s.server_time - 1000).raw()].1
         );
+    }
+
+    /// A 1.1 rig on a map whose halves see nothing of each other.
+    fn halves(rt: crate::game::script::ScriptRuntime) -> FollowRig {
+        let vis = vcod_common::bsp::Visibility::two_halves();
+        FollowRig::with_vis(rt, &PROTOCOL_V1, &PROTOCOL_V1, vis)
+    }
+
+    /// The entities of the last snapshot `slot` was sent.
+    fn last_sent(rig: &FollowRig, slot: usize) -> Vec<u32> {
+        let c = rig.sv.core.clients[slot].as_ref().unwrap();
+        let sent = c.link.netchan.outgoing_sequence - 1;
+        let frame = c.sent_frame(sent).expect("a snapshot last tick");
+        frame.entities.keys().copied().collect()
+    }
+
+    /// One round serves a client that replays an old frame and one that is
+    /// live, each off its own frame's links: player 2 crossed from one half
+    /// of the map to the other in between.
+    #[test]
+    fn a_replay_and_a_live_view_in_one_round_cull_by_their_own_frame() {
+        let rt = crate::game::script::ScriptRuntime::for_test("main() {}");
+        let mut rig = halves(rt);
+        rig.sv.core.clients[1].as_mut().unwrap().is_bot = false;
+        rig.script().host.archive_on = true;
+        rig.sim_mut(0).ps.origin = glam::Vec3::new(-20.0, 0.0, 64.0);
+        rig.sv.test_set_client_origin(1, [-200.0, 0.0, 0.0]);
+        rig.sv.test_set_client_origin(2, [-300.0, 0.0, 0.0]);
+        for _ in 0..30 {
+            rig.step(0);
+        }
+        rig.sv.test_set_client_origin(2, [300.0, 0.0, 0.0]);
+        rig.step(0);
+        assert_eq!(last_sent(&rig, 0), [1], "live: 2 has left the half");
+        assert_eq!(last_sent(&rig, 1), [0u32; 0]);
+        rig.script()
+            .set_client_field_for_test(0, "archivetime", vcod_gsc::Value::Float(1.0));
+        rig.step(0);
+        assert_eq!(last_sent(&rig, 0), [1, 2], "a second ago 2 was here");
+        assert_eq!(last_sent(&rig, 1), [0u32; 0], "live beside it");
+    }
+
+    /// An entity deleted and another spawned at its number in one frame is
+    /// culled where the new one stands.
+    #[test]
+    fn an_entity_spawned_at_a_freed_number_is_culled_at_its_own_place() {
+        let mut rig = halves(crate::game::script::ScriptRuntime::for_test(
+            r#"main() {
+                   at[0] = (-100, 0, 0);
+                   at[1] = (100, 0, 0);
+                   e = spawn("script_model", at[0]);
+                   level.number = e getentitynumber();
+                   level.same = 0;
+                   for (i = 1; ; i++) {
+                       wait 0.5;
+                       e delete();
+                       e = spawn("script_model", at[i % 2]);
+                       if (e getentitynumber() == level.number) level.same++;
+                       level.half = i % 2;
+                   }
+               }"#,
+        ));
+        rig.sim_mut(0).ps.origin = glam::Vec3::new(-20.0, 0.0, 64.0);
+        let int = |rig: &mut FollowRig, name: &str| match rig.script().level_field(name) {
+            vcod_gsc::Value::Int(n) => n,
+            other => panic!("level.{name}: {other:?}"),
+        };
+        let n = int(&mut rig, "number") as u32;
+        let mut seen = [false; 2];
+        for _ in 0..60 {
+            let s = rig.step(0);
+            if int(&mut rig, "same") == 0 {
+                continue;
+            }
+            let half = int(&mut rig, "half");
+            assert_eq!(s.entities.contains_key(&n), half == 0, "half {half}");
+            seen[half as usize] = true;
+        }
+        assert_eq!(seen, [true; 2]);
     }
 
     /// The stock killcam's end: `spectatorclient` -1, `archivetime` 0 and

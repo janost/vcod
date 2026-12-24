@@ -6,7 +6,7 @@
 use anyhow::{Context, bail};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
@@ -125,6 +125,51 @@ pub fn parse_url(url: &str) -> anyhow::Result<Url> {
     })
 }
 
+/// Whether `ip` is this machine's or a private network's, or nobody's:
+/// where a server on the internet has no web server for its players.
+/// 100.64/10 is a provider's inner network or a VPN's.
+fn is_local(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(a) => {
+            let [b0, b1, ..] = a.octets();
+            b0 == 0
+                || (b0 == 100 && b1 & 0xc0 == 64)
+                || a.is_loopback()
+                || a.is_private()
+                || a.is_link_local()
+                || a.is_broadcast()
+                || a.is_multicast()
+        }
+        IpAddr::V6(a) => {
+            a.is_loopback()
+                || a.is_unspecified()
+                || a.is_unique_local()
+                || a.is_unicast_link_local()
+                || a.is_multicast()
+        }
+    }
+}
+
+/// The address of `url`'s host to fetch from. The server chose the URL, so
+/// one on the player's own network ([`is_local`]) is refused, unless the
+/// game server `from` sits on such a network itself. Retail asks any.
+fn address(url: &Url, from: Option<IpAddr>) -> anyhow::Result<SocketAddr> {
+    let mut found = (url.host.as_str(), url.port)
+        .to_socket_addrs()
+        .with_context(|| format!("cannot resolve {}", url.host))?
+        .peekable();
+    if found.peek().is_none() {
+        bail!("no address for {}", url.host);
+    }
+    let lan = from.is_some_and(is_local);
+    found.find(|a| lan || !is_local(a.ip())).with_context(|| {
+        format!(
+            "the server sends its files from {}, an address on your own network",
+            url.host
+        )
+    })
+}
+
 /// One GET running on its own thread, writing the body into a file.
 /// Dropping it stops the thread at its next read.
 pub struct Fetch {
@@ -134,10 +179,12 @@ pub struct Fetch {
 }
 
 impl Fetch {
-    /// Start fetching `url` into `out`. A body longer than `limit` bytes, or
-    /// shorter than its `Content-Length`, fails the transfer.
-    pub fn spawn(url: &str, out: File, limit: u64) -> anyhow::Result<Fetch> {
-        Self::spawn_timed(url, out, limit, CONNECT_TIMEOUT)
+    /// Start fetching `url` into `out` for the game server at `from`
+    /// ([`address`]; `None` counts as one on the internet). A body longer
+    /// than `limit` bytes, or shorter than its `Content-Length`, fails the
+    /// transfer.
+    pub fn spawn(url: &str, out: File, limit: u64, from: Option<IpAddr>) -> anyhow::Result<Fetch> {
+        Self::spawn_timed(url, out, limit, from, CONNECT_TIMEOUT)
     }
 
     /// [`Self::spawn`] with `connect` for the connect timeout (CoD4's
@@ -146,6 +193,7 @@ impl Fetch {
         url: &str,
         out: File,
         limit: u64,
+        from: Option<IpAddr>,
         connect: Duration,
     ) -> anyhow::Result<Fetch> {
         let first = parse_url(url)?;
@@ -155,7 +203,10 @@ impl Fetch {
         let url = url.to_string();
         let handle = std::thread::Builder::new()
             .name("www-download".into())
-            .spawn(move || get(&url, first, out, &counter, &stop, limit, connect))
+            .spawn(move || {
+                let find = |u: &Url| address(u, from);
+                get(&url, first, out, &counter, &stop, limit, connect, find)
+            })
             .context("cannot start the download thread")?;
         Ok(Fetch {
             received,
@@ -195,13 +246,10 @@ fn get(
     cancel: &AtomicBool,
     limit: u64,
     connect: Duration,
+    find: impl Fn(&Url) -> anyhow::Result<SocketAddr>,
 ) -> anyhow::Result<()> {
     for _ in 0..=MAX_REDIRECTS {
-        let addr = (url.host.as_str(), url.port)
-            .to_socket_addrs()
-            .with_context(|| format!("cannot resolve {}", url.host))?
-            .next()
-            .with_context(|| format!("no address for {}", url.host))?;
+        let addr = find(&url)?;
         let mut sock = TcpStream::connect_timeout(&addr, connect)
             .with_context(|| format!("cannot connect to {addr}"))?;
         sock.set_read_timeout(Some(READ_TIMEOUT))?;
@@ -337,10 +385,17 @@ mod tests {
         (port, h)
     }
 
+    const LAN: Option<IpAddr> = Some(IpAddr::V4(std::net::Ipv4Addr::new(192, 168, 1, 20)));
+    const PUBLIC: Option<IpAddr> = Some(IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 5)));
+
     fn run(url: &str, limit: u64) -> (anyhow::Result<()>, Vec<u8>) {
+        run_from(url, limit, LAN)
+    }
+
+    fn run_from(url: &str, limit: u64, from: Option<IpAddr>) -> (anyhow::Result<()>, Vec<u8>) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out");
-        let mut f = Fetch::spawn(url, File::create(&path).unwrap(), limit).unwrap();
+        let mut f = Fetch::spawn(url, File::create(&path).unwrap(), limit, from).unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         let res = loop {
             if let Some(r) = f.poll() {
@@ -365,6 +420,90 @@ mod tests {
         assert!(seen[0].starts_with("GET /main/foo.pk3 HTTP/1.0\r\n"));
         assert!(seen[0].contains(&format!("Host: 127.0.0.1:{port}\r\n")));
         assert!(seen[1].starts_with("GET /real/foo.pk3 "));
+    }
+
+    #[test]
+    fn local_addresses_are_told_from_public_ones() {
+        for local in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.0.1",
+            "169.254.169.254",
+            "100.100.1.1",
+            "0.0.0.0",
+            "255.255.255.255",
+            "224.0.0.1",
+            "::1",
+            "::",
+            "fe80::1",
+            "fd00::1",
+            "ff02::1",
+            "::ffff:192.168.0.1",
+        ] {
+            assert!(is_local(local.parse().unwrap()), "{local}");
+        }
+        for public in ["203.0.113.5", "172.32.0.1", "100.128.0.1", "2001:db8::1"] {
+            assert!(!is_local(public.parse().unwrap()), "{public}");
+        }
+    }
+
+    /// A server on the internet sends nobody to an address on the player's
+    /// own network: no connection reaches the listener there.
+    #[test]
+    fn a_public_server_cannot_point_at_the_players_network() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        l.set_nonblocking(true).unwrap();
+        let port = l.local_addr().unwrap().port();
+        for (host, from) in [
+            ("127.0.0.1", PUBLIC),
+            ("localhost", PUBLIC),
+            ("127.0.0.1", None),
+        ] {
+            let (res, body) = run_from(&format!("http://{host}:{port}/x"), 100, from);
+            let e = res.unwrap_err().to_string();
+            assert!(e.contains(host) && e.contains("your own network"), "{e}");
+            assert!(body.is_empty());
+        }
+        assert!(l.accept().is_err(), "a connection reached the listener");
+    }
+
+    /// Each Location's address is judged like the first URL's: a local
+    /// server's players follow it anywhere, others only to public ones.
+    #[test]
+    fn a_locations_address_is_checked_like_the_first() {
+        let url = |host: &str| parse_url(&format!("http://{host}/x")).unwrap();
+        assert!(address(&url("10.0.0.5"), PUBLIC).is_err());
+        assert!(address(&url("10.0.0.5"), LAN).is_ok());
+        assert!(address(&url("203.0.113.9"), PUBLIC).is_ok());
+        let inner = TcpListener::bind("127.0.0.1:0").unwrap();
+        inner.set_nonblocking(true).unwrap();
+        let at = inner.local_addr().unwrap();
+        let (port, h) = serve(vec![
+            format!("HTTP/1.1 302 Found\r\nLocation: http://{at}/x\r\n\r\n").into_bytes(),
+        ]);
+        // `web.example` stands in for a public web server.
+        let find = |u: &Url| match u.host == "web.example" {
+            true => Ok(SocketAddr::from(([127, 0, 0, 1], port))),
+            false => address(u, PUBLIC),
+        };
+        let done = get(
+            "http://web.example/x",
+            url("web.example"),
+            tempfile::tempfile().unwrap(),
+            &AtomicU64::new(0),
+            &AtomicBool::new(false),
+            100,
+            CONNECT_TIMEOUT,
+            find,
+        );
+        h.join().unwrap();
+        let e = done.unwrap_err().to_string();
+        assert!(
+            e.contains("127.0.0.1") && e.contains("your own network"),
+            "{e}"
+        );
+        assert!(inner.accept().is_err(), "a connection reached the listener");
     }
 
     #[test]

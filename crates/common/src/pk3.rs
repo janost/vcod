@@ -207,7 +207,8 @@ pub struct PakInfo {
     pub name: String,
     /// `localized_*`: never in `sv_paks`, searched after every other pak.
     pub localized: bool,
-    /// `FS_LoadZipFile`'s checksum (`crate::pak_checksum`).
+    /// `FS_LoadZipFile`'s checksum (`crate::pak_checksum`), or
+    /// [`ServerPaks::checksum`]'s.
     pub checksum: i32,
     /// The entry CRCs it came from, which the keyed (pure) checksum reuses.
     pub crcs: Vec<u32>,
@@ -223,6 +224,49 @@ impl PakInfo {
     pub fn pure_checksum(&self, checksum_feed: i32) -> i32 {
         crate::pak_checksum::checksums_of(&self.crcs, checksum_feed).pure
     }
+}
+
+/// What a server's systeminfo says of the paks a search path holds.
+#[derive(Clone, Copy, Default)]
+pub struct ServerPaks<'a> {
+    /// A pure server's list: a pak off it is left out, but for the
+    /// `localized_*` ones, and so are most loose files.
+    pub pure: Option<&'a [i32]>,
+    /// The paks the server's level uses ([`drop_outdated`]).
+    pub referenced: &'a [i32],
+    /// The checksum both lists hold, of a pak's entry CRCs; `None` for
+    /// [`PakInfo::checksum`]'s own. CoD4's is another one.
+    pub checksum: Option<fn(&[u32]) -> i32>,
+}
+
+/// `<name>` of a `<name>.<checksum %08x>`: what a client saves a pak as when
+/// it holds a file of that name already.
+fn saved_beside(name: &str) -> Option<&str> {
+    let (stem, sum) = name.rsplit_once('.')?;
+    (!stem.is_empty() && sum.len() == 8 && sum.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(stem)
+}
+
+/// Of a pak and the updated copies saved beside it ([`saved_beside`]), keeps
+/// those on the server's `referenced` list, when one is. The old file would
+/// win else: its name sorts over every copy's.
+fn drop_outdated(paks: &mut Vec<PakInfo>, referenced: &[i32]) {
+    let family = |p: &PakInfo| {
+        let name = saved_beside(&p.name).unwrap_or(&p.name);
+        (p.path.parent().map(Path::to_path_buf), name.to_lowercase())
+    };
+    let listed: std::collections::HashSet<_> = paks
+        .iter()
+        .filter(|p| referenced.contains(&p.checksum))
+        .map(family)
+        .collect();
+    paks.retain(|p| {
+        let keep = referenced.contains(&p.checksum) || !listed.contains(&family(p));
+        if !keep {
+            log::info!("{}: the server uses another version", p.path.display());
+        }
+        keep
+    });
 }
 
 /// A lookup key: case folded, a backslash read as a slash, as
@@ -570,7 +614,11 @@ impl Pk3Fs {
     /// The paks of `dirs`, lowest priority first, as [`search_paks`] orders
     /// them; `pure` and `vanilla` as in [`open_search`](Self::open_search).
     pub fn open_dirs(dirs: Vec<PathBuf>, pure: Option<&[i32]>, vanilla: bool) -> Result<Self> {
-        Self::open_archives(dirs, pure, vanilla, ArchiveKind::Pk3)
+        let lists = ServerPaks {
+            pure,
+            ..ServerPaks::default()
+        };
+        Self::open_archives(dirs, lists, vanilla, ArchiveKind::Pk3)
     }
 
     /// A CoD2 search path: `base`'s `.iwd`s, then `game`'s on top of them.
@@ -600,12 +648,17 @@ impl Pk3Fs {
         }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(game.filter(|g| g.is_dir()).map(Path::to_path_buf));
-        Self::open_archives(dirs, None, stock, ArchiveKind::Iwd)
+        Self::open_archives(dirs, ServerPaks::default(), stock, ArchiveKind::Iwd)
     }
 
     /// [`Self::open_iwd`] with any number of directories over `base`, each
     /// over the last (CoD4's `usermaps/<map>/` then `fs_game`).
     pub fn open_iwd_layers(base: &Path, over: &[PathBuf]) -> Result<Self> {
+        Self::open_iwd_layers_on(base, over, ServerPaks::default())
+    }
+
+    /// [`Self::open_iwd_layers`] as a server's lists narrow it.
+    pub fn open_iwd_layers_on(base: &Path, over: &[PathBuf], lists: ServerPaks) -> Result<Self> {
         if !base.is_dir() {
             bail!(
                 "cannot read game dir {}: {}",
@@ -618,12 +671,12 @@ impl Pk3Fs {
         }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(over.iter().filter(|g| g.is_dir()).cloned());
-        Self::open_archives(dirs, None, false, ArchiveKind::Iwd)
+        Self::open_archives(dirs, lists, false, ArchiveKind::Iwd)
     }
 
     fn open_archives(
         dirs: Vec<PathBuf>,
-        pure: Option<&[i32]>,
+        lists: ServerPaks,
         vanilla: bool,
         kind: ArchiveKind,
     ) -> Result<Self> {
@@ -661,7 +714,13 @@ impl Pk3Fs {
                 keep
             });
         }
-        if let Some(pure) = pure {
+        if let Some(checksum) = lists.checksum {
+            for p in &mut paks {
+                p.checksum = checksum(&p.crcs);
+            }
+        }
+        drop_outdated(&mut paks, lists.referenced);
+        if let Some(pure) = lists.pure {
             paks.retain(|p| {
                 let keep = p.localized || pure.contains(&p.checksum);
                 if !keep {
@@ -673,7 +732,15 @@ impl Pk3Fs {
         // Override order: the lowest priority first.
         paks.reverse();
         if paks.is_empty() {
-            bail!("no .{} archives found in {}", kind.ext(), base.display());
+            let whose = match lists.pure {
+                Some(_) => " the server lists",
+                None => "",
+            };
+            bail!(
+                "no .{} archives{whose} found in {}",
+                kind.ext(),
+                base.display()
+            );
         }
         let mut index = HashMap::new();
         let mut alias_index = HashMap::new();
@@ -716,7 +783,7 @@ impl Pk3Fs {
                 (!p.localized).then(|| dirs.iter().position(|d| d == dir))?
             })
             .collect();
-        let loose = loose::Loose::scan(&dirs, kind.ext(), rule, pure.is_some());
+        let loose = loose::Loose::scan(&dirs, kind.ext(), rule, lists.pure.is_some());
         Ok(Self {
             dirs,
             archives: readable.iter().map(|p| p.path.clone()).collect(),
@@ -757,6 +824,13 @@ impl Pk3Fs {
     /// The directories searched, lowest priority first.
     pub fn dirs(&self) -> &[PathBuf] {
         &self.dirs
+    }
+
+    /// Every read off disk takes the same file on `other`: the directories,
+    /// the paks and the loose files a server's lists leave are the same.
+    pub fn reads_same(&self, other: &Pk3Fs) -> bool {
+        let sums = |fs: &Pk3Fs| -> Vec<i32> { fs.paks().map(|p| p.checksum).collect() };
+        self.dirs == other.dirs && sums(self) == sums(other) && self.loose.reads_same(&other.loose)
     }
 
     /// The search path's paks, highest priority first.
@@ -988,6 +1062,28 @@ impl Pk3Fs {
             return None;
         }
         Some(buf)
+    }
+
+    /// The first `len` bytes of `path`, all of a shorter file: a header
+    /// ahead of the read. Marks no pak referenced.
+    pub fn read_head(&self, path: &str, len: usize) -> Option<Vec<u8>> {
+        let key = path_key(path);
+        if let Some(bytes) = self.overlay.get(&key) {
+            return Some(bytes[..bytes.len().min(len)].to_vec());
+        }
+        let mut head = Vec::new();
+        match self.hit(&key)? {
+            Hit::Pak(ai, entry) => {
+                let mut zip = self.archive(ai)?;
+                let f = zip.by_name(entry).ok()?;
+                f.take(len as u64).read_to_end(&mut head).ok()?;
+            }
+            Hit::Loose(file) => {
+                let f = File::open(file).ok()?;
+                f.take(len as u64).read_to_end(&mut head).ok()?;
+            }
+        }
+        Some(head)
     }
 
     /// `path`'s size and the CRC-32 its archive's central directory keeps
@@ -2017,6 +2113,56 @@ mod tests {
         assert!(fs.contains("x.cfg") && fs.contains("ban.txt"));
         assert!(!fs.contains("images/main.iwi"));
         assert!(fs.contains("images/mod.iwi"));
+    }
+
+    /// Of a mod's iwd and the updated copy saved beside it the server's one
+    /// is read, by its pure list or by its referenced one; with no list the
+    /// old name wins, as retail sorts them.
+    #[test]
+    fn the_iwd_the_server_lists_wins_over_its_older_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let (main, m) = (dir.path().join("main"), dir.path().join("mods/x"));
+        std::fs::create_dir_all(dir.path().join("zone")).unwrap();
+        std::fs::create_dir_all(&m).unwrap();
+        std::fs::create_dir_all(&main).unwrap();
+        make_pk3(&main, "iw_00.iwd", &[("b", "stock")]);
+        make_pk3(&main, "localized_english_iw00.iwd", &[("c", "words")]);
+        make_pk3(&m, "z_x.iwd", &[("a", "old")]);
+        make_pk3(&m, "z_x.0000beef.iwd", &[("a", "new")]);
+        make_pk3(&m, "z_x.00c0ffee.iwd", &[("a", "older")]);
+        make_pk3(&m, "own.iwd", &[("d", "the player's")]);
+        std::fs::write(m.join("e.iwi"), "loose").unwrap();
+        // Not the MD4: the lists hold the game's own sum.
+        fn sum(crcs: &[u32]) -> i32 {
+            crcs.iter().fold(1, |a, &c| a ^ c as i32)
+        }
+        let of = |file: &Path| {
+            let crcs = crate::pak_checksum::entry_crcs(std::fs::File::open(file).unwrap());
+            sum(&crcs.unwrap())
+        };
+        let (new, stock) = (of(&m.join("z_x.0000beef.iwd")), of(&main.join("iw_00.iwd")));
+        let open = |pure: Option<&[i32]>, referenced: &[i32]| {
+            let lists = ServerPaks {
+                pure,
+                referenced,
+                checksum: Some(sum),
+            };
+            let fs = Pk3Fs::open_iwd_layers_on(&main, std::slice::from_ref(&m), lists).unwrap();
+            ["a", "b", "c", "d", "e.iwi"].map(|f| fs.read(f).map(|b| String::from_utf8(b).unwrap()))
+        };
+        let text = |s: &str| Some(s.to_string());
+        let own = [text("the player's"), text("loose")];
+        let [stock_b, words] = [text("stock"), text("words")];
+        let unpure = |a: &str| {
+            let [d, e] = own.clone();
+            [text(a), stock_b.clone(), words.clone(), d, e]
+        };
+        assert_eq!(open(None, &[]), unpure("old"));
+        assert_eq!(open(None, &[new]), unpure("new"));
+        assert_eq!(
+            open(Some(&[stock, new]), &[new]),
+            [text("new"), stock_b.clone(), words.clone(), None, None]
+        );
     }
 
     /// A part a reload reuses touches what its reads flagged: the log takes

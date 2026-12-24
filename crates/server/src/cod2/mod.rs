@@ -167,7 +167,10 @@ pub struct Cod2Game {
     /// list): the `challenge` the master's status carries
     /// (cod2-protocol.md 17.6).
     argv1: String,
-    /// A load that failed with the level torn down, for the loop to end the
+    /// `SV_Shutdown` ran: no level, no packet read, no frame run until a
+    /// console `map`.
+    killed: bool,
+    /// The load failure that left no level, for the loop to end the
     /// process on ([`crate::engine::GameModule::take_fatal`]).
     fatal: Option<anyhow::Error>,
     /// The client array's slots past the live `sv_maxclients`, which the
@@ -339,6 +342,35 @@ impl crate::engine::GameModule for Cod2Game {
         // `SV_Frame`'s last step (cod2-protocol.md 1.6, 14.1).
         e.heartbeat(false);
     }
+    fn accepts_packets(e: &Cod2Server) -> bool {
+        !e.game.killed
+    }
+    fn frame_head(e: &mut Cod2Server, _now: Instant, _frames: u32) -> bool {
+        !e.game.killed
+    }
+    /// 0x80942f8 (cod2-protocol.md 14.1).
+    fn shutdown(e: &mut Cod2Server, reason: &str) {
+        if e.game.killed {
+            return;
+        }
+        e.final_messages(reason);
+        e.shutdown_game_log();
+        e.heartbeat(true);
+        e.game.retire_level();
+        e.game.killed = true;
+    }
+    fn level_up(e: &Cod2Server) -> bool {
+        e.game.level.is_some()
+    }
+    fn map_exists(e: &Cod2Server, name: &str) -> bool {
+        e.map_exists(name)
+    }
+    fn gametype_exists(e: &Cod2Server, name: &str) -> bool {
+        e.gametype_valid(name)
+    }
+    fn rotation(e: &Cod2Server) -> &str {
+        e.game.cvars().get("sv_mapRotation")
+    }
     fn take_fatal(e: &mut Cod2Server) -> Option<anyhow::Error> {
         e.game.fatal.take()
     }
@@ -397,6 +429,22 @@ impl conn::ConnGame for Cod2Game {
     }
     fn exec(e: &mut Cod2Server, line: &str, out: &mut crate::rcon::Redirect) {
         e.exec(line, out);
+    }
+    fn send_now(e: &mut Cod2Server, slot: usize) {
+        e.send_client_message(slot);
+    }
+    fn map_rotate(e: &mut Cod2Server) -> anyhow::Result<()> {
+        e.map_rotate()
+    }
+    fn fast_restart(e: &mut Cod2Server) -> anyhow::Result<()> {
+        e.fast_restart()
+    }
+    fn spawn_server(e: &mut Cod2Server, map: &str) -> anyhow::Result<()> {
+        e.spawn_server(map)
+    }
+    /// `killserver` and `quit` end the redirect with the server.
+    fn answers(e: &Cod2Server) -> bool {
+        !e.game.killed
     }
 
     const PROTOCOL: i32 = vcod_cod2::net::ops::PROTOCOL;
@@ -557,6 +605,7 @@ impl Cod2Server {
                 bots: None,
                 net_now: None,
                 argv1: String::new(),
+                killed: false,
                 fatal: None,
                 game_log: Default::default(),
                 game_seed: None,
@@ -613,6 +662,7 @@ impl Cod2Server {
         fs: Option<Rc<Pk3Fs>>,
         init: crate::game::cod2::Cod2Init,
     ) -> anyhow::Result<()> {
+        self.game.killed = false;
         self.game.fs = fs.clone();
         // `SV_Init`'s registrations, after the command line's `+set`s: the
         // first clamps them (cod2-protocol.md 15.4.1.1).
@@ -718,13 +768,17 @@ impl Cod2Server {
     /// `G_ShutdownGame`: the level's last lines, `ShutdownGame:` and the
     /// separator at its last `level.time`, the file closed.
     fn shutdown_game_log(&mut self) {
-        if let Some(level) = self.game.level.as_mut() {
-            let lines = std::mem::take(&mut level.rt.host.game_log);
-            let at = level.rt.host.level_time_ms;
-            self.game
-                .game_log
-                .shutdown(lines, at, crate::engine::gamelog::SHUTDOWN);
-        }
+        let (lines, at) = match self.game.level.as_mut() {
+            Some(l) => (
+                std::mem::take(&mut l.rt.host.game_log),
+                l.rt.host.level_time_ms,
+            ),
+            // A load that failed opened it.
+            None => (Vec::new(), self.core.sv_time_ms),
+        };
+        self.game
+            .game_log
+            .shutdown(lines, at, crate::engine::gamelog::SHUTDOWN);
     }
 
     /// Configstrings 0 and 1: `Dvar_InfoString(0x404)` and
@@ -1503,7 +1557,9 @@ impl Cod2Server {
         // `svs.time`, the frame clock `SV_DirectConnect`'s reconnect
         // check reads for `addTestClient`'s bot address too.
         let svs = self.core.sv_time_ms;
+        let readers = self.readers();
         if let Some(level) = self.game.level.as_mut() {
+            level.readers = readers;
             level.rt.set_network_time(svs);
             let port = &mut level.rt.host.test_clients.counter;
             *port = (*port).max(self.game.bot_port);
@@ -1515,19 +1571,32 @@ impl Cod2Server {
         self.install_test_clients();
     }
 
+    /// The slots of clients that are no bot, zombies too, a bit each.
+    fn readers(&self) -> u64 {
+        (self.core.clients.iter().enumerate())
+            .filter(|(_, c)| c.as_ref().is_some_and(|c| !c.bot))
+            .fold(0, |bits, (slot, _)| bits | 1 << slot)
+    }
+
     /// The frame into the level's killcam archive, while script has it on.
     fn archive_frame(&mut self) {
         if !self.game.level.as_ref().is_some_and(|l| l.rt.archive_on()) {
             return;
         }
         let roster = self.client_states();
-        // The messages change no entity, so their world is this one.
+        // The messages change no entity, so their world is this one. With
+        // only bots connected nobody is ever sent it.
+        let read = self.readers() != 0;
         let world = match self.game.snapshot_world.take() {
-            Some(world) => world,
-            None => self.world_entities(),
+            None if read => Some(self.world_entities()),
+            world => world,
         };
+        let svs = self.core.sv_time_ms;
         if let Some(level) = self.game.level.as_mut() {
-            level.archive_frame(&world, &roster);
+            if world.is_none() {
+                level.rt.expire_broadcast_times(svs);
+            }
+            level.archive_frame(world.as_ref(), &roster);
         }
     }
 

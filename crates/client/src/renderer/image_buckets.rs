@@ -10,9 +10,13 @@ use std::collections::HashMap;
 
 use super::gpu_caps::MAX_BUCKETS;
 
-/// Layers a new bucket starts with; growth doubles it, and
-/// [`ImageBuckets::fit_plan`] shrinks it to its use once a load is done.
+/// Layers a new bucket starts with, fewer when they pass [`START_BYTES`];
+/// it grows as [`grown`] says, and [`ImageBuckets::fit_plan`] shrinks it to
+/// its use once a load is done.
 const START_LAYERS: u32 = 4;
+const START_BYTES: u64 = 8 << 20;
+/// A bucket of layers past this many bytes grows by a half, not double.
+const BIG_LAYER: u64 = 4 << 20;
 /// The layer index is 16 bits in a [`Handle`].
 const MAX_LAYER_BITS: u32 = 1 << 16;
 /// [`ImageBuckets::fit_plan`] shrinks a bucket only when its spare layers hold
@@ -89,8 +93,22 @@ pub enum Placed {
     Old(Handle),
     /// A new layer. `grow` is the layer count the bucket's array must be
     /// remade with first; `None` when it has room, or when `handle` starts
-    /// a bucket (whose array starts at [`START_LAYERS`] or the device max).
+    /// a bucket (whose array starts at [`start_layers`] or the device max).
     New { handle: Handle, grow: Option<u32> },
+}
+
+/// The layers a new bucket of `shape` starts with: one for a 4096 x 4096
+/// image, which would else hold three more of its 85 MB.
+fn start_layers(shape: Shape) -> u32 {
+    (START_BYTES / shape.layer_bytes().max(1)).clamp(1, START_LAYERS.into()) as u32
+}
+
+/// The layers a full bucket of `cap` grows to.
+fn grown(shape: Shape, cap: u32) -> u32 {
+    match shape.layer_bytes() > BIG_LAYER {
+        true => cap + cap.div_ceil(2),
+        false => cap * 2,
+    }
 }
 
 #[derive(Clone)]
@@ -158,7 +176,7 @@ impl BucketIndex {
         let (bucket, grow) = match self.open.get(&shape).copied() {
             Some(b) if self.buckets[b].used < self.buckets[b].cap => (b, None),
             Some(b) if self.buckets[b].cap < self.max_layers => {
-                let cap = (self.buckets[b].cap * 2).min(self.max_layers);
+                let cap = grown(shape, self.buckets[b].cap).min(self.max_layers);
                 self.buckets[b].cap = cap;
                 (b, Some(cap))
             }
@@ -174,7 +192,7 @@ impl BucketIndex {
                 self.buckets.push(Bucket {
                     shape,
                     used: 0,
-                    cap: START_LAYERS.min(self.max_layers),
+                    cap: start_layers(shape).min(self.max_layers),
                 });
                 self.open.insert(shape, self.buckets.len() - 1);
                 (self.buckets.len() - 1, None)
@@ -462,7 +480,7 @@ impl ImageBuckets {
     /// for [`Self::fit_batch`], once a reset (`None` after). Call it when
     /// the load has placed its images (the world's and the level
     /// prewarm's); `Tables::fit_images` runs the batches. A shape placed
-    /// after it doubles its bucket again.
+    /// after it grows its bucket again.
     pub fn fit_plan(&mut self) -> Option<(Usage, Vec<FitBatch>)> {
         if std::mem::replace(&mut self.fitted, true) {
             return None;
@@ -612,6 +630,28 @@ mod tests {
         );
     }
 
+    /// A big image's bucket reserves no layers it may never use: 4096 x
+    /// 4096 starts at one and grows by a half, 64 x 64 at four and doubles.
+    #[test]
+    fn a_bucket_of_big_images_reserves_little() {
+        let caps = |w| {
+            let shape = Shape {
+                format: F,
+                width: w,
+                height: w,
+                mips: w.ilog2() + 1,
+            };
+            let mut i = BucketIndex::new(256);
+            let caps = (0..8).map(|_| {
+                i.place(None, shape);
+                i.capacity(0)
+            });
+            caps.collect::<Vec<_>>()
+        };
+        assert_eq!(caps(4096), [1, 2, 3, 5, 5, 8, 8, 8]);
+        assert_eq!(caps(64), [4, 4, 4, 4, 8, 8, 8, 8]);
+    }
+
     #[test]
     fn a_bucket_at_the_device_max_opens_a_second() {
         let mut i = BucketIndex::new(4);
@@ -668,11 +708,11 @@ mod tests {
             height: h,
             mips: 1,
         };
-        // new MiB: 5 x 16, 5 x 8, 9 x 4, 5 x 2, 5 x 1; 5 of 8 at 256 x 256
+        // new MiB: 6 x 16, 6 x 8, 9 x 4, 5 x 2, 5 x 1; 5 of 8 at 256 x 256
         // leave 0.75 MiB spare
         let placed = [
-            (2048, 2048, 5),
-            (2048, 1024, 5),
+            (2048, 2048, 6),
+            (2048, 1024, 6),
             (1024, 1024, 9),
             (1024, 512, 5),
             (512, 512, 5),
@@ -690,7 +730,7 @@ mod tests {
                 .collect()
         };
         let batches: Vec<Vec<u64>> = i.fit().iter().map(mib).collect();
-        assert_eq!(batches, [vec![80], vec![40], vec![36, 10, 5]]);
+        assert_eq!(batches, [vec![96], vec![48], vec![36, 10, 5]]);
     }
 
     #[test]

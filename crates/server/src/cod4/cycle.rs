@@ -8,6 +8,7 @@ use super::{
     Cod4Server, LoadedMap, SNAPFLAG_SERVERCOUNT, SPAWN_FRAME_MS, SPAWN_FRAMES, State, game_name,
 };
 use crate::rcon::Redirect;
+use anyhow::Context;
 use vcod_cod4::install::Install;
 use vcod_cod4::net::stats::Stats;
 
@@ -16,18 +17,6 @@ use vcod_cod4::net::stats::Stats;
 const SPAWN_SLEEP_MS: u64 = 250;
 
 impl Cod4Server {
-    /// A map cycle command's result: logged, and with the level torn down
-    /// kept as the fatal that ends the process, as retail's `Com_Error`
-    /// stops its server. The cvar table survives either way.
-    pub(super) fn load_failed(&mut self, what: &str, r: anyhow::Result<()>) {
-        let Err(e) = r else { return };
-        if self.game.level.is_none() && self.game.install.is_some() {
-            self.game.fatal = Some(e.context(format!("cod4: {what}")));
-        } else {
-            log::error!("cod4: {what}: {e:#}");
-        }
-    }
-
     /// `SV_SpawnServer` over the running server: `loadingnewmap\n<map>\n
     /// <gametype>` to every client past `CS_CONNECTED` (0x81751f0), on the
     /// socket at once, then a 250 ms wait, the
@@ -40,10 +29,10 @@ impl Cod4Server {
     /// Unlike retail the map's zone is read first, so a bad one is an error
     /// with the running level still up.
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
-        let zone = match &self.game.install {
-            Some(install) => Some(self.read_map(install, map)?),
-            None => None,
-        };
+        let zone = (self.game.install.as_ref())
+            .map(|install| self.read_map(install, map))
+            .transpose()
+            .with_context(|| format!("map {map} failed to load"))?;
         self.spawn_map(map, zone)
     }
 
@@ -119,7 +108,8 @@ impl Cod4Server {
             rand: None,
             ..carry
         };
-        self.load_level(carry, zone)?;
+        self.load_level(carry, zone)
+            .with_context(|| format!("map {map} failed to load"))?;
         for slot in 0..self.core.clients.len() {
             // A zombie is no client to carry over (`state < CS_CONNECTED`).
             let Some(c) = self.core.clients[slot]
@@ -243,7 +233,8 @@ impl Cod4Server {
             .clear_flags(crate::cvars::flag::SCRIPT_SERVERINFO);
         let info = self.serverinfo();
         self.init_game_log(&info, self.core.sv_time_ms);
-        let cvars = std::mem::take(&mut self.game.cvars);
+        // A copy, so that a load that fails leaves the table.
+        let cvars = self.game.cvars.clone();
         let mut level = crate::game::cod4::level::Cod4Level::load_with(
             &zones,
             &install,
@@ -256,7 +247,9 @@ impl Cod4Server {
             carry,
             Some(configstrings),
             seed,
-        )?;
+        )
+        .with_context(|| format!("map {map} failed to restart"))?;
+        self.game.cvars = Default::default();
         level
             .rt
             .host
@@ -274,6 +267,7 @@ impl Cod4Server {
         }
         drop(frames);
         self.game.level = Some(level);
+        self.core.loads.up(&map, &gametype);
         // What the restart's `G_InitGame` and frames wrote and sent goes
         // out ahead of the `B`.
         self.flush_game_commands();
@@ -318,18 +312,18 @@ impl Cod4Server {
 
     /// `map_rotate` (`SV_MapRotate_f` 0x816dae2): the rotation's
     /// gametype into `g_gametype` (dropping `savePersist` when it
-    /// changes), then `map` of its map, else a `fast_restart`. The walk
-    /// and its lines are CoD2's (`crate::engine::rotation`), the strings
-    /// 1.7's own.
+    /// changes), then its map spawned and `sv_cheats` 0 as `map` does, else a
+    /// `fast_restart`. The walk and its lines are CoD2's
+    /// (`crate::engine::rotation`), the strings 1.7's own.
     pub(super) fn map_rotate(&mut self, out: &mut Redirect) -> anyhow::Result<()> {
-        use crate::engine::rotation::{End, Keywords, Words};
+        use crate::engine::rotation::{End, Keywords, Words, next_map};
         let rotation = self.game.cvars().get("sv_mapRotation").to_string();
         let mut current = self.game.cvars().get("sv_mapRotationCurrent").to_string();
         out.print("map_rotate...\n\n");
         out.print(&format!("\"sv_mapRotation\" is:\"{rotation}\"\n\n"));
         out.print(&format!("\"sv_mapRotationCurrent\" is:\"{current}\"\n\n"));
-        let walk =
-            crate::engine::rotation::rotate(&rotation, &mut current, Words::Cod2, Keywords::Base);
+        let exists = |m: &str| self.map_exists(m);
+        let walk = next_map(&rotation, &mut current, Words::Cod2, Keywords::Base, exists);
         self.set_cvar("sv_mapRotationCurrent", &current);
         for w in &walk.unknown {
             out.print(&format!("Unknown keyword '{w}' in sv_mapRotation.\n"));
@@ -346,13 +340,22 @@ impl Cod4Server {
         match walk.end {
             End::Map(map) => {
                 out.print(&format!("Setting map: {map}.\n"));
-                self.map_command(&map, false, out)
+                self.core.loads.rotating = true;
+                self.spawn_server(&map.to_ascii_lowercase())?;
+                self.set_cvar("sv_cheats", "0");
+                Ok(())
             }
             end => {
                 out.print(&format!("{}\n", end.warning().unwrap_or_default()));
                 self.map_restart(true)
             }
         }
+    }
+
+    /// `SV_Map_f`'s test: a zone of the lowered name.
+    pub(super) fn map_exists(&self, name: &str) -> bool {
+        (self.game.install.as_ref())
+            .is_some_and(|i| i.zone_file("english", &name.to_ascii_lowercase()).is_some())
     }
 
     /// `map` / `devmap` (`SV_Map_f`): the lowered name's zone must load as a
