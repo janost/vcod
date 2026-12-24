@@ -868,17 +868,21 @@ play, they are in no gate.
   its worker count (`VCOD_NAV_THREADS`) and the box's load. mp_carentan's
   1.1 build ran about 80 G instructions in 6.0 CPU-s on one worker and
   in 17.5 on sixteen, on 8 cores with 2 threads each (2026-12-13).
-- `NAVCACHE=<dir>` (`bot_match` on CoD1 and UO, and in the environment
+- `NAVCACHE=<dir>` (`bot_match` on every game, and in the environment
   `ship_stalls` and `bot_vehicles`) keeps the nav graphs a run builds and
-  loads them in the next one. A UO `bas` match builds a graph for each set
-  of breached walls, so with them kept 8 matches on mp_foy took half the
-  CPU time. The matches are the same with it or without. A graph is keyed
-  on the sources it is built by (`crates/server/nav_sources.rs`), not on
-  the binary, so a change to the bots' play alone loads it. When the graph
-  code uses a new file of the server crate, add the file there: until then
-  `nav::disk`'s `the_graph_code_uses_only_the_hashed_sources` fails. The
-  static models are keyed by content (`CollisionWorld::statics_hash`, under
-  1 ms a map), so installs whose models differ can share a directory.
+  loads them in the next one, up to 24 GB (`nav::TOOLS_BYTES`), the longest
+  unused out first. The matches are the same with it or without. A graph is
+  keyed on the sources it is built by, a list a game
+  (`crates/server/nav_sources.rs`), not on the binary: a change to the
+  follower, to the bots' play, to a comment or to a test loads it. When the
+  graph code uses a new file of the server crate, add the file there: until
+  then `nav::disk`'s `the_graph_code_uses_only_the_hashed_sources` fails.
+  The static models and the mantles' rules and anims are keyed by content,
+  so installs whose paks differ can share a directory.
+- The tests keep their graphs the same way, in `target/navcache` up to
+  512 MB. Four tests of `nav::disk` (`a_kept_*_graph_is_the_one_a_build_makes`)
+  build one graph a game from nothing in every run and hold the kept one to
+  it. Delete the directory to time a suite without kept graphs.
 - `bot_match VEHICLES=0|1` (UO) sets `vc_bot_vehicles` for every match.
   `--example bot_vehicles` (UO) plays each seed with bots' vehicles off and
   on; it stays for its columns and the stored

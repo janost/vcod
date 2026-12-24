@@ -600,10 +600,25 @@ impl<'a> Boot<'a> {
         if let Some(prep) = self.prep {
             prep(&mut sv);
         }
-        sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+        sv.load_world(kept_world(&fs, &map, &bsp));
         sv.load_scripts(fs).expect("load the scripts");
         (sv, now)
     }
+}
+
+/// `map`'s world for a server with bots: it names the map file, so the
+/// graph is kept for the next run (`nav::testing::keep_graphs`).
+pub fn kept_world(
+    fs: &vcod_common::pk3::Pk3Fs,
+    map: &str,
+    bsp: &vcod_common::mapworld::MapWorld,
+) -> vcod_server::world::World {
+    vcod_server::nav::testing::keep_graphs();
+    let mut world = vcod_server::world::World::from_bsp(bsp, Some(fs));
+    world
+        .collision
+        .set_source(fs.map_checksum(map).unwrap_or(0));
+    world
 }
 
 /// A capture recipe's `+set name value` pairs, in order, from the

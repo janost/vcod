@@ -1,7 +1,7 @@
 //! The bots' graphs kept on disk between runs: the next start of the same server binary on the same map loads
 //! the graph its build proved instead of building it again, and the
-//! measuring tools' graphs load into any build with the same graph code
-//! ([`set_dir_by_sources`]). A file is read as hostile input: a wrong key, length or hash, an index past the nodes
+//! measuring tools' and the tests' graphs load into any build with the same
+//! graph code ([`set_dir_by_sources`]). A file is read as hostile input: a wrong key, length or hash, an index past the nodes
 //! or a float that is not finite is a miss, and the graph is built.
 
 use super::{CacheKey, Columns, Edge, FRAME_MS, NavGraph, SPACING_MAX, SPACING_MIN};
@@ -18,70 +18,122 @@ const MAGIC: [u8; 8] = *b"vcodnav\0";
 /// The largest file read: a stock map's graph is a few MB.
 const MAX_BYTES: u64 = 256 << 20;
 
+/// Which list of `nav_sources.rs` a graph is built by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sources {
+    /// 1.1, 1.5 and United Offensive.
+    Cod1,
+    Cod2,
+    Cod4,
+}
+
+impl Sources {
+    /// The hash of its files, off `build.rs`.
+    fn hash(self) -> Option<u64> {
+        let hex = match self {
+            Sources::Cod1 => env!("VCOD_NAV_SOURCES"),
+            Sources::Cod2 => env!("VCOD_NAV_SOURCES_COD2"),
+            Sources::Cod4 => env!("VCOD_NAV_SOURCES_COD4"),
+        };
+        u64::from_str_radix(hex, 16).ok()
+    }
+}
+
 /// What a kept graph has to share with the process that asks for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Proof {
     /// The whole binary: what a server keeps.
     Binary,
-    /// The sources a graph is built by (`nav_sources.rs`, hashed into
-    /// `VCOD_NAV_SOURCES` by `build.rs`): a
-    /// build that changed only the bots' play loads the last one's graphs.
+    /// The graph's [`Sources`]: a build that changed only the bots' play
+    /// loads the last one's graphs.
     Sources,
 }
 
-impl Proof {
-    fn hash(self) -> Option<u64> {
-        match self {
-            Proof::Binary => exe_hash(),
-            Proof::Sources => u64::from_str_radix(env!("VCOD_NAV_SOURCES"), 16).ok(),
-        }
-    }
-
-    /// The most graph files and bytes its directory keeps: each new binary
-    /// writes its own, and those longest unused go. By sources one directory
-    /// holds every map's, and `bas` alone asks for a graph per set of
-    /// breached walls.
-    fn room(self) -> Room {
-        let (files, bytes) = match self {
-            Proof::Binary => (64, u64::MAX),
-            Proof::Sources => (2048, 4 << 30),
-        };
-        Room { files, bytes }
-    }
-}
-
+/// The most graph files and bytes a directory keeps; those longest unused
+/// go first.
 #[derive(Clone, Copy)]
 struct Room {
     files: usize,
     bytes: u64,
 }
 
-static DIR: Mutex<Option<(PathBuf, Proof)>> = Mutex::new(None);
+/// A server's: each new binary writes its own files.
+const SERVER_ROOM: Room = Room {
+    files: 64,
+    bytes: u64::MAX,
+};
+
+/// The measuring tools' bytes: one directory holds every map's graphs over
+/// many builds, and `bas` alone asks for one per set of breached walls.
+pub const TOOLS_BYTES: u64 = 24 << 30;
+
+/// The tests' bytes, in the `target` of each checkout.
+#[cfg(any(test, feature = "testing"))]
+const TESTS_BYTES: u64 = 512 << 20;
+
+#[derive(Clone)]
+struct Kept {
+    dir: PathBuf,
+    proof: Proof,
+    room: Room,
+}
+
+static DIR: Mutex<Option<Kept>> = Mutex::new(None);
+
+fn set(kept: Option<Kept>) {
+    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = kept;
+}
 
 /// Keeps graphs under `dir` from now on; `None`, the default, keeps none.
 pub fn set_dir(dir: Option<PathBuf>) {
-    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = dir.map(|d| (d, Proof::Binary));
+    set(dir.map(|dir| Kept {
+        dir,
+        proof: Proof::Binary,
+        room: SERVER_ROOM,
+    }));
 }
 
-/// [`set_dir`] for the measuring tools, over many builds: a graph loads into
-/// any build whose graph code is the one that proved it. Only for 1.1 and
-/// United Offensive: CoD2's and CoD4's graphs are built by more than
-/// `nav_sources.rs` names.
-pub fn set_dir_by_sources(dir: PathBuf) {
-    *DIR.lock().unwrap_or_else(|e| e.into_inner()) = Some((dir, Proof::Sources));
+/// [`set_dir`] for the tools and the tests, over many builds and up to
+/// `bytes`: a graph loads into any build whose graph code is the one that
+/// proved it.
+pub fn set_dir_by_sources(dir: PathBuf, bytes: u64) {
+    set(Some(by_sources(dir, bytes)));
 }
 
-fn dir() -> Option<(PathBuf, Proof)> {
+fn by_sources(dir: PathBuf, bytes: u64) -> Kept {
+    let files = 8192;
+    Kept {
+        dir,
+        proof: Proof::Sources,
+        room: Room { files, bytes },
+    }
+}
+
+/// Keeps the tests' graphs under the checkout's `target/navcache`, unless
+/// the process already keeps them somewhere.
+#[cfg(any(test, feature = "testing"))]
+pub fn keep_for_tests() {
+    let mut kept = DIR.lock().unwrap_or_else(|e| e.into_inner());
+    if kept.is_none() {
+        let dir = Path::new(vcod_common::manifest_dir!()).join("../../target/navcache");
+        *kept = Some(by_sources(dir, TESTS_BYTES));
+    }
+}
+
+fn kept() -> Option<Kept> {
+    // This crate's own tests all keep them; another crate's ask for it.
+    #[cfg(test)]
+    keep_for_tests();
     DIR.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-fn fnv(h: u64, bytes: &[u8]) -> u64 {
+pub(super) fn fnv(h: u64, bytes: &[u8]) -> u64 {
     bytes
         .iter()
         .fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
 }
 
-const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+pub(super) const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// The running binary's bytes, hashed once a process: a graph loads only
 /// into the build that proved it, so a change to the walks or the rules
@@ -110,19 +162,29 @@ pub(super) struct DiskKey {
 /// static models go in by content, which `key` only counts: they come from
 /// the paks, so the map file's checksum does not cover them. No walk clips
 /// them today (movement never does); a walk that comes to is covered.
-pub(super) fn key(key: &CacheKey, world: &CollisionWorld) -> Option<DiskKey> {
-    let (dir, proof) = dir()?;
-    key_in(&dir, proof, key, world)
+pub(super) fn key(key: &CacheKey, sources: Sources, world: &CollisionWorld) -> Option<DiskKey> {
+    key_in(&kept()?, sources, key, world)
 }
 
-fn key_in(dir: &Path, proof: Proof, key: &CacheKey, world: &CollisionWorld) -> Option<DiskKey> {
+fn key_in(
+    kept: &Kept,
+    sources: Sources,
+    key: &CacheKey,
+    world: &CollisionWorld,
+) -> Option<DiskKey> {
     let source = world.source();
     if source == 0 {
         return None;
     }
+    let code = match kept.proof {
+        Proof::Binary => exe_hash()?,
+        // No list names a game's own step ([`super::WalkStep`]).
+        Proof::Sources if key.2.is_some() => return None,
+        Proof::Sources => sources.hash()?,
+    };
     let mut w = Writer::default();
     w.u32(FORMAT);
-    w.u64(proof.hash()?);
+    w.u64(code);
     // From `server.rs`, outside the hashed sources.
     w.u32(FRAME_MS as u32);
     w.u64(source);
@@ -150,9 +212,10 @@ fn key_in(dir: &Path, proof: Proof, key: &CacheKey, world: &CollisionWorld) -> O
         }
         None => w.u32(0),
     }
-    for n in [brushes, tris, model_tris, hazards] {
+    for n in [brushes, tris, model_tris] {
         w.u64(*n as u64);
     }
+    w.u64(*hazards);
     for points in [spawns, cover, goals] {
         w.len(points.len());
         points.iter().flatten().for_each(|&c| w.u32(c));
@@ -166,11 +229,13 @@ fn key_in(dir: &Path, proof: Proof, key: &CacheKey, world: &CollisionWorld) -> O
         .take(48)
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .collect();
-    let path = dir.join(format!("{stem}-{:016x}.nav", fnv(FNV_BASIS, &w.0)));
+    let path = kept
+        .dir
+        .join(format!("{stem}-{:016x}.nav", fnv(FNV_BASIS, &w.0)));
     Some(DiskKey {
         bytes: w.0,
         path,
-        room: proof.room(),
+        room: kept.room,
     })
 }
 
@@ -213,7 +278,7 @@ pub(super) fn load(
 
 /// Writes `g` to `k`'s file, through a temporary file renamed over it so a
 /// reader never sees half a graph, then drops the oldest files past
-/// [`Proof::room`]. A failure only logs.
+/// `k`'s [`Room`]. A failure only logs.
 pub(super) fn store(k: &DiskKey, g: &NavGraph) {
     if let Err(e) = write(&k.path, &file_bytes(&k.bytes, g)) {
         log::warn!("keeping the nav graph in {}: {e}", k.path.display());
@@ -537,6 +602,7 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nav::{MantleProbe, NavJob};
 
     include!("../../nav_sources.rs");
 
@@ -556,6 +622,14 @@ mod tests {
             vec![true],
             vec![7],
         )
+    }
+
+    fn kept(proof: Proof) -> Kept {
+        Kept {
+            dir: "cache".into(),
+            proof,
+            room: SERVER_ROOM,
+        }
     }
 
     /// A world of nothing but the map file it names.
@@ -644,7 +718,8 @@ mod tests {
     #[test]
     fn the_file_moves_with_the_map_file_and_the_key() {
         let dir = Path::new("cache");
-        let k = |map, source| key_in(dir, Proof::Binary, &cache_key(map), &world(source));
+        let cod1 = Sources::Cod1;
+        let k = |map, source| key_in(&kept(Proof::Binary), cod1, &cache_key(map), &world(source));
         assert!(k("mp_a", 0).is_none(), "no map checksum, no file");
         let a = k("mp_a", 1).unwrap();
         for other in [k("mp_a", 2).unwrap(), k("mp_b", 1).unwrap()] {
@@ -671,8 +746,7 @@ mod tests {
             };
             let mut c = CollisionWorld::build(&Default::default(), &[tri]);
             c.set_source(1);
-            let dir = Path::new("cache");
-            key_in(dir, Proof::Binary, &cache_key("mp_a"), &c)
+            key_in(&kept(Proof::Binary), Sources::Cod1, &cache_key("mp_a"), &c)
                 .unwrap()
                 .bytes
         };
@@ -684,7 +758,11 @@ mod tests {
     #[test]
     fn a_stored_graph_loads_and_another_binary_s_does_not() {
         let dir = std::env::temp_dir().join(format!("vcod-navdisk-{}", std::process::id()));
-        let k = key_in(&dir, Proof::Binary, &cache_key("mp_a"), &world(1)).unwrap();
+        let kept = Kept {
+            dir: dir.clone(),
+            ..kept(Proof::Binary)
+        };
+        let k = key_in(&kept, Sources::Cod1, &cache_key("mp_a"), &world(1)).unwrap();
         assert!(load(&k, MoveRules::Uo, None).is_none(), "nothing kept yet");
         store(&k, &graph());
         let back = load(&k, MoveRules::Uo, None).expect("kept");
@@ -700,89 +778,388 @@ mod tests {
     }
 
     /// By sources a graph outlives its binary, so the key holds the sources'
-    /// hash and not the binary's.
+    /// hash and not the binary's; a game's own step, which no list names, is
+    /// kept by the binary only.
     #[test]
-    fn a_graph_kept_by_sources_is_keyed_on_them() {
-        let dir = Path::new("cache");
-        let k = |proof| key_in(dir, proof, &cache_key("mp_a"), &world(1)).unwrap();
-        let (bin, src) = (k(Proof::Binary), k(Proof::Sources));
+    fn a_graph_kept_by_sources_is_keyed_on_its_games() {
+        let k =
+            |proof, sources| key_in(&kept(proof), sources, &cache_key("mp_a"), &world(1)).unwrap();
+        let bin = k(Proof::Binary, Sources::Cod1);
         assert_eq!(bin.bytes[4..12], exe_hash().unwrap().to_le_bytes());
-        let sources = u64::from_str_radix(env!("VCOD_NAV_SOURCES"), 16).unwrap();
-        assert_eq!(src.bytes[4..12], sources.to_le_bytes());
-        assert_ne!(bin.path, src.path);
+        let mut seen = vec![bin.path];
+        for s in [Sources::Cod1, Sources::Cod2, Sources::Cod4] {
+            let src = k(Proof::Sources, s);
+            assert_eq!(src.bytes[4..12], s.hash().unwrap().to_le_bytes());
+            assert!(!seen.contains(&src.path), "{s:?}");
+            seen.push(src.path);
+        }
+        let mut stepped = cache_key("mp_a");
+        stepped.2 = Some("cod4 step".into());
+        let k = |proof| key_in(&kept(proof), Sources::Cod4, &stepped, &world(1));
+        assert!(k(Proof::Sources).is_none() && k(Proof::Binary).is_some());
+    }
+
+    /// The mantles' rules go into the key by content: they decide edges, and
+    /// their clips come from the paks, not the map file.
+    #[test]
+    fn the_key_reads_the_mantle_rules() {
+        let of =
+            |r: vcod_cod4::pmove::Rules| MantleProbe::new(Sources::Cod4, &r, |_, _, _| None).rules;
+        let stock = vcod_cod4::pmove::Rules::default();
+        assert_eq!(of(stock), of(stock));
+        let mut low = stock;
+        low.jump_height = 20.0;
+        assert_ne!(of(low), of(stock));
+        let anims = |n| {
+            let clips = vec![Default::default(); n];
+            Some(&*Box::leak(Box::new(vcod_common::mantle::MantleAnims {
+                clips,
+            })))
+        };
+        let with = |n| {
+            of(vcod_cod4::pmove::Rules {
+                mantle_anims: anims(n),
+                ..stock
+            })
+        };
+        assert_eq!(with(1), with(1), "the clips, not their address");
+        assert_ne!(with(1), with(2));
+    }
+
+    /// The files of `game`'s list by name and text.
+    fn sources(own: &[&str]) -> Vec<(String, String)> {
+        let pkg = Path::new(vcod_common::manifest_dir!());
+        let abs: Vec<String> = (NAV_SOURCES.iter().chain(own))
+            .map(|s| pkg.join(s).to_str().unwrap().into())
+            .collect();
+        let abs: Vec<&str> = abs.iter().map(String::as_str).collect();
+        (nav_files(&abs).iter())
+            .map(|f| {
+                let name = f.strip_prefix(pkg).unwrap().to_str().unwrap();
+                (name.replace('\\', "/"), std::fs::read_to_string(f).unwrap())
+            })
+            .collect()
+    }
+
+    /// An edit a graph cannot depend on leaves every game's hash as it was:
+    /// the follower and the search, a comment, a blank line, a test. A
+    /// constant, a line after a file's tests, and a file more change it.
+    #[test]
+    fn the_hash_moves_with_the_graph_code_only() {
+        for (var, own) in NAV_GAMES {
+            let files = sources(own);
+            for walked in ["src/nav/follower.rs", "src/nav/search.rs", "src/nav.rs"] {
+                assert!(
+                    !files.iter().any(|(n, _)| n.starts_with(walked)),
+                    "{walked}"
+                );
+            }
+            let hash = |files: &[(String, String)]| {
+                nav_hash(files.iter().map(|(n, t)| (n.as_str(), t.as_str())), "")
+            };
+            let edited = |name: &str, from: &str, to: &str| {
+                let mut files = files.clone();
+                let f = files.iter_mut().find(|(n, _)| n == name).expect("listed");
+                assert!(f.1.contains(from), "{name}: {from}");
+                f.1 = f.1.replacen(from, to, 1);
+                hash(&files)
+            };
+            let was = hash(&files);
+            for (name, from, to) in [
+                (
+                    "src/nav/build.rs",
+                    "\nuse super::*;",
+                    "\n\n// A note.\nuse super::*;",
+                ),
+                (
+                    "src/nav/walk.rs",
+                    "mod tests {\n",
+                    "mod tests {\n    const X: u8 = 1;\n",
+                ),
+            ] {
+                assert_eq!(edited(name, from, to), was, "{var}: {to:?}");
+            }
+            for (name, from, to) in [
+                (
+                    "src/nav/consts.rs",
+                    "REACH: f32 = 24.0",
+                    "REACH: f32 = 25.0",
+                ),
+                ("src/world.rs", "x - 84.0", "x - 85.0"),
+            ] {
+                assert_ne!(edited(name, from, to), was, "{var}: {to:?}");
+            }
+            for (name, _) in &files {
+                let mut less = files.clone();
+                less.retain(|(n, _)| n != name);
+                let counts = nav_code(name, "x").is_some();
+                assert_eq!(hash(&less) != was, counts, "{var}: {name}");
+            }
+        }
+        let code = |t: &str| nav_code("a/b.rs", t);
+        let tests = "#[cfg(test)]\nmod tests {\n    fn t() {}\n}\n";
+        assert_eq!(code(&format!("fn a() {{}}\n{tests}")), code("fn a() {}\n"));
+        assert_ne!(
+            code(&format!("{tests}fn a() {{}}\n")),
+            code(tests),
+            "code after the tests"
+        );
+        assert_eq!(nav_code("a/tests/b.rs", "x"), None);
+        assert_eq!(nav_code("a/b_tests.rs", "x"), None);
+        assert_eq!(nav_code("a/requests.rs", "x"), Some("x\n".into()));
+        assert_eq!(nav_code("Cargo.toml", "# x\n"), Some("# x\n".into()));
+    }
+
+    /// The identifiers of `text` with where each starts.
+    fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
+        let ident = |c: char| c.is_alphanumeric() || c == '_';
+        let mut at = 0;
+        text.split(move |c| !ident(c)).filter_map(move |w| {
+            let i = at;
+            at += w.len() + 1;
+            (!w.is_empty()).then_some((i, w))
+        })
+    }
+
+    /// The names of the list at the start of `text`: `{a, b as c}` or `a`.
+    fn listed(text: &str) -> Vec<&str> {
+        let list = text.strip_prefix('{').map(|t| t.split('}').next().unwrap());
+        match list {
+            Some(l) => l
+                .split(',')
+                .filter_map(|n| words(n).next())
+                .map(|w| w.1)
+                .collect(),
+            None => words(text).next().map(|w| w.1).into_iter().collect(),
+        }
     }
 
     /// The graph code and what makes its inputs name nothing of this crate
-    /// outside the hashed `nav_sources.rs` but the names below: a file they
-    /// come to use goes in there, else a stale graph loads. It reads names,
-    /// so an `impl NavGraph` or `impl World` in another file passes it.
+    /// outside each game's list but the names below: a file they come to use
+    /// goes in there, else a stale graph loads. It reads names: a method
+    /// another file adds to a type passes it unless `self` or `g` calls it.
     #[test]
     fn the_graph_code_uses_only_the_hashed_sources() {
-        fn rust_files(p: &Path, out: &mut Vec<PathBuf>) {
-            if p.is_dir() {
-                for e in std::fs::read_dir(p).unwrap() {
-                    rust_files(&e.unwrap().path(), out);
-                }
-            } else {
-                out.push(p.into());
-            }
-        }
         let outside = [
             // In the key by value.
             "server::FRAME_MS",
-            // The follower's, which walks a finished graph.
-            "bots::Goal",
             // An entity's link box, no part of the map a graph is built over.
             "game::wire::link_box",
         ];
-        let ours: Vec<&str> = (NAV_SOURCES.iter())
-            .filter_map(|s| s.strip_prefix("src/"))
-            .collect();
-        let modules: Vec<String> = (ours.iter())
-            .map(|s| s.trim_end_matches(".rs").replace('/', "::"))
-            .collect();
-        let hashed = |name: &str| {
-            (modules.iter()).any(|m| {
-                (name.strip_prefix(m.as_str()))
-                    .is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
-            })
-        };
         let src = Path::new(vcod_common::manifest_dir!()).join("src");
-        let mut files = Vec::new();
-        for s in &ours {
-            rust_files(&src.join(s), &mut files);
+        // Which module of `nav` each name `nav.rs` passes on comes from. It
+        // defines none of its own.
+        let nav = nav_code(
+            "nav.rs",
+            &std::fs::read_to_string(src.join("nav.rs")).unwrap(),
+        )
+        .unwrap();
+        for item in [
+            "fn ", "const ", "static ", "struct ", "enum ", "type ", "trait ", "impl ",
+        ] {
+            assert!(!nav.contains(&format!("\n{item}")) && !nav.contains(&format!("\npub {item}")));
         }
-        assert!(files.len() > 12, "{files:?}");
-        for f in files {
-            // Under `nav/` a `super::` a module deep stays in the hashed
-            // code; anywhere else the first one leaves it.
-            let rel = f.strip_prefix(&src).unwrap();
-            let deep = rel.starts_with("nav").then(|| rel.components().count());
-            let up = "super::".repeat(deep.unwrap_or(1));
-            let text = std::fs::read_to_string(&f).unwrap();
-            let code = text.split("mod tests {").next().unwrap();
-            for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
-                let at = || format!("{}: {}", rel.display(), line.trim());
-                for (i, w) in line.match_indices("crate::") {
-                    let name = &line[i + w.len()..];
-                    assert!(
-                        hashed(name) || outside.iter().any(|o| name.starts_with(o)),
-                        "{} is not in nav_sources.rs",
-                        at()
-                    );
+        let modules: Vec<&str> = (nav.match_indices("mod "))
+            .filter_map(|(i, _)| words(&nav[i + 4..]).next().map(|w| w.1))
+            .filter(|m| *m != "testing")
+            .collect();
+        let mut from: std::collections::HashMap<&str, &str> = Default::default();
+        for &m in &modules {
+            from.insert(m, m);
+            for (i, u) in nav.match_indices(&format!("use {m}::")) {
+                listed(&nav[i + u.len()..]).into_iter().for_each(|n| {
+                    from.insert(n, m);
+                });
+            }
+        }
+        assert!(
+            from["Follower"] == "follower" && from["Search"] == "search",
+            "{from:?}"
+        );
+        // The graph's methods the two files that walk a finished one add.
+        let walked: Vec<String> = ["search.rs", "follower.rs"]
+            .iter()
+            .flat_map(|f| {
+                let t = std::fs::read_to_string(src.join("nav").join(f)).unwrap();
+                let body: String = (t.split("\nimpl NavGraph {").skip(1))
+                    .map(|b| b.split("\n}").next().unwrap())
+                    .collect();
+                (body.match_indices("fn "))
+                    .map(|(i, _)| words(&body[i + 3..]).next().unwrap().1.to_string())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        assert!(walked.iter().any(|f| f == "path"), "{walked:?}");
+
+        for (var, own) in NAV_GAMES {
+            let files = sources(own);
+            let ours: Vec<&str> = (files.iter())
+                .filter_map(|(n, _)| n.strip_prefix("src/"))
+                .collect();
+            let hashed = |module: &str| ours.contains(&format!("{module}.rs").as_str());
+            let crates: &[&str] = match var {
+                // A column index's hasher: its order reaches no graph.
+                "VCOD_NAV_SOURCES" => &["vcod_common", "vcod_gsc::fxhash"],
+                // `bridge.rs` steps either game's body; each graph its own's.
+                _ => &["vcod_common", "vcod_gsc::fxhash", "vcod_cod2", "vcod_cod4"],
+            };
+            assert!(ours.len() > 10, "{ours:?}");
+            for &rel in &ours {
+                let (_, text) = files
+                    .iter()
+                    .find(|(n, _)| n == &format!("src/{rel}"))
+                    .unwrap();
+                let code = nav_code(rel, text).unwrap();
+                let in_nav = rel.starts_with("nav/");
+                let line = |i: usize| {
+                    let start = code[..i].rfind('\n').map_or(0, |n| n + 1);
+                    format!(
+                        "{var}, {rel}: {}",
+                        code[start..].lines().next().unwrap().trim()
+                    )
+                };
+                // The path at `i`, a module of the crate and names of it.
+                let path = |i: usize, name: &str| {
+                    let ok = if let Some(n) = name.strip_prefix("nav::") {
+                        listed(n)
+                            .iter()
+                            .all(|n| hashed(&format!("nav/{}", from[n])))
+                    } else {
+                        let dirs = name
+                            .split("::")
+                            .map(|p| words(p).next().map_or("", |w| w.1));
+                        let mut at = String::new();
+                        dirs.into_iter().any(|d| {
+                            at = if at.is_empty() {
+                                d.into()
+                            } else {
+                                format!("{at}/{d}")
+                            };
+                            hashed(&at)
+                        }) || outside.iter().any(|o| name.starts_with(o))
+                    };
+                    assert!(ok, "{} is not in nav_sources.rs", line(i));
+                };
+                for (i, w) in code.match_indices("crate::") {
+                    path(i, &code[i + w.len()..]);
                 }
-                assert!(!line.contains(&up), "{} leaves the hashed code", at());
-                for (i, _) in line.match_indices("vcod_") {
-                    let name = &line[i..];
+                for (i, w) in code.match_indices("super::") {
                     assert!(
-                        // A column index's hasher: its order reaches no graph.
-                        name.starts_with("vcod_common::") || name.starts_with("vcod_gsc::fxhash"),
-                        "{} is a crate nav_sources.rs lacks",
-                        at()
+                        in_nav && !code[..i].ends_with("super::"),
+                        "{} leaves it",
+                        line(i)
+                    );
+                    let name = &code[i + w.len()..];
+                    if !name.starts_with('*') && !name.starts_with("super::") {
+                        path(i, &format!("nav::{name}"));
+                    }
+                }
+                for (i, _) in code.match_indices("vcod_") {
+                    let known = crates
+                        .iter()
+                        .any(|c| code[i..].starts_with(&format!("{c}::")));
+                    assert!(known, "{} is a crate nav_sources.rs lacks", line(i));
+                }
+                if !in_nav {
+                    continue;
+                }
+                // `use super::*` brings every name of `nav.rs` in unsaid.
+                for (i, w) in words(&code) {
+                    let own = from.get(w).is_none_or(|m| hashed(&format!("nav/{m}")));
+                    assert!(own, "{} uses {w}, not in nav_sources.rs", line(i));
+                    let called = ["self.", "g."].iter().any(|r| code[..i].ends_with(r))
+                        && code[i + w.len()..].starts_with('(');
+                    assert!(
+                        !called || !walked.iter().any(|f| f == w),
+                        "{} walks",
+                        line(i)
                     );
                 }
             }
         }
+    }
+
+    /// The kept graph of `map` over `world` is the one a build from nothing
+    /// makes. The other tests may load theirs, so each game builds one here.
+    fn kept_as_built(
+        map: &str,
+        world: &crate::world::World,
+        rules: MoveRules,
+        mantle: Option<MantleProbe>,
+        lip: bool,
+    ) {
+        assert_ne!(world.collision.source(), 0, "{map}: never kept");
+        let built = NavGraph::build_opts(
+            &super::super::cache::job_collision(world),
+            &world.spawn_points,
+            &world.nav_cover,
+            &world.nav_goals,
+            &world.hazards,
+            rules,
+            mantle.as_ref(),
+            None,
+            lip,
+        );
+        let kept = NavJob::start_opts(map, world, rules, mantle, None, lip)
+            .poll(true)
+            .expect("a graph");
+        assert!(built.len() > 500, "{map}: {} nodes", built.len());
+        assert!(
+            encode(&built) == encode(&kept),
+            "{map}: {} nodes and {} edges built, {} and {} kept",
+            built.len(),
+            built.edge_count(),
+            kept.len(),
+            kept.edge_count()
+        );
+    }
+
+    fn cod1_as_built(fs: vcod_common::pk3::Pk3Fs, map: &str, rules: MoveRules) {
+        let bsp = vcod_common::mapworld::find(&fs, map).unwrap();
+        let mut world = crate::world::World::from_bsp(&bsp, Some(&fs));
+        (world.collision).set_source(fs.map_checksum(map).expect("a map in a pak"));
+        kept_as_built(map, &world, rules, None, true);
+    }
+
+    #[test]
+    fn a_kept_1_1_graph_is_the_one_a_build_makes() {
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        cod1_as_built(fs, "mp_ship", MoveRules::V1_1);
+    }
+
+    #[test]
+    fn a_kept_uo_graph_is_the_one_a_build_makes() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        cod1_as_built(fs, "mp_ship", MoveRules::Uo);
+    }
+
+    #[test]
+    fn a_kept_cod2_graph_is_the_one_a_build_makes() {
+        use crate::bots::cod2::rig::Cod2Rig;
+        use crate::nav::cod2::{GRAPH_RULES, LIP, mantle_probe, mantle_rules};
+        let Some(rig) = Cod2Rig::start("mp_toujane", "tdm", 1, false) else {
+            return;
+        };
+        let level = rig.sv.level().unwrap();
+        let probe = mantle_probe(mantle_rules(&level.rules));
+        kept_as_built("mp_toujane", &level.world, GRAPH_RULES, Some(probe), LIP);
+    }
+
+    #[test]
+    fn a_kept_cod4_graph_is_the_one_a_build_makes() {
+        use crate::nav::cod4::{GRAPH_RULES, LIP, bot_world, mantle_probe, moving};
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_shipment").unwrap();
+        let clip = zones.clip.clone().unwrap();
+        let world = bot_world(clip.clone(), &zones.map.entities, Vec::new());
+        let probe = mantle_probe(clip, vcod_cod4::pmove::Rules::default());
+        moving(|| kept_as_built("cod4 mp_shipment", &world, GRAPH_RULES, Some(probe), LIP));
     }
 
     #[test]

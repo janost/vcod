@@ -282,7 +282,7 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "NAVCACHE",
         "",
         Kind::Text,
-        "CoD1: a directory that keeps the nav graphs between runs, over builds that change no graph code",
+        "a directory that keeps the nav graphs between runs, over builds that change no graph code",
     ),
     ("SET", "", Kind::Text, "name=value,... cvars"),
     ("UO", "0", Kind::Flag, "CoD1: a United Offensive server"),
@@ -4530,14 +4530,14 @@ fn main() {
         still_by() || lockstep() || sight_split() || tdm,
         std::sync::atomic::Ordering::Relaxed,
     );
+    if let Some(dir) = crate::knob("NAVCACHE").ok().filter(|d| !d.is_empty()) {
+        vcod_server::nav::set_disk_cache_by_sources(dir.into(), vcod_server::nav::TOOLS_BYTES);
+    }
     if env("GAME", "cod1") == "cod2" {
         return cod2::main();
     }
     if env("GAME", "cod1") == "cod4" {
         return cod4::main();
-    }
-    if let Some(dir) = crate::knob("NAVCACHE").ok().filter(|d| !d.is_empty()) {
-        vcod_server::nav::set_disk_cache_by_sources(dir.into());
     }
     let uo = env("UO", "0") == "1";
     let gametype = env("GAMETYPE", "tdm");

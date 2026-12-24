@@ -151,7 +151,7 @@ are its `KNOBS` table's.
 | `VCOD_FRONT_PPM=<path>` | `cod4_front` test | Saves the drawn Start New Server frame. |
 | `VCOD_BODY_TGA`, `VCOD_LIGHTGRID_TGA`, `VCOD_PROBE_STAGE_TGA` | `cod2_light.rs` tests | Save the lit body, the light grid and the probe stage images. |
 | `VCOD_VERSION`, `VCOD_GIT_SHA` | the build (`crates/version.rs`) | The version string; its sha is `VCOD_GIT_SHA` (the nightly sets it), else `unknown`. |
-| `VCOD_NAV_SOURCES` | the build (`crates/server/build.rs`) | A hash of the code a 1.1 or UO nav graph is built by, which graphs kept by `NAVCACHE=` are keyed on (`testing.md`). |
+| `VCOD_NAV_SOURCES`, `VCOD_NAV_SOURCES_COD2`, `VCOD_NAV_SOURCES_COD4` | the build (`crates/server/build.rs`) | A hash of the code a CoD1, CoD2 or CoD4 nav graph is built by, which graphs kept by `NAVCACHE=` and by the tests are keyed on (`testing.md`). |
 
 ## The F3 overlay
 

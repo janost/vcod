@@ -286,8 +286,10 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - `nav.rs` + `nav/`: `graph.rs` the graph (nodes, edges, components,
     lookups, paths), `build.rs` its build passes and ladders, `cache.rs`
     the per-map cache and `NavJob`, `memo.rs` the walks a rebuild reuses,
-    `disk.rs` the disk cache, `search.rs`
-    A*, `follower.rs` the path follower (`follower/reprove.rs` whether the
+    `disk.rs` the disk cache, `cod2.rs` and `cod4.rs` the world, rules and
+    mantle probe those games' graphs are built by, `consts.rs` what the
+    build shares with the follower, `search.rs` A* and the picks off a
+    finished graph, `follower.rs` the path follower (`follower/reprove.rs` whether the
     edge under way holds, `follower/yields.rs` giving way), `walk.rs` the
     pmove walks with their thread-locals and `par_map`, `probe.rs` the
     world probes round a step.
