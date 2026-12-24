@@ -639,8 +639,19 @@ That the predicted view looks right on screen is pending a human's look.
   differs from the old ring's (0x44619a..0x4461b9), each through the
   event handler at 0x435ce0 with its parm byte (+0xc8). VERIFIED (the
   disassembly).
+- A view that starts over fires nothing. When the new snapshot's
+  `clientNum` (+0xe8) or spawn count (+0x164, `stats[4]`) differs from
+  `cg.snap`'s, or on the first snapshot after a map restart (0x79446c, set
+  at 0x44b446 and cleared at 0x44e29a), the whole new playerstate (0x2f64
+  bytes at +0xc) is copied over the old snapshot's (0x44de56..0x44de82;
+  predicting, 0x44dd03..0x44dd2f to 0x44ddf0) and then over the predicted
+  one (0x445fa0, called at 0x44de91), so 0x446170 compares equal
+  sequences. A toggled teleport bit alone does not. VERIFIED (the
+  disassembly).
 - vcod: `cod4_predict::new_events` is that test, on the wire's 8-bit
-  sequence (pinned by `new_events_picks_new_and_corrected_slots`);
+  sequence (pinned by `new_events_picks_new_and_corrected_slots`), between
+  rings of one client and spawn (`Ring::owner`), and for the snapshots'
+  playerstate too (`a_new_view_starts_from_the_ring_it_finds`);
   `Cod4Session::scene` fires the predicted ring's new events
   with the predicted origin and weapon, and `walk_snapshot` leaves a
   playerstate the scene predicts alone. One ring state carries over

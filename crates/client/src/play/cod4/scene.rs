@@ -457,7 +457,7 @@ impl Cod4Session {
             false => None,
         };
         if let Some(p) = &predicted {
-            let ring = cod4_predict::Ring::of(&p.ps);
+            let ring = cod4_predict::Ring::of(&p.ps, new.ps.stats[4]);
             let from = self.fired.len();
             if let Some(old) = &self.ps_ring {
                 for k in cod4_predict::new_events(&ring, old) {

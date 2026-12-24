@@ -294,19 +294,31 @@ impl Cod4World {
     }
 }
 
-/// What a client has fired of its own playerstate's ring: the sequence
-/// and the four events (`transPlayerState_t`'s).
+/// What a client has fired of a playerstate's ring: whose it is, the
+/// sequence and the four events (`transPlayerState_t`'s).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ring {
+    /// `clientNum` and the spawn count (`stats[4]`).
+    pub owner: (u32, i32),
     pub sequence: i32,
     pub events: [u32; 4],
 }
 
 impl Ring {
-    pub fn of(ps: &PlayerState) -> Ring {
+    /// `spawn`: the spawn count, which the predicted state does not hold.
+    pub fn of(ps: &PlayerState, spawn: i32) -> Ring {
         Ring {
+            owner: (ps.client_num, spawn),
             sequence: ps.event_sequence & 0xff,
             events: ps.events,
+        }
+    }
+
+    pub fn of_wire(ps: &delta::PlayerState) -> Ring {
+        Ring {
+            owner: (ps.word(vcod_cod4::ps_word!("clientNum")), ps.stats[4]),
+            sequence: (ps.word(vcod_cod4::ps_word!("eventSequence")) & 0xff) as i32,
+            events: vcod_cod4::ps_word!(4 "events").map(|w| ps.word(w)),
         }
     }
 }
@@ -317,7 +329,11 @@ impl Ring {
 /// each of the three under it whose event differs from `old`'s (a
 /// prediction the snapshot corrected). Sequences are the wire's 8 bits:
 /// an old one more than 64 past the new has wrapped and reads 256 lower.
+/// Another client's ring or another spawn's fires nothing.
 pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
+    if ps.owner != old.owner {
+        return Vec::new();
+    }
     let wrapped = old.sequence > ps.sequence + 64;
     let seen = old.sequence - if wrapped { 256 } else { 0 };
     let ring = ps.sequence - 4..ps.sequence;
@@ -1184,7 +1200,11 @@ mod tests {
     /// for an equal ring.
     #[test]
     fn new_events_picks_new_and_corrected_slots() {
-        let ring = |sequence, events| Ring { sequence, events };
+        let ring = |sequence, events| Ring {
+            owner: (0, 1),
+            sequence,
+            events,
+        };
         let cases = [
             (ring(10, [1, 2, 3, 4]), ring(10, [1, 2, 3, 4]), vec![]),
             (ring(12, [1, 2, 3, 4]), ring(10, [1, 2, 3, 4]), vec![2, 3]),
