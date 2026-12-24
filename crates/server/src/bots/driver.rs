@@ -649,7 +649,7 @@ pub(crate) trait BotWorld {
     /// turn on (the `bot_match` digests pin it).
     ///
     /// The route yields to teammates on and off the ladders, pays to share
-    /// a teammate's path (`team::crowd`) and keeps off
+    /// a teammate's path (`team::Mates`) and keeps off
     /// [`Self::blocked_nodes`].
     const YIELDS: bool = true;
     /// With [`Self::YIELDS`] off, the route still pays to share a
@@ -2309,7 +2309,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     let (climbers, standing) = (bodies(true), bodies(false));
     let rested = w.driver().rests.clone();
     // On an objective level each playing bot's path ahead, which its
-    // teammates' plans pay more to share (`team::crowd`).
+    // teammates' plans pay more to share (`team::Mates`).
     let paths: Vec<super::team::TeamPath> = views
         .iter()
         .filter(|(_, v)| v.playing && !v.dead && team_objective(v))
@@ -2332,13 +2332,13 @@ fn pass<W: BotWorld>(w: &mut W) {
         .filter(|(_, v)| v.squad == super::team::Squad::Main)
         .map(|(s, _)| *s)
         .collect();
+    let ways = Arc::new(super::team::Ways::new(paths, main));
     drop(p);
     let p = crate::tick_profile::phase("bots/plans");
     let cx = Shared {
         teams: &teams,
         solo: &solo,
-        paths: &paths,
-        main: &main,
+        ways: &ways,
         climbers: &climbers,
         standing: &standing,
         rounding: &rounding,
@@ -4281,13 +4281,12 @@ fn oncoming(
 }
 
 /// What pass 3's loop shares with every bot's route: the team table, the
-/// bots planning alone, the objective paths, the S&D main group, and who
-/// stands on and off the ladders.
+/// bots planning alone, the objective paths with the S&D main group, and
+/// who stands on and off the ladders.
 struct Shared<'a> {
     teams: &'a [i32],
     solo: &'a [usize],
-    paths: &'a [super::team::TeamPath],
-    main: &'a [usize],
+    ways: &'a Arc<super::team::Ways>,
     climbers: &'a [(usize, Vec3, Vec3)],
     standing: &'a [(usize, Vec3, Vec3)],
     /// Where each bot's plan keeps off the bodies in its way, as the pass
@@ -4577,7 +4576,7 @@ fn route_core<W: BotWorld>(
     budget: &mut u32,
     rng: &mut u64,
 ) -> Option<bool> {
-    use super::team::{self, Squad};
+    use super::team::{self, Mates, Squad};
     follower.read_budget = false;
     let (teams, standing, climbers) = (cx.teams, cx.standing, cx.climbers);
     follower.post = view.guard_post.map(|p| p.at);
@@ -4588,32 +4587,35 @@ fn route_core<W: BotWorld>(
     let carrier = input.ctf_route
         && spreads
         && matches!(view.uo.as_ref(), Some(super::UoView::Ctf(c)) if c.carrying);
-    let was = std::mem::take(&mut follower.crowd);
-    (follower.crowd, follower.crowd_cost, follower.noise) = match teams.get(slot) {
+    let was = std::mem::take(&mut follower.danger);
+    let mates = |t: i32, main: bool| {
+        Some(Mates {
+            ways: cx.ways.clone(),
+            slot,
+            team: t,
+            main,
+        })
+    };
+    (follower.mates, follower.crowd_cost, follower.noise) = match teams.get(slot) {
         // A `ctf` carrier plans round where his side saw enemies of late,
         // not round his teammates' ways.
-        Some(&t) if carrier => (
-            cx.danger
-                .iter()
-                .find(|d| d.0 == t)
-                .map(|d| d.1.clone())
-                .unwrap_or_default(),
-            crate::nav::DANGER_COST,
-            noise(t),
-        ),
+        Some(&t) if carrier => {
+            if let Some(d) = cx.danger.iter().find(|d| d.0 == t) {
+                follower.danger.clone_from(&d.1);
+            }
+            (None, crate::nav::DANGER_COST, noise(t))
+        }
         // A flanker pays far more on the main group's ways than on its
         // other teammates'.
-        Some(&t) if spreads && squad && view.squad == Squad::Flank => (
-            team::crowd(cx.paths.iter().filter(|p| cx.main.contains(&p.0)), slot, t),
-            crate::nav::FLANK_COST,
-            noise(t),
-        ),
+        Some(&t) if spreads && squad && view.squad == Squad::Flank => {
+            (mates(t, true), crate::nav::FLANK_COST, noise(t))
+        }
         Some(&t) if spreads && shared => (
-            team::crowd(cx.paths, slot, t),
+            mates(t, false),
             crate::nav::CROWD_COST,
             if squad { noise(t) } else { 0 },
         ),
-        _ => (Vec::new(), crate::nav::CROWD_COST, 0),
+        _ => (None, crate::nav::CROWD_COST, 0),
     };
     // A sighting new since the plan on the carrier's way ahead: plan again,
     // at most every [`DANGER_REPLAN`] ticks. Every tick a sighting moved and
@@ -4624,7 +4626,7 @@ fn route_core<W: BotWorld>(
         && follower
             .ahead()
             .map(|(a, b)| (a.min(b), a.max(b)))
-            .any(|e| follower.crowd.binary_search(&e).is_ok() && was.binary_search(&e).is_err())
+            .any(|e| follower.danger.binary_search(&e).is_ok() && was.binary_search(&e).is_err())
     {
         follower.replan();
         follower.danger_wait = DANGER_REPLAN;
@@ -8452,8 +8454,7 @@ mod tests {
         let cx = Shared {
             teams: &s.teams,
             solo: &[],
-            paths: &[],
-            main: &[],
+            ways: &Arc::default(),
             climbers: &[],
             standing: &[],
             rounding: &[],

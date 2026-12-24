@@ -5,6 +5,8 @@
 //! each bot's view; the brain only reads them.
 
 use super::dist_sq;
+use crate::nav::Crowd;
+use std::sync::{Arc, OnceLock};
 
 /// A teammate planting within this covers the planter instead of going on
 /// to its own site.
@@ -67,6 +69,82 @@ pub fn round_shift(team: i32, round: u32) -> usize {
 
 /// A playing bot's slot, team and the edges of its path ahead.
 pub type TeamPath = (usize, i32, Vec<(u32, u32)>);
+
+/// Edges `(low, high)`, sorted, each with how many paths run along it.
+type Counted = Arc<[((u32, u32), u32)]>;
+
+/// The bots' paths on an objective level as a tick's routes start, and each
+/// team's edges off them, sorted once a tick and only when a plan reads
+/// them.
+#[derive(Default)]
+pub struct Ways {
+    paths: Vec<TeamPath>,
+    /// The slots a flanker plans round.
+    main: Vec<usize>,
+    /// Per team in `paths`, the edges of all its paths and of `main`'s.
+    edges: Vec<(i32, [OnceLock<Counted>; 2])>,
+}
+
+impl Ways {
+    pub fn new(paths: Vec<TeamPath>, main: Vec<usize>) -> Ways {
+        let mut edges: Vec<(i32, [OnceLock<Counted>; 2])> = Vec::new();
+        for (_, team, _) in &paths {
+            if edges.iter().all(|e| e.0 != *team) {
+                edges.push((*team, Default::default()));
+            }
+        }
+        Ways { paths, main, edges }
+    }
+}
+
+/// A path's edges either way round, each once, sorted.
+fn edges_of(path: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = path.iter().map(|&(a, b)| (a.min(b), a.max(b))).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The teammates whose ways a bot's plan pays more on.
+#[derive(Clone)]
+pub struct Mates {
+    pub ways: Arc<Ways>,
+    /// The bot planning.
+    pub slot: usize,
+    pub team: i32,
+    /// Only the main group's, for a flanker.
+    pub main: bool,
+}
+
+impl Mates {
+    /// The edges every other of these teammates' paths still runs along.
+    pub fn crowd(&self) -> Crowd {
+        let Mates {
+            ways,
+            slot,
+            team,
+            main,
+        } = self;
+        let Some((_, lists)) = ways.edges.iter().find(|e| e.0 == *team) else {
+            return Crowd::default();
+        };
+        let counts = |s: usize| !main || ways.main.contains(&s);
+        let edges = lists[usize::from(*main)].get_or_init(|| {
+            let mut all: Vec<(u32, u32)> = (ways.paths.iter())
+                .filter(|(s, t, _)| t == team && counts(*s))
+                .flat_map(|(_, _, p)| edges_of(p))
+                .collect();
+            all.sort_unstable();
+            all.chunk_by(|a, b| a == b)
+                .map(|same| (same[0], same.len() as u32))
+                .collect()
+        });
+        let own = (ways.paths.iter())
+            .find(|(s, t, _)| s == slot && t == team && counts(*s))
+            .map_or_else(Vec::new, |p| edges_of(&p.2));
+        Crowd::new(edges.clone(), own)
+    }
+}
 
 /// An S&D or `re` attacker's part in its team's push on the round's
 /// objective.
@@ -164,23 +242,6 @@ pub fn site_rank(attack: bool, slot: usize, mates: &[usize], team: i32, round: u
     } else {
         round_rank(slot, mates, team, round) + shift
     }
-}
-
-/// The edges every other teammate's path in `paths` still runs along,
-/// `(low, high)`, sorted.
-pub fn crowd<'a>(
-    paths: impl IntoIterator<Item = &'a TeamPath>,
-    slot: usize,
-    team: i32,
-) -> Vec<(u32, u32)> {
-    let mut out: Vec<(u32, u32)> = paths
-        .into_iter()
-        .filter(|(s, t, _)| *s != slot && *t == team)
-        .flat_map(|(_, _, p)| p.iter().map(|&(a, b)| (a.min(b), a.max(b))))
-        .collect();
-    out.sort_unstable();
-    out.dedup();
-    out
 }
 
 /// Whether a bot at `at` goes to `noise`, gunfire or a blast: fewer than
@@ -306,14 +367,35 @@ mod tests {
 
     #[test]
     fn the_crowd_is_the_other_teammates_edges_either_way_round() {
+        let crowd = |ways: &Arc<Ways>, slot, team, main| {
+            let ways = ways.clone();
+            let c = Mates {
+                ways,
+                slot,
+                team,
+                main,
+            }
+            .crowd();
+            let all = (0..10).flat_map(|a| (a..10).map(move |b| (a, b)));
+            all.filter(|&e| c.holds(e)).collect::<Vec<_>>()
+        };
         let paths = vec![
             (1, 1, vec![(4, 3), (3, 9)]),
             (2, 1, vec![(9, 3)]),
             (3, 2, vec![(7, 8)]),
             (4, 1, vec![(5, 6)]),
         ];
-        assert_eq!(crowd(&paths, 4, 1), vec![(3, 4), (3, 9)]);
-        assert_eq!(crowd(&paths, 3, 2), vec![]);
+        let ways = Arc::new(Ways::new(paths, vec![2, 3]));
+        assert_eq!(crowd(&ways, 4, 1, false), [(3, 4), (3, 9)]);
+        // Its own way counts for the others', not for itself.
+        assert_eq!(crowd(&ways, 1, 1, false), [(3, 9), (5, 6)]);
+        assert_eq!(crowd(&ways, 2, 1, false), [(3, 4), (3, 9), (5, 6)]);
+        assert_eq!(crowd(&ways, 3, 2, false), []);
+        // A flanker's is the main group's alone.
+        assert_eq!(crowd(&ways, 4, 1, true), [(3, 9)]);
+        assert_eq!(crowd(&ways, 2, 1, true), []);
+        // No path of its team's runs.
+        assert_eq!(crowd(&ways, 1, 3, false), []);
     }
 
     #[test]

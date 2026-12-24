@@ -732,6 +732,7 @@ mod tests {
             "server::FRAME_MS",
             // The follower's, which walks a finished graph.
             "bots::Goal",
+            "bots::team::Mates",
             // An entity's link box, no part of the map a graph is built over.
             "game::wire::link_box",
         ];

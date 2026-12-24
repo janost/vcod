@@ -63,7 +63,7 @@ pub use probe::{
     Creases, Pin, UNPIN_SPEED, UNPIN_TICKS, capped_under, lip_ahead, push_off, unpin_yaw,
 };
 use probe::{floor_under, jump_clear, pocket_beside, straight_floor, straight_sweep};
-pub use search::{NOISE_CELL, Plan, ROUTE_NOISE, Search};
+pub use search::{Crowd, NOISE_CELL, Plan, ROUTE_NOISE, Search};
 pub use spawns::{
     SideMeans, Spawn, SpawnGame, SpawnSide, gametype_prefixes, spawn_of, spawn_side, spawns,
 };
