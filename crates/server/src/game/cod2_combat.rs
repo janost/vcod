@@ -1644,7 +1644,6 @@ impl Cod2Level {
         }
         self.combat.hits.push_back(hit.clone());
         self.rt.deliver_hits(vec![hit]);
-        // A later kill outside this path (`suicide`) reads 0s.
         self.rt.host.cod2_mut().callback = Default::default();
         self.apply_damage_ops();
     }

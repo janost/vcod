@@ -1,7 +1,8 @@
 //! Sound builtins. The three that take an alias allocate a sound-alias
 //! configstring, mirroring `G_SoundAliasIndex`
 //! (docs/research/cod11-sound-system.md: they share the 525-779 range).
-//! `playSound` raises `EV_SOUND_ALIAS` on the receiver's own event ring,
+//! CoD1's `playSound` raises `EV_SOUND_ALIAS` on the receiver's own event
+//! ring, CoD2's and CoD4's puts it on a temp entity ([`play_sound_temp`]),
 //! `playLocalSound` reaches one client as the reliable command `s <idx>`, and
 //! `playLoopSound` writes the `es.loopSound` netfield that `stopLoopSound`
 //! clears. `musicPlay`, `musicStop` and `soundFade` are reliable commands
@@ -13,6 +14,7 @@ use crate::game::builtins::client::client_receiver;
 use crate::game::builtins::entity::entity_receiver;
 use crate::game::host::{GameHost, SimOp};
 use crate::game::slot::ClientSlot;
+use crate::game::temp_entity::{Scope, TempEntity};
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
 use super::Builtin;
@@ -91,6 +93,43 @@ pub fn play_sound(
         ent.events.add(EV_SOUND_ALIAS, parm);
     }
     Ok(Value::Undefined)
+}
+
+/// `playSound` from CoD2 on (CoD2 0x8111d2c): a broadcast temp entity of
+/// `event`, the game's `EV_SOUND_ALIAS`, where the entity stands, a player
+/// as anything else (cod2-protocol.md 15.2).
+pub(super) fn play_sound_temp(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    recv: Option<Target>,
+    args: &[Value],
+    event: i32,
+) -> Result<Value, ErrorKind> {
+    let id = entity_receiver(recv)?;
+    let parm = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
+    note_objective(host, cx, id, args);
+    let origin = host.vec_field(cx, id, "origin");
+    let te = sound_temp(origin, event, parm, Scope::Broadcast);
+    host.add_temp_entity(cx, te);
+    Ok(Value::Undefined)
+}
+
+/// A sound alias's temp entity at `origin`.
+pub(super) fn sound_temp(origin: glam::Vec3, event: i32, parm: i32, scope: Scope) -> TempEntity {
+    TempEntity {
+        event,
+        parm,
+        surf_type: 0,
+        other: 0,
+        attacker: 0,
+        weapon: 0,
+        client_num: 0,
+        scale: 0,
+        origin: origin.to_array(),
+        scope,
+        quake: None,
+        origin2: None,
+    }
 }
 
 /// The stock scripts' bomb plant and defuse sounds, played once on the

@@ -42,7 +42,7 @@ pub mod wire;
 #[cfg(test)]
 pub(crate) mod boot;
 #[cfg(test)]
-mod census;
+pub(crate) mod census;
 #[cfg(test)]
 mod turret_tests;
 
@@ -936,8 +936,6 @@ pub struct Cod4ClientState {
     pub loadout: weapons::Loadout,
     /// `ps.weapFlags` (`disableWeapons` sets 0x80).
     pub weap_flags: u32,
-    /// `freezeControls`.
-    pub frozen: bool,
     /// `ps.hudElemLastAssignedSoundID`, which `setPulseFX` steps.
     pub hud_sound_id: i32,
     /// `PMF_SHELLSHOCKED` as `shellShock` (on) or `stopShellShock` (off)
@@ -964,9 +962,6 @@ pub struct Cod4ClientState {
     /// client's was last relayed (`G_BroadcastVoice`, cod4-voice.md 3),
     /// `None` before one; a spawn keeps it.
     pub last_voice_time: Option<i32>,
-    /// `gclient_s.compassPingTime` (+0x3108): `pingPlayer`'s `eFlags`
-    /// 0x400000 stays until this level time (cod4-hud.md 15.9).
-    pub compass_ping_until: i32,
     /// The GUID the client's `getchallenge` named (`getGuid`, the log's
     /// lines); empty for a bot.
     pub guid: String,
