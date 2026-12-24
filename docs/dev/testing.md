@@ -160,7 +160,9 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   first and publishes only a green tip, fails the Linux build if a strong
   glibc symbol passes README's floor and the Windows one if a program
   needs the Visual C++ runtime DLL, and ships `THIRD-PARTY-LICENSES`
-  (`tools/third_party_licenses.py`) and `SHA256SUMS`.
+  (`tools/third_party_licenses.py`) and `SHA256SUMS`. The function names of
+  a build are not in its archive but in the run's `symbols-<platform>`
+  artifact ([running.md](running.md#crash-reports)).
 - Each crate's integration tests are one binary named after the crate
   (`--test common`, `--test cod2`, `--test cod4`, `--test gsc`, `--test
   server`; `tests/main.rs`). A file's tests filter by its name (`--

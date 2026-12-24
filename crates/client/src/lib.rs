@@ -864,7 +864,7 @@ fn run() -> Result<()> {
         eprintln!("{TITLE} panicked");
         default_panic(info);
         // A caught one too (`App::guarded`): the popup sends the player here.
-        fatal::record(TITLE, &info.to_string());
+        fatal::record(TITLE, &format!("{info}\n{}", vcod_common::contain::stack()));
     }));
     quit::install();
     use vcod_common::game::Game;

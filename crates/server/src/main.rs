@@ -188,7 +188,7 @@ fn main() -> Result<()> {
         // A boundary catches it and the server runs on (`engine::contain`).
         if vcod_common::contain::catching() {
             if vcod_common::contain::loud() {
-                log::error!("{info}");
+                log::error!("{info}\n{}", vcod_common::contain::stack());
             }
             return;
         }
@@ -196,6 +196,7 @@ fn main() -> Result<()> {
         vcod_server::tty_console::restore();
         eprintln!("vcod-server {} panicked", vcod_server::VERSION);
         default_panic(info);
+        eprintln!("{}", vcod_common::contain::stack());
     }));
     let trace = args.trace;
     // Ahead of the console, which may put the terminal in raw mode.

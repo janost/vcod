@@ -58,9 +58,11 @@ jobs:
         run: echo "VCOD_GIT_SHA=${GITHUB_SHA::8}" >> "$GITHUB_ENV"
 
       # crt-static: Windows does not ship the Visual C++ runtime DLL. Cargo
-      # reads that variable for the Windows target alone.
+      # reads that variable for the Windows target alone. The binaries keep
+      # their function names here; Stage moves them out of the archive.
       - name: Build
         env:
+          CARGO_PROFILE_RELEASE_STRIP: debuginfo
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release --workspace --locked --target ${{ inputs.target }}
 
@@ -98,11 +100,17 @@ jobs:
         shell: bash
         run: |
           dir=vcod-${{ inputs.name }}
-          mkdir "$dir"
+          mkdir "$dir" symbols
           for bin in vcod vcod-server; do
             src=target/${{ inputs.target }}/release/$bin
-            if [ -f "$src.exe" ]; then src=$src.exe; fi
-            cp "$src" "$dir/"
+            if [ "$RUNNER_OS" = Windows ]; then
+              cp "$src.exe" "$dir/"
+              cp "$src.exe" "target/${{ inputs.target }}/release/${bin//-/_}.pdb" symbols/
+            else
+              cp "$src" symbols/
+              cp "$src" "$dir/"
+              strip "$dir/$bin"
+            fi
           done
           cp README.md LICENSE NOTICE "$dir/"
           # The licence notices of what the binaries link (NOTICE points here).
@@ -129,4 +137,14 @@ jobs:
         with:
           name: vcod-${{ inputs.name }}
           path: vcod-${{ inputs.name }}.*
+          if-no-files-found: error
+
+      # The function names of this build, which tools/symbolize.py puts on a
+      # crash report's stack. Not in the release: a report is mostly of an
+      # older nightly, whose run still has them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: symbols-${{ inputs.name }}
+          path: symbols
+          retention-days: 90
           if-no-files-found: error
