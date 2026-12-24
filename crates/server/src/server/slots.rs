@@ -440,8 +440,9 @@ impl Server {
         self.core.outbox.extend(sent.into_iter().map(|p| (addr, p)));
     }
 
-    /// `SV_FinalMessage` (0x808ad8c), which `SV_Shutdown` runs first: twice over, every client past `CS_ZOMBIE` is queued
-    /// `e "<message>"` and a bare `w` and sent a snapshot carrying them,
+    /// `SV_FinalMessage` (0x808ad8c), which `SV_Shutdown` runs first: twice
+    /// over, every client past `CS_ZOMBIE` is queued `e "<message>"` and a
+    /// bare `w` and sent a snapshot carrying them,
     /// built fresh as `SV_SendClientSnapshot` builds every one: the clock
     /// has not moved, the playerstate has (handshake doc, Shutdown).
     /// Retail thought every cmd it parsed before the shutdown on arrival,
@@ -450,7 +451,7 @@ impl Server {
     pub(super) fn final_message(&mut self, message: &str) {
         let notice = format!("e \"{message}\"");
         let moved = self.replay_moves();
-        let snaps = self.snapshots_begin(moved, (None, 0));
+        let mut snaps = self.snapshots_begin(moved, (None, 0));
         for _ in 0..2 {
             for slot in 0..self.core.clients.len() {
                 if self.core.clients[slot].as_ref().is_none_or(|c| c.is_bot) {
@@ -458,7 +459,7 @@ impl Server {
                 }
                 self.send_server_command(slot, &notice);
                 self.send_server_command(slot, "w");
-                self.send_client_snapshot(slot, &snaps);
+                self.send_client_snapshot(slot, &mut snaps);
                 // No turn is left for the later fragments.
                 if let Some(c) = self.core.clients[slot].as_mut() {
                     let (to, rest) = (c.link.addr, std::mem::take(&mut c.link.unsent));

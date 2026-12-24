@@ -259,12 +259,6 @@ impl Kicker {
         self.recoil.reset();
     }
 
-    /// Both kicks zeroed and the clock restarted.
-    pub fn reset(&mut self) {
-        self.recoil.reset();
-        self.last_ms = None;
-    }
-
     pub fn view_kick(&self) -> [f32; 3] {
         self.recoil.view_kick()
     }

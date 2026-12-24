@@ -75,7 +75,7 @@ impl IwiFormat {
         }
     }
 
-    fn is_dxt(self) -> bool {
+    pub(crate) fn is_dxt(self) -> bool {
         matches!(self, Self::Dxt1 | Self::Dxt3 | Self::Dxt5)
     }
 

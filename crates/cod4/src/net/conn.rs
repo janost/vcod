@@ -772,7 +772,7 @@ impl Conn {
             return Ok(());
         }
         self.state = ConnState::Active;
-        self.send_pure_checksums()?;
+        self.send_pure_checksums();
         for _ in 0..3 {
             self.send(&[], None)?;
         }
@@ -1227,16 +1227,17 @@ impl Conn {
 
     /// `CL_SendPureChecksums` (`iw3mp.exe` 0x46a0f0): the gamestate's `cp`
     /// queued as a reliable command.
-    fn send_pure_checksums(&mut self) -> Result<()> {
-        let gs = self.client.gamestate.as_ref().context("gamestate")?;
+    fn send_pure_checksums(&mut self) {
+        let Some(gs) = self.client.gamestate.as_ref() else {
+            return;
+        };
         let si = String::from_utf8_lossy(gs.configstring(1)).into_owned();
         let cp = match &self.cp {
-            Cp::None => return Ok(()),
+            Cp::None => return,
             Cp::Bare => pure::cp_command(&[], gs.checksum_feed),
-            Cp::Iwds(dir) => pure::pure_command(dir, &si, gs.checksum_feed)?,
+            Cp::Iwds(dir) => pure::pure_command(dir, &si, gs.checksum_feed),
         };
         self.command(cp);
-        Ok(())
     }
 
     fn note(&self, n: JoinNote) {

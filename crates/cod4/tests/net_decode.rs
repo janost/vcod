@@ -548,7 +548,7 @@ fn iwd_checksums_match_the_server() {
         let gs = w.client.gamestate.as_ref().unwrap();
         let si = String::from_utf8_lossy(gs.configstring(1)).into_owned();
         assert_eq!(loaded_iwds(&si).len(), 14);
-        let cp = pure_command(&main, &si, gs.checksum_feed).unwrap();
+        let cp = pure_command(&main, &si, gs.checksum_feed);
         assert_eq!(cp.split_whitespace().count(), 2 + 14 + 1, "{cp}");
         if name.contains("shooter") {
             let sent = w

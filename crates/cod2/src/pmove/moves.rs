@@ -188,7 +188,7 @@ fn type_scale(ps: &PlayerState, mut s: f32, rules: &super::Rules) -> f32 {
 /// Where an eye lerp between crouch and prone stands at `time`:
 /// `(from, to, fraction)` over a caller's `crouch` and `prone` shares,
 /// down to prone first; `None` with no such lerp running. `PM_CmdScale`'s
-/// and the footstep rate's blends each keep their own rodata and rounding.
+/// and the footstep rate's blends each keep their own rodata.
 pub(crate) fn prone_lerp(
     ps: &PlayerState,
     time: i32,
@@ -247,8 +247,8 @@ fn cmd_scale_walk(pm: &Pmove, fm: i8, rm: i8) -> f32 {
         _ => {
             let lerp = prone_lerp(ps, pm.cmd.server_time, SCALE_CROUCH, SCALE_PRONE);
             if let Some((a, b, f)) = lerp {
-                let blend = (d(a) * (1.0 - d(f)) + d(b) * d(f)) as f32;
-                s = (d(s) * d(blend)) as f32;
+                // The blend stays on the stack (0x80e1e09).
+                s = (d(s) * (d(a) * (1.0 - d(f)) + d(b) * d(f))) as f32;
             } else {
                 match ps.effective_stance() {
                     Stance::Prone => s *= SCALE_PRONE,

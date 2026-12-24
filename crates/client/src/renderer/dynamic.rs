@@ -1477,7 +1477,8 @@ impl Renderer {
     /// `skins` decoded on every core ahead of a batch of uploads: CoD2's
     /// and CoD4's colour, normal and specular maps into
     /// [`Self::model_images`], CoD1's skin images decoded and mipped into
-    /// [`Self::prepared_skins`].
+    /// [`Self::prepared_skins`], up to [`assets::DECODED_BUDGET`] bytes of
+    /// them: the rest decode as they upload ([`Self::skin_image`]).
     pub(super) fn prepare_skins(&mut self, fs: &Pk3Fs, skins: &[String]) {
         if fs.game() == vcod_common::game::Game::Cod2 {
             self.prefetch_skins(fs, skins.iter());
@@ -1493,11 +1494,22 @@ impl Renderer {
             .collect();
         let (lib, images) = (&self.shader_lib, &self.model_images);
         let (textures, gamma) = (self.textures, self.image_gamma);
-        let prepared = vcod_common::laps::par_map(&fresh, |skin| {
-            prepare_skin(fs, lib, images, &textures, gamma.as_ref(), skin)
-        });
-        for (skin, p) in fresh.into_iter().zip(prepared) {
-            self.prepared_skins.insert(skin.clone(), p);
+        let bytes = |(img, levels): &PreparedImage| {
+            assets::image_bytes(img) + levels.iter().map(Vec::len).sum::<usize>()
+        };
+        let mut held: usize = self.prepared_skins.values().map(bytes).sum();
+        let size = |s: &&String| assets::decoded_size(fs, &assets::skin_image_path(fs, s));
+        for run in assets::decode_chunks(&fresh, size) {
+            if held >= assets::DECODED_BUDGET {
+                break;
+            }
+            let prepared = vcod_common::laps::par_map(run, |skin| {
+                prepare_skin(fs, lib, images, &textures, gamma.as_ref(), skin)
+            });
+            for (skin, p) in run.iter().zip(prepared) {
+                held += bytes(&p);
+                self.prepared_skins.insert(skin.to_string(), p);
+            }
         }
     }
 
