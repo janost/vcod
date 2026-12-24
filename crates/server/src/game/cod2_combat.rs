@@ -77,6 +77,8 @@ const EVENT_VALID_MS: i32 = 300;
 /// lnxded 0x810e68e, `fire_rocket` 0x810e938): the blast probes' mask with
 /// bodies.
 const MASK_MISSILE: u32 = MASK_BLAST | CONTENTS_BODY;
+/// `Player_UpdateLookAtEntity`'s trace mask.
+const MASK_LOOK: u32 = 0x2280_2801;
 
 /// One trace's contact as `G_LocationalTrace` reports it.
 #[derive(Clone, Copy, Debug)]
@@ -963,14 +965,7 @@ impl Cod2Level {
         let eye = Self::player_view_origin(ps, &self.rules.bob, self.level_time());
         let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
         let end = eye + forward * 15000.0;
-        self.locational_trace(
-            eye,
-            end,
-            None,
-            0x2280_2801,
-            &BULLET_PRIORITY,
-            &HashMap::new(),
-        );
+        self.locational_trace(eye, end, None, MASK_LOOK, &BULLET_PRIORITY, &HashMap::new());
     }
 
     /// `slot`'s last built skeleton, by the body model's bone order: what
@@ -1518,7 +1513,7 @@ impl Cod2Level {
 
     /// `Player_UpdateLookAtEntity` (Mac 0x1cd1d4), from `ClientEndFrame`:
     /// `pm_flags` 0x300000 cleared, then a 15000-unit locational trace
-    /// along the view (mask 0x22802801, the rifle priority map for a
+    /// along the view ([`MASK_LOOK`], the rifle priority map for a
     /// `rifleBullet` weapon) that meets a playing body sets 0x100000 for a
     /// teammate inside `g_friendlyfireDist` and 0x200000 for anyone else
     /// inside the held weapon's `enemyCrosshairRange` (cod2-combat.md 9.2).
@@ -1526,26 +1521,25 @@ impl Cod2Level {
     pub(crate) fn look_at_flags(&mut self, slot: usize) {
         const FRIENDLY: u32 = 0x10_0000;
         const ENEMY: u32 = 0x20_0000;
+        let level_time = self.level_time();
         let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
             return;
         };
         p.ps.pm_flags &= !(FRIENDLY | ENEMY);
-        let (ps, weapon) = (p.ps.clone(), p.ws.weapon);
-        let w = self
-            .combat
-            .weapons
-            .get(usize::from(weapon))
-            .cloned()
-            .flatten();
-        let priority = match &w {
+        let eye = Self::player_view_origin(&p.ps, &self.rules.bob, level_time);
+        let forward = angle_vectors(Vec3::from_array(p.ps.view_angles))[0];
+        let end = eye + forward * 15000.0;
+        let weapon = p.ws.weapon;
+        if !self.line_nears_a_body(slot, eye, end) {
+            return;
+        }
+        let w = (self.combat.weapons.get(usize::from(weapon))).and_then(Option::as_ref);
+        let range = w.map_or(0.0, |w| w.enemy_crosshair_range);
+        let priority = match w {
             Some(w) if weapon != 0 && w.rifle_bullet => &RIFLE_PRIORITY,
             _ => &BULLET_PRIORITY,
         };
-        let eye = Self::player_view_origin(&ps, &self.rules.bob, self.level_time());
-        let forward = angle_vectors(Vec3::from_array(ps.view_angles))[0];
-        let end = eye + forward * 15000.0;
-        let tr =
-            self.locational_trace(eye, end, Some(slot), 0x2280_2801, priority, &HashMap::new());
+        let tr = self.locational_trace(eye, end, Some(slot), MASK_LOOK, priority, &HashMap::new());
         let Some(other) = tr.client else {
             return;
         };
@@ -1561,12 +1555,25 @@ impl Cod2Level {
             };
             (dist2 < r * r).then_some(FRIENDLY)
         } else {
-            let r = w.map_or(0.0, |w| w.enemy_crosshair_range);
-            (dist2 < r * r).then_some(ENEMY)
+            (dist2 < range * range).then_some(ENEMY)
         };
         if let (Some(f), Some(p)) = (flag, self.players[slot].as_mut()) {
             p.ps.pm_flags |= f;
         }
+    }
+
+    /// Whether `slot`'s view line meets the box of any body it could stop on:
+    /// the box [`Self::locational_trace`] culls by, padded for a body with
+    /// no DObj, whose capsule clip backs off its surface.
+    fn line_nears_a_body(&self, slot: usize, start: Vec3, end: Vec3) -> bool {
+        self.targets(Some(slot)).into_iter().any(|s| {
+            let ps = &self.players[s].as_ref().expect("a target plays").ps;
+            let (lo, hi) = match self.combat.bodies[s].dobj {
+                true => (ACTOR_LOCATIONAL_MINS, ACTOR_LOCATIONAL_MAXS),
+                false => (ps.mins - Vec3::ONE, ps.maxs + Vec3::ONE),
+            };
+            segment_meets_box(start, end, ps.origin + lo, ps.origin + hi, 1.0)
+        })
     }
 
     /// `OnSameTeam`: both on one team under a team gametype (a free-for-all
