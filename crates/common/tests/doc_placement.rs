@@ -78,10 +78,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "formatting a number for a configstring cannot drift from it.",
     ),
     (
-        "crates/gsc/src/vm/sched.rs",
-        "reaches its own suspend point to write anything back).",
-    ),
-    (
         "crates/server/src/nav/probe.rs",
         "standing on a lip it overhangs is held by it.",
     ),

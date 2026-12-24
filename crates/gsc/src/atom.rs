@@ -72,6 +72,16 @@ pub struct Interner {
     pub vectors_g: bool,
     /// [`Interner::bytes`].
     bytes: usize,
+    /// [`Interner::memory`].
+    memory: usize,
+}
+
+/// What an atom of `len` bytes takes, about: `text`, `folded` and both maps'
+/// keys each hold the text, and the slots, the map entries and the
+/// allocator's rounding take some 256 bytes (measured on 4.5 million short
+/// strings).
+fn atom_memory(len: usize) -> usize {
+    len * 4 + 256
 }
 
 /// How much temporary text may be interned past what the last sweep kept
@@ -96,6 +106,7 @@ impl Default for Interner {
             temp_kept: 0,
             vectors_g: false,
             bytes: 0,
+            memory: 0,
         }
     }
 }
@@ -117,6 +128,7 @@ impl Clone for Interner {
             temp_kept: self.temp_kept,
             vectors_g: self.vectors_g,
             bytes: self.bytes,
+            memory: self.memory,
         }
     }
 }
@@ -133,6 +145,7 @@ impl Interner {
     /// A slot for a new atom, a freed one first.
     fn alloc(&mut self, s: &str, folded: String, canon: Option<Atom>, kind: Kind) -> Atom {
         self.bytes += s.len();
+        self.memory += atom_memory(s.len());
         if let Some(i) = self.free.pop() {
             let a = Atom(i);
             let i = i as usize;
@@ -306,6 +319,7 @@ impl Interner {
                     let text = std::mem::take(&mut self.text[i]);
                     let folded = std::mem::take(&mut self.folded[i]);
                     self.bytes -= text.len();
+                    self.memory -= atom_memory(text.len());
                     let a = Atom(i as u32);
                     if self.by_exact.get(&text) == Some(&a) {
                         self.by_exact.remove(&text);
@@ -326,6 +340,11 @@ impl Interner {
     /// The text of every live atom, in bytes.
     pub fn bytes(&self) -> usize {
         self.bytes
+    }
+
+    /// The memory every live atom takes, about ([`atom_memory`]).
+    pub(crate) fn memory(&self) -> usize {
+        self.memory
     }
 
     /// Every live atom's text, in atom order.
@@ -440,6 +459,7 @@ mod tests {
         assert_eq!(i.lookup_exact("garbage"), None);
         assert_eq!(i.texts().count(), 3);
         assert_eq!(i.bytes(), "Explode".len() + "Ev".len() + "ev".len());
+        assert_eq!(i.memory(), 4 * i.bytes() + 3 * 256);
         assert_eq!(i.intern_exact("new"), garbage);
         assert_eq!(i.resolve(garbage), "new");
         // Unmarked now, the two temporary ones go.
