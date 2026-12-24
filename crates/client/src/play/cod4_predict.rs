@@ -29,8 +29,8 @@ use glam::Vec3;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::model::XModelCollSurf;
 use vcod_cod4::collision::ClipMap;
-use vcod_cod4::hud::{CS_CODINFO, CS_CODINFO_VALUE};
 use vcod_cod4::net::delta;
+use vcod_cod4::net::wire::PROTOCOL_17;
 use vcod_cod4::pmove::weapon::{WeaponDef, WeaponDefs};
 use vcod_cod4::pmove::{
     self, CONTENTS_BODY, Cmd, PlayerState, PmWorld, Pmove, Rules, Tr, WeaponMove,
@@ -333,13 +333,9 @@ pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
 /// it names none (cod4-player-anims.md 8).
 pub fn lean_from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> vcod_common::playerpose::LeanDvars {
     let mut d = vcod_common::playerpose::LeanDvars::default();
-    let mut buf = [0u8; 64];
-    for i in CS_CODINFO..CS_CODINFO_VALUE {
-        let Some((name, v)) = mirror_slot(&cs, i, &mut buf) else {
-            continue;
-        };
+    each_mirrored(cs, |name, v| {
         let Some(key) = name.strip_prefix("player_lean_") else {
-            continue;
+            return;
         };
         let slot = match key {
             "shift_left" => &mut d.shift_left,
@@ -350,29 +346,16 @@ pub fn lean_from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> vcod_common::player
             "rotate_right" => &mut d.rotate_right,
             "rotate_crouch_left" => &mut d.rotate_crouch_left,
             "rotate_crouch_right" => &mut d.rotate_crouch_right,
-            _ => continue,
+            _ => return,
         };
         *slot = v;
-    }
+    });
     d
 }
 
-/// Mirror slot `i`'s dvar name, folded into `buf`, and its value as a
-/// finite float; `None` for an empty slot, a name longer than any dvar the
-/// readers know, or a value that is no finite float. Allocates nothing.
-fn mirror_slot<'a, 'b>(
-    cs: &impl Fn(u16) -> &'a [u8],
-    i: u16,
-    buf: &'b mut [u8; 64],
-) -> Option<(&'b str, f32)> {
-    let name = cs(i);
-    let dst = buf.get_mut(..name.len()).filter(|_| !name.is_empty())?;
-    dst.copy_from_slice(name);
-    dst.make_ascii_lowercase();
-    let name = std::str::from_utf8(dst).ok()?;
-    let value = std::str::from_utf8(cs(i + CS_CODINFO_VALUE - CS_CODINFO)).ok()?;
-    let v = value.trim().parse::<f32>().ok().filter(|v| v.is_finite())?;
-    Some((name, v))
+/// [`super::mirror::each_float`] over 1.7's mirror.
+fn each_mirrored<'a>(cs: impl Fn(u16) -> &'a [u8], f: impl FnMut(&str, f32)) {
+    super::mirror::each_float(&PROTOCOL_17.cs, |i| cs(i as u16), f);
 }
 
 /// The movement dvars off the server's mirror (`CS_CODINFO` names, the
@@ -380,11 +363,7 @@ fn mirror_slot<'a, 'b>(
 /// dvar's domain (cod4-pmove.md 12), the rest [`Rules::default`].
 pub fn rules_from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> Rules {
     let mut r = Rules::default();
-    let mut buf = [0u8; 64];
-    for i in CS_CODINFO..CS_CODINFO_VALUE {
-        let Some((name, v)) = mirror_slot(&cs, i, &mut buf) else {
-            continue;
-        };
+    each_mirrored(cs, |name, v| {
         let (slot, lo, hi) = match name {
             "friction" => (&mut r.friction, 0.0, 100.0),
             "stopspeed" => (&mut r.stopspeed, 0.0, 1000.0),
@@ -427,20 +406,20 @@ pub fn rules_from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> Rules {
             "mantle_view_yawcap" => (&mut r.mantle_view_yawcap, 0.0, 180.0),
             "mantle_enable" => {
                 r.mantle_enable = v != 0.0;
-                continue;
+                return;
             }
             "jump_slowdownenable" => {
                 r.jump_slowdown_enable = v != 0.0;
-                continue;
+                return;
             }
             "player_sprintforwardminimum" => {
                 r.sprint_forward_minimum = v as i32;
-                continue;
+                return;
             }
-            _ => continue,
+            _ => return,
         };
         *slot = v.clamp(lo, hi);
-    }
+    });
     r
 }
 
@@ -1006,6 +985,7 @@ pub fn xyspeed(ps: &PlayerState) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_cod4::hud::{CS_CODINFO, CS_CODINFO_VALUE};
 
     /// The mirror's configstrings for `pairs` of dvar name and value.
     fn mirror(pairs: &[(&str, &str)]) -> impl Fn(u16) -> &'static [u8] {

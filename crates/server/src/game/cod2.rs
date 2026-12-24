@@ -717,7 +717,7 @@ impl Cod2Level {
         drop(p);
         laps.lap("combat and anims");
         laps.finish();
-        Ok(Cod2Level {
+        let mut level = Cod2Level {
             rt,
             world,
             players: (0..crate::server::MAX_CLIENTS).map(|_| None).collect(),
@@ -731,7 +731,26 @@ impl Cod2Level {
             test_clients: Vec::new(),
             level_time: now_ms,
             frametime_ms: 50,
-        })
+        };
+        level.sync_rules();
+        Ok(level)
+    }
+
+    /// The movement dvars as the scripts and the console left them, which
+    /// the clients read off the mirror.
+    fn sync_rules(&mut self) {
+        let cvars = &self.rt.host.cvars;
+        let mut rules = Rules {
+            mantle_anims: self.rules.mantle_anims,
+            ..Rules::default()
+        };
+        for name in Rules::names() {
+            let v = cvars.get(name);
+            if !v.is_empty() {
+                rules.set(name, crate::game::builtins::cvar::atof(v));
+            }
+        }
+        self.rules = rules;
     }
 
     /// `ClientConnect`: the entity and `CodeCallback_PlayerConnect` on the
@@ -1006,6 +1025,7 @@ impl Cod2Level {
             defs,
             level_time,
             msec,
+            bob: &self.rules.bob,
         });
         // `pm.tracemask` meets the mantle blocks' 0x10000; a block lets its
         // own climber through (cod2-movement.md 9).
@@ -1138,6 +1158,7 @@ impl Cod2Level {
         crate::tick_trace::step!("Scr_RunThreads");
         _p = crate::tick_profile::phase("frame/scripts");
         self.rt.run_frame(now_ms);
+        self.sync_rules();
         _p = crate::tick_profile::phase("frame/drops");
         self.place_drops();
         _p = crate::tick_profile::phase("frame/test clients");
@@ -1220,6 +1241,7 @@ impl Cod2Level {
                     defs: &self.combat.weapons,
                     level_time: now_ms,
                     msec: 100,
+                    bob: &self.rules.bob,
                 });
                 let rand = &self.combat.rand;
                 let pick = |n: usize| rand.rand() as usize % n;

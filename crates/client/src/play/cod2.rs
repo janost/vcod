@@ -322,6 +322,8 @@ pub struct Cod2Session {
     /// Every cmd built, oldest first, at most [`CMD_BACKUP`].
     sent: VecDeque<UserCmd2>,
     predictor: Cod2Predictor,
+    /// The [`NetView::mirror_writes`] the predictor's rules were read at.
+    rules_for: u32,
     /// Whether the prediction clips other bodies; the probe's
     /// `VCOD_PROBE_NO_BODIES` turns it off to measure what they change.
     pub predict_bodies: bool,
@@ -436,6 +438,7 @@ impl Cod2Session {
             cmd_clock: CmdClock::default(),
             sent: VecDeque::new(),
             predictor: Cod2Predictor::default(),
+            rules_for: 0,
             predict_bodies: true,
             world: None,
             world_failed: None,
@@ -714,6 +717,11 @@ impl Cod2Session {
             self.snap_at = clock_now();
         }
         self.view.update(&self.client.parser, &p);
+        if self.rules_for != self.view.mirror_writes {
+            self.rules_for = self.view.mirror_writes;
+            self.predictor
+                .read_mirror(|i| self.view.configstrings.get(i).as_bytes());
+        }
         self.meter.message(clock_now());
         if p.snapshot.is_some()
             && let Some(s) = &self.view.snap
@@ -1131,7 +1139,12 @@ impl Cod2Session {
     pub fn view(&self) -> Option<(Vec3, [f32; 3])> {
         let (p, _) = self.predicted.as_ref()?;
         let dips = (self.land_dips.0, self.step_dip);
-        let mut eye = crate::play::cod2_predict::first_person_eye(&p.drawn, p.origin, dips);
+        let mut eye = crate::play::cod2_predict::first_person_eye(
+            &p.drawn,
+            p.origin,
+            &self.rules().bob,
+            dips,
+        );
         if p.drawn.e_flags & EF_TURRET_STANCE as u32 != 0
             && let Some(at) = self.gunner_eye(p.drawn.view_angles)
         {
@@ -1174,7 +1187,7 @@ impl Cod2Session {
         }
         let ps = crate::play::cod2_predict::interpolated(f);
         let dips = (self.land_dips.0, self.step_dip);
-        crate::play::cod2_predict::first_person_eye(&ps, ps.origin, dips)
+        crate::play::cod2_predict::first_person_eye(&ps, ps.origin, &self.rules().bob, dips)
     }
 
     /// A gunner sees from the gun's `tag_player` (`CG_CalcViewValues`,
@@ -1754,6 +1767,11 @@ impl Cod2Session {
         self.recoil.frame(events, ps, def, f.time_ms);
     }
 
+    /// The movement dvars as the server set them.
+    pub fn rules(&self) -> &vcod_cod2::pmove::Rules {
+        &self.predictor.rules
+    }
+
     /// The gun spring's pitch and yaw, degrees, which turn the view weapon
     /// (`play::cod2_gun::GunInput::recoil`).
     pub fn gun_kick(&self) -> [f32; 2] {
@@ -2107,6 +2125,30 @@ mod tests {
         s.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs("mp_x"));
         s.ensure_world(&fs);
         assert!(s.world.as_ref().is_some_and(|(m, _)| m == "mp_x"));
+    }
+
+    /// A change to a mirror slot reaches the prediction's movement dvars.
+    #[test]
+    fn a_mirrored_movement_dvar_changes_the_prediction() {
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        s.view.configstrings =
+            vcod_cod2::net::ConfigStrings::from_gamestate(&vcod_cod2::net::Gamestate2 {
+                server_command_sequence: 0,
+                configstrings: Default::default(),
+                baselines: Default::default(),
+                client_num: 0,
+                checksum_feed: 0,
+            });
+        let mut say = |line: &str| {
+            s.on_message(vcod_cod2::net::Parsed {
+                commands: vec![(1, line.as_bytes().to_vec())],
+                ..Default::default()
+            });
+            s.rules().jump_height
+        };
+        assert_eq!(say("d 142 jump_height"), 39.0);
+        assert_eq!(say("d 238 64"), 64.0);
+        assert_eq!(say("d 238 39"), 39.0);
     }
 
     /// A front-end connect dropped once vcod-server holds its slot and has

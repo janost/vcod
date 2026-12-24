@@ -25,7 +25,7 @@ use crate::net::UserCmd2;
 use crate::pmove::aim::diff_track;
 use crate::pmove::anim::{self, AnimInput, AnimTable, Event};
 use crate::pmove::fpu::angle_subtract;
-use crate::pmove::{Arm, PlayerState, Pmove, button, ef, pm_type, pmf};
+use crate::pmove::{Arm, Breath, PlayerState, Pmove, Rules, button, ef, pm_type, pmf};
 use crate::weapon::WeaponDef;
 
 /// `weaponstate` (ps+0xd8), as `PM_Weapon` numbers them.
@@ -117,29 +117,6 @@ pub mod wpf {
     pub const BINOCULARS: u32 = 0x2_0000;
     /// The breath is held (0x80ecf6c sets it, 0x80ecf84 clears it).
     pub const HOLD_BREATH: u32 = 0x4000;
-}
-
-/// The `player_breath_*` dvars the breath hold reads (registered 0x1180,
-/// mirrored to the client), at their defaults: seconds and rates per second.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Breath {
-    pub hold_time: f32,
-    pub gasp_time: f32,
-    pub fire_delay: f32,
-    pub gasp_scale: f32,
-    pub hold_lerp: f32,
-    pub gasp_lerp: f32,
-}
-
-impl Breath {
-    pub const DEFAULT: Breath = Breath {
-        hold_time: 4.5,
-        gasp_time: 1.0,
-        fire_delay: 0.0,
-        gasp_scale: 4.5,
-        hold_lerp: 4.0,
-        gasp_lerp: 6.0,
-    };
 }
 
 /// `(int)(1000.0 * seconds)` under the truncating control word, the product
@@ -558,8 +535,7 @@ pub struct WeaponCmd<'a> {
     pub oldcmd: &'a UserCmd2,
     /// `pml.msec`.
     pub msec: i32,
-    /// `player_adsExitDelay` (0 by default).
-    pub ads_exit_delay: i32,
+    pub rules: &'a Rules,
     /// `pmove_t` +0xe0: the move's `PM_CheckDuck` went into or out of
     /// prone, which restarts a reload's torso anim.
     pub prone_change: bool,
@@ -790,9 +766,9 @@ pub(crate) fn update_sight_lerp(
         }
         return;
     }
-    if ws.pos_frac == 1.0 && c.ads_exit_delay > 0 {
+    if ws.pos_frac == 1.0 && c.rules.ads_exit_delay > 0 {
         if ws.ads_delay_time == 0 {
-            ws.ads_delay_time = c.ads_exit_delay + c.cmd.server_time;
+            ws.ads_delay_time = c.rules.ads_exit_delay + c.cmd.server_time;
         }
         if c.cmd.server_time < ws.ads_delay_time {
             return;
@@ -827,8 +803,8 @@ fn update_hold_breath(
     ws: &mut WeaponState,
     c: &WeaponCmd,
     defs: &dyn Weapons,
-    b: &Breath,
 ) {
+    let b = &c.rules.breath;
     let hold = breath_ms(b.hold_time);
     let gasp = breath_ms(b.gasp_time);
     if hold < 1 {
@@ -876,10 +852,6 @@ fn breath_on_fire(ps: &mut PlayerState, ws: &mut WeaponState, defs: &dyn Weapons
     ps.pm_flags &= !wpf::HOLD_BREATH;
 }
 
-/// `bg_aimSpreadMoveSpeedThreshold`'s default (`Dvar_RegisterFloat`,
-/// 0x41300000).
-const MOVE_SPREAD_THRESHOLD: f32 = 11.0;
-
 /// `PM_AdjustAimSpreadScale` (0x80ee9ee): `aimSpreadScale` (0..255) decays
 /// by `hipSpreadDecayRate` (halved in the air, scaled crouched or prone)
 /// and grows by the turn, the move and the air; down the sight it only
@@ -920,7 +892,7 @@ pub(crate) fn adjust_aim_spread(
                 let moving = c.cmd.forward_move != 0 || c.cmd.right_move != 0;
                 if w.hip_spread_move_add != 0.0
                     && moving
-                    && ps.velocity.truncate().length() > MOVE_SPREAD_THRESHOLD
+                    && ps.velocity.truncate().length() > c.rules.aim_spread_move_threshold
                 {
                     add += w.hip_spread_move_add;
                 }
@@ -1191,7 +1163,7 @@ pub(crate) fn pm_weapon(
         return;
     }
     update_sight_lerp(ps, ws, c, defs);
-    update_hold_breath(ps, ws, c, defs, &Breath::DEFAULT);
+    update_hold_breath(ps, ws, c, defs);
     let (buttons, oldbuttons) = (c.cmd.buttons, c.oldcmd.buttons);
     let attack = buttons & button::ATTACK != 0;
     let msec = c.msec;
@@ -1703,7 +1675,7 @@ pub fn binoculars(ps: &mut PlayerState, ws: &mut WeaponState, c: &WeaponCmd, def
             let out = defs.get(ws.weapon).map_or(0, |w| w.ads_trans_out_time);
             exit_sight(ps);
             ws.weapon_time = 0;
-            ws.weapon_delay = out + c.ads_exit_delay;
+            ws.weapon_delay = out + c.rules.ads_exit_delay;
             ws.state = state::BINOCULARS_ADS_EXIT;
         }
         return;
@@ -1719,7 +1691,8 @@ pub fn binoculars(ps: &mut PlayerState, ws: &mut WeaponState, c: &WeaponCmd, def
     } else {
         let binoc = binocular_weapon(defs);
         ws.state = state::BINOCULARS_DROP;
-        ws.weapon_time = defs.get(binoc).map_or(0, |b| b.ads_trans_out_time) + c.ads_exit_delay;
+        ws.weapon_time =
+            defs.get(binoc).map_or(0, |b| b.ads_trans_out_time) + c.rules.ads_exit_delay;
         ws.weapon_delay = 0;
         ps.add_event(ev::BINOCULAR_DROP, 0);
         start_anim(ps, ws, 0);
@@ -1893,7 +1866,7 @@ fn fire(
         },
         0,
     );
-    breath_on_fire(ps, ws, defs, &Breath::DEFAULT);
+    breath_on_fire(ps, ws, defs, &c.rules.breath);
     // 0x80ef50a: the hip's spread grows per shot.
     if ws.pos_frac != 1.0 {
         ps.aim_spread_scale = (ps.aim_spread_scale + 255.0 * w.hip_spread_fire_add).min(255.0);
@@ -1951,7 +1924,7 @@ pub fn armed_step(
     cmd: &UserCmd2,
     oldcmd: &mut UserCmd2,
     world: vcod_common::movetrace::MoveWorld,
-    rules: crate::pmove::Rules,
+    rules: Rules,
     defs: &dyn Weapons,
 ) {
     let hooks = StepHooks::default();
@@ -1979,7 +1952,7 @@ pub fn armed_step_with(
     cmd: &UserCmd2,
     oldcmd: &mut UserCmd2,
     world: vcod_common::movetrace::MoveWorld,
-    rules: crate::pmove::Rules,
+    rules: Rules,
     defs: &dyn Weapons,
     hooks: StepHooks,
 ) {
@@ -2084,7 +2057,7 @@ mod tests {
                 cmd: &cmd,
                 oldcmd: old,
                 msec: 50,
-                ads_exit_delay: 0,
+                rules: &Rules::default(),
                 prone_change: false,
                 anim: None,
             };
@@ -2307,7 +2280,7 @@ mod tests {
                     cmd: &cmd,
                     oldcmd: &old,
                     msec: 50,
-                    ads_exit_delay: 0,
+                    rules: &Rules::default(),
                     prone_change: false,
                     anim: None,
                 };

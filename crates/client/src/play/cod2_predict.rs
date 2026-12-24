@@ -40,10 +40,11 @@ use std::collections::VecDeque;
 use glam::Vec3;
 use vcod_cod2::net::events::{ET_ITEM, ET_PLAYER};
 use vcod_cod2::net::flags::EF_TELEPORT_BIT;
+use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::view::Frame;
 use vcod_cod2::net::{PlayerState2, UserCmd2};
 use vcod_cod2::pmove::weapon::{self, WeaponState, Weapons};
-use vcod_cod2::pmove::{self, PlayerState, Rules, ev, pm_type};
+use vcod_cod2::pmove::{self, Bob, PlayerState, Rules, ev, pm_type};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 
@@ -107,6 +108,7 @@ pub struct PredictStats {
 
 #[derive(Default)]
 pub struct Cod2Predictor {
+    /// The server's ([`Self::read_mirror`]).
     pub rules: Rules,
     pub stats: PredictStats,
     /// Last frame's newest `commandTime` and origin, uncorrected.
@@ -124,6 +126,19 @@ pub struct Cod2Predictor {
 }
 
 impl Cod2Predictor {
+    /// Predicts with the movement dvars the server's mirror carries (`cs`
+    /// its configstrings), the defaults for the rest (cod2-movement.md 13).
+    pub fn read_mirror<'a>(&mut self, cs: impl Fn(usize) -> &'a [u8]) {
+        let mut rules = Rules {
+            mantle_anims: self.rules.mantle_anims,
+            ..Rules::default()
+        };
+        super::mirror::each_float(&CS_LAYOUT_118, cs, |name, v| {
+            rules.set(name, v);
+        });
+        self.rules = rules;
+    }
+
     /// Predicts off `snap` (the newest snapshot's playerstate) with `cmds`,
     /// every cmd sent and kept, oldest first, and `pending`, the cmd being
     /// built this frame (drawn, never kept). `defs` is the level's weapon
@@ -322,8 +337,6 @@ pub fn body_of_solid(entity: u32, origin: Vec3, solid: i32, contents: u32) -> Bo
     }
 }
 
-use vcod_cod2::pmove::aim::BOB_MAX;
-
 /// A gunner's eye: the gun's `tag_player` in the world, the barrel turned
 /// about `tag_aim` to where the view looks off the gun's `angles`, as the
 /// cgame's controller turns the drawn gun (`CG_mg42_DoControllers`).
@@ -350,15 +363,19 @@ pub fn gunner_eye(aim: Vec3, player: Vec3, origin: Vec3, angles: Vec3, view: [f3
 /// pi / 2, 0x3262dc 0.2, 0x326234 0.75, 0x3261e4 2, 0x3262f8 8).
 /// The damage kick, `BG_CalculateViewAngles`' sway and the camera shake
 /// are the view's angles (`play::cod2_view`).
-pub fn first_person_eye(ps: &PlayerState, origin: Vec3, (land, step): (f32, f32)) -> Vec3 {
+pub fn first_person_eye(
+    ps: &PlayerState,
+    origin: Vec3,
+    bob: &Bob,
+    (land, step): (f32, f32),
+) -> Vec3 {
     let mut eye = origin + Vec3::Z * ps.view_height_current;
     // `BG_GetBobCycle`: the low byte as a phase past a whole turn.
     let cycle = (f64::from(f32::from(ps.bob_cycle as u8) / 255.0) * std::f64::consts::PI * 2.0
         + std::f64::consts::TAU) as f32;
     // `BG_GetSpeed` off a ladder: the flat speed.
     let speed = ps.velocity.truncate().length();
-    let amp = pmove::aim::stance_bob_amplitude(ps.view_height_target);
-    let bob = (speed * amp).min(BOB_MAX);
+    let bob = (speed * bob.amplitude(ps.view_height_target)).min(bob.max);
     let vertical = bob
         * ((cycle + cycle).sin()
             + ((f64::from(cycle) * 4.0 + std::f64::consts::FRAC_PI_2).sin() as f32) * 0.2)
@@ -472,19 +489,19 @@ mod tests {
     fn the_eye_bobs_with_speed_and_leans_aside() {
         let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0, 0);
         assert_eq!(
-            first_person_eye(&ps, Vec3::ZERO, (0.0, 0.0)),
+            first_person_eye(&ps, Vec3::ZERO, &Bob::default(), (0.0, 0.0)),
             Vec3::new(0.0, 0.0, 60.0)
         );
         // A full run bobs, at most `bg_bobMax`.
         ps.velocity = Vec3::new(190.0, 0.0, 0.0);
         ps.bob_cycle = 64;
-        let e = first_person_eye(&ps, Vec3::ZERO, (0.0, 0.0));
+        let e = first_person_eye(&ps, Vec3::ZERO, &Bob::default(), (0.0, 0.0));
         assert!(e.distance(Vec3::new(0.0, 0.0, 60.0)) > 0.5, "{e}");
         assert!(e.distance(Vec3::new(0.0, 0.0, 60.0)) < 8.0 * 1.2 + 8.0);
         // A full lean right puts the eye 20 units to the right, at yaw 0 -y.
         ps.velocity = Vec3::ZERO;
         ps.leanf = 1.0;
-        let e = first_person_eye(&ps, Vec3::ZERO, (0.0, 0.0));
+        let e = first_person_eye(&ps, Vec3::ZERO, &Bob::default(), (0.0, 0.0));
         assert!(e.y < -15.0, "{e}");
     }
 
@@ -528,10 +545,102 @@ mod tests {
         assert_eq!(ps.velocity.x, 185.0);
         assert_eq!(ps.view_angles[1], 180.0);
         assert_eq!(ps.bob_cycle, 230);
-        let eye = first_person_eye(&ps, ps.origin, (0.0, 0.0));
+        let eye = first_person_eye(&ps, ps.origin, &Bob::default(), (0.0, 0.0));
         assert!(eye.distance(Vec3::new(5.0, 0.0, 60.0)) > 0.5, "{eye}");
         let first = interpolated(&Frame { prev: None, ..f });
         assert_eq!((first.origin.x, first.bob_cycle), (10.0, 4));
+    }
+
+    /// The mirror's configstrings for `pairs` of dvar name and value.
+    fn mirror<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(usize) -> &'a [u8] {
+        let (first, values) = (CS_LAYOUT_118.cvar_names.0, CS_LAYOUT_118.cvar_values);
+        let at = move |i: usize, base| i.checked_sub(base).and_then(|k| pairs.get(k));
+        move |i| {
+            let name = at(i, first).map(|p| p.0);
+            let value = at(i, values).map(|p| p.1);
+            name.or(value).unwrap_or("").as_bytes()
+        }
+    }
+
+    /// A server that moved `jump_height` and `jump_slowdownEnable` is
+    /// predicted without a correction once its mirror is read, at every
+    /// snapshot of a run and its jumps; on the defaults the jump is not.
+    #[test]
+    fn a_jump_is_predicted_with_the_servers_dvars() {
+        let world = vcod_common::collision::test_world(&[]);
+        world.set_arith(vcod_common::patch::Arith::Stored);
+        let play = |mut p: Cod2Predictor| {
+            let mut rules = Rules::default();
+            assert!(rules.set("jump_height", 100.0) && rules.set("jump_slowdownEnable", 0.0));
+            let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
+            let mut old = UserCmd2 {
+                server_time: 1000,
+                ..Default::default()
+            };
+            let mut cmds = VecDeque::from([old]);
+            for k in 1..60 {
+                let jump = k % 20 > 5 && k % 20 < 8;
+                let cmd = UserCmd2 {
+                    server_time: 1000 + k * 50,
+                    forward_move: 127,
+                    buttons: if jump { pmove::button::JUMP } else { 0 },
+                    ..Default::default()
+                };
+                // The snapshot is two cmds behind the newest.
+                cmds.push_back(cmd);
+                if let Some(c) = cmds.len().checked_sub(3).filter(|&i| i > 0) {
+                    let c = cmds[c];
+                    let w = MoveWorld::new(&world, &[], 0);
+                    pmove::player_step(&mut ps, &c, &mut old, w, rules, 0.0);
+                }
+                let snap = ps.to_wire(&PlayerState2::default());
+                p.predict(
+                    &snap,
+                    &cmds,
+                    None,
+                    &world,
+                    &[],
+                    None,
+                    0.0,
+                    f64::from(k) * 50.0,
+                );
+            }
+            assert_eq!(p.stats.misses, 0);
+            p.stats.missed
+        };
+        let mut read = Cod2Predictor::default();
+        read.read_mirror(mirror(&[
+            ("jump_height", "100"),
+            ("jump_slowdownEnable", "0"),
+        ]));
+        assert_eq!(play(read), 0);
+        assert!(play(Cod2Predictor::default()) > 0);
+    }
+
+    /// Any case and only the names pmove reads; a value past the domain is
+    /// held to it, junk leaves the default.
+    #[test]
+    fn the_mirrors_rules_keep_their_domain() {
+        let long = "x".repeat(100);
+        let pairs = [
+            ("JUMP_HEIGHT", "1e9"),
+            ("", "1"),
+            ("friction", "nan"),
+            ("stopspeed", "fast"),
+            (long.as_str(), "1"),
+            ("g_teamname_allies", "3"),
+            ("mantle_view_yawcap", "0"),
+        ];
+        let mut p = Cod2Predictor::default();
+        // A former read's value goes.
+        p.rules.inertia_max = 1.0;
+        p.read_mirror(mirror(&pairs));
+        let want = Rules {
+            jump_height: 128.0,
+            mantle_view_yawcap: 0.0,
+            ..Rules::default()
+        };
+        assert_eq!(p.rules, want);
     }
 
     #[test]

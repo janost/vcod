@@ -983,8 +983,11 @@ The `bg_`, `jump_` and `mantle_` dvars register with flags 0x1180
 bit marks a dvar whose server value overrides the client's. INFERRED. So
 the client's prediction runs on the server's values, as 1.5's bob cvars do
 through 140/204, and a server that sets `jump_height` or `friction`
-changes every client's predictor. vcod's predictor runs the defaults
-(section 18).
+changes every client's predictor. vcod keeps them in `pmove::Rules`, one
+name and domain each (`Rules::set`): vcod-server reads its dvars after every
+script frame (`Cod2Level::sync_rules`), the client the mirror
+(configstrings 142..237 and their values) on a gamestate and on each change
+to it (`Cod2Predictor::read_mirror`).
 
 | Constant | CoD2 | Where | 1.1 | Label |
 |---|---|---|---|---|
@@ -1090,8 +1093,8 @@ code shares between its rule sets, so CoD1's code stays as it is and the
 two share only `MoveWorld` and the collision world. `player_step` runs one
 `UserCmd2` through `Pmove`'s chop on a `PlayerState` holding the retail
 fields pmove reads, over a `MoveWorld` built from a CoD2 `MapWorld`
-(`vcod_cod2::world::from_bytes`), under `Rules` holding the dvars at
-their defaults. Every float assignment is stored as `cod2_lnxded` stores
+(`vcod_cod2::world::from_bytes`), under `Rules` holding the dvars
+(section 13). Every float assignment is stored as `cod2_lnxded` stores
 it (section 2); the collision world takes `Arith::Stored`.
 
 Ported, by section 15's rank:
@@ -1445,9 +1448,8 @@ Measured:
 The mantle is predicted once `Cod2Session` hands the predictor the anims
 (`mantle::anims`, when the map's collision is built), the weapon with its
 events once it hands the level's weapon table (cod2-hud.md 18.1), and
-other bodies as section 20 clips them. Not predicted: brush models, item
-pickups and the server's `bg_*` dvar values (the replay runs the
-defaults).
+other bodies as section 20 clips them, all on the server's movement dvars
+(section 13). Not predicted: brush models and item pickups.
 
 ## 19. The breath hold
 
@@ -1471,7 +1473,7 @@ VERIFIED, the calls and their order. vcod:
 
   The times go to ms as `(int)(1000.0 * value)` under a truncating control
   word (`fldcw` around `fistpl` at 0x80ed0ce, 0x80ed0e7; 1000.0 at rodata
-  0x8155728). VERIFIED. vcod reads the defaults only (`Breath::DEFAULT`).
+  0x8155728). VERIFIED. vcod: `Rules::breath`.
 - The breath weapon is the viewmodel weapon (0x80ebd22: the binoculars
   while `pm_flags & 0x20000`, the offhand while 0x10, else `weapon`) with
   `fWeaponPosFrac` exactly 1, `adsOverlayReticle` (def+0x278) non-zero

@@ -23,6 +23,7 @@ mod ground;
 mod ladder;
 pub mod mantle;
 mod moves;
+mod rules;
 mod slide;
 mod stance;
 pub mod weapon;
@@ -37,6 +38,7 @@ use crate::collision::CONTENTS_FOLIAGE;
 use crate::net::UserCmd2;
 
 pub use anim::{AnimInput, AnimTable};
+pub use rules::{Bob, Breath, Foliage, Rules};
 pub use slide::clip_velocity;
 pub use vcod_common::pmove::Stance;
 pub(crate) use vcod_common::pmshared::leave_ladder;
@@ -179,86 +181,6 @@ pub const VIEW_STAND: i32 = 60;
 pub const VIEW_CROUCH: i32 = 40;
 pub const VIEW_PRONE: i32 = 11;
 pub const VIEW_DEAD: i32 = 8;
-
-/// The `bg_`, `jump_`, `player_`, `inertia` and `mantle_` dvars pmove reads,
-/// at their `*_RegisterDvars` defaults. A server sends its own (flag 0x100),
-/// so a client predicts with these as the server set them
-/// (docs/research/cod2-movement.md 13).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rules {
-    pub friction: f32,
-    pub stopspeed: f32,
-    pub inertia_max: f32,
-    pub inertia_angle: f32,
-    pub jump_height: f32,
-    pub jump_step_size: f32,
-    pub jump_slowdown_enable: bool,
-    pub jump_ladder_push_vel: f32,
-    pub jump_spread_add: f32,
-    /// `bg_ladder_yawcap`: how far a climber off the ground may look away
-    /// from the ladder.
-    pub ladder_yawcap: f32,
-    pub back_speed_scale: f32,
-    pub strafe_speed_scale: f32,
-    pub spectate_speed_scale: f32,
-    pub view_pitch_up: f32,
-    pub view_pitch_down: f32,
-    pub prone_yawcap: f32,
-    pub fall_damage_min_height: f32,
-    pub fall_damage_max_height: f32,
-    /// `player_moveThreshhold`: under it `PM_Footsteps` idles.
-    pub move_threshold: f32,
-    /// `player_footstepsThreshhold`: the slowest run that makes a footstep.
-    pub footsteps_threshold: f32,
-    /// `player_dmgtimer_stumbleTime` (500): how long past a hit the
-    /// stumbles and flinches play.
-    pub stumble_time: i32,
-    pub mantle_enable: bool,
-    /// `mantle_check_range`: how far past the body a wall is looked for.
-    pub mantle_check_range: f32,
-    /// `mantle_check_radius`: the wall probe's half width.
-    pub mantle_check_radius: f32,
-    /// `mantle_check_angle`: how far off the wall the view may face.
-    pub mantle_check_angle: f32,
-    /// `mantle_view_yawcap`: how far off the mantle's yaw the view may turn.
-    pub mantle_view_yawcap: f32,
-    /// The `PLAYER_MANTLE` anims ([`mantle::anims`]); no mantle without.
-    pub mantle_anims: Option<&'static mantle::MantleAnims>,
-}
-
-impl Default for Rules {
-    fn default() -> Self {
-        Rules {
-            friction: 5.5,
-            stopspeed: 100.0,
-            inertia_max: 50.0,
-            inertia_angle: 0.0,
-            jump_height: 39.0,
-            jump_step_size: 18.0,
-            jump_slowdown_enable: true,
-            jump_ladder_push_vel: 128.0,
-            jump_spread_add: 64.0,
-            ladder_yawcap: 100.0,
-            back_speed_scale: 0.7,
-            strafe_speed_scale: 0.8,
-            spectate_speed_scale: 2.0,
-            view_pitch_up: 85.0,
-            view_pitch_down: 85.0,
-            prone_yawcap: 85.0,
-            fall_damage_min_height: 256.0,
-            fall_damage_max_height: 480.0,
-            move_threshold: 10.0,
-            footsteps_threshold: 0.0,
-            stumble_time: 500,
-            mantle_enable: true,
-            mantle_check_range: 20.0,
-            mantle_check_radius: f32::from_bits(0x3dcc_cccd),
-            mantle_check_angle: 60.0,
-            mantle_view_yawcap: 60.0,
-            mantle_anims: None,
-        }
-    }
-}
 
 /// The part of `playerState_s` pmove reads and writes, under the retail
 /// names (cod2-movement.md 3 has the offsets). Angles are degrees, wire
@@ -714,7 +636,7 @@ fn with_arm(
         cmd: &pm.cmd,
         oldcmd: &pm.oldcmd,
         msec: pml.msec,
-        ads_exit_delay: 0,
+        rules: &pm.rules,
         prone_change: pm.prone_change,
         anim: arm.anims,
     };
@@ -898,39 +820,31 @@ pub(crate) fn pmove_single(pm: &mut Pmove) {
     }
 }
 
-/// The `bg_foliagesnd_*` defaults (`BG_RegisterDvars`, Mac 0x694d4): the
-/// speeds the interval scales between, the intervals at either end and the
-/// stop that clears the timer. vcod keeps the defaults, as for [`Rules`].
-const FOLIAGE_MIN_SPEED: f32 = 40.0;
-const FOLIAGE_MAX_SPEED: f32 = 180.0;
-const FOLIAGE_SLOW_MS: i32 = 1500;
-const FOLIAGE_FAST_MS: i32 = 500;
-const FOLIAGE_RESET_MS: i32 = 500;
 /// rodata 0x8155108: the foliage box's height scale; its other sides take
 /// 0.75 (immediate 0x3f400000).
 const FOLIAGE_BOX_Z: f32 = f32::from_bits(0x3f66_6666);
 
 /// `PM_FoliageSounds` (lnxded 0x80e6784, inlined in the Mac's
 /// `PmoveSingle`), after `PM_Weapon`: at `xyspeed` 40 or more, once the
-/// interval (1500 ms at 40 down to 500 at 180, truncated) has passed since
+/// interval ([`Foliage`]: 1500 ms at 40 down to 500 at 180, truncated) has passed since
 /// the last, a box of the body's shrunk to 0.75 (0.9 tall) that starts in
 /// foliage (contents 2) raises `EV_FOLIAGE_SOUND`. Slower, the timer goes to
 /// 0 once 500 ms have passed.
 fn foliage_sound(pm: &mut Pmove) {
     use fpu::d;
     let now = pm.cmd.server_time;
-    if pm.xyspeed < FOLIAGE_MIN_SPEED {
-        if pm.ps.foliage_sound_time + FOLIAGE_RESET_MS < now {
+    let r = pm.rules.foliage;
+    if pm.xyspeed < r.min_speed {
+        if pm.ps.foliage_sound_time.saturating_add(r.reset_ms) < now {
             pm.ps.foliage_sound_time = 0;
         }
         return;
     }
-    let f = ((d(pm.xyspeed) - d(FOLIAGE_MIN_SPEED)) / (d(FOLIAGE_MAX_SPEED) - d(FOLIAGE_MIN_SPEED)))
-        as f32;
+    let f = ((d(pm.xyspeed) - d(r.min_speed)) / (d(r.max_speed) - d(r.min_speed))) as f32;
     let f = f.min(1.0);
     let interval =
-        (f64::from(FOLIAGE_SLOW_MS) + f64::from(FOLIAGE_FAST_MS - FOLIAGE_SLOW_MS) * d(f)) as i32;
-    if pm.ps.foliage_sound_time + interval >= now {
+        (f64::from(r.slow_ms) + (f64::from(r.fast_ms) - f64::from(r.slow_ms)) * d(f)) as i32;
+    if pm.ps.foliage_sound_time.saturating_add(interval) >= now {
         return;
     }
     let mins = fpu::scale(pm.mins, 0.75);

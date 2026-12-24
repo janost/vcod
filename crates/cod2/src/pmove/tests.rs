@@ -691,6 +691,25 @@ fn a_prone_move_leaves_the_sight_unless_the_weapon_is_busy() {
     assert_eq!(ws.pos_frac, 0.0);
 }
 
+/// `mantle_view_yawcap`'s domain takes a 0, on which retail's fold never
+/// ends.
+#[test]
+fn a_mantle_view_cap_of_zero_holds_the_view_on_the_mantle() {
+    let w = world(&[]);
+    for cap in [0.0, 1e-30, 60.0] {
+        let mut ps = standing(&w);
+        ps.mantle.yaw = 10.0;
+        ps.view_angles[1] = 170.0;
+        let rules = Rules {
+            mantle_view_yawcap: cap,
+            ..Rules::default()
+        };
+        let c = cmd(ps.command_time, 0, 0, 0);
+        mantle::cap_view(&mut Pmove::new(&mut ps, c, c, MoveWorld::bare(&w), rules));
+        assert_eq!(ps.view_angles[1], 10.0 + cap);
+    }
+}
+
 /// An aimed rifle as weapon 1.
 fn rifle() -> Vec<Option<weapon::WeaponParams>> {
     vec![
