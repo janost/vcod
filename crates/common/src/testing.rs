@@ -106,6 +106,18 @@ fn opened(dir: &Path, fs: anyhow::Result<Pk3Fs>) -> Pk3Fs {
     fs
 }
 
+/// The shortest of three runs of `f`, for a check that work is not
+/// quadratic: a machine that stands still for seconds spoils one run, not
+/// all of them.
+pub fn fastest(mut f: impl FnMut()) -> std::time::Duration {
+    let run = |_| {
+        let start = std::time::Instant::now();
+        f();
+        start.elapsed()
+    };
+    (0..3).map(run).min().expect("three runs")
+}
+
 /// `$COD_DIR` once checked as [`install_root`] does, else the test binary's
 /// directory, which never holds the game.
 pub fn game_dir() -> PathBuf {
@@ -137,7 +149,9 @@ pub fn stock_maps_fs() -> Option<Pk3Fs> {
 /// The CoD2 tests assert stock 1.3 (its gametype and map scripts, retail's
 /// `sv_iwdNames`), which a map pack's iwd in `main/` would override.
 pub fn cod2_fs() -> Option<Pk3Fs> {
-    let dir = install_root("COD2_DIR", "cod2", "main")?.join("main");
+    let root = install_root("COD2_DIR", "cod2", "main")?;
+    crate::iwi::load_wavelet_tables(&root);
+    let dir = root.join("main");
     Some(opened(&dir, Pk3Fs::open_iwd_stock(&dir)))
 }
 

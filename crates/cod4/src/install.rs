@@ -8,6 +8,7 @@
 
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
+use vcod_common::game_dir::{find_ci, main_dir, resolve_dir};
 use vcod_common::pk3::Pk3Fs;
 
 use crate::net::pure::IwdLists;
@@ -19,6 +20,8 @@ pub const ENV: &str = "COD4_DIR";
 #[derive(Clone, Debug)]
 pub struct Install {
     root: PathBuf,
+    /// `zone/` as it is on disk.
+    zone: PathBuf,
     /// `fs_game` as set (`mods/ModWarfare`); `None` when empty.
     fs_game: Option<String>,
     /// The level being loaded, whose `usermaps/<map>/` iwds join the
@@ -69,9 +72,11 @@ impl Install {
     /// The install at `root`, if it has a `zone/` directory.
     pub fn at(root: impl Into<PathBuf>) -> Option<Self> {
         let root = root.into();
-        root.join("zone").is_dir().then(|| Self {
-            language: zone_language(&root),
+        let zone = resolve_dir(&root, "zone")?;
+        Some(Self {
+            language: zone_language(&zone),
             root,
+            zone,
             fs_game: None,
             map: None,
             iwds: IwdLists::default(),
@@ -199,7 +204,7 @@ impl Install {
     /// them in that order, each over the last; `DB_AddUserMapDir` only
     /// under a set `fs_game`, cod4-fastfile.md 13).
     pub fn iwd_dirs(&self) -> Vec<PathBuf> {
-        let mut out = vec![self.root.join("main")];
+        let mut out = vec![main_dir(&self.root)];
         if self.fs_game.is_some() {
             out.extend(self.map.as_deref().and_then(|m| self.usermap_dir(m)));
             out.extend(self.game_dir());
@@ -228,11 +233,11 @@ impl Install {
     /// install ships only its own language's directory, so a `language` it
     /// lacks (every caller asks for `english`) reads the one it has.
     pub fn zone_dir(&self, language: &str) -> PathBuf {
-        let dir = self.root.join("zone").join(language);
+        let dir = self.zone.join(language);
         if dir.is_dir() {
             dir
         } else {
-            self.root.join("zone").join(&self.language)
+            self.zone.join(&self.language)
         }
     }
 
@@ -286,66 +291,13 @@ pub fn is_zone_name(name: &str) -> bool {
     vcod_common::game_dir::confined_component(Path::new(""), name).is_some()
 }
 
-/// `base/rel` with each component of `rel` matched case-blind where the
-/// exact name is missing; `None` when a component is not there.
-fn resolve_dir(base: &Path, rel: &str) -> Option<PathBuf> {
-    let mut at = base.to_path_buf();
-    for part in rel.split(['/', '\\']).filter(|p| !p.is_empty()) {
-        if part == "." || part == ".." {
-            return None;
-        }
-        let name = find_ci(&at, part)?;
-        at.push(name);
-    }
-    at.is_dir().then_some(at)
-}
-
-/// `rel` under `base` with each component that exists on disk, matched
-/// case-blind, spelled as it is there, and the rest as given: where a
-/// server's `mods/modwarfare/z.iwd` lands in an install holding
-/// `Mods/ModWarfare/`.
-pub fn resolve_ci(base: &Path, rel: &Path) -> PathBuf {
-    let mut at = base.to_path_buf();
-    let mut found = true;
-    for part in rel.iter() {
-        let name = part
-            .to_str()
-            .filter(|_| found)
-            .and_then(|p| find_ci(&at, p));
-        found = name.is_some();
-        at.push(name.unwrap_or_else(|| part.to_os_string()));
-    }
-    at
-}
-
-/// The entry of `dir` named `name`, exactly or else case-blind, spelled as
-/// the listing has it: on a case-folding file system `mods` exists too,
-/// under the wrong name.
-fn find_ci(dir: &Path, name: &str) -> Option<std::ffi::OsString> {
-    let Ok(list) = std::fs::read_dir(dir) else {
-        return dir.join(name).exists().then(|| name.into());
-    };
-    let mut hit = None;
-    for n in list.filter_map(|e| e.ok()).map(|e| e.file_name()) {
-        match n.to_str() {
-            Some(s) if s == name => return Some(n),
-            Some(s) if s.eq_ignore_ascii_case(name) => {
-                hit.get_or_insert(n);
-            }
-            _ => {}
-        }
-    }
-    hit
-}
-
-/// The language directory under `root/zone/`: `english` when there is
+/// The language directory under `zone`: `english` when there is
 /// one, else the first by name that holds `common_mp.ff`, else `english`.
-fn zone_language(root: &Path) -> String {
-    let zone = root.join("zone");
+fn zone_language(zone: &Path) -> String {
     if zone.join("english").is_dir() {
         return "english".into();
     }
-    let mut langs: Vec<String> = std::fs::read_dir(&zone)
+    let mut langs: Vec<String> = std::fs::read_dir(zone)
         .into_iter()
         .flatten()
         .flatten()
@@ -454,6 +406,20 @@ mod tests {
         );
         assert!(i.clone().with_fs_game(Some("../x")).game_dir().is_none());
         assert!(i.with_fs_game(Some("")).fs_game().is_none());
+    }
+
+    /// An install copied with other cases loads its zones and its iwds.
+    #[test]
+    fn an_install_in_another_case_is_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for d in ["Zone/english", "MAIN"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("Zone/english/mp_crash.ff"), b"").unwrap();
+        let i = Install::at(root).unwrap();
+        assert!(i.has_mp_map("english", "mp_crash"));
+        assert_eq!(i.iwd_dirs(), [root.join("MAIN")]);
     }
 
     #[test]

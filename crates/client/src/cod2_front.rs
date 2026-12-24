@@ -117,6 +117,7 @@ impl App {
             game.as_deref(),
             None,
             &mut self.fs,
+            &self.shell,
             &mut self.localized,
             &mut self.hud,
             &mut self.audio,
