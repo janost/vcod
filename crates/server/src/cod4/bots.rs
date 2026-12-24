@@ -247,7 +247,7 @@ impl Cod4Server {
         }
     }
 
-    fn bot_slots(&self) -> Vec<usize> {
+    pub(super) fn bot_slots(&self) -> Vec<usize> {
         (0..self.core.clients.len())
             .filter(|&s| self.core.clients[s].as_ref().is_some_and(|c| c.bot))
             .collect()

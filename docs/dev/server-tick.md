@@ -115,11 +115,15 @@ off and see a panic unwind as before.
 | a connectionless packet's handler | the packet; one log line a second at most |
 | a client's netchan packet (`client_packet`) | the client: `GameModule::drop_sender` drops the slot holding the packet's address and qport with the reason `server error` |
 | a script builtin | the script thread that called it, as `ErrorKind::Panic` (the VM's other terminal errors end a thread the same way); the frame runs on |
-| the frame (`tick_frames`), the loop's console drain (`exec_console`), or a panicking client's drop | the level: the loop queues `map <mapname>` (CS 0's), the console's own map change. On CoD1 that is a `map_restart` (cod11-map-cycle.md 4.2) |
+| the frame (`tick_frames`), the loop's console drain (`exec_console`), a command run over rcon, or a panicking client's drop | the level: the loop queues `map <mapname>` (CS 0's), the console's own map change. On CoD1 that is a `map_restart` (cod11-map-cycle.md 4.2). With no level up the panic came inside a load: the last map that ran, under its gametype (`rotation::Loads::good`). An rcon command still gets the output it had |
 
 - The fourth level panic inside 60 s, or one with no map named, ends the
-  process through `Engine::fatal`, as the failed level load does: a panic
-  the load itself repeats then stops instead of looping.
+  process through `Engine::fatal`, as a server with no map left to load
+  does (cod11-map-cycle.md 5.4.1): a panic the load itself repeats then
+  stops instead of looping.
+- `Engine::fatal` runs `GameModule::shutdown` before the process ends, as
+  `quit` and `killserver` do: each client is told and sent his last message
+  whole, the log takes its last lines, the masters their flatline.
 - Retail's `Com_Error(ERR_DROP)` path is not recorded for these servers;
   loading the map again is vcod's choice. Exiting would end every player's
   game for one bad input, and the reload replaces the level's state, the

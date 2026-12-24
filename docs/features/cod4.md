@@ -464,7 +464,8 @@ units, mute lists, `isTalking()`.
 `map`, `devmap`, `map_restart`, `fast_restart` and `map_rotate` over
 `sv_mapRotation` (`server_map.cfg` fills it with the stock maps). A match
 that ends rotates or restarts through the intermission's scoreboard,
-ranked (`sv_pure 1`) included. `callvote` and `vote` run 1.7's engine
+ranked (`sv_pure 1`) included. A map that is missing or does not load is
+passed over ([usage.md](../usage.md)). `callvote` and `vote` run 1.7's engine
 vote. A client that leaves or reconnects into its own slot leaves no
 stale player in the scripts.
 

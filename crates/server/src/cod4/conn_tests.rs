@@ -562,6 +562,64 @@ fn a_cod4_name_cannot_start_a_line_of_the_log() {
     assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
 }
 
+/// `SV_Shutdown` (0x81743a8): a client off the LAN whose next message is a
+/// second away reads all of its last one, fragments too, and a server at
+/// `dedicated 2` flatlines. After it nothing answers or beats.
+#[test]
+fn a_cod4_shutdown_reaches_every_client_and_the_master() {
+    for (line, reason) in [
+        ("quit", "EXE_SERVERQUIT"),
+        ("killserver", "EXE_SERVERKILLED"),
+    ] {
+        let (mut sv, mut p, now) = joined();
+        for i in 0..8 {
+            sv.send_server_command(0, &format!("v probe_{i} \"{}\"", "x".repeat(700)));
+        }
+        let svs = sv.core.sv_time_ms;
+        let c = sv.core.clients[0].as_mut().unwrap();
+        c.lan = false;
+        c.link.next_message_ms = svs + 1000;
+        sv.set_master_resolver(|_| Some(SocketAddr::from(([127, 0, 0, 1], 0))));
+        sv.set_cvar("dedicated", "2");
+        sv.push_console(line);
+        sv.run_console();
+        assert_eq!(sv.quit_requested(), line == "quit");
+        let (to_probe, rest): (Vec<_>, Vec<_>) =
+            (sv.take_outgoing().into_iter()).partition(|(to, _)| *to == p.addr);
+        assert!(to_probe.len() > 1, "{line}: one packet, no fragments");
+        for (_, pkt) in to_probe {
+            p.receive(svs, &pkt);
+        }
+        assert_eq!(
+            p.server_commands().last(),
+            Some(&format!("w \"{reason}\"")),
+            "{line}"
+        );
+        assert_eq!(rest.len(), 1, "{line}");
+        assert!(rest[0].1.ends_with(b"heartbeat flatline\n"), "{line}");
+        sv.push_console("heartbeat");
+        sv.run_console();
+        sv.tick_frames(now, 40);
+        assert!(p.oob(&mut sv, b"getinfo x", now).is_empty(), "{line}");
+        assert!(sv.take_outgoing().is_empty(), "{line}: still talking");
+    }
+}
+
+/// A panic in a command run over rcon counts as a level panic: it is
+/// answered, and the map loads again through the console.
+#[test]
+fn a_panic_over_cod4_rcon_loads_the_map_again() {
+    use crate::engine::contain::{self, inject};
+    let (mut sv, mut p, now) = joined();
+    sv.set_cvar("rcon_password", "pw");
+    contain::enable();
+    inject::arm(inject::Site::Console);
+    assert_eq!(p.oob(&mut sv, b"rcon pw map_restart", now).len(), 1);
+    assert_eq!(sv.core.console, ["map mp_crash"]);
+    assert_eq!(sv.core.panics.recent.count(), 1);
+    assert!(sv.fatal().is_none());
+}
+
 /// A message whose reliableAcknowledge is i32::MIN, or a `clc_move` whose
 /// messageAcknowledge is, is dropped on a bare level: the server takes
 /// neither ack nor a delta base from it and its next frames go out as

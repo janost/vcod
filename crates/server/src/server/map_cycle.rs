@@ -1,7 +1,6 @@
 //! `spawn_server`, `map_restart`, the settle frames and the baselines.
 
 use super::*;
-use anyhow::Context;
 
 /// What `G_ShutdownGame(1)` and `G_InitGame` print on a restart ahead of
 /// the spawn (handshake doc, "Console commands over rcon"); the rest is
@@ -91,9 +90,9 @@ impl Server {
     /// torn down, so a `map` naming a map the paks do not have, or a
     /// single-player one, leaves the level that is serving alone
     /// ([`LoadFailure::KeptLevel`]); the script load past the teardown has no
-    /// such way back and is [`LoadFailure::Fatal`]. A static model with no name
-    /// or at scale 0 drops the level at step 15, as retail does
-    /// ([`LoadFailure::Dropped`]).
+    /// such way back and is [`LoadFailure::Gone`]. A static model with no name
+    /// or at scale 0, on which retail drops the level at step 15 and idles, is
+    /// refused ahead of the teardown too.
     /// Retail's 250 ms sleep of step 4 has no counterpart here: this runs
     /// inside a tick that owns the whole server, and sleeping would only
     /// delay the same work.
@@ -116,13 +115,12 @@ impl Server {
         }
         // `CM_LoadMap`'s last pass drops the load on a static model with no
         // name or a scale axis at 0 (xmodel-v14-format.md 5.3.2.1, 5.3.2.3).
-        let world =
-            match vcod_common::props::static_model_error(&bsp.entities, self.game.proto.is_uo()) {
-                Some(e) => Err(e),
-                None => Ok(World::try_from_bsp(&bsp, Some(&*fs))
-                    .with_context(|| format!("map {map}"))
-                    .map_err(kept)?),
-            };
+        if let Some(e) =
+            vcod_common::props::static_model_error(&bsp.entities, self.game.proto.is_uo())
+        {
+            return Err(kept(anyhow::Error::msg(e)));
+        }
+        let mut world = World::try_from_bsp(&bsp, Some(&*fs)).map_err(kept)?;
 
         self.adopt_script_gametype();
         // Step 2: the flag is read off the outgoing level and handed to the
@@ -163,13 +161,6 @@ impl Server {
         self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
         // Step 15's `Cvar_Set("mapname", ...)` and the collision with it.
         self.game.cfg.map = map.to_string();
-        let mut world = match world {
-            Ok(world) => world,
-            Err(e) => {
-                self.drop_level(&e);
-                return Err(LoadFailure::Dropped);
-            }
-        };
         world
             .collision
             .set_source(fs.map_checksum(map).unwrap_or(0));
@@ -192,7 +183,7 @@ impl Server {
         self.print(&game_init_head(self.game.proto));
         // Step 19. Past the teardown: a failure here leaves no level.
         self.load_scripts_with(fs, None, carry, save_persist)
-            .map_err(LoadFailure::Fatal)?;
+            .map_err(LoadFailure::Gone)?;
         self.print(&game_init_tail(self.team_counts()));
         // Step 20. Every client here is `CS_CONNECTED` and pulls the whole
         // table in the gamestate it asks for, so the diff has nothing to say
@@ -432,7 +423,10 @@ impl Server {
             carry,
             save_persist,
         )
-        .map_err(LoadFailure::Fatal)?;
+        .map_err(|e| {
+            self.game.module.script = None;
+            LoadFailure::Gone(e)
+        })?;
         drop(p);
         // The bots' read of the old level's vehicles and their lob
         // flights go with it.
@@ -600,16 +594,6 @@ impl Server {
         }
         self.game.baselines = baselines;
     }
-
-    /// The load failure that left the server with no level, taken. The binary
-    /// polls it after every tick and ends the process on it: nothing can call
-    /// `exitLevel` any more and every client would pull an empty gamestate.
-    /// vcod's choice, unverified against retail: 1.1's `Com_Error(ERR_DROP)`
-    /// drops the level and leaves the process idle (cod11-movers.md 18, "The
-    /// drop"), and which error a failed script load raises is unread.
-    pub fn take_fatal(&mut self) -> Option<anyhow::Error> {
-        self.game.fatal.take()
-    }
 }
 
 #[cfg(test)]
@@ -660,12 +644,11 @@ mod tests {
         );
     }
 
-    /// A `misc_model` with a scale axis at 0 drops the load past the
-    /// teardown, as `CM_LoadMap`'s static model pass does
-    /// (xmodel-v14-format.md 5.3.2.1): no level, no fatal, the process idle
-    /// until a console `map`.
+    /// A `misc_model` with a scale axis at 0, on which retail's `CM_LoadMap`
+    /// drops the level (xmodel-v14-format.md 5.3.2.1), refuses the map and
+    /// leaves the running one up.
     #[test]
-    fn a_zero_scale_static_model_drops_the_map_load() {
+    fn a_zero_scale_static_model_refuses_the_map() {
         let Some(mut fs) = vcod_common::testing::game_fs_11() else {
             eprintln!("COD_DIR unset or has no main/: skipping");
             return;
@@ -695,11 +678,10 @@ mod tests {
         sv.tick(now);
         assert!(matches!(
             sv.spawn_server("mp_brecourt"),
-            Err(LoadFailure::Dropped)
+            Err(LoadFailure::KeptLevel(_))
         ));
-        assert!(sv.is_killed());
-        assert!(sv.game.module.script.is_none());
-        assert!(sv.take_fatal().is_none());
+        assert!(!sv.is_killed());
+        assert!(sv.game.module.script.is_some());
     }
 
     /// The first map's baselines against the retail gamestate fixture
@@ -1211,46 +1193,61 @@ mod tests {
         }
     }
 
-    /// A load that fails after the teardown leaves no level to serve and no
-    /// console line that could bring one back, which is what retail ends the
-    /// process for: the server records it and `main` exits on it. A load that
-    /// fails before the teardown (a map the paks do not have) keeps the
-    /// level that is serving and records nothing.
+    /// A rotation goes past bad entries, its client kept; one of only bad
+    /// ones ends on the map that ran, and with none left the client is told
+    /// and the loop gets its failure once (cod11-map-cycle.md 5.4.1).
     #[test]
-    fn a_script_load_that_fails_after_the_teardown_is_fatal() {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
-            return;
-        };
-        let mut now = Instant::now();
-        let mut sv = Server::new(cfg(), now);
-        sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+    fn a_rotation_goes_past_bad_entries() {
+        const BROKEN: &str = "main() { level.x = ; }";
+        for (mut sv, mut fs) in each_install() {
+            let build = sv.protocol().transport.version;
+            let home = sv.game.cfg.map.clone();
+            let paks = Rc::get_mut(&mut fs).expect("the one handle");
+            let mut bad = (paks.resolve_map(&home).and_then(|p| paks.read(&p))).unwrap();
+            bad.truncate(100);
+            paks.overlay("maps/mp/mp_bad.bsp", bad);
+            paks.overlay("maps/mp/mp_bad.gsc", b"main() {}".to_vec());
+            sv.overlay_script("maps/mp/gametypes/broken", BROKEN);
+            sv.load_scripts(fs).expect("load the scripts");
+            let mut now = Instant::now();
+            connected(&mut sv, addr(5), now);
+            let good = format!("gametype broken map mp_harbor gametype tdm map {home}");
+            for (rotation, map, gametype) in [
+                ("map nosuch map mp_bad map mp_harbor", "mp_harbor", "dm"),
+                ("map nosuch", "mp_harbor", "dm"),
+                ("map mp_bad", "mp_harbor", "dm"),
+                (&good, &home, "tdm"),
+                ("gametype broken map mp_harbor", &home, "tdm"),
+            ] {
+                let id = sv.game.server_id;
+                sv.console_set("sv_mapRotation", rotation);
+                sv.console_set("sv_mapRotationCurrent", "");
+                sv.push_console("map_rotate");
+                now += Duration::from_millis(50);
+                sv.tick(now);
+                assert!(sv.fatal().is_none(), "{build} {rotation}");
+                assert!(sv.game.module.script.is_some(), "{build} {rotation}");
+                assert_ne!(sv.game.server_id, id, "{build} {rotation}: it sits on");
+                assert_eq!(sv.game.cfg.map, map, "{build} {rotation}");
+                assert_eq!(sv.live_gametype(), gametype, "{build} {rotation}");
+                assert_eq!(sv.client_count(), 1, "{build} {rotation}");
+            }
+            let id = sv.game.server_id;
+            sv.push_console("map mp_nosuchmap");
+            sv.tick(now);
+            assert_eq!(sv.game.server_id, id, "{build}");
 
-        // `resolve_map` fails ahead of everything the spawn tears down.
-        sv.push_console("map mp_nosuchmap");
-        sv.tick(now);
-        assert!(
-            sv.take_fatal().is_none(),
-            "a map the paks do not have took the server down"
-        );
-        assert_eq!(
-            sv.game.cfg.map, "mp_carentan",
-            "the failed map load moved off"
-        );
-
-        // The rotation's `gametype` token names a script that does not
-        // compile, and the `map` token behind it escalates to a spawn whose
-        // `load_scripts_with` fails with the level already gone.
-        now += Duration::from_millis(50);
-        sv.overlay_script("maps/mp/gametypes/broken", "main() { level.x = ; }");
-        sv.set_cvar("sv_mapRotation", "gametype broken map mp_carentan");
-        sv.push_console("map_rotate");
-        sv.tick(now);
-        let e = sv
-            .take_fatal()
-            .expect("a gametype that does not compile was survivable");
-        assert!(format!("{e:#}").contains("broken"), "{e:#}");
-        assert!(sv.take_fatal().is_none(), "the failure was reported twice");
+            sv.overlay_script("maps/mp/gametypes/tdm", BROKEN);
+            now += Duration::from_millis(50);
+            sv.push_console("map_restart");
+            sv.tick(now);
+            sv.take_outgoing();
+            let e = sv.fatal().expect("no map is left");
+            assert!(format!("{e:#}").contains("tdm"), "{build} {e:#}");
+            assert!(sv.quit_requested(), "{build}");
+            assert!(!sv.take_outgoing().is_empty(), "{build}: nobody told");
+            assert!(sv.fatal().is_none(), "{build}: reported twice");
+        }
     }
 
     /// A `g_password` set while a client is on is checked again by the
@@ -1473,7 +1470,7 @@ mod tests {
                 }
                 now += Duration::from_millis(50);
                 sv.tick(now);
-                let fatal = sv.take_fatal();
+                let fatal = sv.fatal();
                 assert!(fatal.is_none(), "{build} {lines:?}: {fatal:?}");
                 assert!(sv.game.module.script.is_some(), "{build} {lines:?}");
                 assert_eq!(

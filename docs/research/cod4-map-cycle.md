@@ -69,9 +69,9 @@ client's half is `vcod_cod4::net::conn` and `play::cod4`.
   highest slot in use, as CoD2 1.3 does (`Engine::change_max_clients`,
   cod2-protocol.md 15.4.1.3).
 - A spawn or restart whose load fails (a script that does not compile)
-  leaves no level: vcod hands the dvar table back and
-  ends the process (`GameModule::take_fatal`), where retail raises
-  `Com_Error`. vcod's choice, as CoD1's and CoD2's.
+  leaves no level, and retail raises `Com_Error`. vcod keeps the dvar
+  table and goes on to another map, on purpose, as CoD1's and CoD2's
+  servers do (cod11-map-cycle.md 5.4.1).
 
 ## 2. The restart: `fast_restart`, `map_restart`
 

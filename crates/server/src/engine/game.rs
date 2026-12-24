@@ -3,6 +3,7 @@
 //! is `SV_Frame`'s order, calling into the game at each step.
 
 use super::EngineCore;
+use super::rotation::{Keywords, Words};
 use std::net::SocketAddr;
 use std::time::Instant;
 use vcod_common::net::protocol::WireGame;
@@ -44,6 +45,27 @@ impl<G: GameModule> Engine<G> {
         if let Err(msg) = vcod_common::contain::catch(false, || G::drain_console(self, now)) {
             self.level_panicked("the console", &msg, now);
         }
+        self.check_rotation();
+    }
+
+    /// Warns once for each entry of a newly written `sv_mapRotation` that
+    /// this server cannot run, whoever wrote it.
+    fn check_rotation(&mut self) {
+        let rotation = G::rotation(self);
+        if !G::level_up(self) || rotation == self.core.loads.checked {
+            return;
+        }
+        let (words, keywords) = G::rotation_words(self);
+        for line in super::rotation::check(
+            rotation,
+            words,
+            keywords,
+            |m| G::map_exists(self, m),
+            |g| G::gametype_exists(self, g),
+        ) {
+            log::warn!("sv_mapRotation {line}");
+        }
+        self.core.loads.checked = rotation.to_string();
     }
 
     /// `SV_PacketEvent` for a packet handled the moment it arrived
@@ -68,7 +90,8 @@ impl<G: GameModule> Engine<G> {
         std::mem::take(&mut self.core.outbox)
     }
 
-    /// Whether `quit` ran; the binary flushes the outbox and exits.
+    /// Whether `quit` ran or [`Self::fatal`] shut the server down; the
+    /// binary flushes the outbox and exits.
     pub fn quit_requested(&self) -> bool {
         self.core.quit
     }
@@ -274,8 +297,25 @@ pub trait GameModule: Sized {
     /// `SV_MasterHeartbeat`.
     fn heartbeat(e: &mut Engine<Self>);
 
-    /// A level load failed with the level already torn down: the loop
-    /// ends the process (vcod's choice, `Server::take_fatal`).
+    /// `SV_Shutdown(reason)`: each client's last message whole in the outbox,
+    /// the log closed, the `flatline` queued, no level (there may be none
+    /// before) and no packet answered until a console `map`. Once only.
+    fn shutdown(e: &mut Engine<Self>, reason: &str);
+    /// Whether a level runs.
+    fn level_up(e: &Engine<Self>) -> bool;
+    /// `SV_Map_f`'s test for the map `name`.
+    fn map_exists(e: &Engine<Self>, name: &str) -> bool;
+    /// Whether a load finds the script of the gametype `name`.
+    fn gametype_exists(e: &Engine<Self>, name: &str) -> bool;
+    /// `sv_mapRotation`.
+    fn rotation(e: &Engine<Self>) -> &str;
+    /// How `map_rotate` reads the rotation.
+    fn rotation_words(_e: &Engine<Self>) -> (Words, Keywords) {
+        (Words::Cod2, Keywords::Base)
+    }
+
+    /// The load failure that left no level and no map to go back to
+    /// ([`super::rotation::Loads`]), taken: the loop ends the process on it.
     fn take_fatal(_e: &mut Engine<Self>) -> Option<anyhow::Error> {
         None
     }
@@ -366,6 +406,11 @@ pub fn send_messages<G: GameModule>(e: &mut Engine<G>) {
 pub fn tick<G: GameModule>(e: &mut Engine<G>, now: Instant, frames: u32) {
     crate::tick_trace::step!("SV_Frame frames {frames} svs {}", G::svs_time_ms(e));
     if !G::frame_head(e, now, frames) {
+        return;
+    }
+    // Between levels: a frame would send the emptied table to clients that
+    // hold the old one, past what their command rings take.
+    if e.core.loads.ran && !G::level_up(e) {
         return;
     }
     let frames = frames.max(G::MIN_FRAMES);
@@ -529,6 +574,21 @@ mod tests {
         fn heartbeat(e: &mut Engine<Self>) {
             e.game.0.push("heartbeat");
         }
+        fn shutdown(e: &mut Engine<Self>, _reason: &str) {
+            e.game.0.push("shutdown");
+        }
+        fn level_up(_e: &Engine<Self>) -> bool {
+            true
+        }
+        fn map_exists(_e: &Engine<Self>, _name: &str) -> bool {
+            true
+        }
+        fn gametype_exists(_e: &Engine<Self>, _name: &str) -> bool {
+            true
+        }
+        fn rotation(_e: &Engine<Self>) -> &str {
+            ""
+        }
     }
 
     fn engine() -> Engine<Steps> {
@@ -576,7 +636,10 @@ mod tests {
         inject::arm(inject::Site::Frame);
         e.tick_frames(t, 1);
         assert!(e.core.console.is_empty());
+        assert!(!e.quit_requested());
         assert!(e.fatal().is_some());
+        assert_eq!(e.game.0.last(), Some(&"shutdown"));
+        assert!(e.quit_requested());
     }
 
     #[test]

@@ -358,20 +358,15 @@ struct MoveSummary {
     last_buttons: Option<u8>,
 }
 
-/// Why a level load failed, which is what says whether the server can go on.
+/// Why a level load failed (`engine::rotation::Loads` says what follows).
 #[derive(Debug)]
 pub enum LoadFailure {
     /// Refused before anything was torn down, so the level that is serving is
     /// untouched and the console line was a no-op.
     KeptLevel(anyhow::Error),
     /// Failed with the level already gone: no script to call `exitLevel`, no
-    /// table for a client to pull. vcod ends the process; retail's path is
-    /// unverified (see `Server::take_fatal`).
-    Fatal(anyhow::Error),
-    /// Dropped past the teardown by a `Com_Error(ERR_DROP)` whose retail
-    /// path is read: `Server::drop_level` has run and the process idles
-    /// until a console `map`.
-    Dropped,
+    /// table for a client to pull.
+    Gone(anyhow::Error),
 }
 
 /// The CoD1 server (1.1, 1.5 and UO): the engine over [`Cod1Game`].
