@@ -27,6 +27,7 @@ use vcod_common::pmove::aim::lean_fraction;
 use vcod_cod2::net::flags::{
     EF_CROUCHING as EF_CROUCH, EF_PRONE, EF_TURRET_STANCE as EF_TURRET, PMF_OFFHAND,
 };
+use vcod_cod2::pmove::Bob;
 use vcod_cod2::pmove::pm_type::{INTERMISSION as PM_INTERMISSION, SPECTATOR as PM_SPECTATOR};
 
 // Netfield indices, resolved at compile time.
@@ -372,6 +373,7 @@ pub struct ViewPs {
     pub hold_breath_scale: f32,
     /// `BG_GetSpeed`: the flat speed.
     pub xyspeed: f32,
+    pub bob: Bob,
 }
 
 /// The idle sway's carried state: `cg + 0x284a4` (the stance factor, which
@@ -393,7 +395,7 @@ impl Default for IdleState {
 }
 
 fn bob_amplitude(ps: &ViewPs) -> f32 {
-    vcod_cod2::pmove::aim::stance_bob_amplitude(ps.view_height_target)
+    ps.bob.amplitude(ps.view_height_target)
 }
 
 /// `BG_CalculateViewAngles` (Mac 0x8033a): what the view's angles take
@@ -627,6 +629,7 @@ impl ViewFx {
         gun_kick: [f32; 2],
         predicted: bool,
         land_z: f32,
+        bob: Bob,
     ) -> ViewOut {
         for ev in events {
             if let Some(q) = quake_of(ev) {
@@ -646,6 +649,7 @@ impl ViewFx {
                 bob_cycle: ps.raw.i32_at(PS_BOB_CYCLE) as u8,
                 hold_breath_scale: ps.raw.f32_at(PS_HOLD_BREATH_SCALE),
                 xyspeed: Vec3::from(ps.velocity).truncate().length(),
+                bob,
             };
             let a = view_angles(&vps, def.as_ref(), kick, &mut self.idle, now, msec);
             for (o, d) in out.iter_mut().zip(a) {
@@ -703,6 +707,7 @@ impl ViewFx {
                     speed: raw.i32_at(PS_SPEED) as f32,
                     xyspeed: Vec3::from(ps.velocity).truncate().length(),
                     bob_cycle: raw.i32_at(PS_BOB_CYCLE) as u8,
+                    bob,
                 };
                 let input = GunInput {
                     kick,

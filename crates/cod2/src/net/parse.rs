@@ -120,6 +120,9 @@ pub struct Parser {
     frames: Vec<Option<Snapshot2>>,
     /// The newest valid snapshot's message number.
     pub last_snapshot: Option<i32>,
+    /// The block a download expects next (`Downloads::block_due`), which the
+    /// wire's 16-bit block number is read against.
+    pub download_due: i32,
 }
 
 impl Default for Parser {
@@ -130,6 +133,7 @@ impl Default for Parser {
             server_command_sequence: 0,
             frames: vec![None; PACKET_BACKUP],
             last_snapshot: None,
+            download_due: 0,
         }
     }
 }
@@ -243,8 +247,10 @@ impl Parser {
                     out.snapshot = Some(s);
                 }
                 Some(Svc::Download) => {
-                    out.downloads
-                        .push(super::download::DownloadMsg::read(&mut r));
+                    out.downloads.push(super::download::DownloadMsg::read(
+                        &mut r,
+                        self.download_due,
+                    ));
                 }
                 _ => bail!(Illegible(op.into())),
             }

@@ -451,7 +451,7 @@ impl Server {
     pub(super) fn final_message(&mut self, message: &str) {
         let notice = format!("e \"{message}\"");
         let moved = self.replay_moves();
-        let snaps = self.snapshots_begin(moved, (None, 0));
+        let mut snaps = self.snapshots_begin(moved, (None, 0));
         for _ in 0..2 {
             for slot in 0..self.core.clients.len() {
                 if self.core.clients[slot].as_ref().is_none_or(|c| c.is_bot) {
@@ -459,7 +459,7 @@ impl Server {
                 }
                 self.send_server_command(slot, &notice);
                 self.send_server_command(slot, "w");
-                self.send_client_snapshot(slot, &snaps);
+                self.send_client_snapshot(slot, &mut snaps);
             }
         }
     }

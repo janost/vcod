@@ -598,7 +598,7 @@ fn the_info_dvars_carry_their_flags() {
     ];
     for (names, bit) in lists {
         for name in names {
-            let flags = sv.game.cvars.flags(name);
+            let flags = sv.game.cvars().flags(name);
             assert!(flags.is_some_and(|f| f & bit != 0), "{name}: {flags:?}");
         }
     }
@@ -1510,6 +1510,37 @@ fn a_cod2_broadcast_stamp_expires_on_the_frame_clock() {
     assert!(sv.world_entities().contains_key(&n));
     sv.tick_frames(now, 1);
     assert!(!sv.world_entities().contains_key(&n));
+}
+
+/// With only bots connected (here nobody) the killcam's archive keeps no
+/// entity, and a passed broadcast stamp still clears; a client brings the
+/// entities back, connecting already.
+#[test]
+fn a_cod2_archive_keeps_entities_once_a_client_is_there() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let now = Instant::now();
+    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
+    sv.load(Some(Rc::new(fs))).unwrap();
+    let level = sv.game.level.as_mut().unwrap();
+    level.rt.host.archive_on = true;
+    let (id, _) = level.rt.host.ents.iter_inuse().next().unwrap();
+    level.rt.host.ents.get_mut(id).unwrap().broadcast_time = 1;
+    let archived = |sv: &mut Cod2Server| {
+        sv.tick_frames(now, 1);
+        let archive = &sv.game.level.as_ref().unwrap().archive;
+        let f = archive
+            .frame(archive.lookup(&mut 50, false).unwrap())
+            .unwrap();
+        f.entities.len()
+    };
+    assert_eq!(archived(&mut sv), 0);
+    let ents = &sv.game.level.as_ref().unwrap().rt.host.ents;
+    assert_eq!(ents.get(id).unwrap().broadcast_time, 0);
+    let from = SocketAddr::from(([192, 0, 2, 1], 1));
+    sv.core.clients[0] = Some(sv.new_client(0, from, 0, 0, "\\name\\a"));
+    assert_ne!(archived(&mut sv), 0);
 }
 
 /// `addTestClient` searches `sv_maxclients` slots, not the level's 64: with

@@ -5,11 +5,12 @@
 //! 0x1d59c8, 0x14d784).
 
 use std::collections::VecDeque;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use vcod_common::game_dir::plain_component;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile};
+use vcod_common::net::download::{Block, Download, MAX_DOWNLOAD_SIZE, UdpFile, full_block};
 pub use vcod_common::pak_checksum::fs_iw_iwd;
 
 use super::ops::Svc;
@@ -37,10 +38,11 @@ pub enum DownloadMsg {
 }
 
 impl DownloadMsg {
-    /// Reads one after its op byte.
-    pub fn read(r: &mut MsgReader) -> DownloadMsg {
-        let block = i32::from(r.read_short());
-        if block == -1 {
+    /// Reads one after its op byte, `due` the block expected next
+    /// ([`full_block`]).
+    pub fn read(r: &mut MsgReader, due: i32) -> DownloadMsg {
+        let block = full_block(r.read_short(), due);
+        if block < 0 {
             let url = super::latin1(&r.read_string_bytes());
             let size = r.read_long();
             let flags = r.read_long();
@@ -114,24 +116,25 @@ pub fn missing_iwds(systeminfo: &str, have: impl Fn(i32) -> bool) -> Vec<String>
         .collect()
 }
 
-/// The iwd named `<game>/<file>.iwd` as a path under the homepath. Retail
+/// The iwd named `<game>/<file>.iwd` as a path under the homepath, `<game>`
+/// one directory or more (`fs_game mods/x`). Retail
 /// writes whatever `<game>/<name>` the server references
 /// (`FS_SV_FOpenFileWrite`, Mac 0x46304, checks no character), so a mod
 /// directory and the `~`-padded names servers sort their iwds with pass;
-/// vcod refuses only what would leave the homepath: more or fewer than
-/// two components, `.` or `..`, a backslash, a drive colon, a control
-/// character or a name Windows reads as another ([`plain_component`]).
+/// vcod refuses only what would leave the homepath: no directory, an empty
+/// component, `.` or `..`, a backslash, a drive colon, a control character
+/// or a name Windows reads as another ([`plain_component`]).
 pub fn safe_iwd_path(remote: &str) -> Option<PathBuf> {
     remote.strip_suffix(".iwd")?;
-    let (dir, file) = remote.split_once('/')?;
+    let parts: Vec<&str> = remote.split('/').collect();
     let ok = |c: &str| {
         !c.is_empty()
             && plain_component(c)
             && !c
                 .bytes()
-                .any(|b| b < b' ' || b == 0x7f || matches!(b, b'/' | b'\\' | b':'))
+                .any(|b| b < b' ' || b == 0x7f || matches!(b, b'\\' | b':'))
     };
-    (ok(dir) && ok(file)).then(|| Path::new(dir).join(file))
+    (parts.len() > 1 && parts.iter().all(|c| ok(c))).then(|| parts.iter().collect())
 }
 
 /// `FS_CompareIwds`' local name (Mac 0x47b14): `<name>.iwd`, or
@@ -165,7 +168,7 @@ pub fn held_checksums(root: &Path, fs_game: Option<&str>) -> Vec<i32> {
 }
 
 /// The systeminfo's `fs_game` as a directory beside `main`: `None` when
-/// unset, `main` itself, or not one path component.
+/// unset, `main` itself, or no path below the install.
 pub fn fs_game(systeminfo: &str) -> Option<String> {
     let g = super::oob::info_value_for_key(systeminfo, "fs_game")?;
     safe_iwd_path(&format!("{g}/x.iwd"))
@@ -185,7 +188,8 @@ pub enum DownloadEvent {
     /// does with `Could not create %s` (Mac 0x1d59c8): the join goes on
     /// without it.
     Skipped(String),
-    /// The server refused or the transfer failed; the message says why.
+    /// The server refused, or the transfer failed or brought a file that
+    /// is not the listed one; the message says why.
     /// Retail ends the connection with it (`Com_Error`).
     Failed(String),
 }
@@ -223,6 +227,7 @@ pub struct Downloads {
     /// Whether anything was asked for: `donedl` is owed at the end.
     started: bool,
     www: bool,
+    server: Option<IpAddr>,
 }
 
 impl Downloads {
@@ -236,7 +241,15 @@ impl Downloads {
             systeminfo: systeminfo.to_string(),
             started: false,
             www: false,
+            server: None,
         }
+    }
+
+    /// The game server's address: only one on a private network may
+    /// redirect to such an address (`http::Fetch::spawn`).
+    pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
+        self.server = server;
+        self
     }
 
     /// Fetch a www redirect over HTTP (`cl_wwwDownload`).
@@ -247,6 +260,11 @@ impl Downloads {
 
     pub fn is_done(&self) -> bool {
         self.queue.is_empty() && self.current.is_none()
+    }
+
+    /// The block expected next, what [`DownloadMsg::read`] counts from.
+    pub fn block_due(&self) -> i32 {
+        self.current.as_ref().map_or(0, |c| c.udp.block)
     }
 
     /// The file in flight and how much of it landed.
@@ -360,7 +378,12 @@ impl Downloads {
                 .spool()
                 .map_err(anyhow::Error::from)
                 .and_then(|f| {
-                    vcod_common::net::http::Fetch::spawn(url, f, u64::from(MAX_DOWNLOAD_SIZE))
+                    vcod_common::net::http::Fetch::spawn(
+                        url,
+                        f,
+                        u64::from(MAX_DOWNLOAD_SIZE),
+                        self.server,
+                    )
                 }),
             (true, _) => Err(anyhow::anyhow!("{url} announced {size} bytes")),
             (false, _) => Err(anyhow::anyhow!("cl_wwwDownload is off")),
@@ -414,21 +437,12 @@ impl Downloads {
         {
             Block::Old => Vec::new(),
             Block::Ahead(due) => vec![DownloadEvent::Command(format!("retransdl {due}"))],
-            Block::TooBig(why) => {
+            Block::TooBig(why) | Block::Unwritable(why) => {
                 self.current = None;
                 vec![
                     DownloadEvent::Command("stopdl".into()),
                     DownloadEvent::Failed(why),
                 ]
-            }
-            Block::Unwritable(why) => {
-                self.current = None;
-                let mut out = vec![
-                    DownloadEvent::Command("stopdl".into()),
-                    DownloadEvent::Skipped(why),
-                ];
-                out.extend(self.next_download());
-                out
             }
             Block::Took { block, eof } => {
                 let mut out = vec![DownloadEvent::Command(format!("nextdl {block}"))];
@@ -437,7 +451,12 @@ impl Downloads {
                     let dest = cur.udp.spool.dest().to_path_buf();
                     match cur.udp.spool.finish(cur.want) {
                         Ok(()) => out.push(DownloadEvent::Finished(dest)),
-                        Err(e) => out.push(DownloadEvent::Skipped(format!("{e:#}"))),
+                        // Passed over, the gamestate `donedl` brings would
+                        // list it again, and it would come the same.
+                        Err(e) => {
+                            out.push(DownloadEvent::Failed(format!("{e:#}")));
+                            return out;
+                        }
                     }
                     out.extend(self.next_download());
                 }
@@ -483,10 +502,16 @@ mod tests {
             safe_iwd_path("veteran/rt.iwd"),
             Some(Path::new("veteran").join("rt.iwd"))
         );
+        assert_eq!(
+            safe_iwd_path("mods/x/z_x.iwd"),
+            Some(Path::new("mods").join("x").join("z_x.iwd"))
+        );
         for bad in [
             "main/../x.iwd",
             "../main/x.iwd",
-            "main/a/b.iwd",
+            "x.iwd",
+            "mods//x.iwd",
+            "mods/../x.iwd",
             "main\\x.iwd",
             "c:/x.iwd",
             "main/x.pk3",
@@ -513,8 +538,9 @@ mod tests {
     }
 
     #[test]
-    fn fs_game_names_one_directory_beside_main() {
+    fn fs_game_names_a_directory_below_the_install() {
         assert_eq!(fs_game("\\fs_game\\veteran"), Some("veteran".into()));
+        assert_eq!(fs_game("\\fs_game\\mods/x"), Some("mods/x".into()));
         assert_eq!(fs_game("\\fs_game\\MAIN"), None);
         assert_eq!(fs_game("\\fs_game\\main."), None);
         assert_eq!(fs_game("\\fs_game\\"), None);
@@ -589,6 +615,26 @@ mod tests {
         assert!(dls.is_done());
     }
 
+    /// A file that is not the listed one ends the join: asked for again on
+    /// each gamestate, it would come the same for ever.
+    #[test]
+    fn a_file_off_its_checksum_fails_and_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let si = "\\sv_referencedIwds\\1 2 \\sv_referencedIwdNames\\main/z main/y";
+        let mut dls = Downloads::new(dir.path(), si, missing_iwds(si, |_| false));
+        dls.next_download();
+        let iwd = vcod_common::testing::pk3_bytes();
+        dls.on_message(&block(0, Some(iwd.len() as i32), &iwd));
+        let evs = dls.on_message(&block(1, None, &[]));
+        assert_eq!(commands(&evs), ["nextdl 1"]);
+        assert!(
+            matches!(evs.last(), Some(DownloadEvent::Failed(w)) if w.contains("main/z.iwd")),
+            "{evs:?}"
+        );
+        let left = std::fs::read_dir(dir.path().join("main")).unwrap();
+        assert_eq!(left.count(), 0);
+    }
+
     /// A stream past its announced size, or an announced size past the
     /// cap, fails and leaves no spool; so does a session dropped mid-way.
     #[test]
@@ -628,10 +674,10 @@ mod tests {
     #[test]
     fn a_refusal_fails_and_an_unwritable_name_is_passed_over() {
         let dir = tempfile::tempdir().unwrap();
-        let si = "\\sv_referencedIwds\\1 2 \\sv_referencedIwdNames\\main/a/b main/z";
+        let si = "\\sv_referencedIwds\\1 2 \\sv_referencedIwdNames\\main/../b main/z";
         let mut dls = Downloads::new(dir.path(), si, missing_iwds(si, |_| false));
         let evs = dls.next_download();
-        assert!(matches!(&evs[0], DownloadEvent::Skipped(m) if m.contains("main/a/b.iwd")));
+        assert!(matches!(&evs[0], DownloadEvent::Skipped(m) if m.contains("main/../b.iwd")));
         assert_eq!(commands(&evs), ["download main/z.iwd"]);
         let why = "EXE_AUTODL_FILENOTONSERVER\x15main/z.iwd";
         assert_eq!(
@@ -703,7 +749,9 @@ mod tests {
         });
         let sum = iwd_sum(&iwd);
         let si = format!("\\sv_referencedIwds\\{sum} \\sv_referencedIwdNames\\main/z");
-        let mut dls = Downloads::new(dir.path(), &si, missing_iwds(&si, |_| false)).with_www(true);
+        let mut dls = Downloads::new(dir.path(), &si, missing_iwds(&si, |_| false))
+            .with_www(true)
+            .with_server(Some([127, 0, 0, 1].into()));
         dls.next_download();
         let evs = dls.on_message(&DownloadMsg::Redirect {
             url: format!("http://127.0.0.1:{port}/main/z.iwd"),
@@ -724,6 +772,28 @@ mod tests {
         let dest = dir.path().join("main/z.iwd");
         assert!(evs.contains(&DownloadEvent::Finished(dest.clone())));
         assert_eq!(std::fs::read(dest).unwrap(), iwd);
+    }
+
+    /// Past 32767 and 65535 the wire's 16-bit block number starts over; the
+    /// blocks are taken and acked with the full number.
+    #[test]
+    fn blocks_count_on_past_16_bits() {
+        let huff = Huffman::new();
+        let si = "\\sv_referencedIwds\\1 \\sv_referencedIwdNames\\main/z";
+        for due in [32767, 65534, 65535] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut dls = Downloads::new(dir.path(), si, missing_iwds(si, |_| false));
+            dls.next_download();
+            let udp = &mut dls.current.as_mut().unwrap().udp;
+            (udp.block, udp.size) = (due, 100);
+            for n in [due, due + 1] {
+                let mut w = MsgWriter::new(&huff);
+                block(n, None, b"abc").write(&mut w);
+                let mut r = MsgReader::from_plain(w.into_ops()[1..].to_vec());
+                let m = DownloadMsg::read(&mut r, dls.block_due());
+                assert_eq!(commands(&dls.on_message(&m)), [format!("nextdl {n}")]);
+            }
+        }
     }
 
     #[test]
@@ -751,7 +821,7 @@ mod tests {
             m.write(&mut w);
             let mut r = MsgReader::from_plain(w.into_ops());
             assert_eq!(r.read_byte(), Svc::Download as u8);
-            assert_eq!(DownloadMsg::read(&mut r), m);
+            assert_eq!(DownloadMsg::read(&mut r, 0), m);
         }
     }
 }

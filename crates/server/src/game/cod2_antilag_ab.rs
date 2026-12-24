@@ -101,7 +101,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
     let archive = |level: &mut Cod2Level, t: i32| {
         let world = level.world_entities(t);
         let roster = vec![level.client_state(0, "target")];
-        level.archive_frame(&world, &roster);
+        level.archive_frame(Some(&world), &roster);
     };
     let mut t = start - 1950;
     while t < start - 50 {
@@ -203,7 +203,7 @@ fn round_line(eye: Vec3, point: Vec3) -> (Vec3, Vec3) {
 /// the playerstate retail's snapshot of that frame has.
 fn shooter_eye(side: &super::cod2_combat_ab::Side, t: i32) -> Vec3 {
     let s = side.ran_at(t).expect("the shooter's snapshot");
-    Cod2Level::player_view_origin(&PlayerState::from_wire(&s.ps), t)
+    Cod2Level::player_view_origin(&PlayerState::from_wire(&s.ps), &Default::default(), t)
 }
 
 /// Every round of `rounds` off retail's, but those `gaps` names.

@@ -79,7 +79,8 @@ pub trait Transport {
     fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize>;
     fn send(&mut self, data: &[u8]);
     /// The server's address, where there is one: what decides whether the
-    /// CD key goes to the authorize server ([`cdkey::authorizes`]).
+    /// CD key goes to the authorize server ([`cdkey::authorizes`]) and
+    /// whether a download may come from the player's own network.
     fn server_addr(&self) -> Option<std::net::SocketAddr> {
         None
     }
@@ -1415,8 +1416,9 @@ impl<T: Transport> NetClient<T> {
     /// One `svc_download` op (docs/protocol-1.1.md, svc_download). Returns
     /// whether the transfer moved; `Err` means the connection was dropped.
     fn parse_download(&mut self, r: &mut MsgReader) -> Result<bool, ()> {
-        let block = r.read_short() as u16;
-        if block == 0xffff {
+        let due = self.download.as_ref().map_or(0, |d| d.next_block as i32);
+        let block = download::full_block(r.read_short(), due);
+        if block < 0 {
             return self.parse_www_redirect(r);
         }
         let mut size = 0i32;
@@ -1466,7 +1468,7 @@ impl<T: Transport> NetClient<T> {
         if block == 0 {
             dl.size = size as u32;
         }
-        if block != dl.next_block {
+        if block != due {
             return Ok(false); // a retransmit
         }
         if dl.size > MAX_DOWNLOAD_SIZE {
@@ -1561,12 +1563,13 @@ impl<T: Transport> NetClient<T> {
             self.queued_download = Some(remote);
             return Ok(true);
         }
+        let from = self.transport.server_addr().map(|a| a.ip());
         let dl = self.download.as_mut().unwrap();
         dl.size = size as u32;
         let fetch = dl
             .spool()
             .map_err(anyhow::Error::from)
-            .and_then(|f| http::Fetch::spawn(&url, f, MAX_DOWNLOAD_SIZE as u64));
+            .and_then(|f| http::Fetch::spawn(&url, f, MAX_DOWNLOAD_SIZE as u64, from));
         let fetch = match fetch {
             Ok(f) => f,
             Err(e) => {
@@ -2146,6 +2149,10 @@ mod tests {
     }
 
     impl Transport for FakeTransport {
+        // Loopback, so a redirect may go to a test's own web server.
+        fn server_addr(&self) -> Option<std::net::SocketAddr> {
+            Some(([127, 0, 0, 1], 28960).into())
+        }
         fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize> {
             let pkt = self.incoming.pop_front()?;
             buf[..pkt.len()].copy_from_slice(&pkt);
@@ -2479,6 +2486,30 @@ mod tests {
         let gs = crate::testing::fixture("net/gamestate.bin");
         c.handle_message(&gs);
         assert_eq!(c.state(), NetState::Active);
+    }
+
+    /// Past 32767 and 65535 the wire's 16-bit block number starts over; the
+    /// client counts on and acks the full number.
+    #[test]
+    fn download_blocks_count_on_past_16_bits() {
+        for due in [32767u32, 65534, 65535] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut c = active_client();
+            c.begin_download("main/foo.pk3", &tmp.path().join("main/foo.pk3"))
+                .unwrap();
+            let dl = c.download.as_mut().unwrap();
+            (dl.next_block, dl.size) = (due, 100);
+            for block in [due, due + 1] {
+                c.handle_message(&ops_message(|w| {
+                    w.write_byte(SVC_DOWNLOAD);
+                    w.write_short(block as i16);
+                    w.write_short(3);
+                    write_data(w, b"abc");
+                }));
+                assert_eq!(reliable_count(&c, &format!("nextdl {block}")), 1, "{block}");
+            }
+            assert_eq!(c.download_progress(), Some((6, 100)));
+        }
     }
 
     #[test]

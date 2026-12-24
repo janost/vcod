@@ -481,6 +481,9 @@ pub struct Cod2Level {
     pub anims: Option<Rc<vcod_cod2::pmove::AnimTable>>,
     /// The frames a killcam replays, kept while `setarchive` is on.
     pub archive: crate::game::cod2_archive::Cod2Archive,
+    /// The slots of clients that are no bot, a bit each: whose killcams show
+    /// the archive's entities ([`crate::engine::archive::FrameRing::lookup`]).
+    pub readers: u64,
     /// Each mantle's block entity, the level time its think frees it
     /// (lnxded 0x80f5c34) and the box other players' moves clip.
     mantle_blocks: crate::game::mantle_block::MantleBlocks<vcod_common::movetrace::ClipBox>,
@@ -717,7 +720,7 @@ impl Cod2Level {
         drop(p);
         laps.lap("combat and anims");
         laps.finish();
-        Ok(Cod2Level {
+        let mut level = Cod2Level {
             rt,
             world,
             players: (0..crate::server::MAX_CLIENTS).map(|_| None).collect(),
@@ -727,11 +730,31 @@ impl Cod2Level {
             parts,
             anims,
             archive: Default::default(),
+            readers: 0,
             mantle_blocks: Default::default(),
             test_clients: Vec::new(),
             level_time: now_ms,
             frametime_ms: 50,
-        })
+        };
+        level.sync_rules();
+        Ok(level)
+    }
+
+    /// The movement dvars as the scripts and the console left them, which
+    /// the clients read off the mirror.
+    fn sync_rules(&mut self) {
+        let cvars = &self.rt.host.cvars;
+        let mut rules = Rules {
+            mantle_anims: self.rules.mantle_anims,
+            ..Rules::default()
+        };
+        for name in Rules::names() {
+            let v = cvars.get(name);
+            if !v.is_empty() {
+                rules.set(name, crate::game::builtins::cvar::atof(v));
+            }
+        }
+        self.rules = rules;
     }
 
     /// `ClientConnect`: the entity and `CodeCallback_PlayerConnect` on the
@@ -1006,6 +1029,7 @@ impl Cod2Level {
             defs,
             level_time,
             msec,
+            bob: &self.rules.bob,
         });
         // `pm.tracemask` meets the mantle blocks' 0x10000; a block lets its
         // own climber through (cod2-movement.md 9).
@@ -1022,13 +1046,7 @@ impl Cod2Level {
         // more (lnxded 0x80d96ee).
         let rand = &self.combat.rand;
         let pick = |n: usize| rand.rand() as usize % n;
-        let hooks = vcod_cod2::pmove::weapon::StepHooks {
-            anims: self
-                .anims
-                .as_deref()
-                .map(|t| (t, &pick as &dyn Fn(usize) -> usize)),
-            client_events: true,
-        };
+        let hooks = step_hooks(self.anims.as_deref(), &pick);
         let mantling = p.ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0;
         let (ps, ws) = (&mut p.ps, &mut p.ws);
         let rules = self.rules;
@@ -1144,6 +1162,7 @@ impl Cod2Level {
         crate::tick_trace::step!("Scr_RunThreads");
         _p = crate::tick_profile::phase("frame/scripts");
         self.rt.run_frame(now_ms);
+        self.sync_rules();
         _p = crate::tick_profile::phase("frame/drops");
         self.place_drops();
         _p = crate::tick_profile::phase("frame/test clients");
@@ -1226,49 +1245,22 @@ impl Cod2Level {
                     defs: &self.combat.weapons,
                     level_time: now_ms,
                     msec: 100,
+                    bob: &self.rules.bob,
                 });
                 let rand = &self.combat.rand;
                 let pick = |n: usize| rand.rand() as usize % n;
-                let anim = self
-                    .anims
-                    .as_deref()
-                    .map(|table| vcod_cod2::pmove::AnimInput {
-                        table,
-                        player_anim_type: 0,
-                        weapon_class: 0,
-                        pick: Some(&pick),
-                    });
-                let world = vcod_common::movetrace::MoveWorld::bare(&self.world.collision);
-                let move_scale =
-                    vcod_cod2::pmove::weapon::move_scale(&self.combat.weapons, p.ws.weapon);
-                let oldcmd = old;
-                vcod_cod2::pmove::player_step_anim(
-                    &mut p.ps, &cmd, &mut old, world, self.rules, move_scale, anim,
+                // The breath's scale comes out of it at 0.519216, tracked up
+                // from 0 on the empty hands (cod2-protocol.md 15.7).
+                vcod_cod2::pmove::weapon::armed_step_with(
+                    &mut p.ps,
+                    &mut p.ws,
+                    &cmd,
+                    &mut old,
+                    vcod_common::movetrace::MoveWorld::bare(&self.world.collision),
+                    self.rules,
+                    &self.combat.weapons,
+                    step_hooks(self.anims.as_deref(), &pick),
                 );
-                // `PM_Weapon`'s breath step (lnxded 0x80f066e, 0x80ed084) once
-                // the step let the trigger go: empty hands track the scale up
-                // from 0 over the 100 ms in `Pmove`'s 66 and 34, 0.519216
-                // live (cod2-protocol.md 15.7).
-                if p.ps.pm_flags & vcod_cod2::pmove::pmf::RESPAWNED == 0 {
-                    use vcod_cod2::pmove::weapon;
-                    for msec in [66, 34] {
-                        let c = weapon::WeaponCmd {
-                            cmd: &cmd,
-                            oldcmd: &oldcmd,
-                            msec,
-                            ads_exit_delay: 0,
-                            prone_change: false,
-                            anim: None,
-                        };
-                        weapon::update_hold_breath(
-                            &mut p.ps,
-                            &mut p.ws,
-                            &c,
-                            &self.combat.weapons,
-                            &weapon::Breath::DEFAULT,
-                        );
-                    }
-                }
             }
             // `ClientSpawn` then runs `ClientEndFrame` (0x80f947b), whose
             // `BG_PlayerAnimation` steps the swings off the spawn's view
@@ -1659,17 +1651,16 @@ impl Cod2Level {
         p.ps.command_time = now - 100;
         let rand = &self.combat.rand;
         let pick = |n: usize| rand.rand() as usize % n;
-        let anim = self
-            .anims
-            .as_deref()
-            .map(|table| vcod_cod2::pmove::AnimInput {
-                table,
-                player_anim_type: 0,
-                weapon_class: 0,
-                pick: Some(&pick),
-            });
-        let world = vcod_common::movetrace::MoveWorld::bare(&self.world.collision);
-        vcod_cod2::pmove::player_step_anim(&mut p.ps, &cmd, &mut old, world, self.rules, 1.0, anim);
+        vcod_cod2::pmove::weapon::armed_step_with(
+            &mut p.ps,
+            &mut p.ws,
+            &cmd,
+            &mut old,
+            vcod_common::movetrace::MoveWorld::bare(&self.world.collision),
+            self.rules,
+            &self.combat.weapons,
+            step_hooks(self.anims.as_deref(), &pick),
+        );
         self.rt.host.cod2_mut().clients[slot].spawn_count += 1;
         self.rt.engine_client_spawn(slot, origin.to_array(), yaw);
     }
@@ -1835,6 +1826,18 @@ pub fn death_event(
     pick: impl FnOnce(usize) -> usize,
 ) -> Option<i32> {
     vcod_cod2::pmove::anim::script_event(ps, 0, input, "death", pick, (false, true))
+}
+
+/// The server's step: the anim script with its picks off `pick`, and the
+/// events left to `ClientEvents`.
+fn step_hooks<'a>(
+    table: Option<&'a vcod_cod2::pmove::AnimTable>,
+    pick: &'a dyn Fn(usize) -> usize,
+) -> vcod_cod2::pmove::weapon::StepHooks<'a> {
+    vcod_cod2::pmove::weapon::StepHooks {
+        anims: table.map(|table| vcod_cod2::pmove::weapon::WeaponAnims { table, pick }),
+        client_events: true,
+    }
 }
 
 /// `pm_flags` 0x800000, which `ClientEndFrame` sets on every playing

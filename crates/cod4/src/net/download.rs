@@ -5,17 +5,19 @@
 //! queue runs over the side channel's `cmd 5` ([`XDownloadMsg`], [`XAsk`];
 //! docs/research/cod4x-protocol.md 7.2).
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
 use vcod_common::game_dir::confined_rel_path;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{Block, Download, UdpFile};
+use vcod_common::net::download::{Block, Download, UdpFile, cannot_write, check_archive};
 use vcod_common::net::http::Fetch;
 use vcod_common::net::info_value_for_key;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
 use vcod_common::text::latin1_bytes;
 
+use super::pure::{iwd_checksum, iwd_crcs, iwds_in};
 use super::reliable::CMD_DOWNLOAD;
 use super::wire::Dialect;
 
@@ -383,22 +385,10 @@ pub fn missing_in(root: &Path, systeminfo: &str, map: Option<&str>) -> Vec<Wante
 
 /// The iwds' unkeyed checksums under `dirs` (as `sv_iwds` lists them).
 pub fn iwd_checksums(dirs: &[&Path]) -> Vec<i32> {
-    let mut out = Vec::new();
-    for dir in dirs {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            continue;
-        };
-        for entry in rd.flatten() {
-            let p = entry.path();
-            if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("iwd")) {
-                continue;
-            }
-            if let Some(sum) = iwd_file_checksum(&p) {
-                out.push(sum);
-            }
-        }
-    }
-    out
+    dirs.iter()
+        .flat_map(|d| iwds_in(d))
+        .map(|crcs| iwd_checksum(&crcs, 0))
+        .collect()
 }
 
 /// A file's CRC-32, zlib's (the CoD4x server's `CRC32 for %s is %x`
@@ -418,9 +408,7 @@ fn file_crc(path: &Path) -> Option<u32> {
 
 /// One iwd's unkeyed checksum; `None` when it does not read as a zip.
 pub fn iwd_file_checksum(path: &Path) -> Option<i32> {
-    let f = std::fs::File::open(path).ok()?;
-    let crcs = vcod_common::pak_checksum::entry_crcs(std::io::BufReader::new(f)).ok()?;
-    Some(super::pure::iwd_checksum(&crcs, 0))
+    Some(iwd_checksum(&iwd_crcs(path).ok()?, 0))
 }
 
 /// The file in flight for the connect screen: its referenced name, the
@@ -455,11 +443,9 @@ pub enum DownloadEvent {
     /// A file, by its referenced name, landed at this path; its size as
     /// the server gave it, for the connect screen's last look.
     Finished(String, PathBuf, u64),
-    /// A file was passed over: it could not be written. The next
-    /// gamestate's compare lists it again.
-    Skipped(String),
-    /// The server refused a file: `EXE_...\x15<name>`, or a disconnected
-    /// HTTP fetch failed. Retail ends the connection on it.
+    /// The server refused a file: `EXE_...\x15<name>`, a disconnected
+    /// HTTP fetch failed, or a file could not be written, which the next
+    /// gamestate's compare would only list again. The queue ends.
     Failed(String),
     /// A disconnected HTTP fetch landed (`reconnect`, iw3mp.exe 0x472aa8):
     /// join the server again, which lists what is still missing.
@@ -501,6 +487,8 @@ pub struct Downloads {
     /// The wire the asks go out on: 1.7's reliable commands or CoD4x's
     /// side channel.
     dialect: Dialect,
+    /// The game server's address ([`Downloads::with_server`]).
+    server: Option<IpAddr>,
 }
 
 impl Downloads {
@@ -514,7 +502,15 @@ impl Downloads {
             disconnected: false,
             refetch: false,
             dialect: Dialect::V17,
+            server: None,
         }
+    }
+
+    /// The game server's address: only one on a private network may
+    /// redirect to such an address (`http::Fetch::spawn`).
+    pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
+        self.server = server;
+        self
     }
 
     /// The wire the asks go out on ([`DownloadEvent::Side`] on CoD4x 21).
@@ -652,14 +648,14 @@ impl Downloads {
             }
             Err(e) => {
                 log::warn!(
-                    "cod4: Download failure while getting '{}': {e}",
+                    "cod4: Download failure while getting '{}': {e:#}",
                     cur.wanted.remote
                 );
                 if self.disconnected {
                     self.queue.clear();
                     self.started = false;
                     return vec![DownloadEvent::Failed(format!(
-                        "Download failure while getting '{}'",
+                        "Download failure while getting '{}': {e:#}",
                         cur.wanted.remote
                     ))];
                 }
@@ -679,49 +675,42 @@ impl Downloads {
     /// `CL_NextDownload`: the next file's `download`, or `donedl` once
     /// every file came (only when one was asked for).
     pub fn next_download(&mut self) -> Vec<DownloadEvent> {
-        let mut out = Vec::new();
-        while let Some(wanted) = self.queue.pop_front() {
-            let Some(rel) = confined_rel_path(&wanted.remote) else {
-                out.push(DownloadEvent::Skipped(format!(
-                    "Could not create {}",
-                    wanted.remote
-                )));
-                continue;
+        let Some(wanted) = self.queue.pop_front() else {
+            return match std::mem::take(&mut self.started) {
+                true => self.ask(Ask::Done).into_iter().collect(),
+                false => Vec::new(),
             };
-            if in_stock_dir(&self.root, &rel) {
-                out.push(DownloadEvent::Skipped(format!(
-                    "{} would land in the install's own files",
-                    wanted.remote
-                )));
-                continue;
-            }
-            let mut dest = crate::install::resolve_ci(&self.root, &rel);
-            if dest.exists()
-                && let Some(sum) = wanted.checksum
-            {
-                // A held iwd of that name with another checksum stays; the
-                // listed one lands beside it.
-                dest.set_extension(format!("{:08x}.iwd", sum as u32));
-            }
-            match Download::replacing(&wanted.remote, &dest) {
-                Ok(spool) => {
-                    out.extend(self.ask(Ask::Download(&wanted.remote)));
-                    self.current = Some(Current {
-                        wanted,
-                        udp: UdpFile::new(spool),
-                        www: None,
-                        crc: None,
-                    });
-                    self.started = true;
-                    return out;
-                }
-                Err(e) => out.push(DownloadEvent::Skipped(format!("{e:#}"))),
-            }
+        };
+        let Some(rel) = confined_rel_path(&wanted.remote) else {
+            return vec![self.abandon(format!("Could not create {}", wanted.remote))];
+        };
+        if in_stock_dir(&self.root, &rel) {
+            let why = format!("{} would land in the install's own files", wanted.remote);
+            return vec![self.abandon(why)];
         }
-        if self.started {
-            self.started = false;
-            out.extend(self.ask(Ask::Done));
+        let mut dest = crate::install::resolve_ci(&self.root, &rel);
+        if dest.exists()
+            && let Some(sum) = wanted.checksum
+        {
+            // A held iwd of that name with another checksum stays; the
+            // listed one lands beside it.
+            dest.set_extension(format!("{:08x}.iwd", sum as u32));
         }
+        let spool = match Download::replacing(&wanted.remote, &dest) {
+            Ok(spool) => spool,
+            Err(e) => return vec![self.abandon(cannot_write(&wanted.remote, &e))],
+        };
+        let out = self
+            .ask(Ask::Download(&wanted.remote))
+            .into_iter()
+            .collect();
+        self.current = Some(Current {
+            wanted,
+            udp: UdpFile::new(spool),
+            www: None,
+            crc: None,
+        });
+        self.started = true;
         out
     }
 
@@ -748,8 +737,7 @@ impl Downloads {
         match cur.udp.take(block, size, data, MAX_DOWNLOAD_BYTES) {
             Block::Old => Vec::new(),
             Block::Ahead(due) => self.ask(Ask::Retransmit(due)).into_iter().collect(),
-            Block::TooBig(why) => self.stop(why),
-            Block::Unwritable(why) => self.pass_over(why),
+            Block::TooBig(why) | Block::Unwritable(why) => self.stop(why),
             Block::Took { block, eof } => {
                 let mut out: Vec<_> = self.ask(Ask::Next(block)).into_iter().collect();
                 if eof {
@@ -811,7 +799,10 @@ impl Downloads {
                 }
                 match cur.udp.spool.accept_block(data) {
                     Ok(()) => Vec::new(),
-                    Err(e) => self.pass_over(format!("{e:#}")),
+                    Err(e) => {
+                        let why = cannot_write(&cur.wanted.remote, &e);
+                        self.stop(why)
+                    }
                 }
             }
         }
@@ -830,16 +821,6 @@ impl Downloads {
         self.current = None;
         let mut out: Vec<_> = self.ask(Ask::Stop).into_iter().collect();
         out.push(self.abandon(why));
-        out
-    }
-
-    /// The file in flight stopped and passed over for `why`; the next one
-    /// asked for.
-    fn pass_over(&mut self, why: String) -> Vec<DownloadEvent> {
-        self.current = None;
-        let mut out: Vec<_> = self.ask(Ask::Stop).into_iter().collect();
-        out.push(DownloadEvent::Skipped(why));
-        out.extend(self.next_download());
         out
     }
 
@@ -892,7 +873,7 @@ impl Downloads {
                 .spool
                 .spool()
                 .map_err(anyhow::Error::from)
-                .and_then(|f| Fetch::spawn_timed(&url, f, cur.limit(), WWW_TIMEOUT))
+                .and_then(|f| Fetch::spawn_timed(&url, f, cur.limit(), self.server, WWW_TIMEOUT))
         } else {
             Err(anyhow::anyhow!("cl_wwwDownload is off"))
         };
@@ -929,7 +910,7 @@ impl Current {
 
     /// Why the landed spool is not the file the server listed: short of
     /// its announced size, a fastfile off its listed size, an iwd off its
-    /// listed checksum.
+    /// listed checksum or one made to inflate without end.
     fn check(&self) -> Option<String> {
         let (got, size) = (self.udp.spool.received, self.udp.size);
         if size > 0 && got != size {
@@ -940,10 +921,14 @@ impl Current {
         {
             return Some(format!("{got} bytes, the server lists {listed}"));
         }
-        if let Some(sum) = self.wanted.checksum
-            && iwd_file_checksum(self.udp.spool.spooled()) != Some(sum)
-        {
-            return Some(format!("not the iwd of checksum {sum}"));
+        if let Some(sum) = self.wanted.checksum {
+            let spooled = self.udp.spool.spooled();
+            if iwd_file_checksum(spooled) != Some(sum) {
+                return Some(format!("not the iwd of checksum {sum}"));
+            }
+            if let Err(e) = check_archive(spooled) {
+                return Some(format!("not a valid iwd: {e}"));
+            }
         }
         if let Some(crc) = self.crc
             && file_crc(self.udp.spool.spooled()) != Some(crc)
@@ -964,7 +949,7 @@ impl Current {
         let (dest, size) = (self.udp.spool.dest().to_path_buf(), self.udp.size);
         match self.udp.spool.land() {
             Ok(()) => DownloadEvent::Finished(self.wanted.remote, dest, size),
-            Err(e) => DownloadEvent::Skipped(format!("{e:#}")),
+            Err(e) => DownloadEvent::Failed(cannot_write(&self.wanted.remote, &e)),
         }
     }
 }
@@ -1107,7 +1092,7 @@ mod tests {
             checksum: None,
             size: Some(body.len() as i64),
         };
-        let mut dls = Downloads::new(&root, vec![wanted]);
+        let mut dls = Downloads::new(&root, vec![wanted]).with_server(Some([127, 0, 0, 1].into()));
         assert_eq!(
             dls.next_download(),
             [DownloadEvent::Command(
@@ -1176,7 +1161,7 @@ mod tests {
         };
         let evs = Downloads::new(root, vec![wanted]).next_download();
         assert!(
-            matches!(&evs[..], [DownloadEvent::Skipped(_)]),
+            matches!(&evs[..], [DownloadEvent::Failed(_)]),
             "{ask}: {evs:?}"
         );
         assert_eq!(std::fs::read(root.join("zone/x.ff")).unwrap(), b"stock");
@@ -1200,6 +1185,26 @@ mod tests {
             assert!(root.path().join("zone./x.ff").exists());
             assert!(in_stock_dir(root.path(), Path::new("zone.")));
         }
+    }
+
+    /// A folder the files cannot go into ends the queue on the first one.
+    #[test]
+    fn an_unwritable_folder_ends_the_queue() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("mods"), b"a file, no folder").unwrap();
+        let ff = |name: &str| Wanted {
+            remote: format!("mods/x/{name}.ff"),
+            checksum: None,
+            size: Some(1),
+        };
+        let mut dls = Downloads::new(root.path(), vec![ff("mod"), ff("other")]);
+        let evs = dls.next_download();
+        assert!(
+            matches!(&evs[..], [DownloadEvent::Failed(w)] if w.starts_with("Cannot write mods/x/mod.ff: ")),
+            "{evs:?}"
+        );
+        assert!(dls.is_done());
+        assert_eq!(dls.next_download(), []);
     }
 
     /// A scratch root, removed on drop, and one queued file, its `download` sent.
@@ -1291,6 +1296,35 @@ mod tests {
         assert_eq!(evs.len(), 3);
         assert!(!root.join("mods/m/z.iwd.tmp").exists());
         assert!(!root.join("mods/m/z.iwd").exists());
+    }
+
+    /// An iwd of the listed checksum whose entries share their bytes is
+    /// refused all the same.
+    #[test]
+    fn a_zip_bomb_never_lands() {
+        let bomb = vcod_common::testing::zip_bomb();
+        let crcs = vcod_common::pak_checksum::entry_crcs(std::io::Cursor::new(&bomb)).unwrap();
+        let (tmp, mut dls) = queued(Wanted {
+            remote: "mods/m/z.iwd".into(),
+            checksum: Some(iwd_checksum(&crcs, 0)),
+            size: None,
+        });
+        dls.on_message(&DownloadMsg::Block {
+            block: 0,
+            size: Some(bomb.len() as i32),
+            data: bomb,
+        });
+        let evs = dls.on_message(&DownloadMsg::Block {
+            block: 1,
+            size: None,
+            data: Vec::new(),
+        });
+        assert!(
+            matches!(evs.last(), Some(DownloadEvent::Failed(w)) if w.contains("mods/m/z.iwd: not a valid iwd")),
+            "{evs:?}"
+        );
+        let left = std::fs::read_dir(tmp.path().join("mods/m")).unwrap();
+        assert_eq!(left.count(), 0);
     }
 
     /// A CoD4x server's `cmd 5` body: the length word's message after it.
@@ -1430,7 +1464,9 @@ mod tests {
             checksum: None,
             size: Some(9),
         };
-        let mut dls = Downloads::new(tmp.path(), vec![wanted]).with_dialect(Dialect::X21);
+        let mut dls = Downloads::new(tmp.path(), vec![wanted])
+            .with_dialect(Dialect::X21)
+            .with_server(Some([127, 0, 0, 1].into()));
         let side = |a| DownloadEvent::Side(a);
         let begin = || side(XAsk::Begin("mods/x/mod.ff".into()));
         assert_eq!(dls.next_download(), [begin()]);

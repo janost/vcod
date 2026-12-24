@@ -431,7 +431,7 @@ impl Cod2Level {
     ) -> (Vec<EntityState2>, Option<std::rc::Rc<Vec<ClientState2>>>) {
         let mut age = self.rt.client_archive_ms(slot);
         let frame = if self.rt.archive_on() && age > 0 {
-            let found = self.archive.lookup(&mut age);
+            let found = self.archive.lookup(&mut age, true);
             if age != self.rt.client_archive_ms(slot) {
                 self.rt.set_client_archive_ms(slot, age);
             }
@@ -525,10 +525,11 @@ impl Cod2Level {
     /// own view of every client `GetFollowPlayerState` answers for (in
     /// the world with `pm_flags` 0x800000), its current HUD half cleared.
     /// `SV_Frame` archives after every `G_RunFrame` and after the
-    /// snapshots (cod2-killcam.md 2).
+    /// snapshots (cod2-killcam.md 2). `world` is `None` while only bots are
+    /// connected.
     pub fn archive_frame(
         &mut self,
-        world: &std::collections::BTreeMap<u32, (EntityState, bool)>,
+        world: Option<&std::collections::BTreeMap<u32, (EntityState, bool)>>,
         roster: &[vcod_cod2::net::delta::ClientState2],
     ) {
         if !self.rt.archive_on() {
@@ -556,8 +557,8 @@ impl Cod2Level {
             .collect();
         let frame = Frame {
             time: self.level_time(),
-            entities: world
-                .iter()
+            unread: world.is_none(),
+            entities: (world.into_iter().flatten())
                 .map(|(n, e)| (*n, std::rc::Rc::new(e.clone())))
                 .collect(),
             scopes,

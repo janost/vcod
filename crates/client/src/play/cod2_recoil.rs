@@ -118,11 +118,6 @@ impl Cod2Recoil {
             .step(time_ms, def, frac, ps.pm_flags & PMF_OWN_VIEW != 0);
     }
 
-    /// Zeroes both kicks (`CG_Respawn`, Mac 0x1e3c56).
-    pub fn reset(&mut self) {
-        self.kicker.reset();
-    }
-
     /// The view kick, degrees (pitch positive down, yaw, roll), which the
     /// cmd's angles carry.
     pub fn view_kick(&self) -> [f32; 3] {
