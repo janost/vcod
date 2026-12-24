@@ -987,8 +987,8 @@ pub fn get_weapon_slot_weapon(
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
     let index = host.clients[client].weapons.slots[slot] as usize;
-    let name = crate::items::item_name(host.defs, index).unwrap_or("none");
-    Ok(Value::String(cx.intern_exact(name)))
+    let name = host.weapon_name(index).unwrap_or_else(|| "none".into());
+    Ok(Value::String(cx.intern_exact(&name)))
 }
 
 /// `self setWeaponSlotWeapon(slot, name)` (player method 33, 0x43df4): the
