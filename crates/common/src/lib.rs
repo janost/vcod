@@ -16,6 +16,7 @@ pub mod contain;
 pub mod deform;
 pub mod dobjanim;
 pub mod fguard;
+pub mod files;
 pub mod game;
 pub mod game_dir;
 pub mod iwi;

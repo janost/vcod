@@ -10,6 +10,8 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use crate::files;
+
 /// The env var that overrides the install's key.
 pub const ENV: &str = "VCOD_CDKEY";
 
@@ -143,10 +145,12 @@ fn read_saved(dir: &Path, game: KeyGame) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Replaces `game`'s line in `dir`'s key file, keeping the other games'.
+/// Replaces `game`'s line in `dir`'s key file, keeping the other games'; a
+/// file that cannot be read stays as it is.
 fn write_saved(dir: &Path, game: KeyGame, key: &str, check_text: &str) -> std::io::Result<()> {
     let path = dir.join(SAVED_FILE);
-    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let old = String::from_utf8(files::read_if_any(&path)?.unwrap_or_default())
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.utf8_error()))?;
     let mut out: String = old
         .lines()
         .filter(|l| {
@@ -162,13 +166,7 @@ fn write_saved(dir: &Path, game: KeyGame, key: &str, check_text: &str) -> std::i
         check_text.to_ascii_uppercase()
     ));
     std::fs::create_dir_all(dir)?;
-    std::fs::write(&path, out)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
+    files::write_private(&path, out.as_bytes())
 }
 
 /// The key a CD key menu verified this session (`CL_SetCDKey`'s
@@ -247,8 +245,8 @@ pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) {
     }
     if write_file && let Some(install) = INSTALL.get() {
         let path = install.join("main").join("codkey");
-        if std::fs::write(&path, codkey_file(key, check_text)).is_err() {
-            log::warn!("Couldn't write {}.", path.display());
+        if let Err(e) = files::write_whole(&path, codkey_file(key, check_text).as_ref()) {
+            log::warn!("Couldn't write {}: {e}.", path.display());
         }
     }
     if !write_file && let Some(dir) = CONFIG.get() {
@@ -257,8 +255,8 @@ pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) {
 }
 
 fn save_in(dir: &Path, game: KeyGame, key: &str, check_text: &str) {
-    if write_saved(dir, game, key, check_text).is_err() {
-        log::warn!("Couldn't save the CD key under {}.", dir.display());
+    if let Err(e) = write_saved(dir, game, key, check_text) {
+        log::warn!("Couldn't save the CD key under {}: {e}.", dir.display());
     }
 }
 
@@ -548,5 +546,11 @@ mod tests {
         assert_eq!(text, "AAAAAAAAAAAAAAAA7D1D");
         assert_eq!(read_saved(dir.path(), KeyGame::Cod4).unwrap().len(), 20);
         assert_eq!(read_saved(dir.path(), KeyGame::Cod1), None);
+        // A file that does not read keeps the other games' keys.
+        let file = dir.path().join(SAVED_FILE);
+        let torn = b"cod4 AAAAAAAAAAAAAAAA7D1D\n\xff\n";
+        std::fs::write(&file, torn).unwrap();
+        assert!(write_saved(dir.path(), KeyGame::Cod2, "AAAAAAAAAAAAAAAA", "7d1d").is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), torn);
     }
 }

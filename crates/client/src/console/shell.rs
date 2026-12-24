@@ -3,12 +3,12 @@
 //! Commands that act on the window or the connection come back as
 //! [`Effect`]s for `lib.rs` to carry out; the rest run here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use vcod_common::game::Game;
 use vcod_common::localize::Localized;
 use vcod_common::net::{self, Userinfo};
-use vcod_common::text::{atoi_msvc, with_ascii_lowercase};
+use vcod_common::text::{atoi_msvc, cvar_float, with_ascii_lowercase};
 
 use crate::play::input::Action;
 
@@ -58,12 +58,19 @@ pub enum Effect {
     Userinfo,
     /// A bind or an archived cvar changed.
     SaveConfig,
-    /// `exec <file>`: run a config file from the game's search path.
-    /// The commands after it come as the next effect, [`Effect::Then`].
-    Exec(String),
+    /// `exec <file>`: run a config file from the game's search path as
+    /// `origin`. The commands after it come as the next effect,
+    /// [`Effect::Then`].
+    Exec {
+        file: String,
+        origin: Origin,
+    },
     /// The commands after an `exec`, run once its file has: `Cmd_Exec_f`
     /// inserts the file ahead of the rest of the buffer (cod11-console.md 10).
-    Then(String),
+    Then {
+        rest: String,
+        origin: Origin,
+    },
     /// `vid_restart`: apply `r_mode` and `r_fullscreen` to the window and
     /// restart the UI.
     VidRestart,
@@ -94,6 +101,74 @@ pub enum Effect {
         menu: String,
         response: String,
     },
+}
+
+/// Who runs a console line, which decides what it may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// Typed, or on the command line.
+    Console,
+    /// A bind's press or release.
+    Key,
+    /// A config file.
+    Config,
+    /// The front end on the player's click or key.
+    Menu,
+    /// A front end menu's own script (`onOpen`, `onClose`).
+    Event,
+    /// A server's script menu, or a cvar the server wrote.
+    Server,
+}
+
+/// What neither a server's menu nor a menu's own event script runs. The
+/// stock ones run none of these.
+const NOT_WITHOUT_PLAYER: &[&str] = &["rcon", "bind", "unbind", "unbindall", "seta", "connect"];
+
+/// The cvars only the player sets, never a server or a menu: they write
+/// files each frame or hold his rcon login.
+const LOCAL_CVARS: &[&str] = &[
+    "cl_avidemo",
+    "cl_forceavidemo",
+    "winvoice_save_voice",
+    "rconAddress",
+    "rconPassword",
+];
+
+/// Whether `name` is one of [`LOCAL_CVARS`].
+pub fn is_local(name: &str) -> bool {
+    LOCAL_CVARS.iter().any(|c| c.eq_ignore_ascii_case(name))
+}
+
+impl Origin {
+    /// Whether the player wrote the line himself, a config or bind of his
+    /// included.
+    pub fn is_players(self) -> bool {
+        matches!(self, Origin::Console | Origin::Key | Origin::Config)
+    }
+
+    /// The origin a file this one execs runs as.
+    fn file(self) -> Origin {
+        match self {
+            Origin::Menu => Origin::Menu,
+            Origin::Event | Origin::Server => Origin::Server,
+            Origin::Console | Origin::Key | Origin::Config => Origin::Config,
+        }
+    }
+
+    /// Whether `word` runs. `leads` is a bind's first command, whose
+    /// release runs the `-` twin.
+    fn runs(self, word: &str, leads: bool) -> bool {
+        match (self, word) {
+            (Origin::Console, _) => true,
+            // The microphone is open while it is held.
+            (Origin::Key, "+talk") => leads,
+            (_, "+talk") => false,
+            // CoD2's stock `options_graphics` runs a cfg in its `onOpen`.
+            (Origin::Server, "exec") => false,
+            (Origin::Server | Origin::Event, w) => !NOT_WITHOUT_PLAYER.contains(&w),
+            _ => true,
+        }
+    }
 }
 
 /// One cvar. `archive` is retail's `CVAR_ARCHIVE`: written to the config.
@@ -535,6 +610,13 @@ const COD4_OPTION_DVARS: [(&str, &str, u32); 58] = [
 /// `r_aspectRatio`'s names (iw3mp.exe 0x71c5f0), its enum's order.
 pub const COD4_ASPECT_RATIOS: [&str; 4] = ["auto", "standard", "wide 16:10", "wide 16:9"];
 
+/// Retail's cvar table size: `Cvar_Get` stops at 1024 (CoDMP.exe 0x4394bb,
+/// `MAX_CVARS` 0x562368). A server makes at most this many new names.
+pub const MAX_CVARS: usize = 1024;
+
+/// How many files one command or config may exec, whatever their nesting.
+const MAX_EXECS: u32 = 64;
+
 /// How deep `exec` nests before a file that execs itself is skipped.
 pub const EXEC_DEPTH: u8 = 8;
 
@@ -584,6 +666,16 @@ pub struct Shell {
     /// Cvars set for this run only ([`Shell::set_for_run`]), keyed like
     /// `cvars`, with the value the config keeps for them.
     run_only: BTreeMap<String, String>,
+    /// The names in `cvars` a server made, keyed like it
+    /// ([`Shell::forget_server_cvars`]).
+    server_made: BTreeSet<String>,
+    /// The commands and cvars refused so far, each logged once.
+    refused: std::collections::HashSet<String>,
+    /// Whether the last write to `nextdemo`, a command line, was the
+    /// server's or a menu's own.
+    nextdemo_sent: bool,
+    /// What is left of [`MAX_EXECS`] until [`Self::execs_done`].
+    execs_left: u32,
     /// CoD2's enum dvars' domains ([`Shell::set_enum_domain`]), keyed like
     /// `cvars`.
     enums: Counted<BTreeMap<String, Vec<String>>>,
@@ -644,6 +736,10 @@ impl Shell {
             cvars: Counted::default(),
             binds: Counted::default(),
             run_only: BTreeMap::new(),
+            server_made: BTreeSet::new(),
+            refused: Default::default(),
+            nextdemo_sent: false,
+            execs_left: MAX_EXECS,
             enums: Counted::default(),
             commands: 0,
         };
@@ -960,7 +1056,7 @@ impl Shell {
             }
         }
         for (key, value) in net::info_pairs(info) {
-            self.set_forced(key, value, &mut out);
+            out.extend(self.server_set(key, value));
         }
         let mut once = Vec::new();
         for e in out {
@@ -1006,8 +1102,65 @@ impl Shell {
     /// `Cvar_Set` (`Cvar_Set2` with `force`), as the UI's `RunMod` sets
     /// `fs_game`. Returns what the set asks of the caller.
     pub fn force(&mut self, name: &str, value: &str) -> Vec<Effect> {
+        self.server_made.remove(&name.to_ascii_lowercase());
         let mut out = Vec::new();
         self.set_forced(name, value, &mut out);
+        out
+    }
+
+    /// A cvar the server writes (`v`, the mirror, a systeminfo key):
+    /// [`Self::force`], as retail, but for the [`LOCAL_CVARS`] and a name
+    /// past the [`MAX_CVARS`] a server may make, where retail's table is
+    /// full and errors.
+    pub fn server_set(&mut self, name: &str, value: &str) -> Vec<Effect> {
+        if is_local(name) {
+            self.refuse(name, Origin::Server);
+            return Vec::new();
+        }
+        let key = name.to_ascii_lowercase();
+        if !self.cvars.contains_key(&key) {
+            if self.server_made.len() >= MAX_CVARS {
+                return Vec::new();
+            }
+            self.server_made.insert(key);
+            if self.server_made.len() == MAX_CVARS {
+                log::warn!("cvars: the server made {MAX_CVARS}, no more of its new names");
+            }
+        }
+        self.wrote(name, Origin::Server);
+        let mut out = Vec::new();
+        self.set_forced(name, value, &mut out);
+        out
+    }
+
+    /// The connection ended: the cvars the server made go, but for one the
+    /// player or the client set since.
+    pub fn forget_server_cvars(&mut self) {
+        for key in std::mem::take(&mut self.server_made) {
+            self.cvars.edit().remove(&key);
+        }
+    }
+
+    fn wrote(&mut self, name: &str, origin: Origin) {
+        if name.eq_ignore_ascii_case("nextdemo") {
+            self.nextdemo_sent = matches!(origin, Origin::Server | Origin::Event);
+        }
+    }
+
+    /// `CL_NextDemo`: `nextdemo` emptied and its line run, as the server's
+    /// when the server wrote it.
+    pub fn run_nextdemo(&mut self) -> Vec<Effect> {
+        let next = self.cvar("nextdemo").unwrap_or("").to_string();
+        log::debug!("CL_NextDemo: {next}");
+        if next.is_empty() {
+            return Vec::new();
+        }
+        let origin = match self.nextdemo_sent {
+            true => Origin::Server,
+            false => Origin::Console,
+        };
+        let mut out = self.execute("set nextdemo \"\"");
+        out.extend(self.execute_as(&next, origin));
         out
     }
 
@@ -1037,7 +1190,7 @@ impl Shell {
     pub fn set_for_run(&mut self, name: &str, value: &str) {
         let key = name.to_ascii_lowercase();
         let kept = self.cvars.get(&key).map(|c| c.value.clone());
-        self.set(name, value, false, &mut Vec::new());
+        self.set(name, value, false, Origin::Console, &mut Vec::new());
         // A command-line value is the start-up value: a latched cvar takes
         // it now rather than at the next restart.
         if let Some(c) = self.cvars.edit().get_mut(&key)
@@ -1066,7 +1219,7 @@ impl Shell {
         }
     }
 
-    /// Q3's `atof`: a non-number reads 0.
+    /// The cvar's `value` ([`cvar_float`]): a non-number reads 0.
     pub fn cvar_f32(&self, name: &str) -> f32 {
         let Some(c) = with_ascii_lowercase(name, |n| self.cvars.get(n)) else {
             return 0.0;
@@ -1074,7 +1227,7 @@ impl Shell {
         match c.parsed.get() {
             Some((stamp, v)) if stamp == self.cvars.writes => v,
             _ => {
-                let v = c.value.trim().parse().unwrap_or(0.0);
+                let v = cvar_float(&c.value);
                 c.parsed.set(Some((self.cvars.writes, v)));
                 v
             }
@@ -1396,13 +1549,25 @@ impl Shell {
     /// `Cbuf_Execute` does. An `exec` stops the run: the commands after it
     /// come back as [`Effect::Then`], for the caller to run after the file.
     pub fn execute(&mut self, text: &str) -> Vec<Effect> {
+        self.execute_as(text, Origin::Console)
+    }
+
+    /// [`Self::execute`] with `origin`'s rights: a command it may not run
+    /// does nothing and is logged once.
+    pub fn execute_as(&mut self, text: &str, origin: Origin) -> Vec<Effect> {
         let mut out = Vec::new();
         let lines = split_commands(text);
         for (i, line) in lines.iter().enumerate() {
             let before = out.len();
-            self.execute_one(line, &mut out);
-            if i + 1 < lines.len() && out[before..].iter().any(|e| matches!(e, Effect::Exec(_))) {
-                out.push(Effect::Then(lines[i + 1..].join("\n")));
+            let leads = i == 0 && text.starts_with('+');
+            self.execute_one(line, origin, leads, &mut out);
+            if i + 1 < lines.len()
+                && out[before..]
+                    .iter()
+                    .any(|e| matches!(e, Effect::Exec { .. }))
+            {
+                let rest = lines[i + 1..].join("\n");
+                out.push(Effect::Then { rest, origin });
                 break;
             }
         }
@@ -1419,7 +1584,19 @@ impl Shell {
     ) -> Vec<Effect> {
         let mut out = Vec::new();
         self.run_execs_into(effects, read, 0, &mut out);
+        self.execs_done();
         out
+    }
+
+    /// `file` nests past [`EXEC_DEPTH`]: no more until [`Self::execs_done`].
+    pub fn execs_too_deep(&mut self, file: &str) {
+        log::warn!("exec {file}: too deep, skipped");
+        self.execs_left = 0;
+    }
+
+    /// The outermost `exec` ended: the next one has [`MAX_EXECS`] again.
+    pub fn execs_done(&mut self) {
+        self.execs_left = MAX_EXECS;
     }
 
     fn run_execs_into(
@@ -1431,17 +1608,18 @@ impl Shell {
     ) {
         for effect in effects {
             match effect {
-                Effect::Exec(file) => match read(&file) {
+                Effect::Exec { file, origin } => match read(&file) {
                     None => out.push(Effect::Print(format!("couldn't exec {file}"))),
-                    Some(_) if depth >= EXEC_DEPTH => log::warn!("exec {file}: too deep, skipped"),
+                    Some(_) if depth >= EXEC_DEPTH => self.execs_too_deep(&file),
                     Some(text) => {
                         out.push(Effect::Print(format!("execing {file}")));
-                        let more = self.execute(&vcod_common::text::utf8_or_latin1(text));
+                        let more =
+                            self.execute_as(&vcod_common::text::utf8_or_latin1(text), origin);
                         self.run_execs_into(more, read, depth + 1, out);
                     }
                 },
-                Effect::Then(rest) => {
-                    let more = self.execute(&rest);
+                Effect::Then { rest, origin } => {
+                    let more = self.execute_as(&rest, origin);
                     self.run_execs_into(more, read, depth, out);
                 }
                 e => out.push(e),
@@ -1456,9 +1634,9 @@ impl Shell {
             return Vec::new();
         };
         if down {
-            self.execute(&cmd)
+            self.execute_as(&cmd, Origin::Key)
         } else if let Some(rest) = cmd.strip_prefix('+') {
-            self.execute(&format!("-{rest}"))
+            self.execute_as(&format!("-{rest}"), Origin::Key)
         } else {
             Vec::new()
         }
@@ -1483,13 +1661,17 @@ impl Shell {
         }
     }
 
-    fn execute_one(&mut self, line: &str, out: &mut Vec<Effect>) {
+    fn execute_one(&mut self, line: &str, origin: Origin, leads: bool, out: &mut Vec<Effect>) {
         self.commands += 1;
         let tokens = tokenize(line);
         let Some(word) = tokens.first() else { return };
         let word = word.to_ascii_lowercase();
         let arg = |i: usize| tokens.get(i).map(String::as_str);
         let print = |out: &mut Vec<Effect>, s: String| out.push(Effect::Print(s));
+        if !origin.runs(&word, leads) {
+            self.refuse(&word, origin);
+            return;
+        }
 
         if let Some(rest) = word.strip_prefix('+')
             && let Some(action) = button(rest)
@@ -1555,7 +1737,7 @@ impl Shell {
             "chatmodeteam" => out.push(Effect::MessageMode { team: true }),
             "toggleconsole" => out.push(Effect::ToggleConsole),
             "clear" => out.push(Effect::Clear),
-            "echo" => print(out, args_from(line, 1)),
+            "echo" => print(out, args_from(&tokens, 1)),
             "version" => print(out, concat!("vcod ", env!("VCOD_VERSION")).into()),
             "quit" => out.push(Effect::Quit),
             "disconnect" => out.push(Effect::Disconnect),
@@ -1587,8 +1769,11 @@ impl Shell {
             },
             "rcon" => out.push(Effect::Rcon(tokens[1..].to_vec())),
             "say" | "say_team" => out.push(Effect::Forward(line.trim().to_string())),
-            "cmd" => out.push(Effect::Forward(args_from(line, 1))),
-            "bind" => self.cmd_bind(&tokens, line, out),
+            "cmd" => out.push(Effect::Forward(match tokens.as_slice() {
+                [_, one] => one.clone(),
+                _ => rest_of_line(line).to_string(),
+            })),
+            "bind" => self.cmd_bind(&tokens, out),
             "unbind" => match arg(1) {
                 None => print(out, "unbind <key> : remove commands from a key".into()),
                 Some(k) => match keys::canonical(k) {
@@ -1613,22 +1798,37 @@ impl Shell {
                     print(out, format!("usage: {word} <variable> <value>"));
                     return;
                 };
-                let value = args_from(line, 2);
-                self.set(name, &value, word == "seta", out);
+                let value = args_from(&tokens, 2);
+                self.set(name, &value, word == "seta", origin, out);
             }
-            "toggle" => self.cmd_toggle(&tokens, out),
+            "toggle" => self.cmd_toggle(&tokens, origin, out),
             // `setfromcvar <variable> <variablein>` (CoDMP.exe 0x43a070): a
             // missing source reads "".
             // CoD2 renames it `setfromdvar`; its options menus `exec` that.
             "setfromcvar" | "setfromdvar" => match (arg(1), arg(2)) {
+                // The copy could go out in the userinfo.
+                (_, Some(src)) if is_local(src) && !origin.is_players() => {
+                    self.refuse(src, origin);
+                }
                 (Some(dest), Some(src)) => {
                     let value = self.cvar(src).unwrap_or("").to_string();
-                    self.set(dest, &value, false, out);
+                    self.set(dest, &value, false, origin, out);
                 }
                 _ => print(out, "usage: setfromcvar <variable> <variablein>".into()),
             },
+            // Spent: no effect, so the rest of the file runs on in one go.
+            "exec" if self.execs_left == 0 => {}
             "exec" => match arg(1) {
-                Some(file) => out.push(Effect::Exec(file.to_string())),
+                Some(file) => {
+                    self.execs_left -= 1;
+                    if self.execs_left == 0 {
+                        log::warn!("exec {file}: {MAX_EXECS} files at once, no more");
+                    }
+                    out.push(Effect::Exec {
+                        file: file.to_string(),
+                        origin: origin.file(),
+                    });
+                }
                 None => print(out, "exec <filename> : execute a script file".into()),
             },
             "vid_restart" => out.push(Effect::VidRestart),
@@ -1685,7 +1885,7 @@ impl Shell {
                         ),
                         Some(_) => {
                             let name = c.name.clone();
-                            self.set(&name, &args_from(line, 1), false, out);
+                            self.set(&name, &args_from(&tokens, 1), false, origin, out);
                         }
                     }
                     return;
@@ -1698,7 +1898,15 @@ impl Shell {
         }
     }
 
-    fn cmd_bind(&mut self, tokens: &[String], line: &str, out: &mut Vec<Effect>) {
+    /// Logs a command or cvar `origin` may not touch, once each: a menu can
+    /// ask every frame.
+    fn refuse(&mut self, name: &str, origin: Origin) {
+        if self.refused.insert(name.to_ascii_lowercase()) {
+            log::warn!("console: {name} refused from {origin:?}");
+        }
+    }
+
+    fn cmd_bind(&mut self, tokens: &[String], out: &mut Vec<Effect>) {
         let Some(k) = tokens.get(1) else {
             out.push(Effect::Print(
                 "bind <key> [command] : attach a command to a key".into(),
@@ -1716,18 +1924,26 @@ impl Shell {
             }));
             return;
         }
-        // `bind k "a; b"` keeps the quoted text whole; `bind k +attack` too.
-        let cmd = if tokens.len() == 3 {
-            tokens[2].clone()
-        } else {
-            args_from(line, 2)
+        // CoD2's and CoD4's `Key_Bind_f` quotes a word with a space again
+        // when it is not the only one, so `bind k say "a b"` runs as typed;
+        // CoD1's joins them bare (cod11-console.md 11).
+        let cmd = match &tokens[2..] {
+            [one] => one.clone(),
+            words => words
+                .iter()
+                .map(|w| match w.contains(' ') {
+                    true => format!("\"{w}\""),
+                    false => w.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
         };
         self.binds.edit().insert(key, cmd);
         out.push(Effect::SaveConfig);
     }
 
     /// `toggle <var>` flips 0/1; `toggle <var> a b c` steps through the list.
-    fn cmd_toggle(&mut self, tokens: &[String], out: &mut Vec<Effect>) {
+    fn cmd_toggle(&mut self, tokens: &[String], origin: Origin, out: &mut Vec<Effect>) {
         let Some(name) = tokens.get(1) else {
             out.push(Effect::Print(
                 "usage: toggle <variable> <optional value sequence>".into(),
@@ -1736,7 +1952,7 @@ impl Shell {
         };
         let current = self.cvar(name).unwrap_or("").to_string();
         let next = if tokens.len() <= 3 {
-            if current.trim().parse::<f32>().unwrap_or(0.0) != 0.0 {
+            if cvar_float(&current) != 0.0 {
                 "0".to_string()
             } else {
                 "1".to_string()
@@ -1748,12 +1964,24 @@ impl Shell {
                 None => seq[0].clone(),
             }
         };
-        self.set(name, &next, false, out);
+        self.set(name, &next, false, origin, out);
     }
 
     /// `set` creates a cvar the client does not know, as retail does;
     /// `seta` marks it archived as well.
-    fn set(&mut self, name: &str, value: &str, archive: bool, out: &mut Vec<Effect>) {
+    fn set(
+        &mut self,
+        name: &str,
+        value: &str,
+        archive: bool,
+        origin: Origin,
+        out: &mut Vec<Effect>,
+    ) {
+        if is_local(name) && !origin.is_players() {
+            self.refuse(name, origin);
+            return;
+        }
+        self.wrote(name, origin);
         let cheats = self.cheats();
         let key = name.to_ascii_lowercase();
         let value = match self.enums.get(&key).and_then(|e| enum_entry(e, value)) {
@@ -1761,8 +1989,12 @@ impl Shell {
             None => value.to_string(),
         };
         let value = value.as_str();
-        // An explicit set makes a run-only value the user's own.
+        // An explicit set makes a run-only value the user's own, and a
+        // server's cvar no longer the server's.
         self.run_only.remove(&key);
+        if origin != Origin::Server {
+            self.server_made.remove(&key);
+        }
         let c = self.cvars.edit().entry(key).or_insert_with(|| Cvar {
             name: name.to_string(),
             value: String::new(),
@@ -1835,7 +2067,7 @@ impl Shell {
             .collect();
         let mut out = Vec::new();
         for (name, value) in reset {
-            self.set(&name, &value, false, &mut out);
+            self.set(&name, &value, false, Origin::Config, &mut out);
         }
         out
     }
@@ -1913,7 +2145,7 @@ impl Shell {
     ) -> Vec<Effect> {
         let vcod = text.starts_with(CONFIG_HEADER);
         self.set_rom("vc_cfgVersion", "0");
-        let out = self.execute(text);
+        let out = self.execute_as(text, Origin::Config);
         let out = self.run_execs(out, read);
         if !vcod {
             self.set_rom("vc_cfgVersion", &CONFIG_VERSION.to_string());
@@ -1983,8 +2215,9 @@ pub fn enum_entry<'a>(entries: &'a [String], value: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// `Cmd_TokenizeString`: whitespace splits, a quoted run is one token
-/// (quotes dropped), `//` ends the line.
+/// `Cmd_TokenizeString` (cod11-console.md 11): whitespace splits, a quoted
+/// run is one token (quotes dropped), `//` ends the line and `/* */` is
+/// skipped; both end an unquoted token.
 pub fn tokenize(line: &str) -> Vec<String> {
     let b = line.as_bytes();
     let mut out = Vec::new();
@@ -1995,6 +2228,13 @@ pub fn tokenize(line: &str) -> Vec<String> {
         }
         if i >= b.len() || b[i..].starts_with(b"//") {
             return out;
+        }
+        if b[i..].starts_with(b"/*") {
+            match line[i + 2..].find("*/") {
+                Some(end) => i += 2 + end + 2,
+                None => return out,
+            }
+            continue;
         }
         let start;
         if b[i] == b'"' {
@@ -2007,7 +2247,12 @@ pub fn tokenize(line: &str) -> Vec<String> {
             i += 1;
         } else {
             start = i;
-            while i < b.len() && b[i] > b' ' && b[i] != b'"' && !b[i..].starts_with(b"//") {
+            while i < b.len()
+                && b[i] > b' '
+                && b[i] != b'"'
+                && !b[i..].starts_with(b"//")
+                && !b[i..].starts_with(b"/*")
+            {
                 i += 1;
             }
             out.push(line[start..i].to_string());
@@ -2015,36 +2260,17 @@ pub fn tokenize(line: &str) -> Vec<String> {
     }
 }
 
-/// The raw text from token `n` on, quotes kept, as `Cmd_ArgsFrom` gives it.
-/// Leading and trailing whitespace go.
-fn args_from(line: &str, n: usize) -> String {
-    let b = line.as_bytes();
-    let mut i = 0;
-    for _ in 0..n {
-        while i < b.len() && b[i] <= b' ' {
-            i += 1;
-        }
-        if i < b.len() && b[i] == b'"' {
-            i += 1;
-            while i < b.len() && b[i] != b'"' {
-                i += 1;
-            }
-            i += 1;
-        } else {
-            while i < b.len() && b[i] > b' ' && b[i] != b'"' {
-                i += 1;
-            }
-        }
-    }
-    let rest = line.get(i.min(line.len())..).unwrap_or("").trim();
-    // A lone quoted argument comes back without its quotes.
-    if n > 0 {
-        let toks = tokenize(rest);
-        if toks.len() == 1 && rest.starts_with('"') {
-            return toks[0].clone();
-        }
-    }
-    rest.to_string()
+/// `Cmd_ArgsFrom`: the tokens from `n` on, a space between each two.
+fn args_from(tokens: &[String], n: usize) -> String {
+    tokens.get(n..).unwrap_or_default().join(" ")
+}
+
+/// The raw text after a line's first word, quotes kept, for `cmd`: the
+/// server splits it again.
+fn rest_of_line(line: &str) -> &str {
+    let line = line.trim();
+    line.find(|c: char| c <= ' ' || c == '"')
+        .map_or("", |i| line[i..].trim_start())
 }
 
 /// `s` for a quoted argument of a console line built from server, menu or
@@ -2092,6 +2318,106 @@ pub fn split_commands(text: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// `+talk` opens the microphone only while a key holds it: typed or as
+    /// the first command of a bind, whose release lets go.
+    #[test]
+    fn only_a_held_key_or_the_console_opens_the_microphone() {
+        let talk = |down| Effect::Button(Action::Talk, down);
+        let mut s = Shell::new();
+        s.execute("bind Z \"+talk; say x\"; bind W \"+forward; +talk\"; bind X \" +talk\"");
+        assert_eq!(s.key_event("Z", true)[0], talk(true));
+        assert!(s.key_event("Z", false).contains(&talk(false)));
+        for key in ["W", "X"] {
+            for down in [true, false] {
+                assert!(
+                    !s.key_event(key, down).contains(&talk(true)),
+                    "{key} {down}"
+                );
+            }
+        }
+        for origin in [Origin::Config, Origin::Menu, Origin::Event, Origin::Server] {
+            assert_eq!(s.execute_as("+TALK; -talk", origin), [talk(false)]);
+        }
+        assert_eq!(s.execute("+talk"), [talk(true)]);
+    }
+
+    /// The cvars only the player sets take no value from a server or a
+    /// menu, by any command, nor hand one over; every other one does.
+    #[test]
+    fn a_server_and_a_menu_set_no_local_cvar() {
+        let mut s = Shell::new();
+        s.execute("set rconPassword secret");
+        for name in ["cl_avidemo", "CL_ForceAviDemo", "winvoice_save_voice"] {
+            s.apply_systeminfo(&format!(r"\{name}\60\rate\5000"));
+            for origin in [Origin::Menu, Origin::Event, Origin::Server] {
+                for line in [
+                    format!("set {name} 60"),
+                    format!("seta {name} 60"),
+                    format!("toggle {name}"),
+                    format!("{name} 60"),
+                    format!("setfromcvar {name} rate"),
+                ] {
+                    s.execute_as(&line, origin);
+                    assert_eq!(s.cvar_f32(name), 0.0, "{line} from {origin:?}");
+                }
+            }
+        }
+        assert_eq!(
+            s.cvar("rate"),
+            Some("5000"),
+            "the rest of a systeminfo applies"
+        );
+        s.server_set("rconaddress", "1.2.3.4");
+        s.server_set("rconpassword", "x");
+        s.execute_as("setfromcvar name rconPassword; set cg_fov 80", Origin::Menu);
+        assert_ne!(s.cvar("name"), Some("secret"));
+        assert_eq!(s.cvar("rconAddress").unwrap_or(""), "");
+        assert_eq!(s.cvar("rconPassword"), Some("secret"));
+        // his own line, bind or config sets them
+        s.execute("bind K \"cl_avidemo 30\"");
+        s.key_event("K", true);
+        assert_eq!(s.cvar_f32("cl_avidemo"), 30.0);
+        s.exec_config("set cl_avidemo 25", &mut |_| None);
+        assert_eq!(s.cvar_f32("cl_avidemo"), 25.0);
+    }
+
+    /// Files that exec each other eight times over end within [`MAX_EXECS`]
+    /// reads, the lines that exec nothing all run, and the next command
+    /// execs again.
+    #[test]
+    fn configs_that_exec_each_other_end() {
+        let mut s = Shell::new();
+        for _ in 0..2 {
+            let mut reads = 0;
+            let mut read = |_: &str| {
+                reads += 1;
+                Some(format!("{}toggle ran", "exec x\n".repeat(8)).into_bytes())
+            };
+            let first = s.execute("exec x; set last 1");
+            s.run_execs(first, &mut read);
+            assert!((8..=MAX_EXECS).contains(&reads), "{reads}");
+            assert_eq!(s.cvar("last"), Some("1"));
+            assert!(s.cvar("ran").is_some());
+            s.execute("set last 0");
+        }
+    }
+
+    /// `nextdemo` runs as whoever wrote it last: the player's own line keeps
+    /// every command, the server's the few a server's menu has.
+    #[test]
+    fn a_servers_nextdemo_runs_with_the_servers_rights() {
+        let mut s = Shell::new();
+        s.execute("set nextdemo \"exec a; demo b\"");
+        assert!(matches!(
+            s.run_nextdemo()[..],
+            [Effect::Exec { .. }, Effect::Then { .. }]
+        ));
+        s.server_set("nextdemo", "+talk; exec a; demo b");
+        assert!(matches!(&s.run_nextdemo()[..], [Effect::Demo { name, .. }] if name == "b"));
+        assert_eq!(s.cvar("nextdemo"), Some(""));
+        assert_eq!(s.run_nextdemo(), []);
+    }
+
     #[test]
     fn a_cvar_read_takes_any_case_and_any_length() {
         let mut s = Shell::new();
@@ -2115,6 +2441,19 @@ mod tests {
         s.execute("set vc_bloom 3");
         assert_eq!(s.cvar_f32("vc_bloom"), 3.0);
         assert_eq!(s.cvar_f32("no_such_cvar"), 0.0);
+        for (text, want) in [
+            ("nan", 0.0),
+            ("inf", 0.0),
+            ("1e39", 0.0),
+            ("-1e39", 0.0),
+            ("5x", 5.0),
+            ("1.5;", 1.5),
+            ("2", 2.0),
+            ("", 0.0),
+        ] {
+            s.force("vc_bloom", text);
+            assert_eq!(s.cvar_f32("vc_bloom"), want, "{text:?}");
+        }
     }
 
     #[test]
@@ -2246,6 +2585,43 @@ mod tests {
         );
         assert_eq!(tokenize("a\"b c\"d"), ["a", "b c", "d"]);
         assert!(tokenize("   // all comment").is_empty());
+        assert_eq!(tokenize("a/* b */c /**/ d/*"), ["a", "c", "d"]);
+        assert_eq!(tokenize("x /*/ y"), ["x"]);
+        assert_eq!(tokenize("\"a // b\" \"/* c */\""), ["a // b", "/* c */"]);
+    }
+
+    /// A comment behind a value or a bind is no part of it, and quoted text
+    /// stays as it was typed.
+    #[test]
+    fn a_value_ends_at_its_comment() {
+        let mut s = Shell::new();
+        for line in [
+            "sensitivity 3 // low",
+            "set sensitivity 3// low",
+            "seta sensitivity 3 /* low */",
+            "seta sensitivity \"3\" // \"low\"",
+        ] {
+            s.execute("set sensitivity 9");
+            s.execute(line);
+            assert_eq!(s.cvar("sensitivity"), Some("3"), "{line}");
+            assert_eq!(s.cvar_f32("sensitivity"), 3.0);
+        }
+        s.execute("bind 1 weaponslot primary // rifle");
+        assert_eq!(s.bind("1"), Some("weaponslot primary"));
+        s.execute("bind 2 say \"well done\" all // chat");
+        assert_eq!(s.bind("2"), Some("say \"well done\" all"));
+        s.execute("bind 3 \"say hi // x\" // y");
+        assert_eq!(s.bind("3"), Some("say hi // x"));
+        s.execute("name \"Big Bob\"");
+        assert_eq!(s.cvar("name"), Some("Big Bob"));
+        s.execute("name Big   Bob");
+        assert_eq!(s.cvar("name"), Some("Big Bob"));
+        for (line, sent) in [
+            ("cmd say \"a b\"", "say \"a b\""),
+            ("cmd \"say hi\"", "say hi"),
+        ] {
+            assert_eq!(s.execute(line), [Effect::Forward(sent.into())]);
+        }
     }
 
     #[test]
@@ -2521,8 +2897,14 @@ mod tests {
         assert_eq!(
             s.execute("exec default_mp.cfg; vid_restart"),
             [
-                Effect::Exec("default_mp.cfg".into()),
-                Effect::Then(" vid_restart".into())
+                Effect::Exec {
+                    file: "default_mp.cfg".into(),
+                    origin: Origin::Config
+                },
+                Effect::Then {
+                    rest: " vid_restart".into(),
+                    origin: Origin::Console
+                }
             ]
         );
         // Space (32) before letters, letters before named keys, mouse last.
@@ -2805,8 +3187,14 @@ mod tests {
         assert_eq!(
             s.execute("exec a.cfg; set x 2"),
             [
-                Effect::Exec("a.cfg".into()),
-                Effect::Then(" set x 2".into())
+                Effect::Exec {
+                    file: "a.cfg".into(),
+                    origin: Origin::Config
+                },
+                Effect::Then {
+                    rest: " set x 2".into(),
+                    origin: Origin::Console
+                }
             ]
         );
         assert_eq!(s.cvar("x"), None);

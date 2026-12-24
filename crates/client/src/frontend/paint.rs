@@ -57,7 +57,7 @@ impl Ui {
     /// multi's cvar picks a choice instead). The script menus' motd is such
     /// a cvar item: `scr_motd` on 1.1, `ui_motd` on 1.5 and UO, both off
     /// the 140/204 mirror (cod11-front-end.md, "The message of the day").
-    pub(super) fn label(&self, item: &UiItem, loc: &Localized, shell: &Shell) -> String {
+    pub(super) fn label(&self, m: usize, item: &UiItem, loc: &Localized, shell: &Shell) -> String {
         if !item.text.is_empty() {
             loc.translate(&item.text).into_owned()
         } else if let Some(cvar) = &item.cvar
@@ -67,7 +67,7 @@ impl Ui {
             )
         {
             // `ui_favorite_message` holds a localized key.
-            let v = self.cvar(cvar, shell).unwrap_or_default();
+            let v = self.cvar_in(m, cvar, shell).unwrap_or_default();
             loc.translate(&v).into_owned()
         } else {
             String::new()
@@ -110,7 +110,7 @@ impl Ui {
                 if item.style == WINDOW_STYLE_CVAR_SHADER {
                     // `Item_Paint` (0x40016470) paints the window with the
                     // cvar's value for its shader and nothing of its type.
-                    let shader = item.cvar.as_ref().and_then(|c| self.cvar(c, shell));
+                    let shader = item.cvar.as_ref().and_then(|c| self.cvar_in(m, c, shell));
                     p.window(item, st, shader.as_deref(), &mut out);
                     continue;
                 }
@@ -195,7 +195,7 @@ impl Ui {
                     p.quad(r, [1.0; 4], &self.start_map_preview(), &mut out);
                     continue;
                 }
-                let label = self.label(item, loc, shell);
+                let label = self.label(m, item, loc, shell);
                 let value = match item.ownerdraw {
                     UI_NETSOURCE => Some(fill(
                         &loc.translate("@EXE_NETSOURCE"),
@@ -228,7 +228,7 @@ impl Ui {
                     let mut rects = self.text_rects.borrow_mut();
                     let cvar_w = match item.cvar.as_ref() {
                         Some(c) if takes_cvar_width(item) => {
-                            p.width(&self.cvar(c, shell).unwrap_or_default(), item)
+                            p.width(&self.cvar_in(m, c, shell).unwrap_or_default(), item)
                         }
                         _ => 0.0,
                     };

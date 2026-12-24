@@ -19,6 +19,12 @@ So either copy `vcod` and `vcod-server` into the install directory, or
 set `COD_DIR` once. `COD_DIR` is the one variable the binaries read for
 every game; `COD2_DIR` and `COD4_DIR` are read only by tests and tools.
 
+The install folder must be one you can write to: vcod keeps your settings
+(`vcod_mp.cfg`), the CoD2 and CoD4 player profiles with CoD4's stats, the
+server favourites, downloads, demos and screenshots there. In a read-only
+one, such as `Program Files` on Windows, the game runs but keeps none of
+them, and says so at the start.
+
 The game is detected from the install's files. `--game cod1|cod2|cod4`
 overrides the guess.
 

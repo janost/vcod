@@ -151,9 +151,7 @@ pub(crate) fn click_shown(
     ui.mouse_move(px, py, w, h, shell);
     let out = ui.click(std::time::Instant::now(), shell);
     for e in &out {
-        if let UiEffect::Command(c) = e {
-            shell.execute(c);
-        }
+        e.execute(shell);
     }
     ui.frame(std::time::Instant::now(), shell);
     out
@@ -346,9 +344,7 @@ mod tests {
     /// Runs the `set` lines a menu script queued, as the app does.
     fn apply(shell: &mut Shell, out: Vec<UiEffect>) {
         for e in out {
-            if let UiEffect::Command(c) = e {
-                shell.execute(&c);
-            }
+            e.execute(shell);
         }
     }
 
@@ -795,8 +791,9 @@ mod tests {
 /// where the grid is the window.
 #[cfg(test)]
 mod flow {
+    use super::super::script::Trigger;
     use super::super::*;
-    use crate::console::shell::Shell;
+    use crate::console::shell::{Effect, Shell};
     use vcod_common::localize::Localized;
     use vcod_common::ui_menu::{ITEM_TYPE_BIND, ITEM_TYPE_DECIMALFIELD, ITEM_TYPE_SLIDER};
 
@@ -930,7 +927,10 @@ mod flow {
         assert_eq!(names(&ui), ["leavegame"]);
         let out = click(&mut ui, &mut shell, "@MPUI_1_YES");
         assert!(
-            out.contains(&UiEffect::Command("disconnect".into())),
+            out.iter()
+                .filter_map(|e| e.execute(&mut shell))
+                .flatten()
+                .any(|e| e == Effect::Disconnect),
             "{out:?}"
         );
     }
@@ -1019,6 +1019,7 @@ mod flow {
         ui.run(
             m,
             &script("uiScript openMenuOnDvarNot g_reloading 0 vid_restart_popmenu_dead"),
+            Trigger::Player,
             &shell,
             &mut out,
         );
@@ -1026,6 +1027,7 @@ mod flow {
         ui.run(
             m,
             &script("uiScript openMenuOnDvar g_reloading 0 vid_restart_popmenu_listen"),
+            Trigger::Player,
             &shell,
             &mut out,
         );
@@ -1033,6 +1035,7 @@ mod flow {
         ui.run(
             m,
             &script("uiScript closeMenuOnDvarNot g_reloading 1 vid_restart_popmenu_listen"),
+            Trigger::Player,
             &shell,
             &mut out,
         );
@@ -1040,6 +1043,7 @@ mod flow {
         ui.run(
             m,
             &script("uiScript openMenuOnDvar com_playerProfile x player_profile"),
+            Trigger::Player,
             &shell,
             &mut out,
         );
@@ -1071,20 +1075,18 @@ mod flow {
         let item = ui.menus[m].items[i].clone();
         let apply = |shell: &mut Shell, out: Vec<UiEffect>| {
             for e in out {
-                if let UiEffect::Command(c) = e {
-                    shell.execute(&c);
-                }
+                e.execute(shell);
             }
         };
         assert_eq!(ui.option_value(m, i, &loc, &shell).unwrap(), "800x600");
         let mut out = Vec::new();
-        ui.enum_step(&item, false, &shell, &mut out);
+        ui.enum_step(m, &item, false, &shell, &mut out);
         apply(&mut shell, out);
         assert_eq!(shell.cvar("ui_r_mode"), Some("2"));
         assert_eq!(ui.option_value(m, i, &loc, &shell).unwrap(), "1024x768");
         let mut out = Vec::new();
-        ui.enum_step(&item, true, &shell, &mut out);
-        ui.enum_step(&item, true, &shell, &mut out);
+        ui.enum_step(m, &item, true, &shell, &mut out);
+        ui.enum_step(m, &item, true, &shell, &mut out);
         apply(&mut shell, out);
         assert_eq!(shell.cvar("ui_r_mode"), Some("0"));
         // The Apply's `setfromdvar r_mode ui_r_mode` stores the entry.
@@ -1114,9 +1116,7 @@ mod flow {
         shell.use_cod2_cvars();
         let apply = |shell: &mut Shell, out: &[UiEffect]| {
             for e in out {
-                if let UiEffect::Command(c) = e {
-                    shell.execute(c);
-                }
+                e.execute(shell);
             }
         };
         let mut out = Vec::new();
@@ -1132,17 +1132,35 @@ mod flow {
         let script = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
         let m = ui.find("player_profile").unwrap();
         let mut out = Vec::new();
-        ui.run(m, &script("uiScript createPlayerProfile"), &shell, &mut out);
+        ui.run(
+            m,
+            &script("uiScript createPlayerProfile"),
+            Trigger::Player,
+            &shell,
+            &mut out,
+        );
         apply(&mut shell, &out);
         assert!(dir.join("Tester").is_dir());
         assert_eq!(shell.cvar("ui_playerProfileSelected"), Some("Tester"));
         assert_eq!(shell.cvar("ui_playerProfileCount"), Some("1"));
         assert_eq!(shell.cvar("ui_playerProfileNameNew"), Some(""));
         let mut out = Vec::new();
-        ui.run(m, &script("uiScript loadPlayerProfile"), &shell, &mut out);
+        ui.run(
+            m,
+            &script("uiScript loadPlayerProfile"),
+            Trigger::Player,
+            &shell,
+            &mut out,
+        );
         assert!(out.contains(&UiEffect::LoadProfile("Tester".into())));
         let mut out = Vec::new();
-        ui.run(m, &script("uiScript deletePlayerProfile"), &shell, &mut out);
+        ui.run(
+            m,
+            &script("uiScript deletePlayerProfile"),
+            Trigger::Player,
+            &shell,
+            &mut out,
+        );
         apply(&mut shell, &out);
         assert!(!dir.join("Tester").exists());
         assert_eq!(shell.cvar("ui_playerProfileCount"), Some("0"));
@@ -1154,6 +1172,7 @@ mod flow {
         ui.run(
             m,
             &script("uiScript selectActivePlayerProfile"),
+            Trigger::Player,
             &shell,
             &mut out,
         );

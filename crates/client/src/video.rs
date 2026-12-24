@@ -47,7 +47,7 @@ pub struct VideoMode {
 /// CoD2's `r_mode` is the mode's name, `WxH` ([`cod2_mode_lists`]).
 pub fn video_mode(r_mode: &str, r_fullscreen: i32, custom: (i32, i32)) -> VideoMode {
     let named = parse_size(r_mode);
-    let index = r_mode.trim().parse::<f32>().map_or(0, |m| m as i32);
+    let index = vcod_common::text::cvar_float(r_mode) as i32;
     let size = match (named, index) {
         (Some(size), _) => Some(size),
         (None, -1) if custom.0 > 0 && custom.1 > 0 => Some((custom.0 as u32, custom.1 as u32)),

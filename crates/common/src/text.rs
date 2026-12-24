@@ -140,6 +140,12 @@ pub fn atof(s: &str) -> f64 {
     best
 }
 
+/// A cvar's text as a float, as `Cvar_Set2` fills `value`: [`atof`], and 0
+/// for one no float holds (`1e39`), where retail stores an infinity.
+pub fn cvar_float(s: &str) -> f32 {
+    crate::fguard::finite(atof(s) as f32)
+}
+
 /// The text after leading blanks and one sign, and whether that sign was `-`.
 fn sign(s: &str) -> (bool, &str) {
     let s = s.trim_start();

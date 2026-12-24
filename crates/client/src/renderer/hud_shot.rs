@@ -43,9 +43,7 @@ pub fn cod2_main_menu_shot() {
     let mut effects = Vec::new();
     ui.open_main(&shell, &mut effects);
     for e in effects {
-        if let crate::frontend::UiEffect::Command(c) = e {
-            shell.execute(&c);
-        }
+        e.execute(&mut shell);
     }
     ui.set_screen(w as f32, h as f32);
     let clicks = std::env::var("VCOD_MENU_SHOT_CLICKS").unwrap_or_default();

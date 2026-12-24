@@ -15,6 +15,7 @@ use vcod_cod4::scriptmenu::{
     ITEM_TYPE_UPREDITFIELD, ITEM_TYPE_VALIDFILEFIELD, ITEM_TYPE_YESNO, LayoutItem,
     UI_KEYBINDSTATUS, WINDOW_VISIBLE, is_text_field,
 };
+use vcod_common::fguard;
 
 use super::{ScriptMenus, placed};
 use crate::console::keys;
@@ -943,15 +944,16 @@ impl ScriptMenus {
             12 => y0 + r[3] - SLIDER_H,
             _ => y0,
         };
-        let v = it
-            .dvar
-            .as_deref()
-            .and_then(|d| self.dvar(d))
-            .map_or(0.0, |v| atof(&v) as f32)
-            .clamp(e.min.min(e.max), e.max.max(e.min));
+        let v = it.dvar.as_deref().and_then(|d| self.dvar(d));
+        let v = v.map_or(0.0, |v| atof(&v) as f32);
+        let v = fguard::clamp(v, e.min.min(e.max), e.max.max(e.min));
         let span = e.max - e.min;
         // A reversed range moves the thumb too; CoD1's pins it at the inset.
-        let frac = if span != 0.0 { (v - e.min) / span } else { 0.0 };
+        let frac = if span != 0.0 {
+            fguard::finite((v - e.min) / span)
+        } else {
+            0.0
+        };
         Some(Slider {
             x,
             y,
@@ -1208,6 +1210,40 @@ mod tests {
         assert_eq!(format_g(0.00001), "1e-05");
         assert_eq!(format_g(0.012345678), "0.0123457");
         assert_eq!(clean("\u{15}\u{15}^9walker^7: ^7hi"), "walker: hi");
+    }
+
+    /// A zone's slider range of any two floats draws a thumb somewhere, and
+    /// one in order draws it at the value.
+    #[test]
+    fn a_slider_takes_any_range_a_zone_holds() {
+        use vcod_cod4::assets::ui::EditField;
+        let m = crate::play::cod4_menus::ScriptMenus::default();
+        let layout = vcod_cod4::scriptmenu::Layout::default();
+        let thumb = |min, max| {
+            let it = LayoutItem {
+                type_data: TypeData::Edit(EditField {
+                    min,
+                    max,
+                    ..EditField::default()
+                }),
+                ..LayoutItem::default()
+            };
+            let s = m.slider(&it, &layout).unwrap();
+            s.thumb - s.x
+        };
+        assert_eq!(thumb(-1.0, 1.0), THUMB_INSET + 0.5 * THUMB_TRAVEL);
+        assert_eq!(thumb(1.0, -1.0), THUMB_INSET + 0.5 * THUMB_TRAVEL);
+        let odd = [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MAX,
+            f32::MIN,
+            1.0,
+        ];
+        for (min, max) in odd.iter().flat_map(|&a| odd.map(|b| (a, b))) {
+            assert!(thumb(min, max).is_finite(), "{min} {max}");
+        }
     }
 
     /// A mute matches the speaker's whole name, with or without the

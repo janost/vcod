@@ -8,6 +8,7 @@ use std::net::SocketAddrV4;
 use std::time::Instant;
 
 use vcod_common::localize::Localized;
+use vcod_common::text::cvar_float;
 use vcod_common::ui_menu::{
     FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_MUTELIST, FEEDER_PLAYER_LIST, FEEDER_PLAYER_PROFILES,
     FEEDER_SERVERS, FEEDER_SERVERSTATUS, ITEM_TYPE_LISTBOX, UiItem, UiMenu,
@@ -17,6 +18,7 @@ use winit::keyboard::KeyCode;
 use super::browser::{Filter, Source, Status};
 use super::input::exec_key;
 use super::paint::{Painter, truncate_visible};
+use super::script::Trigger;
 use super::{K_MWHEELDOWN, K_MWHEELUP, UI_CVARS, Ui, UiEffect, browser, listbox};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
@@ -47,7 +49,7 @@ impl Ui {
                 )
             })
             .collect();
-        let on = |n: &str| self.ui_cvar(n).trim().parse::<f32>().unwrap_or(0.0) != 0.0;
+        let on = |n: &str| cvar_float(&self.ui_cvar(n)) != 0.0;
         self.browser.filter = Filter {
             show_full: on("ui_browserShowFull"),
             show_empty: on("ui_browserShowEmpty"),
@@ -212,7 +214,7 @@ impl Ui {
         }
         let key = if down { K_MWHEELDOWN } else { K_MWHEELUP };
         if let Some(script) = exec_key(&self.menus[top], key) {
-            self.run(top, &script, shell, &mut out);
+            self.run(top, &script, Trigger::Player, shell, &mut out);
         } else {
             self.step_focus(top, down, shell, &mut out);
         }
