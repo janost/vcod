@@ -68,7 +68,8 @@ Joining:
   (`cl_wwwDownload 0` turns it down; same doc, 14). A pak whose checksum
   is wrong is deleted before anything loads it; a bad redirected one is
   asked for again and a later redirect of it refused, so the server sends
-  it over UDP.
+  it over UDP. A server on the internet cannot redirect to an address on
+  your own network, and a pak made to unpack without end is refused.
 - Sends pure servers its pak checksums.
 - Reads loose files beside the paks, each directory's under its own paks
   and over the next one's, as retail does; on a pure server only the
