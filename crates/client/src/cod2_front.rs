@@ -8,7 +8,7 @@
 
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use glam::Vec3;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::{bsp, mesh};
@@ -180,7 +180,9 @@ impl App {
             .and_then(|c| c.session.take())
             .map(|s| s.pump());
         let mut predict_world = None;
-        let loaded = (|| -> Result<MapWorld> {
+        // A panic in it ends the game, not the client, and the pump below
+        // still hands the session back to say `disconnect`.
+        let loaded = crate::fatal::contained(map, || {
             let mut laps = vcod_common::laps::Laps::new(format!("cod2 map {map}"));
             let path = format!("maps/mp/{map}.d3dbsp");
             // `Com_LoadBsp`'s error (Mac 0x11154e), which the popup localizes.
@@ -189,7 +191,6 @@ impl App {
                 .read(&path)
                 .ok_or_else(|| ServerError(format!("EXE_ERR_COULDNT_LOAD\u{15}{path}")))?;
             laps.lap("read");
-            // An upload that panics ends the game too, not the client.
             let (file, bsp) = parse_map(&data, &path)?;
             laps.lap("parse");
             // The session's prediction collision builds beside the upload.
@@ -199,23 +200,20 @@ impl App {
                 let collision = session.then(|| {
                     sc.spawn(move || {
                         let t0 = std::time::Instant::now();
-                        let built = std::panic::catch_unwind(|| {
+                        let built = crate::fatal::contained("the collision", || {
                             let clip = std::sync::Arc::new(file.clip()?);
                             let cw = crate::play::cod2::prediction_world(world, clip.clone());
-                            anyhow::Ok((cw, clip))
-                        })
-                        .unwrap_or_else(|_| Err(anyhow::anyhow!("the collision build panicked")));
+                            Ok((cw, clip))
+                        });
                         (built, t0)
                     })
                 });
                 let up = match &mut self.renderer {
                     Some(r) => {
                         let fs = &self.fs;
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            r.load_world(world, fs)
-                        }))
+                        r.load_world(world, fs)
                     }
-                    None => Ok(Ok(())),
+                    None => Ok(()),
                 };
                 predict_world = collision.map(vcod_common::laps::joined);
                 up
@@ -236,19 +234,11 @@ impl App {
                     }
                 }));
             }
-            match up {
-                Ok(res) => res?,
-                Err(_) => {
-                    if let Some(r) = &mut self.renderer {
-                        r.unload_world();
-                    }
-                    bail!("cannot load {path}: the renderer panicked");
-                }
-            }
+            up?;
             laps.lap("renderer and collision");
             laps.finish();
             Ok(bsp)
-        })();
+        });
         if let Some(p) = pump {
             let mut s = p.finish();
             if let Some((built, t0)) = predict_world {
@@ -345,13 +335,11 @@ fn download_line(p: &vcod_cod2::net::download::Progress, loc: impl Fn(&str) -> S
 /// A `.d3dbsp` parsed into its file and world. A downloaded map is anyone's
 /// bytes: a parse that panics is `path`'s error, not the client's end.
 pub(crate) fn parse_map(data: &[u8], path: &str) -> Result<(vcod_cod2::map::MapFile, MapWorld)> {
-    std::panic::catch_unwind(|| {
+    crate::fatal::contained("the map", || {
         let file = vcod_cod2::map::MapFile::parse(data)?;
         let bsp = file.world();
-        anyhow::Ok((file, bsp))
+        Ok((file, bsp))
     })
-    .map_err(|_| anyhow::anyhow!("the parser panicked"))
-    .and_then(|r| r)
     .with_context(|| format!("cannot parse {path}"))
 }
 

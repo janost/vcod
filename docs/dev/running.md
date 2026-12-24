@@ -95,6 +95,7 @@ are its `KNOBS` table's.
 | `VCOD_FRAG_STATS` | `vcod` | Per-frame fragment counters read back (cod11-client-perf.md, cod4-client-perf.md). |
 | `VCOD_FRAME_DIGEST=<path>` | `vcod` | A line per drawn game frame, its parts hashed: two `timedemo` runs must match (`frame_digest.rs` header). |
 | `VCOD_LOAD_PROFILE=<path>` | `vcod` | Appends each map load's profile, start to first frame, to the file (`vcod_common::laps`). |
+| `VCOD_PANIC=frame\|draw\|load` | `vcod` | Panics once, at the end of the first game frame, inside the first draw of a map, or in the first map load, to see the game end in the error popup (`App::guarded`). |
 | `VCOD_NETSIM="ping=,jitter=,loss="` | `vcod` | A simulated bad link (`net::netsim`). |
 | `VCOD_CDKEY=<key>` | `vcod` | Overrides the install's CD key ([usage.md](../usage.md#cd-keys)). |
 | `VCOD_VOICE_INPUT=tone` | `vcod` | A 440 Hz tone in place of the microphone (cod2-voice.md). |

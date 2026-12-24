@@ -269,6 +269,9 @@ impl App {
             // after the line's own work (a `vid_restart`'s rebuild)
             self.exec_after_last = Some(std::time::Instant::now());
         }
+        if in_game {
+            fatal::inject::fire(fatal::inject::Site::Frame);
+        }
     }
 
     /// The renderer's settings off their cvars, once a frame.

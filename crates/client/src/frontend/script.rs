@@ -352,7 +352,7 @@ impl Ui {
     /// `ui_multiplayer` 1 (this is the MP UI), `ui_mousePitch` on when `m_pitch` is
     /// negative (as the UI sets it at load), anything this input set, then
     /// the console's.
-    pub(super) fn cvar(&self, name: &str, shell: &Shell) -> Option<String> {
+    pub(crate) fn cvar(&self, name: &str, shell: &Shell) -> Option<String> {
         if let Some(v) = self.options.pending(name) {
             return Some(v.to_string());
         }

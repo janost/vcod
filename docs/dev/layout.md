@@ -56,6 +56,8 @@ Grep the module header comments for more; each one names its research doc.
     and frame carries; its arithmetic wraps as retail's `int` does.
   - `net/voice.rs`: voice chat's out-of-band packets, CoD2's and CoD4's.
   - `net/cod1/`: CoD1's tables, configstring layouts and 1.1 numbering.
+- `contain`: the panic boundary both binaries catch with (`server-tick.md`,
+  "Panics"; the client's is `App::guarded`).
 - `testing`: the install fixtures tests take (`docs/dev/testing.md`).
 
 ## vcod-cod2 (`crates/cod2`)
@@ -367,7 +369,11 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   `cfg(test)`). `examples/client_tools.rs` runs them and
   `renderer/hud_shot.rs`'s CoD2 shots and `renderer/cod2_profile.rs`'s profiles by name.
 - `lib.rs`: the module list, the arguments, `main`, `App` and its
-  commands; `main.rs` only calls its `main`. `window_event`
+  commands; `main.rs` only calls its `main`. Every window and loop event
+  runs under `App::guarded`: a panic with a game or a join up drops it for
+  the main menu with the error popup and builds the renderer again; with
+  none up, or the fourth inside 60 s, it ends vcod. `fatal::contained` is
+  the same for a map load, as the load's error. `window_event`
   hands keys, pointer and wheel to `input_events.rs` and a redraw to
   `redraw.rs` (`App::redraw`): the clock, the level and join polls, the
   render cvars, the mode's frame (`fly_frame`, `cod2_frame`, `walk_frame`),
