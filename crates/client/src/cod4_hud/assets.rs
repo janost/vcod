@@ -89,6 +89,85 @@ fn startup_dvars(
     }
 }
 
+/// What [`Loaded`] is built of, read off the install.
+#[derive(Clone)]
+struct HudParts {
+    assets: HudAssets,
+    /// [`Loaded::startup_dvars`] and [`Loaded::menu_cfgs`].
+    startup_dvars: HashMap<String, String>,
+    menu_cfgs: HashMap<String, String>,
+}
+
+impl HudParts {
+    /// `assets` out of the install whose `main/` is `main_dir`, beside its
+    /// configs.
+    fn read(
+        main_dir: &Path,
+        fs_game: Option<&str>,
+        assets: impl FnOnce(&vcod_cod4::install::Install) -> anyhow::Result<HudAssets>,
+    ) -> Option<HudParts> {
+        main_dir
+            .parent()
+            .and_then(vcod_cod4::install::Install::at)
+            .map(|i| i.with_fs_game(fs_game))
+            .ok_or_else(|| anyhow::anyhow!("{} is no CoD4 install", main_dir.display()))
+            .and_then(|i| {
+                let assets = assets(&i)?;
+                let (startup_dvars, menu_cfgs) = startup_dvars(&i);
+                Ok(HudParts {
+                    assets,
+                    startup_dvars,
+                    menu_cfgs,
+                })
+            })
+            .inspect_err(|e| log::warn!("cod4 hud: {e:#}"))
+            .ok()
+    }
+
+    /// None when the zones lack the UI fonts.
+    fn loaded(self) -> Option<Box<Loaded>> {
+        let a = self.assets;
+        let fonts = Fonts::load(&a);
+        if fonts.is_none() {
+            log::warn!("cod4 hud: the zones lack the UI fonts");
+        }
+        let mut localized = Localized::default();
+        for (k, v) in &a.localize {
+            localized.insert(k, v);
+        }
+        Some(Box::new(Loaded {
+            fonts: fonts?,
+            images: a.images,
+            localized: std::sync::Arc::new(localized),
+            kill_icons: a.kill_icons,
+            windows: a.windows,
+            compass: a.compass,
+            rank_icons: a.rank_icons,
+            rank_levels: a.rank_levels,
+            weapon_hud: a.weapon_hud,
+            weapon_info: a.weapon_info,
+            killcam: a.killcam,
+            script_menus: a.script_menus,
+            tables: a.tables,
+            ui_lists: UiLists {
+                maps: a.arenas,
+                gametypes: a
+                    .gametype_order
+                    .iter()
+                    .map(|g| {
+                        let key = a.gametypes.get(&g.to_ascii_lowercase());
+                        (g.clone(), key.cloned().unwrap_or_else(|| g.clone()))
+                    })
+                    .collect(),
+            },
+            gametypes: a.gametypes,
+            startup_dvars: self.startup_dvars,
+            menu_cfgs: self.menu_cfgs,
+            slots: Default::default(),
+        }))
+    }
+}
+
 /// The call vote's lists (cod4-hud.md 12.6).
 type UiLists = crate::play::cod4_menus::Lists;
 
@@ -123,14 +202,32 @@ pub(crate) struct LevelZones {
 
 impl Cod4Hud {
     /// The zones' fonts and strings for `map`, out of the install whose
-    /// `main/` is `main_dir`.
+    /// `main/` is `main_dir`, as [`Self::load_under`] reads them with no
+    /// mod. A test run walks each map's zones once.
     #[cfg(test)]
     pub(crate) fn load(&mut self, main_dir: &Path, map: &str) {
-        self.load_under(main_dir, map, None);
+        use std::collections::BTreeMap;
+        use std::sync::{Arc, Mutex, OnceLock};
+        type Reads = BTreeMap<(std::path::PathBuf, String), Arc<OnceLock<Option<HudParts>>>>;
+        static READS: Mutex<Reads> = Mutex::new(BTreeMap::new());
+        let read = READS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry((main_dir.to_path_buf(), map.to_string()))
+            .or_default()
+            .clone();
+        let parts =
+            read.get_or_init(|| HudParts::read(main_dir, None, |i| HudAssets::load(i, map)));
+        self.install_level(LevelZones {
+            map: map.to_string(),
+            fs_game: None,
+            loaded: parts.clone().and_then(HudParts::loaded),
+        });
     }
 
-    /// [`Self::load`] under `fs_game`, the mod's `mod.ff` over the stock
-    /// zones; loaded again when `map` or `fs_game` changes: a level's
+    /// The zones' fonts and strings for `map` out of the install whose
+    /// `main/` is `main_dir`, under `fs_game`, the mod's `mod.ff` over the
+    /// stock zones; loaded again when `map` or `fs_game` changes: a level's
     /// minimap image and the strings of its gametype scripts ride its own
     /// zone. True when it loaded.
     pub(crate) fn load_under(&mut self, main_dir: &Path, map: &str, fs_game: Option<&str>) -> bool {
@@ -183,10 +280,11 @@ impl Cod4Hud {
         LevelZones {
             map: map.to_string(),
             fs_game: fs_game.map(str::to_string),
-            loaded: Self::read(main_dir, fs_game, |i| match assets {
+            loaded: HudParts::read(main_dir, fs_game, |i| match assets {
                 Some(a) => Ok(a),
                 None => HudAssets::load(i, map),
-            }),
+            })
+            .and_then(HudParts::loaded),
         }
     }
 
@@ -213,63 +311,8 @@ impl Cod4Hud {
         assets: impl FnOnce(&vcod_cod4::install::Install) -> anyhow::Result<HudAssets>,
     ) -> bool {
         self.fs_game = fs_game.map(str::to_string);
-        self.loaded = Some(Self::read(main_dir, fs_game, assets));
+        self.loaded = Some(HudParts::read(main_dir, fs_game, assets).and_then(HudParts::loaded));
         true
-    }
-
-    pub(super) fn read(
-        main_dir: &Path,
-        fs_game: Option<&str>,
-        assets: impl FnOnce(&vcod_cod4::install::Install) -> anyhow::Result<HudAssets>,
-    ) -> Option<Box<Loaded>> {
-        main_dir
-            .parent()
-            .and_then(vcod_cod4::install::Install::at)
-            .map(|i| i.with_fs_game(fs_game))
-            .ok_or_else(|| anyhow::anyhow!("{} is no CoD4 install", main_dir.display()))
-            .and_then(|i| Ok((assets(&i)?, startup_dvars(&i))))
-            .inspect_err(|e| log::warn!("cod4 hud: {e:#}"))
-            .ok()
-            .and_then(|(a, (startup_dvars, menu_cfgs))| {
-                let fonts = Fonts::load(&a);
-                if fonts.is_none() {
-                    log::warn!("cod4 hud: the zones lack the UI fonts");
-                }
-                let mut localized = Localized::default();
-                for (k, v) in &a.localize {
-                    localized.insert(k, v);
-                }
-                Some(Box::new(Loaded {
-                    fonts: fonts?,
-                    images: a.images,
-                    localized: std::sync::Arc::new(localized),
-                    kill_icons: a.kill_icons,
-                    windows: a.windows,
-                    compass: a.compass,
-                    rank_icons: a.rank_icons,
-                    rank_levels: a.rank_levels,
-                    weapon_hud: a.weapon_hud,
-                    weapon_info: a.weapon_info,
-                    killcam: a.killcam,
-                    script_menus: a.script_menus,
-                    tables: a.tables,
-                    ui_lists: UiLists {
-                        maps: a.arenas,
-                        gametypes: a
-                            .gametype_order
-                            .iter()
-                            .map(|g| {
-                                let key = a.gametypes.get(&g.to_ascii_lowercase());
-                                (g.clone(), key.cloned().unwrap_or_else(|| g.clone()))
-                            })
-                            .collect(),
-                    },
-                    gametypes: a.gametypes,
-                    startup_dvars,
-                    menu_cfgs,
-                    slots: Default::default(),
-                }))
-            })
     }
 
     /// The zones' script menus and string tables, once loaded

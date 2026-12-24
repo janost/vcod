@@ -2011,12 +2011,12 @@ pub fn open_search(home: &Path, fs_game: Option<&str>) -> anyhow::Result<Pk3Fs> 
     Pk3Fs::open_iwd(&home.join("main"), game.as_deref())
 }
 
-/// The mod directory `fs` searches over `main/`, if any.
+/// The mod directory `fs` searches over `main/`, if any, as `fs_game`
+/// names it.
 pub fn fs_game_of(fs: &Pk3Fs) -> Option<String> {
-    fs.dirs()
-        .get(1)
-        .and_then(|d| d.file_name())
-        .map(|n| n.to_string_lossy().into_owned())
+    let dirs = fs.dirs();
+    dirs.get(1)
+        .map(|d| vcod_common::pk3::game_name(&dirs[0], d))
 }
 
 impl Cod2Session {
@@ -2435,15 +2435,16 @@ mod tests {
         assert!(s.take_reopen(Some("veteran")));
         s.fs_game = Some("Veteran".into());
         assert!(!s.take_reopen(Some("veteran")));
-        s.fs_game = Some("veteran".into());
-        let rt = home.path().join("veteran/rt.iwd");
+        s.fs_game = Some("mods/vet".into());
+        assert!(s.take_reopen(Some("vet")));
+        let rt = home.path().join("mods/vet/rt.iwd");
         write_iwd(&rt, &[("maps/mp/mp_dltest.d3dbsp", b"IBSP")]);
         s.fetched.push(rt);
-        assert!(s.take_reopen(Some("veteran")));
-        assert!(!s.take_reopen(Some("veteran")));
+        assert!(s.take_reopen(Some("mods/vet")));
+        assert!(!s.take_reopen(Some("mods/vet")));
 
         let fs = open_search(home.path(), s.fs_game()).unwrap();
-        assert_eq!(fs_game_of(&fs).as_deref(), Some("veteran"));
+        assert_eq!(fs_game_of(&fs).as_deref(), Some("mods/vet"));
         assert_eq!(
             fs.read("maps/mp/mp_dltest.d3dbsp").as_deref(),
             Some(&b"IBSP"[..])

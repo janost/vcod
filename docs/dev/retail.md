@@ -195,7 +195,7 @@ COD_DIR=<1.1 install> COD_UO_DIR=<stock 1.5 main/ + uo/ tree> \
   as the UO victim), so every server, probe and log step runs without the
   retail client; only the kick and the screenshots stay unmeasured.
 - `python3 -m unittest discover -s tools/capture/retail-client` tests
-  `analyze.py`'s readers (not in CI).
+  `analyze.py`'s readers (`tools/lint_tools.sh` runs it).
 
 ### Kick: usercmd angles around a shot (1.1)
 

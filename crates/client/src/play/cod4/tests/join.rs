@@ -300,7 +300,7 @@ fn cod4_live_fast_restart_puts_the_dynents_back() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let world = Arc::new(crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap());
+    let world = crash_world().unwrap();
     let home = world.dynents[0].origin;
     let mut sv = Cod4Server::new(
         Cod4Config {

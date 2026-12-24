@@ -29,8 +29,12 @@ fn run(s: &mut Cod4Session, hud: &mut Cod4Hud, t0: Instant, ms: u64) -> i32 {
 struct Seen {
     xp_bar: bool,
     score_bars: bool,
+    /// The press asks for `score`.
+    asked: bool,
     board: Vec<String>,
     board_line: bool,
+    /// The board's line, once let go and faded.
+    line_after: bool,
     xp_under_board: bool,
     mantle: Option<String>,
     mantle_icon: bool,
@@ -40,8 +44,8 @@ struct Seen {
 
 /// A joined player's HUD draws the `xpbar` and `scorebars` menus; Tab
 /// opens the `scoreboard` menu (its header line, the game type or the
-/// score line, the team scores) and hides the XP bar under it
-/// (`uiActive()`); in front of mp_crash's brush 10804 the mantle hint
+/// score line, the team scores), asks for `score` and hides the XP bar
+/// under it (`uiActive()`), and the board goes once let go; in front of mp_crash's brush 10804 the mantle hint
 /// names its key and draws `hint_mantle`; a second frag press with the
 /// one frag thrown blinks `WEAPON_NO_FRAG_GRENADE`; the M16's sight,
 /// which has no overlay, shows no hold breath hint.
@@ -68,7 +72,7 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
         let mut now = run(s, &mut hud, t0, 2500);
         let xp_bar = drawn(&hud, s, now, "hud_xpticker480");
         let score_bars = drawn(&hud, s, now, "scorebar_backdrop");
-        hud.set_scores(true, now);
+        let asked = hud.set_scores(true, now);
         now = run(s, &mut hud, t0, 300);
         let board = hud.zone_menu_texts(s, "scoreboard", &shell, now);
         let board_line = drawn(&hud, s, now, "line_horizontal_scorebar");
@@ -76,7 +80,8 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
         hud.set_scores(false, now);
         // `setviewpos` turns the view by `delta_angles` off the cmd's.
         s.view = [0.0, 0.0];
-        run(s, &mut hud, t0, 100);
+        now = run(s, &mut hud, t0, 250);
+        let line_after = drawn(&hud, s, now, "line_horizontal_scorebar");
         s.command("setviewpos -204 1680 290 90");
         run(s, &mut hud, t0, 1000);
         // Up against the wall: the ledge probe reaches 16 past it.
@@ -103,8 +108,10 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
         Some(Seen {
             xp_bar,
             score_bars,
+            asked,
             board,
             board_line,
+            line_after,
             xp_under_board,
             mantle,
             mantle_icon,
@@ -116,7 +123,8 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
     };
     let seen = r.expect("never spawned");
     assert!(seen.xp_bar && seen.score_bars, "{seen:?}");
-    assert!(seen.board_line && !seen.xp_under_board, "{seen:?}");
+    assert!(seen.asked && seen.board_line, "{seen:?}");
+    assert!(!seen.xp_under_board && !seen.line_after, "{seen:?}");
     // Both team scores, the game type (`timeLeft() % 8 < 4`) and the
     // countdown of war's 10 minutes.
     let board: Vec<&str> = seen.board.iter().map(String::as_str).collect();

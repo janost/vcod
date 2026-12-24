@@ -1207,6 +1207,17 @@ mod query_tests {
             .collect()
     }
 
+    /// `getinfo` names the server by the live `sv_hostname`, a script's set
+    /// too.
+    #[test]
+    fn cod4_getinfo_reads_the_hostname_a_script_set() {
+        let mut sv = bare();
+        sv.game.cvars_mut().set("sv_hostname", "voted");
+        let from = SocketAddr::from(([198, 51, 100, 2], 5000));
+        let info = ask(&mut sv, from, "getinfo x", Instant::now()).concat();
+        assert!(info.contains("\\hostname\\voted\\"), "{info}");
+    }
+
     /// `engine::ratelimit`: one address's burst of status queries gets the
     /// address's burst of replies, then one a second; many addresses share
     /// the global bucket, which does not hold a challenge off.

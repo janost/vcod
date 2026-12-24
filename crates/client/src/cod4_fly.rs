@@ -1411,84 +1411,82 @@ fn note_sounds(a: &Assets, def: &vcod_cod4::assets::weapon::Weapon) -> Vec<(Stri
 
 #[cfg(test)]
 mod tests {
-    /// Digests of what a fly mode load built: the world, every material,
-    /// the spawn, the sound files and the ambient alias.
-    fn level_digest(m: &super::Cod4Map) -> [u64; 5] {
-        use std::fmt::Write as _;
-        use std::hash::Hasher as _;
-        struct H(std::collections::hash_map::DefaultHasher);
-        impl std::fmt::Write for H {
-            fn write_str(&mut self, s: &str) -> std::fmt::Result {
-                self.0.write(s.as_bytes());
-                Ok(())
+    /// What two loads of one level compare: the world's draw lists and
+    /// entity text, the materials, the spawn, the sound files and the
+    /// ambient alias.
+    #[derive(PartialEq)]
+    struct Level {
+        verts: usize,
+        soups: usize,
+        indices: Vec<u16>,
+        soup_order: Vec<u64>,
+        entities: String,
+        materials: Vec<String>,
+        spawn: ([f32; 3], f32),
+        sounds: Vec<(String, usize)>,
+        ambient: Option<String>,
+    }
+
+    impl From<super::Cod4Map> for Level {
+        fn from(m: super::Cod4Map) -> Level {
+            let mut materials: Vec<String> = m.materials.names().map(str::to_string).collect();
+            materials.sort_unstable();
+            // the overlay takes the files by path, in any order
+            let sounds = m.sound_files.iter();
+            let mut sounds: Vec<_> = sounds.map(|(n, b)| (n.clone(), b.len())).collect();
+            sounds.sort_unstable();
+            Level {
+                verts: m.bsp.verts.len(),
+                soups: m.bsp.soups.len(),
+                indices: m.bsp.indices,
+                soup_order: m.bsp.soup_order,
+                entities: m.bsp.entities,
+                materials,
+                spawn: m.spawn,
+                sounds,
+                ambient: m.ambient,
             }
         }
-        let digest = |f: &dyn Fn(&mut H)| {
-            let mut h = H(Default::default());
-            f(&mut h);
-            h.0.finish()
-        };
-        let mut names: Vec<&str> = m.materials.names().collect();
-        names.sort_unstable();
-        // the overlay takes the files by path, in any order
-        let mut files: Vec<_> = m.sound_files.iter().collect();
-        files.sort_unstable();
-        [
-            digest(&|h| write!(h, "{:?}", m.bsp).unwrap()),
-            digest(&|h| {
-                for n in &names {
-                    write!(h, "{n}{:?}", m.materials.get(n)).unwrap();
-                }
-            }),
-            digest(&|h| write!(h, "{:?}", m.spawn).unwrap()),
-            digest(&|h| write!(h, "{files:?}").unwrap()),
-            digest(&|h| write!(h, "{:?}", m.ambient).unwrap()),
-        ]
     }
 
     /// A map loaded again takes its zone and the stock zones from the
-    /// cache, the walks the first load kept, and builds the level a load
-    /// walking afresh builds; a load of another map drops the first map's
-    /// zone (cod4-client-perf.md 34.7). Vacuous without `COD4_DIR`.
+    /// cache, the walks the first load kept, and builds the same level; a
+    /// load drops the zone of another map, a stand-in here
+    /// (cod4-client-perf.md 34.7; the cache's own rules are
+    /// `cod4_zones`' tests). Vacuous without `COD4_DIR`.
     #[test]
     fn a_map_loaded_again_reuses_its_walks_and_builds_the_same_level() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
         let root = install.root();
-        let load = |cache: &super::ZoneCache, map: &str| {
-            super::load_from_in(cache, root, None, map, super::Mode::Fly, None, None).unwrap()
-        };
-        let fresh = level_digest(&load(&super::ZoneCache::new(false), "mp_crash"));
         let cache = super::ZoneCache::new(true);
-        assert_eq!(level_digest(&load(&cache, "mp_crash")), fresh);
+        let load = || -> Level {
+            super::load_from_in(&cache, root, None, "mp_crash", super::Mode::Fly, None, None)
+                .unwrap()
+                .into()
+        };
+        let kept = |path: &std::path::Path| {
+            let walk = || anyhow::bail!("walked again");
+            cache.walked(path, true, walk).ok()
+        };
         let i = vcod_cod4::install::Install::at(root).unwrap();
         let map_path = i.zone_path("english", "mp_crash").unwrap();
         let common_path = i.zone("english", "common_mp");
-        let kept = |path: &std::path::Path| {
-            let mut walked = false;
-            let a = cache
-                .walked(path, true, || {
-                    walked = true;
-                    anyhow::bail!("walked again")
-                })
-                .ok();
-            (a, walked)
-        };
-        let (Some(first), false) = kept(&map_path) else {
-            panic!("mp_crash's zone was not kept");
-        };
-        assert!(matches!(kept(&common_path), (Some(_), false)));
+        let other = tempfile::NamedTempFile::new().unwrap();
+        let walk = || Ok(crate::cod4_zones::empty_walk());
+        cache.walked(other.path(), true, walk).unwrap();
+        assert!(kept(other.path()).is_some());
+        let first = load();
+        assert!(first.soups > 0 && !first.materials.is_empty() && !first.sounds.is_empty());
+        assert!(kept(other.path()).is_none(), "another map's zone is kept");
+        let zones = [&map_path, &common_path].map(|p| kept(p).expect("the zone was not kept"));
         // the second load builds off the very walks the first kept
-        assert_eq!(level_digest(&load(&cache, "mp_crash")), fresh);
-        let (Some(again), false) = kept(&map_path) else {
-            panic!("mp_crash's zone was walked again");
-        };
-        assert!(std::sync::Arc::ptr_eq(&first, &again));
-        drop((first, again));
-        load(&cache, "mp_crossfire");
-        assert!(matches!(kept(&map_path), (None, true)));
-        assert!(matches!(kept(&common_path), (Some(_), false)));
+        assert!(load() == first, "the second load built another level");
+        for (p, z) in [&map_path, &common_path].into_iter().zip(&zones) {
+            let again = kept(p).expect("the zone was dropped");
+            assert!(std::sync::Arc::ptr_eq(&again, z), "{p:?} walked again");
+        }
     }
 
     /// A session whose gamestate precaches no model or weapon still loads

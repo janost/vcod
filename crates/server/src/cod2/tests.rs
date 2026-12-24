@@ -605,7 +605,7 @@ fn the_info_dvars_carry_their_flags() {
     ];
     for (names, bit) in lists {
         for name in names {
-            let flags = sv.game.cvars.flags(name);
+            let flags = sv.game.cvars().flags(name);
             assert!(flags.is_some_and(|f| f & bit != 0), "{name}: {flags:?}");
         }
     }

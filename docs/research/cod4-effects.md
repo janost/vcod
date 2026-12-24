@@ -743,7 +743,7 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
 - The spectator capture's 18 M16 shots each flash about 37 units ahead of
   the walker's origin and 50 up, pointing along its yaw, and eject 18
   shells. VERIFIED (the gate
-  `play::cod4::tests::capture::spectator_capture_flashes_on_the_weapon_tags`).
+  `play::cod4::tests::capture::spectator_capture_flashes_follow_the_tag`).
 - A flash or eject rides its tag while it plays: `cod4_fx` keys it in
   the fx system's `TagBolt` by the entity and a slot (`cod4_fx::slot`,
   the view's on the drawn client), `Cod4Effects::set_tags` hands the
@@ -905,8 +905,9 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   `PMF_FROZEN` (0x800) clears, `+attack` sends the server's fire events
   back in the playerstate ring and each is traced from the drawn eye:
   six rounds into the rock 85 units ahead, six impact effects and
-  sounds, three tracers. VERIFIED (the gate
-  `play::cod4::tests::live_rounds::cod4_live_own_shots_strike_the_world`).
+  sounds, three tracers. VERIFIED (a run of the live client); held now by
+  the capture's gate above and
+  `play::cod4::tests::live_rounds::cod4_live_own_shots_fire_the_frame_they_press`.
 - The own shots fire off the prediction (cod4-client-view.md 5.4): the
   frame `+attack` goes down the predicted weapon half raises
   `EV_FIRE_WEAPON` and its flash, fire sound, view clip, tracer roll and

@@ -75,7 +75,7 @@ impl Harness {
         // serverinfo, and a bare server runs no script.
         for name in ["scr_friendlyfire", "scr_killcam"] {
             sv.game
-                .cvars
+                .cvars_mut()
                 .add_flags(name, crate::cvars::flag::SCRIPT_SERVERINFO);
         }
         sv.write_engine_configstrings();

@@ -856,20 +856,8 @@ impl VoiceChat {
             {
                 log::debug!("voice: voice.wav: {e}");
             }
-            let ring = match &self.streams[talker as usize] {
-                Some(r) => r.clone(),
-                None => {
-                    // The half second kept and a frame past it, so the
-                    // extend below never grows the ring under its lock.
-                    let room = self.rate as usize / 2 + FRAME_SAMPLES;
-                    let r: Ring = Arc::new(Mutex::new(VecDeque::with_capacity(room)));
-                    if let Some(a) = audio.as_deref_mut() {
-                        a.play_custom(VoiceStreamData(r.clone(), self.rate));
-                    }
-                    self.streams[talker as usize] = Some(r.clone());
-                    r
-                }
-            };
+            let slot = &mut self.streams[talker as usize];
+            let ring = stream(slot, rate, audio.as_deref_mut());
             if let Ok(mut q) = ring.lock() {
                 q.extend(pcm.iter().map(|&s| f32::from(s) / 32768.0));
                 let over = q.len().saturating_sub(self.rate as usize / 2);
@@ -877,6 +865,27 @@ impl VoiceChat {
             }
         }
     }
+}
+
+/// The talker's stream in `slot`, started on `audio` when there is none or
+/// when the mixer let go of it with its output device.
+fn stream(
+    slot: &mut Option<Ring>,
+    rate: u32,
+    audio: Option<&mut crate::audio::AudioSystem>,
+) -> Ring {
+    let playing = |r: &&Ring| Arc::strong_count(r) > 1;
+    if let Some(r) = slot.as_ref().filter(playing) {
+        return r.clone();
+    }
+    // The half second kept and a frame past it, so `VoiceChat::frame`'s
+    // extend never grows the ring under its lock.
+    let room = rate as usize / 2 + FRAME_SAMPLES;
+    let r: Ring = Arc::new(Mutex::new(VecDeque::with_capacity(room)));
+    if let Some(a) = audio {
+        a.play_custom(VoiceStreamData(r.clone(), rate));
+    }
+    slot.insert(r).clone()
 }
 
 /// The codec in `slot`, opened at `rate` on first use.
@@ -921,6 +930,27 @@ mod tests {
         assert!(!sound.finished());
         drop(v);
         assert!(sound.finished());
+    }
+
+    /// A talker is heard again on the mixer a new output device brings.
+    #[test]
+    fn a_talkers_stream_starts_again_on_a_new_device() {
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let opts = crate::audio::AudioOpts {
+            enabled: false,
+            volume: 1.0,
+            rate: 0,
+        };
+        let mut audio = crate::audio::AudioSystem::new(&fs, opts);
+        audio.mock_mixer();
+        let mut slot = None;
+        let first = stream(&mut slot, COD4_RATE, Some(&mut audio));
+        let same = stream(&mut slot, COD4_RATE, Some(&mut audio));
+        assert!(Arc::ptr_eq(&first, &same));
+        drop((first, same));
+        audio.restart(&fs, 0);
+        let again = stream(&mut slot, COD4_RATE, Some(&mut audio));
+        assert_eq!(Arc::strong_count(&again), 3, "the slot, the mixer, here");
     }
 
     /// A second of device audio comes down to the codec's rate, a

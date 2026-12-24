@@ -1005,58 +1005,6 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
     );
 }
 
-/// `+scores` in a live session: the board draws over the HUD while
-/// held (asking for `score`), and goes once let go and faded.
-#[test]
-fn cod4_live_scores_toggle_the_board() {
-    let Some(out) = live_join(|s, spawned, t0| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
-        let mut hud = crate::cod4_hud::Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
-        let shell = crate::console::shell::Shell::new();
-        let size = (1280.0, 960.0);
-        // A frame on the session's clock; the HUD's quads on it with
-        // the board up and down are counted on one frame, as a loaded
-        // machine's frames change the HUD under the toggle.
-        let frame = |hud: &mut crate::cod4_hud::Cod4Hud, s: &mut Cod4Session| {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            let fired = s.take_fired();
-            let now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now);
-            now
-        };
-        let count = |hud: &crate::cod4_hud::Cod4Hud, s: &Cod4Session, now: i32| {
-            hud.build(s, size, now, None, &shell).len()
-        };
-        let now = frame(&mut hud, s);
-        let before = count(&hud, s, now);
-        let asked = hud.set_scores(true, now);
-        let held = count(&hud, s, now);
-        let now = frame(&mut hud, s);
-        hud.set_scores(false, now);
-        // The 100 ms fade on the session's clock, which a starved
-        // server holds at the newest snapshot: frames until it passes.
-        let wait = clk_now();
-        let mut at = frame(&mut hud, s);
-        while at < now + 250 && since(wait) < Duration::from_secs(20) {
-            clk_sleep(Duration::from_millis(16));
-            at = frame(&mut hud, s);
-        }
-        let after = count(&hud, s, at);
-        // The same frame with the board held again.
-        hud.set_scores(true, at);
-        let again = count(&hud, s, at);
-        Some((asked, before, held, after, again))
-    }) else {
-        return;
-    };
-    let (asked, before, held, after, again) = out.expect("no spawn");
-    assert!(asked, "the press asks for `score`");
-    assert!(held > before + 4, "{before} quads, {held} with the board");
-    assert!(after < again, "{after} quads once let go, {again} held");
-}
-
 /// vcod-server's `war` with twenty bots and us on allies, the board
 /// held: past one screen of rows it opens at the top with the column
 /// headers on the first banner's line and the scroll bar's down

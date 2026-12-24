@@ -511,6 +511,9 @@ mod tests {
         assert!(!i.action_slot(&alt, &alt_of, &p, 1249));
         assert!(i.action_slot(&alt, &alt_of, &p, 1250));
         assert!(!i.action_slot(&nv, &alt_of, &p, 1400));
+        // The goggles' bit rides one cmd.
+        assert!(i.action_slot(&nv, &alt_of, &p, 1500));
+        assert_eq!((i.take_extra(), i.take_extra()), (NIGHT_VISION, 0));
         // A refused press starts no window.
         let mut i = Cod4Input::default();
         i.sync(0, 1, 11, 0, held);
@@ -709,6 +712,12 @@ mod tests {
         sh.execute("bind 3 weaponslot 1");
         tap(sh, i, "3");
         assert_eq!(i.weapons().0, 11);
+        // 5 is `+actionslot 3`, the slot `_class.gsc` makes `altMode`.
+        assert_eq!(
+            sh.key_event("5", true),
+            [crate::console::shell::Effect::Impulse(Action::UseSlot(3))]
+        );
+        assert!(sh.key_event("5", false).is_empty());
         // Z is `+talk`, which no cmd carries; T and Y open the chat field.
         assert_eq!(held(sh, i, "Z"), 0);
         assert_eq!(
@@ -724,62 +733,6 @@ mod tests {
             sh.key_event("TAB", true),
             vec![crate::console::shell::Effect::Scores(true)]
         );
-    }
-
-    /// `default_mp_controls.cfg`'s `bind 5 "+actionslot 3"`: on the slot
-    /// `_class.gsc` makes `altMode`, the M16 (27) goes to its grenade
-    /// launcher (28) and, 250 ms on, back; a slot `setActionSlot` named a
-    /// weapon selects it; nothing while the weapon drops.
-    #[test]
-    fn cod4_actionslot_3_toggles_the_grenade_launcher() {
-        use crate::console::shell::{Effect, Shell};
-        let mut shell = Shell::new();
-        shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
-        assert_eq!(
-            shell.key_event("5", true),
-            [Effect::Impulse(Action::UseSlot(3))]
-        );
-        assert!(shell.key_event("5", false).is_empty());
-        let mut i = Cod4Input::default();
-        let held = [1 << 11 | 1 << 27 | 1 << 28, 0, 0, 0];
-        i.sync(0, 1, 27, 40, held);
-        let alt_of = |w: u8| match w {
-            27 => 28,
-            28 => 27,
-            _ => 0,
-        };
-        let s = SlotState {
-            kind: slot_kind::ALT_WEAPON,
-            other_flags: vcod_cod4::pmove::POF_PLAYER,
-            held,
-            weapon: 27,
-            ..Default::default()
-        };
-        assert!(i.action_slot(&s, &alt_of, &[11, 27], 1000));
-        assert_eq!(i.weapons().0, 28);
-        assert!(!i.action_slot(&s, &alt_of, &[11, 27], 1100));
-        assert!(i.action_slot(&s, &alt_of, &[11, 27], 1250));
-        assert_eq!(i.weapons().0, 27);
-        let dropping = SlotState {
-            weapon_state: 3,
-            ..s
-        };
-        assert!(!i.action_slot(&dropping, &alt_of, &[11, 27], 2000));
-        // A `nightvision` slot asks the next cmd, once, for the goggles.
-        let goggles = SlotState {
-            kind: slot_kind::NIGHT_VISION,
-            ..s
-        };
-        assert!(i.action_slot(&goggles, &alt_of, &[11, 27], 2500));
-        assert_eq!(i.take_extra(), NIGHT_VISION);
-        assert_eq!(i.take_extra(), 0);
-        let pistol = SlotState {
-            kind: slot_kind::WEAPON,
-            param: 11,
-            ..s
-        };
-        assert!(i.action_slot(&pistol, &alt_of, &[11, 27], 3000));
-        assert_eq!(i.weapons().0, 11);
     }
 
     #[test]
