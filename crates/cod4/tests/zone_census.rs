@@ -32,6 +32,8 @@ struct Census {
     by_type: BTreeMap<AssetType, usize>,
     /// Offset tokens the walk could not name, by slot kind.
     unresolved: BTreeMap<&'static str, u32>,
+    /// [`vcod_cod4::walk::WalkStats::copied`].
+    copied: u64,
     /// A few decoded values, printed and checked by the caller.
     spots: Vec<String>,
 }
@@ -125,6 +127,7 @@ fn census(path: &Path) -> Result<Census> {
             .iter()
             .map(|(k, v)| (*k, *v))
             .collect(),
+        copied: walked.stats.copied,
         spots: spots(&walked),
     })
 }
@@ -191,8 +194,9 @@ fn every_stock_zone_walks_to_its_end() {
         match r {
             Ok(c) => {
                 println!(
-                    "{label} {name}: {} strings, {} assets: {}",
+                    "{label} {name}: {} strings, {} bytes named again, {} assets: {}",
                     c.strings,
+                    c.copied,
                     c.assets,
                     histogram(&c.by_type)
                 );

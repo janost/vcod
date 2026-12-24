@@ -75,7 +75,7 @@ pub fn material<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Optio
                 w.remember("texture table", at, t.clone());
                 t
             }
-            Follow::At(a) => w.recall("texture table", a).unwrap_or_default(),
+            Follow::At(a) => w.recall("texture table", a)?.unwrap_or_default(),
         };
         let constants = match w.follow(s.ptr(72), 16)? {
             Follow::Null => Vec::new(),
@@ -95,7 +95,7 @@ pub fn material<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Optio
                 w.remember("constant table", at, t.clone());
                 t
             }
-            Follow::At(a) => w.recall("constant table", a).unwrap_or_default(),
+            Follow::At(a) => w.recall("constant table", a)?.unwrap_or_default(),
         };
         let state_bits = match w.follow(s.ptr(76), 4)? {
             Follow::Null => Vec::new(),
@@ -108,7 +108,7 @@ pub fn material<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Optio
                 w.remember("state bits", at, t.clone());
                 t
             }
-            Follow::At(a) => w.recall("state bits", a).unwrap_or_default(),
+            Follow::At(a) => w.recall("state bits", a)?.unwrap_or_default(),
         };
         w.pop()?;
         Ok(push(
@@ -146,7 +146,7 @@ fn texture_table<R: BufRead>(w: &mut W<R>, n: usize) -> Result<Vec<TextureDef>> 
                     water = Some(v);
                 }
                 Follow::At(a) => {
-                    if let Some((v, img)) = w.recall::<(Water, Option<Id<Image>>)>("water", a) {
+                    if let Some((v, img)) = w.recall::<(Water, Option<Id<Image>>)>("water", a)? {
                         water = Some(v);
                         image_id = img;
                     }
@@ -257,7 +257,7 @@ pub fn techset<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option
                     w.remember("technique", at, id);
                     Some(id)
                 }
-                Follow::At(a) => w.recall("technique", a),
+                Follow::At(a) => w.recall("technique", a)?,
             });
         }
         w.pop()?;
@@ -296,7 +296,7 @@ fn pass<R: BufRead>(w: &mut W<R>, s: &S) -> Result<Pass> {
             w.remember("vertex decl", at, d.clone());
             Some(d)
         }
-        Follow::At(a) => w.recall("vertex decl", a),
+        Follow::At(a) => w.recall("vertex decl", a)?,
         Follow::Null => None,
     };
     let vertex_shader = shader(w, s.ptr(4), "vertex shader")?;
@@ -319,7 +319,7 @@ fn pass<R: BufRead>(w: &mut W<R>, s: &S) -> Result<Pass> {
                         w.remember("literal", at, v);
                         Some(v)
                     }
-                    Follow::At(a) => w.recall("literal", a),
+                    Follow::At(a) => w.recall("literal", a)?,
                     Follow::Null => None,
                 }
             } else {
@@ -350,7 +350,7 @@ fn pass<R: BufRead>(w: &mut W<R>, s: &S) -> Result<Pass> {
 fn shader<R: BufRead>(w: &mut W<R>, p: Pointer, kind: &'static str) -> Result<Option<Shader>> {
     Ok(match w.follow(p, 4)? {
         Follow::Null => None,
-        Follow::At(a) => w.recall(kind, a),
+        Follow::At(a) => w.recall(kind, a)?,
         Follow::Inline => {
             let at = w.here()?;
             let s = w.load(0x10)?;
@@ -407,7 +407,7 @@ pub fn image<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<I
         let load_def = match s.ptr(4) {
             Pointer::Null => None,
             Pointer::Offset { block, offset } => {
-                w.recall("image load def", (block as u32) << 28 | offset)
+                w.recall("image load def", (block as u32) << 28 | offset)?
             }
             p => {
                 w.align(4)?;
@@ -426,7 +426,7 @@ pub fn image<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<I
                     resource_size: size,
                     data,
                 };
-                w.remember("image load def", alias.unwrap_or(at), d.clone());
+                w.remember_as("image load def", alias.unwrap_or(at), at, d.clone());
                 Some(d)
             }
         };

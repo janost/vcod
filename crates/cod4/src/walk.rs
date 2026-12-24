@@ -7,7 +7,7 @@
 //! final positions can be held against the `XFile`'s `blockSize`.
 
 use crate::assets::{AssetRef, Assets};
-use crate::zone::{BLOCK_COUNT, Block, Pointer, Zone, ZoneStream};
+use crate::zone::{BLOCK_COUNT, Block, MAX_ZONE_SIZE, Pointer, Zone, ZoneStream};
 use anyhow::{Context, Result, bail, ensure};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
@@ -38,7 +38,15 @@ pub struct WalkStats {
     /// (a leaf brush node's list into the map's leaf brushes): copied
     /// when the walk kept that array, else only found.
     pub into_arrays: u32,
+    /// The bytes of the data offset tokens named again, which the walk or
+    /// its reader copies for each: at most [`MAX_COPIED`].
+    pub copied: u64,
 }
+
+/// What a zone's offset tokens may name again: the blocks bound what is
+/// read, not how often a slot of 4 bytes copies it. The stock zone with
+/// the most, common_mp, reaches 49 MB.
+const MAX_COPIED: u64 = MAX_ZONE_SIZE as u64;
 
 /// A walked zone: its assets, listed and inline, and the block positions.
 pub struct Walked {
@@ -207,6 +215,12 @@ struct Frame {
     saved: u32,
 }
 
+/// A shared sub-struct and the bytes it was read from.
+struct Kept {
+    value: Box<dyn Any>,
+    weight: u64,
+}
+
 /// The walk's state: the stream, the block positions and stack, and what
 /// has landed where.
 pub struct W<'z, R: BufRead> {
@@ -226,11 +240,16 @@ pub struct W<'z, R: BufRead> {
     /// Inline strings by address.
     strings: HashMap<u32, String>,
     /// Every loaded struct and array, start to length, so an offset token
-    /// can be checked to land inside real data.
-    spans: BTreeMap<u32, u32>,
+    /// can be checked to land inside real data, and what
+    /// [`Self::weighed`] read as it began.
+    spans: BTreeMap<u32, (u32, u32)>,
+    /// The bytes claimed off every block so far, and of what
+    /// [`Self::weighed`] counts, those of whole assets.
+    claimed: u64,
+    in_assets: u64,
     /// Shared sub-structs (a texture table, a technique) by kind and
     /// address, for offset tokens that name one.
-    memo: HashMap<(&'static str, u32), Box<dyn Any>>,
+    memo: HashMap<(&'static str, u32), Kept>,
     /// Kept [`Self::shared`] data and [`Self::pool`] arrays by kind and
     /// start, the asset's own buffers: an offset token to one's start
     /// shares it, one into its middle copies the bytes.
@@ -262,6 +281,8 @@ impl<'z, R: BufRead> W<'z, R> {
             objects: HashMap::new(),
             strings: HashMap::new(),
             spans: BTreeMap::new(),
+            claimed: 0,
+            in_assets: 0,
             memo: HashMap::new(),
             pools: HashMap::new(),
             scratch: Vec::new(),
@@ -321,7 +342,25 @@ impl<'z, R: BufRead> W<'z, R> {
                 format!("{n} bytes at {b:?} {pos:#x} pass the block's size {limit:#x}")
             })?;
         self.peak[i] = self.peak[i].max(self.pos[i]);
+        self.claimed += n as u64;
         Ok(b)
+    }
+
+    /// Counts `n` bytes an offset token named again.
+    fn charge(&mut self, n: u64) -> Result<()> {
+        self.stats.copied = self.stats.copied.saturating_add(n);
+        ensure!(
+            self.stats.copied <= MAX_COPIED,
+            "offsets name the same data again and again, past {MAX_COPIED} bytes"
+        );
+        Ok(())
+    }
+
+    /// The bytes read and named again so far, but for those of assets: a
+    /// struct holds an asset by its id. At most 3 GB: the blocks, the stream
+    /// and the copies are each held to one.
+    fn weighed(&self) -> u32 {
+        (self.claimed + self.stats.copied - self.in_assets) as u32
     }
 
     /// `Load_Stream(true, ...)`: `n` bytes into the current block. The
@@ -341,7 +380,7 @@ impl<'z, R: BufRead> W<'z, R> {
     fn note_span(&mut self, n: usize) -> Result<()> {
         if n > 0 {
             let at = self.here()?;
-            self.spans.insert(at, n as u32);
+            self.spans.insert(at, (n as u32, self.weighed()));
         }
         Ok(())
     }
@@ -350,10 +389,8 @@ impl<'z, R: BufRead> W<'z, R> {
     /// position.
     pub fn load(&mut self, size: usize) -> Result<S> {
         let at = self.here()?;
+        self.note_span(size)?;
         let b = self.read(size)?;
-        if size > 0 {
-            self.spans.insert(at, size as u32);
-        }
         Ok(S { at, b })
     }
 
@@ -451,6 +488,7 @@ impl<'z, R: BufRead> W<'z, R> {
             }
             Follow::At(a) => {
                 if let Some(b) = self.pooled(kind, a, n) {
+                    self.charge(n as u64)?;
                     return Ok((a, Some(b)));
                 }
                 // Data another struct's array holds (a leaf's brushes into
@@ -488,7 +526,7 @@ impl<'z, R: BufRead> W<'z, R> {
 
     /// The start of the loaded span holding `a`, if any.
     fn span_at(&self, a: u32) -> Option<u32> {
-        let (&start, &len) = self.spans.range(..=a).next_back()?;
+        let (&start, &(len, _)) = self.spans.range(..=a).next_back()?;
         (a < start + len).then_some(start)
     }
 
@@ -539,13 +577,14 @@ impl<'z, R: BufRead> W<'z, R> {
                 self.strings.insert(at, s.clone());
                 Ok(Some(s))
             }
-            Follow::At(a) => match self.strings.get(&a) {
-                Some(s) => Ok(Some(s.clone())),
-                None => {
-                    self.unresolved("string");
-                    Ok(None)
+            Follow::At(a) => {
+                let s = self.strings.get(&a).cloned();
+                match &s {
+                    Some(s) => self.charge((s.len() + size_of::<String>()) as u64)?,
+                    None => self.unresolved("string"),
                 }
-            },
+                Ok(s)
+            }
         }
     }
 
@@ -595,7 +634,9 @@ impl<'z, R: BufRead> W<'z, R> {
                     .then(|| self.alias_slot())
                     .transpose()?;
                 let at = self.here()?;
+                let before = self.weighed();
                 let r = load(self)?;
+                self.in_assets += u64::from(self.weighed() - before);
                 self.objects.insert(at, r);
                 if let Some(a) = alias {
                     self.slots.insert(a, r);
@@ -627,23 +668,30 @@ impl<'z, R: BufRead> W<'z, R> {
         Ok(r)
     }
 
-    /// Records `v` as the `kind` struct loaded at `at`.
+    /// Records `v` as the `kind` struct loaded at `at`, up to here.
     pub fn remember<T: Any>(&mut self, kind: &'static str, at: u32, v: T) {
-        self.memo.insert((kind, at), Box::new(v));
+        self.remember_as(kind, at, at, v);
     }
 
-    /// The `kind` struct recorded at `at`, counted as unresolved when
-    /// there is none.
-    pub fn recall<T: Any + Clone>(&mut self, kind: &'static str, at: u32) -> Option<T> {
-        let v = self
-            .memo
-            .get(&(kind, at))
-            .and_then(|v| v.downcast_ref::<T>())
-            .cloned();
+    /// [`Self::remember`] under the address `key`, which offset tokens name.
+    pub fn remember_as<T: Any>(&mut self, kind: &'static str, key: u32, at: u32, v: T) {
+        let begun = self.spans.get(&at).map(|&(_, begun)| begun);
+        let weight = begun.map_or(0, |b| u64::from(self.weighed() - b));
+        let value = Box::new(v);
+        self.memo.insert((kind, key), Kept { value, weight });
+    }
+
+    /// A copy of the `kind` struct recorded at `at`, charged with all it was
+    /// read from; counted as unresolved when there is none.
+    pub fn recall<T: Any + Clone>(&mut self, kind: &'static str, at: u32) -> Result<Option<T>> {
+        let kept = self.memo.get(&(kind, at));
+        let weight = kept.map_or(0, |k| k.weight);
+        let v = kept.and_then(|k| k.value.downcast_ref::<T>()).cloned();
+        self.charge(weight)?;
         if v.is_none() {
             self.unresolved(kind);
         }
-        v
+        Ok(v)
     }
 
     /// `DB_InsertPointer`: a 4-byte alias slot in [`Block::Virtual`].
@@ -791,6 +839,64 @@ mod tests {
         assert!(walk_err(&ff(&blocks, &body, &[])).contains("blocks total"));
         let e = walk_err(&ff_sized(u32::MAX, &BLOCKS, &body, &[]));
         assert!(e.contains("XFile size"), "{e}");
+    }
+
+    /// A string table whose first cell holds a string of `len` bytes and
+    /// whose other cells all name it again.
+    fn table(cells: u32, len: usize) -> Vec<u8> {
+        const INLINE: u32 = u32::MAX;
+        // the list's one entry, the table, its name aligned, the cells
+        let at = 8 + 16 + 4 + 4 * cells;
+        let mut body = le(&[0, 0, 1, INLINE, 0x20, INLINE]);
+        body.extend(le(&[INLINE, 1, cells, INLINE]));
+        body.extend(b"t\0");
+        body.extend(le(&[INLINE]));
+        body.extend(le(&vec![(4 << 28 | at) + 1; cells as usize - 1]));
+        body.extend(std::iter::repeat_n(b'x', len));
+        body.push(0);
+        ff(&[64, 0, 0, 0, 1 << 20, 0, 0, 0, 0], &body, &[])
+    }
+
+    /// Cells of four bytes that name one string again and again are charged
+    /// for each copy: 100,000 of 64 KB would take 6 GB.
+    #[test]
+    fn a_string_named_over_and_over_is_refused() {
+        let walked = |data: &[u8]| walk(Zone::open(data).unwrap(), WalkOptions::default());
+        let w = walked(&table(100, 1000)).unwrap();
+        assert!(w.stats.unresolved.is_empty(), "{:?}", w.stats.unresolved);
+        assert!(
+            w.assets.string_tables[0]
+                .values
+                .iter()
+                .flatten()
+                .all(|v| v.len() == 1000)
+        );
+        assert_eq!(w.stats.copied, 99 * (1000 + size_of::<String>() as u64));
+        let e = walk_err(&table(100_000, 65_000));
+        assert!(e.contains("again and again"), "{e}");
+    }
+
+    /// The first bytes of a struct count, and what it named again itself,
+    /// but not an asset it holds by id.
+    #[test]
+    fn a_recalled_struct_is_charged_what_it_was_read_from() {
+        let data = zone();
+        let mut z = Zone::open(&data[..]).unwrap();
+        let limit = [1 << 20; BLOCK_COUNT];
+        let mut w = W::new(z.stream(), WalkOptions::default(), 0, limit);
+        w.push(Block::Runtime);
+        let at = w.here().unwrap();
+        w.load(100).unwrap();
+        w.charge(7).unwrap();
+        let slot = addr(Block::Virtual, 0);
+        w.handle(Pointer::Inline, slot, Handle::PLAIN, "asset", |w| {
+            w.load(1000)?;
+            Ok(AssetRef::RawFile(crate::assets::Id::new(0)))
+        })
+        .unwrap();
+        w.remember("table", at, 5u8);
+        assert_eq!(w.recall::<u8>("table", at).unwrap(), Some(5));
+        assert_eq!(w.stats.copied, 7 + 107);
     }
 
     #[test]

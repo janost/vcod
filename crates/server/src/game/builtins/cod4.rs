@@ -267,8 +267,8 @@ fn lookup(host: &mut GameHost, cx: &Cx, a: &[Value]) -> Result<Option<String>, E
         .is_some_and(|(at, _)| Rc::ptr_eq(at, &t));
     if !current {
         let mut index = HashMap::new();
-        for r in 0..t.rows as usize {
-            if let Some(v) = cell(r, col) {
+        for (r, row) in t.rows().enumerate() {
+            if let Some(Some(v)) = row.get(search) {
                 index.entry(v.to_ascii_lowercase()).or_insert(r);
             }
         }
@@ -1056,7 +1056,6 @@ pub(super) mod tests {
         Rc::new(vcod_cod4::assets::misc::StringTable {
             name: "mp/t.csv".into(),
             columns: 3,
-            rows: rows.len() as u32,
             values: rows.iter().flatten().map(|c| Some(c.to_string())).collect(),
         })
     }

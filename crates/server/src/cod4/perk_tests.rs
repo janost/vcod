@@ -343,10 +343,9 @@ pub(super) fn stat_row(
     value: &str,
 ) -> u32 {
     let t = &level.rt.host.cod4().string_tables["mp/statstable.csv"];
-    let cols = t.columns as usize;
-    (0..t.rows as usize)
-        .find(|r| t.values[r * cols + col].as_deref() == Some(value))
-        .and_then(|r| t.values[r * cols].as_deref()?.parse().ok())
+    t.rows()
+        .find(|row| row[col].as_deref() == Some(value))
+        .and_then(|row| row[0].as_deref()?.parse().ok())
         .unwrap_or_else(|| panic!("no statsTable row {value}"))
 }
 

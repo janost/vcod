@@ -946,29 +946,20 @@ impl HudAssets {
                         .collect(),
                 },
             );
-            let cell = |r: u32, c: u32| {
-                usize::try_from(u64::from(r) * u64::from(t.columns) + u64::from(c))
-                    .ok()
-                    .and_then(|i| t.values.get(i))
-                    .cloned()
-                    .flatten()
-                    .unwrap_or_default()
-            };
+            let rank = |row: &[Option<String>]| row[0].as_ref()?.parse::<i32>().ok();
             if t.name.eq_ignore_ascii_case("mp/rankIconTable.csv") {
-                for r in 0..t.rows {
-                    let Ok(rank) = cell(r, 0).parse::<i32>() else {
-                        continue;
-                    };
-                    for c in 1..t.columns {
-                        self.rank_icons
-                            .insert((rank, c as i32 - 1), cell(r, c).to_string());
+                for row in t.rows() {
+                    let Some(rank) = rank(row) else { continue };
+                    for (icon, name) in (0..).zip(&row[1..]) {
+                        (self.rank_icons).insert((rank, icon), name.clone().unwrap_or_default());
                     }
                 }
             }
             if t.name.eq_ignore_ascii_case("mp/rankTable.csv") && t.columns > 14 {
-                for r in 0..t.rows {
-                    if let Ok(rank) = cell(r, 0).parse::<i32>() {
-                        self.rank_levels.insert(rank, cell(r, 14).to_string());
+                for row in t.rows() {
+                    if let Some(rank) = rank(row) {
+                        let level = row.get(14).cloned().flatten();
+                        self.rank_levels.insert(rank, level.unwrap_or_default());
                     }
                 }
             }
@@ -1160,8 +1151,7 @@ mod tests {
             string_tables: vec![crate::assets::misc::StringTable {
                 name: "mp/rankIconTable.csv".into(),
                 columns: 0x8000_0000,
-                rows: 3,
-                values: Vec::new(),
+                values: vec![Some("1".into())],
             }],
             ..Assets::default()
         };

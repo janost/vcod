@@ -252,7 +252,7 @@ fn xsurface<R: BufRead>(w: &mut W<R>, s: &S) -> Result<XSurface> {
             w.remember("rigid vert lists", at, r.clone());
             r
         }
-        Follow::At(a) => w.recall("rigid vert lists", a).unwrap_or_default(),
+        Follow::At(a) => w.recall("rigid vert lists", a)?.unwrap_or_default(),
         Follow::Null => Vec::new(),
     };
     w.push(Block::Index);
