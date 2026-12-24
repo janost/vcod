@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::text::atoi_msvc;
 use vcod_common::ui_menu::{
@@ -20,6 +21,7 @@ use super::item_rules::{
     SLIDER_H, SLIDER_W, THUMB_H, THUMB_W, enum_index, slider_value, step, thumb_x,
 };
 use super::paint::Painter;
+use super::script::{Trigger, key_field};
 use super::{Ui, UiEffect};
 use crate::console::shell::{Shell, bare, quotable};
 use crate::hud::HudQuad;
@@ -335,8 +337,27 @@ impl Ui {
         self.options.waiting.is_some()
     }
 
-    /// `set name "value"` through the console, readable at once.
+    /// [`Self::set_cvar`] for a script or a control of `menu`: a server's
+    /// menu writes no CD key field.
+    pub(super) fn set_cvar_in(
+        &mut self,
+        menu: usize,
+        name: &str,
+        value: &str,
+        out: &mut Vec<UiEffect>,
+    ) {
+        if key_field(name).is_none() || !self.server_menu(menu) {
+            self.set_cvar(name, value, out);
+        }
+    }
+
+    /// `set name "value"` through the console, readable at once. The CD key
+    /// fields stay in the UI, where no console line reads them.
     pub(super) fn set_cvar(&mut self, name: &str, value: &str, out: &mut Vec<UiEffect>) {
+        if let Some(i) = key_field(name) {
+            self.key_fields[i] = quotable(value);
+            return;
+        }
         let (name, value) = (bare(name), quotable(value));
         out.push(UiEffect::Command(format!("set {name} \"{value}\"")));
         self.options.pending.push((name, value));
@@ -363,10 +384,10 @@ impl Ui {
             }
             ITEM_TYPE_YESNO => {
                 // `Item_YesNo_HandleKey`: `va("%i", !value)`.
-                let on = self.cvar_value(&cvar, shell) != 0.0;
-                self.set_cvar(&cvar, if on { "0" } else { "1" }, out);
+                let on = self.cvar_value(m, &cvar, shell) != 0.0;
+                self.set_cvar_in(m, &cvar, if on { "0" } else { "1" }, out);
             }
-            ITEM_TYPE_MULTI => self.multi_step(&item, &cvar, shell, out),
+            ITEM_TYPE_MULTI => self.multi_step(m, &item, &cvar, shell, out),
             ITEM_TYPE_SLIDER => {
                 if let Some(range) = item.slider {
                     let x = self.slider_x(m, i);
@@ -375,7 +396,7 @@ impl Ui {
                     let c = self.cursor[0];
                     if c >= x - THUMB_W / 2.0 && c <= x + SLIDER_W {
                         let v = slider_value((c - x) / SLIDER_W, range.min, range.max);
-                        self.set_cvar(&cvar, &format!("{v:.6}"), out);
+                        self.set_cvar_in(m, &cvar, &format!("{v:.6}"), out);
                         self.options.drag = Some((m, i));
                     }
                 }
@@ -392,8 +413,15 @@ impl Ui {
     /// `Item_Multi_HandleKey`: the entry after the one the cvar holds, or the
     /// second when it holds none of them (`Item_Multi_FindCvarByValue`
     /// answers 0 then).
-    fn multi_step(&mut self, item: &UiItem, cvar: &str, shell: &Shell, out: &mut Vec<UiEffect>) {
-        let cur = self.cvar(cvar, shell).unwrap_or_default();
+    fn multi_step(
+        &mut self,
+        m: usize,
+        item: &UiItem,
+        cvar: &str,
+        shell: &Shell,
+        out: &mut Vec<UiEffect>,
+    ) {
+        let cur = self.cvar_in(m, cvar, shell).unwrap_or_default();
         let (at, len) = if !item.str_list.is_empty() {
             let at = item
                 .str_list
@@ -413,7 +441,7 @@ impl Ui {
         } else {
             item.str_list[next].1.clone()
         };
-        self.set_cvar(cvar, &value, out);
+        self.set_cvar_in(m, cvar, &value, out);
     }
 
     /// CoD2's `ITEM_TYPE_DVARENUM` arm of `Item_HandleKey` (Mac 0x16d720):
@@ -423,6 +451,7 @@ impl Ui {
     /// with no entries sets 0. Nothing moves when the index would not.
     pub(super) fn enum_step(
         &mut self,
+        m: usize,
         item: &UiItem,
         back: bool,
         shell: &Shell,
@@ -432,12 +461,12 @@ impl Ui {
             return;
         };
         let entries = shell.enum_domain(list).unwrap_or_default();
-        let v = self.cvar(cvar, shell).unwrap_or_default();
+        let v = self.cvar_in(m, cvar, shell).unwrap_or_default();
         let at = enum_index(entries, &v, atoi_msvc);
         if let Some(next) = step(at, entries.len(), back)
             && next != at
         {
-            self.set_cvar(cvar, &next.to_string(), out);
+            self.set_cvar_in(m, cvar, &next.to_string(), out);
         }
     }
 
@@ -452,10 +481,14 @@ impl Ui {
             return;
         };
         let x = self.slider_x(m, i);
-        let c = self.cursor[0].clamp(x, x + SLIDER_W);
+        let c = fguard::clamp(self.cursor[0], x, x + SLIDER_W);
         let v = slider_value((c - x) / SLIDER_W, range.min, range.max);
-        if self.cvar(cvar, shell).and_then(|s| s.parse::<f32>().ok()) != Some(v) {
-            self.set_cvar(cvar, &format!("{v:.6}"), out);
+        if self
+            .cvar_in(m, cvar, shell)
+            .and_then(|s| s.parse::<f32>().ok())
+            != Some(v)
+        {
+            self.set_cvar_in(m, cvar, &format!("{v:.6}"), out);
         }
     }
 
@@ -490,7 +523,8 @@ impl Ui {
         }
         let bound = shell.keys_bound_to(&cmd);
         let (mut b1, mut b2) = (bound.first().copied(), bound.get(1).copied());
-        let mut unbind = |k: &str| out.push(UiEffect::Command(format!("unbind {k}")));
+        let origin = self.origin(m, Trigger::Player);
+        let mut unbind = |k: &str| out.push(UiEffect::console(format!("unbind {k}"), origin));
         if key == "BACKSPACE" {
             b1.into_iter().chain(b2).for_each(&mut unbind);
             return out;
@@ -507,7 +541,7 @@ impl Ui {
             unbind(b);
         }
         let cmd = quotable(&cmd);
-        out.push(UiEffect::Command(format!("bind {key} \"{cmd}\"")));
+        out.push(UiEffect::console(format!("bind {key} \"{cmd}\""), origin));
         out
     }
 
@@ -566,7 +600,7 @@ impl Ui {
             self.options.editing = None;
             return out;
         };
-        let mut field = Field::read(&self.cvar(&cvar, shell).unwrap_or_default(), item);
+        let mut field = Field::read(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
         let mut pos = self.state[m][i].edit;
         // The keypad's keys only with Num Lock off, when they type nothing.
         let pad = text.is_none_or(str::is_empty);
@@ -575,7 +609,7 @@ impl Ui {
                 self.options.editing = None;
                 // `accept` runs on Enter (1.1 0x40012914, CoD2 Mac 0x16ee5e).
                 if code != KeyCode::Escape && !accept.is_empty() {
-                    self.run(m, &accept, shell, &mut out);
+                    self.run(m, &accept, Trigger::Player, shell, &mut out);
                 }
                 return out;
             }
@@ -611,7 +645,7 @@ impl Ui {
         }
         self.state[m][i].edit = pos;
         if field.changed {
-            self.set_cvar(&cvar, &field.text(), &mut out);
+            self.set_cvar_in(m, &cvar, &field.text(), &mut out);
         }
         out
     }
@@ -633,7 +667,7 @@ impl Ui {
             self.options.editing = None;
             return out;
         };
-        let mut field = Field::read_cod2(&self.cvar(&cvar, shell).unwrap_or_default(), item);
+        let mut field = Field::read_cod2(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
         let mut pos = self.state[m][i].edit;
         let pad = text.is_none_or(str::is_empty);
         match code {
@@ -641,7 +675,7 @@ impl Ui {
                 self.options.editing = None;
                 // `accept` runs on Enter (0x53da09..0x53da16).
                 if code != KeyCode::Escape && !accept.is_empty() {
-                    self.run(m, &accept, shell, &mut out);
+                    self.run(m, &accept, Trigger::Player, shell, &mut out);
                 }
                 return out;
             }
@@ -693,7 +727,7 @@ impl Ui {
         }
         self.state[m][i].edit = pos;
         if field.changed {
-            self.set_cvar(&cvar, &field.text(), &mut out);
+            self.set_cvar_in(m, &cvar, &field.text(), &mut out);
         }
         out
     }
@@ -734,7 +768,7 @@ impl Ui {
         let Some(cvar) = item.cvar.clone() else {
             return true;
         };
-        let mut field = Field::read_cod2(&self.cvar(&cvar, shell).unwrap_or_default(), item);
+        let mut field = Field::read_cod2(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
         let mut pos = self.state[m][i].edit;
         if self.options.overstrike {
             // A cursor at `maxChars` drops it, stepping on with
@@ -757,7 +791,7 @@ impl Ui {
         };
         *slot = c;
         let text = field.text();
-        self.set_cvar(&cvar, &text, out);
+        self.set_cvar_in(m, &cvar, &text, out);
         // The cvar read back, the cursor one step on (0x53d7c0..0x53d81a).
         let field = Field::read_cod2(&text, &self.menus[m].items[i]);
         pos.cursor = field.cod2_step(pos.cursor, 1);
@@ -802,12 +836,12 @@ impl Ui {
         let Some(cvar) = item.cvar.clone() else {
             return true;
         };
-        let mut field = Field::read(&self.cvar(&cvar, shell).unwrap_or_default(), item);
+        let mut field = Field::read(&self.cvar_in(m, &cvar, shell).unwrap_or_default(), item);
         let mut pos = self.state[m][i].edit;
         let typed = field.type_char(c, &mut pos, self.options.overstrike);
         self.state[m][i].edit = pos;
         if typed == Typed::Written {
-            self.set_cvar(&cvar, &field.text(), out);
+            self.set_cvar_in(m, &cvar, &field.text(), out);
         }
         // `maxCharsGotoNext`: a write that leaves the cursor at `maxChars`
         // steps on as Tab does, as does a character refused there in
@@ -841,7 +875,7 @@ impl Ui {
         Some(match item.kind {
             // `Item_Multi_Setting`: an entry's label, or nothing.
             ITEM_TYPE_MULTI => {
-                let v = self.cvar(cvar, shell).unwrap_or_default();
+                let v = self.cvar_in(m, cvar, shell).unwrap_or_default();
                 let label = if item.str_list.is_empty() {
                     let f = v.trim().parse::<f32>().ok();
                     item.float_list
@@ -864,7 +898,7 @@ impl Ui {
                     None => "<not an enum dvar>".to_string(),
                     Some([]) => String::new(),
                     Some(e) => {
-                        let v = self.cvar(cvar, shell).unwrap_or_default();
+                        let v = self.cvar_in(m, cvar, shell).unwrap_or_default();
                         e[enum_index(e, &v, atoi_msvc)].clone()
                     }
                 },
@@ -874,11 +908,11 @@ impl Ui {
             // `Com_LocalizedFloatToString` at two places, even while its
             // edit changes the dvar's own text, from the paint offset.
             ITEM_TYPE_DECIMALFIELD => {
-                let v = format!("{:.2}", self.cvar_value(cvar, shell));
+                let v = format!("{:.2}", self.cvar_value(m, cvar, shell));
                 self.painted_field(&v, m, i)
             }
             ITEM_TYPE_YESNO => {
-                let key = if self.cvar_value(cvar, shell) != 0.0 {
+                let key = if self.cvar_value(m, cvar, shell) != 0.0 {
                     "@EXE_YES"
                 } else {
                     "@EXE_NO"
@@ -891,7 +925,7 @@ impl Ui {
             // `Item_TextField_Paint` (0x40014600): from the paint offset, at
             // most `maxPaintChars` (none with 0).
             k if super::is_edit_field(k) => {
-                let v = self.cvar(cvar, shell).unwrap_or_default();
+                let v = self.cvar_in(m, cvar, shell).unwrap_or_default();
                 self.painted_field(&v, m, i)
             }
             _ => return None,
@@ -941,10 +975,11 @@ impl Ui {
         self.options.slider_x.borrow_mut().insert(at, x);
         let y = item.rect[1];
         p.quad([x, y, SLIDER_W, SLIDER_H], color, SLIDER_BAR, out);
-        let v = self.cvar_value(cvar, shell);
+        let v = self.cvar_value(at.0, cvar, shell);
         let span = range.max - range.min;
         let frac = if span > 0.0 {
-            ((v.clamp(range.min, range.max) - range.min) / span).clamp(0.0, 1.0)
+            fguard::finite((fguard::clamp(v, range.min, range.max) - range.min) / span)
+                .clamp(0.0, 1.0)
         } else {
             0.0
         };
@@ -958,8 +993,8 @@ impl Ui {
     }
 
     /// Q3's `atof` of a cvar as the menu sees it.
-    fn cvar_value(&self, name: &str, shell: &Shell) -> f32 {
-        self.cvar(name, shell)
+    fn cvar_value(&self, m: usize, name: &str, shell: &Shell) -> f32 {
+        self.cvar_in(m, name, shell)
             .and_then(|v| v.trim().parse().ok())
             .unwrap_or(0.0)
     }
@@ -999,23 +1034,7 @@ mod tests {
     /// Runs the console commands a menu asked for, as `lib.rs` does.
     fn apply(shell: &mut Shell, effects: Vec<UiEffect>) {
         for e in effects {
-            match e {
-                UiEffect::Command(line) => {
-                    shell.execute(&line);
-                }
-                UiEffect::ExecOnCvar {
-                    cvar,
-                    value,
-                    int,
-                    command,
-                } => {
-                    let cur = shell.cvar(&cvar).unwrap_or("").to_string();
-                    if UiEffect::cvar_matches(&cur, value, int) {
-                        shell.execute(&command);
-                    }
-                }
-                _ => {}
-            }
+            e.execute(shell);
         }
     }
 
@@ -1485,8 +1504,11 @@ mod tests {
         let e = ui.click(Instant::now(), &shell);
         assert!(e.contains(&UiEffect::Command("exec default_mp.cfg".into())));
         assert_eq!(
-            shell.execute("exec default_mp.cfg"),
-            vec![crate::console::shell::Effect::Exec("default_mp.cfg".into())]
+            UiEffect::Command("exec default_mp.cfg".into()).execute(&mut shell),
+            Some(vec![crate::console::shell::Effect::Exec {
+                file: "default_mp.cfg".into(),
+                origin: crate::console::shell::Origin::Menu
+            }])
         );
     }
 }

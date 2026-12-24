@@ -15,6 +15,7 @@ use winit::keyboard::KeyCode;
 
 use super::browser::Source;
 use super::paint::is_edit_field;
+use super::script::Trigger;
 use super::{
     DOUBLE_CLICK, K_ENTER, K_KP_ENTER, K_MOUSE1, K_MOUSE2, K_MOUSE3, K_MOUSE4, K_MOUSE5,
     UI_JOINGAMETYPE, UI_NETGAMETYPE, UI_NETSOURCE, UI_SHOW_FAVORITESERVERS,
@@ -32,7 +33,7 @@ impl Ui {
             && (item.ownerdraw_flag & UI_SHOW_FAVORITESERVERS == 0 || favorites)
             && (item.ownerdraw_flag & UI_SHOW_NOTFAVORITESERVERS == 0 || !favorites)
             && item.gate.as_ref().is_none_or(|g| {
-                let v = self.cvar(&g.cvar, shell);
+                let v = self.cvar_in(menu, &g.cvar, shell);
                 g.passes(v.as_deref())
             })
     }
@@ -130,12 +131,12 @@ impl Ui {
                 if !inside {
                     if self.over.remove(&(menu, i)) {
                         let s = self.menus[menu].items[i].mouse_exit.clone();
-                        self.run(menu, &s, shell, out);
+                        self.run(menu, &s, Trigger::Event, shell, out);
                     }
                 } else if pass == 1 {
                     if self.over.insert((menu, i)) {
                         let s = self.menus[menu].items[i].mouse_enter.clone();
-                        self.run(menu, &s, shell, out);
+                        self.run(menu, &s, Trigger::Event, shell, out);
                     }
                     if !took && !decoration {
                         took = self.set_focus(menu, i, at, shell, out);
@@ -169,7 +170,7 @@ impl Ui {
         let old = self.focus.remove(&menu);
         for i in 0..self.menus[menu].items.len() {
             let s = self.menus[menu].items[i].leave_focus.clone();
-            self.run(menu, &s, shell, out);
+            self.run(menu, &s, Trigger::Event, shell, out);
         }
         old
     }
@@ -198,7 +199,7 @@ impl Ui {
             if let Some(o) = old {
                 self.focus.insert(menu, o);
                 let s = self.menus[menu].items[o].on_focus.clone();
-                self.run(menu, &s, shell, out);
+                self.run(menu, &s, Trigger::Event, shell, out);
             }
             return true;
         }
@@ -206,7 +207,7 @@ impl Ui {
         let script = item.on_focus.clone();
         self.focus.insert(menu, i);
         if !text {
-            self.run(menu, &script, shell, out);
+            self.run(menu, &script, Trigger::Event, shell, out);
         }
         let global = self.assets.item_focus_sound.clone();
         if sound.is_some() || global.is_some() {
@@ -310,7 +311,7 @@ impl Ui {
                 // menu loses its visible and focus flags where it stands on
                 // the stack.
                 let s = self.menus[f].on_close.clone();
-                self.run(f, &s, shell, &mut out);
+                self.run(f, &s, Trigger::Event, shell, &mut out);
                 if let Some(i) = self.open.iter().position(|&o| o == f) {
                     self.leave_stack(f);
                     let at = self.hidden.partition_point(|&(_, below)| below <= i);
@@ -385,7 +386,7 @@ impl Ui {
         let focused = self.focus.get(&top).copied();
         let handled = focused.is_some_and(|i| Self::item_takes(self.menus[top].items[i].kind, key));
         if !handled && let Some(script) = exec_key(&self.menus[top], key) {
-            self.run(top, &script, shell, out);
+            self.run(top, &script, Trigger::Player, shell, out);
             return;
         }
         let Some(i) = focused else {
@@ -438,10 +439,10 @@ impl Ui {
                     .is_some_and(|(t, r)| r == row && now - t < DOUBLE_CLICK);
                 self.mod_selected = Some(row);
                 self.last_mod_click = Some((now, row));
-                self.run(top, &item.action, shell, out);
+                self.run(top, &item.action, Trigger::Player, shell, out);
                 if double {
                     self.last_mod_click = None;
-                    self.run(top, &item.double_click, shell, out);
+                    self.run(top, &item.double_click, Trigger::Player, shell, out);
                 }
             }
             return;
@@ -467,7 +468,7 @@ impl Ui {
             }
             if again {
                 self.last_profile_click = None;
-                self.run(top, &item.double_click, shell, out);
+                self.run(top, &item.double_click, Trigger::Player, shell, out);
             }
             return;
         }
@@ -484,7 +485,7 @@ impl Ui {
             self.last_click = Some((now, addr));
             if double {
                 self.last_click = None;
-                self.run(top, &item.double_click, shell, out);
+                self.run(top, &item.double_click, Trigger::Player, shell, out);
             }
             return;
         }
@@ -518,7 +519,7 @@ impl Ui {
         // The option handlers test the cursor; Enter off a yes/no, multi,
         // slider or bind item changes nothing but still runs the action.
         let ran = if inside && item.kind == ITEM_TYPE_DVARENUM {
-            self.enum_step(&item, back, shell, out);
+            self.enum_step(top, &item, back, shell, out);
             true
         } else if inside {
             self.option_click(top, i, shell, out)
@@ -541,7 +542,7 @@ impl Ui {
             return;
         }
         self.script_cvar = item.cvar.clone();
-        self.run(top, &item.action, shell, out);
+        self.run(top, &item.action, Trigger::Player, shell, out);
         self.script_cvar = None;
     }
 
@@ -554,6 +555,17 @@ impl Ui {
     /// took step the focus.
     /// False when the key is not the menu's.
     pub fn key(&mut self, code: KeyCode, shell: &Shell) -> (bool, Vec<UiEffect>) {
+        self.key_as(code, Trigger::Player, shell)
+    }
+
+    /// [`Self::key`] for a key the player pressed or an Escape the server
+    /// asked for.
+    pub(super) fn key_as(
+        &mut self,
+        code: KeyCode,
+        trigger: Trigger,
+        shell: &Shell,
+    ) -> (bool, Vec<UiEffect>) {
         let mut out = Vec::new();
         if self.unfocused_key() {
             return (true, out);
@@ -582,13 +594,13 @@ impl Ui {
         }
         let number = crate::console::keys::key_name(code).map(crate::console::keys::number);
         if let Some(script) = number.and_then(|n| exec_key(&self.menus[top], n)) {
-            self.run(top, &script, shell, &mut out);
+            self.run(top, &script, trigger, shell, &mut out);
             return (true, out);
         }
         match code {
             KeyCode::Escape => {
                 let s = self.menus[top].on_esc.clone();
-                self.run(top, &s, shell, &mut out);
+                self.run(top, &s, trigger, shell, &mut out);
             }
             KeyCode::Enter | KeyCode::NumpadEnter => {
                 let n = if code == KeyCode::Enter {
@@ -601,6 +613,9 @@ impl Ui {
                     .get(&top)
                     .is_some_and(|&i| Self::item_takes(self.menus[top].items[i].kind, n));
                 if has_list && self.selected.is_some() && !takes {
+                    if !self.allowed(top, trigger, "joinServer") {
+                        return (true, out);
+                    }
                     self.ui_script(&["JoinServer".to_string()], &mut out);
                 } else {
                     self.press(top, n, Instant::now(), false, shell, &mut out);

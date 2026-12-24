@@ -331,6 +331,44 @@ mod tests {
         assert_eq!(active_profile(&dir), None);
     }
 
+    /// A server's script menu that lists and deletes the profiles as it
+    /// opens deletes none.
+    #[test]
+    fn a_servers_menu_deletes_no_profile() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_path_buf();
+        for name in ["Able", "Baker"] {
+            std::fs::create_dir_all(dir.join(name)).unwrap();
+        }
+        let script = "uiScript addPlayerProfiles; uiScript deletePlayerProfile; \
+                      uiScript deletePlayerProfile; uiScript createPlayerProfile; uiScript StartServer";
+        let menu = |name: &str| {
+            format!(
+                r#"{{ menuDef {{ name "{name}" rect 0 0 640 480 onOpen {{ {script} }}
+                itemDef {{ name list rect 0 0 160 120 type 6 feeder 24 visible 1 }} }} }}"#
+            )
+            .into_bytes()
+        };
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        fs.overlay(
+            "ui_mp/menus.txt",
+            br#"{ loadMenu { "ui_mp/m.menu" } }"#.to_vec(),
+        );
+        fs.overlay("ui_mp/m.menu", menu("main"));
+        fs.overlay("ui_mp/scriptmenus/x.menu", menu("x"));
+        let mut ui = Ui::new(&fs, "0");
+        ui.set_profiles_dir(dir.clone());
+        assert!(ui.load_script_menus(&fs, &["x".into()], "0").is_empty());
+        let shell = Shell::new();
+        let mut out = Vec::new();
+        assert!(ui.open_script_popup("x", false, &shell, &mut out));
+        assert_eq!(out, []);
+        // nor does a front end menu on its own, which still lists them
+        ui.open_main(&shell, &mut out);
+        assert_eq!(ui.profiles.len(), 2);
+        assert_eq!(list_profiles(&dir), ["Able", "Baker"]);
+    }
+
     /// A script that sets both profile dvars to a path and runs create,
     /// delete and load reaches no directory outside `players/`; a plain
     /// name is still made, loaded and removed.
