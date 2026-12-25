@@ -18,7 +18,7 @@ pub struct Assembly {
     /// 1.5's `attach(model, tag, ignoreCollision)`, a bit per attachment
     /// (`gentity+0x17a`): such a model hangs on the skeleton but its boxes
     /// take no hits.
-    pub ignore_collision: u8,
+    pub ignore_collision: u32,
 }
 
 impl Assembly {

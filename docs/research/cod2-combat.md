@@ -1746,7 +1746,8 @@ the target's bones and logs where they stand every frame from 8500 to
   the origin with a rounded top, the rows from 32 to 54 above the origin
   equal to six digits. VERIFIED, a retail run. `Scr_BulletTrace` (Mac
   0x19bf2a) hands `G_LocationalTrace` no priority map. VERIFIED, the
-  decompile.
+  decompile. Its `surfacetype` there is `default`: the capsule's hit has no
+  surface flags. INFERRED.
 - `G_RunFrame` (Mac 0x1af284) runs the script threads, then
   `G_RunFrameForEntity` over every entity, then `ClientEndFrame`.
   VERIFIED, the call order. So a link moves in the entity pass after the

@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
 
-use crate::game::builtins::attach::ATTACH_SLOTS;
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::host::{ClientEvent, GameHost};
 use crate::game::item::Activate;
@@ -78,7 +77,6 @@ pub(crate) fn wear(
     let attachments = e
         .attachments
         .iter()
-        .take(ATTACH_SLOTS)
         .map(|(m, t)| {
             let tag = cx.resolve(*t).to_string();
             (model_name(cx.resolve(*m)), (!tag.is_empty()).then_some(tag))

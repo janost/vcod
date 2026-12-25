@@ -161,6 +161,12 @@ fn named(t: &mut Two, name: &str, n: usize) -> i32 {
     i32::from(t.level.rt.level_field_str(name) == want)
 }
 
+/// `damageCount`, `damageYaw` and the health, three digits each.
+fn kicked(t: &mut Two) -> i32 {
+    let hit = word(t, ps!("damageCount")) * 1000 + word(t, ps!("damageYaw"));
+    hit * 1000 + stat(t, 0)
+}
+
 fn frozen(t: &mut Two) -> i32 {
     word(t, ps!("pm_flags")) & pmf::FROZEN as i32
 }
@@ -187,8 +193,8 @@ const ROWS: &[Row<Two>] = rows! {
     gettagorigin: "level.r = distance(self getTagOrigin(\"j_head\"), self getEye()) < 20;"
         => answer, Is(1);
     gettagangles: "level.r = isDefined(self getTagAngles(\"j_head\"));" => answer, Is(1);
-    getplayerangles: "a = self getPlayerAngles(); level.r = int(a[1]);"
-        => |t| i32::from(answer(t) == t.level.pm_state(0).unwrap().view_angles[1] as i32), Is(1);
+    getplayerangles: "self setPlayerAngles((0, 100, 0)); a = self getPlayerAngles(); \
+         level.r = int(a[1] + 0.5);" => answer, Is(100);
     getvelocity: "level.r = length(self getVelocity()) < 1;" => answer, Is(1);
     isonground: "level.r = self isOnGround();" => answer, Is(1);
     getstance: "level.r = self getStance() == \"stand\";" => answer, Is(1);
@@ -284,6 +290,7 @@ const ROWS: &[Row<Two>] = rows! {
     dropitem: "self dropItem(\"uzi_mp\");" => guns, By(-1);
     takeweapon: "self takeWeapon(\"frag_grenade_mp\");" => guns, By(-1);
     takeallweapons: "self takeAllWeapons();" => guns, Is(0);
+    viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
@@ -299,6 +306,9 @@ const ROWS: &[Row<Two>] = rows! {
     freezecontrols: "self freezeControls(true); self pingPlayer(); \
          self shellShock(\"flashbang\", 5);" => held_down, Moves;
     spawn: "self disableWeapons(); self spawn(self.origin, self.angles);" => held_down, Is(0);
+    // All nineteen slots taken, of which the wire has room for six.
+    attach: "for (i = self getAttachSize(); i < 19; i++) self attach(level.head, \"tag_\" + i);"
+        => attached, Is(6);
     detachall: "self detachAll();" => attached, Is(0);
 };
 
