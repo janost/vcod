@@ -1406,7 +1406,7 @@ in the stock bootstrap reaches `addTestClient` (section 25).
 `probe_placespawn.gsc` runs as the gametype, calls `placeSpawnpoint` on every
 `mp_deathmatch_spawn` and logs the origin before and after. VERIFIED, run
 2026-09-26 against retail 1.1d on all twelve stock maps: 383 spawnpoints,
-`crates/server/tests/fixtures/spawnpoints/placespawn-retail.txt`. VERIFIED,
+`spawnpoints/placespawn-retail.txt`, in git at 3d5a0e8a4. VERIFIED,
 same capture: mp_harbor's entity 241 at (-10548, -8572, -4) lands at z 0.12,
 and entity 137 at (-8144, -6952, 120) at z 8.12.
 

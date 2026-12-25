@@ -613,7 +613,7 @@ shows it in the deaths column (a hand check saw minutes there when vcod
 sent the Q3 reading).
 
 VERIFIED: retail's `b` line carries `0` in both team slots of both hit
-captures (`crates/server/tests/fixtures/playerstate/mp_carentan-dm-hit-target.txt`
+captures (`playerstate/mp_carentan-dm-hit-target.txt`, in git at 3d5a0e8a4,
 and the `tdm` pair, `cod11-combat.md` section 9). INFERRED:
 `level.teamScores[]` starts zeroed, and `-9999` is a value a gametype writes
 for itself, not the default of an unwritten total.

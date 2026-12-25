@@ -1,6 +1,6 @@
 # Retail CoD UO 1.51b dedicated server, 2026-11-28, inside `unshare -rn`, under tools/re/gdb_muzzle.py:
 # client-probes/probe_dmgshot on mp_uo_stanjel, one axis client, the recipe of
-# mp_uo_stanjel-dmgshot-uo.txt:
+# mp_uo_stanjel-dmgshot-uo.txt (in git at 3d5a0e8a4):
 #   COD_VERSION=uo COD_DIR=<a UO install> PORT=28997 SECS=45 GDB_PY=tools/re/gdb_muzzle.py GDB_OUT=<log> tools/run_probe.sh client-probes/probe_dmgshot mp_uo_stanjel
 #   vcod --game-dir <the same install> --mod-dir uo --net-probe 127.0.0.1:28997 --probe-team axis --probe-weapon kar98k_mp --probe-uo-weapon direct --probe-secs 40   # 8 s later
 # The PROBE lines are the server's games_mp.log; the GDB line is the gdb log's CalcMuzzlePoint

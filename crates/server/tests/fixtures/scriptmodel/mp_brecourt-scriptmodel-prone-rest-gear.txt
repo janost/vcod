@@ -1,5 +1,5 @@
 # Retail CoD 1.1d dedicated server, 2026-11-26: the recipe of
-# mp_brecourt-scriptmodel-prone-rest-cmds.txt, the probe logging the
+# mp_brecourt-scriptmodel-prone-rest-cmds.txt (in git at 3d5a0e8a4), the probe logging the
 # target's model and attachments (PROBE body): the PROBE lines, the
 # thrower's VEH missile lines, then the target client's FALL and CMDS lines
 # prefixed `target` and the thrower client's CMDS lines prefixed `thrower`.

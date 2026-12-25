@@ -1888,7 +1888,7 @@ hit(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDi
 }
 
 /// 11.2 to 11.4: a throw's first frame on the wire, pinned to retail's pair
-/// capture `fixtures/playerstate/mp_carentan-tdm-grenade-shooter.txt`. Both
+/// capture `mp_carentan-tdm-grenade-shooter.txt` (in git at 3d5a0e8a4). Both
 /// throws there stand still at z -23.9 and read `trBase` z 37: the muzzle is
 /// the snapped origin plus 60, not the eye truncated, which would read 36.
 /// `trTime` is the frame before the one the missile first reaches the wire

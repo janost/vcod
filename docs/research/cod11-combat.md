@@ -1360,8 +1360,8 @@ off that order: `FireWeapon` reads a truncated origin, so the muzzle is
 `trunc(trunc(origin) + (0, 0, viewHeightCurrent) + lean)`, which differs from
 `trunc(eye)` by one unit on z wherever the feet sit at a negative fractional
 height. VERIFIED: both throws of the pair capture
-(`mp_carentan-tdm-grenade-shooter.txt`) stand at z -23.9 and leave from
-`trBase` z 37, where `trunc(eye)` is 36 (11.4).
+(`mp_carentan-tdm-grenade-shooter.txt`, in git at 3d5a0e8a4) stand at z -23.9
+and leave from `trBase` z 37, where `trunc(eye)` is 36 (11.4).
 
 VERIFIED: the melee swing's muzzle is built by `FireWeaponMelee` (`0x69504`),
 which calls `Weapon_Melee` (`0x69614`): the same `ps+0xD0` add (`0x6957e`),
@@ -5204,10 +5204,10 @@ the sentinel for "the damage carried no direction".
 whose pitch is `-atan2(z, |xy|)` and whose two angles are both wrapped
 into [0, 360) (14.8, "`vectorToAngles`"), so a direction a little up reads a
 pitch just under 360. VERIFIED, `mp_carentan-tdm-grenade-target.txt`
-(ms 9557): a frag going off under the standing target knocked him
-(-86.9, -0.6, 14.0) and wrote `damageYaw` 128 and `damagePitch` 249, 350.9
-degrees, about 9 up; Q3's `vectoangles` (pitch `+atan2`) would have written
-6. VERIFIED, `mp_carentan-tdm-hit-target.txt`: a level carbine hit with
+(in git at 3d5a0e8a4, ms 9557): a frag going off under the standing target
+knocked him (-86.9, -0.6, 14.0) and wrote `damageYaw` 128 and `damagePitch`
+249, 350.9 degrees, about 9 up; Q3's `vectoangles` (pitch `+atan2`) would have
+written 6. VERIFIED, `mp_carentan-tdm-hit-target.txt`: a level carbine hit with
 knockback z 0.1 wrote `damagePitch` 255. vcod:
 `a_blast_from_below_writes_the_capture_s_pitch_byte` pins the grenade line
 (Q3's sign is the trap).
@@ -5254,14 +5254,15 @@ in `crates/server/tests/fixtures/playerstate/`.
 
 It takes two runs, because one gametype cannot give both halves:
 
-- `mp_carentan-dm-hit-target.txt` and `-hit-shooter.txt` hold the **death
-  half**. VERIFIED: in every deathmatch run the two probes stood 2000 to 4500
-  units apart, the shooter's walk never closed it inside its 150 s limit, its
-  fixture carries `# BROKEN no line of sight`, and the target's `damageEvent`
-  never moves. INFERRED: the distance is deathmatch's spawn picker placing a
-  respawning client away from the other one. VERIFIED: that pair was taken
-  before the probe's aim was corrected, so its shooter `viewangles` column does
-  not point at the target; nothing in the death half reads that column.
+- `mp_carentan-dm-hit-target.txt` and `-hit-shooter.txt` (in git at 3d5a0e8a4)
+  hold the **death half**. VERIFIED: in every deathmatch run the two probes
+  stood 2000 to 4500 units apart, the shooter's walk never closed it inside
+  its 150 s limit, its fixture carries `# BROKEN no line of sight`, and the
+  target's `damageEvent` never moves. INFERRED: the distance is deathmatch's
+  spawn picker placing a respawning client away from the other one. VERIFIED:
+  that pair was taken before the probe's aim was corrected, so its shooter
+  `viewangles` column does not point at the target; nothing in the death half
+  reads that column.
 - `mp_carentan-tdm-hit-target.txt` and `-hit-shooter.txt` hold the **hit
   half**, captured with `+set g_gametype tdm +set scr_friendlyfire 1` and both
   probes on `allies`. VERIFIED: in team deathmatch the two spawned 143 to 563
@@ -5482,7 +5483,7 @@ probe logging `D;...;head` and `MOD_HEAD_SHOT`, and ADS and reload by eye.
 ### 9.1 What matches
 
 VERIFIED, `mp_carentan` `dm`, field for field against
-`mp_carentan-dm-hit-target.txt`:
+`mp_carentan-dm-hit-target.txt` (in git at 3d5a0e8a4):
 
 | frame | fields that match |
 |---|---|
@@ -6254,7 +6255,8 @@ missile does not move in that cmd, and its first `G_RunMissile` is the next
 `G_RunFrame`'s, which evaluates the arc one frame past `trTime`. The fuse
 counts from the same previous-frame `level.time`.
 
-VERIFIED, the pair capture `mp_carentan-tdm-grenade-shooter.txt`: the first
+VERIFIED, the pair capture `mp_carentan-tdm-grenade-shooter.txt` (in git at
+3d5a0e8a4): the first
 throw's missile first reaches the wire on the snapshot at `serverTime`
 1193050 reading `trTime` 1193000, `trBase` (1443, 3394, 37) and `trDelta`
 (-873, -342, -85), and its `origin` there, 1399.3 on x, is the arc evaluated
@@ -6647,7 +6649,8 @@ field only.
 
 VERIFIED, live (retail 1.1d, 2026-11-14, the same recipe with both
 clients' `CMDS` lines kept: `mp_carentan-scriptmodel-prone-rest-cmds.txt`,
-`mp_brecourt-scriptmodel-prone-rest-cmds.txt`): the carentan rest moves
+`mp_brecourt-scriptmodel-prone-rest-cmds.txt`, the latter in git at
+3d5a0e8a4): the carentan rest moves
 with the cmd timing, (1459.23, 2701.89, -1.08) against the older
 capture's (1459.67, 2702.32, -1.35). With each client's cmds sent on
 their logged stamps, three a frame as the net probe sends them, ours
@@ -9108,8 +9111,8 @@ the same lines (`a_round_on_a_script_spawned_trigger_damage_matches_retail_uo`).
 belltower was captured on 2026-11-28 (14.8.3). A grenade blast's charges were open until the 2026-11-28 retake
 below (a 2026-11-14 UO recapture of
 `probe_dmgshot` with the client's cmd times,
-`fixtures/triggers/mp_uo_stanjel-dmgshot-uo.txt`, replayed on them by
-`tests/common`'s `direct_replay`, holds every round and swing line, but
+`triggers/mp_uo_stanjel-dmgshot-uo.txt`, in git at 3d5a0e8a4, replayed on them
+by `tests/common`'s `direct_replay`, holds every round and swing line, but
 ours' frag rests 3 units off retail's and charges one bush 27 against 26:
 it leaves (-1853.50, 3240.49, 37.16) where retail's left (-1853.47,
 3244.39, 34.04), the same along x, 3.9 apart along the view's right and
