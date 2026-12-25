@@ -73,9 +73,9 @@ fn run(sv: &mut Cod2Server, cl: &mut Client, fs: Option<&Pk3Fs>, secs: u32) -> S
             let base = cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
             let mut cmd: UserCmd2 = cl.idle_cmd(base + FRAME_MS);
             cmd.forward_move = 127;
-            cl.build_packet(&[cmd]).unwrap()
+            cl.build_packets(&[cmd]).unwrap().concat()
         } else {
-            cl.build_packet(&[]).unwrap()
+            cl.build_packets(&[]).unwrap().concat()
         };
         sv.handle_packet(addr(), &pkt, now);
         now += Duration::from_millis(FRAME_MS as u64);
@@ -169,7 +169,7 @@ fn a_cod2_spectator_joins_a_bare_server_and_takes_delta_snapshots() {
     assert_eq!(players, vec![(0, 0, "vcodspec".to_string())]);
 
     cl.add_reliable("disconnect");
-    sv.handle_packet(addr(), &cl.build_packet(&[]).unwrap(), now);
+    sv.handle_packet(addr(), &cl.build_packets(&[]).unwrap().concat(), now);
     assert_eq!(sv.client_count(), 0);
 }
 
@@ -217,6 +217,7 @@ fn moves_packet(
             &huff,
         )
         .unwrap()
+        .concat()
 }
 
 /// The client keys its messages on its copy of the last server command, in
@@ -333,6 +334,7 @@ fn a_cod2_message_past_the_command_cap_runs_nothing() {
         cl.netchan
             .build_out_keyed(sid, ack, rel_ack, &key, &w.into_ops(), &huff)
             .unwrap()
+            .concat()
     };
     let over = packet(&mut cl, 257);
     sv.handle_packet(addr(), &over, now);
@@ -397,13 +399,13 @@ fn a_cod2_server_refuses_an_unpure_client() {
     let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
     sv.load(None).unwrap();
     let mut cl = connect(&mut sv, now);
-    sv.handle_packet(addr(), &cl.build_packet(&[]).unwrap(), now);
+    sv.handle_packet(addr(), &cl.build_packets(&[]).unwrap().concat(), now);
     for (_, p) in sv.take_outgoing() {
         cl.receive(&p).unwrap();
     }
     assert!(cl.parser.gamestate.is_some());
     let cmd = cl.idle_cmd(100);
-    sv.handle_packet(addr(), &cl.build_packet(&[cmd]).unwrap(), now);
+    sv.handle_packet(addr(), &cl.build_packets(&[cmd]).unwrap().concat(), now);
     assert_eq!(sv.client_count(), 0);
     // The zombie's next message carries the reason (cod2-protocol.md 17.3).
     sv.tick_frames(now + Duration::from_millis(50), 1);
@@ -657,9 +659,9 @@ fn two_cod2_players_join_spawn_and_see_each_other_on_mp_toujane() {
                     cmd.forward_move = 127;
                     cmd.angles[1] = (cmd.angles[1] + 150) & 0xffff;
                 }
-                p.cl.build_packet(&[cmd]).unwrap()
+                p.cl.build_packets(&[cmd]).unwrap().concat()
             } else {
-                p.cl.build_packet(&[]).unwrap()
+                p.cl.build_packets(&[]).unwrap().concat()
             };
             sv.handle_packet(p.addr, &pkt, now);
         }
@@ -1235,9 +1237,11 @@ fn a_cod2_attachments_tag_reaches_the_client_before_its_snapshot() {
     for _ in 0..6 * 20 {
         let pkt = if cl.parser.gamestate.is_some() {
             let base = cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
-            cl.build_packet(&[cl.idle_cmd(base + FRAME_MS)]).unwrap()
+            cl.build_packets(&[cl.idle_cmd(base + FRAME_MS)])
+                .unwrap()
+                .concat()
         } else {
-            cl.build_packet(&[]).unwrap()
+            cl.build_packets(&[]).unwrap().concat()
         };
         sv.handle_packet(addr(), &pkt, now);
         now += Duration::from_millis(FRAME_MS as u64);
