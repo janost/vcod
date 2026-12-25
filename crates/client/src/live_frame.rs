@@ -1441,7 +1441,7 @@ impl LiveCx<'_> {
             min_length: uo,
             night: uo
                 && net::info_value_for_key(net.configstring(1), "sv_night")
-                    .is_some_and(|v| vcod_common::text::atoi(&v) != 0),
+                    .is_some_and(|v| vcod_common::text::atoi(v) != 0),
         });
         // Events use the newest snapshot, not the interpolation
         // pair; they must not wait out the interp delay.
