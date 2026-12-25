@@ -691,7 +691,7 @@ pub fn view_origin(ps: &vcod_cod4::pmove::PlayerState, time: i32) -> Vec3 {
 /// The melee's contact, the point it was met at and the entity met past
 /// the world and the bodies, if any, with `G_Damage`'s model, tag and part
 /// names.
-type MeleeContact = (Contact, Vec3, Option<(u32, [String; 3])>);
+type MeleeContact = (Contact, Vec3, Option<(u32, [std::rc::Rc<str>; 3])>);
 
 /// A trace's contact.
 #[derive(Clone, Copy, Debug)]
@@ -862,33 +862,12 @@ impl Cod4Level {
         let origins = self.rewound(game_time);
         self.rt.host.cod4_mut().antilag = origins.clone();
         let (shots, range) = shots_and_range(&d);
+        let by = super::bullet::Shooter::player(slot, slot as u32);
         for shot in 0..shots {
             let end = bullet_end(game_time + shot, spread, start, &axis, range);
             let aimed = start + axis[0] * range;
             self.combat.shots.push((slot, game_time, start, aimed, end));
-            let dir = (end - start).normalize_or_zero();
-            let priority = if d.rifle_bullet {
-                &RIFLE_PRIORITY
-            } else {
-                &BULLET_PRIORITY
-            };
-            let c = self.locational_trace(start, end, slot, priority, &origins);
-            // A helicopter on the way: its collision under the shot mask
-            // (`SV_ClipMoveToEntity`'s model trace).
-            if let Some(h) = self.heli_trace(start, end, c.fraction, None, MASK_SHOT) {
-                // `Bullet_Trace`'s point (0x8089fc2..0x8089ff2).
-                let hit = vcod_common::x87::lerp_stored(start, end, h.fraction);
-                let damage = bullet_damage(&d, hit.distance(start));
-                let mod_ = if d.rifle_bullet {
-                    "MOD_RIFLE_BULLET"
-                } else {
-                    "MOD_PISTOL_BULLET"
-                };
-                let dflags = if d.armor_piercing { 2 } else { 0 };
-                self.damage_heli(h.id, Some(slot), &d, damage, dflags, mod_, dir, hit);
-                continue;
-            }
-            self.bullet_fire_round(slot, slot as u32, &d, start, end, game_time, &origins);
+            self.bullet_fire_round(by, &d, start, end, game_time, &origins);
         }
         self.rt.host.cod4_mut().antilag.clear();
     }
@@ -906,6 +885,7 @@ impl Cod4Level {
     pub(super) fn damage_client(
         &mut self,
         who: Parties,
+        inflictor: Option<EntId>,
         d: &WeaponDef,
         damage: i32,
         dflags: i32,
@@ -923,7 +903,7 @@ impl Cod4Level {
         self.combat.hits.push((who.attacker, who.victim, hitloc));
         let offset = self.level_time() - game_time;
         self.rt.host.cod4_mut().callback.time_offset = offset;
-        self.damage_from(who, None, d, damage, dflags, mod_, dir, point, hitloc);
+        self.damage_from(who, inflictor, d, damage, dflags, mod_, dir, point, hitloc);
         self.rt.host.cod4_mut().callback = Default::default();
     }
 
@@ -1103,19 +1083,11 @@ impl Cod4Level {
         [forward, right, up]: [Vec3; 3],
         bodies: &HashMap<usize, Vec3>,
     ) -> Option<MeleeContact> {
-        let mut models = self
-            .rt
-            .with_host(|h, cx| super::entity_damage::entity_boxes(h, cx, MASK_MELEE));
-        models.extend(
-            super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_MELEE)
-                .into_iter()
-                .filter(|(_, owner, _)| *owner != Some(slot as u32))
-                .map(|(b, _, _)| b),
-        );
-        let bare = self
-            .rt
-            .with_host(|h, cx| super::entity_damage::bare_script_models(h, cx, MASK_MELEE));
-        let corpses = self.shot_corpses();
+        let targets = super::entity_damage::Targets::of(self, MASK_MELEE);
+        let grenades = (targets.grenades.iter())
+            .filter(|(_, owner, _)| *owner != Some(slot as u32))
+            .map(|(b, _, _)| b);
+        let models: Vec<_> = targets.boxes.iter().chain(grenades).collect();
         let cvars = &self.rt.host.cvars;
         let reach = [
             cvar_float(cvars, "player_meleeRange", 64.0),
@@ -1129,8 +1101,7 @@ impl Cod4Level {
             (corners[3], corners[4], true),
         ];
         for (from, to, open_start) in rays.chain(edges) {
-            let mut c =
-                self.locational_trace_mask(from, to, slot, &BULLET_PRIORITY, bodies, MASK_MELEE);
+            let mut c = self.locational_trace(from, to, slot, &BULLET_PRIORITY, bodies, MASK_MELEE);
             let mut met = None;
             for b in &models {
                 if let Some(h) = b
@@ -1147,7 +1118,7 @@ impl Cod4Level {
                     met = Some((b.id.0, [h.model, h.tag, h.part]));
                 }
             }
-            for k in &corpses {
+            for k in &targets.corpses {
                 if let Some(h) = self
                     .corpse_trace(k, from, to, &BULLET_PRIORITY, c.fraction)
                     .filter(|h| h.fraction < c.fraction)
@@ -1162,7 +1133,7 @@ impl Cod4Level {
                     met = Some((k.number, Default::default()));
                 }
             }
-            for p in &bare {
+            for p in &targets.bare {
                 if let Some(t) = p.trace(from, to, c.fraction) {
                     c = Contact {
                         fraction: t.fraction,
@@ -1341,22 +1312,10 @@ impl Cod4Level {
             .is_some_and(|s| s.state == SessionState::Playing)
     }
 
-    /// `G_LocationalTrace` from `start` to `end`, passing `skip`'s body:
-    /// the clip map under the shot mask, then every other playing body's
-    /// hit boxes where its box meets the segment before the world.
-    pub(super) fn locational_trace(
-        &mut self,
-        start: Vec3,
-        end: Vec3,
-        skip: usize,
-        priority: &PriorityMap,
-        origins: &HashMap<usize, Vec3>,
-    ) -> Contact {
-        self.locational_trace_mask(start, end, skip, priority, origins, MASK_SHOT)
-    }
-
-    /// [`Self::locational_trace`] under `mask`.
-    fn locational_trace_mask(
+    /// The melee's `G_LocationalTrace` from `start` to `end`, passing
+    /// `skip`'s body: the clip map under `mask`, then every other playing
+    /// body's hit boxes where its box meets the segment before the world.
+    fn locational_trace(
         &mut self,
         start: Vec3,
         end: Vec3,

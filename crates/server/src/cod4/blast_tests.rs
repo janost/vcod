@@ -1007,35 +1007,14 @@ fn a_knife_meets_a_sedan_as_retails_did() {
     let ran = run(&mut |level, svs| {
         if svs == ACT_MS {
             stand_at_view(level, 1, origin, view);
-            car = Some(level.rt.with_host(|h, cx| {
-                let name = Value::String(cx.intern_exact("script_model"));
-                let Ok(Value::Entity(id)) = crate::game::builtins::entity::spawn(
-                    h,
-                    cx,
-                    None,
-                    &[name, Value::Vector(car_at.to_array())],
-                ) else {
-                    panic!("no script model");
-                };
-                let angles = cx.intern_folded("angles");
-                let turned = Value::Vector(car_angles.to_array());
-                vcod_gsc::Host::set_field(h, cx, id, angles, turned).unwrap();
-                let model =
-                    Value::String(cx.intern_exact("vehicle_80s_sedan1_red_destructible_mp"));
-                let target = Some(vcod_gsc::Target::Entity(id));
-                crate::game::builtins::entity::set_model(h, cx, target, &[model]).unwrap();
-                id
-            }));
+            let model = "vehicle_80s_sedan1_red_destructible_mp";
+            car = Some(level.script_model_for_test(car_at, car_angles, model));
         }
         let Some(id) = car else {
             return;
         };
         if svs == ACT_MS + 400 {
-            level.rt.with_host(|h, cx| {
-                h.script_takedamage.insert(id);
-                let health = cx.intern_folded("health");
-                vcod_gsc::Host::set_field(h, cx, id, health, Value::Int(100_000)).unwrap();
-            });
+            level.open_to_damage_for_test(id, 100_000);
         }
         if svs == ACT_MS + 200 || svs == ACT_MS + 600 {
             let queued = level.rt.host.engine_notifies.len();

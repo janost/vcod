@@ -436,9 +436,21 @@ On ours (`game::cod4::vehicle`):
   turret"). INFERRED (the code against the disassembly).
 - `fireWeapon([tag[, target]])` raises `EV_FIRE_WEAPON` (26,
   `vcod_cod4::pmove::weapon::ev`, VERIFIED). A bullet weapon
-  (`cobra_20mm_mp`) traces from the tag along the gun inside the hip
-  spread disc, hurting what it meets as the owner's round, helicopter the
-  inflictor; a projectile (`cobra_FFAR_mp`) bursts as a grenade (hit
+  (`cobra_20mm_mp`) goes into `Bullet_Fire` (0x809dd74), a player's round's
+  path, with the vehicle as its first and fourth arguments and a spread of
+  0.0 (0x809dd69). VERIFIED (the instructions). So it passes the helicopter,
+  hits the owner, takes no Deep Impact (0x808aa02 asks for the first
+  argument's client) and goes through walls and bodies as any round.
+  INFERRED (those reads). `G_Damage` is told the first argument for both the
+  inflictor and the attacker (0x808a29c..0x808a2a7), the vehicle. VERIFIED
+  (the instructions). vcod: `bullet::Shooter::heli`, which names the owner
+  the attacker. On a vehicle with an `r.ownerNum` (+0x154, 0x809dc41), one
+  barrel and a target position instead of an entity (+0x27c 0x3ff), the
+  round turns toward the position by up to the weapon's `aimPadding`
+  (+0x40c, 10 on `cobra_20mm_mp`) in pitch and yaw (0x809df2a..0x809e09c).
+  VERIFIED (the instructions, the zone). No script sets a helicopter's
+  owner word (cod4-collision.md 3.4.1.4), so vcod leaves the turn out.
+  INFERRED. A projectile (`cobra_FFAR_mp`) bursts as a grenade (hit
   `MOD_PROJECTILE`, splash `MOD_PROJECTILE_SPLASH`). INFERRED. The
   projectile: `Weapon_RocketLauncher_Fire` (0x80a2d80, called 0x809de60)
   along the tag's axes (`G_DObjGetWorldTagMatrix`, 0x80cbe9a) at

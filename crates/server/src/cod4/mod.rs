@@ -2187,7 +2187,7 @@ mod gametype_tests;
 #[cfg(test)]
 mod hardpoint_ab;
 #[cfg(test)]
-mod hardpoint_tests;
+pub(crate) mod hardpoint_tests;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]

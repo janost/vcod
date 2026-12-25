@@ -8,7 +8,6 @@
 //! (0x809fbd6). Its collision and tags pose the turret and barrel as its
 //! controller does (0x80bab1e).
 
-use crate::game::combat::Parties;
 use std::collections::BTreeMap;
 
 use super::combat::WEAPTYPE_PROJECTILE;
@@ -20,7 +19,7 @@ use vcod_gsc::{EntId, Value};
 
 use super::Cod4HostState;
 use super::clip::Cod4Clip;
-use super::combat::{BULLET_PRIORITY, BULLET_RANGE};
+use super::combat::BULLET_RANGE;
 use super::level::{Cod4Level, ring_words, write_ring};
 
 mod flight;
@@ -225,8 +224,6 @@ pub struct Heli4 {
     /// `VEH_UpdateAim`'s turning state (vehicle +0x1e4): 2 while the gun
     /// turns far, run down a think at a time to `turret_rotate_stopped`.
     pub turret_turning: u8,
-    /// Rounds fired, which vary the spread's draw within a frame.
-    pub shots: u32,
     /// Spawned this frame: `VEH_InitEntity` sets `nextthink` a frame on
     /// (0x809c650), so the first think is the next frame's.
     pub fresh: bool,
@@ -772,7 +769,6 @@ impl Heli4 {
             gun_yaw: 0.0,
             target: None,
             turret_turning: 0,
-            shots: 0,
             fresh: true,
             next_think: 0,
             thought: false,
@@ -1235,8 +1231,8 @@ impl Cod4Level {
     }
 
     /// `CMD_VEH_FireWeapon`'s round: a bullet weapon traced from the tag
-    /// along the turret (the hip spread's disc around it), its body hit
-    /// damaged as the owner's with the helicopter the inflictor; a
+    /// along the turret down the path of a player's round, its damage the
+    /// owner's with the helicopter the inflictor; a
     /// projectile flies straight from the tag at the target (or ahead).
     fn vehicle_fire(&mut self, s: &VehShot) {
         let Some(h) = self
@@ -1292,52 +1288,11 @@ impl Cod4Level {
             return;
         }
         let forward = h.gun_forward();
-        let [_, right, up] = vcod_common::x87::angle_vectors(Vec3::from(
-            crate::game::builtins::math::vectoangles_1_7(forward.to_array()),
-        ));
-        let aim = (d.hip_spread_stand_max * 0.017_453_292).tan() * BULLET_RANGE;
-        let (x, y) = super::combat::random_dir(now + h.shots as i32);
-        if let Some(x) = self
-            .rt
-            .host
-            .cod4_mut()
-            .helis
-            .iter_mut()
-            .find(|x| x.id == s.heli)
-        {
-            x.shots += 1;
-        }
-        let end = start + forward * BULLET_RANGE + right * (x * aim) + up * (y * aim);
-        let dir = (end - start).normalize_or_zero();
-        let origins = std::collections::HashMap::new();
-        let c = self.locational_trace(start, end, usize::MAX, &BULLET_PRIORITY, &origins);
+        // No spread (0.0 at 0x809dd69).
+        let end = start + forward * BULLET_RANGE;
+        let by = super::bullet::Shooter::heli(h.owner, s.heli);
         self.bump_heli_event(s.heli);
-        let Some(victim) = c.client else {
-            return;
-        };
-        // `Bullet_Fire` (0x808a700, called at 0x809dd74) takes
-        // `Bullet_Trace`'s point (0x8089fc2..0x8089ff2).
-        let hit = vcod_common::x87::lerp_stored(start, end, c.fraction);
-        let damage = super::combat::bullet_damage(&d, hit.distance(start));
-        let mod_ = if d.rifle_bullet {
-            "MOD_RIFLE_BULLET"
-        } else {
-            "MOD_PISTOL_BULLET"
-        };
-        self.damage_from(
-            Parties {
-                victim,
-                attacker: h.owner,
-            },
-            Some(s.heli),
-            &d,
-            damage,
-            0,
-            mod_,
-            dir,
-            hit,
-            c.hit_location,
-        );
+        self.bullet_fire_round(by, &d, start, end, now, &Default::default());
     }
 
     /// `EV_FIRE_WEAPON` on the helicopter's entity, beside the
