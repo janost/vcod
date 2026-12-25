@@ -182,6 +182,8 @@ The weapon byte is the client's own pick
   dropped gun do (a pickup keeps it); the
   RPG shows its rocket while loaded, and Sleight of Hand and Double Tap
   speed the reload and rechamber clips.
+- The view bobs with the walk and sways up a scope, until the breath is
+  held, as the server's rounds do.
 - Move offsets, idle drift, bob and sway; own flash and shell eject on
   `tag_flash` and `tag_brass`; recoil spring, damage kick, landing dip.
 - Shot recoil kicks the view through the cmd's angles; a hit kicks it
