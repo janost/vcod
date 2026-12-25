@@ -14,6 +14,8 @@ mod clock_tests;
 pub mod commands;
 pub mod conn;
 pub mod contain;
+#[cfg(test)]
+mod contract_tests;
 pub mod core;
 pub mod download;
 pub mod game;

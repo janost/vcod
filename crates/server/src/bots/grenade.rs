@@ -268,14 +268,16 @@ impl Bot {
     }
 
     /// Where a throw would start for, between [`GRENADE_MIN`] and
-    /// [`GRENADE_RANGE`] off: an enemy in sight no round has gone at for
-    /// [`COVER_THROW_TICKS`] (behind cover, or never lined up), else the
-    /// spot a seen enemy was lost at within [`LOST_THROW_TICKS`], standing
-    /// or slow ([`LOST_STILL`]). An enemy the gun can hit takes the gun: a
-    /// frag at one in the open made 5 of 2908 kills.
+    /// [`GRENADE_RANGE`] off: an enemy after [`COVER_THROW_TICKS`] in sight
+    /// with the gun free to fire and no round gone at him (behind cover, or
+    /// never lined up), else the spot a seen enemy was lost at within
+    /// [`LOST_THROW_TICKS`], standing or slow ([`LOST_STILL`]).
     pub(super) fn throw_spot(&self, view: &BotView) -> Option<[f32; 3]> {
         let at = match view.enemy {
-            Some(e) => (self.futile >= COVER_THROW_TICKS).then_some(e.origin)?,
+            Some(e) => self
+                .gun_failed
+                .is_some_and(|(slot, ticks)| slot == e.slot && ticks >= COVER_THROW_TICKS)
+                .then_some(e.origin)?,
             None => self
                 .recall
                 .filter(|r| r.seen && self.seen_speed < LOST_STILL)
@@ -600,9 +602,9 @@ impl Bot {
         cmd
     }
 }
-/// An enemy in sight this many ticks with no round at him is thrown at;
-/// one lost from sight between these ticks ago is thrown at where he went
-/// ([`Bot::throw_spot`]).
+/// An enemy in sight this many ticks the gun was free and sent no round is
+/// thrown at; one lost from sight between these ticks ago is thrown at
+/// where he went ([`Bot::throw_spot`]).
 const COVER_THROW_TICKS: u32 = 20;
 const LOST_THROW_MIN: u32 = 4;
 const LOST_THROW_TICKS: u32 = 60;
@@ -1033,7 +1035,7 @@ mod tests {
         let (mut bot, mut v) = engaged(1);
         let gun = v.weapon;
         bot.think(&v);
-        bot.futile = COVER_THROW_TICKS;
+        bot.gun_failed = Some((3, COVER_THROW_TICKS));
         bot.grenade_cooldown = 0;
         v.weapon = 0;
         v.enemy.as_mut().unwrap().origin = [500.0, 0.0, 64.0];
@@ -1668,8 +1670,8 @@ mod tests {
         assert_eq!(bot.throw_target(&v), Some([400.0, 0.0, 40.0]));
     }
 
-    /// An enemy in sight takes the gun until no round has gone at him for
-    /// [`COVER_THROW_TICKS`].
+    /// An enemy in sight gets the gun until it was free for
+    /// [`COVER_THROW_TICKS`] and sent no round.
     #[test]
     fn a_bot_throws_at_an_enemy_only_once_the_gun_has_failed() {
         let mut v = view();
@@ -1684,12 +1686,31 @@ mod tests {
         });
         let mut bot = Bot::new("allies", true, 1);
         bot.grenade_cooldown = 0;
-        bot.futile = COVER_THROW_TICKS - 2;
+        bot.gun_failed = Some((3, COVER_THROW_TICKS - 2));
         assert_eq!(bot.throw_target(&v), None);
-        bot.futile = COVER_THROW_TICKS;
+        bot.gun_failed = Some((3, COVER_THROW_TICKS));
         assert_eq!(bot.throw_target(&v), Some([400.0, 0.0, 40.0]));
+        v.enemy.as_mut().unwrap().slot = 4;
+        assert_eq!(bot.throw_target(&v), None, "the count was another's");
+        v.enemy.as_mut().unwrap().slot = 3;
         bot.think(&v);
         assert!(matches!(bot.stage, Stage::ToGrenade));
+
+        // A bolt rifle's cycle is longer than the count.
+        let (mut bot, mut v) = engaged(7);
+        bot.grenade_cooldown = 0;
+        v.lob = Some([-10.0, 0.0]);
+        v.fire_time_ms = 1330;
+        v.enemy.as_mut().unwrap().origin = [400.0, 0.0, 64.0];
+        v.enemy.as_mut().unwrap().eye = [400.0, 0.0, 124.0];
+        let mut rounds = 0;
+        for tick in 0..300 {
+            let cmd = bot.think(&v);
+            rounds += u32::from(cmd.buttons & BUTTON_ATTACK != 0);
+            assert!(matches!(bot.stage, Stage::Wander), "a frag at {tick}");
+            v.view = [0, 1, 2].map(|i| (cmd.angles[i] + v.delta_angles[i]) as f32 / ANGLE2SHORT);
+        }
+        assert!(rounds >= 8, "{rounds} rounds");
     }
 
     /// Before a throw only a body at rest may start one, so a running bot
@@ -1709,7 +1730,7 @@ mod tests {
         });
         let mut bot = Bot::new("allies", true, 1);
         bot.grenade_cooldown = 0;
-        bot.futile = COVER_THROW_TICKS;
+        bot.gun_failed = Some((3, COVER_THROW_TICKS));
         assert!(bot.wants_lob(&v));
         v.speed = super::super::walk::THROW_SPEED;
         assert!(!bot.wants_lob(&v), "a running bot asked");

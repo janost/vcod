@@ -1010,8 +1010,17 @@ impl Cod2Server {
         // A downloading client's messages are read whatever their serverId
         // (`SV_ExecuteClientMessage` 0x809114e).
         let stale = id != self.game.server_id && c.extra.download.name.is_empty();
-        if c.state != State::Zombie && !stale && !self.reads_to_end(slot, &m, &ops) {
-            log::debug!("cod2: client {slot}: message from {from} does not read");
+        let restarted = id & 0xf0 == self.game.server_id & 0xf0;
+        // Nothing comes of any other stale message, so the netchan does not
+        // take it: vcod's, a forged one is no client's (cod2-protocol.md 2.2).
+        let taken = match c.state {
+            State::Zombie => true,
+            _ if !stale => self.reads_to_end(slot, &m, &ops),
+            state if restarted => state == State::Primed,
+            _ => m.message_ack > c.gamestate_message,
+        };
+        if !taken {
+            log::debug!("cod2: client {slot}: message from {from} not taken");
             return;
         }
         let c = self.core.clients[slot].as_mut().unwrap();
@@ -1029,14 +1038,12 @@ impl Cod2Server {
             // from before a `fast_restart` only lets a primed client in;
             // any other stale id gets the gamestate again once the client
             // has acknowledged past the last one (cod2-map-cycle.md 1).
-            if id & 0xf0 == self.game.server_id & 0xf0 {
-                if c.state == State::Primed {
-                    c.state = State::Active;
-                    if let Some(level) = self.game.level.as_mut() {
-                        level.begin(slot);
-                    }
+            if restarted {
+                c.state = State::Active;
+                if let Some(level) = self.game.level.as_mut() {
+                    level.begin(slot);
                 }
-            } else if m.message_ack > c.gamestate_message {
+            } else {
                 self.send_gamestate(slot);
             }
             return;
