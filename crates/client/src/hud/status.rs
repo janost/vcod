@@ -21,9 +21,8 @@ pub struct Status {
     pub timer: Option<String>,
 }
 
-/// Missing or unparsable strings default to 0/empty; a mid-connect frame
-/// has empty configstrings. `scoreboard_totals` (the last `b` reply)
-/// overrides CS 5/6, which can lag it (doc section 5, "Header vs.
+/// A mid-connect frame has empty configstrings. `scoreboard_totals` (the last
+/// `b` reply) overrides CS 5/6, which can lag it (doc section 5, "Header vs.
 /// scoreboard totals").
 pub fn read_status(
     cs: &[String],
@@ -83,8 +82,6 @@ mod tests {
     use super::*;
     use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V22};
 
-    /// A hostile level start wraps against the server time instead of
-    /// overflowing (SEC-100).
     #[test]
     fn a_level_start_at_the_i32_limit_wraps() {
         let mut cs = vec![String::new(); CS_LAYOUT_V1.level_start + 1];
@@ -140,7 +137,7 @@ mod tests {
 
     #[test]
     fn scoreboard_totals_override_configstring_scores() {
-        // Values from the 2026-08-24 mp_chateau capture (doc section 5).
+        // The mp_chateau capture's values (doc section 5).
         let mut cs = vec![String::new(); 1024];
         cs[CS_SERVERINFO] = "\\g_gametype\\tdm\\mapname\\mp_chateau".into();
         cs[CS_AXIS_SCORE] = "219".into();

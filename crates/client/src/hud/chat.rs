@@ -22,11 +22,9 @@ const MAX_LINE: usize = 149;
 /// Text scale of font 0 (0x3e555555).
 pub const SCALE: f32 = 0.208_333_33;
 
-/// The cgame's chat cvars, archived in every cgame's table (1.1 rows at
-/// 0x30074ed4 and 0x30074ec4, 1.5 0x30076e94/0x30076e84, UO
-/// 0x30085734/0x30085724), and whether the wrap is UO's
-/// (cod11-chat.md 3.2). The HUD refreshes them each frame, as
-/// `CG_UpdateCvars` does.
+/// The cgame's archived chat cvars (1.1 rows at 0x30074ed4 and 0x30074ec4, 1.5
+/// 0x30076e94 and 0x30076e84, UO 0x30085734 and 0x30085724), and whether the
+/// wrap is UO's (cod11-chat.md 3.2).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rules {
     /// `cg_chatHeight`: below 1 the chat is off and its ring empties.
@@ -78,13 +76,9 @@ pub fn takes(team: bool, team_chats_only: Option<&str>) -> bool {
     team || team_chats_only.is_none_or(|v| vcod_common::text::atoi_msvc(v) == 0)
 }
 
-/// The chat ring as the cgame keeps it: 8 slots of 0x10f bytes
-/// (0x301d51c0), each with the ms its line arrived (0x301d5a38), and two
-/// counters that only count up, `head` the next line's (0x301d5a58) and
-/// `tail` the oldest held (0x301d5a5c). A line `n` sits in slot
-/// `n % min(cg_chatHeight, 8)`, the height read at each push and draw, so
-/// lowering it under the lines held reads them back out of order
-/// (cod11-chat.md 3.2).
+/// The cgame's chat ring (0x301d51c0; cod11-chat.md 3.2). Line `n` sits in slot
+/// `n % min(cg_chatHeight, 8)`, the height read at each push and draw, so a
+/// lowered height reads lines out of order.
 #[derive(Default)]
 pub struct Chat {
     slots: [(String, i32); CHAT_LINES],
@@ -103,10 +97,9 @@ impl Chat {
         self.rules = rules;
     }
 
-    /// One localized chat line: cut to 149 bytes, the `\x19`s out, wrapped
-    /// at 90 visible characters on the last space, each continuation opened
-    /// with the colour the line had reached. A height or time below 1
-    /// zeroes both counters and keeps nothing (CG_AddToTeamChat's head).
+    /// One localized chat line: cut to 149 bytes, the `\x19`s out, wrapped at
+    /// 90 visible characters. A height or time below 1 zeroes both counters and
+    /// keeps nothing (CG_AddToTeamChat's head).
     pub fn push(&mut self, text: &str, now_ms: i32) {
         let Some(h) = self.rules.height().filter(|_| self.rules.time_ms >= 1) else {
             self.head = 0;
@@ -180,11 +173,9 @@ impl Chat {
         (alpha > 0.0).then_some(alpha)
     }
 
-    /// Each live line from the newest up, 10 units apart with the newest's
-    /// baseline at 83: a `hudColorBar` strip behind it in the viewer's team
-    /// colour at a quarter, the speaker's name (up to the first `^7`) in that
-    /// colour, the rest white, in style 3 (0x300152fb). `team_rgb` is the
-    /// viewer's team colour.
+    /// Each live line from the newest up, 10 units apart from baseline 83, the
+    /// speaker's name (up to the first `^7`) in `team_rgb`, in style 3
+    /// (0x300152fb).
     pub fn build(
         &mut self,
         fonts: &UiFonts,
@@ -287,9 +278,8 @@ impl Chat {
 }
 
 /// CoD2's `Con_DrawSay` (Mac 0x15d074; cod2-hud.md 14): `EXE_SAY: ` or
-/// `EXE_SAYTEAM: ` at `cg_hudSayPosition` (`pos`, (5, 126) by default)
-/// plus 24 down, the typed line after it, font 0 at 0.20833, left- and
-/// top-aligned.
+/// `EXE_SAYTEAM: ` and the typed line, 24 below `cg_hudSayPosition` (`pos`),
+/// font 0 at 0.20833.
 pub fn field_cod2(
     field: &super::ChatField,
     fonts: &UiFonts,
@@ -362,11 +352,9 @@ pub fn field(
     );
 }
 
-/// `CG_AddToTeamChat`'s line breaking. 1.5's (cgame 0x3002de50) and UO's
-/// (0x30039390) take `^8`/`^9` as codes too
-/// ([`super::font::is_colour_code`]). UO's continuation opens with `^` and
-/// the message's first code ahead of the last one; with no code read yet
-/// that first is byte 0xff, which no renderer reads as a code (`uo`).
+/// `CG_AddToTeamChat`'s line breaking (1.5 0x3002de50, UO 0x30039390). `uo`: a
+/// continuation opens with the message's first code too, ahead of the last one;
+/// 0xff before any was read, which no renderer reads as a code.
 fn wrap(text: &str, width: usize, uo: bool) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut lines = Vec::new();
@@ -425,8 +413,6 @@ fn wrap(text: &str, width: usize, uo: bool) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// The break goes back to the last space however far back it is, and
-    /// the text after it is read again onto the next line.
     #[test]
     fn a_long_line_breaks_on_its_last_space_and_keeps_its_colour() {
         let x88 = "x".repeat(88);
@@ -536,10 +522,8 @@ mod tests {
         c.walk(0).into_iter().map(|(_, l, _)| l).collect()
     }
 
-    /// Lowering `cg_chatHeight` under the lines held reads the ring at the
-    /// new modulus: retail's walk goes from the newest down to the tail it
-    /// kept, slot `n % 3`, so lines repeat in a garbled order; the next
-    /// push moves the tail up to the new height.
+    /// Retail's walk goes from the newest down to the tail it kept, slot `n %
+    /// 3`.
     #[test]
     fn a_lowered_height_reads_the_ring_at_its_new_modulus() {
         let mut c = Chat::new();
@@ -562,8 +546,6 @@ mod tests {
         assert_eq!(texts(&mut c), ["m8", "m1", "m0"]);
     }
 
-    /// The tail steps past one expired line a frame, read at the slot the
-    /// current height gives it.
     #[test]
     fn the_draw_drops_one_expired_line_a_frame() {
         let mut c = Chat::new();

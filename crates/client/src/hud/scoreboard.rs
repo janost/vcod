@@ -1,9 +1,7 @@
-//! The scoreboard: the `b` server command, requested on demand
-//! (docs/research/cod11-hud-protocol.md, sections 3-4), drawn as the cgame
-//! draws it (section 3.1, `0x3002b650` and the functions it calls; 1.5 and
-//! United Offensive draw the same board). CoD2's `CG_DrawScoreboard` (Mac
-//! 0x1c6e30) is the same board with its own [`Style`]
-//! (docs/research/cod2-hud.md 13).
+//! The scoreboard, the `b` server command, drawn as the cgame draws it
+//! (`0x3002b650`; docs/research/cod11-hud-protocol.md, sections 3 and 4).
+//! CoD2's `CG_DrawScoreboard` (Mac 0x1c6e30) is the same board with its own
+//! [`Style`] (docs/research/cod2-hud.md 13).
 
 use super::HudQuad;
 use super::font::{Slot, TextStyle, UiFonts};
@@ -35,8 +33,6 @@ const ROW_H: f32 = 12.0;
 const BANNER_STEP: f32 = 24.0;
 const SECTION_GAP: f32 = 4.0;
 
-/// The five columns (`0x30060d38`): what each shows, its share of the
-/// table's width, its header and whether it is right-aligned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Column {
     /// CoD2's talk icon ([`BoardView::voice`]).
@@ -50,6 +46,8 @@ enum Column {
 
 type Columns = [(Column, f32, &'static str, bool)];
 
+/// The five columns (`0x30060d38`): what each shows, its share of the table's
+/// width, its header and whether it is right-aligned.
 const COLUMNS: [(Column, f32, &str, bool); 5] = [
     (Column::Icon, 0.05, "", false),
     (Column::Name, 0.41, "", false),
@@ -275,10 +273,9 @@ impl Scoreboard {
         self.received = true;
     }
 
-    /// `+scores` at HUD time `now` (cgame 0x30013ce0). True when `score`
-    /// is to go out, at most once in [`REQUEST_INTERVAL`]; a press that
-    /// sends while the board is down also drops the old rows and the
-    /// scroll.
+    /// `+scores` at HUD time `now` (cgame 0x30013ce0). True when `score` is to
+    /// go out, once in [`REQUEST_INTERVAL`]; a press that sends while the board
+    /// is down drops the old rows and the scroll.
     pub fn press(&mut self, now: f64) -> bool {
         let send = now >= self.next_request;
         if send {
@@ -311,8 +308,7 @@ impl Scoreboard {
         self.held
     }
 
-    /// True while the board is up and [`REQUEST_INTERVAL`] has elapsed. The
-    /// caller sends `score` and then calls [`Self::mark_requested`].
+    /// The caller sends `score` and then calls [`Self::mark_requested`].
     pub fn due(&self, now: f64) -> bool {
         (self.held || self.intermission) && now >= self.next_request
     }
@@ -355,10 +351,9 @@ impl Scoreboard {
         }
     }
 
-    /// `weapnext` (`forward`) or `weapprev` while `+scores` holds the board
-    /// (cgame 0x30038040, 0x300380b0; 1.5 and UO the same): the board
-    /// scrolls `step` items up or down and no weapon is cycled, ahead of
-    /// every other gate of the two commands. Whether the board took it.
+    /// `weapnext` or `weapprev` while `+scores` holds the board (cgame
+    /// 0x30038040, 0x300380b0): scrolls `step` items, ahead of every other gate
+    /// of the two commands. Whether the board took it.
     pub fn take_cycle(&mut self, forward: bool, step: i32) -> bool {
         if !self.held {
             return false;
@@ -995,8 +990,6 @@ mod tests {
         assert!(parse_scores(&toks("b garbage")).entries.is_empty());
     }
 
-    /// Server-sent pings near the i32 limit wrap instead of panicking
-    /// (SEC-100).
     #[test]
     fn team_pings_wrap_like_retail() {
         assert_eq!(team_ping([50, 70].into_iter(), 2), 60);
@@ -1012,8 +1005,6 @@ mod tests {
         assert_eq!(rows.iter().map(|e| e.client).collect::<Vec<_>>(), [1, 2]);
     }
 
-    /// The header takes a `b` reply's totals only while the board is up:
-    /// once it is down or a gamestate came, CS 5/6 speak again.
     #[test]
     fn totals_last_only_while_the_board_is_up() {
         let mut b = Scoreboard::new();
@@ -1038,8 +1029,6 @@ mod tests {
         assert!(b.due(2.0));
     }
 
-    /// A press that sends drops the last table; one inside the interval
-    /// keeps it.
     #[test]
     fn a_sending_press_drops_the_old_rows() {
         let mut b = Scoreboard::new();
@@ -1079,8 +1068,7 @@ mod tests {
         assert_eq!(b.alpha(3.01), None);
     }
 
-    /// 11.6 days up the fade still runs its 100 ms, where f32 seconds
-    /// step 62 ms.
+    /// 11.6 days up f32 seconds step 62 ms.
     #[test]
     fn the_fade_keeps_its_ms_at_a_long_uptime() {
         let mut b = Scoreboard::new();
@@ -1158,9 +1146,6 @@ mod tests {
         out.iter().filter(|q| q.texture == tex).collect()
     }
 
-    /// The leading team's banner first, each at x 129 and 382 wide, 24
-    /// apart plus a row of 12 per player and a gap of 4; the local row
-    /// lit in its team's colour.
     #[test]
     fn blocks_follow_the_cgames_layout() {
         let Some(fx) = fixture() else {
@@ -1204,7 +1189,7 @@ mod tests {
         );
     }
 
-    /// A tie keeps the last order, which starts with allies.
+    /// The first order starts with allies.
     #[test]
     fn a_tie_keeps_the_last_leader() {
         let Some(fx) = fixture() else {
@@ -1228,8 +1213,6 @@ mod tests {
         assert!(y(&out, ger) < y(&out, us));
     }
 
-    /// More rows than the panel holds: the table narrows to 374, a scroll
-    /// bar and the down arrow show, and a scroll down moves the list.
     #[test]
     fn an_overfull_board_scrolls() {
         let Some(fx) = fixture() else {
@@ -1257,8 +1240,6 @@ mod tests {
         assert!(quad(&out, "hudScoreboardScroll_UpArrow").is_empty());
     }
 
-    /// `weapnext` scrolls a held board up and `weapprev` down; with the
-    /// board down they cycle weapons as usual.
     #[test]
     fn weapon_cycle_scrolls_a_held_board() {
         let Some(fx) = fixture() else {
@@ -1283,7 +1264,6 @@ mod tests {
         assert!(!board.take_cycle(false, 3));
     }
 
-    /// A board that fits never scrolls.
     #[test]
     fn a_board_that_fits_does_not_scroll() {
         let Some(fx) = fixture() else {

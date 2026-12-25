@@ -1,9 +1,7 @@
-//! The engine's two message windows the cgame draws: game messages (`e`,
-//! `f`, `iPrintLn`) above the compass and bold messages (`c`, `g`,
-//! `iPrintLnBold`, `announcement`) centred over the crosshair. CoDMP.exe
-//! keeps both as console-line windows (0x408be0, 0x409920); the layout and
-//! timing are in docs/research/cod11-chat.md. Kill lines (the cgame's trap
-//! 4) go into the game window: docs/research/cod11-hud-protocol.md 1.1.
+//! The engine's two message windows (CoDMP.exe 0x408be0, 0x409920;
+//! docs/research/cod11-chat.md): game messages (`e`, `f`, `iPrintLn`) above the
+//! compass, with the kill lines (docs/research/cod11-hud-protocol.md 1.1), and
+//! bold ones (`c`, `g`, `iPrintLnBold`, `announcement`) over the crosshair.
 
 use super::HudQuad;
 use super::font::{Slot, TextStyle, UiFonts};
@@ -26,10 +24,9 @@ pub enum Kind {
     /// `con_boldgamemessagetime` 8 s, centred on x 320 above y 180, lines 16
     /// apart.
     Bold,
-    /// CoD2's subtitles (`Con_DrawSubtitles`, Mac 0x15dbd4): above y 400
-    /// at x 120 (`cg_subtitlePosX`, `cg_subtitlePosY`), lines 12 apart
-    /// (`cg_subtitleCharHeight`), each line on for the time its print
-    /// asks ([`Window::push_for`]), 5 s when it asks none.
+    /// CoD2's subtitles (`Con_DrawSubtitles`, Mac 0x15dbd4), at
+    /// `cg_subtitlePosX` and `cg_subtitlePosY`, each on for the time its print
+    /// asks ([`Window::push_for`]), else 5 s.
     Subtitle,
 }
 
@@ -48,10 +45,9 @@ impl Kind {
         }
     }
 
-    /// The cvar that sets the characters a line holds before it wraps,
-    /// and its default: `cg_gameMessageWidth` 70 and
-    /// `cg_gameBoldMessageWidth` 60, archived (cgame cvar table, 1.1
-    /// 0x300750c0, 1.5 0x300770b0, UO 0x30085950; cod11-chat.md 3.3).
+    /// The cvar for the characters a line holds before it wraps, and its
+    /// default (1.1 0x300750c0, 1.5 0x300770b0, UO 0x30085950; cod11-chat.md
+    /// 3.3).
     pub fn width_cvar(self) -> (&'static str, usize) {
         match self {
             Kind::Game => ("cg_gameMessageWidth", 70),
@@ -274,17 +270,9 @@ pub fn line_width(cvar: i32, vid_width: u32) -> usize {
     }) as usize
 }
 
-/// CoDMP.exe 0x408f80 for the game and bold windows: one part of a message
-/// cut into console lines of at most `limit` characters. A part longer than
-/// `limit` (colour codes not counted, 0x4aa6c0; `^8`/`^9` on 1.5 and UO,
-/// 0x409760 and 0x409dc0) is balanced over
-/// `ceil(len / limit)` lines: a line also ends after a space once it holds
-/// `len / lines`. Before each character the rest of its word (bytes above a
-/// space, at most `limit`) moves to a new line when it would overrun, unless
-/// it fills a whole line; so a word longer than `limit` breaks where its
-/// last `limit - 1` characters start. A space opening a line after a wrap
-/// is dropped. `colour` is the running `^N`, which each line reopens with
-/// (cod11-chat.md 3.3).
+/// Retail's console wrap (CoDMP.exe 0x408f80; cod11-chat.md 3.3): a part longer
+/// than `limit`, colour codes not counted, is balanced over `ceil(len / limit)`
+/// lines. `colour` is the running `^N`, which each line reopens with.
 fn wrap(text: &str, limit: usize, colour: &mut char) -> Vec<String> {
     let s: Vec<char> = text.chars().collect();
     let code = |i: usize| {
@@ -367,10 +355,8 @@ fn wrap(text: &str, limit: usize, colour: &mut char) -> Vec<String> {
     lines
 }
 
-/// The console-line draw's kill segments (CoDMP.exe 0x4dfa60): each text
-/// run advances x by its truncated width; the icon is `scale * 48` times its
-/// code over 32 on each side, its top at `baseline - (scale * 38.4 + h) / 2`,
-/// white at the line's alpha.
+/// A kill line's segments (CoDMP.exe 0x4dfa60): a text run advances x by its
+/// truncated width; the icon's box is `scale * 48` times its code over 32.
 fn kill_line(
     k: &KillLine,
     font: &super::font::Font,
@@ -439,8 +425,7 @@ mod tests {
         wrap(text, limit, &mut '7')
     }
 
-    /// Ten nine-letter words, 99 characters: two lines, the first ending
-    /// after the space that reaches 49.
+    /// The first ends after the space that reaches 49, half of the 99.
     #[test]
     fn a_long_line_wraps_into_balanced_lines() {
         let words: Vec<String> = (1..=10).map(|n| format!("word{n:05}")).collect();
@@ -455,8 +440,7 @@ mod tests {
         assert_eq!(wrapped(&text, 70)[1], words[5..].join(" "));
     }
 
-    /// A word that won't fit moves down; one longer than the line breaks
-    /// where its last 69 characters start.
+    /// The long one breaks where its last 69 characters start.
     #[test]
     fn a_word_moves_down_and_a_long_one_breaks() {
         let text = format!("{} {}", "a".repeat(10), "b".repeat(65));
@@ -467,7 +451,6 @@ mod tests {
         );
     }
 
-    /// The running colour reopens each line; codes count for no width.
     #[test]
     fn a_wrapped_line_keeps_its_colour() {
         let text = format!("^1{} {}", "a".repeat(40), "b".repeat(35));
@@ -481,8 +464,6 @@ mod tests {
         assert_eq!(wrapped(&format!("^2{}", "c".repeat(70)), 70).len(), 1);
     }
 
-    /// Every `\n` ends a line, an empty one too; a trailing one does not
-    /// add one. The bold window wraps at 60.
     #[test]
     fn a_message_takes_a_slot_per_line() {
         let mut w = Window::new(Kind::Game);
@@ -494,8 +475,6 @@ mod tests {
         assert_eq!(live(&w).len(), 2);
     }
 
-    /// A subtitle wraps at 80 and stays for the time its print asks, the
-    /// kind's 5 s when it asks none.
     #[test]
     fn a_subtitle_stays_as_long_as_its_print_asks() {
         let mut w = Window::new(Kind::Subtitle);
@@ -506,8 +485,7 @@ mod tests {
         assert_eq!(ends, [7100, 5100]);
     }
 
-    /// The width cvar holds between 1 and the console's line width; 0 or
-    /// past it takes the console's (78 at 640 wide, 238 at 1920).
+    /// The console's is 78 at 640 wide, 238 at 1920.
     #[test]
     fn the_width_cvar_is_clamped_to_the_console() {
         assert_eq!(line_width(70, 1920), 70);
@@ -521,8 +499,6 @@ mod tests {
         assert_eq!(live(&w).len(), 2);
     }
 
-    /// On 1.5 and UO `^8`/`^9` are codes: they count for no width and reopen
-    /// the next line.
     #[test]
     fn team_codes_wrap_as_codes_on_15() {
         let text = format!("^9{} {}", "a".repeat(40), "b".repeat(35));
@@ -539,7 +515,6 @@ mod tests {
         assert_eq!(wrapped(&format!("^9{}", "c".repeat(69)), 70).len(), 2);
     }
 
-    /// The sixth line in a ring of eight forces the oldest into its fade.
     #[test]
     fn a_full_window_fades_its_oldest_line() {
         let mut w = Window::new(Kind::Game);
@@ -552,8 +527,6 @@ mod tests {
         assert_eq!(second.2, 1001 + 5000);
     }
 
-    /// A kill line sits in the game window at x 6 above the compass, names
-    /// in their team colours either side of a 16.5-unit icon (33.375 wide).
     #[test]
     fn a_kill_line_draws_in_the_game_window() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -602,9 +575,8 @@ mod tests {
         assert!((tr[0] - tl[0] - 33.375).abs() < 1e-3);
     }
 
-    /// CoDMP.exe 0x409870 draws a bold line at `y + 12` in font handle 4
-    /// at 1/3, which the UI's pick (ui_mp 0x400079e0) turns into `font` at
-    /// 480 lines and `boldFont` at 720 (cod11-chat.md 3.3.1).
+    /// CoDMP.exe 0x409870: font handle 4, `font` at 480 lines and `boldFont` at
+    /// 720 (cod11-chat.md 3.3.1).
     #[test]
     fn the_bold_window_draws_its_baseline_in_the_handle_4_font() {
         let Some(fs) = vcod_common::testing::game_fs() else {

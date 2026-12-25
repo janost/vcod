@@ -20,7 +20,6 @@ use vcod_common::pmove::weapon::{SpreadStance, hip_spread_min};
 use vcod_common::rng::MsvcRand;
 use vcod_common::weapon::{SightDirection, WeaponDef};
 
-/// `northyaw`, the compass north.
 pub use vcod_common::net::protocol::CS_NORTHYAW;
 use vcod_common::net::protocol::CsLayout;
 
@@ -163,8 +162,8 @@ impl PlayerHud {
         };
     }
 
-    /// `now` is the client's clock in ms. Whether to draw at all (a
-    /// spectator in free flight, the intermission) is the caller's call.
+    /// `now` is the client's clock in ms. Whether to draw at all is the
+    /// caller's call.
     pub fn build(
         &mut self,
         p: &PlayerView,
@@ -188,10 +187,8 @@ impl PlayerHud {
         // The 2D pass draws the flash ahead of the hit icons (0x3001884a).
         self.damage.build_flash(now, &v, out);
 
-        // `cg_drawStatus` gates the `hud.menu` pass and every owner draw
-        // (0x30026bb0); `cg_drawCrosshair` only the reticles. The weapon
-        // name's stamp is set outside the draw, as retail's respawn and
-        // weapon select set it.
+        // `cg_drawStatus` gates the `hud.menu` pass and every owner draw (0x30026bb0),
+        // `cg_drawCrosshair` only the reticles. The name's stamp is set outside the draw.
         let name_alpha = self.weapon_name.step((p.client_num, p.spawn_count), now);
         if cx.draw.status {
             let north = cx.configstrings.get(CS_NORTHYAW);
@@ -262,9 +259,8 @@ impl PlayerHud {
                 turret_reticle(def, &v, out);
             }
         }
-        // The slot strip shares the weapon name's stamp and draws for a live
-        // player (0x30018896); 1.1 ignores `cg_drawStatus`, UO's 2D pass
-        // gates it on it (uo cgame 0x3001c066).
+        // 1.1 draws the slot strip without `cg_drawStatus` (0x30018896); UO's
+        // 2D pass gates it (uo cgame 0x3001c066).
         if p.alive && (p.uo.is_none() || cx.draw.status) {
             let view = StripView {
                 selected: p.selected,
@@ -535,9 +531,8 @@ impl WeaponNameFade {
     }
 
     /// The weapon-select binds' gate (0x30038096, 0x30038110, 0x3003832f):
-    /// `cg.time` less the stamp at least `cg_weaponCycleDelay`, on the
-    /// clock the stamp was taken on: the last step's. A select not yet
-    /// stamped counts as stamped now.
+    /// `cg_weaponCycleDelay` since the name's stamp, on the clock the stamp was
+    /// taken on.
     pub fn cycle_allowed(&self, delay_ms: i32) -> bool {
         let now = self.now;
         let stamp = if self.selected { Some(now) } else { self.stamp };
@@ -720,11 +715,9 @@ impl HealthLag {
     }
 }
 
-/// The weapon name with its backdrop, and the ammo counter with its own.
-/// `name_alpha` is the name's fade; `None` leaves it and its backdrop out.
-/// The name draws while it fades in whatever the hands hold; the ammo
-/// backdrop and count only while `ps.weapon` is not 0 (0x30023be0,
-/// 0x30025ab0), and the mode icon either way (0x30023e90).
+/// `name_alpha` is the name's fade; `None` leaves the name and its backdrop
+/// out. The ammo backdrop and count wait for a `ps.weapon` (0x30023be0,
+/// 0x30025ab0), the mode icon does not (0x30023e90).
 fn weapon_info(
     p: &PlayerView,
     cx: &Context,
@@ -814,10 +807,9 @@ fn weapon_info(
     );
 }
 
-/// How far each crosshair arm sits off the centre, in virtual pixels, `x`
-/// for the side arms and `y` for the top and bottom ones. `fov` is the
-/// drawn view's; the side arms read the fov a 4:3 view as tall would be
-/// wide, since the grid is the window's height (retail's `fov_x` at 4:3).
+/// How far each crosshair arm sits off the centre, in virtual pixels. `fov` is
+/// the drawn view's; the side arms read the fov of a 4:3 view as tall, since
+/// the grid is the window's height.
 pub fn arm_offset(
     def: &WeaponDef,
     stance: &SpreadStance,
@@ -834,10 +826,9 @@ pub fn arm_offset(
     )
 }
 
-/// The crosshair's quads, none at full sight or with no reticle. Its images
-/// are sized in window pixels; only the arms' travel scales with the screen.
-/// `raising` picks `adsCrosshairInFrac` over `adsCrosshairOutFrac`. Under a
-/// scope overlay it fades by what is left of the zoom tail.
+/// The images are sized in window pixels; only the arms' travel scales with the
+/// screen. `raising` picks `adsCrosshairInFrac` over `adsCrosshairOutFrac`.
+/// Under a scope overlay it fades with the zoom tail.
 pub fn crosshair(
     def: &WeaponDef,
     p: &PlayerView,
@@ -1152,10 +1143,9 @@ enum HintText {
     Server,
 }
 
-/// The sentence the cgame composes for a weapon, ammo or health hint
-/// (`0x300251f0`; 1.5 `0x30026560`, UO `0x300303a0` alike,
-/// cod11-hud-protocol.md "Cursor hint"). A weapon or ammo hint ignores the
-/// server's string; health prints its own only while none is sent.
+/// The cgame's own sentence for a weapon, ammo or health hint (`0x300251f0`,
+/// 1.5 `0x30026560`, UO `0x300303a0`; cod11-hud-protocol.md "Cursor hint").
+/// Health prints it only while the server sends none.
 fn hint_text(p: &PlayerView, cx: &Context) -> HintText {
     let uo = p.uo.is_some();
     let hints = hint_layout(p);
@@ -1201,10 +1191,9 @@ fn hint_text(p: &PlayerView, cx: &Context) -> HintText {
     HintText::Server
 }
 
-/// Whether the predicted `weaponslots` have room for a weapon of slot type
-/// `slot` (cgame 0x3000f680, 1.5 0x30010460, UO 0x30011520): either
-/// primary slot for a primary, the type's own slot for the rest (1.1 and
-/// 1.5 up to `smokegrenade`, UO up to `binocular`).
+/// Whether the predicted `weaponslots` have room for slot type `slot` (cgame
+/// 0x3000f680, 1.5 0x30010460, UO 0x30011520): either primary slot for a
+/// primary, else the type's own.
 fn free_slot(slot: usize, slots: &[u8; 8], uo: bool) -> bool {
     match slot {
         1 | 2 => slots[1] == 0 || slots[2] == 0,
@@ -1233,10 +1222,8 @@ fn hint_use_key(text: &str, bound: &dyn Fn(&str) -> Option<String>, loc: &Locali
     format!("{}{key}{}", &text[..=at], &text[at + 3..])
 }
 
-/// What `CG_DamageFeedback` (`0x300287f0`) keeps: up to eight
-/// hit-direction icons, each shown for 2 s from the hit, the red flash and
-/// the damage kick the view and the gun read. Fed once a frame off the
-/// drawn playerstate, mounted or not, HUD drawn or not (hud doc "Damage
+/// What `CG_DamageFeedback` (`0x300287f0`) keeps: up to eight hit-direction
+/// icons for 2 s each, the red flash and the damage kick (hud doc "Damage
 /// direction").
 pub struct DamageIndicators {
     last: Option<DamageFeedback>,
@@ -1269,14 +1256,9 @@ const DAMAGE_ICON_MS: i32 = 2000;
 const FLASH_MS: i32 = 500;
 
 impl DamageIndicators {
-    /// A hit is a changed `event` with a non-zero `count`; yaw and pitch
-    /// both 255 is damage with no direction, which kicks and flashes but
-    /// adds no icon. The first playerstate seen is only the baseline; a
-    /// follow switch is not (`0x3002fc37`-`0x3002fc5e` test no
-    /// `clientNum`). `view` is the refdef's (pitch, yaw, roll) the kick is
-    /// split along, wire degrees: last frame's drawn view. `now` is the
-    /// HUD's clock (`cg.time`), `kick_ms` the kick's stamp, `cg.snap`'s
-    /// `serverTime` (`0x30028a58`). Whether it was a hit.
+    /// A changed `event` with a count is a hit. The first playerstate is only
+    /// the baseline; a follow switch is not (`0x3002fc37`). `view` is last
+    /// frame's (wire degrees), `now` `cg.time`, `kick_ms` the kick's stamp.
     pub fn feed(&mut self, fb: DamageFeedback, view: [f32; 3], now: i32, kick_ms: i32) -> bool {
         let last = self.last.replace(fb);
         if last.is_none_or(|l| l.event == fb.event) || fb.count == 0 {
@@ -1298,10 +1280,9 @@ impl DamageIndicators {
         true
     }
 
-    /// The respawn reset (`0x30028a70`) and `CG_MapRestart` (0x3002ca60)
-    /// zero the eight icons and the kick (`0x3020c9a8`, `0x3020c9e4`,
-    /// `0x3020c9e8`, the restart through the reset it rearms); the restart
-    /// zeroes the flash's end too. The feedback baseline and `rand` go on.
+    /// The respawn reset (`0x30028a70`) and `CG_MapRestart` (0x3002ca60) zero
+    /// the icons and the kick, the restart the flash too. The feedback baseline
+    /// goes on.
     pub fn clear(&mut self, flash: bool) {
         self.slots = Default::default();
         self.kick = DamageKick::default();
@@ -1316,10 +1297,8 @@ impl DamageIndicators {
         self.kick
     }
 
-    /// The kick on a clock `shift` ms ahead of `cg.time`. Retail reads the
-    /// stamp against `cg.time` for the view and the gun alike (combat doc
-    /// 17.1, hud doc "Scope overlay"); vcod's gun aim runs on the
-    /// prediction's clock, so the stamp moves with it.
+    /// The kick on a clock `shift` ms ahead of `cg.time`: vcod's gun aim runs
+    /// on the prediction's clock, retail's on `cg.time` (combat doc 17.1).
     pub fn kick_on(&self, shift: i32) -> DamageKick {
         let mut k = self.kick;
         if k.time_ms != 0 {
@@ -1334,10 +1313,8 @@ impl DamageIndicators {
         let _ = self.feed(fb, view, now, now);
     }
 
-    /// `0x30017250`: while `cg.time` is short of the end, a (0.2, 0, 0)
-    /// fill over (-10, -10, 650, 490) at alpha `min(5, |left * 0.002 *
-    /// kick|) * 0.2 * 0.7` (`0x300694ec`, `0x30069414`, `0x300693d4`,
-    /// `0x300694f0`).
+    /// `0x30017250`: a (0.2, 0, 0) fill at alpha `min(5, |left * 0.002 * kick|)
+    /// * 0.2 * 0.7` until the flash's end.
     pub fn flash_alpha(&self, now: i32) -> Option<f32> {
         let (end, kick) = self.flash?;
         (now < end).then(|| ((end - now) as f32 * 0.002 * kick).abs().min(5.0) * 0.2 * 0.7)
@@ -1608,8 +1585,6 @@ mod tests {
         assert_eq!(arms(0xC000), 0);
     }
 
-    /// `cg_drawCrosshair` 0 drops the reticle and nothing else;
-    /// `cg_drawStatus` 0 keeps it.
     #[test]
     fn draw_toggles_split_the_crosshair_from_the_status_hud() {
         let font = test_font();
@@ -1651,8 +1626,6 @@ mod tests {
         assert_eq!(draw(true, false), (4, 0));
     }
 
-    /// Down a settled scope the overlay is drawn first, under the menu HUD,
-    /// and neither the crosshair nor a fresh hit's icon is drawn over it.
     #[test]
     fn a_raised_scope_draws_the_overlay_under_the_hud() {
         let font = test_font();
@@ -1901,9 +1874,7 @@ mod tests {
         );
     }
 
-    /// UO's stance draw (0x3002f09e) sets the notice's end to -1 while
-    /// `EF_DEAD` is up: a death ends a running notice, none shows while
-    /// dead, and a flag still up after the respawn arms a fresh 1.5 s.
+    /// 0x3002f09e.
     #[test]
     fn a_uo_death_ends_the_prone_blocked_notice() {
         let mut b = ProneBlocked::default();
@@ -1936,10 +1907,8 @@ mod tests {
         assert_eq!(w.step((3, 2), 20_000), Some(1.0));
     }
 
-    /// `cg_weaponCycleDelay` counts from the name's stamp, a pending select
-    /// included, on the HUD's own clock; 0 never refuses. A select gated on
-    /// another clock than the stamp's (the window's uptime against snapshot
-    /// time) refused every bind once the first spawn stamped.
+    /// On the HUD's own clock: gated on another one than the stamp's, the binds
+    /// refuse forever.
     #[test]
     fn the_cycle_delay_counts_from_the_name_stamp() {
         let mut w = WeaponNameFade::default();
@@ -1992,9 +1961,7 @@ mod tests {
         assert!(has(&out, "gfx/hud/hud@ammocounterback.tga"));
     }
 
-    /// Empty hands with a carried selection (a climber, a respawn
-    /// with nothing raised yet): the name still shows the selection while it
-    /// fades, the ammo backdrop and count wait for `ps.weapon` (0x30023be0,
+    /// A climber, or a respawn with nothing raised yet (0x30023be0,
     /// 0x30025ab0).
     #[test]
     fn empty_hands_name_the_selection_and_draw_no_ammo() {
@@ -2230,9 +2197,6 @@ mod tests {
         assert!(close(bar.uvs[1][0], 0.5), "cropped, not squeezed");
     }
 
-    /// At 21:9 the compass and stance keep to the left edge, the health
-    /// and the ammo to the right, the crosshair to the middle; boxed, all
-    /// stay in the 4:3 box.
     #[test]
     fn a_wide_window_moves_the_side_pieces_to_its_edges() {
         let font = test_font();
@@ -2360,10 +2324,7 @@ mod tests {
         assert!(close(x, 55.0 - 10.9375) && close(y, 425.0), "{x} {y}");
     }
 
-    /// `0x30017250`: a hit from straight ahead flashes red for 500 ms, at
-    /// 0.7 while the kick term holds above 5, then fading; a hit from the
-    /// side has no kick along the view and no flash. The respawn reset
-    /// keeps the flash, the restart drops it.
+    /// `0x30017250`.
     #[test]
     fn a_hit_flashes_red_for_half_a_second() {
         let ahead = |event: i32| DamageFeedback {
@@ -2494,7 +2455,6 @@ mod tests {
         }
     }
 
-    /// The hint's `[%s]` takes the use key's text, or `KEY_USE` unbound.
     #[test]
     fn hint_fills_its_placeholder_with_the_use_key() {
         let loc = Localized::default();
@@ -2510,9 +2470,7 @@ mod tests {
         assert_eq!(hint_use_key("no key", &bound, &loc), "no key");
     }
 
-    /// The weapon, ammo and health hints print the cgame's own sentences
-    /// (0x300251f0) with the use key, and a weapon the swap would give up
-    /// draws nothing.
+    /// 0x300251f0.
     #[test]
     fn cursor_hints_compose_the_pickup_and_swap_sentences() {
         let font = test_font();
@@ -2626,10 +2584,8 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
         assert!(free_slot(6, &full, true) && !free_slot(6, &full, false));
     }
 
-    /// Retail 1.1 and UO clients drew the weapon icon of an unowned
-    /// `wideListIcon` weapon 80 wide from 280, and every other hint 40 wide
-    /// from 300, the owned carbine's ammo icon too. The captured edge is
-    /// the first lit column, past the art's clear columns and dark outline.
+    /// The captured edge is the first lit column, past the art's clear columns
+    /// and dark outline.
     #[test]
     fn the_hint_capture_draws_wide_only_an_unowned_weapon() {
         let fixture = include_str!("../../tests/fixtures/retail-client-hint.txt");
@@ -2695,7 +2651,6 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
         assert_eq!(rows, 8);
     }
 
-    /// Each game's health hint number names `hintHealth`.
     #[test]
     fn hint_layouts_number_the_health_hint() {
         for hints in [&HINTS_V1, &uo::HINTS] {
