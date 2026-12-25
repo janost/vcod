@@ -1711,7 +1711,7 @@ listed (0x34b89). 1.5b's (0x28d7d) loads its 0.999 from 0x75b80
 (0x291e4) and UO's (`game.mp.uo.i386.so` 0x2e563) from 0x9ba40
 (0x2ead8), both keeping the dot on the stack. Q3's 0.99 is not CoD's.
 
-VERIFIED, vcod measurement (`moves_ab.rs`, `MOVES_EXACT=1`): the band
+VERIFIED, vcod measurement (`moves_ab.rs`): the band
 0.99..0.999 is a ground plane against a terrain or patch facet a few
 degrees off it (mp_carentan's slope captures, dots 0.9961-0.9989). 0.999
 over 0.99 moves the 1.1 moves capture from 1217 to 1218 of 1222 bit-exact
