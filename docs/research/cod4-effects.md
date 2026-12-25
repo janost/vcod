@@ -1382,9 +1382,9 @@ material names a state for. VERIFIED (bytecode):
     1300144692 on both shaders), so each material carries its own scale.
 - `r_zFeather` (iw3mp.exe 0x62b970, default 1, cod4-front-end.md 9.2).
   VERIFIED. Off, the technique set is remapped to the name without its
-  `zfeather` token (`Material_GetRemappedFeatures_RunTime`, the feature
-  mask 1), the plain `effect*` set, with neither fade.
-  INFERRED.
+  `zfeather` token, the feature mask 1 (cod4-front-end.md 9.2, Specular
+  Map). VERIFIED (the instructions, 0x6191bc-0x6191c8, and the table at
+  0x6b1698). The plain `effect*` set has neither fade. INFERRED.
 - vcod: `vcod_cod4::materials::compile` gives a `zfeather` set
   `Material::feather` (`featherParms.x`) and `feather_view_depth`; the fx
   pass draws its quads with `FX_VERT_FEATHER_W`, reading the scene's
