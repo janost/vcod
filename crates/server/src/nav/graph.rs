@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// [`NavGraph`]'s nodes by grid column.
+pub(super) type Columns = vcod_gsc::fxhash::FxHashMap<(i32, i32), Vec<u32>>;
+
 /// One directed edge and what the walk that proved it needed. A link that
 /// proves an edge without a jump clears `jump` and `crouched` only
 /// ([`NavGraph::link_as`]).
@@ -552,44 +555,6 @@ impl NavGraph {
         out
     }
 
-    /// The node nearest node `n` (by [`Self::nearest`]'s score) within
-    /// [`CLEAR_STEPS`] grid steps across that is in none of `blocked`
-    /// (sorted) and passes `ok`, else within [`CLEAR_STEPS_FAR`].
-    pub fn clear_near(&self, n: u32, blocked: &[u32], ok: impl Fn(u32) -> bool) -> Option<u32> {
-        self.clear_within(n, blocked, &ok, CLEAR_STEPS)
-            .or_else(|| self.clear_within(n, blocked, &ok, CLEAR_STEPS_FAR))
-    }
-
-    fn clear_within(
-        &self,
-        n: u32,
-        blocked: &[u32],
-        ok: &impl Fn(u32) -> bool,
-        steps: i32,
-    ) -> Option<u32> {
-        let at = self.nodes[n as usize];
-        let (cx, cy) = self.column(at);
-        let mut best: Option<(f32, u32)> = None;
-        for dy in -steps..=steps {
-            for dx in -steps..=steps {
-                let Some(col) = self.columns.get(&(cx + dx, cy + dy)) else {
-                    continue;
-                };
-                for &m in col {
-                    let d = self.nodes[m as usize] - at;
-                    let score = d.truncate().length() + 4.0 * d.z.abs();
-                    if best.is_none_or(|(s, b)| score < s || (score == s && m < b))
-                        && blocked.binary_search(&m).is_err()
-                        && ok(m)
-                    {
-                        best = Some((score, m));
-                    }
-                }
-            }
-        }
-        best.map(|(_, m)| m)
-    }
-
     /// The node nearest `p` among the 5x5 columns around it, a floor's height
     /// difference costing four times a horizontal unit so a node one storey
     /// up loses to one beside the feet. `None` off the graph.
@@ -614,42 +579,6 @@ impl NavGraph {
             }
         }
         best.map(|(_, n)| n)
-    }
-
-    /// The node a point goal at `p` is walked to: [`Self::nearest`],
-    /// unless that is one of [`Self::perches`] and a node off them stands
-    /// within [`RETARGET`] of `p`, the nearest such then. A chase or a
-    /// pickup on mp_ship's crow's nest rails otherwise ends at a run on a
-    /// rail two units from its edge, as roams did.
-    pub fn goal_node(&self, p: [f32; 3]) -> Option<u32> {
-        let n = self.nearest(p)?;
-        if !self.perches.contains(&n) {
-            return Some(n);
-        }
-        let p = Vec3::from(p);
-        let (cx, cy) = self.column(p);
-        let mut best: Option<(f32, u32)> = None;
-        for dy in -2..=2 {
-            for dx in -2..=2 {
-                let Some(col) = self.columns.get(&(cx + dx, cy + dy)) else {
-                    continue;
-                };
-                for &m in col {
-                    if self.perches.contains(&m) || self.edges[m as usize].is_empty() {
-                        continue;
-                    }
-                    let d = self.nodes[m as usize] - p;
-                    if d.length() > RETARGET {
-                        continue;
-                    }
-                    let score = d.truncate().length() + 4.0 * d.z.abs();
-                    if best.is_none_or(|(s, b)| score < s || (score == s && m < b)) {
-                        best = Some((score, m));
-                    }
-                }
-            }
-        }
-        Some(best.map_or(n, |(_, m)| m))
     }
 
     /// Where a bot at `from` whose line of fire along `line` a teammate
@@ -1021,36 +950,6 @@ impl NavGraph {
         best(true).or_else(|| best(false))
     }
 
-    /// A* from `from` to `to` over the directed edges, at [`Search`]'s costs
-    /// with a Euclidean heuristic. The node list runs from `from` to `to`
-    /// inclusive; `None` when `to` is unreachable or the search runs past its
-    /// budget.
-    pub fn path(&self, from: u32, to: u32) -> Option<Vec<u32>> {
-        self.path_avoiding(from, to, &[])
-    }
-
-    /// [`Self::path`] without the directed edges in `avoid`.
-    pub fn path_avoiding(&self, from: u32, to: u32, avoid: &[(u32, u32)]) -> Option<Vec<u32>> {
-        if !self.reaches(from, to) {
-            return None;
-        }
-        match Search::new(self, from, to, avoid.to_vec()).run(self, &mut { u32::MAX }) {
-            Plan::Found(p) => Some(p),
-            _ => None,
-        }
-    }
-
-    /// [`Self::path`], or when `to` is out of reach, the path to the
-    /// reachable node nearest it: a goal the graph does not reach (an
-    /// objective down a bunker's stairs, on a pitch too coarse for them)
-    /// is still closed in on along the graph, not wandered at.
-    pub fn path_toward(&self, from: u32, to: u32) -> Option<Vec<u32>> {
-        if from as usize >= self.nodes.len() || to as usize >= self.nodes.len() {
-            return None;
-        }
-        self.path(from, self.nearest_reached(from, to)?)
-    }
-
     /// Each node's strongly connected component, numbered from 0 (Kosaraju,
     /// iterative). Two nodes share a number when each reaches the other.
     pub fn components(&self) -> Vec<u32> {
@@ -1240,68 +1139,6 @@ impl NavGraph {
             .max_by_key(|&c| (self.members[c].len(), c == own))?;
         Some(&self.members[best])
     }
-
-    /// A roam destination: of a handful of random nodes in
-    /// [`Self::roam_pool`] of node `start`, which stands at `from`, the
-    /// first at least [`ROAM_MIN`] away, else the farthest; never one of
-    /// [`Self::perches`], nor, from a start in [`Self::safe`], one outside
-    /// it. With `pulls`, all 8 are drawn and the one the pulls score
-    /// highest is taken ([`roam_score`]), the first drawn on a tie; with
-    /// every score 0, the same rule over those draws.
-    pub(super) fn roam_from(
-        &self,
-        start: u32,
-        from: Vec3,
-        rand: &mut dyn FnMut() -> i32,
-        pulls: &[Pull],
-    ) -> Option<u32> {
-        let pool = self.roam_pool(start)?;
-        let mut picks = Vec::new();
-        for _ in 0..8 {
-            let n = pool[rand() as usize % pool.len()];
-            if self.perches.contains(&n) || (self.safe[start as usize] && !self.safe[n as usize]) {
-                continue;
-            }
-            let d = self.nodes[n as usize].distance(from);
-            if d >= ROAM_MIN && pulls.is_empty() {
-                return Some(n);
-            }
-            picks.push((n, d));
-        }
-        let scored = picks
-            .iter()
-            .map(|&(n, d)| (n, roam_score(self.nodes[n as usize], d, pulls)))
-            .fold(None, |best: Option<(u32, f32)>, p| match best {
-                Some(b) if p.1 <= b.1 => Some(b),
-                _ => Some(p),
-            });
-        if let Some((n, score)) = scored
-            && score > 0.0
-        {
-            return Some(n);
-        }
-        let mut best: Option<(f32, u32)> = None;
-        for (n, d) in picks {
-            if d >= ROAM_MIN {
-                return Some(n);
-            }
-            if best.is_none_or(|(b, _)| d > b) {
-                best = Some((d, n));
-            }
-        }
-        best.map(|(_, n)| n)
-    }
-}
-
-/// What `pulls` make of a roam pick at `at`, `away` from the bot: each
-/// pull's weight times `1 - dist / PULL_RANGE`, none past the range,
-/// summed, and halved under [`ROAM_MIN`].
-fn roam_score(at: Vec3, away: f32, pulls: &[Pull]) -> f32 {
-    let sum: f32 = pulls
-        .iter()
-        .map(|p| p.weight * (1.0 - at.distance(p.at) / PULL_RANGE).max(0.0))
-        .sum();
-    if away < ROAM_MIN { sum * 0.5 } else { sum }
 }
 
 #[cfg(test)]

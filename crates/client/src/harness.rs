@@ -191,6 +191,7 @@ pub(crate) fn serve_until<S: Held>(
     finished: impl Fn() -> bool,
     mut tick: impl FnMut(&mut S, Instant, &mut Instant) -> bool,
 ) {
+    vcod_server::nav::testing::keep_graphs();
     let mut buf = [0u8; 4096];
     let mut quiet = false;
     let mut next = clock.now();

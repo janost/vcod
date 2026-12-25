@@ -57,8 +57,6 @@ const MASK_FLASH_LOS: u32 = 0x801;
 const MASK_EXPLODE_DOWN: u32 = 0x811;
 /// A missile meeting the sky bit (0x4) is freed without a burst.
 use vcod_common::clipmap::SURF_SKY;
-/// `g_minGrenadeDamageSpeed`.
-const MIN_GRENADE_DAMAGE_SPEED: f32 = 400.0;
 /// The `nextthink` `G_ExplodeMissile` gives a smoke grenade still in the
 /// air: 50 itself, not `level.time + 50`, so it runs again next frame
 /// whatever `sv_fps` (0x80940f1).
@@ -1257,7 +1255,7 @@ impl Cod4Level {
         mod_: &'static str,
     ) -> Option<Missile4> {
         let v = m.pos.delta_at(self.level_time());
-        let fast = d.weap_type != WEAPTYPE_GRENADE || MIN_GRENADE_DAMAGE_SPEED < v.length();
+        let fast = self.fast_enough(d, v);
         let Some(owner) = m.owner.filter(|_| d.damage != 0 && fast) else {
             return Some(m);
         };
@@ -1285,6 +1283,14 @@ impl Cod4Level {
         })
     }
 
+    /// Whether a missile of `d` moving at `v` hurts what it strikes: a
+    /// grenade only above `g_minGrenadeDamageSpeed` (400).
+    fn fast_enough(&self, d: &WeaponDef, v: Vec3) -> bool {
+        let least =
+            || super::combat::cvar_float(&self.rt.host.cvars, "g_minGrenadeDamageSpeed", 400.0);
+        d.weap_type != WEAPTYPE_GRENADE || least() < v.length()
+    }
+
     /// [`Self::impact_damage`] on an entity open to damage that is not a
     /// client: the weapon's `damage` as long as a grenade is fast enough,
     /// at the missile's point, naming the struck part; the attacker is the
@@ -1298,7 +1304,7 @@ impl Cod4Level {
         mod_: &'static str,
     ) -> Option<Missile4> {
         let v = m.pos.delta_at(self.level_time());
-        let fast = d.weap_type != WEAPTYPE_GRENADE || MIN_GRENADE_DAMAGE_SPEED < v.length();
+        let fast = self.fast_enough(d, v);
         if d.damage == 0 || !fast {
             return Some(m);
         }

@@ -248,10 +248,10 @@ fn cod4_main() {
             eprintln!("{map}: no clip map");
             continue;
         };
-        use vcod_server::bots::cod4;
+        use vcod_server::nav::cod4;
         let world = cod4::bot_world(clip.clone(), &zones.map.entities, Vec::new());
         let seeds = world.spawn_points.clone();
-        let step = cod4::walk_step(
+        let step = vcod_server::bots::cod4::walk_step(
             clip.clone(),
             vcod_cod4::pmove::Rules::default(),
             &zones.map.entities,
@@ -292,13 +292,13 @@ fn cod4_main() {
     }
 }
 
-/// `GAME=cod2`: the graph CoD2's bots build (`vcod_server::bots::cod2`)
+/// `GAME=cod2`: the graph CoD2's bots build (`vcod_server::nav::cod2`)
 /// over each level's world as the server loads it for `GAMETYPE`, with the
 /// mantles, in the same line as CoD4's.
 fn cod2_main() {
     use std::rc::Rc;
-    use vcod_server::bots::cod2;
     use vcod_server::cod2::{Cod2Config, Cod2Server};
+    use vcod_server::nav::cod2;
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         eprintln!("no CoD2 install (set COD2_DIR)");
         return;
@@ -332,7 +332,7 @@ fn cod2_main() {
             collision.set_model_linked(m, false);
         }
         let seeds = world.spawn_points.clone();
-        let mantle = cod2::mantle_probe(level.rules);
+        let mantle = cod2::mantle_probe(cod2::mantle_rules(&level.rules));
         let t = Instant::now();
         let g = NavGraph::build_opts(
             &collision,

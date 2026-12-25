@@ -781,6 +781,20 @@ clock's four (`player_burstFireCooldown`, `bg_aimSpreadMoveSpeedThreshold`
 and the two `perk_weap*` multipliers) are registered values off the binary,
 VERIFIED; whether a mirror carries the three flagged 0x80 is unchecked.
 
+The movement dvars carry flags 0x180 (mirrored and cheat protected),
+`player_moveThreshhold` and `player_footstepsThreshhold` 0x1c0 (read only
+too), `player_sprintForwardMinimum` 0x100, and `player_melee*`,
+`player_burstFireCooldown`, the `perk_*` ones and `g_minGrenadeDamageSpeed`
+0x80. VERIFIED (the registrations). What the console does with them is
+cod4-handshake.md 14.5. In Old School mode (`scr_oldschool`)
+`_globallogic.gsc` sets `jump_height` 64, `jump_slowdownEnable` 0,
+`bg_fallDamageMinHeight` 256 and `bg_fallDamageMaxHeight` 512.
+
+vcod: `pmove::Rules` has one name and domain each (`Rules::set`).
+vcod-server registers them at each level load (`game::cod4::dvars`) and
+reads them after each script frame (`Cod4Level::sync_rules`); the client
+reads the mirror. The bots' graph keeps the stock values.
+
 | dvar | default | range | dvar | default | range |
 |---|---|---|---|---|---|
 | `friction` | 5.5 | 0..100 | `stopspeed` | 100 | 0..1000 |

@@ -383,71 +383,22 @@ fn each_mirrored<'a>(cs: impl Fn(u16) -> &'a [u8], f: impl FnMut(&str, f32)) {
 fn from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> (Rules, LeanDvars) {
     let mut r = Rules::default();
     let mut lean = LeanDvars::default();
-    const FREE: (f32, f32) = (f32::MIN, f32::MAX);
     each_mirrored(cs, |name, v| {
-        let (slot, lo, hi) = match name {
-            "player_lean_shift_left" => (&mut lean.shift_left, FREE.0, FREE.1),
-            "player_lean_shift_right" => (&mut lean.shift_right, FREE.0, FREE.1),
-            "player_lean_shift_crouch_left" => (&mut lean.shift_crouch_left, FREE.0, FREE.1),
-            "player_lean_shift_crouch_right" => (&mut lean.shift_crouch_right, FREE.0, FREE.1),
-            "player_lean_rotate_left" => (&mut lean.rotate_left, FREE.0, FREE.1),
-            "player_lean_rotate_right" => (&mut lean.rotate_right, FREE.0, FREE.1),
-            "player_lean_rotate_crouch_left" => (&mut lean.rotate_crouch_left, FREE.0, FREE.1),
-            "player_lean_rotate_crouch_right" => (&mut lean.rotate_crouch_right, FREE.0, FREE.1),
-            "friction" => (&mut r.friction, 0.0, 100.0),
-            "stopspeed" => (&mut r.stopspeed, 0.0, 1000.0),
-            "inertiamax" => (&mut r.inertia_max, 0.0, 1000.0),
-            "inertiaangle" => (&mut r.inertia_angle, -1.0, 1.0),
-            "jump_height" => (&mut r.jump_height, 0.0, 1000.0),
-            "jump_stepsize" => (&mut r.jump_step_size, 0.0, 64.0),
-            "jump_ladderpushvel" => (&mut r.jump_ladder_push_vel, 0.0, 1024.0),
-            "jump_spreadadd" => (&mut r.jump_spread_add, 0.0, 512.0),
-            "bg_ladder_yawcap" => (&mut r.ladder_yawcap, 0.0, 360.0),
-            "bg_prone_yawcap" => (&mut r.prone_yawcap, 0.0, 360.0),
-            "player_view_pitch_up" => (&mut r.view_pitch_up, 0.0, 90.0),
-            "player_view_pitch_down" => (&mut r.view_pitch_down, 0.0, 90.0),
-            "bg_falldamageminheight" => (&mut r.fall_damage_min_height, 1.0, f32::MAX),
-            "bg_falldamagemaxheight" => (&mut r.fall_damage_max_height, 1.0, f32::MAX),
-            "player_movethreshhold" => (&mut r.move_threshold, 1e-8, 20.0),
-            "player_footstepsthreshhold" => (&mut r.footsteps_threshold, 0.0, 50000.0),
-            "player_strafespeedscale" => (&mut r.strafe_speed_scale, 0.0, 20.0),
-            "player_backspeedscale" => (&mut r.back_speed_scale, 0.0, 20.0),
-            "player_spectatespeedscale" => (&mut r.spectate_speed_scale, 0.0, 20.0),
-            "player_sprintspeedscale" => (&mut r.sprint_speed_scale, 0.0, 5.0),
-            "player_sprinttime" => (&mut r.sprint_time, 0.0, 12.8),
-            "player_sprintmintime" => (&mut r.sprint_min_time, 0.0, 12.8),
-            "player_sprintrechargepause" => (&mut r.sprint_recharge_pause, 0.0, 9000.0),
-            "player_sprintstrafespeedscale" => (&mut r.sprint_strafe_speed_scale, 0.0, 5000.0),
-            "player_sprintcamerabob" => (&mut r.sprint_camera_bob, 0.0, 2.0),
-            "player_dmgtimer_maxtime" => (&mut r.dmgtimer_max_time, 0.0, f32::MAX),
-            "player_meleechargefriction" => (&mut r.melee_charge_friction, f32::MIN, f32::MAX),
-            "player_dmgtimer_minscale" => (&mut r.dmgtimer_min_scale, 0.0, 1.0),
-            "perk_sprintmultiplier" => (&mut r.perk_sprint_multiplier, 0.0, f32::MAX),
-            "perk_weapreloadmultiplier" => (&mut r.perk_weap_reload_multiplier, 0.0, 1.0),
-            "perk_weapratemultiplier" => (&mut r.perk_weap_rate_multiplier, 0.0, 1.0),
-            "player_burstfirecooldown" => (&mut r.burst_fire_cooldown, 0.0, 60.0),
-            "bg_aimspreadmovespeedthreshold" => {
-                (&mut r.aim_spread_move_speed_threshold, 0.0, 300.0)
-            }
-            "mantle_check_range" => (&mut r.mantle_check_range, 0.0, 128.0),
-            "mantle_check_radius" => (&mut r.mantle_check_radius, 0.0, 15.0),
-            "mantle_check_angle" => (&mut r.mantle_check_angle, 0.0, 180.0),
-            "mantle_view_yawcap" => (&mut r.mantle_view_yawcap, 0.0, 180.0),
-            "mantle_enable" => {
-                r.mantle_enable = v != 0.0;
+        let slot = match name {
+            "player_lean_shift_left" => &mut lean.shift_left,
+            "player_lean_shift_right" => &mut lean.shift_right,
+            "player_lean_shift_crouch_left" => &mut lean.shift_crouch_left,
+            "player_lean_shift_crouch_right" => &mut lean.shift_crouch_right,
+            "player_lean_rotate_left" => &mut lean.rotate_left,
+            "player_lean_rotate_right" => &mut lean.rotate_right,
+            "player_lean_rotate_crouch_left" => &mut lean.rotate_crouch_left,
+            "player_lean_rotate_crouch_right" => &mut lean.rotate_crouch_right,
+            _ => {
+                r.set(name, v);
                 return;
             }
-            "jump_slowdownenable" => {
-                r.jump_slowdown_enable = v != 0.0;
-                return;
-            }
-            "player_sprintforwardminimum" => {
-                r.sprint_forward_minimum = v as i32;
-                return;
-            }
-            _ => return,
         };
-        *slot = v.clamp(lo, hi);
+        *slot = v;
     });
     (r, lean)
 }
@@ -1049,87 +1000,6 @@ mod tests {
             .filter(|(k, v)| a.get(k) != Some(v))
             .map(|(k, _)| k)
             .collect()
-    }
-
-    /// Each mirrored movement dvar, by its 1.7 name (cod4-pmove.md 12)
-    /// in the server's case, moves one field of [`Rules`] and no two move
-    /// the same one; the values sit inside every domain and off every
-    /// default.
-    #[test]
-    fn each_mirrored_movement_dvar_lands_in_its_own_field() {
-        let names = [
-            "friction",
-            "stopspeed",
-            "inertiaMax",
-            "inertiaAngle",
-            "jump_height",
-            "jump_stepSize",
-            "jump_ladderPushVel",
-            "jump_spreadAdd",
-            "bg_ladder_yawcap",
-            "bg_prone_yawcap",
-            "player_view_pitch_up",
-            "player_view_pitch_down",
-            "bg_fallDamageMinHeight",
-            "bg_fallDamageMaxHeight",
-            "player_moveThreshhold",
-            "player_footstepsThreshhold",
-            "player_strafeSpeedScale",
-            "player_backSpeedScale",
-            "player_spectateSpeedScale",
-            "player_sprintSpeedScale",
-            "player_sprintTime",
-            "player_sprintMinTime",
-            "player_sprintRechargePause",
-            "player_sprintStrafeSpeedScale",
-            "player_sprintCameraBob",
-            "player_dmgtimer_maxTime",
-            "player_meleeChargeFriction",
-            "player_dmgtimer_minScale",
-            "perk_sprintMultiplier",
-            "perk_weapReloadMultiplier",
-            "perk_weapRateMultiplier",
-            "player_burstFireCooldown",
-            "bg_aimSpreadMoveSpeedThreshold",
-            "mantle_check_range",
-            "mantle_check_radius",
-            "mantle_check_angle",
-            "mantle_view_yawcap",
-            "mantle_enable",
-            "jump_slowdownEnable",
-            "player_sprintForwardMinimum",
-        ];
-        let base = Rules::default();
-        let mut owner: std::collections::BTreeMap<String, &str> = Default::default();
-        for name in names {
-            // 0.4375 is inside every domain and no default; the flags
-            // flip off their default either way.
-            let value = match name {
-                "mantle_enable" => {
-                    if base.mantle_enable {
-                        "0"
-                    } else {
-                        "1"
-                    }
-                }
-                "jump_slowdownEnable" => {
-                    if base.jump_slowdown_enable {
-                        "0"
-                    } else {
-                        "1"
-                    }
-                }
-                "player_sprintForwardMinimum" => "7",
-                _ => "0.4375",
-            };
-            let (got, lean) = from_mirror(mirror(&[(name, value)]));
-            assert_eq!(lean, LeanDvars::default(), "{name}");
-            let moved = moved(&base, &got);
-            assert_eq!(moved.len(), 1, "{name} moved {moved:?}");
-            if let Some(other) = owner.insert(moved[0].clone(), name) {
-                panic!("{name} and {other} both set {}", moved[0]);
-            }
-        }
     }
 
     /// The eight lean dvars each land in their own field.

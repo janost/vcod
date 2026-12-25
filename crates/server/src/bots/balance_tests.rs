@@ -79,7 +79,11 @@ fn cod1(fs: Pk3Fs, proto: &'static Cod1Wire, map: &str) -> Match<Server> {
     sv.set_protocol(proto);
     let path = fs.resolve_map(map).expect("map in the paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-    sv.load_world(crate::world::World::from_bsp(&bsp, Some(&fs)));
+    let mut world = crate::world::World::from_bsp(&bsp, Some(&fs));
+    world
+        .collision
+        .set_source(fs.map_checksum(map).unwrap_or(0));
+    sv.load_world(world);
     sv.set_cvar("vc_bot_shoot", "0");
     sv.load_scripts(Rc::new(fs)).expect("load the scripts");
     Match { sv, now }

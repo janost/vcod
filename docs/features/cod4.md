@@ -396,6 +396,10 @@ and a second press as in two retail sprint captures, with `sprint_begin`
 and `sprint_end` on retail's frames (11.1, 11.2). Bodies carry the legs and torso
 anims 1.7's anim script picks, the mantle's included, with view angles,
 lean and prone pitches.
+The server and the prediction move by the movement dvars a script sets
+(`jump_height`, the sprint, the speeds, the fall heights), so Old School
+mode jumps 64 units and falls 256 unhurt (12); the console sets them only
+under `sv_cheats 1`, as on 1.7.
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
 player, the sight to the one before, melee to fly free (15).
 

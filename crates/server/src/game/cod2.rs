@@ -111,8 +111,8 @@ pub fn cmd_events(ps: &PlayerState, old: i32) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// A CoD2 map's server world: the engine's collision through
-/// `vcod_cod2::collision::collision_world`, its PVS, and the spawn spots
+/// A CoD2 map's server world: its collision (`nav::cod2::collision`), its
+/// PVS, and the spawn spots
 /// the bots' graph floods from. No hazard, rubble or cover list: those are
 /// CoD1 gametypes' and bots'.
 pub fn level_world(
@@ -120,10 +120,8 @@ pub fn level_world(
     clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
     spots: &MapSpots,
 ) -> crate::world::World {
-    let collision = vcod_cod2::collision::collision_world(map, clip, &[]);
-    collision.set_arith(vcod_common::patch::Arith::Stored);
     crate::world::World {
-        collision,
+        collision: crate::nav::cod2::collision(map, clip),
         vis: map.visibility(),
         spawn: spots.spawn,
         spawn_points: spots.spawn_points.clone(),
