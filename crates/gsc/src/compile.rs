@@ -8,15 +8,17 @@ use std::collections::{HashMap, HashSet};
 
 use crate::Dialect;
 use crate::ast::{
-    self, ArmLabel, BinOp, CallTarget, Cast, Expr, FuncDef, Pos, Stmt, StmtKind, SwitchArm, UnOp,
+    self, ArmLabel, BinOp, CallTarget, Cast, Expr, ExprKind, FuncDef, Pos, Stmt, StmtKind,
+    SwitchArm, UnOp,
 };
 use crate::atom::{Atom, Interner};
 use crate::bytecode::{Function, Op};
 use crate::value::{FuncRef, Value};
 
+/// What the lexer, the parser or the compiler refuses, and where.
 #[derive(Debug)]
 pub struct CompileError {
-    pub line: u32,
+    pub at: Pos,
     pub msg: String,
 }
 
@@ -79,7 +81,7 @@ pub fn compile_file_with(
             } else {
                 format!("function {} is defined twice in {path}", f.name)
             };
-            return Err(CompileError { line: f.line, msg });
+            return Err(CompileError { at: f.at, msg });
         }
     }
     let included = link_includes(file, path, interner, &local_funcs, opts)?;
@@ -101,14 +103,8 @@ pub fn compile_file_with(
             slots: 0,
             code: Vec::new(),
             consts: Vec::new(),
-            lines: Vec::new(),
             at: Vec::new(),
-            cur_at: Pos {
-                line: f.line,
-                col: 0,
-            },
-            // The declaration's line until `compile_stmt` sets each statement's own.
-            cur_line: f.line,
+            cur_at: f.at,
             break_stack: Vec::new(),
             continue_stack: Vec::new(),
             switch_counter: 0,
@@ -130,10 +126,7 @@ fn link_includes(
     let mut included = HashMap::new();
     let mut seen = HashSet::new();
     for inc in &file.includes {
-        let err = |msg: String| CompileError {
-            line: inc.line,
-            msg,
-        };
+        let err = |msg: String| CompileError { at: inc.at, msg };
         if !seen.insert(inc.path.as_str()) {
             return Err(err(format!("Duplicate #include {}", inc.path)));
         }
@@ -169,8 +162,6 @@ struct Compiler<'a> {
     slots: u16,
     code: Vec<Op>,
     consts: Vec<Value>,
-    lines: Vec<u32>,
-    cur_line: u32,
     /// Each instruction's source position, and the one `emit` records.
     at: Vec<Pos>,
     cur_at: Pos,
@@ -190,15 +181,18 @@ struct Compiler<'a> {
 impl<'a> Compiler<'a> {
     fn err(&self, msg: impl Into<String>) -> CompileError {
         CompileError {
-            line: self.cur_line,
+            at: self.cur_at,
             msg: msg.into(),
         }
     }
 
     fn emit(&mut self, op: Op) -> usize {
+        self.emit_at(self.cur_at, op)
+    }
+
+    fn emit_at(&mut self, at: Pos, op: Op) -> usize {
         self.code.push(op);
-        self.lines.push(self.cur_line);
-        self.at.push(self.cur_at);
+        self.at.push(at);
         self.code.len() - 1
     }
 
@@ -278,8 +272,8 @@ impl<'a> Compiler<'a> {
             code: self.code,
             prepared: Default::default(),
             consts: self.consts,
-            lines: self.lines,
             at: self.at,
+            decl: def.at,
         })
     }
 
@@ -291,13 +285,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn compile_stmt(&mut self, s: &Stmt) -> Result<(), CompileError> {
-        // The AST attributes a line to the statement, not the instruction;
-        // every op and error this statement produces is attributed to it.
-        self.cur_line = s.line;
-        self.cur_at = Pos {
-            line: s.line,
-            col: s.col,
-        };
+        self.cur_at = s.at;
         match &s.kind {
             StmtKind::Expr(e) => {
                 self.compile_expr(e)?;
@@ -341,41 +329,41 @@ impl<'a> Compiler<'a> {
     }
 
     fn compile_assign(&mut self, target: &Expr, value: &Expr) -> Result<(), CompileError> {
-        match target {
-            Expr::Local(name) => {
+        match &target.kind {
+            ExprKind::Local(name) => {
                 self.compile_expr(value)?;
                 let slot = self.local_slot(name)?;
                 self.emit(Op::StoreLocal(slot));
             }
             // The value runs before the target is read: one that replaces the target's object or
             // array writes into the new one (`probe_assign_order`).
-            Expr::Field(obj, name) => {
+            ExprKind::Field(obj, name) => {
                 self.check_object(obj)?;
                 self.compile_expr(value)?;
                 self.compile_expr(obj)?;
                 let a = self.interner.intern_folded(name);
-                self.emit(Op::StoreField(a));
+                self.emit_at(obj.at, Op::StoreField(a));
             }
             // The literal `undefined` clears the key, and an unset local under it is not vivified,
             // a fatal error (`probe_undef_into_unset`); not measured under a field or element.
-            Expr::Index(obj, idx) if matches!(value, Expr::Undefined) => {
+            ExprKind::Index(obj, idx) if value.kind == ExprKind::Undefined => {
                 self.check_index_write(obj)?;
-                match &**obj {
-                    Expr::Local(name) => {
+                match &obj.kind {
+                    ExprKind::Local(name) => {
                         let slot = self.local_slot(name)?;
-                        self.emit(Op::OwnLocal(slot));
+                        self.emit_at(obj.at, Op::OwnLocal(slot));
                     }
                     _ => self.compile_ensure_array(obj)?,
                 }
                 self.compile_expr(idx)?;
-                self.emit(Op::ClearIndex);
+                self.emit_at(idx.at, Op::ClearIndex);
             }
-            Expr::Index(obj, idx) => {
+            ExprKind::Index(obj, idx) => {
                 self.check_index_write(obj)?;
                 self.compile_expr(value)?;
                 self.compile_ensure_array(obj)?;
                 self.compile_expr(idx)?;
-                self.emit(Op::StoreIndex);
+                self.emit_at(idx.at, Op::StoreIndex);
             }
             _ => return Err(self.err("assignment target must be a variable, field or index")),
         }
@@ -386,22 +374,22 @@ impl<'a> Compiler<'a> {
     /// (`probe_autoviv`); anything else has nowhere to write the new array back to and leaves the
     /// error to `StoreIndex`.
     fn compile_ensure_array(&mut self, obj: &Expr) -> Result<(), CompileError> {
-        match obj {
-            Expr::Local(name) => {
+        match &obj.kind {
+            ExprKind::Local(name) => {
                 let slot = self.local_slot(name)?;
-                self.emit(Op::EnsureArrayLocal(slot));
+                self.emit_at(obj.at, Op::EnsureArrayLocal(slot));
             }
-            Expr::Field(inner, name) => {
+            ExprKind::Field(inner, name) => {
                 self.check_object(inner)?;
                 self.compile_expr(inner)?;
                 let a = self.interner.intern_folded(name);
-                self.emit(Op::EnsureArrayField(a));
+                self.emit_at(inner.at, Op::EnsureArrayField(a));
             }
-            Expr::Index(inner, idx) => {
+            ExprKind::Index(inner, idx) => {
                 self.check_index_write(inner)?;
                 self.compile_ensure_array(inner)?;
                 self.compile_expr(idx)?;
-                self.emit(Op::EnsureArrayIndex);
+                self.emit_at(idx.at, Op::EnsureArrayIndex);
             }
             _ => self.compile_expr(obj)?,
         }
@@ -412,8 +400,11 @@ impl<'a> Compiler<'a> {
     /// `self`, `level`, `anim` are objects, so the wrong access on one voids
     /// the whole script before it runs (cod11-gsc-language.md §9).
     fn check_object(&self, obj: &Expr) -> Result<(), CompileError> {
-        match obj {
-            Expr::GameRef => Err(self.err("not an object")),
+        match &obj.kind {
+            ExprKind::GameRef => Err(CompileError {
+                at: obj.at,
+                msg: "not an object".into(),
+            }),
             _ => Ok(()),
         }
     }
@@ -422,11 +413,15 @@ impl<'a> Compiler<'a> {
     /// `not an array, string, or vector` (`probe_level_bracket`), on CoD2 `not an lvalue`
     /// (`probe_c2k`, `probe_c2m`). A read compiles and fails at run time (cod2-gsc-diff.md 3.4).
     fn check_index_write(&self, obj: &Expr) -> Result<(), CompileError> {
-        match obj {
-            Expr::SelfRef | Expr::LevelRef | Expr::AnimRef if self.dialect.cod2_family() => {
+        match &obj.kind {
+            ExprKind::SelfRef | ExprKind::LevelRef | ExprKind::AnimRef
+                if self.dialect.cod2_family() =>
+            {
                 Err(self.err("not an lvalue"))
             }
-            Expr::SelfRef | Expr::LevelRef | Expr::AnimRef if self.dialect == Dialect::Cod1 => {
+            ExprKind::SelfRef | ExprKind::LevelRef | ExprKind::AnimRef
+                if self.dialect == Dialect::Cod1 =>
+            {
                 Err(self.err("not an array, string, or vector"))
             }
             _ => Ok(()),
@@ -454,7 +449,7 @@ impl<'a> Compiler<'a> {
         otherwise: Option<&[Stmt]>,
     ) -> Result<(), CompileError> {
         self.compile_expr(cond)?;
-        let jf = self.emit(Op::JumpIfFalse(0));
+        let jf = self.emit_at(cond.at, Op::JumpIfFalse(0));
         self.compile_block(then)?;
         match otherwise {
             Some(else_body) => {
@@ -476,7 +471,7 @@ impl<'a> Compiler<'a> {
     fn compile_while(&mut self, cond: &Expr, body: &[Stmt]) -> Result<(), CompileError> {
         let cond_start = self.code.len() as u32;
         self.compile_expr(cond)?;
-        let jf = self.emit(Op::JumpIfFalse(0));
+        let jf = self.emit_at(cond.at, Op::JumpIfFalse(0));
         self.break_stack.push(Vec::new());
         self.continue_stack.push(Vec::new());
         self.compile_block(body)?;
@@ -503,7 +498,7 @@ impl<'a> Compiler<'a> {
             self.patch(idx, cond_start);
         }
         self.compile_expr(cond)?;
-        self.emit(Op::JumpIfTrue(body_start));
+        self.emit_at(cond.at, Op::JumpIfTrue(body_start));
         let epilogue = self.code.len() as u32;
         for idx in self.break_stack.pop().unwrap() {
             self.patch(idx, epilogue);
@@ -525,7 +520,7 @@ impl<'a> Compiler<'a> {
         let jf = match cond {
             Some(cond) => {
                 self.compile_expr(cond)?;
-                Some(self.emit(Op::JumpIfFalse(0)))
+                Some(self.emit_at(cond.at, Op::JumpIfFalse(0)))
             }
             None => None,
         };
@@ -556,7 +551,7 @@ impl<'a> Compiler<'a> {
     // other with no `Pop` between them.
     fn compile_switch(&mut self, subject: &Expr, arms: &[SwitchArm]) -> Result<(), CompileError> {
         self.compile_expr(subject)?;
-        let key = self.emit(Op::SwitchKey(0));
+        let key = self.emit_at(subject.at, Op::SwitchKey(0));
         let tmp_name = format!("$switch{}", self.switch_counter);
         self.switch_counter += 1;
         let tmp = self.local_slot(&tmp_name)?;
@@ -564,13 +559,18 @@ impl<'a> Compiler<'a> {
 
         let mut case_sites = Vec::with_capacity(arms.len());
         for (i, arm) in arms.iter().enumerate() {
-            if arms[..i].iter().any(|a| a.label == arm.label) {
+            self.cur_at = arm.at;
+            let same = |a: &SwitchArm| match (&a.label, &arm.label) {
+                (ArmLabel::Case(a), ArmLabel::Case(b)) => a.kind == b.kind,
+                (a, b) => a == b,
+            };
+            if arms[..i].iter().any(same) {
                 return Err(self.err("duplicate case expression"));
             }
             if let ArmLabel::Case(label) = &arm.label {
                 // A literal only: `case -1:` and `case 1.5:` are refused
                 // (cod11-gsc-object-model.md 9.3.1).
-                if !matches!(label, Expr::Int(_) | Expr::Str(_)) {
+                if !matches!(label.kind, ExprKind::Int(_) | ExprKind::Str(_)) {
                     return Err(self.err("case expression must be an int or string"));
                 }
                 self.emit(Op::LoadLocal(tmp));
@@ -624,70 +624,70 @@ impl<'a> Compiler<'a> {
     }
 
     fn compile_expr(&mut self, e: &Expr) -> Result<(), CompileError> {
-        match e {
-            Expr::Undefined => self.push_const(Value::Undefined)?,
-            Expr::Int(n) => self.push_const(Value::Int(*n))?,
-            Expr::Float(f) => self.push_const(Value::Float(*f))?,
+        match &e.kind {
+            ExprKind::Undefined => self.push_const(Value::Undefined)?,
+            ExprKind::Int(n) => self.push_const(Value::Int(*n))?,
+            ExprKind::Float(f) => self.push_const(Value::Float(*f))?,
             // `&"..."` keeps its exact spelling as a string does; `%anim` is a bare identifier
             // token, so it folds.
-            Expr::Str(s) => {
+            ExprKind::Str(s) => {
                 let a = self.interner.intern_exact(s);
                 self.push_const(Value::String(a))?;
             }
-            Expr::Localized(s) => {
+            ExprKind::Localized(s) => {
                 let a = self.interner.intern_exact(s);
                 self.push_const(Value::Localized(a))?;
             }
-            Expr::Anim(s) => {
+            ExprKind::Anim(s) => {
                 let a = self.interner.intern_folded(s);
                 self.push_const(Value::Anim(a))?;
             }
-            Expr::AnimtreeRef => match self.animtree {
+            ExprKind::AnimtreeRef => match self.animtree {
                 Some(a) => self.push_const(Value::Anim(a))?,
                 None => self.push_const(Value::Undefined)?,
             },
-            Expr::VectorLit(x, y, z) => {
+            ExprKind::VectorLit(x, y, z) => {
                 self.compile_expr(x)?;
                 self.compile_expr(y)?;
                 self.compile_expr(z)?;
-                self.emit(Op::MakeVector);
+                self.emit_at(x.at, Op::MakeVector);
             }
-            Expr::EmptyArray => {
+            ExprKind::EmptyArray => {
                 self.emit(Op::NewArray);
             }
-            Expr::Local(name) => {
+            ExprKind::Local(name) => {
                 let slot = self.local_slot(name)?;
                 self.emit(Op::LoadLocal(slot));
             }
-            Expr::SelfRef => {
+            ExprKind::SelfRef => {
                 self.emit(Op::LoadSelf);
             }
-            Expr::LevelRef => {
+            ExprKind::LevelRef => {
                 self.emit(Op::LoadLevel);
             }
-            Expr::GameRef => {
+            ExprKind::GameRef => {
                 self.emit(Op::LoadGame);
             }
-            Expr::AnimRef => {
+            ExprKind::AnimRef => {
                 self.emit(Op::LoadAnim);
             }
-            Expr::Field(obj, name) => {
+            ExprKind::Field(obj, name) => {
                 // `.size` is its own opcode on retail and takes any operand.
                 if !name.eq_ignore_ascii_case("size") {
                     self.check_object(obj)?;
                 }
                 self.compile_expr(obj)?;
                 let a = self.interner.intern_folded(name);
-                self.emit(Op::LoadField(a));
+                self.emit_at(obj.at, Op::LoadField(a));
             }
-            Expr::Index(obj, idx) => {
+            ExprKind::Index(obj, idx) => {
                 self.compile_expr(obj)?;
                 self.compile_expr(idx)?;
-                self.emit(Op::LoadIndex);
+                self.emit_at(idx.at, Op::LoadIndex);
             }
             // The bare `::name` form: an empty file means this file, not
             // literally the file named "".
-            Expr::FuncRef { file, name } => {
+            ExprKind::FuncRef { file, name } => {
                 let file_atom = if file.is_empty() {
                     let atom = self.interner.intern_folded(name);
                     // A pointer names a function, never a builtin.
@@ -705,26 +705,25 @@ impl<'a> Compiler<'a> {
                     name: name_atom,
                 }))?;
             }
-            Expr::Call {
+            ExprKind::Call {
                 recv,
                 target,
                 args,
                 threaded,
-                at,
             } => {
                 // The call's instructions sit at its name, a nested call's
                 // at its own: where a frame waiting in it points.
-                let outer = std::mem::replace(&mut self.cur_at, *at);
+                let outer = std::mem::replace(&mut self.cur_at, e.at);
                 let r = self.compile_call(recv, target, args, *threaded);
                 self.cur_at = outer;
                 r?
             }
-            Expr::Bin(BinOp::And, l, r) => self.compile_and(l, r)?,
-            Expr::Bin(BinOp::Or, l, r) => self.compile_or(l, r)?,
-            Expr::Bin(op, l, r) => {
+            ExprKind::Bin(BinOp::And, l, r) => self.compile_and(l, r)?,
+            ExprKind::Bin(BinOp::Or, l, r) => self.compile_or(l, r)?,
+            ExprKind::Bin(op, l, r) => {
                 self.compile_expr(l)?;
                 self.compile_expr(r)?;
-                self.emit(match op {
+                let op = match op {
                     // CoD4's take a vector against a number.
                     BinOp::Div if self.dialect == Dialect::Cod4 => Op::DivVector,
                     BinOp::Mul if self.dialect == Dialect::Cod4 => Op::MulVector,
@@ -733,23 +732,25 @@ impl<'a> Compiler<'a> {
                     // CoD2's `Scr_EvalMultiply` takes no vector.
                     BinOp::Mul if self.dialect.cod2_family() => Op::MulNumber,
                     _ => bin_op(*op),
-                });
+                };
+                self.emit_at(e.at, op);
             }
-            Expr::Un(UnOp::Neg, inner) => {
+            ExprKind::Un(UnOp::Neg, inner) => {
                 self.compile_expr(inner)?;
-                self.emit(Op::Neg);
+                self.emit_at(inner.at, Op::Neg);
             }
-            Expr::Un(UnOp::Not, inner) => {
+            ExprKind::Un(UnOp::Not, inner) => {
                 self.compile_expr(inner)?;
-                self.emit(Op::Not);
+                self.emit_at(inner.at, Op::Not);
             }
-            Expr::Cast(kind, inner) => {
+            ExprKind::Cast(kind, inner) => {
                 self.compile_expr(inner)?;
-                self.emit(match kind {
+                let op = match kind {
                     Cast::Int => Op::CastInt,
                     Cast::Float => Op::CastFloat,
                     Cast::Vector => Op::CastVector,
-                });
+                };
+                self.emit_at(inner.at, op);
             }
         }
         Ok(())
@@ -760,7 +761,7 @@ impl<'a> Compiler<'a> {
     fn compile_and(&mut self, l: &Expr, r: &Expr) -> Result<(), CompileError> {
         self.compile_expr(l)?;
         self.emit(Op::Dup);
-        let jf = self.emit(Op::JumpIfFalse(0));
+        let jf = self.emit_at(l.at, Op::JumpIfFalse(0));
         self.emit(Op::Pop);
         self.compile_expr(r)?;
         let end = self.code.len() as u32;
@@ -771,7 +772,7 @@ impl<'a> Compiler<'a> {
     fn compile_or(&mut self, l: &Expr, r: &Expr) -> Result<(), CompileError> {
         self.compile_expr(l)?;
         self.emit(Op::Dup);
-        let jt = self.emit(Op::JumpIfTrue(0));
+        let jt = self.emit_at(l.at, Op::JumpIfTrue(0));
         self.emit(Op::Pop);
         self.compile_expr(r)?;
         let end = self.code.len() as u32;
@@ -869,7 +870,7 @@ impl<'a> Compiler<'a> {
         self.compile_expr(name_expr)?;
         let mut binds = Vec::with_capacity(bind_exprs.len());
         for b in bind_exprs {
-            let Expr::Local(n) = b else {
+            let ExprKind::Local(n) = &b.kind else {
                 return Err(self.err("waittill bind target must be a local variable"));
             };
             binds.push(self.local_slot(n)?);
@@ -920,7 +921,7 @@ impl<'a> Compiler<'a> {
             self.compile_expr(a)?;
         }
         let argc = u8::try_from(extra.len()).map_err(|_| self.err("too many notify arguments"))?;
-        self.emit(Op::Notify { argc });
+        self.emit_at(r.at, Op::Notify { argc });
         self.push_const(Value::Undefined)?;
         Ok(())
     }
@@ -938,7 +939,7 @@ impl<'a> Compiler<'a> {
             return Err(self.err("endon needs an event name"));
         };
         self.compile_expr(name_expr)?;
-        self.emit(Op::EndOn);
+        self.emit_at(r.at, Op::EndOn);
         self.push_const(Value::Undefined)?;
         Ok(())
     }
@@ -1019,11 +1020,7 @@ mod tests {
         includes: &[(&str, &[&str])],
         builtins: Option<&[&str]>,
     ) -> Result<(Interner, Vec<crate::bytecode::Function>), CompileError> {
-        let ast =
-            crate::parse::parse_file_dialect(src, Dialect::Cod2).map_err(|e| CompileError {
-                line: e.line,
-                msg: e.msg,
-            })?;
+        let ast = crate::parse::parse_file_dialect(src, Dialect::Cod2)?;
         let include_funcs = |p: &str| {
             includes
                 .iter()
@@ -1061,7 +1058,7 @@ mod tests {
     fn a_function_defined_twice_names_itself_and_its_line() {
         let src = "main() {}\nother() {}\n\nMAIN() {}\n";
         let e = compile_cod2(src).map(|_| ()).unwrap_err();
-        assert_eq!(e.line, 4);
+        assert_eq!(e.at.line, 4);
         assert!(
             e.msg.starts_with("function 'MAIN' already defined in '"),
             "{}",
@@ -1070,7 +1067,7 @@ mod tests {
         let ast = crate::parse::parse_file(src).unwrap();
         let e = compile_file(&ast, "test/script", &mut Interner::default()).unwrap_err();
         assert_eq!(
-            (e.line, e.msg.as_str()),
+            (e.at.line, e.msg.as_str()),
             (4, "function MAIN is defined twice in test/script")
         );
     }
@@ -1129,7 +1126,7 @@ mod tests {
         let e = compile_cod2_with("\n#include maps\\mp\\_utility;\nabs(a) { }", &[UTIL], None)
             .err()
             .unwrap();
-        assert_eq!(e.line, 2);
+        assert_eq!(e.at.line, 2);
         assert_eq!(e.msg, "function 'abs' already defined in 'test/script.gsc'");
     }
 

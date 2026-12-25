@@ -405,6 +405,44 @@ pub struct ThreadUsage {
     pub endons: f32,
 }
 
+/// Where a frame sits, `ip` naming the op it runs next.
+#[derive(Clone, Copy)]
+struct CodePos {
+    func: FuncRef,
+    ip: u32,
+}
+
+/// A canonical path as the game's console spells it.
+pub(crate) fn game_path(path: &str, dialect: crate::Dialect) -> String {
+    match dialect {
+        crate::Dialect::Cod1 => path.replace('/', "\\"),
+        crate::Dialect::Cod2 | crate::Dialect::Cod4 => path.to_string(),
+    }
+}
+
+/// `(file '%s', line %d)`, the source line (each tab one space, a `\r` kept) and a `*` under the
+/// column: cod_lnxded 0x809b89c.
+pub fn write_position(
+    out: &mut String,
+    file: &str,
+    at: crate::ast::Pos,
+    source: Option<&str>,
+    dialect: crate::Dialect,
+) {
+    let file = game_path(file, dialect);
+    out.push_str(&format!("(file '{file}.gsc', line {})\n", at.line));
+    let line = (at.line as usize).checked_sub(1);
+    let Some(line) = line.and_then(|n| source?.split('\n').nth(n)) else {
+        return;
+    };
+    let col = at.col as usize;
+    let col = line.get(..col).map_or(col, |s| s.chars().count());
+    out.push_str(&line.replace('\t', " "));
+    out.push('\n');
+    out.push_str(&" ".repeat(col));
+    out.push_str("*\n");
+}
+
 /// Where a frame sits. Ordered by install order, then the source position: retail sorts stacks by
 /// code address (0x80a2218), and this follows it as far as vcod's compile order matches.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -431,7 +469,7 @@ struct CodeLayout {
 pub struct ScriptError {
     pub file: Atom,
     pub func: Atom,
-    pub line: u32,
+    pub at: crate::ast::Pos,
     pub kind: ErrorKind,
 }
 
@@ -770,9 +808,13 @@ pub struct Vm {
     /// Instructions the outermost steps have run, for a pass's ceiling
     /// (`sched::MAX_PASS_INSTRUCTIONS`).
     spent: u64,
-    /// The frames under the running thread on the native stack, each waiting on a thread it
-    /// spawned: retail keeps one stack for all (`interp::MAX_FRAMES`).
-    outer_frames: u32,
+    /// The frames under the running thread on the native stack, outermost first, each waiting on a
+    /// thread it spawned: retail keeps one stack for all (`interp::MAX_FRAMES`).
+    outer_frames: Vec<CodePos>,
+    /// Where the outermost thread now running resumed: its last wait, or its function.
+    started: Option<CodePos>,
+    /// The scripts' text, for an error's source lines.
+    sources: crate::load::LoaderState,
     /// The script clock every `wait` counts from ([`Vm::time`]): the last frame's `level.time`
     /// between frames, a thread's own due time while `run_frame` walks it forward.
     now_ms: i32,
@@ -861,7 +903,9 @@ impl Vm {
             budget: 1_000_000,
             pool: None,
             spent: 0,
-            outer_frames: 0,
+            outer_frames: Vec::new(),
+            started: None,
+            sources: Default::default(),
             now_ms: 0,
             spawn_depth: 0,
             aborts: Vec::new(),
@@ -931,7 +975,7 @@ impl Vm {
         if !self.leak_warned {
             self.leak_warned = true;
             let (max_vars, max_bytes) = (self.max_vars, self.max_string_bytes);
-            self.log_repeating(&at(), true, |vm, e| {
+            self.log_repeating(&at(), true, None, |vm, e| {
                 format!(
                     "the scripts may leak: they hold {vars} of at most {max_vars} variables \
                      and {bytes} of at most {max_bytes} bytes of strings, the last from {}",
@@ -1003,31 +1047,7 @@ impl Vm {
         self.threads
             .iter()
             .map(|t| ThreadUsage {
-                stack: t
-                    .frames
-                    .iter()
-                    .rev()
-                    .map(|f| {
-                        // `ip` is past the call or wait the frame sits on.
-                        let i = (f.ip as usize).saturating_sub(1);
-                        let func = &f.func_rc;
-                        let base = self.layout.funcs.get(&FuncRef {
-                            file: func.file,
-                            name: func.name,
-                        });
-                        UsagePos {
-                            order: self
-                                .layout
-                                .files
-                                .get(&func.file)
-                                .copied()
-                                .unwrap_or(u32::MAX),
-                            file: self.interner.resolve(func.file).to_string(),
-                            at: func.at.get(i).copied().unwrap_or_default(),
-                            offset: base.map_or(0, |b| b + i as u32),
-                        }
-                    })
-                    .collect(),
+                stack: t.frames.iter().rev().map(|f| self.usage_pos(f)).collect(),
                 // The thread's own one, then each frame's local object
                 // (1.1d `probe_usage`: a thread waiting with no locals is 2).
                 vars: t
@@ -1042,6 +1062,33 @@ impl Vm {
                 },
             })
             .collect()
+    }
+
+    fn usage_pos(&self, f: &interp::Frame) -> UsagePos {
+        let pos = f.pos();
+        let base = self.layout.funcs.get(&pos.func);
+        let order = self.layout.files.get(&pos.func.file);
+        UsagePos {
+            order: order.copied().unwrap_or(u32::MAX),
+            file: self.interner.resolve(pos.func.file).to_string(),
+            at: self.source_pos(pos),
+            offset: base.map_or(0, |b| b + pos.ip.saturating_sub(1)),
+        }
+    }
+
+    /// The op before `pos.ip`, the call or wait a frame sits on; the function itself before its
+    /// first op.
+    fn source_pos(&self, pos: CodePos) -> crate::ast::Pos {
+        let Some(func) = self.functions.get(&pos.func) else {
+            return Default::default();
+        };
+        let at = pos.ip.checked_sub(1).and_then(|i| func.at.get(i as usize));
+        at.copied().unwrap_or(func.decl)
+    }
+
+    /// Hands the VM the scripts' text, which its errors quote.
+    pub fn set_sources(&mut self, sources: crate::load::LoaderState) {
+        self.sources = sources;
     }
 
     /// How many fields, elements and frame locals hold each array: `refCount + 1`, by which
@@ -1121,10 +1168,15 @@ impl Vm {
     /// vcod's limit on the places [`Self::log_repeating`] tracks before it starts over.
     const MAX_ERROR_PLACES: usize = 4096;
 
-    /// Logs a runtime error, counts it, and keeps it in `aborts` up to the
-    /// cap, whether the thread died of it or ran on (`recovered`).
-    pub(crate) fn record_error(&mut self, e: ScriptError, recovered: bool) {
-        self.log_repeating(&e, recovered, |vm, e| {
+    /// Logs a runtime error, counts it, and keeps it in `aborts` up to the cap, whether the thread
+    /// died of it or ran on (`recovered`). `below` are the thread's frames under the failed one.
+    pub(crate) fn record_error(
+        &mut self,
+        e: ScriptError,
+        recovered: bool,
+        below: &[interp::Frame],
+    ) {
+        self.log_repeating(&e, recovered, Some(below), |vm, e| {
             let how = if recovered {
                 "script error, thread runs on, in"
             } else {
@@ -1138,27 +1190,60 @@ impl Vm {
         }
     }
 
-    /// Logs `text` the first time `e`'s place and kind come up, then their count every
-    /// [`Self::REPEAT_LOG`]. vcod's: retail prints every error, and only under `developer` or
+    /// Retail's console block for `e` (cod_lnxded 0x809bda4, cod11-gsc-language.md 9.1.1).
+    fn error_block(&self, e: &ScriptError, below: &[interp::Frame]) -> String {
+        let dialect = self.rules.dialect;
+        let position = |out: &mut String, file: Atom, at| {
+            let file = self.interner.resolve(file);
+            write_position(out, file, at, self.sources.text(file), dialect);
+        };
+        let mut out = String::from("******* script runtime error *******\n");
+        out.push_str(&self.error_text(e));
+        out.push_str(": ");
+        position(&mut out, e.file, e.at);
+        let below = below.iter().map(interp::Frame::pos);
+        for pos in self.outer_frames.iter().copied().chain(below).rev() {
+            out.push_str("called from:\n");
+            position(&mut out, pos.func.file, self.source_pos(pos));
+        }
+        if let Some(pos) = self.started {
+            out.push_str(if dialect.cod2_family() {
+                "started from:\n"
+            } else {
+                "called from:\n"
+            });
+            position(&mut out, pos.func.file, self.source_pos(pos));
+        }
+        out.push_str("************************************");
+        out.retain(|c| c != '\r');
+        out
+    }
+
+    /// Logs `text`, and with `below` retail's block, the first time `e`'s place and kind come up,
+    /// then their count every [`Self::REPEAT_LOG`]. vcod's: retail prints every error, and only under `developer` or
     /// `logfile` (cod11-gsc-language.md, "Runtime errors below developer 1").
     fn log_repeating(
         &mut self,
         e: &ScriptError,
         recovered: bool,
+        below: Option<&[interp::Frame]>,
         text: impl FnOnce(&Self, &ScriptError) -> String,
     ) {
         let now = std::time::Instant::now();
         let key = ErrorKey {
             file: e.file,
             func: e.func,
-            line: e.line,
+            line: e.at.line,
             recovered,
             kind: std::mem::discriminant(&e.kind),
         };
         match self.error_log.get_mut(&key) {
             None => {
                 let text = text(self, e);
-                log::warn!("gsc: {text}");
+                match below {
+                    Some(below) => log::warn!("gsc: {text}\n{}", self.error_block(e, below)),
+                    None => log::warn!("gsc: {text}"),
+                }
                 if self.error_log.len() >= Self::MAX_ERROR_PLACES {
                     self.error_log.clear();
                 }
@@ -1192,14 +1277,19 @@ impl Vm {
 
     /// One error as `file::func:line: text`, a missing builtin by its name.
     pub fn describe(&self, e: &ScriptError) -> String {
-        let kind = match &e.kind {
+        format!("{}: {}", self.place(e), self.error_text(e))
+    }
+
+    fn error_text(&self, e: &ScriptError) -> String {
+        let mut text = match &e.kind {
             ErrorKind::MissingBuiltin(name) => {
                 format!("no such builtin {:?}", self.interner.resolve(*name))
             }
             other => other.to_string(),
         };
         // Some of the host's texts end in retail's newline.
-        format!("{}: {}", self.place(e), kind.trim_end())
+        text.truncate(text.trim_end().len());
+        text
     }
 
     /// `file::func:line`.
@@ -1208,7 +1298,7 @@ impl Vm {
             "{}::{}:{}",
             self.interner.resolve(e.file),
             self.interner.resolve(e.func),
-            e.line,
+            e.at.line,
         )
     }
 
@@ -1859,7 +1949,7 @@ pub(crate) mod tests {
     #[test]
     fn a_bad_type_names_the_line_it_failed_on() {
         let e = run_err("main() {\n  x = 1;\n  double(\"no\");\n}");
-        assert_eq!(e.line, 3);
+        assert_eq!(e.at.line, 3);
     }
 
     #[test]
@@ -1881,7 +1971,7 @@ pub(crate) mod tests {
             code: vec![crate::bytecode::Op::Pop, crate::bytecode::Op::ReturnUndef],
             prepared: Default::default(),
             consts: Vec::new(),
-            lines: vec![1, 1],
+            decl: Default::default(),
             at: vec![Default::default(); 2],
         };
         assert!(vm.install(vec![bad]).is_err());
@@ -1899,7 +1989,7 @@ pub(crate) mod tests {
             code: vec![crate::bytecode::Op::ReturnUndef],
             prepared: Default::default(),
             consts: Vec::new(),
-            lines: vec![1],
+            decl: Default::default(),
             at: vec![Default::default()],
         };
         let first = f(&mut vm, "main");

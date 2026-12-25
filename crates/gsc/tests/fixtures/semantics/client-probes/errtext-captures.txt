@@ -1,0 +1,983 @@
+# What `client-probes/probe_errtext` made retail's console print, one run a
+# `probe_case` at `developer 1`: 1.1d on mp_pavlov, cod2_lnxded 1.3 on mp_toujane.
+
+## 1.1 1
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 223)
+ return [[::inner]](a, b);
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 218)
+ y = middle(x, n); return y;
+     *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 33)
+  outer(0);
+  *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 2
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps\mp\gametypes\probe_errtext.gsc', line 36)
+  if (level.unset)
+            *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 3
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 40)
+  thread inner(1, 0);
+         *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 4
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 234)
+ inner(2, 0);
+ *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 233)
+ wait 0.2;
+ *
+************************************
+## 1.1 5
+******* script runtime error *******
+pair has unmatching types 'int' and 'undefined': (file 'maps\mp\gametypes\probe_errtext.gsc', line 48)
+    1) + level.unset;
+       *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 6
+******* script runtime error *******
+pair has unmatching types 'string' and 'undefined': (file 'maps\mp\gametypes\probe_errtext.gsc', line 51)
+  c = b + 1; d = "a" + level.unset; e = 1;
+                     *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 7
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 54)
+  f = level.unset.field;
+            *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 8
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 57)
+  level.unset.field = 1;
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 9
+******* script runtime error *******
+string index 7 out of range: (file 'maps\mp\gametypes\probe_errtext.gsc', line 60)
+  g = "abc"[7];
+            *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 10
+******* script runtime error *******
+undefined is not a function pointer: (file 'maps\mp\gametypes\probe_errtext.gsc', line 63)
+  [[level.unset]]();
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 11
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 66)
+  level.unset thread inner(1, 1);
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 12
+******* script runtime error *******
+cannot cast "a" to bool: (file 'maps\mp\gametypes\probe_errtext.gsc', line 69)
+  if ("a")
+      *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 13
+******* script runtime error *******
+cannot cast undefined to vector: (file 'maps\mp\gametypes\probe_errtext.gsc', line 73)
+  h = distance(level.unset, (0, 0, 0));
+                     *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 14
+******* script runtime error *******
+struct is not an entity: (file 'maps\mp\gametypes\probe_errtext.gsc', line 76)
+  level setOrigin((0, 0, 0));
+  *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 15
+******* script runtime error *******
+pair has unmatching types 'int' and 'string': (file 'maps\mp\gametypes\probe_errtext.gsc', line 79)
+  if (b == 1 && b < "x")
+                  *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 16
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps\mp\gametypes\probe_errtext.gsc', line 83)
+  if (b && level.unset)
+                 *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 17
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps\mp\gametypes\probe_errtext.gsc', line 87)
+  if (level.unset || b)
+            *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 18
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps\mp\gametypes\probe_errtext.gsc', line 91)
+  x = !level.unset;
+             *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 19
+******* script runtime error *******
+cannot cast undefined to int: (file 'maps\mp\gametypes\probe_errtext.gsc', line 94)
+  x = (int)level.unset;
+                 *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 20
+******* script runtime error *******
+cannot cast undefined to float: (file 'maps\mp\gametypes\probe_errtext.gsc', line 97)
+  wait level.unset;
+             *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 21
+******* script runtime error *******
+cannot cast undefined to float: (file 'maps\mp\gametypes\probe_errtext.gsc', line 100)
+  x = (1, level.unset, 2);
+                *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 22
+******* script runtime error *******
+int is not an array, string, or vector: (file 'maps\mp\gametypes\probe_errtext.gsc', line 103)
+  x = b[0];
+      *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 23
+******* script runtime error *******
+int is not an array: (file 'maps\mp\gametypes\probe_errtext.gsc', line 106)
+  b[0] = 1;
+  *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 24
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 109)
+  level.unset notify("x");
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 25
+******* script runtime error *******
+first parameter of notify must evaluate to a string: (file 'maps\mp\gametypes\probe_errtext.gsc', line 112)
+  level notify(level.unset);
+                     *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 26
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 115)
+  level.unset waittill("x");
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 27
+******* script runtime error *******
+undefined is not an array, string, or vector: (file 'maps\mp\gametypes\probe_errtext.gsc', line 118)
+  x = level.unset[0];
+            *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 28
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 192)
+ inner(1, 0);
+ *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 191)
+ wait 0.1;
+ *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 121)
+  waits();
+  *
+************************************
+## 1.1 29
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 125)
+  x = b / 0;
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 124)
+  waited();
+  *
+************************************
+## 1.1 30
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 203)
+ inner(1, 0);
+ *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 202)
+ level waittill("told");
+       *
+************************************
+## 1.1 31
+******* script runtime error *******
+divide by 0: (file 'maps\mp\gametypes\probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 20)
+  inner(1, 0);
+  *
+called from:
+(file 'maps\mp\gametypes\_callbacksetup.gsc', line 15)
+  [[level.callbackStartGameType]]();
+          *
+called from:
+(file 'maps\mp\gametypes\_callbacksetup.gsc', line 10)
+CodeCallback_StartGameType()
+*
+************************************
+## 1.1 32
+******* script runtime error *******
+pair has unmatching types 'int' and 'undefined': (file 'maps\mp\gametypes\probe_errtext.gsc', line 133)
+  b += level.unset;
+    *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 33
+******* script runtime error *******
+cannot switch on undefined: (file 'maps\mp\gametypes\probe_errtext.gsc', line 136)
+  switch (level.unset)
+                *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 34
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps\mp\gametypes\probe_errtext.gsc', line 143)
+  while (b < 3 + 4 && level.unset)
+                            *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 35
+******* script runtime error *******
+pair has unmatching types 'int' and 'string': (file 'maps\mp\gametypes\probe_errtext.gsc', line 147)
+  for (i = 0; i < "x"; i++)
+                *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 37
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 154)
+  level.unset endon("x");
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 38
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 157)
+  x = later2().field;
+            *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 39
+******* script runtime error *******
+undefined is not an array index: (file 'maps\mp\gametypes\probe_errtext.gsc', line 161)
+  x = b[level.unset];
+              *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 40
+******* script runtime error *******
+undefined is not an array index: (file 'maps\mp\gametypes\probe_errtext.gsc', line 165)
+  b[level.unset] = 1;
+          *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 41
+******* script runtime error *******
+pair has unmatching types 'string' and 'undefined': (file 'maps\mp\gametypes\probe_errtext.gsc', line 168)
+  x = randomInt("a", "b" + level.unset);
+                         *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 42
+******* script runtime error *******
+++ must be applied to an int (applied to undefined): (file 'maps\mp\gametypes\probe_errtext.gsc', line 171)
+  level.unset++;
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 43
+******* script runtime error *******
+pair has unmatching types 'undefined' and 'int': (file 'maps\mp\gametypes\probe_errtext.gsc', line 174)
+  x = "a" + (b == 1) + (level.unset < 3);
+                                    *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 44
+******* script runtime error *******
+int is not a function pointer: (file 'maps\mp\gametypes\probe_errtext.gsc', line 177)
+  x = [[b]](1);
+        *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 45
+******* script runtime error *******
+undefined is not an object: (file 'maps\mp\gametypes\probe_errtext.gsc', line 180)
+  level.unset later2();
+              *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## 1.1 46
+******* script runtime error *******
+negative wait of -1 is not allowed: (file 'maps\mp\gametypes\probe_errtext.gsc', line 183)
+  wait 0 - 1;
+         *
+called from:
+(file 'maps\mp\gametypes\probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 1
+******* script runtime error *******
+divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 223)
+ return [[::inner]](a, b);
+          *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 218)
+ y = middle(x, n); return y;
+     *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 33)
+  outer(0);
+  *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 2
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps/mp/gametypes/probe_errtext.gsc', line 36)
+  if (level.unset)
+            *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 3
+******* script runtime error *******
+divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 40)
+  thread inner(1, 0);
+         *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 4
+******* script runtime error *******
+divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 234)
+ inner(2, 0);
+ *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 233)
+ wait 0.2;
+ *
+************************************
+## cod2 5
+******* script runtime error *******
+pair '2' and 'undefined' has unmatching types 'float' and 'undefined': (file 'maps/mp/gametypes/probe_errtext.gsc', line 48)
+    1) + level.unset;
+       *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 6
+******* script runtime error *******
+pair 'a' and 'undefined' has unmatching types 'string' and 'undefined': (file 'maps/mp/gametypes/probe_errtext.gsc', line 51)
+  c = b + 1; d = "a" + level.unset; e = 1;
+                     *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 7
+******* script runtime error *******
+undefined is not a field object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 54)
+  f = level.unset.field;
+            *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 8
+******* script runtime error *******
+undefined is not a field object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 57)
+  level.unset.field = 1;
+        *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 9
+******* script runtime error *******
+string index 7 out of range: (file 'maps/mp/gametypes/probe_errtext.gsc', line 60)
+  g = "abc"[7];
+            *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 10
+******* script runtime error *******
+undefined is not a function pointer: (file 'maps/mp/gametypes/probe_errtext.gsc', line 63)
+  [[level.unset]]();
+          *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 11
+******* script runtime error *******
+undefined is not an object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 66)
+  level.unset thread inner(1, 1);
+              *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 12
+******* script runtime error *******
+cannot cast string to bool: (file 'maps/mp/gametypes/probe_errtext.gsc', line 69)
+  if ("a")
+      *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 13
+******* script runtime error *******
+type undefined is not a vector: (file 'maps/mp/gametypes/probe_errtext.gsc', line 73)
+  h = distance(level.unset, (0, 0, 0));
+                     *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 14
+******* script runtime error *******
+struct is not an entity: (file 'maps/mp/gametypes/probe_errtext.gsc', line 76)
+  level setOrigin((0, 0, 0));
+  *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 15
+******* script runtime error *******
+pair '1' and 'x' has unmatching types 'int' and 'string': (file 'maps/mp/gametypes/probe_errtext.gsc', line 79)
+  if (b == 1 && b < "x")
+                  *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 16
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps/mp/gametypes/probe_errtext.gsc', line 83)
+  if (b && level.unset)
+                 *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 17
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps/mp/gametypes/probe_errtext.gsc', line 87)
+  if (level.unset || b)
+            *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 18
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps/mp/gametypes/probe_errtext.gsc', line 91)
+  x = !level.unset;
+             *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 19
+******* script runtime error *******
+cannot cast undefined to int: (file 'maps/mp/gametypes/probe_errtext.gsc', line 94)
+  x = int(level.unset);
+                *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 20
+******* script runtime error *******
+type undefined is not a float: (file 'maps/mp/gametypes/probe_errtext.gsc', line 97)
+  wait level.unset;
+             *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 21
+******* script runtime error *******
+type undefined is not a float: (file 'maps/mp/gametypes/probe_errtext.gsc', line 100)
+  x = (1, level.unset, 2);
+                *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 22
+******* script runtime error *******
+int is not an array, string, or vector: (file 'maps/mp/gametypes/probe_errtext.gsc', line 103)
+  x = b[0];
+      *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 23
+******* script runtime error *******
+int is not an array: (file 'maps/mp/gametypes/probe_errtext.gsc', line 106)
+  b[0] = 1;
+  *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 24
+******* script runtime error *******
+undefined is not an object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 109)
+  level.unset notify("x");
+        *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 25
+******* script runtime error *******
+first parameter of notify must evaluate to a string: (file 'maps/mp/gametypes/probe_errtext.gsc', line 112)
+  level notify(level.unset);
+                     *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 26
+******* script runtime error *******
+undefined is not an object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 115)
+  level.unset waittill("x");
+        *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 27
+******* script runtime error *******
+undefined is not an array, string, or vector: (file 'maps/mp/gametypes/probe_errtext.gsc', line 118)
+  x = level.unset[0];
+            *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 28
+******* script runtime error *******
+divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 192)
+ inner(1, 0);
+ *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 121)
+  waits();
+  *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 191)
+ wait 0.1;
+ *
+************************************
+## cod2 29
+******* script runtime error *******
+divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 125)
+  x = b / 0;
+        *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 197)
+ wait 0.1;
+ *
+************************************
+## cod2 30
+******* script runtime error *******
+divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 203)
+ inner(1, 0);
+ *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 202)
+ level waittill("told");
+       *
+************************************
+## cod2 31
+******* script runtime error *******
+divide by 0: (file 'maps/mp/gametypes/probe_errtext.gsc', line 228)
+ return a / b;
+          *
+called from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 20)
+  inner(1, 0);
+  *
+called from:
+(file 'maps/mp/gametypes/_callbacksetup.gsc', line 15)
+  [[level.callbackStartGameType]]();
+          *
+started from:
+(file 'maps/mp/gametypes/_callbacksetup.gsc', line 10)
+CodeCallback_StartGameType()
+*
+************************************
+## cod2 32
+******* script runtime error *******
+pair '1' and 'undefined' has unmatching types 'int' and 'undefined': (file 'maps/mp/gametypes/probe_errtext.gsc', line 133)
+  b += level.unset;
+    *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 33
+******* script runtime error *******
+cannot switch on undefined: (file 'maps/mp/gametypes/probe_errtext.gsc', line 136)
+  switch (level.unset)
+                *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 34
+******* script runtime error *******
+cannot cast undefined to bool: (file 'maps/mp/gametypes/probe_errtext.gsc', line 143)
+  while (b < 3 + 4 && level.unset)
+                            *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 35
+******* script runtime error *******
+pair '0' and 'x' has unmatching types 'int' and 'string': (file 'maps/mp/gametypes/probe_errtext.gsc', line 147)
+  for (i = 0; i < "x"; i++)
+                *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 37
+******* script runtime error *******
+undefined is not an object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 154)
+  level.unset endon("x");
+        *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 38
+******* script runtime error *******
+undefined is not a field object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 157)
+  x = later2().field;
+            *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 39
+******* script runtime error *******
+undefined is not an array index: (file 'maps/mp/gametypes/probe_errtext.gsc', line 161)
+  x = b[level.unset];
+              *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 40
+******* script runtime error *******
+undefined is not an array index: (file 'maps/mp/gametypes/probe_errtext.gsc', line 165)
+  b[level.unset] = 1;
+          *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 41
+******* script runtime error *******
+pair 'b' and 'undefined' has unmatching types 'string' and 'undefined': (file 'maps/mp/gametypes/probe_errtext.gsc', line 168)
+  x = randomInt("a", "b" + level.unset);
+                         *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 42
+******* script runtime error *******
+++ must be applied to an int (applied to undefined): (file 'maps/mp/gametypes/probe_errtext.gsc', line 171)
+  level.unset++;
+        *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 43
+******* script runtime error *******
+pair 'undefined' and '3' has unmatching types 'undefined' and 'int': (file 'maps/mp/gametypes/probe_errtext.gsc', line 174)
+  x = "a" + (b == 1) + (level.unset < 3);
+                                    *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 44
+******* script runtime error *******
+int is not a function pointer: (file 'maps/mp/gametypes/probe_errtext.gsc', line 177)
+  x = [[b]](1);
+        *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 45
+******* script runtime error *******
+undefined is not an object: (file 'maps/mp/gametypes/probe_errtext.gsc', line 180)
+  level.unset later2();
+              *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************
+## cod2 46
+******* script runtime error *******
+negative wait is not allowed: (file 'maps/mp/gametypes/probe_errtext.gsc', line 183)
+  wait 0 - 1;
+         *
+started from:
+(file 'maps/mp/gametypes/probe_errtext.gsc', line 26)
+ wait 0.2;
+ *
+************************************

@@ -187,5 +187,8 @@ fn cod4_stock_scripts_call_only_cod4_builtins() {
     let unknown = set.unknown_calls(&vm);
     assert!(unknown.is_empty(), "{unknown:?}");
     let v1 = BuiltinSet::v11().unknown_calls(&vm);
-    assert!(v1.iter().any(|n| n == "function 'tablelookup'"), "{v1:?}");
+    assert!(
+        v1.iter().any(|c| c.name == "function 'tablelookup'"),
+        "{v1:?}"
+    );
 }

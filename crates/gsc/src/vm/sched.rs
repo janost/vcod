@@ -458,6 +458,9 @@ impl Vm {
         }
 
         let mut frames = std::mem::take(&mut self.threads[idx].frames);
+        if self.outer_frames.is_empty() {
+            self.started = frames.last().map(Frame::pos);
+        }
         let mut notifies = Vec::new();
         // A thread spawned mid-step runs on what its spawner has left, and
         // hands back what it did not use; any other step gets the budget.
@@ -540,17 +543,18 @@ impl Vm {
                 }
             }
             Ok(Step::Running) => {
-                let top = frames
-                    .last()
+                let (top, below) = frames
+                    .split_last()
                     .expect("budget exhaustion always leaves a frame on top");
-                self.record_error(top.error(ErrorKind::Budget), false);
+                self.record_error(top.error(ErrorKind::Budget), false, below);
                 if let Some(idx) = self.thread_index(id) {
                     self.threads.remove(idx);
                 }
             }
             Err(e) => {
                 self.game_error |= matches!(e.kind, ErrorKind::GameError(_));
-                self.record_error(e, false);
+                let (_, below) = frames.split_last().expect("an error leaves its frame");
+                self.record_error(e, false, below);
                 if let Some(idx) = self.thread_index(id) {
                     self.threads.remove(idx);
                 }
@@ -684,7 +688,7 @@ impl Vm {
         let Some(e) = top.map(|f| f.error(ErrorKind::PassCap)) else {
             return;
         };
-        self.log_repeating(&e, true, |vm, e| {
+        self.log_repeating(&e, true, None, |vm, e| {
             format!(
                 "script looks stuck in {}: one frame ran {steps} thread steps, {ran} \
                  instructions; other scripts wait for the next frame",
@@ -743,11 +747,12 @@ impl Vm {
             .ok_or_else(|| ScriptError {
                 file: func.file,
                 func: func.name,
-                line: 0,
+                at: Default::default(),
                 kind: ErrorKind::Custom("no such function".to_string()),
             })?;
         self.reach_all(recv, &args);
         let mut frames = vec![self.make_frame(f, recv, &args)];
+        self.started = frames.last().map(Frame::pos);
         let mut notifies = Vec::new();
         let mut left = self.budget;
         // No real thread to register an `endon` against here (`None`); a

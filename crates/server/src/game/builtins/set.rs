@@ -76,6 +76,7 @@ impl BuiltinSet {
                 .iter()
                 .chain(super::cod2_fx::NAMES)
                 .chain(super::cod2_trigger::NAMES)
+                .chain(super::file::NAMES)
             {
                 let e = set
                     .names
@@ -108,6 +109,10 @@ impl BuiltinSet {
                 t::HUDELEM_METHODS,
             ]);
             let mut set = Self::build(Game::Cod4, &[&functions], &[&methods]);
+            // The shared handlers that speak CoD1's and CoD2's scoreboard and weapon numbers.
+            for n in ["showscoreboard", "precacheturret", "spawnturret"] {
+                set.names.get_mut(n).expect("a name CoD4 lists").imp = None;
+            }
             for &(n, imp) in super::cod4::NAMES
                 .iter()
                 .chain(super::cod4_client::NAMES)
@@ -169,24 +174,13 @@ impl BuiltinSet {
             .is_some_and(|e| if method { e.method } else { e.function })
     }
 
-    /// Every builtin call in `vm`'s closure this version's compiler refuses,
-    /// as retail words it (`function 'x'`, `method 'x'`), sorted.
-    pub fn unknown_calls(&self, vm: &Vm) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for f in vm.functions() {
-            for op in &f.code {
-                if let Op::CallBuiltin { name, has_recv, .. } = *op {
-                    let n = vm.interner().resolve_folded(name);
-                    if !self.knows(n, has_recv) {
-                        let kind = if has_recv { "method" } else { "function" };
-                        out.push(format!("{kind} '{n}'"));
-                    }
-                }
-            }
-        }
-        out.sort();
-        out.dedup();
-        out
+    /// The builtin calls in `vm`'s closure this version's compiler refuses, as retail words them
+    /// (`function 'x'`, `method 'x'`).
+    pub fn unknown_calls(&self, vm: &Vm) -> Vec<BuiltinCall> {
+        first_calls(vm, |n, method| {
+            let kind = if method { "method" } else { "function" };
+            (!self.knows(n, method)).then(|| format!("{kind} '{n}'"))
+        })
     }
 
     /// The methods of this version `vm`'s closure calls, sorted.
@@ -206,23 +200,45 @@ impl BuiltinSet {
             .collect()
     }
 
-    /// The names this version lists that vcod has no handler for, sorted.
-    pub fn unimplemented_calls(&self, vm: &Vm) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for f in vm.functions() {
-            for op in &f.code {
-                if let Op::CallBuiltin { name, .. } = *op {
-                    let n = vm.interner().resolve_folded(name);
-                    if self.names.get(n).is_some_and(|e| e.imp.is_none()) {
-                        out.push(n.to_string());
-                    }
-                }
+    /// The calls to a name this version lists that vcod has no handler for.
+    pub fn unimplemented_calls(&self, vm: &Vm) -> Vec<BuiltinCall> {
+        first_calls(vm, |n, _| {
+            let e = self.names.get(n)?;
+            e.imp.is_none().then(|| n.to_string())
+        })
+    }
+}
+
+/// A script's call of a builtin.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct BuiltinCall {
+    pub name: String,
+    /// The canonical path, `maps/mp/_load`.
+    pub file: String,
+    pub at: vcod_gsc::Pos,
+}
+
+/// Each file's first call of each builtin that `name` names, given its folded name and whether it
+/// is a method; by name, then file.
+fn first_calls(vm: &Vm, name: impl Fn(&str, bool) -> Option<String>) -> Vec<BuiltinCall> {
+    let mut out = Vec::new();
+    for f in vm.functions() {
+        for (op, &at) in f.code.iter().zip(&f.at) {
+            if let Op::CallBuiltin {
+                name: atom,
+                has_recv,
+                ..
+            } = *op
+                && let Some(name) = name(vm.interner().resolve_folded(atom), has_recv)
+            {
+                let file = vm.interner().resolve_folded(f.file).to_string();
+                out.push(BuiltinCall { name, file, at });
             }
         }
-        out.sort();
-        out.dedup();
-        out
     }
+    out.sort();
+    out.dedup_by(|b, a| (&a.name, &a.file) == (&b.name, &b.file));
+    out
 }
 
 /// Every handler vcod has, across all versions. A name appears once
@@ -1073,6 +1089,52 @@ mod tests {
         }
     }
 
+    /// Each page's `Script functions` bullet holds what a mod's scripts miss there; 1.5's and UO's
+    /// add to the list before them.
+    #[test]
+    fn the_feature_pages_list_every_script_function_without_a_handler() {
+        let bullet = |page: &str, head: &str| -> Vec<String> {
+            let path = format!("../../docs/features/{page}.md");
+            let text = std::fs::read_to_string(path).unwrap();
+            let from = text
+                .find(head)
+                .unwrap_or_else(|| panic!("{page}.md has no {head:?}"));
+            let list = &text[from + head.len()..];
+            let ends = ["\n- ", "\n\n"].map(|e| list.find(e).unwrap_or(list.len()));
+            let list = &list[..ends[0].min(ends[1])];
+            list.split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_string)
+                .collect()
+        };
+        let v11 = bullet("cod1", "Script functions a mod may call and vcod lacks:");
+        let v15 = [
+            v11.clone(),
+            bullet("cod1", "Script functions 1.5 adds that vcod lacks:"),
+        ];
+        let uo = [
+            v15.concat(),
+            bullet("uo", "Script functions UO adds that vcod lacks:"),
+        ];
+        let own = |page| bullet(page, "Script functions a mod may call and vcod lacks:");
+        for (set, listed) in [
+            (BuiltinSet::v11(), v11),
+            (BuiltinSet::v15(), v15.concat()),
+            (BuiltinSet::uo(), uo.concat()),
+            (BuiltinSet::cod2(), own("cod2")),
+            (BuiltinSet::cod4(), own("cod4")),
+        ] {
+            let mut missing: Vec<&str> = (set.names.iter())
+                .filter_map(|(&n, e)| e.imp.is_none().then_some(n))
+                .collect();
+            missing.sort_unstable();
+            let mut listed: Vec<String> = listed.iter().map(|n| n.to_lowercase()).collect();
+            listed.sort_unstable();
+            assert_eq!(listed, missing, "{:?}, {} names", set.game, set.names.len());
+        }
+    }
+
     #[test]
     fn cod2_stock_scripts_call_only_cod2_builtins() {
         let Some(vm) = stock_cod2_scripts() else {
@@ -1083,7 +1145,10 @@ mod tests {
         assert!(unknown.is_empty(), "{unknown:?}");
         // 1.1's set refuses CoD2's own calls.
         let v1 = BuiltinSet::of(&PROTOCOL_V1).unknown_calls(&vm);
-        assert!(v1.iter().any(|n| n == "function 'issplitscreen'"), "{v1:?}");
+        assert!(
+            v1.iter().any(|c| c.name == "function 'issplitscreen'"),
+            "{v1:?}"
+        );
     }
 
     #[test]
@@ -1130,7 +1195,7 @@ mod tests {
             if proto.is_uo() {
                 let v15 = BuiltinSet::of(&PROTOCOL_V6).unknown_calls(&vm);
                 assert!(
-                    v15.iter().any(|n| n == "function 'precachevehicle'"),
+                    v15.iter().any(|c| c.name == "function 'precachevehicle'"),
                     "{v15:?}"
                 );
             }

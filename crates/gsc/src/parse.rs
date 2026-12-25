@@ -2,13 +2,8 @@
 
 use crate::Dialect;
 use crate::ast::*;
+use crate::compile::CompileError;
 use crate::lex::{Spanned, Tok};
-
-#[derive(Debug)]
-pub struct ParseError {
-    pub line: u32,
-    pub msg: String,
-}
 
 // The inverse of `lex::keyword`, for the one place a keyword token is
 // legal as a plain word: a field name after `.`.
@@ -62,17 +57,8 @@ impl<'a> Parser<'a> {
     fn peek(&self) -> &Tok {
         &self.t[self.i].tok
     }
-    fn line(&self) -> u32 {
-        self.t[self.i].line
-    }
-    fn col(&self) -> u32 {
-        self.t[self.i].col
-    }
     fn pos(&self) -> Pos {
-        Pos {
-            line: self.line(),
-            col: self.col(),
-        }
+        self.t[self.i].at
     }
     fn bump(&mut self) -> Tok {
         let t = self.t[self.i].tok.clone();
@@ -87,23 +73,23 @@ impl<'a> Parser<'a> {
             false
         }
     }
-    fn expect(&mut self, t: &Tok) -> Result<(), ParseError> {
+    fn expect(&mut self, t: &Tok) -> Result<(), CompileError> {
         if self.eat(t) {
             Ok(())
         } else {
-            Err(self.err(&format!("expected {t:?}")))
+            Err(self.err(&format!("expected {t}")))
         }
     }
-    fn err(&self, msg: &str) -> ParseError {
-        ParseError {
-            line: self.line(),
-            msg: format!("{msg}, found {:?}", self.peek()),
+    fn err(&self, msg: &str) -> CompileError {
+        CompileError {
+            at: self.pos(),
+            msg: format!("{msg}, found {}", self.peek()),
         }
     }
 
     /// One level deeper, failing past [`MAX_DEPTH`]. A parse error ends the
     /// parse, so only a successful path needs the matching [`Self::leave`].
-    fn enter(&mut self) -> Result<(), ParseError> {
+    fn enter(&mut self) -> Result<(), CompileError> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
             return Err(self.err(&format!("nested past {MAX_DEPTH} levels")));
@@ -115,7 +101,7 @@ impl<'a> Parser<'a> {
         self.depth -= levels;
     }
 
-    fn ident_name(&mut self) -> Result<String, ParseError> {
+    fn ident_name(&mut self) -> Result<String, CompileError> {
         match self.peek().clone() {
             Tok::Ident(s) => {
                 self.bump();
@@ -127,7 +113,7 @@ impl<'a> Parser<'a> {
 
     // Any keyword is also a legal field name (`self.Wait`, `maps/_load.gsc`). It folds to the
     // lexer's spelling.
-    fn field_name(&mut self) -> Result<String, ParseError> {
+    fn field_name(&mut self) -> Result<String, CompileError> {
         if let Some(kw) = keyword_text(self.peek()) {
             self.bump();
             return Ok(kw.to_string());
@@ -135,24 +121,32 @@ impl<'a> Parser<'a> {
         self.ident_name()
     }
 
-    pub fn expr(&mut self) -> Result<Expr, ParseError> {
+    pub fn expr(&mut self) -> Result<Expr, CompileError> {
         self.binary(0)
     }
 
     // Precedence climbing, loosest first, in C's order: `|` below `^` below `&` below `==`
     // (`probe_bitops`).
-    fn binary(&mut self, min_prec: u8) -> Result<Expr, ParseError> {
+    fn binary(&mut self, min_prec: u8) -> Result<Expr, CompileError> {
         let mut lhs = self.unary()?;
         let mut links = 0;
         while let Some((op, prec)) = self.peek_binop() {
             if prec < min_prec {
                 break;
             }
+            let at = self.pos();
             self.bump();
             self.enter()?;
             links += 1;
             let rhs = self.binary(prec + 1)?;
-            lhs = Expr::Bin(op, Box::new(lhs), Box::new(rhs));
+            let at = match op {
+                BinOp::And | BinOp::Or => rhs.at,
+                _ => at,
+            };
+            lhs = Expr {
+                at,
+                kind: ExprKind::Bin(op, Box::new(lhs), Box::new(rhs)),
+            };
         }
         self.leave(links);
         Ok(lhs)
@@ -185,25 +179,26 @@ impl<'a> Parser<'a> {
 
     // `!`/`-` prefix, then a cast, both binding tighter than any binary
     // operator and applying to the following unary in turn.
-    fn unary(&mut self) -> Result<Expr, ParseError> {
+    fn unary(&mut self) -> Result<Expr, CompileError> {
         self.enter()?;
         let e = self.unary_at()?;
         self.leave(1);
         Ok(e)
     }
 
-    fn unary_at(&mut self) -> Result<Expr, ParseError> {
-        if self.eat(&Tok::Not) {
-            return Ok(Expr::Un(UnOp::Not, Box::new(self.unary()?)));
-        }
-        if self.eat(&Tok::Minus) {
-            return Ok(Expr::Un(UnOp::Neg, Box::new(self.unary()?)));
-        }
-        if let Some(cast) = self.try_cast() {
-            return Ok(Expr::Cast(cast, Box::new(self.unary()?)));
-        }
-        let base = self.primary()?;
-        self.postfix(base)
+    fn unary_at(&mut self) -> Result<Expr, CompileError> {
+        let at = self.pos();
+        let kind = if self.eat(&Tok::Not) {
+            ExprKind::Un(UnOp::Not, Box::new(self.unary()?))
+        } else if self.eat(&Tok::Minus) {
+            ExprKind::Un(UnOp::Neg, Box::new(self.unary()?))
+        } else if let Some(cast) = self.try_cast() {
+            ExprKind::Cast(cast, Box::new(self.unary()?))
+        } else {
+            let base = self.primary()?;
+            return self.postfix(base);
+        };
+        Ok(Expr { at, kind })
     }
 
     // Consumes `(` int/float/vector `)`, any case, only when the whole pattern matches.
@@ -229,7 +224,7 @@ impl<'a> Parser<'a> {
 
     // An expression directly followed by an identifier is a method call's receiver. A call paren
     // never attaches to a field access or an index result, only to this form.
-    fn postfix(&mut self, mut base: Expr) -> Result<Expr, ParseError> {
+    fn postfix(&mut self, mut base: Expr) -> Result<Expr, CompileError> {
         let mut links = 0;
         loop {
             if matches!(
@@ -242,8 +237,12 @@ impl<'a> Parser<'a> {
             match self.peek().clone() {
                 Tok::Dot => {
                     self.bump();
+                    let at = self.pos();
                     let name = self.field_name()?;
-                    base = Expr::Field(Box::new(base), name);
+                    base = Expr {
+                        at,
+                        kind: ExprKind::Field(Box::new(base), name),
+                    };
                 }
                 // Two adjacent `[` are a method call through a pointer
                 // (`self [[anim.SetPoseMovement]](...)`), not indexing.
@@ -255,7 +254,10 @@ impl<'a> Parser<'a> {
                     self.bump();
                     let idx = self.expr()?;
                     self.expect(&Tok::RBracket)?;
-                    base = Expr::Index(Box::new(base), Box::new(idx));
+                    base = Expr {
+                        at: base.at,
+                        kind: ExprKind::Index(Box::new(base), Box::new(idx)),
+                    };
                 }
                 Tok::Thread => {
                     self.bump();
@@ -277,7 +279,7 @@ impl<'a> Parser<'a> {
 
     // `name`, or `a\b::name`, always followed by a call. A path must close with `::`, or
     // `self a\b\c(1);` would call `a` and drop the rest.
-    fn call_target_from(&mut self, first: String) -> Result<CallTarget, ParseError> {
+    fn call_target_from(&mut self, first: String) -> Result<CallTarget, CompileError> {
         let mut path = vec![first];
         while self.eat(&Tok::Backslash) {
             path.push(self.ident_name()?);
@@ -297,7 +299,7 @@ impl<'a> Parser<'a> {
 
     // `[[ expr ]]` (`thread [[shoot]](turret);`) or an identifier, not attached to a `.`/`[]`
     // chain.
-    fn call_target(&mut self) -> Result<(CallTarget, Pos), ParseError> {
+    fn call_target(&mut self) -> Result<(CallTarget, Pos), CompileError> {
         if *self.peek() == Tok::LBracket
             && self.t.get(self.i + 1).map(|s| &s.tok) == Some(&Tok::LBracket)
         {
@@ -311,22 +313,12 @@ impl<'a> Parser<'a> {
         Ok((self.call_target_from(name)?, at))
     }
 
-    /// A `[[ ]]` call's pointer, its `]]` eaten, and the call's position: the name ending the
-    /// expression (`[[ptr]]` at `ptr`, `[[level.callback]]` at `callback`, both captured on 1.1d),
-    /// else its first token.
-    fn deref_inner(&mut self) -> Result<(Expr, Pos), ParseError> {
-        let first = self.pos();
+    /// A `[[ ]]` call's pointer, its `]]` eaten, and the call's position, the pointer's own.
+    fn deref_inner(&mut self) -> Result<(Expr, Pos), CompileError> {
         let inner = self.expr()?;
-        let last = &self.t[self.i - 1];
-        let at = match last.tok {
-            Tok::Ident(_) => Pos {
-                line: last.line,
-                col: last.col,
-            },
-            _ => first,
-        };
         self.expect(&Tok::RBracket)?;
         self.expect(&Tok::RBracket)?;
+        let at = inner.at;
         Ok((inner, at))
     }
 
@@ -338,19 +330,21 @@ impl<'a> Parser<'a> {
         target: CallTarget,
         threaded: bool,
         at: Pos,
-    ) -> Result<Expr, ParseError> {
+    ) -> Result<Expr, CompileError> {
         self.expect(&Tok::LParen)?;
         let args = self.args_list()?;
-        Ok(Expr::Call {
-            recv,
-            target,
-            args,
-            threaded,
+        Ok(Expr {
             at,
+            kind: ExprKind::Call {
+                recv,
+                target,
+                args,
+                threaded,
+            },
         })
     }
 
-    fn args_list(&mut self) -> Result<Vec<Expr>, ParseError> {
+    fn args_list(&mut self) -> Result<Vec<Expr>, CompileError> {
         if self.eat(&Tok::RParen) {
             return Ok(Vec::new());
         }
@@ -367,58 +361,44 @@ impl<'a> Parser<'a> {
 
     // The reference keywords (`self`, `level`, `game`, `anim`, `undefined`) match in any case, like
     // every other identifier.
-    fn primary(&mut self) -> Result<Expr, ParseError> {
-        match self.peek().clone() {
-            Tok::Int(n) => {
-                self.bump();
-                Ok(Expr::Int(n))
-            }
-            Tok::Float(f) => {
-                self.bump();
-                Ok(Expr::Float(f))
-            }
-            Tok::Str(s) => {
-                self.bump();
-                Ok(Expr::Str(s))
-            }
-            Tok::Localized(s) => {
-                self.bump();
-                Ok(Expr::Localized(s))
-            }
-            Tok::Anim(s) => {
-                self.bump();
-                Ok(Expr::Anim(s))
-            }
-            Tok::AnimtreeRef => {
-                self.bump();
-                Ok(Expr::AnimtreeRef)
-            }
-            Tok::LBracket => self.bracket_primary(),
-            Tok::LParen => self.paren_primary(),
+    fn primary(&mut self) -> Result<Expr, CompileError> {
+        let at = self.pos();
+        let kind = match self.peek().clone() {
+            Tok::Int(n) => ExprKind::Int(n),
+            Tok::Float(f) => ExprKind::Float(f),
+            Tok::Str(s) => ExprKind::Str(s),
+            Tok::Localized(s) => ExprKind::Localized(s),
+            Tok::Anim(s) => ExprKind::Anim(s),
+            Tok::AnimtreeRef => ExprKind::AnimtreeRef,
+            Tok::LBracket => return self.bracket_primary(),
+            Tok::LParen => return self.paren_primary(),
             Tok::Ident(name) => {
-                let at = self.pos();
                 self.bump();
-                self.ident_primary(name, at)
+                return self.ident_primary(name, at);
             }
             // `::Callback_StartGameType`: no file segment, unlike `ident_primary`'s
             // `path\path::name`.
             Tok::ColonColon => {
                 self.bump();
-                let name = self.ident_name()?;
-                Ok(Expr::FuncRef {
+                let kind = ExprKind::FuncRef {
                     file: String::new(),
-                    name,
-                })
+                    name: self.ident_name()?,
+                };
+                return Ok(Expr { at, kind });
             }
-            _ => Err(self.err("expected an expression")),
-        }
+            _ => return Err(self.err("expected an expression")),
+        };
+        self.bump();
+        Ok(Expr { at, kind })
     }
 
     // There is no `[[` token: two adjacent `[` are read as one form only here.
-    fn bracket_primary(&mut self) -> Result<Expr, ParseError> {
+    fn bracket_primary(&mut self) -> Result<Expr, CompileError> {
+        let at = self.pos();
         self.bump(); // first `[`
         if self.eat(&Tok::RBracket) {
-            return Ok(Expr::EmptyArray);
+            let kind = ExprKind::EmptyArray;
+            return Ok(Expr { at, kind });
         }
         self.expect(&Tok::LBracket)?;
         let (inner, at) = self.deref_inner()?;
@@ -432,7 +412,8 @@ impl<'a> Parser<'a> {
 
     // A parenthesized expression, or `(a, b, c)` as a vector literal once a
     // comma follows the first element.
-    fn paren_primary(&mut self) -> Result<Expr, ParseError> {
+    fn paren_primary(&mut self) -> Result<Expr, CompileError> {
+        let at = self.pos();
         self.bump(); // `(`
         let first = self.expr()?;
         if self.eat(&Tok::Comma) {
@@ -440,25 +421,25 @@ impl<'a> Parser<'a> {
             self.expect(&Tok::Comma)?;
             let third = self.expr()?;
             self.expect(&Tok::RParen)?;
-            return Ok(Expr::VectorLit(
-                Box::new(first),
-                Box::new(second),
-                Box::new(third),
-            ));
+            let kind = ExprKind::VectorLit(Box::new(first), Box::new(second), Box::new(third));
+            return Ok(Expr { at, kind });
         }
         self.expect(&Tok::RParen)?;
         Ok(first)
     }
 
     // `first` is already consumed.
-    fn ident_primary(&mut self, first: String, at: Pos) -> Result<Expr, ParseError> {
-        match first.to_ascii_lowercase().as_str() {
-            "self" => return Ok(Expr::SelfRef),
-            "level" => return Ok(Expr::LevelRef),
-            "game" => return Ok(Expr::GameRef),
-            "anim" => return Ok(Expr::AnimRef),
-            "undefined" => return Ok(Expr::Undefined),
-            _ => {}
+    fn ident_primary(&mut self, first: String, at: Pos) -> Result<Expr, CompileError> {
+        let global = match first.to_ascii_lowercase().as_str() {
+            "self" => Some(ExprKind::SelfRef),
+            "level" => Some(ExprKind::LevelRef),
+            "game" => Some(ExprKind::GameRef),
+            "anim" => Some(ExprKind::AnimRef),
+            "undefined" => Some(ExprKind::Undefined),
+            _ => None,
+        };
+        if let Some(kind) = global {
+            return Ok(Expr { at, kind });
         }
 
         let mut path = vec![first.clone()];
@@ -474,7 +455,8 @@ impl<'a> Parser<'a> {
             if *self.peek() == Tok::LParen {
                 return self.finish_call(None, CallTarget::Path { file, name }, false, at);
             }
-            return Ok(Expr::FuncRef { file, name });
+            let kind = ExprKind::FuncRef { file, name };
+            return Ok(Expr { at, kind });
         }
 
         if path.len() > 1 {
@@ -484,10 +466,11 @@ impl<'a> Parser<'a> {
         if *self.peek() == Tok::LParen {
             return self.finish_call(None, CallTarget::Name(first), false, at);
         }
-        Ok(Expr::Local(first))
+        let kind = ExprKind::Local(first);
+        Ok(Expr { at, kind })
     }
 
-    fn file(&mut self) -> Result<File, ParseError> {
+    fn file(&mut self) -> Result<File, CompileError> {
         let mut file = File::default();
         while *self.peek() != Tok::Eof {
             match self.peek().clone() {
@@ -499,7 +482,7 @@ impl<'a> Parser<'a> {
                 // `#include maps\mp\_utility;`: a backslash path, no `::`.
                 // The lexer only makes the token under CoD2.
                 Tok::Include => {
-                    let line = self.line();
+                    let at = self.pos();
                     self.bump();
                     let mut path = vec![self.ident_name()?];
                     while self.eat(&Tok::Backslash) {
@@ -508,7 +491,7 @@ impl<'a> Parser<'a> {
                     self.expect(&Tok::Semi)?;
                     file.includes.push(Include {
                         path: crate::canonical(&path.join("/")),
-                        line,
+                        at,
                     });
                 }
                 _ => file.funcs.push(self.func_def()?),
@@ -517,8 +500,8 @@ impl<'a> Parser<'a> {
         Ok(file)
     }
 
-    fn func_def(&mut self) -> Result<FuncDef, ParseError> {
-        let line = self.line();
+    fn func_def(&mut self) -> Result<FuncDef, CompileError> {
+        let at = self.pos();
         let name = self.ident_name()?;
         self.expect(&Tok::LParen)?;
         let mut params = Vec::new();
@@ -536,11 +519,11 @@ impl<'a> Parser<'a> {
             name,
             params,
             body,
-            line,
+            at,
         })
     }
 
-    fn block(&mut self) -> Result<Vec<Stmt>, ParseError> {
+    fn block(&mut self) -> Result<Vec<Stmt>, CompileError> {
         self.expect(&Tok::LBrace)?;
         let mut stmts = Vec::new();
         while *self.peek() != Tok::RBrace {
@@ -552,20 +535,20 @@ impl<'a> Parser<'a> {
 
     // If/while/for/do bodies accept a `{ ... }` block or one bare statement;
     // `statement()` already flattens both shapes into a `Vec<Stmt>`.
-    fn body(&mut self) -> Result<Vec<Stmt>, ParseError> {
+    fn body(&mut self) -> Result<Vec<Stmt>, CompileError> {
         self.statement()
     }
 
     // A nested `{ ... }` block has no `Stmt` of its own and flattens into its statements; a bare
     // `;` gives none.
-    fn statement(&mut self) -> Result<Vec<Stmt>, ParseError> {
+    fn statement(&mut self) -> Result<Vec<Stmt>, CompileError> {
         self.enter()?;
         let stmts = self.statement_at()?;
         self.leave(1);
         Ok(stmts)
     }
 
-    fn statement_at(&mut self) -> Result<Vec<Stmt>, ParseError> {
+    fn statement_at(&mut self) -> Result<Vec<Stmt>, CompileError> {
         match self.peek().clone() {
             Tok::LBrace => self.block(),
             Tok::Semi => {
@@ -578,76 +561,69 @@ impl<'a> Parser<'a> {
             Tok::For => Ok(vec![self.for_stmt()?]),
             Tok::Switch => Ok(vec![self.switch_stmt()?]),
             Tok::Return => {
-                let (line, col) = (self.line(), self.col());
+                let at = self.pos();
                 self.bump();
                 if self.eat(&Tok::Semi) {
                     Ok(vec![Stmt {
-                        line,
-                        col,
+                        at,
                         kind: StmtKind::Return(None),
                     }])
                 } else {
                     let e = self.expr()?;
                     self.expect(&Tok::Semi)?;
                     Ok(vec![Stmt {
-                        line,
-                        col,
+                        at,
                         kind: StmtKind::Return(Some(e)),
                     }])
                 }
             }
             Tok::Break => {
-                let (line, col) = (self.line(), self.col());
+                let at = self.pos();
                 self.bump();
                 self.expect(&Tok::Semi)?;
                 Ok(vec![Stmt {
-                    line,
-                    col,
+                    at,
                     kind: StmtKind::Break,
                 }])
             }
             Tok::Continue => {
-                let (line, col) = (self.line(), self.col());
+                let at = self.pos();
                 self.bump();
                 self.expect(&Tok::Semi)?;
                 Ok(vec![Stmt {
-                    line,
-                    col,
+                    at,
                     kind: StmtKind::Continue,
                 }])
             }
             Tok::WaitTillFrameEnd => {
-                let (line, col) = (self.line(), self.col());
+                let at = self.pos();
                 self.bump();
                 self.expect(&Tok::Semi)?;
                 Ok(vec![Stmt {
-                    line,
-                    col,
+                    at,
                     kind: StmtKind::WaitTillFrameEnd,
                 }])
             }
             Tok::Wait => {
-                let (line, col) = (self.line(), self.col());
+                let at = self.pos();
                 self.bump();
                 let e = self.expr()?;
                 self.expect(&Tok::Semi)?;
                 Ok(vec![Stmt {
-                    line,
-                    col,
+                    at,
                     kind: StmtKind::Wait(e),
                 }])
             }
             // A receiverless `thread f();` stands only in statement position; `postfix` handles the
             // other form. The target may be a deref (`thread [[shoot]]();`).
             Tok::Thread => {
-                let (line, col) = (self.line(), self.col());
+                let at = self.pos();
                 self.bump();
-                let (target, at) = self.call_target()?;
-                let call = self.finish_call(None, target, true, at)?;
+                let (target, name) = self.call_target()?;
+                let call = self.finish_call(None, target, true, name)?;
                 self.expect(&Tok::Semi)?;
                 Ok(vec![Stmt {
-                    line,
-                    col,
+                    at,
                     kind: StmtKind::Expr(call),
                 }])
             }
@@ -659,8 +635,8 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn if_stmt(&mut self) -> Result<Stmt, ParseError> {
-        let (line, col) = (self.line(), self.col());
+    fn if_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let at = self.pos();
         self.bump(); // `if`
         self.expect(&Tok::LParen)?;
         let cond = self.expr()?;
@@ -672,8 +648,7 @@ impl<'a> Parser<'a> {
             None
         };
         Ok(Stmt {
-            line,
-            col,
+            at,
             kind: StmtKind::If {
                 cond,
                 then,
@@ -682,24 +657,23 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn while_stmt(&mut self) -> Result<Stmt, ParseError> {
-        let (line, col) = (self.line(), self.col());
+    fn while_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let at = self.pos();
         self.bump(); // `while`
         self.expect(&Tok::LParen)?;
         let cond = self.expr()?;
         self.expect(&Tok::RParen)?;
         let body = self.body()?;
         Ok(Stmt {
-            line,
-            col,
+            at,
             kind: StmtKind::While { cond, body },
         })
     }
 
     // The body runs before the condition is first tested, which is the
     // whole difference from `while`.
-    fn do_while_stmt(&mut self) -> Result<Stmt, ParseError> {
-        let (line, col) = (self.line(), self.col());
+    fn do_while_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let at = self.pos();
         self.bump(); // `do`
         let body = self.body()?;
         self.expect(&Tok::While)?;
@@ -708,14 +682,13 @@ impl<'a> Parser<'a> {
         self.expect(&Tok::RParen)?;
         self.expect(&Tok::Semi)?;
         Ok(Stmt {
-            line,
-            col,
+            at,
             kind: StmtKind::DoWhile { body, cond },
         })
     }
 
-    fn for_stmt(&mut self) -> Result<Stmt, ParseError> {
-        let (line, col) = (self.line(), self.col());
+    fn for_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let at = self.pos();
         self.bump(); // `for`
         self.expect(&Tok::LParen)?;
         let init = if *self.peek() == Tok::Semi {
@@ -738,8 +711,7 @@ impl<'a> Parser<'a> {
         self.expect(&Tok::RParen)?;
         let body = self.body()?;
         Ok(Stmt {
-            line,
-            col,
+            at,
             kind: StmtKind::For {
                 init,
                 cond,
@@ -750,8 +722,8 @@ impl<'a> Parser<'a> {
     }
 
     // An arm with no body falls into the next. `default` keeps its place.
-    fn switch_stmt(&mut self) -> Result<Stmt, ParseError> {
-        let (line, col) = (self.line(), self.col());
+    fn switch_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let at = self.pos();
         self.bump(); // `switch`
         self.expect(&Tok::LParen)?;
         let subject = self.expr()?;
@@ -761,12 +733,14 @@ impl<'a> Parser<'a> {
         let mut arms: Vec<SwitchArm> = Vec::new();
 
         while *self.peek() != Tok::RBrace {
+            let at = self.pos();
             match self.peek().clone() {
                 Tok::Case => {
                     self.bump();
                     let label = self.expr()?;
                     self.expect(&Tok::Colon)?;
                     arms.push(SwitchArm {
+                        at,
                         label: ArmLabel::Case(label),
                         body: Vec::new(),
                     });
@@ -775,6 +749,7 @@ impl<'a> Parser<'a> {
                     self.bump();
                     self.expect(&Tok::Colon)?;
                     arms.push(SwitchArm {
+                        at,
                         label: ArmLabel::Default,
                         body: Vec::new(),
                     });
@@ -790,16 +765,15 @@ impl<'a> Parser<'a> {
         }
         self.bump(); // `}`
         Ok(Stmt {
-            line,
-            col,
+            at,
             kind: StmtKind::Switch { subject, arms },
         })
     }
 
     // Compound assignment and increment/decrement desugar into `Assign`. The trailing `;` stays: a
     // `for` clause has none.
-    fn simple_stmt(&mut self) -> Result<Stmt, ParseError> {
-        let (line, col) = (self.line(), self.col());
+    fn simple_stmt(&mut self) -> Result<Stmt, CompileError> {
+        let at = self.pos();
         let target = self.expr()?;
         let kind = match self.peek().clone() {
             Tok::Assign => {
@@ -830,33 +804,38 @@ impl<'a> Parser<'a> {
             }
             _ => StmtKind::Expr(target),
         };
-        Ok(Stmt { line, col, kind })
+        Ok(Stmt { at, kind })
     }
 
-    fn compound_assign(&mut self, target: Expr, op: BinOp) -> Result<StmtKind, ParseError> {
+    fn compound_assign(&mut self, target: Expr, op: BinOp) -> Result<StmtKind, CompileError> {
+        let at = self.pos();
         self.bump();
         let rhs = self.expr()?;
-        let value = Expr::Bin(op, Box::new(target.clone()), Box::new(rhs));
+        let kind = ExprKind::Bin(op, Box::new(target.clone()), Box::new(rhs));
+        let value = Expr { at, kind };
         Ok(StmtKind::Assign { target, value })
     }
 
     fn step_assign(&mut self, target: Expr, op: BinOp) -> StmtKind {
-        let value = Expr::Bin(op, Box::new(target.clone()), Box::new(Expr::Int(1)));
+        let at = target.at;
+        let one = Expr {
+            at,
+            kind: ExprKind::Int(1),
+        };
+        let kind = ExprKind::Bin(op, Box::new(target.clone()), Box::new(one));
+        let value = Expr { at, kind };
         StmtKind::Assign { target, value }
     }
 }
 
 /// Lexes and parses a whole script file as CoD 1.1 script.
-pub fn parse_file(src: &str) -> Result<File, ParseError> {
+pub fn parse_file(src: &str) -> Result<File, CompileError> {
     parse_file_dialect(src, Dialect::Cod1)
 }
 
 /// [`parse_file`] under a given game's grammar.
-pub fn parse_file_dialect(src: &str, dialect: Dialect) -> Result<File, ParseError> {
-    let toks = crate::lex::lex_dialect(src, dialect).map_err(|e| ParseError {
-        line: e.line,
-        msg: e.msg,
-    })?;
+pub fn parse_file_dialect(src: &str, dialect: Dialect) -> Result<File, CompileError> {
+    let toks = crate::lex::lex_dialect(src, dialect)?;
     Parser::with_dialect(&toks, dialect).file()
 }
 
@@ -864,13 +843,13 @@ pub fn parse_file_dialect(src: &str, dialect: Dialect) -> Result<File, ParseErro
 mod tests {
     use super::*;
 
-    fn expr(src: &str) -> Expr {
+    fn expr(src: &str) -> ExprKind {
         let toks = crate::lex::lex(src).unwrap();
         let mut p = Parser::new(&toks);
-        p.expr().unwrap()
+        p.expr().unwrap().kind
     }
 
-    fn expr_err(src: &str) -> ParseError {
+    fn expr_err(src: &str) -> CompileError {
         let toks = crate::lex::lex(src).unwrap();
         let mut p = Parser::new(&toks);
         p.expr().unwrap_err()
@@ -879,19 +858,19 @@ mod tests {
     #[test]
     fn logical_or_is_loosest() {
         let e = expr("a && b || c");
-        let Expr::Bin(BinOp::Or, l, _) = e else {
+        let ExprKind::Bin(BinOp::Or, l, _) = e else {
             panic!("{e:?}")
         };
-        assert!(matches!(*l, Expr::Bin(BinOp::And, _, _)));
+        assert!(matches!(l.kind, ExprKind::Bin(BinOp::And, _, _)));
     }
 
     #[test]
     fn casts_apply_to_the_following_unary() {
         let e = expr("(int)(x + 360) % 360");
-        let Expr::Bin(BinOp::Mod, l, _) = e else {
+        let ExprKind::Bin(BinOp::Mod, l, _) = e else {
             panic!("{e:?}")
         };
-        assert!(matches!(*l, Expr::Cast(Cast::Int, _)));
+        assert!(matches!(l.kind, ExprKind::Cast(Cast::Int, _)));
     }
 
     /// `maps/_load.gsc:1416` `if (self.Wait > 0)`: `Wait` is a keyword
@@ -899,10 +878,10 @@ mod tests {
     #[test]
     fn field_name_can_be_a_keyword() {
         let e = expr("self.Wait");
-        let Expr::Field(recv, name) = e else {
+        let ExprKind::Field(recv, name) = e else {
             panic!("{e:?}")
         };
-        assert!(matches!(*recv, Expr::SelfRef));
+        assert!(matches!(recv.kind, ExprKind::SelfRef));
         assert_eq!(name, "wait");
     }
 
@@ -946,29 +925,29 @@ mod tests {
     /// a receiver-attached call through a dereferenced pointer, no `thread`.
     #[test]
     fn method_call_can_target_a_dereferenced_pointer() {
-        let e = expr(r#"self [[anim.SetPoseMovement]]("prone", "stop")"#);
-        let Expr::Call {
+        let toks = crate::lex::lex(r#"self [[anim.SetPoseMovement]]("prone", "stop")"#).unwrap();
+        let e = Parser::new(&toks).expr().unwrap();
+        let ExprKind::Call {
             recv: Some(recv),
             target: CallTarget::Deref(inner),
             args,
             threaded: false,
-            at,
-        } = e
+        } = e.kind
         else {
             panic!("{e:?}")
         };
-        assert!(matches!(*recv, Expr::SelfRef));
-        assert!(matches!(*inner, Expr::Field(_, _)));
+        assert!(matches!(recv.kind, ExprKind::SelfRef));
+        assert!(matches!(inner.kind, ExprKind::Field(_, _)));
         assert_eq!(args.len(), 2);
         // The caret goes under the pointer's field name.
-        assert_eq!(at, Pos { line: 1, col: 12 });
+        assert_eq!(e.at, Pos { line: 1, col: 12 });
     }
 
     /// `animscripts/combat.gsc:15` `self animscripts\wounded::combat(...);`.
     #[test]
     fn method_call_target_can_be_namespaced() {
         let e = expr(r#"self animscripts\wounded::combat("pose is wounded")"#);
-        let Expr::Call {
+        let ExprKind::Call {
             recv: Some(recv),
             target: CallTarget::Path { file, name },
             args,
@@ -977,7 +956,7 @@ mod tests {
         else {
             panic!("{e:?}")
         };
-        assert!(matches!(*recv, Expr::SelfRef));
+        assert!(matches!(recv.kind, ExprKind::SelfRef));
         assert_eq!(file, "animscripts/wounded");
         assert_eq!(name, "combat");
         assert_eq!(args.len(), 1);
@@ -991,11 +970,18 @@ mod tests {
     /// `animscripts/b30cal/prone.gsc:51` `self UseAnimTree(#animtree);`.
     #[test]
     fn bare_animtree_directive_is_an_expression() {
-        assert!(matches!(expr("#animtree"), Expr::AnimtreeRef));
+        assert!(matches!(expr("#animtree"), ExprKind::AnimtreeRef));
     }
 
     fn file(src: &str) -> File {
         parse_file(src).unwrap()
+    }
+
+    fn statement(f: &File, i: usize) -> &Expr {
+        match &f.funcs[0].body[i].kind {
+            StmtKind::Expr(e) => e,
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -1069,7 +1055,11 @@ mod tests {
     fn pipe_assign_desugars_to_bitwise_or() {
         let f = file("m() { iDFlags |= level.iDFLAGS_NO_KNOCKBACK; }");
         let StmtKind::Assign {
-            value: Expr::Bin(BinOp::BitOr, _, _),
+            value:
+                Expr {
+                    kind: ExprKind::Bin(BinOp::BitOr, _, _),
+                    ..
+                },
             ..
         } = &f.funcs[0].body[0].kind
         else {
@@ -1082,21 +1072,21 @@ mod tests {
     #[test]
     fn threaded_calls_can_target_a_dereferenced_pointer() {
         let f = file(r#"m() { thread [[shoot]](turret); level thread [[process]](x); }"#);
-        let StmtKind::Expr(Expr::Call {
+        let ExprKind::Call {
             recv: None,
             target: CallTarget::Deref(_),
             threaded: true,
             ..
-        }) = &f.funcs[0].body[0].kind
+        } = &statement(&f, 0).kind
         else {
             panic!("{:?}", f.funcs[0].body[0])
         };
-        let StmtKind::Expr(Expr::Call {
+        let ExprKind::Call {
             recv: Some(_),
             target: CallTarget::Deref(_),
             threaded: true,
             ..
-        }) = &f.funcs[0].body[1].kind
+        } = &statement(&f, 1).kind
         else {
             panic!("{:?}", f.funcs[0].body[1])
         };
@@ -1105,12 +1095,12 @@ mod tests {
     #[test]
     fn statement_level_thread_can_target_a_namespaced_path() {
         let f = file(r#"m() { thread maps\_utility::foo(); }"#);
-        let StmtKind::Expr(Expr::Call {
+        let ExprKind::Call {
             recv: None,
             target: CallTarget::Path { file, name },
             threaded: true,
             ..
-        }) = &f.funcs[0].body[0].kind
+        } = &statement(&f, 0).kind
         else {
             panic!("{:?}", f.funcs[0].body[0])
         };
@@ -1128,6 +1118,6 @@ mod tests {
     #[test]
     fn a_parse_error_names_its_line() {
         let e = parse_file("m() {\n\n  a = ;\n}").unwrap_err();
-        assert_eq!(e.line, 3);
+        assert_eq!(e.at.line, 3);
     }
 }

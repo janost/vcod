@@ -364,6 +364,24 @@ Ranked by how much a player notices, worst first.
 4. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
    second.
 
+- Script functions a mod may call and vcod lacks: `ambientstop`,
+  `animhasnotetrack`, `deactivatechannelvolumes`, `deactivatereverb`,
+  `disableaimassist`, `disablegrenadebounce`, `enableaimassist`,
+  `enablegrenadebounce`, `getangledelta`, `getanimlength`,
+  `getbrushmodelcenter`, `getclandescription`, `getclanid`,
+  `getclanmotto`, `getclanname`, `getclanurl`, `getfractionmaxammo`,
+  `getfractionstartammo`, `getmovedelta`, `getnormalhealth`,
+  `getnorthyaw`, `getnumparts`, `getpartname`, `getweaponmodel`,
+  `isvalidgametype`, `mapexists`, `physicstrace`, `playsoundasmaster`,
+  `reset`, `setbottomarc`, `setchannelvolumes`, `setcursorhint`,
+  `setentertime`, `setgametypestring`, `setleftarc`, `setmapnamestring`,
+  `setplayernamestring`, `setreverb`, `setrightarc`, `settoparc`,
+  `setvotenocount`, `setvotestring`, `setvotetime`, `setvoteyescount`,
+  `setwinningplayer`, `setwinningteam`, `showtoplayer`,
+  `sighttracepassed`, `soundexists`, `updateclientnames`.
+  The server's log warns about each one a map's scripts call; a script
+  thread that reaches one stops there.
+
 Pending human checks: the in-game script menus have not been checked on
 a GPU, and sound and voice chat have not been compared by ear.
 

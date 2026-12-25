@@ -563,6 +563,34 @@ Ranked by how much a player notices.
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
    dedicated server runs none either).
 
+- Script functions a mod may call and vcod lacks: `allclientsprint`,
+  `allowads`, `allowjump`, `allowsprint`, `ambientstop`, `ban`,
+  `clientprint`, `closefile`, `createprintchannel`,
+  `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
+  `distance2d`, `enableaimassist`, `fgetarg`, `fprintfields`, `freadln`,
+  `getangledelta`, `getbrushmodelcenter`, `getclanid`, `getclanname`,
+  `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
+  `getnormalhealth`, `getnumparts`, `getpartname`,
+  `getweaponslistprimaries`, `isvalidgametype`,
+  `isweapondetonationtimed`, `laseroff`, `laseron`, `map`, `mapexists`,
+  `matchend`, `openfile`, `physicsjolt`, `playerads`,
+  `playrumblelooponentity`, `playrumblelooponposition`,
+  `playsoundtoplayer`, `precacheturret`, `quitlobby`, `quitparty`,
+  `reset`, `resetspreadoverride`, `searchforonlinegames`,
+  `sendleaderboards`, `setbottomarc`, `setchannelvolumes`,
+  `setcursorhint`, `setentertime`, `setgametypestring`, `setleftarc`,
+  `setmapnamestring`, `setreverb`, `setrightarc`, `setspreadoverride`,
+  `setstablemissile`, `settoparc`, `setvehicleteam`,
+  `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
+  `setvotetime`, `setvoteyescount`, `setwinningplayer`,
+  `setwinningteam`, `showallparts`, `showscoreboard`, `showtoplayer`,
+  `soundexists`, `spawnturret`, `startparty`, `startprivatematch`,
+  `stopallrumbles`, `stoplocalsound`, `updateclientnames`,
+  `usetriggerrequirelookat`, `vectorfromlinetopoint`, `vectorlerp`,
+  `vibrate`, `weaponisboltaction`, `weaponissemiauto`, `weapontype`.
+  The server's log warns about each one a map's scripts call; a script
+  thread that reaches one stops there.
+
 Pending human checks: pixel and by-ear comparisons with retail.
 
 ## Beyond retail

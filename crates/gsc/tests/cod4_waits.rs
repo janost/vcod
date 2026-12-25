@@ -157,7 +157,7 @@ fn run(profile: &VmProfile) -> Vec<String> {
     let mut vm = Vm::new();
     Loader::with_dialect(Box::new(Source), profile.dialect)
         .load(&mut vm, PATH)
-        .unwrap_or_else(|e| panic!("compile: {} (line {})", e.msg, e.line));
+        .unwrap_or_else(|e| panic!("compile: {} (line {})", e.msg, e.at.line));
     vm.apply_profile(profile);
     let main = vm.func_ref(PATH, "main");
     let mut host = WaitHost::default();

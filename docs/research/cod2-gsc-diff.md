@@ -181,6 +181,44 @@ asserts sit in developer blocks or are compiled out (section 3.3); the
 rumble, splitscreen, rank and party builtins are console features a PC
 server answers with nothing (5.1).
 
+### 1.5 The string, file, print and console functions
+
+No stock script calls the file, print and console ones. Addresses are
+`cod2_lnxded` 1.3's.
+
+- VERIFIED (the instructions): `isString(v)` (0x8110cfe) tests type 2.
+  `isSubStr(s, sub)` (0x81143de) is `strstr`. `getSubStr(s, start[, end])`
+  (0x8114422) copies bytes `start..end`, to the string's end at most.
+  `toLower(s)` (0x811452a) is C's `tolower` a byte. `strTok(s, delims)`
+  (0x81145c4) splits at any byte of `delims` and drops empty runs. A result
+  past 1023 bytes is `string too long`; vcod's strings stop at 8192.
+- VERIFIED (the instructions): `playerADS()` (0x80fac4a) is `ps.fWeaponPosFrac`
+  (`ps+0xdc`).
+- VERIFIED (the instructions): `openFile(name, mode)` (0x8117120), `mode`
+  `read`, `write` or `append`, opens `scriptdata/<name>` through
+  `FS_FOpenFileByMode`: a write lands under `fs_homepath`'s `fs_game`. It
+  answers the file's number, always 0 (one slot for writing, 0x864f988), or -1
+  for a second writer, another mode or a file that does not open.
+- VERIFIED (the instructions): `fPrintLn(file, text, ...)` (0x811749c) writes
+  each text and a `,` (0x815d25a), no line end, and answers how many.
+  `closeFile(file)` (0x81173b4) answers 1, or -1 for a file not open.
+- VERIFIED (the instructions): `fReadLn(file)` (0x81175c0) goes to the next
+  line, the first on its first call, and answers its field count; -1 when no
+  field that is not empty follows. `fGetArg(file, n)` (0x8117778) is field `n`
+  of that line, `""` past the last. Fields are `Com_Parse`'s in csv mode
+  (0x80b6664): split at `,`, `"` quoting with `""` for a quote, `\r` dropped,
+  and an empty field ends the line.
+- VERIFIED (the instructions): `clientPrint(player, text)` (0x81170ae) and
+  `allClientsPrint(text)` (0x8116d4c) send `e "<text>"`.
+- VERIFIED (the instructions): `kick(n)` (0x8117022) and `ban(n)` (0x8117068)
+  append `tempBanClient n` and `banClient n` to the console. `map(name[,
+  savePersist])` (0x8116ab4) does nothing for a map the server lacks
+  (`SV_MapExists` 0x8092302), else takes the latch `map_restart` and
+  `exitLevel` share (`map already called`) and appends `map <name>`.
+
+vcod refuses a file name that would leave `scriptdata/` (`home_file`), and
+turns a `"` in a printed text into `'`, as in every reliable command.
+
 ## 2. Fields and spawn classnames
 
 ### 2.1 Entity fields

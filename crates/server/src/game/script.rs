@@ -486,7 +486,10 @@ impl ScriptRuntime {
     /// Every builtin the loaded closure calls that its game's tables list and vcod does not answer,
     /// sorted.
     pub fn unimplemented_builtins(&self) -> Vec<String> {
-        self.host.builtins().unimplemented_calls(&self.vm)
+        let calls = self.host.builtins().unimplemented_calls(&self.vm);
+        let mut names: Vec<String> = calls.into_iter().map(|c| c.name).collect();
+        names.dedup();
+        names
     }
 
     /// Every thread that died since the load, rendered `file::func:line: text`; the last line

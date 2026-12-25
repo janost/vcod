@@ -131,8 +131,11 @@ const ROWS: &[Row<Fight>] = rows! {
     getplayerangles: "self setPlayerAngles((10, 30, 0)); a = self getPlayerAngles(); \
          level.r = int(a[1] + 0.5);" => answer, Is(30);
     attackbuttonpressed [1]: "level.r = self attackButtonPressed();" => answer, Is(1);
+    meleebuttonpressed [4]: "level.r = self meleeButtonPressed();" => answer, Is(1);
     usebuttonpressed [8]: "level.r = self useButtonPressed();" => answer, Is(1);
+    playerads: "level.r = self playerADS() == 0;" => answer, Is(1);
     // The commands.
+    showscoreboard: "self showScoreboard();" => |f| sent(f, "b "), By(1);
     closemenu: "self closeMenu();" => |f| sent(f, "u"), By(1);
     closeingamemenu: "self closeInGameMenu();" => |f| sent(f, "K"), By(1);
     openmenu: "self openMenu(game[\"menu_team\"]);" => |f| sent(f, "t "), By(1);
@@ -183,7 +186,11 @@ const ROWS: &[Row<Fight>] = rows! {
     getweaponslotclipammo: "level.r = self getWeaponSlotClipAmmo(\"primary\");" => answer, Is(2);
     getammocount: "level.r = self getAmmoCount(level.gun);" => answer, Is(9);
     setweaponclipammo: "self setWeaponClipAmmo(level.gun, 3);" => |f| rounds(f).1, Is(3);
+    hasweapon: "level.r = self hasWeapon(level.gun) + self hasWeapon(\"mp40_mp\") * 2 \
+         + self hasWeapon(\"nosuch_mp\") * 4;" => answer, Is(1);
     givemaxammo: "self giveMaxAmmo(level.gun);" => |f| rounds(f).0, Moves;
+    setweaponslotammo: "self setWeaponSlotAmmo(\"primary\", 0);" => |f| rounds(f).0, Is(0);
+    givestartammo: "self giveStartAmmo(level.gun);" => |f| rounds(f).0, Moves;
     setweaponslotweapon: "self setWeaponSlotWeapon(\"primaryb\", \"mp40_mp\");"
         => |f| ps(f, "weaponslots[0]"), Moves;
     takeweapon: "self takeWeapon(\"mp40_mp\");" => guns, By(-1);

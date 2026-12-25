@@ -31,6 +31,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("dodamage", do_damage),
     ("dodamagemod", do_damage_mod),
     ("spawntriggermount", spawn_trigger_mount),
+    ("precacheturret", super::cod2::precache_turret),
+    ("spawnturret", super::cod2::spawn_turret),
     ("getturretheat", get_turret_heat),
     ("getturretoverheating", get_turret_overheating),
 ];

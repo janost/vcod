@@ -76,7 +76,7 @@ fn main() {
         let ast = match vcod_gsc::parse::parse_file_dialect(&src, dialect) {
             Ok(a) => a,
             Err(e) => {
-                println!("FAIL\t{rel}:{}\tparse\t{}", e.line, e.msg);
+                println!("FAIL\t{rel}:{}\tparse\t{}", e.at.line, e.msg);
                 continue;
             }
         };
@@ -109,7 +109,7 @@ fn main() {
                     ok += 1;
                 }
             }
-            Err(e) => println!("FAIL\t{rel}:{}\tcompile\t{}", e.line, e.msg),
+            Err(e) => println!("FAIL\t{rel}:{}\tcompile\t{}", e.at.line, e.msg),
         }
     }
     println!("SUMMARY files={} ok={ok} functions={fns}", files.len());

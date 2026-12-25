@@ -15,7 +15,7 @@ fn compile_all(names: &[String], fs: &dyn AssetSource) -> (usize, Vec<String>) {
         let ast = match vcod_gsc::parse::parse_file(&src.text()) {
             Ok(ast) => ast,
             Err(e) => {
-                failures.push(format!("{name}:{}: parse: {}", e.line, e.msg));
+                failures.push(format!("{name}:{}: parse: {}", e.at.line, e.msg));
                 continue;
             }
         };
@@ -30,7 +30,7 @@ fn compile_all(names: &[String], fs: &dyn AssetSource) -> (usize, Vec<String>) {
                     }
                 }
             }
-            Err(e) => failures.push(format!("{name}:{}: compile: {}", e.line, e.msg)),
+            Err(e) => failures.push(format!("{name}:{}: compile: {}", e.at.line, e.msg)),
         }
     }
     (functions, failures)

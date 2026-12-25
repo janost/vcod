@@ -8,6 +8,9 @@ use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("println", print_line),
+    ("print", print_line),
+    // Empty on every build (1.1d 0x5cf34).
+    ("assert", super::args::noop),
     ("logprint", log_print),
     ("iprintln", iprint_line),
     // To every client, also when a script names a receiver.

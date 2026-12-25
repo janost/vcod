@@ -3,7 +3,7 @@
 //! threads, objects and strings are not retail's variable and memory trees.
 //! docs/research/cod11-server-handshake.md, "Console commands over rcon".
 
-use vcod_gsc::{ThreadUsage, UsagePos};
+use vcod_gsc::{Dialect, ThreadUsage, UsagePos, write_position};
 
 const RULE: &str = "********************************\n";
 
@@ -56,31 +56,14 @@ pub fn script_usage(
     out
 }
 
-/// One position as 0x809b9b0 prints it: `@ %d` without sources, else
-/// `(file '%s'%s, line %d)` and 0x809b89c's source line (each tab one
-/// space, a `\r` kept) over spaces ending in `*` at the column.
+/// One position as 0x809b9b0 prints it: `@ %d` without sources, else [`write_position`].
 fn position(out: &mut String, pos: &UsagePos, positions: &Positions) {
-    let source = match positions {
-        Positions::Offsets => {
-            out.push_str(&format!("@ {}\n", pos.offset));
-            return;
+    match positions {
+        Positions::Offsets => out.push_str(&format!("@ {}\n", pos.offset)),
+        Positions::Lines(source) => {
+            write_position(out, &pos.file, pos.at, source(&pos.file), Dialect::Cod1);
         }
-        Positions::Lines(source) => source,
-    };
-    out.push_str(&format!(
-        "(file '{}.gsc', line {})\n",
-        pos.file.replace('/', "\\"),
-        pos.at.line
-    ));
-    let Some(line) = source(&pos.file)
-        .and_then(|text| text.split('\n').nth(pos.at.line.saturating_sub(1) as usize))
-    else {
-        return;
-    };
-    out.push_str(&line.replace('\t', " "));
-    out.push('\n');
-    out.push_str(&" ".repeat(pos.at.col as usize));
-    out.push_str("*\n");
+    }
 }
 
 /// Each string as `SL_GetString` would size it (`MT_GetSize` 0x809ae08): a four-byte header and the

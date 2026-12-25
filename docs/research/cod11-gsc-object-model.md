@@ -3095,6 +3095,34 @@ Differences run 3 found, each since closed:
 | restart with no `d 13` or `d 12`, its `d 3` `t` 0 | carries them | `cod11-map-cycle.md` 8.2: vcod sends `d 13 70050` and an ambient `t` of 70050 |
 | no `sv_referencedPaks`/`sv_referencedPakNames` in systeminfo | carries both (run 9) | the server writes both (`Server::level_paks`, `cod11-server-handshake.md`, "The four cvars") |
 
+### 23.8 Small readers no stock script calls
+
+Mods call these; the stock scripts do not. VERIFIED (the instructions) on
+1.1d at the first address; 1.5b, UO, `cod2_lnxded` and `cod4_lnxded` where a
+column names one, read the same way and found alike but for what the table
+says:
+
+| Function | 1.1d | 1.5b | UO | CoD2 | CoD4 | Answer |
+|---|---|---|---|---|---|---|
+| `print` | 0x5cc38 | 0x5b9ad | 0x66800 | | | each argument to the console, no line end, nothing under `g_NoScriptSpam` |
+| `assert` | 0x5cf34 | 0x5c231 | 0x67084 | | | empty |
+| `getEntByNum(n)` | 0x5d0a0 | 0x5c5ce | 0x674ca | 0x8111028 | 0x80bbf96 | the entity, undefined past 0x3ff or for one not in use |
+| `isPlayerNumber(n)` | 0x5f030 | 0x61161 | 0x6d045 | 0x8115a42 | 0x80bb4b6 | 1 for 0..63, connected or not |
+| `getTeamPlayersAlive(team)` | 0x5f258 | 0x617f7 | 0x6d6db | 0x8115ff6 | 0x80bb9f8 | clients in use with that `sessionteam` and `health` above 0; another string is `Illegal team string '%s'. Must be allies, or axis.` |
+| `worldEntNumber()` | 0x5e440 | 0x5ec2f | 0x6a7f5 | 0x8113114 | 0x80bb500 | 0x3fe |
+| `getStartTime()` | 0x5e458 | 0x5eed3 | 0x6abc2 | 0x8113334 | 0x80bb4ea | `level.startTime`, the level time `G_InitGame` was given (1.1d 0x4fc72) |
+| `getEye()` | 0x5d710 | 0x5d3b0 | 0x68635 | 0x8111b18 | 0x80c2eea | `r.currentOrigin` 40 up (1.1d 0x78a8c), whatever the stance |
+| `localToWorldCoords(v)` | 0x5f574 | 0x61d95 | 0x6dc79 | 0x8116574 | 0x80c5aac | `v` by `AnglesToAxis` of `r.currentAngles`, stored, plus the origin |
+| `hasWeapon(name)` | 0x44b84 | 0x3da22 | 0x45f46 | 0x80fa0f6 | | the held bit; CoD2 looks the name up without registering it |
+| `giveStartAmmo(name)` | 0x44d14 | 0x3dc21 | 0x4627d | 0x80fa3a2 | | a held weapon's `startAmmo` less its reserve through `Add_Ammo` (0x4ca10), the clip left |
+| `meleeButtonPressed()` | 0x44f84 | 0x3e4db | 0x46b37 | 0x80faba8 | 0x80a997c | the last cmd's 0x20; on CoD2 and CoD4 its 4 or a latched one |
+| `showScoreboard()` | 0x45238 | 0x3e9cc | 0x4718a | 0x80faf2c | 0x80ab142 | `Cmd_Score_f` for the player: the `b` line he gets for `score` |
+
+VERIFIED (the instructions): 1.5b and UO add `spawnTurret(classname, origin,
+weapon)` (0x5ca21, 0x67aa0), `G_SpawnTurret` on a fresh entity with no spawn
+keys, and `precacheTurret(weapon)` (0x5cacc, 0x67b4b), `RegisterItem` of a
+known weapon, an error past the level's first wait.
+
 ## 24. `attach` and `detach`
 
 VERIFIED, `G_EntAttach` (0x66190), `G_EntDetach` (0x67ed0) and the builtins

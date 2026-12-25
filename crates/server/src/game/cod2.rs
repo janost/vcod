@@ -24,6 +24,8 @@ pub struct Cod2ClientState {
     /// `ps.offHandIndex` (ps+0xd0): the offhand weapon the client's cmds
     /// select, `getCurrentOffhand`'s answer.
     pub offhand: u8,
+    /// `ps.fWeaponPosFrac` after the client's last think, `playerADS`' answer.
+    pub ads: f32,
     /// `ps.viewangles`, `getPlayerAngles`' answer (`PlayerCmd_getAngles`
     /// 0x80fa9ec reads ps+0xe8).
     pub view_angles: [f32; 3],
@@ -842,9 +844,9 @@ impl Cod2Level {
         }
     }
 
-    /// The buttons `useButtonPressed` (0x28) and `attackButtonPressed`
-    /// (0x1) read, the last cmd's OR the latched presses (Mac 0x1bff00,
-    /// 0x1bff98), onto the host in CoD1's bits.
+    /// The buttons `useButtonPressed` (0x28), `attackButtonPressed` (0x1) and `meleeButtonPressed`
+    /// (0x4) read, the last cmd's OR the latched presses (Mac 0x1bff00, 0x1bff98, lnxded 0x80faba8),
+    /// onto the host in CoD1's bits.
     fn mirror_buttons(&mut self, slot: usize) {
         let Some(p) = self.players.get(slot).and_then(Option::as_ref) else {
             return;
@@ -856,6 +858,9 @@ impl Cod2Level {
         }
         if b & 1 != 0 {
             buttons |= vcod_common::net::msg::BUTTON_ATTACK;
+        }
+        if b & 4 != 0 {
+            buttons |= vcod_common::net::msg::BUTTON_MELEE;
         }
         self.rt.host.clients[slot].buttons = buttons;
     }
@@ -1006,6 +1011,7 @@ impl Cod2Level {
             (ps.pm_type, ps.on_ground(), ps.pm_type < pm_type::SPECTATOR);
         let state = &mut self.rt.host.cod2_mut().clients[slot];
         state.view_angles = ps.view_angles;
+        state.ads = p.ws.pos_frac;
         state.body = playing.then(|| crate::game::cod2_blast::BlastBody::of(ps));
         let origin = ps.origin.to_array();
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];

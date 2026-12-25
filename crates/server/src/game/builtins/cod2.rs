@@ -3,6 +3,7 @@
 //! not. Addresses are cod2_lnxded's (cod2-gsc-diff.md section 1).
 
 use super::args::{float, int, noop, string_or_localized, vector};
+use crate::game::commands::Recipient;
 use crate::game::host::{GameHost, WeaponOp};
 use crate::game::slot::ClientSlot;
 use glam::Vec3;
@@ -23,8 +24,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("issplitscreen", is_split_screen),
     ("istalking", is_talking),
     ("precacheitem", precache_item),
-    ("precacheturret", precache_turret),
-    ("spawnturret", spawn_turret),
     // The console builtins, empty in the PC binary (cod2-gsc-diff.md 5.1).
     ("precacherumble", noop),
     ("playrumbleonpos", noop),
@@ -64,7 +63,68 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("shellshock", shell_shock),
     ("switchtooffhand", switch_to_offhand),
     ("updatescores", update_scores),
+    ("tolower", super::string::to_lower),
+    ("strtok", super::string::str_tok),
+    ("issubstr", super::string::is_substr),
+    ("getsubstr", super::string::get_substr),
+    ("isstring", super::string::is_string),
+    ("playerads", player_ads),
+    ("kick", |h, _, _, a| client_command(h, "tempBanClient", a)),
+    ("ban", |h, _, _, a| client_command(h, "banClient", a)),
+    ("map", load_map),
+    ("allclientsprint", all_clients_print),
+    ("clientprint", client_print),
 ];
+
+/// `self playerADS()` (0x80fac4a): `ps.fWeaponPosFrac`, 0 at the hip and 1 down the sight.
+fn player_ads(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    Ok(Value::Float(host.cod2().clients[slot].ads))
+}
+
+/// `kick(n)` (0x8117022) and `ban(n)` (0x8117068): the console's command on client `n`.
+fn client_command(host: &mut GameHost, command: &str, args: &[Value]) -> Ret {
+    let n = int(args.first(), "kick and ban take a client number")?;
+    host.console.push(format!("{command} {n}"));
+    Ok(Value::Undefined)
+}
+
+/// `map(name[, savePersist])` (0x8116ab4): nothing for a map the server lacks, else `map_restart`'s
+/// latch and the console's `map`.
+fn load_map(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let name = super::args::string(cx, args.first(), "map takes a map name")?;
+    if !host.map_exists(name) {
+        return Ok(Value::Undefined);
+    }
+    let line = format!("map {name}");
+    super::cvar::latch(host, crate::game::host::LevelLatch::Map, &args[1..])?;
+    host.console.push(line);
+    Ok(Value::Undefined)
+}
+
+/// `clientPrint(player, text)` (0x81170ae) and `allClientsPrint(text)` (0x8116d4c): the reliable
+/// command `e "<text>"`.
+fn print_command(cx: &Cx, text: Option<&Value>) -> Result<String, ErrorKind> {
+    let text = super::args::string(cx, text, "the print takes a string")?;
+    Ok(format!("e \"{}\"", text.replace('"', "'")))
+}
+
+fn client_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let Some(&Value::Entity(id)) = args.first() else {
+        return Err(ErrorKind::BadType("clientPrint takes a player"));
+    };
+    let cmd = print_command(cx, args.get(1))?;
+    if let Some(slot) = ClientSlot::of_entity(&host.ents, id) {
+        host.client_commands.push(slot, cmd);
+    }
+    Ok(Value::Undefined)
+}
+
+fn all_clients_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let cmd = print_command(cx, args.first())?;
+    host.client_commands.push(Recipient::All, cmd);
+    Ok(Value::Undefined)
+}
 
 /// `isSplitScreen()` (`Scr_IsSplitscreen` 0x8117918).
 fn is_split_screen(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
@@ -230,17 +290,24 @@ fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) 
     Ok(Value::Undefined)
 }
 
-/// `precacheTurret(weapon)` (0x811141a).
-fn precache_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+/// `precacheTurret(weapon)` (0x811141a, 1.5b 0x5cacc, UO 0x67b4b).
+pub(super) fn precache_turret(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    _recv: Recv,
+    args: &[Value],
+) -> Ret {
     before_any_wait(host, "precacheTurret")?;
     let name = name_arg(cx, args, "precacheTurret takes a weapon name")?;
-    host.weapon_index(&name);
+    if host.weapon_index(&name).is_some_and(|i| i != 0) {
+        host.register_item(&name)?;
+    }
     Ok(Value::Undefined)
 }
 
-/// `spawnTurret(classname, origin, weapon)` (0x811138c): `G_SpawnTurret` with no spawn keys. The
-/// model comes from a later `setModel`.
-fn spawn_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+/// `spawnTurret(classname, origin, weapon)` (0x811138c, 1.5b 0x5ca21, UO 0x67aa0):
+/// `G_SpawnTurret` with no spawn keys. The model comes from a later `setModel`.
+pub(super) fn spawn_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let classname =
         string_or_localized(cx, args.first(), "spawnTurret takes a classname")?.to_owned();
     let origin = vector(args.get(1), "spawnTurret takes an origin")?.to_array();

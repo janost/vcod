@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use crate::ast::{ArmLabel, CallTarget, Expr, FuncDef, Stmt, StmtKind};
+use crate::ast::{ArmLabel, CallTarget, Expr, ExprKind, FuncDef, Stmt, StmtKind};
 use crate::compile::CompileError;
 
 type Set = Option<HashSet<String>>;
@@ -28,16 +28,15 @@ fn fold(name: &str) -> String {
 /// A condition the compiler can read as always true: `while (1)`,
 /// `while (true)`.
 fn always_true(cond: &Expr) -> bool {
-    match cond {
-        Expr::Int(n) => *n != 0,
-        Expr::Float(f) => *f != 0.0,
+    match &cond.kind {
+        ExprKind::Int(n) => *n != 0,
+        ExprKind::Float(f) => *f != 0.0,
         _ => false,
     }
 }
 
 pub(crate) fn check(def: &FuncDef) -> Result<(), CompileError> {
     let mut flow = Flow {
-        line: def.line,
         breaks: Vec::new(),
         continues: Vec::new(),
     };
@@ -47,7 +46,6 @@ pub(crate) fn check(def: &FuncDef) -> Result<(), CompileError> {
 }
 
 struct Flow {
-    line: u32,
     /// The sets at each `break`, one frame per enclosing loop or switch.
     breaks: Vec<Vec<Set>>,
     /// The sets at each `continue`, one frame per enclosing loop.
@@ -67,7 +65,6 @@ impl Flow {
         let Some(mut set) = st else {
             return Ok(None);
         };
-        self.line = s.line;
         Ok(match &s.kind {
             StmtKind::Expr(e) | StmtKind::Wait(e) => {
                 self.expr(e, &mut set)?;
@@ -187,43 +184,45 @@ impl Flow {
     /// (`probe_autoviv`), so the root local of an index chain counts as
     /// assigned rather than read.
     fn target(&mut self, t: &Expr, set: &mut HashSet<String>) -> Result<(), CompileError> {
-        match t {
-            Expr::Local(n) => {
+        match &t.kind {
+            ExprKind::Local(n) => {
                 set.insert(fold(n));
             }
-            Expr::Index(obj, idx) => {
+            ExprKind::Index(obj, idx) => {
                 self.expr(idx, set)?;
-                match &**obj {
-                    Expr::Local(_) | Expr::Index(..) => self.target(obj, set)?,
-                    other => self.expr(other, set)?,
+                match &obj.kind {
+                    ExprKind::Local(_) | ExprKind::Index(..) => self.target(obj, set)?,
+                    _ => self.expr(obj, set)?,
                 }
             }
-            other => self.expr(other, set)?,
+            _ => self.expr(t, set)?,
         }
         Ok(())
     }
 
     fn expr(&mut self, e: &Expr, set: &mut HashSet<String>) -> Result<(), CompileError> {
-        match e {
-            Expr::Local(n) => {
+        match &e.kind {
+            ExprKind::Local(n) => {
                 if !set.contains(&fold(n)) {
                     return Err(CompileError {
-                        line: self.line,
+                        at: e.at,
                         msg: format!("uninitialised variable '{n}'"),
                     });
                 }
             }
-            Expr::VectorLit(a, b, c) => {
+            ExprKind::VectorLit(a, b, c) => {
                 self.expr(a, set)?;
                 self.expr(b, set)?;
                 self.expr(c, set)?;
             }
-            Expr::Field(o, _) | Expr::Un(_, o) | Expr::Cast(_, o) => self.expr(o, set)?,
-            Expr::Index(o, i) | Expr::Bin(_, o, i) => {
+            ExprKind::Field(o, _) | ExprKind::Un(_, o) | ExprKind::Cast(_, o) => {
+                self.expr(o, set)?
+            }
+            ExprKind::Index(o, i) | ExprKind::Bin(_, o, i) => {
                 self.expr(o, set)?;
                 self.expr(i, set)?;
             }
-            Expr::Call {
+            ExprKind::Call {
                 recv, target, args, ..
             } => {
                 if let Some(r) = recv {
@@ -237,27 +236,27 @@ impl Flow {
                 let binds =
                     matches!(target, CallTarget::Name(n) if n.eq_ignore_ascii_case("waittill"));
                 for (i, a) in args.iter().enumerate() {
-                    match a {
-                        Expr::Local(n) if binds && i > 0 => {
+                    match &a.kind {
+                        ExprKind::Local(n) if binds && i > 0 => {
                             set.insert(fold(n));
                         }
                         _ => self.expr(a, set)?,
                     }
                 }
             }
-            Expr::Undefined
-            | Expr::Int(_)
-            | Expr::Float(_)
-            | Expr::Str(_)
-            | Expr::Localized(_)
-            | Expr::Anim(_)
-            | Expr::AnimtreeRef
-            | Expr::EmptyArray
-            | Expr::SelfRef
-            | Expr::LevelRef
-            | Expr::GameRef
-            | Expr::AnimRef
-            | Expr::FuncRef { .. } => {}
+            ExprKind::Undefined
+            | ExprKind::Int(_)
+            | ExprKind::Float(_)
+            | ExprKind::Str(_)
+            | ExprKind::Localized(_)
+            | ExprKind::Anim(_)
+            | ExprKind::AnimtreeRef
+            | ExprKind::EmptyArray
+            | ExprKind::SelfRef
+            | ExprKind::LevelRef
+            | ExprKind::GameRef
+            | ExprKind::AnimRef
+            | ExprKind::FuncRef { .. } => {}
         }
         Ok(())
     }

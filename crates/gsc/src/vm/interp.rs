@@ -14,7 +14,7 @@ use crate::value::{FuncRef, Value, format_number};
 
 use super::profile::{NumberEq, SWITCH_INDEX_MAX, SwitchOther};
 use super::sched::ThreadId;
-use super::{ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
+use super::{CodePos, ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
 
 #[derive(Debug)]
 pub(crate) struct Frame {
@@ -32,16 +32,31 @@ pub(crate) struct Frame {
     stack_effect_check: Option<i32>,
 }
 
+impl Function {
+    /// `kind` at the op `at`.
+    fn error_at(&self, at: usize, kind: ErrorKind) -> ScriptError {
+        ScriptError {
+            file: self.file,
+            func: self.name,
+            at: self.at[at],
+            kind,
+        }
+    }
+}
+
 impl Frame {
     /// `kind` at the op this frame last ran.
     pub(crate) fn error(&self, kind: ErrorKind) -> ScriptError {
-        let func = &self.func_rc;
-        ScriptError {
-            file: func.file,
-            func: func.name,
-            line: func.lines[(self.ip as usize).saturating_sub(1)],
-            kind,
-        }
+        self.func_rc
+            .error_at(self.ip.saturating_sub(1) as usize, kind)
+    }
+
+    pub(super) fn pos(&self) -> CodePos {
+        let func = FuncRef {
+            file: self.func_rc.file,
+            name: self.func_rc.name,
+        };
+        CodePos { func, ip: self.ip }
     }
 
     /// Pushes onto the operand stack from outside the op loop: a call's
@@ -625,8 +640,8 @@ impl Vm {
                 Err(e) if self.recover_errors && e.kind.recoverable() => {
                     // Retail below `developer 1` (`Scr_Init`'s flag, coduo_lnxded 0x80aa818) runs
                     // on past it (cod11-gsc-language.md, "Runtime errors below developer 1").
-                    self.record_error(e, true);
-                    let f = frames.last_mut().expect("an error leaves its frame on top");
+                    let (f, below) = frames.split_last_mut().expect("an error leaves its frame");
+                    self.record_error(e, true, below);
                     let at = (f.ip as usize).saturating_sub(1);
                     let (pops, pushes) = crate::bytecode::stack_effect(&f.func_rc.code[at]);
                     // The failed op's depth on entry, which every path to it
@@ -670,11 +685,10 @@ impl Vm {
         }
         let mut spawns = Spawns::default();
         loop {
-            let depth = frames.len();
-            let fr = frames.last_mut().expect("a frame is running");
-            let exit = self.run_ops(host, fr, depth, remaining, thread_id, notifies, &mut spawns);
+            let (fr, below) = frames.split_last_mut().expect("a frame is running");
+            let exit = self.run_ops(host, fr, below, remaining, thread_id, notifies, &mut spawns);
             match exit {
-                Exit::Call(frame) if self.outer_frames as usize + frames.len() >= MAX_FRAMES => {
+                Exit::Call(frame) if self.outer_frames.len() + frames.len() >= MAX_FRAMES => {
                     self.recycle_frame(frame);
                     let f = frames.last().expect("a call leaves its caller on top");
                     return Err(f.error(ErrorKind::StackOverflow));
@@ -732,13 +746,13 @@ impl Vm {
         !self.killed.is_empty() && thread_id.is_some_and(|id| self.killed.contains(&id))
     }
 
-    /// Runs `fr`'s ops until one calls, returns, suspends or fails, or the budget runs out. `depth`
-    /// is the frame stack's depth with `fr` on top.
+    /// Runs `fr`'s ops until one calls, returns, suspends or fails, or the budget runs out. `below`
+    /// are the thread's frames under it.
     fn run_ops(
         &mut self,
         host: &mut dyn Host,
         fr: &mut Frame,
-        depth: usize,
+        below: &[Frame],
         remaining: &mut u32,
         thread_id: Option<ThreadId>,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
@@ -765,6 +779,7 @@ impl Vm {
         };
         let locals = &mut locals[..];
         let self_recv = *frame_recv;
+        let depth = below.len() + 1;
         let mut ip = *frame_ip as usize;
         let mut sp = *frame_sp as usize;
         let mut left = *remaining;
@@ -811,12 +826,7 @@ impl Vm {
         macro_rules! over_ceiling {
             () => {
                 self.near_ceiling()
-                    && self.over_ceiling(|| ScriptError {
-                        file: func.file,
-                        func: func.name,
-                        line: func.lines[ip - 1],
-                        kind: ErrorKind::TooManyVariables,
-                    })
+                    && self.over_ceiling(|| func.error_at(ip - 1, ErrorKind::TooManyVariables))
             };
         }
         // After an op that may allocate: past the ceiling the thread ends.
@@ -983,11 +993,15 @@ impl Vm {
                         self_recv
                     };
                     if $threaded {
-                        if self.outer_frames as usize + depth >= MAX_FRAMES {
+                        if self.outer_frames.len() + depth >= MAX_FRAMES {
                             fail!(ErrorKind::StackOverflow);
                         }
                         ceiling!();
-                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
+                        let outer = self.push_outer(below, func, ip);
+                        self.pool = Some(left);
+                        self.spawn(host, callee, recv, args);
+                        let spent = left - self.pool.take().unwrap_or(0);
+                        self.outer_frames.truncate(outer);
                         left -= spent;
                         #[cfg(test)]
                         {
@@ -1249,12 +1263,12 @@ impl Vm {
                     // first suspend before the caller's next op.
                     if !pending_spawns.is_empty() {
                         let (pending, field) = (&mut *pending_spawns, &mut *field_spawns);
-                        self.outer_frames += depth as u32;
+                        let outer = self.push_outer(below, func, ip);
                         self.pool = Some(left);
                         spawned |=
                             self.run_builtin_spawns(host, func, at, notifies, pending, field);
                         let spent = left - self.pool.take().unwrap_or(0);
-                        self.outer_frames -= depth as u32;
+                        self.outer_frames.truncate(outer);
                         left -= spent;
                         #[cfg(test)]
                         {
@@ -1837,22 +1851,19 @@ impl Vm {
         v
     }
 
-    /// The new thread runs on what the step has left and on top of its frames. Returns the
-    /// instructions it spent.
-    fn spawn_nested(
-        &mut self,
-        host: &mut dyn Host,
-        callee: Rc<Function>,
-        recv: Option<Target>,
-        args: &[Value],
-        depth: usize,
-        left: u32,
-    ) -> u32 {
-        self.outer_frames += depth as u32;
-        self.pool = Some(left);
-        self.spawn(host, callee, recv, args);
-        self.outer_frames -= depth as u32;
-        left - self.pool.take().unwrap_or(0)
+    /// Puts the running thread's frames, `below` and `func` at `ip` on top, under the thread it is
+    /// about to run. Returns the length to cut `outer_frames` back to.
+    fn push_outer(&mut self, below: &[Frame], func: &Function, ip: usize) -> usize {
+        let outer = self.outer_frames.len();
+        self.outer_frames.extend(below.iter().map(Frame::pos));
+        self.outer_frames.push(CodePos {
+            func: FuncRef {
+                file: func.file,
+                name: func.name,
+            },
+            ip: ip as u32,
+        });
+        outer
     }
 
     /// Runs the threads a builtin queued, each to its first suspend; whether any ran. `func` and
@@ -1872,14 +1883,8 @@ impl Vm {
         while let Some(queued) = queue.pop_front() {
             let target = queued.func;
             match self.functions.get(&target).cloned() {
-                Some(_) if self.outer_frames as usize >= MAX_FRAMES => {
-                    let e = ScriptError {
-                        file: func.file,
-                        func: func.name,
-                        line: func.lines[at],
-                        kind: ErrorKind::StackOverflow,
-                    };
-                    self.record_error(e, false);
+                Some(_) if self.outer_frames.len() >= MAX_FRAMES => {
+                    self.record_spawn_error(func.error_at(at, ErrorKind::StackOverflow));
                 }
                 Some(f) => {
                     self.reach_all(queued.recv, &queued.args);
@@ -1887,13 +1892,8 @@ impl Vm {
                     spawned = true;
                 }
                 None => {
-                    let e = ScriptError {
-                        file: func.file,
-                        func: func.name,
-                        line: func.lines[at],
-                        kind: self.no_such_function("spawn of unknown function", target),
-                    };
-                    self.record_error(e, false);
+                    let kind = self.no_such_function("spawn of unknown function", target);
+                    self.record_spawn_error(func.error_at(at, kind));
                 }
             }
             if let Some(token) = queued.then {
@@ -1907,6 +1907,14 @@ impl Vm {
             }
         }
         spawned
+    }
+
+    /// [`Self::record_error`] for a thread a builtin queued that did not start: the call's own frame
+    /// is already the last of `outer_frames`.
+    fn record_spawn_error(&mut self, e: ScriptError) {
+        let caller = self.outer_frames.pop();
+        self.record_error(e, false, &[]);
+        self.outer_frames.extend(caller);
     }
 
     fn no_such_function(&self, what: &str, target: FuncRef) -> ErrorKind {

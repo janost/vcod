@@ -373,13 +373,18 @@ pub fn map_restart(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value
     Ok(Value::Undefined)
 }
 
-/// What the two share: the one-shot latch, whose error names whichever call
+/// What the two and CoD2's `map` share: the one-shot latch, whose error names whichever call
 /// got there first, and `savePersist` off the optional first argument.
 /// Retail reads it with `Scr_GetInt`, so a non-number is a script error.
-fn latch(host: &mut GameHost, which: LevelLatch, args: &[Value]) -> Result<(), ErrorKind> {
+pub(super) fn latch(
+    host: &mut GameHost,
+    which: LevelLatch,
+    args: &[Value],
+) -> Result<(), ErrorKind> {
     match host.level_latch {
         LevelLatch::None => {}
         LevelLatch::MapRestart => return Err(ErrorKind::BadType("map_restart already called")),
+        LevelLatch::Map => return Err(ErrorKind::BadType("map already called")),
         LevelLatch::ExitLevel => return Err(ErrorKind::BadType("exitlevel already called")),
     }
     // Read before the latch takes, so a call that raises leaves the level able to end later.
