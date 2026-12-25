@@ -131,10 +131,8 @@ fn view_weapon(l: &mut Live, light_origin: Vec3) -> VmDraw {
     }
 }
 
-/// The view weapon and a body, lit off the light grid at the lighting
-/// origin the session hands over: the same frame drawn with the sunny
-/// spot's origin and with a shaded one differs on the gun and the body
-/// (cod4-world.md 3.3).
+/// The light grid at the lighting origin (cod4-world.md 3.3) and
+/// `r_specular` (cod4-front-end.md 9.2) on the view weapon and a body.
 #[test]
 fn cod4_live_gun_and_body_take_the_light_grid() {
     let body = "body_mp_usmc_assault";
@@ -157,7 +155,15 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         lod_scale: 0.0,
     };
     let mut frames = Vec::new();
-    for (name, o) in [("sun", SUNNY), ("shade", SHADE)] {
+    for (name, o, specular) in [
+        ("sun", SUNNY, true),
+        ("shade", SHADE, true),
+        ("no_specular", SUNNY, false),
+    ] {
+        l.r.set_cod4_options(Cod4Options {
+            specular,
+            ..Cod4Options::default()
+        });
         l.r.set_dynamic_models(&[place(o)]);
         let vm = view_weapon(&mut l, o);
         frames.push(shot(
@@ -185,6 +191,24 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         brightness(&frames[0]) > brightness(&frames[1]),
         "the sunny frame is brighter"
     );
+    // the light origin moves the gun and the body alone, so what differs
+    // between the first two frames is theirs: the gun's right of 400
+    let mut theirs = [(0, 0); 2];
+    let px = |f: usize| frames[f].chunks(4);
+    for (i, ((sun, shade), dull)) in px(0).zip(px(1)).zip(px(2)).enumerate() {
+        if sun != shade {
+            let (all, dulled) = &mut theirs[usize::from(i as u32 % w >= 400)];
+            *all += 1;
+            *dulled += usize::from(sun != dull);
+        }
+    }
+    eprintln!("r_specular 0, (pixels, dulled) of body and gun: {theirs:?}");
+    for ((all, dulled), what) in theirs.into_iter().zip(["body", "gun"]) {
+        assert!(
+            dulled > all / 2,
+            "r_specular 0 dulls {dulled} of the {what}'s {all} pixels"
+        );
+    }
 }
 
 /// Summed absolute differences between neighbouring pixels' brightness,

@@ -553,8 +553,8 @@ fn link_into_world(
     Ok(Value::Undefined)
 }
 
-/// `verifyPosition([reset])` (0x692e8): on a vehicle, nothing but itself in
-/// its box under 0x2800000 (a player or another vehicle).
+/// `verifyPosition([reset])` (0x692e8) on a vehicle; the reset and any other
+/// entity's trace are not ported (coduo-vehicles.md 16).
 fn verify_position(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -763,6 +763,42 @@ mod tests {
             Err(ErrorKind::BadType(m)) => format!("type: {m}"),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// `verifyPosition`'s box on a hull 140 square and 100 high: 160.8 to
+    /// each side, 32 below it and 168 above (coduo-vehicles.md 16).
+    #[test]
+    fn a_vehicle_s_spot_is_free_once_nobody_stands_in_the_padded_box() {
+        const BODY: i32 = 0x2000000;
+        const COLLMAP: i32 = 0x800000;
+        let (mut vm, mut host) = uo();
+        host.vehicles.infos.list[0] = std::rc::Rc::new(VehicleInfo {
+            mins: [-70.0, -70.0, 0.0],
+            maxs: [70.0, 70.0, 100.0],
+            ..VehicleInfo::default()
+        });
+        vm.with_cx(|cx| {
+            let v = vehicle_on(&mut host, cx);
+            let own = entity_receiver(v).unwrap().0;
+            let hull = ([-70.0, -70.0, 0.0], [70.0, 70.0, 100.0]);
+            let player = ([-15.0, -15.0, 0.0], [15.0, 15.0, 70.0]);
+            for (case, ent, at, (mins, maxs), contents, clear) in [
+                ("its own link", own, [0.0; 3], hull, COLLMAP, 1),
+                ("a player at 170", 0, [170.0, 0.0, 0.0], player, BODY, 0),
+                ("a player at 180", 0, [180.0, 0.0, 0.0], player, BODY, 1),
+                ("a player 90 below", 0, [0.0, 0.0, -90.0], player, BODY, 0),
+                ("a player 110 below", 0, [0.0, 0.0, -110.0], player, BODY, 1),
+                ("a corpse", 0, [0.0; 3], player, 0x4000000, 1),
+                ("a hull at 220", 900, [220.0, 0.0, 0.0], hull, COLLMAP, 0),
+                ("a hull at 240", 900, [240.0, 0.0, 0.0], hull, COLLMAP, 1),
+            ] {
+                let link = crate::area::Link::boxed(at, mins, maxs, contents);
+                host.area.link(ent, &link);
+                let got = verify_position(&mut host, cx, v, &[]).unwrap();
+                assert_eq!(got, Value::Int(clear), "{case}");
+                host.area.unlink(ent);
+            }
+        });
     }
 
     /// The path methods' order (coduo-vehicles.md 17): `attachPath` and

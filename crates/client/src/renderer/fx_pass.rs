@@ -59,6 +59,9 @@ pub(super) enum FxBlend {
     Add,
     /// `GL_ONE GL_ONE_MINUS_SRC_COLOR` (UO's `flamethrowerFire*`).
     Screen,
+    /// CoD4's (InvDestColor, One) sets, whose shader writes the colour times
+    /// its alpha: the brighter what is behind, the less they add.
+    AddInvDst,
     /// No blend (or `GL_ONE GL_ZERO`): writes depth, as the gib and debris
     /// materials' `alphaFunc GE128` stages do.
     Opaque,
@@ -187,7 +190,7 @@ pub(super) fn fx_feather(sh: Option<&Material>, draw: &FxStageDraw, zfeather: bo
     };
     let reads_alpha = match draw.blend {
         FxBlend::Alpha => true,
-        FxBlend::Add => draw.flags & FX_VERT_TEX_ALPHA != 0,
+        FxBlend::Add | FxBlend::AddInvDst => draw.flags & FX_VERT_TEX_ALPHA != 0,
         FxBlend::Screen | FxBlend::Opaque => false,
     };
     if reads_alpha { fp.max(0.0) } else { 0.0 }
@@ -212,6 +215,10 @@ pub(super) fn fx_stage_draw(sh: &Material, st: &Stage) -> (FxBlend, u32) {
         Some((F::SrcAlpha, F::One)) => {
             flags |= FX_VERT_TEX_ALPHA;
             FxBlend::Add
+        }
+        Some((F::OneMinusDstColor, F::One)) if sh.premultiplied => {
+            flags |= FX_VERT_TEX_ALPHA;
+            FxBlend::AddInvDst
         }
         Some((_, F::One)) => FxBlend::Add,
         Some((F::One, F::OneMinusSrcColor)) => FxBlend::Screen,
@@ -291,6 +298,10 @@ pub(super) fn fx_blend_state(blend: FxBlend) -> Option<wgpu::BlendState> {
             color: component(wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrc),
             alpha: add,
         }),
+        FxBlend::AddInvDst => Some(wgpu::BlendState {
+            color: component(wgpu::BlendFactor::OneMinusDst, wgpu::BlendFactor::One),
+            alpha: add,
+        }),
         FxBlend::Opaque => None,
     }
 }
@@ -317,18 +328,18 @@ impl FxLightsUniform {
     }
 }
 
-/// World-space fx quads. One pipeline per [`FxBlend`], and the same four
+/// World-space fx quads. One pipeline per [`FxBlend`], and the same five
 /// with the `vc_softParticles` fade. One draw call per stage of each
 /// contiguous same-shader run.
 pub(super) struct FxPass {
     /// Indexed by `FxBlend as usize`.
-    pub(super) pipelines: [wgpu::RenderPipeline; 4],
-    /// The `vc_softParticles` four; group 2 is
+    pub(super) pipelines: [wgpu::RenderPipeline; 5],
+    /// The `vc_softParticles` five; group 2 is
     /// `SoftParticles::fx_bind_group`.
-    pub(super) soft_pipelines: [wgpu::RenderPipeline; 4],
-    /// The first four without the depth test, for a `depthFunc always`
+    pub(super) soft_pipelines: [wgpu::RenderPipeline; 5],
+    /// The first five without the depth test, for a `depthFunc always`
     /// stage.
-    pub(super) always_pipelines: [wgpu::RenderPipeline; 4],
+    pub(super) always_pipelines: [wgpu::RenderPipeline; 5],
     /// `fs_distort`, straight alpha; group 2 is `SceneCopy::bind_group`.
     pub(super) distort_pipeline: wgpu::RenderPipeline,
     pub(super) vertex_buf: wgpu::Buffer,
@@ -689,10 +700,11 @@ pub(super) fn create_fx_pass(
         make_in(label, fs_entry, blend, layout, false)
     };
 
-    let [alpha, additive, screen, opaque] = [
+    let [alpha, additive, screen, inv_dst, opaque] = [
         FxBlend::Alpha,
         FxBlend::Add,
         FxBlend::Screen,
+        FxBlend::AddInvDst,
         FxBlend::Opaque,
     ]
     .map(fx_blend_state);
@@ -700,6 +712,7 @@ pub(super) fn create_fx_pass(
         make("fx pipeline", "fs_main", alpha, false),
         make("fx additive pipeline", "fs_additive", additive, false),
         make("fx screen pipeline", "fs_screen", screen, false),
+        make("fx inverse add pipeline", "fs_additive", inv_dst, false),
         make("fx opaque pipeline", "fs_main", opaque, false),
     ];
     let soft_pipelines = [
@@ -711,6 +724,12 @@ pub(super) fn create_fx_pass(
             true,
         ),
         make("fx soft screen pipeline", "fs_soft_screen", screen, true),
+        make(
+            "fx soft inverse add pipeline",
+            "fs_soft_additive",
+            inv_dst,
+            true,
+        ),
         // nothing to fade into: an opaque stage writes its own depth
         make("fx soft opaque pipeline", "fs_main", opaque, true),
     ];
@@ -718,6 +737,7 @@ pub(super) fn create_fx_pass(
         ("fx always pipeline", "fs_main", alpha),
         ("fx always additive pipeline", "fs_additive", additive),
         ("fx always screen pipeline", "fs_screen", screen),
+        ("fx always inverse add pipeline", "fs_additive", inv_dst),
         ("fx always opaque pipeline", "fs_main", opaque),
     ]
     .map(|(label, fs_entry, blend)| make_in(label, fs_entry, blend, &hard_layout, true));

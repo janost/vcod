@@ -665,10 +665,27 @@ row gives. vcod registers them on a CoD4 install
 - Glow, `r_glow_allowed` (0x62c5dc). VERIFIED (the disassembly). Off,
   the level's glow is not drawn (`R_UsingGlow`). INFERRED. vcod drops the vision set's glow.
 - Specular Map, `r_specular` (0x62a7d2, a bool, flags 0). VERIFIED (the
-  disassembly). Off, the runtime technique remap drops the specular
-  variant (`Material_GetRemappedFeatures_RunTime`, every frame ). INFERRED. vcod drops a
-  lit world or static model set's specular (`cod2_world.wgsl`); an entity
-  model's set keeps it.
+  disassembly). Off, every loaded technique set is drawn as the set of the
+  same name without its `s0`, world, static model, entity, skin and view
+  weapon sets alike:
+  - 0x619180 builds a mask of features that are off, 4 for `r_specular`
+    (`[0xd56958c]`), 0x10 for `r_normal` (`[0xd569764]`), 1 for
+    `r_zFeather` (`[0xd569618]`). VERIFIED (the instructions,
+    0x61919e-0x6191c8).
+  - When the mask moved since the last call, 0x619820 walks the assets of
+    type 5, the technique sets, with 0x619790. VERIFIED (the
+    instructions, 0x619846-0x6198cf; 0x5f2df6 pushes the 5).
+  - 0x6195d0 copies the name token by token and leaves out one whose
+    entry in the table at 0x6b1698 (name, mask, value) shares a bit with
+    the mask and holds value 0; `s0` to `s4` hold mask 4. 0x619790 stores
+    the set of the new name at the set's +8, or the set itself when none
+    is loaded. VERIFIED (the instructions and the table).
+  - Every `mc_l_*s0` and `wc_l_*s0` set of the 21 maps has its counterpart
+    without `s0` in the same zone, the `skin`, `flag` and `d0` ones too.
+    VERIFIED (the set names in the zones).
+  - vcod draws a lit world or static model set without its specular
+    (`cod2_world.wgsl`), and an entity's and the view weapon's
+    (`dynamic_model.wgsl`).
 - Number of Dynamic Lights, `r_dlightLimit` (0x62b34d, an int, flags 0).
   VERIFIED (the disassembly). The menu's Off, Low and Normal set 0, 2 and
   4. VERIFIED (the walk). The renderer keeps that many of the scene's

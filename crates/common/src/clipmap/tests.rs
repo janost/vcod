@@ -449,11 +449,11 @@ mod rich {
         m
     }
 
-    /// `m` with every node's reach unbounded: the walk without the prune.
+    /// `m` with every box unbounded: the walks with nothing passed by.
     pub fn unpruned(m: &ClipMap) -> ClipMap {
         let m = m.clone();
-        let all = [Vec3::splat(f32::NEG_INFINITY), Vec3::splat(f32::INFINITY)];
-        m.reach.set(vec![all; m.nodes.len()]).unwrap();
+        let all = Reach::unbounded(&m);
+        assert!(m.reach.set(all).is_ok());
         m
     }
 }
@@ -705,10 +705,7 @@ fn positions_and_contents_follow_the_sides_and_the_tree() {
     }
 }
 
-/// Seeded sweeps and position tests of a point, a small box and the
-/// player over the rich map, in both triangle forms and both brush
-/// layouts: the node-reach prune (vcod's, not retail's) gives the unpruned
-/// walk's trace, and the k-d tree gives the flat leaf's.
+/// The boxes the walks pass things by are vcod's, not retail's.
 #[test]
 fn the_prune_and_the_brush_tree_change_no_trace() {
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
@@ -722,27 +719,73 @@ fn the_prune_and_the_brush_tree_change_no_trace() {
         PLAYER,
         (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 50.0)),
     ];
+    // A wall top across the terrain at 45 degrees, its middle at (-160, 0),
+    // and AABB nodes looser than what they hold, as the stock maps' are.
+    let walled = |mut m: ClipMap| {
+        let n = std::f32::consts::FRAC_1_SQRT_2;
+        m.borders.push(CollBorder {
+            dist_eq: [n, n, -160.0 * n],
+            z_base: 60.0,
+            z_slope: 0.0,
+            start: -160.0 * n - 30.0,
+            length: 60.0,
+        });
+        m.aabbs
+            .iter_mut()
+            .for_each(|t| t.half_size += Vec3::splat(48.0));
+        m.partitions[1].first_border = 1;
+        m.partitions[1].border_count = 1;
+        m
+    };
+    let v = rich::verts();
+    let west = (v[2] - v[0]).cross(v[3] - v[0]).normalize();
     for indexed in [false, true] {
-        let flat = rich::map(indexed, false);
-        let kd = rich::map(indexed, true);
+        let flat = walled(rich::map(indexed, false));
+        let kd = walled(rich::map(indexed, true));
         let free = rich::unpruned(&kd);
         let mut hits = 0;
-        for i in 0..4000 {
+        for i in 0..8000 {
+            let mut size = boxes[i % boxes.len()];
             let s = Vec3::new(r(-300.0, 300.0), r(-200.0, 200.0), r(-20.0, 220.0));
-            // Most end among the brushes and over the terrain.
-            let e = if i % 5 == 0 {
-                s
-            } else {
-                Vec3::new(r(-260.0, 260.0), r(-130.0, 130.0), r(-10.0, 80.0))
+            let (case, s, e) = match i % 5 {
+                0 => ("still", s, s),
+                1 => {
+                    // Met behind the start, where it slid past the end.
+                    size = PLAYER;
+                    let (n, t) = (Vec3::new(1.0, 1.0, 0.0), Vec3::new(1.0, -1.0, 0.0));
+                    let [n, t] = [n.normalize(), t.normalize()];
+                    let (sin, cos) = r(0.1, 0.5).sin_cos();
+                    let along = t * cos - n * sin;
+                    let foot = Vec3::new(-160.0, 0.0, r(24.0, 44.0)) + t * r(26.0, 30.0);
+                    let s = foot + n * 15.125 + along * r(8.0, 14.0);
+                    ("leaves a wall's end", s, s + along * 9.0)
+                }
+                2 => {
+                    // A contact 0.125 over the face's plane, whose line
+                    // pierces it only on the face, up to 50 units on.
+                    size = PLAYER;
+                    let on = Vec3::new(r(-300.0, -280.0), r(0.0, 100.0), 0.0);
+                    let on = on - Vec3::Z * (west.dot(on - v[0]) / west.z);
+                    let along = Vec3::Y.cross(west).normalize() * 9.0;
+                    let feet = |gap: f32| on + west * (15.0 + gap) - Vec3::Z * 15.0;
+                    ("skims a face ahead", feet(0.14), feet(0.115) + along)
+                }
+                _ => {
+                    let e = Vec3::new(r(-260.0, 260.0), r(-130.0, 130.0), r(-10.0, 80.0));
+                    ("across", s, e)
+                }
             };
-            let (mins, maxs) = boxes[i % boxes.len()];
+            let (mins, maxs) = size;
             let t = kd.trace(s, e, mins, maxs, MASK_PLAYERSOLID);
             hits += usize::from(t.fraction < 1.0);
             let (u, f) = (
                 free.trace(s, e, mins, maxs, MASK_PLAYERSOLID),
                 flat.trace(s, e, mins, maxs, MASK_PLAYERSOLID),
             );
-            assert_eq!(t, u, "{indexed} pruned vs not: {s} -> {e} box {maxs}");
+            assert_eq!(
+                t, u,
+                "{indexed} {case}, passed by vs not: {s} -> {e} box {maxs}"
+            );
             // Inside one brush and touching another, the order the walk
             // meets them in picks whether the normal is kept, in either.
             let all = |t: ClipTrace| (t.fraction, t.allsolid, t.startsolid, t.contents);

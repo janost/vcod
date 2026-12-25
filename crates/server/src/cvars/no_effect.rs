@@ -111,7 +111,6 @@ const NO_EFFECT: &[(&[Game], &[&str], &str)] = &[
             "bg_viewheight_prone",
             "bg_viewheight_standing",
             "fs_basegame",
-            "g_friendlyNameDist",
             "g_redCrosshairs",
             "g_useholdspawndelay",
             "sv_keywords",

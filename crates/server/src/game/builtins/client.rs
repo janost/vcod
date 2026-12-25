@@ -402,7 +402,7 @@ pub fn is_looking_at(
 ) -> Result<Value, ErrorKind> {
     let slot = client_receiver(host, recv)?.index();
     let looking = match args.first() {
-        Some(Value::Entity(id)) => host.clients[slot].lookat == Some(*id),
+        Some(Value::Entity(id)) => host.clients[slot].life.lookat == Some(*id),
         _ => false,
     };
     Ok(Value::Int(i32::from(looking)))
@@ -1555,14 +1555,14 @@ mod tests {
             let recv = Some(Target::Entity(c));
             let zone = host.ents.spawn(cx).unwrap();
             let other = host.ents.spawn(cx).unwrap();
-            host.clients[0].lookat = Some(zone);
+            host.clients[0].life.lookat = Some(zone);
             let ask = |host: &mut GameHost, cx: &mut Cx, args: &[Value]| {
                 is_looking_at(host, cx, recv, args).unwrap()
             };
             assert_eq!(ask(&mut host, cx, &[Value::Entity(zone)]), Value::Int(1));
             assert_eq!(ask(&mut host, cx, &[Value::Entity(other)]), Value::Int(0));
             assert_eq!(ask(&mut host, cx, &[Value::Int(3)]), Value::Int(0));
-            host.clients[0].lookat = None;
+            host.clients[0].life.lookat = None;
             assert_eq!(ask(&mut host, cx, &[Value::Entity(zone)]), Value::Int(0));
 
             let non_client = Some(Target::Entity(other));
