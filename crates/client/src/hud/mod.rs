@@ -755,6 +755,17 @@ pub struct ChatField {
     pub text: String,
 }
 
+impl ChatField {
+    /// What the field shows, in every game: the longest end of the text
+    /// narrower than the field (`Field_AdjustScroll`, cod11-chat.md 4).
+    /// `width` measures in 640 grid units.
+    pub fn shown(&self, width: impl Fn(&str) -> f32) -> &str {
+        let field = if self.team { 543.0 } else { 588.0 };
+        let mut ends = self.text.char_indices().map(|(at, _)| &self.text[at..]);
+        ends.find(|end| width(end) < field).unwrap_or("")
+    }
+}
+
 /// The cgame's `[{command}]` pass over a localized message (1.1
 /// 0x300229b0, 1.5 and UO the same shape): the first `[{` with a `}]`
 /// after it has the command between them replaced by its key text
@@ -1630,6 +1641,46 @@ mod tests {
             ..frame(&ps, None, &loc, &clients)
         };
         assert_eq!(quads(0, true, true), chat_only.build(&f).len());
+    }
+
+    /// The three games' fields scroll: a long line shows its end and the
+    /// cursor, and its label stays (cod11-chat.md 4).
+    #[test]
+    fn a_long_typed_line_stays_inside_the_field() {
+        let fonts = hudelem::tests::test_fonts();
+        let loc = Localized::default();
+        for (team, width) in [(false, 588.0), (true, 543.0)] {
+            let right = |text: &str, cod2: bool| {
+                let text = text.to_string();
+                let field = ChatField { team, text };
+                let mut out = Vec::new();
+                if cod2 {
+                    let sp = cod2elem::ScreenPlacement::new(640.0, 480.0);
+                    chat::field_cod2(&field, &fonts, &loc, &sp, [5.0, 126.0], &mut out);
+                } else {
+                    chat::field(
+                        &field,
+                        &fonts,
+                        &loc,
+                        &Virtual::new((640.0, 480.0)),
+                        &mut out,
+                    );
+                }
+                (out.last().unwrap().verts[1][0], out.len())
+            };
+            for cod2 in [false, true] {
+                let empty = right("", cod2);
+                let long = right(&"abcde".repeat(51), cod2);
+                assert!(long.0 > empty.0 + width - 30.0, "{long:?}");
+                assert!(long.0 < empty.0 + width, "{long:?} after {empty:?}");
+            }
+        }
+        let field = ChatField {
+            team: false,
+            text: "x".repeat(100),
+        };
+        assert_eq!(field.shown(|t| t.len() as f32 * 10.0).len(), 58);
+        assert_eq!(field.shown(|t| t.len() as f32).len(), 100);
     }
 
     /// The follow key lines start at x 240 while the board is down and

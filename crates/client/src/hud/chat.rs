@@ -298,7 +298,7 @@ pub fn field_cod2(
     let lw = text_width(font, &label, SCALE).trunc();
     let (x, _) = sp.axis(0, pos[0] + lw, 0.0, 1);
     // `Field_Draw` (0x409b00) passes style 3 too (0x409c67).
-    let text = format!("{}_", field.text);
+    let text = format!("{}_", field.shown(|t| text_width(font, t, SCALE)));
     super::font::layout_styled(font, &text, x, y, px, white, style, k, out);
 }
 
@@ -331,7 +331,8 @@ pub fn field(
         out,
     );
     let x = text_width(font, &label, FIELD_SCALE).trunc() + 8.0;
-    let typed = format!("{}_", field.text);
+    let shown = field.shown(|t| trap_width(font, t, FIELD_SCALE));
+    let typed = format!("{shown}_");
     menu_text_rgba(
         font,
         &typed,

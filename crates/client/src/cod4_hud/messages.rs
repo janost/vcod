@@ -187,15 +187,8 @@ pub(super) fn draw_say(
     let (y, _) = sp.axis(1, SAY_POS.1 + 24.0, th, 1);
     let k = sp.virtual_to_real[1];
     let w = font::layout(f, &label, x, y, px * k, [1.0; 4], out);
-    font::layout(
-        f,
-        &format!("{}_", field.text),
-        x + w,
-        y,
-        px * k,
-        [1.0; 4],
-        out,
-    );
+    let shown = field.shown(|t| font::measure(f, t, px));
+    font::layout(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
 }
 
 impl Cod4Hud {
