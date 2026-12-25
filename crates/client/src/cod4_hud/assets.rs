@@ -70,7 +70,7 @@ fn startup_dvars(
                 .filter_map(|&n| {
                     Some((
                         n.to_string(),
-                        String::from_utf8_lossy(&fs.read(n)?).into_owned(),
+                        vcod_common::text::utf8_or_latin1(fs.read(n)?),
                     ))
                 })
                 .collect(),

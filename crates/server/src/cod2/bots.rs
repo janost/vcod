@@ -817,7 +817,7 @@ mod tests {
         for t in 1..=10 {
             sv.tick_frames(now + std::time::Duration::from_millis(50 * t), 1);
         }
-        Some((sv, String::from_utf8_lossy(&text).into_owned()))
+        Some((sv, vcod_common::text::latin1(&text)))
     }
 
     /// The whole seconds after the first `from` in a stock script, as ms.

@@ -31,8 +31,7 @@ impl LevelWeapon {
     }
 }
 
-/// Weapon `n` is `CS_WEAPONS`' `n`th name. [`Self::ensure`] rebuilds the table when CS 7 changes;
-/// the session [`Self::clear`]s it at a gamestate and when the search path opens again.
+/// Weapon `n` is `CS_WEAPONS`' `n`th name. [`Self::ensure`] rebuilds the table when CS 7 changes.
 #[derive(Default)]
 pub struct LevelWeapons {
     /// `None` before a build.
@@ -44,11 +43,6 @@ pub struct LevelWeapons {
 }
 
 impl LevelWeapons {
-    /// Forget every file: the next [`Self::ensure`] reads them again.
-    pub fn clear(&mut self) {
-        *self = LevelWeapons::default();
-    }
-
     /// Reads `cs`'s weapon files unless the table holds them already.
     pub fn ensure(&mut self, fs: &dyn AssetSource, cs: &ConfigStrings) {
         let cs7 = cs.get(vcod_cod2::net::protocol::CS_WEAPONS);
@@ -201,7 +195,7 @@ pub(crate) mod tests {
         let mut named = 0;
         for (i, name) in names.iter().enumerate() {
             let text = fs.read(&format!("weapons/mp/{name}")).unwrap();
-            let old = vcod_common::xmodel::parse_weapon(&String::from_utf8_lossy(&text));
+            let old = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&text));
             let def = &w.get(i as i32 + 1).unwrap_or_else(|| panic!("{name}")).def;
             for key in KEYS {
                 let was = old.get(key).map(|v| v.trim()).filter(|v| !v.is_empty());

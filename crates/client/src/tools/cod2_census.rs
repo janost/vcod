@@ -360,7 +360,7 @@ fn world_and_walk(row: &mut Row, fs: &Pk3Fs, map: &str) -> anyhow::Result<MapWor
     row.light_grid = w.light_grid.is_some();
     row.fog = fs
         .read(&format!("maps/mp/{map}.gsc"))
-        .and_then(|g| vcod_cod2::world::script_fog(&String::from_utf8_lossy(&g)))
+        .and_then(|g| vcod_cod2::world::script_fog(&vcod_common::text::latin1(&g)))
         .is_some();
     let cw = vcod_cod2::map::collision_world(&b, &w, &[])?;
     cw.set_arith(vcod_common::patch::Arith::Stored);

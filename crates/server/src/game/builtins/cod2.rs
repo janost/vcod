@@ -138,7 +138,7 @@ pub fn register_weapon(host: &mut GameHost, name: &str) -> Option<usize> {
     let file = host.cod2_mut().weapon_files.get(&fs, name, || {
         let def = vcod_common::weapon::load(&*fs, name).ok()?;
         let text = fs.read(&format!("weapons/mp/{name}")).unwrap_or_default();
-        let keys = vcod_common::xmodel::parse_weapon(&String::from_utf8_lossy(&text));
+        let keys = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&text));
         Some(crate::game::host::WeaponFile {
             def,
             keys,

@@ -183,7 +183,7 @@ fn parses_without_warnings(fs: &Pk3Fs) {
     let stypes = fs.names_with_suffix(".stype");
     assert!(!stypes.is_empty(), "no shader type templates");
     for path in stypes {
-        let text = String::from_utf8_lossy(&fs.read(&path).unwrap()).into_owned();
+        let text = vcod_common::text::latin1(&fs.read(&path).unwrap());
         for (_, body) in split_blocks(&text).into_iter().take(1) {
             parse_shader(&path, &body, &mut warns);
         }

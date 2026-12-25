@@ -182,7 +182,7 @@ impl Asset for ImpactTable {
         let mut table = ImpactTable::default();
         for name in &files {
             if let Some(bytes) = src.read(name) {
-                table.add_csv(&String::from_utf8_lossy(&bytes));
+                table.add_csv(&vcod_common::text::latin1(&bytes));
             }
         }
         if files.is_empty() {
@@ -2842,7 +2842,7 @@ mod uo_capture_gates {
                 let bytes = fs
                     .read(&crate::fx::efx::chained_path(path))
                     .unwrap_or_else(|| panic!("{kind:?}: {path} not in the paks"));
-                crate::fx::efx::parse(&String::from_utf8_lossy(&bytes))
+                crate::fx::efx::parse(&vcod_common::text::latin1(&bytes))
                     .unwrap_or_else(|e| panic!("{path}: {e}"));
             }
             assert!(explodes > 100, "{explodes} explode rows");

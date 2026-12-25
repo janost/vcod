@@ -74,7 +74,7 @@ impl<'a> Reader<'a> {
             .iter()
             .position(|&b| b == 0)
             .ok_or_else(|| anyhow!("unterminated string at offset {}", self.pos))?;
-        let s = String::from_utf8_lossy(&rest[..nul]).into_owned();
+        let s = crate::text::latin1(&rest[..nul]);
         self.pos += nul + 1;
         Ok(s)
     }
@@ -801,7 +801,7 @@ mod tests {
             return;
         };
         let text = fs.read("weapons/mp/kar98k_mp").unwrap();
-        let map = parse_weapon(&String::from_utf8_lossy(&text));
+        let map = parse_weapon(&crate::text::latin1(&text));
         assert_eq!(map.get("gunModel").unwrap(), "viewmodel_kar98k");
         assert_eq!(map.get("handModel").unwrap(), "viewmodel_hands_new");
     }

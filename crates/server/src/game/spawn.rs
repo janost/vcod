@@ -474,7 +474,7 @@ fn turret_sound_aliases(
     let Some(bytes) = fs.read(&format!("weapons/mp/{weaponinfo}")) else {
         return Vec::new();
     };
-    let map = vcod_common::xmodel::parse_weapon(&String::from_utf8_lossy(&bytes));
+    let map = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&bytes));
     let keys: &[&str] = if player_sounds {
         &[
             "loopFireSound",
@@ -505,7 +505,7 @@ fn turret_def(
     weaponinfo: &str,
 ) -> Option<crate::game::turret::TurretDef> {
     let bytes = fs?.read(&format!("weapons/mp/{weaponinfo}"))?;
-    crate::game::turret::TurretDef::parse(&String::from_utf8_lossy(&bytes))
+    crate::game::turret::TurretDef::parse(&vcod_common::text::latin1(&bytes))
 }
 
 /// The arc and `damage` spawn keys off the raw BSP pairs, the first copy of each (`G_SpawnString`,

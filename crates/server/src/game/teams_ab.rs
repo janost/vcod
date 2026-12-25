@@ -168,7 +168,7 @@ fn banner(fs: fn() -> Option<Pk3Fs>, fixture: &str) {
         .take_outgoing()
         .into_iter()
         .filter(|(to, _)| *to == from)
-        .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+        .map(|(_, p)| vcod_common::text::latin1(&p[4..]))
         .collect();
     let tail = format!("\n{retail}\n-----------------------------------\n");
     assert!(

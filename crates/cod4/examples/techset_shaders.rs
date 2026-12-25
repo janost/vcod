@@ -53,7 +53,7 @@ fn main() -> Result<()> {
                 println!(
                     "material {}: constant {} {:#x} {:?}",
                     m.name,
-                    String::from_utf8_lossy(&c.name).trim_end_matches('\0'),
+                    vcod_common::text::latin1(&c.name).trim_end_matches('\0'),
                     c.name_hash,
                     c.literal
                 );

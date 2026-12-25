@@ -87,7 +87,7 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         let o = i * RECORD_SIZE;
         let name = &bytes[o + 48..o + 80];
         let name =
-            String::from_utf8_lossy(&name[..name.iter().position(|&b| b == 0).unwrap_or(32)]);
+            vcod_common::text::latin1(&name[..name.iter().position(|&b| b == 0).unwrap_or(32)]);
         let name = name.trim_end_matches(".tga");
         let page = if name.is_empty() {
             0

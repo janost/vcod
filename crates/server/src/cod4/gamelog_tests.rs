@@ -52,7 +52,8 @@ fn cod4_games_mp_log_carries_the_engine_and_script_lines() {
     for p in &probes {
         assert!(finals.iter().any(|(to, _)| *to == p.addr), "{finals:?}");
     }
-    let text = std::fs::read_to_string(home.join("main/games_mp.log")).unwrap();
+    let text = std::fs::read(home.join("main/games_mp.log")).unwrap();
+    let text = vcod_common::text::latin1(&text);
     let lines = unstamped(&text);
     let sep = "-".repeat(60);
     assert_eq!(lines[0], sep, "{text}");
@@ -65,11 +66,11 @@ fn cod4_games_mp_log_carries_the_engine_and_script_lines() {
          \\sv_privateClients\\0\\sv_punkbuster\\0\\sv_pure\\0\\sv_voice\\0\\ui_maxclients\\32",
     );
     let want = [
-        format!("J;{guid};0;target"),
+        format!("J;{guid};0;t\u{f6}rget"),
         format!("J;{guid};1;shooter"),
-        format!("say;{guid};0;target;hello log"),
+        format!("say;{guid};0;trget;hello log"),
         format!("sayteam;{guid};1;shooter;team log"),
-        format!("Q;{guid};0;target"),
+        format!("Q;{guid};0;t\u{f6}rget"),
         format!("Q;{guid};1;shooter"),
         "ShutdownGame:".to_string(),
         sep,
@@ -136,9 +137,12 @@ fn cod4_idle_players_are_warned_then_dropped() {
 #[test]
 fn cod4_console_dumpuser_kick_and_dvar_commands() {
     let (mut sv, mut probes, mut now) = bare_joined(2);
-    let dump = console(&mut sv, "dumpuser target");
+    let dump = console(&mut sv, "dumpuser t\u{f6}rget");
     assert!(dump.starts_with("userinfo\n--------\n"), "{dump}");
-    assert!(dump.contains("\nname                target\n"), "{dump}");
+    assert!(
+        dump.contains("\nname                t\u{f6}rget\n"),
+        "{dump}"
+    );
     assert_eq!(console(&mut sv, "dumpuser"), "Usage: info <userid>\n");
     assert_eq!(
         console(&mut sv, "dumpuser nobody"),
@@ -181,8 +185,8 @@ fn cod4_console_dumpuser_kick_and_dvar_commands() {
     );
     assert!(sv.temp_banned(&guid, None));
     assert_eq!(
-        console(&mut sv, "onlykick target"),
-        "0:target EXE_PLAYERKICKED\n"
+        console(&mut sv, "onlykick t\u{f6}rget"),
+        "0:t\u{f6}rget EXE_PLAYERKICKED\n"
     );
     run_ms(&mut sv, &mut probes, &mut now, 300);
     assert!(

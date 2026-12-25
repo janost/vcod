@@ -12,7 +12,7 @@ static REQUESTED: AtomicBool = AtomicBool::new(false);
 pub fn install() {
     let installed = ctrlc::set_handler(|| {
         if REQUESTED.swap(true, Ordering::Relaxed) {
-            std::process::exit(130);
+            vcod_common::os::exit(130);
         }
     });
     let closed = vcod_common::os::on_console_close(|| {

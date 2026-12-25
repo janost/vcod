@@ -12,7 +12,7 @@ fn hostile_files_never_panic_hang_or_fill_memory() {
                 parse_font_dat(b, 16).is_ok_and(|f| f.unit_scale().is_finite())
             }),
             ("cod1 arena", arena.into(), |b| {
-                info_blocks(&String::from_utf8_lossy(b)).len() == 1
+                info_blocks(&vcod_common::text::latin1(b)).len() == 1
             }),
         ],
         1000,

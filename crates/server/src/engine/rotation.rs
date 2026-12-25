@@ -115,7 +115,7 @@ impl Words {
             }
             &s[j..]
         };
-        Some((String::from_utf8_lossy(&tok).into_owned(), rest))
+        Some((vcod_common::text::utf8_or_latin1(tok), rest))
     }
 }
 

@@ -31,7 +31,7 @@ impl StdinConsole {
     pub fn spawn<R: BufRead + Send + 'static>(input: R) -> Self {
         ignore_tty_signals();
         let (tx, lines) = channel();
-        std::thread::spawn(move || read_lines(input, &tx));
+        start_reader(move || read_lines(input, &tx));
         StdinConsole { lines }
     }
 
@@ -41,7 +41,7 @@ impl StdinConsole {
     pub fn spawn_child<R: BufRead + Send + 'static>(input: R) -> Self {
         ignore_tty_signals();
         let (tx, lines) = channel();
-        std::thread::spawn(move || {
+        start_reader(move || {
             read_lines(input, &tx);
             let _ = tx.send(Input::Line("quit".into()));
         });
@@ -93,17 +93,23 @@ impl StdinConsole {
     }
 }
 
+fn start_reader(read: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .name("stdin console".into())
+        .spawn(read)
+        .expect("start the stdin console");
+}
+
 /// Sends each non-blank line of `input` without its line ending, until EOF or
 /// until the frame loop is gone. A read error (`EIO` for a background process)
 /// waits a second and tries again.
 fn read_lines(mut input: impl BufRead, tx: &Sender<Input>) {
-    let mut buf = Vec::new();
     loop {
-        buf.clear();
+        let mut buf = Vec::new();
         match input.read_until(b'\n', &mut buf) {
             Ok(0) => return,
             Ok(_) => {
-                let line = String::from_utf8_lossy(&buf);
+                let line = vcod_common::text::utf8_or_latin1(buf);
                 let line = line.trim_end_matches(['\n', '\r']);
                 if !line.trim().is_empty() && tx.send(Input::Line(line.to_string())).is_err() {
                     return;
@@ -172,8 +178,14 @@ mod tests {
     #[test]
     fn each_line_is_one_command() {
         assert_eq!(
-            read_all(b"status\r\n\n  \nsay \"hi there\"\nmap_restart"),
-            ["status", "say \"hi there\"", "map_restart"]
+            read_all(b"status\r\n\n  \nsay \"hi there\"\nsay \xfc\nsay \xc3\xbc\nmap_restart"),
+            [
+                "status",
+                "say \"hi there\"",
+                "say \u{fc}",
+                "say \u{fc}",
+                "map_restart"
+            ]
         );
     }
 
@@ -209,7 +221,7 @@ mod tests {
         sv.handle_packet(from, &pkt, Instant::now());
         sv.take_outgoing()
             .into_iter()
-            .map(|(_, p)| String::from_utf8_lossy(&p).into_owned())
+            .map(|(_, p)| vcod_common::text::latin1(&p))
             .collect()
     }
 

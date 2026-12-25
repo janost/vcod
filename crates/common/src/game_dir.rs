@@ -94,7 +94,7 @@ pub fn patch_warning(root: &Path, game: crate::game::Game) -> Option<String> {
             // A server's folder may hold no exe.
             let why = match exe.as_deref().and_then(cod4_patch) {
                 Some(b"1.7") => return None,
-                Some(v) => format!("iw3mp.exe is {}", String::from_utf8_lossy(v)),
+                Some(v) => format!("iw3mp.exe is {}", crate::text::latin1(v)),
                 None => pak("iw_13.iwd")?,
             };
             ("1.7", why)

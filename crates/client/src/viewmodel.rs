@@ -44,7 +44,7 @@ impl Parts {
             .entry(name.to_string())
             .or_insert_with(|| {
                 let text = fs.read(&format!("weapons/mp/{name}"))?;
-                Some(Arc::new(xmodel::parse_weapon(&String::from_utf8_lossy(
+                Some(Arc::new(xmodel::parse_weapon(&vcod_common::text::latin1(
                     &text,
                 ))))
             })

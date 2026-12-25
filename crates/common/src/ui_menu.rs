@@ -261,10 +261,7 @@ impl Asset for MenuFile {
     const KIND: AssetKind = AssetKind::Menu;
 
     fn find(src: &dyn AssetSource, path: &str) -> anyhow::Result<Self> {
-        let read = |p: &str| {
-            src.read(p)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-        };
+        let read = |p: &str| src.read(p).map(|b| crate::text::latin1(&b));
         let Some(text) = read(path) else {
             anyhow::bail!("{path} not found");
         };
@@ -370,7 +367,7 @@ pub fn game_types(fs: &crate::pk3::Pk3Fs) -> Vec<GameType> {
         let txt = format!("{DIR}{script}.txt");
         let name = fs
             .read(&txt)
-            .and_then(|b| tokenize(&String::from_utf8_lossy(&b)).into_iter().next())
+            .and_then(|b| tokenize(&crate::text::latin1(&b)).into_iter().next())
             .unwrap_or_else(|| {
                 log::warn!("menu file not found: {txt}, using default");
                 script.to_string()
@@ -1071,6 +1068,7 @@ fn args_done(cur: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::latin1;
 
     const MENU: &str = r#"
 #define FOCUS .98 .96 .39 1
@@ -1251,7 +1249,7 @@ mod tests {
         let Some(fs) = crate::testing::cod2_fs() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let mut files: Vec<String> = ["ui_mp/menus.txt", "ui_mp/ingame.txt", "ui_mp/hud.txt"]
             .iter()
             .flat_map(|l| menu_list(l, &read(l).unwrap_or_else(|| panic!("{l} missing"))))
@@ -1301,7 +1299,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs_11() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let main = parse_file(&read("ui_mp/main.menu").unwrap(), &read);
         let m = main.iter().find(|m| m.name == "main").unwrap();
         // menu_background.menu's two backdrop halves come first.
@@ -1347,7 +1345,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs_11() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let menus = parse_file(&read("ui_mp/createserver.menu").unwrap(), &read);
         let op = menus.iter().find(|m| m.name == "createserver_op").unwrap();
         let at = |text: &str| op.items.iter().find(|i| i.text == text).unwrap().rect;
@@ -1373,7 +1371,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let find = |file: &str, text: &str| {
             parse_file(&read(file).unwrap(), &read)[0]
                 .items
@@ -1462,9 +1460,18 @@ mod tests {
     #[test]
     fn game_types_list_the_scripts_without_an_underscore_named_by_their_txt() {
         let mut fs = crate::pk3::Pk3Fs::empty();
-        for f in ["dm.gsc", "_teams.gsc", "sd.gsc", "dm.txt", "mine.gsc"] {
+        for f in [
+            "dm.gsc",
+            "_teams.gsc",
+            "sd.gsc",
+            "dm.txt",
+            "mine.gsc",
+            "tuer.gsc",
+            "tuer.txt",
+        ] {
             let body: &[u8] = match f {
                 "dm.txt" => b"\"DM_DEATHMATCH\"\r\n",
+                "tuer.txt" => b"\"T\xfcr\"",
                 _ => b"",
             };
             fs.overlay(&format!("maps/MP/gametypes/{f}"), body.to_vec());
@@ -1473,7 +1480,12 @@ mod tests {
             .into_iter()
             .map(|g| (g.script, g.name))
             .collect();
-        let want = [("dm", "DM_DEATHMATCH"), ("mine", "mine"), ("sd", "sd")];
+        let want = [
+            ("dm", "DM_DEATHMATCH"),
+            ("mine", "mine"),
+            ("sd", "sd"),
+            ("tuer", "T\u{fc}r"),
+        ];
         assert_eq!(got, want.map(|(a, b)| (a.to_string(), b.to_string())));
     }
 
@@ -1549,7 +1561,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let mut checked = 0;
         for path in fs.list_prefix("ui_mp/scriptmenus/") {
             let Some(name) = path
@@ -1593,7 +1605,7 @@ mod tests {
     #[test]
     fn a_hostile_menu_never_panics() {
         crate::testing::fuzz("menu", MENU.as_bytes(), 1500, |b| {
-            parse(&String::from_utf8_lossy(b));
+            parse(&latin1(b));
         });
     }
 }

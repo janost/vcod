@@ -161,7 +161,7 @@ impl AnimTree {
         let data = fs
             .read(&path)
             .ok_or_else(|| anyhow!("{path} not found in pk3s"))?;
-        AnimTree::parse(&String::from_utf8_lossy(&data))
+        AnimTree::parse(&crate::text::latin1(&data))
     }
 }
 
@@ -315,7 +315,7 @@ impl PlayerAnims {
         let text = fs
             .read("mp/playeranim.script")
             .ok_or_else(|| anyhow!("mp/playeranim.script not found in pk3s"))?;
-        let script = crate::animscript::AnimScript::parse(&String::from_utf8_lossy(&text))?;
+        let script = crate::animscript::AnimScript::parse(&crate::text::latin1(&text))?;
         let index = AnimIndex::build(&tree, &script.referenced_names());
         let lengths = script
             .event_referenced_names()

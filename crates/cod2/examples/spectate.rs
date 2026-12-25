@@ -9,6 +9,7 @@
 mod common;
 
 use std::time::{Duration, Instant};
+use vcod_common::text::latin1;
 
 use anyhow::Context;
 use common::Session;
@@ -129,15 +130,11 @@ fn main() -> anyhow::Result<()> {
             sec.messages += 1;
             sec.commands += p.commands.len();
             for (_, text) in &p.commands {
-                println!(
-                    "cmd {} {}",
-                    start.elapsed().as_millis(),
-                    String::from_utf8_lossy(text)
-                );
+                println!("cmd {} {}", start.elapsed().as_millis(), latin1(text));
                 // `CL_SystemInfoChanged`: a `fast_restart`'s new id comes
                 // as `d 1` a frame after its `B` or `n`.
                 if let Some(si) = text.strip_prefix(b"d 1 ") {
-                    cl.set_systeminfo(&String::from_utf8_lossy(si));
+                    cl.set_systeminfo(&latin1(si));
                 }
             }
             for m in &p.downloads {
@@ -384,11 +381,7 @@ fn main() -> anyhow::Result<()> {
             }
             if let Ok(Some(p)) = cl.receive(&d) {
                 for (_, text) in &p.commands {
-                    println!(
-                        "cmd {} {}",
-                        start.elapsed().as_millis(),
-                        String::from_utf8_lossy(text)
-                    );
+                    println!("cmd {} {}", start.elapsed().as_millis(), latin1(text));
                 }
             }
         }
