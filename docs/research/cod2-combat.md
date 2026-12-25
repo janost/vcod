@@ -2165,7 +2165,9 @@ the x87 stack. VERIFIED, the disassembly of every function below.
   45. The replay pinned there (`Combat::pin_rand`, the gate's `SEEDS`,
   five draws before its start) sends every round along retail's forward
   to the printed digit and through retail's line. `recover_spread_seed`
-  (ignored, `COMBAT_SEED_FROM`/`_TO` in Unix seconds) is the search.
+  (`crates/server/src/game/cod2_combat_ab.rs` at commit `e4203eef5`, ignored,
+  `COMBAT_SEED_FROM`/`_TO` in Unix seconds) was the search; a capture
+  under `RAND_TRACE=1` logs its seed.
 
 vcod: `vcod_cod2::pmove::aim` (`AimState::fire_angles` in
 `Cod2Level::client_think` and the spawn's think, `AimState::fire_recoil`
@@ -2245,7 +2247,8 @@ target left before the swings.
   32-bit `holdrand` behind them, and walking that back lands on a value
   inside the run's wall clock with no draw between: 3500530290
   (`hit-rocket`, wall clock 1794501892722 ms) and 3500459442
-  (`hit-rocket-wall`, 1794501821874). VERIFIED, `recover_rocket_seed`.
+  (`hit-rocket-wall`, 1794501821874). VERIFIED, `recover_rocket_seed`
+  (beside 9.6's search).
   Pinning glibc's `srand` to the same seed 5 draws in puts both
   launches' spread, and so their whole flights, on retail's. VERIFIED,
   the gate (`SEEDS`; every other skip from 0 to 40 fails). So
