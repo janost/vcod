@@ -709,12 +709,11 @@ A silent client:
   vcod-server: T + 1250 (4 runs), T + 2250 (2 of 3; the third, T + 2300,
   landed a frame late on a loaded host). Pinned by
   `a_silent_client_is_dropped_on_its_sixth_stale_frame` and
-  `a_silent_client_s_last_snapshot_is_250_ms_past_its_timeout`
-  (`crates/server/tests/connect.rs`). Trap: a wall-clock check ahead of the
+  `engine::contract_tests::a_silent_client_times_out`. Trap: a wall-clock check ahead of the
   clock advance drops on the first stale frame.
 - vcod: a slot no netchan message has been taken from yet is held to 15 s
   when `sv_timeout` is longer (`engine::slot::NO_NETCHAN_TIMEOUT_S`, shared
-  with CoD2, `a_slot_that_never_sent_a_netchan_message_times_out_early`).
+  with CoD2, `engine::contract_tests::a_silent_client_times_out`).
   vcod's (SEC-066): retail holds it the whole `sv_timeout`, so a host that
   sends `getchallenge` and `connect` from many ports keeps the slots four
   minutes. That a retail client sends its first netchan message well
