@@ -13,6 +13,7 @@ use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
+use crate::sound::SoundSet;
 use crate::walk::walk_zones;
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
@@ -62,6 +63,11 @@ pub const FRONT_ZONES: [&str; 5] = [
     "common_mp",
     "localized_common_mp",
 ];
+
+/// The front end's sound zones: the code zones, whose aliases hold
+/// `mouse_click`, `mouse_over` and `music_mainmenu_mp`, then `ui_mp`
+/// (cod4-front-end.md 8).
+const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
 
 /// `Cmd_TokenizeString`: tokens split on whitespace, a `"` opening one that
 /// runs to the next `"`.
@@ -852,11 +858,21 @@ impl HudAssets {
         Ok(out)
     }
 
-    /// The front end's zones ([`FRONT_ZONES`]), with no level's, then
-    /// under an `fs_game` its `mod.ff`.
-    pub fn load_front(install: &Install) -> Result<HudAssets> {
+    /// The front end's zones ([`FRONT_ZONES`]), then under an `fs_game` its
+    /// `mod.ff`: the assets, and the sounds the menus' `play` and
+    /// `soundName` read.
+    pub fn load_front(install: &Install) -> Result<(HudAssets, SoundSet)> {
         let mod_zone = install.mod_zone().map(|_| "mod");
-        Self::load_zones(install, FRONT_ZONES.iter().copied().chain(mod_zone))
+        let zones: Vec<&str> = FRONT_ZONES.into_iter().chain(mod_zone).collect();
+        let sounds = |name: &str| name == "mod" || FRONT_SOUND_ZONES.contains(&name);
+        let (mut out, mut set) = (HudAssets::default(), SoundSet::default());
+        for (name, assets) in zones.iter().zip(walk_zones(install, &zones, sounds)?) {
+            out.add(&assets);
+            if sounds(name) {
+                set.add(&assets);
+            }
+        }
+        Ok((out, set))
     }
 
     /// Walks `zones` in order (later zones override): the console's font

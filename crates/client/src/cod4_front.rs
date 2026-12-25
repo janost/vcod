@@ -126,12 +126,9 @@ impl Cod4Front {
     pub(crate) fn load(&mut self, fs_game: Option<&str>) -> bool {
         let want = fs_game.map(str::to_string);
         if self.loaded.as_ref() != Some(&want) {
-            self.hud.load_front(&main_dir(&self.root), fs_game);
+            let sounds = self.hud.load_front(&main_dir(&self.root), fs_game);
+            self.sounds = sounds.map(Arc::new);
             self.loaded = Some(want);
-            self.sounds = cod4_fly::front_sounds(&self.root, fs_game)
-                .inspect_err(|e| log::warn!("cod4 front end: no sounds: {e:#}"))
-                .ok()
-                .map(Arc::new);
             self.sounds_installed = false;
             if let Some((defs, tables)) = self.hud.script_menus() {
                 self.menus.set_defs(defs.clone(), tables.clone());

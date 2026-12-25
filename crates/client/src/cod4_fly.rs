@@ -935,30 +935,6 @@ const SOUND_ZONES: [&str; 3] = [
     "localized_common_mp",
 ];
 
-/// The front end's sound zones: the code zones, whose aliases hold
-/// `mouse_click`, `mouse_over` and `music_mainmenu_mp`, then `ui_mp`
-/// (cod4-front-end.md 8).
-const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
-
-/// The front end's sound aliases and loaded sounds, under `fs_game` its
-/// `mod.ff` last, as the menus' `play` and `soundName` read them.
-pub(crate) fn front_sounds(
-    root: &Path,
-    fs_game: Option<&str>,
-) -> Result<vcod_cod4::sound::SoundSet> {
-    let install = Install::at(root)
-        .with_context(|| format!("{} is no CoD4 install", root.display()))?
-        .with_fs_game(fs_game);
-    let mut set = vcod_cod4::sound::SoundSet::default();
-    let mod_zone = install.mod_zone().map(|_| "mod");
-    for name in FRONT_SOUND_ZONES.into_iter().chain(mod_zone) {
-        let path = install.zone_path("english", name)?;
-        let z = walk_file(&path, WalkOptions { keep_bulk: true })?;
-        set.add(&z.assets);
-    }
-    Ok(set)
-}
-
 /// `cod2_tracer::COD4`'s material.
 const TRACER_MATERIAL: &str = crate::fx::cod2_tracer::COD4.material;
 
