@@ -565,8 +565,9 @@ per master host a second.
   0/10. VERIFIED (live, 1.1d, 2026-10-17).
 - vcod keeps the 500 ms window per source address, so a flood from one address
   cannot hold the admin's requests out, and drops an address that sends 8
-  wrong passwords in a burst (`rcon::Rcon`, the same on CoD2 and CoD4). Retail
-  has one window for the whole server and no count.
+  wrong passwords in a burst (`rcon::Rcon`, the same on CoD2 and CoD4). It
+  tracks 4096 addresses; a new one past that takes the place of the oldest.
+  Retail has one window for the whole server and no count.
 - Replies. VERIFIED (capture):
 
 | case | reply |
