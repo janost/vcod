@@ -1,11 +1,5 @@
-//! Guard posts: where a team's bots stand round an objective they guard,
-//! hold or wait at. The driver
-//! surveys an objective once per graph ([`survey`]): the graph nodes round
-//! it with a line to it, each scored by how many of the ways in
-//! ([`Survey::approaches`]) a crouched body there hides from. Once a tick,
-//! before any bot thinks, it deals each side's guards of one objective
-//! posts apart from each other ([`assign_by`]) and moves each on to another
-//! after a spell there. The brain walks to its post and holds it
+//! Guard posts: where a side's bots stand round an objective. The driver surveys it once per graph
+//! ([`survey`]) and deals posts once a tick ([`assign_by`]); the brain walks to its post
 //! ([`super::BotView::guard_post`]).
 
 use std::cmp::Reverse;
@@ -42,9 +36,8 @@ pub enum Anchor {
     },
 }
 
-/// What the survey cache and the deal key on: an anchor's bits, the band
-/// its outposts were made in, and whether the guard holds an outpost.
-/// Fields are compared in order, as the words of the old flat key were.
+/// What the survey cache and the deal key on: an anchor's bits, the band its outposts were made in,
+/// and whether the guard holds an outpost.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key {
     /// The kind (1.0 ring, 2.0 zone, 3.0 radio) and its fields, as f32 bits.
@@ -186,12 +179,9 @@ const CHEST_CROUCH: f32 = EYE_CROUCH * (2.0 / 3.0);
 /// site's chest-high middle.
 const SIGHT_RISE: f32 = 40.0;
 
-/// A post: the feet (a graph node), the share of the ways in a crouched
-/// body there hides from, and whether it hides from most of them (the
-/// bot crouches there). An outpost ([`outer`]) watches `look` down its
-/// lane, numbered `lane`; a post round the objective watches the
-/// objective ([`NO_LANE`]). `class` is how a cover post ([`cover_inner`],
-/// [`Posts::cover_outer`]) covers its look, `None` on today's posts.
+/// A post: the feet (a graph node), its score, and whether a crouched body there hides from most of
+/// the ways in. An outpost ([`outer`]) watches `look` down its `lane`; a post round the objective
+/// ([`NO_LANE`]) watches that. `class` is a cover post's, `None` on a plain one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Post {
     pub at: Vec3,
@@ -202,9 +192,8 @@ pub struct Post {
     pub class: Option<PostClass>,
 }
 
-/// What a class adds to a cover post's score, and the part of today's
-/// score that orders posts within a class: at most 0.46 (an outpost's
-/// 1.15), under the step between two classes.
+/// What a class adds to a cover post's score, and the part of the plain score that orders posts
+/// within a class: at most 0.46 (an outpost's 1.15), under the step between two classes.
 fn class_rank(c: PostClass) -> f32 {
     match c {
         PostClass::HullDown => 3.0,
@@ -215,9 +204,8 @@ fn class_rank(c: PostClass) -> f32 {
 }
 const IN_CLASS: f32 = 0.4;
 
-/// `p` as the cover deal has it: watching `look`, which it covers as
-/// `class`, crouched only hull down, scored hull down over corner over
-/// open over blind and by today's score within a class.
+/// `p` as the cover deal has it: watching `look`, which it covers as `class`, crouched only hull
+/// down, scored hull down over corner over open over blind and by the plain score within a class.
 fn covered(p: &Post, look: Vec3, class: PostClass) -> Post {
     Post {
         look,
@@ -242,10 +230,9 @@ pub struct Survey {
 }
 
 impl Survey {
-    /// The shares of the ways in with a line to a body with its feet at
-    /// `feet` and its eye `eye` over them: to the eye or the chest, and to
-    /// the chest alone (a hull-down body shows only its head); `None` with
-    /// no way in. `bot_match`'s exposure and body exposure.
+    /// The shares of the ways in with a line to a body with its feet at `feet` and its eye `eye`
+    /// over them: to the eye or the chest, and to the chest alone; `None` with no way in. For
+    /// `bot_match`.
     pub fn exposure(
         &self,
         clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -267,11 +254,9 @@ impl Survey {
     }
 }
 
-/// Path lengths from `start` along the graph's edges (no risky edge), out
-/// to `far`: the reached nodes in node order with their lengths, as
-/// [`flood_tree`]'s. The lengths live in a per-thread array kept across
-/// calls, so a flood that meets a small part of a large graph costs what
-/// it meets.
+/// Path lengths from `start` along the graph's edges (no risky edge), out to `far`: the reached
+/// nodes in node order with their lengths. The lengths live in a per-thread array kept across
+/// calls, so a flood costs only what it meets.
 fn flood(g: &NavGraph, start: u32, far: f32) -> Vec<(u32, f32)> {
     FLOODED.with_borrow_mut(|(cost, stamps, walk)| {
         if stamps.len() < g.nodes.len() {
@@ -325,13 +310,9 @@ thread_local! {
 /// reads as closing a way ([`closes_way`]).
 const DETOUR_HOPS: u32 = 12;
 
-/// Whether a body standing at `p` closes a way: the graph's edges its box
-/// meets, flat and within a standing height, have far ends that do not
-/// all reach the first of them in [`DETOUR_HOPS`] without those edges. A
-/// guard posted in mp_rocket's `re` document room's door held his
-/// teammates in the room behind him. The walk round stops once it has
-/// met every end: the builds call this per candidate, and it was most of
-/// their time.
+/// Whether a body standing at `p` closes a way: the edges its box meets have far ends that do not
+/// all reach the first of them in [`DETOUR_HOPS`] without those edges. The walk round stops once it
+/// has met every end.
 pub(crate) fn closes_way(g: &NavGraph, p: Vec3) -> bool {
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND};
     let half = 2.0 * HALF_WIDTH;
@@ -430,10 +411,8 @@ fn seg_meets_square(a: glam::Vec2, b: glam::Vec2, c: glam::Vec2, half: f32) -> b
     true
 }
 
-/// The posts round `a` and its ways in, `clear` the shot trace's verdict
-/// on a segment. Floods the graph once from the anchor and traces each
-/// kept candidate against each way in: a few hundred traces, once per
-/// anchor and graph. The driver's are [`Posts::survey`]'s.
+/// The posts round `a` and its ways in, `clear` the shot trace's verdict on a segment. A few
+/// hundred traces, once per anchor and graph ([`Posts::survey`]).
 #[cfg(any(test, feature = "testing"))]
 pub fn survey(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> Survey {
     survey_by(g, clear, &plain(g), a)
@@ -525,11 +504,9 @@ fn survey_by(
     }
 }
 
-/// The posts round `a` ([`survey`]'s, `s`) as a side with `Bot::posts` on
-/// is dealt them, best first: each watching the nearest way in its
-/// standing eye sees, else the nearest one a level neighbour's eye sees
-/// (a corner), else the centre, classed against it ([`classify`]). Made
-/// only when such a side first asks ([`Posts::cover_inner`]).
+/// The posts round `a` ([`survey`]'s, `s`) as the cover deal has them, best first: each watching
+/// the nearest way in its standing eye sees, else the nearest one a level neighbour's eye sees (a
+/// corner), else the centre, classed against it ([`classify`]).
 pub fn cover_inner(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -555,11 +532,9 @@ pub fn cover_inner(
 /// The most of a site's cover posts an attacker pre-aims ([`preaim_spots`]).
 pub const PREAIM_POSTS: usize = 8;
 
-/// The spots an attacker with `Bot::push` on checks on its way in to a
-/// site: the chests of the best [`PREAIM_POSTS`] of the site's cover posts
-/// (`inner`, [`cover_inner`]'s, best first) classed hull down or corner, a
-/// hull-down post's crouched. Map knowledge, as a player learns a map's
-/// spots.
+/// The spots an attacker checks on its way in to a site: the chests of the best [`PREAIM_POSTS`] of
+/// its cover posts (`inner`, [`cover_inner`]'s, best first) classed hull down or corner, a
+/// hull-down post's crouched. Map knowledge, as a player learns it.
 pub fn preaim_spots(inner: &[Post]) -> Vec<Vec3> {
     (inner.iter())
         .filter(|p| {
@@ -631,12 +606,9 @@ pub const APPROACH_SALT: u32 = 0x7761_7973;
 /// down or the plant failed.
 pub const OBJECTIVE_HEARD_MS: i32 = 5000;
 
-/// The way in a guard on a post round the objective at `at` watches with
-/// `Bot::eyes` on: of `s`'s ways in its standing eye sees, the one nearest
-/// the bearing from `at` to `from`, where the enemy comes from
-/// (`BotView::enemy_from`); on one draw `r` in [`APPROACH_SWAP`], the
-/// second nearest where it lies within [`APPROACH_TIE_DEG`] of the first.
-/// `None` where it sees none.
+/// The way in a guard on a post round the objective at `at` watches: of `s`'s ways in its standing
+/// eye sees, the one nearest the bearing to `from`, where the enemy comes from; on one draw `r` in
+/// [`APPROACH_SWAP`] the second nearest, within [`APPROACH_TIE_DEG`] of the first.
 pub fn approach(
     s: &Survey,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -662,10 +634,8 @@ pub fn approach(
     Some(s.ways[second.map_or(i, |(_, j)| j)])
 }
 
-/// `posts` with their lanes reordered, the lanes whose look bearing from
-/// `centre` lies nearest a source's bearing first, ties in today's order;
-/// within a lane, today's order. The sources are where a retake comes
-/// from (`driver::retake_sources`). Unchanged with none.
+/// `posts` with their lanes reordered, the lanes whose look bearing from `centre` lies nearest a
+/// source's bearing first (`driver::retake_sources`); ties and each lane keep the list's order.
 pub fn retake_order(posts: &[Post], centre: Vec3, sources: &[Vec3]) -> Vec<Post> {
     let bearing = |p: Vec3| {
         let d = (p - centre).truncate();
@@ -680,7 +650,7 @@ pub fn retake_order(posts: &[Post], centre: Vec3, sources: &[Vec3]) -> Vec<Post>
             })
             .fold(f32::MAX, f32::min)
     };
-    // Each lane in today's order, by its first post's look.
+    // Each lane in the list's order, by its first post's look.
     let mut lanes: Vec<(u8, f32)> = Vec::new();
     for p in posts {
         if !lanes.iter().any(|(l, _)| *l == p.lane) {
@@ -700,12 +670,9 @@ pub const BOMB_LINE_FAR: f32 = 600.0;
 /// The most traces one [`bomb_line`] casts.
 pub const BOMB_LINE_TRIES: usize = 32;
 
-/// The outpost an attacker holds with a line to the planted bomb
-/// (`Bot::plant_watch`): of `outposts` (lane posts only: a survey's posts
-/// stop at the ring) [`BOMB_LINE_NEAR`] to [`BOMB_LINE_FAR`] from
-/// `bomb_aim`, best score first, the first whose eye (the crouched one
-/// where it crouches) has a clear line to `bomb_aim`, within
-/// [`BOMB_LINE_TRIES`] traces.
+/// The outpost an attacker holds with a line to the planted bomb: of `outposts` [`BOMB_LINE_NEAR`]
+/// to [`BOMB_LINE_FAR`] from `bomb_aim`, best score first, the first whose eye (crouched where it
+/// crouches) has a clear line to `bomb_aim`, within [`BOMB_LINE_TRIES`] traces.
 pub fn bomb_line(
     outposts: &[Post],
     bomb_aim: Vec3,
@@ -722,10 +689,9 @@ pub fn bomb_line(
         .copied()
 }
 
-/// Outposts: posts out on the ways in, from
-/// [`OUT_NEAR`] along the graph to a far edge that grows with how far the
-/// graph runs from the objective ([`OUT_REACH_SHARE`] of it, between
-/// [`OUT_FAR_MIN`] and [`OUT_FAR_MAX`]).
+/// Outposts stand on the ways in from [`OUT_NEAR`] along the graph to a far edge that grows with
+/// how far the graph runs from the objective ([`OUT_REACH_SHARE`] of it, between [`OUT_FAR_MIN`]
+/// and [`OUT_FAR_MAX`]).
 pub const OUT_NEAR: f32 = 400.0;
 pub const OUT_FAR_MIN: f32 = 700.0;
 pub const OUT_FAR_MAX: f32 = 1500.0;
@@ -823,13 +789,9 @@ fn flooded(tree: &[Option<(f32, u32)>]) -> impl Iterator<Item = (u32, (f32, u32)
     (tree.iter().enumerate()).filter_map(|(n, c)| c.map(|c| (n as u32, c)))
 }
 
-/// The outposts round `a`: per bearing from the objective, a lane (the
-/// graph's shortest way in from a node [`OUT_ENTRY`] past the band), and
-/// along it graph nodes on or beside the path inside the band whose
-/// standing eye sees the lane [`WATCH_AHEAD`] further out; scored by
-/// whether a crouched body there hides from that point. Once per anchor
-/// and graph: a few hundred traces. The driver's are [`Posts::outer`]'s,
-/// which keeps what they learn for the cover deal's.
+/// The outposts round `a`: per bearing a lane (the graph's shortest way in from a node
+/// [`OUT_ENTRY`] past the band), and on or beside it nodes whose standing eye sees the lane
+/// [`WATCH_AHEAD`] further out. A few hundred traces, once per anchor and graph ([`Posts::outer`]).
 #[cfg(any(test, feature = "testing"))]
 pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band: &Band) -> Outer {
     Outer {
@@ -837,12 +799,9 @@ pub fn outer(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor, band:
     }
 }
 
-/// [`outer`]'s outposts as a side with `Bot::posts` on is dealt them, best
-/// first within each lane: classed against their lane point
-/// ([`classify`]), and with the corners whose own standing eye does not
-/// see it too. Made only when such a side first asks
-/// ([`Posts::cover_outer`]), which reads the lanes and verdicts today's
-/// outposts left in its memo; this makes them from scratch.
+/// [`outer`]'s outposts as the cover deal has them, best first within each lane: classed against
+/// their lane point ([`classify`]), and with the corners whose own standing eye does not see it.
+/// The driver's come from [`Posts::cover_outer`]'s memo; this makes them from scratch.
 #[cfg(test)]
 pub fn cover_outer(
     g: &NavGraph,
@@ -859,10 +818,9 @@ fn plain(g: &NavGraph) -> impl Fn(u32) -> bool + '_ {
     |n| closes_way(g, g.nodes[n as usize])
 }
 
-/// What [`outposts`] reads off the graph before it tests a candidate, the
-/// same for today's outposts of an anchor and band and the cover deal's:
-/// per lane its path, entry first, as (feet, cost), and its candidates
-/// nearest the path first, as (off the path, cost, node).
+/// What [`outposts`] reads off the graph before it tests a candidate, the same for the plain and
+/// the cover deal: per lane its path, entry first, as (feet, cost), and its candidates nearest the
+/// path first, as (off the path, cost, node).
 #[derive(Debug, Default)]
 struct Lanes {
     paths: Vec<Vec<(Vec3, f32)>>,
@@ -922,9 +880,8 @@ fn lanes_of(g: &NavGraph, a: &Anchor, band: &Band) -> Lanes {
         mids.push(m);
         lanes.push(path);
     }
-    // Candidates per lane: nodes in the band beside its path, nearest the
-    // path first. A node out of the box round the lane's band by more than
-    // `BESIDE` (and a unit for rounding) is not beside it.
+    // Candidates per lane: nodes in the band beside its path, nearest the path first, looked for in
+    // the box round the lane's band grown by `BESIDE` (and a unit for rounding).
     let in_band: Vec<(u32, f32)> = flooded(&tree)
         .filter(|(_, (c, _))| *c >= near && *c <= far)
         .map(|(n, (c, _))| (n, c))
@@ -965,11 +922,9 @@ fn lanes_of(g: &NavGraph, a: &Anchor, band: &Band) -> Lanes {
     }
 }
 
-/// [`outer`]'s outposts off `lanes` ([`lanes_of`]), thinned across every
-/// lane, as the cover deal's with `cover`; `closes` is [`closes_way`] at
-/// a node. A candidate meets the cheap tests first: the one trace to its
-/// lane point, then a corner's ([`corner`]), and only then
-/// [`closes_way`].
+/// [`outer`]'s outposts off `lanes` ([`lanes_of`]), thinned across every lane, as the cover deal's
+/// with `cover`; `closes` is [`closes_way`] at a node. A candidate meets the cheap tests first: the
+/// trace to its lane point, a corner's ([`corner`]), then [`closes_way`].
 fn outposts(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -1051,10 +1006,8 @@ pub enum PostClass {
     Blind,
 }
 
-/// [`classify`]'s verdict where it is [`PostClass::Corner`], else `None`,
-/// its rejections tried cheapest first: no level neighbour sees `look`
-/// (traces neighbouring candidates share through [`Posts`]' memo), the
-/// post is seen standing, it is hull down.
+/// [`classify`]'s verdict where it is [`PostClass::Corner`], else `None`, its rejections tried
+/// cheapest first: no level neighbour sees `look`, the post is seen standing, it is hull down.
 fn corner(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -1113,10 +1066,9 @@ pub fn classify(
     }
 }
 
-/// Test-facing: per way in of `a`, how many of today's posts round it
-/// ([`survey`]) and out on its lanes ([`outer`], [`OUT_BAND`]) fall in each
-/// [`PostClass`] watching that way ([`HullDown`, `Corner`, `Open`, `Blind`]
-/// counts).
+/// Test-facing: per way in of `a`, how many of the plain posts round it ([`survey`]) and out on its
+/// lanes ([`outer`], [`OUT_BAND`]) fall in each [`PostClass`] watching that way ([`HullDown`,
+/// `Corner`, `Open`, `Blind`] counts).
 #[cfg(any(test, feature = "testing"))]
 pub fn census(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> Vec<[u32; 4]> {
     let s = survey(g, clear, a);
@@ -1144,14 +1096,9 @@ pub fn census(g: &NavGraph, clear: &dyn Fn(Vec3, Vec3) -> bool, a: &Anchor) -> V
         .collect()
 }
 
-/// Test-facing: each of `anchors`' builds made again in a fresh
-/// [`Posts`] per anchor, timed, in the driver's order: the survey, the cover deal's
-/// posts round it, a patrol's circuit made with no cover posts before it,
-/// and per band ([`OUT_BAND`], [`CTF_NEAR_BAND`]) the outposts and the
-/// cover deal's outposts. Per build its name, wall ms,
-/// user-space instructions (`tick_profile::instructions`, 0 without a
-/// counter), the traces it ran, the posts made and an FNV-1a 64 over their `Debug`
-/// text, which is equal only for equal lists.
+/// Test-facing: each of `anchors`' builds made again in a fresh [`Posts`], timed, in the driver's
+/// order. Per build its name, wall ms, user-space instructions (`tick_profile::instructions`, 0
+/// without a counter), traces, posts and an FNV-1a 64 over their `Debug` text.
 #[cfg(any(test, feature = "testing"))]
 pub fn build_times(
     g: &Arc<NavGraph>,
@@ -1208,9 +1155,8 @@ pub fn build_times(
     out
 }
 
-/// A lane is dealt to a bot this far or more from its objective, and only
-/// one whose way in it reaches in no more than [`LANE_DETOUR`] times the
-/// straight line (by straight lines); from [`TRAVEL_LANE_FAR`] with
+/// A lane is dealt to a bot this far or more from its objective, and only one whose way in it
+/// reaches in no more than [`LANE_DETOUR`] times the straight line; from [`TRAVEL_LANE_FAR`] with
 /// `Bot::travel` on.
 pub const LANE_FAR: f32 = 1200.0;
 pub const TRAVEL_LANE_FAR: f32 = 700.0;
@@ -1229,12 +1175,9 @@ pub struct Lane {
     pub since: i32,
 }
 
-/// Deals one side's bots making for one objective (`bots`: slot and feet,
-/// in slot order) a way in each, those [`LANE_FAR`] or more from `centre`
-/// that hold none: the most direct ways first and in turn, so a team goes
-/// in by as many ways as it has bots, up to the ways the detour cap
-/// leaves. A bot keeps its lane until passed. `far` is [`LANE_FAR`] or
-/// [`TRAVEL_LANE_FAR`].
+/// Deals one side's bots making for one objective (`bots`: slot and feet, in slot order) a way in
+/// each, those `far` or more from `centre` that hold none: the most direct ways first and in turn,
+/// up to the ways the detour cap leaves. A bot keeps its lane until passed.
 pub fn lanes(
     survey: &Survey,
     key: Key,
@@ -1313,12 +1256,9 @@ pub struct Rules<'a> {
     /// `Bot::patrol`: holds drawn by [`patrol_hold`], and the next post
     /// from the last one's lane within [`PATROL_REACH`].
     pub patrol: bool,
-    /// `Some`: a new pick takes the earliest lane in the list no teammate
-    /// holds yet, its best post by today's value; with every lane held,
-    /// today's pick (`Bot::plant_watch`, [`retake_order`]). Held is every
-    /// other guard's post under the deal's key, those dealt this tick and
-    /// the later slots' alike, and the posts given here, which teammates
-    /// outside the deal hold; the spread keeps off them all.
+    /// `Some`: a pick takes the first lane of the list no other guard holds, its best post by score
+    /// ([`retake_order`]). Every other guard's post counts as held, a later slot's too, and so do
+    /// the posts given here, held outside the deal.
     pub ranked: Option<&'a [Post]>,
 }
 
@@ -1416,10 +1356,9 @@ const PEEK_WALK_MS: i32 = 1500;
 /// The salt of the peek's draws.
 const PEEK_SALT: u32 = 0x7065_656b;
 
-/// Where `slot`'s guard, on its post `h` with `Bot::posts` on, stands this
-/// tick: the post until it reaches it; on a corner post, then by turns the
-/// post for a drawn [`PEEK_BACK_MS`] and the step out for [`PEEK_OUT_MS`]
-/// (`posts::draw`), each hold timed from `feet` reaching the spot.
+/// Where `slot`'s guard, on its post `h`, stands this tick: the post until it reaches it; then on a
+/// corner post by turns the post for a drawn [`PEEK_BACK_MS`] and the step out for [`PEEK_OUT_MS`],
+/// each hold timed from `feet` reaching the spot.
 pub fn peek(h: &mut Held, slot: usize, round: u32, feet: Vec3, now: i32) -> Vec3 {
     let Some(PostClass::Corner { step_out }) = h.post.class else {
         return h.post.at;
@@ -1486,10 +1425,9 @@ pub fn patrol_hold(r: u64) -> i32 {
     (f64::from(PATROL_HOLD_MIN_MS) + tail).min(f64::from(PATROL_HOLD_MAX_MS)) as i32
 }
 
-/// The look point a guard on `p` glances at on patrol: the nearest one of
-/// another lane's posts. Round the objective every post is on
-/// [`NO_LANE`], and a look [`LANE_SAME`] or more off `p`'s is another
-/// lane's; with every look on the objective there is none.
+/// The look point a guard on `p` glances at on patrol: the nearest one of another lane's posts.
+/// Round the objective, where every post is on [`NO_LANE`], a look [`LANE_SAME`] or more off `p`'s
+/// is another lane's.
 fn glance_of(posts: &[Post], p: &Post) -> Option<Vec3> {
     posts
         .iter()
@@ -1520,18 +1458,9 @@ pub fn assign(
     assign_by(posts, &INNER, key, guards, held, now, round, covered)
 }
 
-/// Deals one side's guards of one objective (`guards`: slot and feet, in
-/// slot order) their posts by `rules` this tick, keeping each on the post
-/// it holds until its spell there ends or a teammate earlier in slot order
-/// holds one nearer it than the spread it was dealt at, then the best free
-/// post at least [`SPREAD`] from the others' and off its last. With more
-/// guards than posts that far apart, the rest share, and keep the shared
-/// post. A post `covered` names for a guard (one his follower keeps off)
-/// is neither dealt to nor kept by him. `posts` are a survey's
-/// ([`Survey::posts`]) or the cover deal's ([`cover_inner`]). With
-/// [`Rules::patrol`] the hold is [`patrol_hold`]'s, and the next post
-/// keeps the last one's lane within [`PATROL_REACH`], the one it is on
-/// when no other there is free.
+/// Deals one side's guards of one objective (slot and feet, in slot order) their posts: each keeps
+/// its post until its hold ends or a teammate before it stands too near, then takes the best free
+/// one; guards past the posts share. `covered` names posts his follower keeps off.
 pub fn assign_by(
     posts: &[Post],
     rules: &Rules,
@@ -1713,12 +1642,9 @@ pub fn circuit_of(inner: &[Post], centre: Vec3) -> Vec<Post> {
     out
 }
 
-/// Deals the guards walking a circuit (`guards`: slot and feet, in slot
-/// order) its posts (`circuit`, [`circuit_of`]'s), held under `key`: each
-/// holds one a drawn [`CIRCUIT_HOLD_MS`] once on it, then walks to the
-/// next in bearing order. One new to it starts at the post nearest it
-/// [`SPREAD`] from those dealt before it this tick, else the nearest. A
-/// post `covered` names for a guard is passed over.
+/// Deals the guards walking a circuit (slot and feet, in slot order) its posts, held under `key`:
+/// each holds one a drawn [`CIRCUIT_HOLD_MS`], then walks to the next in bearing order. A new one
+/// starts at the nearest [`SPREAD`] from those dealt before it. `covered` posts are passed over.
 pub fn deal_circuit(
     circuit: &[Post],
     key: Key,
@@ -1841,11 +1767,9 @@ pub struct Posts {
     pub anchors: Vec<Anchor>,
     /// The outposts, as [`Self::surveys`].
     pub outers: Vec<(Key, Arc<Outer>)>,
-    /// The cover deal's posts ([`cover_inner`], [`Self::cover_outer`]), keyed
-    /// as [`Self::surveys`] and [`Self::outers`] with outposts'
-    /// [`Hold::Outer`]: made only once a side with `Bot::posts` on asks;
-    /// and the circuits ([`Self::circuit`]) under [`Hold::Circuit`], once
-    /// a side with `Bot::patrol` on walks one.
+    /// The cover deal's posts ([`cover_inner`], [`Self::cover_outer`]), keyed as [`Self::surveys`]
+    /// and [`Self::outers`], and the circuits ([`Self::circuit`]) under [`Hold::Circuit`]: each
+    /// made only once a side asks.
     pub covers: Vec<(Key, Arc<[Post]>)>,
     /// What the surveys', outposts' and cover builds learnt on this graph,
     /// which the next build reads ([`Memo`]).
@@ -1900,12 +1824,9 @@ impl Posts {
         self.made_for = None;
     }
 
-    /// Whether a deal of `a` waits a tick for the lists in `need` not
-    /// made yet: one anchor's post lists a tick, the first to make one
-    /// taking the tick, so a round's first deal spreads its builds one
-    /// anchor a tick (an anchor's outposts and cover outposts share the
-    /// tick's traces). Surveys take no tick: the ways in and exposure
-    /// need them at once.
+    /// Whether a deal of `a` waits a tick for the lists in `need` not made yet: the first anchor to
+    /// make one takes the tick, so a round's first deal spreads its builds. Surveys take no tick:
+    /// the ways in and exposure need them at once.
     pub fn waits(&self, a: &Anchor, need: &[List]) -> bool {
         fn has<T>(v: &[(Key, T)], k: Key) -> bool {
             v.iter().any(|(x, _)| *x == k)
@@ -2143,10 +2064,9 @@ impl Posts {
         c
     }
 
-    /// `make` run with `clear` and [`closes_way`] read through
-    /// [`Self::memo`]: the cover deal's outposts, made in the tick today's
-    /// of the same anchor are, find most of their traces and ways there,
-    /// and a survey the ways a build before it met on the same ground.
+    /// `make` run with `clear` and [`closes_way`] read through [`Self::memo`]: the cover deal's
+    /// outposts, made in the tick the plain ones of the anchor are, find most of their traces and
+    /// ways there.
     fn with_memo<T>(
         &mut self,
         g: &NavGraph,
@@ -2180,12 +2100,9 @@ impl Posts {
     }
 }
 
-/// The shot trace's verdicts by their segment's bits, this tick's only
-/// ([`Posts::new_tick`]: the trace meets movers, world copies and vehicles,
-/// which move between ticks), and on one graph [`closes_way`]'s by node and
-/// the outposts' [`Lanes`], which rest only on the graph. What is read here
-/// equals what would be made again, so a build makes the same lists with or
-/// without it.
+/// The shot trace's verdicts by their segment's bits, this tick's only (the trace meets movers,
+/// world copies and vehicles), and on one graph [`closes_way`]'s by node and the outposts'
+/// [`Lanes`]. What is read here equals what would be made again.
 #[derive(Default)]
 struct Memo {
     traces: std::collections::HashMap<[[u32; 3]; 2], bool>,
@@ -2275,9 +2192,7 @@ mod tests {
     const LOOK: Vec3 = Vec3::ZERO;
     const POST: Vec3 = Vec3::new(200.0, 0.0, 0.0);
 
-    /// A wall of height `h` right in front of the post blocks a crouched
-    /// chest from a standing eye at the point, but not the crouched eye's
-    /// line to a standing chest.
+    /// The crouched eye's line to a standing chest at the point stays clear.
     #[test]
     fn a_post_behind_a_low_wall_is_hull_down() {
         let (lo, hi) = (
@@ -2289,9 +2204,7 @@ mod tests {
         assert_eq!(classify(&g, &clear, 0, LOOK), PostClass::HullDown);
     }
 
-    /// A tall wall ending short of the post's side hides it standing, and a
-    /// level neighbour past the wall's end sees the point: that node is the
-    /// step out.
+    /// The neighbour past the wall's end is the step out.
     #[test]
     fn a_post_behind_a_corner_with_a_level_neighbour_is_a_corner() {
         let (lo, hi) = (
@@ -2317,7 +2230,6 @@ mod tests {
         assert_eq!(classify(&g, &|_, _| true, 0, LOOK), PostClass::Open);
     }
 
-    /// A tall wall across the whole line and no neighbour that gets round it.
     #[test]
     fn a_post_behind_a_tall_wall_with_no_neighbour_is_blind() {
         let (lo, hi) = (
@@ -2354,8 +2266,7 @@ mod tests {
         }
     }
 
-    /// Three guards standing together are dealt posts at least `SPREAD`
-    /// apart, and keep them tick to tick.
+    /// At least `SPREAD`, kept tick to tick.
     #[test]
     fn guards_of_one_objective_get_posts_apart() {
         let s = row();
@@ -2372,8 +2283,6 @@ mod tests {
         assert_eq!(a, b, "kept");
     }
 
-    /// A guard dealt a post near a teammate's, where the posts leave no
-    /// room, keeps it tick to tick.
     #[test]
     fn a_guard_sharing_a_post_keeps_it() {
         let s = row();
@@ -2386,8 +2295,6 @@ mod tests {
         assert_eq!(held[&4].turn, 0);
     }
 
-    /// A guard on its post moves to another once its hold there runs out,
-    /// and not before.
     #[test]
     fn a_guard_moves_on_after_its_hold() {
         let s = row();
@@ -2423,9 +2330,7 @@ mod tests {
         assert!(after.at.distance(first.at) >= SPREAD * 0.5, "moved on");
     }
 
-    /// A post a parked vehicle covers is neither dealt nor kept: the guard
-    /// on one when the vehicle parks takes another at once, and with every
-    /// post covered he gets none.
+    /// With every post covered he gets none.
     #[test]
     fn a_covered_post_is_neither_dealt_nor_kept() {
         let s = row();
@@ -2482,9 +2387,8 @@ mod tests {
         grid(75, |i, j| i.abs() <= 1 || j.abs() <= 1)
     }
 
-    /// A body in a corridor one node wide closes it; in one three nodes
-    /// wide the way goes round him. Between two rooms joined by a one-node
-    /// door, a body in the door closes the way and one in a room does not.
+    /// In a corridor three nodes wide the way goes round him; between two rooms one in the door
+    /// closes it, one in a room does not.
     #[test]
     fn a_body_in_a_narrow_way_closes_it() {
         let row = grid(8, |_, j| j == 0);
@@ -2499,7 +2403,6 @@ mod tests {
         assert!(!closes_way(&rooms, Vec3::new(160.0, 0.0, 0.0)), "a room");
     }
 
-    /// The survey deals no post in a door its ring takes in.
     #[test]
     fn no_post_stands_in_a_door() {
         let rooms = grid(8, |i, j| {
@@ -2517,9 +2420,7 @@ mod tests {
         }
     }
 
-    /// A survey goes with the graph generation it was made under, though
-    /// the next graph sits where the last one did: CoD1 frees the old graph
-    /// before it builds the new one, so an address can repeat (QUAL-019).
+    /// CoD1 frees the old graph before it builds the new one, so an address can repeat.
     #[test]
     fn surveys_go_with_their_graph_generation() {
         let g = std::sync::Arc::new(plus());
@@ -2539,9 +2440,8 @@ mod tests {
         assert_eq!(p.surveys.len(), 1);
     }
 
-    /// Outposts stand out on each corridor between `OUT_NEAR` and the band's
-    /// edge, watching further out along it; three guards hold three of
-    /// the corridors, `OUT_SPREAD` or more apart.
+    /// Between `OUT_NEAR` and the band's edge; three guards hold three corridors, `OUT_SPREAD` or
+    /// more apart.
     #[test]
     fn outposts_hold_the_ways_in_apart() {
         let g = plus();
@@ -2583,7 +2483,6 @@ mod tests {
         }
     }
 
-    /// A guard whose post is burnt takes one at least `BURN_NEAR` off it.
     #[test]
     fn a_burnt_post_is_passed_over() {
         let s = row();
@@ -2600,8 +2499,7 @@ mod tests {
         );
     }
 
-    /// Two bots far off get different ways in; a third near the objective
-    /// gets none.
+    /// A third near the objective gets none.
     #[test]
     fn bots_far_off_take_different_lanes() {
         let s = row();
@@ -2679,10 +2577,8 @@ mod tests {
         }
     }
 
-    /// A wall 50 high across the east corridor: outposts short of it watch
-    /// a lane point past it, hidden crouched (today's crouch) though their
-    /// crouched eye sees nothing over it. In the cover deal they stand:
-    /// only a hull-down post crouches.
+    /// Outposts short of a wall 50 high watch a lane point past it: the plain deal crouches there
+    /// though the crouched eye sees nothing over it.
     #[test]
     fn with_posts_a_guard_crouches_only_hull_down() {
         let clear = walled(Vec3::new(700.0, -100.0, 0.0), Vec3::new(710.0, 100.0, 50.0));
@@ -2701,8 +2597,6 @@ mod tests {
         }
     }
 
-    /// In the cover deal a post round the objective watches the nearest
-    /// way in, not the centre.
     #[test]
     fn with_posts_an_inner_post_looks_at_a_way_in() {
         let (g, a) = (plus(), ring(400.0));
@@ -2721,9 +2615,7 @@ mod tests {
         assert!(s.posts.iter().all(|p| p.look == Vec3::ZERO), "today's look");
     }
 
-    /// A wall 35 high just past the ring on the east corridor makes the
-    /// posts by it hull down against the east way in; every one scores
-    /// over every open post, and leads the cover deal.
+    /// A wall 35 high just past the ring on the east corridor.
     #[test]
     fn with_posts_hull_down_outscores_open() {
         let clear = walled(Vec3::new(270.0, -100.0, 0.0), Vec3::new(280.0, 100.0, 35.0));
@@ -2742,8 +2634,7 @@ mod tests {
         assert_eq!(cover[0].class, Some(PostClass::HullDown));
     }
 
-    /// A graph that ends inside the band the ways in are looked for in:
-    /// no way in, posts all the same, each watching the centre.
+    /// The graph ends inside the band the ways in are looked for in; each post watches the centre.
     #[test]
     fn an_objective_with_no_ways_in_still_gets_posts() {
         let a = Anchor::Ring {
@@ -2763,9 +2654,7 @@ mod tests {
         }
     }
 
-    /// A guard dealt a corner post stands on it, then by turns steps out
-    /// for 1-3 s and back for 1-3 s, each hold from reaching the spot; the
-    /// draws differ spell to spell.
+    /// 1 to 3 s each, from reaching the spot; the draws differ spell to spell.
     #[test]
     fn a_corner_guard_steps_out_and_back() {
         let (at, step_out) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(32.0, 0.0, 0.0));
@@ -2822,7 +2711,6 @@ mod tests {
         assert!(outs.len() > 3, "drawn, not fixed: {outs:?}");
     }
 
-    /// Off a corner post the guard stands where it was dealt.
     #[test]
     fn only_a_corner_post_is_peeked_from() {
         let mut held = BTreeMap::new();
@@ -2844,9 +2732,7 @@ mod tests {
         }
     }
 
-    /// A post hidden from its only way in by a wall whose end a level
-    /// neighbour sees past watches that way in the cover deal, as a corner
-    /// stepping out to that neighbour.
+    /// A level neighbour sees past the wall's end.
     #[test]
     fn an_inner_post_hidden_from_every_way_watches_one_round_its_corner() {
         let clear = walled(
@@ -2879,10 +2765,8 @@ mod tests {
         assert!(!cover[0].crouch);
     }
 
-    /// A pillar on the east corridor hides the outposts on its middle row
-    /// from their lane point, and their neighbours a row up see past it:
-    /// today's outposts leave them out, the cover deal takes them as
-    /// corners.
+    /// A pillar hides the corridor's middle row from the lane point; its neighbours a row up see
+    /// past it.
     #[test]
     fn an_outpost_round_a_corner_joins_only_the_cover_deal() {
         let clear = walled(Vec3::new(700.0, -40.0, 0.0), Vec3::new(710.0, 8.0, 200.0));
@@ -2900,8 +2784,7 @@ mod tests {
         }
     }
 
-    /// `closes_way` as it was before its walk round stopped at the last
-    /// end met.
+    /// `closes_way` with its walk round run to the end.
     fn closes_way_uncut(g: &NavGraph, p: Vec3) -> bool {
         use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND};
         let half = 2.0 * HALF_WIDTH;
@@ -2945,9 +2828,8 @@ mod tests {
         !ends.iter().all(|e| seen.contains(e))
     }
 
-    /// The outposts' candidate loop as it was before the cheap tests went
-    /// first: `closes_way` on every candidate, then the trace, then
-    /// `classify` on every candidate of the cover deal.
+    /// The outposts' candidate loop with no cheap test first: `closes_way` on every candidate, then
+    /// the trace, then `classify` on every candidate of the cover deal.
     fn outposts_uncut(
         g: &NavGraph,
         clear: &dyn Fn(Vec3, Vec3) -> bool,
@@ -3006,13 +2888,8 @@ mod tests {
         posts
     }
 
-    /// The cut builds make the lists the uncut ones did. On a plus whose
-    /// corridors hold a pillar (corners), a low wall (hull down) and a
-    /// wall right across (blind), and a single-file corridor off it (a
-    /// way a body closes): every node's `closes_way` is the uncut walk's,
-    /// every `corner` verdict is `classify`'s, and both deals' outposts in
-    /// both bands, read through one `Posts` (its memo and shared lanes),
-    /// equal the uncut loop's.
+    /// On a plus whose corridors hold a pillar (corners), a low wall (hull down) and a wall right
+    /// across (blind), and a single-file corridor off it (a way a body closes).
     #[test]
     fn the_cut_builds_make_the_uncut_lists() {
         let walls = [
@@ -3071,9 +2948,8 @@ mod tests {
         }
     }
 
-    /// A tick makes one anchor's post lists: the first build takes it,
-    /// another anchor's deal waits for the lists it lacks, never for those
-    /// made, and a survey takes no tick.
+    /// Another anchor's deal waits for the lists it lacks, never for those made, and a survey takes
+    /// no tick.
     #[test]
     fn a_tick_builds_one_anchors_lists() {
         let g = Arc::new(plus());
@@ -3105,8 +2981,6 @@ mod tests {
         assert!(!p.waits(&a, &[List::CoverInner, List::CoverOuter(&OUT_BAND)]));
     }
 
-    /// A cover deal's outposts made already are read back without their
-    /// lanes, though the memo let them go.
     #[test]
     fn kept_cover_outposts_need_no_lanes() {
         let g = Arc::new(plus());
@@ -3121,7 +2995,6 @@ mod tests {
         assert!(p.memo.lanes.is_empty(), "lanes made again");
     }
 
-    /// The cover deal's posts are made only once a side asks, then kept.
     #[test]
     fn cover_posts_wait_for_a_side_that_asks() {
         let g = Arc::new(plus());
@@ -3140,8 +3013,7 @@ mod tests {
         assert!(!Arc::ptr_eq(&first, &out));
     }
 
-    /// A trace kept on one tick is not read on the next: a wall that moved
-    /// in between (a mover, a world copy, a vehicle) is traced afresh.
+    /// A mover, a world copy or a vehicle can move in between.
     #[test]
     fn a_new_tick_traces_again() {
         let g = Arc::new(plus());
@@ -3154,9 +3026,7 @@ mod tests {
         assert_eq!(*p.cover_outer(1, &g, &wall, &a, &OUT_BAND), *fresh);
     }
 
-    /// The pre-aim spots are the chests of the best hull-down and corner
-    /// posts, crouched on hull down, at most [`PREAIM_POSTS`] in the deal's
-    /// order; open and blind posts and today's unclassed ones give none.
+    /// The chests, crouched on hull down, at most [`PREAIM_POSTS`] in the deal's order.
     #[test]
     fn preaim_spots_are_hull_down_and_corner_posts() {
         let post = |x: f32, class: Option<PostClass>| Post {
@@ -3236,8 +3106,7 @@ mod tests {
         .1
     }
 
-    /// Patrol holds: never under 3 s or over 20 s, the median about 4 s,
-    /// and a tail past 7 s.
+    /// Never under 3 s or over 20 s, the median about 4 s, and a tail past 7 s.
     #[test]
     fn patrol_holds_follow_a_long_tail() {
         let mut h: Vec<i32> = (0..1000).map(|t| patrol_hold(draw(3, 7, t))).collect();
@@ -3271,9 +3140,8 @@ mod tests {
         assert!(first.len() > 4, "{first:?}");
     }
 
-    /// On patrol the next post keeps the lane, stands within reach of the
-    /// last and is never the last, whatever scores better on another lane
-    /// or out of reach; off, the guard takes the best post anywhere.
+    /// Whatever scores better on another lane or out of reach. Off patrol the guard takes the best
+    /// post anywhere.
     #[test]
     fn patrol_keeps_the_lane() {
         let lane0 = [
@@ -3316,9 +3184,7 @@ mod tests {
         }
     }
 
-    /// A guard listening to a heard step (`Held::waits`) keeps its post
-    /// past its hold, on a lane and on the circuit, and hops on once it
-    /// stops listening.
+    /// Past its hold, on a lane and on the circuit.
     #[test]
     fn a_heard_step_holds_a_patrolling_guard() {
         let lane0 = [laned(0.0, 0.0, 0, 0.5), laned(200.0, 0.0, 0, 0.5)];
@@ -3362,8 +3228,7 @@ mod tests {
         assert_ne!(ring(&mut held, 60_000).at, first.at);
     }
 
-    /// A lane with one post: its patrolling guard holds it hold after
-    /// hold, and a circuit of one post is held the same way.
+    /// So is a circuit of one post.
     #[test]
     fn a_lane_with_one_post_holds_it() {
         let lone = [laned(0.0, 0.0, 0, 1.0)];
@@ -3418,10 +3283,7 @@ mod tests {
         }
     }
 
-    /// A post round the objective watches the way in its standing eye
-    /// sees nearest the bearing to where the enemy comes from, not the
-    /// nearest one; one hidden from it is passed over, and with none seen
-    /// there is none.
+    /// Not the nearest one; with none seen there is none.
     #[test]
     fn a_post_watches_the_seen_way_in_nearest_the_enemy() {
         let s = ways_at(&[0.0, 90.0, 180.0, 270.0]);
@@ -3437,8 +3299,7 @@ mod tests {
         assert_eq!(approach(&s, &|_, _| false, post, from, 1), None);
     }
 
-    /// One draw in [`APPROACH_SWAP`] takes the second nearest way in, only
-    /// where it lies within [`APPROACH_TIE_DEG`] of the first.
+    /// Only where it lies within [`APPROACH_TIE_DEG`] of the first.
     #[test]
     fn the_draw_varies_the_way_in_between_two_close_ones() {
         let all = |_: Vec3, _: Vec3| true;
@@ -3490,8 +3351,7 @@ mod tests {
         posts.iter().map(|p| p.lane).collect()
     }
 
-    /// The lane looking toward the defenders' spawn comes first, then the
-    /// rest by how far off it they look; each lane keeps its own order.
+    /// The rest by how far off it they look; each lane keeps its own order.
     #[test]
     fn retake_order_puts_the_spawn_lane_first() {
         let posts = three_lanes();
@@ -3502,7 +3362,6 @@ mod tests {
         assert_eq!(retake_order(&posts, Vec3::ZERO, &[]), posts, "no source");
     }
 
-    /// With the other site west, the west lane follows the spawn's.
     #[test]
     fn the_other_sites_lane_comes_next() {
         let sources = [Vec3::new(0.0, 3000.0, 0.0), Vec3::new(-2500.0, 300.0, 0.0)];
@@ -3510,9 +3369,7 @@ mod tests {
         assert_eq!(lanes_of_list(&order), [1, 1, 2, 2, 0, 0]);
     }
 
-    /// Under `Rules::ranked` a guard takes the earliest lane in the list
-    /// no teammate holds, over a better post on a later lane; once every
-    /// lane is held, the pick is today's.
+    /// Over a better post on a later lane; once every lane is held, by score.
     #[test]
     fn ranked_takes_the_first_unheld_retake_lane() {
         let posts = [
@@ -3544,9 +3401,8 @@ mod tests {
         assert_eq!(deal(false)[0], 0, "today's: the best post first");
     }
 
-    /// Under `Rules::ranked` a later slot's hold counts as held: an earlier
-    /// slot re-picking leaves its lane and its post, and the later one
-    /// keeps it. A post held outside the deal (the bomb line's) counts too.
+    /// An earlier slot re-picking leaves its lane and its post. A post held outside the deal (the
+    /// bomb line's) counts too.
     #[test]
     fn ranked_counts_a_later_slots_hold() {
         let posts = [
@@ -3606,8 +3462,6 @@ mod tests {
         assert_eq!(dealt, [(1, posts[1])]);
     }
 
-    /// A post round the objective never holds the bomb line, however good:
-    /// only outposts do.
     #[test]
     fn bomb_line_reads_outposts_only() {
         let aim = Vec3::new(0.0, 0.0, 10.0);
@@ -3618,8 +3472,7 @@ mod tests {
         assert_eq!(bomb_line(&[inner], aim, &|_, _| true), None);
     }
 
-    /// The first outpost by score 200 to 600 from the bomb whose eye, the
-    /// crouched one where it crouches, has a clear line to the aim point.
+    /// 200 to 600 from the bomb, by score; the eye is the crouched one where it crouches.
     #[test]
     fn bomb_line_needs_200_units_and_a_line() {
         let aim = Vec3::new(0.0, 0.0, 10.0);
@@ -3654,8 +3507,6 @@ mod tests {
         );
     }
 
-    /// At most `BOMB_LINE_TRIES` traces: the 33rd post in score order is
-    /// never tried.
     #[test]
     fn bomb_line_stops_at_32_traces() {
         let aim = Vec3::ZERO;

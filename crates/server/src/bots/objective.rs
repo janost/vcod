@@ -7,8 +7,7 @@ use vcod_common::fguard;
 mod uo;
 pub(crate) use uo::tank_base;
 
-/// The S&D objective bookkeeping; one life is one round, so a death
-/// starts it over.
+/// One life is one round, so a death starts it over.
 #[derive(Default)]
 pub(super) struct Objective {
     /// Sites given up on this life; the site is `(rank + pick) % sites`.
@@ -20,7 +19,7 @@ pub(super) struct Objective {
     settled: u32,
     /// Ticks before another try after one that ran out.
     rest: u32,
-    /// Set while the bot plays, so the end of a life redraws `pick` once.
+    /// Set while the bot plays: the end of a life starts the whole of this over, once.
     pub(super) live: bool,
     /// A defender has walked to where the carried objective was taken
     /// from; cleared once nothing is carried.
@@ -31,17 +30,14 @@ pub(super) struct Objective {
     /// Ticks stood at a breach stand with no shot from it; past
     /// [`BREACH_IDLE_TICKS`] the next stand is tried (`pick`).
     idle: u32,
-    /// Ticks since an S&D defuser's, or a `bas` planter's or defuser's,
-    /// settled view picked a weapon lying by the charge instead of its
-    /// trigger, or a `bas` bot's picked nothing at the weapon it fetches;
-    /// while set it closes in to [`DEFUSE_CLOSE`].
+    /// Ticks since the settled view picked something else than its trigger or weapon: one lying by
+    /// the charge, or none at a fetch. While set the bot closes in to [`DEFUSE_CLOSE`].
     close_in: u32,
     /// The far side of a contested zone the bot stands in, walked to
     /// before it settles again ([`Bot::sweep_contested`]).
     sweep: Option<[f32; 3]>,
-    /// The objective's point the follower walked out its plan to with the
-    /// objective not reached, the nearest the body has come to it since
-    /// and the ticks since it last came [`SHORT_GAIN`] nearer
+    /// The objective's point the follower walked out its plan to short of the objective, the
+    /// nearest the body has come to it since and the ticks since it last came [`SHORT_GAIN`] nearer
     /// ([`Bot::track_reach`]).
     short: Option<([f32; 3], f32, u32)>,
     /// An objective's point given up on and the ticks left: the objective
@@ -140,10 +136,9 @@ const PLANT_TICKS: u32 = 120;
 const DEFUSE_TICKS: u32 = 210;
 /// The defuse wants `distance(origin, trigger.origin) < 64`.
 const DEFUSE_REACH: f32 = 48.0;
-/// A defuser whose press would take a weapon lying by the bomb stands this
-/// near the bomb instead: `G_GetActivateEnt` scores an entity dead on the
-/// view at its distance from the eye, so with the eye over the bomb the
-/// trigger's middle is nearer than anything lying on the floor.
+/// A defuser whose press would take a weapon lying by the bomb stands this near instead:
+/// `G_GetActivateEnt` scores an entity dead on the view at its distance from the eye, so over the
+/// bomb the trigger's middle beats anything on the floor.
 const DEFUSE_CLOSE: f32 = 16.0;
 /// Past this long closing in (the bomb's own body in the way), the press
 /// goes ahead whatever it takes.
@@ -160,8 +155,7 @@ pub(crate) fn at_gather(o: [f32; 3], at: [f32; 3]) -> bool {
     (at[0] - o[0]).hypot(at[1] - o[1]) < GATHER_HOLD && (at[2] - o[2]).abs() < ARRIVE_HEIGHT
 }
 
-/// An escort this near the carrier it keeps by steps off: standing at his
-/// next node on a stair it held mp_carentan's carrier upstairs for 75 s.
+/// An escort this near the carrier it keeps by steps off, out of his way.
 const ESCORT_CLEAR: f32 = 80.0;
 /// Ticks a bot that walked out its plan to an objective's point may go
 /// without coming [`SHORT_GAIN`] nearer it before it gives the point up
@@ -254,9 +248,8 @@ const BAS_HOLD: f32 = 155.0;
 /// A base's charge goes off with a 1000-damage `radiusDamage` on every
 /// player within 500 units of it (`BaseAssault_bomb_countdown`).
 const BAS_BLAST: f32 = 520.0;
-/// An attacker holds the room of its own charge until this many seconds
-/// are left on it, then gets out of the blast: with 8 s a planter climbing
-/// out of the room was still inside it when it went.
+/// An attacker holds the room of its own charge until this many seconds are left on it, then gets
+/// out of the blast.
 const BAS_CLEAR_S: f32 = 20.0;
 /// An attacker this near a charge on its own base turns back to defuse it.
 pub(crate) const BAS_DEFUSE_NEAR: f32 = 2000.0;
@@ -277,17 +270,14 @@ pub const BREACH_MIN: f32 = 400.0;
 /// least: the launchers' 256-unit splash, and a margin.
 pub const BREACH_CLEAR: f32 = 320.0;
 pub const BREACH_RANGE: f32 = 1500.0;
-/// A base's own launchers (`mpweapon_*` with `script_gameobjectname bas`)
-/// lie in its bunker, this near its origin, behind the walls a breach
-/// deletes (about 145 units on mp_foy).
+/// A base's own launchers (`mpweapon_*` with `script_gameobjectname bas`) lie in its bunker, this
+/// near its origin, behind the walls a breach deletes.
 const BAS_BUNKER: f32 = 300.0;
 /// Dry this long, a bot uses `kill` (`Bot::think`).
 pub(super) const DRY_TICKS: u32 = 200;
 /// A dry `bas` bot fetches a weapon lying this near instead.
 const DRY_FETCH: f32 = 1500.0;
-/// A `bas` bot left with only a rocket ([`Bot::unarmed`]) fetches a gun
-/// this near: from 1000 and 1500 units off, the walk cost mp_foy's seeds 7
-/// and 11 a minute and more.
+/// A `bas` bot left with only a rocket ([`Bot::unarmed`]) fetches a gun this near.
 const ARMS_FETCH: f32 = 800.0;
 /// Ticks a fetch may go without coming [`FETCH_CLOSING`] nearer its
 /// launcher (the reach included: one stood at counts down too), and a CoD4
@@ -323,10 +313,9 @@ impl Bot {
         })
     }
 
-    /// The hunted run from the last enemy they saw or heard, else from
-    /// their own marker, where the hunters are headed; the hunters go after
-    /// what they saw or heard, else the nearest compass marker they have
-    /// not yet stood at.
+    /// The hunted run from the last enemy they saw or heard, else from their own marker, where the
+    /// hunters head; the hunters go after what they saw or heard, else the nearest compass marker
+    /// they have not yet stood at.
     pub(super) fn bel_goal(&self, view: &BotView, bel: &BelView) -> Goal {
         if bel.hunted {
             return match self.recall.map(|r| r.at).or(view.noise).or(bel.trail) {
@@ -343,12 +332,9 @@ impl Bot {
         }
     }
 
-    /// A marker no body reaches counts as stood at: the follower walked
-    /// out the plan to it (`walked`) and the body came no [`SHORT_GAIN`]
-    /// nearer in [`SHORT_TICKS`]. The marker is the mean of where it was
-    /// and where its player stands (`bel.gsc` 1588-1603), so it can hang
-    /// over a drop or sit in a wall, off the graph; the hunter walked at
-    /// it until it moved again.
+    /// A marker the plan was walked out to (`walked`) that the body came no [`SHORT_GAIN`] nearer
+    /// in [`SHORT_TICKS`] counts as stood at: it is the mean of two spots and can hang off the
+    /// graph (`bel.gsc` 1588-1603).
     pub(super) fn marker_short(
         &mut self,
         view: &BotView,
@@ -417,13 +403,9 @@ impl Bot {
         }
     }
 
-    /// Gives up an objective's point the bot cannot close on: its follower
-    /// walked out the plan to it ([`Self::arrived_goal`]), the objective is
-    /// not reached, and the body came no [`SHORT_GAIN`] nearer the point
-    /// in [`SHORT_TICKS`]. The point then reads as a guard round it for
-    /// [`SHY_TICKS`]. A plan's end short of a point no node reaches is the
-    /// node nearest it, and from there the bot walked at the point into a
-    /// wall or a teammate standing on it for the rest of the round.
+    /// Gives up an objective's point the follower walked out its plan to ([`Self::arrived_goal`])
+    /// where the body came no [`SHORT_GAIN`] nearer in [`SHORT_TICKS`]: no node may reach it. It
+    /// then reads as a guard round it for [`SHY_TICKS`].
     pub(super) fn track_reach(&mut self, view: &BotView) {
         if let Some((at, left)) = self.obj.shy {
             self.obj.shy = (left > 1).then_some((at, left - 1));
@@ -562,12 +544,9 @@ impl Bot {
         }
     }
 
-    /// Attackers: deliver what they carry, else go for the nearest objective
-    /// lying there, else escort a teammate carrying one, else stand by the
-    /// goal it goes to. Defenders: each guards an objective lying there by
-    /// rank. Once one is carried the one nearest its goal holds it and the
-    /// rest go after the carrier: at him while the compass shows him, else
-    /// back along his likely way once, then to the goal.
+    /// Attackers deliver what they carry, else go for the nearest objective lying there, else
+    /// escort a carrier or stand by his goal. Defenders each guard one by rank; once one is carried
+    /// the one nearest its goal holds it and the rest go after the carrier.
     fn retrieval_target(&self, view: &BotView, re: &ReView) -> Option<ObjTarget> {
         let o = &re.objectives;
         match re.role {
@@ -590,10 +569,8 @@ impl Bot {
                     .filter_map(|m| Some((m.pickup?, m)))
                     .min_by(|a, b| dist_sq(view.origin, a.0).total_cmp(&dist_sq(view.origin, b.0)))
                 {
-                    // Each tap that took nothing tries the next side: the
-                    // use key's pick traces from the eye to the trigger's
-                    // middle, and a table or crate can stand in the way.
-                    // The sides whose eye sees the middle go first, if any.
+                    // Each tap that took nothing tries the next side, those whose eye sees the
+                    // trigger's middle first: a table or crate can stand in the use key's trace.
                     let seen: Vec<u32> = (0..PICKUP_SIDES)
                         .filter(|k| m.sides & 1 << k != 0)
                         .collect();
@@ -889,10 +866,8 @@ impl Bot {
         }
     }
 
-    /// What a bot not on guard is counted against for exposure
-    /// ([`BotView::exposure`]): a ring round the point of an objective
-    /// that holds still (a site to plant, a bomb to defuse, a flag to take
-    /// or a goal to carry to).
+    /// What a bot not on guard is counted against for exposure ([`BotView::exposure`]): a ring
+    /// round the point of an objective that holds still.
     pub(crate) fn counted_anchor(&self, view: &BotView) -> Option<posts::Anchor> {
         let t = self.objective_target(view)?;
         matches!(
@@ -954,12 +929,9 @@ impl Bot {
         self.exposure
     }
 
-    /// In a contested zone (an enemy stands in it too, out of sight, and
-    /// the capture is held) the bot walks to the zone's far side, and back
-    /// once there, until the contest ends or it leaves the zone. On
-    /// mp_backlot's L-shaped `koth` room an axis and an allies bot each
-    /// held a leg of it for the rest of the match, the axis one in the
-    /// door its teammates queued behind.
+    /// In a contested zone (an enemy stands in it too, out of sight) the bot walks to the zone's
+    /// far side, and back once there, until the contest ends or it leaves the zone: standing, both
+    /// sides could hold a leg of it for good.
     fn sweep_contested(&mut self, view: &BotView) {
         let Some(UoView::Dom(d)) = view.uo.as_ref() else {
             self.obj.sweep = None;
@@ -1032,9 +1004,8 @@ impl Bot {
                     return None;
                 }
                 self.obj.held += 1;
-                // Looking up: the press's rising edge also takes the item
-                // or turret the view picks (`Cmd_Activate_f`), and a dropped
-                // weapon in the zone sits on the floor.
+                // Looking up: the press's rising edge also takes the item or turret the view picks
+                // (`Cmd_Activate_f`), and a dropped weapon sits on the floor.
                 Some(self.hold_use(view, cmd, [PLANT_PITCH, cur[1]]))
             }
             Some(ObjTarget::Defuse { bomb: b, ticks, .. }) if ready => {
@@ -1099,9 +1070,7 @@ impl Bot {
                     0
                 };
                 let mut cmd = self.hold_use(view, cmd, aim);
-                // The primary it would rather lose in hand first: the swap
-                // drops what is held, and a bot that tapped with its gun
-                // out traded it.
+                // The primary it would rather lose in hand first: the swap drops what is held.
                 let swap = match view.uo.as_ref() {
                     Some(UoView::Bas(b)) => Self::swap_out(view, b.launchers.contains(&spot)),
                     _ => None,
@@ -1116,15 +1085,13 @@ impl Bot {
                     && !view.use_takes_weapon
                     && self.obj.close_in < DEFUSE_CLOSE_TICKS
                 {
-                    // A corner between the eye and the weapon: three taps
-                    // from there took nothing, and the bot left it.
+                    // A corner may stand between the eye and the weapon: close in.
                     self.obj.close_in = self.obj.close_in.max(1);
                     self.obj.settled = 0;
                     cmd.buttons = 0;
                 } else {
-                    // A tap: two ticks down, then up for a while. Held, the
-                    // use key drops what the carrier holds (`re.gsc`
-                    // `holduse`).
+                    // A tap: two ticks down, then up for a while. Held, the use key drops what the
+                    // carrier holds (`re.gsc` `holduse`).
                     self.obj.held += 1;
                     if self.obj.held >= 2 {
                         if matches!(view.uo, Some(UoView::Bas(_))) {
@@ -1170,11 +1137,8 @@ impl Bot {
         }
     }
 
-    /// A `bas` launcher the body has come no nearer to in
-    /// [`FETCH_STALL_TICKS`] is passed over: one lay where the graph's
-    /// nearest node was a floor over it, and the bot walked into the wall
-    /// for good; at another the use tap took nothing, and the bot stood
-    /// there for twenty minutes.
+    /// Passes over a `bas` launcher the body came no nearer to in [`FETCH_STALL_TICKS`]: the
+    /// graph's nearest node can be a floor off, or the use tap take nothing.
     pub(super) fn fetching(&mut self, view: &BotView, t: Option<ObjTarget>) {
         let Some(ObjTarget::Pickup { aim, .. }) =
             t.filter(|_| matches!(view.uo, Some(UoView::Bas(_))))
@@ -1212,12 +1176,9 @@ impl Bot {
         }
     }
 
-    /// The primary a `bas` bot holds when it taps for a weapon lying about,
-    /// a launcher with `launcher`: with a slot free nothing drops (`None`);
-    /// else an empty one before a loaded one, then one of the kind being
-    /// fetched, then not the gun it fights with. A launcher fetch with a
-    /// spent launcher and a gun drops the launcher; a gun fetch with a
-    /// loaded launcher and a dry gun drops the gun.
+    /// The primary a `bas` bot holds when it taps for a weapon (`launcher`: for a launcher), since
+    /// the swap drops it: none with a slot free; else an empty one before a loaded one, then one of
+    /// the kind being fetched, then not the gun it fights with.
     fn swap_out(view: &BotView, launcher: bool) -> Option<u8> {
         let [a, b] = view.primaries;
         if a == 0 || b == 0 {
@@ -1235,9 +1196,8 @@ impl Bot {
         Some(if cost(b) < cost(a) { b } else { a })
     }
 
-    /// A tap at a `bas` launcher: [`LAUNCHER_TAPS`] at one with no rocket
-    /// in hand after passes it over for a while. The use pickup refused
-    /// some for good (a bot stood tapping at one for 20 minutes).
+    /// A tap at a `bas` launcher: [`LAUNCHER_TAPS`] at one with no rocket in hand after passes it
+    /// over for a while. The use pickup refuses some for good.
     fn tapped_launcher(&mut self, at: [f32; 3]) {
         let taps = match self.tapped {
             Some((p, n)) if arrived(p, at) => n + 1,
@@ -1276,11 +1236,8 @@ impl Bot {
         if view.busy_ms != 0 {
             return cmd;
         }
-        // A rocket leaves along the spread aim (`Weapon_RocketLauncher_Fire`):
-        // up to 12 degrees off from the hip, 4 sighted. From the hip a
-        // breach rocket struck the stand's own walls, and so did one fired
-        // sighted with the cone a turn opened on the way up still wide:
-        // the stand's checks clear the sighted floor only.
+        // A rocket leaves along the spread aim (`Weapon_RocketLauncher_Fire`), up to 12 degrees off
+        // from the hip, 4 sighted. The stand's checks clear the floor of the sighted one only.
         let sighted = (!view.has_ads || view.ads_frac >= 1.0) && view.spread_scale == 0.0;
         if view.clip == 0 {
             cmd.wbuttons |= msg::WBUTTON_RELOAD;
@@ -1315,11 +1272,8 @@ impl Bot {
             && spent(view.weapon)
     }
 
-    /// Shooting, only a rocket left (none goes at a player) and an enemy
-    /// given up on ([`Self::count_futile`]): the bot fetches a gun lying
-    /// near. Two such bots on mp_foy, seed 23, stood side by side in a
-    /// charge room while one planted and the other defused, eight times
-    /// over 5 min.
+    /// Shooting, only a rocket left (none goes at a player) and an enemy given up on
+    /// ([`Self::count_futile`]): the bot fetches a gun lying near.
     fn unarmed(&self, view: &BotView) -> bool {
         let spent = |w: u8| w == 0 || w >= 64 || view.loaded >> w & 1 == 0;
         self.shoot
@@ -1389,8 +1343,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold, "the contest over");
     }
 
-    /// A `dom` taker, or a bot the deal posted, in a contested zone walks
-    /// its far side as any bot does.
     #[test]
     fn a_taker_in_a_contested_zone_keeps_its_sweep() {
         for part in [TakePart::Taker(0), TakePart::Post([2000.0, 0.0, 0.0])] {
@@ -1402,8 +1354,6 @@ mod tests {
         }
     }
 
-    /// A post the takers' deal gave holds far round its `dom` flag; a
-    /// taker takes the zone.
     #[test]
     fn a_dom_post_is_a_far_guard_round_its_flag() {
         let bot = Bot::new("allies", true, 1);
@@ -1418,9 +1368,7 @@ mod tests {
         assert!(matches!(bot.objective_target(&v), Some(ObjTarget::Occupy(s)) if s.stand == stand));
     }
 
-    /// A `dom` taker occupies the flag it was dealt while its side does
-    /// not hold it, not the one its rank picks; once held it picks as
-    /// before.
+    /// Once its side holds the flag it picks by rank.
     #[test]
     fn a_dom_taker_occupies_its_flag() {
         let bot = Bot::new("allies", true, 1);
@@ -1444,9 +1392,7 @@ mod tests {
         assert_eq!(occupies(&v), [200.0, 100.0, 0.0], "held: as before");
     }
 
-    /// A bot whose follower walked out its plan to a zone's stand short of
-    /// the zone gives the stand up after `SHORT_TICKS` without coming
-    /// nearer, guards round it for `SHY_TICKS`, then walks at it again.
+    /// After `SHORT_TICKS`, for `SHY_TICKS`; then it walks at it again.
     #[test]
     fn a_bot_that_cannot_close_on_its_zone_guards_round_it_for_a_while() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1476,9 +1422,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To(stand));
     }
 
-    /// A guard with a post walks to it rather than hold where it first
-    /// stands in the ring, then holds it, watching the objective, crouched
-    /// where the post hides it; with tactics off it holds where it stands.
+    /// With tactics off it holds where it first stands in the ring.
     #[test]
     fn a_guard_walks_to_its_post_and_crouches_there() {
         let mut bot = Bot::new("axis", true, 1);
@@ -1516,9 +1460,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold, "anywhere in the ring");
     }
 
-    /// A post dealt exact (the cover deal) is reached on its node: 24
-    /// across is short of it and the guard walks on, where today's post
-    /// holds; on the node it holds and is not stuck.
+    /// 24 across is short of an exact node, where a plain post holds.
     #[test]
     fn a_guard_on_an_exact_post_stands_on_its_node() {
         let mut bot = Bot::new("axis", true, 1);
@@ -1545,8 +1487,6 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (0, 0));
     }
 
-    /// An S&D defender with a site under attack goes there instead of its
-    /// own; with converge off it keeps its own.
     #[test]
     fn a_defender_converges_on_the_site_under_attack() {
         let mut bot = Bot::new("axis", true, 1);
@@ -1559,8 +1499,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold);
     }
 
-    /// An attacker with a lane walks its way in first; with lanes off,
-    /// straight to the site.
     #[test]
     fn an_attacker_walks_its_lane_first() {
         let mut bot = attacker();
@@ -1572,8 +1510,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 0.0, 64.0]));
     }
 
-    /// A key bomb's carrier plants and the bot sent for it takes it; the
-    /// other attackers guard the site's stand.
     #[test]
     fn a_key_bombs_attackers_guard_the_stand_but_its_carrier_and_fetcher() {
         let bot = attacker();
@@ -1710,10 +1646,8 @@ mod tests {
         assert_eq!(bot.think(&v).buttons & BUTTON_USE, 0);
     }
 
-    /// A weapon lying by the bomb that the settled view would take
-    /// (a planter's, dropped where he died) keeps the press back: the
-    /// defuser closes in over the bomb and presses there, and presses
-    /// anyway once [`DEFUSE_CLOSE_TICKS`] run out.
+    /// The settled view would take the weapon; past [`DEFUSE_CLOSE_TICKS`] the press goes ahead
+    /// anyway.
     #[test]
     fn a_defuser_closes_in_rather_than_take_a_weapon_by_the_bomb() {
         let mut bot = Bot::new("axis", true, 1);
@@ -1748,8 +1682,6 @@ mod tests {
         );
     }
 
-    /// The `bas` charge press keeps back from a weapon lying by the
-    /// charge as the S&D defuse does: it closes in, then presses.
     #[test]
     fn a_bas_planter_closes_in_rather_than_take_a_weapon_by_the_charge() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1778,10 +1710,7 @@ mod tests {
         assert!((0..4).any(|_| bot.think(&v).buttons & BUTTON_USE != 0));
     }
 
-    /// A charge room a teammate died in of late is held: the planter
-    /// making for it stops in range and lobs one frag at the charge from
-    /// outside the room before it goes in, and none into a room nobody
-    /// died in.
+    /// One a teammate died in of late; from outside the room, and none into a room nobody died in.
     #[test]
     fn a_bas_planter_lobs_a_frag_into_a_held_charge_room() {
         let throws = |fallen: Vec<[f32; 3]>, held: bool| {
@@ -1890,8 +1819,7 @@ mod tests {
             v.view = [a[0], a[1], 0.0];
             presses.push(cmd.buttons & BUTTON_USE != 0);
         }
-        // Two ticks down, then up: held, the use key drops what a carrier
-        // holds.
+        // Two ticks down, then up: held, the use key drops what a carrier holds.
         assert!(
             presses.ends_with(&[false, true, true, false]),
             "{presses:?}"
@@ -1931,9 +1859,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Roam);
     }
 
-    /// An escort holds inside its ring round the carrier, but within
-    /// `ESCORT_CLEAR` of him it walks off: standing on his next node on a
-    /// stair it held mp_carentan's carrier for 75 s.
+    /// It holds inside its ring round him, but within `ESCORT_CLEAR` it walks off.
     #[test]
     fn an_escort_steps_off_a_carrier_it_stands_on() {
         let bot = Bot::new("allies", true, 1);
@@ -1946,9 +1872,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Away([500.0, 0.0, 64.0]));
     }
 
-    /// A dropped objective 1000 units off: with 10 s left on its clock
-    /// an attacker goes for it and a defender guards it; with 3 s left
-    /// (570 units of run) both wait where it goes back to.
+    /// 1000 units off: 10 s on its clock is time for the run, 3 s (570 units) is not.
     #[test]
     fn a_dropped_objective_out_of_reach_of_its_clock_is_awaited_at_its_start() {
         let home = [-2000.0, 0.0, 72.0];
@@ -1964,9 +1888,7 @@ mod tests {
         }
     }
 
-    /// A dropped objective whose trigger's middle is buried in a brush:
-    /// with time on its clock, both sides wait where it goes back to
-    /// (mp_pavlov seed 11).
+    /// Its trigger's middle lies in a brush.
     #[test]
     fn a_buried_objective_is_awaited_at_its_start() {
         let home = [-2000.0, 0.0, 72.0];
@@ -1982,9 +1904,7 @@ mod tests {
         }
     }
 
-    /// Each tap that took nothing moves to the next side whose eye sees the
-    /// pickup's middle, skipping the rest; with none seen, every side in
-    /// turn.
+    /// With none seen, every side in turn.
     #[test]
     fn the_taps_go_round_the_sides_that_see_the_pickup() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2008,9 +1928,8 @@ mod tests {
         assert_eq!(from(&bot, &v), [70.0, 0.0, 72.0], "east");
     }
 
-    /// Past the first by rank, a defender goes after a carried objective:
-    /// back to where it was taken while the compass hides the carrier,
-    /// then to the goal; straight at him once the compass shows him.
+    /// Back to where it was taken while the compass hides the carrier, then to the goal; straight
+    /// at him once it shows him.
     #[test]
     fn the_other_defenders_go_after_the_carrier() {
         let mut bot = Bot::new("axis", true, 1);
@@ -2036,8 +1955,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([30.0, 0.0, 64.0]));
     }
 
-    /// An attacker escorts a teammate's carry: it closes on him and holds
-    /// once within the guard ring.
     #[test]
     fn an_attacker_escorts_the_carrier() {
         let bot = Bot::new("allies", true, 1);
@@ -2049,8 +1966,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold);
     }
 
-    /// A carrier with an enemy in sight keeps for the goal: the path
-    /// keys stay, and only the view turns to fight.
     #[test]
     fn a_carrier_runs_for_the_goal_through_a_fight() {
         let (mut bot, mut v) = engaged(1);
@@ -2070,8 +1985,6 @@ mod tests {
         );
     }
 
-    /// Only the escort keeps by the carrier; the rest of the team go
-    /// ahead and hold the ring round his goal, clear of its trigger.
     #[test]
     fn the_other_attackers_hold_the_carriers_goal() {
         let bot = Bot::new("allies", true, 1);
@@ -2084,8 +1997,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold);
     }
 
-    /// An attacker with a teammate planting nearby guards him, off the
-    /// zone, instead of making for its own site or pressing use in his.
     #[test]
     fn an_attacker_covers_a_planting_teammate() {
         let mut bot = attacker();
@@ -2147,9 +2058,7 @@ mod tests {
         v
     }
 
-    /// A hunter heads for the nearest allied marker, looks round from it
-    /// once there instead of standing on it, and a seen or heard enemy
-    /// comes first.
+    /// It looks round from it once there; a seen or heard enemy comes first.
     #[test]
     fn a_hunter_goes_for_the_nearest_marker_once() {
         let mut bot = Bot::new("axis", true, 1);
@@ -2174,9 +2083,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 900.0, 104.0]), "a noise first");
     }
 
-    /// A marker hanging 150 units over the floor (the mean of a spot on a
-    /// ledge and one below it): once the plan to it is walked out and the
-    /// body comes no nearer for [`SHORT_TICKS`], the hunter moves on.
+    /// A marker 150 units over the floor: the mean of a spot on a ledge and one below it.
     #[test]
     fn a_hunter_gives_up_a_marker_off_the_graph() {
         let mut bot = Bot::new("axis", true, 1);
@@ -2199,8 +2106,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([2000.0, 0.0, 64.0]), "given up");
     }
 
-    /// The hunted run from what they last saw or heard, else from their own
-    /// marker, and fight what they see.
     #[test]
     fn the_hunted_run_from_a_threat() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2229,9 +2134,8 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
     }
 
-    /// A guard pulled back to its objective (`GuardPost::careful`) walks
-    /// at half keys looking at the objective from `CAREFUL_NEAR` in and
-    /// crouches from `CAREFUL_CROUCH`; out past it, it runs.
+    /// At half keys looking at the objective from `CAREFUL_NEAR` in, crouched from
+    /// `CAREFUL_CROUCH`.
     #[test]
     fn a_guard_pulled_back_walks_in_with_care() {
         let think = |at: [f32; 3]| {
@@ -2263,8 +2167,6 @@ mod tests {
         assert_ne!(close.wbuttons & msg::WBUTTON_CROUCH, 0, "crouched");
     }
 
-    /// On narrow footing a guard walking in with care keeps its view on
-    /// the path, not on the objective.
     #[test]
     fn a_careful_guard_on_narrow_footing_looks_along_the_path() {
         let think = |narrow: bool| {
@@ -2295,8 +2197,6 @@ mod tests {
         assert_eq!(think(true).right, 0, "narrow footing: keys on the path");
     }
 
-    /// A `ctf` bot the driver sends after the enemy carrying its flag
-    /// (`CtfView::hunt`) chases him instead of guarding.
     #[test]
     fn a_ctf_bot_hunts_the_carrier_of_its_flag() {
         let bot = Bot::new("axis", true, 1);
@@ -2331,9 +2231,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([1500.0, 200.0, 0.0]));
     }
 
-    /// A `ctf` carrier (`Bot::ctf_carry`) keeps for its goal through a
-    /// fight; with its own flag away it returns the flag lying near
-    /// itself, else guards round the goal instead of standing in it.
+    /// With its own flag away it returns the flag lying near itself, else guards round the goal.
     #[test]
     fn a_ctf_carrier_keeps_home_and_waits_near_the_goal() {
         let mut bot = Bot::new("axis", true, 1);
@@ -2410,9 +2308,7 @@ mod tests {
         assert!(!bot.carrying(&v));
     }
 
-    /// A `ctf` carrier alone on his side has nobody to bring his flag
-    /// back: he goes after it himself, from any distance, and after their
-    /// carrier, seen, else between the two goals.
+    /// From any distance, after their carrier once seen, else between the two goals.
     #[test]
     fn a_lone_ctf_carrier_goes_for_his_own_flag() {
         let mut bot = Bot::new("axis", true, 1);
@@ -2478,9 +2374,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([1500.0, 200.0, 0.0]));
     }
 
-    /// With a rocket and no shot it walks to the breach stand nearest its
-    /// own side; at one with a shot it stands, draws the launcher, fires
-    /// once the view rests on the aim and reloads the dry clip.
+    /// It fires once the view rests on the aim and reloads the dry clip.
     #[test]
     fn a_bas_attacker_with_a_rocket_walks_to_a_stand_and_fires() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2507,8 +2401,7 @@ mod tests {
         assert_ne!(cmd.buttons & BUTTON_ADS, 0, "sights up for the shot");
         assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "not from the hip");
         v.ads_frac = 1.0;
-        // Sighted, but the cone a turn on the way up opened is still wide:
-        // mp_kursk's stand took one such rocket on its own wall.
+        // Sighted, but the cone a turn on the way up opened is still wide.
         v.spread_scale = 40.0;
         let early = (0..4).any(|_| bot.think(&v).buttons & BUTTON_ATTACK != 0);
         assert!(!early, "a round through the opened cone");
@@ -2522,7 +2415,6 @@ mod tests {
         assert_ne!(cmd.wbuttons & WBUTTON_RELOAD, 0, "the dry launcher reloads");
     }
 
-    /// A breached base is planted as before, rocket or not.
     #[test]
     fn a_breached_base_is_planted_not_shot() {
         let bot = Bot::new("allies", false, 1);
@@ -2538,8 +2430,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([2000.0, 0.0, -176.0]));
     }
 
-    /// A launcher in the bot's own standing base lies behind its walls
-    /// too: the bot passed it by and stood at the wall for good.
+    /// The launcher lies behind the base's walls.
     #[test]
     fn a_launcher_in_its_own_standing_bunker_is_passed_by() {
         let bot = Bot::new("allies", false, 1);
@@ -2558,8 +2449,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([-1900.0, 0.0, 8.0]));
     }
 
-    /// The launcher fetched is the one the walk to the breach stand bends
-    /// least for, not the nearest behind the bot.
+    /// The one the walk to the breach stand bends least for, not the nearest.
     #[test]
     fn a_bas_attacker_fetches_the_launcher_on_its_way() {
         let bot = Bot::new("allies", false, 1);
@@ -2573,8 +2463,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([600.0, 500.0, 8.0]));
     }
 
-    /// Each life lost sends the attacker at the next of the other side's
-    /// bases, off the defender guarding the last.
     #[test]
     fn a_bas_attacker_turns_to_the_next_base_after_a_death() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2593,7 +2481,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 2000.0, 0.0]));
     }
 
-    /// A launcher tapped at three times with nothing taken is passed over.
     #[test]
     fn a_launcher_that_gives_nothing_is_passed_over() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2609,9 +2496,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([-900.0, 0.0, 8.0]));
     }
 
-    /// A launcher the settled view would not take, a corner between it and
-    /// the eye, is no launcher to tap at: the bot closes in on it and taps
-    /// there, and taps anyway once [`DEFUSE_CLOSE_TICKS`] run out.
+    /// Past [`DEFUSE_CLOSE_TICKS`] it taps anyway.
     #[test]
     fn a_launcher_behind_a_corner_is_closed_in_on() {
         let at = [300.0, 200.0, 8.0];
@@ -2643,9 +2528,7 @@ mod tests {
         );
     }
 
-    /// At a launcher with an empty one carried, the bot draws the empty
-    /// one before it taps: the swap drops what is held, and with the gun
-    /// out it traded the gun.
+    /// The swap drops what is held.
     #[test]
     fn a_bas_bot_taps_for_a_launcher_with_its_empty_one_in_hand() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2669,9 +2552,7 @@ mod tests {
         assert!(used, "no tap once it is in hand");
     }
 
-    /// What a `bas` bot holds for a weapon tap: nothing drawn with a
-    /// primary slot free; else an empty primary, one of the fetched kind,
-    /// then not the gun it fights with (`cod11-items.md` 5).
+    /// `cod11-items.md` 5.
     #[test]
     fn a_bas_bot_draws_the_primary_it_would_rather_lose() {
         let mut v = view();
@@ -2702,8 +2583,6 @@ mod tests {
         assert_eq!(Bot::swap_out(&v, true), Some(12));
     }
 
-    /// A bot with no round left anywhere asks for `kill`, once it has
-    /// been dry a while; one with a gun loaded never does.
     #[test]
     fn a_bot_with_nothing_to_fire_respawns() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2717,9 +2596,7 @@ mod tests {
         assert!(bot.take_kill().is_some());
     }
 
-    /// A defender keeps a standing base of its side's, the one under fire
-    /// first, and the charge room of one breached; one that does not shoot
-    /// attacks still.
+    /// One that does not shoot attacks still.
     #[test]
     fn a_bas_defender_keeps_its_bases_the_one_under_fire_first() {
         let bot = Bot::new("allies", true, 1);
@@ -2769,9 +2646,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([-2000.0, 0.0, -176.0]));
     }
 
-    /// A defender with a charge of its side's ticking on the other side's
-    /// base leaves its own breached base's room to hold that one's, and so
-    /// does one whose side has breached the other side's last base.
+    /// A charge ticks on the other side's base, or its last base is breached.
     #[test]
     fn a_bas_defender_backs_a_ticking_charge() {
         let bot = Bot::new("allies", true, 1);
@@ -2809,9 +2684,8 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To(theirs), "the charge's room");
     }
 
-    /// A charge on a base of its side's: a shooting defender comes back from
-    /// anywhere to defuse it while the clock leaves time for the run and
-    /// the hold, one that does not shoot only from near.
+    /// A shooting one comes back from anywhere while the clock leaves time for the run and the
+    /// hold.
     #[test]
     fn a_bas_defender_that_does_not_shoot_defuses_only_from_near() {
         let mut v = bas_view();
@@ -2847,7 +2721,6 @@ mod tests {
         assert_eq!(calm.goal(&v), Goal::To(ours), "near");
     }
 
-    /// A launcher the body comes no nearer to is passed over.
     #[test]
     fn a_launcher_out_of_reach_is_passed_over() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2858,8 +2731,6 @@ mod tests {
         assert_ne!(bot.goal(&v), Goal::To([300.0, 200.0, 8.0]));
     }
 
-    /// Empty hands whose last weapon a pickup swapped away ask for one the
-    /// bot still carries.
     #[test]
     fn empty_hands_ask_for_a_weapon_still_carried() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2871,7 +2742,6 @@ mod tests {
         assert_eq!(bot.think(&v).weapon, 20);
     }
 
-    /// A spent launcher in hand and a spent pistol: the gun comes out.
     #[test]
     fn a_spent_launcher_and_pistol_hand_over_to_the_gun() {
         let (mut bot, mut v) = engaged(21);
@@ -2884,9 +2754,7 @@ mod tests {
         assert_eq!(bot.think(&v).weapon, 10);
     }
 
-    /// With nothing left to fire, a `bas` bot fetches the nearest weapon
-    /// lying within `DRY_FETCH`, even from its charge's room, and asks for
-    /// no `kill` while it does; with none in reach it uses `kill`.
+    /// Within `DRY_FETCH`, even from its charge's room; with none in reach it uses `kill`.
     #[test]
     fn a_dry_bas_bot_fetches_a_weapon_before_it_kills_itself() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2928,9 +2796,6 @@ mod tests {
         assert!(killed, "nothing in reach");
     }
 
-    /// The takers' deal in `bas`: a taker plants the other side's bare
-    /// base or defuses a charge of ours, and a post holds the charge's
-    /// room.
     #[test]
     fn a_bas_taker_plants_or_defuses_and_a_post_holds_the_room() {
         let bot = Bot::new("allies", true, 1);
@@ -2978,11 +2843,8 @@ mod tests {
         );
     }
 
-    /// A tank's driver and a dry bot's fetch come before any part the
-    /// takers' deal gave; a post also keeps a rocket's breach of a standing
-    /// base and the room of a charge of the bot's side (cleared before it
-    /// blows). The taker plants its bare base over both: kept while it
-    /// lives, it would leave nobody planting.
+    /// The taker plants its bare base over a breach and a charge's room: kept while it lives, it
+    /// would leave nobody planting.
     #[test]
     fn the_tank_and_fetch_outrank_every_part_and_a_post_keeps_the_breach_and_blast() {
         let bot = Bot::new("allies", true, 1);
@@ -2991,8 +2853,7 @@ mod tests {
             aim: [2000.0, 3000.0, -160.0],
         };
         let post = Some(TakePart::Post(bare.origin));
-        // The other side's bases: one standing at 2000 (the rank's pick),
-        // one bare at (2000, 3000).
+        // The other side's bases: one standing at 2000 (the rank's pick), one bare at (2000, 3000).
         let mut v = bas_view();
         let Some(UoView::Bas(b)) = v.uo.as_mut() else {
             unreachable!()
@@ -3062,11 +2923,7 @@ mod tests {
         ));
     }
 
-    /// With the takers' deal on, a plant under way at a bare base of the
-    /// other side goes on when a charge ticks on one of the bot's own and
-    /// the deal turns to its defuse, whatever the bot's pick. With no deal
-    /// a planter's rank picks the base it plants, so the rule changes
-    /// nothing there.
+    /// The deal turns to the defuse, whatever the bot's pick.
     #[test]
     fn a_dealt_planter_under_way_keeps_planting_when_a_charge_ticks_on_ours() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3074,9 +2931,8 @@ mod tests {
             origin: [2000.0, 3000.0, -176.0],
             aim: [2000.0, 3000.0, -160.0],
         };
-        // The other side's bases: one standing at 2000 (the rank's pick),
-        // one bare at (2000, 3000), the bot at its charge; a charge with
-        // 40 s on the bot's own base.
+        // The other side's bases: one standing (the rank's pick), one bare with the bot at its
+        // charge; a charge with 40 s on the bot's own.
         let mut v = bas_view();
         v.origin = [2050.0, 3000.0, -176.0];
         let Some(UoView::Bas(b)) = v.uo.as_mut() else {
@@ -3105,10 +2961,8 @@ mod tests {
         assert!(!plants(&bot), "the arm off: its pick");
     }
 
-    /// Shooting, with only a rocket left, a `bas` bot that has given up on
-    /// an enemy it cannot fire at fetches a gun lying near, never a
-    /// launcher; before it gives up it fights, and one that does not shoot
-    /// keeps to its objective.
+    /// Never a launcher. Before it gives up it fights, and one that does not shoot keeps to its
+    /// objective.
     #[test]
     fn a_bas_bot_with_only_a_rocket_fetches_a_gun_off_a_futile_enemy() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3158,8 +3012,6 @@ mod tests {
         assert!(!fetches(&calm, &v), "not shooting");
     }
 
-    /// The planter holds the room of its charge against the defuse while
-    /// the clock has time on it, and gets out of the blast before it goes.
     #[test]
     fn a_bas_planter_holds_its_charge_then_clears_the_blast() {
         let bot = Bot::new("allies", false, 1);
@@ -3192,8 +3044,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold, "clear of it");
     }
 
-    /// A fight inside the blast of a charge about to go: the gun stays on
-    /// the enemy, the keys run the graph's way out.
+    /// The gun stays on the enemy, the keys run the graph's way out.
     #[test]
     fn a_fight_in_a_charges_blast_keeps_running_out() {
         let (mut bot, mut v) = engaged(21);

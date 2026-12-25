@@ -1,10 +1,7 @@
-//! A `ctf` carrier's run home, experiments off
-//! by default: the escorts the driver deals round him ([`deal_escort`],
-//! `Bot::ctf_escort`) and the edges near enemies his side saw of late and
-//! near the outposts by the flag he took, which his plan pays more on
-//! ([`danger`], `Bot::ctf_route`). Once a side's flag is taken, its
-//! guards near home hold the carrier's way out or close on him along it
-//! ([`deal_take`], `Bot::ctf_watch`, `Bot::ctf_close`, 14.13).
+//! A `ctf` carrier's run home, experiments off by default: his escorts ([`deal_escort`],
+//! `Bot::ctf_escort`), the edges near enemies his side saw of late, which his plan pays more on
+//! ([`danger`], `Bot::ctf_route`), and the guards who hold or close on an enemy carrier's way out
+//! ([`deal_take`], `Bot::ctf_watch`, `Bot::ctf_close`).
 
 use glam::Vec3;
 
@@ -45,15 +42,9 @@ const OUTPOST_NEAR: f32 = 300.0;
 /// Sightings this near one already kept refresh it.
 const DANGER_SAME: f32 = 256.0;
 
-/// [`super::super::CtfView::lead`] for each side's bots near a `ctf`
-/// carrier of theirs, `Bot::ctf_escort` and team play on, with no flag of
-/// theirs lying out: of the attackers not hunting, the [`ESCORTS`] nearest
-/// within [`ESCORT_NEAR`], and with their flag home one of its holders
-/// when there are two or more, the nearest; the one nearest the
-/// carrier's path [`LEAD_AHEAD`] on walks for that point, the rest
-/// behind him to his left and right in turn. None once he stands within
-/// [`ESCORT_HOME`] of his goal. Returns at once while no bot has
-/// `Bot::ctf_escort` on.
+/// [`super::super::CtfView::lead`] for a `ctf` carrier's escorts: the [`ESCORTS`] attackers nearest
+/// him within [`ESCORT_NEAR`], and one of two or more holders of their flag at home. The one
+/// nearest his path [`LEAD_AHEAD`] on walks there, the rest behind his shoulders.
 pub(super) fn deal_escort<W: BotWorld>(
     w: &W,
     views: &mut [(usize, BotView)],
@@ -130,9 +121,8 @@ pub(super) fn deal_escort<W: BotWorld>(
             .collect();
         near.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
         near.truncate(ESCORTS);
-        // With our flag home and two or more holding it, the one of them
-        // nearest the carrier walks out to meet him: half the carries had
-        // no teammate within 500 units.
+        // With our flag home and two or more holding it, the one of them nearest the carrier walks
+        // out to meet him: he mostly has no teammate near.
         let mut holders: Vec<(f32, usize)> = views
             .iter()
             .filter(|(s, v)| *s != k && mine(*s) && v.playing && !v.dead && on(*s))
@@ -206,18 +196,9 @@ const CARRIER_PACE: f32 = 170.0;
 /// A closer's point moves on at most this often, ms.
 const CLOSE_STEP_MS: i32 = 1000;
 
-/// Keeps per side its flag's home while it stands there (`base`) and,
-/// once it is carried, a [`Take`]; while one runs, the guards of the side
-/// that stood within [`TAKE_NEAR`] of the home at the take, a guard
-/// being a bot ranked to defend with team play on, with `Bot::ctf_watch`
-/// hold the outpost round the home (`posts`' `outers`) within
-/// [`WATCH_REACH`] that sees the carrier's way out, looking at it toward
-/// the home ([`super::super::CtfView::watch`]), for [`WATCH_MS`]; with
-/// `Bot::ctf_close` walk for the point on his way nearest them that he
-/// has not passed by the pace he makes ([`CARRIER_PACE`]), as a hunt
-/// ([`super::super::CtfView::hunt`]), for [`CLOSE_MS`]. A watcher or
-/// closer that dies leaves it; a sighting of the carrier sends the
-/// nearest two after him as before (`deal_hunt`, which runs after).
+/// The guards within [`TAKE_NEAR`] of their flag's home when it is taken: with `Bot::ctf_watch`
+/// each holds an outpost that sees the carrier's way out for [`WATCH_MS`]; with `Bot::ctf_close`
+/// each walks for the nearest point of it he has not passed by [`CARRIER_PACE`].
 pub(super) fn deal_take<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
     let Some(g) = w.driver().nav.clone() else {
         return;
@@ -365,10 +346,9 @@ pub(super) fn deal_take<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], 
     w.driver_mut().ctf_base = base;
 }
 
-/// Where an outpost at `p` looks along the way out `exit`: of the way's
-/// nodes from [`WATCH_MIN`] to [`WATCH_SEE`] off whose chest its standing
-/// eye sees, the nearest it of those on the home side of the way's node
-/// nearest it, else the nearest it.
+/// Where an outpost at `p` looks along the way out `exit`: the nearest of the way's nodes
+/// [`WATCH_MIN`] to [`WATCH_SEE`] off that its standing eye sees, those on the home side of the
+/// node nearest it first.
 fn watch_look(exit: &[Vec3], p: Vec3, clear: &dyn Fn(Vec3, Vec3) -> bool) -> Option<Vec3> {
     const EYE: f32 = vcod_common::pmove::VIEW_STAND;
     let at =
@@ -480,11 +460,9 @@ fn outposts(posts: &super::super::posts::Posts, at: [f32; 3]) -> Vec<Vec3> {
         .collect()
 }
 
-/// Per side, the edges (`(low, high)`, sorted) out of nodes within
-/// [`DANGER_NEAR`] of where it saw enemies of late, and within
-/// [`OUTPOST_NEAR`] of the outposts round the other side's flag's home
-/// (`home`, [`homes`]): what a carrier's plan pays
-/// [`crate::nav::DANGER_COST`] more on.
+/// Per side, the edges (`(low, high)`, sorted) out of nodes within [`DANGER_NEAR`] of where it saw
+/// enemies of late, and within [`OUTPOST_NEAR`] of the outposts round the other side's flag's home
+/// (`home`): a carrier's plan pays [`crate::nav::DANGER_COST`] more on them.
 pub(super) fn danger(
     g: &NavGraph,
     kept: &[(i32, [f32; 3], i32)],
@@ -517,8 +495,6 @@ pub(super) fn danger(
 mod tests {
     use super::*;
 
-    /// The point a length along a path: on an edge, at its last node past
-    /// its end, at the start with none.
     #[test]
     fn a_point_along_the_path() {
         let path = [Vec3::new(100.0, 0.0, 0.0), Vec3::new(100.0, 300.0, 0.0)];
@@ -531,8 +507,7 @@ mod tests {
         assert_eq!(along(Vec3::ONE, &[], 900.0), Vec3::ONE);
     }
 
-    /// A watcher looks at the way out where it sees it, home side of the
-    /// way's node nearest it first; a node it cannot see is passed over.
+    /// A node it cannot see is passed over.
     #[test]
     fn a_watcher_looks_back_along_the_way_out() {
         let exit: Vec<Vec3> = (0..10)

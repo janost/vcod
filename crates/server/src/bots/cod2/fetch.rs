@@ -216,8 +216,6 @@ fn weapon_items(level: &Cod2Level, at: Vec3, wanted: &dyn Fn(u8) -> bool) -> Vec
 
 #[cfg(test)]
 mod tests {
-    /// A lone bot whose primary has run dry walks to a gun dropped near it
-    /// and takes it with the use key. Needs `COD2_DIR`.
     #[test]
     fn a_dry_bot_fetches_a_dropped_gun() {
         use crate::bots::cod2::rig::Cod2Rig;

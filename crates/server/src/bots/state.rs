@@ -53,10 +53,9 @@ impl BotState {
         }
     }
 
-    /// Why the state does not fit a graph of `nodes` nodes: taken on
-    /// another graph, or naming a node past it. A graph change makes a
-    /// fixture's state stale, not wrong (docs/dev/testing.md, "Bot
-    /// scenarios").
+    /// Why the state does not fit a graph of `nodes` nodes: taken on another graph, or naming a
+    /// node past it. A graph change makes a fixture's state stale, not wrong (docs/dev/testing.md,
+    /// "Bot scenarios").
     pub fn fits(&self, nodes: usize) -> Result<(), String> {
         if nodes != self.nodes {
             return Err(format!(
@@ -100,9 +99,8 @@ fn edges(e: &[(u32, u32, u32)]) -> String {
 }
 
 /// `nodes:N;goal:<kind>:x,y,z;yaw:D;body:x,y,z:vx,vy,vz:weapon;clock:N;dest:N;path:a.b..;next:N;best:F;
-/// idle:N;rest:N;avoid:a.b.until/..;dead:..;stall:x,y,z:reach:ticks;
-/// unstick:ticks:x,y,z:tries;heading:deg:ticks;rng:hex`, `-` for none, all
-/// one word.
+/// idle:N;rest:N;avoid:a.b.until/..;dead:..;stall:x,y,z:reach:ticks;unstick:ticks:x,y,z:tries;
+/// heading:deg:ticks;rng:hex`, `-` for none, all one word.
 impl fmt::Display for BotState {
     fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
         let f = &self.follower;
@@ -276,7 +274,6 @@ mod tests {
         }
     }
 
-    /// The text a stall line prints reads back as the same state.
     #[test]
     fn text_round_trips() {
         for kind in ["to", "roam", "away", "clear", "hold"] {
@@ -288,8 +285,6 @@ mod tests {
         }
     }
 
-    /// A state taken on another graph, or naming a node past this one, is
-    /// stale.
     #[test]
     fn a_state_off_the_graph_is_stale() {
         let mut s = sample();

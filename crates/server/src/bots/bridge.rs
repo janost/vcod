@@ -1,9 +1,6 @@
-//! The CoD1-body bridge CoD2's and CoD4's bots share: a nav walk's CoD1
-//! body carried on a CoD2-family body ([`walk_cmd`], [`walk_body`],
-//! [`read_walk_body`]), the follower's CoD1 body ([`follower_body`]), the
-//! eye ([`eye`]) and the mantle probe's walk ([`mantle_walk`]). Each game
-//! keeps what it moves by in `bots/cod2.rs` and `bots/cod4.rs`: its pmove,
-//! its cmd, its traces and its `delta_angles`.
+//! The CoD1-body bridge CoD2's and CoD4's bots share: a nav walk's CoD1 body carried on a
+//! CoD2-family body, the follower's body, the eye and the mantle probe's walk. What each game moves
+//! by stays in `bots/cod2.rs` and `bots/cod4.rs`.
 
 use std::sync::Arc;
 
@@ -176,13 +173,9 @@ struct Carried<P, C> {
     velocity: Vec3,
 }
 
-/// One cmd of a nav walk ([`crate::nav::WalkStep::step`]) on a game body:
-/// the one `carry` holds while the walk's CoD1 body `ps` is where it left
-/// it, else a fresh one off `ps` ([`walk_body`], its clock at `from_ms`).
-/// `step` moves it by the game's pmove (its second argument the cmd
-/// before) and says whether the jump key was down; `below(start, end,
-/// mins, maxs)` traces the world the pmove moved it over
-/// ([`read_walk_body`]).
+/// One cmd of a nav walk ([`crate::nav::WalkStep::step`]) on the game body `carry` holds while the
+/// walk's CoD1 body `ps` is where it left it, else on a fresh one off `ps`. `step` runs the game's
+/// pmove (second argument: the cmd before) and says whether the jump key was down.
 pub(crate) fn walk_cmd<P: BridgePs, C: Clone + Default + Send + Sync + 'static>(
     ps: &mut Cod1Ps,
     carry: &mut WalkCarry,
@@ -250,10 +243,9 @@ pub(crate) fn walk_body<P: BridgePs>(ps: &Cod1Ps, time: i32) -> P {
     b
 }
 
-/// What the walk reads off the game body `b` into its CoD1 body `ps`; a
-/// body off the ground over ground too steep to stand on reads sliding,
-/// off `below`'s trace of its stance box ([`BridgePs::stance_box`]) a
-/// quarter unit down.
+/// What the walk reads off the game body `b` into its CoD1 body `ps`. Off the ground over ground
+/// too steep to stand on, by `below`'s trace of its stance box a quarter unit down, it reads
+/// sliding.
 pub(crate) fn read_walk_body<P: BridgePs>(
     b: &P,
     ps: &mut Cod1Ps,
@@ -288,11 +280,9 @@ pub(crate) fn read_walk_body<P: BridgePs>(
     ps.set_ground_plane(plane);
 }
 
-/// The CoD1 body the follower's foot and jump tests read off the game body
-/// `b` at level time `now`: where it stands and how it moves, its last
-/// jump's age off `jump_time`, and the jump penalty `rules` jump under:
-/// the game's `JUMPING` with its `pm_time` is 1.5's 0x2000
-/// (cod2-movement.md), as [`walk_body`] maps it.
+/// The CoD1 body the follower's foot and jump tests read off the game body `b` at level time `now`,
+/// its last jump's age off `jump_time`. The game's `JUMPING` with its `pm_time` is 1.5's jump
+/// penalty, 0x2000 (cod2-movement.md), under `rules`.
 pub(crate) fn follower_body<P: BridgePs>(b: &P, now: i32, rules: MoveRules) -> Cod1Ps {
     let s = b.seen();
     let mut f = Cod1Ps::spawn(s.origin, s.view_angles[1]);
@@ -312,14 +302,9 @@ pub(crate) fn follower_body<P: BridgePs>(b: &P, now: i32, rules: MoveRules) -> C
     f
 }
 
-/// Where a game body standing at `from` and run at the wall along `yaw`
-/// stands once it mantles (cod2-movement.md 9, cod4-pmove.md 17): only off
-/// a wall `wall` meets flagged `MANTLE_ON` or `MANTLE_OVER` within
-/// [`MANTLE_LOOK`], traced with a box `radius` across; the body walks at
-/// it, presses the jump key on the first step pmove offers the climb
-/// (`Mantle_CheckLedge`'s hint), as a bot does, and the climb's end on the
-/// ground is the answer. `step(ps, server_time, jump, forward)` runs one
-/// cmd of the game's pmove, the yaw its own.
+/// Where a game body at `from`, run at the wall along `yaw`, stands once it mantles
+/// (cod2-movement.md 9, cod4-pmove.md 17), off a wall `wall` meets flagged for it. It jumps on the
+/// first step pmove offers the climb. `step(ps, server_time, jump, forward)` runs a cmd.
 pub(crate) fn mantle_walk<P: BridgePs>(
     from: Vec3,
     yaw: f32,

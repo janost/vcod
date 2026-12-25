@@ -1,37 +1,8 @@
-//! CoD2 bots: vcod's CoD1 brain ([`Bot`]) and graph ([`crate::nav`])
-//! driving clients of a [`Cod2Level`] (docs/bots.md, "CoD2").
-//!
-//! The graph floods the CoD2 collision world (`ClipMap` through the
-//! shared [`vcod_common::collision::WorldClip`] hook, its ladder brushes
-//! too) with walks under 1.5's movement rules, which CoD2's pmove starts
-//! from (cod2-movement.md), and adds the mantles CoD2's own pmove climbs
-//! ([`mantle_probe`], `Edge::mantle`). The brain reads a [`BotView`]
-//! filled from the CoD2 playerstate, weapon state and weapon table, and
-//! its CoD1 usercmd is rewritten into CoD2's button bits ([`to_cmd2`], the
-//! frag throw onto the offhand key by [`BotCmd::throw_frag`]) and run through
-//! the level's own `ClientThink`, so the body moves by CoD2's pmove. The
-//! stock menus are answered as a client would: `serverinfo_<gametype>`
-//! with `close`, the team menu with the bot's team, the weapon menu off
-//! [`WEAPON_MENUS_COD2`]. The `sd`, `ctf` and `hq` objectives are read off
-//! the stock scripts (`game/cod2_objectives.rs`) into CoD1's views.
-//!
-//! The tick is the shared driver's (`bots::driver::step`, through
-//! `Cod2Server`'s `BotWorld`): this file holds what CoD2 reads and sends
-//! there, in CoD1's order; its route goes without what the trait's consts
-//! name (no `YIELDS`, no `PMOVE_PROBES`), though it parts teammates
-//! (`PARTS_MATES`).
-//!
-//! The CoD1 brain's fights are fed as the CoD1 driver feeds them: the hit
-//! felt ([`BotView::hurt`], its direction off the playerstate's
-//! `damageEvent`, `damageYaw` and `damagePitch`), the gunfire and blasts
-//! heard, the cover spot and its leans, and the retreat's cover. Smoke is
-//! the driver's own ([`SmokeThrow`]): a bot with a smoke grenade throws it
-//! on the line to the enemy when it heads for a plant or defuse, covers a
-//! planter or starts a retreat, and a cloud blocks every bot's sight for
-//! its life.
-//!
-//! In `dm` and `tdm` a bot mans a mounted gun with an enemy in its arc
-//! ([`gun`], cod2-turrets.md 17).
+//! CoD2's side of the bots (docs/bots.md, "CoD2"): a [`BotView`] off the CoD2 playerstate and
+//! weapon table, the brain's cmd in CoD2's bits ([`to_cmd2`]), smoke ([`SmokeThrow`]), mounted guns
+//! ([`gun`]) and dropped guns ([`fetch`]). The driver calls it through `Cod2Server`'s `BotWorld`.
+//! The graph floods CoD2's collision with walks under 1.5's movement rules and adds the mantles
+//! CoD2's own pmove climbs ([`mantle_probe`]).
 
 mod fetch;
 mod gun;
@@ -53,11 +24,9 @@ use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 use crate::nav::cod2::{GRAPH_RULES, LIP, mantle_probe};
 use crate::nav::{NavGraph, NavJob};
 
-/// The nav walks' bodies under CoD2's pmove ([`crate::nav::WalkStep`]): each
-/// walk's CoD1 body is the read of a CoD2 body stepped as `ClientThink`
-/// steps a bot's, its cmd through [`to_cmd2`], over the level's `rules`.
-/// Measured and left off: [`Cod2Bots::nav_tick`] hands
-/// the build none.
+/// The nav walks' bodies under CoD2's pmove ([`crate::nav::WalkStep`]): each walk's CoD1 body is
+/// the read of a CoD2 body stepped as `ClientThink` steps a bot's. Off: [`Cod2Bots::nav_tick`]
+/// hands the build none, since bots stalled more on that graph.
 pub struct Cod2Walk {
     rules: vcod_cod2::pmove::Rules,
     key: String,
@@ -179,12 +148,9 @@ const TYPE_BULLET: i32 = 0;
 /// `offhandClass` `Frag Grenade`, `Smoke Grenade`.
 const OFFHAND_FRAG: i32 = 1;
 const OFFHAND_SMOKE: i32 = 2;
-/// A smoke cloud stops a bot's eye line from this long after the burst
-/// until this long after it, inside this radius of the burst raised by
-/// [`SMOKE_LIFT`]: `fx/explosions/smoke_grenade.efx`'s volumes start
-/// 3000 to 8000 ms in, live 30 to 40 s, and spread 150 to 200 units.
-/// vcod's own (retail's bots are none; its `SV_FX_GetVisibility` is not
-/// ported).
+/// A smoke cloud stops a bot's eye line from this long after the burst until this long after it,
+/// inside this radius raised by [`SMOKE_LIFT`]: `smoke_grenade.efx`'s volumes start 3 to 8 s in,
+/// live 30 to 40 s and spread 150 to 200 units. vcod's own rule.
 const SMOKE_FORM_MS: i32 = 2000;
 const SMOKE_GONE_MS: i32 = 35_000;
 const SMOKE_RADIUS: f32 = 150.0;
@@ -214,8 +180,7 @@ pub type Cod2Bots = GameBots<Cod2Own>;
 /// hits heard and smoke.
 #[derive(Default)]
 pub struct Cod2Own {
-    /// Whether bots man the mounted guns ([`gun`]); `bot_match`'s
-    /// `GUNS=0` turns it off for a before and after.
+    /// Whether bots man the mounted guns ([`gun`]); `bot_match`'s `GUNS=0` turns it off.
     pub man_guns: bool,
     /// The bots whose last cmd asked for the frag ([`BotCmd::throw_frag`]), and
     /// whether the brain has held the trigger on it since.
@@ -663,9 +628,8 @@ impl Cod2Bots {
         )
     }
 
-    /// [`forced_crouch`] for the bot in `slot` (`CG_EntityEvent`, Mac
-    /// 0x1e4650, cod2-movement.md 9): standing in a mantle's end under a
-    /// ledge, a bot hung in the solid for the rest of the round.
+    /// [`forced_crouch`] for the bot in `slot` (`CG_EntityEvent`, Mac 0x1e4650, cod2-movement.md
+    /// 9): a body that stands in a mantle's end under a ledge hangs in the solid.
     fn forced_crouch(&mut self, level: &Cod2Level, slot: usize) -> bool {
         use vcod_cod2::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS, ev};
         let Some(ps) = level
@@ -715,10 +679,8 @@ impl Cod2Bots {
         self.own.pass = Pass::default();
     }
 
-    /// The S&D view off `sd.gsc`'s state, as the CoD1 driver deals it
-    /// (`Server`'s `BotWorld::deal`): the role off
-    /// `game["attackers"]`, the site rank, the defuse lead (the team's
-    /// playing bot nearest the bomb) and a planting teammate to cover.
+    /// The S&D view off `sd.gsc`'s state: the role off `game["attackers"]`, the site rank, the
+    /// defuse lead (the team's playing bot nearest the bomb) and a planting teammate to cover.
     fn deal_sd(
         &mut self,
         o: &crate::game::script::SdObjectives,
@@ -873,10 +835,8 @@ impl Cod2Bots {
                         at: r.at,
                         radius: r.radius,
                         height: RADIO_HEIGHT_COD2,
-                        // The radio's own point can lie past the reach
-                        // of the floor a capture stands on: mp_trainstation's
-                        // first sits 50 over the floor beside it, and its
-                        // nearest node is a platform 115 across.
+                        // The radio's own point can lie past the reach of the floor a capture
+                        // stands on.
                         stand: self.driver.radio_stand(
                             r.at,
                             r.radius - 2.0 * RADIO_MARGIN,
@@ -898,12 +858,9 @@ impl Cod2Bots {
         self.driver.zone_stand(mins, maxs)
     }
 
-    /// The enemy in sight the CoD1 driver would pick (`Server::bot_enemy`):
-    /// the tracked target, else the nearest in the sight cone within
-    /// range whose chest or eye the eye line reaches.
-    /// `attacker` is the client who just hit the bot ([`BotView::hurt`]),
-    /// whom it sees wherever he stands, as the tracked target; a smoke
-    /// cloud between ([`Self::smoked`]) hides anyone.
+    /// The enemy the bot fights: the tracked target, else the nearest in the sight cone within
+    /// range whose chest or eye the eye line reaches. `attacker`, who just hit the bot, is seen
+    /// wherever he stands; a smoke cloud between ([`Self::smoked`]) hides anyone.
     fn enemy(
         &self,
         level: &Cod2Level,
@@ -994,11 +951,9 @@ impl Cod2Bots {
         w.shot_trace(my_eye, to).fraction >= 1.0 && !self.smoked(my_eye, to, self.own.last_tick)
     }
 
-    /// The `sd` round as `sd.gsc` holds it, as [`Self::deal_sd`] reads it;
-    /// `None` off `sd`.
-    /// It fills the stand memo (`BotDriver::sites`) as the bots' own read
-    /// does. That is safe while a stand depends on the graph and the box
-    /// alone: the memo stores none until the graph lands.
+    /// The `sd` round as `sd.gsc` holds it; `None` off `sd`. It fills the stand memo
+    /// (`BotDriver::sites`) as the bots' own read does, which is safe while a stand depends on the
+    /// graph and the box alone.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sd_probe(&mut self, level: &mut Cod2Level) -> Option<super::SdProbe> {
         if level.rt.cvars().get("g_gametype") != "sd" {
@@ -1056,13 +1011,9 @@ impl Cod2Bots {
         })
     }
 
-    /// The frame's noises and clouds since the last tick: each playing
-    /// client's new fire events (`EV_FIRE_WEAPON`, `_LASTSHOT`) chest high
-    /// as gunfire, its new steps ([`step_event`]) at its feet as one step
-    /// while the server has a bot, and each missile burst since as a blast, a
-    /// smoke grenade's as a cloud, as the CoD1 driver gathers them
-    /// (`BotDriver::noises`). Each ring is read once, both kinds in one
-    /// scan.
+    /// The frame's noises and clouds since the last tick: each client's fire events
+    /// (`EV_FIRE_WEAPON`, `_LASTSHOT`) chest high, its steps ([`step_event`]) at its feet as one,
+    /// and each missile's burst, a smoke grenade's as a cloud. Each ring is read once.
     pub(crate) fn listen(&mut self, level: &Cod2Level) -> Vec<super::Noise> {
         use vcod_cod2::pmove::weapon::ev;
         // The tick's top, ahead of `frame`: the pass holds no time yet.
@@ -1128,12 +1079,9 @@ impl Cod2Bots {
         noises
     }
 
-    /// [`BotView::hurt`] for the bot in `slot`: a `damageEvent` new since
-    /// the last tick is a hit, by the client `finishPlayerDamage` last
-    /// named (`Cod2Player::last_attacker`), along the direction it came
-    /// (`Cod2Player::damage_dir`; zero for none); reported for
-    /// [`super::HURT_MS`] while the attacker still plays, as the CoD1
-    /// driver's `bot_hurt`.
+    /// [`BotView::hurt`] for the bot in `slot`: a new `damageEvent` is a hit, by the client
+    /// `finishPlayerDamage` last named, along the direction it came (`Cod2Player::damage_dir`; zero
+    /// for none); reported for [`super::HURT_MS`] while the attacker still plays.
     fn hurt(&mut self, level: &Cod2Level, slot: usize, now: i32) -> Option<super::Hurt> {
         let p = level.players.get(slot)?.as_ref()?;
         let latch = self.own.hits.entry(slot).or_insert((p.damage_event, None));
@@ -1142,13 +1090,9 @@ impl Cod2Bots {
         super::hurt_of(hit, now, |a| playing(level, a))
     }
 
-    /// The smoke throw the bot in `slot` is under way with, or the one it
-    /// starts this tick: with a smoke grenade, on the ground, no frag on
-    /// its way and an enemy in sight [`SMOKE_MIN_RANGE`] to
-    /// [`SMOKE_MAX_RANGE`] off, when it heads for its plant or defuse
-    /// within [`SMOKE_OBJECTIVE_REACH`], covers a planting teammate, or
-    /// has just started a retreat. The cloud lands on the line to the
-    /// enemy ([`smoke_point`]) on a lob [`lob_probe`] finds.
+    /// The smoke throw the bot in `slot` is under way with or starts, at an enemy in sight
+    /// [`SMOKE_MIN_RANGE`] to [`SMOKE_MAX_RANGE`] off: near its plant or defuse, covering a
+    /// planting teammate or starting a retreat. The cloud lands on the line to him.
     fn smoke_start(
         &mut self,
         level: &Cod2Level,
@@ -1213,11 +1157,9 @@ impl Cod2Bots {
         Some(t)
     }
 
-    /// The throw's cmd over the brain's `c2`: the view turned toward the
-    /// lob at the bot's turn rate, the gun's trigger and sight up, the
-    /// smoke key held through the pullback until `OFFHAND_HOLD` and the
-    /// view on the lob, then let go, which throws (`PM_Weapon`'s state 14).
-    /// The path's keys follow the turn.
+    /// The throw's cmd over the brain's `c2`: the gun's trigger and sight up, the smoke key held
+    /// until `OFFHAND_HOLD` and the view on the lob, then let go, which throws (`PM_Weapon`'s state
+    /// 14). The path's keys follow the turn.
     fn smoke_cmd(
         &mut self,
         slot: usize,
@@ -1381,10 +1323,9 @@ impl Cod2Bots {
         Some(view)
     }
 
-    /// [`BotView::gun_offset`]: where the last cmd's shots left
-    /// (`Cod2Player::fire_angles`, the aim block's sway, bob and gun
-    /// spring over the view) off the view that cmd started from, the one
-    /// the last tick read. The brain aims by it as by CoD1's reticle.
+    /// [`BotView::gun_offset`]: where the last cmd's shots left (`Cod2Player::fire_angles`: sway,
+    /// bob and gun spring over the view) off the view that cmd started from, the one the last tick
+    /// read.
     fn gun_offset(&self, slot: usize, p: &crate::game::cod2::Cod2Player) -> [f32; 2] {
         let Some(v) = self.own.last_views.get(&slot) else {
             return [0.0; 2];
@@ -1407,10 +1348,9 @@ fn segment_dist(a: Vec3, b: Vec3, p: Vec3) -> f32 {
     (a + ab * t).distance(p)
 }
 
-/// Where a smoke grenade thrown from `from` at an enemy at `enemy` is
-/// meant to land: on the line between, [`SMOKE_OUT`] or a third of the
-/// way out, whichever is further, and [`SMOKE_SHORT`] short of him at
-/// least.
+/// Where a smoke grenade thrown from `from` at `enemy` is meant to land: on the line between,
+/// [`SMOKE_OUT`] or a third of the way out, whichever is further, and [`SMOKE_SHORT`] short of him
+/// at least.
 fn smoke_point(from: [f32; 3], enemy: [f32; 3]) -> [f32; 3] {
     let (from, enemy) = (Vec3::from(from), Vec3::from(enemy));
     let d = from.distance(enemy);
@@ -1452,11 +1392,9 @@ struct Breath {
     timer: i32,
 }
 
-/// Whether the bot's cmd holds its breath (`+holdbreath`, cod2-movement.md
-/// 18) when `aiming`, fully down a scope (`adsOverlayReticle`,
-/// `update_hold_breath`'s test) with the sight button down and an enemy in
-/// sight: from a breath recovered (timer 0) until [`BREATH_HOLD_MS`].
-/// vcod's own rule.
+/// Whether the cmd holds the breath (`+holdbreath`, cod2-movement.md 18) while `aiming`, fully down
+/// a scope at an enemy in sight: from a breath recovered (timer 0) until [`BREATH_HOLD_MS`]. vcod's
+/// own rule.
 fn hold_breath(b: Breath, aiming: bool) -> bool {
     aiming
         && if b.held {
@@ -1602,10 +1540,9 @@ fn live_frags(level: &Cod2Level, slot: usize, kept: &[super::LiveFrag]) -> Vec<s
     })
 }
 
-/// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` at
-/// `target`, flown by [`super::lob`], its traces added to `traces`. With
-/// friendly fire on, none while a live teammate stands within the radius
-/// of `target`.
+/// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` at `target` ([`super::lob`]), its
+/// traces added to `traces`. With friendly fire on, none while a live teammate stands within the
+/// radius of `target`.
 pub(crate) fn lob_probe(
     level: &Cod2Level,
     slot: usize,
@@ -1632,12 +1569,9 @@ pub(crate) fn lob_probe(
     )
 }
 
-/// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` away
-/// about `yaw`, looked for by [`super::away`], its traces added to
-/// `traces`. With friendly fire on, a throw that bursts by a live teammate
-/// is not clear. The other bodies' own
-/// boxes are in its way, not grown as [`lob_probe`]'s are: a teammate close
-/// enough to stand inside a grown one shut every way out.
+/// [`BotView::lob`] for frag `weapon` thrown away about `yaw` ([`super::away`]). With friendly fire
+/// on, a throw that bursts by a live teammate is not clear. The other bodies' own boxes are in its
+/// way, not grown ones: a teammate inside a grown box would shut every way out.
 pub(crate) fn away_probe(
     level: &Cod2Level,
     slot: usize,
@@ -1719,10 +1653,7 @@ pub(crate) fn frag_lob(
     }
 }
 
-/// CoD2's bits for the CoD1 keys (cod2-movement.md 3, the client's
-/// `CL_CmdButtons` map): the attack, melee, use and sight to 0x1, 0x4, 0x8
-/// and 0x1000; reload, the leans and the two stances to 0x10, 0x40/0x80
-/// and 0x100/0x200; a jump is 0x400.
+/// CoD2's bits for the CoD1 keys (cod2-movement.md 3, the client's `CL_CmdButtons` map).
 const BUTTONS: Buttons = Buttons {
     attack: button::ATTACK as u32,
     melee: 0x4,
@@ -1742,8 +1673,7 @@ const BUTTONS: Buttons = Buttons {
 pub(crate) const RULES: BodyRules = BodyRules {
     bits: BUTTONS,
     whole_keys: false,
-    // With a fight's keys, a cover spot's or a throw's a bot came off the
-    // ledge backwards, again and again.
+    // With a fight's keys, a cover spot's or a throw's a bot comes off the ledge backwards.
     mantle_walks: true,
     mantle_again: true,
     // The level leaves the weapon state empty for a spawn's first tick.
@@ -1776,7 +1706,6 @@ pub(crate) mod rig {
 
     impl Cod2Rig {
         /// `map` under `gametype` with `bots` bots and their graph built.
-        /// `None` without `COD2_DIR`.
         pub fn start(map: &str, gametype: &str, bots: usize, shoot: bool) -> Option<Cod2Rig> {
             let fs = vcod_common::testing::cod2_fs()?;
             let start = Instant::now();
@@ -1885,9 +1814,6 @@ mod tests {
     use super::*;
     use vcod_common::net::msg;
 
-    /// Four shooting bots on mp_toujane `dm` for a minute or two: every one
-    /// spawns through the stock menus, runs the graph, and somebody kills
-    /// somebody else. Needs `COD2_DIR`; without it the test passes.
     #[test]
     fn cod2_bots_join_roam_and_fight_on_mp_toujane() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 4, true) else {
@@ -1899,8 +1825,7 @@ mod tests {
         let mut walked = [0.0f32; 4];
         let mut last: [Option<Vec3>; 4] = [None; 4];
         let mut hits_felt = 0;
-        // A minute, or two if nobody has mantled by then: which routes cross
-        // a mantle edge rides the weapons drawn.
+        // A minute, or two if nobody has mantled by then: the routes ride the weapons drawn.
         for tick in 1..=2400u64 {
             if tick > 1200 && mantles > 0 {
                 break;
@@ -1969,12 +1894,8 @@ mod tests {
         );
     }
 
-    /// A bot on mp_toujane `tdm` whose brain asks for a "Yes sir", the one
-    /// yell no roll holds back: the driver's `mr` on the quick-message menu
-    /// runs `_quickmessages.gsc`'s `doQuickMessage`, the one stock script
-    /// that sets the `talkingicon` head icon. When a brain asks is its own
-    /// tests' to say (`bots`, `bots::yell`). Needs `COD2_DIR`; without it
-    /// the test passes.
+    /// "Yes sir" is the one yell no roll holds back; `doQuickMessage` is the one stock script that
+    /// sets the `talkingicon` head icon.
     #[test]
     fn a_cod2_bots_yell_is_a_stock_quick_message() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "tdm", 1, false) else {
@@ -1992,11 +1913,8 @@ mod tests {
         assert!(talks, "no head icon in a second");
     }
 
-    /// mp_decoy's pit at (8650, -12570, -530) lies 35 to 55 under the
-    /// ledges round it. Its way out were leaps, which a CoD2 bot never
-    /// jumps (no lip probe, `BotWorld::PMOVE_PROBES` off); built without
-    /// the lip ([`LIP`]) the graph keeps no leap and the pit a plain jump
-    /// up out of it. Needs `COD2_DIR`.
+    /// The pit's ways out are leaps, which a CoD2 bot never jumps; without the lip ([`LIP`]) one
+    /// stays as a plain jump.
     #[test]
     fn a_cod2_graph_keeps_no_leap_and_a_jump_out_of_decoys_pit() {
         let Some(mut rig) = Cod2Rig::start("mp_decoy", "tdm", 1, false) else {
@@ -2016,8 +1934,6 @@ mod tests {
         assert!(out, "no jump out of the pit");
     }
 
-    /// The movement dvars reach no graph, so its key does not name them: a
-    /// server that changed them asks for the graph it had.
     #[test]
     fn the_movement_dvars_ask_for_the_same_graph() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "tdm", 1, false) else {
@@ -2043,12 +1959,8 @@ mod tests {
         ));
     }
 
-    /// A bot climbs a wall in its way once, however the graph takes it over:
-    /// mp_burgundy's `MANTLE_OVER` walls at (-478, 2207, 28), up a jump edge
-    /// onto the top pmove carries it past, and at (-608, 2726, 39), down a
-    /// mantle edge to a node short of where the climb lets it down. Turned
-    /// back at the wall behind it, the bot climbed to and fro, seven times at
-    /// the first. Needs `COD2_DIR`.
+    /// `MANTLE_OVER` walls: one up a jump edge onto the top pmove carries it past, one down a
+    /// mantle edge to a node short of where the climb lets it down.
     #[test]
     fn a_bot_carried_over_a_wall_does_not_climb_back() {
         let Some(mut rig) = Cod2Rig::start("mp_burgundy", "dm", 1, false) else {
@@ -2077,10 +1989,8 @@ mod tests {
         }
     }
 
-    /// A bot gets up the ladders it once hung on: mp_railyard's turned one at
-    /// (-1184, -95), where a corner keeps it 10 off the middle of the rungs,
-    /// and mp_matmata's at (3488, 5692), with a rail 21 over the head. Needs
-    /// `COD2_DIR`.
+    /// One stands turned, a corner 10 off the middle of its rungs; the other has a rail 21 over the
+    /// head.
     #[test]
     fn a_bot_gets_up_a_turned_ladder_and_one_with_a_rail() {
         let rail = [
@@ -2117,12 +2027,7 @@ mod tests {
         }
     }
 
-    /// On a mantle edge with the climb on offer, the jump key goes down only
-    /// while the brain walks the edge: not with its keys off the path (a
-    /// fight's footwork, a held cover spot), nor with a frag up. A bot on
-    /// mp_toujane fought with the back key down under the ledge at (1539,
-    /// 1696, 66), and climbed it and came off backwards six times. Needs
-    /// `COD2_DIR`.
+    /// Its keys off the path (a fight's footwork, a held cover spot), or with a frag up.
     #[test]
     fn a_bot_off_its_path_does_not_climb_the_edge() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, false) else {
@@ -2151,13 +2056,8 @@ mod tests {
         assert!(!jumps(false, crate::bots::Stage::ToGrenade), "in a throw");
     }
 
-    /// mp_trainstation's first `hq` radio sits at (7680.83, -3602.28, 18)
-    /// (`hq.gsc`), 50 over the floor beside it: the graph's nearest node
-    /// to it is a platform out of the capture's reach, and a bot sent
-    /// there paced short of the radio for whole rounds. Its stand is a
-    /// node the capture counts (within `level.radioradius` 120, in three
-    /// dimensions, and `level.zradioradius` 72 up or down). Needs
-    /// `COD2_DIR`.
+    /// The graph's nearest node to the radio is a platform out of the capture's reach
+    /// (`level.radioradius` 120 in three dimensions, `level.zradioradius` 72 up or down).
     #[test]
     fn a_cod2_radio_stand_is_inside_the_capture() {
         use crate::bots::{RADIO_HEIGHT_COD2, RADIO_MARGIN};
@@ -2183,9 +2083,7 @@ mod tests {
         assert!(stand.distance(at) <= 120.0, "stand {stand:?}");
     }
 
-    /// Two bots that do not shoot on mp_toujane `sd`: the attacker plants
-    /// in a bombzone (`trigger_use_touch`, held through the script's
-    /// `linkTo`) and the defender defuses. Needs `COD2_DIR`.
+    /// The plant holds `trigger_use_touch` through the script's `linkTo`.
     #[test]
     fn cod2_bots_plant_and_defuse_on_mp_toujane() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "sd", 2, false) else {
@@ -2207,8 +2105,7 @@ mod tests {
         assert!(seen.iter().any(|a| a == "bomb_defuse"), "{seen:?}");
     }
 
-    /// The cloud lands on the line to the enemy, and a line through it
-    /// is blocked only while it is thick.
+    /// A line through it is blocked only while it is thick.
     #[test]
     fn a_smoke_cloud_lands_between_and_blocks_for_its_life() {
         let at = smoke_point([0.0; 3], [900.0, 0.0, 0.0]);
@@ -2223,10 +2120,8 @@ mod tests {
         assert!(!b.smoked(eye, far, 1000 + SMOKE_GONE_MS));
     }
 
-    /// A bot on mp_toujane `dm` with a foe that cannot shoot pinned 600
-    /// off in clear sight, hurt under half its health, starts a retreat and
-    /// throws its smoke grenade at the line to the foe ([`Self::smokes`]).
-    /// Needs `COD2_DIR`.
+    /// The foe is pinned 600 off in clear sight and cannot shoot; the bot starts a retreat under
+    /// half its health.
     #[test]
     fn a_hurt_bot_with_a_foe_in_sight_throws_its_smoke() {
         use crate::bots::gun::floor_spot;
@@ -2259,7 +2154,7 @@ mod tests {
             })
             .expect("a node with a floor 600 off in sight");
         for k in 0..400 {
-            // Dried every tick: the foe rearmed once and shot the thrower dead mid-throw.
+            // Dried every tick: a rearmed foe shoots the thrower dead mid-throw.
             rig.dry(foe);
             rig.pin(foe, to + Vec3::Z);
             if k < 40 {
@@ -2276,10 +2171,8 @@ mod tests {
         panic!("no smoke thrown from {from} at {to}");
     }
 
-    /// A frag turned away on mp_toujane goes off clear of its thrower: in
-    /// the corner at (540, 1570, 4) the throw straight up and behind struck
-    /// the wall 150 off and lay there, and on the roof at (1067, 1642, 156)
-    /// it came back down beside him. Needs `COD2_DIR`.
+    /// A corner, where a throw straight up and behind strikes the wall 150 off, and a roof, where
+    /// it comes back down beside him.
     #[test]
     fn a_frag_turned_away_goes_off_clear_of_its_thrower() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
@@ -2317,10 +2210,7 @@ mod tests {
         }
     }
 
-    /// A bot in a corner of mp_toujane with its own frag beside it, 3 s of
-    /// fuse left, is out of the blast when it goes off: run straight from
-    /// the frag it pressed at the wall and stood there, at each of these
-    /// spots in matches. Needs `COD2_DIR`.
+    /// 3 s of fuse left. Run straight from the frag, the bot presses at the wall.
     #[test]
     fn a_bot_in_a_corner_runs_out_of_its_frags_blast() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
@@ -2354,9 +2244,8 @@ mod tests {
         }
     }
 
-    /// In a running server: another's frag behind a bot's back is nothing to
-    /// it. One it saw, it runs from with its view turned off it, from where
-    /// it last saw it, and until it goes off. Needs `COD2_DIR`.
+    /// From where it last saw it, until it goes off; another's frag behind its back is nothing to
+    /// it.
     #[test]
     fn a_bot_remembers_a_frag_it_saw() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
@@ -2392,9 +2281,7 @@ mod tests {
         assert!(matches!(ran, Some(30..=40)), "until it went off: {ran:?}");
     }
 
-    /// The throw a turned-away frag is looked for with carries the pace the
-    /// bot moves at: at a spot on mp_toujane where that changes the answer,
-    /// [`away_probe`] gives the moving one. Needs `COD2_DIR`.
+    /// A spot where the pace changes the answer.
     #[test]
     fn a_turned_away_frag_is_probed_at_the_bots_pace() {
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 1, true) else {
@@ -2426,8 +2313,7 @@ mod tests {
         assert!(differs, "the pace changed no throw");
     }
 
-    /// A weapon menu spreads the bots over its weapons: none twice while
-    /// one is left untaken, and never a restricted one.
+    /// None twice while one is left untaken, and never a restricted one.
     #[test]
     fn weapon_picks_spread_over_the_menu() {
         let all = |_: &str| true;
@@ -2450,8 +2336,6 @@ mod tests {
         assert_eq!(firsts.len(), 6, "{firsts:?}");
     }
 
-    /// The breath is taken only from a recovered breath, held under the
-    /// gasp, and let go off the scope.
     #[test]
     fn a_scoped_bot_holds_its_breath_short_of_the_gasp() {
         let b = |held, timer| Breath { held, timer };

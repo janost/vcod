@@ -1,11 +1,7 @@
-//! A side's threat board: where its bots saw, heard and were hit by
-//! enemies, where its players died, and what its human players showed and
-//! called. The driver writes it once a tick from what the side perceived
-//! (`driver::write_boards`), never from where the enemies stand. Each bot
-//! reads a new contact only after its own hashed delay ([`delay`]), so two
-//! teammates seldom act on one contact on the same tick. A tally counts,
-//! by 2D cell, where the side's contacts kept turning up over the round
-//! ([`Tally`]); a roam reads both ([`Board::roam_pulls`]).
+//! A side's threat board: what its bots and players perceived, never where the enemies stand; the
+//! driver writes it once a tick (`driver::write_boards`). Each bot reads a contact only after its
+//! own [`delay`], so two teammates seldom act on one on the same tick. A tally counts where the
+//! contacts kept turning up over the round ([`Tally`]); a roam reads both ([`Board::roam_pulls`]).
 
 use super::dist_sq;
 use crate::nav::Pull;
@@ -38,8 +34,7 @@ impl ContactKind {
         }
     }
 
-    /// How much a still bot's look ([`Board::best`]) makes of the kind:
-    /// `Seen` and `Hurt` 3, `Called` and `Heard` 2, `Death` 1.
+    /// How much a still bot's look ([`Board::best`]) makes of the kind.
     pub fn weight(self) -> u8 {
         match self {
             ContactKind::Seen | ContactKind::Hurt => 3,
@@ -129,10 +124,9 @@ impl Contact {
     }
 }
 
-/// How long `reader` waits after `c`'s first write before it reads it, ms,
-/// within [`READ_DELAY_MS`]: a hash of the reader's slot, the first write
-/// and the contact's enemy or cell. A merge keeps both, so a contact
-/// written again every tick is still read once its delay is up.
+/// How long `reader` waits after `c`'s first write before it reads it, ms, within
+/// [`READ_DELAY_MS`]: a hash of the reader, the first write and the contact's enemy or cell. A
+/// merge keeps those, so a contact written every tick is still read.
 pub fn delay(reader: usize, c: &Contact) -> i32 {
     salted_delay(reader, c.since, Contact::salt(c.key()))
 }
@@ -144,7 +138,6 @@ fn salted_delay(reader: usize, since: i32, salt: u32) -> i32 {
     lo + (d % (hi - lo + 1) as u64) as i32
 }
 
-/// The tally cell `at` stands in.
 fn tally_cell(at: [f32; 3]) -> [i32; 2] {
     [at[0], at[1]].map(|x| (x / TALLY_CELL).floor() as i32)
 }
@@ -171,12 +164,9 @@ pub struct Board {
 }
 
 impl Board {
-    /// Puts `c` on the board: a `Seen` contact merges with the one of its
-    /// enemy, any other with the one of its kind in its cell. A merge keeps
-    /// the first write's `since` and takes the newer `ms` and spot. A full
-    /// board drops the contact with the least life left first. A new
-    /// contact counts in its tally cell, and so does a `Seen` one moved
-    /// into another; a `Death` never does.
+    /// A `Seen` contact merges with its enemy's, any other with its kind's in its cell; a merge
+    /// keeps the first `since`. A full board drops the least life left. A new contact counts in its
+    /// tally cell, and so does a `Seen` one moved into another; a `Death` never does.
     pub fn write(&mut self, c: Contact) {
         let key = c.key();
         if let Some(i) = self.keys.iter().position(|k| k.0 == key) {
@@ -275,13 +265,9 @@ impl Board {
             .map(|(c, k)| (c, k.1))
     }
 
-    /// What a roam of `reader`, its feet at `at`, is drawn toward at `now`
-    /// ([`crate::nav::NavGraph::roam_from`]): each contact it reads within
-    /// [`ROAM_READ`] ([`Board::read_within`]), weighing its kind's
-    /// [`ContactKind::weight`] / 3 times a factor in [`ROAM_SPREAD`] hashed
-    /// from the reader and the contact, so teammates weigh it apart; and
-    /// each tally cell within [`ROAM_READ`], at its centre, weighing
-    /// [`CELL_WEIGHT`] times `ln(1 + count)`.
+    /// What a roam of `reader`, its feet at `at`, is drawn toward at `now` within [`ROAM_READ`]:
+    /// each contact it reads, weighed by kind and a factor in [`ROAM_SPREAD`] hashed so that
+    /// teammates weigh it apart, and each tally cell at [`CELL_WEIGHT`] times `ln(1 + count)`.
     pub fn roam_pulls(&self, reader: usize, at: [f32; 3], now: i32) -> Vec<Pull> {
         let (lo, hi) = ROAM_SPREAD;
         let contacts = self
@@ -305,11 +291,9 @@ impl Board {
         contacts.chain(cells).collect()
     }
 
-    /// The contact a still bot `reader`, its feet at `at`, looks toward at
-    /// `now`: of those it [`Board::read`]s between [`LOOK_NEAR`] and
-    /// [`LOOK_REACH`] of its feet, the heaviest kind
-    /// ([`ContactKind::weight`]), then the newest write, then the first
-    /// written.
+    /// The contact a still bot `reader`, its feet at `at`, looks toward at `now`, [`LOOK_NEAR`] to
+    /// [`LOOK_REACH`] off: the heaviest kind ([`ContactKind::weight`]), then the newest write, then
+    /// the first written.
     pub fn best(&self, reader: usize, at: [f32; 3], now: i32) -> Option<&Contact> {
         let near = LOOK_NEAR * LOOK_NEAR..=LOOK_REACH * LOOK_REACH;
         (self.read(reader, at, now))
@@ -357,8 +341,7 @@ mod tests {
         }
     }
 
-    /// Two sightings of slot 4, 300 units apart, leave one contact at the
-    /// newer spot with the first `since`.
+    /// 300 units apart: one contact at the newer spot with the first `since`.
     #[test]
     fn a_seen_enemy_merges_by_slot() {
         let mut b = Board::default();
@@ -379,8 +362,7 @@ mod tests {
         );
     }
 
-    /// A heard contact merges with one of its kind in its 256-unit cell,
-    /// not with another kind there nor with one in the next cell.
+    /// Not with another kind there, nor with one in the next cell.
     #[test]
     fn heard_contacts_merge_by_cell_and_kind() {
         let mut b = Board::default();
@@ -428,8 +410,7 @@ mod tests {
         assert_eq!(b.contacts().len(), 1);
     }
 
-    /// Past [`BOARD_CAP`] the contact with the least life left goes: here
-    /// an old `Heard` before a newer `Seen` and the long-lived `Death`.
+    /// An old `Heard` goes before a newer `Seen` and the long-lived `Death`.
     #[test]
     fn a_full_board_drops_the_least_life_left() {
         let mut b = Board::default();
@@ -447,8 +428,6 @@ mod tests {
         assert_eq!(c[BOARD_CAP - 1].at, [5000.0, 0.0, 0.0]);
     }
 
-    /// A contact first written at t is read from t + its delay on, and not
-    /// a tick before.
     #[test]
     fn a_reader_waits_its_hashed_delay() {
         for reader in 0..20 {
@@ -462,8 +441,7 @@ mod tests {
         }
     }
 
-    /// A merge keeps `since`, so a contact written again every tick is
-    /// read once the reader's delay since the first write is up.
+    /// A merge keeps `since`.
     #[test]
     fn a_contact_refreshed_every_tick_is_read_after_its_delay() {
         let mut b = Board::default();
@@ -485,9 +463,7 @@ mod tests {
         assert!(t >= 4000 + d && t < 4000 + d + 50, "read at {t}, delay {d}");
     }
 
-    /// Two readers first read one contact on different ticks on at least
-    /// 85 of 100 slot pairs: the contact is written on a tick, so a reader
-    /// reads it on the first tick its delay has run.
+    /// On at least 85 of 100 slot pairs: the write falls on a tick, so two delays can round to one.
     #[test]
     fn two_readers_see_one_contact_on_different_ticks() {
         let tick = |d: i32| (d + crate::server::FRAME_MS - 1) / crate::server::FRAME_MS;
@@ -505,8 +481,7 @@ mod tests {
         assert!(differ >= 85, "{differ} of 100 pairs differ");
     }
 
-    /// `best` takes the heaviest kind, then the newest write, then the
-    /// first written: a `Hurt` weighs as a `Seen`, a `Called` as a `Heard`.
+    /// A `Hurt` weighs as a `Seen`, a `Called` as a `Heard`.
     #[test]
     fn board_best_prefers_seen_then_newest() {
         let now = 20_000;
@@ -532,8 +507,6 @@ mod tests {
         assert_eq!(b.best(1, [0.0; 3], now).map(|c| c.kind), Some(Hurt));
     }
 
-    /// `best` skips a contact nearer than [`LOOK_NEAR`] or farther than
-    /// [`LOOK_REACH`], each edge kept.
     #[test]
     fn board_best_skips_contacts_under_150_and_past_reach() {
         let best = |x: f32| {
@@ -552,8 +525,6 @@ mod tests {
         assert_eq!(b.best(1, [0.0; 3], 5000).map(|c| c.kind), Some(Death));
     }
 
-    /// `best` reads through [`Board::read`]: nothing before the reader's
-    /// delay, the contact from it on.
     #[test]
     fn board_best_reads_only_after_the_delay() {
         for reader in 0..10 {
@@ -574,10 +545,8 @@ mod tests {
         assert_eq!(b.read(1, [READ_RANGE + 1.0, 0.0, 0.0], 5000).count(), 0);
     }
 
-    /// A new contact counts once in its 512-unit cell, flat; a merge in
-    /// the same cell does not; a `Seen` contact moved into a new cell
-    /// counts there, the old cell keeping its count; an older write moves
-    /// nothing and counts nothing.
+    /// A merge in the same cell counts nothing, nor does an older write; a cell left keeps its
+    /// count.
     #[test]
     fn the_tally_counts_a_new_contact_once_and_a_cell_change() {
         let mut b = Board::default();
@@ -604,8 +573,7 @@ mod tests {
         assert_eq!(b.contacts().len(), 1);
     }
 
-    /// Past [`TALLY_CAP`] cells the lowest count goes, the oldest of them:
-    /// cell 1, not cell 0 (counted twice) nor cell 2.
+    /// Cell 1 goes, not cell 0 (counted twice) nor cell 2.
     #[test]
     fn the_tally_keeps_its_cap_by_dropping_the_least() {
         let mut b = Board::default();
@@ -624,7 +592,6 @@ mod tests {
         assert_eq!(b.count(at(TALLY_CAP)), 1);
     }
 
-    /// A new round ([`Board::clear`]) starts the tally again.
     #[test]
     fn a_restart_clears_the_tally() {
         let mut b = Board::default();
@@ -635,8 +602,7 @@ mod tests {
         assert_eq!(b.count([100.0, 0.0, 0.0]), 1);
     }
 
-    /// A roam's contact pull waits the reader's delay, as a read does;
-    /// the tally cell's pull, of what the side already wrote, does not.
+    /// The tally cell's pull, of what the side already wrote, does not wait.
     #[test]
     fn a_roam_reads_only_what_its_delay_let_through() {
         for reader in 0..10 {
@@ -656,8 +622,6 @@ mod tests {
         }
     }
 
-    /// A contact pull weighs its kind's weight / 3 times a factor in
-    /// [`ROAM_SPREAD`]; nothing past [`ROAM_READ`] pulls.
     #[test]
     fn roam_pulls_weigh_by_kind_and_reach() {
         let mut b = Board::default();
@@ -677,8 +641,7 @@ mod tests {
         assert_eq!(pulls.len(), 3);
     }
 
-    /// Two readers weigh one contact apart on at least 85 of 100 slot
-    /// pairs, so a side does not roam to one spot together.
+    /// On at least 85 of 100 slot pairs.
     #[test]
     fn two_teammates_weigh_one_contact_apart() {
         let differ = (0..100)

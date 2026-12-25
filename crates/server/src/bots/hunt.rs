@@ -1,7 +1,5 @@
-//! Going after a lost enemy. A wary bot
-//! does not walk onto the spot a seen enemy was lost at: the server picks a
-//! graph node near it whose eye sees the spot ([`vantage`]), the bot walks
-//! there with its view on the spot, and gives up on the spot sooner the
+//! Going after a lost enemy: a wary bot walks to a graph node near the spot he was lost at whose
+//! eye sees it ([`vantage`]), its view on the spot, not onto the spot, and gives up the sooner the
 //! better it plays ([`HUNT_TICKS`]).
 
 use super::{Bot, BotView, arrived};
@@ -23,19 +21,16 @@ const TRIES: usize = 12;
 /// the spot, per `vc_bot_skill` level, never past `Skill::memory_ticks`:
 /// a better player reads a stale spot as a trap sooner.
 const HUNT_TICKS: [u32; 4] = [70, 70, 60, 50];
-/// The least and most of [`Bot::hunt_ticks`] a bot whose roam reads the
-/// board hunts a lost enemy for, on a level that roams by it: its own share,
-/// hashed from its slot and its clock as it last saw him, so teammates who
-/// lose one enemy together give up on him at different moments. The most is
-/// `Skill::memory_ticks` where that is less, as it is on easy.
+/// The least and most of [`Bot::hunt_ticks`] a roamer hunts a lost enemy for, on a level that roams
+/// by the board: a share hashed from its slot and its clock as it last saw him, so teammates give
+/// up on one enemy at different moments.
 pub(super) const SEARCH_SPREAD: (f32, f32) = (0.6, 1.4);
 /// Salts the search draw apart from the other `posts::draw`s.
 const SEARCH_SALT: u32 = 0x7365_6172;
 
-/// The node within [`VANTAGE_REACH`] of `spot` (a chest-high point) but not
-/// within [`VANTAGE_MIN`], walked to along edges with no jump or risky
-/// step, nearest `from`, from whose feet `sees` reports a line to the
-/// spot. `None` where no node near it sees it.
+/// The node within [`VANTAGE_REACH`] of `spot` (a chest-high point) but not within [`VANTAGE_MIN`],
+/// walked to along edges with no jump or risky step, nearest `from`, from whose feet `sees` reports
+/// a line to the spot.
 pub fn vantage(g: &NavGraph, from: Vec3, spot: Vec3, sees: &dyn Fn(Vec3) -> bool) -> Option<Vec3> {
     let start = g.nearest(spot.into())?;
     let near = |p: Vec3| (p - spot).truncate().length();
@@ -91,11 +86,9 @@ impl Bot {
         }
     }
 
-    /// [`Bot::search_ticks`] for this tick's sight of an enemy: with
-    /// `Bot::roam_board` on a level that roams by the board, its own share
-    /// of [`Bot::hunt_ticks`] in [`SEARCH_SPREAD`], drawn from no more than
-    /// `Skill::memory_ticks` (cut off at it after the draw, half the easy
-    /// bots' shares were one number); else 0.
+    /// [`Bot::search_ticks`] for this tick's sight of an enemy: its share of [`Bot::hunt_ticks`] in
+    /// [`SEARCH_SPREAD`], drawn from no more than `Skill::memory_ticks` (cut off after the draw,
+    /// many easy bots' shares would be one number); 0 off a level that roams by the board.
     pub(super) fn search_draw(&self, view: &BotView) -> u32 {
         if !(self.roam_board && view.board_roams) {
             return 0;
@@ -231,10 +224,7 @@ mod tests {
         b
     }
 
-    /// Teammates who lose one enemy together hunt him for their own
-    /// shares of `hunt_ticks`, within `SEARCH_SPREAD`; with the board's
-    /// roam off, or on a level that does not roam by it, all hunt for
-    /// `hunt_ticks` as before.
+    /// On a level that does not roam by the board, all hunt for `hunt_ticks`.
     #[test]
     fn each_roamer_hunts_a_lost_enemy_for_its_own_time() {
         let base = searcher(1, 100, false, true).hunt_ticks();
@@ -262,10 +252,8 @@ mod tests {
         }
     }
 
-    /// An easy bot forgets an enemy as its `hunt_ticks` end, so its share
-    /// is drawn below that and few land on one time. The other levels
-    /// remember him past the whole of `SEARCH_SPREAD`: their shares, as
-    /// drawn before the memory bounded the draw, stand.
+    /// An easy bot forgets an enemy as its `hunt_ticks` end, so its share is drawn below that. The
+    /// other levels remember him past the whole of `SEARCH_SPREAD`.
     #[test]
     fn easy_roamers_hunts_spread_under_their_memory() {
         let limits = |level: u8, slots: std::ops::RangeInclusive<usize>| -> Vec<u32> {

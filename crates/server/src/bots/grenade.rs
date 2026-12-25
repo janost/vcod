@@ -3,10 +3,9 @@
 use super::*;
 use vcod_common::fguard;
 
-/// A frag goes at a target this close and no further, and no nearer than
-/// `GRENADE_MIN`, inside which the 350-unit blast takes a third or more of
-/// the thrower's health too; before a lob is probed the view turns
-/// `LOB_DEG` over the line to it at the longest range.
+/// A frag goes at a target this close and no further, and no nearer than `GRENADE_MIN`, inside
+/// which the 350-unit blast takes a third or more of the thrower's health; before a lob is probed
+/// the view turns `LOB_DEG` over the line to it at the longest range.
 pub(super) const GRENADE_RANGE: f32 = 800.0;
 pub(super) const GRENADE_MIN: f32 = 250.0;
 const LOB_DEG: f32 = 25.0;
@@ -20,9 +19,8 @@ pub(crate) const LOB_REACH_SLACK: f32 = 250.0;
 /// may step in before the release.
 pub(crate) const MATE_LEAD_S: u32 = 2;
 pub(crate) const LOB_BODY_GROW: f32 = 24.0;
-/// A throw turned away from a close enemy with no clear lob found goes
-/// this high (wire pitch, up). A release waits for a clear lob and the view
-/// within `LOB_SLACK` of it, else within `AWAY_DEG` of the throw's yaw,
+/// A throw turned away with no clear lob found goes this high (wire pitch, up). A release waits for
+/// a clear lob and the view within `LOB_SLACK` of it, else within `AWAY_DEG` of the throw's yaw,
 /// `AWAY_TICKS` at most (twice that for a CoD2 frag turned away).
 const AWAY_PITCH: f32 = -30.0;
 const AWAY_DEG: f32 = 30.0;
@@ -67,12 +65,9 @@ pub(super) fn at_rest_to_throw(view: &BotView) -> bool {
     !view.deployed && !view.on_ladder && view.speed < super::walk::THROW_SPEED && view.eye_settled
 }
 
-/// A probed lob answers again for `LOB_KEEP_MS` while the thrower stays
-/// within `LOB_KEEP_MOVE` of where it was probed from and the target within
-/// `LOB_KEEP_TARGET` ([`Bot::kept_lob`]). A thrower that walks or slows
-/// flew every pitch afresh each tick, the most costly ticks of a fight.
-/// The stance and a room probe's waypoint are not in the key: a kept
-/// failure only delays a throw, and a kept lob in hand only steers the view.
+/// A probed lob answers again for `LOB_KEEP_MS` while the thrower stays within `LOB_KEEP_MOVE` and
+/// the target within `LOB_KEEP_TARGET` ([`Bot::kept_lob`]), since a moving thrower would fly every
+/// pitch each tick. Not in the key: the stance and a room probe's waypoint.
 const LOB_KEEP_MS: i32 = 200;
 const LOB_KEEP_MOVE: f32 = 8.0;
 const LOB_KEEP_TARGET: f32 = 16.0;
@@ -133,11 +128,9 @@ pub(super) enum Stage {
 }
 
 impl Bot {
-    /// Whether the server should probe [`BotView::lob`] this tick: a throw
-    /// may start, or one is in hand and not yet out. Before one, only a
-    /// body at rest ([`at_rest_to_throw`]) or a held room's wait reads the
-    /// answer: a fight's strafing thrower flew every pitch each tick for
-    /// nothing.
+    /// Whether the server should probe [`BotView::lob`] this tick: a throw is in hand and not yet
+    /// out, or may start, which only a body at rest ([`at_rest_to_throw`]) or a held room's wait
+    /// can.
     pub(crate) fn wants_lob(&self, view: &BotView) -> bool {
         self.shoot
             && view.grenade.is_some()
@@ -152,11 +145,9 @@ impl Bot {
             }
     }
 
-    /// The last probe's answer for a lob of `weapon` at `target` (by a
-    /// room's probe when `room`) at `now`, while it still answers
-    /// ([`LOB_KEEP_MS`]): before a throw only a failed one, so no throw
-    /// starts on a kept lob; with a throw in hand any, but for the release,
-    /// whose lob is always probed afresh.
+    /// The last probe's answer for a lob of `weapon` at `target` (by a room's probe when `room`) at
+    /// `now`, while it still answers. Before a throw only a failed one, so no throw starts on a
+    /// kept lob; with one in hand any but the release's, probed afresh.
     pub(crate) fn kept_lob(
         &self,
         view: &BotView,
@@ -201,11 +192,9 @@ impl Bot {
         });
     }
 
-    /// What a throw goes at: a turned-away throw's spot `AWAY_REACH` off
-    /// along its yaw; with a throw under way the enemy in sight, else
-    /// where it was last seen; before one, [`Bot::throw_spot`]. A frag let
-    /// go along the view once the enemy had stepped behind cover struck
-    /// the cover and rolled back.
+    /// What a throw goes at: a turned-away throw's spot `AWAY_REACH` off along its yaw; with a
+    /// throw under way the enemy in sight, else where it was last seen; before one,
+    /// [`Bot::throw_spot`]. Let go along the view, a frag strikes the cover he stepped behind.
     pub(crate) fn throw_target(&self, view: &BotView) -> Option<[f32; 3]> {
         if let Some(yaw) = self.throw_away {
             let (s, c) = yaw.to_radians().sin_cos();
@@ -218,10 +207,8 @@ impl Bot {
         self.throw_enemy(view).map(|e| e.origin).or(self.throw_at)
     }
 
-    /// The enemy in sight a throw under way follows: the one it started
-    /// at, none for a lost enemy's spot. A frag held for one enemy that
-    /// went at another who came into sight mid-hold left on the old view,
-    /// off the new lob, and killed its thrower.
+    /// The enemy in sight a throw under way follows: the one it started at, none for a lost enemy's
+    /// spot. One who comes into sight mid-hold is not its target.
     pub(super) fn throw_enemy(&self, view: &BotView) -> Option<EnemyView> {
         view.enemy.filter(|e| match self.throw_for {
             ThrowFor::Any => true,
@@ -230,11 +217,9 @@ impl Bot {
         })
     }
 
-    /// Where a throw would start for, between [`GRENADE_MIN`] and
-    /// [`GRENADE_RANGE`] off: an enemy after [`COVER_THROW_TICKS`] in sight
-    /// with the gun free to fire and no round gone at him (behind cover, or
-    /// never lined up), else the spot a seen enemy was lost at within
-    /// [`LOST_THROW_TICKS`], standing or slow ([`LOST_STILL`]).
+    /// Where a throw would start for, [`GRENADE_MIN`] to [`GRENADE_RANGE`] off: an enemy after
+    /// [`COVER_THROW_TICKS`] in sight with the gun free and no round gone at him, else the spot one
+    /// was lost at within [`LOST_THROW_TICKS`], standing or slow ([`LOST_STILL`]).
     pub(super) fn throw_spot(&self, view: &BotView) -> Option<[f32; 3]> {
         let at = match view.enemy {
             Some(e) => self
@@ -256,10 +241,9 @@ impl Bot {
         (d > GRENADE_MIN * GRENADE_MIN && d < GRENADE_RANGE * GRENADE_RANGE).then_some(at)
     }
 
-    /// The charge a `bas` bot makes for to plant or defuse, when a
-    /// teammate died in its room of late ([`BotView::fallen`]) and this
-    /// life has thrown no frag into it yet: a defender set in the room
-    /// killed attackers arriving one at a time (mp_kursk), so the frag goes in before the bot does.
+    /// The charge a `bas` bot makes for to plant or defuse, when a teammate died in its room of
+    /// late ([`BotView::fallen`]) and this life has thrown no frag into it yet: a defender may be
+    /// set in the room.
     pub(super) fn room_frag(&self, view: &BotView) -> Option<[f32; 3]> {
         if !matches!(view.uo, Some(UoView::Bas(_))) {
             return None;
@@ -305,12 +289,9 @@ impl Bot {
             || under_way && (self.room_thrown == Some(at) || self.retake_thrown == Some(at))
     }
 
-    /// The view through a throw: up over the enemy in sight, or where it
-    /// was last seen, by a lob that grows with the range, else held where
-    /// it is. Zero angles here would throw the frag wherever `delta_angles`
-    /// points, often into a wall at the thrower's feet. Once the frag is
-    /// let go it is held too: a CoD4 frag leaves `fireDelay` (113 ms) after
-    /// the release, along a later cmd's view (cod4-combat.md 10.1).
+    /// The view through a throw: up over the enemy in sight, or where it was last seen, else held.
+    /// Zero angles would throw along `delta_angles`. Held after the release too: a CoD4 frag leaves
+    /// `fireDelay` later, along a later cmd's view (cod4-combat.md 10.1).
     pub(super) fn lob_angles(&self, view: &BotView) -> [i32; 3] {
         let aim = match self.throw_target(view) {
             _ if matches!(self.stage, Stage::BackToRifle { .. }) => {
@@ -340,19 +321,16 @@ impl Bot {
             cmd.weapon = g;
             if view.weapon == g {
                 self.stage = if view.grenade_cooks {
-                    // UO's fuse starts at the sight button's edge once the
-                    // pullback runs (coduo-movement.md 12): pressed 200 ms
-                    // in and held 1 to 1.5 s, which leaves 2.5 s of a 4 s
-                    // fuse for the flight.
+                    // UO's fuse starts at the sight button's edge once the pullback runs
+                    // (coduo-movement.md 12): held 1 to 1.5 s, it leaves 2.5 s for the flight.
                     let left = COOK_TICKS + (self.rand() % COOK_SPREAD as i32) as u32;
                     Stage::Cook {
                         left,
                         spoon: left - COOK_SPOON_AFTER,
                     }
                 } else {
-                    // No cook exists in 1.1 (combat doc 1.11): the release
-                    // throws, so the hold is only long enough to look like
-                    // a throw, not a cook.
+                    // No cook exists in 1.1 (combat doc 1.11): the release throws, so the hold only
+                    // looks like a throw.
                     let left = 6 + (self.rand() % 8) as u32;
                     Stage::Cook { left, spoon: 0 }
                 };
@@ -378,9 +356,8 @@ impl Bot {
         }
         // A frag that can neither go back nor go off in the hand (CoD2's).
         let keeps = !view.frag_put_back && !view.grenade_cooks;
-        // An enemy closed inside the blast during the hold: the frag goes
-        // the other way, high, once the view has come round. A UO frag
-        // cooks on in the hand meanwhile, with 2.5 s and more left.
+        // An enemy closed inside the blast during the hold: the frag goes the other way, high, once
+        // the view has come round.
         let close = view
             .enemy
             .is_some_and(|e| dist_sq(view.origin, e.origin) < GRENADE_MIN * GRENADE_MIN);
@@ -393,12 +370,8 @@ impl Bot {
                 self.held_over = 0;
             }
         }
-        // The release waits for the view to come round onto the throw: a
-        // new target late in the hold turns it at the usual rate, and a
-        // frag let go on the old heading hit the wall beside the thrower.
-        // A probed lob is waited for in pitch too: its flight is the only
-        // one known clear, and one let go 16 degrees over it struck the
-        // wall above the enemy and rolled back past the thrower.
+        // The release waits until the view is on the throw, on a probed lob in pitch too: its
+        // flight is the only one known clear, and a frag let go off it comes back off a wall.
         let target = self.throw_target(view);
         let lob = view.lob.filter(|_| target.is_some());
         let yaw = lob
@@ -415,19 +388,14 @@ impl Bot {
             }
             None => yaw.is_some_and(|y| yaw_diff(y, view.view[1]).abs() > AWAY_DEG),
         };
-        // The pin is not out yet, or the pullback's `holdFireTime` not run:
-        // the trigger stays down. A release before it waits for the pin
-        // in pmove, and the next tick's switch to the rifle cancelled the
-        // throw: 1.1's hold of 6 to 13 ticks from the switch is shorter
-        // than the 0.25 s raise and 0.6 s hold, and 30 of 31 frags never
-        // left the hand.
+        // The trigger stays down until the pin is out and `holdFireTime` has run: a release before
+        // is cancelled by the next tick's switch to the rifle.
         let pinned = left <= 1 && !view.grenade_ready;
         if pinned {
             self.pin_wait += 1;
         }
-        // Turned away, a frag that keeps waits twice as long: the slowest
-        // skill takes 19 ticks for half a turn, and one let go on the way
-        // flies where nothing was probed.
+        // Turned away, a frag that keeps waits twice as long: the slowest skill takes 19 ticks for
+        // half a turn.
         let wait = match self.throw_away {
             Some(_) if keeps => 2 * AWAY_TICKS,
             _ => AWAY_TICKS,
@@ -436,18 +404,15 @@ impl Bot {
         if turning {
             self.held_over += 1;
         }
-        // Still no clear lob, or the view off it, once the wait is out: a
-        // frag with no fuse running is put back, the switch cancelling the
-        // pullback with the clip unspent (cod11-combat.md 1.14). One let go
-        // anyway met the wall the probe saw and came back at the thrower.
+        // Still no clear lob, or the view off it, once the wait is out: a frag with no fuse running
+        // is put back, the switch cancelling the pullback (cod11-combat.md 1.14).
         let mut put_back = if pinned {
             self.pin_wait > PIN_WAIT_TICKS
         } else {
             left <= 1 && !turning && (blocked || off) && !view.grenade_cooks
         };
-        // A CoD2 frag cannot be put back: it turns away for one more wait,
-        // to the throw [`away`] finds. A cooking one goes on the line
-        // (traps.md, Bots).
+        // A CoD2 frag cannot be put back: it turns away for one more wait, to the throw [`away`]
+        // finds. A cooking one goes on the line (traps.md, Bots).
         if put_back && !pinned && !view.frag_put_back {
             put_back = false;
             if self.throw_away.is_none() {
@@ -534,21 +499,9 @@ const LOST_THROW_TICKS: u32 = 60;
 /// runner left lands where he no longer is.
 const LOST_STILL: f32 = 100.0;
 
-/// A frag throw as CoD2's and CoD4's lob flies it ([`lob`]): from the eye
-/// `from` at `projectileSpeed` along the view, `projectileSpeedUp` up and
-/// CoD4's `projectileSpeedForward` along the view's flat heading, and the
-/// part of the thrower's own `velocity` along that, which both engines add.
-/// Its `explosionRadius`, the thrower's origin it must go
-/// off that far from, and the other live bodies' boxes, grown by
-/// [`LOB_BODY_GROW`] (their own size for [`away`]). It goes
-/// off `fuse_ms` after the release, or as early as `fuse_early_ms` when the
-/// hand burns the fuse (a CoD4 cook), and is flown `aim_ms` (its whole
-/// fuse) for where it lands: a steep lob's cooked frag goes off in the air
-/// over its target. It bounces off a surface of type `t`
-/// by `bounce[t]` (`parallelBounce`, `perpendicularBounce`) and is gone on
-/// one of the `gone` surface flags. A throw that `lands` (a smoke, whose
-/// cloud a bot lays on the line however far it rolls on) is flown only to
-/// where it first meets the world.
+/// A frag throw as CoD2's and CoD4's lob flies it ([`lob`]). Boxes in `bodies` are the other live
+/// bodies', grown by [`LOB_BODY_GROW`]; `bounce` is (parallel, perpendicular) by surface type. One
+/// that `lands` (a smoke) is flown only to where it first meets the world.
 pub(crate) struct Lob {
     pub(crate) from: glam::Vec3,
     pub(crate) thrower: glam::Vec3,
@@ -581,9 +534,8 @@ pub(crate) struct Flight {
 /// A body met this early in a lob's flight, before it lands, turns it back
 /// at the thrower.
 const BODY_ARC_S: f32 = 1.5;
-/// A bouncing frag whose step ends in the air or on a floor looks this far
-/// down for the floor and rides this high over it (cod2-combat.md 9.4,
-/// cod4-combat.md 10.2).
+/// A bouncing frag whose step ends in the air or on a floor looks this far down for the floor and
+/// rides this high over it (cod2-combat.md 9.4, cod4-combat.md 10.2).
 const FLOOR_SNAP: f32 = 1.5;
 
 /// A server frame, s.
@@ -616,22 +568,9 @@ fn last_by(
     last
 }
 
-/// Where a frag thrown from `from` at `velocity` stands after each server
-/// frame of [`Lob::fuse_ms`], and on to [`Lob::aim_ms`] until it lands:
-/// `G_RunMissile`'s step under
-/// `TR_GRAVITY`'s 800 and `G_BounceMissile`'s bounce off the world, as
-/// CoD2's (`Cod2Level::bounce_missile`) and CoD4's (`Cod4Level::bounce_missile`) run
-/// them. Each step that ends in the air or on a floor is set onto a floor
-/// within [`FLOOR_SNAP`] under it. A bounce mirrors the velocity at the
-/// contact in the surface, scales it by the surface's factors mixed by how
-/// squarely it struck, and starts the next step a tenth of the normal off
-/// (never up); under 20 on a floor the frag lies there and the flight ends
-/// early; one that [`Lob::lands`] ends where it first meets the world.
-/// None when it meets a body before it lands, in its first [`BODY_ARC_S`],
-/// goes out on a `gone` surface, or comes within [`Lob::radius`] of the
-/// thrower on a frame of `clear` (a [`lob`]'s window, where that throw is
-/// lost anyway); and with `aim`, as soon as it can only land farther than
-/// [`LOB_MISS`] from it.
+/// Where a frag stands after each server frame: `G_RunMissile` under gravity 800, the bounces and
+/// floor snaps of `G_BounceMissile` (cod2-combat.md 9.4, cod4-combat.md 10.2). None if it meets a
+/// body early, leaves by a `gone` surface, or comes near the thrower on a frame of `clear`.
 pub(crate) fn flight(
     trace: &FragTrace<'_>,
     throw: &Lob,
@@ -739,12 +678,9 @@ pub(crate) fn flight(
     Some(Flight { path: out, landed })
 }
 
-/// When a frag of fuse `fuse_ms` goes off after its release, at the mean
-/// and at the earliest ([`Lob::fuse_ms`], [`Lob::fuse_early_ms`]): one that
-/// does not cook runs its whole fuse; one that cooks burns [`COOK_MEAN_MS`]
-/// of it in the hand on the mean and [`COOK_MOST_MS`] at most, and once its
-/// fuse runs in the hand (`left_ms`), what is left, less the longest wait
-/// for the view.
+/// When a frag of fuse `fuse_ms` goes off after its release, at the mean and at the earliest: one
+/// that cooks burns [`COOK_MEAN_MS`] of it in the hand on the mean and [`COOK_MOST_MS`] at most, or
+/// once its fuse runs there (`left_ms`) leaves what is left, less the longest wait for the view.
 pub(crate) fn fuse_window(fuse_ms: i32, cooks: bool, left_ms: i32) -> (i32, i32) {
     match () {
         _ if !cooks => (fuse_ms, fuse_ms),
@@ -753,16 +689,9 @@ pub(crate) fn fuse_window(fuse_ms: i32, cooks: bool, left_ms: i32) -> (i32, i32)
     }
 }
 
-/// [`BotView::lob`] for `throw` at `target` on `trace`: of the throws from
-/// 10 degrees down to 85 up, every 5, the one whose frag first lands
-/// nearest `target` (goes off, if it lands after `aim_ms`), within [`LOB_MISS`],
-/// with the same pitch [`LOB_SLACK`] either way also clear. A throw is
-/// clear when its [`flight`] keeps it out of its radius of the thrower from
-/// `fuse_early_ms` to `fuse_ms`, bounces and all, and it meets no body
-/// before it lands in its first [`BODY_ARC_S`]: a CoD2 frag that struck a
-/// body 100 units out came back and killed its thrower, and CoD4 frags
-/// that struck cover short of their target rolled back onto theirs. As
-/// (pitch, yaw), wire degrees.
+/// The clear throw that first lands nearest `target`, within [`LOB_MISS`], from 10 degrees down to
+/// 85 up, as (pitch, yaw) wire degrees; its pitch [`LOB_SLACK`] either way must be clear too.
+/// Clear: out of its radius of the thrower while it may go off, and past every body.
 pub(crate) fn lob(trace: &FragTrace<'_>, throw: &Lob, target: glam::Vec3) -> Option<[f32; 2]> {
     let to = target - throw.from;
     let yaw = to.y.atan2(to.x).to_degrees();
@@ -845,21 +774,14 @@ fn launch(throw: &Lob, up: f32, yaw: f32) -> glam::Vec3 {
     toss.trunc() + along * throw.velocity.dot(along)
 }
 
-/// A throw turned away is looked for in a fan of this many degrees a step
-/// about its yaw, at these degrees over the flat ([`away`]). At 163 spots on
-/// three CoD2 maps where one straight behind found no lob, the fan held a
-/// clear throw at every one (a flat one goes out by a door), in 1344 traces
-/// at most.
+/// A throw turned away is looked for in a fan of this many degrees a step about its yaw, at these
+/// degrees over the flat ([`away`]): a flat one goes out by a door.
 const AWAY_STEP_DEG: f32 = 30.0;
 const AWAY_UPS: [f32; 2] = [-AWAY_PITCH, 0.0];
 
-/// [`BotView::lob`] for a frag that has to go and has no target: the throw
-/// nearest `yaw` that is clear of the thrower as a [`lob`]'s is, let go
-/// [`LOB_SLACK`] off it any way too, and does not burst where `by_mate` says
-/// one stands; with none clear, one by no teammate if there is one, and of
-/// those the one that goes off farthest from him.
-/// Adds its traces to `traces`. As (pitch, yaw), wire degrees; None where
-/// every throw meets a body.
+/// [`BotView::lob`] for a frag that has to go and has no target: the clear throw nearest `yaw` that
+/// bursts by no teammate (`by_mate`), else one by no teammate, and of those the one that goes off
+/// farthest from the thrower. None where every throw meets a body.
 pub(crate) fn away(
     trace: &FragTrace<'_>,
     throw: &Lob,
@@ -952,10 +874,7 @@ mod tests {
     use crate::bots::tests::*;
     use vcod_common::net::msg::{BUTTON_ATTACK, BUTTON_USE};
 
-    /// A throw started with the hands empty (on the way down from a CoD2
-    /// climb) goes back to the gun put away: with the weapon byte left at 0
-    /// the bot asked for the frag in hand from then on, and a CoD2 bot threw
-    /// all it had, unaimed.
+    /// With the weapon byte left at 0 the bot would ask for the frag in hand from then on.
     #[test]
     fn a_throw_begun_with_empty_hands_goes_back_to_the_gun() {
         let (mut bot, mut v) = engaged(1);
@@ -971,10 +890,8 @@ mod tests {
         assert_eq!(bot.rifle, gun);
     }
 
-    /// A dead bot leaves the respawn alone until its own frag has gone off,
-    /// one in the air or one it dropped live, killed with the pin out: the
-    /// script may pick a spawn beside it. Any other death respawns as soon as
-    /// it may, one on the way to a CoD1 frag too.
+    /// One in the air or one it dropped live: the script may pick a spawn beside it. Any other
+    /// death respawns as soon as it may.
     #[test]
     fn a_dead_bot_respawns_after_its_own_frag() {
         let wait = |own: bool, stage: Stage, put_back: bool| {
@@ -1011,9 +928,7 @@ mod tests {
         }
     }
 
-    /// An intermission or a spectator spell drops a throw under way, as a
-    /// death does: the next level does not start on last level's frag
-    /// (BUG-135).
+    /// An intermission or a spectator spell.
     #[test]
     fn a_throw_under_way_ends_when_the_bot_stops_playing() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1026,8 +941,7 @@ mod tests {
         assert_eq!(bot.throw_at, None);
     }
 
-    /// UO's frag cooks: the sight button goes down a few ticks into the
-    /// pullback, and the hold stays well inside the 4 s fuse.
+    /// The hold stays well inside the 4 s fuse.
     #[test]
     fn a_uo_frag_is_spooned_after_the_pullback() {
         let mut bot = Bot::new("allies", true, 7);
@@ -1091,10 +1005,7 @@ mod tests {
         assert!(released, "the cooked throw never released");
     }
 
-    /// The hold runs out before the raise and the pullback's
-    /// `holdFireTime` have: the trigger stays down until the pin is out,
-    /// and only then comes up. Let go early, the throw waited for the pin
-    /// and the next tick's switch to the rifle cancelled it.
+    /// The hold runs out before the raise and the pullback's `holdFireTime` have.
     #[test]
     fn a_frag_is_held_until_its_pin_is_out() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1125,10 +1036,8 @@ mod tests {
         assert_eq!(bot.take_yell(), Some(yell::Yell::Grenade));
     }
 
-    /// The view on the lob with the gun kicked 17 degrees up off it (a
-    /// blast's knock): the release waits until the view plus the offset is
-    /// on the lob. UO mp_cassino seed 13 let go there, the frag went up
-    /// at 87 degrees and came down on its thrower.
+    /// The gun is kicked 17 degrees up off a view that is on the lob: let go there, the frag comes
+    /// down on its thrower.
     #[test]
     fn a_throw_waits_for_the_aim_not_the_view() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1155,7 +1064,7 @@ mod tests {
         assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "held on the aim");
     }
 
-    /// A pin that never comes out (the raise refused) puts the frag back.
+    /// The raise was refused.
     #[test]
     fn a_frag_whose_pin_never_comes_out_is_put_back() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1181,9 +1090,7 @@ mod tests {
         assert_eq!(bot.throws(), 0);
     }
 
-    /// Through the throw the view turns toward the enemy and up over it,
-    /// never to the zero angles that threw the frag wherever
-    /// `delta_angles` pointed.
+    /// Zero angles would throw along `delta_angles`.
     #[test]
     fn a_throw_lobs_over_the_enemy() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1207,9 +1114,7 @@ mod tests {
         assert!((yaw - 90.0).abs() < 1.0, "on the enemy: {yaw}");
     }
 
-    /// An enemy that closed inside the blast during the hold: the release
-    /// waits while the view comes round, then the frag goes the other way,
-    /// high (the self-kills of).
+    /// The release waits while the view comes round.
     #[test]
     fn a_throw_turns_away_from_an_enemy_inside_the_blast() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1244,10 +1149,7 @@ mod tests {
         assert!(at[0] < -20.0, "high: {at:?}");
     }
 
-    /// The view still high off an earlier lob when the hold runs out: the
-    /// release waits for the probed lob's pitch, not only its yaw. mp_cassino
-    /// on UO, a bot let go at -22 with the probe's lob at -5.75; the frag
-    /// struck the wall above the enemy and its blast killed the thrower.
+    /// The view is still high off an earlier lob when the hold runs out.
     #[test]
     fn a_throw_waits_for_the_lobs_pitch() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1283,10 +1185,7 @@ mod tests {
         assert!(yaw_diff(at[1], -1.35).abs() <= LOB_SLACK, "{at:?}");
     }
 
-    /// The enemy steps out of sight during the hold: the frag still goes
-    /// at where it was, and only by a probed lob, held until one is found.
-    /// mp_cassino on UO, a bot let go along its view the tick its enemy
-    /// left sight; the frag struck the cover and killed the thrower.
+    /// The frag goes at where he was, and only by a probed lob.
     #[test]
     fn a_throw_at_an_enemy_gone_from_sight_waits_for_a_lob() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1318,9 +1217,8 @@ mod tests {
         assert_eq!(bot.throw_target(&v), None);
     }
 
-    /// A 1.1 frag with no clear lob once the wait is out is put back: the
-    /// cmd that lets the trigger go asks for the rifle, which cancels the
-    /// pullback. A UO frag, its fuse running, is let go.
+    /// The cmd that lets the trigger go asks for the rifle, which cancels the pullback. A UO frag,
+    /// its fuse running, is let go.
     #[test]
     fn a_throw_with_no_lob_is_put_back() {
         for cooks in [false, true] {
@@ -1347,9 +1245,7 @@ mod tests {
         }
     }
 
-    /// A CoD2 frag with no clear lob once the wait is out cannot be put
-    /// back: its key let go throws it. It turns round, high, away from the
-    /// blocked line, and goes there after one more wait.
+    /// Its key let go throws it: round, high, away from the blocked line, after one more wait.
     #[test]
     fn a_frag_with_no_putting_back_is_turned_away_not_let_go_blind() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1392,11 +1288,8 @@ mod tests {
         assert!(at[0].abs() < 1.0 && at[1] > 300.0, "{at:?}");
     }
 
-    /// A turned-away frag that neither goes back nor cooks waits until the
-    /// view is on its throw: half a turn round, for the slowest skill and
-    /// with the wait for a blocked lob all but spent as the enemy closes in.
-    /// Let go when that wait ran out, one went 31 degrees off its throw and
-    /// killed its bot.
+    /// Half a turn round, for the slowest skill and with the wait for a blocked lob all but spent
+    /// as the enemy closes in.
     #[test]
     fn a_turned_away_frag_leaves_only_on_its_throw() {
         for (skill, spent) in [(1.0, AWAY_TICKS - 1), (0.0, 0), (0.0, AWAY_TICKS - 1)] {
@@ -1441,11 +1334,7 @@ mod tests {
         }
     }
 
-    /// mp_toujane, seed 3: a bot lobbed a frag at the spot it lost an enemy
-    /// at, 460 off, then walked after the enemy along that line under the
-    /// frag, which hung over [`FLEE_HEIGHT`], and took its blast. Until it
-    /// has gone off the bot runs from where it threw, and a goal past it
-    /// waits.
+    /// The bot walks after its enemy along the line of its frag, which hangs over [`FLEE_HEIGHT`].
     #[test]
     fn a_thrower_keeps_off_where_its_frag_went() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1493,11 +1382,7 @@ mod tests {
         assert!(marked(&bot, &v) == v);
     }
 
-    /// mp_cassino on UO, seed 1: the tick a throw started sent null angles,
-    /// which turned the view onto `delta_angles` (45 degrees off the
-    /// enemy), and the enemy left sight before any target was recorded.
-    /// The cook ran out with no target and the frag went flat along that
-    /// heading into the wall beside the thrower.
+    /// Null angles would turn the view onto `delta_angles`, off the enemy.
     #[test]
     fn the_tick_a_throw_starts_aims_and_records_the_enemy() {
         let mut v = view();
@@ -1527,10 +1412,7 @@ mod tests {
         assert_eq!(bot.throw_target(&v), Some([400.0, 0.0, 40.0]));
     }
 
-    /// On the rungs the hands stay empty: no throw starts there, and one
-    /// whose switch never lands (the body grabbed a ladder mid-switch) is
-    /// given up, the bot back on its keys. mp_ship's hold ladder held
-    /// such a bot 3000 ticks.
+    /// No throw starts on the rungs either.
     #[test]
     fn a_throw_whose_switch_never_lands_is_given_up() {
         let mut v = view();
@@ -1567,8 +1449,7 @@ mod tests {
         );
     }
 
-    /// An enemy lost from sight a second ago is thrown at where he went;
-    /// one gone longer than [`LOST_THROW_TICKS`] is not.
+    /// One gone longer than [`LOST_THROW_TICKS`] is not.
     #[test]
     fn a_bot_throws_where_an_enemy_was_lost() {
         let mut v = view();
@@ -1596,8 +1477,7 @@ mod tests {
         assert_eq!(bot.throw_target(&v), Some([400.0, 0.0, 40.0]));
     }
 
-    /// An enemy in sight gets the gun until it was free for
-    /// [`COVER_THROW_TICKS`] and sent no round.
+    /// Free for [`COVER_THROW_TICKS`] with no round sent.
     #[test]
     fn a_bot_throws_at_an_enemy_only_once_the_gun_has_failed() {
         let mut v = view();
@@ -1639,9 +1519,7 @@ mod tests {
         assert!(rounds >= 8, "{rounds} rounds");
     }
 
-    /// Before a throw only a body at rest may start one, so a running bot
-    /// asks for no lob; with a frag in hand it asks whatever its pace, and
-    /// once the frag is out no more.
+    /// With a frag in hand it asks whatever its pace, and once the frag is out no more.
     #[test]
     fn only_a_bot_that_may_throw_asks_for_a_lob() {
         let mut v = view();
@@ -1672,8 +1550,7 @@ mod tests {
         assert!(!bot.wants_lob(&v), "a bot whose frag is out asked");
     }
 
-    /// Once the frag is out the view holds where the release left it, off
-    /// the enemy in sight: a CoD4 frag is still in the hand.
+    /// A CoD4 frag is still in the hand.
     #[test]
     fn the_switch_back_holds_the_view() {
         let mut v = view();
@@ -1694,9 +1571,7 @@ mod tests {
         assert_ne!(bot.lob_angles(&v), held, "the hold left the view");
     }
 
-    /// A CoD4 frag let go leaves `fireDelay` later: the switch back, whose
-    /// view is held ([`the_switch_back_holds_the_view`]), lasts until the
-    /// frag is out of the hand, though the gun is already back.
+    /// `fireDelay` after the release, though the gun is already back.
     #[test]
     fn the_switch_back_waits_for_the_frag_to_leave() {
         let mut v = view();
@@ -1716,9 +1591,8 @@ mod tests {
         assert!(matches!(bot.stage, Stage::Wander));
     }
 
-    /// Before a throw a failed probe answers again for a few ticks while
-    /// the thrower and the target stay put, a found one never; with a frag
-    /// in hand either does, but the release is probed afresh.
+    /// A found one never answers before a throw; with a frag in hand either does, but the release
+    /// is probed afresh.
     #[test]
     fn a_probed_lob_answers_again_only_for_a_near_still_ask() {
         let v = view();
@@ -1754,8 +1628,6 @@ mod tests {
         assert_eq!(kept(&bot, &v, at, 50), None, "the release");
     }
 
-    /// No clear lob at the enemy (a wall, a ceiling or a body in the way):
-    /// no throw starts, whatever the dice.
     #[test]
     fn no_frag_goes_without_a_clear_lob() {
         let mut v = view();
@@ -1811,8 +1683,7 @@ mod tests {
         hands
     }
 
-    /// A retaker at its gather throws the frag the retake dealt it, once a
-    /// life, by the room's probe; off its gather it does not.
+    /// By the room's probe; off its gather it does not.
     #[test]
     fn a_gathered_retaker_throws_its_frag_once() {
         let (mut v, at) = (gathered_view(), RETAKE_AT);
@@ -1833,8 +1704,6 @@ mod tests {
         assert_eq!(bot.throws, 1);
     }
 
-    /// A bot that lived through the round throws its retake frag again in
-    /// the next: the restart's `rearm` clears the last one.
     #[test]
     fn a_round_restart_rearms_the_retake_frag() {
         let mut v = gathered_view();
@@ -1847,8 +1716,6 @@ mod tests {
         assert_eq!(bot.retake_frag(&v), Some(RETAKE_AT));
     }
 
-    /// A death mid-grenade-phase must not strand the corpse: the stage
-    /// machine must not swallow the respawn press.
     #[test]
     fn a_bot_killed_mid_grenade_phase_still_presses_use() {
         for start_stage in 0..3 {
@@ -1884,8 +1751,7 @@ mod tests {
         }
     }
 
-    /// A frag aimed into a teammate's blast is refused, one into an enemy's
-    /// or a `free` player's is not (BUG-058).
+    /// One into an enemy's or a `free` player's is not.
     #[test]
     fn a_lob_into_a_teammate_s_blast_is_refused() {
         use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
@@ -1900,8 +1766,7 @@ mod tests {
         assert!(!mate_in_blast(Some(3), [(3, near)], target, 256.0));
     }
 
-    /// A lob flies its whole fuse and no more: one that goes off in the air
-    /// within its radius of the thrower is not thrown.
+    /// One that goes off in the air within its radius of the thrower is not thrown.
     #[test]
     fn a_lob_flies_the_fuse_it_has() {
         let w = vcod_common::collision::test_world(&[]);
@@ -1911,9 +1776,7 @@ mod tests {
         assert_eq!(lob(&shot(&w), &throw(300), target), None);
     }
 
-    /// A lob that meets a body early in its flight is not thrown: CoD2
-    /// frags that struck one 50 to 250 units out came back at their
-    /// throwers.
+    /// One met 50 to 250 units out comes back at the thrower.
     #[test]
     fn a_lob_through_a_body_is_not_thrown() {
         let w = vcod_common::collision::test_world(&[]);
@@ -1938,8 +1801,7 @@ mod tests {
         assert_eq!(lob(&shot(&w), &throw(crowd), target), None);
     }
 
-    /// A lob whose pitch [`LOB_SLACK`] up meets a body is not thrown, though
-    /// its own flight is clear: the release lands within that slack of it.
+    /// Its own flight is clear, but the release lands within [`LOB_SLACK`] of it.
     #[test]
     fn a_lob_with_a_blocked_neighbour_is_not_thrown() {
         let w = vcod_common::collision::test_world(&[]);
@@ -1957,8 +1819,7 @@ mod tests {
         assert_ne!(lob(&shot(&w), &throw(vec![bx]), target), Some(open));
     }
 
-    /// A frag thrown at a wall 200 off as hard as CoD4's comes back off it
-    /// and lies down well short of it, before its fuse is out.
+    /// As hard as CoD4's; it lies down before its fuse is out.
     #[test]
     fn a_frag_thrown_at_a_wall_comes_back_off_it() {
         use glam::Vec3;
@@ -1990,10 +1851,7 @@ mod tests {
         assert!(flight(&shot(&w), &throw, throw.from, v, window, None).is_none());
     }
 
-    /// A target just behind cover too tall to lob over takes no frag: a
-    /// CoD4 throw that strikes the cover near it comes back inside the
-    /// radius, where a probe that took the first contact for the burst
-    /// threw it.
+    /// The first contact lies near the target, the burst inside the radius.
     #[test]
     fn a_lob_whose_frag_comes_back_off_cover_is_not_thrown() {
         use glam::Vec3;
@@ -2014,8 +1872,7 @@ mod tests {
         assert!(lob(&shot(&open), &throw, target).is_some());
     }
 
-    /// A frag that cooks goes off a cook short of its fuse, or what is left
-    /// of it once it runs in the hand; one that does not, at its fuse.
+    /// Or what is left once it runs in the hand; one that does not cook goes off at its fuse.
     #[test]
     fn a_cooked_frag_goes_off_on_the_fuse_left() {
         let wait = (AWAY_TICKS * FRAME_MS as u32) as i32;
@@ -2027,8 +1884,7 @@ mod tests {
         assert_eq!(fuse_window(3500, true, 2000), (2000, 2000 - wait));
     }
 
-    /// A lob is aimed by where its frag would land on its whole fuse: one
-    /// cooked so short that it goes off in the air on the way still goes.
+    /// Cooked so short that it goes off in the air on the way, it still goes.
     #[test]
     fn a_cooked_lob_is_aimed_by_where_it_would_land() {
         let w = vcod_common::collision::test_world(&[]);
@@ -2042,9 +1898,7 @@ mod tests {
         assert!(lob(&shot(&w), &throw, target).is_some());
     }
 
-    /// A frag turned away toward a wall it would come back off goes round to
-    /// a throw that stays clear; boxed in all round, it still goes, by the
-    /// way it goes off farthest from its thrower.
+    /// Boxed in all round, it goes off farthest from its thrower.
     #[test]
     fn a_frag_turned_away_goes_by_the_nearest_clear_throw() {
         use glam::Vec3;
@@ -2086,8 +1940,7 @@ mod tests {
         assert!(!far(*path.path.last().unwrap()), "{at:?} goes off by them");
     }
 
-    /// A bot that moves as it lets go adds its pace along the toss to the
-    /// frag: backing off the throw, one clear from rest goes off too near.
+    /// Backing off the throw, one clear from rest goes off too near.
     #[test]
     fn a_frag_turned_away_carries_its_throwers_pace() {
         use glam::Vec3;
@@ -2104,9 +1957,7 @@ mod tests {
         assert!(backing[1].abs() >= 90.0, "{backing:?}");
     }
 
-    /// So does a lob at an enemy: thrown on the back foot by the aim of a
-    /// thrower at rest it lands short, and on mp_toujane two came down on
-    /// their throwers off a wall and a roof that aim passed by.
+    /// Thrown on the back foot by the aim of a thrower at rest, it lands short.
     #[test]
     fn a_lob_carries_its_throwers_pace() {
         use glam::Vec3;

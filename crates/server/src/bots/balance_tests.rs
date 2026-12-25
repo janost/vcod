@@ -262,7 +262,6 @@ fn moved_behind_a_yell<S: Rig>(start: impl Fn() -> Match<S>) {
     assert!(m.comes_back_on(bot, Side::Axis), "dead after its yell");
 }
 
-/// Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn a_cod11_bot_that_yelled_and_died_moves_when_its_menus_answer() {
     if let Some(fs) = testing::game_fs_11() {
@@ -270,7 +269,6 @@ fn a_cod11_bot_that_yelled_and_died_moves_when_its_menus_answer() {
     }
 }
 
-/// Needs `COD2_DIR`.
 #[test]
 fn a_cod2_bot_that_yelled_and_died_moves_when_its_menus_answer() {
     if let Some(fs) = testing::cod2_fs() {
@@ -278,7 +276,6 @@ fn a_cod2_bot_that_yelled_and_died_moves_when_its_menus_answer() {
     }
 }
 
-/// Needs `COD_DIR` at a 1.5 or a UO install, whose `main/` is 1.5's.
 #[test]
 fn a_cod15_bot_that_yelled_and_was_balanced_comes_back() {
     if testing::game_fs_15().is_some() {
@@ -286,7 +283,6 @@ fn a_cod15_bot_that_yelled_and_was_balanced_comes_back() {
     }
 }
 
-/// Needs `COD_DIR` at a 1.5 or a UO install.
 #[test]
 fn a_cod15_bot_that_was_balanced_there_and_back_plays() {
     if let Some(fs) = testing::game_fs_15() {
@@ -294,7 +290,6 @@ fn a_cod15_bot_that_was_balanced_there_and_back_plays() {
     }
 }
 
-/// Needs `COD2_DIR`.
 #[test]
 fn a_cod2_bot_that_yelled_and_was_balanced_comes_back() {
     if testing::cod2_fs().is_some() {
@@ -302,7 +297,6 @@ fn a_cod2_bot_that_yelled_and_was_balanced_comes_back() {
     }
 }
 
-/// Needs `COD2_DIR`.
 #[test]
 fn a_cod2_bot_that_was_balanced_there_and_back_plays() {
     if let Some(fs) = testing::cod2_fs() {
@@ -310,8 +304,8 @@ fn a_cod2_bot_that_was_balanced_there_and_back_plays() {
     }
 }
 
-/// CoD4's `changeTeam` keeps the class, so the class answer the wait drops
-/// is one the respawn never needed. Needs `COD4_DIR`.
+/// CoD4's `changeTeam` keeps the class, so the class answer the wait drops is one the respawn never
+/// needed.
 #[test]
 fn a_cod4_bot_that_yelled_and_was_balanced_comes_back() {
     if vcod_cod4::testing::cod4_install().is_some() {
@@ -319,8 +313,7 @@ fn a_cod4_bot_that_yelled_and_was_balanced_comes_back() {
     }
 }
 
-/// UO's `_teams.gsc` moves only the dead, asking every half second from 15 s
-/// after its warning. Needs `COD_DIR` at a UO install.
+/// UO's `_teams.gsc` moves only the dead, asking every half second from 15 s after its warning.
 #[test]
 fn a_uo_bot_that_yelled_and_was_balanced_comes_back() {
     let Some(fs) = testing::uo_fs() else {
@@ -336,9 +329,7 @@ fn a_uo_bot_that_yelled_and_was_balanced_comes_back() {
     assert!(m.comes_back_on(bot, Side::Axis), "dead after its yell");
 }
 
-/// A `map_restart` ends the script's wait with its thread, so a bot that
-/// yelled just before it rejoins as soon as one that did not. Needs
-/// `COD_DIR` at a 1.1 install.
+/// A `map_restart` ends the script's wait with its thread.
 #[test]
 fn a_cod11_bot_that_yelled_rejoins_a_restart_at_once() {
     let Some(fs) = testing::game_fs_11() else {

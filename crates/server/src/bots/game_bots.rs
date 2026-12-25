@@ -62,12 +62,9 @@ impl<G: OwnBots> GameBots<G> {
         self.driver.bots.insert(slot, bot);
     }
 
-    /// A new level under the bots (`map`, `map_restart`, `fast_restart`,
-    /// `map_rotate`): every brain forgets the menus it answered, as the
-    /// level reopens them under the same indices (CoD1's `Bot::rearm` on a
-    /// gamestate), and what the old level left goes
-    /// ([`BotDriver::new_level`]); a new map drops the graph too, for the
-    /// next tick to build the new map's.
+    /// A new level under the bots (`map`, `map_restart`, `fast_restart`, `map_rotate`): every brain
+    /// forgets the menus it answered, as the level reopens them under the same indices, and what
+    /// the old level left goes ([`BotDriver::new_level`]).
     pub fn new_level(&mut self, same_map: bool) {
         self.driver.new_level(same_map);
         for bot in self.driver.bots.values_mut() {
