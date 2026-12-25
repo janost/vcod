@@ -124,14 +124,14 @@ pub(crate) struct Board {
 
 /// A score row with the client state the snapshot holds for it and that
 /// client's team.
-struct Entry<'a> {
+pub(crate) struct Entry<'a> {
     row: &'a vcod_cod4::hud::ScoreRow,
     client: &'a vcod_cod4::net::delta::ClientState,
     team: u32,
 }
 
 /// The rows whose client the snapshot knows (`infoValid`), in `b`'s order.
-fn entries<'a>(i: &Inputs<'a>) -> Vec<Entry<'a>> {
+pub(crate) fn entries<'a>(i: &Inputs<'a>) -> Vec<Entry<'a>> {
     let known = |n: u32| i.snap.clients.iter().find(|c| c.0[0] == n);
     i.scores
         .rows
@@ -207,20 +207,20 @@ fn lines_on_screen() -> i32 {
 
 /// The board's lines (`CG_ScoreboardTotalLines`, cod4-hud.md 7.1): a
 /// line per score row and one per team banner with players.
-pub(crate) fn total_lines(i: &Inputs) -> i32 {
-    let banners = head_count(&entries(i)).iter().filter(|&&n| n > 0).count();
+pub(crate) fn total_lines(i: &Inputs, entries: &[Entry]) -> i32 {
+    let banners = head_count(entries).iter().filter(|&&n| n > 0).count();
     (i.scores.rows.len() + banners) as i32
 }
 
 /// The first line drawn when the board opens (cod4-hud.md 7.1): 1, or
 /// for a player whose row lies past the first screen half a screen above
 /// that row; 1 for a spectator.
-pub(crate) fn centred_top(i: &Inputs) -> i32 {
+fn centred_top(i: &Inputs, entries: &[Entry]) -> i32 {
     let team = own_team(i);
     if team == 3 {
         return 1;
     }
-    let ahead = entries(i)
+    let ahead = entries
         .iter()
         .filter(|e| e.team == team)
         .take_while(|e| e.row.client as u32 != i.own)
@@ -231,6 +231,18 @@ pub(crate) fn centred_top(i: &Inputs) -> i32 {
         1
     } else {
         own_line - screen / 2 + 1
+    }
+}
+
+/// The first line of this frame's board: `i.top`, placed on our row while
+/// it is 0 or less (`CG_DrawScoreboard`). Past the end of a list that got
+/// shorter it is the last screen's, where retail draws an empty board.
+pub(crate) fn first_line(i: &Inputs, entries: &[Entry]) -> i32 {
+    let total = total_lines(i, entries);
+    match i.top {
+        ..=0 => centred_top(i, entries),
+        top if top > total => (total - lines_on_screen() + 1).max(1),
+        top => top,
     }
 }
 
@@ -340,7 +352,7 @@ impl Canvas<'_, '_> {
 /// 1): the backdrop's host name, then the score list
 /// (`CG_DrawScoreboard_ScoresList`, `iw3mp.exe` 0x4496d0), cod4-hud.md 7
 /// and 7.1. An empty `b` draws the host name alone.
-pub(crate) fn layout(i: &Inputs) -> Board {
+pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
     let frame = Frame::new(i.grid_width);
     let mut c = Canvas {
         i,
@@ -353,7 +365,6 @@ pub(crate) fn layout(i: &Inputs) -> Board {
             ..Board::default()
         };
     }
-    let entries = entries(i);
     let mut scroll = Scroll {
         first: i.top.max(1),
         next: 1,
@@ -366,11 +377,11 @@ pub(crate) fn layout(i: &Inputs) -> Board {
     if scroll.first > 1 {
         y += sb::BANNER_HEIGHT + 4.0;
     }
-    for team in team_order(&head_count(&entries), own_team(i)) {
-        y = draw_team(&mut c, &frame, &mut scroll, &entries, team, y) + 4.0;
+    for team in team_order(&head_count(entries), own_team(i)) {
+        y = draw_team(&mut c, &frame, &mut scroll, entries, team, y) + 4.0;
     }
     if scroll.first > 1 || scroll.overflow {
-        scroll_bar(&mut c, &frame, &scroll, total_lines(i));
+        scroll_bar(&mut c, &frame, &scroll, total_lines(i, entries));
     }
     Board {
         pieces: c.pieces,
@@ -654,7 +665,7 @@ fn scroll_bar(c: &mut Canvas, frame: &Frame, scroll: &Scroll, total: i32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fmt::Write;
     use vcod_cod4::hud::ScoreRow;
@@ -678,7 +689,7 @@ mod tests {
     }
 
     /// A client state: number, team, rank, prestige and a name.
-    fn client(n: u32, team: u32, rank: u32, name: &str) -> ClientState {
+    pub(crate) fn client(n: u32, team: u32, rank: u32, name: &str) -> ClientState {
         let mut c = ClientState::default();
         c.0[0] = n;
         set(&mut c, "team", team);
@@ -693,7 +704,7 @@ mod tests {
         c
     }
 
-    fn snapshot(clients: Vec<ClientState>) -> Snapshot {
+    pub(crate) fn snapshot(clients: Vec<ClientState>) -> Snapshot {
         Snapshot {
             message_num: 0,
             server_time: Msec::ZERO,
@@ -806,14 +817,13 @@ mod tests {
             top,
             ping_graph,
         };
-        if top <= 0 {
-            i.top = centred_top(&i);
-        }
+        let entries = entries(&i);
+        i.top = first_line(&i, &entries);
         format!(
             "top {} total {}\n{}",
             i.top,
-            total_lines(&i),
-            render(&layout(&i))
+            total_lines(&i, &entries),
+            render(&layout(&i, &entries))
         )
     }
 
@@ -895,6 +905,8 @@ T "^1vcod ^7test server with a rather long host name here" 185.6665 450.0 0.2000
     #[test]
     fn a_short_board_pins() {
         let (scores, clients) = short_scores();
+        let at = |top| board(&scores, clients.clone(), 0, top, true);
+        assert_eq!(at(20), at(1), "scrolled, then players left");
         pin(
             "short_own",
             &board(&scores, clients.clone(), 0, 0, false),
@@ -1028,6 +1040,12 @@ P white 675.66656 338.35 3.3379998 3.1499999 [0.8, 0.4, 0.0, 0.75]
     #[test]
     fn a_long_board_pins() {
         let (scores, clients) = long_scores();
+        let past = board(&scores, clients.clone(), 0, 30, true);
+        let last_screen = "top 9 total 22\nbottom 21 off true\n";
+        assert!(
+            past.starts_with(last_screen),
+            "scrolled past the end: {past}"
+        );
         pin(
             "long_centred",
             &board(&scores, clients.clone(), 17, 0, false),
@@ -1301,23 +1319,6 @@ P hudscoreboardscroll_uparrow 711.01855 124.5 16.0 16.0 [1.0, 1.0, 1.0, 0.75]
 P hudscoreboardscroll_upkey 711.01855 142.5 16.0 16.0 [1.0, 1.0, 1.0, 0.75]
 P hudscoreboardscroll_downarrow 711.01855 420.5 16.0 16.0 [1.0, 1.0, 1.0, 0.75]
 P hudscoreboardscroll_downkey 711.01855 402.5 16.0 16.0 [1.0, 1.0, 1.0, 0.75]
-"##,
-        );
-        pin(
-            "long_graph",
-            &board(&scores, clients, 0, 30, true),
-            r##"top 30 total 22
-bottom 22 off false
-T "^1vcod ^7test server with a rather long host name here" 185.6665 450.0 0.20000006 [1.0, 1.0, 1.0, 0.75]
-T "<CGAME_SB_SCORE>" 336.97278 124.5 0.2975 [1.0, 1.0, 1.0, 0.75]
-T "<CGAME_SB_KILLS>" 383.83405 124.5 0.2975 [1.0, 1.0, 1.0, 0.75]
-T "<CGAME_SB_ASSISTS>" 419.98526 124.5 0.2975 [1.0, 1.0, 1.0, 0.75]
-T "<CGAME_SB_DEATHS>" 477.1103 124.5 0.2975 [1.0, 1.0, 1.0, 0.75]
-T "<CGAME_SB_PING>" 541.82153 124.5 0.2975 [1.0, 1.0, 1.0, 0.75]
-P black 697.01855 124.5 8.0 312.0 [1.0, 1.0, 1.0, 0.375]
-P white 698.01855 534.13635 6.0 -98.63636 [1.0, 1.0, 1.0, 0.1875]
-P hudscoreboardscroll_uparrow 711.01855 124.5 16.0 16.0 [1.0, 1.0, 1.0, 0.75]
-P hudscoreboardscroll_upkey 711.01855 142.5 16.0 16.0 [1.0, 1.0, 1.0, 0.75]
 "##,
         );
     }

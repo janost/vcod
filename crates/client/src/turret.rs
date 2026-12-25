@@ -7,8 +7,6 @@
 use glam::Vec3;
 /// On a playerstate: riding a mounted gun, one bit pair per gun stance.
 pub use vcod_common::net::flags::EF_MOUNTED;
-use vcod_common::net::flags::EF_TELEPORT_BIT;
-/// Flipped on a teleport, and on a turret's first mounted frame (turrets doc 6.2).
 use vcod_common::net::msg::EsField;
 use vcod_common::pmove::aim::angle_subtract;
 pub use vcod_common::rng::MsvcRand;
@@ -99,19 +97,9 @@ pub fn ridden(eflags: i32, viewlocked: i32, viewlocked_ent: i32, any_lock: bool)
     u32::try_from(viewlocked_ent).ok()
 }
 
-/// Whether an entity lerps from its older state: a flipped teleport bit makes
-/// the newer state the current one at the snapshot transition (0x3002fc80),
-/// so the barrel snaps across a mount.
-pub fn interpolates(a_eflags: i32, b_eflags: i32) -> bool {
-    (a_eflags ^ b_eflags) & EF_TELEPORT_BIT == 0
-}
-
 /// `angles2` between two snapshots, each slot by the shorter way round.
-pub fn barrel(a: Option<[f32; 3]>, b: [f32; 3], f: f32) -> [f32; 3] {
-    match a {
-        Some(a) => std::array::from_fn(|i| crate::camera::lerp_angle(a[i], b[i], f)),
-        None => b,
-    }
+pub fn barrel(a: [f32; 3], b: [f32; 3], f: f32) -> [f32; 3] {
+    std::array::from_fn(|i| crate::camera::lerp_angle(a[i], b[i], f))
 }
 
 /// The controller: `tag_aim` and `tag_aim_animated` turned by the barrel's
@@ -495,17 +483,9 @@ mod tests {
 
     #[test]
     fn the_barrel_lerps_the_short_way_round() {
-        let b = barrel(Some([0.0, 170.0, 0.0]), [10.0, -170.0, 0.0], 0.5);
+        let b = barrel([0.0, 170.0, 0.0], [10.0, -170.0, 0.0], 0.5);
         assert!((b[0] - 5.0).abs() < 1e-5);
         assert!((b[1].abs() - 180.0).abs() < 1e-4, "{b:?}");
-        assert_eq!(barrel(None, [1.0, 2.0, 3.0], 0.5), [1.0, 2.0, 3.0]);
-    }
-
-    #[test]
-    fn a_flipped_teleport_bit_snaps() {
-        assert!(interpolates(0x400, 0x0));
-        assert!(!interpolates(0x0, 0x8));
-        assert!(!interpolates(0x408, 0x400));
     }
 
     #[test]

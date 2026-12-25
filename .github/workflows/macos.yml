@@ -44,3 +44,12 @@ jobs:
       # The suite itself: a test that assumes Linux paths fails here.
       - name: Test
         run: cargo test --workspace --lib --bins --tests --locked --no-fail-fast
+
+      # Whether the runner's own adapter takes the renderer's
+      # pipelines. Read which one the log names.
+      - name: Pipelines on Metal
+        continue-on-error: true
+        env:
+          VCOD_REQUIRE_GPU: 1
+          WGPU_BACKEND: metal
+        run: cargo test -p vcod --lib --locked renderer::pipeline_check -- --nocapture

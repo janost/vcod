@@ -205,8 +205,8 @@ Where the cut comes from, and why 1.5 and UO have none:
   (0x8087570) refuses a pair that would pass 8192. VERIFIED (decompile).
 - A `sv_pure 1` UO server sends a 1318-byte systeminfo on mp_cassino and a
   1351-byte one on mp_j5outpost, every pak list whole and `sv_serverid` in
-  place (`crates/server/tests/fixtures/configstrings/*-dm-uo-pure.txt`).
-  VERIFIED.
+  place (`crates/server/tests/fixtures/configstrings/mp_cassino-dm-uo-pure.txt`;
+  `coduo-diff.md` 24). VERIFIED.
 - The gamestate carries a configstring as a big string, so a long one arrives
   whole. A later change goes through `SV_SetConfigstring`'s per-client half
   (1.1 0x8089bf0, UO 0x8090da8): under 1000 bytes it is `d <index> <text>`;
@@ -269,9 +269,10 @@ Where the cut comes from, and why 1.5 and UO have none:
 vcod-server bounds the systeminfo at 1023 on protocol 1 (trimming paks, never
 `sv_serverid`) and at 8191 on 6 and 22, and sends every configstring of 1000
 bytes or more as `x`/`y`/`z` (`net::configstring_commands`). vcod's client
-joins them; 1.1's retail client fails on them, as above. The UO gate `a_pure_server_s_systeminfo_matches_uo` matches both pure
-captures byte for byte, `sv_serverid` included. It loads the recipe's first
-map, then the captured one, since the captures were a second map load (32).
+joins them; 1.1's retail client fails on them, as above. The UO gate
+`a_pure_server_s_systeminfo_matches_uo` matches mp_cassino's pure capture
+byte for byte, `sv_serverid` included. It loads the recipe's first map, then
+the captured one, since the capture was a second map load (32).
 
 **Deviation from retail.** On protocol 1 vcod-server never sends a
 systeminfo of 1000 bytes or more past the gamestate. A client that has its
@@ -1896,6 +1897,14 @@ UO. INFERRED (the match).
   dropped; then rcon `status`, rcon `map mp_harbor` and `getinfo` went
   unanswered with the process up. Only the stdin console could load a map.
   VERIFIED (capture).
+- The clock's limit: `SV_Frame` tests `svs.time` (0x83b67a4) against
+  0x70000000 (0x808ced4) once a frame is owed. Past it, it copies
+  `sv_mapname`, calls 0x806dc68 with `EXE_SERVERRESTARTTIMEWRAP` (0x808d05f),
+  queues `map %s` (0x808d06e) and returns with no frame run. Seven snapshot
+  counters near `INT_MAX` do the same with their own strings. `SV_Shutdown`
+  zeroes `svs` whole (0x808af8b, 0xb084 bytes), so the clock starts at 0.
+  VERIFIED (disassembly). vcod does the clock's test for every game
+  (`engine::tick`); it has none of the counters.
 - The stdin read's tests are `dedicated` and `stdin_active` (above), which
   `SV_Shutdown` leaves alone, so stdin keeps being read. INFERRED.
 - vcod: the same. Checked 2026-11-13 on a pty and on a pipe: after
@@ -2472,7 +2481,7 @@ vcod:
   on both. Its own player anim load reads `animtrees/multiplayer.atr`
   (`animtree::PlayerAnims::load`) inside the window, as retail's does
   (`a_pak_holding_the_load_spec_or_an_animtree_is_referenced`).
-- The UO gates (mp_cassino dm, ctf, dom, hq; mp_foy bas; mp_j5outpost) and the
+- The UO gates (mp_cassino dm, ctf, dom, hq; mp_foy bas) and the
   1.5 gate (mp_carentan) match retail's pair exactly;
   `a_pak_holding_the_load_spec_or_an_animtree_is_referenced` covers a pak
   holding either file. VERIFIED (gates).

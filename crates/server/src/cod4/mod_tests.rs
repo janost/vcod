@@ -25,17 +25,10 @@ fn pairs(s: &str) -> Vec<(String, String)> {
 
 #[test]
 fn modwarfare_boots_its_own_scripts_and_names_the_mod_as_retail() {
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    if install
-        .clone()
-        .with_fs_game(Some("mods/ModWarfare"))
-        .mod_zone()
-        .is_none()
-    {
+    if vcod_cod4::testing::cod4_mod_install().is_none() {
         return;
     }
+    let install = vcod_cod4::testing::cod4_install().unwrap();
     let mut sv = Cod4Server::new(test_cfg("mp_crash", "war"), 7);
     sv.set_cvar("fs_game", "mods/ModWarfare");
     sv.load(Some(&install)).unwrap();

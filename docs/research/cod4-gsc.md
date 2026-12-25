@@ -436,9 +436,21 @@ On ours (`game::cod4::vehicle`):
   turret"). INFERRED (the code against the disassembly).
 - `fireWeapon([tag[, target]])` raises `EV_FIRE_WEAPON` (26,
   `vcod_cod4::pmove::weapon::ev`, VERIFIED). A bullet weapon
-  (`cobra_20mm_mp`) traces from the tag along the gun inside the hip
-  spread disc, hurting what it meets as the owner's round, helicopter the
-  inflictor; a projectile (`cobra_FFAR_mp`) bursts as a grenade (hit
+  (`cobra_20mm_mp`) goes into `Bullet_Fire` (0x809dd74), a player's round's
+  path, with the vehicle as its first and fourth arguments and a spread of
+  0.0 (0x809dd69). VERIFIED (the instructions). So it passes the helicopter,
+  hits the owner, takes no Deep Impact (0x808aa02 asks for the first
+  argument's client) and goes through walls and bodies as any round.
+  INFERRED (those reads). `G_Damage` is told the first argument for both the
+  inflictor and the attacker (0x808a29c..0x808a2a7), the vehicle. VERIFIED
+  (the instructions). vcod: `bullet::Shooter::heli`, which names the owner
+  the attacker. On a vehicle with an `r.ownerNum` (+0x154, 0x809dc41), one
+  barrel and a target position instead of an entity (+0x27c 0x3ff), the
+  round turns toward the position by up to the weapon's `aimPadding`
+  (+0x40c, 10 on `cobra_20mm_mp`) in pitch and yaw (0x809df2a..0x809e09c).
+  VERIFIED (the instructions, the zone). No script sets a helicopter's
+  owner word (cod4-collision.md 3.4.1.4), so vcod leaves the turn out.
+  INFERRED. A projectile (`cobra_FFAR_mp`) bursts as a grenade (hit
   `MOD_PROJECTILE`, splash `MOD_PROJECTILE_SPLASH`). INFERRED. The
   projectile: `Weapon_RocketLauncher_Fire` (0x80a2d80, called 0x809de60)
   along the tag's axes (`G_DObjGetWorldTagMatrix`, 0x80cbe9a) at
@@ -1722,7 +1734,9 @@ the first physics event after its map load, at `fixedtime` 17. The four
 takes are `crates/cod4/tests/fixtures/phys/` (its README: the recipes, the
 line format and each take's summary). A fifth, the copy paper box of
 2026-11-27, and a sixth, a frag on wood of 2026-11-28, are
-`cod4-effects.md` 9.1.1.4's; two more are 3.6.9's.
+`cod4-effects.md` 9.1.1.4's; two more are 3.6.9's. The contacts each
+collide and pass got, dumped with them, are in the files at commit
+3d5a0e8a4 only.
 Addresses are `iw3mp.exe`'s (3.6).
 
 Where the dump reads, and the layout it rests on:
@@ -1979,9 +1993,9 @@ The impact sound row (the preset's +4, the object's +0x40):
 What the port matches:
 
 - `phys_create::fixture_bodies_build_word_for_word` builds every body
-  of the four takes of 3.6.2 at its captured pose through
-  `PhysWorld::obj_create` and `set_collision_from_xmodel` or
-  `dynent_collision`. All 24 equal the capture word for word: the 17
+  of the four takes of 3.6.2 and the copy paper box's two at its captured
+  pose through `PhysWorld::create_from`, off `dynent::defs` or
+  `obj::part_models`. All 26 equal the capture word for word: the 17
   `dMass` words, the 13 of the inverse, the object's offset, sound row,
   friction, bounce and state, the geom's words from +4 to its class's
   last field, the inner geom's and the brush's bounds. VERIFIED (the
@@ -1990,7 +2004,8 @@ What the port matches:
   sedans' parts that builds it, the silver sedan's named (the other
   colours' build alike, and both tyres are `_wheel_lf`); an FX chunk's
   the one watermelon visual that builds it (the FX system picks the
-  visual at random). VERIFIED (the run).
+  visual at random). VERIFIED (a search over them, ours; the test keeps
+  its answers).
 - The sound rows come out of the hash order over the zones loaded
   (`code_post_gfx_mp`, `localized_code_post_gfx_mp`, `common_mp`,
   `localized_common_mp`, the map) on all three maps: mp_crash's
@@ -2120,8 +2135,9 @@ Against a partition's triangles (0x59c300):
   the model's frame (0x59c050: `R^T (v - pos)`, each stored) and
   collided there (0x59bd00); each contact it made turns back
   (`R n`, `pos + R p`, stored; the stride hard 0x30). VERIFIED (the
-  calls and the instructions). On the car take the gate below met 360
-  partitions and matched before the cull was ported. VERIFIED (the run).
+  calls and the instructions). The replay of the car take's brush collides
+  below met 360 partitions and matched before the cull was ported.
+  VERIFIED (the run).
   The cull: 3.6.11.
 - 0x59bd00: each brush face (the brush's own planes) against the
   triangle through 0x59ae80, which gives `-FLT_MAX` (0x70af5c) when the
@@ -2168,13 +2184,15 @@ each side's own inline plane (`PhysBrush::side_planes`); the plane
 array at +0x4c read empty for the sedan's brushes, so the colliders do
 not read `PhysBrush::planes`. VERIFIED (the run).
 
-`phys_brush_ab::the_car_takes_brush_geoms_collide_as_retail` feeds the
-port the car take's pose of each brush body (the hood, 9, and the two
-doors, 5 and 6) on every one of its 120 brush geom collides (steps 1
+The port at the car take's pose of each brush body (the hood, 9, and the
+two doors, 5 and 6) on every one of its 120 brush geom collides (steps 1
 to 40): all 582 contacts equal the capture's `dCollide` output word for
 word in count, order, position, normal, depth and surface flags, 19 of
 them off triangles, and the cut of each equals the contact pass's
-input word for word. VERIFIED (the run, ours).
+input word for word. VERIFIED (a replay of the contact dump, 3.6.2,
+ours). `phys_ab` (3.6.7) holds the collider since: the last contact
+dropped, the first two swapped or the first an ulp off in depth on every
+collide parts the car take.
 
 #### 3.6.5 The box collider, as ported
 
@@ -2305,7 +2323,9 @@ Against triangles (0x59c500 into 0x5b1620):
 - No contact goes through 0x59c710's merge; the box writes the list
   directly. VERIFIED (the calls).
 
-The gate, `cod4::phys_box_ab::box_contacts_match_retails_collides`:
+What the port matches. The numbers are a replay of the contact dumps
+(3.6.2). `phys_ab` (3.6.7) holds the collider since: a take parts in it
+without the narrow pass, the edge arm or either triangle face arm.
 
 - Every class 1 collide of the four takes (3.6.2), fed the captured pose
   and sides, against the capture's `dCollide` output and its contact
@@ -2315,7 +2335,7 @@ The gate, `cod4::phys_box_ab::box_contacts_match_retails_collides`:
   equal to the bit, and the cut through `collide::cut` every pass
   input. VERIFIED (the run, ours).
 - A take's `body` line is dumped at 0x5a6e69, before the frame's sweep
-  (0x5a6c10 into 0x5a6930, 3.6.1), so the gate moves each body as that
+  (0x5a6c10 into 0x5a6930, 3.6.1), so the replay moved each body as that
   sweep does from the line before: three collides (the car's step 39
   body 2, the watermelon's steps 28 and 34) match only so. VERIFIED (the
   run). The watermelon's step 28 matched only once that sweep took the
@@ -2481,13 +2501,13 @@ ours).
 
 What the port matches:
 
-- `phys_cylinder_ab::cylinder_contacts_match_the_captures` feeds the
-  port each captured pose of the frag's bottle, can and two tyres and of
-  the car's two tyres on every one of their 240 collides (steps 1 to
-  40): all 666 contacts equal the capture's `dCollide` output word for
+- The port at each captured pose of the frag's bottle, can and two tyres
+  and of the car's two tyres on every one of their 240 collides (steps 1
+  to 40): all 666 contacts equal the capture's `dCollide` output word for
   word in count, order, position, normal, depth and surface flags, and
   each of the 146 cuts equals the contact pass's input word for word.
-  VERIFIED (the run, ours). The pose is a `body` line's position and its
+  VERIFIED (a replay of the contact dumps, 3.6.2, ours). `phys_ab`
+  (3.6.7) holds the collider since. The pose is a `body` line's position and its
   quaternion through `dQtoR`; the sweep after a frame does not move a
   body in these takes, or a pose would miss. INFERRED (all match).
 - Over those collides the faces that passed the axes took the side line
@@ -2751,11 +2771,12 @@ The shards take:
   edge at (308, -1458, 101.9), at rest and turned as `part_edges`' 45
   degree drop there (`PHYS_PLACE`, docs/dev/retail.md). They slept on
   steps 81 and 87. VERIFIED (the capture).
-- `phys_box_ab` feeds the shards' 168 collides their captured pose: every
+- The box collider at the captured pose of the shards' 168 collides: every
   raw list is within 1e-4 of retail's, 166 to the bit, and so is the cut
   of all 140 the pass got. The narrow pass added 108 of their contacts
   (each collide's count less the same box's with the narrow flag off), so
-  3.6.5's narrow pass gives retail's contacts. VERIFIED (the run, ours).
+  3.6.5's narrow pass gives retail's contacts. VERIFIED (a replay of the
+  contact dump, 3.6.2, ours).
 - The narrow loop (0x59aabe..0x59ac8a), read again: per axis the minus
   face when its winding has corners and `mins` is over the centre (`test
   ah,0x41` at 0x59aafe), else the plus face when `maxs` is under it
@@ -3607,6 +3628,10 @@ Gates: `cod4::gametype_tests` (`COD4_DIR`) and the bot soak in
   (`ObjectiveStateIndexFromString`). `_gameobjects::updateCompassIcon`
   sets `active` on every flag, bomb and radio, so 1.1's reading (no
   `active`) raised a script error on each.
+- `sab.gsc`'s `onTimeLimit` always starts `onOvertime`, which ends the match
+  in a tie after 90 s of unplanted time and stops its count while a bomb is
+  planted (`level.bombTimer`, dvar `bombtimer`, 45 s by default). VERIFIED
+  (the rawfile, `common_mp.ff`).
 - `precacheLocationSelector` is 0x80bc4a6: it compares the name with
   configstrings 827 .. 829 (0x33b .. 0x33d); a match goes to the print at
   0x80bc5f2 with the string at 0x821d6d4 and returns. VERIFIED (the

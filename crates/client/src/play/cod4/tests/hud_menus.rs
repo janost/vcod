@@ -16,7 +16,7 @@ fn run(s: &mut Cod4Session, hud: &mut Cod4Hud, t0: Instant, ms: u64) -> i32 {
         s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
         let fired = s.take_fired();
         now = s.scene().map_or(now, |x| x.render_time);
-        hud.update(s, &fired, now);
+        hud.update(s, &fired, now, (1280.0, 960.0));
         clk_sleep(Duration::from_millis(16));
         if since(t0) >= end {
             return now;
@@ -56,9 +56,8 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
+    let Some(seen) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
+        let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
         hud.load(&install.root().join("main"), "mp_crash");
         let shell = Shell::new();
@@ -105,7 +104,7 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
         now = run(s, &mut hud, t0, 800);
         let breath = hud.hint_at(s, "holdbreathhint", &shell, now);
         s.input.key(Action::Ads, false);
-        Some(Seen {
+        Seen {
             xp_bar,
             score_bars,
             asked,
@@ -117,11 +116,10 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
             mantle_icon,
             no_frag,
             breath,
-        })
+        }
     }) else {
         return;
     };
-    let seen = r.expect("never spawned");
     assert!(seen.xp_bar && seen.score_bars, "{seen:?}");
     assert!(seen.asked && seen.board_line, "{seen:?}");
     assert!(!seen.xp_under_board && !seen.line_after, "{seen:?}");
@@ -148,29 +146,29 @@ fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, ctl| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
-        let mut hud = Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
-        let shell = Shell::new();
-        let backdrop = |hud: &Cod4Hud, s: &Cod4Session, now: i32| {
-            let tex = hud.texture_of("scorebar_backdrop");
-            hud.build(s, (640.0, 480.0), now, None, &shell)
-                .into_iter()
-                .filter(|q| Some(&q.texture) == tex.as_ref())
-                .map(|q| (q.verts, q.uvs))
-                .collect::<Vec<_>>()
-        };
-        let now = run(s, &mut hud, t0, 2500);
-        let level = backdrop(&hud, s, now);
-        ctl.send(Ctl::Command("b 0 30 10 750".into())).ok()?;
-        let now = run(s, &mut hud, t0, 300);
-        Some((level, backdrop(&hud, s, now)))
-    }) else {
+    let Some((level, trailing)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, ctl| {
+            let install = vcod_cod4::testing::cod4_install().unwrap();
+            let mut hud = Cod4Hud::default();
+            hud.load(&install.root().join("main"), "mp_crash");
+            let shell = Shell::new();
+            let backdrop = |hud: &Cod4Hud, s: &Cod4Session, now: i32| {
+                let tex = hud.texture_of("scorebar_backdrop");
+                hud.build(s, (640.0, 480.0), now, None, &shell)
+                    .into_iter()
+                    .filter(|q| Some(&q.texture) == tex.as_ref())
+                    .map(|q| (q.verts, q.uvs))
+                    .collect::<Vec<_>>()
+            };
+            let now = run(s, &mut hud, t0, 2500);
+            let level = backdrop(&hud, s, now);
+            ctl.send(Ctl::Command("b 0 30 10 750".into())).unwrap();
+            let now = run(s, &mut hud, t0, 300);
+            (level, backdrop(&hud, s, now))
+        })
+    else {
         return;
     };
-    let (level, trailing) = r.expect("never spawned");
     // Level: the menu's 2 plus -45, 64 high, from the bottom (480).
     assert_eq!(level.len(), 1, "{level:?}");
     let (v, uv) = level[0];
@@ -224,9 +222,8 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
+    let Some(rects) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
+        let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
         hud.load(&install.root().join("main"), "mp_crash");
         let shell = Shell::new();
@@ -265,11 +262,10 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
         crate::hud::cod2elem::set_cod4_screen(&crate::camera::Cod4Screen::of(
             "auto", 640.0, 480.0, false, false,
         ));
-        Some(out)
+        out
     }) else {
         return;
     };
-    let rects = r.expect("never spawned");
     if let Ok(path) = std::env::var("HUD_RECTS_DUMP") {
         let mut s = String::new();
         for ((w, h, full, wa), boxes) in &rects {
@@ -354,9 +350,8 @@ fn cod4_live_xp_fill_keeps_its_share_under_window_aspect() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
+    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
+        let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = Cod4Hud::default();
         hud.load(&install.root().join("main"), "mp_crash");
         let shell = Shell::new();
@@ -394,11 +389,11 @@ fn cod4_live_xp_fill_keeps_its_share_under_window_aspect() {
         crate::hud::cod2elem::set_cod4_screen(&crate::camera::Cod4Screen::of(
             "auto", 640.0, 480.0, false, false,
         ));
-        Some(out)
+        out
     }) else {
         return;
     };
-    for (xp, screen, backing, fill) in r.expect("never spawned") {
+    for (xp, screen, backing, fill) in r {
         let share = (xp - 1000) as f32 / 1000.0;
         let backing = backing.expect("xpbar backing");
         // the strip spans the window, so a fill of that share is that wide

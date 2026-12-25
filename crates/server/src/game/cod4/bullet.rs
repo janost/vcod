@@ -13,6 +13,7 @@ use glam::Vec3;
 use vcod_cod4::pmove::weapon::WeaponDef;
 
 use super::combat::{BULLET_PRIORITY, MASK_SHOT, RIFLE_PRIORITY, bullet_damage, segment_meets_box};
+use super::entity_damage::Targets;
 use super::level::Cod4Level;
 
 /// `penetrationDepthTable`: a depth per `penetrateType` (none, small,
@@ -86,9 +87,50 @@ struct Params {
     end: Vec3,
     dir: Vec3,
     mult: f32,
-    /// The entity the server's impacts name as the shooter: the client's,
-    /// or the turret it mans (0x808a127..0x808a12c).
-    shooter: u32,
+    shooter: Shooter,
+}
+
+/// Who fires a round (`Bullet_Fire`'s first and fourth arguments).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Shooter {
+    /// The client the damage is charged to: a helicopter's owner.
+    pub attacker: usize,
+    /// The client whose own body takes nothing from the round and whose
+    /// perks and team count; `None` for a helicopter, whose owner is hit
+    /// (0x808a007..0x808a00d).
+    pub body: Option<usize>,
+    /// The entity the server's impacts name: the client's, the turret it
+    /// mans (0x808a127..0x808a12c) or the helicopter.
+    pub entity: u32,
+    /// The inflictor the damage callback is told, a helicopter.
+    pub inflictor: Option<vcod_gsc::EntId>,
+}
+
+impl Shooter {
+    /// `slot`'s own round, or one of the turret `entity` it mans.
+    pub fn player(slot: usize, entity: u32) -> Self {
+        Shooter {
+            attacker: slot,
+            body: Some(slot),
+            entity,
+            inflictor: None,
+        }
+    }
+
+    /// The helicopter `id`'s round, called in by `owner`.
+    pub fn heli(owner: usize, id: vcod_gsc::EntId) -> Self {
+        Shooter {
+            attacker: owner,
+            body: None,
+            entity: id.0,
+            inflictor: Some(id),
+        }
+    }
+
+    /// The entity the first leg passes.
+    fn pass(&self) -> u32 {
+        self.body.map_or(self.entity, |s| s as u32)
+    }
 }
 
 /// What a leg's trace met.
@@ -103,13 +145,15 @@ struct Hit {
     client: Option<usize>,
     /// A damageable entity the round met (`entity_damage`).
     entity: Option<vcod_gsc::EntId>,
+    /// A helicopter the round met.
+    heli: Option<vcod_gsc::EntId>,
     /// The number of whatever entity it met, `None` the world
     /// (`Trace_GetEntityHitId`).
     number: Option<u32>,
     /// On a script model, `G_Damage`'s notify names: the struck
     /// attachment's model and tag (empty for the base model) and the
     /// surface's bone (`partName`); empty elsewhere.
-    names: [String; 3],
+    names: [Rc<str>; 3],
     hitloc: u8,
     depth_surface: usize,
     /// How far along the leg it stopped.
@@ -118,8 +162,9 @@ struct Hit {
 
 impl Cod4Level {
     /// `BG_GetSurfacePenetrationDepth` for `d`, Deep Impact's
-    /// `perk_bulletPenetrationMultiplier` on the shooter's perks.
-    fn pen_depth(&mut self, slot: usize, d: &WeaponDef, surface: usize) -> f32 {
+    /// `perk_bulletPenetrationMultiplier` on the shooter's perks (a client's
+    /// alone, 0x808aa02).
+    fn pen_depth(&mut self, by: Shooter, d: &WeaponDef, surface: usize) -> f32 {
         let table = self
             .combat
             .penetration
@@ -143,7 +188,8 @@ impl Cod4Level {
                 .map_or(0.0, |row| row[surface]),
             _ => 0.0,
         };
-        if self.rt.host.cod4().clients[slot].perks & PERK_BULLET_PENETRATION != 0 {
+        let perks = by.body.map_or(0, |s| self.rt.host.cod4().clients[s].perks);
+        if perks & PERK_BULLET_PENETRATION != 0 {
             let m = crate::game::builtins::cvar::atof(
                 self.rt.host.cvars.get("perk_bulletPenetrationMultiplier"),
             );
@@ -156,7 +202,7 @@ impl Cod4Level {
     /// `Bullet_Trace`: the clip map and the static models under the shot
     /// mask, then every playing body's hit boxes but the passed one's
     /// before the world, the corpses, script models (a model-less one a
-    /// point), grenades and brush entities; a body reads flesh. `last` fills a surface of
+    /// point), grenades, brush entities and helicopters; a body reads flesh. `last` fills a surface of
     /// type 0. `ease` steps the bodies' controls (the round's first leg).
     fn bullet_trace(
         &mut self,
@@ -164,6 +210,7 @@ impl Cod4Level {
         d: &WeaponDef,
         last: usize,
         origins: &HashMap<usize, Vec3>,
+        targets: &Targets,
         ease: bool,
     ) -> Option<Hit> {
         let priority = if d.rifle_bullet {
@@ -238,11 +285,11 @@ impl Cod4Level {
         }
         // The fresh corpses, by their hit boxes as their anims pose them,
         // flesh as a body is (0x808a04c); none takes damage.
-        for c in self.shot_corpses() {
+        for c in &targets.corpses {
             if Some(c.number) == bp.ignore {
                 continue;
             }
-            if let Some(h) = self.corpse_trace(&c, start, end, priority, fraction)
+            if let Some(h) = self.corpse_trace(c, start, end, priority, fraction)
                 && h.fraction < fraction
             {
                 fraction = h.fraction;
@@ -262,7 +309,7 @@ impl Cod4Level {
         // collision surfaces (`DObjGeomTraceline` on the bind pose), and
         // the brush entities (`CM_TransformedBoxTrace`), each with its
         // surface flags (cod4-combat.md 13.1).
-        for b in self.shot_boxes() {
+        for b in &targets.boxes {
             if Some(b.id.0) == bp.ignore {
                 continue;
             }
@@ -286,10 +333,7 @@ impl Cod4Level {
         }
         // A model-less script model, the box arm's point: met only on a
         // line through its origin (cod4-collision.md 3.4.1.6).
-        let bare = self
-            .rt
-            .with_host(|h, cx| super::entity_damage::bare_script_models(h, cx, MASK_SHOT));
-        for p in bare.iter().filter(|p| Some(p.id.0) != bp.ignore) {
+        for p in targets.bare.iter().filter(|p| Some(p.id.0) != bp.ignore) {
             if let Some(c) = p.trace(start, end, fraction) {
                 fraction = c.fraction;
                 hit = Hit {
@@ -305,8 +349,7 @@ impl Cod4Level {
         // The grenades, by their projectile model's collision as the
         // script trace meets them (`entity_damage::grenade_boxes`); a C4
         // `_weapons.gsc` opened to damage takes the round.
-        let grenades = super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_SHOT);
-        for (b, owner, _) in grenades {
+        for (b, owner, _) in &targets.grenades {
             if Some(b.id.0) == bp.ignore || owner.is_some_and(|o| Some(o) == pass_owner) {
                 continue;
             }
@@ -358,6 +401,21 @@ impl Cod4Level {
                 }
             }
         }
+        // The helicopters, by their posed model's collision (contents 0x2080,
+        // cod4-gsc.md 3.2).
+        let skip = bp.ignore.and_then(|n| self.rt.host.ents.handle(n));
+        if let Some(h) = self.heli_trace(start, end, fraction, skip, MASK_SHOT) {
+            fraction = h.fraction;
+            hit = Hit {
+                normal: h.normal,
+                surface_flags: h.surface_flags,
+                contents: 0x2000,
+                heli: Some(h.id),
+                number: Some(h.id.0),
+                ..Default::default()
+            };
+            found = true;
+        }
         if !found {
             return None;
         }
@@ -375,56 +433,77 @@ impl Cod4Level {
         Some(hit)
     }
 
-    /// `Bullet_Process` (0x808a136): the impact when `impact` asks for it
-    /// ([`Self::impact_event`], before the damage), then a body hit takes
-    /// `Bullet_GetDamage` (the range falloff off the round's first start)
-    /// times what is left of the round, truncated; the shooter's own body
-    /// takes nothing.
+    /// `Bullet_Process` (0x808a136): the impact, then `Bullet_GetDamage` times
+    /// what is left of the round, but on the shooter's own body. Whether the
+    /// damage callback ran, after which the round's targets are stale.
     fn bullet_process(
         &mut self,
-        slot: usize,
         d: &WeaponDef,
         bp: &Params,
         h: &Hit,
         dflags: i32,
         game_time: i32,
         impact: bool,
-    ) {
+    ) -> bool {
+        let by = bp.shooter;
         if impact {
-            self.impact_event(bp.shooter, d, h, h.normal, 0);
+            self.impact_event(bp.shooter.entity, d, h, h.normal, 0);
         }
-        if let Some(id) = h.entity {
-            let damage = bullet_damage(d, h.pos.distance(bp.orig_start));
-            let damage = (f64::from(damage) * f64::from(bp.mult)) as i32;
+        let damage = bullet_damage(d, h.pos.distance(bp.orig_start));
+        let damage = (f64::from(damage) * f64::from(bp.mult)) as i32;
+        if h.entity.is_some() || h.heli.is_some() {
             let mod_ = if d.rifle_bullet {
                 "MOD_RIFLE_BULLET"
             } else {
                 "MOD_PISTOL_BULLET"
             };
             let dflags = dflags | if d.armor_piercing { 2 } else { 0 };
-            let [m, t, p] = &h.names;
-            self.damage_entity(
-                id,
-                Some(slot),
-                damage,
-                dflags,
-                mod_,
-                bp.dir,
-                h.pos,
-                [m, t, p],
-            );
-            return;
+            if let Some(id) = h.heli {
+                self.damage_heli(
+                    id,
+                    Some(by.attacker),
+                    d,
+                    damage,
+                    dflags,
+                    mod_,
+                    bp.dir,
+                    h.pos,
+                );
+            }
+            if let Some(id) = h.entity {
+                let names = h.names.each_ref().map(|n| &**n);
+                self.damage_entity(
+                    id,
+                    Some(by.attacker),
+                    damage,
+                    dflags,
+                    mod_,
+                    bp.dir,
+                    h.pos,
+                    names,
+                );
+            }
+            return false;
         }
-        let Some(victim) = h.client.filter(|&v| v != slot) else {
-            return;
+        let Some(victim) = h.client.filter(|&v| Some(v) != by.body) else {
+            return false;
         };
-        let damage = bullet_damage(d, h.pos.distance(bp.orig_start));
-        let damage = (f64::from(damage) * f64::from(bp.mult)) as i32;
         let who = Parties {
             victim,
-            attacker: slot,
+            attacker: by.attacker,
         };
-        self.damage_client(who, d, damage, dflags, bp.dir, h.pos, h.hitloc, game_time);
+        self.damage_client(
+            who,
+            by.inflictor,
+            d,
+            damage,
+            dflags,
+            bp.dir,
+            h.pos,
+            h.hitloc,
+            game_time,
+        );
+        true
     }
 
     /// `EV_BULLET_HIT` at `h` under `sv_clientSideBullets` 0 (0x808a05c):
@@ -472,12 +551,10 @@ impl Cod4Level {
 
     /// One round from `start` toward `end`: `Bullet_FirePenetrate` while
     /// `bullet_penetrationEnabled` and the weapon has a `penetrateType`,
-    /// else `Bullet_FireExtended`. `shooter` is the entity it leaves from:
-    /// `slot`'s own, or the turret `slot` mans.
+    /// else `Bullet_FireExtended`.
     pub(super) fn bullet_fire_round(
         &mut self,
-        slot: usize,
-        shooter: u32,
+        shooter: Shooter,
         d: &WeaponDef,
         start: Vec3,
         end: Vec3,
@@ -485,7 +562,7 @@ impl Cod4Level {
         origins: &HashMap<usize, Vec3>,
     ) {
         let mut bp = Params {
-            ignore: Some(slot as u32),
+            ignore: Some(shooter.pass()),
             orig_start: start,
             start,
             end,
@@ -495,9 +572,9 @@ impl Cod4Level {
         };
         let enabled = self.rt.host.cvars.get("bullet_penetrationEnabled") != "0";
         if enabled && d.penetrate_type != 0 {
-            self.fire_penetrate(slot, d, &mut bp, game_time, origins);
+            self.fire_penetrate(d, &mut bp, game_time, origins);
         } else {
-            self.fire_extended(slot, d, &mut bp, game_time, origins);
+            self.fire_extended(d, &mut bp, game_time, origins);
         }
     }
 
@@ -509,23 +586,23 @@ impl Cod4Level {
     /// it (cod4-combat.md 3.1, 13.2).
     fn fire_extended(
         &mut self,
-        slot: usize,
         d: &WeaponDef,
         bp: &mut Params,
         game_time: i32,
         origins: &HashMap<usize, Vec3>,
     ) {
+        let mut targets = Targets::of(self, MASK_SHOT);
         for leg in 0..EXTENDED_LEGS {
-            let Some(hit) = self.bullet_trace(bp, d, 0, origins, leg == 0) else {
+            let Some(hit) = self.bullet_trace(bp, d, 0, origins, &targets, leg == 0) else {
                 break;
             };
-            self.bullet_process(slot, d, bp, &hit, 0, game_time, true);
+            let stale = self.bullet_process(d, bp, &hit, 0, game_time, true);
             let goes_on = if hit.contents & CONTENTS_GLASS != 0 {
                 advance(bp, &hit, PAST_SURFACE)
             } else {
                 match hit.client {
-                    Some(body) if body == slot => advance(bp, &hit, 0.0),
-                    Some(body) if self.rifle_round_passes(slot, body, d) => {
+                    Some(body) if bp.shooter.body == Some(body) => advance(bp, &hit, 0.0),
+                    Some(body) if self.rifle_round_passes(bp.shooter, body, d) => {
                         bp.mult *= 0.5;
                         advance(bp, &hit, 0.0)
                     }
@@ -535,19 +612,22 @@ impl Cod4Level {
             if !goes_on {
                 break;
             }
+            if stale {
+                targets = Targets::of(self, MASK_SHOT);
+            }
         }
     }
 
     /// Whether an extended round of `d` carries on through `body`: rifle
     /// rounds only, and never through a teammate without
-    /// `scr_friendlyfire`.
-    fn rifle_round_passes(&mut self, shooter: usize, body: usize, d: &WeaponDef) -> bool {
+    /// `scr_friendlyfire`. A helicopter is on no team (0x80c8c88).
+    fn rifle_round_passes(&mut self, by: Shooter, body: usize, d: &WeaponDef) -> bool {
         if !d.rifle_bullet {
             return false;
         }
         let friendly_fire =
             crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("scr_friendlyfire")) != 0;
-        friendly_fire || !self.same_team(shooter, body)
+        friendly_fire || !by.body.is_some_and(|s| self.same_team(s, body))
     }
 
     /// `OnSameTeam`: both on one team that is not `free`.
@@ -567,19 +647,19 @@ impl Cod4Level {
     /// or a script model costs only its surface's depth check (13.1).
     fn fire_penetrate(
         &mut self,
-        slot: usize,
         d: &WeaponDef,
         bp: &mut Params,
         game_time: i32,
         origins: &HashMap<usize, Vec3>,
     ) {
-        let Some(mut entry) = self.bullet_trace(bp, d, 0, origins, true) else {
+        let mut targets = Targets::of(self, MASK_SHOT);
+        let Some(mut entry) = self.bullet_trace(bp, d, 0, origins, &targets, true) else {
             return;
         };
-        self.bullet_process(slot, d, bp, &entry, 0, game_time, true);
+        let mut stale = self.bullet_process(d, bp, &entry, 0, game_time, true);
         let near = self.min_fx_dist_sq();
         for _ in 0..SURFACES_PAST_FIRST {
-            let entry_depth = self.pen_depth(slot, d, entry.depth_surface);
+            let entry_depth = self.pen_depth(bp.shooter, d, entry.depth_surface);
             if entry_depth <= 0.0 {
                 return;
             }
@@ -587,7 +667,10 @@ impl Cod4Level {
             if !advance(bp, &entry, PAST_SURFACE) {
                 return;
             }
-            let beyond = self.bullet_trace(bp, d, entry.depth_surface, origins, false);
+            if std::mem::take(&mut stale) {
+                targets = Targets::of(self, MASK_SHOT);
+            }
+            let beyond = self.bullet_trace(bp, d, entry.depth_surface, origins, &targets, false);
             // Where the leg ended: the next contact, or the round's end.
             let next_pos = beyond.as_ref().map_or(bp.end, |n| n.pos);
             // Through the wall when no exit is found, else only if the
@@ -596,10 +679,10 @@ impl Cod4Level {
             // last one played: the next contact from the exit (0x808ac86),
             // or with no exit from the entry (0x808adb4).
             let (reaches_beyond, spaced) =
-                match self.find_exit(bp, d, entered_at, beyond.as_ref(), origins) {
+                match self.find_exit(bp, d, entered_at, beyond.as_ref(), origins, &targets) {
                     None => (true, entered_at.distance_squared(next_pos) > near),
                     Some(exit) => {
-                        let depth = entry_depth.min(self.pen_depth(slot, d, exit.surface));
+                        let depth = entry_depth.min(self.pen_depth(bp.shooter, d, exit.surface));
                         if depth <= 0.0 {
                             return;
                         }
@@ -615,7 +698,7 @@ impl Cod4Level {
                             .as_ref()
                             .is_some_and(|n| n.surface_flags & SURF_SKY != 0);
                         if !exit.solid && spaced && !into_sky {
-                            self.impact_event(bp.shooter, d, &exit.hit, bp.dir, 4);
+                            self.impact_event(bp.shooter.entity, d, &exit.hit, bp.dir, 4);
                         }
                         (!exit.solid, spaced)
                     }
@@ -624,7 +707,7 @@ impl Cod4Level {
                 return;
             };
             if reaches_beyond {
-                self.bullet_process(slot, d, bp, &next, DFLAG_PENETRATION, game_time, spaced);
+                stale = self.bullet_process(d, bp, &next, DFLAG_PENETRATION, game_time, spaced);
             }
             entry = next;
         }
@@ -641,6 +724,7 @@ impl Cod4Level {
         entered_at: Vec3,
         beyond: Option<&Hit>,
         origins: &HashMap<usize, Vec3>,
+        targets: &Targets,
     ) -> Option<Exit> {
         let back = -bp.dir;
         let mut ray = Params {
@@ -655,7 +739,7 @@ impl Cod4Level {
             ray.start = bp.end;
         }
         let last = beyond.map_or(0, |n| n.depth_surface);
-        let hit = self.bullet_trace(&ray, d, last, origins, false)?;
+        let hit = self.bullet_trace(&ray, d, last, origins, targets, false)?;
         let solid = hit.allsolid || (beyond.is_some_and(|n| n.startsolid) && hit.startsolid);
         let thickness = if solid {
             ray.end.distance(ray.start)
@@ -699,7 +783,8 @@ impl Cod4Level {
             .cloned()
             .unwrap_or_else(|| panic!("no weapon {weapon}"));
         let now = self.level_time();
-        self.bullet_fire_round(slot, slot as u32, &d, start, end, now, &HashMap::new());
+        let by = Shooter::player(slot, slot as u32);
+        self.bullet_fire_round(by, &d, start, end, now, &HashMap::new());
     }
 
     /// One `Bullet_Trace` leg of `weapon` from `start` to `end` that passes
@@ -727,9 +812,10 @@ impl Cod4Level {
             end,
             dir: round_dir(start, end),
             mult: 1.0,
-            shooter: ignore.unwrap_or(0),
+            shooter: Shooter::player(0, 0),
         };
-        let h = self.bullet_trace(&bp, &d, 0, &HashMap::new(), first)?;
+        let targets = Targets::of(self, MASK_SHOT);
+        let h = self.bullet_trace(&bp, &d, 0, &HashMap::new(), &targets, first)?;
         Some((h.fraction, h.number))
     }
 }
@@ -815,7 +901,7 @@ mod tests {
             end: Vec3::X * 100.0,
             dir: Vec3::X,
             mult: 1.0,
-            shooter: 0,
+            shooter: Shooter::player(0, 0),
         };
         let h = Hit {
             pos: Vec3::X * 10.0,
@@ -855,9 +941,11 @@ mod tests {
                 end,
                 dir: Vec3::X,
                 mult: 1.0,
-                shooter: 0,
+                shooter: Shooter::player(0, 0),
             };
-            let hit = level.bullet_trace(&bp, &WeaponDef::default(), 0, &HashMap::new(), false);
+            let targets = Targets::of(&mut level, MASK_SHOT);
+            let d = WeaponDef::default();
+            let hit = level.bullet_trace(&bp, &d, 0, &HashMap::new(), &targets, false);
             assert_eq!(
                 hit.as_ref().and_then(|h| h.number),
                 met.then_some(id.0),

@@ -13,10 +13,9 @@ use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
-use crate::walk::{WalkOptions, walk};
+use crate::walk::{WalkOptions, walk_file};
 use crate::weapon_file::TextWeapon;
-use crate::zone::Zone;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::HashMap;
 use vcod_common::text::atoi;
 
@@ -193,7 +192,7 @@ impl Scores {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// `h`: a chat line, `i`: a team chat line, each localized.
-    Chat(String),
+    Chat { team: bool, text: String },
     /// `e`, `f`: a game message (`iPrintLn`).
     GameMessage(String),
     /// `c`, `g`: a bold game message (`iPrintLnBold`, announcements).
@@ -226,7 +225,10 @@ impl Command {
         let args = tokenize(&text);
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         Some(match args.first()?.chars().next()? {
-            'h' | 'i' => Command::Chat(arg(1)),
+            c @ ('h' | 'i') => Command::Chat {
+                team: c == 'i',
+                text: arg(1),
+            },
             'e' | 'f' => Command::GameMessage(arg(1)),
             'c' | 'g' => Command::BoldMessage(arg(1)),
             'b' => Command::Scores(Scores::parse(&args)),
@@ -866,9 +868,7 @@ impl HudAssets {
         let mut out = HudAssets::default();
         for name in zones {
             let path = install.zone_path("english", name)?;
-            let walked = Zone::open_path(&path)
-                .and_then(|z| walk(z, WalkOptions { keep_bulk: false }))
-                .with_context(|| path.display().to_string())?;
+            let walked = walk_file(&path, WalkOptions { keep_bulk: false })?;
             out.add(&walked.assets);
         }
         Ok(out)
@@ -1252,7 +1252,10 @@ mod tests {
     fn commands_by_their_first_character() {
         assert_eq!(
             Command::parse(b"h \"hi\""),
-            Some(Command::Chat("hi".into()))
+            Some(Command::Chat {
+                team: false,
+                text: "hi".into()
+            })
         );
         assert_eq!(
             Command::parse(b"d 1343 mp_spawn_usa"),

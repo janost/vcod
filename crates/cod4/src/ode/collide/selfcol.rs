@@ -4,7 +4,7 @@
 //! `ragdoll_self_collision_scale` make one contact (0x5bd890, 0x5a2b50);
 //! cod4-player-anims.md 10.6.
 
-use super::{BOUNCE_VEL, ContactGeom, Dvars, MODE, Obj, contact_pass};
+use super::{BOUNCE_VEL, ContactGeom, Dvars, Obj, contact_pass};
 use crate::ode::Body;
 use crate::ode::joint::contact::Surface;
 use crate::ode::math::{V3, add, dot, mul0_331, sub};
@@ -128,14 +128,11 @@ pub fn self_pair(world: &mut World, a: &Bone, oa: &mut Obj, b: &Bone, ob: &mut O
     let back = (w(ra) - w(depth)) as f32;
     let pos = std::array::from_fn(|k| (w(n[k]) * w(back) + w(pa[k])) as f32);
     let surface = Surface {
-        mode: MODE,
         mu: a.friction,
-        mu2: 0.0,
         bounce: 0.0,
         bounce_vel: BOUNCE_VEL,
         soft_erp: dv.contact_erp,
         soft_cfm: dv.contact_cfm,
-        ..Surface::default()
     };
     let c = ContactGeom {
         pos,

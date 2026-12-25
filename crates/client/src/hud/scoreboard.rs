@@ -691,7 +691,7 @@ impl Cursor {
             &banner,
             out,
         );
-        let color = team_color(team, b.cvar);
+        let color = super::team_rgb(team, b.cvar);
         let ty = y + d.style.banner_text_y;
         d.text(&title, 133.0, ty, 0.32, color, out);
         if matches!(team, 1 | 2) {
@@ -727,7 +727,7 @@ impl Cursor {
         mut y: f32,
         out: &mut Vec<HudQuad>,
     ) -> f32 {
-        let color = team_color(team, b.cvar);
+        let color = super::team_rgb(team, b.cvar);
         let mut shade = false;
         for (e, name) in rows {
             let Some(name) = name.as_ref().filter(|_| e.team == team) else {
@@ -841,22 +841,6 @@ fn clip(d: &Draw, s: &str, w: f32, scale: f32) -> String {
         chars.pop();
     }
     chars.into_iter().collect()
-}
-
-/// `0x3002a810`: `g_TeamColor_Axis` or `_Allies` read `"%f %f %f"` and
-/// clamped to 0..1; white for any other team.
-fn team_color(team: i32, cvar: &dyn Fn(&str) -> Option<String>) -> [f32; 3] {
-    let name = match team {
-        1 => "g_TeamColor_Axis",
-        2 => "g_TeamColor_Allies",
-        _ => return WHITE,
-    };
-    let s = cvar(name).unwrap_or_default();
-    let mut c = [0.0; 3];
-    for (slot, f) in c.iter_mut().zip(s.split_whitespace()) {
-        *slot = vcod_common::text::cvar_float(f);
-    }
-    c.map(|v| v.clamp(0.0, 1.0))
 }
 
 /// `0x30029ac0`: the dark panel and its white frame, the game type and the
@@ -1180,17 +1164,6 @@ mod tests {
         let a = b.alpha(t + 0.05).unwrap();
         assert!((a - 0.5).abs() < 0.02, "{a}");
         assert_eq!(b.alpha(t + 0.11), None);
-    }
-
-    #[test]
-    fn team_colour_reads_the_cvar_and_clamps() {
-        let cvar = |n: &str| match n {
-            "g_TeamColor_Axis" => Some("1 0.5 2".to_string()),
-            _ => None,
-        };
-        assert_eq!(team_color(1, &cvar), [1.0, 0.5, 1.0]);
-        assert_eq!(team_color(2, &cvar), [0.0; 3]);
-        assert_eq!(team_color(3, &cvar), WHITE);
     }
 
     struct Fixture {

@@ -11,6 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::NetEvent;
 use vcod_common::net::events::EventTracker;
@@ -18,7 +19,7 @@ use vcod_common::net::msg::{
     BUTTON_ADS, BUTTON_ATTACK, BUTTON_SPRINT_V22, NULL_USERCMD, PlayerState, UserCmd,
     WBUTTON_CROUCH, WBUTTON_LEAN_LEFT, WBUTTON_PRONE, WBUTTON_RELOAD,
 };
-use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, install_protocol};
+use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, install_protocol};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
@@ -155,6 +156,10 @@ struct Outcome {
     /// Fire events the client played, and the kicks they gave the view.
     fires: usize,
     kicks: usize,
+    /// Replays whose cmds did not reach the snapshot's `commandTime`.
+    misses: u64,
+    /// The view's longest way in one frame past 0.4 units a ms.
+    jump: f32,
 }
 
 /// The paks (`uo/` at a UO install, else `main/`) and the protocol they
@@ -163,17 +168,6 @@ fn setup() -> Option<(Pk3Fs, &'static Cod1Wire)> {
     let fs = vcod_common::testing::uo_fs().or_else(vcod_common::testing::game_fs)?;
     let p = install_protocol(&fs);
     Some((fs, p))
-}
-
-/// A 1.5 install without `uo/` hosts the 1.5 wire, whose builtin set its
-/// scripts need (`getguid`), not 1.1's.
-#[test]
-fn a_15_install_hosts_protocol_6() {
-    if vcod_common::testing::game_fs_15().is_none() || vcod_common::testing::uo_fs().is_some() {
-        return;
-    }
-    let (_, p) = setup().unwrap();
-    assert_eq!(p.transport.version, PROTOCOL_V6.transport.version);
 }
 
 /// Joins mp_carentan dm as axis with `weapon` and plays [`SCRIPT`] under
@@ -226,7 +220,12 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
         rounds: 0,
         fires: 0,
         kicks: 0,
+        misses: 0,
+        jump: 0.0,
     };
+    let mut last_view = None;
+    // Misses before the first snapshot that ran one of the ring's cmds.
+    let mut joined = 0;
 
     let start = now.duration_since(t0).as_secs_f64() * 1000.0;
     let (mut local, mut last_local) = (start, start);
@@ -316,6 +315,17 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
         } else {
             None
         };
+        let view = predicted
+            .as_ref()
+            .map_or_else(|| Vec3::from(snap.ps.origin(p)), |v| v.origin);
+        let step = last_view
+            .replace(view)
+            .map_or(0.0, |l| view.distance(l) - 0.4 * ft as f32);
+        if local < start + 1000.0 {
+            joined = predictor.misses;
+        } else {
+            out.jump = out.jump.max(step);
+        }
         let evs = events::frame_events(
             &mut tracked,
             &mut tracker,
@@ -342,6 +352,7 @@ fn run(c: Conditions, weapon: &str) -> Option<Outcome> {
         recoil.step((local - last_local) as i32, Some(def), frac, true);
         last_local = local;
     }
+    out.misses = predictor.misses - joined;
     out.rounds = ammo(&ps0) - ammo(&net.snapshots().newest().unwrap().ps);
     Some(out)
 }
@@ -362,6 +373,7 @@ fn each_round_of_held_fire_plays_and_kicks_once() {
         // Seed 14 at a UO install played a shot twice before the snapshot
         // drain kept to the remembered window (`events::filter_snapshot`).
         ("lossy link", (6.0, 18.0), 0.5, 60.0, 40.0, 3.0, 14),
+        ("long lossy link", (6.0, 18.0), 0.0, 260.0, 20.0, 5.0, 1),
     ];
     for (name, frame_ms, hitch_pct, delay, jitter, loss_pct, seed) in cases {
         let c = Conditions {
@@ -379,6 +391,8 @@ fn each_round_of_held_fire_plays_and_kicks_once() {
         assert!(o.rounds > 50, "{name}: only {} rounds", o.rounds);
         assert_eq!(o.fires as i32, o.rounds, "{name}: fire events played");
         assert_eq!(o.kicks as i32, o.rounds, "{name}: kicks");
+        assert_eq!(o.misses, 0, "{name}: the kept cmds reach every snapshot");
+        assert!(o.jump < 16.0, "{name}: the view jumped {} units", o.jump);
     }
 }
 

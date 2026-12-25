@@ -398,6 +398,10 @@ pub fn send_messages<G: GameModule>(e: &mut Engine<G>) {
     G::snapshots_end(e, snaps);
 }
 
+/// The `svs.time` past which `SV_Frame` shuts down and loads its map again
+/// (1.1d 0x808ced4, CoD2 0x8096a50, CoD4 1.7 0x81770ec).
+const TIME_WRAP_MS: i32 = 0x7000_0000;
+
 /// `SV_Frame` for `frames` owed game frames (at least
 /// [`GameModule::MIN_FRAMES`]), then one round of timeouts and messages,
 /// or one after each frame under [`GameModule::POST_EACH_FRAME`]
@@ -414,6 +418,16 @@ pub fn tick<G: GameModule>(e: &mut Engine<G>, now: Instant, frames: u32) {
         return;
     }
     let frames = frames.max(G::MIN_FRAMES);
+    if frames > 0
+        && G::svs_time_ms(e) > TIME_WRAP_MS
+        && let Some((map, _)) = e.core.loads.good().cloned()
+    {
+        log::info!("the server clock is at its limit; restarting with {map}");
+        G::shutdown(e, "EXE_SERVERRESTARTTIMEWRAP");
+        e.core.restart_clock();
+        e.push_console(&format!("map {map}"));
+        return;
+    }
     if frames > 0 {
         let _p = crate::tick_profile::phase("head");
         head(e);

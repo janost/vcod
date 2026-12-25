@@ -1096,7 +1096,7 @@ fn cursor_hint(p: &PlayerView, cx: &Context, now: i32, v: &Virtual, out: &mut Ve
         HintText::Server => None,
     };
     let (x, y, w, h) = (300.0, 325.0, 40.0, 40.0);
-    let pulse = ((now as f32 * 0.006_666_667).sin() + 1.0) * 0.5;
+    let pulse = (super::wave(now, 0.006_666_667) + 1.0) * 0.5;
     let wide = hints
         .weapon(p.cursor_hint)
         .and_then(|w| cx.weapons.get(w))

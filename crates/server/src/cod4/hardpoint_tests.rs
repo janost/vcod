@@ -743,7 +743,8 @@ fn ffar(guided: bool) -> Option<(Flight, Vec3, Vec<String>)> {
         },
         &mut each,
     )?;
-    Some((rows, spot?, seen.aborts))
+    let spot = spot.expect("no ground in the helicopter's sight in 100 s");
+    Some((rows, spot, seen.aborts))
 }
 
 /// The helicopter's FFAR (`hind_FFAR_mp`: `Sidewinder`, `timeToAccelerate`
@@ -790,15 +791,18 @@ fn the_helicopter_guides_its_rocket() {
 }
 
 /// The 1.7 builtin `name` (`builtins::cod4_vehicle`) on the live host.
-fn call_builtin(level: &mut Cod4Level, name: &str, recv: Option<EntId>, args: Vec<Value>) {
+pub(crate) fn call_builtin(
+    level: &mut Cod4Level,
+    name: &str,
+    recv: Option<EntId>,
+    args: Vec<Value>,
+) -> Value {
     let f = crate::game::builtins::cod4_vehicle::NAMES
         .iter()
         .find(|(n, _)| *n == name)
         .unwrap()
         .1;
-    level.rt.with_host(|h, cx| {
-        f(h, cx, recv.map(vcod_gsc::Target::Entity), &args).unwrap();
-    });
+    (level.rt).with_host(|h, cx| f(h, cx, recv.map(vcod_gsc::Target::Entity), &args).unwrap())
 }
 
 /// `physicsLaunch`, `physicsExplosionSphere`, `..Cylinder` and `physicsJitter` on the running level: a

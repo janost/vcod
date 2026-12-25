@@ -18,12 +18,9 @@ const LEFT_OUT: &[(&str, &str)] = &[];
 
 fn walk_zone(install: &vcod_cod4::install::Install, name: &str) -> Arc<vcod_cod4::assets::Assets> {
     let path = install.zone("english", name);
-    let zone = vcod_cod4::zone::Zone::open_path(&path).unwrap();
-    Arc::new(
-        vcod_cod4::walk::walk(zone, Default::default())
-            .unwrap()
-            .assets,
-    )
+    vcod_cod4::walk::walk_file(&path, Default::default())
+        .unwrap()
+        .assets
 }
 
 /// Every script `src` carries, compiled, and their count.

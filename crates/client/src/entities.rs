@@ -15,7 +15,7 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::collision::MASK_PLAYERSOLID;
 use vcod_common::model::{self, Model};
 use vcod_common::movetrace::MoveWorld;
-use vcod_common::net::flags::{EF_CROUCH, EF_DEAD, EF_PRONE};
+use vcod_common::net::flags::{EF_CROUCH, EF_DEAD, EF_PRONE, EF_TELEPORT_BIT};
 use vcod_common::net::msg::{ClientState, CsField, EntityState, EsField, PlayerState, PsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
@@ -1545,11 +1545,25 @@ fn drop_departed<V>(
     *prev = Some((snap.message_num, snap.clients.keys().copied().collect()));
 }
 
-/// The older snapshot of the pair an entity is drawn between, with its
-/// movers, which is what retail's `cg.snap` holds.
+/// The pair of snapshots an entity is drawn between: the older one with its
+/// movers, which is what retail's `cg.snap` holds, and the newer one's time.
 struct LerpFrom<'a> {
     snap: SnapView<'a>,
     movers: SnapshotMovers,
+    to_ms: i32,
+}
+
+impl<'a> LerpFrom<'a> {
+    /// Retail's `cent->currentState` for `ent` of the newer snapshot: the
+    /// older state, or `ent` itself when it is new or its teleport bit
+    /// flipped (1.1 cgame 0x300300f0, `CG_ResetEntity` 0x3002f840).
+    fn current(&self, num: u32, ent: &'a EntityState, p: &Cod1Wire) -> &'a EntityState {
+        let eflags = |e: &EntityState| e.get(p, EsField::EFlags);
+        self.snap
+            .entity(num)
+            .filter(|old| (eflags(old) ^ eflags(ent)) & EF_TELEPORT_BIT == 0)
+            .unwrap_or(ent)
+    }
 }
 
 /// Where an entity model samples the light grid (`RF_LIGHTING_ORIGIN`). A
@@ -1577,8 +1591,8 @@ fn light_origin(etype: i32, ent: &EntityState, p: &Cod1Wire, lerped: Vec3, drawn
 
 /// An entity's origin and `[pitch, yaw, roll]` at `render_time`, after
 /// `CG_CalcEntityLerpPositions` (cgame 0x3001d210). A `pos` of
-/// `TR_INTERPOLATE`, or a player's `TR_LINEAR_STOP`, lerps both from the
-/// older snapshot's state to `ent` (snapping on a teleport over 512 units).
+/// `TR_INTERPOLATE`, or a player's `TR_LINEAR_STOP`, lerps between its two
+/// states, each evaluated at its own snapshot's time (0x3001d090).
 /// Anything else evaluates the older state's `pos` and `apos` at
 /// `render_time` and is carried by what its ground mover does between the
 /// older snapshot and `render_time` (`CG_AdjustPositionForMover` at
@@ -1592,40 +1606,23 @@ fn lerp_pos_angles(
     render_time: i32,
     p: &Cod1Wire,
 ) -> (Vec3, Vec3) {
-    let prev = from.snap.entity(num);
-    let cur = prev.unwrap_or(ent);
-    let pos_tr = Trajectory::read(cur, p, Trajectory::POS);
-    let interpolates =
-        pos_tr.tr_type == TR_INTERPOLATE || (pos_tr.tr_type == TR_LINEAR_STOP && num < MAX_CLIENTS);
-    if !interpolates {
+    let cur = from.current(num, ent, p);
+    let from_ms = from.snap.snap.server_time.raw();
+    let at = |e: &EntityState, words, ms| Trajectory::read(e, p, words).evaluate_f32(ms);
+    let tr_type = cur.get(p, EsField::PosTrType);
+    if tr_type != TR_INTERPOLATE && (tr_type != TR_LINEAR_STOP || num >= MAX_CLIENTS) {
         let pos = from.movers.carry(
-            pos_tr.evaluate_f32(render_time),
+            at(cur, Trajectory::POS, render_time),
             cur.get(p, EsField::GroundEntityNum),
-            from.snap.snap.server_time.raw(),
+            from_ms,
             render_time,
         );
-        return (
-            pos,
-            Trajectory::read(cur, p, Trajectory::APOS).evaluate_f32(render_time),
-        );
+        return (pos, at(cur, Trajectory::APOS, render_time));
     }
-    let ob = Vec3::from(ent.origin(p));
-    let ab = ent.angles(p);
-    let Some(ea) = prev else {
-        return (ob, Vec3::from(ab));
-    };
-    let oa = Vec3::from(ea.origin(p));
-    let pos = if oa.distance(ob) > 512.0 {
-        ob
-    } else {
-        oa.lerp(ob, f)
-    };
-    let aa = ea.angles(p);
-    let angles = Vec3::new(
-        camera::lerp_angle(aa[0], ab[0], f),
-        camera::lerp_angle(aa[1], ab[1], f),
-        camera::lerp_angle(aa[2], ab[2], f),
-    );
+    let pos = at(cur, Trajectory::POS, from_ms).lerp(at(ent, Trajectory::POS, from.to_ms), f);
+    let aa = at(cur, Trajectory::APOS, from_ms);
+    let ab = at(ent, Trajectory::APOS, from.to_ms);
+    let angles = Vec3::from_array(std::array::from_fn(|i| camera::lerp_angle(aa[i], ab[i], f)));
     (pos, angles)
 }
 
@@ -1698,7 +1695,7 @@ fn trace_down(world: MoveWorld, gunner: u32, mut at: Vec3, gun_z: f32) -> Vec3 {
 /// `(a, b, f)` the camera uses. `latest_snapshot_ms` is the newest received
 /// snapshot's `serverTime`, the clock a body's anim rate is measured on. `skip_num` is the entity the camera is inside
 /// (our own, or the followed player's; docs/research/cod11-events-and-fx.md,
-/// section 7). Positions lerp `a`->`b`, snapping on a teleport over 512 units.
+/// section 7).
 ///
 /// `weapon_flash` also gets `b.ps.weapon` unconditionally: that player's body
 /// is the skipped entity, and playerState-ring fire events
@@ -1771,6 +1768,7 @@ pub fn build_instances(
     let from = LerpFrom {
         snap: a,
         movers: SnapshotMovers::from_entities(p, &a.snap.entities),
+        to_ms: b.snap.server_time.raw(),
     };
     let fr = Frame {
         a,
@@ -1911,7 +1909,8 @@ struct Mounts {
 struct EntDraw<'e> {
     num: u32,
     ent: &'e EntityState,
-    prev: Option<&'e EntityState>,
+    /// [`LerpFrom::current`]'s state of it.
+    cur: &'e EntityState,
     etype: i32,
     /// Posed for its tags and never drawn.
     hidden: bool,
@@ -1935,7 +1934,6 @@ struct Placement {
 /// always above the gunner's.
 fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
     let Frame {
-        a,
         b,
         f,
         from,
@@ -1965,17 +1963,15 @@ fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
         let Some(rig) = resolve_turret_rig(turret_rigs, parts, renderer, fs, &model) else {
             continue;
         };
-        let prev = a.entity(num);
+        let cur = from.current(num, ent, p);
         let (pos, angles) = lerp_pos_angles(num, ent, from, f, render_time, p);
         let a2 = |e: &EntityState| EsField::ANGLES2.map(|n| e.get_f32(p, n));
-        let eflags = |e: &EntityState| e.get(p, EsField::EFlags);
-        let from = prev.filter(|ea| turret::interpolates(eflags(ea), eflags(ent)));
-        let mut barrel = turret::barrel(from.map(a2), a2(ent), f);
+        let mut barrel = turret::barrel(a2(cur), a2(ent), f);
         // 1.5's and UO's ridden gun turns with the view, inside its arcs
         // (1.5 0x3001c2b0, UO 0x3001e9f0).
         let uo_gun = (!p.is_v1() && ridden == Some(num)).then(|| {
             let arcs = |e: &EntityState| turret::UoArcs::FIELDS.map(|n| e.get_f32(p, n));
-            let arcs = turret::UoArcs::lerp(arcs(prev.unwrap_or(ent)), arcs(ent), f);
+            let arcs = turret::UoArcs::lerp(arcs(cur), arcs(ent), f);
             ([angles.x, angles.y], arcs)
         });
         if let (Some((base, arcs)), Some(v)) = (&uo_gun, view) {
@@ -2036,7 +2032,7 @@ fn vehicle_frames(fr: &Frame, c: &mut Caches, out: &mut BuiltScene) -> HashMap<u
         }
         out.vehicle_angles.insert(num, angles.to_array());
         let next = VehicleFields::read(ent, p);
-        let cur = a.entity(num).map_or(next, |e| VehicleFields::read(e, p));
+        let cur = VehicleFields::read(from.current(num, ent, p), p);
         let v = VehicleFrame::posed(
             &rig.skeleton,
             model,
@@ -2077,7 +2073,6 @@ fn draw_entity(
 ) {
     let Caches { states, .. } = c;
     let Frame {
-        a,
         b,
         f,
         from,
@@ -2119,7 +2114,6 @@ fn draw_entity(
         return;
     }
 
-    let prev = a.entity(num);
     if !pos.is_finite() || !angles.is_finite() {
         return; // never feed a NaN transform to the GPU
     }
@@ -2160,7 +2154,7 @@ fn draw_entity(
     let e = EntDraw {
         num,
         ent,
-        prev,
+        cur: from.current(num, ent, p),
         etype,
         hidden,
         pos,
@@ -2628,21 +2622,15 @@ fn step_player_pose(
     } = *fr;
     let EntDraw {
         ent,
-        prev,
+        cur,
         etype,
         hidden,
         angles,
         ..
     } = *e;
     let lerp_field = |name: EsField| {
-        let vb = ent.get_f32(p, name);
-        match prev {
-            Some(ea) => {
-                let va = ea.get_f32(p, name);
-                va + (vb - va) * f
-            }
-            None => vb,
-        }
+        let (va, vb) = (cur.get_f32(p, name), ent.get_f32(p, name));
+        va + (vb - va) * f
     };
     let pitch = lerp_field(EsField::FTorsoPitch);
     let waist_pitch = lerp_field(EsField::FWaistPitch);
@@ -2930,7 +2918,7 @@ fn draw_turret(
         // `cg.snap` fires and the gun is not overheated.
         let fires = crate::play::seat::gunner_shakes(
             a.snap.ps.get(p, PsField::EFlags),
-            a.entity(num).map_or(0, |e| e.get(p, EsField::AnimMovetype)),
+            e.cur.get(p, EsField::AnimMovetype),
         );
         let view = view.unwrap_or([base[0], base[1], 0.0]);
         out.turret_eye = Some(turret::uo_eye(
@@ -3418,12 +3406,8 @@ mod tests {
         assert!(scene.states[&0].held.is_none());
     }
 
-    /// An item resting on a moving brush model is drawn at its own
-    /// stationary `trBase` from the older snapshot, carried by what the mover
-    /// does from that snapshot's time to the drawn time; one on no mover
-    /// holds that `trBase` rather than lerping toward the newer snapshot.
     #[test]
-    fn a_stationary_entity_rides_its_ground_mover_between_snapshots() {
+    fn an_entity_is_placed_between_its_two_snapshots() {
         let p = &PROTOCOL_V1;
         let ent = |fields: &[(&str, i32)]| {
             let mut e = EntityState::null(p);
@@ -3448,6 +3432,22 @@ mod tests {
                 ("groundEntityNum", ground),
             ])
         };
+        // His last cmd ran at `cmd_ms`; 200 u/s along x, 100 degrees a second.
+        let player = |x: f32, cmd_ms: i32, eflags: i32| {
+            ent(&[
+                ("eType", 1),
+                ("eFlags", eflags),
+                ("pos.trType", TR_LINEAR_STOP),
+                ("pos.trTime", cmd_ms),
+                ("pos.trDuration", 50),
+                ("pos.trBase[0]", bits(x)),
+                ("pos.trDelta[0]", bits(200.0)),
+                ("apos.trType", TR_LINEAR_STOP),
+                ("apos.trTime", cmd_ms),
+                ("apos.trDuration", 50),
+                ("apos.trDelta[1]", bits(100.0)),
+            ])
+        };
         let snap = |t: i32, ents: Vec<(u32, EntityState)>| Snapshot {
             server_time: Msec::from_raw(t),
             entities: ents.into_iter().collect(),
@@ -3459,6 +3459,11 @@ mod tests {
                 (100, mover.clone()),
                 (101, item(40.0, 100)),
                 (102, item(40.0, 1022)),
+                (5, player(100.0, 1970, 0)),
+                (6, player(100.0, 1900, 0)),
+                (7, player(0.0, 1970, 0)),
+                (8, player(0.0, 1970, EF_TELEPORT_BIT)),
+                (9, player(-900.0, 1970, EF_TELEPORT_BIT)),
             ],
         );
         let b = snap(
@@ -3467,6 +3472,12 @@ mod tests {
                 (100, mover),
                 (101, item(42.0, 100)),
                 (102, item(42.0, 1022)),
+                (5, player(110.0, 2020, 0)),
+                (6, player(110.0, 2020, 0)),
+                (7, player(100.0, 2020, EF_TELEPORT_BIT)),
+                (8, player(100.0, 2020, 0)),
+                (9, player(100.0, 2020, EF_TELEPORT_BIT)),
+                (10, player(100.0, 2020, 0)),
             ],
         );
         let from = LerpFrom {
@@ -3475,10 +3486,23 @@ mod tests {
                 own: None,
             },
             movers: SnapshotMovers::from_entities(p, &a.entities),
+            to_ms: b.server_time.raw(),
         };
-        let at = |n: u32| lerp_pos_angles(n, &b.entities[&n], &from, 0.5, 2025, p).0.z;
-        assert_eq!(at(101), 41.0, "40 plus the mover's 1 unit since 2000");
-        assert_eq!(at(102), 40.0, "no mover under it: the older trBase");
+        let at = |n: u32| lerp_pos_angles(n, &b.entities[&n], &from, 0.5, 2025, p);
+        assert_eq!(at(101).0.z, 41.0, "40 plus the mover's 1 unit since 2000");
+        assert_eq!(at(102).0.z, 40.0, "no mover under it: the older trBase");
+        for (n, x, yaw, case) in [
+            (5, 111.0, 3.0, "each state 30 ms past its cmd"),
+            (6, 113.0, 4.0, "a late cmd carries 50 ms at most"),
+            (7, 103.0, 1.5, "the teleport bit set: the newer state alone"),
+            (8, 103.0, 1.5, "the teleport bit cleared"),
+            (9, -394.0, 3.0, "a kept bit lerps 1000 units"),
+            (10, 103.0, 1.5, "new in the snapshot"),
+        ] {
+            let (pos, angles) = at(n);
+            assert!((pos.x - x).abs() < 1e-3, "{case}: {pos}");
+            assert!((angles.y - yaw).abs() < 1e-3, "{case}: {angles}");
+        }
     }
 
     /// A model's axis is `AnglesToAxis` of its angles: pitch positive puts
@@ -3763,184 +3787,6 @@ mod tests {
         assert!(pending.attachment_parts.iter().all(Option::is_none));
     }
 
-    /// Each rider in the UO seat captures draws as vcod-server poses him:
-    /// the seat tag off the drawn vehicle is the one the server places him
-    /// at (its hull-only pose, `vehicle::seat::posed_as`), and the
-    /// controllers and seat blend the draw path hands `pose_player` are the
-    /// server's `BodyPose` ones but for the cgame's steer scale.
-    #[test]
-    fn a_drawn_rider_is_posed_as_the_server_poses_him() {
-        use vcod_common::animtree::PlayerAnims;
-        use vcod_common::net::protocol::PROTOCOL_V22;
-        use vcod_common::playerpose::{STEER_FULL_CGAME, seat_inputs};
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let anims = PlayerAnims::load(&fs).expect("the player anims");
-        let p = &PROTOCOL_V22;
-        let mut skels: HashMap<String, Skeleton> = HashMap::new();
-        let mut seats = std::collections::BTreeMap::new();
-        let mut worst_at = 0.0f32;
-        for tag in ["-uo-jeep", "-uo-tank", "-uo-overheat"] {
-            let gs = vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate{tag}.bin"));
-            for frame in vcod_common::testing::fixture_frames(
-                p,
-                &format!("net/gamestate{tag}.bin"),
-                &format!("net/snapshots{tag}.bin"),
-            ) {
-                let s = &frame.snapshot;
-                for e in s.entities.values() {
-                    let eflags = e.field_i32(p, "eFlags");
-                    if e.field_i32(p, "eType") != ET_PLAYER || eflags & EF_IN_VEHICLE_V22 == 0 {
-                        continue;
-                    }
-                    let Some(ve) = s.entities.get(&(e.field_i32(p, "otherEntityNum") as u32))
-                    else {
-                        continue;
-                    };
-                    let EntityVisual::Vehicle(model) =
-                        resolve_visual(ve, &BTreeMap::new(), &gs.configstrings, p)
-                    else {
-                        continue;
-                    };
-                    let skel = skels.entry(model.clone()).or_insert_with(|| {
-                        Skeleton::build(&[&model::load(&fs, &model).expect("the vehicle")])
-                    });
-                    let v3 = |k: &str| {
-                        Vec3::new(
-                            e.field_f32(p, &format!("{k}[0]")),
-                            e.field_f32(p, &format!("{k}[1]")),
-                            e.field_f32(p, &format!("{k}[2]")),
-                        )
-                    };
-                    let vv3 = |k: &str| {
-                        Vec3::new(
-                            ve.field_f32(p, &format!("{k}[0]")),
-                            ve.field_f32(p, &format!("{k}[1]")),
-                            ve.field_f32(p, &format!("{k}[2]")),
-                        )
-                    };
-                    let fields = VehicleFields::read(ve, p);
-                    let v = VehicleFrame::posed(
-                        skel,
-                        model,
-                        (vv3("pos.trBase"), vv3("apos.trBase")),
-                        (&fields, &fields, 0.0),
-                        |_| {},
-                    );
-                    let (surf, weapon) = (e.field_i32(p, "surfType"), e.field_i32(p, "weapon"));
-                    let Some((at, _, drawn)) = rider_frame(skel, &v, surf, weapon) else {
-                        continue;
-                    };
-                    let seat = vehiclepose::rider_seat(surf);
-                    let mut hull = PoseBuffer::new(skel);
-                    vehiclepose::apply_hull(&mut hull, skel, &v.pose);
-                    let (served_at, r) = vehiclepose::seat_frame(
-                        skel,
-                        &hull.bone_worlds(skel),
-                        (v.pos, v.rot),
-                        v.pose.kind,
-                        seat,
-                    )
-                    .expect("the server's seat");
-                    let served = BodySeat::new(quat_angles(r), v.pose.kind, seat, fields.steer)
-                        .armed(weapon);
-                    assert!((at - served_at).length() < 1e-3, "{at} {served_at}");
-                    for i in 0..3 {
-                        assert!(
-                            vcod_common::pmove::aim::angle_subtract(
-                                drawn.angles[i],
-                                served.angles[i]
-                            )
-                            .abs()
-                                < 1e-3,
-                            "{:?} {:?}",
-                            drawn.angles,
-                            served.angles
-                        );
-                    }
-                    // Retail sent the origin truncated, off the controls
-                    // the frame started from: a turning turret carries the
-                    // tank gunner up to 5 units (coduo-vehicles.md 11.4).
-                    worst_at = worst_at.max((at - v3("pos.trBase")).abs().max_element());
-
-                    let legs = e.field_i32(p, "legsAnim");
-                    let input = BodyInput {
-                        view: v3("apos.trBase").to_array(),
-                        movement_dir: e.field_f32(p, "angles2[1]"),
-                        eflags,
-                        legs: anims.record(legs),
-                        seat_weapon: SeatWeapon::of(v.pose.kind, seat, weapon, served.angles[1]),
-                    };
-                    let slope = BodySlope {
-                        lean: e.field_f32(p, "leanf"),
-                        torso_height: e.field_f32(p, "fTorsoHeight"),
-                        torso_pitch: e.field_f32(p, "fTorsoPitch"),
-                        waist_pitch: e.field_f32(p, "fWaistPitch"),
-                    };
-                    let body = vcod_server::game::combat::BodyPose {
-                        legs,
-                        torso: e.field_i32(p, "torsoAnim"),
-                        input,
-                        slope,
-                        seat: Some(BodySeat {
-                            steer_full: STEER_FULL_CGAME,
-                            ..served
-                        }),
-                        es: vcod_server::game::combat::HookEs {
-                            seat: Some((v.pose.kind, seat)),
-                            weapon,
-                            eflags: None,
-                        },
-                        ci_seat_angles: served.angles,
-                        ..Default::default()
-                    };
-                    let server = body.pose_inputs(&anims, s.server_time.raw());
-                    let client = body_controllers(
-                        MoveRules::Uo,
-                        Some(&drawn),
-                        &BodyAngles::default(),
-                        &input,
-                        &slope,
-                    )
-                    .expect("a rider's controllers");
-                    let c = server.controllers.expect("the server's controllers");
-                    let near = |a: [f32; 3], b: [f32; 3]| {
-                        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
-                    };
-                    for (a, b) in [
-                        (client.origin, c.origin),
-                        (client.pelvis, c.pelvis),
-                        (client.back_low, c.back_low),
-                        (client.back_mid, c.back_mid),
-                        (client.back_up, c.back_up),
-                        (client.neck, c.neck),
-                        (client.head, c.head),
-                    ] {
-                        assert!(near(a, b), "{client:?} {c:?}");
-                    }
-                    let leaves = seat_inputs(&anims, legs, &drawn);
-                    // The server's list carries the node a seat change left
-                    // after this seat's.
-                    match &leaves {
-                        Some(l) => assert_eq!(server.seat_leaves.first(), Some(l)),
-                        None => {
-                            let node = anims.index.node_id(legs);
-                            assert!(server.seat_leaves.iter().all(|l| Some(l.0) != node));
-                        }
-                    }
-                    *seats
-                        .entry((v.pose.kind, seat, leaves.is_some()))
-                        .or_insert(0) += 1;
-                }
-            }
-        }
-        println!("riders by (kind, seat, blended): {seats:?}; origin off retail's by {worst_at}");
-        // The jeep's and the tank's gunners, each in his seat blend.
-        assert!(seats.contains_key(&(1, 2, true)) && seats.contains_key(&(2, 2, true)));
-        assert!(worst_at < 5.0, "{worst_at}");
-    }
-
     /// Only a four-wheel's seat 3 draws the rider's own weapon (0x300058f0).
     #[test]
     fn a_rider_draws_a_weapon_in_the_passengers_seat_only() {
@@ -3975,5 +3821,195 @@ mod tests {
         // The own gunner's gun follows the view on his vehicle only.
         assert!(own_gunner(&gunner, 90, p) && !own_gunner(&gunner, 91, p));
         assert!(!own_gunner(&ps, 90, p), "the driver");
+    }
+
+    mod uo {
+        use super::*;
+
+        /// Each rider in the UO seat captures draws as vcod-server poses him:
+        /// the seat tag off the drawn vehicle is the one the server places him
+        /// at (its hull-only pose, `vehicle::seat::posed_as`), and the
+        /// controllers and seat blend the draw path hands `pose_player` are the
+        /// server's `BodyPose` ones but for the cgame's steer scale.
+        #[test]
+        fn a_drawn_rider_is_posed_as_the_server_poses_him() {
+            use vcod_common::animtree::PlayerAnims;
+            use vcod_common::net::protocol::PROTOCOL_V22;
+            use vcod_common::playerpose::{STEER_FULL_CGAME, seat_inputs};
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let anims = PlayerAnims::load(&fs).expect("the player anims");
+            let p = &PROTOCOL_V22;
+            let mut skels: HashMap<String, Skeleton> = HashMap::new();
+            let mut seats = std::collections::BTreeMap::new();
+            let mut worst_at = 0.0f32;
+            for tag in ["-uo-jeep", "-uo-tank", "-uo-overheat"] {
+                let gs =
+                    vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate{tag}.bin"));
+                for frame in vcod_common::testing::fixture_frames(
+                    p,
+                    &format!("net/gamestate{tag}.bin"),
+                    &format!("net/snapshots{tag}.bin"),
+                ) {
+                    let s = &frame.snapshot;
+                    for e in s.entities.values() {
+                        let eflags = e.field_i32(p, "eFlags");
+                        if e.field_i32(p, "eType") != ET_PLAYER || eflags & EF_IN_VEHICLE_V22 == 0 {
+                            continue;
+                        }
+                        let Some(ve) = s.entities.get(&(e.field_i32(p, "otherEntityNum") as u32))
+                        else {
+                            continue;
+                        };
+                        let EntityVisual::Vehicle(model) =
+                            resolve_visual(ve, &BTreeMap::new(), &gs.configstrings, p)
+                        else {
+                            continue;
+                        };
+                        let skel = skels.entry(model.clone()).or_insert_with(|| {
+                            Skeleton::build(&[&model::load(&fs, &model).expect("the vehicle")])
+                        });
+                        let v3 = |k: &str| {
+                            Vec3::new(
+                                e.field_f32(p, &format!("{k}[0]")),
+                                e.field_f32(p, &format!("{k}[1]")),
+                                e.field_f32(p, &format!("{k}[2]")),
+                            )
+                        };
+                        let vv3 = |k: &str| {
+                            Vec3::new(
+                                ve.field_f32(p, &format!("{k}[0]")),
+                                ve.field_f32(p, &format!("{k}[1]")),
+                                ve.field_f32(p, &format!("{k}[2]")),
+                            )
+                        };
+                        let fields = VehicleFields::read(ve, p);
+                        let v = VehicleFrame::posed(
+                            skel,
+                            model,
+                            (vv3("pos.trBase"), vv3("apos.trBase")),
+                            (&fields, &fields, 0.0),
+                            |_| {},
+                        );
+                        let (surf, weapon) = (e.field_i32(p, "surfType"), e.field_i32(p, "weapon"));
+                        let Some((at, _, drawn)) = rider_frame(skel, &v, surf, weapon) else {
+                            continue;
+                        };
+                        let seat = vehiclepose::rider_seat(surf);
+                        let mut hull = PoseBuffer::new(skel);
+                        vehiclepose::apply_hull(&mut hull, skel, &v.pose);
+                        let (served_at, r) = vehiclepose::seat_frame(
+                            skel,
+                            &hull.bone_worlds(skel),
+                            (v.pos, v.rot),
+                            v.pose.kind,
+                            seat,
+                        )
+                        .expect("the server's seat");
+                        let served = BodySeat::new(quat_angles(r), v.pose.kind, seat, fields.steer)
+                            .armed(weapon);
+                        assert!((at - served_at).length() < 1e-3, "{at} {served_at}");
+                        for i in 0..3 {
+                            assert!(
+                                vcod_common::pmove::aim::angle_subtract(
+                                    drawn.angles[i],
+                                    served.angles[i]
+                                )
+                                .abs()
+                                    < 1e-3,
+                                "{:?} {:?}",
+                                drawn.angles,
+                                served.angles
+                            );
+                        }
+                        // Retail sent the origin truncated, off the controls
+                        // the frame started from: a turning turret carries the
+                        // tank gunner up to 5 units (coduo-vehicles.md 11.4).
+                        worst_at = worst_at.max((at - v3("pos.trBase")).abs().max_element());
+
+                        let legs = e.field_i32(p, "legsAnim");
+                        let input = BodyInput {
+                            view: v3("apos.trBase").to_array(),
+                            movement_dir: e.field_f32(p, "angles2[1]"),
+                            eflags,
+                            legs: anims.record(legs),
+                            seat_weapon: SeatWeapon::of(
+                                v.pose.kind,
+                                seat,
+                                weapon,
+                                served.angles[1],
+                            ),
+                        };
+                        let slope = BodySlope {
+                            lean: e.field_f32(p, "leanf"),
+                            torso_height: e.field_f32(p, "fTorsoHeight"),
+                            torso_pitch: e.field_f32(p, "fTorsoPitch"),
+                            waist_pitch: e.field_f32(p, "fWaistPitch"),
+                        };
+                        let body = vcod_server::game::combat::BodyPose {
+                            legs,
+                            torso: e.field_i32(p, "torsoAnim"),
+                            input,
+                            slope,
+                            seat: Some(BodySeat {
+                                steer_full: STEER_FULL_CGAME,
+                                ..served
+                            }),
+                            es: vcod_server::game::combat::HookEs {
+                                seat: Some((v.pose.kind, seat)),
+                                weapon,
+                                eflags: None,
+                            },
+                            ci_seat_angles: served.angles,
+                            ..Default::default()
+                        };
+                        let server = body.pose_inputs(&anims, s.server_time.raw());
+                        let client = body_controllers(
+                            MoveRules::Uo,
+                            Some(&drawn),
+                            &BodyAngles::default(),
+                            &input,
+                            &slope,
+                        )
+                        .expect("a rider's controllers");
+                        let c = server.controllers.expect("the server's controllers");
+                        let near = |a: [f32; 3], b: [f32; 3]| {
+                            a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
+                        };
+                        for (a, b) in [
+                            (client.origin, c.origin),
+                            (client.pelvis, c.pelvis),
+                            (client.back_low, c.back_low),
+                            (client.back_mid, c.back_mid),
+                            (client.back_up, c.back_up),
+                            (client.neck, c.neck),
+                            (client.head, c.head),
+                        ] {
+                            assert!(near(a, b), "{client:?} {c:?}");
+                        }
+                        let leaves = seat_inputs(&anims, legs, &drawn);
+                        // The server's list carries the node a seat change left
+                        // after this seat's.
+                        match &leaves {
+                            Some(l) => assert_eq!(server.seat_leaves.first(), Some(l)),
+                            None => {
+                                let node = anims.index.node_id(legs);
+                                assert!(server.seat_leaves.iter().all(|l| Some(l.0) != node));
+                            }
+                        }
+                        *seats
+                            .entry((v.pose.kind, seat, leaves.is_some()))
+                            .or_insert(0) += 1;
+                    }
+                }
+            }
+            println!(
+                "riders by (kind, seat, blended): {seats:?}; origin off retail's by {worst_at}"
+            );
+            // The jeep's and the tank's gunners, each in his seat blend.
+            assert!(seats.contains_key(&(1, 2, true)) && seats.contains_key(&(2, 2, true)));
+            assert!(worst_at < 5.0, "{worst_at}");
+        }
     }
 }

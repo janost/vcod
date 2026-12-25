@@ -146,7 +146,7 @@ impl Server {
     /// a whole frame. Returns the game clock's step, which the engine adds.
     pub(super) fn frame_clock(&mut self) -> i32 {
         let step = self.game_step_ms();
-        self.game.paused_ms = self.game.paused_ms.wrapping_add(FRAME_MS - step);
+        self.core.run.paused_ms = self.core.run.paused_ms.wrapping_add(FRAME_MS - step);
         crate::tick_trace::step!(
             "G_RunFrame time {}",
             self.core.sv_time_ms.wrapping_add(step)

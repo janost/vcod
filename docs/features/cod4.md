@@ -233,8 +233,8 @@ The weapon byte is the client's own pick
 **HUD** ([cod4-hud.md](../research/cod4-hud.md)):
 
 - Hudelems in the zones' fonts with glow. Kill feed with weapon icons,
-  `iPrintLn` and `iPrintLnBold`, chat, the obituary's centre print,
-  `[{+cmd}]` key names.
+  `iPrintLn` and `iPrintLnBold`, chat (`cg_chatHeight`, `cg_chatTime`,
+  `cg_teamChatsOnly`), the obituary's centre print, `[{+cmd}]` key names.
 - Rotating minimap compass: teammates (kept 1.5 s after they drop out),
   `pingPlayer` flashes, talkers, radar enemies, the UAV sweep, shot
   flashes held for the fire sound, objectives, the tickertape, the
@@ -550,9 +550,7 @@ Most need `COD4_DIR` and pass vacuously without it.
 
 ## Missing compared to retail
 
-Ranked by how much a player notices. The research-side lists are
-[cod4-gaps.md](../research/cod4-gaps.md) (client) and
-[cod4-server-gaps.md](../research/cod4-server-gaps.md) (server).
+Ranked by how much a player notices.
 
 1. **CoD4x servers.** Most public CoD4 servers run CoD4x, which parks a
    1.7 client and hands it to CoD4x's own update backend. vcod joins a
