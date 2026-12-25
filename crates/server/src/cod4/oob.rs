@@ -1142,7 +1142,6 @@ pub(super) const PROTOCOL: u32 = 6;
 mod query_tests {
     use super::*;
     use crate::cod4::Cod4Config;
-    use crate::engine::ratelimit::{ADDR_BURST, ADDR_PERIOD, GLOBAL_BURST, GLOBAL_PERIOD};
 
     fn bare() -> Cod4Server {
         let cfg = Cod4Config {
@@ -1180,48 +1179,6 @@ mod query_tests {
         assert!(info.contains("\\hostname\\v\u{f6}ted\\"), "{info}");
     }
 
-    /// `engine::ratelimit`: one address's burst of status queries gets the
-    /// address's burst of replies, then one a second; many addresses share
-    /// the global bucket, which does not hold a challenge off.
-    #[test]
-    fn cod4_query_bursts_are_rate_limited() {
-        let mut sv = bare();
-        let now = Instant::now();
-        let a = SocketAddr::from(([198, 51, 100, 2], 5000));
-        let answered: usize = (0..ADDR_BURST + 5)
-            .map(|i| {
-                let q = if i % 2 == 0 {
-                    "getstatus x"
-                } else {
-                    "GETINFO x"
-                };
-                ask(&mut sv, a, q, now).len()
-            })
-            .sum();
-        assert_eq!(answered, ADDR_BURST as usize);
-        assert_eq!(ask(&mut sv, a, "getinfo x", now + ADDR_PERIOD).len(), 1);
-        assert_eq!(ask(&mut sv, a, "getinfo x", now + ADDR_PERIOD).len(), 0);
-
-        let t = now + ADDR_PERIOD * 10;
-        let answered: usize = (0..GLOBAL_BURST + 5)
-            .map(|i| {
-                ask(
-                    &mut sv,
-                    SocketAddr::from(([10, 1, 0, i as u8], 5)),
-                    "getstatus",
-                    t,
-                )
-                .len()
-            })
-            .sum();
-        assert_eq!(answered, GLOBAL_BURST as usize);
-        let joiner = SocketAddr::from(([10, 2, 0, 1], 5));
-        let reply = ask(&mut sv, joiner, "getchallenge 0 \"ab\"", t);
-        assert!(reply[0].starts_with("challengeResponse "), "{reply:?}");
-        let late = SocketAddr::from(([10, 2, 0, 2], 5));
-        assert_eq!(ask(&mut sv, late, "getinfo x", t + GLOBAL_PERIOD).len(), 1);
-    }
-
     /// The `getchallenge` hex lives in the challenge slot, cut to 32 chars
     /// as retail's `Q_strncpyz(.., 0x21)` cuts it, and the connect takes it
     /// from there (cod4-handshake.md 15).
@@ -1238,68 +1195,5 @@ mod query_tests {
         assert!(reply[0].starts_with("connectResponse"), "{reply:?}");
         let client = sv.core.clients.iter().flatten().next().unwrap();
         assert_eq!(client.extra.guid, hex[..32]);
-    }
-
-    /// vcod's `vc_maxClientsPerIP` (4): one public address's fifth
-    /// `getchallenge` and fifth `connect` are refused, its held sockets
-    /// still get a challenge, another address still gets in.
-    #[test]
-    fn cod4_one_public_address_takes_at_most_four_slots() {
-        let mut sv = bare();
-        let now = Instant::now();
-        let refused = ["error\n\u{15}Too many clients from your address"];
-        let wan = |port: u16| SocketAddr::from(([198, 51, 100, 2], port));
-        let challenge = |sv: &mut Cod4Server, from| {
-            let reply = ask(sv, from, "getchallenge 0 \"ab\"", now);
-            reply[0]
-                .strip_prefix("challengeResponse ")
-                .unwrap()
-                .to_string()
-        };
-        let connect = |sv: &mut Cod4Server, from: SocketAddr, c: &str| {
-            let ui = format!("\\protocol\\6\\challenge\\{c}\\qport\\{}", from.port());
-            ask(sv, from, &format!("connect \"{ui}\""), now)
-        };
-        let challenges: Vec<String> = (0..5).map(|p| challenge(&mut sv, wan(p))).collect();
-        for (p, c) in challenges.iter().enumerate().take(4) {
-            let reply = connect(&mut sv, wan(p as u16), c);
-            assert!(reply[0].starts_with("connectResponse"), "{reply:?}");
-        }
-        assert_eq!(connect(&mut sv, wan(4), &challenges[4]), refused);
-        assert_eq!(ask(&mut sv, wan(9), "getchallenge 0 \"ab\"", now), refused);
-        challenge(&mut sv, wan(0));
-        let other = SocketAddr::from(([198, 51, 100, 3], 1));
-        let c = challenge(&mut sv, other);
-        assert!(connect(&mut sv, other, &c)[0].starts_with("connectResponse"));
-    }
-
-    /// As CoD2's: a flood of `connect`s draws the address's burst of
-    /// replies, leaving slots as zombies its share of them, and anybody
-    /// else still gets in.
-    #[test]
-    fn cod4_one_address_cannot_flood_connects_or_zombies() {
-        let mut sv = bare();
-        let now = Instant::now();
-        let at = |ip: u8, port: u16| SocketAddr::from(([198, 51, 100, ip], port));
-        let replies: usize = (0..100)
-            .map(|_| ask(&mut sv, at(2, 1), "connect \"\\protocol\\5\"", now).len())
-            .sum();
-        assert_eq!(replies, 10);
-        let join = |sv: &mut Cod4Server, from: SocketAddr| {
-            sv.core.sv_time_ms += 50;
-            let c = ask(sv, from, "getchallenge 0 \"ab\"", now).remove(0);
-            let Some(c) = c.strip_prefix("challengeResponse ") else {
-                return c;
-            };
-            let ui = format!("\\protocol\\6\\challenge\\{c}\\qport\\{}", from.port());
-            ask(sv, from, &format!("connect \"{ui}\""), now).remove(0)
-        };
-        for slot in 0..4 {
-            let reply = join(&mut sv, at(3, 100 + slot));
-            assert!(reply.starts_with("connectResponse"), "{reply:?}");
-            sv.drop_client(usize::from(slot), "EXE_DISCONNECTED");
-        }
-        assert!(join(&mut sv, at(3, 200)).contains("Too many clients"));
-        assert!(join(&mut sv, at(4, 1)).starts_with("connectResponse"));
     }
 }

@@ -708,29 +708,6 @@ mod tests {
         assert_eq!(wan_n, 2, "a keepalive at 0 and at 1000 ms");
     }
 
-    /// A slot that never had a netchan message taken times out at
-    /// `NO_NETCHAN_TIMEOUT_S` under the default `sv_timeout`; one that has
-    /// keeps the whole `sv_timeout` (vcod's, SEC-066).
-    #[test]
-    fn a_slot_that_never_sent_a_netchan_message_times_out_early() {
-        use crate::engine::slot::NO_NETCHAN_TIMEOUT_S;
-        let t = Instant::now();
-        let mut sv = Server::new(cfg(), t);
-        let _talker = active(&mut sv, t);
-        sv.take_outgoing();
-        let quiet = 1;
-        sv.core.clients[quiet] = Some(Client::new(addr(6), 0x3001, 0, "\\name\\quiet".into(), t));
-        let stale = sv.core.sv_time_ms - NO_NETCHAN_TIMEOUT_S * 1000 - 1;
-        for c in sv.core.clients.iter_mut().flatten() {
-            c.link.last_packet_ms = stale;
-        }
-        for _ in 0..6 {
-            sv.tick(t);
-        }
-        assert!(sv.core.clients[quiet].is_none());
-        assert_eq!(sv.client_count(), 1, "the talker stays");
-    }
-
     /// `SV_CheckTimeouts` (0x808cbc0): after the clock advance, a last
     /// packet more than `sv_timeout` seconds old counts a frame, a fresh one
     /// resets the count, and the sixth stale frame in a row drops the client

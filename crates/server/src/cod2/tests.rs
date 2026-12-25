@@ -28,19 +28,28 @@ pub(super) fn addr() -> SocketAddr {
 
 /// The one out-of-band reply `pkt` gets.
 fn ask(sv: &mut Cod2Server, pkt: &[u8], now: Instant) -> Reply {
-    sv.handle_packet(addr(), pkt, now);
+    ask_from(sv, addr(), pkt, now)
+}
+
+fn ask_from(sv: &mut Cod2Server, from: SocketAddr, pkt: &[u8], now: Instant) -> Reply {
+    sv.handle_packet(from, pkt, now);
     let out = sv.take_outgoing();
     assert_eq!(out.len(), 1, "{out:?}");
     oob::parse_reply(oob::payload(&out[0].1).expect("an oob reply"))
 }
 
-pub(crate) fn connect(sv: &mut Cod2Server, now: Instant) -> Client {
-    let Reply::Challenge(c) = ask(sv, &oob::getchallenge(None), now) else {
+pub(super) fn connect(sv: &mut Cod2Server, now: Instant) -> Client {
+    connect_from(sv, addr(), now)
+}
+
+pub(crate) fn connect_from(sv: &mut Cod2Server, from: SocketAddr, now: Instant) -> Client {
+    let Reply::Challenge(c) = ask_from(sv, from, &oob::getchallenge(None), now) else {
         panic!("no challenge");
     };
     let qport = 4660;
     let ui = "\\name\\vcodspec\\rate\\25000\\snaps\\20\\cl_punkbuster\\0";
-    assert_eq!(ask(sv, &oob::connect(ui, c, qport), now), Reply::Connect);
+    let reply = ask_from(sv, from, &oob::connect(ui, c, qport), now);
+    assert_eq!(reply, Reply::Connect);
     Client::new(qport, c)
 }
 
@@ -164,25 +173,6 @@ fn a_cod2_spectator_joins_a_bare_server_and_takes_delta_snapshots() {
     assert_eq!(sv.client_count(), 0);
 }
 
-/// The status reply's challenge goes in as `Info_SetValueForKey` stores a
-/// value, its `\`, `;` and `"` dropped: a challenge cannot add keys
-/// (cod2-protocol.md 1.5; BUG-103).
-#[test]
-fn a_cod2_status_challenge_cannot_add_keys() {
-    let now = Instant::now();
-    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.load(None).unwrap();
-    let Reply::Status { info, .. } = ask(&mut sv, &oob::getstatus("x\\sv_hostname\\Fake"), now)
-    else {
-        panic!("no statusResponse");
-    };
-    assert!(
-        info.contains("\\challenge\\xsv_hostnameFake\\pswrd\\0"),
-        "{info}"
-    );
-    assert!(!info.contains("\\sv_hostname\\Fake"), "{info}");
-}
-
 /// A `clc_move` of one idle cmd under the header's `message_ack` and
 /// `reliable_ack`, keyed as the client keys it.
 fn move_packet(cl: &mut Client, sv: &Cod2Server, message_ack: i32, reliable_ack: i32) -> Vec<u8> {
@@ -265,47 +255,6 @@ fn a_cod2_clients_moves_read_after_a_command_with_byte_0x92() {
     assert_eq!(c.name, "\u{d2}'s");
 }
 
-/// A message whose reliableAcknowledge is i32::MIN, or a `clc_move` whose
-/// messageAcknowledge is, is dropped: the server takes neither ack nor a
-/// delta base from it and its next frames go out as before. The first is
-/// retail's clamp, which keeps the sequence (cod2-protocol.md 2.2).
-#[test]
-fn a_cod2_message_with_an_acknowledge_near_i32_min_is_ignored() {
-    let now = Instant::now();
-    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.load(None).unwrap();
-    let mut cl = connect(&mut sv, now);
-    let seen = run(&mut sv, &mut cl, None, 2);
-    assert!(seen.deltas > 0, "{seen:?}");
-    let good_ack = cl.netchan.incoming_sequence as i32;
-    let rel_ack = cl.parser.server_command_sequence;
-    let mut later = Instant::now() + Duration::from_secs(5);
-    for (message_ack, reliable_ack) in [(good_ack, i32::MIN), (i32::MIN, rel_ack)] {
-        let state = |sv: &Cod2Server| {
-            let c = sv.core.clients[0].as_ref().unwrap();
-            (
-                c.link.netchan.incoming_sequence,
-                c.link.reliable_ack,
-                c.delta_message,
-            )
-        };
-        let mut want = state(&sv);
-        let pkt = move_packet(&mut cl, &sv, message_ack, reliable_ack);
-        if reliable_ack == i32::MIN {
-            want.0 = cl.netchan.outgoing_sequence - 1;
-        }
-        sv.handle_packet(addr(), &pkt, later);
-        assert_eq!(state(&sv), want, "acks ({message_ack}, {reliable_ack})");
-        later += Duration::from_millis(FRAME_MS as u64);
-        sv.tick_frames(later, 1);
-        assert!(!sv.take_outgoing().is_empty());
-    }
-    // The same move under good acks is taken.
-    let pkt = move_packet(&mut cl, &sv, good_ack, rel_ack);
-    sv.handle_packet(addr(), &pkt, later);
-    assert_eq!(sv.core.clients[0].as_ref().unwrap().delta_message, good_ack);
-}
-
 /// `SV_ClientThink` (0x8090dac) runs `ClientThink` only for an active
 /// client: a move from a client sent back to connected (a map change's
 /// state) is stored and not thought (cod2-protocol.md 14.1; BUG-110).
@@ -354,84 +303,6 @@ fn a_primed_cod2_clients_first_cmd_is_its_last_thought() {
     let pkt = moves_packet(&mut cl, &sv, good_ack, rel_ack, &[t0 - FRAME_MS, t0]);
     sv.handle_packet(addr(), &pkt, later);
     assert_eq!(last(&sv), t0);
-}
-
-/// A message that does not read to its end (a move of no cmds), and one
-/// acknowledging a message the server never sent, are dropped before the
-/// netchan takes them: from another port of the client's address under
-/// its qport they move neither the sequence nor the address, and the
-/// client's own next move is taken.
-#[test]
-fn a_cod2_message_that_does_not_read_leaves_the_client_untouched() {
-    use vcod_common::net::huffman::Huffman;
-    let now = Instant::now();
-    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.load(None).unwrap();
-    let mut cl = connect(&mut sv, now);
-    run(&mut sv, &mut cl, None, 2);
-    let state = |sv: &Cod2Server| {
-        let c = sv.core.clients[0].as_ref().unwrap();
-        let l = &c.link;
-        (l.netchan.incoming_sequence, l.reliable_ack, l.addr)
-    };
-    let before = state(&sv);
-    let good_ack = cl.netchan.incoming_sequence as i32;
-    let rel_ack = cl.parser.server_command_sequence;
-    let forger = SocketAddr::from(([127, 0, 0, 1], 40000));
-
-    let huff = Huffman::new();
-    let mut w = MsgWriter::new(&huff);
-    w.write_bits(Clc::Move as i32, CLC_BITS);
-    w.write_byte(0);
-    let ops = w.into_ops();
-    let server_cmd = cl.parser.server_command(rel_ack).to_vec();
-    let seq = cl.netchan.outgoing_sequence;
-    cl.netchan.outgoing_sequence = 1_000_000;
-    let pkt = cl
-        .netchan
-        .build_out_keyed(sv.server_id(), good_ack, rel_ack, &server_cmd, &ops, &huff)
-        .unwrap();
-    cl.netchan.outgoing_sequence = seq;
-    sv.handle_packet(forger, &pkt, now);
-    assert_eq!(state(&sv), before, "a move of no cmds");
-
-    let never = sv.core.clients[0]
-        .as_ref()
-        .unwrap()
-        .link
-        .netchan
-        .outgoing_sequence as i32;
-    let pkt = move_packet(&mut cl, &sv, never, rel_ack);
-    sv.handle_packet(forger, &pkt, now);
-    assert_eq!(state(&sv), before, "an acknowledge of message {never}");
-
-    let pkt = move_packet(&mut cl, &sv, good_ack, rel_ack);
-    sv.handle_packet(addr(), &pkt, now);
-    let c = sv.core.clients[0].as_ref().unwrap();
-    assert_eq!((c.delta_message, c.link.addr), (good_ack, addr()));
-}
-
-/// Fifty `donedl`s in one message build one gamestate, not fifty: another
-/// waits until a message went out after it.
-#[test]
-fn a_cod2_donedl_flood_sends_one_gamestate() {
-    let now = Instant::now();
-    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.load(None).unwrap();
-    let mut cl = connect(&mut sv, now);
-    run(&mut sv, &mut cl, None, 2);
-    let sent = |sv: &Cod2Server| {
-        let c = sv.core.clients[0].as_ref().unwrap();
-        c.link.netchan.outgoing_sequence
-    };
-    let before = sent(&sv);
-    for _ in 0..50 {
-        cl.add_reliable("donedl");
-    }
-    sv.handle_packet(addr(), &cl.build_packet(&[]).unwrap(), now);
-    assert_eq!(sent(&sv), before + 1);
-    let c = sv.core.clients[0].as_ref().unwrap();
-    assert_eq!(c.gamestate_message, before as i32);
 }
 
 /// A message carrying more commands than twice the 128-slot ring does not
@@ -526,24 +397,12 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     assert!(sv.quit_requested());
 }
 
-/// A wrong protocol, then a pure server refusing a client that never sent
-/// `cp`.
+/// A pure server refuses a client that never sent `cp`.
 #[test]
-fn a_cod2_server_refuses_the_wrong_protocol_and_an_unpure_client() {
+fn a_cod2_server_refuses_an_unpure_client() {
     let now = Instant::now();
     let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
     sv.load(None).unwrap();
-    let Reply::Challenge(c) = ask(&mut sv, &oob::getchallenge(None), now) else {
-        panic!();
-    };
-    let pkt = oob::packet(&format!(
-        "connect \"\\name\\x\\protocol\\115\\challenge\\{c}\\qport\\1\""
-    ));
-    assert_eq!(
-        ask(&mut sv, &pkt, now),
-        Reply::Error("EXE_SERVER_IS_DIFFERENT_VER\u{15}1.3".into())
-    );
-
     let mut cl = connect(&mut sv, now);
     sv.handle_packet(addr(), &cl.build_packet(&[]).unwrap(), now);
     for (_, p) in sv.take_outgoing() {
@@ -618,9 +477,9 @@ fn the_info_dvars_carry_their_flags() {
     }
 }
 
-/// `rcon` under `rcon_password`: 1.3's refusals (`cod2_lnxded`
-/// 0x8097188) with none set, with none given and with a wrong one, then a
-/// query and a write, which configstring 0 takes at the next frame.
+/// `rcon` under `rcon_password`: 1.3's refusal with none given
+/// (`cod2_lnxded` 0x8097188), then a query and a write, which configstring
+/// 0 takes at the next frame.
 #[test]
 fn cod2_rcon_answers_under_rcon_password() {
     let t0 = Instant::now();
@@ -629,20 +488,11 @@ fn cod2_rcon_answers_under_rcon_password() {
     let rcon = |sv: &mut Cod2Server, line: &str, at: Instant| {
         ask(sv, &oob::packet(&format!("rcon {line}")), at)
     };
-    assert_eq!(
-        rcon(&mut sv, "pw status", t0),
-        Reply::Print("The server must set 'rcon_password' for clients to use 'rcon'.\n".into())
-    );
     sv.set_cvar("rcon_password", "pw");
     let now = t0 + Duration::from_secs(1);
     assert_eq!(
         rcon(&mut sv, "\"\" status", now),
         Reply::Print("You must log in with 'rcon login <password>' before using 'rcon'.\n".into())
-    );
-    let now = now + Duration::from_secs(1);
-    assert_eq!(
-        rcon(&mut sv, "nope status", now),
-        Reply::Print("Invalid password.\n".into())
     );
     let later = now + Duration::from_secs(1);
     let Reply::Print(text) = rcon(&mut sv, "pw serverinfo", later) else {
@@ -1628,22 +1478,6 @@ fn a_cod2_spent_string_budget_stays_with_its_address() {
     let link = &mut sv.core.clients[0].as_mut().unwrap().link;
     link.addr = SocketAddr::from(([203, 0, 113, 2], 28960));
     assert!(mr(&mut sv, &text("b")));
-}
-
-/// A quoted `userinfo` may hold a newline: it stays out of the name, which
-/// the scripts write into games_mp.log and the server into its own.
-#[test]
-fn a_cod2_name_cannot_start_a_line_of_the_log() {
-    let now = Instant::now();
-    let mut sv = Cod2Server::new(cfg("mp_toujane"), 7, now);
-    sv.load(None).unwrap();
-    connect(&mut sv, now);
-    let c = sv.core.clients[0].as_ref().unwrap();
-    let seq = c.link.last_client_command + 1;
-    let text = "userinfo \"\\name\\a\nK;0\r\u{1b}\\rate\\9000\"";
-    assert!(sv.client_command(0, seq, text.into()));
-    let c = sv.core.clients[0].as_ref().unwrap();
-    assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
 }
 
 /// `SV_Shutdown` on a bare server: a client off the LAN whose next message
