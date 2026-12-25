@@ -690,30 +690,34 @@ turning
         assert!(!run.vertical);
     }
 
-    /// United Offensive's indices as its retail server sends them: the
-    /// committed UO captures' binocular, prone, stand and LMG anims and the
-    /// kar98k's fire and reload in `mp_cassino-dm-combat-uo.txt`
-    /// (docs/research/coduo-diff.md 20). Runs only with `COD_DIR` at a UO
-    /// install.
-    #[test]
-    fn uo_indices_match_the_retail_captures() {
-        let Some(fs) = crate::testing::uo_fs() else {
-            return;
-        };
-        let a = PlayerAnims::load(&fs).unwrap();
-        for (name, wire) in [
-            ("c_mp_binocular_ads", 85),
-            ("c_mp_binocular_idle", 86),
-            ("pb_prone_aim", 108),
-            ("pb_crouch_alert", 174),
-            ("pb_stand_alert", 185),
-            ("pt_reload_stand_rifle", 311),
-            ("pt_rifle_fire", 318),
-            ("pt_rifle_fire_prone", 320),
-            ("c_mg_lmg_idle", 341),
-            ("c_mp_binocular_ads_torso", 356),
-        ] {
-            assert_eq!(a.index.wire_of(&a.tree, name), Some(wire), "{name}");
+    mod uo {
+        use super::*;
+
+        /// United Offensive's indices as its retail server sends them: the
+        /// committed UO captures' binocular, prone, stand and LMG anims and the
+        /// kar98k's fire and reload in `mp_cassino-dm-combat-uo.txt`
+        /// (docs/research/coduo-diff.md 20). Runs only with `COD_DIR` at a UO
+        /// install.
+        #[test]
+        fn uo_indices_match_the_retail_captures() {
+            let Some(fs) = crate::testing::uo_fs() else {
+                return;
+            };
+            let a = PlayerAnims::load(&fs).unwrap();
+            for (name, wire) in [
+                ("c_mp_binocular_ads", 85),
+                ("c_mp_binocular_idle", 86),
+                ("pb_prone_aim", 108),
+                ("pb_crouch_alert", 174),
+                ("pb_stand_alert", 185),
+                ("pt_reload_stand_rifle", 311),
+                ("pt_rifle_fire", 318),
+                ("pt_rifle_fire_prone", 320),
+                ("c_mg_lmg_idle", 341),
+                ("c_mp_binocular_ads_torso", 356),
+            ] {
+                assert_eq!(a.index.wire_of(&a.tree, name), Some(wire), "{name}");
+            }
         }
     }
 }

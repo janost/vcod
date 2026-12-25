@@ -1038,27 +1038,6 @@ mod tests {
     }
 
     #[test]
-    fn the_serverinfo_menu_shows_ui_motd_on_1_5_and_uo() {
-        use vcod_common::net::protocol::{
-            PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22, install_protocol,
-        };
-        if let Some(fs) = vcod_common::testing::stock_fs()
-            && install_protocol(&fs).transport.version != PROTOCOL_V1.transport.version
-        {
-            for gt in ["dm", "tdm", "sd", "re", "bel", "hq"] {
-                let menu = format!("serverinfo_{gt}");
-                shows_the_mirrors_motd(&fs, &PROTOCOL_V6, "mp_carentan-dm-motd-15.txt", &menu);
-            }
-        }
-        if let Some(fs) = vcod_common::testing::uo_fs() {
-            for gt in ["dm", "tdm", "sd", "re", "bel", "hq", "ctf", "dom", "bas"] {
-                let menu = format!("serverinfo_{gt}");
-                shows_the_mirrors_motd(&fs, &PROTOCOL_V22, "mp_cassino-dm-motd-uo.txt", &menu);
-            }
-        }
-    }
-
-    #[test]
     fn the_quick_message_menu_opens_the_quick_commands_and_lets_other_keys_by() {
         let Some(fs) = vcod_common::testing::stock_fs() else {
             return;
@@ -1079,5 +1058,26 @@ mod tests {
         let (_, out) = ui.key(KeyCode::Digit1, &shell);
         assert_eq!(out[0], response("quickcommands", "1"));
         assert!(!ui.active());
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn the_serverinfo_menu_shows_ui_motd_on_1_5_and_uo() {
+            use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
+            if let Some(fs) = vcod_common::testing::game_fs_15() {
+                for gt in ["dm", "tdm", "sd", "re", "bel", "hq"] {
+                    let menu = format!("serverinfo_{gt}");
+                    shows_the_mirrors_motd(&fs, &PROTOCOL_V6, "mp_carentan-dm-motd-15.txt", &menu);
+                }
+            }
+            if let Some(fs) = vcod_common::testing::uo_fs() {
+                for gt in ["dm", "tdm", "sd", "re", "bel", "hq", "ctf", "dom", "bas"] {
+                    let menu = format!("serverinfo_{gt}");
+                    shows_the_mirrors_motd(&fs, &PROTOCOL_V22, "mp_cassino-dm-motd-uo.txt", &menu);
+                }
+            }
+        }
     }
 }

@@ -10,18 +10,11 @@ use std::sync::Arc;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::install::{Install, ZoneOrigin, zone_flags};
 use vcod_cod4::source::Cod4Source;
-use vcod_cod4::testing::cod4_install;
+use vcod_cod4::testing::{cod4_install, cod4_mod_install};
 use vcod_cod4::walk::walk;
 use vcod_cod4::zone::Zone;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::pk3::Pk3Fs;
-
-const FS_GAME: &str = "mods/ModWarfare";
-
-fn modwarfare() -> Option<Install> {
-    let install = cod4_install()?.with_fs_game(Some(FS_GAME));
-    install.mod_zone().is_some().then_some(install)
-}
 
 fn walked(install: &Install, name: &str) -> Arc<Assets> {
     let f = install
@@ -58,7 +51,7 @@ fn names(a: &Assets) -> BTreeSet<String> {
 
 #[test]
 fn modwarfare_overrides_resolve_to_the_mod() {
-    let Some(install) = modwarfare() else {
+    let Some(install) = cod4_mod_install() else {
         return;
     };
     let mod_file = install.zone_file("english", "mod").unwrap();
@@ -167,7 +160,7 @@ fn zones_resolve_stock_first() {
 /// materials win, as retail loads `mod` over `ui_mp` and the map.
 #[test]
 fn modwarfare_menus_reach_the_hud() {
-    let Some(install) = modwarfare() else {
+    let Some(install) = cod4_mod_install() else {
         return;
     };
     let stock = vcod_cod4::hud::HudAssets::load(&cod4_install().unwrap(), "mp_crash").unwrap();

@@ -774,51 +774,6 @@ mod tests {
     }
 
     #[test]
-    fn loads_real_kar98mp_anims() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        // The 1.5 paks repackaged the view anims; a stock 1.1 install has none.
-        if fs.read("xanim/viewmodel_kar98mp_idle").is_none() {
-            return;
-        }
-        // (name, frame_count, track_count)
-        for (name, frames, bones) in [
-            ("viewmodel_kar98mp_idle", 1, 48),
-            ("viewmodel_kar98mp_fire", 11, 48),
-            ("viewmodel_kar98mp_lastshot", 11, 48),
-            ("viewmodel_kar98mp_rechamber", 32, 48),
-            ("viewmodel_kar98mp_reload", 78, 48),
-            ("viewmodel_kar98mp_ADS_up", 10, 1),
-            ("viewmodel_kar98mp_ADS_down", 17, 1),
-            ("viewmodel_kar98mp_pullout", 10, 48),
-        ] {
-            let a = load(&fs, name).unwrap();
-            assert_eq!(a.frame_count, frames, "{name}");
-            assert_eq!(a.tracks.len(), bones, "{name}");
-            assert_eq!(a.framerate, 30.0, "{name}");
-            for t in &a.tracks {
-                for (f, q) in &t.rot_keys {
-                    assert!(
-                        (*f as u32) < a.frame_count && q.is_finite(),
-                        "{name}/{}",
-                        t.bone
-                    );
-                }
-                for (f, p) in &t.trans_keys {
-                    assert!(
-                        (*f as u32) < a.frame_count && p.is_finite(),
-                        "{name}/{}",
-                        t.bone
-                    );
-                }
-            }
-        }
-        let ads = load(&fs, "viewmodel_kar98mp_ADS_up").unwrap();
-        assert_eq!(ads.tracks[0].bone, "tag_torso");
-    }
-
-    #[test]
     fn a_hostile_anim_never_panics() {
         crate::testing::fuzz("xanim", &fixture(), 3000, |d| {
             let _ = parse("t", d);

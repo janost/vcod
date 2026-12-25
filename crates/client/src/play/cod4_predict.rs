@@ -1322,13 +1322,10 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn cod4_weapon_files_replace_the_zone_defs_under_a_mod() {
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
+    let Some(install) = vcod_cod4::testing::cod4_mod_install() else {
         return;
     };
     let g = Some("mods/ModWarfare");
-    if install.clone().with_fs_game(g).mod_zone().is_none() {
-        return;
-    }
     let mut world = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
     let zone = world.defs.clone();
     let fs = crate::cod4_fly::open_fs(install.root(), g, Some("mp_crash")).unwrap();
