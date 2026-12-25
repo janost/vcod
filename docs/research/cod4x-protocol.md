@@ -680,7 +680,8 @@ ports. Each bullet VERIFIED (the instructions at the addresses named):
   VERIFIED (the instructions). Baseline 77 on mp_crash reads -235.1,
   1394.7, 230.2 where 1.7's rounds to -235, 1395, 230. VERIFIED live
   (`cod4x_probe --gamestate` on `cap-noauth1`'s `rel-2-1.bin`,
-  `--baseline17` on `handshake-1.7.txt`).
+  `--baseline17` on `handshake-1.7.txt`; `play_dump --baselines` prints
+  the same words as hex, with `--x21` for the first).
 - Every other code reads as 1.7's: with only the origin arm changed,
   vcod's 1.7 reader took all 461 messages of `cap-noauth1` to their last
   byte. VERIFIED live. The change used for that measurement, in
@@ -808,14 +809,15 @@ for its own client were not looked for; open (section 17).
   name mapped to 127.0.0.2, and `tools/lo_capture.py` logging `lo`. It
   waits for `getinfo` to answer, runs `CLIENT_CMD` with `$ADDR`, then
   stops everything. `PORT` (28990), `MAP`, `CAP_SECS`, `SERVER_SETS`.
-- `cargo run -p vcod-cod4 --example cod4x_probe -- HOST:PORT OUTDIR` is
-  the protocol 21 client of section 6, on the codec's 21 dialect since
-  18.1; `--gamestate FILE` decodes a saved side channel gamestate offline,
-  and `--baseline17 CAPTURE N` prints a 1.7 capture's baseline `N` beside
-  it. `--until-stats` ends the join at the stats request, `--name` sets the
-  player name, `--log FILE` writes every datagram in `lo_capture.py`'s
-  format; every run leaves with `disconnect` (section 19).
-  `python3 -I tools/cod4x_fixture.py LOG OUT --peer ADDR --until MS
+- `cod4x_probe` is the protocol 21 client of section 6,
+  `crates/cod4/examples/cod4x_probe.rs` at commit `e4203eef5`: the
+  recipes that name it, here and in the fixture headers, run there. For a
+  new capture `cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT
+  OUT.txt` joins a CoD4x server too, with `--team`, `--class` and `--cmd
+  "SECS TEXT"`; it leaves without a word unless a `--cmd "SECS
+  disconnect"` says so. `cargo run -p vcod-cod4 --example play_dump --
+  CAPTURE.txt --x21 --cs --baselines` prints such a capture's gamestate.
+- `python3 -I tools/cod4x_fixture.py LOG OUT --peer ADDR --until MS
   --note TEXT...` cuts a fixture out of a capture: one client's lines up to
   a time, rebased, under `#` notes.
 - The captures, each `COD4_DIR=<1.7 install>` and the release binary as
