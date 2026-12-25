@@ -602,7 +602,7 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
   snapshot, not a settled sample.
 - Two probes on one server see each other's entities, so a two-client
   question doesn't need two retail clients. The entity list is
-  position-dependent (`--probe-pvs`).
+  position-dependent (protocol-1.1.md, "Which entities a client is sent").
 
 ### Fixtures are retail evidence
 
@@ -611,9 +611,13 @@ A write onto a file that is already there, tagged or not, is refused
 without `--overwrite-fixture`, so a run against vcod cannot replace the
 evidence by accident; the refused capture is kept under `tmp/` with the
 fixture's file name. Retaking a fixture is `--overwrite-fixture`;
-`--capture-tag` names a second run. `--save-entities` is the exception:
-each run's samples join its file's. A probe that ends on an error still
+`--capture-tag` names a second run. A probe that ends on an error still
 sends `disconnect`, so the server does not hold a ghost player.
+
+A mode leaves the probe once a gate replays its captures. A recipe that names
+such a flag runs at the commit that
+`crates/gsc/tests/fixtures/semantics/client-probes/README.md` gives, "Modes
+that left the probe".
 
 `--save-fixture` / `--save-snapshots` rewrite the parser's byte-exact
 captures in `crates/common/tests/fixtures/net/`.
@@ -731,10 +735,9 @@ ring and temp entities, means of death.
 - A fixture-writing mode also ends at the gamestate when the serverinfo's
   `mapname` or `g_gametype` holds anything but letters, digits and `_`: the
   two name the fixture file.
-- Run on both retail servers: the join, `--save-playerstate`, `-motion`,
+- Run on both retail servers: the join, `--save-playerstate`,
   `-combat`, `-grenade`, `-configstrings`, `--probe-target` with
-  `--save-hit`, `--probe-follow`, `--probe-pvs`, `--probe-weapsel`,
-  `--probe-compass`, `--probe-edge watch`. On 1.5 also `--probe-items` beside
+  `--save-hit`, `--probe-follow`, `--probe-compass`, `--probe-edge watch`. On 1.5 also `--probe-items` beside
   `COD_VERSION=1.5 tools/run_probe.sh client-probes/probe_itemdrop`.
 - `run_probe.sh` takes `COD_VERSION=uo`. Of the modes that pair with a
   `client-probes/` gametype these have run there:

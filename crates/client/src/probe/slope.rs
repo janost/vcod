@@ -6,119 +6,6 @@ use super::fixture::{
 use super::*;
 use vcod_common::net::msg::{EsField, PsField};
 
-/// What `--probe-slope` counts over the route walk, per second and for the
-/// run: snapshots with `groundEntityNum` 1023, reversals of the sight ramp
-/// while the sight is held, `EV_STEP_VIEW` (143) events with their parms and
-/// the mean horizontal speed. The same walk against retail and against ours
-/// is the comparison; a server that drops a walker off a slope for a frame
-/// shows it here as airborne snapshots and sight reversals it never asked for.
-#[derive(Default)]
-pub(super) struct SlopeStats {
-    seen: Option<u32>,
-    prev_seq: Option<i32>,
-    prev_frac: Option<f32>,
-    rising: bool,
-    last_print: Option<Instant>,
-    second: SlopeCounts,
-    run: SlopeCounts,
-}
-
-#[derive(Default, Clone)]
-struct SlopeCounts {
-    snaps: usize,
-    air: usize,
-    adsrev: usize,
-    ev143: Vec<i32>,
-    speed_sum: f32,
-}
-
-impl SlopeCounts {
-    fn add(&mut self, air: bool, adsrev: bool, parms: &[i32], speed: f32) {
-        self.snaps += 1;
-        self.air += usize::from(air);
-        self.adsrev += usize::from(adsrev);
-        self.ev143.extend_from_slice(parms);
-        self.speed_sum += speed;
-    }
-
-    fn line(&self) -> String {
-        let mean = self.speed_sum / self.snaps.max(1) as f32;
-        format!(
-            "snaps {} air {} adsrev {} ev143 {} parms {:?} speed {mean:.0}",
-            self.snaps,
-            self.air,
-            self.adsrev,
-            self.ev143.len(),
-            &self.ev143[..self.ev143.len().min(12)]
-        )
-    }
-}
-
-impl SlopeStats {
-    pub(super) fn observe(&mut self, now: Instant, snap: &net::snapshot::Snapshot) {
-        if self.seen == Some(snap.message_num) {
-            return;
-        }
-        self.seen = Some(snap.message_num);
-        let p = wire();
-        let air = snap.ps.get(p, PsField::GroundEntityNum) == net::protocol::ENTITYNUM_NONE as i32;
-        let frac = snap.ps.get_f32(p, PsField::FWeaponPosFrac);
-        // A reversal is the ramp turning around: rising to falling or back.
-        let adsrev = match self.prev_frac {
-            Some(prev) if frac < prev && self.rising => {
-                self.rising = false;
-                true
-            }
-            Some(prev) if frac > prev && !self.rising => {
-                self.rising = true;
-                true
-            }
-            _ => false,
-        };
-        self.prev_frac = Some(frac);
-        // The ring is written below the sequence (`docs/protocol-1.1.md`);
-        // 8 bits on the wire, so the gain is taken modulo 256 and capped at
-        // the four slots that can still be read.
-        let seq = snap.ps.get(p, PsField::EventSequence);
-        let mut parms = Vec::new();
-        if let Some(prev) = self.prev_seq {
-            let gained = ((seq - prev) & 0xff).min(4);
-            for i in (seq - gained)..seq {
-                let slot = (i & 3) as usize;
-                if ev_v1(snap.ps.get(p, PsField::EVENTS[slot])) == net::event_ids::EV_STEP_VIEW {
-                    parms.push(snap.ps.get(p, PsField::EVENT_PARMS[slot]) - 128);
-                }
-            }
-        }
-        self.prev_seq = Some(seq);
-        let speed = snap
-            .ps
-            .get_f32(p, PsField::Velocity0)
-            .hypot(snap.ps.get_f32(p, PsField::Velocity1));
-        self.second.add(air, adsrev, &parms, speed);
-        self.run.add(air, adsrev, &parms, speed);
-        let due = self
-            .last_print
-            .is_none_or(|t| now.duration_since(t) >= Duration::from_secs(1));
-        if due {
-            self.last_print = Some(now);
-            let o = snap.ps.origin(p);
-            println!(
-                "slope: {} frac {frac:.2} origin=[{:.0},{:.0},{:.0}]",
-                self.second.line(),
-                o[0],
-                o[1],
-                o[2]
-            );
-            self.second = SlopeCounts::default();
-        }
-    }
-
-    pub(super) fn report(&self) {
-        println!("slope total: {}", self.run.line());
-    }
-}
-
 /// What `--save-slope` records: every usercmd as it went on the wire and every
 /// snapshot's movement fields, in the order they happened, from the first
 /// spawned snapshot on. `crates/server/tests/playerstate_slope_ab.rs` replays
@@ -226,8 +113,8 @@ impl SlopeCapture {
         self.seen = Some(snap.message_num);
         let f = |n: PsField| snap.ps.get_f32(p, n);
         let i = |n: PsField| snap.ps.get(p, n);
-        // The step events this snapshot brought, the way `SlopeStats` reads
-        // the ring.
+        // The step events this snapshot brought: the ring is written below
+        // the sequence, 8 bits on the wire, and holds four slots.
         let seq = i(PsField::EventSequence);
         let mut steps = Vec::new();
         let mut events = Vec::new();
@@ -368,7 +255,6 @@ impl SlopeCapture {
 /// Which walk a slope capture recorded.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SlopeWalk {
-    Route,
     Prone,
     Moves,
     Turns,
@@ -384,7 +270,7 @@ pub(super) enum SlopeWalk {
     PatchWalk,
 }
 
-/// Writes the route walk as `<map>-<gametype>-slope-<cmd_ms>ms.txt`: `!cmd`
+/// Writes the walk as `<map>-<gametype>-slope-<cmd_ms>ms.txt`: `!cmd`
 /// lines carry the usercmd as sent, `!snap` lines the playerstate the server
 /// answered with, interleaved in the order the probe saw them. The header's
 /// server settings and its `<spot>`, `<yaw>`, `<gun yaw>` and `<type>` are a
@@ -521,7 +407,7 @@ pub(super) fn write_slope_fixture(
              # past its spans). vang is the seat's vehicle's angles as the\n\
              # snapshot sent them, veh its every non-zero entity field. !cmd is a\n"
         ));
-    } else if walk == SlopeWalk::Prone {
+    } else {
         out.push_str(&format!(
             "# Captured with tools/run_probe.sh client-probes/probe_prone {map} +set probe_teleport 1\n\
              # +set probe_spot <spot> and --net-probe --save-slope --probe-prone --probe-cmd-ms {cmd_ms}:\n"
@@ -530,13 +416,6 @@ pub(super) fn write_slope_fixture(
             "# the ProneScript crawl from the gsc's placement (g_gametype probe_prone runs\n",
         );
         out.push_str("# dm::main, so the file is named dm). !cmd is a\n");
-    } else {
-        out.push_str(&format!(
-            "# Captured with tools/run_server.sh and --net-probe --save-slope --probe-cmd-ms {cmd_ms}:\n"
-        ));
-        out.push_str(
-            "# the --probe-pvs route with the sight held, from a random spawn. !cmd is a\n",
-        );
     }
     out.push_str("# usercmd as it went on the wire (angles already rebased on delta_angles),\n");
     out.push_str("# !snap the playerstate the next snapshot carried, with ct its commandTime.\n");

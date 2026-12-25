@@ -149,8 +149,7 @@ pub(crate) fn write_fixture_file(
     Ok(path)
 }
 
-/// `<stem>[-<tag>].txt`, the name every text fixture takes but bump's, which puts the tag before
-/// its role.
+/// `<stem>[-<tag>].txt`, the name every text fixture takes.
 pub(crate) fn tagged_name(stem: &str, tag: Option<&str>) -> String {
     format!("{stem}{}.txt", tag_suffix(tag))
 }
@@ -253,7 +252,6 @@ pub(super) fn vec_exact(v: [f32; 3]) -> String {
 
 /// A sent usercmd as the `!cmd` lines carry it: `st= buttons= wbuttons= weapon= up= forward=
 /// right= angles=p,y,r`. The caller puts the line's head before it and its extras after.
-/// shock_probe's `!cmd` keeps its own order (forward, right, up) and does not use it.
 pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
     format!(
         "st={} buttons={} wbuttons={} weapon={} up={} forward={} right={} angles={},{},{}",
@@ -270,7 +268,7 @@ pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
     )
 }
 
-/// A capture phase the pickup and turret fixtures group their lines by.
+/// A capture phase the turret fixture groups its lines by.
 pub(super) trait FixturePhase: Copy + PartialEq {
     /// The phase's place in the file.
     fn order(self) -> u8;
@@ -281,7 +279,7 @@ pub(super) trait FixturePhase: Copy + PartialEq {
 /// One `[phase <label>]` block per phase a cmd row or a line names, in phase order: the phase's
 /// `!station` lines, then its cmd rows and lines interleaved by ms. The sort is stable and cmd
 /// rows go in first, so a cmd keeps its place before a line of the same ms and a `!trace` keeps
-/// the lines recorded after it. The pickup and turret fixtures.
+/// the lines recorded after it. The turret fixture.
 pub(super) fn write_phase_blocks<P: FixturePhase>(
     out: &mut String,
     stations: &[(P, [f32; 3], [f32; 3])],
@@ -461,10 +459,6 @@ pub(super) fn write_playerstate_fixture(
 /// Where the mover and link fixtures live.
 pub(super) static MOVERS_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/movers");
-
-/// Where the item fixtures live, one per capture.
-pub(super) static ITEMS_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
-    vcod_common::manifest_const!("/../server/tests/fixtures/items");
 
 #[cfg(test)]
 mod tests {

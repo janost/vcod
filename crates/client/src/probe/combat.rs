@@ -1841,8 +1841,7 @@ mod tests {
         obit.number = 70;
         set(&mut obit, "eType", p.et_events + 209);
         set(&mut obit, "eventParm", 0x80 | 21);
-        let mut ps = PlayerState::null(p);
-        ps.fields[PlayerState::field_index(p, "weapons[2]").unwrap()] = 4;
+        let ps = PlayerState::null(p);
         let snap = net::snapshot::Snapshot {
             server_time: Msec::from_raw(1000),
             message_num: 1,
@@ -1863,7 +1862,6 @@ mod tests {
             .map(|e| e.parm)
             .collect();
         assert_eq!(obits, [0x80 | 22]);
-        assert_eq!(weapon_bits(&snap.ps, p), "0,0,4,0");
         assert_eq!(retail_build(), "UO 1.51b");
     }
 

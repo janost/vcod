@@ -14,7 +14,7 @@ use vcod_common::net::msg::{EsField, PsField};
 /// The target's script. It kills itself rather than waiting to be shot, so the
 /// death half of the capture stands whether or not the shooter ever finds a
 /// line of sight.
-pub(super) const TARGET_KILL_AT: Duration = Duration::from_secs(10);
+const TARGET_KILL_AT: Duration = Duration::from_secs(10);
 
 /// And again every so often: each death is another death in the capture, and
 /// another roll of where the two stand, since retail's deathmatch spawn picker
@@ -23,12 +23,7 @@ pub(super) const TARGET_KILL_AT: Duration = Duration::from_secs(10);
 /// has already moved again.
 const TARGET_KILL_PERIOD: Duration = Duration::from_secs(45);
 
-/// The round-restart pair's first `kill`: a dead team ends an S&D round, and
-/// the capture wants the restart early enough that the round timer's own end
-/// still fits in the same run.
-pub(super) const ROUNDRESTART_KILL_AT: Duration = Duration::from_secs(20);
-
-pub(super) const TARGET_USE_AFTER_DEATH: Duration = Duration::from_secs(3);
+const TARGET_USE_AFTER_DEATH: Duration = Duration::from_secs(3);
 
 pub(super) const TARGET_USE_RETRY: Duration = Duration::from_secs(1);
 
@@ -214,7 +209,7 @@ const TRACE_HEARTBEAT: u128 = 1000;
 
 /// Keeps a trace down to its transitions: a sample survives when its watched
 /// fields differ from the last kept one, or when the heartbeat is due.
-pub(super) fn keep_sample(last: &mut Option<(Vec<i32>, u128)>, key: Vec<i32>, ms: u128) -> bool {
+fn keep_sample(last: &mut Option<(Vec<i32>, u128)>, key: Vec<i32>, ms: u128) -> bool {
     match last {
         Some((k, t)) if *k == key && ms.saturating_sub(*t) < TRACE_HEARTBEAT => false,
         _ => {
@@ -295,8 +290,6 @@ pub(super) struct TargetProbe {
     press_use: bool,
     deaths: u32,
     done: bool,
-    /// How long after the spawn the first `kill` goes out.
-    kill_at: Duration,
     /// `--probe-kill-cmds`: the cmd counts each kill takes in turn.
     pub(super) bursts: Vec<usize>,
     /// The count the loop sends behind the `kill` it is about to send.
@@ -306,16 +299,6 @@ pub(super) struct TargetProbe {
 }
 
 impl TargetProbe {
-    /// The first `kill`'s delay is the parameter: the hit pair waits out the
-    /// shooter's approach, the round-restart pair ends the round sooner so two
-    /// rounds fit in one run.
-    pub(super) fn new(kill_at: Duration) -> Self {
-        TargetProbe {
-            kill_at,
-            ..Default::default()
-        }
-    }
-
     pub(super) fn running(&self) -> bool {
         !self.done
     }
@@ -378,7 +361,7 @@ impl TargetProbe {
         // The suicide: it is what makes the death half of the capture
         // independent of whether the shooter ever finds a line of sight.
         let kill_due = match self.killed_at {
-            None => elapsed >= self.kill_at,
+            None => elapsed >= TARGET_KILL_AT,
             Some(t) if !self.bursts.is_empty() => {
                 self.died_at.is_none()
                     && pm_type == PM_NORMAL
@@ -542,7 +525,7 @@ const LOS_HEIGHTS: [f32; 3] = [16.0, 40.0, EYE_HEIGHT];
 
 /// How far ahead the approach looks for a walk it can actually take, and the
 /// headings it tries either side of the bearing to the target.
-pub(super) const STEER_AHEAD: f32 = 200.0;
+const STEER_AHEAD: f32 = 200.0;
 
 const STEER_OFFSETS: [f32; 11] = [
     0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 115.0, -115.0, 150.0, -150.0,
@@ -561,8 +544,8 @@ const STEER_PROGRESS: f32 = 40.0;
 /// Steering only on the bearing, and turning only once already stuck,
 /// wandered mp_carentan for the whole approach limit without closing.
 #[derive(Default)]
-pub(super) struct Steer {
-    pub(super) heading: Option<f32>,
+struct Steer {
+    heading: Option<f32>,
     chosen_at: Option<Instant>,
     /// Where the current heading was chosen, so a wedged walk is detectable.
     from: [f32; 3],
@@ -616,7 +599,7 @@ impl Steer {
     }
 
     /// The heading to walk this frame.
-    pub(super) fn heading(
+    fn heading(
         &mut self,
         now: Instant,
         world: Option<&vcod_common::collision::CollisionWorld>,
@@ -747,11 +730,6 @@ impl HitPhase {
         use crate::entities::ET_PLAYER;
         let engaged = cx.ready || in_phase >= APPROACH_LIMIT;
         match self {
-            // The round-restart shooter walks up and then only records: it
-            // fires nothing, and its run ends on the probe's clock.
-            HitPhase::Approach if engaged && cx.script == ShooterScript::RoundRestart => {
-                HitPhase::Watch
-            }
             HitPhase::Approach if engaged && cx.script == ShooterScript::Sweep => HitPhase::Sweep,
             HitPhase::Approach if engaged && cx.script.throws_grenades() => HitPhase::Cook,
             HitPhase::Approach if engaged => HitPhase::SingleShot,
@@ -781,11 +759,7 @@ impl HitPhase {
                     HitPhase::Cook
                 }
             }
-            HitPhase::Watch
-                if !cx.script.throws_grenades()
-                    && cx.script != ShooterScript::RoundRestart
-                    && in_phase >= WATCH_HOLD =>
-            {
+            HitPhase::Watch if !cx.script.throws_grenades() && in_phase >= WATCH_HOLD => {
                 HitPhase::Done
             }
             p => p,
@@ -1475,14 +1449,11 @@ impl HitProbe {
 /// where `role` is the script's own prefix and the half: `hit-shooter`,
 /// `grenade-target` and so on. Both halves carry the same header keys, so a
 /// gate reads either the same way; `body` is the role's own section.
-#[expect(clippy::too_many_arguments)]
 fn write_hit_fixture(
     role: &str,
     configstrings: &[String],
     join: &JoinProbe,
     taken: &str,
-    // The target half's own first-kill delay, which is a parameter of the run.
-    first_kill: Duration,
     notes: &[String],
     body: &str,
     tag: Option<&str>,
@@ -1507,7 +1478,7 @@ fn write_hit_fixture(
     out.push_str("# the server: a target that stands still and a shooter that walks up to it.\n");
     out.push_str(&format!(
         "# The target kills itself with the `kill` client command {} s in and every {} s\n",
-        first_kill.as_secs(),
+        TARGET_KILL_AT.as_secs(),
         TARGET_KILL_PERIOD.as_secs()
     ));
     out.push_str("# after, so the death, the corpse, the obituary and the respawn are captured\n");
@@ -1624,7 +1595,6 @@ and carries nothing about what a shot does to a player."
         configstrings,
         join,
         &taken,
-        target.kill_at,
         &notes,
         &body,
         tag,
@@ -1714,14 +1684,11 @@ traced={} throws={} missile_samples={} events={} obituaries={} corpse_edges={}\n
         hit.elapsed_ms(now) / 1000
     );
     let role = format!("{}-shooter", hit.script.prefix());
-    // The shooter never runs beside a target on a shortened delay: the mode
-    // that shortens it writes the netchan fixture instead of this one.
     write_hit_fixture(
         &role,
         configstrings,
         join,
         &taken,
-        TARGET_KILL_AT,
         &notes,
         &body,
         tag,

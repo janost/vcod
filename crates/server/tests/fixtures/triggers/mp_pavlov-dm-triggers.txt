@@ -31,10 +31,10 @@
 # nearest first, and kills itself when it wedges, so the run is a series of
 # walks out of whatever spawn the last death gave it. This one crossed six of
 # them -- entities 83, 93, 98, 101, 102 and 202 -- and died 14 times doing it,
-# each death a minefield the walk stood in. The remaining twenty sit behind the
-# town's solid geometry and cannot be walked into; the census covers all 27
-# entities either way, and it is the census plus the origins here that the gate
-# replays, never the walk.
+# each death a minefield the walk stood in. The walk left a trigger as done once
+# it was within 200 units of its centre, so nothing here says that the other
+# twenty cannot be walked into; the census covers all 27 entities either way, and
+# it is the census plus the origins here that the gate replays, never the walk.
 #
 # What this does NOT evidence: the trigger_hurt at entity 72 fired zero times.
 # Its brush is the kill volume under the map's floor and a walking player never

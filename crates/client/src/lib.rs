@@ -83,7 +83,6 @@ mod screen_blend;
 mod screenshot;
 mod session;
 mod shadows;
-mod shock_probe;
 mod sky;
 mod soft_particles;
 mod ssao;

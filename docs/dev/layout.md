@@ -436,14 +436,11 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   - `fixture.rs` the shared writers (gamestate, snapshots, configstrings,
     playerstate, scripted), the one file write every fixture takes
     (`write_fixture_file`, `write_capture`), the `!cmd` usercmd fields
-    (`cmd_fields`) and the pickup and turret `[phase]` blocks; `watch.rs` the
+    (`cmd_fields`) and the turret `[phase]` blocks; `watch.rs` the
     default run's `ProbeWatch`; `join.rs` the menu handshake;
     `download.rs` `--probe-download`.
-  - `motion.rs`, `combat.rs` (combat, ADS, sway, lean, grenade),
-    `hit.rs` (shooter and target), `mapchange.rs` (map change and round
-    restart), `pickup.rs`, `turret.rs`, `bump.rs`, `sd.rs` (plant and
-    defuse), `triggers.rs`, `pvs.rs` (entities and PVS route), `ladder.rs`
-    (ladder and weapsel): one capture each, with its fixture writer.
+  - `combat.rs` (combat, ADS, sway, lean, grenade), `hit.rs` (shooter and
+    target), `turret.rs`: one capture each, with its fixture writer.
   - `slope.rs` the `--save-slope` capture; `scripts.rs` the walks it runs
     (`InputStep`, `InputScript`, `moves_script` and the rest).
   - `observe.rs` the print-only modes: follow, fall, compass, items, ride,

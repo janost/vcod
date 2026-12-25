@@ -8,26 +8,17 @@ use vcod_common::net::msg::{CsField, PsField};
 use vcod_common::net::trajectory::Trajectory;
 use vcod_common::net::{self, NetClient, NetEvent, NetState, SnapshotCapture, UdpTransport};
 
-mod bump;
 mod combat;
 mod download;
 mod fixture;
 mod hit;
 mod join;
-mod ladder;
-mod mapchange;
-mod motion;
 mod observe;
-mod pickup;
-mod pvs;
 mod scripts;
-mod sd;
 mod slope;
-mod triggers;
 mod turret;
 mod watch;
 
-use bump::{BumpProbe, BumpTarget, write_bump_fixture};
 use combat::{CombatProbe, lean_sightline, longest_sightline, write_combat_fixture};
 use download::DownloadProbe;
 use fixture::{
@@ -36,26 +27,18 @@ use fixture::{
 };
 pub(crate) use fixture::{cmd_fields, tagged_name, write_fixture_file};
 use hit::{
-    ENGAGE_RANGE, EV_BULLET_HIT_SMALL, HitProbe, KILL_CMDS_QUIET, ROUNDRESTART_KILL_AT,
-    SWEEP_PITCH_OFFSETS, SWEEP_RANGE, TARGET_KILL_AT, TARGET_SCORE_PERIOD, TargetProbe,
-    write_shooter_fixture, write_target_fixture,
+    ENGAGE_RANGE, EV_BULLET_HIT_SMALL, HitProbe, KILL_CMDS_QUIET, SWEEP_PITCH_OFFSETS, SWEEP_RANGE,
+    TARGET_SCORE_PERIOD, TargetProbe, write_shooter_fixture, write_target_fixture,
 };
 use join::JoinProbe;
-use ladder::{LadderProbe, LadderScript, write_ladder_fixture, write_weapsel_fixture};
-use mapchange::{MapChangeProbe, write_mapchange_fixture};
-use motion::{MotionProbe, write_motion_fixture};
 use observe::{CompassProbe, FallProbe, FollowProbe, ItemsProbe, KillcamProbe, RideProbe};
-use pickup::{PickupProbe, write_pickup_fixture};
-use pvs::{PvsProbe, write_entities_fixture};
 use scripts::{
     InputScript, UOFOOT_SWITCHES, autofire_script, crouchjump_script, moves_script,
     moveshot_script, patchwalk_script, prone_script, pronemove_script, sprint_script, talk_script,
     turns_script, uofoot_script, uoturret_script,
 };
 pub use scripts::{MoveShot, ProneMove};
-use sd::{SdProbe, SdRole, write_sd_fixture};
-use slope::{SlopeCapture, SlopeStats, SlopeWalk, write_slope_fixture};
-use triggers::TriggerProbe;
+use slope::{SlopeCapture, SlopeWalk, write_slope_fixture};
 use turret::{TurretProbe, write_turret_fixture};
 use watch::{CS_SOUNDS_COUNT, ProbeWatch, sound_cs_alias};
 
@@ -160,17 +143,6 @@ fn drain_v1(
     events
 }
 
-/// The owned-weapon bitfield words, `weapons[0],weapons[1]`, and the two
-/// more United Offensive's 128 weapon slots add.
-fn weapon_bits(ps: &net::msg::PlayerState, p: &net::protocol::Cod1Wire) -> String {
-    PsField::WEAPONS
-        .into_iter()
-        .filter(|f| f.slot(p).is_some())
-        .map(|f| ps.get(p, f).to_string())
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 /// An event id off a raw `events[]` slot in vcod's (1.1's) numbering, the
 /// one every probe line and capture prints, as `pm_flags` and `eFlags`
 /// already are once decoded.
@@ -225,13 +197,6 @@ pub struct ProbeArgs {
     /// fixture crates/server/tests/playerstate_ab.rs diffs against.
     #[arg(long)]
     save_playerstate: bool,
-    /// Join a team, then hold each movement input in turn and write the
-    /// retail playerstate settled under each to
-    /// crates/server/tests/fixtures/playerstate/<map>-<gametype>-motion.txt.
-    /// Separate from --save-playerstate because that one pins a standing
-    /// player, which leaves every field the client predicts at zero.
-    #[arg(long)]
-    save_motion: bool,
     /// Join a team, then run a scripted weapon sequence (single shot,
     /// sustained fire, reload, fire crouched and prone) and write the retail
     /// playerstate to
@@ -317,90 +282,6 @@ pub struct ProbeArgs {
     /// `killcmds`, `killcmds-1.5` or `killcmds-uo`.
     #[arg(long, requires = "probe_target", value_delimiter = ',')]
     probe_kill_cmds: Vec<usize>,
-    /// Join a team, stand still and record what the wire does across a map
-    /// end and the rotation that follows: every gamestate with its serverId,
-    /// every serverCommand with its reliable sequence, every out-of-band
-    /// packet (retail announces a map change with `loadingnewmap` and sends no
-    /// gamestate with it) and one trace line per snapshot that moved. Writes
-    /// crates/server/tests/fixtures/netchan/<map>-<gametype>-mapchange.txt,
-    /// named for the map the run started on. Give it --probe-secs enough to
-    /// span the limit, the intermission and the next map's load. It sends
-    /// `score` every 2 s, since retail answers the `b` scoreboard and never
-    /// pushes one: every `b` in that fixture is an answer to this probe.
-    #[arg(long)]
-    save_mapchange: bool,
-    /// The same recording across a round restart instead of a map change, as
-    /// a pair: with --probe-target it is the half that kills itself 20 s in
-    /// and ends the round, without it the half that walks up and only watches.
-    /// Writes <map>-<gametype>-roundrestart-target.txt and
-    /// -roundrestart-shooter.txt. A restart re-sends no gamestate, so what the
-    /// shooter's weapon column shows either side of it is the pers[] carry the
-    /// stock sd.gsc does by hand. Start the target first.
-    #[arg(long)]
-    save_roundrestart: bool,
-    /// Join a team, walk the --probe-pvs route and write the entity trace to
-    /// crates/server/tests/fixtures/entities/<map>-<gametype>.txt, the fixture
-    /// crates/server/tests/entities_ab.rs diffs against. Separate from
-    /// --probe-pvs because that one only prints: this one overwrites committed
-    /// evidence. Each run appends its stations to the map's fixture, since one
-    /// walk gets one random spawn; delete the file to start that map over.
-    #[arg(long)]
-    save_entities: bool,
-    /// Join a team, then walk a route and print the snapshot entity list at
-    /// each station: which entities the server sent, and every add and removal
-    /// along the way with the position it happened at. Answers whether the
-    /// server culls the entity list by where the client stands. Writes no
-    /// fixture; the route is relative to the spawn, so its stations are
-    /// positions in one run, not reproducible places.
-    #[arg(long)]
-    probe_pvs: bool,
-    /// Walk the --probe-pvs route with the sight held and count, per second
-    /// and for the run, what a slope does to the playerstate: snapshots off
-    /// the ground, fWeaponPosFrac reversals, EV_STEP_VIEW (143) events with
-    /// their parms and the mean speed. Writes no fixture; the same run
-    /// against retail and against ours is the comparison. Pair it with
-    /// --probe-cmd-ms 8 to send usercmds at a high-fps client's rate.
-    #[arg(long)]
-    probe_slope: bool,
-    /// Join a team and walk at the map's trigger brushes, read out of the BSP,
-    /// nearest unvisited first, steering round geometry with a look-ahead
-    /// trace against the map's own collision. It presses use after every death
-    /// so a minefield does not end the run, and kills itself when it wedges.
-    /// The client writes no fixture: the evidence is the *server's*
-    /// games_mp.log, logged by the client-probes/probe_trigger.gsc gametype,
-    /// which is what crates/server/tests/triggers_ab.rs replays. Give it a
-    /// long --probe-secs; most of a stock map's belt is walled off and each
-    /// unreachable brush costs a leg.
-    #[arg(long)]
-    probe_triggers: bool,
-    /// The S&D plant capture: joins the attackers, walks into bombzone_A,
-    /// holds use for 2 s and releases (the abort), then holds use through a
-    /// full plant with a forward walk sent 2 s in (what a link does to
-    /// pmove), and stands still after. Writes
-    /// crates/server/tests/fixtures/playerstate/<map>-sd-plant-attacker.txt.
-    /// Pair with --probe-defuse on the other team, and run
-    /// client-probes/probe_lookat as the gametype so the server's log carries
-    /// the lookat fires. Retail evidence when taken against tools/run_probe.sh;
-    /// a run against vcod-server overwrites it.
-    #[arg(long, conflicts_with = "probe_defuse")]
-    probe_plant: bool,
-    /// The S&D defuse capture: joins the defenders, waits for the plant,
-    /// walks to the bomb, sweeps the view across it with the aim alone (the
-    /// lookat trigger's shape; a held use would let bomb_think finish the
-    /// defuse mid-sweep), then aims true and holds use through the defuse. Writes <map>-sd-defuse-defender.txt.
-    #[arg(long, conflicts_with = "probe_plant")]
-    probe_defuse: bool,
-    /// The item pickup capture: joins allies, waits for
-    /// client-probes/probe_pickup's teleport onto the first fg42, stands on
-    /// it, aims at it and takes it with the use key, takes the second one's
-    /// ammo by touch after the probe's second teleport, then swaps the
-    /// carbine for a panzerfaust and back, logging every cmd and snapshot
-    /// from the spawn on. Writes
-    /// crates/server/tests/fixtures/items/<map>-dm-pickup.txt.
-    /// Retail evidence when taken against tools/run_probe.sh; a run against
-    /// vcod-server overwrites it.
-    #[arg(long)]
-    save_pickup: bool,
     /// With `--net-probe`: mount mp_carentan's MG at (1712 1830 8), sweep it
     /// past both arcs, fire it, dismount, remount from a crouch, and try a
     /// mount from outside the arc; writes
@@ -413,17 +294,6 @@ pub struct ProbeArgs {
     /// wants several seconds of rounds; pair it with a --capture-tag.
     #[arg(long, requires = "save_turret")]
     probe_turret_target_ms: Option<u64>,
-    /// With `--net-probe`: the player-clip walker. Waits for
-    /// `client-probes/probe_bump`'s placement 200 units behind the
-    /// `--probe-bump-target` client on mp_carentan, then walks into it
-    /// head-on, at a 20-unit glance and in a jump once per stance it takes;
-    /// writes `crates/server/tests/fixtures/playerstate/<map>-dm-bump-walker.txt`.
-    /// A `--capture-tag` starting `overlap` runs the overlap script instead
-    /// (stand, then walk through the gsc's `probe_overlap 1` setorigins) and
-    /// writes `<map>-dm-bump-<tag>-walker.txt`. Retail evidence when taken
-    /// against tools/run_probe.sh; a run against vcod-server overwrites it.
-    #[arg(long, conflicts_with = "probe_bump_target")]
-    save_bump: bool,
     /// With `--net-probe` and `--probe-team allies`: the walk behind the
     /// moving-body pose capture. Waits for `client-probes/probe_legs` to put
     /// the player on its mark on mp_carentan, then runs, stops, backs,
@@ -441,21 +311,6 @@ pub struct ProbeArgs {
     /// `probe_both`.
     #[arg(long)]
     save_legs: bool,
-    /// With `--net-probe` and `--probe-team`: the shellshock capture's
-    /// client half. Waits for `client-probes/probe_shock` to put the player
-    /// on mp_carentan's street, runs forward and back a second each way,
-    /// holds `wbuttons` 0x4 while the playerstate's shellshock runs (as the
-    /// retail cgame does) and writes every usercmd and snapshot to
-    /// `crates/server/tests/fixtures/shellshock/<map>-dm-shock-client.txt`.
-    /// Refuses to replace the fixture without --overwrite-fixture.
-    #[arg(long)]
-    save_shock: bool,
-    /// With `--net-probe`: the player-clip target. Joins, stands where
-    /// `client-probes/probe_bump` puts it and, once the walker stands on its
-    /// mark, stands 35 s, crouches 25 s, stands 1.5 s, lies prone 25 s and
-    /// stands. Writes no fixture; prints its playerstate while a push is on it.
-    #[arg(long, conflicts_with = "save_bump")]
-    probe_bump_target: bool,
     /// With `--net-probe`: stay a spectator and press the follow buttons
     /// (attack, attack, melee, the sight held 2 s, attack, 6 s apart from 8 s
     /// in), printing every snapshot whose clientNum, pm_type, pm_flags or
@@ -501,13 +356,6 @@ pub struct ProbeArgs {
     /// at 90 with it.
     #[arg(long, value_name = "YAW")]
     probe_yaw: Option<f32>,
-    /// With `--net-probe` and `--probe-team`: stand at world yaw 0 and hold
-    /// this view pitch in alternate 400 ms windows (0 between), printing a
-    /// `PITCH` line per snapshot whose pitch moved. The target half of
-    /// `client-probes/probe_turret`'s `probe_pose 1` measurement. Writes no
-    /// fixture.
-    #[arg(long, value_name = "DEG")]
-    probe_pitch_flip: Option<f32>,
     /// With `--net-probe` and `--probe-team`: stand still and print a `RIDE`
     /// line per snapshot with the origin, velocity, ground entity and view
     /// yaw, the mover push and ride capture's wire half, and a `RIDE_NEW`
@@ -542,44 +390,6 @@ pub struct ProbeArgs {
     /// no fixture.
     #[arg(long)]
     probe_flame: bool,
-    /// With `--net-probe` and `--probe-team`: build every cmd through the
-    /// play client's own input (`play::input::PlayInput`), hold forward at
-    /// this world yaw for 14 s once the join settles, then press weapon
-    /// slot 1 and, 3 s on, `weapnext`, printing a `LADDER` line per snapshot
-    /// whose weapon fields, `pm_flags`, sent weapon byte or 64-unit height
-    /// band moved.
-    /// `client-probes/probe_ladder` puts the player on mp_ship's hold
-    /// ladder. Writes no fixture.
-    #[arg(long, value_name = "YAW")]
-    probe_ladder: Option<f32>,
-    /// With `--probe-ladder`: run the climb script instead of the weapon
-    /// binds (up at several pitches, down, a strafe and its release, off the
-    /// top) and write every cmd and snapshot to
-    /// `crates/server/tests/fixtures/playerstate/<map>-dm-ladder.txt`, which
-    /// `tests/ladder_ab.rs` replays. `--save-ladder climb` runs the short
-    /// script instead: straight up looking 45 up and off the top.
-    /// `--save-ladder turn` sweeps the view past `bg_ladder_yawcap` on the
-    /// rungs and at the foot (`tests/ladder_yawcap_ab.rs`). `--save-ladder
-    /// grab` starts at the first live snapshot, waits for the placement and
-    /// walks forward at the probe's yaw into the rungs
-    /// (`tests/ladder_ab.rs`'s second-grab gate). Retail
-    /// evidence when taken against tools/run_probe.sh; a run against
-    /// vcod-server overwrites it.
-    #[arg(long, requires = "probe_ladder", num_args = 0..=1, default_missing_value = "full", value_name = "SCRIPT")]
-    save_ladder: Option<String>,
-    /// With `--net-probe` and `--probe-team`: build every cmd through the
-    /// play client's own input with the `a` command and the own events
-    /// routed into its weapon selection, pull the trigger every 700 ms from
-    /// 15 s to 19 s after the join settles, and print a `WEAPSEL` line per
-    /// snapshot whose weapon fields or sent weapon byte moved, and one per
-    /// own pickup, dry-fire, drop, raise, putaway and alt event, per `a` and
-    /// per press of `weapalt` (26 s, 30 s, 38 s) and `weapon colt_mp` (34 s).
-    /// `client-probes/probe_weapsel` switches weapons by script, empties the
-    /// rifle and hands over a thompson. Writes
-    /// `crates/server/tests/fixtures/playerstate/<map>-dm-weapsel.txt`
-    /// (`--capture-tag` names another).
-    #[arg(long)]
-    probe_weapsel: bool,
     /// With `--net-probe` and `--probe-team`: a United Offensive tank crew
     /// member. `client-probes/probe_vehicle` puts client 0 and 1 beside the
     /// first tank; `driver` (start it first) climbs in 2 s after its spawn,
@@ -835,10 +645,9 @@ pub struct ProbeArgs {
     /// <map>-<gametype>-grenade-death-shooter.txt and -grenade-death-target.txt.
     #[arg(long, conflicts_with_all = ["probe_sweep", "probe_melee", "probe_grenade"])]
     probe_grenade_death: bool,
-    /// Suffix for the --save-entities, combat, hit pair (--save-hit,
-    /// --probe-target) and round-restart fixture names, so a capture
-    /// taken under different conditions lands beside the plain one rather
-    /// than on top of it: --capture-tag players writes
+    /// Suffix for a fixture's name, so a capture taken under different
+    /// conditions lands beside the plain one rather than on top of it:
+    /// --capture-tag players writes
     /// <map>-<gametype>-players.txt. With --save-snapshots it writes the
     /// gamestate-<tag>.bin and snapshots-<tag>.bin pair and captures for
     /// all of --probe-secs (the 1.5 pair is tagged 1.5). A tagged write
@@ -925,9 +734,6 @@ pub enum ShooterScript {
     /// `--probe-grenade-death`: as `Grenade`, but `kill` 500 ms into the cook,
     /// which is what puts the death drop's missile on the wire.
     GrenadeDeath,
-    /// `--save-roundrestart`'s shooter half: the same approach with no shot in
-    /// it, then stand and let [`MapChangeProbe`] record the round out.
-    RoundRestart,
 }
 
 impl ShooterScript {
@@ -938,7 +744,6 @@ impl ShooterScript {
             ShooterScript::Melee => "melee",
             ShooterScript::Grenade => "grenade",
             ShooterScript::GrenadeDeath => "grenade-death",
-            ShooterScript::RoundRestart => "roundrestart",
         }
     }
 
@@ -947,7 +752,7 @@ impl ShooterScript {
     /// units and a thrown grenade wants to land at the target's feet.
     fn engage_range(self) -> f32 {
         match self {
-            ShooterScript::Hit | ShooterScript::RoundRestart => ENGAGE_RANGE,
+            ShooterScript::Hit => ENGAGE_RANGE,
             ShooterScript::Sweep => SWEEP_RANGE,
             ShooterScript::Melee => MELEE_RANGE,
             ShooterScript::Grenade | ShooterScript::GrenadeDeath => GRENADE_RANGE,
@@ -958,10 +763,6 @@ impl ShooterScript {
         matches!(self, ShooterScript::Grenade | ShooterScript::GrenadeDeath)
     }
 }
-
-/// The `--probe-pitch-flip` window: the pitch is held this long, then 0 as
-/// long.
-const PITCH_FLIP_MS: u128 = 400;
 
 /// Retail's melee trace reaches 64 units from the player's origin
 /// (docs/research/cod11-combat.md, 2.5), so the swing has to land inside this.
@@ -980,11 +781,6 @@ pub const GRENADE_RANGE: f32 = 300.0;
 /// settled and exits. It sends no nudge, which would walk the capture off the
 /// spawn point.
 ///
-/// `save_motion` joins the same way, then holds each movement input in turn
-/// and captures the playerstate settled under each, which is what a standing
-/// capture cannot show: every field the client predicts reads zero while the
-/// player stands still.
-///
 /// `save_combat` joins the same way and runs the weapon script in
 /// [`combat_script`], recording every snapshot rather than a settled sample:
 /// a shot moves `weaponstate`, `weapAnim` and the four-slot event ring, and
@@ -997,12 +793,6 @@ pub const GRENADE_RANGE: f32 = 300.0;
 /// does to it, and the shooter walks up to it and shoots it. Both write their
 /// own fixture, and the target's `kill` is what makes the death half
 /// independent of whether the shooter ever finds a line of sight.
-///
-/// `pvs` joins the same way again, walks the route in [`pvs_route`] and prints
-/// the snapshot entity list at each station plus every add and removal along
-/// the way, answering what the server sends from where. `save.entities` walks
-/// the same route and writes the trace as the entity-list fixture; `pvs` alone
-/// writes nothing.
 pub fn probe(
     addr: &str,
     args: ProbeArgs,
@@ -1014,7 +804,6 @@ pub fn probe(
         save_demo,
         save_configstrings,
         save_playerstate,
-        save_motion,
         save_combat,
         save_ads,
         save_grenade,
@@ -1023,21 +812,9 @@ pub fn probe(
         save_hit,
         probe_target: save_target,
         probe_kill_cmds: kill_cmds,
-        save_mapchange,
-        save_roundrestart,
-        save_entities,
-        probe_pvs: pvs,
-        probe_slope: slope,
-        probe_triggers: triggers,
-        probe_plant: save_plant,
-        probe_defuse: save_defuse,
-        save_pickup,
         save_turret,
         probe_turret_target_ms: turret_target_ms,
-        save_bump,
         save_legs,
-        save_shock,
-        probe_bump_target,
         probe_follow,
         probe_killcam,
         probe_killcam_skip_ms: killcam_skip_ms,
@@ -1045,14 +822,10 @@ pub fn probe(
         probe_fall_walk: fall_walk,
         probe_fall_prone: fall_prone,
         probe_yaw,
-        probe_pitch_flip: pitch_flip,
         probe_ride,
         probe_items,
         probe_compass,
         probe_flame,
-        probe_ladder,
-        save_ladder,
-        probe_weapsel,
         probe_vehicle,
         probe_uo_weapon: uo_weapon,
         probe_clock: _,
@@ -1103,23 +876,9 @@ pub fn probe(
     let mut vehicle = probe_vehicle
         .map(crate::vehicle_probe::VehicleProbe::new)
         .or(uo_weapon.map(crate::vehicle_probe::VehicleProbe::on_foot));
-    // The two map-cycle captures record the same lines; the flag picks the
-    // role and, for the round restart, which half of the pair this probe is.
-    let netchan_capture = save_mapchange || save_roundrestart;
-    // The round restart's shooter half is the hit shooter's walk with the
-    // firing phases taken out; its target half is the same target that kills
-    // itself, which is what ends the round.
-    let shooter_walk = save_roundrestart && !save_target;
-    let script = if shooter_walk {
-        ShooterScript::RoundRestart
-    } else {
-        script
-    };
     // The ADS and grenade captures and the sway measurement are the combat
     // capture running another script.
     let save_combat = save_combat || save_ads || save_grenade || probe_sway || save_lean;
-    // The fixture is the route's output, so the capture drives the same walk;
-    // the slope measurement walks it too, with the sight held.
     // The prone crawl is the slope capture on another script.
     let prone_crawl = prone_uphill.is_some()
         || probe_moves
@@ -1133,9 +892,10 @@ pub fn probe(
         || probe_uoturret.is_some()
         || probe_crouchjump.is_some()
         || probe_patchwalk.is_some();
-    let slope = slope || save_slope || prone_crawl;
-    // A crew member's slope capture records its seats, not the route.
-    let pvs = pvs || save_entities || (slope && !prone_crawl && probe_vehicle.is_none());
+    anyhow::ensure!(
+        !save_slope || prone_crawl || vehicle.is_some(),
+        "--save-slope records a walk: give it a script, --probe-vehicle or --probe-uo-weapon"
+    );
     let mut prone = if probe_moves {
         InputScript::new(0.0, moves_script())
     } else if probe_turns {
@@ -1161,7 +921,6 @@ pub fn probe(
     } else {
         InputScript::new(prone_uphill.unwrap_or(0.0), prone_script())
     };
-    let mut slope_stats = SlopeStats::default();
     let mut slope_capture = SlopeCapture {
         every_state: slope_every_state,
         wait_log: probe_moveshot.is_some(),
@@ -1170,30 +929,18 @@ pub fn probe(
     // Every mode that needs a spawned player drives the same stock-menu join;
     // `--probe-team` alone joins and then just watches the roster.
     let joining = save_playerstate
-        || save_motion
         || save_combat
         || save_hit
         || save_target
-        || netchan_capture
-        || pvs
         || prone_crawl
-        || triggers
-        || save_plant
-        || save_defuse
-        || save_pickup
         || save_turret
-        || save_bump
         || save_legs
-        || save_shock
-        || probe_bump_target
         || probe_killcam
         || probe_fall
         || probe_ride
         || probe_items
         || probe_compass
         || probe_flame
-        || probe_ladder.is_some()
-        || probe_weapsel
         || scripted_role.is_some()
         || probe_vehicle.is_some()
         || uo_weapon.is_some()
@@ -1208,21 +955,11 @@ pub fn probe(
         || save_demo
         || save_configstrings
         || save_playerstate
-        || save_motion
         || save_slope
         || (save_combat && !probe_sway)
-        || save_entities
         || ((save_hit || save_target) && !sweep)
-        || netchan_capture
-        || save_plant
-        || save_defuse
-        || save_pickup
         || save_turret
-        || save_bump
         || save_legs
-        || save_shock
-        || save_ladder.is_some()
-        || probe_weapsel
         || scripted_role.is_some();
     let mut client = Connected(NetClient::connect(addr)?);
     if rate.is_some() || snaps.is_some() || name.is_some() {
@@ -1256,19 +993,9 @@ pub fn probe(
     let mut reached_active: Option<Instant> = None;
     let mut baseline_origin: Option<[f32; 3]> = None;
     let mut watch = ProbeWatch::default();
-    // The S&D pair has to be on opposite teams: allies attack under sd.gsc's
-    // default, so the plant joins them and the defuse joins axis.
-    let team = team.or(if save_plant {
-        Some("allies")
-    } else if save_defuse {
-        Some("axis")
-    } else {
-        None
-    });
     let mut join = JoinProbe::new(team, weapon);
     let mut wrote_playerstate = false;
     let mut combat_died = false;
-    let mut motion = MotionProbe::default();
     let mut combat = if save_grenade {
         CombatProbe::grenade()
     } else if save_ads {
@@ -1281,11 +1008,7 @@ pub fn probe(
         CombatProbe::default()
     };
     let mut hit = HitProbe::new(script);
-    let mut target_probe = TargetProbe::new(if save_roundrestart {
-        ROUNDRESTART_KILL_AT
-    } else {
-        TARGET_KILL_AT
-    });
+    let mut target_probe = TargetProbe::default();
     target_probe.bursts = kill_cmds;
     anyhow::ensure!(
         !target_probe.bursts.contains(&0),
@@ -1298,38 +1021,12 @@ pub fn probe(
     let mut wrote_hit = false;
     // The hit capture waits for the first spawn before its script starts.
     let mut spawned = false;
-    let mut pvs_probe = PvsProbe::default();
-    let mut trigger_probe = TriggerProbe::default();
-    let mut netchan = MapChangeProbe::default();
-    let mut sd = SdProbe::new(if save_plant {
-        SdRole::Attacker
-    } else {
-        SdRole::Defender
-    });
-    let mut wrote_sd = false;
-    // The S&D pair waits for its own first spawn the way the hit pair does.
-    let mut sd_spawned = false;
-    let mut pickup = PickupProbe::default();
-    let mut wrote_pickup = false;
-    let mut pickup_spawned = false;
-    // `--probe-pitch-flip`'s last snapshot and the pitch it read.
-    let mut last_pitch: Option<(u32, f32)> = None;
     let mut turret = TurretProbe {
         target_for: turret_target_ms.map(Duration::from_millis),
         ..TurretProbe::default()
     };
     let mut wrote_turret = false;
     let mut turret_spawned = false;
-    // A tag starting `overlap` picks the walker's overlap script, which pairs
-    // with the gsc's `probe_overlap 1`.
-    // A tag starting `overlap-wall` runs it at the gsc's `probe_bump_spot
-    // wall`, where the push drives the walker into a wall.
-    let mut bump = BumpProbe::new(
-        tag.as_deref().is_some_and(|t| t.starts_with("overlap")),
-        tag.as_deref()
-            .is_some_and(|t| t.starts_with("overlap-wall")),
-    );
-    let mut wrote_bump = false;
     // A tag starting `torso` fires and reloads on the move (probe_torso),
     // one starting `stopgo` stops and goes inside the legs blends, one
     // starting `both` plays the animscript's `both` lines (probe_both), one
@@ -1337,10 +1034,6 @@ pub fn probe(
     let mut legs =
         crate::legs_probe::LegsProbe::new(crate::legs_probe::Walk::of_tag(tag.as_deref()));
     let mut wrote_legs = false;
-    let mut shock = crate::shock_probe::ShockProbe::default();
-    let mut wrote_shock = false;
-    let mut bump_spawned = false;
-    let mut bump_target = BumpTarget::default();
     let mut follow = FollowProbe::default();
     let mut killcam = KillcamProbe::new(killcam_skip_ms);
     let mut fall = FallProbe::default();
@@ -1348,21 +1041,6 @@ pub fn probe(
     let mut items = ItemsProbe::default();
     let mut compass = CompassProbe::default();
     let mut flame = crate::flame_probe::FlameProbe::default();
-    // The ladder and weapon-select probes drive the play client's input.
-    let play_probe = probe_ladder.is_some() || probe_weapsel;
-    let mut ladder = LadderProbe {
-        weapsel: probe_weapsel,
-        capture: save_ladder.is_some().then(Vec::new),
-        script: match save_ladder.as_deref() {
-            Some("climb") => LadderScript::Climb,
-            Some("turn") => LadderScript::Turn,
-            Some("grab") => LadderScript::Grab,
-            _ => LadderScript::Full,
-        },
-        ..Default::default()
-    };
-    let save_ladder = save_ladder.is_some();
-    let mut wrote_ladder = false;
     let mut scripted = net::capture::ScriptedCapture::default();
     let mut scripted_seen: Option<u32> = None;
     // The fixture is named for the map the run started on, which is not the
@@ -1410,9 +1088,6 @@ pub fn probe(
                     if gamestates > 1 {
                         println!("JOIN: gamestate {gamestates}, re-arming the menu answers");
                         join.rearm();
-                    }
-                    if netchan_capture {
-                        netchan.on_gamestate(now, &client);
                     }
                     if scripted_role.is_some() {
                         scripted.protocol = client.protocol();
@@ -1518,30 +1193,13 @@ pub fn probe(
                         let cs7 = gs.configstrings.get(7).map_or("", String::as_str);
                         flame.load(fs, &gs.configstrings[0], cs7);
                     }
-                    if triggers {
-                        let map = net::info_value_for_key(&gs.configstrings[0], "mapname")
-                            .unwrap_or_default()
-                            .to_string();
-                        trigger_probe.load_map(fs, &map);
-                    }
-                    if save_plant || save_defuse {
-                        // The bombzone's bounds and the map's collision, both
-                        // out of the BSP the gamestate names.
-                        let map = net::info_value_for_key(&gs.configstrings[0], "mapname")
-                            .unwrap_or_default()
-                            .to_string();
-                        sd.load_map(fs, &map);
-                    }
-                    if save_pickup {
-                        pickup.use_configstrings(client.configstrings());
-                    }
                     if save_turret {
                         let map = net::info_value_for_key(&gs.configstrings[0], "mapname")
                             .unwrap_or_default()
                             .to_string();
                         turret.load_map(fs, &map);
                     }
-                    if save_hit || shooter_walk || probe_sway || save_lean {
+                    if save_hit || probe_sway || save_lean {
                         // The shooter's line-of-sight test and the sway run's
                         // sightline scan need the map's collision, and the
                         // gamestate is where the map is named.
@@ -1614,16 +1272,10 @@ pub fn probe(
                 NetEvent::DemoEnded(_) => {}
                 NetEvent::OutOfBand(text) => {
                     println!("oob: {text:?}");
-                    if netchan_capture {
-                        netchan.on_oob(now, &text);
-                    }
                 }
                 NetEvent::ServerCommand(tokens) => {
                     if probe_killcam {
                         killcam.on_server_command(now, &tokens);
-                    }
-                    if save_pickup {
-                        pickup.on_server_command(now, &tokens);
                     }
                     if save_turret {
                         turret.on_server_command(now, &tokens);
@@ -1692,11 +1344,7 @@ pub fn probe(
         }
 
         if joining {
-            let seq = client.command_sequence();
             let cmds = client.take_server_commands();
-            if netchan_capture {
-                netchan.on_commands(now, seq, &cmds);
-            }
             if scripted_role.is_some() {
                 scripted.on_commands(
                     now.duration_since(start).as_millis() as i64,
@@ -1705,9 +1353,6 @@ pub fn probe(
                 );
             }
             for cmd in cmds {
-                if play_probe {
-                    ladder.on_command(now, &cmd);
-                }
                 if let Some(v) = vehicle.as_mut() {
                     v.on_command(&cmd);
                 }
@@ -1774,9 +1419,6 @@ pub fn probe(
                 now.duration_since(start).as_millis() as i64,
                 client.snapshots().newest(),
             );
-        } else if save_motion && motion.running() {
-            cmd = motion.cmd();
-            hold_view_yaw(&mut cmd, client.snapshots().newest(), &mut motion.spawn_yaw);
         } else if save_combat && combat.running() {
             cmd = combat.cmd();
             weapon_switch = combat.weapon_override(ps_weapon);
@@ -1796,7 +1438,7 @@ pub fn probe(
                 Some(yaw) => cmd.angles[1] = yaw,
                 None => hold_view_yaw(&mut cmd, client.snapshots().newest(), &mut combat.spawn_yaw),
             }
-        } else if (save_hit || shooter_walk) && hit.running() {
+        } else if save_hit && hit.running() {
             // No `hold_view_yaw`: the aim is absolute, and the shooter's own
             // `viewangles` measured against the bearing say the server takes
             // the usercmd word as the view.
@@ -1804,15 +1446,6 @@ pub fn probe(
             weapon_switch = hit.weapon_override(ps_weapon);
         } else if save_target && target_probe.running() {
             cmd = target_probe.cmd();
-        } else if (save_plant || save_defuse) && sd.running() {
-            // No `hold_view_yaw`: the aim is absolute, at the bombzone or the
-            // bomb, the way the hit shooter's is.
-            cmd = sd.cmd(now);
-        } else if save_pickup && pickup.running() {
-            // No `hold_view_yaw`: the aim is absolute, at an item or at the
-            // view the snapshot reports.
-            cmd = pickup.cmd(now);
-            weapon_switch = pickup.weapon_byte(ps_weapon);
         } else if save_turret && turret.running() {
             // No `hold_view_yaw`: the aim is absolute, off the gun's yaw.
             cmd = turret.cmd(now);
@@ -1820,13 +1453,6 @@ pub fn probe(
             // Absolute: `send_frame` takes `delta_angles` off.
             cmd = legs.cmd(now);
             weapon_switch = legs.weapon_byte(now, ps_weapon, client.configstrings());
-        } else if save_shock && shock.running() && client.state() == NetState::Active {
-            cmd = shock.cmd(now);
-        } else if save_bump && bump.running() {
-            // Absolute yaw 0, the +x the gsc faced both players along.
-            cmd = bump.cmd();
-        } else if probe_bump_target {
-            cmd = bump_target.cmd();
         } else if probe_flame && client.state() == NetState::Active {
             let flood = client.flood_window_open();
             let p = client.protocol();
@@ -1842,60 +1468,21 @@ pub fn probe(
             cmd = follow.cmd(now);
         } else if probe_killcam {
             cmd = killcam.cmd(now);
-        } else if triggers && trigger_probe.running() {
-            // No `hold_view_yaw`: the walk steers at a world position, so its
-            // yaw is a bearing rather than a heading off the spawn's facing.
-            cmd = trigger_probe.cmd();
         } else if prone_crawl && prone.running() {
             // No `hold_view_yaw`: the script's angles are world angles, which
             // `send_frame` rebases on each snapshot's `delta_angles`.
             cmd = prone.cmd(now);
             weapon_switch = prone.weapon_byte(now, ps_weapon, client.configstrings());
-        } else if let Some(pitch) = pitch_flip.filter(|_| client.state() == NetState::Active) {
-            // Absolute, as below: world yaw 0, the pitch in alternate windows.
-            let active_at = *reached_active.get_or_insert(now);
-            if (now.duration_since(active_at).as_millis() / PITCH_FLIP_MS) % 2 == 1 {
-                cmd.angles[0] = deg_to_short(pitch);
-            }
-            cmd.forward = 0;
-            if let Some(s) = client.snapshots().newest() {
-                let p = s.ps.viewangles(client.protocol())[0];
-                if last_pitch.is_none_or(|(n, _)| n != s.message_num)
-                    && last_pitch.is_none_or(|(_, q)| q != p)
-                {
-                    println!("PITCH serverTime={} pitch={p:.2}", s.server_time);
-                }
-                last_pitch = Some((s.message_num, p));
-            }
         } else if let Some(yaw) = fall_prone.filter(|_| client.state() == NetState::Active) {
             // Held as a retail client holds `cl_stance` 2, whatever the
             // server forces: a refusal repeats on every cmd.
             cmd.wbuttons |= net::msg::WBUTTON_PRONE;
             cmd.up = -127;
             cmd.angles[1] = deg_to_short(yaw);
-        } else if play_probe && client.state() == NetState::Active {
-            let cs7 = client.configstrings().get(7).map_or("", String::as_str);
-            ladder.load_weapons(fs, cs7);
-            cmd = ladder.cmd(
-                now,
-                join.settled(now),
-                probe_ladder,
-                client.snapshots().newest(),
-            );
         } else if let Some(yaw) = fall_walk.filter(|_| client.state() == NetState::Active) {
             // Absolute: `send_frame` takes `delta_angles` off.
             cmd.forward = 127;
             cmd.angles[1] = deg_to_short(yaw);
-        } else if pvs && pvs_probe.running() {
-            cmd = pvs_probe.cmd();
-            if slope {
-                cmd.buttons |= net::msg::BUTTON_ADS;
-            }
-            hold_view_yaw(
-                &mut cmd,
-                client.snapshots().newest(),
-                &mut pvs_probe.spawn_yaw,
-            );
         } else if let Some(yaw) = probe_yaw.filter(|_| client.state() == NetState::Active) {
             // Absolute: `send_frame` takes `delta_angles` off.
             cmd.angles[1] = deg_to_short(yaw);
@@ -1907,10 +1494,7 @@ pub fn probe(
         // carry putaways the input never asked for. The
         // byte only travels in the full usercmd branch, which a `wbuttons`,
         // `upmove` or `weapon` change forces (docs/protocol-1.1.md).
-        // The ladder and weapon-select probes' byte is the play client's own.
-        if !play_probe {
-            cmd.weapon = weapon_switch.unwrap_or(ps_weapon);
-        }
+        cmd.weapon = weapon_switch.unwrap_or(ps_weapon);
         // A retail client stays `CA_CONNECTED` until its downloads end and
         // creates no usercmds before `CA_PRIMED`, so nothing enters the
         // world mid-download.
@@ -1937,29 +1521,11 @@ pub fn probe(
                     client.snapshots(),
                 );
             }
-            if save_plant || save_defuse {
-                sd.record(c);
-            }
-            if save_pickup {
-                pickup.record(now, c, cmd.angles);
-            }
             if save_turret {
                 turret.record(now, c, cmd.angles, client.last_sent_sequence());
             }
-            if save_bump {
-                bump.record(now, c);
-            }
-            if probe_ladder.is_some() {
-                ladder.record(c);
-            }
-            if play_probe {
-                ladder.sent_cmd(now, &c);
-            }
             if save_legs {
                 legs.record(now, c, cmd.angles);
-            }
-            if save_shock {
-                shock.record(now, c);
             }
             if save_combat {
                 combat.record(&c, cmd.angles);
@@ -1971,8 +1537,7 @@ pub fn probe(
 
         // Retail sends the `b` scoreboard only in answer to `score`, so the
         // one a map end produces is in the capture only if it is asked for.
-        // The round-restart pair's target half already asks on its own.
-        if (save_mapchange || scripted_role.is_some())
+        if scripted_role.is_some()
             && last_score.is_none_or(|t| now.duration_since(t) >= TARGET_SCORE_PERIOD)
         {
             last_score = Some(now);
@@ -1982,22 +1547,15 @@ pub fn probe(
         // Every iteration, not once a second; the event rings hold four slots
         // and `loopSound` can come and go between summaries.
         if let Some(s) = client.snapshots().newest() {
-            // Outside the `pm_type == PM_NORMAL` gate below on purpose: the
-            // trigger walk's job is to die in a minefield and get up again,
-            // and the use press that gets it up only matters while the
-            // playerstate says it is dead.
-            if triggers && join.settled(now) {
-                trigger_probe.observe(now, s);
-            }
             if save_slope {
                 slope_capture.observe_wait(s);
             }
-            if slope && join.settled(now) {
-                slope_stats.observe(now, s);
-                if save_slope && (!prone_crawl || prone.recording()) {
-                    slope_capture.observe(s);
-                }
-            } else if save_slope && slope_from_spawn {
+            let open = if join.settled(now) {
+                !prone_crawl || prone.recording()
+            } else {
+                slope_from_spawn
+            };
+            if save_slope && open {
                 slope_capture.observe(s);
             }
             if probe_follow {
@@ -2019,14 +1577,8 @@ pub fn probe(
             if probe_compass {
                 compass.observe(s);
             }
-            if play_probe {
-                ladder.observe(now, s);
-            }
             watch.check_sounds(s, client.configstrings(), client.protocol());
             watch.check_movers(s, client.protocol());
-            if netchan_capture {
-                netchan.sample(now, s);
-            }
             if scripted_role.is_some() && scripted_seen != Some(s.message_num) {
                 scripted_seen = Some(s.message_num);
                 scripted.sample(
@@ -2035,12 +1587,6 @@ pub fn probe(
                     client.configstrings(),
                 );
             }
-        }
-
-        // Outside the snapshot borrow above: the wedge escape's `kill` is a
-        // reliable command and the borrow is immutable.
-        for c in std::mem::take(&mut trigger_probe.pending) {
-            client.send_reliable(&c);
         }
 
         if now.duration_since(last_summary) >= Duration::from_secs(1) {
@@ -2081,9 +1627,6 @@ pub fn probe(
                         .collect();
                     println!("  roster: {}", roster.join("  "));
                 }
-                if triggers {
-                    println!("  {}", trigger_probe.status(s));
-                }
                 watch.check(s, client.configstrings(), client.protocol());
             } else {
                 println!(
@@ -2099,7 +1642,7 @@ pub fn probe(
         // the server does to a dead player is what it is here to record. It
         // still waits for the first spawn, so the script does not start while
         // the join is still on the menus.
-        if (save_hit || save_target || shooter_walk) && join.settled(now) && !wrote_hit {
+        if (save_hit || save_target) && join.settled(now) && !wrote_hit {
             let done = match client.snapshots().newest() {
                 Some(s) => {
                     spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
@@ -2135,9 +1678,7 @@ pub fn probe(
                 }
                 quiet_until = Some(now + KILL_CMDS_QUIET);
             }
-            // A map-cycle capture runs on the probe's own clock and writes
-            // its own fixture below; the script here only supplies its motion.
-            if done && !netchan_capture {
+            if done {
                 if save_target {
                     write_target_fixture(
                         script,
@@ -2163,57 +1704,6 @@ pub fn probe(
             }
         }
 
-        // The S&D pair runs across a link, whose `pm_type` is 1 rather than
-        // `PM_NORMAL`, so it is not gated on the playerstate the way the
-        // settled captures below are; it only waits for the first spawn.
-        if (save_plant || save_defuse) && join.settled(now) && !wrote_sd {
-            let done = match client.snapshots().newest() {
-                Some(s) => {
-                    sd_spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
-                    sd_spawned && sd.step(now, s)
-                }
-                None => false,
-            };
-            if done {
-                write_sd_fixture(
-                    client.configstrings(),
-                    &join,
-                    &sd,
-                    tag.as_deref(),
-                    overwrite,
-                )?;
-                wrote_sd = true;
-                break;
-            }
-        }
-
-        if save_pickup
-            && !join.settled(now)
-            && let Some(s) = client.snapshots().newest()
-        {
-            pickup.before_settle(s);
-        }
-        if save_pickup && join.settled(now) && !wrote_pickup {
-            let done = match client.snapshots().newest() {
-                Some(s) => {
-                    pickup_spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
-                    pickup_spawned && pickup.step(now, s)
-                }
-                None => false,
-            };
-            if done {
-                write_pickup_fixture(
-                    client.configstrings(),
-                    &join,
-                    &pickup,
-                    tag.as_deref(),
-                    overwrite,
-                )?;
-                wrote_pickup = true;
-                break;
-            }
-        }
-
         if save_turret && join.settled(now) && !wrote_turret {
             let done = match client.snapshots().newest() {
                 Some(s) => {
@@ -2235,41 +1725,6 @@ pub fn probe(
             }
         }
 
-        // Not gated on `join.settled`: the overlap script is clocked off the
-        // placement's server time, which lands before the settle does.
-        if save_bump && !wrote_bump {
-            let done = match client.snapshots().newest() {
-                Some(s) => {
-                    bump_spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
-                    bump_spawned && bump.step(now, s)
-                }
-                None => false,
-            };
-            if done {
-                write_bump_fixture(
-                    client.configstrings(),
-                    &join,
-                    &bump,
-                    tag.as_deref(),
-                    overwrite,
-                )?;
-                wrote_bump = true;
-                break;
-            }
-        }
-
-        if save_ladder && !wrote_ladder && ladder.captured() {
-            write_ladder_fixture(
-                client.configstrings(),
-                &ladder,
-                probe_ladder.unwrap_or(0.0),
-                tag.as_deref(),
-                overwrite,
-            )?;
-            wrote_ladder = true;
-            break;
-        }
-
         if save_legs
             && !wrote_legs
             && let Some(s) = client.snapshots().newest()
@@ -2285,30 +1740,6 @@ pub fn probe(
             )?;
             wrote_legs = true;
             break;
-        }
-
-        if save_shock
-            && !wrote_shock
-            && let Some(s) = client.snapshots().newest()
-            && shock.observe(now, s)
-        {
-            shock.write(
-                client.configstrings(),
-                &join.team,
-                &join.weapon,
-                tag.as_deref(),
-                overwrite,
-            )?;
-            wrote_shock = true;
-            break;
-        }
-
-        if probe_bump_target
-            && join.settled(now)
-            && let Some(s) = client.snapshots().newest()
-            && s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL
-        {
-            bump_target.step(now, s);
         }
 
         // The combat script steps only while alive and cannot resume from a
@@ -2347,20 +1778,7 @@ pub fn probe(
             && let Some(s) = client.snapshots().newest()
             && s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL
         {
-            if save_motion {
-                if motion.step(now, s) {
-                    write_motion_fixture(
-                        s,
-                        client.configstrings(),
-                        &join,
-                        &motion,
-                        tag.as_deref(),
-                        overwrite,
-                    )?;
-                    wrote_playerstate = true;
-                    break;
-                }
-            } else if save_combat {
+            if save_combat {
                 // The join names the weapon; the reload step is sized
                 // off its `reloadTime` rather than one rifle's number.
                 let fresh = !combat.weapon_read && !join.weapon.is_empty();
@@ -2443,32 +1861,6 @@ pub fn probe(
                     }
                     break;
                 }
-            } else if pvs {
-                if pvs_probe.step(now, s) {
-                    pvs_probe.report();
-                    if save_slope {
-                        write_slope_fixture(
-                            client.configstrings(),
-                            &join,
-                            &slope_capture,
-                            cmd_ms,
-                            SlopeWalk::Route,
-                            client.protocol(),
-                            tag.as_deref(),
-                            overwrite,
-                        )?;
-                        wrote_playerstate = true;
-                    }
-                    if save_entities {
-                        write_entities_fixture(
-                            &pvs_probe,
-                            client.configstrings(),
-                            &join,
-                            tag.as_deref(),
-                        )?;
-                    }
-                    break;
-                }
             } else if save_playerstate {
                 write_playerstate_fixture(
                     s,
@@ -2515,14 +1907,8 @@ pub fn probe(
         }
         std::thread::sleep(Duration::from_millis(cmd_ms));
     }
-    if triggers {
-        trigger_probe.report();
-    }
-    if slope {
-        slope_stats.report();
-    }
     if save_slope && !wrote_playerstate {
-        println!("slope: the run ended before the route did, writing what it has");
+        println!("slope: the run ended before the script did, writing what it has");
         write_slope_fixture(
             client.configstrings(),
             &join,
@@ -2552,10 +1938,8 @@ pub fn probe(
                 SlopeWalk::PatchWalk
             } else if prone_crawl {
                 SlopeWalk::Prone
-            } else if probe_vehicle.is_some() {
-                SlopeWalk::Vehicle
             } else {
-                SlopeWalk::Route
+                SlopeWalk::Vehicle
             },
             client.protocol(),
             tag.as_deref(),
@@ -2565,7 +1949,7 @@ pub fn probe(
 
     // The run's clock can end before the script does; what it has by then is
     // still the capture, and the header says how long it ran.
-    if (save_hit || save_target) && !wrote_hit && !sweep && !netchan_capture {
+    if (save_hit || save_target) && !wrote_hit && !sweep {
         let now = Instant::now();
         println!("hit: the run ended before the script did, writing what it has");
         if save_target {
@@ -2592,49 +1976,6 @@ pub fn probe(
     if probe_fall || probe_ride || probe_items || vehicle.is_some() {
         fall.flush();
     }
-    if (save_plant || save_defuse) && !wrote_sd {
-        println!(
-            "sd: the run ended in {} before the script did, writing what it has",
-            sd.phase.label()
-        );
-        // The phase it stopped in is what the file is short of; a reader has
-        // to see that before trusting it as the pair's evidence. `Done` never
-        // reaches here: the step that enters it writes the file in the loop.
-        sd.notes
-            .push(format!("# BROKEN run ended in {}", sd.phase.label()));
-        write_sd_fixture(
-            client.configstrings(),
-            &join,
-            &sd,
-            tag.as_deref(),
-            overwrite,
-        )?;
-    }
-    if probe_weapsel {
-        write_weapsel_fixture(
-            client.configstrings(),
-            &join,
-            &ladder,
-            tag.as_deref(),
-            overwrite,
-        )?;
-    }
-    if save_pickup && !wrote_pickup {
-        println!(
-            "pickup: the run ended in {} before the script did, writing what it has",
-            pickup.phase.label()
-        );
-        pickup
-            .notes
-            .push(format!("# BROKEN run ended in {}", pickup.phase.label()));
-        write_pickup_fixture(
-            client.configstrings(),
-            &join,
-            &pickup,
-            tag.as_deref(),
-            overwrite,
-        )?;
-    }
     if save_turret && !wrote_turret {
         println!(
             "turret: the run ended in {} before the script did, writing what it has",
@@ -2651,29 +1992,6 @@ pub fn probe(
             overwrite,
         )?;
     }
-    if save_ladder && !wrote_ladder {
-        println!("ladder: the run ended before the script did, writing what it has");
-        ladder
-            .notes
-            .push("# BROKEN run ended before the script did".into());
-        write_ladder_fixture(
-            client.configstrings(),
-            &ladder,
-            probe_ladder.unwrap_or(0.0),
-            tag.as_deref(),
-            overwrite,
-        )?;
-    }
-    if save_shock && !wrote_shock {
-        println!("shock: the run ended before the script did, writing what it has");
-        shock.write(
-            client.configstrings(),
-            &join.team,
-            &join.weapon,
-            tag.as_deref(),
-            overwrite,
-        )?;
-    }
     if save_legs && !wrote_legs {
         println!("legs: the run ended before the script did, writing what it has");
         legs.write(
@@ -2681,39 +1999,6 @@ pub fn probe(
             &join.team,
             &join.weapon,
             &MOVERS_FIXTURE_DIR,
-            tag.as_deref(),
-            overwrite,
-        )?;
-    }
-    if save_bump && !wrote_bump {
-        println!(
-            "bump: the run ended in {} before the script did, writing what it has",
-            bump.label()
-        );
-        bump.notes
-            .push(format!("# BROKEN run ended in {}", bump.label()));
-        write_bump_fixture(
-            client.configstrings(),
-            &join,
-            &bump,
-            tag.as_deref(),
-            overwrite,
-        )?;
-    }
-    if netchan_capture {
-        let role = if save_mapchange {
-            "mapchange"
-        } else if save_target {
-            "roundrestart-target"
-        } else {
-            "roundrestart-shooter"
-        };
-        write_mapchange_fixture(
-            role,
-            client.configstrings(),
-            &join,
-            &netchan,
-            &first_map,
             tag.as_deref(),
             overwrite,
         )?;

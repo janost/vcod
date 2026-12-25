@@ -63,8 +63,8 @@ splits its own command line on `+`.
 
 These `--net-probe` modes are closed: a gate replays what each one captured.
 The recipes that name them, here, in the fixture headers and in the research
-docs, run at commit `33aed57a1`, the last on master that has the modes and
-the gsc probes only they used (`probe_bump`, `probe_freeze`, `probe_ladder`).
+docs, run at commit `33aed57a1`, the last on master that has the modes. The
+gsc halves stay here.
 Fixtures are under `crates/server/tests/fixtures/`, `net/` under
 `crates/common/tests/fixtures/`. The last column lists the builds whose
 answer nobody captured; "ran" means a run left no fixture.
