@@ -1573,8 +1573,7 @@ The allow list (`ALLOWED`), what vcod still draws unlike retail:
 
 `cod4_weapon_and_effect_materials_draw_as_retail` allows no weapon or
 entity set past those (`ENTITY_ALLOWED` is empty: the entity passes bind
-the probes, 9.7); its effect list allows the fx pass's (InvDestColor,
-One) drawn as a plain add (cod4-effects.md 9).
+the probes, 9.7), and no effect.
 
 `wc_ambient_t0c0` (119) draws the colour map times the vertex colour.
 `vertcol_shaded_fog.hlsl` lerps that to `materialColor.rgb` by

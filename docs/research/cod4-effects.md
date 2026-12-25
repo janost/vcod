@@ -1358,11 +1358,9 @@ material names a state for. VERIFIED (bytecode):
 - That gate holds `common_mp`'s 192 weapon model materials, through the
   entity pipelines, and its 101 effect element materials, through the
   fx pass, to their state bits and the table: the same but the lit
-  model sets' light (cod4-world.md 10), the zfeather sets' feather, the
-  three (InvDestColor, One) materials the fx pass draws as a plain add
-  (`gfx_fire_ball_atlas_sa`, `gfx_fire_ball_atlas_z60`,
-  `gfx_spotlight_beam`); the distortion elements draw through the scene
-  copy (17). VERIFIED (the gate).
+  model sets' light (cod4-world.md 10) and the zfeather sets' feather; the
+  distortion elements draw through the scene copy (17). VERIFIED (the
+  gate).
 
 ## 14. The depth feather (`zfeather`)
 
