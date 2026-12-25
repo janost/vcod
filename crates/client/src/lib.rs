@@ -133,6 +133,10 @@ const TITLE: &str = concat!("vcod ", env!("VCOD_VERSION"));
 /// How long the window has neither moved nor changed its size when its place is kept.
 const WINDOW_RESTS: Duration = Duration::from_millis(500);
 
+/// How long the focus is gone when exclusive fullscreen is given up. An X11 key grab, as a volume
+/// key's, takes it for as long as the key is held (`XI_FocusOut`, `NotifyGrab`).
+const FOCUS_GONE: Duration = Duration::from_millis(250);
+
 /// The GPU backend the renderer picked, once it has one.
 static BACKEND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -2353,9 +2357,11 @@ struct App {
     /// The OS pointer is locked to the window and its motion arrives as raw deltas
     /// ([`Self::sync_capture`]).
     captured: bool,
-    /// The window has the focus (retail's `activeApp`, CoDMP.exe
-    /// 0x16bdd98): without it the mouse is let go whatever wants it.
-    focused: bool,
+    /// Since when the window is without the focus (retail's `activeApp`, CoDMP.exe
+    /// 0x16bdd98): the mouse is then let go whatever wants it.
+    unfocused: Option<Instant>,
+    /// Exclusive fullscreen is given up until the focus is back ([`Self::sync_exclusive`]).
+    left_exclusive: bool,
     /// When the window last moved or changed its size, until its place is kept
     /// ([`Self::keep_window_place`]).
     window_moved: Option<Instant>,
@@ -2478,7 +2484,8 @@ impl App {
             menu_mouse: false,
             os_cursor: true,
             captured: false,
-            focused: true,
+            unfocused: None,
+            left_exclusive: false,
             window_moved: None,
             opening: false,
             server_process: None,
@@ -2594,9 +2601,14 @@ impl App {
         self.grabbed = grabbed;
         self.sync_capture();
         // a platform that cannot grab; an unfocused window grabs on refocus
-        if grabbed && self.focused && !self.captured {
+        if grabbed && self.active() && !self.captured {
             self.grabbed = false;
         }
+    }
+
+    /// The window has the focus, and is back in the exclusive fullscreen it left.
+    fn active(&self) -> bool {
+        self.unfocused.is_none() && !self.left_exclusive
     }
 
     /// Captures the OS pointer while the view or the menus take the mouse, as retail's `IN_Frame`
@@ -2610,7 +2622,7 @@ impl App {
         let menus = (self.ui.active() || self.session.cod4_front_active())
             && !self.bypass_mouse()
             && (!self.console.open || fullscreen);
-        let want = self.focused && (self.grabbed || menus);
+        let want = self.active() && (self.grabbed || menus);
         if want != self.captured
             && let Some(window) = &self.window
         {
@@ -4729,6 +4741,7 @@ impl App {
         }
         self.config.tick(&self.shell, Instant::now());
         self.show_told();
+        self.sync_exclusive();
         self.sync_menu_mouse();
         self.sync_capture();
         // Last, so the events that come while it sleeps are read before the
@@ -4739,6 +4752,7 @@ impl App {
     fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(_) | WindowEvent::Moved(_) if self.left_exclusive => {}
             WindowEvent::Moved(_) => self.window_moved = Some(Instant::now()),
             // The kept size is already in the new monitor's pixels.
             WindowEvent::ScaleFactorChanged {
@@ -4763,7 +4777,7 @@ impl App {
                 if !focused {
                     self.clear_held_keys();
                 }
-                self.focused = focused;
+                self.unfocused = (!focused).then(Instant::now);
                 self.sync_capture();
             }
             WindowEvent::CursorMoved { position, .. } => self.on_cursor_moved(event_loop, position),
@@ -4785,6 +4799,7 @@ impl App {
         };
         if std::mem::take(&mut self.opening)
             || self.window_size.is_some()
+            || self.left_exclusive
             || window.fullscreen().is_some()
             || window.is_maximized()
             || window.is_minimized() == Some(true)
@@ -4805,6 +4820,39 @@ impl App {
         };
         let effects = self.shell.force("vc_window", &place.to_string());
         save_config_effects(&mut self.config, &effects);
+    }
+
+    /// Gives the monitor its own mode back while the window is without the focus, which winit does
+    /// on Windows and X11 only in `set_fullscreen`. Wayland has no exclusive mode, and macOS shows
+    /// no other window over the display it captures.
+    fn sync_exclusive(&mut self) {
+        use winit::window::Fullscreen;
+        let Some(window) = self.window.clone() else {
+            return;
+        };
+        match self.unfocused {
+            Some(since) => {
+                if !cfg!(target_os = "macos")
+                    && since.elapsed() >= FOCUS_GONE
+                    && matches!(window.fullscreen(), Some(Fullscreen::Exclusive(_)))
+                {
+                    self.left_exclusive = true;
+                    // In this order: on Windows leaving full screen opens a minimized window.
+                    window.set_fullscreen(None);
+                    window.set_minimized(true);
+                }
+            }
+            // Windows can give the focus to a window that is still minimized.
+            None if self.left_exclusive && window.is_minimized() != Some(true) => {
+                self.left_exclusive = false;
+                let mode = video::VideoMode {
+                    fullscreen: video::Fullscreen::Exclusive,
+                    ..video_mode_or(self.window_size, &self.shell)
+                };
+                apply_video_mode(&window, mode, None);
+            }
+            None => {}
+        }
     }
 
     fn on_device_event(&mut self, event_loop: &ActiveEventLoop, event: DeviceEvent) {

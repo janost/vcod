@@ -525,7 +525,8 @@ The same goes for a file marked read-only.
   fullscreen at the monitor mode closest to the `r_mode` size (the
   desktop's size when `r_mode` names none). Wayland has no exclusive
   mode, so `2` is borderless there. Alt+Enter flips between windowed and
-  `1` and runs `vid_restart`.
+  `1` and runs `vid_restart`. While the game is in the background the
+  desktop has its own resolution back (Windows and X11).
 - `r_mode` picks retail's 13 sizes (0 is 320x240, 3 640x480, 6 1024x768,
   11 856x480, 12 1920x1200). `r_mode -1` takes `r_customwidth` x
   `r_customheight`, or keeps the window's own size while either is 0
