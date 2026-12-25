@@ -9,13 +9,8 @@
 //! through it is the check (section 8).
 
 use super::huffman::Huffman;
-use super::parse::{UNUSED_HUFF, read_string_capped};
+use super::parse::UNUSED_HUFF;
 use super::wire::Dialect;
-
-/// The most bytes of a client command the server keeps: the Q3 lineage's
-/// 1024-byte string buffer, as the 0x400-byte userinfo copy
-/// (`SV_UpdateUserinfo_f` 0x8170536).
-pub const MAX_CLIENT_COMMAND: usize = 1023;
 use anyhow::{Result, bail};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 
@@ -565,7 +560,7 @@ pub fn read_commands(plain: Vec<u8>) -> Vec<ClOp> {
     let mut ops = Vec::new();
     while r.read_bits(3) as u32 == CLC_CLIENT_COMMAND && !r.is_overflowed() {
         let sequence = r.read_long();
-        let text = read_string_capped(&mut r, MAX_CLIENT_COMMAND);
+        let text = r.read_string_bytes();
         if r.is_overflowed() {
             break;
         }
@@ -592,7 +587,7 @@ pub fn read_ops(plain: Vec<u8>, key: i32, base: &UserCmd) -> Result<Vec<ClOp>> {
             }
             CLC_CLIENT_COMMAND => {
                 let sequence = r.read_long();
-                let text = read_string_capped(&mut r, MAX_CLIENT_COMMAND);
+                let text = r.read_string_bytes();
                 ops.push(ClOp::Command { sequence, text });
             }
             CLC_MOVE | CLC_MOVE_NO_DELTA => {
@@ -766,10 +761,10 @@ mod tests {
         assert_eq!(read_ops(plain, key, &base).unwrap(), ops);
     }
 
-    /// A client command keeps its first 1023 bytes; the rest is read to
-    /// its NUL and the ops after it still parse.
+    /// `MSG_ReadString` (`cod4_lnxded` 0x81310b6): 1023 bytes kept, the rest
+    /// read to the NUL, 0x92 as `'`.
     #[test]
-    fn a_long_client_command_keeps_1023_bytes() {
+    fn a_client_command_reads_as_the_server_keeps_it() {
         let base = UserCmd::default();
         let ops = vec![
             ClOp::Command {
@@ -778,7 +773,7 @@ mod tests {
             },
             ClOp::Command {
                 sequence: 4,
-                text: b"say hi".to_vec(),
+                text: b"say it\x92s \xe9".to_vec(),
             },
             ClOp::Eof,
         ];
@@ -788,9 +783,12 @@ mod tests {
             [
                 ClOp::Command {
                     sequence: 3,
-                    text: vec![b'a'; MAX_CLIENT_COMMAND],
+                    text: vec![b'a'; 1023],
                 },
-                ops[1].clone(),
+                ClOp::Command {
+                    sequence: 4,
+                    text: b"say it's \xe9".to_vec(),
+                },
                 ClOp::Eof,
             ]
         );
