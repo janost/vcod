@@ -1,6 +1,5 @@
 //! World-space effect quads: their vertex layout and blend kinds, the stage
-//! draws an effect material expands to, the fx pass and its textures, and the
-//! fx lights uniform.
+//! draws an effect material expands to, and the fx pass and its textures.
 
 use super::*;
 use vcod_common::fguard;
@@ -309,28 +308,6 @@ pub(super) fn fx_blend_state(blend: FxBlend) -> Option<wgpu::BlendState> {
     }
 }
 
-/// Matches `FxLights` in shader.wgsl (std140, vec4 aligned).
-#[repr(C)]
-#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct FxLightsUniform {
-    /// xyz position, w radius; zero radius means unused.
-    pub(super) pos_radius: [[f32; 4]; MAX_LIGHTS],
-    /// rgb, w unused.
-    pub(super) color: [[f32; 4]; MAX_LIGHTS],
-}
-
-impl FxLightsUniform {
-    pub(super) fn from_lights(lights: &[FxLight]) -> Self {
-        let mut pos_radius = [[0.0f32; 4]; MAX_LIGHTS];
-        let mut color = [[0.0f32; 4]; MAX_LIGHTS];
-        for (i, l) in lights.iter().take(MAX_LIGHTS).enumerate() {
-            pos_radius[i] = [l.pos[0], l.pos[1], l.pos[2], l.radius];
-            color[i] = [l.rgb[0], l.rgb[1], l.rgb[2], 0.0];
-        }
-        Self { pos_radius, color }
-    }
-}
-
 /// World-space fx quads. One pipeline per [`FxBlend`], and the same five
 /// with the `vc_softParticles` fade. One draw call per stage of each
 /// contiguous same-shader run.
@@ -563,14 +540,9 @@ impl Renderer {
     }
 
     /// The frame's scene lights (at most `MAX_SCENE_LIGHTS`), nearest the
-    /// camera first: entity and prop picks and the dlight pass see all of
-    /// them. An empty slice zeroes
-    /// every slot.
+    /// camera first, for the entity and prop picks and the dlight pass.
     pub fn set_fx_lights(&mut self, lights: &[FxLight]) {
         self.level.scene_lights = entity_light::scene_lights(lights);
-        let uniform = FxLightsUniform::from_lights(lights);
-        self.queue
-            .write_buffer(&self.fx_lights_buf, 0, bytemuck::bytes_of(&uniform));
     }
 }
 

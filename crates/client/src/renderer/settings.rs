@@ -208,7 +208,6 @@ impl Renderer {
             &self.device,
             &self.camera_layout,
             camera,
-            &self.fx_lights_buf,
             &self.shadow_receive(),
             &self.tex_samplers,
             self.dyn_shadows.view(),

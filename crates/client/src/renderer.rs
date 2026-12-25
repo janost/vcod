@@ -11,7 +11,7 @@ use crate::entity_light::{self, GpuLightSet};
 use crate::entity_material::{
     EntPass, EntPipelineKey, EntSkin, EntityMaterials, PassLayouts, StageImage,
 };
-use crate::fx::sim::{FxLight, FxQuad, MAX_LIGHTS};
+use crate::fx::sim::{FxLight, FxQuad};
 use crate::gamma::GammaPass;
 use crate::hud::{self, HudQuad};
 use crate::hud_text::{self, HudVert};
@@ -325,47 +325,6 @@ mod fog_state_tests {
     }
 }
 
-#[cfg(test)]
-mod fx_lights_uniform_tests {
-    use super::*;
-
-    #[test]
-    fn is_256_bytes_std140() {
-        assert_eq!(std::mem::size_of::<FxLightsUniform>(), 256);
-    }
-
-    #[test]
-    fn empty_list_zeroes_every_slot() {
-        let u = FxLightsUniform::from_lights(&[]);
-        assert_eq!(u.pos_radius, [[0.0; 4]; MAX_LIGHTS]);
-        assert_eq!(u.color, [[0.0; 4]; MAX_LIGHTS]);
-    }
-
-    #[test]
-    fn packs_position_radius_and_color_into_matching_slots() {
-        let lights = vec![
-            FxLight {
-                pos: [1.0, 2.0, 3.0],
-                radius: 4.0,
-                rgb: [0.5, 0.6, 0.7],
-            },
-            FxLight {
-                pos: [10.0, 20.0, 30.0],
-                radius: 40.0,
-                rgb: [0.1, 0.2, 0.3],
-            },
-        ];
-        let u = FxLightsUniform::from_lights(&lights);
-        assert_eq!(u.pos_radius[0], [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(u.color[0], [0.5, 0.6, 0.7, 0.0]);
-        assert_eq!(u.pos_radius[1], [10.0, 20.0, 30.0, 40.0]);
-        assert_eq!(u.color[1], [0.1, 0.2, 0.3, 0.0]);
-        for i in 2..MAX_LIGHTS {
-            assert_eq!(u.pos_radius[i], [0.0; 4]);
-        }
-    }
-}
-
 /// shader.wgsl with `vc_shadows`' receiver tail and the image samplers.
 pub(crate) const WORLD_WGSL: &str = concat!(
     include_str!("shader.wgsl"),
@@ -443,7 +402,6 @@ pub struct Renderer {
     /// One camera per moved brush model drawn this frame, the shared camera
     /// with that model's pose in `model`; grown on demand, never shrunk.
     moved_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
-    fx_lights_buf: wgpu::Buffer,
     /// The camera group's `vc_shadows` receiver inputs while it is off.
     shadow_off: shadows::ReceiveOff,
     /// Device-stage state `load_world` builds map bind groups from.
@@ -832,10 +790,6 @@ impl Renderer {
             label: Some("camera layout"),
             entries: &[
                 gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                // Fx lights. The fx pass shares this layout without declaring
-                // binding 1 in fx.wgsl, which wgpu allows. Props light
-                // per vertex from them.
-                gpu_util::uniform(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 // vc_shadows on what draws after the mask (2..=8)
                 r0,
                 r1,
@@ -873,12 +827,6 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let fx_lights_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx lights uniform"),
-            size: std::mem::size_of::<FxLightsUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let shadow_off = shadows::ReceiveOff::new(&device);
         let tex_samplers = TexSamplers::new(&device, textures.filter);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, width, height);
@@ -887,7 +835,6 @@ impl Renderer {
             &device,
             &camera_layout,
             &camera_buf,
-            &fx_lights_buf,
             &shadow_off.receive(),
             &tex_samplers,
             dyn_shadows.view(),
@@ -1169,7 +1116,6 @@ impl Renderer {
             camera_buf,
             camera_bg,
             moved_cams: Vec::new(),
-            fx_lights_buf,
             shadow_off,
             material_layout,
             stage_layout,
@@ -1266,14 +1212,13 @@ impl Renderer {
     }
 }
 
-/// The camera group (`camera_layout`): the Camera block, the fx lights,
-/// `vc_shadows`' receiver inputs, `r_textureMode`'s samplers, CoD2's
-/// dynamic shadow and CoD4's sun shadow map.
+/// The camera group (`camera_layout`): the Camera block, `vc_shadows`'
+/// receiver inputs, `r_textureMode`'s samplers, CoD2's dynamic shadow and
+/// CoD4's sun shadow map.
 fn camera_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     camera: &wgpu::Buffer,
-    fx_lights: &wgpu::Buffer,
     recv: &shadows::Receive<'_>,
     tex: &TexSamplers,
     dyn_shadow: &wgpu::TextureView,
@@ -1289,10 +1234,6 @@ fn camera_bind_group(
             wgpu::BindGroupEntry {
                 binding: 0,
                 resource: camera.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: fx_lights.as_entire_binding(),
             },
             r0,
             r1,

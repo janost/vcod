@@ -2435,12 +2435,9 @@ pub(super) mod tests {
     /// The camera group the shaders read: the uniform and the image
     /// samplers (bindings 9..16), as `Renderer::new` lays it out.
     pub(in crate::renderer) fn camera_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-        // the renderer's camera layout: the Camera block, the fx lights,
-        // vc_shadows' receiver (the stage path reads them) and the samplers
-        let mut entries = vec![
-            gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            gpu_util::uniform(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
-        ];
+        // the renderer's camera layout: the Camera block, vc_shadows'
+        // receiver (the stage path reads it) and the samplers
+        let mut entries = vec![gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend(crate::shadows::receive_layout_entries());
         for binding in 9..=16 {
             entries.push(gpu_util::filtering_sampler(binding));
@@ -2717,24 +2714,12 @@ pub(super) mod tests {
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let sampler = gpu_util::linear_clamp_sampler(device, None);
-        let lights = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 256,
-            usage: wgpu::BufferUsages::UNIFORM,
-            mapped_at_creation: false,
-        });
         let off = crate::shadows::ReceiveOff::new(device);
         let recv = off.receive();
-        let mut entries = vec![
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: lights.as_entire_binding(),
-            },
-        ];
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buf.as_entire_binding(),
+        }];
         entries.extend(recv.entries());
         for binding in 9..=16 {
             entries.push(wgpu::BindGroupEntry {
