@@ -103,6 +103,8 @@ pub enum Effect {
     /// `mp_QuickMessage`, a cgame command (cgame_mp_x86.dll 0x300140e0):
     /// open the quick message menu.
     QuickMessage,
+    /// `mp_quickmap`, a command of UO's cgame (0x30017750): open the map the server names.
+    QuickMap,
     /// `cg_shellshock <duration> [file]`, a cgame command (0x30013e70):
     /// the arguments after the word.
     ShellShock(Vec<String>),
@@ -303,6 +305,7 @@ const COMMANDS: &[&str] = &[
     "lowerstance",
     "messagemode",
     "messagemode2",
+    "mp_quickmap",
     "mp_QuickMessage",
     "openscriptmenu",
     "quit",
@@ -447,11 +450,12 @@ pub const DEFAULT_BINDS: &[(&str, &str)] = &[
 ];
 
 /// What UO's `default_mp.cfg` (`localized_english_pakuo01.pk3`) binds
-/// beyond [`DEFAULT_BINDS`], but for G's `mp_quickmap`, which vcod has not.
+/// beyond [`DEFAULT_BINDS`].
 const UO_BINDS: &[(&str, &str)] = &[
     ("5", "weaponslot smokegrenade"),
     ("6", "weaponslot satchel"),
     ("7", "weaponslot binocular"),
+    ("G", "mp_quickmap"),
 ];
 
 /// CoD2 1.3's `default_mp.cfg` binds (`iw_00.iwd`) where they differ
@@ -1762,6 +1766,7 @@ impl Shell {
             "r_applypicmip" => out.push(Effect::ApplyPicmip),
             "ui_load" => out.push(Effect::UiLoad),
             "mp_quickmessage" => out.push(Effect::QuickMessage),
+            "mp_quickmap" => out.push(Effect::QuickMap),
             "cg_shellshock" => out.push(Effect::ShellShock(tokens[1..].to_vec())),
             "screenshot" | "screenshotjpeg" => out.push(Effect::Screenshot {
                 jpeg: word == "screenshotjpeg",
@@ -3174,7 +3179,7 @@ mod tests {
     fn v_opens_the_quick_message_menu() {
         let mut s = Shell::new();
         assert_eq!(s.key_event("V", true), [Effect::QuickMessage]);
-        assert_eq!(s.complete("mp_q"), ["mp_QuickMessage"]);
+        assert_eq!(s.complete("mp_quickme"), ["mp_QuickMessage"]);
     }
 
     /// `Cmd_Exec_f` inserts the file into the buffer (cod11-console.md 10).
@@ -3225,7 +3230,7 @@ mod tests {
                 return;
             };
             takes_the_stock_keys(&main, false, &["MOUSE2", "ALT"]);
-            takes_the_stock_keys(&uo, true, &["MOUSE2", "G"]);
+            takes_the_stock_keys(&uo, true, &["MOUSE2"]);
         }
     }
 }
