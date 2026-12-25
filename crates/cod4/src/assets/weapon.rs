@@ -260,7 +260,6 @@ pub(crate) fn slot_at(offset: usize) -> Option<(SlotKind, &'static str, usize)> 
     })
 }
 
-/// A pointer slot's kind ([`slot_at`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SlotKind {
     Str,
@@ -270,10 +269,9 @@ pub(crate) enum SlotKind {
     Sound,
 }
 
-/// `Load_WeaponDef`'s slots in load order, each named by the weapon file
-/// key 1.7's field table gives its offset (`tools/re/cod4_weapon_fields.py`
-/// over `cod4_lnxded`). The name, the view anims and the graph knots have
-/// no key of their own.
+/// `Load_WeaponDef`'s slots in load order, each named by the weapon file key 1.7's field table
+/// gives its offset (`tools/re/cod4_weapon_fields.py`). The name, the view anims and the graph
+/// knots have no key of their own.
 const OPS: &[(Op, &str)] = &[
     (Op::Str(0), "name"),
     (Op::Str(4), "displayName"),

@@ -1,12 +1,8 @@
-//! CoD4 1.7's world collision: the map zone's `clipMap_t` turned into the
-//! CoD2-family [`vcod_common::clipmap::ClipMap`] the shared kernels trace,
-//! with its submodels (`cmodel_t`) and the static models' point clip
-//! through their xmodels' collision. Layouts and evidence:
-//! `docs/research/cod4-collision.md`.
-//!
-//! The leaf brush trees come prebuilt in the zone, in the shape CoD2
-//! builds at load ([`BrushNode`]); the triangles carry no planes and go
-//! through the kernels' indexed arm ([`IndexedMesh`]).
+//! CoD4 1.7's world collision (`docs/research/cod4-collision.md`): the map zone's `clipMap_t` as
+//! the shared [`vcod_common::clipmap::ClipMap`], with its submodels (`cmodel_t`) and the static
+//! models' point clip. The leaf brush trees come prebuilt in the zone, in the shape CoD2 builds at
+//! load ([`BrushNode`]); the triangles carry no planes and go through the kernels' indexed arm
+//! ([`IndexedMesh`]).
 
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
@@ -88,15 +84,13 @@ pub struct ClipMap {
     pub static_models: Vec<StaticModel>,
     /// [`Self::static_models`]' boxes, which a point trace walks.
     static_tree: static_tree::StaticTree,
-    /// Per brush, each face's neighbours in winding order
-    /// ([`BrushFaces::adjacent`]): `cbrush_t` +0x30 (`baseAdjacentSide`),
-    /// +0x34 and +0x40 (the axial faces' first and count, `[is_max][axis]`),
-    /// a side's +8 and +0xa. Empty when built without them.
+    /// Per brush, each face's neighbours in winding order ([`BrushFaces::adjacent`]): `cbrush_t`
+    /// +0x30, +0x34 and +0x40 (the axial faces' first and count, `[is_max][axis]`), a side's +8 and
+    /// +0xa. Empty when built without them.
     pub brush_adjacent: Vec<Vec<Vec<u8>>>,
 }
 
 impl ClipMap {
-    /// A clip map from its parts, the static models' box tree built.
     pub fn new(
         name: String,
         checksum: u64,
@@ -122,11 +116,9 @@ impl ClipMap {
         Self::from_zones(a, &[])
     }
 
-    /// [`Self::from_assets`] with the zones loaded before the map's: a
-    /// static model whose xmodel the map zone only names (a leading comma)
-    /// clips with the model of that name in `refs`, the first that has it
-    /// (`DB_FindXAssetHeader`; mp_crash's 219 `fx_me_brick_01` rubble
-    /// pieces are common_mp's).
+    /// [`Self::from_assets`] with the zones loaded before the map's: a static model the map zone
+    /// only names (a leading comma) clips with the first model of that name in `refs`
+    /// (`DB_FindXAssetHeader`).
     pub fn from_zones(a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
         let c = match (&a.clip_maps_pvs[..], &a.clip_maps[..]) {
             ([c], []) => c,
@@ -175,10 +167,8 @@ impl ClipMap {
         close(self.world.trace_in_leaf(leaf, start, end, mins, maxs, mask))
     }
 
-    /// Every brush under submodel `model`'s leaf as its clip planes
-    /// `(normal, dist)`, the six axial ones first: a point is inside when
-    /// `normal . p <= dist` on all of them. Empty for the world (0) and a
-    /// model with no brushes.
+    /// Every brush under submodel `model`'s leaf as clip planes `(normal, dist)`, the six axial
+    /// ones first; inside is `normal . p <= dist` on all. Empty for the world (0).
     pub fn submodel_brush_planes(&self, model: usize) -> Vec<Vec<(Vec3, f32)>> {
         let Some(sub) = self.submodels.get(model).filter(|_| model != 0) else {
             return Vec::new();
@@ -246,12 +236,9 @@ impl ClipMap {
             .point_contents_in_leaf(&self.submodels[model].leaf, p)
     }
 
-    /// `CM_PointTraceStaticModels`: a point sweep against every static
-    /// model whose box it can reach before `tr`'s fraction, through
-    /// `XModelTraceLine`. Retail walks them by its world sectors; vcod
-    /// walks the ones a box tree says the segment can reach, in index
-    /// order, which finds the same nearest contact but for exact ties.
-    /// Returns the model hit last, the one the trace now reports.
+    /// `CM_PointTraceStaticModels` through `XModelTraceLine`: the model hit last. Retail walks its
+    /// world sectors; vcod walks a box tree's candidates in index order, which differs only on
+    /// exact ties.
     pub fn trace_static_models(
         &self,
         start: Vec3,
@@ -279,8 +266,7 @@ impl ClipMap {
                 (axis[0] * d.x + axis[1] * d.y + axis[2] * d.z).as_vec3()
             };
             if trace_line(&sm.surfs, local(start), local(end), mask, tr) {
-                // `MatrixTransposeTransformVector` with each dot kept on
-                // the stack and stored, then `Vec3NormalizeTo`'s rounding
+                // Each dot kept on the stack and stored, then `Vec3NormalizeTo`'s rounding
                 // (cod4-collision.md 4).
                 let n = tr.normal.as_dvec3();
                 let world = Vec3::new(
@@ -413,28 +399,15 @@ fn box_misses(start: Vec3, end: Vec3, lo: Vec3, hi: Vec3, fraction: f32) -> bool
     false
 }
 
-/// Whether `SV_TracePassed`'s temp box arm (0x817d744 into
-/// `CM_TransformedBoxSightTrace` 0x811dfe6 and 0x811c4ee) stops a point
-/// sweep on a box of no size at `at`, a model-less script model's
-/// (cod4-collision.md 3.4.1.6): [`sight_meets_capsule`] with no box.
+/// Whether `SV_TracePassed`'s temp box arm (0x817d744 into 0x811dfe6 and 0x811c4ee) stops a point
+/// sweep on a box of no size at `at`, a model-less script model's (cod4-collision.md 3.4.1.6).
 pub fn sight_meets_point(start: Vec3, end: Vec3, at: Vec3) -> bool {
     sight_meets_capsule(start, end, at, Vec3::ZERO, Vec3::ZERO)
 }
 
-/// Whether `SV_TracePassed`'s temp box arm (0x817d998 into
-/// `CM_TransformedBoxSightTrace` 0x811dfe6 and 0x811c4ee) stops a point
-/// sweep on the temp box `mins..maxs` at `origin`, unturned: a client's body,
-/// a model-less script model (cod4-collision.md 3.4.1.6, 3.4.1.7). The
-/// sweep's bounds must reach the box grown by 1 (0x811c914..0x811c9a0).
-/// Then the box as a capsule, its radius the lesser of the x and z halves
-/// (0x811ca80): a start above the top sphere or below the bottom one tries
-/// that sphere first and goes on to the cylinder only while moving toward
-/// it (0x811cabe..0x811cad4, 0x811cd4f..0x811ce2e); the cylinder
-/// (0x811cada..0x811cd3a); the sphere again for a sweep that ends above or
-/// below it from level or beyond (0x811cb69..0x811cc3f). The contact's
-/// backoff, `0.125 b / |d|` (0x811ba72..0x811ba80, 0x811cc88..0x811cc94), is
-/// a length where the trace's is a fraction, so a line aimed at the capsule
-/// stops even when it ends short of it, inside the grown bounds.
+/// `SV_TracePassed`'s temp box arm (0x817d998 into 0x811dfe6 and 0x811c4ee;
+/// cod4-collision.md 3.4.1.6, 3.4.1.7): whether a point sweep stops on the box at `origin`, as a
+/// capsule. The backoff is a length, so a line that ends just short of it can stop too.
 pub fn sight_meets_capsule(start: Vec3, end: Vec3, origin: Vec3, mins: Vec3, maxs: Vec3) -> bool {
     // Into the model's frame, each coordinate stored (0x811e06e..0x811e093).
     let (s, e) = (start - origin, end - origin);
@@ -527,14 +500,9 @@ fn sight_sphere(s: Vec3, d: Vec3, centre: Vec3, r: f32) -> bool {
     f0 + f64::from(CLIP_EPS) * b / len < 1.0
 }
 
-/// `XModelTraceLine` (cod4_lnxded 0x81c5f14, iw3mp.exe 0x58c5a0): a
-/// point sweep against an xmodel's collision surfaces, `start` and `end`
-/// in the model's frame at its bind pose. Each surface whose contents
-/// meet `mask` and whose box the sweep reaches before `tr`'s fraction is
-/// tried triangle by triangle; a crossing from the front face to behind
-/// it nearer than the fraction so far, inside the triangle's `s, t`
-/// range give or take [`EQUAL_EPS`], becomes the contact, its fraction
-/// pulled back [`CLIP_EPS`] (cod4-collision.md 4). Whether any did.
+/// `XModelTraceLine` (cod4_lnxded 0x81c5f14, iw3mp.exe 0x58c5a0; cod4-collision.md 4): a point
+/// sweep in the model's frame at its bind pose, front faces only, the fraction pulled back
+/// [`CLIP_EPS`]. Whether any triangle was hit nearer than `tr`.
 pub fn trace_line(
     surfs: &[XModelCollSurf],
     start: Vec3,
@@ -568,12 +536,9 @@ pub fn trace_line(
     met
 }
 
-/// Where the segment crosses a collision triangle, as a trace fraction
-/// under `nearest`. A triangle is twelve floats: its plane (normal and
-/// distance), then two planes whose distances are the barycentric `s`
-/// and `t` of a point on it. Every distance, the fraction and the point
-/// stay on the stack; only `end - start` and the fraction are stored
-/// (`cod4_lnxded` 0x81c5f68..0x81c5f80, 0x81c6051..0x81c6195).
+/// A triangle is twelve floats: its plane, then two planes whose distances are the barycentric `s`
+/// and `t`. Only `end - start` and the fraction are stored (`cod4_lnxded` 0x81c5f68..0x81c5f80,
+/// 0x81c6051..0x81c6195).
 fn tri_crossing(tri: &[f32; 12], start: Vec3, end: Vec3, nearest: f32) -> Option<f32> {
     let side = |p: DVec3, k: usize| {
         (f64::from(tri[k]) * p.x + f64::from(tri[k + 1]) * p.y) + f64::from(tri[k + 2]) * p.z
@@ -604,10 +569,9 @@ fn vec3_at(b: &[u8], o: usize) -> Vec3 {
     Vec3::from_array(crate::walk::vec3_at(b, o))
 }
 
-/// A hash of every array of `c` the clip reads, each led by its length, and
-/// of the collision `statics` took off their xmodels, which another zone can
-/// hold. `DefaultHasher::new()` hashes alike under one compiler, and nothing
-/// compares two compilers' values.
+/// A hash of every array of `c` the clip reads, and of the collision `statics` took off their
+/// xmodels, which another zone can hold. `DefaultHasher::new()` hashes alike under one compiler,
+/// and nothing compares two compilers' values.
 fn content_hash(c: &world::ClipMap, statics: &[StaticModel]) -> u64 {
     use std::hash::Hasher;
     let bulks = [
@@ -1034,9 +998,8 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
 mod tests {
     use super::*;
 
-    /// The `radius_damage` take's `pass` rows (cod4-collision.md 3.4.1.6):
-    /// `bulletTracePassed` by a model-less script model on retail mp_crash,
-    /// a sweep's start and end off its origin and whether it passed.
+    /// The `radius_damage` take's `pass` rows (cod4-collision.md 3.4.1.6): `bulletTracePassed` by a
+    /// model-less script model on retail mp_crash.
     #[test]
     fn a_sight_sweep_aimed_at_a_bare_point_stops_short_of_it() {
         let at = Vec3::new(429.0, 126.0, 1540.0);
@@ -1077,10 +1040,8 @@ mod tests {
         }
     }
 
-    /// The passed-trace body take (cod4-collision.md 3.4.1.7): each row's
-    /// `bulletTracePassed` by a standing test client's capsule on retail
-    /// mp_crash. A line aimed at it blocks when it ends within the box grown
-    /// by 1, short of the capsule or not.
+    /// `bulletTracePassed` by a standing test client on retail mp_crash
+    /// (cod4-collision.md 3.4.1.7).
     #[test]
     fn a_sight_sweep_aimed_at_a_body_stops_within_its_grown_box() {
         const GSC: &str =
@@ -1144,8 +1105,7 @@ mod tests {
         }
     }
 
-    /// Segments through two stacked triangles and their back faces, bit
-    /// for bit: whether each hit, and the trace it left.
+    /// Two stacked triangles and their back faces.
     #[test]
     fn pins_the_model_line_trace() {
         let surfs = [surf(0.0, 1), surf(10.0, 2), surf(20.0, 1)];

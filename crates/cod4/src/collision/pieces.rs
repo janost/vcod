@@ -53,14 +53,9 @@ impl BrushFaces {
         })
     }
 
-    /// Face `f`'s winding (0x5998e0): each corner the meet of its plane
-    /// with two neighbours in turn, the last neighbour and the first
-    /// meeting first. A meet whose determinant reads under 0.001 is
-    /// skipped (0x70b278), a corner within a unit of the last kept one is
-    /// overwritten by the next (the float 1.0 at 0x6be570 on the squared
-    /// distance, 0x403310), the last goes when it is within a unit of the
-    /// first, and fewer than three corners, or more than `max` neighbours,
-    /// give none.
+    /// Face `f`'s winding (0x5998e0, cod4-player-anims.md 10.6): each corner the meet of its plane
+    /// with two neighbours in turn, a determinant under 0.001 skipped (0x70b278), one within a unit
+    /// of the last overwritten (0x6be570, 0x403310). Empty under three corners or past `max`.
     pub fn winding(&self, f: usize, max: usize) -> Vec<[f32; 3]> {
         let adj = &self.adjacent[f];
         let n = adj.len();
@@ -125,10 +120,8 @@ impl BrushFaces {
     }
 }
 
-/// Each face's neighbours out of a brush's edge bytes by its `(first,
-/// count)` run, for a brush of `planes` planes, and how many runs were
-/// dropped. One that leaves `edges` or names a face the brush lacks reads
-/// empty, as a face without edges.
+/// Each face's neighbours out of a brush's edge bytes by its `(first, count)` run, and how many
+/// runs were dropped: one that leaves `edges` or names a face the brush lacks reads empty.
 pub(crate) fn face_neighbours(
     edges: &[u8],
     runs: &[(i16, u8)],
@@ -184,12 +177,9 @@ impl ClipMap {
         }
     }
 
-    /// The pieces of the world 0x5a8110 collides a geom centred on
-    /// `centre` whose box is `lo..hi` against under `mask`: of each leaf
-    /// the box touches
-    /// (`CM_BoxLeafnums`, at most 0x400), the brushes its brush tree
-    /// reaches (0x5a7bc0, 0x5a7a60), then its AABB trees' partitions
-    /// (0x5a7ea0, 0x5a7d20).
+    /// What 0x5a8110 collides a geom centred on `centre` whose box is `lo..hi` against under
+    /// `mask`: of each leaf the box touches (at most 0x400), the brushes its brush tree reaches
+    /// (0x5a7bc0, 0x5a7a60), then its AABB trees' partitions (0x5a7ea0, 0x5a7d20).
     pub(crate) fn world_pieces(&self, centre: Vec3, lo: Vec3, hi: Vec3, mask: u32) -> Vec<Piece> {
         let w = &self.world;
         let mut out = Vec::new();
@@ -264,10 +254,8 @@ impl ClipMap {
         }
     }
 
-    /// 0x5a7d20: a node culled by 0x5a7c40 (the box's half size plus the
-    /// node's under the distance from the geom's centre to the node's on an
-    /// axis) stops the walk; the children go in order; a leaf's partition
-    /// is taken once.
+    /// 0x5a7d20: a node culled by 0x5a7c40 (by the distance between the geom's centre and the
+    /// node's) stops the walk; the children go in order; a leaf's partition is taken once.
     fn aabb_tree(&self, t: usize, geom: [Vec3; 3], seen: &mut [bool], out: &mut Vec<Piece>) {
         let w = &self.world;
         let node = w.aabbs[t];

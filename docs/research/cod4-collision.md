@@ -1684,19 +1684,20 @@ stay with them. `map_restart` from the console builds a fresh one.
   (0x811cbcd): the mask against the box's contents, then the sweep's
   bounds against the box grown by 1 on each side, out when they do not
   touch (`fld1`, 0x811c914..0x811c9a0). VERIFIED (the instructions). Then
-  the box as a capsule (radius the lesser of two halves, `fcmovnbe` at
-  0x811ca82; the x and z halves as `CM_Trace`'s is INFERRED), each arm a
-  sight test that blocks or not. VERIFIED (the instructions), each item:
+  the box as a capsule (0x811ca80; radius the lesser of two halves,
+  `fcmovnbe` at 0x811ca82; the x and z halves as `CM_Trace`'s is
+  INFERRED), each arm a sight test that blocks or not. VERIFIED (the instructions), each item:
   - A start above the top sphere or below the bottom one tries that sphere
     (0x811cabe..0x811cad4); not blocked, it goes on only while moving
-    toward the capsule (`d.z` against 0, 0x811cd9f..0x811cdab,
-    0x811ce18..0x811ce26), else passes.
+    toward the capsule (0x811cd4f..0x811ce2e, `d.z` against 0 at
+    0x811cd9f..0x811cdab, 0x811ce18..0x811ce26), else passes.
   - The cylinder (0x811cada..0x811cd3a): a start inside the radius in xy
     blocks unless off the height (0x811ce33, 0x811cd0e..0x811cd34); a start
     moving away in xy skips it; else the xy discriminant, with the squared
     length kept on the stack, and the fraction `(-b - √disc) / a + 0.125 b
     / |d|` (`b` and `a` the stored floats, `|d|` the start's offset from
-    the axis in xy, 3.4.1.7; 0x811cc88..0x811ccdc) under 1 with the height
+    the axis in xy, 3.4.1.7; the backoff 0x811cc88..0x811cc94, all
+    0x811cc88..0x811ccdc) under 1 with the height
     at the unbacked root inside the cylinder's blocks.
   - Then a sweep that ends above the top and starts at or below it tries
     the top sphere, one that ends below the bottom and starts at or above
@@ -1706,7 +1707,7 @@ stay with them. `map_restart` from the console builds a fresh one.
     float at +0x34, 0x811c582, 0x811c67c): `|d|² - r²` at or under 0
     blocks; `d · delta` at or over 0 passes; a negative discriminant
     passes; else the fraction `(-b - √disc) / |delta|² + 0.125 b / |d|`
-    (0x820e270, 0x811ba6c..0x811ba80) blocks under the limit 1 (`setae`,
+    (0x820e270, 0x811ba6c..0x811ba80, the backoff from 0x811ba72) blocks under the limit 1 (`setae`,
     0x811ba8f).
 - The trace's backoff is `0.125 |d| / b`, a fraction
   (`movetrace::backed_off_root`); the sight's is a length, so with no
@@ -2348,8 +2349,9 @@ took the server's. VERIFIED (the capture), each item but where marked:
   rubble read two ulps off retail; with this it reads retail's. VERIFIED
   (the gate).
 - Retail walks the models by its world sector tree, built at load
-  (`CM_LinkAllStaticModels`); vcod walks them all, which finds the same
-  nearest contact but for exact ties. INFERRED.
+  (`CM_LinkAllStaticModels`); vcod picks them by its own box tree and
+  visits them in index order, which finds the same nearest contact but
+  for exact ties. INFERRED.
 - A static model whose xmodel the map zone only names (a leading comma,
   an asset another zone holds) clips with that zone's model: mp_crash's
   clip map places 219 `,fx_me_brick_01` rubble pieces, common_mp's, one

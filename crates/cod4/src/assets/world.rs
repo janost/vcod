@@ -555,8 +555,8 @@ pub struct GfxWorld {
     pub reflection_probes: Vec<Option<Id<Image>>>,
     /// `GfxReflectionProbe::origin`, probe for probe.
     pub reflection_probe_origins: Vec<[f32; 3]>,
-    /// `lightRegion`: each primary light's hulls (`GfxLightRegion`, 8;
-    /// none kept when the walk keeps no bulk data).
+    /// `lightRegion`: each primary light's hulls (`GfxLightRegion`, 8), without their axes when the
+    /// walk keeps no bulk data.
     pub light_regions: Vec<Vec<LightRegionHull>>,
     /// `materialMemory`: each material the world uses.
     pub materials: Vec<Option<Id<Material>>>,
@@ -861,9 +861,7 @@ pub struct GfxPortal {
     pub hull_axis: [[f32; 3]; 2],
 }
 
-/// `GfxCell`, 0x38: its AABB trees, portals (each naming a cell of
-/// `cells_at`'s array, or carrying one inline), cull groups and probe
-/// indices.
+/// A portal names a cell of `cells_at`'s array or carries one inline.
 fn gfx_cell<R: BufRead>(
     w: &mut W<R>,
     c: &S,

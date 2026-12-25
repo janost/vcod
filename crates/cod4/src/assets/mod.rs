@@ -67,7 +67,6 @@ macro_rules! assets {
             pub script_strings: Vec<Option<String>>,
         }
 
-        /// An asset of any type.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum AssetRef {
             $($variant(Id<$ty>),)*
@@ -177,7 +176,6 @@ where
     })
 }
 
-/// Pushes `v` onto `list`, returning its id.
 pub(crate) fn push<T>(list: &mut Vec<T>, v: T) -> Id<T> {
     list.push(v);
     Id::new(list.len() - 1)

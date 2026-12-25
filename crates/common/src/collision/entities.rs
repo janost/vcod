@@ -346,10 +346,8 @@ impl CollisionWorld {
         trace
     }
 
-    /// Whether a point segment meets copy `entity` as `trap_SightTraceToEntity` does
-    /// (cod11-combat.md 14.8.1, 14.8.4): brushes by
-    /// [`sight_meets_brush`](super::sight_meets_brush), patches by the sight arm, terrain as a
-    /// trace does.
+    /// Whether a point segment meets copy `entity` (`trap_SightTraceToEntity`,
+    /// cod11-combat.md 14.8.1, 14.8.4): brushes and patches by the sight tests, terrain as a trace.
     pub fn copy_sight_trace(&self, entity: u32, start: Vec3, end: Vec3, mask: u32) -> bool {
         let copy = self
             .copies

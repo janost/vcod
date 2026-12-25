@@ -124,10 +124,9 @@ pub struct SpeakerLevels {
     pub levels: [f32; 2],
 }
 
-/// `SpeakerMap`, 0x198: `isDefault` (byte 0), the name at 4, then
-/// `channelMaps[2][2]` at 8, each an `MSSChannelMap` (0x64: `speakerCount`,
-/// six 0x10-byte `{speaker, numLevels, levels[2]}`), indexed by
-/// [source is stereo][output is multichannel] (cod4-sound.md 2).
+/// `SpeakerMap`, 0x198: `isDefault` (byte 0), the name at 4, `channelMaps[2][2]` at 8, each 0x64
+/// (`speakerCount`, six 0x10-byte `{speaker, numLevels, levels[2]}`), indexed by [source is
+/// stereo][output is multichannel] (cod4-sound.md 2).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpeakerMap {
     pub name: String,
