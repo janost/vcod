@@ -791,7 +791,9 @@ impl Cod4Server {
         let iwds = vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])?;
         let cfg = iwd_cfg(&iwds, "default_mp.cfg", 0);
         let (gametype, mapname) = (self.game.cfg.gametype.clone(), self.game.cfg.map.clone());
-        self.game.cvars_mut().exec_cfg_under_sets(&cfg);
+        self.game
+            .cvars_mut()
+            .exec_cfg_under_sets(vcod_common::game::Game::Cod4, &cfg);
         self.game.cvars_mut().set("g_gametype", &gametype);
         self.game.cvars_mut().set("mapname", &mapname);
         if let Some(spot) = intermission_spot(&map.entities) {
@@ -1275,7 +1277,7 @@ impl Cod4Server {
         let c = self.core.clients[slot].as_mut().unwrap();
         log::debug!("cod4: client {slot} command {seq} {text:?}");
         let game_ok = flood_check(c, floodprotect, svs, &text) && !from_old;
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
         match args.first().map(String::as_str) {
             Some(c) if from_old && c != "disconnect" && c != "userinfo" => {}
             Some("cp") => {
@@ -1423,7 +1425,9 @@ impl Cod4Server {
                     .trim_start()
                     .split_once(char::is_whitespace)
                     .map_or("", |(_, r)| r);
-                if let Some(line) = crate::game::say::concat_args(rest) {
+                if let Some(line) =
+                    crate::game::say::concat_args(vcod_common::game::Game::Cod4, rest)
+                {
                     for (to, line) in level.rt.say(slot, None, mode, &line) {
                         self.send_to(to, &line);
                     }
@@ -1896,14 +1900,14 @@ fn iwd_cfg(fs: &dyn vcod_common::asset_source::AssetSource, name: &str, depth: u
         return String::new();
     };
     let mut out = String::new();
-    for line in String::from_utf8_lossy(&raw).lines() {
-        let t = crate::game::say::tokenize(line);
+    for line in vcod_common::text::split_commands(&String::from_utf8_lossy(&raw)) {
+        let t = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &line);
         match t.as_slice() {
             [exec, file, ..] if exec.eq_ignore_ascii_case("exec") && depth < 8 => {
                 out.push_str(&iwd_cfg(fs, file, depth + 1));
             }
             _ => {
-                out.push_str(line);
+                out.push_str(&line);
                 out.push('\n');
             }
         }
@@ -2013,7 +2017,10 @@ fn listed_gametypes(zones: &crate::game::cod4::Cod4Zones) -> Vec<String> {
     use vcod_common::asset_source::AssetSource;
     let list = format!("{}_gametypes.txt", crate::engine::gametype::DIR);
     let text = zones.source.read(&list).unwrap_or_default();
-    crate::game::say::tokenize(&String::from_utf8_lossy(&text))
+    vcod_common::text::cmd_tokenize(
+        vcod_common::game::Game::Cod4,
+        &String::from_utf8_lossy(&text),
+    )
 }
 
 /// `mp_global_intermission`'s origin and angles.

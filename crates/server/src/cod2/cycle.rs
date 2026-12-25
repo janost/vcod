@@ -26,7 +26,10 @@ impl Cod2Server {
             log::warn!("default_mp.cfg not in the iwds; stock scr_* defaults lost");
             return;
         };
-        let n = self.game.cvars_mut().exec_cfg(&raw.text());
+        let n = self
+            .game
+            .cvars_mut()
+            .exec_cfg(vcod_common::game::Game::Cod2, &raw.text());
         log::debug!("default_mp.cfg: {n} dvars set");
         let gametype = self.game.cfg.gametype.clone();
         self.set_cvar("g_gametype", &gametype);

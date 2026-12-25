@@ -1,6 +1,8 @@
 //! The C library's string readers as the retail binaries link them, and
 //! the engine's own small string helpers every crate shares.
 
+use crate::game::Game;
+
 /// Runs `f` on `s` with ASCII folded to lowercase, on the stack when it
 /// fits in 64 bytes: a by-name lookup in a table keyed by folded names
 /// allocates nothing.
@@ -62,6 +64,63 @@ pub fn split_commands(text: &str) -> Vec<String> {
     .filter(|l| !l.trim().is_empty())
     .map(str::to_string)
     .collect()
+}
+
+/// `Cmd_TokenizeString` (cod11-console.md 11), what a console line, a
+/// client or server command and a query's line are split with.
+pub fn cmd_tokenize(game: Game, s: &str) -> Vec<String> {
+    let max = if game == Game::Cod1 { 256 } else { 512 };
+    let b = s.as_bytes();
+    // CoD1 and CoD2 compare a signed `char`: a byte past 127 separates.
+    let gap = |c: u8| match game {
+        Game::Cod1 | Game::Cod2 => c <= b' ' || c > 127,
+        Game::Cod4 => c <= b' ' && !(0x14..=0x16).contains(&c),
+    };
+    let comment = |i: usize| b[i] == b'/' && matches!(b.get(i + 1), Some(b'/' | b'*'));
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    while tokens.len() < max {
+        while i < b.len() && gap(b[i]) {
+            i += 1;
+        }
+        if i >= b.len() || b[i..].starts_with(b"//") {
+            break;
+        }
+        if comment(i) {
+            // The opening `*` may close it (`/*/`), but not in CoD4.
+            let from = i + if game == Game::Cod4 { 2 } else { 1 };
+            match b[from..].windows(2).position(|w| w == b"*/") {
+                Some(p) => i = from + p + 2,
+                None => break,
+            }
+            continue;
+        }
+        // Every boundary below is an ASCII byte, so the slices are `char` aligned.
+        let mut tok = String::new();
+        let mut start = i;
+        if b[i] == b'"' {
+            i += 1;
+            start = i;
+            while i < b.len() && b[i] != b'"' {
+                if game != Game::Cod1 && b[i..].starts_with(b"\\\"") {
+                    tok.push_str(&s[start..i]);
+                    i += 1;
+                    start = i;
+                }
+                i += 1;
+            }
+            tok.push_str(&s[start..i]);
+            i += 1;
+        } else {
+            let quote = |c: u8| c == b'"' && game != Game::Cod4;
+            while i < b.len() && !gap(b[i]) && !quote(b[i]) && !comment(i) {
+                i += 1;
+            }
+            tok.push_str(&s[start..i]);
+        }
+        tokens.push(tok);
+    }
+    tokens
 }
 
 /// How many letters to insert, drop or change to get from `a` to `b`,
@@ -226,6 +285,54 @@ mod tests {
             ["bind k \"a; b\"", " echo x", "quit"]
         );
         assert_eq!(split_commands("say \"a\nb; c"), ["say \"a", "b", " c"]);
+    }
+
+    #[test]
+    fn a_line_tokenizes_by_its_games_rule() {
+        use Game::*;
+        let rows: &[(&[Game], &str, &[&str])] = &[
+            (
+                &[Cod1, Cod2, Cod4],
+                "bind  K \"say hi there\" // note",
+                &["bind", "K", "say hi there"],
+            ),
+            (&[Cod1, Cod2, Cod4], "a/* b */c /**/ d/*", &["a", "c", "d"]),
+            (
+                &[Cod1, Cod2, Cod4],
+                "\"a // b\" \"/* c */\"",
+                &["a // b", "/* c */"],
+            ),
+            (
+                &[Cod1, Cod2, Cod4],
+                "\"\" \"\u{e9}\" \"b",
+                &["", "\u{e9}", "b"],
+            ),
+            (
+                &[Cod1],
+                r#"bind F "say \"a b\"""#,
+                &["bind", "F", r"say \", "a", r"b\", ""],
+            ),
+            (
+                &[Cod2, Cod4],
+                r#"bind F "say \"a b\"""#,
+                &["bind", "F", r#"say "a b""#],
+            ),
+            (&[Cod2, Cod4], r#""\a\\" b" c"#, &[r#"\a\" b"#, "c"]),
+            (&[Cod1, Cod2], "a\"b c\"d", &["a", "b c", "d"]),
+            (&[Cod4], "a\"b c\"d", &["a\"b", "c\"d"]),
+            (&[Cod1, Cod2], "x /*/ y", &["x", "y"]),
+            (&[Cod4], "x /*/ y", &["x"]),
+            (&[Cod1, Cod2], "a\u{e9}b \u{15}c", &["a", "b", "c"]),
+            (&[Cod4], "a\u{e9}b \u{15}c", &["a\u{e9}b", "\u{15}c"]),
+        ];
+        for (games, line, want) in rows {
+            for &game in *games {
+                assert_eq!(cmd_tokenize(game, line), *want, "{game:?} {line}");
+            }
+        }
+        for (game, most) in [(Cod1, 256), (Cod2, 512), (Cod4, 512)] {
+            assert_eq!(cmd_tokenize(game, &"x ".repeat(600)).len(), most);
+        }
     }
 
     #[test]

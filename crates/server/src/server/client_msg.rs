@@ -34,7 +34,7 @@ fn fdc_inflictor(args: &str, max_clients: usize) -> Option<u32> {
 ///   the menu by its own text;
 /// - otherwise the menu is the slot's configstring, empty if unset.
 pub(crate) fn parse_menu_response(cmd: &str, server_id: i32) -> Option<(MenuRef, String)> {
-    let args = crate::game::say::tokenize(cmd);
+    let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, cmd);
     let [_, sid, index, response] = args.as_slice() else {
         return Some((MenuRef::Name(String::new()), "bad".to_string()));
     };
@@ -468,7 +468,9 @@ impl Server {
                     "say_team" => SayMode::Team,
                     _ => SayMode::Squad,
                 };
-                if let Some(text) = crate::game::say::concat_args(args) {
+                if let Some(text) =
+                    crate::game::say::concat_args(vcod_common::game::Game::Cod1, args)
+                {
                     self.say(slot, None, mode, &text);
                 }
             }
@@ -482,7 +484,8 @@ impl Server {
                 if let Ok(to) = to.parse::<usize>()
                     && self.core.clients.get(to).is_some_and(Option::is_some)
                 {
-                    let text = crate::game::say::concat_args(text).unwrap_or_default();
+                    let text = crate::game::say::concat_args(vcod_common::game::Game::Cod1, text)
+                        .unwrap_or_default();
                     self.log_tell(slot, to, &text);
                     self.say(slot, Some(to), SayMode::Tell, &text);
                     self.say(slot, Some(slot), SayMode::Tell, &text);
@@ -661,7 +664,7 @@ impl Server {
             return;
         }
         mirror_roster(&self.core.clients, rt);
-        let argv = crate::game::say::tokenize(line);
+        let argv = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, line);
         let out = rt.vote_command(slot, &argv, svs_ms);
         // `trap_DropClient` comes before the voter's `m -1`.
         if let Some(target) = rt.host.complaint_drop.take() {

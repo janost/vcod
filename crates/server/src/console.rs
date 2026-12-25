@@ -165,7 +165,7 @@ impl Command {
     /// `Cmd_TokenizeString` plus the dispatch each command registers itself
     /// under (`SV_AddOperatorCommands`, 0x8084a3c). Names fold case.
     pub fn parse(line: &str) -> Command {
-        let argv = crate::game::say::tokenize(line);
+        let argv = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, line);
         let one_arg = || (argv.len() == 2).then(|| argv[1].clone());
         match argv.first().map(|w| w.to_ascii_lowercase()).as_deref() {
             Some(w @ ("map" | "devmap")) => {
@@ -192,6 +192,7 @@ impl Command {
             Some("serverinfo") => Command::ServerInfo,
             Some("systeminfo") => Command::SystemInfo,
             Some("say") => Command::Say(crate::game::say::concat_args(
+                vcod_common::game::Game::Cod1,
                 line.trim_start().get(3..).unwrap_or(""),
             )),
             Some(w @ ("set" | "seta")) => Command::Set {

@@ -688,7 +688,9 @@ impl Cod2Server {
         // `default_mp.cfg`, which the engine execs at startup, under the
         // `+set`s: the stock `scr_*` limits (cod2-protocol.md 15.4).
         if let Ok(raw) = fs.load::<RawFile>("default_mp.cfg") {
-            self.game.boot_cvars.exec_cfg_under_sets(&raw.text());
+            self.game
+                .boot_cvars
+                .exec_cfg_under_sets(vcod_common::game::Game::Cod2, &raw.text());
             // Its `g_gametype random` and kin lose to the command line.
             self.game
                 .boot_cvars
@@ -1150,7 +1152,7 @@ impl Cod2Server {
             conn::CommandSeq::Next => {}
         }
         log::debug!("cod2: client {slot} command {seq} {text:?}");
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return true;
@@ -1299,7 +1301,9 @@ impl Cod2Server {
                     .trim_start()
                     .split_once(char::is_whitespace)
                     .map_or("", |(_, r)| r);
-                if let Some(line) = crate::game::say::concat_args(rest) {
+                if let Some(line) =
+                    crate::game::say::concat_args(vcod_common::game::Game::Cod2, rest)
+                {
                     for (to, line) in level.rt.say(slot, None, mode, &line) {
                         let to = match to {
                             Recipient::All => None,

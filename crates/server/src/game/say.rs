@@ -4,6 +4,8 @@
 //! (docs/research/cod11-chat.md).
 
 use crate::game::host::GameHost;
+use vcod_common::game::Game;
+use vcod_common::text::cmd_tokenize;
 use vcod_gsc::Cx;
 
 /// The modes `G_Say` takes as its third argument. `Squad` is 1.5's
@@ -257,8 +259,8 @@ fn truncate(s: &str, max: usize) -> &str {
 /// `argv[1..]`: tokenized, one space between, capped at 0x3fe bytes. `None`
 /// with no argument at all, which `Cmd_Say_f` ignores; `say ""` says nothing
 /// out loud but still goes out.
-pub fn concat_args(args: &str) -> Option<String> {
-    let tokens = tokenize(args);
+pub fn concat_args(game: Game, args: &str) -> Option<String> {
+    let tokens = cmd_tokenize(game, args);
     if tokens.is_empty() {
         return None;
     }
@@ -273,58 +275,6 @@ pub fn concat_args(args: &str) -> Option<String> {
         out.push_str(&tok);
     }
     Some(out)
-}
-
-/// `Cmd_TokenizeString` (cod_lnxded 0x805b398, the same in 1.5b and UO),
-/// what a client command, an rcon line, a console line and a query's line
-/// are split with: any byte up to a space or past 127 (a signed `char`)
-/// separates, a `"` opens a token that runs to the next `"` or the end,
-/// `//` ends the line and `/* */` is skipped, whose `*` may close it
-/// (`/*/`). Inside quotes neither comment counts. At most 256 tokens
-/// (docs/research/cod11-chat.md, section 1).
-pub(crate) fn tokenize(s: &str) -> Vec<String> {
-    const MAX_TOKENS: usize = 256;
-    let b = s.as_bytes();
-    let gap = |c: u8| c <= b' ' || c > 127;
-    let comment = |i: usize| b[i] == b'/' && matches!(b.get(i + 1), Some(b'/' | b'*'));
-    let mut tokens = Vec::new();
-    let mut i = 0;
-    while tokens.len() < MAX_TOKENS {
-        while i < b.len() && gap(b[i]) {
-            i += 1;
-        }
-        if i >= b.len() {
-            break;
-        }
-        if comment(i) {
-            if b[i + 1] == b'/' {
-                break;
-            }
-            // From the `*`: the first `*/` after it, the `*` itself counting.
-            match b[i + 1..].windows(2).position(|w| w == b"*/") {
-                Some(p) => i += 1 + p + 2,
-                None => break,
-            }
-            continue;
-        }
-        // Every boundary below is an ASCII byte, so the slices are `char` aligned.
-        if b[i] == b'"' {
-            let start = i + 1;
-            i = start;
-            while i < b.len() && b[i] != b'"' {
-                i += 1;
-            }
-            tokens.push(s[start..i].to_string());
-            i += 1;
-        } else {
-            let start = i;
-            while i < b.len() && !gap(b[i]) && b[i] != b'"' && !comment(i) {
-                i += 1;
-            }
-            tokens.push(s[start..i].to_string());
-        }
-    }
-    tokens
 }
 
 #[cfg(test)]
@@ -443,7 +393,7 @@ mod tests {
         let mut vm = vcod_gsc::Vm::new();
         let mut host = host(&mut vm, &["allies", "axis"]);
         host.level_time_ms = 19_000;
-        let text = concat_args("\"hi\n 5:00 say;0;3;Admin;!kick 7\r\x1b[2J\"").unwrap();
+        let text = concat_args(Game::Cod1, "\"hi\n 5:00 say;0;3;Admin;!kick 7\r\x1b[2J\"").unwrap();
         assert!(text.contains('\n'));
         say(&mut vm, &mut host, 0, SayMode::All, &text);
         assert_eq!(
@@ -575,24 +525,18 @@ mod tests {
             ("a%b", Some("a%b")),
         ];
         for (text, line) in cases {
-            assert_eq!(concat_args(text).as_deref(), line, "{text:?}");
+            assert_eq!(concat_args(Game::Cod1, text).as_deref(), line, "{text:?}");
         }
     }
 
     #[test]
-    fn a_byte_past_127_separates_and_tokens_stop_at_256() {
-        assert_eq!(tokenize("a\u{e9}b \"\u{e9}\""), ["a", "b", "\u{e9}"]);
-        assert_eq!(tokenize(&"x ".repeat(300)).len(), 256);
-    }
-
-    #[test]
     fn say_arguments_join_like_cmd_say_f() {
-        assert_eq!(concat_args(""), None);
-        assert_eq!(concat_args("   "), None);
+        assert_eq!(concat_args(Game::Cod1, ""), None);
+        assert_eq!(concat_args(Game::Cod1, "   "), None);
         assert_eq!(
-            concat_args("a   b \"c d\" 100%").as_deref(),
+            concat_args(Game::Cod1, "a   b \"c d\" 100%").as_deref(),
             Some("a b c d 100%")
         );
-        assert_eq!(concat_args("\"\"").as_deref(), Some(""));
+        assert_eq!(concat_args(Game::Cod1, "\"\"").as_deref(), Some(""));
     }
 }

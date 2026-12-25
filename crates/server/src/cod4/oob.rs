@@ -399,7 +399,7 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
 impl Cod4Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
         let text = conn::oob_line(payload);
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
         let Some(cmd) = args.first() else {
             return;
         };
@@ -548,7 +548,7 @@ impl Cod4Server {
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = crate::game::say::tokenize(line);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, line);
         let Some(cmd) = args.first() else {
             return;
         };

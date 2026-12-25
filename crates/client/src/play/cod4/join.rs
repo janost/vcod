@@ -490,7 +490,7 @@ pub(super) fn is_map_restart(text: &[u8]) -> bool {
 /// its reason the same. `None` for any other command.
 pub(super) fn drop_reason(text: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(text);
-    let args = vcod_cod4::hud::tokenize(&text);
+    let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
     // The switch reads the first token's first character.
     if !args.first()?.starts_with('w') {
         return None;

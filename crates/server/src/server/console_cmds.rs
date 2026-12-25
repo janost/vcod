@@ -87,7 +87,7 @@ impl Server {
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
         // Whatever the line reads of the `g_gametype` latch.
         self.adopt_script_gametype();
-        self.game.argv1 = crate::game::say::tokenize(line)
+        self.game.argv1 = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, line)
             .into_iter()
             .nth(1)
             .unwrap_or_default();

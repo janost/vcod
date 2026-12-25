@@ -1751,7 +1751,7 @@ impl<T: Transport> NetClient<T> {
         self.netchan.server_commands[slot] = cmd.clone();
         self.command_sequence = seq;
 
-        let tokens = tokenize(&cmd);
+        let tokens = crate::text::cmd_tokenize(crate::game::Game::Cod1, &cmd);
         match tokens.first().map(String::as_str) {
             // Drop notice, SV_DropClient cod_lnxded 0x8085cf4. CoDMP.exe
             // 0x40168b: a bare `w` is `EXE_SERVER_DISCONNECTED`, a reason
@@ -2049,38 +2049,6 @@ fn strip(s: &str, markers: bool) -> String {
         }
     }
     out
-}
-
-/// Split on whitespace; a double-quoted run is one token.
-fn tokenize(s: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut chars = s.chars().peekable();
-    while let Some(&c) = chars.peek() {
-        if c.is_whitespace() {
-            chars.next();
-        } else if c == '"' {
-            chars.next();
-            let mut tok = String::new();
-            for c in chars.by_ref() {
-                if c == '"' {
-                    break;
-                }
-                tok.push(c);
-            }
-            tokens.push(tok);
-        } else {
-            let mut tok = String::new();
-            while let Some(&c) = chars.peek() {
-                if c.is_whitespace() {
-                    break;
-                }
-                tok.push(c);
-                chars.next();
-            }
-            tokens.push(tok);
-        }
-    }
-    tokens
 }
 
 #[cfg(test)]
@@ -3267,12 +3235,6 @@ mod tests {
 
     fn last_oob_of(p: &[u8]) -> String {
         connectionless::parse_oob(p).map_or(String::new(), |(c, _)| c.to_string())
-    }
-
-    #[test]
-    fn tokenize_handles_quotes() {
-        assert_eq!(tokenize("cs 5 \"\\a\\b\""), vec!["cs", "5", "\\a\\b"]);
-        assert_eq!(tokenize("disconnect"), vec!["disconnect"]);
     }
 
     #[test]

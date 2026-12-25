@@ -536,11 +536,43 @@ bytes at or below `0x20`; at a token's start `//` ends the line
 (`0x42873b..0x428763`), or ends the line when there is none. A quoted token
 runs to the next `"`, its quotes dropped (`0x42877a..0x428792`). An
 unquoted one ends at a byte at or below `0x20`, a `"`, a `//` or a `/*`
-(`0x4287a3..0x4287d1`), so an unquoted `http://x` is `http:`. CoD2 1.3's
-(`Cmd_TokenizeStringInternal`, Mac `0x4e914`) and CoD4 1.7's (`iw3mp.exe`
-`0x4f96e0`) take comments the same way, VERIFIED (the decompilation and
-`0x4f9708..0x4f9753`, `0x4f97e1..0x4f97ee`); both also read `\"` inside
-quotes as a `"` (`0x4f9788..0x4f9792`), which vcod does not.
+(`0x4287a3..0x4287d1`), so an unquoted `http://x` is `http:`. The compares
+are on a signed `char` (`jg` at `0x428713` and `0x4287cf`), so a byte past
+127 separates as a space does. At 256 tokens it stops (`0x4287e1`). The
+servers' is the same (cod11-chat.md 1). vcod: `text::cmd_tokenize`, which
+takes the game.
+
+CoD2 1.3 (`Cmd_TokenizeStringInternal`, Mac `0x4e914`) differs in two
+things. VERIFIED (the instructions, `CoD2MP_s.exe` `0x4210f0..0x4211e5` and
+the Linux server's `0x8060359..0x80605cb`):
+
+- Inside quotes a `\"` is a `"` (`0x421175..0x421180`, `0x8060455..0x8060461`).
+  A `\` before anything else stays, and nothing escapes a `\`, so a quoted
+  text cannot end in one.
+- The limit is 512, and a line that reaches it has no tokens at all
+  (`0x4211d3..0x4211e2`). vcod keeps the 512.
+
+CoD4 1.7 has CoD2's `\"` and more differences. VERIFIED (the instructions,
+`iw3mp.exe` `0x4f96e0..0x4f983d` and the Linux server's
+`0x8110b1c..0x8110ca1`):
+
+- `\"` at `0x4f9788..0x4f9792` and `0x8110c57..0x8110c67`.
+- A `"` inside an unquoted token is a character of it: only a separator, a
+  `//` or a `/*` ends one (`0x4f97cc..0x4f97ee`, `0x8110b44..0x8110b6c`).
+- The separator test (`0x4f9690`, `0x8110b51..0x8110b5b`) is unsigned and
+  leaves out `0x14..0x16`, so those and the bytes past 127 are text.
+- A comment's `*/` is looked for behind the `/*` (`0x4f971e`, `0x8110bd8`),
+  so `/*/` opens one that it does not close.
+- The 512th token of all nested lines takes the rest of the line as it stands
+  (`0x4f976a..0x4f982e`). vcod drops the rest.
+
+The config writer matches: `Key_WriteBindings` writes a `"` of a bind as
+`\"` in CoD2 (Mac `0x14101a`) and CoD4 (`iw3mp.exe` `0x467c6b..0x467c85`),
+VERIFIED (the decompilation, the instructions), and as it stands in 1.1
+(`bind %s "%s"`), VERIFIED (the decompilation). The `seta` lines are not
+escaped in any of them (`seta %s "%s"`). VERIFIED. A bind such a line would
+split at a `;` (10) loses its quotes in vcod's config, as every CoD1 bind
+does.
 
 What a command does with the tokens, so a trailing comment is never part of
 a value or a bind:

@@ -25,7 +25,7 @@ fn oob_line(raw: &[u8]) -> String {
 /// `Cmd_Argv(n)` of a connectionless packet: its line through
 /// `Cmd_TokenizeString`.
 fn oob_argv(raw: &[u8], n: usize) -> String {
-    crate::game::say::tokenize(&oob_line(raw))
+    vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, &oob_line(raw))
         .into_iter()
         .nth(n)
         .unwrap_or_default()
@@ -373,7 +373,7 @@ impl Server {
     /// rate-limited request gets nothing.
     fn svc_remote_command(&mut self, from: SocketAddr, raw: &[u8], read: Instant, now: Instant) {
         use crate::rcon::Verdict;
-        let args = crate::game::say::tokenize(&oob_line(raw));
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, &oob_line(raw));
         let password =
             (self.level_cvar("rconPassword")).unwrap_or_else(|| self.game.rcon_password.clone());
         let verdict = (self.core.rcon).check(&password, &args, from.ip(), read);
