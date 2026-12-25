@@ -583,6 +583,11 @@ impl ScriptRuntime {
         )
     }
 
+    /// Whether a loaded script holds `name` as a string, in any case.
+    pub fn names(&self, name: &str) -> bool {
+        self.vm.interner().get_folded(name).is_some()
+    }
+
     /// The `stringUsage` console command's report (`crate::game::usage`).
     pub fn string_usage(&self) -> String {
         crate::game::usage::string_usage(&self.vm.string_lengths())
