@@ -31,6 +31,7 @@ pub const ET_PLANE: u32 = 13;
 /// `TR_INTERPOLATE`: `VEH_SetPosition` sends both trajectories so.
 const TR_INTERPOLATE: u32 = 1;
 use crate::game::builtins::cod4_vehicle::TR_PHYSICS;
+use crate::game::combat::Attacker;
 /// The vehicle think's step: 0.05 s whatever `sv_fps`, as its think runs
 /// every 50 ms of level time (`nextthink = level.time + 50`, 0x80a03bb;
 /// cod4-server-frame.md 8).
@@ -1107,12 +1108,11 @@ impl Cod4Level {
         heli_trace(&self.rt.host, start, end, limit, &skip, mask)
     }
 
-    /// [`heli_damage`] with `attacker`'s client as the attacker and `d`
-    /// the weapon, its notifies raised with the frame's.
+    /// [`heli_damage`] by `attacker` with `d` the weapon, its notifies raised with the frame's.
     pub(super) fn damage_heli(
         &mut self,
         id: EntId,
-        attacker: Option<usize>,
+        attacker: Option<Attacker>,
         d: &vcod_cod4::pmove::weapon::WeaponDef,
         damage: i32,
         dflags: i32,
@@ -1121,7 +1121,7 @@ impl Cod4Level {
         point: Vec3,
     ) {
         let who = attacker
-            .and_then(|a| self.rt.client_entity(a))
+            .and_then(|a| self.rt.attacker_entity(a))
             .map_or(Value::Undefined, Value::Entity);
         let heavy = d.proj_explosion == PROJEXP_HEAVY;
         let out = self.rt.with_host(|h, cx| {
@@ -1157,9 +1157,8 @@ impl Cod4Level {
         heli_tag(self.rt.host.cod4(), h, tag).map(|(_, q)| q)
     }
 
-    /// `CMD_VEH_FireWeapon`'s round: a bullet traced from the tag along the turret, the owner's
-    /// damage with the helicopter as inflictor; a projectile flies straight from the tag at the
-    /// target, or ahead.
+    /// `CMD_VEH_FireWeapon`'s round: a bullet traced from the tag along the turret; a projectile
+    /// flies straight from the tag at the target, or ahead.
     fn vehicle_fire(&mut self, s: &VehShot) {
         let Some(h) = self
             .rt
@@ -1194,9 +1193,7 @@ impl Cod4Level {
                 .unwrap_or_else(|| h.quat());
             let dir = self.rocket_dir(axis * Vec3::X, axis * Vec3::Y, axis * Vec3::Z, d.ads_spread);
             let shot = super::missile::RocketShot {
-                owner: Some(h.owner),
-                launcher: Some(s.heli),
-                client: false,
+                owner: Attacker::Entity(s.heli),
                 team: String::new(),
                 start,
                 dir,
@@ -1214,7 +1211,7 @@ impl Cod4Level {
         let forward = h.gun_forward();
         // No spread (0.0 at 0x809dd69).
         let end = start + forward * BULLET_RANGE;
-        let by = super::bullet::Shooter::heli(h.owner, s.heli);
+        let by = super::bullet::Shooter::heli(s.heli);
         self.bump_heli_event(s.heli);
         self.bullet_fire_round(by, &d, start, end, now, &Default::default());
     }

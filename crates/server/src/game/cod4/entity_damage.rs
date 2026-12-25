@@ -12,7 +12,7 @@ use vcod_gsc::{Cx, EntId, Host, Value};
 
 use super::corpse::ShotCorpse;
 use super::level::Cod4Level;
-use crate::game::combat::segment_meets_box;
+use crate::game::combat::{Attacker, segment_meets_box};
 use crate::game::host::GameHost;
 
 /// One model of an entity's DObj as a round meets it: its collision surfaces, its bone names, the
@@ -294,7 +294,7 @@ pub(crate) fn grenade_boxes(host: &mut GameHost, mask: u32) -> Vec<(DamageBox, O
             at: Vec3::ZERO,
             rot: Quat::IDENTITY,
         };
-        let owner = m.owner.map(|s| s as u32);
+        let owner = m.owner.and_then(Attacker::number);
         found.push((m.id, m.origin, m.angles, model, part, owner, contents));
     }
     let mut out = Vec::new();
@@ -464,12 +464,12 @@ impl Cod4Level {
             .find(|id| id.0 == num)
     }
 
-    /// [`entity_damage`] with `attacker`'s client as the attacker, its
-    /// notifies raised with the frame's.
+    /// [`entity_damage`] by `attacker`, its notifies raised with the
+    /// frame's.
     pub(super) fn damage_entity(
         &mut self,
         id: EntId,
-        attacker: Option<usize>,
+        attacker: Option<Attacker>,
         damage: i32,
         dflags: i32,
         mod_: &'static str,
@@ -478,7 +478,7 @@ impl Cod4Level {
         names: [&str; 3],
     ) {
         let who = attacker
-            .and_then(|a| self.rt.client_entity(a))
+            .and_then(|a| self.rt.attacker_entity(a))
             .map_or(Value::Undefined, Value::Entity);
         let out = self.rt.with_host(|h, cx| {
             entity_damage(h, cx, id, who, damage, dflags, mod_, dir, point, names)

@@ -220,7 +220,9 @@ fn martyrdom_drops_a_live_grenade() {
                 let c4 = level.rt.host.cod4();
                 for m in &c4.missiles {
                     let name = c4.table.defs.get(m.weapon as usize).map(|d| d.name.clone());
-                    if m.owner == Some(0) && !found.contains(&name) {
+                    if m.owner == Some(crate::game::combat::Attacker::Client(0))
+                        && !found.contains(&name)
+                    {
                         found.push(name);
                     }
                 }

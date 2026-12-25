@@ -3,7 +3,7 @@
 //! `CodeCallback_PlayerDamage`, the playerstate half of `finishPlayerDamage` and `player_die`
 //! ([`Damage4`]), the feedback, and the weapons `dropItem` puts in the world ([`Item4`]).
 
-use crate::game::combat::Parties;
+use crate::game::combat::Attacker;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -840,8 +840,8 @@ impl Cod4Level {
     /// A bullet's `G_DamageClient` at the shot's time.
     pub(super) fn damage_client(
         &mut self,
-        who: Parties,
-        inflictor: Option<EntId>,
+        victim: usize,
+        attacker: Attacker,
         d: &WeaponDef,
         damage: i32,
         dflags: i32,
@@ -856,10 +856,14 @@ impl Cod4Level {
             "MOD_PISTOL_BULLET"
         };
         let dflags = dflags | if d.armor_piercing { 2 } else { 0 };
-        self.combat.hits.push((who.attacker, who.victim, hitloc));
+        if let Some(by) = self.attacking_client(attacker) {
+            self.combat.hits.push((by, victim, hitloc));
+        }
         let offset = self.level_time() - game_time;
         self.rt.host.cod4_mut().callback.time_offset = offset;
-        self.damage_from(who, inflictor, d, damage, dflags, mod_, dir, point, hitloc);
+        self.damage_from(
+            victim, attacker, None, d, damage, dflags, mod_, dir, point, hitloc,
+        );
         self.rt.host.cod4_mut().callback = Default::default();
     }
 
@@ -868,7 +872,8 @@ impl Cod4Level {
     /// queued.
     pub(super) fn damage_from(
         &mut self,
-        Parties { victim, attacker }: Parties,
+        victim: usize,
+        attacker: Attacker,
         inflictor: Option<EntId>,
         d: &WeaponDef,
         damage: i32,
@@ -904,7 +909,7 @@ impl Cod4Level {
         };
         let hit = crate::game::combat::Hit {
             victim,
-            attacker: crate::game::combat::Attacker::of_slot(attacker),
+            attacker: Some(attacker),
             inflictor,
             damage,
             dflags,
@@ -975,7 +980,7 @@ impl Cod4Level {
             let damage = d.melee_damage + self.rt.host.cod4_mut().rand() % 5;
             self.damage_entity(
                 ent,
-                Some(slot),
+                Some(Attacker::Client(slot)),
                 damage,
                 0,
                 "MOD_MELEE",
@@ -991,10 +996,8 @@ impl Cod4Level {
         let damage = d.melee_damage + self.rt.host.cod4_mut().rand() % 5;
         self.rt.host.cod4_mut().callback.time_offset = self.level_time() - game_time;
         self.damage_from(
-            Parties {
-                victim,
-                attacker: slot,
-            },
+            victim,
+            Attacker::Client(slot),
             None,
             &d,
             damage,
@@ -1188,10 +1191,8 @@ impl Cod4Level {
             _ => (slot, "MOD_SUICIDE"),
         };
         self.damage_from(
-            Parties {
-                victim: slot,
-                attacker,
-            },
+            slot,
+            Attacker::Client(attacker),
             None,
             &d,
             health.max(1) + 100_000,
