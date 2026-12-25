@@ -1,124 +1,7 @@
-//! CoD2 1.3's voice relay (docs/research/cod2-voice.md 3): the client's
-//! out-of-band `v` packets in, each frame queued for the clients
-//! `G_BroadcastVoice`'s rules let hear it (`crate::voice`, CoD4's without
-//! Eavesdrop), and each client's queue out of band after its snapshot.
-//! Addresses are `cod2_lnxded`'s.
+//! CoD2 1.3's half of the voice relay (docs/research/cod2-voice.md 3,
+//! `crate::voice`): who wants voice.
 
-use std::net::SocketAddr;
-
-use vcod_cod2::net::voice as wire;
-
-use super::{Cod2Server, State};
-use crate::voice::{ClientVoice, Rules, Voicer, session_of, team_of};
-
-impl Cod2Server {
-    /// `SV_VoicePacket` (0x8094b56): the slot whose address and qport
-    /// match, its port taken when only that changed; a zombie's packet
-    /// goes on to the next slot. A match's `lastPacketTime` is refreshed,
-    /// then a client short of `CS_ACTIVE` goes to `SV_PreGameUserVoice`,
-    /// an active one to `SV_UserVoice`, each of which returns at once with
-    /// `sv_voice` off. The qport is read as a signed short and compared
-    /// unmasked, so a client on a qport of 0x8000 or more matches no slot
-    /// (cod2-voice.md 3, VERIFIED live). vcod neither takes the port nor
-    /// refreshes `lastPacketTime` for a packet off another port: the
-    /// netchan's next message moves the port once its checks pass, so a
-    /// sender on the IP that walks the qport cannot steer the snapshots or
-    /// keep a slot alive.
-    pub(super) fn voice_packet(&mut self, from: SocketAddr, body: &[u8]) {
-        let Some(qport) = body.get(..2).map(|q| i16::from_le_bytes([q[0], q[1]])) else {
-            return;
-        };
-        let Some(slot) = self.core.clients.iter().position(|c| {
-            c.as_ref().is_some_and(|c| {
-                c.state != State::Zombie
-                    && c.link.addr.ip() == from.ip()
-                    && i32::from(c.link.netchan.qport) == i32::from(qport)
-            })
-        }) else {
-            return;
-        };
-        let svs = self.core.sv_time_ms;
-        let c = self.core.clients[slot].as_mut().unwrap();
-        if c.link.addr == from {
-            c.link.last_packet_ms = svs;
-        }
-        let active = c.state == State::Active;
-        if self.int("sv_voice") == 0 {
-            return;
-        }
-        let read = match active {
-            true => wire::parse_client(body),
-            false => wire::parse_client_pregame(body),
-        };
-        let frames = read.map_or_else(Vec::new, |(_, f)| f);
-        if active {
-            self.broadcast_voice(slot, &frames);
-        } else {
-            for f in &frames {
-                self.pre_game_voice(slot, f);
-            }
-        }
-    }
-
-    /// `SV_UserVoice` (0x809c2ee) into `G_BroadcastVoice` (0x80f9976) for
-    /// each of a packet's frames: the talker's `lastVoiceTime` stamped,
-    /// then each client of the level the rules pass ([`hears`]), by number.
-    /// One packet's frames all meet the same rules and listeners, so the
-    /// table is read once, and past [`wire::MAX_QUEUED`] frames every
-    /// listener's queue is full.
-    fn broadcast_voice(&mut self, talker: usize, frames: &[Vec<u8>]) {
-        if frames.is_empty() {
-            return;
-        }
-        let rules = Rules {
-            global: self.int("voice_global") != 0,
-            local_echo: self.int("voice_localEcho") != 0,
-            dead_chat: self.int("voice_deadChat") != 0,
-            parabolic_radius: 0.0,
-            parabolic_angle: 0.0,
-        };
-        let Some(level) = self.game.level.as_mut() else {
-            return;
-        };
-        let now = level.level_time();
-        if let Some(c) = level.rt.host.cod2_mut().clients.get_mut(talker) {
-            c.last_voice_time = Some(now);
-        }
-        let voicers: Vec<Option<Voicer>> = (0..self.core.clients.len())
-            .map(|i| {
-                level.players.get(i)?.as_ref()?;
-                let c = self.core.clients[i].as_ref()?;
-                let mut field = |n: &str| level.rt.client_field(i, n).unwrap_or_default();
-                Some(Voicer {
-                    session: session_of(&field("sessionstate")),
-                    team: team_of(&field("sessionteam")),
-                    muted: c.voice.muted[talker],
-                    wants: c.voice.send,
-                    ..Voicer::default()
-                })
-            })
-            .collect();
-        for frame in frames.iter().take(wire::MAX_QUEUED) {
-            self.queue_voice(talker, frame, &rules, &voicers);
-        }
-    }
-
-    /// `SV_SendClientVoiceData` (0x809c0a2), after the slot's snapshot (not
-    /// after a fragment, `SV_SendClientMessages` Mac 0x197382): an active
-    /// client's queue in one out-of-band `v`, then emptied.
-    pub(super) fn send_voice(&mut self, slot: usize) {
-        let Some(c) = self.core.clients[slot].as_mut() else {
-            return;
-        };
-        if c.state != State::Active || c.bot {
-            return;
-        }
-        if let Some(p) = c.voice.take_packet() {
-            let to = c.link.addr;
-            self.core.outbox.push((to, p));
-        }
-    }
-}
+use crate::voice::ClientVoice;
 
 /// A fresh slot's voice: `sendVoice` off the userinfo and the rate
 /// `SV_UserinfoChanged` settled on (0x80907cc: a LAN client's 99999, else
@@ -283,11 +166,14 @@ mod tests {
             sv.set_cvar("sv_voice", sv_voice);
             sv.handle_packet(talker, &byte_len, now);
             sv.handle_packet(talker, &short_len, now);
+            let forger = SocketAddr::from(([127, 0, 0, 1], 40999));
+            sv.handle_packet(forger, &short_len, now);
             for _ in 0..2 {
                 frame(&mut sv, &mut peers, &[1], None, &mut now);
             }
         }
-        assert_eq!(peers[0].heard, vec![(1, vec![0x44, 0x55, 0x66])]);
+        let own = vec![(1, vec![0x44, 0x55, 0x66])];
+        assert_eq!(peers[0].heard, own, "once, off the talker's own port");
         assert!(peers[1].heard.is_empty());
     }
 

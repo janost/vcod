@@ -645,77 +645,79 @@ pub(crate) trait BotWorld {
     /// A bot's cmds for the tick as the game sends them ([`Self::cmd`]).
     type Cmd;
 
+    // No defaults: each game states its value.
+
     /// What a game's route leaves out. Each is a behaviour change to
     /// turn on (the `bot_match` digests pin it).
     ///
     /// The route yields to teammates on and off the ladders, pays to share
     /// a teammate's path (`team::Mates`) and keeps off
     /// [`Self::blocked_nodes`].
-    const YIELDS: bool = true;
+    const YIELDS: bool;
     /// With [`Self::YIELDS`] off, the route still pays to share a
     /// teammate's path and plans with the bot's own noise and flank on an
     /// objective level, for a bot with `Bot::tactics` on. Neither yields to anyone.
-    const SPREADS: bool = false;
+    const SPREADS: bool;
     /// The route plans round any other body standing in a bot's way
     /// once it is held up by it ([`crate::nav::Follower::bodies_in_way`]).
-    const SHUNS_BODIES: bool = true;
+    const SHUNS_BODIES: bool;
     /// The route plans round a teammate standing still in the way of a
     /// bot held up beside him ([`mates_in_way`]).
-    const PARTS_MATES: bool = false;
+    const PARTS_MATES: bool;
     /// With [`Self::PARTS_MATES`], a bot held off the ground beside a
     /// still teammate (hung on his capsule at a step) is held up by him
     /// as one standing is.
-    const PARTS_MATES_ALOFT: bool = false;
+    const PARTS_MATES_ALOFT: bool;
     /// With [`Self::PARTS_MATES`], a still teammate counts by his distance
     /// across, within [`MATE_RISE`] up or down, not in three dimensions: a
     /// guard on a stair's top holds up the bot on the treads under him.
-    const PARTS_MATES_FLAT: bool = false;
+    const PARTS_MATES_FLAT: bool;
     /// With [`Self::PARTS_MATES`], the way round a still teammate keeps
     /// off every node where a body's box would meet his, not only the
     /// node nearest him: two guards a node apart left a gap on the grid
     /// no box fits through.
-    const PARTS_MATES_BOX: bool = false;
+    const PARTS_MATES_BOX: bool;
     /// The route's edge cues that step CoD1's pmove: the lip, the push off
     /// the rungs, the unpin ([`Self::weapon_defs`]).
-    const PMOVE_PROBES: bool = true;
+    const PMOVE_PROBES: bool;
     /// A mantle edge is followed to its landing however far across it
     /// lies ([`crate::nav::Follower::long_mantles`]).
-    const LONG_MANTLES: bool = false;
+    const LONG_MANTLES: bool;
     /// The follower reads a waypoint as off the path only a reach past
     /// the build's ([`crate::nav::Follower::foot_slack`]).
-    const FOOT_SLACK: bool = false;
+    const FOOT_SLACK: bool;
     /// On a mantle edge the bot runs at the landing its probe proved, not
     /// at the node the edge ends at ([`crate::nav::Follower::mantle_land`]).
-    const MANTLE_AIMS: bool = false;
+    const MANTLE_AIMS: bool;
     /// A mantle edge down is taken from rest at its foot, facing the wall
     /// ([`crate::nav::Follower::mantle_rests`]), even where CoD1's walks
     /// proved the graph.
-    const MANTLE_RESTS: bool = false;
+    const MANTLE_RESTS: bool;
     /// A bot gives up a mantle edge up whose landing another body stands
     /// still on ([`crate::nav::Follower::mantle_held`]).
-    const MANTLE_YIELDS: bool = false;
+    const MANTLE_YIELDS: bool;
     /// A bot that walked out its plan to an objective's point and comes no
     /// nearer it gives the point up for a while ([`Bot::arrived_goal`]).
-    const GIVES_UP_GOALS: bool = false;
+    const GIVES_UP_GOALS: bool;
     /// By a ladder's head that a walk leaves down onto a ledge, with an
     /// enemy in view, no key steps toward a drop that hurts, and a body
     /// moving that way brakes ([`BotView::brink`]).
-    const HOLDS_LADDER_HEADS: bool = true;
+    const HOLDS_LADDER_HEADS: bool;
     /// What a jump edge adds to a plan's length
     /// ([`crate::nav::Follower::jump_cost`]).
-    const JUMP_COST: f32 = 0.0;
+    const JUMP_COST: f32;
     /// The bots' world holds still for the level ([`Self::world`] never
     /// moves a brush), so a drop or wall probe from a spot reads the same
     /// on every tick and [`BotDriver::probes`] keeps it.
-    const STILL_WORLD: bool = false;
+    const STILL_WORLD: bool;
     /// A move key goes out as its sign times 127 ([`BotView::whole_keys`]):
     /// a walker's side watch and heard-step look turn the view to the path
     /// or exactly `eyes::WHOLE_WATCH_DEG` off it (docs/dev/traps.md, "Bots").
-    const WHOLE_KEYS: bool = false;
+    const WHOLE_KEYS: bool;
     /// Takers a `dom` flag the side does not hold, under `Bot::dom_take`
     /// (`takers::want_dom`). UO takes a flag faster with more cappers
     /// (coduo-diff.md 10).
-    const DOM_TAKERS: u8 = 2;
+    const DOM_TAKERS: u8;
     /// The rows of the game's quick message menus its bots yell with.
     const YELLS: &'static super::yell::Rows;
 
@@ -741,11 +743,8 @@ pub(crate) trait BotWorld {
     /// The shots and blasts since the last tick, in sim order.
     fn take_noises(&mut self) -> Vec<Noise>;
     /// The quick messages the bots read that players played since the last
-    /// tick ([`crate::game::builtins::sound::QUICK_ALIASES`]); none by
-    /// default.
-    fn take_calls(&mut self) -> Vec<(usize, QuickCall, i32)> {
-        Vec::new()
-    }
+    /// tick ([`crate::game::builtins::sound::QUICK_ALIASES`]).
+    fn take_calls(&mut self) -> Vec<(usize, QuickCall, i32)>;
     /// The bot admin's pass (`crate::server::bot_admin::manage`).
     fn manage(&mut self);
     /// The tick found no bot after [`Self::manage`].
@@ -768,12 +767,9 @@ pub(crate) trait BotWorld {
     fn frame(&mut self) -> Self::Frame;
     /// The hit the bot in `slot` felt, read every tick ahead of its enemy
     /// lookup, cached or not; [`Self::enemy`] and [`Self::view`] read it.
-    fn feel(&mut self, _slot: usize) {}
-    /// The health packs lying about, for the retreat's heal; none by
-    /// default (CoD2's and CoD4's stock levels place none).
-    fn health_packs(&mut self) -> Vec<[f32; 3]> {
-        Vec::new()
-    }
+    fn feel(&mut self, slot: usize);
+    /// The health packs lying about, for the retreat's heal.
+    fn health_packs(&mut self) -> Vec<[f32; 3]>;
     fn body(&self, slot: usize) -> Option<Body>;
     /// The enemy the bot in `slot` fights, looked for afresh.
     fn enemy(&self, slot: usize, teams: &[i32]) -> Option<EnemyView>;
@@ -781,22 +777,17 @@ pub(crate) trait BotWorld {
     fn view(&self, slot: usize, enemy: Option<EnemyView>) -> Option<BotView>;
     /// The last hit on the client in `slot`, bot or not, as
     /// [`BotView::hurt`] holds it for a bot: the boards read a human
-    /// teammate's ([`write_boards`]). None by default.
-    fn hurt_of(&self, _slot: usize) -> Option<super::Hurt> {
-        None
-    }
+    /// teammate's ([`write_boards`]).
+    fn hurt_of(&self, slot: usize) -> Option<super::Hurt>;
     /// [`BotView::friend_in_line`] and [`BotView::sidestep`] against
-    /// `target`, `held` the sidestep under way; by default no teammate is
-    /// in the line and no sidestep is picked (CoD1's alone).
+    /// `target`, `held` the sidestep under way.
     fn friend_in_line(
         &self,
-        _slot: usize,
-        _target: [f32; 3],
-        _teams: &[i32],
-        _held: Option<([f32; 3], i32)>,
-    ) -> (bool, Option<[f32; 3]>) {
-        (false, None)
-    }
+        slot: usize,
+        target: [f32; 3],
+        teams: &[i32],
+        held: Option<([f32; 3], i32)>,
+    ) -> (bool, Option<[f32; 3]>);
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody>;
     /// Pass 2's objective roles over every view.
     fn deal(
@@ -833,20 +824,13 @@ pub(crate) trait BotWorld {
     /// playerstate).
     fn move_ps(&self, slot: usize) -> Option<vcod_common::pmove::PlayerState>;
     /// The fall that kills the body in `slot` now
-    /// ([`crate::nav::fall_that_kills`]); none known by default.
-    fn fall_kills(&self, _slot: usize) -> Option<f32> {
-        None
-    }
+    /// ([`crate::nav::fall_that_kills`]).
+    fn fall_kills(&self, slot: usize) -> Option<f32>;
     /// Whether pmove's climb is under way for the body in `slot`
-    /// ([`crate::nav::Follower::climbing`]); never by default.
-    fn climbing(&self, _slot: usize) -> bool {
-        false
-    }
-    /// The graph nodes the follower of the bot in `slot` keeps off; none
-    /// by default (only UO's parked vehicles block nodes).
-    fn blocked_nodes(&self, _slot: usize) -> Arc<[u32]> {
-        Arc::default()
-    }
+    /// ([`crate::nav::Follower::climbing`]).
+    fn climbing(&self, slot: usize) -> bool;
+    /// The graph nodes the follower of the bot in `slot` keeps off.
+    fn blocked_nodes(&self, slot: usize) -> Arc<[u32]>;
     /// The weapon table the edge probes step pmove with; read only under
     /// [`Self::PMOVE_PROBES`], so empty by default.
     fn weapon_defs(&self) -> &[Option<vcod_common::weapon::WeaponDef>] {
@@ -879,7 +863,7 @@ pub(crate) trait BotWorld {
     /// A frag turned away ([`Bot::throw_away`]) is looked a clear throw for
     /// all round ([`Self::away_probe`]), not only at the spot straight along
     /// its yaw: one that cannot be put back goes whatever that finds.
-    const FANS_AWAY: bool = false;
+    const FANS_AWAY: bool;
     /// [`BotView::lob`] for the frag `weapon` thrown away about `yaw`
     /// ([`super::away`]), under [`Self::FANS_AWAY`]. Adds its world traces to
     /// `traces`.
@@ -921,14 +905,10 @@ pub(crate) trait BotWorld {
     fn menu_index(&self, name: &str) -> Option<usize>;
     /// How long the script's menu loop waits after a quick message, ms
     /// ([`super::yell::Gate::holds_menus`]).
-    fn menu_wait_ms(&self) -> i32 {
-        super::yell::MENU_WAIT_MS
-    }
+    fn menu_wait_ms(&self) -> i32;
     /// The client whose hit on the body in `slot` was the last, within the
     /// last second: who a death just now is credited to.
-    fn killer(&self, _slot: usize) -> Option<usize> {
-        None
-    }
+    fn killer(&self, slot: usize) -> Option<usize>;
     /// The joined bot's gamestate; called only for a bot
     /// [`Self::read_commands`] returned [`Joining::Joined`] for.
     fn begin(&mut self, _slot: usize) {}

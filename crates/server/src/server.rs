@@ -9,7 +9,7 @@ use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd};
 use crate::compass;
 use crate::configstrings;
 use crate::console;
-use crate::engine::bans::{BanFile, guid_of};
+use crate::engine::bans::guid_of;
 use crate::engine::core::rand_from;
 use crate::follow;
 use crate::game::combat::Effect;

@@ -23,19 +23,23 @@ pub struct GameLog {
     pub path: PathBuf,
 }
 
+/// `name` in the directory retail writes to: the home path's `game`
+/// (`fs_game`, else the base game's), `main/` when that is empty. `None`
+/// when either would leave `home`.
+pub fn home_file(home: &Path, game: &str, name: &str) -> Option<PathBuf> {
+    let game = if game.is_empty() { "main" } else { game };
+    let (game, rel) = (confined_rel_path(game)?, confined_rel_path(name)?);
+    Some(vcod_common::game_dir::resolve_ci(home, &game).join(rel))
+}
+
 impl GameLog {
-    /// `FS_FOpenFileByMode` of `g_log` in the write directory: the home
-    /// path's `game` directory (`fs_game`, else the base game's), `main/`
-    /// when `game` is empty.
-    /// `None`, with retail's warning, when it cannot be opened or `game`
-    /// or `name` would leave `home` ([`confined_rel_path`]).
+    /// `FS_FOpenFileByMode` of `g_log` at its [`home_file`]. `None`, with
+    /// retail's warning, when it has none or cannot be opened.
     pub fn open(home: &Path, game: &str, name: &str, sync: bool) -> Option<GameLog> {
-        let game = if game.is_empty() { "main" } else { game };
-        let (Some(game), Some(rel)) = (confined_rel_path(game), confined_rel_path(name)) else {
+        let Some(path) = home_file(home, game, name) else {
             log::warn!("WARNING: Couldn't open logfile: {name} (outside the home path)");
             return None;
         };
-        let path = vcod_common::game_dir::resolve_ci(home, &game).join(rel);
         let file = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)

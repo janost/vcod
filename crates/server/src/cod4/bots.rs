@@ -43,7 +43,7 @@ impl Cod4Server {
     pub fn add_held_bot_for_test(&mut self, axis: bool) -> Option<usize> {
         use crate::botmgmt::Side;
         let side = if axis { Side::Axis } else { Side::Allies };
-        let slot = self.add_bot(side, false, None)?;
+        let slot = self.add_bot(side, None)?;
         let bots = self.game.bots.as_mut()?;
         bots.own.held.insert(slot, None);
         bots.admin.manual = bots.admin.manual.max(bots.bots().len());
@@ -332,6 +332,8 @@ impl BotWorld for Cod4Server {
     /// On: a guard standing in a door held his teammates in a queue
     /// behind him. CoD2's is on too.
     const PARTS_MATES: bool = true;
+    /// Off: not measured here.
+    const PARTS_MATES_ALOFT: bool = false;
     /// On: on mp_cargoship's `koth` a guard held the radio zone from the
     /// top of the stair at (2844, -65, 336), 40 over the treads where his
     /// teammates queued, out of reach of [`Self::PARTS_MATES`] in three dimensions.
@@ -342,11 +344,13 @@ impl BotWorld for Cod4Server {
     const PARTS_MATES_BOX: bool = true;
     const PMOVE_PROBES: bool = false;
     /// On: 1.7's wire carries a move key's sign alone (`to_cmd4`).
-    const WHOLE_KEYS: bool = true;
+    const WHOLE_KEYS: bool = cod4::RULES.whole_keys;
     /// Off: measured on CoD1 and UO only.
     const HOLDS_LADDER_HEADS: bool = false;
     /// On: 56 of mp_crash's mantle edges land past the off-path reach. CoD2's is on too.
     const LONG_MANTLES: bool = true;
+    /// Off: not measured here.
+    const FOOT_SLACK: bool = false;
     /// On: mp_crash's ledge at (745, 964, 174) is climbed facing the
     /// landing 16 units off its node, never facing the node.
     const MANTLE_AIMS: bool = true;
@@ -371,6 +375,8 @@ impl BotWorld for Cod4Server {
     /// 3: with two a flag, the takers lost their fights on the census
     /// maps' `dom` (kill share under 47%).
     const DOM_TAKERS: u8 = 3;
+    /// Off: a cooking frag has no fuse left for a look all round.
+    const FANS_AWAY: bool = false;
     const YELLS: &'static yell::Rows = &yell::COD4;
 
     fn driver(&self) -> &BotDriver {
@@ -552,8 +558,25 @@ impl BotWorld for Cod4Server {
             .view(self.game.level.as_ref()?, slot, enemy)
     }
 
+    /// CoD4's stock levels place none.
+    fn health_packs(&mut self) -> Vec<[f32; 3]> {
+        Vec::new()
+    }
+
     fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {
         self.cod4_bots().hit_on(self.game.level.as_ref()?, slot)
+    }
+
+    /// None: only CoD1's bots hold their fire for a teammate; not measured
+    /// here.
+    fn friend_in_line(
+        &self,
+        _: usize,
+        _: [f32; 3],
+        _: &[i32],
+        _: Option<([f32; 3], i32)>,
+    ) -> (bool, Option<[f32; 3]>) {
+        (false, None)
     }
 
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody> {
@@ -628,6 +651,11 @@ impl BotWorld for Cod4Server {
         Some(crate::nav::fall_that_kills(v.health, v.max_health, h))
     }
 
+    /// No vehicle parks on the level.
+    fn blocked_nodes(&self, _: usize) -> std::sync::Arc<[u32]> {
+        Default::default()
+    }
+
     fn lob_probe(
         &self,
         slot: usize,
@@ -660,6 +688,11 @@ impl BotWorld for Cod4Server {
     fn menu_index(&self, name: &str) -> Option<usize> {
         let host = &self.game.level.as_ref()?.rt.host;
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    /// None: not measured here.
+    fn killer(&self, _: usize) -> Option<usize> {
+        None
     }
 
     /// 1.7's `wait 2` is 40 frames (cod4-gsc.md 4.1, cod4-server-frame.md 8).
@@ -774,7 +807,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        sv.add_bots(1, false);
+        sv.add_peaceful_bots(1);
         let mut now = Instant::now();
         let mut run = |sv: &mut Cod4Server, frames: usize| {
             for _ in 0..frames {
@@ -819,7 +852,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(2, false);
+        let slots = sv.add_peaceful_bots(2);
         let mut now = Instant::now();
         let mut spawned = std::collections::BTreeSet::new();
         for _ in 0..200 {
@@ -869,10 +902,8 @@ mod tests {
             );
             sv.set_cvar("sv_pure", "0");
             sv.load(Some(&install)).unwrap();
-            let bots = [(); 2].map(|()| {
-                sv.add_bot(crate::botmgmt::Side::Allies, false, None)
-                    .unwrap()
-            });
+            sv.set_cvar("vc_bot_shoot", "0");
+            let bots = [(); 2].map(|()| sv.add_bot(crate::botmgmt::Side::Allies, None).unwrap());
             assert_eq!(bots, [0, 1]);
             // As `addbot allies 2` keeps them: the admin's floor holds both
             // and its balance leaves them.
@@ -1260,7 +1291,7 @@ mod tests {
             5,
         );
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(2, false);
+        let slots = sv.add_peaceful_bots(2);
         let marked = |sv: &Cod4Server| {
             let clients = &sv.game.level.as_ref().unwrap().rt.host.clients;
             slots
@@ -1296,7 +1327,7 @@ mod tests {
             5,
         );
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(4, true);
+        let slots = sv.add_bots(4);
         assert_eq!(slots.len(), 4);
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let mut now = Instant::now();
@@ -1369,7 +1400,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        sv.add_bots(bots, false);
+        sv.add_peaceful_bots(bots);
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let mut now = Instant::now();
         for tick in 0..ticks {
@@ -1417,7 +1448,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let gun = (sv.game.level.as_mut().unwrap().gun_list())
             .into_iter()
@@ -1482,7 +1513,7 @@ mod tests {
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
         assert_eq!(sv.cvar("sv_cheats"), "0");
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let crease = glam::Vec3::new(-1763.0786, -905.7203, 22.0177);
         let mut now = Instant::now();
@@ -1541,7 +1572,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let pin = glam::Vec3::new(4735.39, 612.6255, -3.6305838);
         let mut now = Instant::now();
@@ -1674,7 +1705,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(2, false);
+        let slots = sv.add_peaceful_bots(2);
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let (taker, dropper) = (slots[0], slots[1]);
         let mut now = Instant::now();

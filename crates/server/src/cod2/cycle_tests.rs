@@ -509,7 +509,7 @@ fn an_sd_match_start_restarts_in_place_with_n() {
     let Some(mut rig) = Rig::new("mp_toujane", "sd", &[]) else {
         return;
     };
-    let bots = rig.sv.add_bots(2, false);
+    let bots = rig.sv.add_peaceful_bots(2);
     rig.run(4.0);
     rig.assert_playing("joined");
     let id = rig.sv.server_id();
@@ -1027,7 +1027,7 @@ fn bots_play_again_after_every_level_change() {
     let Some(mut rig) = Rig::new("mp_toujane", "tdm", &[]) else {
         return;
     };
-    let bots = rig.sv.add_bots(2, false);
+    let bots = rig.sv.add_peaceful_bots(2);
     assert_eq!(bots.len(), 2);
     rig.run(4.0);
     rig.assert_playing("joined");
@@ -1070,7 +1070,7 @@ fn a_voted_map_change_keeps_a_slow_loading_client() {
     };
     rig.run(4.0);
     rig.assert_playing("joined");
-    let bots = rig.sv.add_bots(50, false);
+    let bots = rig.sv.add_peaceful_bots(50);
     assert_eq!(bots.len(), 50);
     rig.run(4.0);
     rig.assert_playing("bots joined");

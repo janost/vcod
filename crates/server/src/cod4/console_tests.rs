@@ -114,7 +114,7 @@ fn cod4_console_say_tell_and_kick_all() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
         return;
     };
-    let bot = sv.add_bots(1, false)[0];
+    let bot = sv.add_peaceful_bots(1)[0];
     let bot_name = sv.core.clients[bot].as_ref().unwrap().name.clone();
     console(&mut sv, "say hello there");
     console(&mut sv, "tell 1 just you");
@@ -152,6 +152,15 @@ fn cod4_console_say_tell_and_kick_all() {
     }
 }
 
+/// `p`'s `connect` again, on the challenge it joined with.
+fn connect_again(sv: &mut Cod4Server, p: &mut Probe, now: std::time::Instant) -> String {
+    sv.take_outgoing();
+    let (challenge, qport) = (p.challenge, p.qport);
+    let ui = format!("\\name\\far\\protocol\\6\\challenge\\{challenge}\\qport\\{qport}");
+    let replies = p.oob(sv, format!("connect \"{ui}\"").as_bytes(), now);
+    String::from_utf8_lossy(&replies[0][4..]).into_owned()
+}
+
 /// `banUser` writes the GUID and the cleaned name to `ban.txt` and drops
 /// the client; the second client's same GUID is refused as already
 /// banned; a `getchallenge` from the GUID is refused; `unbanUser` cuts
@@ -161,10 +170,21 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
     let (mut sv, mut probes, mut now) = bare_joined(2);
     let guid = sv.guid(0).unwrap().to_string();
     assert!(!guid.is_empty());
-    assert_eq!(
-        console(&mut sv, "banUser"),
-        "Usage: banUser <player name>\n"
-    );
+    for (line, want) in [
+        ("banUser", "Usage: banUser <player name>\n"),
+        ("clientkick", "Usage: clientkick <client number>\n"),
+        ("tempBanClient", "Usage: tempBanClient <client number>\n"),
+        ("clientkick John", "Bad slot number: John\n"),
+        ("tempBanClient John", "Bad slot number: John\n"),
+        ("banClient John", "Bad slot number: John\n"),
+        ("clientkick 99", "Bad client slot: 99\n"),
+        ("clientkick 5", "Client 5 is not active\n"),
+    ] {
+        assert_eq!(console(&mut sv, line), want, "{line}");
+        assert_eq!(sv.client_count(), 2, "{line}");
+        assert!(!sv.temp_banned(&guid, None), "{line}");
+        assert!(!sv.core.bans.lists_guid(&guid), "{line}");
+    }
     assert_eq!(
         console(&mut sv, "banUser target"),
         "0:target EXE_PLAYERKICKED\n"
@@ -180,6 +200,14 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
         seen.iter().any(|c| c == "w \"EXE_PLAYERKICKED\""),
         "{seen:?}"
     );
+    sv.set_cvar("sv_reconnectlimit", "0");
+    assert_eq!(
+        connect_again(&mut sv, &mut probes[0], now),
+        "error\n\u{15}You are permanently banned from this server",
+        "the banned hex on its old challenge"
+    );
+    console(&mut sv, "killserver");
+    sv.load(None).unwrap();
     // The refusal answers the `getchallenge` itself (0x816f3f8).
     let challenge = format!("getchallenge 0 \"{}\"", vcod_cod4::net::conn::KEY_HASH);
     let replies = probes[0].oob(&mut sv, challenge.as_bytes(), now);
@@ -190,7 +218,8 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
         .collect();
     assert_eq!(
         oob,
-        ["error\n\u{15}You are permanently banned from this server"]
+        ["error\n\u{15}You are permanently banned from this server"],
+        "after a shutdown"
     );
     assert_eq!(
         console(&mut sv, "unbanUser target"),
@@ -217,8 +246,19 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
         let replies = p.oob(sv, format!("getchallenge 0 \"{hex}\"").as_bytes(), now);
         String::from_utf8_lossy(&replies[0][4..]).into_owned()
     };
-    join(&mut sv, 2, 28990);
+    sv.set_cvar("sv_reconnectlimit", "0");
+    let mut p = join(&mut sv, 2, 28990);
+    assert_eq!(console(&mut sv, "clientkick 2"), "2:far EXE_PLAYERKICKED\n");
+    let again = connect_again(&mut sv, &mut p, now);
+    assert_eq!(again, "connectResponse ", "kicked, not banned");
     assert_eq!(console(&mut sv, "banClient 2"), "2:far EXE_PLAYERKICKED\n");
+    for want in [
+        "error\n\u{15}You are permanently banned from this server",
+        "error\nEXE_BAD_CHALLENGE",
+    ] {
+        let again = connect_again(&mut sv, &mut p, now);
+        assert_eq!(again, want, "the banned address on its old challenge");
+    }
     assert!(sv.core.bans.lists_guid(&addr_guid));
     let mut back = Probe::new("far", 2, 28991, 0, &[]);
     back.addr = std::net::SocketAddr::from((ip, 28991));
@@ -233,10 +273,15 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
         console(&mut sv, "unbanUser far"),
         "unbanned 2 user(s) named far\n"
     );
-    join(&mut sv, 3, 28992);
+    let mut p = join(&mut sv, 3, 28992);
     assert!(sv.core.clients[3].is_some());
     let out = console(&mut sv, "tempBanClient 3");
     assert!(out.contains("was kicked for cheating"), "{out}");
+    assert_eq!(
+        connect_again(&mut sv, &mut p, now),
+        "error\n\u{15}You are temporarily banned from this server",
+        "the held address on its old challenge"
+    );
     assert_eq!(
         challenge(&mut sv, &mut back, ""),
         "error\n\u{15}You are temporarily banned from this server"
@@ -259,7 +304,7 @@ fn cod4_a_bot_has_no_guid_to_ban() {
     let Some((mut sv, _, _)) = two_playing() else {
         return;
     };
-    let bot = sv.add_bots(1, false)[0];
+    let bot = sv.add_peaceful_bots(1)[0];
     let name = sv.core.clients[bot].as_ref().unwrap().name.clone();
     let text = console(&mut sv, "status");
     let row = text
@@ -632,6 +677,20 @@ fn cod4_an_idle_off_lan_client_waits_a_second() {
         let c = sv.core.clients[slot as usize].as_ref().unwrap();
         assert_eq!(c.state, State::Primed, "{ip:?}");
         assert_eq!(c.link.next_message_ms - svs, next, "{ip:?}");
+    }
+    // The hint of the cap: once a delta frame in the world is held back.
+    let c = sv.core.clients[2].as_mut().unwrap();
+    (c.state, c.delta_message) = (State::Active, c.gamestate_message + 1);
+    let ops: Vec<u8> = (0..700u32).map(|i| (i * i) as u8).collect();
+    for (rate, bytes, told) in [
+        ("25000", 700, false),
+        ("5000", 50, false),
+        ("5000", 700, true),
+    ] {
+        sv.set_cvar("sv_maxRate", rate);
+        sv.transmit(2, ops[..bytes].to_vec());
+        let got = sv.core.rate_cap_told;
+        assert_eq!(got, told, "{bytes} bytes at sv_maxRate {rate}");
     }
 }
 

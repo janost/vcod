@@ -7,10 +7,12 @@ use anyhow::{Context, Result, bail};
 use clap::parser::ValueSource;
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser};
 use std::net::UdpSocket;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use vcod_common::game::Game;
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::pk3::Pk3Fs;
+use vcod_server::engine::bans::BanFile;
 use vcod_server::engine::{Arrival, Engine, GameModule};
 use vcod_server::{Server, ServerConfig};
 
@@ -74,11 +76,11 @@ struct Args {
     /// what the scripts wrote, as retail runs `+map x +set ...`.
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
-    /// File that keeps `banUser`/`banClient` bans across runs: retail's
-    /// `ban.txt`, a guid and the banned name a line, the guid an off-LAN
-    /// client's IPv4 address as an integer (CoD4: the client's GUID). A list in vcod's older
-    /// `<ip> <name>` lines is rewritten on load. Without it a ban lasts
-    /// until the process exits.
+    /// File that keeps `banUser`/`banClient` bans: retail's `ban.txt`, a
+    /// guid and the banned name a line, the guid an off-LAN client's IPv4
+    /// address as an integer (CoD4: the client's GUID). A list in vcod's
+    /// older `<ip> <name>` lines is rewritten on load. Default: `ban.txt`
+    /// beside `games_mp.log`.
     #[arg(long)]
     ban_file: Option<std::path::PathBuf>,
     /// Where the bots' navigation graphs are kept between runs, keyed by
@@ -304,6 +306,14 @@ impl Args {
     fn bots_fire(&self) -> bool {
         self.bots_shoot || !self.bots_peaceful
     }
+
+    /// CoD2's and CoD4's cvars off the command line in order: the one
+    /// `--bots-peaceful` stands for, then every `--set`, which outranks it.
+    fn cvars(&self) -> impl Iterator<Item = (&str, &str)> {
+        let peaceful = self.bots > 0 && !self.bots_fire();
+        let sets = self.set.iter().filter_map(|p| p.split_once('='));
+        (peaceful.then_some(("vc_bot_shoot", "0")).into_iter()).chain(sets)
+    }
 }
 
 /// `--set sv_maxclients=` over `--max-clients`, held to the same range.
@@ -504,6 +514,7 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
         log::warn!("{w}");
     }
     let bots_shoot = args.bots_fire();
+    let bans = open_bans(&args, base);
     let map = args.map.clone();
     let mut server = Server::with_seed(
         ServerConfig {
@@ -538,9 +549,7 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
     ] {
         server.set_cvar(name, &value);
     }
-    if let Some(path) = args.ban_file {
-        server.set_bans(vcod_server::engine::bans::BanFile::open(path));
-    }
+    server.core.bans = bans;
     for (name, value) in args.set.iter().filter_map(|p| p.split_once('=')) {
         server.set_cvar(name, value);
     }
@@ -558,6 +567,22 @@ fn cod1_server(args: Args, sock: UdpSocket, sets_after_map: &[bool]) -> Result<(
         }
     }
     Ok((server, (sock, packets)))
+}
+
+/// `--ban-file`, else `ban.txt` where retail keeps it: in the `fs_game`
+/// folder, else `base`, of the home path.
+fn open_bans(args: &Args, base: &str) -> BanFile {
+    let set = |name| last_set(&args.set, name);
+    let home = set("fs_homepath").map_or(args.game_dir.as_path(), Path::new);
+    let game = set("fs_game").filter(|g| !g.is_empty()).unwrap_or(base);
+    let kept = || vcod_server::engine::gamelog::home_file(home, game, "ban.txt");
+    match args.ban_file.clone().or_else(kept) {
+        Some(path) => BanFile::open(path),
+        None => {
+            log::warn!("bans: no folder {game}/ under the home path, bans last for this run");
+            BanFile::default()
+        }
+    }
 }
 
 /// CoD2's search path: `--mod-dir`'s iwds, and over them those of the
@@ -593,12 +618,10 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
         Instant::now(),
     );
     server.exec_default_cfg(&*fs);
-    if let Some(path) = &args.ban_file {
-        server.set_ban_file(path.clone());
-    }
+    server.core.bans = open_bans(&args, &args.mod_dir);
     // `games_mp.log` goes under the home path; `--set` outranks it.
     server.set_cvar("fs_homepath", &args.game_dir.to_string_lossy());
-    for (name, value) in args.set.iter().filter_map(|p| p.split_once('=')) {
+    for (name, value) in args.cvars() {
         server.set_cvar(vcod_server::rcon::login_cvar_name(name), value);
     }
     server.set_cvar("net_port", &args.port.to_string());
@@ -606,7 +629,7 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
     server.set_cvar("fs_basepath", &args.game_dir.to_string_lossy());
     server.load(Some(fs)).context("loading the level")?;
     if args.bots > 0 {
-        server.add_bots(args.bots, args.bots_fire());
+        server.add_bots(args.bots);
     }
     let (sock, packets) = listen(sock)?;
     let out = sock.try_clone().context("cloning the socket")?;
@@ -646,13 +669,11 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     let base = args.game_dir.display().to_string();
     server.set_cvar("fs_basepath", &base);
     server.set_cvar("fs_homepath", &base);
-    for (name, value) in args.set.iter().filter_map(|p| p.split_once('=')) {
+    for (name, value) in args.cvars() {
         server.set_cvar(vcod_server::rcon::login_cvar_name(name), value);
     }
     server.set_cvar("net_port", &args.port.to_string());
-    if let Some(path) = &args.ban_file {
-        server.set_ban_file(path.clone());
-    }
+    server.core.bans = open_bans(&args, "main");
     if let Some(dir) = &args.script_dir {
         server.set_script_overrides(dir.clone());
     }
@@ -663,7 +684,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
         return Err(no_such_gametype(gametype, &have));
     }
     if args.bots > 0 {
-        server.add_bots(args.bots, args.bots_fire());
+        server.add_bots(args.bots);
     }
     let (sock, packets) = listen(sock)?;
     let out = sock.try_clone().context("cloning the socket")?;
@@ -1162,6 +1183,53 @@ mod tests {
         assert!(paks(&["fs_game=mods/none"]).is_err());
     }
 
+    /// A ban is there for the next server on the same home path, and one the
+    /// disk does not take holds for the run.
+    #[test]
+    fn bans_are_kept_in_the_home_path() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name).to_str().unwrap().to_string();
+        std::fs::write(at("full"), "").unwrap();
+        let home = format!("fs_homepath={}", at("home"));
+        let full = format!("fs_homepath={}", at("full"));
+        let named = at("named.txt");
+        let wan = SocketAddr::from(([203, 0, 113, 7], 28960));
+        for (argv, base, file) in [
+            (vec![], "main", Some("main/ban.txt")),
+            (vec![], "uo", Some("uo/ban.txt")),
+            (
+                vec!["--set", "fs_game=mods/t"],
+                "main",
+                Some("mods/t/ban.txt"),
+            ),
+            (
+                vec!["--set", home.as_str()],
+                "main",
+                Some("home/main/ban.txt"),
+            ),
+            (
+                vec!["--ban-file", named.as_str()],
+                "main",
+                Some("named.txt"),
+            ),
+            (vec!["--set", full.as_str()], "main", None),
+        ] {
+            let game_dir = at("");
+            let args = [vec!["x", "--game-dir", &game_dir], argv].concat();
+            let args = parse(&args).1;
+            let mut bans = open_bans(&args, base);
+            bans.append(-889163513, "Cheat");
+            assert!(bans.is_banned(-889163513), "{file:?}");
+            let Some(file) = file else { continue };
+            assert!(root.path().join(file).is_file(), "{file}");
+            let mut next = bare_server();
+            next.core.bans = open_bans(&args, base);
+            next.handle_packet(wan, b"\xff\xff\xff\xffgetchallenge", Instant::now());
+            let (_, reply) = next.take_outgoing().remove(0);
+            assert!(reply.ends_with(b"EXE_ERR_BAD_CDKEY"), "{file}: {reply:?}");
+        }
+    }
+
     /// A start with no script for its gametype ends with the names the
     /// install has; `--set g_gametype` wins over `--gametype`, and the
     /// `--gametype-script` one counts.
@@ -1227,6 +1295,11 @@ mod tests {
         assert!(fire(&["mp_crash", "--bots", "2"]));
         assert!(!fire(&["mp_crash", "--bots", "2", "--bots-peaceful"]));
         assert!(fire(&["mp_crash", "--bots", "2", "--bots-shoot"]));
+        let (_, a) = parse(&["mp_crash", "--bots", "2", "--bots-peaceful", "--set", "a=1"]);
+        let cvars: Vec<_> = a.cvars().collect();
+        assert_eq!(cvars, [("vc_bot_shoot", "0"), ("a", "1")], "peaceful");
+        let (_, a) = parse(&["mp_crash", "--bots", "2", "--set", "a=1"]);
+        assert_eq!(a.cvars().collect::<Vec<_>>(), [("a", "1")], "fighting");
     }
 
     /// The checks that need no game data, and clap's slot range.
@@ -1340,25 +1413,27 @@ mod tests {
         assert_eq!(schedule.next, stalled + FRAME);
     }
 
+    fn bare_server() -> Server {
+        let cfg = ServerConfig {
+            map: "mp_carentan".into(),
+            hostname: "vcod test".into(),
+            max_clients: 4,
+            gametype: "dm".into(),
+            test_entities: 0,
+            trace: false,
+            bots: 0,
+            bots_shoot: false,
+        };
+        Server::new(cfg, Instant::now())
+    }
+
     /// A packet handled at a tick's start is answered there, not after the
     /// tick that follows: an rcon or `getinfo` reply goes out with no frame
     /// between it and its request.
     #[test]
     fn a_queued_packet_is_answered_before_the_tick() {
         let now = Instant::now();
-        let mut server = Server::new(
-            ServerConfig {
-                map: "mp_carentan".into(),
-                hostname: "vcod test".into(),
-                max_clients: 4,
-                gametype: "dm".into(),
-                test_entities: 0,
-                trace: false,
-                bots: 0,
-                bots_shoot: false,
-            },
-            now,
-        );
+        let mut server = bare_server();
         let from = SocketAddr::from(([127, 0, 0, 1], 5));
         let mut pkt = vec![0xff; 4];
         pkt.extend_from_slice(b"getinfo 4242");

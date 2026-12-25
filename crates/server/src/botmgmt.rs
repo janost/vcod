@@ -156,6 +156,9 @@ pub mod cvar {
     /// Whether bots answer a player's "Follow me": one or two walk behind
     /// him and watch his back (`crate::bots::Bot::follow_cvar`).
     pub const FOLLOW: &str = "vc_bot_follow";
+    /// Whether United Offensive's bots take vehicles: with 0 none boards,
+    /// and one already in gets out.
+    pub const VEHICLES: &str = "vc_bot_vehicles";
 }
 
 /// What the cvars ask for, read once a pass.
@@ -170,6 +173,27 @@ pub struct Settings {
     pub skill: f32,
     pub retreat: bool,
     pub follow: bool,
+    /// `None` off United Offensive.
+    pub vehicles: Option<bool>,
+}
+
+impl Settings {
+    /// Every cvar and its value, as `listbots` prints them.
+    pub fn list(&self) -> String {
+        let on = |b: bool| u8::from(b).to_string();
+        let mut rows = vec![
+            (cvar::MIN_PLAYERS, self.min_players.to_string()),
+            (cvar::AUTOBALANCE, on(self.autobalance)),
+            (cvar::SHOOT, on(self.shoot)),
+            (cvar::NAMES, on(self.names)),
+            (cvar::SKILL, crate::bots::format_level(self.skill)),
+            (cvar::RETREAT, on(self.retreat)),
+            (cvar::FOLLOW, on(self.follow)),
+        ];
+        rows.extend(self.vehicles.map(|v| (cvar::VEHICLES, on(v))));
+        let rows: Vec<String> = rows.iter().map(|(n, v)| format!("{n} {v}")).collect();
+        rows.join(", ")
+    }
 }
 
 /// One side of a team game, or neither.
