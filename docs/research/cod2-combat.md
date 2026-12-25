@@ -1588,9 +1588,24 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   Trap: a blow on a dead body is gathered but never fed back (`pm_type` 6
   is past 5), so without the memset it reaches the next life's first end
   frame as a new `damageEvent` and the respawned client draws the killing
-  blow's direction icon (vcod: `Cod2Player::clear_damage`). The same
+  blow's direction icon (vcod: `Cod2Level::client_spawn`). The same
   memset clears the event ring: a script respawn's first frame read
   `eventSequence` 0. VERIFIED live (cod2-killcam.md 5, `killerdies`).
+  The rest of the function on lnxded (0x80f910e). VERIFIED, the
+  instructions:
+  - a gunner's `G_ClientStopUsingTurret` comes first (0x80f9172), then
+    `ent->flags` is stored as 0x1000 (0x80f9202) and the memset runs
+    (0x80f928f);
+  - stored after it: `spectatorClient` (+0x27a8) -1 (0x80f92b4), the use
+    target (+0x2830) and `viewlocked_entNum` 1023 (0x80f92c1, 0x80f9314),
+    `pm_flags` 0x1000 (0x80f93f9);
+  - cleared with no store: the death yaw (`stats[1]`), the `noclip` and
+    `ufo` toggles (+0x27ac, +0x27b0), the latched presses (+0x27c8),
+    `lastVoiceTime` (+0x2808), the use press's time (+0x2834), the aim
+    block (+0x2840) and the lag time (+0x289c);
+  - the last cmd's buttons go to +0x27bc (0x80f943c) before
+    `ClientEndFrame` (0x80f947b) and `ClientThink_real` (0x80f9492) run, so
+    a key held across the spawn reads as held and latches no press.
 - `flinchYaw` on lnxded (`PlayerCmd_finishPlayerDamage` 0x80fb170) is
   `(int)vectoyaw(vDir) - (int)viewYaw` (the yaw wrapped into 0..360): two
   truncations and an int subtraction. The Mac build subtracts in float.

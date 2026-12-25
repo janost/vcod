@@ -302,20 +302,6 @@ impl Cod2Player {
         }
     }
 
-    /// `ClientSpawn`'s memset (Mac 0x1930a6) as it reaches the aim block and the damage feedback,
-    /// so a blow taken while dead never reaches the new life (cod2-combat.md 9.2).
-    fn clear_damage(&mut self) {
-        self.aim = Default::default();
-        self.damage_blood = 0;
-        self.damage_from = Vec3::ZERO;
-        self.damage_from_world = false;
-        self.damage_event = 0;
-        self.damage_yaw = 0;
-        self.damage_pitch = 0;
-        self.damage_count = 0;
-        self.last_attacker = None;
-    }
-
     /// The unit direction of the last blow, from the attacker toward the body. Not from
     /// `damageYaw`/`damagePitch`: a real direction can pack as their 255 none (cod2-combat.md 9.2).
     pub fn damage_dir(&self) -> Option<Vec3> {
@@ -1119,96 +1105,24 @@ impl Cod2Level {
         _p = crate::tick_profile::phase("frame/spawns");
         for s in std::mem::take(&mut self.rt.host.client_spawns) {
             crate::tick_trace::step!("ClientSpawn slot {}", s.slot);
-            // `ClientSpawn` lets a manned gun go before it places the body,
-            // so the release's teleport lands under the spawn's.
-            if let Some(id) = self.manned_gun(s.slot) {
-                self.stop_using_turret(id);
-            }
-            let Some(p) = self.players.get_mut(s.slot).and_then(Option::as_mut) else {
-                continue;
-            };
-            let mut ps = PlayerState::spawn(Vec3::from(s.origin), s.yaw_deg, now_ms);
-            ps.client_num = s.slot as u32;
-            ps.pm_type = match s.mode {
+            let pm = match s.mode {
                 SpawnMode::Player => pm_type::NORMAL,
                 SpawnMode::Spectator => pm_type::SPECTATOR,
                 SpawnMode::Intermission => pm_type::INTERMISSION,
             };
-            if ps.pm_type == pm_type::SPECTATOR {
-                set_spectator(&mut ps);
-            }
             // `MoveClientToIntermission` (0x80f6818): the team scores into configstrings 5 (axis)
             // and 6 (allies) (cod2-map-cycle.md 2).
-            if ps.pm_type == pm_type::INTERMISSION {
+            if pm == pm_type::INTERMISSION {
                 let [axis, allies] = self.rt.host.team_scores;
                 self.rt.host.configstrings.set(5, axis.to_string());
                 self.rt.host.configstrings.set(6, allies.to_string());
             }
-            // The spawn's angles go into `delta_angles`, pitch included, so the view starts on them
-            // (`SetClientViewAngle` 0x80f940e).
-            set_view_angles(&mut ps, &p.oldcmd, s.angles);
-            // `ClientSpawn`'s memset takes the event ring with the rest
-            // (`eventSequence` reads 0, cod2-killcam.md 5).
-            ps.e_flags = spawn_e_flags(p.ps.e_flags);
-            // `ClientSpawn` (Mac 0x1930a6) holds the trigger off until it is let go
-            // (cod2-turrets.md 14).
-            ps.pm_flags |= vcod_cod2::pmove::pmf::RESPAWNED;
-            p.ps = ps;
-            p.body_events.copied = 0;
-            p.clear_damage();
-            // The spawn's playerstate is the client's own again.
-            p.follow = None;
-            p.follow_copy = None;
-            self.rt.host.cod2_mut().clients[s.slot].spawn_count += 1;
-            // A fresh weapon state: the held weapons and rounds are the
-            // host's, which the spawn's script gave.
-            p.ws = Default::default();
-            // `ClientSpawn` ends in `ClientThink_real` on the last cmd, `commandTime` 100 ms back
-            // (Mac 0x1930a6): the first anims, with no weapon up yet.
-            if p.ps.pm_type == pm_type::NORMAL {
-                let cmd = UserCmd2 {
-                    server_time: now_ms,
-                    ..p.oldcmd
-                };
-                let mut old = p.oldcmd;
-                p.ps.command_time = now_ms - 100;
-                // Its aim block too: 100 ms of idle clock and stance factor
-                // on the empty hands, and the spawn's view for the sway.
-                p.fire_angles = p.aim.fire_angles(&vcod_cod2::pmove::aim::AimInput {
-                    ps: &p.ps,
-                    ws: &p.ws,
-                    defs: &self.combat.weapons,
-                    level_time: now_ms,
-                    msec: 100,
-                    bob: &self.rules.bob,
-                });
-                let rand = &self.combat.rand;
-                let pick = |n: usize| rand.rand() as usize % n;
-                // The breath's scale comes out of it at 0.519216, tracked up
-                // from 0 on the empty hands (cod2-protocol.md 15.7).
-                let touched = vcod_cod2::pmove::weapon::armed_step_with(
-                    &mut p.ps,
-                    &mut p.ws,
-                    &cmd,
-                    &mut old,
-                    vcod_common::movetrace::MoveWorld::bare(&self.world.collision),
-                    self.rules,
-                    &self.combat.weapons,
-                    step_hooks(self.anims.as_deref(), &pick),
-                );
-                self.rt.host.client_impacts(s.slot, &touched);
-            }
-            // `ClientSpawn` then runs `ClientEndFrame` (0x80f947b), which steps the swings off the
+            self.client_spawn(s.slot, Vec3::from(s.origin), s.angles, pm);
+            // `ClientSpawn` runs `ClientEndFrame` (0x80f947b), which steps the swings off the
             // spawn's view (cod2-combat.md 9.7.2).
-            if p.ps.pm_type == pm_type::NORMAL {
+            if pm == pm_type::NORMAL {
                 self.animate_body(s.slot, self.frametime_ms);
             }
-            let Some(p) = self.players.get_mut(s.slot).and_then(Option::as_mut) else {
-                continue;
-            };
-            let origin = p.ps.origin.to_array();
-            self.rt.host.cod2_mut().clients[s.slot].death_anim = 0;
-            self.rt.set_client_origin(s.slot, origin);
         }
         _p = crate::tick_profile::phase("frame/script ops");
         self.apply_sim_ops();
@@ -1561,45 +1475,95 @@ impl Cod2Level {
                 None => return,
             },
         };
+        self.players[slot].as_mut().unwrap().ps.e_flags = e_flags;
+        self.rt.engine_client_spawn(slot, origin.to_array(), yaw);
+        let pm = if dead { pm_type::DEAD } else { pm_type::NORMAL };
+        self.client_spawn(slot, origin, [0.0, yaw, 0.0], pm);
+    }
+
+    /// `ClientSpawn` (0x80f910e; cod2-combat.md 9.2) onto the `pm_type` `pm`: what it keeps of the
+    /// client is named here, the rest starts fresh.
+    fn client_spawn(&mut self, slot: usize, origin: Vec3, angles: [f32; 3], pm: i32) {
+        // Before the body is placed, so the release's teleport lands under the spawn's.
         if let Some(id) = self.manned_gun(slot) {
             self.stop_using_turret(id);
         }
         let now = self.level_time;
-        let p = self.players[slot].as_mut().unwrap();
-        p.spectator_client = -1;
-        let mut ps = PlayerState::spawn(origin, yaw, now);
-        ps.client_num = slot as u32;
-        ps.pm_type = if dead { pm_type::DEAD } else { pm_type::NORMAL };
-        ps.pm_flags = PMF_PLAYING | vcod_cod2::net::flags::PMF_SPAWN_FIRE_LATCH as u32;
-        set_view_angles(&mut ps, &p.oldcmd, [0.0, yaw, 0.0]);
-        ps.e_flags = spawn_e_flags(e_flags);
-        p.ps = ps;
-        p.body_events.copied = 0;
-        p.ws = Default::default();
-        p.dead_yaw = 0;
-        // The spawn's own `ClientThink_real`, 100 ms on the last cmd: a
-        // dead one's eye starts down toward 8 (42 on retail's frame).
-        let cmd = UserCmd2 {
-            server_time: now,
-            ..p.oldcmd
+        let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
+            return;
         };
-        let mut old = p.oldcmd;
-        p.ps.command_time = now - 100;
-        let rand = &self.combat.rand;
-        let pick = |n: usize| rand.rand() as usize % n;
-        let touched = vcod_cod2::pmove::weapon::armed_step_with(
-            &mut p.ps,
-            &mut p.ws,
-            &cmd,
-            &mut old,
-            vcod_common::movetrace::MoveWorld::bare(&self.world.collision),
-            self.rules,
-            &self.combat.weapons,
-            step_hooks(self.anims.as_deref(), &pick),
-        );
-        self.rt.host.client_impacts(slot, &touched);
-        self.rt.host.cod2_mut().clients[slot].spawn_count += 1;
-        self.rt.engine_client_spawn(slot, origin.to_array(), yaw);
+        let mut ps = PlayerState::spawn(origin, angles[1], now);
+        ps.client_num = slot as u32;
+        ps.pm_type = pm;
+        if pm == pm_type::SPECTATOR {
+            set_spectator(&mut ps);
+        }
+        // The spawn's angles go into `delta_angles`, pitch included, so the view starts on them
+        // (`SetClientViewAngle` 0x80f940e).
+        set_view_angles(&mut ps, &p.oldcmd, angles);
+        ps.e_flags = spawn_e_flags(p.ps.e_flags);
+        // The trigger is held off until it is let go (cod2-turrets.md 14).
+        ps.pm_flags |= vcod_cod2::pmove::pmf::RESPAWNED;
+        // The weapon state starts empty too: the held weapons and rounds are the host's.
+        *p = Cod2Player {
+            // Both are the entity's; `copied` is the playerstate's mark.
+            body_events: BodyEvents {
+                copied: 0,
+                ..p.body_events
+            },
+            contents: p.contents,
+            buttons: p.oldcmd.buttons,
+            ..Cod2Player::new(ps, p.oldcmd)
+        };
+        // `ClientSpawn` ends in `ClientThink_real` on the last cmd, `commandTime` 100 ms back
+        // (0x80f9492): the first anims with no weapon up yet, a dead one's eye on its way down.
+        if matches!(pm, pm_type::NORMAL | pm_type::DEAD) {
+            let cmd = UserCmd2 {
+                server_time: now,
+                ..p.oldcmd
+            };
+            let mut old = p.oldcmd;
+            p.ps.command_time = now - 100;
+            // Its aim block too: 100 ms of idle clock and stance factor
+            // on the empty hands, and the spawn's view for the sway.
+            p.fire_angles = p.aim.fire_angles(&vcod_cod2::pmove::aim::AimInput {
+                ps: &p.ps,
+                ws: &p.ws,
+                defs: &self.combat.weapons,
+                level_time: now,
+                msec: 100,
+                bob: &self.rules.bob,
+            });
+            let rand = &self.combat.rand;
+            let pick = |n: usize| rand.rand() as usize % n;
+            // The breath's scale comes out of it at 0.519216, tracked up
+            // from 0 on the empty hands (cod2-protocol.md 15.7).
+            let touched = vcod_cod2::pmove::weapon::armed_step_with(
+                &mut p.ps,
+                &mut p.ws,
+                &cmd,
+                &mut old,
+                vcod_common::movetrace::MoveWorld::bare(&self.world.collision),
+                self.rules,
+                &self.combat.weapons,
+                step_hooks(self.anims.as_deref(), &pick),
+            );
+            self.rt.host.client_impacts(slot, &touched);
+        }
+        let at = p.ps.origin.to_array();
+        let state = &mut self.rt.host.cod2_mut().clients[slot];
+        *state = Cod2ClientState {
+            spawn_count: state.spawn_count + 1,
+            // Written since the `spawn` call, by it or by the script after it.
+            flags: state.flags,
+            offhand: state.offhand,
+            // The last think's, until the next one.
+            view_angles: state.view_angles,
+            death_anims: state.death_anims,
+            death_anim_count: state.death_anim_count,
+            ..Default::default()
+        };
+        self.rt.set_client_origin(slot, at);
     }
 
     /// Whether `slot` is a client playing in the world: not a spectator, at
@@ -2064,25 +2028,6 @@ mod tests {
         assert!(walked > 100.0, "the walk is clear: {walked}");
         let allowed = walked + start.speed as f32 * 0.25;
         assert!(flood <= allowed, "flood {flood}, walk {walked}");
-    }
-
-    /// `P_DamageFeedback` skips `pm_type` 6.
-    #[test]
-    fn a_spawn_drops_the_damage_latched_while_dead() {
-        let mut p = Cod2Player::new(PlayerState::default(), UserCmd2::default());
-        p.ps.pm_type = pm_type::DEAD;
-        (p.damage_event, p.damage_yaw, p.damage_pitch, p.damage_count) = (7, 40, 3, 0);
-        p.damage_blood = 60;
-        p.damage_from = Vec3::new(1.0, 0.0, 0.0);
-        damage_feedback(&mut p, 100, 0);
-        assert_eq!(p.damage_blood, 60, "latched while dead");
-        p.ps.pm_type = pm_type::NORMAL;
-        p.clear_damage();
-        damage_feedback(&mut p, 100, 0);
-        assert_eq!(
-            (p.damage_event, p.damage_yaw, p.damage_pitch, p.damage_count),
-            (0, 0, 0, 0)
-        );
     }
 
     /// Yaw -1.2 from 0.7 degrees below packs as 255 both.

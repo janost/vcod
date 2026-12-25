@@ -235,9 +235,9 @@ sends; `snapshot_entities` runs section 4 (the culled entity is the one
 `ps.clientNum` names, live or archived, and a temp entity's scope is
 tested against it too). `end_frame` takes its arm off `sessionstate`: a
 session made "spectator" runs the follow whatever `pm_type` the client
-had, and a client whose last
-frame was a copy is spawned at it (`spawn_at_follow_copy`, section 5),
-its spawn think run on the last cmd.
+had, and a client whose last frame was a copy is spawned at it
+(`spawn_at_follow_copy`, section 5) through `Cod2Level::client_spawn`,
+which a script's spawn takes too.
 
 A killcam's snapshot carries the archived frame's roster
 (`snapshot_entities` hands it to `Cod2Server::client_message`). The dead

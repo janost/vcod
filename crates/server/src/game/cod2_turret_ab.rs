@@ -548,6 +548,8 @@ fn a_spawn_off_a_manned_gun_lands_at_the_spawn() {
             return;
         };
         let at = [100.0, 200.0, 300.0];
+        let teleport = |l: &Cod2Level| l.players[slot].as_ref().unwrap().ps.e_flags & 2;
+        let before = teleport(&level);
         level.rt.host.client_spawns.push(SpawnRequest {
             slot,
             origin: at,
@@ -556,6 +558,11 @@ fn a_spawn_off_a_manned_gun_lands_at_the_spawn() {
             mode,
         });
         level.run_frame(now + 50);
+        assert_eq!(
+            teleport(&level),
+            before,
+            "the release and the spawn flip it"
+        );
         let p = level.players[slot].as_ref().unwrap();
         assert_eq!(p.ps.origin, Vec3::from(at), "{mode:?}");
         assert_eq!(level.manned_gun(slot), None);

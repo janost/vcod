@@ -364,7 +364,7 @@ fn walk_level(
             )
         })?)
         .with_map(Some(map));
-    report_load(0.05);
+    report_load(0.05)?;
     let (map_zone, stock) = std::thread::scope(|s| {
         let stock = match stock {
             Some(z) => Ok(z),
@@ -375,7 +375,7 @@ fn walk_level(
     let (mut m, walked) = map_zone?;
     let StockZones { common, sound } = stock?;
     laps.lap("map and stock zones");
-    report_load(0.6);
+    report_load(0.6)?;
     let mod_zone = install
         .mod_zone()
         .map(|path| {
@@ -388,6 +388,8 @@ fn walk_level(
         .chain(&sound)
         .chain(&mod_zone)
         .collect();
+    // A load called off leaves the cache to the one started after it.
+    report_load(0.6)?;
     cache.keep(&used);
     let zones = LevelZones {
         map: walked,
@@ -493,7 +495,7 @@ fn build_level(
     laps: &mut vcod_common::laps::Laps,
 ) -> Result<(MapWorld, ([f32; 3], f32))> {
     laps.lap("clip map");
-    report_load(0.85);
+    report_load(0.85)?;
     // the static models' light grid samples trace through the clip map
     let clip = match &level.world {
         Some(w) => Some(w.clip.clone()),
@@ -631,25 +633,26 @@ pub fn load_with_hud(
     Ok((m, z))
 }
 
-/// What [`load`] tells of its progress.
-type LoadReport = Box<dyn Fn(f32)>;
+/// Told what [`load`] has loaded, answers whether it goes on.
+type LoadReport = Box<dyn Fn(f32) -> bool>;
 
 thread_local! {
     static LOAD_REPORT: std::cell::RefCell<Option<LoadReport>> =
         const { std::cell::RefCell::new(None) };
 }
 
-/// What this thread's [`load`] calls with the fraction it has loaded.
+/// What this thread's [`load`] calls with the fraction it has loaded. Its no fails the load with
+/// `conn::Cancelled`.
 pub fn set_load_report(f: Option<LoadReport>) {
     LOAD_REPORT.with(|r| *r.borrow_mut() = f);
 }
 
-fn report_load(f: f32) {
-    LOAD_REPORT.with(|r| {
-        if let Some(r) = &*r.borrow() {
-            r(f);
-        }
-    });
+fn report_load(f: f32) -> Result<()> {
+    let go_on = LOAD_REPORT.with(|r| r.borrow().as_ref().is_none_or(|r| r(f)));
+    match go_on {
+        true => Ok(()),
+        false => Err(vcod_cod4::net::conn::Cancelled.into()),
+    }
 }
 
 /// `<map>_load.ff` walked into `src` with the load flags, over every other zone (cod4-fastfile.md
@@ -1408,6 +1411,25 @@ mod tests {
             let again = kept(p).expect("the zone was dropped");
             assert!(std::sync::Arc::ptr_eq(&again, z), "{p:?} walked again");
         }
+        // The next load walks its zone while this one, called off, is on its last step before the
+        // cache's clean-up.
+        let next = tempfile::NamedTempFile::new().unwrap();
+        cache.walked(next.path(), true, walk).unwrap();
+        let steps = std::cell::Cell::new(0);
+        super::set_load_report(Some(Box::new(move |_| steps.replace(steps.get() + 1) < 2)));
+        let called_off = super::load_from_in(
+            &cache,
+            root,
+            &Default::default(),
+            "mp_crash",
+            super::Mode::Fly,
+            None,
+            None,
+        );
+        super::set_load_report(None);
+        let e = called_off.err().expect("a called off load fails");
+        assert!(e.is::<vcod_cod4::net::conn::Cancelled>(), "{e:#}");
+        assert!(kept(next.path()).is_some(), "the next load's zone is gone");
     }
 
     /// Its HUD, bodies' tree and prediction world load.
