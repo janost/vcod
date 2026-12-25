@@ -256,11 +256,6 @@ pub(crate) fn view_from_ful(v: Vec3) -> Vec3 {
     Vec3::new(-v.y, v.z, -v.x)
 }
 
-/// `pose` alone, for `--walk`, which has no lean or landing.
-pub fn pose_transform(pose: scope::GunPose) -> Mat4 {
-    gun_transform(view_from_ful(Vec3::from(pose.offset)), pose.angles)
-}
-
 /// The view weapon's model matrix in view space: the model's axes are
 /// `AnglesToAxis(angles)` in the view's frame (`0x30037480`-`0x300374aa`
 /// multiply it onto the view's axis), at `pos`.
@@ -622,7 +617,7 @@ impl OnlineView {
         // Run in the clip's own time, so a stretched clip ends on schedule.
         let ms_in = ms_in * weapon::clip_rate(def, wanted, clip_ms);
         let (anim, ms) = weapon::resolve(def, wanted, ms_in, clip_ms, idle);
-        // A clip named but not loaded plays idle, as `--walk` does.
+        // A clip named but not loaded plays idle.
         let (anim, clip) = match w.anims.get(&anim) {
             Some((c, _)) => (anim, c),
             None => (WeaponAnim::Idle, &w.anims[&WeaponAnim::Idle].0),

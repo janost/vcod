@@ -725,7 +725,7 @@ lookup, the copy's retry, the shift and the snapshot's entity source.
 
 `tools/run_server.sh mp_carentan +set g_gametype tdm +set
 scr_friendlyfire 1` (and `sd`). The victim was `--net-probe --probe-killcam
---probe-team allies`: it stands still, never sends `kill`, presses use 20 s
+--probe-team allies`, a mode of commit 33aed57a1: it stands still, never sends `kill`, presses use 20 s
 after each death (or, with `--probe-killcam-skip-ms 3500`, that long into
 the replay) and prints every snapshot from its death to 3 s after it is
 alive again. The shooter was `--save-hit --probe-sweep --probe-team allies`,

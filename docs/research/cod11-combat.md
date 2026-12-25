@@ -7272,7 +7272,7 @@ VERIFIED: on the committed take the first traces of `cook_release`
 it the other way round, `pin_out` alone opening on the pullback).
 VERIFIED: `to_frag`'s last trace is `serverTime` 16700 at `weaponstate` 0,
 so no snapshot is missing between the two steps. INFERRED, off
-`CombatProbe::step` in `crates/client/src/probe/combat.rs`: a step's clock starts
+`CombatProbe::step` in `crates/client/src/probe/combat.rs` at commit 33aed57a1: a step's clock starts
 on the probe's first iteration after the step before it ended, and a
 snapshot already traced is not traced again, so a step's first trace is
 whichever snapshot arrives next, before or after its first cmd reached the
@@ -9729,7 +9729,7 @@ centre.
 
 ### 15.6 Measured: the scoped kar98k on retail, and on ours
 
-The `--probe-sway` run: join axis on `mp_carentan` under `tdm` with
+The `--probe-sway` run (a probe mode of commit 33aed57a1): join axis on `mp_carentan` under `tdm` with
 `kar98k_sniper_mp`, turn to the longest clear sightline from the spawn, raise
 the sight, tap eight shots standing still, and print every bullet-impact
 temp entity's origin beside the eye and view. The file spells `adsSpread 0`,
@@ -11071,9 +11071,8 @@ steps the sway, the angles and the movement term once a frame, called by
 posed (not on pm_type 4 or 5, dead or on a mounted gun; vcod has no
 `cg_thirdPerson`), and returns a `GunPose`; `OnlineView::frame` adds the lean, the landing's quarter and
 draws the model with `AnglesToAxis(angles)` as its axes in the view's
-frame. The scope overlay centres on the same step's angles. `--walk`
-draws off `GunAim` too, without lean or landing. `OnlineView::draw_gun`
-carries `cg_drawGun`.
+frame. The scope overlay centres on the same step's angles.
+`OnlineView::draw_gun` carries `cg_drawGun`.
 
 ### 17.5 The landing dip
 
