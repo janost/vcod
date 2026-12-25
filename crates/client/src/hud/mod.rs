@@ -112,8 +112,6 @@ pub fn default_if_missing(name: &str) -> String {
     format!("{DEFAULT_SHADER}:{name}")
 }
 
-/// `unknown` counts inputs a build could not resolve (an obituary victim with
-/// no `HudFrame.clients` entry); shown on the F3 overlay.
 pub struct Hud {
     /// `normal` is the body text (chat), `big` the status header and the
     /// scoreboard's headings.
@@ -145,7 +143,6 @@ pub struct Hud {
     spawn: Option<(i32, i32)>,
     /// A vote draw owes `player_talk`; `live_frame.rs` takes it.
     pub vote_sound: bool,
-    pub unknown: u64,
     /// The bob cvars the gun, sight and eye bobs read: the defaults, or a
     /// 1.5 server's through the 140/204 mirror. `live_frame.rs` keeps them.
     pub bob: vcod_common::pmove::BobCvars,
@@ -251,7 +248,6 @@ impl Hud {
             complaint: vote::Complaint::default(),
             spawn: None,
             vote_sound: false,
-            unknown: 0,
             bob: Default::default(),
             drawn_view: None,
         }
@@ -399,11 +395,9 @@ impl Hud {
         self.drawn_view = None;
     }
 
-    /// `EV_OBITUARY` to a kill line in the game message window. Entity
-    /// number == clientNum for players (docs/research/cod11-hud-protocol.md,
-    /// sections 1 and 1.1). An unresolved victim drops the row and counts toward `unknown`; an unresolved attacker
-    /// draws a victim-only row, as the stock client does for a world attacker.
-    /// A kill by the drawn player also centre prints.
+    /// `EV_OBITUARY` to a kill line, and the drawn player's kill to a centre
+    /// print (docs/research/cod11-hud-protocol.md 1, 1.1). An unknown victim
+    /// drops the row, an unknown attacker leaves the victim alone on it.
     pub fn on_game_event(&mut self, ev: &GameEvent, f: &HudFrame) {
         if ev.event != EV_OBITUARY {
             return;
@@ -421,7 +415,6 @@ impl Hud {
         };
 
         let Some(victim) = resolve(ob.victim) else {
-            self.unknown += 1;
             return;
         };
         let attacker = ob.attacker.and_then(resolve);

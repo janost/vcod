@@ -665,22 +665,17 @@ impl ViewTail<'_> {
 
 /// F3 overlay text, top line first. A free function because the caller holds
 /// the renderer borrowed out of `App`.
-#[expect(clippy::too_many_arguments)]
 fn hud_lines(
     mode: &Mode,
     // `Mode::Cod2`'s camera tag: the game the session plays.
     cam_tag: &str,
-    // The online entity scene; fly has none.
-    scene: Option<&entities::EntityScene>,
     stats: &hud_text::HudStats,
     // (build_instances, render, fx step+build_quads) ms
     cpu_ms: (f32, f32, f32),
-    // (events drained, of those unrecognized)
-    ev_counts: (u64, u64),
     // (particles, pending marks, lights)
     fx_counts: (usize, usize, usize),
-    // (hud quads, hud build+upload ms, Hud::unknown); zeros outside Online
-    hud_counts: (usize, f32, u64),
+    // (hud quads, hud build+upload ms); zeros outside Online
+    hud_counts: (usize, f32),
     audio: audio::AudioStats,
     r: &Renderer,
 ) -> Vec<String> {
@@ -729,8 +724,8 @@ fn hud_lines(
         vc.portals_occluded,
         vc.gather_ms
     ));
-    let (hud_quads, hud_ms, hud_unknown) = hud_counts;
-    lines.push(format!("hud q{hud_quads} {hud_ms:.2}ms unk {hud_unknown}"));
+    let (hud_quads, hud_ms) = hud_counts;
+    lines.push(format!("hud q{hud_quads} {hud_ms:.2}ms"));
     let (stage_draws, dlight_draws, dropped, warns) = r.shader_stats();
     lines.push(format!(
         "shader: sky {}  stages {stage_draws}  dlight {dlight_draws}  dropped {dropped}  warns {warns}",
@@ -805,23 +800,6 @@ fn hud_lines(
                     net.snapshot_age().as_millis()
                 ));
             }
-            lines.push(format!(
-                "interp miss/s {:4.1}  anim restarts/s {:4.1}",
-                stats.misses_per_s, stats.restarts_per_s
-            ));
-            if let Some(scene) = scene
-                && scene.stats.pending_assemblies > 0
-            {
-                lines.push(format!(
-                    "loading: {} assemblies pending",
-                    scene.stats.pending_assemblies
-                ));
-            }
-            if let Some((got, size)) = net.download_progress() {
-                lines.push(format!("download: {got}/{size} bytes"));
-            }
-            let (ev_seen, ev_unknown) = ev_counts;
-            lines.push(format!("ev {ev_seen} unk {ev_unknown}"));
         }
     }
     lines
@@ -2426,12 +2404,6 @@ struct App {
     debug_overlay: bool,
     cull_mode: renderer::CullMode,
     hud_stats: hud_text::HudStats,
-    /// Online frames without a straddling snapshot pair. Cumulative; the
-    /// overlay shows the rate.
-    interp_misses: u64,
-    /// Cumulative events drained, and those with an unrecognized code.
-    ev_seen: u64,
-    ev_unknown: u64,
     /// Another protocol's events with no 1.1 counterpart, logged once each.
     foreign_events: HashSet<i32>,
     build_ms: f32,
@@ -2581,9 +2553,6 @@ impl App {
             debug_overlay: args.debug_overlay,
             cull_mode: renderer::CullMode::On,
             hud_stats: hud_text::HudStats::new(),
-            interp_misses: 0,
-            ev_seen: 0,
-            ev_unknown: 0,
             foreign_events: HashSet::new(),
             build_ms: 0.0,
             render_ms: 0.0,
