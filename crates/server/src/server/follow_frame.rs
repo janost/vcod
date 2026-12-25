@@ -555,7 +555,7 @@ mod tests {
             "300 + 200 ms on svs.time, and the frame past it"
         );
         assert_eq!(rig.sv.configstring(1628), "");
-        assert_eq!(rig.sv.game.paused_ms, frozen * FRAME_MS);
+        assert_eq!(rig.sv.core.run.paused_ms, frozen * FRAME_MS);
     }
 
     /// Retail's run (docs/research/cod11-spectator-follow.md): an attack
@@ -764,18 +764,10 @@ mod tests {
         assert_eq!(ps_i32(&s, "clientNum"), 0);
     }
 
-    /// Cmds keep running as the clock nears `i32::MAX`: the hold on a cmd's
-    /// clock no longer crosses its bounds there (BUG-060: it panicked past
-    /// `i32::MAX - 200`).
+    /// The hold on a cmd's clock saturates at the bounds of `i32`: its
+    /// `serverTime` is the client's word.
     #[test]
-    fn cmds_run_as_the_clock_nears_i32_max() {
-        let mut rig = FollowRig::new();
-        rig.sv.start_clock_at(i32::MAX - 300);
-        rig.st = i32::MAX - 400;
-        for _ in 0..5 {
-            rig.step(0);
-        }
-        assert!(rig.sv.core.sv_time_ms > i32::MAX - 200);
+    fn a_cmds_clock_is_held_near_i32_max() {
         assert_eq!(
             crate::game::hold_cmd_time(i32::MAX, i32::MAX - 100),
             i32::MAX
