@@ -311,7 +311,7 @@ impl Renderer {
         self.captured.take()
     }
 
-    /// For a lost or outdated swapchain.
+    /// For an outdated swapchain.
     pub fn reconfigure(&mut self) {
         let (w, h) = (self.config.width, self.config.height);
         self.resize(w, h);

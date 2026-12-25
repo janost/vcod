@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum GpuFault {
     OutOfMemory,
-    /// The driver's reason.
+    /// The device by the driver's reason, or the window's surface.
     Lost(String),
 }
 
