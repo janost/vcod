@@ -403,9 +403,8 @@ judged over many matches, and a red there opens a ticket. The three
 
 - `cargo run --release -p vcod-server --example bot_match -- [seed...]
   [KEY=VALUE...]` plays seeded matches in every game (`GAME=`). It is the one
-  bot measuring tool: extend it, add no other example. Its header, and
-  the item that prints a line, say what is counted. An unknown key prints the
-  table of knobs.
+  bot measuring tool: extend it, add no other example. The item that prints
+  a line says what it counts. An unknown key prints the table of knobs.
 - A bot behaviour change reports its before and after on the same seeds, map
   and gametype.
 - `DIGEST=1` is the check that a refactor moved no bot. `TICKSTATS=insns` and

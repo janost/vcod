@@ -1,17 +1,10 @@
-//! Bots and United Offensive vehicles: per seed, one game with
-//! `vc_bot_vehicles 0` and one with 1, each printing the kills, those off a
-//! vehicle's guns, the boardings, the bot-ticks spent seated, how far
-//! the driven vehicles went, the stuck kills, the drivers stalled 12 s and
-//! the bot-ticks a tank's driver held its fire for want of a shell's line.
-//! `bot_match VEHICLES=0|1` now covers the off/on comparison on its own
-//! seeds; this example stays for the columns above and the stored baselines.
-//! Run: COD_DIR=<UO install> cargo run --release -p vcod-server --example bot_vehicles [seed...]
-//! `MAP=` picks the map (mp_cassino), `GAMETYPE=` the gametype (tdm),
-//! `BOTS=` how many (6), `TICKS=` the length (3600, 3 min), `SKILL=` every
-//! bot's `vc_bot_skill` (1), `ON_ONLY=1` skips the games with vehicles off,
-//! `VEH_LOG=1` prints the crush and rocket lines and each stalled driver.
-//! The vehicle kills split into crushes, tank shells and vehicle MGs, and
-//! `foot_kills` counts those whose victim was on foot.
+//! UO bots and vehicles: per seed one game with `vc_bot_vehicles 0` and one with 1, each printing
+//! the kills and those off a vehicle's guns, the boardings, the bot-ticks seated, the way driven,
+//! the stuck kills, the stalled drivers and the bot-ticks a tank held its fire.
+//! `COD_DIR=<UO install> cargo run --release -p vcod-server --example bot_vehicles [seed...]`,
+//! with `MAP` (mp_cassino), `GAMETYPE` (tdm), `BOTS` (6), `TICKS` (3600), `SKILL`
+//! (`vc_bot_skill`), `ON_ONLY=1` (no game with vehicles off), `VEH_LOG=1` (the crush and rocket
+//! lines and each stalled driver) and `NAVCACHE=<dir>`.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};

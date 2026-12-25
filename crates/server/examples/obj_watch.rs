@@ -1,9 +1,8 @@
-//! Bots on a United Offensive objective gametype, watched: every `EVERY`
-//! ticks each bot's body and waypoint and the gametype's objective state,
-//! and every `logPrint` objective line (`A;`) as it lands.
-//! Run: COD_DIR=<uo install> cargo run --release -p vcod-server --example obj_watch
-//! `MAP=` (mp_cassino), `GAMETYPE=` (ctf), `BOTS=` (2), `TICKS=` (3000),
-//! `SHOOT=1`, `SEED=` (7), `EVERY=` (40), `SET=name=value,...` cvars.
+//! UO bots on an objective gametype: every `EVERY` ticks each bot's body and waypoint and the
+//! gametype's objective state, and every objective line the script logs (`A;`) as it lands.
+//! `COD_DIR=<UO install> cargo run --release -p vcod-server --example obj_watch`, with `MAP`
+//! (mp_cassino), `GAMETYPE` (ctf), `BOTS` (2), `TICKS` (3000), `SHOOT=1`, `SEED` (7), `EVERY` (40),
+//! `SET=name=value,...` and `MODEL=<n>` (whether that submodel is linked).
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};

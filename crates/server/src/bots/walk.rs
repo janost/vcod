@@ -848,9 +848,8 @@ impl Bot {
             }
             _ => self.unpin = None,
         }
-        // The view comes round to the path at `walk_turn_deg` a tick, the keys on the path
-        // meanwhile. An edge proved with its own view, a sprint leg and narrow footing take it at
-        // once.
+        // The view comes round to the path at `walk_turn_deg` a tick, the keys on it meanwhile. An
+        // edge with its own view, a sprint leg and narrow footing take it at once.
         self.handing_back |= self.view_owned;
         // A plain run behind a teammate just ahead eases to a walk (`Bot::spaced`), or a team in
         // single file falls to one burst. A patrol's hop is walked while no enemy is known.
