@@ -451,10 +451,9 @@ Server:
 
 ## Beyond retail
 
-- In a game, a console line that starts with `rcon`, `rconPassword` or
-  `rcon_password` and has no `/` is not sent as chat, so the password
-  stays off the server's chat. The line returns to the field with the
-  slash. Retail sends it.
+- In a game, a console line that starts with `rcon` and has no `/` is not
+  sent as chat, so the password stays off the server's chat. The line
+  returns to the field with the slash. Retail sends it.
 - `vc_widescreen 1` (archived, live, default on): Hor+ fov past 4:3, and
   the HUD's side pieces (compass, stance, chat, kill feed, votes left;
   health, ammo, weapon strip right) at the window's edges. Crosshair,

@@ -24,7 +24,7 @@ const BITS: StanceBits<u8> = StanceBits {
 /// crouched or prone stance, kept or held, sinks. `+sprint` boosts.
 pub(crate) fn fly(keys: &OfflineKeys) -> InputState {
     let bits = keys.stance_and_jump_bits(vcod_common::net::flags::PM_SPECTATOR, &BITS);
-    let [forward, right] = keys.move_axes();
+    let [forward, right] = keys.move_axes(false);
     InputState {
         forward: forward > 0,
         back: forward < 0,

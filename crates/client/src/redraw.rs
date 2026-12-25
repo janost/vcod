@@ -439,13 +439,8 @@ impl App {
             let events = self.session.events(&mut cx);
             self.session.audio(&mut cx, &events, cam.pos);
             self.session.effects(&mut cx, &events, cam.pos);
-            if let Some(out) = self.session.view(&mut cx, &events, cam) {
-                self.look_zoom = (
-                    out.fov / camera::DEFAULT_FOV_DEG * out.shock.mouse.sensitivity,
-                    false,
-                );
-                cod2_fx = Some(out);
-            }
+            cod2_fx = self.session.view(&mut cx, &events, cam);
+            self.look_zoom = self.session.look_zoom(cod2_fx.as_ref());
         } else {
             self.look_zoom = (1.0, false);
             self.session.idle();
