@@ -9,8 +9,9 @@ use super::*;
 /// The validation errors a device raised, in order.
 pub(crate) type Errors = Arc<Mutex<Vec<String>>>;
 
-/// Set, a headless test that finds no adapter it can draw on fails instead
-/// of skipping: a run on lavapipe sets it (docs/dev/testing.md).
+/// Set, a headless test that finds no adapter it can draw on, or gets no
+/// device from it, fails instead of skipping: a run on lavapipe sets it
+/// (docs/dev/testing.md).
 pub(crate) const REQUIRE_GPU: &str = "VCOD_REQUIRE_GPU";
 
 /// The adapter a headless test or probe draws on, `None` when the machine
@@ -32,12 +33,27 @@ pub(crate) fn test_adapter() -> Option<wgpu::Adapter> {
             }
         }
     };
+    skip(&why);
+    None
+}
+
+/// Panics with `why` under [`REQUIRE_GPU`], else logs it.
+fn skip(why: &str) {
     assert!(
         std::env::var_os(REQUIRE_GPU).is_none(),
         "{why}, and {REQUIRE_GPU} is set"
     );
     eprintln!("{why}: skipped");
-    None
+}
+
+/// The device `desc` asks of `adapter`; one it refuses is a [`skip`].
+fn device_of(
+    adapter: &wgpu::Adapter,
+    desc: &wgpu::DeviceDescriptor,
+) -> Option<(wgpu::Device, wgpu::Queue)> {
+    pollster::block_on(adapter.request_device(desc))
+        .map_err(|e| skip(&format!("the adapter gives no device: {e}")))
+        .ok()
 }
 
 /// A device off [`test_adapter`] with the renderer's required features and
@@ -50,7 +66,7 @@ pub(crate) fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
         required_limits: super::device_limits(&adapter),
         ..Default::default()
     };
-    pollster::block_on(adapter.request_device(&desc)).ok()
+    device_of(&adapter, &desc)
 }
 
 impl Renderer {
@@ -67,7 +83,7 @@ impl Renderer {
     ) -> Option<(Renderer, Errors)> {
         let adapter = test_adapter()?;
         let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        let desc = wgpu::DeviceDescriptor {
             label: Some("pipeline check device"),
             required_features: super::gpu_caps::required_features()
                 | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
@@ -77,8 +93,8 @@ impl Renderer {
                 | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
             required_limits: super::device_limits(&adapter),
             ..Default::default()
-        }))
-        .ok()?;
+        };
+        let (device, queue) = device_of(&adapter, &desc)?;
         let errors = Errors::default();
         let sink = errors.clone();
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
