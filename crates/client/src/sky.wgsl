@@ -24,12 +24,6 @@ fn fog_depth(world_pos: vec3<f32>) -> f32 {
 
 @group(1) @binding(0) var t_side: texture_2d<f32>;
 
-struct SkyEye {
-    // xyz = view origin, w unused
-    eye: vec4<f32>,
-};
-@group(2) @binding(0) var<uniform> sky_eye: SkyEye;
-
 struct VsIn {
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
@@ -44,7 +38,7 @@ struct VsOut {
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
     var out: VsOut;
-    let world = in.pos + sky_eye.eye.xyz;
+    let world = in.pos + camera.eye_fog_mode.xyz;
     out.clip = camera.view_proj * vec4<f32>(world, 1.0);
     out.uv = in.uv;
     out.world_pos = world;

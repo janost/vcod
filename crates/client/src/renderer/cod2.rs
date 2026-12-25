@@ -2184,31 +2184,11 @@ pub(super) fn build_sky_cube(
             resource: wgpu::BindingResource::TextureView(&view),
         }],
     });
-    let eye_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("cod2 sky eye"),
-        size: 16,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let eye_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("cod2 sky eye layout"),
-        entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX)],
-    });
-    let eye_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("cod2 sky eye"),
-        layout: &eye_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: eye_buf.as_entire_binding(),
-        }],
-    });
-    let pipeline = make_sky_pipeline(device, target, camera_layout, &tex_layout, &eye_layout);
+    let pipeline = make_sky_pipeline(device, target, camera_layout, &tex_layout);
     Some(SkyBox {
         pipeline,
         vertex_buf,
         index_buf,
-        eye_buf,
-        eye_bg,
         side_bgs: vec![cube_bg; 6],
         sides,
         cube: Some(view),
@@ -2222,7 +2202,6 @@ fn make_sky_pipeline(
     (format, samples): (wgpu::TextureFormat, u32),
     camera_layout: &wgpu::BindGroupLayout,
     tex_layout: &wgpu::BindGroupLayout,
-    eye_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("sky_cube.wgsl"),
@@ -2230,7 +2209,7 @@ fn make_sky_pipeline(
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("cod2 sky pipeline layout"),
-        bind_group_layouts: &[Some(camera_layout), Some(tex_layout), Some(eye_layout)],
+        bind_group_layouts: &[Some(camera_layout), Some(tex_layout)],
         immediate_size: 0,
     });
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -2614,11 +2593,7 @@ pub(super) mod tests {
             label: None,
             entries: &[gpu_util::texture_float(0, wgpu::TextureViewDimension::Cube)],
         });
-        let eye = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX)],
-        });
-        make_sky_pipeline(&device, TARGET, &camera, &tex, &eye);
+        make_sky_pipeline(&device, TARGET, &camera, &tex);
         let err = pollster::block_on(scope.pop());
         assert!(err.is_none(), "{err:?}");
         let err = pollster::block_on(internal.pop());
@@ -4590,28 +4565,11 @@ pub(super) mod tests {
             label: None,
             entries: &[gpu_util::texture_float(0, wgpu::TextureViewDimension::Cube)],
         });
-        let eye = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: None,
-            entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX)],
-        });
-        let pipeline = make_sky_pipeline(&device, TARGET, &camera, &tex, &eye);
+        let pipeline = make_sky_pipeline(&device, TARGET, &camera, &tex);
         let cube_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &tex,
             entries: &[tex_entry(0, &view)],
-        });
-        let eye_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&[0.0f32; 4]),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let eye_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &eye,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: eye_buf.as_entire_binding(),
-            }],
         });
         let size = sky::box_size(Z_FAR, Z_NEAR);
         let mut verts = Vec::new();
@@ -4653,7 +4611,6 @@ pub(super) mod tests {
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &cube_bg, &[]);
-                pass.set_bind_group(2, &eye_bg, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..indices.len() as u32, 0, 0..1);

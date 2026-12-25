@@ -29,9 +29,6 @@ pub(super) struct SkyBox {
     pub(super) pipeline: wgpu::RenderPipeline,
     pub(super) vertex_buf: wgpu::Buffer,
     pub(super) index_buf: wgpu::Buffer,
-    /// View origin per frame; the cube never rotates (sky.wgsl).
-    pub(super) eye_buf: wgpu::Buffer,
-    pub(super) eye_bg: wgpu::BindGroup,
     /// Per-axis bind groups in [`sky::AXIS_SUFFIX`] order.
     pub(super) side_bgs: Vec<wgpu::BindGroup>,
     /// Index ranges per axis into `index_buf`.
@@ -130,32 +127,13 @@ pub(super) fn build_sky_box(
         }));
     }
 
-    let eye_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("sky eye"),
-        size: 16,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let eye_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("sky eye layout"),
-        entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX)],
-    });
-    let eye_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("sky eye bind group"),
-        layout: &eye_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: eye_buf.as_entire_binding(),
-        }],
-    });
-
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("sky.wgsl"),
         source: wgpu::ShaderSource::Wgsl(SKY_WGSL.into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("sky pipeline layout"),
-        bind_group_layouts: &[Some(camera_layout), Some(&tex_layout), Some(&eye_layout)],
+        bind_group_layouts: &[Some(camera_layout), Some(&tex_layout)],
         immediate_size: 0,
     });
     let box_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -209,8 +187,6 @@ pub(super) fn build_sky_box(
         pipeline: box_pipeline,
         vertex_buf,
         index_buf,
-        eye_buf,
-        eye_bg,
         side_bgs,
         sides,
         cube: None,

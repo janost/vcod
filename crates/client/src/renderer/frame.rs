@@ -1484,15 +1484,6 @@ impl Renderer {
                 }
             }
         }
-        if let Some(sky) = &self.level.sky
-            && let Some(farbox) = &sky.farbox
-        {
-            self.queue.write_buffer(
-                &farbox.eye_buf,
-                0,
-                bytemuck::bytes_of(&[frame.eye.x, frame.eye.y, frame.eye.z, 0.0f32]),
-            );
-        }
         (camera, moved, ssao_on)
     }
 
@@ -2220,7 +2211,6 @@ impl Renderer {
         if let (Some(world), Some(sky)) = (&self.world, &self.level.sky) {
             if let Some(farbox) = &sky.farbox {
                 pass.set_pipeline(&farbox.pipeline);
-                pass.set_bind_group(2, &farbox.eye_bg, &[]);
                 pass.set_vertex_buffer(0, farbox.vertex_buf.slice(..));
                 pass.set_index_buffer(farbox.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 for (axis, &(first, end)) in farbox.sides.iter().enumerate() {
@@ -2231,7 +2221,7 @@ impl Renderer {
                     let n = farbox.sides.len() as u32;
                     c.sky += n;
                     c.pipelines += 1;
-                    c.bind_groups += 1 + n;
+                    c.bind_groups += n;
                 });
             }
             // The sunfile disc: additive billboard along the sun
