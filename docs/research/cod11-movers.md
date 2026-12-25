@@ -2379,7 +2379,7 @@ victim rows' velocity misses are the same cause.
 VERIFIED, the same capture: retail's target, placed 300 units along the
 linked gun's forward, stands at x 1515.182373047, y 1603.587280273, one
 float step above the 1515.182250977, 1603.587158203 the unlinked gun's
-`-hitbody` capture gives on both axes. VERIFIED, `objdump` of game.mp 1.1d:
+`-hitbody2` capture gives on both axes. VERIFIED, `objdump` of game.mp 1.1d:
 `G_CalcTagAxis` (0x663d4) inverts the parent through
 `MatrixInverseOrthogonal43` (0x3e1a4), which transposes the axis and turns
 the negated origin through it by `MatrixTransformVector` (0x3e220), each
