@@ -10,7 +10,7 @@ pub(super) const PITCH_MOST: f32 = 85.0;
 /// Half the width of what a shot has to land in (chest or head), units; the
 /// fire cone is the angle it subtends at the target's range.
 const HIT_RADIUS: f32 = 10.0;
-/// A semi-automatic with a `fireTime` at least this long works a bolt.
+/// A semi-automatic whose shots lie at least this far apart works a bolt.
 const BOLT_MS: i32 = 500;
 /// How far off its line the trigger may go down, in fire cones: past one
 /// the chance falls to none at this ([`Bot::trigger`]). An automatic
@@ -513,7 +513,7 @@ impl Bot {
         }
     }
 
-    /// Semi-autos tap, at least `fireTime` apart (combat doc 1.4); automatics
+    /// Semi-autos tap, at least `fire_time_ms` apart (combat doc 1.4); automatics
     /// hold the bit for a burst, shorter at range.
     /// Inside the cone the trigger goes down; past it, with a chance that
     /// falls to none at the weapon's reach ([`REACH_AUTO`]), so a settling
@@ -1889,6 +1889,7 @@ mod tests {
         v.weapons_held |= 1 << 2;
         v.loaded |= 1 << 2;
         v.clip = 0;
+        bot.fire_cooldown = 20;
         let cmd = bot.think(&v);
         assert_eq!(cmd.weapon, 2, "kept the dry rifle up");
         assert_eq!(cmd.wbuttons & WBUTTON_RELOAD, 0, "reloaded instead");
@@ -1896,7 +1897,13 @@ mod tests {
         assert_eq!(bot.think(&v).weapon, 2);
         v.weapon = 2;
         v.clip = 7;
-        assert_eq!(bot.think(&v).weapon, 2);
+        let cmd = bot.think(&v);
+        assert_eq!(cmd.weapon, 2);
+        assert_ne!(
+            cmd.buttons & BUTTON_ATTACK,
+            0,
+            "the rifle's bolt held the pistol"
+        );
         // Nobody in sight for a while: the rifle goes back up.
         v.enemy = None;
         let back = (0..HOLSTER_TICKS + 1).any(|_| bot.think(&v).weapon == 10);

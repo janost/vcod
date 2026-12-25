@@ -1968,6 +1968,10 @@ impl Bot {
         self.rider.at_armor = false;
         let mut cmd = NULL_USERCMD;
         if view.weapon != 0 {
+            if view.weapon != self.armed {
+                // The pause was the other gun's.
+                self.fire_cooldown = 0;
+            }
             self.armed = view.weapon;
         } else if view.weapons_held >> self.armed.min(63) & 1 == 0
             && let Some(w) = view.gun.or(view.rocket).or(view.pistol)
