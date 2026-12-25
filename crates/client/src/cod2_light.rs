@@ -1290,7 +1290,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             entries: &entries,
         });
         let target = gpu_util::plain_texture(
-            &device,
+            device,
             None,
             (W, H),
             format,

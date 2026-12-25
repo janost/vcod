@@ -407,7 +407,6 @@ pub(super) fn draw_ent_stages(
 /// The view model's stages over one part's surface, drawn directly: each
 /// stage pushes one record (`image` the surface's skin image; the view
 /// model has no instance) and draws it.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn draw_vm_stages(
     pass: &mut wgpu::RenderPass<'_>,
     mats: &EntityMaterials,
