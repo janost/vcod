@@ -72,21 +72,22 @@ fn safe_name(s: &str) -> bool {
 /// and the connection's `fs_game`) and takes its spelling, so nothing lands elsewhere under the
 /// install.
 pub fn safe_rel_path(name: &str, dirs: &[&str]) -> Option<PathBuf> {
-    let (dir, file) = name.split_once('/')?;
+    let (dir, file) = name.rsplit_once('/')?;
     let ours = dirs.iter().find(|d| d.eq_ignore_ascii_case(dir))?;
     safe_name(file).then(|| PathBuf::from(ours).join(format!("{file}.pk3")))
 }
 
 /// The systeminfo's `fs_game` (docs/research/cod11-front-end.md, section 16). `None` when unset,
-/// when it is `base`, or when it is no plain directory name.
+/// when it is `base`, or when [`mod_dir`] refuses it.
 pub fn fs_game(systeminfo: &str, base: &str) -> Option<String> {
     mod_dir(super::info_value_for_key(systeminfo, "fs_game")?, base)
 }
 
-/// An `fs_game` value as the directory layered over `base`: `None` when
-/// empty, `base` itself, or not a plain directory name.
+/// An `fs_game` value (`mymod`, `mods/x`) as the directory layered over `base`: `None` when empty,
+/// `base` itself, or with a part that is no [`safe_name`].
 pub fn mod_dir(value: &str, base: &str) -> Option<String> {
-    (safe_name(value) && !value.eq_ignore_ascii_case(base)).then(|| value.to_string())
+    (value.split('/').all(safe_name) && !value.eq_ignore_ascii_case(base))
+        .then(|| value.to_string())
 }
 
 /// One `sv_referencedPakNames` entry with its `sv_referencedPaks` checksum
@@ -585,6 +586,14 @@ mod tests {
             safe_rel_path("mymod/zzz_sample", &["main", "mymod"]),
             Some(PathBuf::from("mymod/zzz_sample.pk3"))
         );
+        let nested = ["main", "mods/x"];
+        assert_eq!(
+            safe_rel_path("Mods/X/zzz_sample", &nested),
+            Some(PathBuf::from("mods/x/zzz_sample.pk3"))
+        );
+        for bad in ["mods/z", "mods/y/z", "mods/x/y/z", "x/z", "mods/../z"] {
+            assert_eq!(safe_rel_path(bad, &nested), None, "{bad:?}");
+        }
     }
 
     // The shape two public servers sent, trimmed, names changed.
@@ -592,17 +601,44 @@ mod tests {
          mymod/zzz_sample main/pak6 main/zzz_mosinfix main/localized_english_pak0";
 
     #[test]
-    fn fs_game_names_a_plain_directory_other_than_the_base() {
+    fn fs_game_names_a_directory_below_the_install_other_than_the_base() {
         assert_eq!(fs_game(MOD_SYSTEMINFO, "main").as_deref(), Some("mymod"));
         assert_eq!(
             fs_game("\\fs_game\\ABC1XYZ-MOD", "main").as_deref(),
             Some("ABC1XYZ-MOD")
         );
+        assert_eq!(
+            fs_game("\\fs_game\\mods/x", "main").as_deref(),
+            Some("mods/x")
+        );
         for v in [
-            "", "main", "Main", "main.", "nul", "..", "../x", "a/b", ".hidden",
+            "",
+            "main",
+            "Main",
+            "main.",
+            "nul",
+            "..",
+            "../x",
+            ".hidden",
+            "mods/..",
+            "mods/../x",
+            "mods/./x",
+            "mods//x",
+            "mods/x/",
+            "/mods/x",
+            "c:/x",
+            "c:x",
+            "mods/x.",
+            "mods/x ",
+            "mods./x",
+            "mods /x",
+            "mods/nul",
+            "com1.a/x",
         ] {
             assert_eq!(fs_game(&format!("\\fs_game\\{v}"), "main"), None, "{v:?}");
         }
+        // The cvar can hold what a systeminfo's value cannot.
+        assert_eq!(mod_dir("mods\\x", "main"), None);
         assert_eq!(fs_game(SYSTEMINFO, "main"), None);
     }
 
