@@ -1,12 +1,8 @@
-//! A `radiusDamage` blast on a United Offensive script model that
-//! `setTakeDamage` opened, against retail UO 1.51b: the `"damage"` notify's
-//! six arguments (`client-probes/probe_blastbase.gsc` on mp_cassino,
-//! `COD_VERSION=uo tools/run_probe.sh`, 2026-10-14; docs/research/coduo-diff.md
-//! 22). The charge is 9 on both, not the 97 the distance gives: the spot and
-//! the blast are inside a solid brush, so every probe starts solid and the
-//! second chance's tenth is left (22.4).
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A `radiusDamage` blast on a UO script model that `setTakeDamage` opened: the
+//! `"damage"` notify's six arguments against retail's
+//! (`client-probes/probe_blastbase`, coduo-diff.md 22). The damage is 9, not
+//! the 97 of the distance: every trace starts in a solid brush, and the second
+//! chance's tenth is left (22.4).
 
 use crate::common;
 

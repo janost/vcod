@@ -1,32 +1,8 @@
-//! A `trigger_hurt` kill in mid-air and the corpse's fall, against the
-//! retail capture.
-//!
-//! Three captures in `triggers/` (`mp_carentan-dm-hurtfall.txt`, `-hurtlow`,
-//! `-hurtland`, recipes in their headers), each the server's `games_mp.log`
-//! under `client-probes/probe_hurtfall.gsc`, which lifts mp_carentan's kill
-//! slab to a height of the run's and drops the player through it, then the
-//! `--probe-ride` client's `CMDS` lines. Ours runs the same probe with one
-//! allied client replaying those cmds (`ProbeHold::framed`), and every
-//! `PROBE` line must match: the frame the slab kills on, the callback's
-//! undefined point and direction, and the corpse's fall, landing and slide
-//! (`docs/research/cod11-combat.md` 5.8). The same three on 1.5b (`-1.5`)
-//! and UO (`-uo`).
-//!
-//! Three more, `-hurtrate`, `-hurtslow` and `-hurtonce`, each on 1.1d,
-//! 1.5b (`-1.5`) and UO (`-uo`), hold the hurt's cadence (combat doc 5.9):
-//! a `dmg` the script wrote, the slow spawnflag and the once flag on a
-//! trigger the script spawned, and the sound's temp entity, which the
-//! probe's own `spawn` numbers show.
-//!
-//! `-hurtuse` and `-hurtwrite` hold `hurt_use` and the read-only fields,
-//! `-hurtfar` a spawned hurt touching through its model-0 world copy, and
-//! the client-less `-useby` and `-hurtlife` runs of
-//! `client-probes/probe_useby.gsc` the other entities' `use` and a map
-//! hurt's `life`, its `-usesine` and `-usespawner` runs a sine mover's and
-//! a `misc_spawner`'s, and its `-useturret` run, with a `--probe-ride`
-//! client, a gun's (combat doc 5.9).
-//!
-//! Each test runs its captures of the versions `COD_DIR`'s install holds.
+//! `trigger_hurt` kills, cadence, use and `life`, and `useBy` on other
+//! entities: every `PROBE` line of `client-probes/probe_hurtfall` and
+//! `probe_useby` against 1.1d's, 1.5b's and UO's, on the captures' own cmds
+//! (cod11-combat.md 5.8, 5.9; recipes in the headers of `triggers/`). Each test
+//! runs the captures of the versions `COD_DIR`'s install holds.
 
 use crate::common;
 use vcod_common::fguard;
@@ -194,24 +170,21 @@ fn a_trigger_hurt_corpse_falls_like_retail() {
     replay("hurtfall", &[]);
 }
 
-/// The slab kills about 70 over the street: a knockback timer on the kill
-/// (the `(0,0,0)` point and direction ours once passed) would slide the
+/// About 70 over the street: a knockback timer on the kill would slide the
 /// corpse 17 further on its landing.
 #[test]
 fn a_trigger_hurt_kill_just_over_the_ground_lands_like_retail() {
     replay("hurtlow", &[("probe_late_lift", "203")]);
 }
 
-/// The slab's top is 3 over the street: the kill comes before the landing,
-/// whose fall damage then lands on the corpse. A knockback timer on the
-/// kill slides this corpse 5 too.
+/// 3 over the street: the kill comes before the landing, whose fall damage
+/// lands on the corpse.
 #[test]
 fn a_trigger_hurt_kill_before_a_hard_landing_matches_retail() {
     replay("hurtland", &[("probe_lift", "120")]);
 }
 
-/// The slab with a script-written `dmg` 30 hurts every 100 ms, each touch
-/// playing its sound on a temp entity, and the fourth kills.
+/// Each touch plays its sound on a temp entity.
 #[test]
 fn a_trigger_hurt_hurts_every_100_ms_with_its_written_dmg() {
     let cvars = [
@@ -244,9 +217,8 @@ fn a_once_trigger_hurt_hurts_once_without_a_sound() {
     replay("hurtonce", &cvars);
 }
 
-/// A `START_OFF` hurt hurts nothing until a `useBy` toggles its touch on,
-/// and a second `useBy` turns it off; each use notifies `"trigger"` with
-/// its user on the spot (combat doc 5.9).
+/// `START_OFF`; each `useBy` notifies `"trigger"` with its user on the spot
+/// (combat doc 5.9).
 #[test]
 fn a_start_off_trigger_hurt_toggles_on_its_use() {
     let cvars = [
@@ -258,8 +230,8 @@ fn a_start_off_trigger_hurt_toggles_on_its_use() {
     replay("hurtuse", &cvars);
 }
 
-/// A script write of `spawnflags`, `classname` or `model` is refused, and
-/// below `developer 1` the writing thread runs on.
+/// `spawnflags`, `classname` and `model`; below `developer 1` the writing
+/// thread runs on.
 #[test]
 fn a_trigger_hurt_refuses_a_write_of_its_read_only_fields() {
     let cvars = [
@@ -270,9 +242,8 @@ fn a_trigger_hurt_refuses_a_write_of_its_read_only_fields() {
     replay_with(HURTFALL, "hurtwrite", &cvars, 3);
 }
 
-/// A hurt spawned at (0 0 8), far from the body, hurts it as a slow hurt
-/// next to it does: its inline model 0 is the world lifted 8, and the body
-/// lands inside that copy's street (combat doc 5.9).
+/// Its inline model 0 is the world lifted 8, and the body lands inside that
+/// copy's street (combat doc 5.9).
 #[test]
 fn a_script_spawned_trigger_hurt_touches_through_its_world_copy() {
     let cvars = [
@@ -321,10 +292,8 @@ fn replay_alone(name: &str, cvar: Option<&str>, patch: Option<fn(&mut [u8])>) {
     }
 }
 
-/// `useBy` on a `trigger_once` spends it (`Use_Multi`, freed 150 ms on to
-/// the script), on a `trigger_multiple` or a `trigger_damage` notifies
-/// alone, and on a `func_static` toggles its link, which a `bulletTrace`
-/// sees (combat doc 5.9.3).
+/// Combat doc 5.9.3: spends a `trigger_once` (`Use_Multi`), only notifies a
+/// `trigger_multiple` or `trigger_damage`, toggles a `func_static`'s link.
 #[test]
 fn use_by_runs_each_entity_s_use_like_retail() {
     replay_alone("useby", None, None);
@@ -346,17 +315,15 @@ fn hurtlife_bsp(bytes: &mut [u8]) {
     replace_once(bytes, r#""dmg" "1000""#, r#""life" "2.5""#);
 }
 
-/// A map hurt with a `life` key is freed by `hurt_think` once its first
-/// `useBy` is `life` seconds old, on the first 100 ms think past it.
+/// `hurt_think` frees it once its first `useBy` is `life` seconds old, on the
+/// first 100 ms think past it.
 #[test]
 fn a_used_trigger_hurt_with_a_life_is_freed_like_retail() {
     replay_alone("hurtlife", Some("probe_life"), Some(hurtlife_bsp));
 }
 
-/// A script-spawned `func_bobbing` and `func_pendulum` used twice each:
-/// `Use_BinaryMover` runs the bobbing to its `pos1`, the world origin, and
-/// out and back in two 1 ms legs, and each `SetMoverState` restarts the
-/// pendulum's swing off `apos.trTime` (combat doc 5.9).
+/// Combat doc 5.9: the bobbing runs to its `pos1`, the world origin, and out and back in
+/// two 1 ms legs; each `SetMoverState` restarts the pendulum's swing off `apos.trTime`.
 #[test]
 fn use_by_on_a_sine_mover_runs_use_binary_mover_like_retail() {
     replay_alone("usesine", Some("probe_sine"), None);
@@ -399,10 +366,9 @@ fn retail_items(retail: &[String]) -> Vec<(u32, ItemPath)> {
     items
 }
 
-/// The `rand()` values retail's drops read back to, one climb each: the
-/// middle of the climbs every frame still on the launch's line in x (150 a
-/// second) allows, `z0 + vz t - 400 t^2` within the print's half
-/// hundredth, `vz = 200 + 50 * crandom()` (items doc 8, 14.2).
+/// The `rand()` values retail's drops read back to: the middle of the climbs
+/// that every frame still on the launch's line in x (150 a second) allows, `vz
+/// = 200 + 50 * crandom()` (items doc 8, 14.2).
 fn spawner_draws(items: &[(u32, ItemPath)], negative: bool) -> Vec<i32> {
     items
         .iter()
@@ -450,18 +416,15 @@ fn pin_spawner(sv: &mut vcod_server::Server, retail: &[String], negative: bool) 
     }));
 }
 
-/// A `misc_spawner` with no `spawnitem` (a script `spawn`) has no use; the
-/// map's drops an `item_health` off its origin on `misc_spawner_think`,
-/// 100 ms after each `useBy`. The climbs and the landing lifts are pinned to
-/// retail's draws (combat doc 5.9).
+/// Combat doc 5.9: one without `spawnitem` has no use; the map's drops its item on
+/// `misc_spawner_think`, 100 ms after each `useBy`. Climbs and lifts are retail's draws.
 #[test]
 fn use_by_on_a_misc_spawner_drops_its_item_like_retail() {
     replay_alone("usespawner", Some("probe_spawner"), Some(spawner_bsp));
 }
 
-/// A gun's `useBy` with a player mounts him as his use key would, with no
-/// reach or arc test (`turret_use`): his yaw clamped into the arcs at once,
-/// the mount point at his end frames (combat doc 5.9).
+/// `turret_use` has no reach or arc test: his yaw is clamped into the arcs at
+/// once (combat doc 5.9).
 #[test]
 fn use_by_on_a_turret_mounts_the_player_like_retail() {
     // run_probe.sh's `developer`.

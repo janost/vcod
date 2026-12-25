@@ -151,10 +151,8 @@ fn wrong_pak_at_the_url(proto: &'static Cod1Wire) -> WrongPak {
     }
 }
 
-/// 1.5b, connected, the wrong pak behind the URL: the client says `wwwdl
-/// chkfail`, the server resends the gamestate and streams the re-request
-/// over UDP with no second redirect. Live on cod_lnxded 1.5b, 2026-10-20
-/// (`fixtures/handshake/www-chkfail-15.txt`; cod15-protocol-diff.md 14).
+/// A connected client says `wwwdl chkfail`; the server sends the gamestate again and
+/// streams the next request with no second redirect (cod15-protocol-diff.md 14).
 #[test]
 fn a_chkfail_on_1_5_falls_back_to_udp() {
     let WrongPak {
@@ -195,13 +193,8 @@ fn a_chkfail_on_1_5_falls_back_to_udp() {
     );
 }
 
-/// United Offensive, connected (`sv_wwwDlDisconnected 0`), the wrong pak
-/// behind the URL: `chkfail`, the gamestate again, the re-request
-/// redirected again, which vcod's client refuses with `wwwdl fail` (the
-/// name is on its bad-checksum list); the server redirects a third time
-/// and the client leaves. No block ever goes over UDP. Live on coduo_lnxded
-/// 1.51b, 2026-10-20 (`fixtures/handshake/www-refuse-uo.txt`; cod15-protocol-diff.md
-/// 14).
+/// `sv_wwwDlDisconnected 0`: the client refuses the second redirect with `wwwdl fail`, the name
+/// being on its bad-checksum list, and no block ever goes over UDP (cod15-protocol-diff.md 14).
 #[test]
 fn a_refused_redirect_on_uo_is_redirected_again_until_the_client_leaves() {
     let WrongPak {

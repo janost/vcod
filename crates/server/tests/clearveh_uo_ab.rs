@@ -1,15 +1,7 @@
-//! `clearVehiclePosition` on a dropped weapon in a United Offensive tank's
-//! box against retail UO 1.51b (`client-probes/probe_clearveh.gsc` on
-//! mp_cassino, `COD_VERSION=uo tools/run_probe.sh`, 2026-11-14;
-//! docs/research/coduo-vehicles.md 16): the item's `death` notify with itself
-//! as the argument after the calling thread's step, its `endon` fired, the
-//! item still defined 50 ms on, and the one outside the box left alone.
-//! Where each `dropItem` lands is a `rand()` draw the capture did not log
-//! (cod11-items.md 14.2), so the item lines are compared without it; the
-//! retail toss put the near one 129 units ahead of the tank's origin, past
-//! the file's 70-unit box and inside `VEH_GetMinsMaxs`'s padded one.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! `clearVehiclePosition` on a dropped weapon in a UO tank's box against
+//! retail's (`client-probes/probe_clearveh`, coduo-vehicles.md 16). Where a
+//! `dropItem` lands is a `rand()` draw the capture did not log (cod11-items.md
+//! 14.2), so the item lines are compared without it.
 
 use crate::common;
 

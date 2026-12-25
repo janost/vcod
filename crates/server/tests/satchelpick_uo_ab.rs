@@ -1,18 +1,8 @@
-//! UO's own weapon slots at a pickup and the swap's drop, ours against
-//! retail UO 1.51b's (`items/mp_carentan-dm-satchelpick-uo.txt`, coduo-diff.md
-//! 12.1). `client-probes/probe_satchelpick` drives one `--probe-uo-weapon
-//! direct` client's use key through `PROBE_IN` lines: an mp44 carrier takes
-//! a dropped satchel and a binocular into their own slots, a held satchel
-//! takes ammo only, and two swaps (off a placed kar98k and off the dropped
-//! mp44 it left) leave their drop on the ground for 5 s.
-//!
-//! Ours runs the same gsc with one in-process client sending one cmd a
-//! frame at the newest snapshot's view, as rise_ab does. The `PROBE` lines
-//! are held to retail's with the times, entity numbers and weapon in hand
-//! left out, but for the `drop` line, whose thrown start is not what this
-//! gate measures.
-//!
-//! Needs `COD_DIR` at a UO install; without the paks it returns early.
+//! UO's own weapon slots at a pickup and the swap's drop
+//! (`client-probes/probe_satchelpick`, coduo-diff.md 12.1): a satchel and a
+//! binocular into their own slots, ammo only for a held one, and two swaps. The
+//! `PROBE` lines are held to retail's without the times, entity numbers, weapon
+//! in hand and a `drop`'s thrown start.
 
 use crate::common;
 use vcod_common::net::Msec;

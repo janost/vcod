@@ -1,12 +1,6 @@
-//! A client between its connect and its first spawn, ours against retail's.
-//! `client-probes/probe_noclass` logs the client's fields at the connect
-//! callback, 3 s later and straight after a `spawn`, then what
-//! `.headiconteam` reads after each of eight writes; the fixtures are its
-//! `games_mp.log` and the probe client's snapshot origins on 1.1d, 1.5b and
-//! UO 1.51b (cod11-gametypes-re-bel.md 8.3).
-//!
-//! The tests need `COD_DIR` at the install each names and return early
-//! without.
+//! A client between its connect and its first spawn against 1.1d, 1.5b and UO:
+//! `client-probes/probe_noclass` logs its fields, then what `.headiconteam`
+//! reads after each of eight writes (cod11-gametypes-re-bel.md 8.3).
 
 use crate::common;
 
@@ -28,10 +22,9 @@ fn probe_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// `developer` for the run. Each fixture ends on `.headiconteam`'s first
-/// illegal string: retail 1.1d and UO died there (`run_probe.sh`'s
-/// `developer 1`), while 1.5b ran on to the next line and dropped the
-/// client after (gametypes doc 7.3), as ours runs on below 1.
+/// `developer`: each fixture ends on `.headiconteam`'s first illegal string,
+/// where 1.1d and UO died at `developer 1` and 1.5b ran on a line (gametypes
+/// doc 7.3), as ours does below 1.
 fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str, developer: &str) {
     let Some(fs) = fs else { return };
     let (mut sv, mut now) = common::Boot {

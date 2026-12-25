@@ -1,22 +1,9 @@
-//! `placeSpawnpoint` against retail, to the float's last bit, on every
-//! stock map of all three servers.
-//!
-//! `client-probes/probe_placebits` runs as the gametype on both sides and
-//! logs where every spawnpoint a stock gametype drops lands, its height as
-//! sign, whole part and 2^-24ths. Retail's lines are
-//! `tests/fixtures/spawnpoints/placebits-retail.txt`, whose header carries
-//! the recipe. A drop that differs is a player spawned somewhere retail
-//! never puts one: the point drop this gate's first version replaced left
-//! mp_harbor's entity 241 at z -262144, below the world, and a player
-//! spawned there fell for the rest of that life
-//! (cod11-gsc-object-model.md 16.1). The low bits matter too: a spawn
-//! think's fall from rest ties `PmoveSingle`'s velocity clamp, so they pick
-//! the velocity a sloped spawn leaves (cod15-movement.md 4).
-//!
-//! The rows ours still misses are [`BITS_GAPS`], each pinned to what ours
-//! prints.
-//!
-//! Needs `COD_DIR`; without the paks it returns early. `PLACEBITS_MAP=<map>`
+//! `placeSpawnpoint` against 1.1d, 1.5b and UO, to the float's last bit, on
+//! every stock map: `client-probes/probe_placebits` logs where every spawnpoint
+//! lands (cod11-gsc-object-model.md 16.1; recipe in the header of
+//! `spawnpoints/placebits-retail.txt`). The low bits matter: a spawn think's
+//! fall from rest ties `PmoveSingle`'s velocity clamp, so they pick the
+//! velocity a sloped spawn leaves (cod15-movement.md 4). `PLACEBITS_MAP=<map>`
 //! runs one map.
 
 use crate::common;
@@ -27,10 +14,8 @@ use std::rc::Rc;
 const BITS_SRC: &str = "../gsc/tests/fixtures/semantics/client-probes/probe_placebits.gsc";
 const BITS_FIXTURE: &str = "tests/fixtures/spawnpoints/placebits-retail.txt";
 
-/// The spawnpoints ours places off retail's height, as (server, map,
-/// entity, ours' sign, whole part and 2^-24ths). A row fails once ours
-/// moves at all, closed or not. cod11-gsc-object-model.md 16.1 has what
-/// each group rests on.
+/// The spawnpoints ours places off retail's height: server, map, entity, and
+/// ours' sign, whole part and 2^-24ths. A row fails once ours moves at all.
 const BITS_GAPS: &[(&str, &str, u32, &str)] = &[];
 
 /// The bit-exact capture's `PROBE` lines, keyed by the map of each
@@ -68,12 +53,9 @@ fn bits_ours(fs: &Rc<vcod_common::pk3::Pk3Fs>, probe: &str, map: &str) -> Vec<St
         .collect()
 }
 
-/// Every spawnpoint of every stock map on `server`, to the last bit but
-/// for [`BITS_GAPS`]. mp_carentan's entity 92 rests on a terrain edge,
-/// which 1.5b and UO sweep on frames their own build made
-/// (`bsp-ibsp59-format.md`, "Patch collision on 1.5 and UO"); its 128 and
-/// 221 on a near tie between two terrain partitions that only retail's
-/// leaf order settles ("The leaf walk").
+/// Every spawnpoint of every stock map on `server`, to the last bit but for [`BITS_GAPS`]. Some
+/// rest on a terrain edge or a near tie between two partitions, which only the build's own frames
+/// and leaf order settle (bsp-ibsp59-format.md, "Patch collision on 1.5 and UO", "The leaf walk").
 fn check_bits(fs: Option<vcod_common::pk3::Pk3Fs>, server: &str, maps: usize) {
     let Some(fs) = fs else { return };
     let fs = Rc::new(fs);

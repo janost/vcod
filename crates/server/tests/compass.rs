@@ -1,8 +1,6 @@
-//! `iCompassFriendInfo` on the wire: the teammate a client's snapshot lacks,
-//! at the spots `client-probes/probe_compass` measured on retail mp_harbor
-//! (docs/research/cod11-hud-protocol.md, section 9, "Compass friendlies").
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! `iCompassFriendInfo` on the wire: the teammate a client's snapshot lacks, at
+//! the spots `client-probes/probe_compass` measured on retail mp_harbor
+//! (cod11-hud-protocol.md 9, "Compass friendlies").
 
 use crate::common;
 
@@ -85,11 +83,8 @@ fn an_out_of_view_teammate_is_packed_as_retail_packs_it() {
     assert_eq!(after(&mut sv, Some([-6784.0, -7416.0, 0.125])).0, 0);
 }
 
-/// Each slot's end frame packs its compass in slot order, reading a higher
-/// slot's entity as its last end frame left it: a lower viewer loses a
-/// teammate who left `playing` a frame late, a higher viewer at once
-/// (retail 1.1d, `client-probes/probe_compass` either way round,
-/// cod11-hud-protocol.md, "Compass friendlies").
+/// Each end frame packs its compass in slot order, so a higher slot's entity is
+/// still its last end frame's (cod11-hud-protocol.md, "Compass friendlies").
 #[test]
 fn a_lower_slot_reads_a_higher_ones_end_frame_a_frame_late() {
     for dies_high in [true, false] {

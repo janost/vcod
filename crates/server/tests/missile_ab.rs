@@ -1,25 +1,8 @@
-//! The grenade's flight against the retail capture: one `!missile` line per
-//! snapshot in `mp_carentan-tdm-grenade.txt`, replayed through our server
-//! from the spot the capture's own header says the probe threw from.
-//!
-//! What is compared is the flight from the pullback on: the frame the
-//! missile first reached the wire, how many bounces the contact loop
-//! produced, the wire `pos` at each of retail's samples to the capture's
-//! one decimal, the part of `apos` no random draw moves (12.7), when the
-//! fuse went off and where and how it came to rest. A
-//! flight that runs on into the steps after its throw is followed there, so
-//! a long cook's explode is compared too. Both sides are timed from the first snapshot whose
-//! playerstate reads the pullback, not from the step's first snapshot, which
-//! on retail is wherever the probe's next snapshot landed
-//! (`docs/research/cod11-combat.md` 13.4).
-//!
-//! The event parms are compared too: a bounce off a prop carries the
-//! surface type its xmodel collision surface names (21 on the two throws
-//! that land on the same crate stack), and the explode's 16-unit downward
-//! `trap_Trace` sees no static model, so a frag resting on a crate packs a
-//! zero normal (parm 0) where one on world brush packs 5.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The grenade's flight against retail's `mp_carentan-tdm-grenade.txt`, thrown
+//! from the capture's own spot. Compared from the pullback's snapshot on
+//! (combat doc 13.4): the first frame on the wire, the bounces, `pos` at each
+//! of retail's samples to one decimal, the part of `apos` no draw moves (12.7),
+//! the event parms, and when and where the fuse goes off.
 
 use crate::common;
 
@@ -224,9 +207,7 @@ fn explode_at(samples: &[MissileSample]) -> Option<i32> {
 }
 
 /// Entity `num`'s samples from step `from` on, for as long as it stays on the
-/// wire: a cook held into the next step explodes there. A snapshot both steps
-/// recorded is taken once, and a gap ends the flight, since a later throw
-/// may reuse the number.
+/// wire. A gap ends the flight: a later throw may reuse the number.
 fn flight(
     steps: &[&BTreeMap<u32, Vec<MissileSample>>],
     from: usize,
@@ -259,8 +240,8 @@ fn a_thrown_grenade_flies_bounces_and_explodes_like_retail() {
     check("grenade");
 }
 
-/// The take whose `throw_down` frag lands by the thrower and knocks him
-/// down (`mp_carentan-tdm-grenade-knock.txt`, cod11-combat.md 1.14).
+/// `-grenade-knock.txt`: the `throw_down` frag lands by the thrower and knocks
+/// him down (cod11-combat.md 1.14).
 #[test]
 fn a_grenade_by_its_thrower_flies_and_explodes_like_retail() {
     check("grenade-knock");
@@ -310,9 +291,8 @@ fn check(kind: &str) {
         let Some((&rn, r)) = step.missiles.iter().next() else {
             continue;
         };
-        // Only the step the throw happened in. A flight that started in an
-        // earlier step is already on the wire at the step's first snapshot;
-        // a fresh throw arrives partway in.
+        // A flight already on the wire at the step's first snapshot started in
+        // an earlier step.
         if r.first().map(|s| s.rel_ms) == Some(0) {
             continue;
         }
@@ -357,11 +337,8 @@ fn check(kind: &str) {
                 "{label}: exploded {re:?} ms after the pullback on retail, {oe:?} on ours"
             ));
         }
-        // Per retail sample, our `pos` on the snapshot at the same time
-        // after the pullback, as the probe prints it (`traj_str`, one
-        // decimal), so the whole wire trajectory matches to the capture's
-        // precision. A moving one's `trTime` counts from the pullback; a
-        // resting one's is 0 on both.
+        // Our `pos` as the probe prints it (`traj_str`, one decimal). A moving
+        // one's `trTime` counts from the pullback; a resting one's is 0.
         let wire = |tr: &Trajectory, at: i32| {
             let time = if tr.tr_type == TR_STATIONARY {
                 tr.tr_time
@@ -373,13 +350,8 @@ fn check(kind: &str) {
                 tr.tr_type, tr.base.x, tr.base.y, tr.base.z, tr.delta.x, tr.delta.y, tr.delta.z
             )
         };
-        // `apos` past the launch, its deterministic part: type, time, the
-        // yaw and its rate (the tumble has none), and a resting pitch laid
-        // onto the floor modulo the half turn (combat doc 12.7). The
-        // tumble's pitch and roll rates and each bounce's pitch rate factor
-        // are retail's `rand()` draws, which ours cannot repeat; with those
-        // pinned the whole `apos` is gated bit for bit in
-        // `missile_edge_ab::bounce_angles_match_retail_on_1_1`.
+        // The part of `apos` no draw moves (combat doc 12.7). With retail's draws pinned,
+        // `missile_edge_ab::bounce_angles_match_retail_on_1_1` holds all of it to the bit.
         let apos_wire = |tr: &Trajectory, at: i32| {
             let time = if tr.tr_type == TR_STATIONARY {
                 tr.tr_time

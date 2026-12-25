@@ -1,23 +1,9 @@
-//! The order a frame runs the threads one client packet woke, ours against
-//! retail 1.1d's run of `client-probes/probe_threadorder` on mp_pavlov
-//! (docs/research/cod11-gsc-language.md, "The packet pass"). One client
-//! sends its commands in pairs, both of a pair in one packet: `mr` alone,
-//! `mr` then `kill`, `kill` then `mr`, two `mr`s. The script logs every
-//! `menuresponse` waiter, the level waiter `Callback_PlayerKilled`'s notify
-//! wakes, the thread it starts and its own `wait 0`, each with `getTime()`
-//! and the last time a ticker ran.
-//!
-//! Each pair's lines are compared with their times taken relative to the
-//! first line's ticker reading, since the commands land on different
-//! frames run to run.
-//!
-//! The second gate is two clients each sending `kill` (`-pair.txt`): on the
-//! rounds where both packets landed in one frame, client 1's first, retail
-//! ran client 0's threads first.
-//!
-//! Retail 1.5b and UO 1.51b ran both on 2026-10-20 (`*-1.5.txt`,
-//! `*-uo.txt`) and logged 1.1d's order. Each test runs at its own
-//! install's `COD_DIR`: 1.1, 1.5 (a UO install's `main/` counts) or UO.
+//! The order a frame runs the threads that one client's packet, or two clients'
+//! packets, woke, against 1.1d, 1.5b and UO: `client-probes/probe_threadorder`
+//! (cod11-gsc-language.md, "The packet pass"). The commands land on different
+//! frames run to run, so each pair's times count from its first line's ticker
+//! reading. On rounds where both packets land in one frame, client 1's first,
+//! client 0's threads run first.
 
 use crate::common;
 

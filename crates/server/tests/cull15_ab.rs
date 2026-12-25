@@ -1,18 +1,8 @@
-//! What a 1.5 server sends past the PVS cull, against retail 1.5b's run of
-//! `client-probes/probe_cull15` on mp_carentan
-//! (`tests/fixtures/entities/cull15-carentan.txt`). A script model out of
-//! the viewer's PVS rides for 350 ms after a `playSound` on it (the
-//! `r.broadcastTime` stamp of level time plus 300), from the last one when
-//! sounded twice, for as long as `playLoopSound` loops and 350 ms past
-//! `stopLoopSound`; a sounded `script_origin` never rides, in the PVS or
-//! out of it; a 1000-unit cull fog drops everything past it, an entity
-//! moved across it follows on its frame, a broadcast one rides through it,
-//! and exponential fog brings everything back
-//! (docs/research/cod15-protocol-diff.md 15).
-//!
-//! Per step the gate compares every change of the entity list the viewer was
-//! sent, timed from the step's line. Needs `COD_DIR` at a 1.5 install; on any
-//! other it returns early.
+//! What a 1.5 server sends past the PVS cull, against retail's run of
+//! `client-probes/probe_cull15` (cod15-protocol-diff.md 15): sounded and
+//! looping models out of the PVS, a sounded `script_origin`, cull fog and
+//! exponential fog. Per step the gate compares every change of the entity list
+//! the viewer was sent, timed from the step's line.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -168,11 +158,8 @@ fn the_15_cull_matches_retail_step_for_step() {
     }
 }
 
-/// 1.5b's `SV_inSnapshot` on `client-probes/probe_snapcull`, as UO's: an
-/// eye in a solid leaf is sent nothing, a teammate in no cluster is on the
-/// compass, a sounded one is off it until the snapshot after his broadcast
-/// time runs out, and one in the PVS past a cull fog is on it and off it
-/// again while sounded (docs/research/cod11-hud-protocol.md 9).
+/// 1.5b's `SV_inSnapshot` (cod11-hud-protocol.md 9),
+/// `client-probes/probe_snapcull`.
 #[test]
 fn the_15_solid_eye_fog_and_compass_match_retail() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {

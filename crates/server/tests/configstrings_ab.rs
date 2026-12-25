@@ -1,15 +1,8 @@
-//! The whole configstring table, diffed against a retail capture slot by
-//! slot on four maps. Retail assigns the precache blocks in call order, so a
-//! match proves the script load order, the bootstrap sequence and the
-//! execution order inside each `main()`, none of which a semantic test sees.
-//!
-//! The captures are from `tools/run_server.sh` with `g_gametype dm` (one each
-//! under `sd`, `re` and `bel`),
-//! `sv_maxclients 8`, `sv_pure 0` and stock `scr_*` defaults; the fixture
-//! headers name them. Change any of those and the fixtures need retaking,
-//! because cvar defaults move slots.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The configstring table, slot by slot against retail captures on four maps.
+//! Retail assigns the precache blocks in call order, so a match proves the
+//! script load order, the bootstrap sequence and the order inside each
+//! `main()`. Cvar defaults move slots: a capture with other settings than its
+//! header names does not fit.
 
 use std::collections::BTreeMap;
 
@@ -25,18 +18,15 @@ const GAPS: &[(usize, &str)] = &[];
 
 fn cfg(map: &str, gametype: &str) -> vcod_server::ServerConfig {
     vcod_server::ServerConfig {
-        // The capture was taken at 8. `sv_maxclients` reaches the script
-        // through the cvar table, so it has to match or the diff moves for
-        // a reason that is not a bug.
+        // `sv_maxclients` reaches the script through the cvar table: as in the
+        // capture.
         max_clients: 8,
         ..crate::common::cfg(map, gametype)
     }
 }
 
-/// The committed retail capture, indexed by slot. The fixture name carries
-/// the gametype, so it comes from `cfg` rather than from a literal: a
-/// changed `cfg().gametype` has to move the fixture too, not silently keep
-/// reading the `dm` capture.
+/// The retail capture by slot. The file's name carries the gametype, so it
+/// comes from `cfg`.
 fn retail(map: &str, gametype: &str) -> BTreeMap<usize, String> {
     let path = format!("tests/fixtures/configstrings/{map}-{gametype}.txt");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
@@ -50,11 +40,8 @@ fn retail(map: &str, gametype: &str) -> BTreeMap<usize, String> {
         .collect()
 }
 
-/// Our table right after the scripts have loaded and every thread has
-/// reached its first wait, then `frames` server frames on. Retail's was read
-/// at a client's gamestate, seconds in, so a script that writes past its
-/// first wait (`re`'s `setHintString` sits behind a `wait 0`) needs the
-/// frames to have run.
+/// Our table once every thread has reached its first wait, then `frames` frames
+/// on: `re`'s `setHintString` sits behind a `wait 0`.
 fn ours(
     map: &str,
     gametype: &str,
@@ -64,10 +51,9 @@ fn ours(
     ours_with(map, gametype, fs, frames, &[], None, false)
 }
 
-/// [`ours`] with `+set`s ahead of the load and, when `message` is given,
-/// the map's worldspawn carrying that `message` key. With `after_map` the
-/// sets run again after the load, ahead of the frames, as `vcod-server`
-/// runs a `--set` placed after the map (`Engine::set_again`).
+/// [`ours`] with `+set`s ahead of the load and a worldspawn `message`. With
+/// `after_map` the sets run again after the load, as a `--set` placed after the
+/// map does (`Engine::set_again`).
 fn ours_with(
     map: &str,
     gametype: &str,
@@ -166,33 +152,27 @@ fn the_configstring_table_matches_retail_on_mp_pavlov() {
     check("mp_pavlov", "dm");
 }
 
-/// A second map with a much larger precache set (131 models against 93) and
-/// the other nationality branch: `mp_pavlov` is `team_russiangerman`,
-/// `mp_carentan` is `team_americangerman`, so the pair catches a bootstrap
-/// that hardcodes either one.
+/// `mp_carentan` is `team_americangerman`, `mp_pavlov` `team_russiangerman`:
+/// the pair catches a bootstrap that hardcodes either.
 #[test]
 fn the_configstring_table_matches_retail_on_mp_carentan() {
     check("mp_carentan", "dm");
 }
 
-/// The other stock gametype the map-cycle gates run under, whose bootstrap
-/// precaches a different string set and only when `game["gamestarted"]` is
-/// unset (`roundrestart_ab.rs` checks the restart after it).
+/// Precaches another string set, only while `game["gamestarted"]` is unset.
 #[test]
 fn the_configstring_table_matches_retail_on_mp_carentan_sd() {
     check("mp_carentan", "sd");
 }
 
-/// `re` on the one map whose script fogs with `setExpFog`: the bootstrap's
-/// string set, configstring 12's exponent-form density and the two
-/// objectives' `setHintString` slots behind the engine's own 1212/1213.
+/// `setExpFog` (configstring 12's exponent form) and two `setHintString` slots
+/// behind the engine's own 1212/1213.
 #[test]
 fn the_configstring_table_matches_retail_on_mp_chateau_re() {
     check_after("mp_chateau", "re", 2);
 }
 
-/// `bel`, whose bootstrap runs `_teams` against `team_germanonly` and whose
-/// `_gameobjects` pass keeps only the `bel` objects mp_brecourt places.
+/// `team_germanonly`, and only the `bel` objects of the map.
 #[test]
 fn the_configstring_table_matches_retail_on_mp_brecourt_bel() {
     check_after("mp_brecourt", "bel", 2);
@@ -209,10 +189,8 @@ const MOTD_SETS: &[(&str, &str)] = &[
 ];
 const MOTD_MESSAGE: &str = "vcod worldspawn message";
 
-/// Every cvar-backed slot a `+set` reaches, non-empty: 0's hostname and
-/// private slots, 4 the worldspawn `message`, 14 `g_motd`, and the mirror's
-/// `scr_allow_vote` and `scr_motd` values (cod11-map-cycle.md 4.5,
-/// cod11-hud-protocol.md). Only 1, the pak lists, stays out.
+/// cod11-map-cycle.md 4.5, cod11-hud-protocol.md. Only 1, the pak lists, stays
+/// out.
 #[test]
 fn the_configstring_table_matches_retail_with_a_motd_and_a_message() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -226,12 +204,8 @@ fn the_configstring_table_matches_retail_with_a_motd_and_a_message() {
             "fixture cs[{i}]"
         );
     }
-    // Retail's command line ran the `+set`s twice: before the load
-    // (`Com_StartupVariable`, which is how 14 holds the motd) and again
-    // after `+map`, where `run_server.sh` puts them, which is how the
-    // mirror's `scr_allow_vote` reads 0 over `dm.gsc`'s
-    // `setCvar("scr_allow_vote", level.allowvote)`. One frame rebuilds the
-    // mirror.
+    // The `+set`s run before the load (14 holds the motd) and again after `+map`, over
+    // `dm.gsc`'s own `setCvar("scr_allow_vote", ..)`. One frame rebuilds the mirror.
     let ours = ours_with(
         "mp_carentan",
         "dm",

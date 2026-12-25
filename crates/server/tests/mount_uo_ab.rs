@@ -1,17 +1,7 @@
-//! A `spawnTriggerMount` on a United Offensive server against retail's
-//! capture of the same mount: `mp_foy-dm-slope-8ms-uofoot-mount-fires.txt`, a
-//! `--save-slope --probe-uofoot` client holding `mg30cal_mp` in front of
-//! `client-probes/probe_uofoot`'s crouched script trigger
-//! (docs/research/coduo-movement.md 11). Ours runs the same probe gametype,
-//! replays the capture's cmds from the placement up to its frag switch, and
-//! compares the run of states the snapshots carried: `pm_flags` (the
-//! bipod's sight bit and the stance), `serverCursorHint` and its value.
-//!
-//! That capture ran under `probe_fires 1`, whose server log
-//! (`mp_foy-uofoot-mount-fires-uo.txt`) holds each `"trigger"` the mount raised:
-//! one per cmd the server ran, which ours has to match.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A `spawnTriggerMount` on UO against retail's run of
+//! `client-probes/probe_uofoot` (coduo-movement.md 11): on the capture's cmds,
+//! the run of states in the snapshots (`pm_flags`, `serverCursorHint` and its
+//! value) and the `"trigger"`s the mount raised, one a cmd (`probe_fires 1`).
 
 use crate::common;
 
@@ -216,11 +206,9 @@ fn ours_run((spot, at): (&str, [f32; 2]), cmds: &[Cmd], fires: bool) -> (Vec<Sta
     (out, fired(&sv) - fired_before)
 }
 
-/// Consecutive repeats folded, anything ahead of the first hint 7 (the
-/// placement) dropped, and a state one snapshot long dropped with them:
-/// `PmoveSingle` checks the stance before the sight flag, so the first cmd
-/// off the bipod still reads ducked and the second stands. Retail's
-/// snapshot there carried five such cmds, ours may carry one.
+/// Repeats folded, and anything ahead of the first hint 7 or one snapshot long
+/// dropped: `PmoveSingle` checks the stance before the sight flag, so the first
+/// cmd off the bipod still reads ducked.
 fn runs(states: &[State]) -> Vec<(State, usize)> {
     let fold = |states: &mut dyn Iterator<Item = (State, usize)>| {
         let mut out: Vec<(State, usize)> = Vec::new();
@@ -257,20 +245,15 @@ fn check(spot: (&str, [f32; 2]), tag: &str) {
     }
 }
 
-/// The deploy on the crouched script mount, the breakdown, the crouched
-/// deploy and the stand-up run through the same states on both: hint 7 with
-/// value 0 off the trigger's own contents, the bipod down crouched
-/// (`pm_flags` 0xa2) with no hint, a crouched hint 7 between.
+/// Hint 7 with value 0 off the trigger's own contents, and no hint with the
+/// bipod down.
 #[test]
 fn a_script_mount_deploys_as_on_uo() {
     check(MOUNT, "mount-fires");
 }
 
-/// A mount raises `"trigger"` once per cmd the server runs, on the clock
-/// of the frame after it: retail's capture holds as many in each frame as
-/// the cmds the snapshot's `commandTime` moved past, a cmd stamped at or
-/// before the last one run never running (`SV_UserMove`). Ours raises the
-/// same count over the replayed cmds (coduo-movement.md 11).
+/// On the clock of the frame after the cmd (coduo-movement.md 11). A cmd
+/// stamped at or before the last one run never runs (`SV_UserMove`).
 #[test]
 fn a_script_mount_fires_once_per_cmd_as_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -309,8 +292,7 @@ fn a_script_mount_fires_once_per_cmd_as_on_uo() {
     assert_eq!(ours, ran.len(), "ours' fires over {} cmds", cmds.len());
 }
 
-/// The same on the `hmgstanding` sandbags: the hint off the brush, the
-/// deploy standing.
+/// The `hmgstanding` sandbags: the hint comes off the brush.
 #[test]
 fn the_standing_mount_brush_deploys_as_on_uo() {
     check(STAND, "stand");

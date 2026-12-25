@@ -1,10 +1,6 @@
-//! The killcam end to end on the stock `dm.gsc`: A kills B, and two seconds
-//! later B's snapshots are A as the archive had it nine seconds before, until
-//! the replay runs out and B is a dead client again where the replay left it,
-//! or until B's use press skips it straight to the respawn
-//! (docs/research/cod11-spectator-follow.md, section 12).
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The killcam on the stock `dm.gsc`: two seconds after A kills B, B's
+//! snapshots are A as the archive had him nine seconds before, until the replay
+//! runs out or B's use press skips it (cod11-spectator-follow.md 12).
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -224,9 +220,8 @@ fn a_kill_replays_the_killer_from_nine_seconds_back_then_returns() {
     assert_eq!(rig.sv.script_aborts(), Vec::<String>::new());
 }
 
-/// Retail's skip: one use press ends the replay and `waitRespawnButton`,
-/// past its `wait 0`, reads the same press, so the frame after the last
-/// replayed one is B alive at a spawn, with no dead frame between.
+/// `waitRespawnButton` reads the same press past its `wait 0`, so no dead frame
+/// comes between.
 #[test]
 fn a_use_press_skips_the_killcam_straight_to_the_respawn() {
     let Some(mut rig) = Rig::new() else {

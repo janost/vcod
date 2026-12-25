@@ -1,15 +1,9 @@
-//! The configstring table a protocol 22 server builds on a United Offensive
-//! install, diffed slot by slot against the retail UO 1.51b server's
-//! gamestate in `crates/common/tests/fixtures/net/gamestate-uo.bin`
-//! (mp_cassino dm, `sv_hostname CoDHost`, `sv_maxclients 8`, `sv_pure 0`;
-//! docs/research/coduo-diff.md 7 and "Server"), and against the
-//! `--save-configstrings --capture-tag uo` tables in
-//! `tests/fixtures/configstrings/<map>-<gametype>-uo.txt` for UO's own
-//! gametypes (coduo-diff.md 22).
-//!
-//! Needs `COD_DIR` at a UO install (`uo/` beside `main/`); without one it
-//! returns early. The `-uo-pure` table is a `sv_pure 1` server's on that
-//! install with the third-party `nsf_mp_j5outpost.pk3` added to `main/`
+//! The configstring table of a protocol 22 server, slot by slot against a UO
+//! 1.51b server's gamestate
+//! (`crates/common/tests/fixtures/net/gamestate-uo.bin`; coduo-diff.md 7 and
+//! "Server") and, for UO's own gametypes, the tables
+//! `fixtures/configstrings/<map>-<gametype>-uo.txt` (coduo-diff.md 22).
+//! `-uo-pure` is a `sv_pure 1` server's with a third-party pak added
 //! (coduo-diff.md 24).
 
 use crate::common;
@@ -147,20 +141,16 @@ fn the_configstring_table_matches_uo_on_mp_cassino() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
         return;
     };
-    // That server had been up half an hour: UO's level clock starts at the
-    // uptime, and its start time (14, and 3's `t`) reads 1810050
-    // (coduo-diff.md 20). Its `sv_serverid` 17 is one spawn and one
-    // `map_restart` (a fresh server reads 16, cod11-map-cycle.md 3 step 16
-    // and 4 step 5), so ours restarts once too; the restart starts its
-    // level after the spawn's three 100 ms settle frames.
+    // UO's level clock starts at the uptime, 1810050 here (coduo-diff.md 20). `sv_serverid` 17 is
+    // one spawn and one `map_restart`, whose level starts three 100 ms settle frames later.
     let mut sv = server_with(fs, "mp_cassino", "dm", 0, &[], 1_810_050 - 300);
     sv.push_console("map_restart");
     sv.drain_console(std::time::Instant::now());
     check(retail(), table_of(&sv), "mp_cassino dm");
 }
 
-/// UO's own gametypes, each on the first stock map whose arena lists it.
-/// `bas` runs on mp_foy, tanks and all.
+/// Each on the first stock map whose arena lists it; `bas` runs on mp_foy,
+/// tanks and all.
 #[test]
 fn the_configstring_tables_match_uo_s_gametypes() {
     for (map, gametype) in [
@@ -191,11 +181,8 @@ const MOTD_SETS: &[(&str, &str)] = &[
 ];
 const MOTD_MESSAGE: &str = "vcod worldspawn message";
 
-/// Every cvar-backed slot a `+set` reaches, non-empty, and 4 from a
-/// worldspawn `message`: 0's hostname and private slots, 15 `g_motd`
-/// (UO's motd slot, cod11-map-cycle.md 4.5) and the mirror's `ui_motd`,
-/// which carries `scr_motd` (225/353). 1, which lists the capture's extra
-/// pak, stays out.
+/// 15 is UO's `g_motd` slot, 225/353 the mirror's `ui_motd` from `scr_motd`
+/// (cod11-map-cycle.md 4.5). 1, which lists the capture's extra pak, stays out.
 #[test]
 fn the_configstring_table_matches_uo_with_a_motd_and_a_message() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -228,12 +215,8 @@ fn the_configstring_table_matches_uo_with_a_motd_and_a_message() {
     check(retail, ours, "mp_cassino dm motd");
 }
 
-/// A pure server's systeminfo, all four pak lists in it and 1289 bytes
-/// long: UO keeps `BIG_INFO_STRING` where 1.1 cuts at 1023, and references
-/// only the paks the level read a file from, plus any outside `main` and
-/// `uo` (cod11-server-handshake.md, "The four cvars"). The capture is the
-/// recipe's second map load, so its `sv_serverid` reads 32 and ours loads
-/// the recipe's first map before it.
+/// UO keeps `BIG_INFO_STRING` where 1.1 cuts at 1023, and references only paks the level read
+/// (cod11-server-handshake.md, "The four cvars"). The capture is its server's second map load.
 #[test]
 fn a_pure_server_s_systeminfo_matches_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -261,12 +244,8 @@ fn a_pure_server_s_systeminfo_matches_uo() {
     }
 }
 
-/// A pak in `uo/` is listed once the level reads a file from it, and three
-/// reads only the load makes: the map's sound load spec, each
-/// `#using_animtree`'s tree (bas's `_flak_gmi.gsc` names `flak88`) and the
-/// player's `multiplayer` tree. Retail UO with `fs_debug 1` reads all three
-/// on mp_foy bas
-/// (cod11-server-handshake.md, "The four cvars").
+/// The map's sound load spec, each `#using_animtree`'s tree and the player's `multiplayer`
+/// tree: only the load reads them (cod11-server-handshake.md, "The four cvars").
 #[test]
 fn a_pak_holding_the_load_spec_or_an_animtree_is_referenced() {
     let Some(stock) = vcod_common::testing::uo_fs() else {
@@ -322,10 +301,8 @@ fn check(retail: BTreeMap<usize, String>, ours: BTreeMap<usize, String>, what: &
     );
 }
 
-/// The two tanks dm keeps on mp_cassino, as the retail gamestate's
-/// baselines have them: the entity numbers the spawn order gives, the pool
-/// slots, the collmaps' brush models, the settled height and every other
-/// field (docs/research/coduo-vehicles.md 10).
+/// coduo-vehicles.md 10: entity numbers, pool slots, brush models, settled
+/// height and every other field.
 #[test]
 fn the_vehicle_baselines_match_uo_on_mp_cassino() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -353,9 +330,8 @@ fn the_vehicle_baselines_match_uo_on_mp_cassino() {
     for n in tanks {
         let (r, o) = (&gs.baselines[&n], ours.get(&n).expect("our tank"));
         for (f, (a, b)) in p.entity_fields.iter().zip(r.fields.iter().zip(&o.fields)) {
-            // The vehicle table sends angles as 16 bits, which read back
-            // within -180..180: ours holds the BSP's 270 where the wire
-            // gives -90.
+            // Angles go as 16 bits and read back within -180..180: the BSP's
+            // 270 is the wire's -90.
             if f.name.starts_with("apos.trBase") {
                 let d = (f32::from_bits(*a as u32) - f32::from_bits(*b as u32)).rem_euclid(360.0);
                 assert!(d.min(360.0 - d) < 1e-3, "entity {n} {}", f.name);

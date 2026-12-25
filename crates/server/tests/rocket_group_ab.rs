@@ -1,14 +1,8 @@
-//! A United Offensive rocket fired into a group of four players on
-//! mp_cassino, once for each launcher (`panzerschreck_mp`, `panzerfaust_mp`,
-//! `bazooka_mp`), held to retail's `G_MissileImpact` and `G_RadiusDamage`
-//! (docs/research/coduo-diff.md 21.1.1, cod11-combat.md 14.9). The struck
-//! player takes the whole 1000 as `MOD_PROJECTILE` at the contact, and every
-//! other player in reach, the shooter too, the falloff from 100 to 10 over
-//! 256 units, stored as a float and truncated, as `MOD_PROJECTILE_SPLASH`
-//! at the blast. The rocket's direction is pinned straight down the line
-//! the hip spread would scatter.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO rocket into a group of four players, once for each launcher
+//! (`G_MissileImpact`, `G_RadiusDamage`; coduo-diff.md 21.1.1, cod11-combat.md
+//! 14.9): the struck one takes the whole 1000 at the contact, the others in
+//! reach, the shooter too, the falloff from 100 to 10 over 256 units. The
+//! rocket's direction is pinned, past the hip spread.
 
 use crate::common;
 

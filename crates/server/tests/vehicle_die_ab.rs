@@ -1,15 +1,9 @@
-//! A United Offensive vehicle's death with riders in it, on ours against
-//! retail's (`fixtures/vehicles/*-die-*-uo.txt`, `client-probes/probe_vehdie`,
-//! recipes in their headers): `Scr_Vehicle_Die`'s 5-point probe hit on each
-//! rider through the damage callback, who is put out where he sits and who
-//! looks for a dismount spot, and the stock death scripts after it
-//! (docs/research/coduo-vehicles.md 11.2). Ours runs the same probe with
-//! two clients joined as axis on the capture's clock, each sending the cmds
-//! and use taps its probe client's `CMDS` lines logged, and every line from
-//! the kill on matches retail's word for word. The `*-free-*` captures put
-//! `freeVehicle()` in the kill's place (coduo-vehicles.md 17.4.1).
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO vehicle's death with riders in it against retail's
+//! (`client-probes/probe_vehdie`, coduo-vehicles.md 11.2): `Scr_Vehicle_Die`'s
+//! 5-point hit on each rider, who is put out where he sits and who looks for a
+//! dismount spot, and the stock death scripts after it. Two clients send the
+//! capture's cmds and use taps, and every line from the kill on must match. The
+//! `*-free-*` captures put `freeVehicle()` in the kill's place (17.4.1).
 
 use crate::common;
 
@@ -31,10 +25,9 @@ fn placed_yaw(log: &[String], n: usize) -> Option<f32> {
         .and_then(|l| l.split_whitespace().last()?.parse().ok())
 }
 
-/// How long after a client connects ours places him, with the server run
-/// alone for `common::PROBE_JOIN_MS` before: the capture's `PROBE place`
-/// time for client 0 less this is how much longer ours runs alone, so both
-/// clocks agree and the cmds go out on the times the capture logged.
+/// How long after a client connects ours places him: client 0's `PROBE place`
+/// time less this is how much longer ours runs alone, so that both clocks
+/// agree.
 const PLACED_MS: i64 = 1400;
 
 /// The `getTime` of the capture's `PROBE place <t> <n>` line for client `n`.
@@ -46,10 +39,9 @@ fn placed_time(capture: &str, n: usize) -> Option<i64> {
         .and_then(|l| l.split(' ').nth(2)?.parse().ok())
 }
 
-/// Our `PROBE` lines: `probe_vehdie` on `map` with `cvars`, two clients
-/// joined as axis on the capture's clock, client 1 as much later as its
-/// placement came, each sending the cmds and use taps of the capture's
-/// `CMDS` lines, run on until 3 s past the kill.
+/// Our `PROBE` lines: `probe_vehdie` on `map` with `cvars`, two axis clients on
+/// the capture's clock, client 1 as much later as its placement came, up to 3 s
+/// past the kill.
 fn ours(map: &str, cvars: &[(&str, &str)], capture: &str) -> Option<Vec<String>> {
     ours_aborts(map, cvars, capture).map(|(lines, _)| lines)
 }
@@ -88,9 +80,7 @@ fn ours_aborts(
         Join::new("axis", "kar98k_mp"),
     );
     let frame = Duration::from_millis(common::FRAME_MS as u64);
-    // Each probe client's cmds on the times, and its use taps on the cmds,
-    // of the capture's `CMDS` lines (`driver`, `gunner`): a corpse in the
-    // hull gets out of it a cmd at a time (coduo-vehicles.md 11.6), and the
+    // A corpse in the hull gets out of it a cmd at a time (coduo-vehicles.md 11.6), and the
     // gunner's turn at the kill rides how many cmds his seat has run.
     let mut holds: [common::ProbeHold; 2] = Default::default();
     let mut inputs: [Vec<(i32, common::CmdInput)>; 2] = Default::default();
@@ -254,10 +244,8 @@ fn the_jeep_killed_by_a_teammate_dismounts_its_driver() {
     compare(&r, &o);
 }
 
-/// `freeVehicle()` on the tank with both riders in it (coduo-vehicles.md
-/// 17.4.1): each rider's stock `tank_death_player_damage` wakes on the
-/// `death` and reads `last_attacker` off the freed handle, the script error
-/// that ends retail's server.
+/// The stock `tank_death_player_damage` wakes on the `death` and reads `last_attacker` off
+/// the freed handle, which ends retail's server (coduo-vehicles.md 17.4.1).
 #[test]
 fn freeing_the_occupied_tank_trips_the_stock_rider_thread() {
     let text = std::fs::read_to_string("tests/fixtures/vehicles/mp_cassino-tank-free-uo.txt")
@@ -279,9 +267,8 @@ fn freeing_the_occupied_tank_trips_the_stock_rider_thread() {
     );
 }
 
-/// The same with the stock rider threads ended first: retail's next client
-/// think reads the riders' freed record and segfaults, so its lines end at
-/// the `death`. Ours puts each rider out where he sits instead.
+/// With the stock rider threads ended first retail's next client think reads
+/// the freed record and segfaults: its lines end at the `death`.
 #[test]
 fn freeing_the_occupied_tank_puts_the_riders_out_where_retail_faults() {
     let text = std::fs::read_to_string("tests/fixtures/vehicles/mp_cassino-tank-free-quiet-uo.txt")

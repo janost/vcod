@@ -1,9 +1,6 @@
-//! `addTestClient` on a whole server: `probe_testclient` run on mp_pavlov
-//! against its retail section, the spawned test client's origin included,
-//! which only a server with the map's collision and its own frame loop
-//! produces (docs/research/cod11-gsc-object-model.md 25).
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! `addTestClient` on a whole server: `probe_testclient` against its retail
+//! section, the spawned client's origin included, which takes the map's
+//! collision and the server's frame loop (cod11-gsc-object-model.md 25).
 
 use crate::common;
 
@@ -39,12 +36,8 @@ fn probe_testclient_matches_retail_on_a_server() {
     assert_eq!(ours, retail);
 }
 
-/// `status` over rcon with `probe_testclient`'s three test clients in, as
-/// retail 1.1d answered it on mp_pavlov (2026-10-18): a bot's type-0
-/// address prints IPX-style with its counter byte-swapped, ping 999, qport
-/// 0, the userinfo's rate 5000 (cod11-server-handshake.md, "Console
-/// commands over rcon"). `lastmsg` is the time since the connect and is
-/// masked.
+/// cod11-server-handshake.md, "Console commands over rcon". `lastmsg` is the
+/// time since the connect and is masked.
 #[test]
 fn status_lists_test_clients_as_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -84,11 +77,8 @@ fn status_lists_test_clients_as_retail() {
     );
 }
 
-/// `probe_tcrestart` on mp_pavlov against retail 1.1d (2026-11-14): a test
-/// client added past `sv_reconnectlimit` survives a `map_restart(false)`,
-/// absent from the new level's player list until its `ClientConnect` runs
-/// again 300 ms on, and the name counter carries on across the restart
-/// (docs/research/cod11-gsc-object-model.md 25).
+/// `probe_tcrestart` (cod11-gsc-object-model.md 25): it is missing from the new level's
+/// players until its `ClientConnect` runs again 300 ms on, and the name counter carries on.
 #[test]
 fn a_test_client_rejoins_after_a_map_restart_as_on_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -139,12 +129,8 @@ fn a_test_client_rejoins_after_a_map_restart_as_on_retail() {
     assert_eq!(lines, retail);
 }
 
-/// `probe_tcmapchange` on mp_pavlov against retail 1.1d (2026-11-15): the
-/// same test client across `exitLevel(false)` into mp_carentan. Its
-/// `ClientConnect` runs again 300 ms into the new level, as after a
-/// restart, but its `begin` never comes: the load puts every client back to
-/// connected and a test client sends nothing to enter the world again
-/// (docs/research/cod11-gsc-object-model.md 25).
+/// `probe_tcmapchange` (cod11-gsc-object-model.md 25): the load puts every client back to
+/// connected, and a test client sends nothing to enter the world again.
 #[test]
 fn a_test_client_reconnects_but_never_begins_after_a_map_change_as_on_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

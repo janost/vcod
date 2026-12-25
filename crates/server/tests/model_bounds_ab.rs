@@ -1,12 +1,8 @@
-//! A script model's whole-model bounds reject, ours against retail's.
-//! `client-probes/probe_modelbounds` turns `xmodel/vehicle_car` and
-//! `xmodel/cow_dead2` through a few yaws and runs level `bulletTrace`s
-//! across each. Retail's entity clip drops a model whose unrotated bounds
-//! the segment misses before it clips a triangle, so the car's nose past
-//! its 94.37 cube never stops a trace at yaw 0 or 90 but does at 45, and
-//! the cow, whose bounds are all 0, never does (docs/research/cod11-combat.md
-//! 2.7). The 1.1d test needs `COD_DIR` at a 1.1 install, the 1.5b and UO
-//! ones at a UO install (its `main/` is 1.5's); each returns early without.
+//! A script model's whole-model bounds reject
+//! (`client-probes/probe_modelbounds`, cod11-combat.md 2.7): retail's entity
+//! clip drops a model whose unrotated bounds the segment misses, so a car's
+//! nose past its cube stops a trace at yaw 45 and not at 0, and a cow with zero
+//! bounds never does.
 
 use crate::common;
 

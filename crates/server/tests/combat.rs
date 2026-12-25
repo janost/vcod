@@ -1,9 +1,6 @@
-//! Two clients on one server, one shooting the other. The gate for the
-//! path no single-client capture can reach: a hit registered against another
-//! sim, the callbacks, the corpse, the dropped weapon, the obituary, the
-//! scoreboard and the respawn.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! Two or three clients on one server, shooting each other: hits, the
+//! callbacks, the corpse, the dropped weapon, the obituary, the scoreboard and
+//! the respawn.
 
 use crate::common;
 
@@ -24,16 +21,8 @@ fn cfg() -> vcod_server::ServerConfig {
     common::cfg(MAP, "dm")
 }
 
-/// The damage path end to end, on the retail hit capture's numbers (combat
-/// doc, section 8.4): A puts a carbine round into B's head from 40 units
-/// down the sight, and B's next snapshot reads health 33, `damageCount` 67,
-/// `EV_PAIN` 33, the flesh impact reaches A and the client impact B; a second round kills,
-/// and B reads `pm_type` 6, `EV_DEATH`, the dead yaw toward A, and both are
-/// sent the `MOD_HEAD_SHOT` obituary.
-///
-/// Then what dm's `Callback_PlayerKilled` leaves behind: the corpse, the
-/// dropped carbine, A's scoreboard row, and B back on its feet on the use
-/// button.
+/// The retail hit capture's numbers (combat doc 8.4), then what dm's
+/// `Callback_PlayerKilled` leaves behind.
 #[test]
 fn a_shot_takes_health_and_a_second_one_kills() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
@@ -72,19 +61,16 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         .ps
         .field_i32(p, "clientNum") as usize;
     let spot = ca.snapshots().newest().unwrap().ps.origin(p);
-    // A faces +x at B, 40 units away and facing back. The sightline is the
-    // test's own precondition: a spawn point that moved into a wall would
-    // otherwise fail this as "B was not damaged".
+    // A spawn point that moved into a wall would fail below as "B was not
+    // damaged".
     assert!(
         sv.test_clear_line(spot, 0.0, 40.0),
         "no clear 40 units along +x from the spawn"
     );
     sv.place_client(na, spot, 0.0);
     sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
-    // A usercmd carries absolute view angles, so B has to keep asking to face
-    // A; the placement's yaw only survives until B's first cmd. Which way it
-    // faces decides where the bullet enters, and the bullet is traced against
-    // its posed bones.
+    // The placement's yaw lasts until B's first cmd, and the way he faces
+    // decides where the bullet enters.
     let facing_a = UserCmd {
         angles: [0, 32768, 0], // ANGLE2SHORT(180)
         ..NULL_USERCMD
@@ -104,9 +90,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     assert_eq!(sb.ps.field_i32(p, "pm_type"), 0);
     // What the stock loadout left B holding, to compare the respawn against.
     let spawn_clip = sb.ps.arrays.ammoclip;
-    // The frag's file reads `clipOnly 1`, so it has three in the clip and no
-    // reserve at all: retail's spawn line is `clip=3:7,6:3,10:15
-    // ammo=3:56,10:400`, with no `ammo` entry for index 6.
+    // The frag's file reads `clipOnly 1`: three in the clip and no reserve, as
+    // in retail's spawn line.
     assert_eq!(sb.ps.clip(6), 3, "three frags in the clip");
     assert_eq!(sb.ps.ammo(6), 0, "a clipOnly weapon carries no reserve");
     assert_eq!(sb.ps.ammo(10), 400, "the carbine's reserve is written");
@@ -136,18 +121,15 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     assert_eq!(sb.ps.field_i32(p, "eventSequence"), 1);
     assert_eq!(sb.ps.field_i32(p, "events[0]"), 187);
     assert_eq!(sb.ps.field_i32(p, "eventParms[0]"), 33);
-    // 80 along the shot, less one frame of friction: B's packet came in
-    // behind A's, so its 50 ms cmd ran after the hit and outlasted the 50 ms
-    // slide the knockback started (combat doc, 4.5 and 16).
+    // 80 along the shot less one frame of friction: B's packet came in behind
+    // A's, so his cmd ran after the hit (combat doc 4.5 and 16).
     let vx = sb.ps.field_f32(p, "velocity[0]");
     assert!(
         (40.0..80.0).contains(&vx),
         "the knockback pushes B along the shot, {vx}"
     );
-    // The carbine is a `rifleBullet` weapon, so the large pair: 174 for
-    // everyone but the victim, 176 for the victim alone. The round goes on
-    // through B (combat doc 2.4, step 5), and the 174 it may leave on the
-    // world behind is not the flesh copy.
+    // A `rifleBullet`, so the large pair: 174 for all but the victim, 176 for him alone. The round
+    // goes on through B and may leave a 174 on the world (combat doc 2.4, step 5).
     let event = |snap: &vcod_common::net::snapshot::Snapshot, ev: i32| {
         snap.entities
             .values()
@@ -253,9 +235,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         "the killing hit leaves the feedback alone"
     );
     assert_eq!(sb.ps.field_i32(p, "torsoAnim"), 512);
-    // The `DEATH` clause a standing player reaches lists eight anims and the
-    // draw takes one of them; which one is the server's own rng, so the gate
-    // pins the block rather than the anim.
+    // The clause lists eight anims and the draw takes one: pin the block, not
+    // the anim.
     let death_legs = sb.ps.field_i32(p, "legsAnim") & 511;
     let death_name = anims.name(death_legs).expect("B's legs play a death anim");
     assert!(
@@ -311,12 +292,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         "a corpse takes no more hits"
     );
 
-    // `cloneplayer` filled the body queue's first slot, and both clients are
-    // sent it: the dead client's number rides on the corpse, which is how the
-    // receiving client picks the body model
-    // (`docs/research/clientstate-wire-format.md`). The dead player's own
-    // entity is gone from A's list, the way `SVF_NOCLIENT` takes it off
-    // retail's wire on the death frame (combat doc, 5.4).
+    // The dead client's number rides on the corpse: a client picks the body model by it
+    // (clientstate-wire-format.md). The dead player's own entity is not sent (combat doc 5.4).
     let sa = ca.snapshots().newest().unwrap();
     let sb = cb.snapshots().newest().unwrap();
     assert!(
@@ -343,12 +320,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         );
     }
 
-    // `dropItem` threw B's carbine from where it fell; it flies about 90
-    // units before it lands (docs/research/cod11-items.md 14). The map's own
-    // placed weapons are `ET_ITEM` too, and so is the health pack the death
-    // drops at B's feet, so the drop is the carbine near B's origin.
-    // `m1carbine_mp` is configstring 7's twelfth entry, and a placed weapon's
-    // `index` is that 1-based number.
+    // The drop flies about 90 units before it lands (cod11-items.md 14). The map's own
+    // weapons are `ET_ITEM` too, and `index` is the 1-based entry of configstring 7.
     let death_spot = cb.snapshots().newest().unwrap().ps.origin(p);
     ca.snapshots()
         .newest()
@@ -361,9 +334,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
                 && (0..3).all(|i| (e.origin(p)[i] - death_spot[i]).abs() < 160.0)
         })
         .expect("B dropped its carbine near its death spot");
-    // The rounds went with it. Retail's death frame reads `clip=3:7,6:3
-    // ammo=3:56`: the carbine's index 10 is gone from both arrays, while the
-    // pistol's and the frag's entries stand (combat doc, 9.1).
+    // Retail's death frame has lost index 10 from both arrays and kept the
+    // pistol's and the frag's (combat doc 9.1).
     let dead = cb.snapshots().newest().unwrap();
     assert_eq!(dead.ps.clip(10), 0, "the dropped carbine's clip");
     assert_eq!(dead.ps.ammo(10), 0, "the dropped carbine's reserve");
@@ -374,9 +346,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     // builtin we do not have.
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 
-    // The scoreboard: A scored one, and B carries the dead status icon, the
-    // first slot dm's `precacheStatusIcon` took
-    // (`docs/research/cod11-hud-protocol.md` section 3).
+    // The dead status icon is the first slot dm's `precacheStatusIcon` took
+    // (cod11-hud-protocol.md 3).
     ca.send_reliable("score");
     let mut row = None;
     for _ in 0..10 {
@@ -399,9 +370,7 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     assert_eq!(row[2], "0", "dm sets no team scores");
     assert_eq!(row[3], "0");
     let cells: Vec<i64> = row[4..].iter().map(|s| s.parse().unwrap()).collect();
-    // `SortRanks`: the row order is score descending, so the killer's row
-    // leads (the retail round-restart target capture reads the 0-score row
-    // ahead of the -1-score one the same way).
+    // `SortRanks`: score descending.
     assert_eq!(cells[0], 0, "A, who scored, is the first row");
     let of = |slot: usize| {
         cells
@@ -498,18 +467,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// `Cmd_Kill_f`: the `kill` client command, the death half of the retail hit
-/// capture. B asks to die; B's next snapshot reads `pm_type` 6 and both
-/// clients are sent the obituary with victim == attacker and the
-/// `MOD_SUICIDE` parm 0x96 the capture measured (`cod11-combat.md` 8.3).
-/// dm's `K;` line carries the weapon, damage and hit location retail's
-/// `player_die` call passes (5.1).
-///
-/// The corpse it leaves is the same one a bullet leaves: the death animation
-/// and a settled trajectory. A client command runs during the packet pass, a
-/// frame before `tick` advances the clock, so the body used to be stamped in
-/// the past and skipped by its one refresh forever, which left it wearing the
-/// pose the player had a frame before it died.
+/// `Cmd_Kill_f` (combat doc 8.3, 5.1): the obituary has victim == attacker and
+/// `MOD_SUICIDE`, and the corpse wears the death pose and lies still.
 #[test]
 fn the_kill_command_suicides_a_player() {
     use vcod_common::net::msg::NULL_USERCMD;
@@ -632,18 +591,16 @@ fn the_kill_command_suicides_a_player() {
         .entities
         .get(&FIRST_BODY)
         .expect("the suicide spawned no corpse");
-    // The body wears the death the suicide drew, not the pose B held a frame
-    // earlier: the queue's one refresh only fires when the body was born on
-    // the frame the snapshot is being built for.
+    // The queue's one refresh fires only when the body was born on the frame
+    // the snapshot is built for.
     let legs = corpse.field_i32(p, "legsAnim") & 511;
     let name = anims.name(legs).expect("the corpse plays an anim");
     assert!(
         name.starts_with("pb_stand_death_"),
         "the suicide corpse plays {name}, not a standing death"
     );
-    // Settled where B fell: `G_BounceItem`'s first contact writes `trType` 0,
-    // no delta, `trTime` 0 and the world as the ground entity, and a retail
-    // client clips a body against nothing (`cod11-combat.md` 5.3).
+    // `G_BounceItem`'s first contact: `trType` 0, no delta, `trTime` 0, the
+    // world as ground (combat doc 5.3).
     assert_eq!(corpse.field_i32(p, "pos.trType"), 0);
     assert_eq!(corpse.field_i32(p, "pos.trTime"), 0);
     assert_eq!(corpse.field_i32(p, "groundEntityNum"), 1022);
@@ -664,10 +621,8 @@ fn the_kill_command_suicides_a_player() {
         0,
         "the 250 ms think never cleared the marker"
     );
-    // Retail, the same `kill` (combat doc 5.2): first sent at 396050 as
-    // 0x818, 0x18 from 396250. The clone took the last frame's time, so the
-    // think lands four frames after the body first rides a snapshot, and the
-    // word is `ps->eFlags`, without the entity's EF_DEAD and EF_ADS.
+    // The clone took the last frame's time, so the think lands four frames after the body is first
+    // sent. The word is `ps->eFlags`, without the entity's EF_DEAD and EF_ADS (combat doc 5.2).
     assert_eq!(
         cleared_at.zip(born_at).map(|(c, b)| c - b),
         Some(200),
@@ -718,14 +673,8 @@ fn the_kill_command_suicides_a_player() {
     );
 }
 
-/// The `kill` death frame, field for field against retail's. Retail runs a
-/// packet's client commands ahead of its usercmds, and those cmds still read
-/// the `pm_type` 0 the last end frame wrote: the carbine the death dropped
-/// goes down to empty hands with `EV_RAISE_WEAPON` behind `EV_DEATH`, and the
-/// eye target is still the standing one. The `dm` hit-target capture reads
-/// `events=189,155` and `eventSequence` 2 off 0 on all three deaths; the
-/// three-probe follow run read `weapon` 0 and `viewHeightTarget` 60 there and
-/// 8 a frame later (`cod11-spectator-follow.md` 5 and 11).
+/// Client commands run ahead of their packet's cmds, which still read `pm_type`
+/// 0: `EV_RAISE_WEAPON` follows `EV_DEATH` (cod11-spectator-follow.md 5, 11).
 #[test]
 fn the_kill_commands_death_frame_is_retails() {
     use vcod_common::net::msg::NULL_USERCMD;
@@ -838,12 +787,8 @@ fn retail_bullet_death() -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-/// A bullet death frame against retail's. The shooter's packet runs ahead of
-/// the victim's, as `SV_ExecuteClientMessage` runs packets in arrival order,
-/// and the round and its damage callback run inside the shooter's cmd, so
-/// the victim's cmd behind it still moves at `pm_type` 0 and disarms: the
-/// capture reads `EV_PAIN` from the first hit, `EV_DEATH`, then
-/// `EV_RAISE_WEAPON` (combat doc, 8.4 and 16).
+/// The shooter's packet runs ahead of the victim's, whose cmd still moves at
+/// `pm_type` 0 and disarms (combat doc 8.4 and 16).
 #[test]
 fn a_bullet_deaths_frame_is_retails() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
@@ -943,11 +888,8 @@ fn a_bullet_deaths_frame_is_retails() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A player one packet's round kills is out of the way of a later packet's
-/// round in the same frame: `player_die` leaves the body `CONTENTS_CORPSE`,
-/// which the shot mask leaves out (combat doc, 16). A kills B, then C's
-/// round, fired along the same line from beyond B, reaches A. With every
-/// shot traced after every move, B still stood in it and took the round.
+/// `player_die` leaves the body `CONTENTS_CORPSE`, which the shot mask leaves
+/// out (combat doc 16).
 #[test]
 fn a_player_killed_earlier_in_the_frame_stops_no_later_round() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd};
@@ -1038,14 +980,8 @@ fn a_player_killed_earlier_in_the_frame_stops_no_later_round() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// `Weapon_Melee` (combat doc, 2.5): a swing at a player inside 64 units
-/// traces the same way a bullet does, spawns an `EV_MELEE_HIT` temp entity
-/// naming the victim, and hurts it for `meleeDamage + rand()%5` through the
-/// hit-location table. The retail melee capture is the numbers: two swings
-/// killed a 100-health player at `head` for 81 and 79, and the kill's
-/// obituary carried parm 135, `0x80 | MOD_MELEE`
-/// (`mp_carentan-tdm-melee-shooter.txt`; the other probe's trace of the same
-/// run is `mp_carentan-tdm-melee-target.txt`).
+/// `Weapon_Melee` (combat doc 2.5): a trace of 64 units, an `EV_MELEE_HIT` naming the victim,
+/// `meleeDamage + rand()%5` by hit location, and the obituary's parm `0x80 | MOD_MELEE`.
 #[test]
 fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
     use vcod_common::net::msg::{BUTTON_MELEE, NULL_USERCMD, UserCmd};
@@ -1141,9 +1077,8 @@ fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
         if hits == 1 {
             let sb = cb.snapshots().newest().unwrap();
             after_first = Some(sb.ps.health());
-            // The swing's weapon is the carbine, a `weaponType` bullet, so
-            // `finishPlayerDamage` raises the flesh pair beside the melee hit,
-            // as the 2026-09-27 retail melee run read (combat doc 4.5).
+            // The carbine is a `weaponType` bullet, so `finishPlayerDamage`
+            // raises the flesh pair beside the melee hit (combat doc 4.5).
             let has = |snap: &vcod_common::net::snapshot::Snapshot, ev: i32| {
                 snap.entities
                     .values()
@@ -1247,10 +1182,9 @@ fn raise_frag(
     assert!(ready, "the frag never came up");
 }
 
-/// A thrown frag: `cmd.weapon` held at the frag's index until the playerstate
-/// carries it (combat doc, 1.8), then the trigger held for a second of cook
-/// and released along `aim`, which is a yaw and a downward pitch in degrees.
-/// Steps until the fuse goes off and returns where it did.
+/// Throws a frag: the trigger held for a second of cook and released along
+/// `aim` (yaw and downward pitch, degrees). Steps until the fuse goes off and
+/// returns where.
 fn cook_and_throw_down(
     sv: &mut vcod_server::Server,
     step: &mut impl FnMut(&mut vcod_server::Server, &mut Client, &mut Client),
@@ -1363,16 +1297,8 @@ fn frag_index() -> u8 {
         .expect("the frag in CS 7") as u8
 }
 
-/// `G_RadiusDamage` end to end (combat doc, 14.1): a frag thrown at the
-/// ground behind the thrower hurts him and the player 150 units the other
-/// way, each by the falloff at his own distance from where it came to rest
-/// scaled by `CanDamage`'s share of clear probes. The chair the frag rolls
-/// behind on this spawn blocks probes through the same static-model clip a
-/// bullet meets, and the thrower's own body, standing between the blast and
-/// the target, blocks more of the target's (14.4).
-/// Retail's own pair capture is the same arithmetic: a blast at
-/// (1329, 3297, -22) left the target at (1192, 3296, -23.9) on health 26, 74
-/// off a distance of 137, and the thrower 151 units out on 30.
+/// `G_RadiusDamage` (combat doc 14.1, 14.4): each by the falloff at his distance from where
+/// it came to rest, scaled by `CanDamage`'s share of clear probes.
 #[test]
 fn a_thrown_grenade_damages_a_player_in_its_blast() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
@@ -1447,10 +1373,8 @@ fn a_thrown_grenade_damages_a_player_in_its_blast() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// `G_FreeEntity`'s sweep (combat doc 13.7): a thrower who leaves mid-fuse
-/// takes his frag's `parent` and `r.ownerNum` with him, and `G_RadiusDamage`
-/// with a NULL attacker walks nobody. The client that reconnects into his
-/// slot is not charged with the blast, and the player beside it is unhurt.
+/// `G_FreeEntity`'s sweep (combat doc 13.7) clears the frag's `parent` and
+/// `r.ownerNum`: a client that reconnects into the slot is not charged.
 #[test]
 fn a_frag_whose_thrower_left_charges_no_one() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
@@ -1563,11 +1487,8 @@ fn a_frag_whose_thrower_left_charges_no_one() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A grenade's walk measures each victim on its turn (combat doc 14.5):
-/// the first victim's damage callback sets the other down out of reach,
-/// and the walk passes it by. Retail, `client-probes/probe_blastmove`:
-/// every grenade walk whose first callback parked the others logged no
-/// later victim.
+/// Combat doc 14.5, `client-probes/probe_blastmove`: the first victim's damage
+/// callback sets the other down out of reach.
 #[test]
 fn a_grenade_walk_meets_a_victim_where_an_earlier_callback_moved_it() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
@@ -1650,13 +1571,8 @@ park(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vD
     assert_eq!(hits.len(), 1, "one victim, the other parked: {hits:?}");
 }
 
-/// A grenade goes off in `G_RunFrame`'s entity pass, after the frame's
-/// threads, so its walk meets the links this frame's `setOrigin`s made
-/// (combat doc 14.7). The thread glues both players over the grenade every
-/// frame, side by side so one area node holds both, in an order that flips
-/// with the frame's parity: the walk's first victim is the one linked last
-/// on the frame it went off. Retail, `client-probes/probe_blastmove`: three
-/// walks out of three.
+/// The thread relinks both players over the grenade every frame, in an order that flips
+/// with the frame's parity (combat doc 14.7, `client-probes/probe_blastmove`).
 #[test]
 fn a_grenade_walk_meets_this_frame_s_script_links_first() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
@@ -1758,13 +1674,8 @@ hit(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDi
     );
 }
 
-/// Combat doc 14.7, "One entity pass": `G_RunFrame` runs items, links and
-/// missiles in one loop by entity number, so a blast's callbacks read the
-/// re-anchor of a child numbered below the grenade from this frame and that
-/// of a child numbered above it from the last one. The parent moves 8 units
-/// a frame once the grenade is live, so the spawn points stay put for the
-/// join. The map's spawn points sit below the grenade's number and the
-/// children spawned once it is live above it.
+/// `G_RunFrame` runs items, links and missiles in one loop by entity number (combat doc
+/// 14.7): a child below the grenade has this frame's anchor, one above it the last frame's.
 #[test]
 fn a_blast_meets_the_links_below_its_grenade_s_number_only() {
     use vcod_common::net::msg::NULL_USERCMD;
@@ -1887,12 +1798,8 @@ hit(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDi
     }
 }
 
-/// 11.2 to 11.4: a throw's first frame on the wire, pinned to retail's pair
-/// capture `mp_carentan-tdm-grenade-shooter.txt` (in git at 3d5a0e8a4). Both
-/// throws there stand still at z -23.9 and read `trBase` z 37: the muzzle is
-/// the snapped origin plus 60, not the eye truncated, which would read 36.
-/// `trTime` is the frame before the one the missile first reaches the wire
-/// on, and `trDelta` is whole because the thrower stood still.
+/// Combat doc 11.2 to 11.4: the muzzle is the snapped origin plus 60, not the eye truncated
+/// (z 37, not 36), and `trTime` is the frame before the first send.
 #[test]
 fn a_throw_s_first_frame_matches_retail_s_capture() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
@@ -2009,22 +1916,8 @@ fn a_throw_s_first_frame_matches_retail_s_capture() {
     }
 }
 
-/// 5.1 step 5 and 11.3: a player killed with a grenade cooking drops it live
-/// where he stood, `r.currentOrigin` with z raised by 40, and the velocity is
-/// three `rand()` draws whose signs put x and y in (-480, -160] and z in
-/// (-160, 0]: retail's own skew, not a random direction. The fuse is what
-/// was left of `grenadeTimeLeft`, the full 4000 for a cook retail never counts
-/// down (1.11).
-///
-/// The retail capture is
-/// `fixtures/playerstate/mp_carentan-tdm-grenade-death-shooter.txt`: the dying
-/// player's trace reads `origin=1216.9,1296.0,-7.9 grenadeTimeLeft=4000`, and
-/// the missile on the death frame reads
-/// `pos=5,1405500,1216.9,1296.0,32.1,-423.0,-214.0,-99.0`: the +40 on z, a
-/// delta inside those ranges, and an explode 3950 ms later. The `kill` runs
-/// outside every cmd, so `r.currentOrigin` is the unsnapped `ps.origin`:
-/// 1216.9 and 32.1 where a snap would read 1216 and 33 (5.5). The other
-/// probe's side of the run is `mp_carentan-tdm-grenade-death-target.txt`.
+/// Combat doc 5.1 step 5, 11.3 and 5.5: from the unsnapped origin with z + 40,
+/// x and y in (-480, -160] and z in (-160, 0], on what was left of the fuse.
 #[test]
 fn a_player_killed_mid_cook_drops_a_live_grenade() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
@@ -2154,10 +2047,8 @@ fn a_player_killed_mid_cook_drops_a_live_grenade() {
         delta[2]
     );
     let explode_frame = explode_frame.expect("the dropped grenade never went off");
-    // 4000 ms off the clock the drop was stamped with, which for a `kill` is
-    // the frame before the one the missile first appears on. Retail's capture
-    // has the same gap: the missile arrives with the death and goes off
-    // 3944 ms later.
+    // 4000 ms from the clock the drop was stamped with: for a `kill` the frame
+    // before the missile's first.
     assert!(
         (78..=82).contains(&(explode_frame - drop_frame)),
         "the full 4000 ms fuse is ~80 frames, not {}",
@@ -2166,10 +2057,8 @@ fn a_player_killed_mid_cook_drops_a_live_grenade() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A spot the map holds a standing player at, within `100..330` units of
-/// `from` and with no line of sight at all from a blast at `from`'s feet:
-/// what the wall test needs, found by walking the geometry rather than
-/// hardcoded, since a map's furniture is not a fixture.
+/// A spot that holds a standing player, `100..330` units from `from`, with no
+/// line of sight from a blast at `from`'s feet.
 fn shielded_spot(sv: &vcod_server::Server, from: [f32; 3]) -> Option<[f32; 3]> {
     let blast = [from[0], from[1], from[2] + 8.0];
     for step in 0..72 {
@@ -2181,9 +2070,8 @@ fn shielded_spot(sv: &vcod_server::Server, from: [f32; 3]) -> Option<[f32; 3]> {
             else {
                 continue;
             };
-            // On the same floor: a spot that fell to a lower level is
-            // shielded by the ceiling between them, which says nothing about
-            // a wall.
+            // On the same floor: a lower one is shielded by the ceiling between
+            // them.
             if (feet[2] - from[2]).abs() > 32.0 || !(100.0..330.0).contains(&dist(feet, from)) {
                 continue;
             }
@@ -2195,9 +2083,8 @@ fn shielded_spot(sv: &vcod_server::Server, from: [f32; 3]) -> Option<[f32; 3]> {
     None
 }
 
-/// `CanDamage`'s zero arm (combat doc, 14.3): the blast at the thrower's own
-/// feet kills him and does nothing at all to the player standing behind a
-/// wall, who is inside the radius and outside the second chance's reach.
+/// `CanDamage`'s zero arm (combat doc 14.3): inside the radius and outside the
+/// second chance's reach.
 #[test]
 fn a_wall_shields_a_player_from_a_blast() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
@@ -2454,11 +2341,8 @@ impl Followed {
     }
 }
 
-/// `player_die`'s walk (combat doc 5.1 step 9) on a bullet death: the
-/// spectator following B is pushed the scoreboard once, in the packet of the
-/// frame whose copy of B first reads health 0, with the kill already scored,
-/// and the players are pushed none. The retail follow run read its `b` on that
-/// frame for a head shot and for a `kill` (`cod11-spectator-follow.md` 9).
+/// `player_die`'s walk (combat doc 5.1 step 9, cod11-spectator-follow.md 9): one push, in
+/// the frame whose copy of B first reads health 0; the players get none.
 #[test]
 fn a_shot_death_pushes_the_scoreboard_to_the_victims_follower() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK};
@@ -2482,8 +2366,8 @@ fn a_shot_death_pushes_the_scoreboard_to_the_victims_follower() {
     assert_eq!(r.sv.script_aborts(), Vec::<String>::new());
 }
 
-/// The same walk off `Cmd_Kill_f`, whose `player_die` runs inside B's own
-/// packet: the push rides the death frame, B's row already `-1` and one death.
+/// Off `Cmd_Kill_f`: the push rides the death frame, B's row already `-1` and
+/// one death.
 #[test]
 fn a_kill_pushes_the_scoreboard_to_the_victims_follower() {
     let Some(mut r) = Followed::new() else {
@@ -2642,12 +2526,7 @@ fn fire_panzerfaust(
     seen.expect("the trigger launched nothing")
 }
 
-/// 13.6: a panzerfaust launches a rocket, not a bullet. Retail's
-/// `snapshots-panzer-wall.bin` (`client-probes/probe_panzer`): the round is
-/// an `eType` 4 with `eFlags` 0x10000 on `trType` 2, `trTime` 100 ms behind
-/// the snapshot that first carries it, `trBase` the muzzle and `trDelta`
-/// 2800 long; it goes off as an `eType` 0 with 179 and the struck face's
-/// normal, at the contact snapped toward its base, and rides the wire 300 ms.
+/// Combat doc 13.6, `client-probes/probe_panzer`.
 #[test]
 fn a_panzerfaust_launches_a_rocket_that_explodes_where_it_strikes() {
     use vcod_common::net::msg::NULL_USERCMD;
@@ -2720,10 +2599,8 @@ fn a_panzerfaust_launches_a_rocket_that_explodes_where_it_strikes() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// 13.1 on a rocket: a body it strikes takes the weapon's `damage` whole as
-/// `MOD_PROJECTILE`, the splash skips it, and the explode is 180, which
-/// leaves no mark. The launch pushes the shooter 64 back along the view
-/// (`Weapon_RocketLauncher_Fire`).
+/// Combat doc 13.1: the weapon's `damage` whole as `MOD_PROJECTILE`, no splash
+/// on him, event 180 (no mark), and the shooter pushed 64 back.
 #[test]
 fn a_rocket_that_strikes_a_player_hits_him_directly() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
@@ -2785,13 +2662,8 @@ fn a_rocket_that_strikes_a_player_hits_him_directly() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// What a shot does to the victim's anim timers on retail: the
-/// `paintimers` captures' surviving hits on a standing target leave
-/// `legsTimer` and `torsoTimer` at 0 (no game module raises `PAIN`), and
-/// the bullet death, inside the shooter's cmd, sets both to the clip's
-/// length + 50 on the victim's last cmd, which the victim's cmds behind it
-/// run down (cod11-combat.md 16.4.1). Ours is held to the
-/// same in [`a_shot_takes_health_and_a_second_one_kills`].
+/// Combat doc 16.4.1: a surviving hit leaves both timers at 0, a bullet death
+/// sets them to the clip's length + 50 on the victim's last cmd.
 #[test]
 fn a_shot_sets_the_victims_timers_as_retail_does() {
     // 1.1d: `pb_stand_death_head_collapse`, index 21, a 900 ms clip.
@@ -2817,10 +2689,9 @@ fn a_shot_sets_the_victims_timers_as_retail_does() {
     );
 }
 
-/// One `paintimers` capture: `hits` surviving hits with both timers 0, and
-/// a bullet death playing clip `index` whose hold `hold` was set on a cmd
-/// from the snapshot before the death's on, ahead of the dead one's: UO's
-/// lands on that earlier snapshot's own cmd, the victim's last.
+/// One `paintimers` capture: `hits` surviving hits with both timers 0, then a
+/// bullet death playing clip `index` whose `hold` was set on a cmd between the
+/// snapshot before the death's and the dead one's.
 fn paintimers(text: &str, hits: usize, index: i32, hold: i32) {
     let traces: Vec<std::collections::BTreeMap<&str, &str>> = text
         .lines()
@@ -2860,12 +2731,8 @@ fn paintimers(text: &str, hits: usize, index: i32, hold: i32) {
     );
 }
 
-/// An mp40's trigger held through a melee tap on retail 1.1d
-/// (`fixtures/playerstate/mp_carentan-heldmelee.txt`,
-/// `client-probes/probe_heldmelee`): every clip change lands on retail's
-/// frame, the swing's relax ending into the held trigger's next round
-/// (cod11-combat.md 1.4). Ours' client sends the capture's cmd times
-/// (`CMDS`) and takes its buttons off the `PROBE_IN` lines as they land.
+/// `client-probes/probe_heldmelee` on 1.1d (combat doc 1.4): our client sends the capture's
+/// cmd times (`CMDS`) and takes its buttons off the `PROBE_IN` lines.
 #[test]
 fn an_automatic_held_through_a_swing_fires_as_on_retail() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -2889,14 +2756,8 @@ fn an_automatic_held_through_a_swing_fires_as_on_retail() {
     assert_eq!(ours, retail);
 }
 
-/// `client-probes/probe_glass` on ours (combat doc 2.4, "Glass, measured on
-/// retail"): a shooter 16 units in front of mp_depot's window pane (lump 4
-/// brush 434, x -772..-764) and a target 76 behind it. Each tap's round
-/// goes on through the pane at full damage, and the shooter is sent the
-/// pane's impact on its +x face, x -763, with the caulk side's `surfType`
-/// 0, numbered below the flesh impact behind, in the same snapshot. Retail's
-/// taps did 180, 107, 72, 60 and 48 (`iDFlags` 0, `MOD_PISTOL_BULLET`), each
-/// the location's own share of 120, none halved.
+/// `client-probes/probe_glass` (combat doc 2.4, "Glass, measured on retail"):
+/// full damage behind the pane, whose own impact has the lower entity number.
 #[test]
 fn a_round_through_the_depot_pane_hits_like_retail() {
     use vcod_common::net::event_ids::{EV_BULLET_HIT_LARGE, EV_BULLET_HIT_SMALL};
@@ -3013,12 +2874,8 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
     }
 }
 
-/// A rifle round goes on through the player it hits with only that player
-/// passed, so in a crouched clinch it comes back to its own shooter (combat
-/// doc 2.4, "A round and its own shooter"). Each leg runs its damage
-/// callback before the next is traced: the target the first leg killed is a
-/// corpse to the legs behind it, as on retail (`probe_ownround`'s kill
-/// phases), so the round neither hits him again nor meets the shooter twice.
+/// Combat doc 2.4, "A round and its own shooter": each leg's damage callback runs before
+/// the next leg is traced, so the dead target is a corpse to the legs behind.
 #[test]
 fn a_round_that_comes_back_to_its_shooter_passes_the_player_it_killed() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, NULL_USERCMD, UserCmd, WBUTTON_CROUCH};

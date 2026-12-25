@@ -1,24 +1,9 @@
-//! The stance refusals, the ladder's stance strip and a dead body's fire
-//! bit, ours against retail 1.1d's, 1.5b's and UO 1.51b's (one fixture
-//! pair per server). `client-probes/probe_rise` drives one
-//! `--probe-uo-weapon direct` client through `PROBE_IN` lines: on
-//! mp_carentan it lies him down, moves him prone under a ceiling a crouch
-//! does not fit and then one a stand does not, tries each rise with and
-//! without `wbuttons` 0x2, and kills him twice with the trigger held, once
-//! through dm's callback (which drops his weapon) and once through one that
-//! keeps it; on mp_ship it hangs him on the hold ladder holding each stance
-//! key (docs/research/cod11-mantle.md, "The forced-stance events"). The
-//! fixtures are the client's `--save-slope --slope-every-state` capture at
-//! one cmd a frame (`--probe-cmd-ms 50`) with the server's `PROBE` lines.
-//!
-//! Ours runs the same gsc with one in-process client that sends one cmd a
-//! frame, stamped with the newest snapshot's time, as the net probe did. Each
-//! phase is one row, held exactly: the state the phase settles in (its
-//! last snapshot's `pm_type`, `pm_flags`, `eFlags` and `viewHeightTarget`),
-//! every event id its own cmds raised, and for a death the fire bit (eFlags
-//! 0x400) of the death's snapshot and the two after it.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The stance refusals, the ladder's stance strip and a dead body's fire bit
+//! against 1.1d, 1.5b and UO: `client-probes/probe_rise` (cod11-mantle.md, "The
+//! forced-stance events"). Each phase is one row, held exactly: the state it
+//! settles in, every event id its own cmds raised, and for a death the fire bit
+//! (eFlags 0x400) over three snapshots. Ours' client sends one cmd a frame,
+//! stamped with the newest snapshot's time, as the net probe did.
 
 use crate::common;
 use vcod_common::net::Msec;

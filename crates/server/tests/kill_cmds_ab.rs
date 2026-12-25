@@ -1,21 +1,10 @@
-//! A `kill` death frame against retail's, by how many usercmds reach the
-//! server behind the `kill` before the frame ends. The captures are the
-//! target probe's `--probe-kill-cmds 1,3` on all three retail servers:
-//! `fixtures/playerstate/mp_carentan-dm-hit-target-killcmds{,-1.5,-uo}.txt`.
-//!
-//! The first cmd behind the `kill` still runs at `pm_type` 0 and puts the
-//! dropped carbine away to empty hands (`weaponstate` 1, `EV_RAISE_WEAPON`);
-//! a second cmd in the same frame finishes that raise, weapon 0's
-//! `raiseTime` being 0, and reads 0. `ClientEndFrame` then makes the player
-//! dead and the dead arm of `PM_Weapon` keeps whatever state was left
-//! (combat doc 9.2.1).
-//!
-//! The `killtimers` captures (`-killtimers{,-1.5,-uo}.txt`) also log the
-//! anim timers: the death's hold, the clip + 50, is set on the last cmd
-//! ahead of the `kill` and the cmds behind it run it down (combat doc 16.4.1).
-//!
-//! Each gate returns early unless `COD_DIR` is the install its capture came
-//! from.
+//! A `kill`'s death frame by how many usercmds reach the server behind it
+//! before the frame ends, on 1.1d, 1.5b and UO (`--probe-kill-cmds 1,3`). The
+//! first cmd behind still runs at `pm_type` 0 and puts the carbine away
+//! (`weaponstate` 1, `EV_RAISE_WEAPON`); a second finishes the raise, weapon
+//! 0's `raiseTime` being 0; then the dead arm of `PM_Weapon` keeps the state
+//! (combat doc 9.2.1). The `killtimers` captures log the anim timers too
+//! (16.4.1).
 
 use crate::common;
 
@@ -35,11 +24,8 @@ struct Death {
     weaponstate: i32,
     event_sequence: i32,
     events: String,
-    /// What the cmds behind the `kill` ran off the death's `legsTimer` and
-    /// `torsoTimer`, each read against the clip's length + 50 that
-    /// `player_die`'s `BG_AnimScriptEvent` set them to: the msec the
-    /// frame's cmds ran past the death. Only in captures that log the
-    /// timers (`killtimers`).
+    /// How far the cmds behind the `kill` ran `legsTimer` and `torsoTimer` off
+    /// the clip's length + 50, in ms. Only in captures that log the timers.
     timers_run: Option<(i32, i32)>,
 }
 
@@ -209,9 +195,8 @@ fn a_kills_death_frame_matches_uo_by_its_cmds() {
     );
 }
 
-/// The `killtimers` captures log the timers too: the death's hold is set at
-/// the `kill`, on the last cmd ahead of it, and each cmd behind runs it
-/// down (cod11-combat.md 16.4.1).
+/// The hold is set at the `kill`, on the last cmd ahead of it, and each cmd
+/// behind runs it down (cod11-combat.md 16.4.1).
 #[test]
 fn a_kills_death_timers_match_11d_by_its_cmds() {
     check(

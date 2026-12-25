@@ -1,38 +1,11 @@
-//! Fall damage against two retail runs of `client-probes/probe_fall`: one at
-//! the stock bounds, one under `+set bg_fallDamageMinHeight 200 +set
-//! bg_fallDamageMaxHeight 1000`. The probe drops a standing allied player
-//! six times and wraps the damage and killed callbacks to log what the
-//! engine hands them; each fixture holds those `PROBE` lines and the client's
-//! `FALL` and `CMDS` lines (docs/research/cod11-player-clip.md 8.9, 8.10).
-//!
-//! A fall's impact speed moves with the cmd lengths, since the velocity snap
-//! keeps a different share of each cmd's gravity, so ours replays the cmd
-//! timeline retail ran (the `CMDS` lines, shifted by the gap between the two
-//! runs' first drops, which a first run of ours to its first drop measures)
-//! on the real server from a second before the first drop, each cmd
-//! delivered ahead of the frame whose snapshot first reported it. Ours is
-//! held to:
-//!
-//! - every retail `FALL` line from the first drop on (the walk capture's
-//!   with its server stall replayed), `t` and `ct` shifted: origin to the printed
-//!   thousandth, velocity, ground, `pm_flags`, `pm_time`, health and the
-//!   event ring, so each landing's parm, stun and damage, exactly;
-//! - the probe's lines, timestamps aside: the damage callback's arguments
-//!   (undefined entities and vectors, `MOD_FALLING`, weapon and hit location
-//!   `none`, the damage and health), the killed callback's (the world twice,
-//!   a zero direction), and the session state and health each hit leaves;
-//! - each landing's damage is `ClientEvents`' share of `maxhealth` for the
-//!   landing pain's parm, on both sides;
-//! - no landing raises `EV_PAIN`, on either side: the fall's
-//!   `pain_debounce_time` holds it off.
-//!
-//! The same harness replays `client-probes/probe_slide`'s capture, where a
-//! hit's knockback timer runs while the walker slides along a wall
-//! ([`slide_gate`], cod11-player-clip.md 8.5).
-//!
-//! `FALL_REPORT=1` prints both sides' parms; `FALL_DUMP=<path>` writes
-//! every retail `FALL` row beside ours. Needs `COD_DIR`; without the paks it
-//! returns early.
+//! Falls, the landing stun and the corpse's slide against retail runs of
+//! `client-probes/probe_fall` and `probe_slide` (cod11-player-clip.md 8). A
+//! fall's impact speed moves with the cmd lengths, so ours replays retail's
+//! cmds (`CMDS`), shifted by the gap between the two runs' first drops, each
+//! ahead of the frame whose snapshot first reported it. Compared: every `FALL`
+//! row from the first drop on, exactly, and the probe's lines but for their
+//! times. `FALL_REPORT=1` prints both sides' parms, `FALL_DUMP=<path>` writes
+//! the rows side by side.
 
 use crate::common;
 
@@ -57,9 +30,8 @@ const SLICK_WALK: &str = "tests/fixtures/playerstate/mp_carentan-dm-fall-walk-sl
 const SLIDE_HIT: &str = "tests/fixtures/playerstate/mp_carentan-dm-slide-hit.txt";
 /// `--probe-fall-walk`'s yaw in the walk fixture.
 const WALK_YAW: f32 = 315.0;
-/// The walk run's retail server stalled on the fatal landing's frame: the
-/// damage is stamped 51950, the next snapshot is 53950, and its
-/// `commandTime` reads 52150, `ClientThink_real`'s 200 ms past that
+/// The retail server stalled on the fatal landing's frame: the next snapshot is
+/// 2 s later, its `commandTime` `ClientThink_real`'s 200 ms past the landing's
 /// `level.time` (cod11-player-clip.md 8.12).
 const WALK_HITCH: Hitch = Hitch {
     level: 51950,
@@ -245,7 +217,6 @@ fn parse_retail(text: &str) -> Retail {
     Retail { probe, falls, cmds }
 }
 
-/// The time on the n-th `PROBE drop` line.
 fn drop_time(probe: &[String], n: usize) -> Option<i32> {
     probe
         .iter()
@@ -263,7 +234,6 @@ fn shape(line: &str) -> String {
     out.join(" ")
 }
 
-/// Every probe line shaped by [`shape`].
 fn shapes(lines: &[String]) -> Vec<String> {
     lines.iter().map(|l| shape(l)).collect()
 }
@@ -322,11 +292,9 @@ fn check_damage(side: &str, probe: &[String], pains: &[i32]) -> Vec<String> {
     diffs
 }
 
-/// The clock a damage callback reads: `getTime()` in it is the last frame's
-/// `level.time`, since the landing cmd runs between frames
-/// (docs/research/cod11-gsc-language.md, "The script clock"). So the
-/// snapshot stamped with the callback's time (or the last one before it)
-/// still carries the health it found, and the next one the health it left.
+/// `getTime()` in a damage callback is the last frame's `level.time`, since the cmd runs
+/// between frames (cod11-gsc-language.md, "The script clock"): the snapshot of that time
+/// still has the health it found, the next one the health it left.
 fn check_damage_clock<'a>(
     side: &str,
     probe: &[String],
@@ -387,14 +355,9 @@ fn slicken(mut bsp: Vec<u8>) -> Vec<u8> {
 /// first frames come down.
 const RETAIL_CMDS_BEFORE_DROP_MS: i32 = 1000;
 
-/// The probe on our server, `sets` as `+set`s. The client sends 16 and 17 ms
-/// cmds of its own, standing on retail's last yaw word before the first drop
-/// if `walk` is given, until [`RETAIL_CMDS_BEFORE_DROP_MS`] before the first
-/// drop at `known` (our first drop's time less retail's); from then on,
-/// retail's, shifted onto our clock, held still up to the drop. With `known`
-/// unset it returns at the first drop, which names it: the script drops off
-/// the spawn's clock, which the cmds never move, so the run that knows the
-/// shift drops on the same frame.
+/// Our client sends 16 and 17 ms cmds of its own until [`RETAIL_CMDS_BEFORE_DROP_MS`] before the
+/// first drop at `known`, then retail's, shifted. With `known` unset it returns at the first drop,
+/// which gives the shift: the script drops off the spawn's clock, which no cmd moves.
 fn run_ours(
     gametype: &str,
     fs: vcod_common::pk3::Pk3Fs,
@@ -443,9 +406,8 @@ fn run_ours(
         .last()
         .and_then(|&(_, yaw)| yaw);
     let mut last_sent = i32::MIN;
-    // The next of retail's cmds to send, in the order the client sent them:
-    // a client whose clock stepped back sent a stale cmd, which the server
-    // drops, between two live ones.
+    // Retail's next cmd, in the order sent: a clock that stepped back sent a
+    // stale one, which the server drops, between two live ones.
     let mut next_cmd = 0;
     // Whether ours has taken up retail's timeline.
     let mut on_retail = false;
@@ -485,13 +447,8 @@ fn run_ours(
                         weapon,
                         ..NULL_USERCMD
                     };
-                    // Before the first drop ours stands still on retail's
-                    // last yaw word. The drop's `setPlayerAngles` sets
-                    // `delta_angles` off that word, which retail's replayed
-                    // words need from then on, and the teleport keeps the
-                    // velocity, which retail's rest in a corner held at 0
-                    // (cod11-player-clip.md 8.13). `send_frame` takes our
-                    // own `delta_angles` off.
+                    // `setPlayerAngles` sets `delta_angles` off the last word: stand still on
+                    // retail's last yaw word before the drop (cod11-player-clip.md 8.13).
                     if let Some(yaw) = walk {
                         let word = first_word
                             .unwrap_or((yaw * 65536.0 / 360.0).round() as i32 - delta_yaw);
@@ -505,9 +462,8 @@ fn run_ours(
             Some(shift) => {
                 now += Duration::from_millis(FRAME_MS as u64);
                 cl.pump_at(now);
-                // Where retail's snapshot is not in the fixture, a cmd
-                // stamped on the frame's own time reached it after the frame,
-                // as it did on almost every snapshot that is.
+                // Without a snapshot in the fixture: a cmd stamped on the
+                // frame's own time came after the frame.
                 let mut upto = retail_ct
                     .get(&(next - shift))
                     .map_or(next - 1, |ct| ct + shift);
@@ -562,9 +518,8 @@ fn run_ours(
                 assert_eq!(Some(s), known, "ours' first drop moved on retail's cmds");
                 assert!(on_retail, "ours dropped before it took up retail's cmds");
                 shift = Some(s);
-                // The teleport keeps the velocity (8.13). Where retail's
-                // drop snapshot carries one, its walk before the drop ran
-                // from retail's own spawn, not ours: ours takes it.
+                // The teleport keeps the velocity (8.13): take the one retail's
+                // walk brought.
                 if let Some(r) = retail.falls.iter().find(|l| l.t == retail_first) {
                     let v: Vec<f32> = tail_field(&r.rest, "vel=")
                         .split(',')
@@ -628,10 +583,9 @@ fn run_aligned(
     )
 }
 
-/// Every retail `FALL` line past `from` and before `until` against ours
-/// at the same time shifted onto our clock, exactly: `commandTime` and the
-/// tail, origin to the printed thousandth included, and the event ring
-/// unless `ring` is off.
+/// Every retail `FALL` line from `from` up to `until` against ours at the same
+/// shifted time, exactly: `commandTime`, the tail and, unless `ring` is off,
+/// the event ring.
 fn compare_rows(
     retail: &Retail,
     ours: &Ours,
@@ -671,14 +625,9 @@ fn tail_field<'a>(rest: &'a str, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no {key} in {rest}"))
 }
 
-/// The walk capture from the first drop on, row by row ([`compare_rows`])
-/// but for the event ring, whose footsteps count from the first drop's own
-/// cadence: each stun walks the player obliquely into the street's south
-/// wall, and each walk ends jittering against a pillar (cod11-player-clip.md
-/// 12), whose air frames ride every last bit of the slide. The fatal drop
-/// lands inside [`WALK_HITCH`], whose cmds walk the dead player on until the
-/// end frame (8.12). Retail must have pressed into the wall under the stun:
-/// rows before the fatal drop on its plane with a velocity into it.
+/// The walk from the first drop on ([`compare_rows`]) but for the event ring, whose
+/// footsteps count from the first drop's own cadence. Retail must have pressed into the
+/// wall under the stun: rows on its plane with a velocity into it.
 fn compare_walk_rows(retail: &Retail, ours: &Ours, from: i32) -> Vec<String> {
     let fatal = (0..)
         .map_while(|n| drop_time(&retail.probe, n))
@@ -851,48 +800,37 @@ fn fall_damage_follows_the_bound_cvars_as_retail_does() {
     );
 }
 
-/// The stock-bounds run again, its client printing every snapshot that moved
-/// the corpse: the fatal drop's body creeps down the street's grade for the
-/// rest of the run, a fall and a landing on every frame (8.11).
+/// The stock-bounds run with every snapshot that moved the corpse: a fall and a
+/// landing on every frame (cod11-player-clip.md 8.11).
 #[test]
 fn a_corpse_slides_down_the_grade_as_retail_does() {
     gate(CORPSE, &[], None, None);
 }
 
-/// Each stun walks the player obliquely into the street's south wall, where
-/// retail's slide hands back the velocity it started with while `pm_time`
-/// runs: the rows read a velocity into the wall at a standstill across it
-/// (8.5).
+/// The slide hands back the velocity it started with while `pm_time` runs
+/// (cod11-player-clip.md 8.5).
 #[test]
 fn a_stunned_walk_into_a_wall_keeps_its_velocity_as_retail_does() {
     gate(WALK, &[], Some(WALK_YAW), Some(WALK_HITCH));
 }
 
-/// The walk run on a slick mp_carentan ([`SLICK_WALK`], every material
-/// `surfaceparm slick`): no ground friction, the walk's accel at 1.0, the
-/// slick gravity turned into ground speed, and no landing stun
-/// (cod11-mantle.md, "Slick ground").
+/// [`SLICK_WALK`]: no ground friction, accel 1.0, the slick gravity turned into
+/// ground speed, no landing stun (cod11-mantle.md, "Slick ground").
 #[test]
 fn a_walk_on_slick_ground_slides_as_retail_does() {
     gate_on(SLICK_WALK, &[], Some(WALK_YAW), None, true);
 }
 
-/// The walk run again with no stall, its client printing every snapshot
-/// that moved the corpse: the fatal drop's body slides on flat terrain and
-/// sinks 0.1 below a live player's rest, since a fall that ends above the
-/// face misses the partition's bounds (8.12).
+/// A fall that ends above the face misses the partition's bounds, so the body
+/// sinks 0.1 below a live player's rest (cod11-player-clip.md 8.12).
 #[test]
 fn a_corpse_on_flat_terrain_sinks_as_retail_does() {
     gate(WALK_CORPSE, &[], Some(WALK_YAW), None);
 }
 
-/// The hit-timer capture ([`SLIDE_HIT`], `client-probes/probe_slide`): each
-/// trial sets the walker down beside the street's south wall and a
-/// `radiusDamage` starts the 0x200 timer while it slides east along it. From
-/// the first trial on, every retail row against ours ([`compare_rows`],
-/// the event ring aside, as in the walk) and the probe lines, timestamps
-/// aside. Retail must have pressed into the wall under the timer: rows on the
-/// wall's plane with 0x200 set and a velocity into it.
+/// [`SLIDE_HIT`]: a `radiusDamage` starts the 0x200 timer while the walker
+/// slides along a wall. Every row but the event ring, and the probe lines but
+/// for their times. Retail must have pressed into the wall under the timer.
 fn slide_gate(fixture: &str) {
     if vcod_common::testing::game_fs_11().is_none() {
         return;
@@ -963,10 +901,8 @@ fn slide_gate(fixture: &str) {
     assert!(diffs.is_empty(), "{fixture}:\n{}", diffs.join("\n"));
 }
 
-/// A hit's knockback timer (0x200) while sliding along a wall: retail's slide
-/// hands back the velocity it started with while `pm_time` runs, so the rows
-/// read the push into the wall at a standstill across it, and a second hit
-/// inside the timer adds its push without restarting it (8.5).
+/// The slide hands back its start velocity while `pm_time` runs; a second hit inside the
+/// timer adds its push without restarting it (cod11-player-clip.md 8.5).
 #[test]
 fn a_hit_slide_along_a_wall_keeps_its_velocity_as_retail_does() {
     slide_gate(SLIDE_HIT);

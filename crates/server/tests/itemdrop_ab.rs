@@ -1,32 +1,10 @@
-//! Item flight, landing and respawn against retail runs of
-//! `client-probes/probe_itemdrop` on mp_carentan, one per patch
-//! (`items/mp_carentan-dm-itemdrop.txt` on 1.1d, `-15.txt` on 1.5b, `-uo.txt`
-//! on United Offensive; headers for the recipes; read in
-//! `docs/research/cod11-items.md` section 14). A fixture holds the probe's
-//! `PROBE` lines and every `ITEM`/`ITEM_GONE` line the `--probe-items`
-//! client printed.
-//!
-//! Three gates per patch:
-//!
-//! - every flight retail sent is replayed through our `G_RunItem` from the
-//!   trajectory retail put on the wire, on the map's own collision: each
-//!   later trajectory retail sent (a wall's nudge) on the same frame and to
-//!   the hundredth, and the landing on the same frame, at the same x and y,
-//!   at most the patch's random lift above our sweep's end, aligned to the
-//!   same angles and on the same ground;
-//! - the probe runs on our server, the player spawned on the capture's
-//!   frame and sent its cmds on their logged times, and its items are held
-//!   to retail's frame by frame, timed from `PROBE start`: what the client
-//!   sees and when it sees it. Ours takes the `rand()` draws retail's
-//!   climbs and spins read back to (`Server::pin_item_draws`) and each
-//!   landing's lift off retail's rest, so every launch's climb and spin is
-//!   retail's to the bit and each drop lands on retail's frame;
-//! - `client-probes/probe_respawnsign` the same way: six returns of a colt
-//!   with `random` 4, each on retail's frame off the draw its delay reads
-//!   back to, inside the patch's `crandom()` range (items doc 14.3).
-//!
-//! Needs `COD_DIR`: a 1.1 install runs the 1.1d fixture, a UO one (whose
-//! `main/` is 1.5's) the 1.5b and UO ones; without the paks they return.
+//! Item flight, landing and respawn against `client-probes/probe_itemdrop` and
+//! `probe_respawnsign` on 1.1d, 1.5b and UO (cod11-items.md 14). Every flight
+//! retail sent runs through our `G_RunItem` from the trajectory on the wire;
+//! and the probe runs on our server, on the capture's spawn frame and cmds, its
+//! items held to retail's frame by frame. Ours takes the `rand()` draws that
+//! retail's climbs, spins and delays read back to (`Server::pin_item_draws`)
+//! and each landing's lift off retail's rest.
 
 use crate::common;
 use vcod_common::fguard;
@@ -67,10 +45,8 @@ const RESPAWNSIGN: Recipe = Recipe {
 const RESPAWN_BASE: i32 = 20;
 const RESPAWN_RANDOM: f64 = 4.0;
 const FRAME_MS: i32 = 50;
-/// Where the two sides' positions and a drop's start against its dropper
-/// may differ, with ours spawned on the capture's frame and sent its cmds:
-/// the drops' launch points sit up to 0.00026 off retail's floats, every
-/// other printed position on retail's (items doc 14.1).
+/// How far positions may differ: the drops' launch points sit up to 0.00026 off
+/// retail's floats (items doc 14.1).
 const TOL: f32 = 0.0005;
 /// How long after a client connects ours first guesses it spawns him, with
 /// the server run alone for `common::PROBE_JOIN_MS` before; [`run_ours`]
@@ -481,10 +457,9 @@ fn flights_land(patch: &Patch) {
     assert!(rows.is_empty(), "{}", rows.join("\n"));
 }
 
-/// The `rand()` values retail's item draws read back to, in the order its
-/// module drew them: the `random` health's respawn (any value: a truncated
-/// draw of 0.5 at most floors to the same second), then each drop's climb
-/// and, for a weapon, its three spin rates.
+/// The `rand()` values retail's item draws read back to, in the order drawn:
+/// the `random` health's respawn (any value: 0.5 at most floors to the same
+/// second), then each drop's climb and, for a weapon, its three spins.
 fn retail_draws(patch: &Patch, retail: &Run) -> Vec<i32> {
     let mut draws = vec![1 << 30];
     for tag in DROPS {
@@ -527,11 +502,9 @@ fn retail_lifts(patch: &Patch, retail: &Run) -> vcod_server::game::host::ItemLif
     })
 }
 
-/// The `rand()` values `probe_respawnsign`'s respawns read back to, one
-/// per take: each return comes `RESPAWN_BASE + (int)(RESPAWN_RANDOM *
-/// crandom())` seconds after the frame before the one it left the snapshot
-/// on, its first line after that, and the draw is the middle of the range
-/// that truncates to it.
+/// The `rand()` values `probe_respawnsign`'s respawns read back to: a return comes
+/// `RESPAWN_BASE + (int)(RESPAWN_RANDOM * crandom())` seconds after the last frame the item
+/// was sent on, and the draw is the middle of the range that truncates to it.
 fn respawn_draws(patch: &Patch, retail: &Run) -> Vec<i32> {
     let lines = retail.of("colt");
     let mut draws = Vec::new();
@@ -558,12 +531,9 @@ fn respawn_draws(patch: &Patch, retail: &Run) -> Vec<i32> {
     draws
 }
 
-/// Our server under `recipe`, on `fixture`'s clock, until `PROBE done`:
-/// ours spawns the player when retail did (the probe client's `SPAWNED`
-/// line) and sends every cmd on the times its `CMDS` lines logged with a
-/// zero view, so each teleport's fall and the idle animation the drops'
-/// tag reads are retail's. Every item draw takes `draws` first, and every
-/// landing retail's lift.
+/// Our server under `recipe` until `PROBE done`: the player spawns when retail's did
+/// (`SPAWNED`) and sends every cmd at its `CMDS` time with a zero view, so each fall and
+/// the idle anim the drops' tag reads are retail's. Item draws take `draws` first.
 fn run_ours(
     patch: &Patch,
     recipe: &Recipe,
@@ -791,10 +761,8 @@ fn a_respawn_draws_like_retail_uo() {
     respawns(&UO);
 }
 
-/// `probe_respawnsign`: six takes of a colt whose `random` 4 spreads each
-/// return over 8 s, every return on retail's frame with the draws read
-/// back off them, each inside the patch's `crandom()` range (items doc
-/// 14.3).
+/// `probe_respawnsign`: six returns of a colt with `random` 4, each on retail's
+/// frame off its draw, inside the patch's `crandom()` range (items doc 14.3).
 fn respawns(patch: &Patch) {
     let Some(fs) = patch.fs() else {
         return;
@@ -886,9 +854,8 @@ fn compare_item(
         return;
     }
     let close = |a: f32, b: f32| (a - b).abs() <= patch.printed;
-    // How far a drop's start is off retail's (the hand's sway, a player
-    // resting off retail's, items doc 13.4, 14.1): its flight and rest may be
-    // half as far again off, the climb's z turned into x as it lands.
+    // How far a drop's start is off retail's (the hand's sway, items doc 13.4,
+    // 14.1): its flight and rest may be half as far again off.
     let start_off = r.iter().zip(o).find_map(|(a, b)| match (a, b) {
         (Line::Item(a), Line::Item(b)) if a.pos.tr_type == TR_GRAVITY && a.ground == 0 => {
             Some((a.pos.base - b.pos.base).abs().max_element())
@@ -945,9 +912,7 @@ fn compare_item(
                 rows.push(format!("{tag}: spins {:?}, retail {:?}", b.apos, a.apos));
             }
         }
-        // A drop starts a player's rest and a tag's sway off retail's, and
-        // rests at most half as far again off; anything else rests on
-        // retail's lift, to the hundredth.
+        // All but a drop rests on retail's lift, to the hundredth.
         let tol = match start_off {
             Some(off) if a.pos.tr_type == TR_STATIONARY => 0.01 + 1.5 * off,
             _ if a.pos.tr_type == TR_STATIONARY => 0.01,

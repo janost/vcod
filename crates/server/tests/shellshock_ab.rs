@@ -1,19 +1,8 @@
-//! The shellshock's playerstate fields and the shocked walk against the
-//! retail capture.
-//!
-//! `shellshock/mp_carentan-dm-shock.txt` is the server's `games_mp.log`
-//! under `client-probes/probe_shock.gsc`: the placement and each
-//! `shellShock` / `stopShellShock` call with its level time.
-//! `-shock-client.txt` is the `--save-shock` client's half: every usercmd
-//! (forward and back a second each, `wbuttons` 0x4 while the shock runs)
-//! and every snapshot's `shellshockIndex`, `shellshockTime`,
-//! `shellshockDuration`, origin and velocity. Ours runs the same gametype
-//! with one client that holds still until the placement, then sends
-//! retail's cmds verbatim, each ahead of the frame whose snapshot first
-//! acknowledged it, and every snapshot has to read what retail's did
-//! (docs/research/cod11-shellshock.md, "Measured").
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! The shellshock's playerstate fields and the shocked walk against retail
+//! (`client-probes/probe_shock` with a `--save-shock` client;
+//! cod11-shellshock.md, "Measured"). Ours' client holds still until the
+//! placement, then sends retail's cmds, each ahead of the frame whose snapshot
+//! first acknowledged it, and every snapshot has to read what retail's did.
 
 use crate::common;
 
@@ -105,9 +94,8 @@ fn run_ours() -> Option<Ours> {
     let fs = vcod_common::testing::game_fs_11()?;
     let (mut cmds, retail) = client();
     let (placed, placed_ct) = (retail[0].0, retail[0].1);
-    // The probe sent a holding cmd at the placement's own time, before it
-    // saw the placement, and captures before 2026-10-21 did not log it: the
-    // fall from the placement runs from retail's commandTime through it.
+    // Older captures did not log the cmd at the placement's own time: the fall
+    // runs from retail's commandTime through it.
     if cmds.first().is_some_and(|c| c.server_time > placed) {
         let weapon = cmds[0].weapon;
         cmds.insert(
@@ -155,9 +143,8 @@ fn run_ours() -> Option<Ours> {
             });
             cl.send_cmds(&[c]);
         } else {
-            // Retail's cmds up to what the snapshot of frame `t` had
-            // acknowledged, so this frame runs the moves retail's did. The
-            // world yaw is 0 throughout: the cmd carries the delta's undo.
+            // Retail's cmds up to what frame `t`'s snapshot had acknowledged.
+            // The world yaw is 0 throughout.
             let ct = acked
                 .range(..=t)
                 .next_back()

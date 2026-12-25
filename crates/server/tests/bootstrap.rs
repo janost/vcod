@@ -1,20 +1,6 @@
-//! The stock `dm` bootstrap runs to completion on both gate maps, and so does
-//! everything a joining client sets running.
-//!
-//! A thread that hits a missing builtin (or any other script error) dies
-//! where it stands and the rest of the map keeps serving, which is retail's
-//! behaviour and the right one, but it means half a bootstrap looks exactly
-//! like a whole one from the outside. The VM only reported an abort through
-//! `log::warn!` and the harness installs no logger, so every abort in every
-//! test to date was swallowed; `Server::script_aborts` is the surface that
-//! ends that, and this is the test that reads it.
-//!
-//! Map load is the smaller half. `Callback_PlayerConnect` and everything the
-//! two menu answers reach run on threads nothing else watches, and the
-//! playerstate gate cannot see one die: a field it never sets written by a
-//! thread that never ran reads the same as one the diff already tolerates.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The stock `dm` bootstrap and a client's join run with no script abort on
+//! both gate maps. An aborted thread leaves the rest of the map serving, as on
+//! retail, so no other gate sees one: `Server::script_aborts` is read here.
 
 use crate::common;
 
@@ -39,10 +25,8 @@ fn booted(map: &str, fs: vcod_common::pk3::Pk3Fs) -> vcod_server::Server {
     sv
 }
 
-/// No thread aborts across the map load and the client path: connect, entry,
-/// both stock menu answers and the spawn they end in. The join asks for the
-/// team and weapon the retail capture was taken with, so this and the
-/// playerstate gate drive the same one.
+/// Asks for the team and weapon of the retail capture, as the playerstate gate
+/// does.
 fn check_join(map: &str) {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;
@@ -53,9 +37,7 @@ fn check_join(map: &str) {
     let (team, weapon) = common::captured_join(map, &cfg(map).gametype);
     let (cl, join) = common::join(&mut sv, &q, &mut now, &team, &weapon);
 
-    // Without this the assertion below could pass on a client that never
-    // spawned, which is the shape the abort surface exists to catch: an
-    // aborted thread and an unimplemented one look the same from here.
+    // A client that never spawned aborts nothing either.
     assert!(
         join.findings().is_empty(),
         "{map}: {}\n{}",

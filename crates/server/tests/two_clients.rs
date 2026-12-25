@@ -1,9 +1,5 @@
-//! Two clients on one server, each seeing the other. The gate for
-//! the half no capture of a single client can reach: retail sends a client no
-//! entity for itself, so the entity-list gates say nothing about what one
-//! client is told about another.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! Two clients on one server, each seeing the other: retail sends a client no
+//! entity for itself, so the single-client gates say nothing about it.
 
 use crate::common;
 
@@ -45,9 +41,8 @@ fn two_joined() -> Option<(EntityState, EntityState, [f32; 3], [f32; 3])> {
         ("allies", "m1carbine_mp"),
     );
 
-    // Both spawn weighted-random, which on carentan is often two ends of the
-    // map and two clusters: whether they can see each other is then the PVS's
-    // answer, not this gate's subject. So put them in one place first.
+    // Put them in one place first: two spawns can be in clusters that do not
+    // see each other.
     let p = &PROTOCOL_V1;
     let (na, nb) = (
         ca.snapshots()
@@ -124,10 +119,8 @@ fn two_clients_are_sent_each_other_as_players() {
             e.number,
             "{who}'s clientNum is not its slot"
         );
-        // The position the other client is shown is where the player is, not
-        // where it spawned: the entity is built from the sim every frame,
-        // its base truncated to whole units (protocol doc, "A player's
-        // `pos.trBase` is whole units").
+        // Where the player is, not where it spawned: the base is truncated to
+        // whole units (protocol doc, "A player's `pos.trBase` is whole units").
         let at = e.origin(p);
         for axis in 0..3 {
             assert!(
@@ -142,8 +135,8 @@ fn two_clients_are_sent_each_other_as_players() {
     }
 }
 
-/// The script half: `getentarray("player", "classname")` is how every stock
-/// script reaches the players, and the entity-list gates cannot see it.
+/// `getentarray("player", "classname")` is how every stock script reaches the
+/// players.
 #[test]
 fn the_scripts_can_find_both_players_by_classname() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -203,14 +196,8 @@ fn family(name: &str) -> &str {
 /// Empty is the goal; the guard below fails on one that starts matching.
 const PLAYER_GAPS: &[(&str, &str)] = &[];
 
-/// Every field retail sets on a moving player, against ours. The capture is
-/// one probe watching another on the retail server
-/// (`--save-entities --capture-tag players`), so it is the only evidence of
-/// what a player entity carries: a single client's capture cannot hold one,
-/// since retail sends a client no entity for itself.
-///
-/// Field presence, not value: the captured player was walking somewhere else
-/// entirely, so only which fields are set is comparable.
+/// Presence, not value: the capture is one probe watching another that walks
+/// somewhere else (`--save-entities --capture-tag players`).
 #[test]
 fn a_player_entity_carries_the_fields_retail_sets() {
     let path = "tests/fixtures/entities/mp_carentan-dm-players.txt";
@@ -218,9 +205,8 @@ fn a_player_entity_carries_the_fields_retail_sets() {
         panic!("read {path}");
     };
     let p = &PROTOCOL_V1;
-    // The union over the capture's player entities: a field set in any
-    // sample. Whole blocks, because `eType` sits in the middle of one and the
-    // fields above it (the whole trajectory) belong to the same entity.
+    // The union over the capture's player entities, by whole blocks: `eType`
+    // sits in the middle of one.
     let mut retail_sets: BTreeSet<&str> = BTreeSet::new();
     for block in text.split("[ent ").skip(1) {
         let body = block.split_once(']').map(|(_, b)| b).unwrap_or(block);
@@ -311,14 +297,8 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
     sv.place_client(na, spot, 0.0);
     sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
 
-    // Looking somewhere as well as moving: the entity carries the body yaw,
-    // and a client that never turns leaves it at the spawn's. The strafe is
-    // what makes `angles2[1]` nonzero: a player running straight ahead has
-    // its legs on the view yaw, and retail sends 0 there too.
-    //
-    // The spawn is random and `place_client` does not check the box fits, so
-    // a client can end up pinned and stand still whatever it presses. Turn
-    // an eighth at a time until the sim actually carries it somewhere.
+    // The strafe makes `angles2[1]` nonzero, and the turn moves the body yaw off the
+    // spawn's. Turn an eighth at a time until he moves: the spawn may be against a wall.
     let mut latest = None;
     let mut walking = vcod_common::net::msg::NULL_USERCMD;
     for turn in 0..8 {
@@ -353,11 +333,8 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
         }
     }
     let mut samples: Vec<EntityState> = latest.into_iter().collect();
-    // Then one jump, as retail's captured player dropped off a kerb: a
-    // landing is the first event a walking player raises with a parm (the
-    // view bob), and footsteps push it out of the four-slot ring, so the
-    // second sample is the first snapshot that carries it. Retail's side is
-    // a union over samples too.
+    // One jump: a landing is the first event a walking player raises with a parm, and footsteps
+    // push it out of the four-slot ring, so the first snapshot that carries it is a second sample.
     let has_parm =
         |e: &EntityState| (0..4).any(|i| e.field_i32(p, &format!("eventParms[{i}]")) != 0);
     for frame in 0..40 {
@@ -386,9 +363,7 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
     Some(samples)
 }
 
-/// The body a client is drawn with rides the roster, not the entity: without
-/// it another client is sent a player it can name but cannot see, which is
-/// exactly what a retail client showed before this landed.
+/// The body rides the roster, not the entity.
 #[test]
 fn a_joined_client_carries_a_body_model_in_the_roster() {
     let Some((sa, nb)) = a_roster_view() else {
@@ -407,9 +382,7 @@ fn a_joined_client_carries_a_body_model_in_the_roster() {
     );
 }
 
-/// A client renders another player from its entityState, not from that
-/// player's playerstate, so the anim has to travel twice. `a_moving_player`
-/// walks, so its `legsAnim` index must be non-zero.
+/// A client draws another player off its entityState, not its playerstate.
 #[test]
 fn a_player_entity_carries_the_animation_it_is_playing() {
     let Some(e) = a_moving_player().map(|s| s[0].clone()) else {
@@ -421,9 +394,6 @@ fn a_player_entity_carries_the_animation_it_is_playing() {
     assert_ne!(legs & 511, 0, "a moving player is sent the bind pose");
 }
 
-/// A spectator is not a thing in the world. Retail links no entity for one,
-/// and a player's crosshair naming a spectator flying overhead is what the
-/// missing check looked like.
 #[test]
 fn a_spectator_is_sent_to_nobody() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -533,9 +503,8 @@ fn a_roster_view() -> Option<(Snapshot, u32)> {
     Some((newest(&ca), nb))
 }
 
-/// A head and a helmet are attachments, not part of the body model: the stock
-/// character script attaches them. A client sent none renders headless, which
-/// is what a retail client showed.
+/// The stock character script attaches them; they are no part of the body
+/// model.
 #[test]
 fn a_joined_client_carries_its_head_and_helmet_as_attachments() {
     let Some((sa, nb)) = a_roster_view() else {
@@ -556,13 +525,8 @@ fn a_joined_client_carries_its_head_and_helmet_as_attachments() {
     );
 }
 
-/// `clientState.team` is what a client colours names and picks friend from
-/// foe with, so two players on opposite teams have to read different values,
-/// and each has to read the same pair whichever of them is looking. The four
-/// values (`none` 0, `axis` 1, `allies` 2, `spectator` 3) are measured
-/// against retail in `docs/research/clientstate-wire-format.md`. The gate
-/// runs tdm: dm's `spawnPlayer` sets `.sessionteam` back to `"none"` on every
-/// spawn, so both clients would read 0 there whatever the menu answered.
+/// `none` 0, `axis` 1, `allies` 2, `spectator` 3 (clientstate-wire-format.md).
+/// Must run tdm: dm's `spawnPlayer` sets `.sessionteam` back to `"none"`.
 #[test]
 fn opposite_teams_carry_different_roster_team_values() {
     use vcod_common::net::flags::{TEAM_ALLIES, TEAM_AXIS};
@@ -624,10 +588,7 @@ fn opposite_teams_carry_different_roster_team_values() {
     }
 }
 
-/// What A is told about B is where B is *this* frame, not last frame. B
-/// walks forward for one tick; the entity A receives in that tick's snapshot
-/// carries B's post-move origin, which is also what B's own playerstate in
-/// the same tick says.
+/// B's post-move origin, which B's own playerstate of the same tick says too.
 #[test]
 fn a_client_is_told_where_the_other_is_this_frame() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -708,16 +669,8 @@ fn a_client_is_told_where_the_other_is_this_frame() {
     assert!(checked >= 5, "only {checked} comparable frames");
 }
 
-/// A weapon switch off the usercmd's weapon byte, which is what a retail
-/// client sends every frame: one putaway, one raise, and then the weapon
-/// stays switched.
-///
-/// The regression is the mirror. `Server` re-reads the script host's copy of
-/// what a client holds every frame, so a switch the weapon machine made had
-/// to be written back to the host: without that the mirror puts the old
-/// weapon back the frame after `pickup` set the new one, `PM_Weapon` sees a
-/// `cmd.weapon` that differs again and starts the identical putaway, and the
-/// client's weapon dips once every `dropTime` for as long as it asks.
+/// A switch the weapon machine made is written back to the script host, or the host's copy
+/// puts the old weapon back the next frame and the putaway starts again.
 #[test]
 fn a_weapon_switch_off_the_usercmd_byte_happens_once() {
     const EV_RAISE_WEAPON: i32 = 155;
@@ -747,9 +700,8 @@ fn a_weapon_switch_off_the_usercmd_byte_happens_once() {
         ..vcod_common::net::msg::NULL_USERCMD
     };
     let mut events: Vec<i32> = Vec::new();
-    // Seeded from the snapshot before the first cmd: the putaway starts on
-    // the frame the byte first arrives, so a baseline taken inside the loop
-    // would swallow it.
+    // Seeded before the first cmd: the putaway starts on the frame the byte
+    // arrives.
     let mut seq = Some(
         cl.snapshots()
             .newest()
@@ -800,13 +752,8 @@ fn a_weapon_switch_off_the_usercmd_byte_happens_once() {
     );
 }
 
-/// Throwing the last grenade must not disarm the player for good. Retail's
-/// `BG_TakePlayerWeapon` clears the held bit on the last round of a
-/// `clipOnly` weapon (combat doc 1.5, step 9), and the switch path then takes
-/// `ps.weapon` to 0 because the player no longer owns it (1.8). Only the
-/// three stops of 1.12 end `PM_Weapon`, so the next weapon the client asks
-/// for still has to arrive: the machine used to return on the missing weapon
-/// def instead, and the player was left holding nothing until it respawned.
+/// `BG_TakePlayerWeapon` clears the held bit on a `clipOnly` weapon's last round (combat
+/// doc 1.5 step 9) and `ps.weapon` goes to 0 (1.8), which must not end `PM_Weapon`.
 #[test]
 fn a_client_out_of_grenades_gets_its_rifle_back() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
@@ -843,9 +790,7 @@ fn a_client_out_of_grenades_gets_its_rifle_back() {
         }
     };
 
-    // Three throws, aimed 45 degrees up so the blasts land well away: the
-    // byte held on every cmd, the trigger held past the pin and then
-    // released.
+    // Aimed 45 degrees up so that the blasts land well away.
     const UP45: i32 = -8192;
     let cook = UserCmd {
         weapon: frag,
@@ -941,10 +886,8 @@ fn a_client_out_of_grenades_gets_its_rifle_back() {
     );
 }
 
-/// A corpse is not the dead client's own entity: both the client it was
-/// cloned from and everyone else are sent it. The body queue's first slot is
-/// entity 64, retail's own number
-/// (`docs/research/cod11-combat.md` section 5.2).
+/// The body queue's first slot is entity 64, retail's own number
+/// (cod11-combat.md 5.2).
 #[test]
 fn a_body_reaches_both_the_dead_client_and_the_other_one() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1025,12 +968,8 @@ fn a_body_reaches_both_the_dead_client_and_the_other_one() {
     }
 }
 
-/// The two halves of the scope filter, on a live pair. A broadcast temp
-/// entity reaches a client whose PVS its origin is nowhere near, which is
-/// what retail's `SVF_BROADCAST` does; a scoped one at the same origin
-/// reaches nobody, which is what proves that origin really is culled; and an
-/// all-but-one at a visible origin reaches everyone except the client it
-/// names.
+/// At one origin out of everyone's PVS a broadcast reaches all and a scoped one
+/// nobody; an all-but-one at a visible origin skips the client it names.
 #[test]
 fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
     use vcod_server::game::temp_entity::{Scope, TempEntity};
@@ -1146,10 +1085,7 @@ fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
     );
 }
 
-/// `map mp_brecourt` on the console: both clients keep their netchan, pull
-/// the new gamestate off the high-nibble branch, answer the stock menus
-/// again and spawn on the second map. Nobody is dropped and neither reliable
-/// ring restarts (docs/research/cod11-map-cycle.md, section 3).
+/// Nobody is dropped and neither reliable ring restarts (cod11-map-cycle.md 3).
 #[test]
 fn a_map_command_reloads_the_level_on_the_live_netchan() {
     const NEXT: &str = "mp_brecourt";
@@ -1302,13 +1238,8 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
     );
 }
 
-/// `map_restart` on the console re-inits the level in place: no gamestate,
-/// the netchan and both reliable rings kept, the serverId's low nibble up
-/// one and `d 3`, `n`, `d 1` on the wire in that order
-/// (docs/research/cod11-map-cycle.md section 4, and the `d 3`/`n`/`d 1` run
-/// in `tests/fixtures/netchan/mp_carentan-dm-mapchange.txt` seq 42-44).
-/// `map <the map already serving>` is the same path (section 4.2), which is
-/// the tail of this test.
+/// `d 3`, `n`, `d 1`, and the serverId's low nibble up one (cod11-map-cycle.md
+/// 4). `map <the map already serving>` is the same path (4.2).
 #[test]
 fn map_restart_re_inits_the_level_without_a_gamestate() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1390,9 +1321,8 @@ fn map_restart_re_inits_the_level_without_a_gamestate() {
                             wire[i].push(format!("d {idx}"))
                         }
                         vcod_common::net::NetEvent::ServerCommand(tokens) => {
-                            // Retail reruns `ClientConnect` on a restart and
-                            // reopens the menus under the indices the last
-                            // level used, so `n` is what forgets them.
+                            // Retail reopens the menus under the indices the
+                            // last level used: `n` forgets them.
                             if tokens.first().map(String::as_str) == Some("n") {
                                 wire[i].push("n".to_string());
                                 join.reset_menus();
@@ -1462,12 +1392,8 @@ fn map_restart_re_inits_the_level_without_a_gamestate() {
     }
 }
 
-/// The score limit ends the map (map-cycle doc 6, and section 2's
-/// `exitLevel`): `dm` with `scr_dm_scorelimit 1`, A kills B, and the stock
-/// `endMap` puts both clients at the intermission camera (`pm_type` 5, a
-/// scoreboard and the winner's `cg_objectiveText`), then ten seconds later
-/// calls `exitLevel(false)`, whose `map_rotate` loads the next map in
-/// `sv_mapRotation` on the live netchan.
+/// Map-cycle doc 6 and 2: the stock `endMap` puts both at the intermission
+/// camera, then `exitLevel(false)` loads the next map in `sv_mapRotation`.
 #[test]
 fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
     use vcod_common::net::NetEvent;
@@ -1480,9 +1406,8 @@ fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
     };
 
     let (mut sv, mut now) = common::Boot {
-        // One kill ends it, and the rotation has to name a map that is not the
-        // one serving: `map <the map already serving>` is a restart (doc 4.2),
-        // which pushes no gamestate.
+        // The rotation must name another map than the one serving: the same one
+        // is a restart (doc 4.2), with no gamestate.
         cvars: &[
             ("scr_dm_scorelimit", "1"),
             ("sv_mapRotation", &format!("map {NEXT} map {MAP}")),
@@ -1538,9 +1463,8 @@ fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
         ..NULL_USERCMD
     };
 
-    // Every reliable command each client took from the kill onward, so the
-    // scoreboard and the objective text can be looked for after the
-    // intermission rather than among the join's own.
+    // From the kill onward, so that the scoreboard and the objective text are
+    // not the join's.
     let mut wire: [Vec<String>; 2] = Default::default();
     let mut gamestates = [0usize; 2];
     let mut step = |sv: &mut vcod_server::Server,
@@ -1691,14 +1615,8 @@ fn the_score_limit_sends_both_clients_to_intermission_and_then_rotates() {
     );
 }
 
-/// What an `sd` round restart leaves a client holding, and what it does to
-/// the per-life teleport bit. `endRound` stashes every living player's
-/// weapons in `pers[]` and calls `map_restart(true)`, so the restart's own
-/// `ClientConnect` re-gives them out of the carried `pers` (map-cycle doc,
-/// section 4, steps 10 and 11); a client that was dead has had those keys
-/// cleared by `Callback_PlayerKilled` and is re-given its menu weapon
-/// instead. Either way it comes back armed, and the re-entry counts as a new
-/// life, so `eFlags` 0x8 flips the way a death respawn's does.
+/// `ClientConnect` gives a survivor's weapons back out of `pers[]` and a dead client his menu
+/// weapon (map-cycle doc 4, steps 10 and 11). The re-entry is a new life, so `eFlags` 0x8 flips.
 #[test]
 fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
     use vcod_common::net::NetEvent;
@@ -1712,9 +1630,8 @@ fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
 
     let qa = Rc::new(RefCell::new(Queues::default()));
     let qb = Rc::new(RefCell::new(Queues::default()));
-    // No delay on the answers: `sd`'s connect callback is parked on
-    // `menuresponse` before the `t 0` that opens the menu leaves the server,
-    // so an answer that comes straight back is still heard.
+    // No delay on the answers: `sd`'s connect callback waits on `menuresponse`
+    // before the `t 0` leaves the server.
     let (mut ca, mut cb, mut ja, mut jb) = common::join_pair_logged(
         &mut sv,
         &qa,
@@ -1759,9 +1676,8 @@ fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
             for e in &events {
                 match e {
                     NetEvent::ServerCommand(t) => {
-                        // A restart reopens whatever menus the level's
-                        // connect callback opens, under the indices the last
-                        // one used.
+                        // Retail reopens the menus under the indices the last
+                        // level used.
                         if t.first().map(String::as_str) == Some("n") {
                             join.reset_menus();
                             // Only the restart the kill caused: `startGame`
@@ -1809,13 +1725,8 @@ fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
     );
 }
 
-/// A tag `attach` names takes its configstring in `ClientEndFrame`
-/// (cod11-gsc-object-model.md 24), so the `d` reaches the client in the
-/// message ahead of the first snapshot whose roster names it. Built at the
-/// snapshot instead, the tag went out a frame late and the client grafted
-/// the attachment by its root bone's name: UO's ctf flag icon, whose root
-/// is nameless, hung off nothing for a frame. Runs at whichever install
-/// `COD_DIR` names.
+/// A tag `attach` names takes its configstring in `ClientEndFrame` (cod11-gsc-object-model.md 24):
+/// a frame late, a client grafts the attachment by its root bone's name.
 #[test]
 fn an_attachments_tag_reaches_the_client_before_its_snapshot() {
     use vcod_common::net::protocol::PROTOCOL_V22;

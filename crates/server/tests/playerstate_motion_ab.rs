@@ -1,14 +1,7 @@
-//! The playerstate under each movement input, diffed against a retail
-//! capture pose by pose. `playerstate_ab` pins a player standing still, which
-//! leaves every field the client predicts at zero and so cannot catch a field
-//! we never write; this one holds each input until the state settles and
-//! diffs what we claim to model.
-//!
-//! The fixture is `--net-probe --save-motion` against `tools/run_server.sh`,
-//! and each pose carries the usercmd that produced it on a `!input` line, so
-//! the replay below runs the capture's own script rather than a copy of it.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The playerstate under each movement input against a retail `--net-probe
+//! --save-motion` capture, pose by pose: a player standing still
+//! (`playerstate_ab`) leaves every predicted field at zero. Each pose carries
+//! the usercmd that made it on a `!input` line, which the replay runs.
 
 use crate::common;
 
@@ -22,10 +15,8 @@ use vcod_common::net::flags::EF_PRONE;
 use vcod_common::net::msg::{NULL_USERCMD, PlayerState, UserCmd};
 use vcod_common::net::protocol::{ENTITYNUM_WORLD, PROTOCOL_V1};
 
-/// What this gate claims the server reproduces. The animation indices are
-/// compared separately below, because the toggle bit makes the raw word
-/// incomparable. Everything else in the playerstate is another system's: the
-/// weapon fields need a weapon simulation that does not exist yet.
+/// What this gate compares. The anim indices are compared below, without the
+/// toggle bit; the weapon fields are `playerstate_combat_ab`'s.
 const MODELLED: &[&str] = &[
     "eFlags",
     "pm_flags",
@@ -38,28 +29,17 @@ const MODELLED: &[&str] = &[
     // the mover uses is derived from the stance, not from these.
     "mins[2]",
     "maxs[2]",
-    // The two ADS fields. `aimSpreadScale` settles at 255.0 under any held
-    // movement axis and at 0.0 standing still, and `fWeaponPosFrac` reaches
-    // 1.0 at the one pose that holds the sight bit
-    // (docs/research/cod11-combat.md, 1.13 and 2.1).
+    // `aimSpreadScale` settles at 255.0 under any held movement axis and at 0.0
+    // standing still (cod11-combat.md 1.13, 2.1).
     "aimSpreadScale",
     "fWeaponPosFrac",
     "legsTimer",
     "torsoTimer",
 ];
 
-/// Pose/field pairs the capture samples mid-transition, which an equality
-/// gate cannot hold. Both jump samples are `aimSpreadScale` in flight: the
-/// airborne climb and the decay after the landing are rates, and the sample
-/// is one frame of each, so what they pin is the sign and nothing more
-/// (combat doc, 2.1). The same two samples catch `legsTimer` running down
-/// from the takeoff's 55 and the landing's 150 by the cmds between the
-/// event and the snapshot, which this capture does not log: retail reads
-/// 39 and 150 on mp_carentan, 5 and 102 on mp_pavlov, under one script.
-/// `animtimers_ab` replays logged cmd times and gates every snapshot's
-/// timers instead (player-model-anim-system.md, "The takeoff and the
-/// landing"). No guard on this list: an entry here can match by luck,
-/// unlike a gap, so a match is not evidence of anything.
+/// Pose/field pairs the capture samples mid-transition: `aimSpreadScale` in
+/// flight, and `legsTimer` run down by cmds this capture does not log
+/// (`animtimers_ab` holds it). No guard: an entry can match by luck.
 const TRANSIENT: &[(&str, &str)] = &[
     ("jump_takeoff", "aimSpreadScale"),
     ("land", "aimSpreadScale"),
@@ -67,61 +47,26 @@ const TRANSIENT: &[(&str, &str)] = &[
     ("land", "legsTimer"),
 ];
 
-/// Fields the usercmd drives rather than the speed it produces: both spread
-/// terms read `cmd.forwardmove`/`cmd.rightmove` and the sight bit, so a run
-/// the geometry blocked still carries them. They are compared at the frame
-/// the pose ends on, where the capture sampled retail, instead of at the
-/// last frame we were moving, which the fields reading velocity need.
+/// Fields that read `cmd.forwardmove`/`cmd.rightmove` and the sight bit, not
+/// the speed: a run the geometry blocks still has them, so they are compared at
+/// the frame the pose ends on, not at the last moving one.
 const CMD_DRIVEN: &[&str] = &["aimSpreadScale", "fWeaponPosFrac"];
 
-// `leanf` is transmitted but not diffed here, for two measured reasons.
-// The lean is clamped by a trace against nearby geometry, and the spawn is
-// weighted-random, so two captures on the same map settle at different
-// fractions (-1.0 and -0.65 on 2026-09-01); `playerstate_ab` excludes
-// `origin` from equality for the same reason. And in these two captures
-// retail's `leanf` never left the first lean's value, through the release
-// and the lean the other way, so every pose after the first lean carries a
-// value no simulation reproduces. The 2026-10-11 lean capture
-// (`lean_ab.rs`) ramps both ways and back to centre on retail, so that is
-// a fact about these runs, not about the server.
-// The client predicts its own lean; the field is transmitted so that
-// prediction re-bases on a real value instead of a zero. The wire mapping is
-// unit-tested in `spectate.rs` and the ramp rate in `pmove.rs`.
+// `leanf` is not compared: retail's never left the first lean's value in these
+// runs. `lean_ab` holds the ramp.
 
-/// The anim channels compared here, by index rather than by raw word: bit 512
-/// is the restart toggle and a settled pose can carry it either way (retail's
-/// `stand_up` reads 634 on mp_carentan and 122 on mp_pavlov, the same standing
-/// idle), so only the low 9 bits are a fact about the pose. The toggle is
-/// checked separately, frame by frame, where it does mean something.
-///
-/// `torsoAnim` is here too, and it is 0 in all 22 poses of both retaken
-/// captures, `jump_takeoff` included. Nothing in a movement pose raises a
-/// weapon event, so the weapon channel never takes the torso and ours has to
-/// read 0 throughout: a torso that leaks into a settled pose is a defect
-/// (docs/research/player-model-anim-system.md, "The weapon channel"). The 720
-/// the pre-2026-09-02 pair read at `jump_takeoff` was a holstered weapon, not
-/// a clause.
+/// Compared by index: bit 512 is the restart toggle, checked frame by frame below.
+/// `torsoAnim` is 0 in every pose of both captures, since no movement pose raises a weapon
+/// event (player-model-anim-system.md, "The weapon channel").
 const ANIM_FIELDS: &[&str] = &["legsAnim", "torsoAnim"];
 
-/// Poses whose anim nothing derives yet, with the reason. The guard below
-/// fails on an entry that starts matching, so this cannot rot into a lie.
-/// `ads_stand` was an entry, and it earned itself back when the animscript's
-/// `ads` condition started reading the ADS flag instead of a hardcoded false;
-/// `land` earned itself back with retail's 249.8 takeoff and the probe's
-/// 16 ms cmds ([`send_at_probe_rate`]).
+/// Poses whose anim nothing derives yet, with the reason. An entry that starts
+/// matching fails.
 const ANIM_GAPS: &[(&str, &str)] = &[];
 
-/// `pm_flags` bits where the capture and the mover disagree, with the map, the
-/// pose that shows it, the bit, and why. Excepted bit by bit and pose by pose,
-/// so every other bit of `pm_flags` is still compared at that pose and the
-/// whole word everywhere else. The guard below fails on an entry that starts
-/// matching.
-/// The two `ads_stand` entries for `pm_flags` 0x20 and 0x80 earned themselves
-/// back when pmove took retail's ADS flag (combat doc, 1.13). The held jump's
-/// 0x8 and the held prone's 0x8000 went with the 2026-10-17 recapture: the
-/// 2026-09-02 pair predated the full-branch usercmd writer, so a held key's
-/// compact cmds decoded off the playerstate-built base as released
-/// (docs/protocol-1.1.md, "The base cmd is built from the playerstate").
+/// `pm_flags` bits where the capture and the mover disagree: map, pose, bit and
+/// why. Every other bit is still compared, and an entry that starts matching
+/// fails.
 const PM_FLAG_GAPS: &[(&str, &str, i32, &str)] = &[];
 
 /// The bits of `name` not compared at `label` on `map`, from [`PM_FLAG_GAPS`].
@@ -132,14 +77,9 @@ fn gap_mask(map: &str, label: &str, name: &str) -> i32 {
         .fold(0, |mask, (.., bit, _)| mask | bit)
 }
 
-/// A prone one side took and the other refused. Both movers now run the fit
-/// check (the body needs 54 units of clear space behind the facing), so the
-/// outcome depends on the geometry around the player, and the capture's spawn
-/// is not the replay's: `_spawnlogic` picks weighted-random from the top third
-/// of its candidates, which is why `playerstate_ab` excludes `origin` from
-/// equality too. A pose the two disagree about is therefore not comparable and
-/// is skipped; the fit check itself is unit-tested against known geometry in
-/// `pmove.rs` (docs/research/cod11-mantle.md, "Prone").
+/// A prone one side took and the other refused. The body needs 54 units of
+/// clear space behind the facing (cod11-mantle.md, "Prone"), and the capture's
+/// spawn is not the replay's: such a pose is skipped.
 fn prone_disagrees(pose: &Pose, ours: &PlayerState) -> bool {
     let asked = pose.input.wbuttons & vcod_common::net::msg::WBUTTON_PRONE != 0;
     if !asked {
@@ -150,12 +90,8 @@ fn prone_disagrees(pose: &Pose, ours: &PlayerState) -> bool {
     retail != mine
 }
 
-/// A pose one side took off the ground and the other stood through. Retail's
-/// mp_pavlov probe backed off a ledge at `run_back` and was still falling at
-/// its sample; ours, spawned elsewhere, was not. Same class as
-/// `prone_disagrees`: the spawn is weighted-random, so what the player is
-/// standing on is not the same run to run, and a pose the two disagree about
-/// is not comparable.
+/// A pose one side took off the ground and the other stood through, as off a
+/// ledge: skipped, since the capture's spawn is not the replay's.
 fn ground_disagrees(pose: &Pose, ours: &PlayerState) -> bool {
     let grounded = |v: i32| v == ENTITYNUM_WORLD as i32;
     let retail = *pose
@@ -192,20 +128,14 @@ fn our_speed(ps: &PlayerState) -> f32 {
     )
 }
 
-/// A pose one side moved through and the other stood still in. The spawn is
-/// weighted-random, so the two runs stand in different places and one can be
-/// pressed into geometry where the other is not: `prone_disagrees` skips
-/// poses for the same reason. A blocked player is idle to the animscript, so
-/// the two are then animating different things and the pose is not
-/// comparable.
+/// A pose one side moved through and the other stood still in, pressed into
+/// geometry: skipped, since a blocked player is idle to the animscript.
 fn movement_disagrees(pose: &Pose, ours: &PlayerState) -> bool {
     capture_moving(pose) != (our_speed(ours) > vcod_server::spectate::ANIM_IDLE_SPEED)
 }
 
-/// How many of a capture's poses must be compared with the player actually
-/// moving. Below this the gate is pinning a standing player: both captures
-/// carry three or more (the blocked ones read as idle on retail too), so a run
-/// that skipped them is a run to look at rather than one to trust.
+/// The least poses compared with the player moving. Both captures carry three
+/// or more.
 const MOVING_POSES_MIN: usize = 3;
 
 /// A `PM_FLAG_GAPS` entry whose bit stopped differing is an entry to delete,
@@ -247,10 +177,8 @@ struct Pose {
     fields: BTreeMap<String, i32>,
 }
 
-/// How the capture took a pose: after the input settled, at the first frame
-/// off the ground, or at the first frame back on it. The replay has to sample
-/// the same way: the landing anim is over in 100 ms, so a settled sample of
-/// `land` would read the idle that follows it.
+/// After the input settled, at the first frame off the ground, or at the first
+/// frame back on it: the landing anim is over in 100 ms.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sample {
     Settled,
@@ -311,11 +239,8 @@ fn parse_fixture(text: &str) -> Vec<Pose> {
     poses
 }
 
-/// A replay of the capture's script against our server: one playerstate per
-/// pose, sampled the way the probe sampled retail's, and every frame in
-/// between. The frames are what a per-frame invariant is checked over; a pose
-/// sample cannot see the transitions inside a pose, and there are several:
-/// a run can cross a ledge and animate the fall.
+/// One playerstate a pose, sampled as the probe sampled retail's, and every
+/// frame in between, since a run can cross a ledge and animate the fall.
 #[derive(Default)]
 struct Replay {
     poses: Vec<PlayerState>,
@@ -359,10 +284,8 @@ fn ours(map: &str, poses: &[Pose], join: (&str, &str), fs: vcod_common::pk3::Pk3
             let Some(ps) = cl.snapshots().newest().map(|s| s.ps.clone()) else {
                 continue;
             };
-            // An airborne pose is over at the first frame off the ground;
-            // holding it out would sample the landing instead. A grounded one
-            // ends at the first frame back on it, which is where the landing
-            // anim is.
+            // An airborne pose ends at the first frame off the ground, or it would sample the
+            // landing; a grounded one at the first frame back on it, where the landing anim is.
             let grounded = ps.field_i32(p, "groundEntityNum") == ENTITYNUM_WORLD as i32;
             let over = match pose.sample {
                 Sample::Settled => false,
@@ -378,10 +301,8 @@ fn ours(map: &str, poses: &[Pose], join: (&str, &str), fs: vcod_common::pk3::Pk3
                 break;
             }
         }
-        // Where the capture was moving, the comparable frame is one where we
-        // are moving too. The replay holds every pose for 3 s where the probe
-        // settled at 1.5, so an unobstructed run has met a wall by the last
-        // frame and comparing there compares a stop against a run.
+        // The replay holds a pose for 3 s where the probe settled at 1.5, so a
+        // run has met a wall by the last frame: compare the last moving one.
         let sampled = sampled.expect("no snapshot after a pose");
         out.poses.push(match (capture_moving(pose), last_moving) {
             (true, Some(i)) => out.frames[i].clone(),
@@ -392,12 +313,9 @@ fn ours(map: &str, poses: &[Pose], join: (&str, &str), fs: vcod_common::pk3::Pk3
     out
 }
 
-/// One server frame's worth of the probe's cmds: it sends one every 16 ms,
-/// three to a frame, and the land anim depends on it. Off the 249.8 takeoff,
-/// 16 ms steps start the landing frame near -237, past the -220 the land
-/// anim needs (`LAND_ANIM_SPEED`); one 50 ms cmd a frame starts it at -210.
-/// `send_frame`'s stamp, quantizing and `delta_angles` rebase, per cmd. The
-/// weapon byte echoes `ps.weapon`, as the probe's loop did.
+/// One server frame's worth of the probe's cmds, one every 16 ms: off the 249.8 takeoff, 16
+/// ms steps land past the -220 the land anim needs (`LAND_ANIM_SPEED`), one 50 ms cmd does
+/// not. The weapon byte echoes `ps.weapon`, as the probe's does.
 fn send_at_probe_rate<T: vcod_common::net::Transport>(
     cl: &mut vcod_common::net::NetClient<T>,
     input: &UserCmd,
@@ -570,10 +488,8 @@ fn check_anims(map: &str, gametype: &str) {
     );
 }
 
-/// The toggle bit is a restart signal, not a value: it must flip exactly when
-/// the index changes and hold when it does not, or a client either restarts a
-/// looping anim every frame or never restarts a repeated one. Frame by frame,
-/// because a pose sample cannot see the anims a pose passes through.
+/// The toggle bit must flip exactly when the index changes: else a client
+/// restarts a looping anim every frame, or never a repeated one.
 fn check_anim_restarts(map: &str, gametype: &str) {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;

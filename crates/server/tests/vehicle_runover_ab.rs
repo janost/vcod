@@ -1,20 +1,12 @@
-//! A United Offensive jeep running over a player, ours against retail's
-//! (`fixtures/vehicles/mp_kharkov-jeep-runover-*-uo.txt`,
-//! `client-probes/probe_vehicle_ram` with `probe_victim`, recipes in their
-//! headers): mp_kharkov's second Horch, driven straight ahead by
-//! `--probe-vehicle ram`, meets client 0 150 units ahead of it.
-//! `VEH_PlayerCollision`'s run-over damage, knock and `vehicle_hit_person`
-//! (docs/research/coduo-vehicles.md 13), and a prone body under the hull
-//! taking `ClientThink_real`'s 10 points a cmd (11.6). The victim's fall
-//! from his first placement is compared too (`compare_first_drop`). The
-//! `bail` rows' driver gets out a second into the drive and the jeep rolls
-//! on driverless. A capture's `CMDS` lines replay both clients' cmds on
-//! retail's times, the driver's move as its `mv=` logged it or, on a
-//! capture from before `mv=`, off the probe's script clock.
-//!
-//! `RUNOVER_REPORT=1` prints both sides' lines, `RUNOVER_DUMP=<path>`
-//! writes ours. Needs `COD_DIR` at a UO
-//! install; without one it returns early.
+//! A UO jeep running over a player against retail's
+//! (`client-probes/probe_vehicle_ram` with `probe_victim`):
+//! `VEH_PlayerCollision`'s damage, knock and `vehicle_hit_person`
+//! (coduo-vehicles.md 13), and a prone body under the hull taking
+//! `ClientThink_real`'s 10 a cmd (11.6). The `bail` rows' driver gets out a
+//! second into the drive. Both clients replay the capture's `CMDS`, the
+//! driver's move off `mv=` or, in older captures, off the probe's script clock.
+//! `RUNOVER_REPORT=1` prints both sides' lines, `RUNOVER_DUMP=<path>` writes
+//! ours.
 
 use crate::common;
 
@@ -35,21 +27,13 @@ const SEATED_MS: u64 = 2000;
 const AHEAD_MS: u64 = 6000;
 /// `BAIL`: the throttle's time before the exit, which keeps it held.
 const BAIL_MS: u64 = 1000;
-/// How long after the victim connects ours places him, run alone for
-/// `common::PROBE_JOIN_MS` before: the capture's `PROBE victim` time less
-/// this is how much longer ours runs alone, so both clocks agree and the
-/// victim's cmds go out on the times the capture's `CMDS` lines logged.
+/// How long after the victim connects ours places him: his `PROBE victim` time
+/// less this is how much longer ours runs alone, so that both clocks agree.
 const VICTIM_PLACED_MS: i64 = 1400;
 
-/// Our PROBE lines, and the `EV_SOUND_ALIAS` temp entities the victim's
-/// snapshots carried, each once as `VEH <time> temp <n> ev 172 parm <p>
-/// other 0 pos <x> <y> <z>` in the probe client's format. The victim is
-/// allied, the driver on `driver_team`; `cvars` go on top of the probe's.
-/// With `bail` the driver drives `vehicle_probe.rs` `BAIL`, out 1 s in.
-/// The clients join on the capture's clock: the victim as late as
-/// `PROBE victim` puts him, the driver as much later as `PROBE place`
-/// came, and the victim sends his cmds on the times of the capture's
-/// `victim CMDS` lines.
+/// Our PROBE lines, and each `EV_SOUND_ALIAS` temp entity of the victim's snapshots once,
+/// in the probe client's `VEH` format. The clients join on the capture's clock and send its
+/// cmds. With `bail` the driver runs `vehicle_probe.rs` `BAIL`, out 1 s in.
 fn ours(
     victim: &str,
     driver_team: &str,
@@ -90,9 +74,7 @@ fn ours(
         Rc::new(RefCell::new(Queues::default())),
         Rc::new(RefCell::new(Queues::default())),
     );
-    // The victim connects first, so he is client 0; the driver connects
-    // `DRIVER_LATE_MS` after him, as the recipes' second client did, so the
-    // two never join in one frame.
+    // The victim connects first, so he is client 0.
     let mut ca = NetClient::start_with_qport(ClientEnd(qa.clone()), now, 0x2001);
     let mut cb: Option<NetClient<ClientEnd>> = None;
     let mut ja = Join::new("allies", "mosin_nagant_mp");
@@ -103,17 +85,14 @@ fn ours(
     };
     let mut jb = Join::new(driver_team, weapon);
     let frame = Duration::from_millis(common::FRAME_MS as u64);
-    // The victim, `--probe-uo-weapon direct`, holds the view his placement
-    // gave him, three cmds a frame; the driver, `--probe-vehicle ram`,
-    // holds his from the use tap on. Each takes it off the placement's
-    // line: the join's cmds, sent until then, keep the world view at 0.
+    // Each holds the view his placement gave him, the driver from the use tap
+    // on: the join's cmds, sent until then, keep the world view at 0.
     let mut victim_hold = common::ProbeHold {
         framed: true,
         ..Default::default()
     };
-    // The driver's `CMDS` lines replay too: his cmds on their times, the use
-    // taps on the cmds that carried them, and the throttle on the cmds his
-    // script clock put in `vehicle_probe.rs`'s drive step.
+    // The use taps on the cmds that carried them, and the throttle on the cmds
+    // his script clock put in `vehicle_probe.rs`'s drive step.
     let mut hold = common::ProbeHold {
         framed: true,
         times: common::cmds_times(capture, "driver"),
@@ -133,9 +112,8 @@ fn ours(
     let throttle = throttle_ms(bail);
     victim_hold.times = common::cmds_times(capture, "victim");
     victim_hold.ran = common::cmds_ran(capture, "victim");
-    // The velocity the victim's placement kept: it shares his spawn's frame,
-    // and the cmds run at the spawn point before it leave him moving
-    // (coduo-vehicles.md 11.6, "The first drop").
+    // The placement shares the victim's spawn frame, and the cmds run at the
+    // spawn point leave him moving (coduo-vehicles.md 11.6, "The first drop").
     let spawn_vel: Option<[f32; 3]> = capture
         .lines()
         .find_map(|l| l.strip_prefix("victim SPAWNED "))
@@ -185,10 +163,8 @@ fn ours(
                 continue;
             }
             let mut cmds = h.cmds(cl, 0);
-            // Both clients' buttons, prone key and up move as their
-            // capture's `in=` changes set them: the victim lies down on the
-            // cmd retail's probe client pressed it on, the `PROBE_IN` it
-            // answers.
+            // Both clients' buttons, prone key and up move as their capture's
+            // `in=` changes set them.
             let ins = if is_victim { &victim_in } else { &driver_in };
             for c in &mut cmds {
                 let at = ins.partition_point(|(st, _)| *st <= c.server_time);
@@ -315,10 +291,9 @@ fn time(l: &str) -> Option<i32> {
     }
 }
 
-/// The victim's lines (`v`, `dmg`) and the hit sounds (alias 8,
-/// `vehicle_hit_person`) from 100 ms before the first hit to `upto` ms past
-/// it, each time made relative to the jeep's first move: the drive's start
-/// rides the probe client's own clock from its spawn.
+/// The victim's lines and the hit sounds from 100 ms before the first hit to
+/// `upto` ms past it, timed from the jeep's first move: the drive's start rides
+/// the probe client's own clock.
 fn around_hit(lines: &[String], upto: i32) -> Vec<String> {
     let placed = lines
         .iter()
@@ -513,9 +488,8 @@ fn a_prone_player_under_a_jeep_takes_ten_a_cmd() {
     compare_impacts(&r, &o);
 }
 
-/// A run of the prone teammate probe whose driver's drive step opens on a
-/// cmd repeating the last one's `serverTime`: the server skips it, so the throttle first runs on
-/// the next cmd, a frame later (coduo-vehicles.md 11.6.1).
+/// The server skips it, so the throttle first runs on the next cmd, a frame
+/// later (coduo-vehicles.md 11.6.1).
 #[test]
 fn a_teammate_s_jeep_whose_throttle_opens_on_a_repeated_cmd_time() {
     let text = read("tests/fixtures/vehicles/mp_kharkov-jeep-runover-prone-team-repeat-uo.txt");
@@ -534,9 +508,8 @@ fn a_teammate_s_jeep_whose_throttle_opens_on_a_repeated_cmd_time() {
     compare_impacts(&r, &o);
 }
 
-/// A teammate's jeep under friendly fire 0: each cmd's crush is refused,
-/// so the prone victim deals himself the second 10 (`MOD_SUICIDE`, his own
-/// weapon), and once dead keeps taking both until his end frame.
+/// Friendly fire 0 refuses each cmd's crush: he deals himself the second 10 (`MOD_SUICIDE`,
+/// his own weapon), and once dead takes both until his end frame.
 #[test]
 fn a_teammate_s_jeep_makes_a_prone_player_hurt_himself() {
     let text = read("tests/fixtures/vehicles/mp_kharkov-jeep-runover-prone-team-mv-uo.txt");
@@ -555,11 +528,8 @@ fn a_teammate_s_jeep_makes_a_prone_player_hurt_himself() {
     compare_impacts(&r, &o);
 }
 
-/// A driverless jeep (its driver out at full throttle a second into the
-/// drive) rolls on into a standing victim, and its one strike kills him.
-/// `VEH_PlayerDamage` passes the jeep as the attacker too, and the body's
-/// origin as the point; the kill lands before the cmd's pmove, so the
-/// callback reads the origin the cmd started from (coduo-vehicles.md 11.6).
+/// `VEH_PlayerDamage` passes the jeep as the attacker too. The kill lands before the cmd's
+/// pmove, so the callback reads the origin the cmd started from (coduo-vehicles.md 11.6).
 #[test]
 fn a_driverless_jeep_runs_over_a_standing_player() {
     let text = read("tests/fixtures/vehicles/mp_kharkov-jeep-runover-bail-uo.txt");
@@ -578,9 +548,8 @@ fn a_driverless_jeep_runs_over_a_standing_player() {
     compare_impacts(&r, &o);
 }
 
-/// A driverless jeep over a prone victim: 10 a cmd, the jeep both
-/// inflictor and attacker, until its probes' strike kills him; the corpse
-/// takes that strike's push alone and creeps (coduo-vehicles.md 11.6).
+/// 10 a cmd until its probes' strike kills him; the corpse takes that strike's
+/// push alone and creeps (coduo-vehicles.md 11.6).
 #[test]
 fn a_driverless_jeep_runs_over_a_prone_player() {
     let text = read("tests/fixtures/vehicles/mp_kharkov-jeep-runover-bail-prone-uo.txt");
@@ -599,10 +568,8 @@ fn a_driverless_jeep_runs_over_a_prone_player() {
     compare_impacts(&r, &o);
 }
 
-/// On the captures that log `mv=`, the forward the driver sent is the one
-/// the script clock infers on every cmd the server ran, so the older
-/// captures' replay off the clock sends what retail's probe sent
-/// (coduo-vehicles.md 11.6.1).
+/// On every cmd the server ran of a capture that logs `mv=`: the older captures
+/// are replayed off that clock (coduo-vehicles.md 11.6.1).
 #[test]
 fn a_logged_throttle_agrees_with_the_script_clock() {
     for name in ["stand", "prone-team-mv"] {

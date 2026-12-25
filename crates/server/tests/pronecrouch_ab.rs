@@ -1,20 +1,9 @@
-//! A prone press from a crouch and a body let go of a `setOrigin` hold,
-//! ours against retail 1.1d's, 1.5b's and UO 1.51b's
-//! (docs/research/cod11-mantle.md, "Prone under a setOrigin hold").
-//! `client-probes/probe_pronecrouch` drives one `--probe-uo-weapon direct`
-//! client through `PROBE_IN` lines on mp_carentan: crouch then prone on a
-//! flat floor, the same keys while a thread holds him a unit over the
-//! ground with `setOrigin` every frame, and a body let go alive and dead.
-//! The fixtures are the client's `--save-slope` capture at the net probe's
-//! 60 Hz cmds, cut to the fields read here, and the server's `PROBE` lines.
-//!
-//! Ours replays each captured cmd on the side of a frame retail ran it on
-//! (`ProbeHold::ran`, the snapshots' `ct=`), with the captured keys. Each
-//! phase is one row, held exactly: every change of `pm_flags & 3` (prone,
-//! ducked) and of the origin's height, each at its snapshot's time past the
-//! phase's start, and the `PROBE pos` rows likewise.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! A prone press from a crouch and a body let go of a `setOrigin` hold, against
+//! 1.1d, 1.5b and UO: `client-probes/probe_pronecrouch` (cod11-mantle.md,
+//! "Prone under a setOrigin hold"). Ours replays each captured cmd on retail's
+//! side of a frame (`ProbeHold::ran`). A phase is one row, held exactly: every
+//! change of `pm_flags & 3` and of the origin's height at its time past the
+//! phase's start.
 
 use crate::common;
 

@@ -1,11 +1,6 @@
-//! Bots playing stock `sd.gsc`: an attacker walks to a bombzone and plants,
-//! a defender walks to the bomb and defuses it; and stock `re.gsc`: an
-//! attacker picks an objective up and carries it to its goal, on
-//! mp_carentan and on mp_depot, whose objective takes a leap.
-//!
-//! Needs `COD_DIR`; without the paks it returns early. The United Offensive
-//! rounds are ignored for their cost, a UO graph build each: the bots gate
-//! runs them (`-- --ignored bot_objectives::` with `COD_DIR` at a UO install).
+//! Bots play the objectives of stock `sd.gsc` and `re.gsc`, and at a UO install
+//! those of UO's gametypes. The UO rounds are ignored for their graph build;
+//! the bots gate runs them.
 
 use crate::common;
 use std::time::{Duration, Instant};
@@ -79,9 +74,8 @@ fn an_attacker_bot_plants_and_a_defender_bot_defuses() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    // The match-start restart comes once both teams have a player; the
-    // round after it is the one the bomb can be planted in.
-    // Seed 7 plants at tick 641 (32 s).
+    // The match restarts once both teams have a player: the bomb can be planted
+    // in the round after.
     let planted = wait_for(&mut sv, &mut now, "bomb_plant", 1200);
     eprintln!("planted at tick {planted:?}");
     assert!(planted.is_some(), "no bomb planted in 60 s");
@@ -112,10 +106,7 @@ fn an_attacker_bot_carries_a_retrieval_objective_home() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// The carrier killed with the objective: it drops where he fell
-/// (`drop_objective_on_disconnect_or_death`, `re.gsc` 2617), the bots'
-/// view counts down its 60 s return, and another attacker picks it up off
-/// the floor before then.
+/// `drop_objective_on_disconnect_or_death` returns it after 60 s.
 #[test]
 fn a_dropped_retrieval_objective_is_picked_up_again() {
     let Some((mut sv, mut now)) = server_on("mp_carentan", "re", 4) else {
@@ -159,9 +150,8 @@ fn a_dropped_retrieval_objective_is_picked_up_again() {
     panic!("dropped {dropped:?}, not taken again in 120 s");
 }
 
-/// mp_depot's documents lie on a crate top a jump across a gap from the
-/// step below it: the attacker gets there only by the graph's leap, coming
-/// to rest at its foot and jumping at the lip.
+/// The documents lie on a crate top a jump across a gap: only the graph's leap
+/// gets there.
 #[test]
 fn an_attacker_bot_leaps_onto_depots_crate_for_the_documents() {
     let Some((mut sv, mut now)) = server_on("mp_depot", "re", 2) else {
@@ -179,9 +169,7 @@ fn an_attacker_bot_leaps_onto_depots_crate_for_the_documents() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// The same on a United Offensive server, whose `sd.gsc` asks the same of
-/// a planter and a defuser (`canPlantGMI` adds only ground under the
-/// feet): mp_cassino under UO's movement. Needs `COD_DIR` at a UO install.
+/// UO's `canPlantGMI` adds only ground under the feet.
 #[test]
 #[ignore = "builds mp_cassino's UO sd graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
 fn uo_bots_plant_and_defuse_on_cassino() {
@@ -235,19 +223,12 @@ fn uo_server(
     Some((sv, now))
 }
 
-/// UO capture the flag on mp_cassino: the lone bot of a side takes the
-/// other side's flag and carries it to the goal (`ctf.gsc`
-/// `flag_carrier_atgoal_wait`).
+/// `ctf.gsc` `flag_carrier_atgoal_wait`.
 #[test]
 #[ignore = "builds mp_cassino's UO ctf graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
 fn uo_bots_take_and_capture_a_flag_on_cassino() {
-    // A seed draw: any bot change reshuffles which seeds take a flag
-    // in 150 s and capture one in 200 s more. Over the even seeds 2-160,
-    // 79 took one and 54 captured before the jump cue (24cff5ab), 77 and 47
-    // after (2026-10-21); from 2026-11-13 every seed played the script's one
-    // spawn draw, and 80 took one and 60 captured once a lone carrier no
-    // longer waited at home for good. Each seed draws its own spawns again
-    // since the test seed reaches `holdrand`: of seeds 1-16, 10 captured. The first of these to capture passes.
+    // A bot change reshuffles which seeds capture in time: the first that gets
+    // there passes.
     let mut runs = Vec::new();
     for seed in [14, 16, 18, 20, 22] {
         let Some((mut sv, mut now)) = uo_server("mp_cassino", "ctf", true, &[], seed) else {
@@ -267,18 +248,13 @@ fn uo_bots_take_and_capture_a_flag_on_cassino() {
     panic!("no flag captured on any seed (seed, pickup tick): {runs:?}");
 }
 
-/// UO capture the flag: a carrier who falls leaves the flag lying in the
-/// bots' view, though `drop_flag` keeps the flag's `carried_by` naming him. Read that way, the flag stayed carried by
-/// the dead bot until it went home.
+/// `drop_flag` keeps the flag's `carried_by` naming the dead carrier.
 #[test]
 #[ignore = "builds mp_cassino's UO ctf graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
 fn a_fallen_uo_ctf_carrier_leaves_the_flag_lying() {
     use vcod_server::game::script::UoObjectives;
-    // A seed draw: a bot change reshuffles which seeds see a carrier fall
-    // within 4000 ticks of the first pickup. Over seeds 1-120, 41 did on
-    // master f678b03fd and 39 with the closed search, and with it none of the old seeds 14 to 22 did; these five
-    // did on both.
-    // The first of them to drop a flag passes.
+    // A bot change reshuffles which seeds see a carrier fall: the first that
+    // drops a flag passes.
     for seed in [8, 9, 19, 23, 48] {
         let Some((mut sv, mut now)) = uo_server("mp_cassino", "ctf", true, &[], seed) else {
             return;
@@ -300,8 +276,7 @@ fn a_fallen_uo_ctf_carrier_leaves_the_flag_lying() {
     panic!("no flag seen lying on any seed");
 }
 
-/// UO domination on mp_cassino: the bots stand in flag zones until they
-/// turn (`dom.gsc` `Flag_ZoneThink`).
+/// `dom.gsc` `Flag_ZoneThink`.
 #[test]
 #[ignore = "builds mp_cassino's UO dom graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
 fn uo_bots_capture_domination_flags_on_cassino() {
@@ -326,8 +301,7 @@ fn uo_bots_capture_domination_flags_on_cassino() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// UO headquarters on mp_cassino: once a radio shows, a bot stands at it
-/// until its side holds it (`hq.gsc` `hq_radio_think`).
+/// `hq.gsc` `hq_radio_think`.
 #[test]
 #[ignore = "builds mp_cassino's UO hq graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
 fn uo_bots_set_up_a_headquarters_on_cassino() {
@@ -345,10 +319,8 @@ fn uo_bots_set_up_a_headquarters_on_cassino() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// UO base assault on mp_foy with the bases breached from the start
-/// (`scr_bas_basehealth 0`; bots drive no tanks): an attacker plants a
-/// charge on a base and the defender goes to defuse it (`bas.gsc`
-/// `BaseAssault_ObjectiveZone_think`, `BaseAssault_bomb_think`).
+/// The bases are breached from the start (`scr_bas_basehealth 0`): bots drive
+/// no tanks here.
 #[test]
 #[ignore = "builds mp_foy's UO bas graph and plays a bot round on it; run with --ignored and COD_DIR at a UO install"]
 fn uo_bots_plant_on_a_breached_base_on_foy() {

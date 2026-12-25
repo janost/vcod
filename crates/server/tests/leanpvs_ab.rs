@@ -1,11 +1,6 @@
-//! Whether a lean moves the eye a snapshot is culled from, ours against
-//! retail 1.1d's. `client-probes/probe_leanpvs` holds an allies watcher and
-//! an axis target where vcod's PVS changes along the watcher's lean, and
-//! drives the watcher's lean through `PROBE_IN` lines (`--probe-uo-weapon
-//! direct`); the fixture keeps each change in whether his snapshots carry
-//! the target (docs/research/cod11-combat.md 3.6.1).
-//!
-//! Needs `COD_DIR` at a 1.1 install.
+//! Whether a lean moves the eye a snapshot is culled from, against retail
+//! 1.1d's: `client-probes/probe_leanpvs` holds a watcher and a target where the
+//! PVS changes along the watcher's lean (cod11-combat.md 3.6.1).
 
 use crate::common;
 use vcod_common::net::Msec;

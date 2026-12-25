@@ -1,29 +1,9 @@
-//! An S&D round restart on a pair of clients, against the two retail captures
-//! `tests/fixtures/netchan/mp_carentan-sd-roundrestart-shooter.txt` and
-//! `-target.txt`.
-//!
-//! The recipe is the fixture headers': `scr_sd_roundlength 1` and
-//! `scr_friendlyfire 1`, one probe per team, the axis half killing itself 20 s
-//! in so the first round ends by elimination and the second one runs the timer
-//! out. A round end is a `map_restart` (docs/research/cod11-map-cycle.md,
-//! section 4), so what goes on the wire is `d 3`, `n`, `d 1` and no gamestate
-//! at all, with `sv_serverid`'s low nibble up one each time.
-//!
-//! Compared per half: every restart's three reliable commands and their order,
-//! the serverId the `d 1` carries, the absence of a gamestate, the respawn on
-//! the restart's own frame, the length of the round that ran its timer out
-//! and the wait from the death that ended the other round to its restart
-//! (both frame for frame on the server clock), plus the vitals either side of the respawn. Not a command-for-command
-//! diff (`mapchange_ab` compares the restart's `d` burst slot for slot),
-//! but the *set* of configstring slots each
-//! half is sent an update for is compared whole: a restart keeps the
-//! engine's table, so the incoming level's registrations land where the
-//! outgoing level's did and nothing is re-broadcast (map-cycle doc, 4.6).
-//! Before that was modelled, the kill after a restart re-allocated the
-//! dropped weapon's model, the item registry and the elimination string at
-//! fresh slots, and every restart re-sent the move-in aliases.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! An S&D round restart against two retail captures (cod11-map-cycle.md 4): one
+//! round ended by elimination, one by its timer. Per half: the burst `d 3`,
+//! `n`, `d 1` and its order, the serverId, no gamestate, the respawn on the
+//! restart's frame, the round lengths, the vitals, and the set of configstring
+//! slots sent. A restart keeps the engine's table, so nothing is broadcast
+//! again (4.6).
 
 use crate::common;
 
@@ -61,11 +41,8 @@ const ORDER_TOL_MS: i64 = 100;
 /// end-of-round wait.
 const TIMER_ROUND_FLOOR_MS: i32 = 60_000;
 
-/// Fields of the respawn this server still gets wrong across a round restart,
-/// each with why. An entry *suppresses* the comparison against retail below
-/// and asserts the divergence is still there, so an empty list is full
-/// coverage and an entry that starts matching fails. The two this list once
-/// held are fixed and gone.
+/// Fields of the respawn this server gets wrong across a round restart, with
+/// why. An entry that starts matching fails.
 const RESTART_GAPS: &[(&str, &str)] = &[];
 
 /// The fields compared either side of the respawn. `RESTART_GAPS` may only
@@ -173,9 +150,8 @@ fn restarts(who: &str, events: &[NetchanEvent]) -> Vec<Restart> {
             .find(|p| p.ms < cs3.ms && p.trace().is_some())
             .unwrap_or_else(|| panic!("{who}: no trace before the `n` at {} ms", e.ms))
             .clone();
-        // The state in force once the burst is through, which is the last
-        // trace on or before the restart's frame: a client whose watched
-        // fields the restart did not move raises no new one.
+        // The last trace on or before the restart's frame: a client whose
+        // watched fields did not move raises no new one.
         let after = events
             .iter()
             .rev()
@@ -207,10 +183,9 @@ fn restarts(who: &str, events: &[NetchanEvent]) -> Vec<Restart> {
     out
 }
 
-/// Every slot a half was sent a `d <slot>` for over the run, as a sorted set
-/// minus [`CS_BURST_SLOTS`]. A set rather than a sequence: what it proves is
-/// which slots moved at all, and retail's run has one more elimination round
-/// (a second `d 6`) than the 120 s replayed here.
+/// Every slot a half was sent a `d <slot>` for, minus [`CS_BURST_SLOTS`]. A
+/// set: retail's run has one more elimination round than the 120 s replayed
+/// here.
 fn updated_slots(events: &[NetchanEvent]) -> Vec<usize> {
     let mut slots: Vec<usize> = events
         .iter()
@@ -261,11 +236,8 @@ fn timer_round(who: &str, rs: &[Restart]) -> i32 {
         })
 }
 
-/// From the death that emptied a team to the restart it ends the round with,
-/// on the server clock: the death's first snapshot to the restarted level's
-/// start. The death is the first trace reading `pm_type` 6 with no health
-/// left; retail's target dies in snapshot 48350 and the level restarts at
-/// 53350.
+/// From the first snapshot of the death that emptied a team (`pm_type` 6, no
+/// health) to the restarted level's start, on the server clock.
 fn elimination_wait(who: &str, events: &[NetchanEvent]) -> i32 {
     let died = events
         .iter()
@@ -301,11 +273,8 @@ fn an_sd_round_restart_matches_retail() {
         ..common::Boot::new(MAP, "sd")
     }
     .start(fs);
-    // Retail ran a while before either probe joined (the target's gamestate
-    // reads serverTime 24950), so the first round's own `sayMoveIn` had
-    // played to nobody before the match-start restart; a join on the load
-    // frame would put that thread's alias allocation on the restart's own
-    // frame instead, where the slot-set comparison below cannot see it.
+    // The first round's `sayMoveIn` has to play to nobody, as on retail: a join on the load
+    // frame would hide its alias allocation in the restart's own frame.
     for _ in 0..200 {
         now += Duration::from_millis(50);
         sv.tick(now);
@@ -332,10 +301,8 @@ fn an_sd_round_restart_matches_retail() {
     for _ in 0..2400 {
         now += Duration::from_millis(50);
         let ms = now.duration_since(start).as_millis() as i64;
-        // `kill` ahead of `score` in the frame both fall due, as the probe
-        // orders them: a bare `score` opens the flood window
-        // (`tests/flood_protect.rs`), and a `kill` behind it in the same
-        // message is dropped.
+        // `kill` first, as the probe orders them: a bare `score` opens the flood window
+        // (`tests/flood_protect.rs`), which drops a `kill` behind it.
         if !killed && ms >= KILL_AT_MS {
             cb.send_reliable("kill");
             killed = true;
@@ -356,9 +323,8 @@ fn an_sd_round_restart_matches_retail() {
                 match e {
                     NetEvent::GamestateReady => join.reset_menus(),
                     NetEvent::ServerCommand(t) => {
-                        // A restart reopens whatever menus the level's own
-                        // connect callback opens, under the indices the last
-                        // one used.
+                        // Retail reopens the menus under the indices the last
+                        // level used.
                         if t.first().map(String::as_str) == Some("n") {
                             join.reset_menus();
                         }
@@ -406,9 +372,8 @@ fn an_sd_round_restart_matches_retail() {
                     x.cs1 - x.n,
                     x.n
                 );
-                // A respawn the restart's fields did move lands on the
-                // restart's own frame; one it did not raises no trace and
-                // there is nothing to time.
+                // A respawn whose fields did not move raises no trace: nothing
+                // to time.
                 if x.after_ms >= x.cs3 {
                     assert!(
                         (0..=ORDER_TOL_MS).contains(&(x.after_ms - x.cs1)),
@@ -485,9 +450,8 @@ fn an_sd_round_restart_matches_retail() {
             );
             compare(half, what, retail_v, ours_v);
         }
-        // The clips either side of the respawn, as strings: `sd.gsc`'s
-        // `setWeaponSlotClipAmmo("primary", 999)` reads back as the clip
-        // size on retail (`7:5` for the kar98k), never as 999.
+        // `setWeaponSlotClipAmmo("primary", 999)` reads back as the clip size
+        // on retail.
         for (what, retail_v, ours_v) in [
             ("ammoclip before", &rl.before.ammoclip, &ol.before.ammoclip),
             ("ammoclip after", &rl.after.ammoclip, &ol.after.ammoclip),

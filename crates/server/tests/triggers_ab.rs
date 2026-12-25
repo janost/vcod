@@ -1,56 +1,10 @@
-//! The touch pass against a retail capture, trigger for trigger.
-//!
-//! The evidence is the retail *server's* `games_mp.log`, not a client
-//! capture: `client-probes/probe_trigger.gsc` runs as the gametype, threads a
-//! `waittill("trigger", other)` watcher onto every trigger entity the map
-//! spawned, and logs one line per notify with the trigger's entity number and
-//! the toucher's origin. `--net-probe --probe-triggers` walks a client across
-//! the map's trigger belts to produce them; the fixture's own header carries
-//! both commands.
-//!
-//! Ours runs the same probe script as its gametype through the same
-//! `logPrint` channel, so the two sides are the same lines from the same
-//! source, and the diff is a diff of the engine underneath it. Two things are
-//! compared and neither is a wall clock: the census of trigger entities the
-//! map spawned and survived the gametype's `_gameobjects` pass, and, at every
-//! origin retail recorded a fire from, the set of trigger entity numbers that
-//! fire there.
-//!
-//! What it does not cover: mp_pavlov's one `trigger_hurt` never fired. Its
-//! brush is the kill volume under the floor and a walking player never reaches
-//! it, so every fire line is a `trigger_multiple` and the hurt half of the
-//! touch pass (the cadence, the damage, the slow spawnflag) has no retail
-//! evidence behind it here (`hurtfall_ab.rs` lifts it into a falling
-//! player's path on mp_carentan and gates the kill and the corpse). Entity 72 is pinned as existing and as surviving
-//! the gametype's deletion pass, and no further. Nor does any other trigger
-//! kind fire: `dm` on this map deletes its `trigger_use` and `trigger_lookat`
-//! with the three `script_gameobjectname` entities, and the map ships no
-//! `trigger_once` or `trigger_damage` at all.
-//!
-//! The gate has a structural blind spot beside that one. The probe's census
-//! is taken after `_gameobjects` has deleted its entities, so it can only see
-//! which triggers survived, never whether a deleted one left a row behind.
-//! A stale row fires at the dead brush and notifies a thread nobody is parked
-//! on, which produces no line on either side and so no diff. That case is
-//! pinned by a unit test instead
-//! (`a_deleted_trigger_takes_its_row_and_leaves_the_reused_number_clean`).
-//!
-//! A second one, and it is the one that let a live bug through. The probe's
-//! walker steers at brush centres, so every station the fixture sampled sits
-//! well inside the real brush, and inside the brush a bounding-box test and
-//! a brush contact agree. The gate stayed green for as long as ours tested
-//! the bounding box, while a player standing in the bulge of a wedge-shaped
-//! minefield died meters clear of the mines. Nothing here samples that bulge;
-//! two unit tests in `game::trigger` do
-//! (`a_wedge_is_touched_by_its_brush_and_not_by_the_bulge_of_its_box` and the
-//! mp_pavlov one beside it).
-//!
-//! A capture cannot be replayed as a walk (the route is not reproducible and
-//! a retail spawn is random), so the gate replays each recorded origin, the
-//! way `entities_ab.rs` does (docs/protocol-1.1.md, "Which entities a client
-//! is sent").
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The touch pass against retail's `games_mp.log` of
+//! `client-probes/probe_trigger` on mp_pavlov: the triggers that survive the
+//! gametype's `_gameobjects` pass, and those that fire at each origin retail
+//! logged. Only `trigger_multiple`s fire there; `hurtfall_ab.rs` has the hurt.
+//! Two cases no capture shows are unit tests in `game::script` and
+//! `game::trigger`: the row of a deleted trigger, and a station in the box of a
+//! turned brush but outside the brush.
 
 use crate::common;
 
@@ -171,9 +125,8 @@ fn the_touch_pass_matches_retail_on_mp_pavlov() {
         std::fs::read_to_string(PROBE_SRC).unwrap_or_else(|e| panic!("read the probe: {e}"));
     let fs = Rc::new(fs);
 
-    // `g_gametype` is the probe, exactly as retail ran it: the probe's own
-    // `main()` is what calls the real gametype's, and `_gameobjects` deletes
-    // by the list that gametype registered either way.
+    // The probe's own `main()` calls the real gametype's, whose list
+    // `_gameobjects` deletes by.
     let (mut sv, mut now) = common::Boot {
         script: Some(&probe),
         ..common::Boot::new(MAP, "probe_trigger")
@@ -194,9 +147,8 @@ fn the_touch_pass_matches_retail_on_mp_pavlov() {
         retail_watch.len()
     );
 
-    // Each station is replayed from where retail recorded it. `place_client`
-    // is the only way to stand anywhere: a spawn is weighted-random and
-    // `setviewpos` is refused on a dedicated server.
+    // The route cannot be replayed as a walk, and `setviewpos` is refused on a
+    // dedicated server.
     let mut drained = sv.script_log().len();
     let mut diffs: Vec<String> = Vec::new();
     let stations = stations(&retail_fires);

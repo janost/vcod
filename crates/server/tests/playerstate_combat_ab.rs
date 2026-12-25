@@ -1,19 +1,7 @@
-//! The weapon channel under each combat input, diffed per snapshot against
-//! the retail combat captures. A shot is a transient the event ring
-//! overwrites within four slots, so both sides carry a `!trace` line per
-//! snapshot and the comparison is over those, never over a settled sample.
-//!
-//! The `--save-ads` captures ride the same replay: the sight fraction and
-//! the spread counter are transients too.
-//!
-//! Every capture logs each cmd the probe sent and each snapshot's
-//! `commandTime`, and the replay runs retail's cmds frame for frame
-//! (`common::CmdLog`), so ours samples the same frames retail did and every
-//! channel is compared sample for sample, with no slack.
-//!
-//! The 1.1 captures need `COD_DIR` at a 1.1 install, the 1.5 one at a 1.5
-//! install (a UO one's `main/` is 1.5's), the UO ones at a UO install;
-//! without the paks each returns early.
+//! The weapon channel, the sight fraction and the spread counter under each
+//! combat input, against the retail combat and `--save-ads` captures, snapshot
+//! by snapshot: all are transients that a settled sample misses. The replay
+//! runs retail's cmds frame for frame (`common::CmdLog`), so nothing has slack.
 
 use crate::common;
 
@@ -29,22 +17,9 @@ const EV_MELEE_SWIPE: i32 = 164;
 /// holds and which one is in hand.
 const HELD_FIELDS: &[&str] = &["weapons[0]", "weapon"];
 
-/// One channel of one step that the gate does not compare, keyed by map,
-/// capture kind and step label, with the reason. The kind is in the key
-/// because two captures share a map and a label: `ads` is the carbine's and
-/// `ads-sniper` the scoped rifle's, and a gap one weapon needs must not
-/// excuse the other.
-///
-/// Every entry is a known divergence from retail, not a fact about it, and
-/// the list is self-cleaning: [`check`] asserts that a gapped channel still
-/// differs, so an entry that starts matching fails the run rather than
-/// quietly outliving the defect it names. Empty is the goal. The scoped
-/// rifle's segmented reload was closed 2026-09-07 (cod11-combat.md, 9.2).
-///
-/// The tap phase rows and the scoped reload's `ads_release` boundary closed
-/// 2026-10-18, once the captures logged every cmd and each snapshot's
-/// `commandTime` and the replay ran retail's cmds frame for frame
-/// (`common::CmdLog`).
+/// One channel of one step that the gate does not compare, by map, capture kind
+/// and step, with the reason. Two captures can share a map and a label, so the
+/// kind is in the key. [`check`] fails an entry that starts matching.
 const KNOWN_GAPS: &[Gap] = &[];
 
 /// One [`KNOWN_GAPS`] entry.
@@ -52,11 +27,9 @@ struct Gap {
     map: &'static str,
     kind: &'static str,
     label: &'static str,
-    /// `weapAnim`, `torsoAnim`, `legsAnim`, `weaponstate`, `weaponDelay`, `transients`
-    /// (the sight fraction and the spread counter together) or `viewangles`.
-    /// The last two are separate channels so a gap on one cannot hide a
-    /// regression in the other behind a self-clean assert that only knows
-    /// something still differs.
+    /// `weapAnim`, `torsoAnim`, `legsAnim`, `weaponstate`, `weaponDelay`,
+    /// `transients` (the sight fraction and the spread counter) or
+    /// `viewangles`.
     channel: &'static str,
     why: &'static str,
 }
@@ -69,11 +42,9 @@ fn gapped(map: &str, kind: &str, label: &str, channel: &str) -> Option<&'static 
         .map(|g| g.why)
 }
 
-/// Steps whose `torsoAnim` index is drawn rather than fixed, with the reason.
-/// The `meleeattack` clause lists several anims per channel and retail draws
-/// among them, so the index a capture happened to record is not something a
-/// replay can reproduce: only whether the channel was written, and how often
-/// the restart toggle flipped, are comparable. Both are still checked.
+/// Steps whose `torsoAnim` index is drawn: the `meleeattack` clause lists
+/// several anims a channel. Only whether the channel was written, and how often
+/// the toggle flipped, can be compared.
 const TORSO_DRAWN: &[(&str, &str, &str)] = &[(
     "mp_carentan",
     "melee_tap",
@@ -81,15 +52,9 @@ const TORSO_DRAWN: &[(&str, &str, &str)] = &[(
      lines, on retail as on ours",
 )];
 
-/// Shots a trace holds: the new ring slots between consecutive samples that
-/// read 159 or 161 (player-model-anim-system.md, "Neither counter in
-/// `!observed` counts shots").
-///
-/// The counter is bumped after the write, so the slots new in a sample are
-/// `prev ..= cur - 1` and not `prev + 1 ..= cur`; reading the latter is one
-/// slot high and both drops the newest event and counts a stale one
-/// (`vcod_common::net::events::seq_diff`, cod11-combat.md section 7). On
-/// retail's own carentan `single_shot` the high reading counts no shot at all.
+/// Shots a trace holds: the new ring slots between samples that read 159 or
+/// 161. The counter is bumped after the write, so they are `prev ..= cur - 1`
+/// (`vcod_common::net::events::seq_diff`, cod11-combat.md 7).
 fn shots(trace: &[Trace]) -> usize {
     ring_events(trace, |ev| {
         ev == EV_FIRE_WEAPON || ev == EV_FIRE_WEAPON_LASTSHOT
@@ -115,11 +80,9 @@ fn ring_events(trace: &[Trace], want: impl Fn(i32) -> bool) -> usize {
         .sum()
 }
 
-/// The parms the fire events in a trace's ring carry. The grenade's fuse
-/// rides `PmEvent.parm` inside vcod only: `eventParms[i]` is an 8-bit
-/// netfield, so a 4000 ms fuse would reach a client as 160. Retail writes 0
-/// on every throw frame it recorded (`eventParms=0,0,0,0` in this gate's
-/// own capture, whose `!trace` lines carry the column).
+/// The parms the fire events in a trace's ring carry. `eventParms[i]` is an
+/// 8-bit netfield: a grenade's 4000 ms fuse would reach a client as 160, and
+/// retail writes 0.
 fn fire_parms(trace: &[Trace]) -> BTreeSet<i32> {
     let mut out = BTreeSet::new();
     for w in trace.windows(2) {
@@ -167,11 +130,9 @@ fn state_samples(trace: &[Trace], state: i32) -> (usize, usize) {
     (total, runs)
 }
 
-/// The `weapAnim` indices a trace took, without the 512 restart toggle: every
-/// write flips it, so the raw word is not comparable (combat doc, section 1.2).
-/// The lone state-0 sample between a shot's 3 and its rechamber's 4 is kept:
-/// it is the one cmd between the release check and the rechamber
-/// (cod11-combat.md 1.4), and the replay runs retail's cmds.
+/// The `weapAnim` indices a trace took, without the 512 toggle that every write
+/// flips (combat doc 1.2). The one state-0 sample between a shot's 3 and its
+/// rechamber's 4 is kept (1.4).
 fn anims(trace: &[Trace]) -> BTreeSet<i32> {
     trace.iter().map(|t| t.weap_anim & 511).collect()
 }
@@ -183,11 +144,8 @@ fn torsos(trace: &[Trace]) -> BTreeSet<i32> {
     trace.iter().map(|t| t.torso_anim & 511).collect()
 }
 
-/// How often the torso's 512 restart toggle flipped between consecutive
-/// samples. A shot restarts the same index and is visible only here, and the
-/// channel clearing at the end of the anim flips it once more, so a fire step
-/// reads one flip per shot plus one: carentan's `sustained_fire` reads 765,
-/// 253, 765, 253, 765, 253, 512.
+/// How often the torso's 512 restart toggle flipped between samples: once a
+/// shot, which restarts the same index, and once more when the channel clears.
 fn torso_flips(trace: &[Trace]) -> usize {
     trace
         .windows(2)
@@ -230,12 +188,8 @@ fn trace_of(p: &Cod1Wire, s: &Sample, ms: i64) -> Trace {
     }
 }
 
-/// Every retail sample's sight fraction and spread counter against ours of
-/// the same frame, to the capture's print (4 and 2 decimals). That end of
-/// the ramp is what the client's zoom sits at while a sight is held, and a
-/// fraction that leaves it for a frame is the twitch a scoped rifle shows:
-/// `kar98k_sniper_mp` turns the same error into a four times larger swing
-/// than `m1carbine_mp`, `adsZoomFov` 16 against 65.
+/// Every retail sample's sight fraction and spread counter against ours of the
+/// same frame, to the capture's print (4 and 2 decimals).
 fn transient_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
     let mut bad = Vec::new();
     for r in retail {
@@ -262,16 +216,9 @@ fn transient_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
     bad
 }
 
-/// Every retail sample's `viewangles` against ours of the same frame, with
-/// no tolerance. The view is not a transient: retail writes it as
-/// `SHORT2ANGLE(cmd.angles + delta_angles)` and the replay sends the
-/// capture's own cmd angles, so every axis has to read the same float.
-///
-/// It is its own channel and not part of [`transient_misses`] on purpose. A
-/// gap that suppressed both would let a view regression hide behind a sight
-/// one, and the self-clean assert (which only knows that *something* still
-/// differs) would keep passing while it did.
-///
+/// Every retail sample's `viewangles` against ours, exactly:
+/// `SHORT2ANGLE(cmd.angles + delta_angles)` on the capture's own cmds. Apart
+/// from [`transient_misses`], so that a gap on one cannot hide the other.
 fn view_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
     let mut bad = Vec::new();
     for r in retail {
@@ -329,9 +276,7 @@ fn check_on(
         vcod_common::manifest_dir!()
     );
     let text = std::fs::read_to_string(&path).unwrap();
-    // The gametype is the fixture's, not a default: the grenade capture was
-    // taken under `tdm` and the two the bullet ones under `dm`, and the
-    // gametype picks the loadout and the spawn.
+    // The fixture's own gametype: it picks the loadout and the spawn.
     assert_eq!(
         common::header_value(&text, "g_gametype", &path),
         gametype,
@@ -343,11 +288,8 @@ fn check_on(
         .weapon_index(&weapon)
         .expect("the joined weapon in CS 7");
     let mut steps = parse_fixture(&text, held as u8);
-    // The combat script's `advance` ends wherever its stall turns steered
-    // it, and the still `idle` after it turns the view back to the spawn's
-    // facing. The step after such a turn starts at retail's settled spot and
-    // facing, since what the prone check finds behind the body depends on
-    // both (player-model-anim-system.md, "Prone fire").
+    // `advance` ends wherever its stall turns steered it, and the prone check
+    // reads the geometry behind the body: start the next step where retail did.
     for i in 2..steps.len() {
         let prev = &steps[i - 1];
         let still = !prev.walks && prev.base.forward == 0 && prev.base.right == 0;
@@ -357,9 +299,8 @@ fn check_on(
             steps[i].place = after;
         }
     }
-    // A grenade capture replays from the spot its own script threw from:
-    // where a blast lands, and so who it hurts, is the map's business and
-    // not the input's (`# grenade` header, `common::captured_place`).
+    // From the spot the capture's script threw from: where a blast lands
+    // decides who it hurts.
     let place = common::captured_place(&text);
     let replayed = common::replay_as(proto, map, gametype, &steps, (&team, &weapon), fs, place);
     let mine: Vec<Vec<Trace>> = replayed
@@ -503,9 +444,8 @@ fn check_on(
                 }
             }
         }
-        // What the step left the player holding: retail's last throw spends
-        // the frag's only clip and the weapon goes with it (combat doc, 1.5
-        // step 9), so `throw_down` ends on `weapons[0]` 4112 and `weapon` 0.
+        // Retail's last throw spends the frag's only clip and the weapon goes
+        // with it (combat doc 1.5 step 9).
         if let Some(last) = samples.last() {
             for field in HELD_FIELDS {
                 let Some(r) = step.settled.get(*field) else {
@@ -596,12 +536,8 @@ fn the_sight_and_spread_match_retail_on_mp_pavlov() {
     check("mp_pavlov", "dm", "ads");
 }
 
-/// The same sight script on the scoped rifle. `m1carbine_mp` is `adsZoomFov`
-/// 65, `kar98k_sniper_mp` 16, so the sniper is where a sight fraction that is
-/// merely close reads as the weapon twitching; this capture is what says the
-/// fraction is not what twitches. It is also the capture that measured
-/// `ps.viewangles` on the wire for a spawned player, which is compared here
-/// exactly.
+/// `adsZoomFov` 16 against the carbine's 65: a small error of the fraction is a
+/// visible twitch here.
 #[test]
 fn the_scoped_sight_and_view_match_retail_on_mp_carentan() {
     check("mp_carentan", "tdm", "ads-sniper");
@@ -612,17 +548,15 @@ fn the_grenade_and_melee_channels_match_retail_on_mp_carentan() {
     check("mp_carentan", "tdm", "grenade");
 }
 
-/// The grenade script from the spawn at (1200, 1760, 144) facing 90, where
-/// `throw_down`'s frag lands by the thrower: its blast charges him 94 into
-/// `aimSpreadScale` and its knockback reads the pistol land clause's
-/// `legsAnim` 100 for one sample (cod11-combat.md 1.14, 14.3).
+/// The frag lands by the thrower: its blast adds 94 to `aimSpreadScale`, and its knockback
+/// reads the pistol land clause's `legsAnim` for one sample (cod11-combat.md 1.14, 14.3).
 #[test]
 fn the_grenade_channels_match_retail_with_the_thrower_knocked_down() {
     check("mp_carentan", "tdm", "grenade-knock");
 }
 
-/// 1.5b's carbine under the same script; the probe turned its stalled
-/// `advance` walk twice (cod15-protocol-diff.md 9).
+/// The probe turned its stalled `advance` walk twice (cod15-protocol-diff.md
+/// 9).
 #[test]
 fn the_weapon_channel_matches_retail_on_15_mp_carentan() {
     check_on(
@@ -634,8 +568,8 @@ fn the_weapon_channel_matches_retail_on_15_mp_carentan() {
     );
 }
 
-/// UO's kar98k under the same script; its stalled `advance` walk turned, so
-/// `idle` opens turned and its first cmd turns back (coduo-diff.md 20).
+/// The stalled `advance` walk turned, so `idle` opens turned and its first cmd
+/// turns back (coduo-diff.md 20).
 #[test]
 fn the_weapon_channel_matches_retail_on_uo_mp_cassino() {
     check_on(

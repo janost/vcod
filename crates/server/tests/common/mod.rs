@@ -82,12 +82,9 @@ pub fn step(
     step_at(sv, ADDR, q, cl, now)
 }
 
-/// Like `step`, but the server's reply never reaches the client: a lost
-/// snapshot packet, not a lost ack. The client's next real ack then names a
-/// frame it received without having received the one right before it, the
-/// only case where a server-side message_num that has drifted from the
-/// packet's actual netchan sequence is observable on the wire (see
-/// `frames_delta_against_the_acked_base_and_fall_back_when_acks_stop`).
+/// Like `step`, but the server's reply never reaches the client. The next ack
+/// then skips a frame, the only case that shows a server message_num which has
+/// drifted from the packet's netchan sequence.
 pub fn step_dropping_reply(
     sv: &mut Server,
     q: &Rc<RefCell<Queues>>,
@@ -143,12 +140,9 @@ pub fn step_pair_b_first(
     (ea, eb)
 }
 
-/// One frame of two clients joining together: while either is still
-/// connecting `a`'s packets go first, so `a` takes the lower slot; once both
-/// are in, `b`'s do. A frame runs the menu threads of its later packet first
-/// (`client-probes/probe_threadorder`), so `a` answers and spawns ahead of
-/// `b`, as a retail client that joined first does. Hands back the frame's
-/// packets as [`step_pair_seen`] does.
+/// One frame of two clients joining together: `a`'s packets go first while either connects,
+/// for the lower slot, then `b`'s, since a frame runs the menu threads of its later packet
+/// first and `a` has to spawn first. Returns the packets as [`step_pair_seen`] does.
 pub fn step_pair_joining(
     sv: &mut Server,
     a: (&Rc<RefCell<Queues>>, &mut NetClient<ClientEnd>),
@@ -198,10 +192,9 @@ pub fn step_trio(
     step_trio_ordered(sv, a, b, c, now, [0, 1, 2])
 }
 
-/// [`step_trio`] handing the three clients' packets to the server in
-/// `order` (indices into `a`, `b`, `c`). A frame runs the menu threads of
-/// its later packet first (`client-probes/probe_threadorder`), so clients
-/// that answer their menus in one frame spawn in the reverse of `order`.
+/// [`step_trio`] with the clients' packets in `order` (indices into `a`, `b`,
+/// `c`). A frame runs the menu threads of its later packet first, so they spawn
+/// in the reverse of it.
 pub fn step_trio_ordered(
     sv: &mut Server,
     a: (SocketAddr, &Rc<RefCell<Queues>>, &mut NetClient<ClientEnd>),
@@ -231,10 +224,8 @@ pub fn step_trio_ordered(
     (a.2.pump_at(now), b.2.pump_at(now), c.2.pump_at(now))
 }
 
-/// Two clients through the stock menus onto one server, stepped together so
-/// each is live while the other joins. Each takes its own `(team, weapon)`:
-/// the weapon menu is per nationality, so two clients on opposite teams
-/// cannot answer it with the same weapon.
+/// Two clients through the stock menus onto one server, stepped together. Each
+/// has its own `(team, weapon)`: the weapon menu is per nationality.
 pub fn join_pair(
     sv: &mut Server,
     qa: &Rc<RefCell<Queues>>,
@@ -273,20 +264,9 @@ pub fn join_pair_stamped(
     join_pair_staggered(sv, qa, qb, now, a, b, stamps_a, 0)
 }
 
-/// [`join_pair_logged`] with client `a`'s cmds, once it is in the game,
-/// stamped `stamps_a` (a retail client's, on a server whose clock runs on
-/// retail's level time): each frame sends those past its last and before
-/// the frame's time. Empty, every client sends one cmd a frame on its own
-/// clock.
-///
-/// Each frame goes through [`step_pair_joining`], so `a` spawns ahead of `b`.
-///
-/// `b` connects `b_after_ms` after `a` (a frame at a time), as a retail
-/// client started later does; until then `a` joins and plays alone. A late
-/// `b` is handed back a second after its spawn, not [`SPAWN_SETTLE`], so a
-/// capture that starts soon after it can still be met. In the game a late
-/// `b` sends a 60 fps probe's cmds ([`probe_cadence`]), so a fall off the
-/// gsc's placement lands, and plays its land anim, when retail's did.
+/// [`join_pair_logged`] with `a`'s cmds in the game stamped `stamps_a`, one a frame if empty. `b`
+/// connects `b_after_ms` after `a` and comes back a second after its spawn, not [`SPAWN_SETTLE`],
+/// sending a 60 fps probe's cmds ([`probe_cadence`]) so that a fall lands when retail's did.
 pub fn join_pair_staggered(
     sv: &mut Server,
     qa: &Rc<RefCell<Queues>>,
@@ -297,9 +277,8 @@ pub fn join_pair_staggered(
     stamps_a: &[i32],
     b_after_ms: i64,
 ) -> (NetClient<ClientEnd>, NetClient<ClientEnd>, Join, Join) {
-    // Distinct qports: the server keys a peer by ip and qport, so two clients
-    // sharing one read as a single client reconnecting and the second is
-    // refused. A real client is one per process and gets this for free.
+    // Distinct qports: the server keys a peer by ip and qport, so the second of
+    // two that share one is refused as a reconnect.
     let mut ca = NetClient::start_with_qport(ClientEnd(qa.clone()), *now, 0x2001);
     let (mut ja, mut jb) = (Join::new(a.0, a.1), Join::new(b.0, b.1));
     let mut last_a = i32::MIN;
@@ -432,10 +411,9 @@ pub fn stamped(
     out
 }
 
-/// Three clients through the stock menus, as [`join_pair`] does two, at
-/// [`ADDR`], [`ADDR_B`] and [`ADDR_C`]. Until all three are in, each frame's
-/// packets reach the server in that order; from then on in the reverse, so
-/// the three answer and spawn in slot order, as [`join_pair_stamped`] does.
+/// Three clients through the stock menus, at [`ADDR`], [`ADDR_B`] and
+/// [`ADDR_C`]: each frame's packets go in that order until all are in, then in
+/// the reverse, so that they spawn in slot order.
 pub fn join_trio(
     sv: &mut Server,
     q: [&Rc<RefCell<Queues>>; 3],
@@ -479,11 +457,8 @@ pub fn join_trio(
     cl
 }
 
-/// Drives an already-built client through the connect handshake at `addr`
-/// until its gamestate lands. Shared by [`connect`] and [`connect_at`], which
-/// differ only in how the client is built (a real client is one per process
-/// and gets a fine qport for free off `NetClient::start`; a harness running
-/// several in one process needs a qport of its own per client instead).
+/// Drives a client through the connect handshake at `addr` until its gamestate
+/// lands.
 fn run_connect(
     sv: &mut Server,
     addr: SocketAddr,
@@ -532,8 +507,6 @@ pub fn connect_at(
     run_connect(sv, addr, q, now, &mut cl);
     cl
 }
-
-// --------------------------------------------------------------- the fixtures
 
 pub fn cfg(map: &str, gametype: &str) -> vcod_server::ServerConfig {
     vcod_server::ServerConfig {
@@ -749,10 +722,9 @@ pub fn run_probe(
         .collect()
 }
 
-/// What the moving-shot captures' servers changed in a stock weapon file
-/// (`moveshot_ab.rs`, `vehicle_ab.rs`'s rider): no spread and no gun kick,
-/// so a round leaves along the view from the muzzle. Keys a file lacks are
-/// left out.
+/// What the moving-shot captures' servers changed in a stock weapon file: no
+/// spread and no gun kick, so a round leaves along the view from the muzzle.
+/// Keys a file lacks are left out.
 pub const STEADY_WEAPON: &[(&str, &str)] = &[
     ("adsSpread", "0"),
     ("adsSpreadProne", "0"),
@@ -788,13 +760,9 @@ pub fn steady_weapon(fs: &mut vcod_common::pk3::Pk3Fs, weapon: &str) {
     fs.overlay(&path, parts.join("\\").into_bytes());
 }
 
-/// How long a probe gate runs the server before its client connects. A
-/// client probe's watcher sleeps a second before it polls for a playing
-/// client, and retail's client joined seconds after the server started (each
-/// fixture's header), so its body's idle clip, which runs from the spawn,
-/// started on the frame the probe's schedule did. A client joined at once
-/// spawns before the first poll and poses its body that much further into
-/// the clip (cod11-movers.md 15).
+/// How long a probe gate runs the server before its client connects. The probe's watcher
+/// sleeps a second before it polls for a player: one who joins at once spawns before the
+/// first poll, and his idle clip is that much further on (cod11-movers.md 15).
 pub const PROBE_JOIN_MS: i64 = 1500;
 
 /// `sv` alone for `ms`, a frame at a time: the server's clock before a
@@ -806,20 +774,15 @@ pub fn run_alone(sv: &mut Server, now: &mut Instant, ms: i64) {
     }
 }
 
-/// One server frame, and one usercmd, in ms. A client sends cmds faster than
-/// the server ticks; the replay sends two per frame because a tap one frame
-/// long can land on the very frame a semi-automatic weapon's `weaponTime`
-/// expires, where the latch swallows it (combat doc, section 1.4) and the
-/// capture's own tap, 32 ms out of every 183, does not.
+/// One server frame, and one usercmd, in ms. The replay sends two a frame: a
+/// tap one frame long can land on the frame a semi-automatic's `weaponTime`
+/// expires, where the latch swallows it (combat doc 1.4).
 pub const FRAME_MS: i64 = 50;
 pub const CMD_MS: i64 = 25;
 
-/// How long a `wait_ready` step holds its input before it starts looking for
-/// a ready weapon. The capture's own floor: every `wait_ready` step of both
-/// fixtures reports `waited_ready_ms` around 505, even the ones that had
-/// nothing to wait for. Without it the wait ends on the snapshot that arrived
-/// before the step's first cmd was even simulated, and a step opens with the
-/// weapon still busy from the one before it.
+/// How long a `wait_ready` step holds its input before it looks for a ready
+/// weapon, as the capture's own did. Without it the wait ends on a snapshot
+/// older than the step's first cmd.
 pub const WAIT_FLOOR_MS: i64 = 500;
 
 pub struct Step {
@@ -832,21 +795,18 @@ pub struct Step {
     pub hold_ms: i64,
     pub walks: bool,
     pub wait_ready: bool,
-    /// The weapon byte the probe sent through the step, `cmd.weapon`: retail
-    /// reads a byte that differs from `ps.weapon` as a request to holster
-    /// (`cod11-combat.md` section 1.8), so the replay has to send the same
-    /// one. Defaults to the joined weapon's CS 7 index for a capture taken
-    /// before the key existed.
+    /// `cmd.weapon` of the step: a byte that differs from `ps.weapon` is a
+    /// request to holster (cod11-combat.md 1.8). A capture without the key gets
+    /// the joined weapon's CS 7 index.
     pub weapon: u8,
     /// Bits held down for the first `press_ms` of the step rather than
     /// tapped: a grenade is cooked by holding the trigger and thrown by the
     /// release, which the tap machinery above cannot express.
     pub press_buttons: u8,
     pub press_ms: i64,
-    /// A `cmd.weapon` the step asks for `switch_ms` into itself, held on
-    /// every cmd after that: retail's pickup half reads the byte again on the
-    /// frame the putaway ends, so a byte sent once leaves the old weapon in
-    /// hand (`cod11-combat.md` section 1.8).
+    /// A `cmd.weapon` the step asks for `switch_ms` into itself, and on every
+    /// cmd after: the pickup half reads the byte again when the putaway ends
+    /// (cod11-combat.md 1.8).
     pub switch_weapon: u8,
     pub switch_ms: i64,
     /// Retail's per-snapshot trace: (weaponstate, weapAnim, torsoAnim,
@@ -856,18 +816,16 @@ pub struct Step {
     /// carry it. Only the fields a gate names are compared; a transient is
     /// not in here at all, since a settled sample cannot hold one.
     pub settled: BTreeMap<String, i32>,
-    /// Where the replay puts the body before the step runs, origin and yaw;
-    /// `None` leaves it where the step before ended. A gate sets it to
-    /// retail's settled spot after a step that walked, since where a walk
-    /// ends is not reproducible.
+    /// Where the body goes before the step runs, origin and yaw; `None` leaves
+    /// it. A gate sets it to retail's settled spot after a walk, whose end is
+    /// not reproducible.
     pub place: Option<([f32; 3], f32)>,
     /// Every cmd retail's step sent once its clock ran (`!cmds`), `None` on
     /// a capture taken before the line existed.
     pub cmds: Option<CmdLog>,
     /// A step without a log holds its input until our newest snapshot reads
-    /// this `serverTime`, in place of the weapon wait: a gate that reads the
-    /// level clock (the idle sway) opens each step where retail's opened.
-    /// `None` opens it after the wait.
+    /// this `serverTime`, for a gate that reads the level clock (the idle
+    /// sway). `None` waits for the weapon.
     pub open_at: Option<i32>,
 }
 
@@ -882,10 +840,9 @@ pub struct CmdLog {
     /// against the step's `weapon`; `None` on a capture whose line carries
     /// no `w=`, which replays the step's switch on its own clock instead.
     pub weapons: Option<BTreeMap<usize, u8>>,
-    /// The absolute pitch and yaw shorts from each cmd on which they
-    /// change, the first always; `None` on a capture whose line carries no
-    /// `a=`, whose cmds hold the step's base view. A walk's log always
-    /// carries it: the probe's stall turns are only in the log.
+    /// The absolute pitch and yaw shorts from each cmd on which they change,
+    /// the first always; `None` where the capture's line carries no `a=`, whose
+    /// cmds hold the step's base view.
     pub views: Option<BTreeMap<usize, [i32; 2]>>,
     /// `forward`, `right` and `up` from each cmd on which they change, the
     /// first always; `None` on a capture whose line carries no `m=`, whose
@@ -956,10 +913,9 @@ pub struct Trace {
     /// `ps.viewangles`, degrees, wire convention; `None` on a capture taken
     /// before the trace carried the three columns.
     pub viewangles: Option<[f32; 3]>,
-    /// `pm_flags` (0x20 is the gated ADS bit) and `groundEntityNum`, the two
-    /// the sight ramp is gated on; `None` on a capture taken before the trace
-    /// carried them. Reported beside a sight miss, never compared on their
-    /// own.
+    /// `pm_flags` (0x20 is the gated ADS bit) and `groundEntityNum`, which gate
+    /// the sight ramp; `None` on an older capture. Printed beside a sight miss,
+    /// never compared.
     pub pm_flags: Option<i32>,
     pub ground_entity: Option<i32>,
     /// The snapshot's `serverTime` and `ps.commandTime`; `None` on a capture
@@ -1162,23 +1118,18 @@ pub fn parse_fixture(text: &str, default_weapon: u8) -> Vec<Step> {
     steps
 }
 
-/// When each of a step's taps goes down, in ms from the step's start: one
-/// usercmd long, at the first cmd at or after the capture's own tap time. The
-/// capture holds the bit 32 ms out of every `pulse_period_ms`, which no cmd
-/// grid divides evenly, so the tap is placed rather than sampled: sampling
-/// it drops the taps that fall between two cmds.
+/// When each of a step's taps goes down, in ms from its start: one usercmd
+/// long, at the first cmd at or after the capture's tap. No cmd grid divides
+/// the pulse evenly, so sampling the bit would drop taps.
 fn taps(step: &Step) -> Vec<i64> {
     (0..i64::from(step.pulses))
         .map(|k| (k * step.pulse_period_ms + CMD_MS - 1) / CMD_MS * CMD_MS)
         .collect()
 }
 
-/// The weapon byte a cmd carries: the step's switch once it has been asked
-/// for, the step's own byte otherwise, and our own `ps.weapon` where the
-/// capture recorded a 0. A 0 is not neutral (retail reads a `cmd.weapon`
-/// differing from `ps.weapon` as a request to holster), and the capture's 0
-/// means the probe was holding nothing, which is a fact about retail's
-/// playerstate and not an input to replay.
+/// The weapon byte a cmd carries: the step's switch once asked for, else the
+/// step's own, and our `ps.weapon` where the capture has a 0. That 0 says the
+/// probe held nothing; replayed, it would be a request to holster.
 fn weapon_byte(step: &Step, t: i64, ours_now: u8) -> u8 {
     if step.switch_weapon != 0 && t >= step.switch_ms {
         step.switch_weapon
@@ -1202,11 +1153,9 @@ pub struct Sample {
     pub explosions: usize,
 }
 
-/// Replays a capture's steps against our server, one sample per snapshot per
-/// step, the way the probe traced retail's. `place` puts the client where the
-/// capture's header says it stood before the first step: a gate about where a
-/// grenade lands needs the same geometry in front of the thrower, and the
-/// gametype spawn is weighted-random.
+/// Replays a capture's steps against our server, one sample a snapshot a step.
+/// `place` puts the client where the capture's header says it stood: where a
+/// grenade lands needs the same geometry.
 pub fn replay(
     map: &str,
     gametype: &str,
@@ -1243,17 +1192,8 @@ pub fn replay_as(
     .start(fs);
     let q = std::rc::Rc::new(RefCell::new(Queues::default()));
     let (mut cl, _join) = self::join(&mut sv, &q, &mut now, join.0, join.1);
-    // The client sends absolute view angles: `NetClient::send_frame`
-    // subtracts the playerstate's `delta_angles` off them, so the spawn yaw
-    // `place_client` leaves there is cancelled unless the capture's own yaw
-    // is offset by it. A capture's `!input yaw` is relative to the facing its
-    // header records.
-    //
-    // A header yaw is a wire view, an exact short printed as degrees, and
-    // `* 65536 / 360` lands a hair either side of that short: truncated, a
-    // negative one (-138.0048, short 40413) became 40414. Round it, and hand
-    // `place_client`, which truncates as `ANGLE2SHORT` does, the short's
-    // midpoint.
+    // `!input yaw` is relative to the header's facing, an exact short printed as degrees:
+    // round it. `place_client` truncates, so it gets the short's midpoint.
     let short_of = |yaw: f32| (yaw * 65536.0 / 360.0).round() as i32 & 0xffff;
     let mut yaw_short = 0;
     let put = |sv: &mut vcod_server::Server,
@@ -1262,12 +1202,8 @@ pub fn replay_as(
                (origin, yaw): ([f32; 3], f32)| {
         let short = short_of(yaw);
         sv.place_client(0, origin, (short as f32 + 0.5) * 360.0 / 65536.0);
-        // `place_client`'s delta puts the view at `yaw` under a raw cmd
-        // angle of 0, so the settle sends that raw 0 from the first frame,
-        // past the snapshot that still carries the old delta: rebased off
-        // that one, the first cmd and the next turn the view twice, and
-        // UO's `hipSpreadTurnAdd` opens the cone where retail's spawn,
-        // which turns no cmd, left it shut (cod11-combat.md 2.1).
+        // `place_client`'s delta puts the view at `yaw` under a raw 0. Rebased off the snapshot
+        // before it, the view would turn twice and open UO's cone (cod11-combat.md 2.1).
         for _ in 0..4 {
             *now += Duration::from_millis(FRAME_MS as u64);
             cl.pump_at(*now);
@@ -1296,9 +1232,8 @@ pub fn replay_as(
             yaw_short = short_of(place.1);
         }
         let mut samples = Vec::new();
-        // The held input, carrying the weapon byte the probe sent: a byte that
-        // differs from `ps.weapon` is a holster request, so a replay that left
-        // it 0 would not be running the capture's input.
+        // A byte that differs from `ps.weapon` is a holster request: send the
+        // probe's own.
         let mut base = step.base;
         base.weapon = step.weapon;
         base.angles[1] = base.angles[1].wrapping_add(yaw_short);
@@ -1336,34 +1271,21 @@ pub fn replay_as(
                 self::step(&mut sv, &q, &mut cl, now);
             }
         }
-        // The state the step opens in, before its first tap: retail's own
-        // first sample is the one that arrived with the tap still in flight,
-        // so without it a shot on the first frame falls outside every
-        // window a gate looks at.
+        // Retail's first sample came with the first tap in flight: without this
+        // one a shot on the first frame falls outside every window.
         if let Some(s) = cl.snapshots().newest() {
             samples.push(sample_of(s, 0, sv.pending_explosions().len()));
         }
-        // A step that logged its cmds replays them at retail's stamps on our
-        // clock, so each tap lands where in the server frame retail's did:
-        // retail's frame after `start` is ours after the step's newest
-        // snapshot. Each frame runs the cmds retail's did, up to the
-        // `commandTime` its snapshot read (a cmd can reach retail's server
-        // after the frame its stamp puts it in), else those stamped before
-        // the frame. The step ends on the last snapshot retail traced in it,
-        // and what it logged past that runs in the next step, on the same
-        // clock unless that one waits for the weapon first.
+        // Logged cmds go out at retail's stamps on our clock, each frame's up to the `commandTime`
+        // of its retail snapshot. What a step logged past its last snapshot runs in the next one.
         if let Some(log) = &step.cmds {
             let open = cl.snapshots().newest().map_or(0, |s| s.server_time.raw());
             let shift = shift_carried.unwrap_or(open - log.start);
             let first = log.stamps[0];
             let hands_on = steps.get(si + 1).is_some_and(|s| s.cmds.is_some());
             let end = step.trace.iter().filter_map(|t| t.server_time).max();
-            // A step no logged step ran into opens on cmds the probe sent
-            // before its clock started, which its log does not hold: its
-            // traces' `commandTime`s name them. Run them on the held input,
-            // or the first logged cmd's msec spans the gap and a press on it
-            // lands in another chop of the move (`melee_tap`'s melee delay
-            // read 34 ms short).
+            // Cmds sent before the step's clock started are only named by its traces'
+            // `commandTime`s: without them the first cmd's msec spans the gap.
             if carry.is_empty() {
                 let ours_ct = cl
                     .snapshots()
@@ -1378,8 +1300,7 @@ pub fn replay_as(
                 for ct in early {
                     let mut cmd = base;
                     // A walk stands still until its clock runs
-                    // (`CombatProbe::cmd`): the probe sends the null cmd at
-                    // the held view.
+                    // (`CombatProbe::cmd`).
                     if step.walks {
                         (cmd.buttons, cmd.wbuttons) = (0, 0);
                         (cmd.forward, cmd.right, cmd.up) = (0, 0, 0);
@@ -1519,10 +1440,9 @@ fn sample_of(s: &vcod_common::net::snapshot::Snapshot, ms: i64, explosions: usiz
     }
 }
 
-/// Every `# key value` clause in a fixture's header block with this key. The
-/// callers insist on exactly one: the header is prose as well as data, so a
-/// second clause opening with the same word would otherwise decide the join
-/// silently, by being first.
+/// Every `# key value` clause of this key in a fixture's header. Callers insist
+/// on exactly one: the header is prose too, and a second line that opens with
+/// the word would decide silently.
 pub fn header_values<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
     text.lines()
         .take_while(|l| l.starts_with('#'))
@@ -1570,13 +1490,8 @@ pub fn header_vec3(header: &BTreeMap<String, String>, key: &str) -> [f32; 3] {
     out
 }
 
-/// Where a capture's own script stood and looked when it started, for a
-/// replay that has to throw from the same spot and look the same way.
-/// `None` for a capture taken before either header existed.
-///
-/// The `# spawn` line is the general one every combat capture now carries;
-/// the grenade header is the older form and stays readable, since the
-/// committed grenade fixtures predate the other.
+/// Where a capture's script stood and looked when it started, off its `# spawn`
+/// line or the older grenade header. `None` with neither.
 pub fn captured_place(text: &str) -> Option<([f32; 3], f32)> {
     let h = kv_header(text, "# spawn ").or_else(|| grenade_header(text))?;
     Some((header_vec3(&h, "origin"), header_vec3(&h, "viewangles")[1]))
@@ -1605,8 +1520,6 @@ pub fn captured_join(map: &str, gametype: &str) -> (String, String) {
         header_value(&text, "weapon", &path).to_string(),
     )
 }
-
-// ------------------------------------------------------------------- the join
 
 /// The fixture header's "3 s after the weapon menu was answered".
 pub const SPAWN_SETTLE: Duration = Duration::from_secs(3);
@@ -1670,9 +1583,8 @@ impl Join {
                 if self.answered.contains(&idx) {
                     return;
                 }
-                // 1.5's stock gametypes open `serverinfo_<gametype>` first,
-                // named by its configstring, and the team menu once it
-                // answers `close` (cod15-protocol-diff.md 7).
+                // 1.5's stock gametypes open `serverinfo_<gametype>` first and the team
+                // menu once it answers `close` (cod15-protocol-diff.md 7).
                 let first = cl
                     .protocol()
                     .cs
@@ -1685,9 +1597,8 @@ impl Join {
                     self.answered.push(idx);
                     return;
                 }
-                // The menu `t` opens is the one its configstring names: UO
-                // sends the weapon menu's `t` ahead of the
-                // `g_scriptMainMenu` that names it.
+                // UO sends the weapon menu's `t` ahead of the
+                // `g_scriptMainMenu` that names it: go by the configstring.
                 let named = usize::try_from(idx)
                     .map(|i| cl.configstring(first + i).to_string())
                     .unwrap_or_default();
@@ -1758,10 +1669,9 @@ impl Join {
     }
 }
 
-/// A client that connects and leaves again, the way each earlier probe run
-/// left the capture's server: its `ClientDisconnect` frees entity 0, and
-/// `G_FreeEntity`'s sweep reads 1023 into every `groundEntityNum` still at
-/// `G_Spawn`'s 0 (protocol doc, "The static fields").
+/// A client that connects and leaves again, as earlier probes did on the capture's server:
+/// `G_FreeEntity`'s sweep reads 1023 into every `groundEntityNum` still at `G_Spawn`'s 0
+/// (protocol doc, "The static fields").
 pub fn connect_and_leave(sv: &mut Server, q: &Rc<RefCell<Queues>>, now: &mut Instant) {
     let mut cl = connect(sv, q, now);
     cl.disconnect();
@@ -1771,11 +1681,9 @@ pub fn connect_and_leave(sv: &mut Server, q: &Rc<RefCell<Queues>>, now: &mut Ins
     }
 }
 
-/// Connects a client, answers both stock menus with `team` and `weapon`, and
-/// runs on until the spawn has settled. 20 s of simulated time at sv_fps 20,
-/// well past the settle a completed join needs; a join that never happens
-/// burns the lot. The loop's first usercmd is what enters the world and
-/// releases `Callback_PlayerConnect`'s `waittill`; the menus follow from it.
+/// Connects a client, answers both stock menus and runs on until the spawn has
+/// settled, at most 20 s of game time. The first usercmd enters the world and
+/// releases `Callback_PlayerConnect`'s `waittill`.
 pub fn join(
     sv: &mut Server,
     q: &Rc<RefCell<Queues>>,
@@ -1802,8 +1710,6 @@ pub fn join(
     (cl, j)
 }
 
-// ------------------------------------------------------- the netchan capture
-
 /// One line of a `--save-mapchange` / `--save-roundrestart` fixture, and the
 /// same thing recorded off our own [`NetClient`]: what a client saw on the
 /// wire either side of a map change or a round restart.
@@ -1812,10 +1718,8 @@ pub struct NetchanEvent {
     /// Retail's is the probe's own clock, ours the frame grid; both count
     /// from the first line of their run.
     pub ms: i64,
-    /// The server's own frame clock: a trace's snapshot `serverTime`; on one
-    /// of our out-of-band lines, the newest snapshot the client held when it
-    /// arrived. `None` on every other line, and on every retail line but a
-    /// trace: the fixture writes no clock on them.
+    /// A trace's snapshot `serverTime`; on one of our out-of-band lines the
+    /// newest snapshot's when it arrived; `None` on every other line.
     pub server_time: Option<i32>,
     pub kind: NetchanKind,
 }
@@ -1868,10 +1772,9 @@ impl NetchanEvent {
     }
 }
 
-/// Parses a `tests/fixtures/netchan/*.txt` capture. Header comments, the
-/// `role` line and `!observed` are skipped; every other line is one event.
-/// The file is already sorted by `(ms, gamestate < cmd < oob < trace)`, which
-/// is the order [`record_netchan`] appends in.
+/// Parses a `fixtures/netchan/*.txt` capture, one event a line, sorted by `(ms,
+/// gamestate < cmd < oob < trace)`, the order [`record_netchan`] appends in.
+/// Comments, `role` and `!observed` are skipped.
 pub fn parse_netchan_fixture(text: &str) -> Vec<NetchanEvent> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -1931,13 +1834,9 @@ pub fn parse_netchan_fixture(text: &str) -> Vec<NetchanEvent> {
     out
 }
 
-/// Appends this frame's wire to `out`, in the order the fixture writer sorts
-/// one `ms` into: the gamestate, then every serverCommand verbatim, then the
-/// out-of-band packets, then one trace.
-///
-/// The trace is unconditional; a capture keeps only the snapshots whose
-/// watched fields moved, so both sides go through [`collapse_traces`] before
-/// they are compared.
+/// Appends this frame's wire to `out` in the order the fixtures sort one `ms`
+/// into. The trace is unconditional, where a capture keeps only snapshots whose
+/// watched fields moved: both sides go through [`collapse_traces`].
 pub fn record_netchan(
     cl: &mut NetClient<ClientEnd>,
     events: &[NetEvent],
@@ -2000,10 +1899,8 @@ pub fn record_netchan(
     }
 }
 
-/// Drops every trace whose four fields repeat the previous one, which is what
-/// a capture's own `keep_sample` does bar its once-a-second heartbeat. Both
-/// sides go through it, so the heartbeat lines and our per-frame traces
-/// collapse to the same transitions.
+/// Drops every trace whose four fields repeat the previous one: a capture has a
+/// heartbeat a second, ours a trace a frame.
 pub fn collapse_traces(events: &[NetchanEvent]) -> Vec<NetchanEvent> {
     let mut out: Vec<NetchanEvent> = Vec::new();
     let mut last: Option<NetchanKind> = None;
@@ -2020,10 +1917,8 @@ pub fn collapse_traces(events: &[NetchanEvent]) -> Vec<NetchanEvent> {
 }
 
 /// A usercmd holding the weapon the playerstate says the client holds. A
-/// `cmd.weapon` of 0 is not neutral: retail reads a byte differing from
-/// `ps.weapon` as a request to holster (`docs/research/cod11-combat.md`,
-/// section 1.8), so a replay that sent `NULL_USERCMD` would be asking for a
-/// putaway on every frame.
+/// `cmd.weapon` of 0 is not neutral: it asks for a putaway on every frame
+/// (cod11-combat.md 1.8).
 pub fn holding(cl: &NetClient<ClientEnd>) -> UserCmd {
     let p = cl.protocol();
     UserCmd {
@@ -2035,10 +1930,8 @@ pub fn holding(cl: &NetClient<ClientEnd>) -> UserCmd {
     }
 }
 
-/// `cmd` with a weapon byte of 0 filled with the weapon the newest snapshot
-/// says `cl` holds, as a client echoing `ps.weapon` sends it ([`holding`]).
-/// For the hand-written cmds that predate pmove reading a 0 as retail does;
-/// a test that means a 0 sends its cmd directly.
+/// `cmd` with a weapon byte of 0 filled with the weapon `cl` holds, as a client
+/// sends it. A test that means a 0 sends its cmd directly.
 pub fn echo_weapon(cl: &NetClient<ClientEnd>, cmd: &UserCmd) -> UserCmd {
     if cmd.weapon != 0 {
         return *cmd;
@@ -2056,8 +1949,6 @@ pub fn serverid_of(cmd: &str) -> Option<i32> {
         .parse()
         .ok()
 }
-
-// ------------------------------------------------------- the S&D captures
 
 /// One `!trace` line of a `--probe-plant` / `--probe-defuse` fixture: the
 /// movement fields, the sweep's offset, the two HUD flags the probe computed
@@ -2207,18 +2098,9 @@ pub fn parse_sd_fixture(text: &str) -> SdFixture {
     fx
 }
 
-/// What `vcod --probe-uo-weapon hold` (and `--probe-vehicle`'s on-foot
-/// steps) send on a UO server (`vehicle_probe.rs`): a cmd every
-/// `--probe-cmd-ms` 16 of the client's own clock, the view it first saw
-/// once spawned held and rebased on the newest snapshot's
-/// `delta_angles`. A gsc `setPlayerAngles` writes the view and
-/// `delta_angles` against the last cmd, so here a frame's first cmd aims
-/// along the view the gsc left (the aim block reads the view ahead of
-/// `Pmove`) and the later ones along the held view. Over a real link the
-/// rebase lags the gsc's writes and the rounds land between the two views
-/// by the client's timing (docs/research/coduo-vehicles.md 13); `aim`
-/// (`--probe-uo-weapon aim`) sends every cmd at the newest snapshot's view
-/// instead, which a gsc steers round for round.
+/// What `--probe-uo-weapon hold` sends (`vehicle_probe.rs`): a cmd every 16 ms, the first view
+/// held and rebased on the newest `delta_angles`, so a frame's first cmd aims along what a gsc
+/// `setPlayerAngles` left (coduo-vehicles.md 13). `aim` sends the newest snapshot's view.
 #[derive(Default)]
 pub struct ProbeHold {
     /// The held view, degrees; `None` until [`ProbeHold::cmds`] is first
@@ -2233,36 +2115,25 @@ pub struct ProbeHold {
     pub forward: i8,
     /// `--probe-uo-weapon aim`: every cmd at the newest snapshot's view.
     pub aim: bool,
-    /// Cmds 16, 16 and 18 ms apart, the last on a frame's time and sent
-    /// after that frame has run, as the net probe's ran in the captures
-    /// that log them (`CMDS` lines), in place of an even [`PROBE_CMD_MS`]:
-    /// a drop's airborne prone body is the one its last airborne cmd
-    /// starts at (cod15-movement.md 4).
+    /// Cmds 16, 16 and 18 ms apart, the last on a frame's time and sent after that frame
+    /// has run, as the net probe's in the captures that log them: a drop's prone body is
+    /// the one its last airborne cmd starts at (cod15-movement.md 4).
     pub framed: bool,
-    /// Cmds on a 60 Hz grid of the server's clock, 16, 17 and 17 ms apart
-    /// from each frame's time, as the net probe's loop sends them in the
-    /// `--probe-uo-weapon` captures that log them (`!cmd` lines), in place
-    /// of an even [`PROBE_CMD_MS`]: a held trigger fires on the cmds, and
-    /// the thompson's 85 ms fires every sixth one, 100 ms apart here and 96
-    /// at 16 ms, which is what decides whether the 1.5 and UO gun kick
-    /// settles between rounds (cod15-movement.md 6).
+    /// Cmds on a 60 Hz grid of the server's clock, as the net probe's loop sends them: the
+    /// thompson's 85 ms then fires every sixth one, 100 ms apart, which lets the 1.5 and UO
+    /// gun kick settle between rounds (cod15-movement.md 6).
     pub sixty: bool,
-    /// The `serverTime`s a capture's client sent (its `CMDS` lines, sorted):
-    /// under [`ProbeHold::framed`] a frame's cmds are the captured ones in
-    /// the 50 ms from its time, where there are any. A `setOrigin` drop
-    /// lands where its cmds' split stops it (cod11-combat.md 3.6).
+    /// The `serverTime`s of a capture's `CMDS` lines, sorted: under
+    /// [`ProbeHold::framed`] a frame's cmds are those in the 50 ms from its
+    /// time. Where a drop lands rides their split (cod11-combat.md 3.6).
     pub times: Vec<i32>,
-    /// Each captured snapshot's time and `commandTime` (the `CMDS` lines'
-    /// `ct=`, sorted), the last cmd retail ran before that frame: under
-    /// [`ProbeHold::framed`] the cmds sent on a snapshot are the captured
-    /// ones past its `commandTime` up to the next snapshot's, which places
-    /// each cmd on retail's side of a frame, in place of the 50 ms from
-    /// the frame's time (cod11-combat.md 15.1.1).
+    /// Each captured snapshot's time and `commandTime` (`ct=`, sorted): under
+    /// [`ProbeHold::framed`] a snapshot's cmds are those past its `commandTime` up to the
+    /// next one's, in place of the 50 ms from its time (cod11-combat.md 15.1.1).
     pub ran: Vec<(i32, i32)>,
     /// The newest snapshot's time, view and `delta_angles` at the last
-    /// [`ProbeHold::cmds`], and the snapshot's before it: under
-    /// [`ProbeHold::ran`] a cmd stamped before the newest went out on the
-    /// older one.
+    /// [`ProbeHold::cmds`], and the one's before it: a cmd stamped before the
+    /// newest went out on the older one.
     pub seen: [Option<SeenSnap>; 2],
 }
 
@@ -2275,10 +2146,9 @@ pub type CmdInput = (u8, u8, i8);
 /// A cmd's forward and right move.
 pub type CmdMove = (i8, i8);
 
-/// A cmd of [`cmds_sent`]: its `serverTime`, the input an `in=<k>:<buttons>:
-/// <wbuttons>:<up>` set on it and the move a `mv=<k>:<forward>:<right>` set
-/// on it (a probe from 2026-11-28 on logs `mv=`), each carried by the cmds
-/// after it.
+/// A cmd of [`cmds_sent`]: its `serverTime`, the input an
+/// `in=<k>:<buttons>:<wbuttons>:<up>` set on it and the move a
+/// `mv=<k>:<forward>:<right>` set on it, each carried by the cmds after it.
 type Sent = (i32, Option<CmdInput>, Option<CmdMove>);
 
 /// Each cmd of a client's `CMDS` lines, those prefixed `who` only, in the
@@ -2327,10 +2197,8 @@ fn cmds_sent(text: &str, who: &str) -> Vec<Sent> {
     out
 }
 
-/// The cmds of [`cmds_sent`] the server runs: a cmd no newer than one
-/// sent before it is skipped (`SV_UserMove`), and the net probe sends
-/// those, a stamp off a snapshot's arrival a ms under its clock's last
-/// one, or the same time twice.
+/// The cmds of [`cmds_sent`] the server runs: one no newer than one sent before
+/// it is skipped (`SV_UserMove`), and the net probe does send those.
 fn cmds_run(text: &str, who: &str) -> Vec<(i32, CmdInput)> {
     let (mut out, mut input, mut newest) = (Vec::new(), (0, 0, 0), i32::MIN);
     for (t, set, _) in cmds_sent(text, who) {
@@ -2382,10 +2250,9 @@ pub fn cmds_times(text: &str, who: &str) -> Vec<i32> {
     cmds_run(text, who).into_iter().map(|c| c.0).collect()
 }
 
-/// The probe's wall clock at each cmd's send of a client's `CMDS` lines in
-/// microseconds, in the order [`cmds_sent`] gives them (the `w=` token, the
-/// first absolute and the steps after it). Empty for a capture that logs
-/// no `w=`.
+/// The probe's wall clock at each cmd's send in microseconds, in
+/// [`cmds_sent`]'s order (`w=`, the first absolute and the steps after it).
+/// Empty without `w=`.
 fn sent_walls(text: &str, who: &str) -> Vec<u64> {
     let mut walls = Vec::new();
     for l in text.lines() {
@@ -2415,10 +2282,8 @@ fn sent_walls(text: &str, who: &str) -> Vec<u64> {
     walls
 }
 
-/// Each cmd the server runs of a client's `CMDS` lines ([`cmds_run`]) and
-/// the probe's wall clock at its send in microseconds ([`sent_walls`]),
-/// which orders two probes' packets on one host as the server read them.
-/// Empty for a capture that logs no `w=`.
+/// Each cmd of [`cmds_run`] and its wall clock ([`sent_walls`]), which orders
+/// two probes' packets on one host as the server read them. Empty without `w=`.
 pub fn cmds_walls(text: &str, who: &str) -> Vec<(i32, u64)> {
     let walls = sent_walls(text, who);
     let mut newest = i32::MIN;
@@ -2432,13 +2297,9 @@ pub fn cmds_walls(text: &str, who: &str) -> Vec<(i32, u64)> {
     out
 }
 
-/// Each cmd the server runs of a client's `CMDS` lines ([`cmds_run`]) and
-/// its time on the probe's script clock in ms: `vehicle_probe.rs` times its
-/// steps on the wall clock from the first cmd it sends on the `SPAWNED`
-/// snapshot (the `snap=` entry of that time), so a step's first cmd is the
-/// first whose `w=` is that far on. A cmd repeating a `serverTime` never
-/// runs, so a step that opens on one opens on the server a cmd later
-/// (coduo-vehicles.md 11.6.1). Empty without `w=` or `SPAWNED`.
+/// Each cmd of [`cmds_run`] and its time on the probe's script clock in ms, the wall clock from
+/// the first cmd sent on the `SPAWNED` snapshot. A step that opens on a repeated `serverTime`
+/// opens on the server a cmd later (coduo-vehicles.md 11.6.1). Empty without `w=` or `SPAWNED`.
 pub fn cmds_script_ms(text: &str, who: &str) -> Vec<(i32, u64)> {
     let walls = sent_walls(text, who);
     let spawned = text
@@ -2486,10 +2347,9 @@ pub fn cmds_script_ms(text: &str, who: &str) -> Vec<(i32, u64)> {
     out
 }
 
-/// Each cmd of a client's `CMDS` lines in the order it went out, its
-/// `serverTime` and the netchan sequence of its message (the `q=` token,
-/// the first absolute and the steps after it). Empty for a capture that
-/// logs no `q=`.
+/// Each cmd of a client's `CMDS` lines in the order sent, its `serverTime` and
+/// its message's netchan sequence (`q=`, the first absolute and the steps after
+/// it). Empty without `q=`.
 fn cmds_seqs(text: &str, who: &str) -> Vec<(i32, u32)> {
     let mut seqs = Vec::new();
     for l in text.lines() {
@@ -2514,15 +2374,9 @@ fn cmds_seqs(text: &str, who: &str) -> Vec<(i32, u32)> {
     sent.into_iter().map(|c| c.0).zip(seqs).collect()
 }
 
-/// Every cmd the server ran of the clients `who` (in their slot order),
-/// as `(index into who, serverTime)`, in the order retail read their
-/// packets: the capture's `RECV` lines (`tools/recv_order.sh`, retail's
-/// `showpackets 1` print, docs/dev/retail.md "Receive order") matched to
-/// each client's `q=` sequences. A sequence matches the client whose next
-/// unread cmds hold it, once that client's slot has connected (`c<n>`); a
-/// cmd skipped over was never read, one the netchan dropped (`o<s>`) never
-/// ran, and one no newer than the client's newest run is skipped
-/// (`SV_UserMove`). Empty for a capture without `RECV` or `q=` lines.
+/// Every cmd the server ran of the clients `who`, as `(index into who, serverTime)`, in the
+/// order retail read their packets: the `RECV` lines (docs/dev/retail.md, "Receive order")
+/// matched to the `q=` sequences. Dropped (`o<s>`) and stale cmds never ran.
 pub fn cmds_read(text: &str, who: &[&str]) -> Vec<(usize, i32)> {
     /// How many unread cmds a match may skip, the packets lost before it.
     const LOST: usize = 8;
@@ -2624,10 +2478,8 @@ impl ProbeHold {
         let mut times = Vec::new();
         if self.framed {
             let f = s.server_time.raw();
-            // The `commandTime` of the newest snapshot logged at or before
-            // `t`, inside the logged span: a stall that kept snapshots off
-            // the client also kept its cmds off the server, so a frame in
-            // the gap ran none of them.
+            // The `commandTime` of the newest snapshot at or before `t`: a stall that kept
+            // snapshots off the client kept its cmds off the server too.
             let ct = |t: i32| {
                 let last = self.ran.last()?.0;
                 let i = self.ran.partition_point(|e| e.0 <= t);
@@ -2752,13 +2604,9 @@ pub fn spawn_points(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> Vec<([f32; 3], [
 /// How long after its connect a client's first snapshot lands on ours.
 const DIRECT_JOIN_MS: i64 = 400;
 
-/// `client-probes/<probe>.gsc` on ours with one axis
-/// `--probe-uo-weapon direct` client holding `weapon`, replayed on the
-/// capture `text`'s clock: the client joins so its first snapshot lands on
-/// the capture's (rejoining once when ours' join ran long), sends the
-/// capture's cmd times (`CMDS`, [`ProbeHold::framed`]) at the newest
-/// snapshot's view, and takes its buttons off the `PROBE_IN` lines as
-/// they land. Returns the script's `PROBE` lines.
+/// `client-probes/<probe>.gsc` on ours with one axis `--probe-uo-weapon direct` client
+/// holding `weapon`, on `text`'s clock and cmd times, its buttons off the `PROBE_IN` lines.
+/// It joins so that its first snapshot lands on the capture's. Returns the `PROBE` lines.
 pub fn direct_replay(
     fs: fn() -> Option<vcod_common::pk3::Pk3Fs>,
     proto: &'static vcod_common::net::protocol::Cod1Wire,
@@ -2776,10 +2624,8 @@ pub type SnapEntities = Vec<(
     std::collections::BTreeMap<u32, vcod_common::net::msg::EntityState>,
 )>;
 
-/// [`direct_replay`] with the client spawned on the map's spawn point
-/// nearest the capture's `SPAWNED` origin, in place of the gametype's
-/// random pick, and every snapshot the client took: what it is sent
-/// between its spawn and the script's first placing is the spawn point's.
+/// [`direct_replay`] with the client spawned at the point nearest the capture's
+/// `SPAWNED` origin, and every snapshot it took.
 pub fn direct_replay_frames(
     fs: fn() -> Option<vcod_common::pk3::Pk3Fs>,
     proto: &'static vcod_common::net::protocol::Cod1Wire,
@@ -2791,11 +2637,9 @@ pub fn direct_replay_frames(
     direct_replay_run(fs, proto, map, probe, weapon, text, DirectSpawn::Pin)
 }
 
-/// [`direct_replay`] with ours' client handed the capture's `SPAWNED`
-/// velocity after his spawn frame, and every snapshot the client took: a
-/// spawn the script moves in that frame keeps the landing velocity the
-/// cmds run at the spawn point left (cod11-combat.md 2.1.1.1), and a hold
-/// that never lands him carries it to the throw (14.8).
+/// [`direct_replay`] with the capture's `SPAWNED` velocity after the spawn frame, and every
+/// snapshot it took: a spawn the script moves in that frame keeps the velocity the cmds at
+/// the spawn point left (cod11-combat.md 2.1.1.1).
 pub fn direct_replay_spawned(
     fs: fn() -> Option<vcod_common::pk3::Pk3Fs>,
     proto: &'static vcod_common::net::protocol::Cod1Wire,

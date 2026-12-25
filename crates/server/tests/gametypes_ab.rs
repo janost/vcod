@@ -1,44 +1,12 @@
-//! Retrieval's pickup, drop, return and capture and Behind Enemy Lines' team
-//! swap, against the retail captures in `tests/fixtures/gametypes/`, and
-//! United Offensive's Domination flag capture and Headquarters radio
-//! capture and neutralize against the UO 1.51b ones (`*-uo.txt`,
-//! `client-probes/probe_dom`, `probe_hq`; docs/research/coduo-diff.md 22),
-//! and each of the four UO modes played to its map end and the restart after it (`probe_ctfend`,
-//! `probe_domend`, `probe_hqend`, `probe_basend`; same section, "Round and
-//! map ends"), and the clock ends: `ctf`'s round clock and time limit with
-//! a defender's flag return and a rotation to mp_foy (`probe_ctftime`),
-//! `tdm`'s killcam and time limit (`probe_tdmend`), `doDamage` on a client
-//! and the killcam skipped by use (`probe_tdmskip`), `hq`'s time limit
-//! (`probe_hqtime`), `bas`'s round clock (`probe_bastime`) and `dom`'s
-//! round clock and time limit (`probe_domtime`), and `tdm`'s battle rank
-//! climbed from rank 1 to 5 with each rank's loadout, the artillery round, a
-//! live demotion and the reset at a map end (`probe_tdmrank`).
-//!
-//! Retail seeds the script's draws from the wall clock at every level
-//! (cod11-map-cycle.md 4.8), so ours runs a seed stepped per level too and
-//! replays retail's spawn picks off the captures ([`retail_spawns`]); no
-//! view may depend on ours' own draws.
-//!
-//! Each run is stock `re.gsc` or `bel.gsc` under a gsc probe
-//! (`client-probes/probe_re.gsc`, `probe_bel.gsc`) that places the players,
-//! kills them and tells each client when to press use, and two clients
-//! recording through `vcod_common::net::capture::ScriptedCapture`. The
-//! retail fixtures are that recorder on `vcod --net-probe --save-scripted`;
-//! here it rides our own [`NetClient`]s on ours, with the same probe as the
-//! gametype, and the two recordings are compared view by view. The
-//! measurements are written up in `docs/research/cod11-gametypes-re-bel.md`,
-//! sections 7 and 8.
-//!
-//! A view is one thing the client was told, as the ordered list of its
-//! distinct values: the bold announcements, the sounds, the HUD, the
-//! objective block, the other player's head icon, the scoreboard rows, and
-//! the probe's own `logPrint` lines off each server's log. The list drops
-//! repeats, so a value that holds for a frame longer on one server is not a
-//! difference; one that never appears, or appears out of order, is.
-//!
-//! Needs `COD_DIR`; without the paks the tests return early. The 1.1 ones
-//! run only at a 1.1 install (`testing::game_fs_11`), the UO ones only at a
-//! UO install (`testing::uo_fs`).
+//! The stock gametypes under a gsc probe with two recording clients, view by
+//! view against retail's recordings (cod11-gametypes-re-bel.md 7 and 8; UO's
+//! modes, coduo-diff.md 22). Both sides record through
+//! `vcod_common::net::capture::ScriptedCapture`. A view is the ordered list of
+//! the distinct values of one thing the client was told: a value held a frame
+//! longer is no difference, one missing or out of order is. Retail seeds the
+//! script's draws from the wall clock at every level (cod11-map-cycle.md 4.8):
+//! ours steps its seed per level and replays retail's spawn picks
+//! ([`retail_spawns`]).
 
 use crate::common;
 
@@ -60,14 +28,9 @@ const PROBES: &str = "../gsc/tests/fixtures/semantics/client-probes";
 struct Setup {
     map: &'static str,
     uo: bool,
-    /// When each probe connects, in server ms. 1.1: retail had been up 4 s
-    /// when the first probe connected (the recipe starts the probes 4 s
-    /// after the server), and retail's first probe sees the second in its
-    /// roster 2.4 s into its capture (3 s between the launches, less the
-    /// first one's own connect). UO: a probe's first connect is refused as
-    /// 1.1 and retried as protocol 22, the first probe's first snapshot
-    /// reads about 6.5 s of server time and the second's (which reaches
-    /// the server more directly) about 7 s.
+    /// When each probe connects, in server ms: 1.1's second 3 s after the first, less the
+    /// first one's own connect. UO refuses a probe's first connect as 1.1; retried as
+    /// protocol 22, the second comes 0.5 s after the first.
     joins: [u64; 2],
 }
 
@@ -104,10 +67,8 @@ const SCORE_PERIOD_MS: i64 = 2000;
 /// differs, so a gap that starts matching fails and has to be deleted.
 const GAPS: &[(&str, &str, &str, &str)] = &[];
 
-/// What `JoinProbe::menu_reply` in the client answers: the team menu with the
-/// team, UO's `serverinfo_*` with `close`, a single-nation weapon menu with
-/// that nation's default rifle, and nothing else (bel's two-nation menu
-/// stays open on both).
+/// What `JoinProbe::menu_reply` in the client answers; `None` for bel's
+/// two-nation menu, which stays open on both.
 fn menu_reply(menu: &str, team: &str) -> Option<String> {
     if menu.starts_with("team_") {
         return Some(team.to_string());
@@ -238,9 +199,8 @@ impl Probe {
                 if self.answered.contains(&idx) {
                     return;
                 }
-                // `t` names its menu by script-menu index, as the client's
-                // `JoinProbe` reads it: UO opens the weapon menu before
-                // naming it in `g_scriptMainMenu`.
+                // `t` names its menu by script-menu index: UO opens the weapon
+                // menu before naming it in `g_scriptMainMenu`.
                 let first = self.cl.protocol().cs.bounds(CsRange::Menu).0;
                 let menu = usize::try_from(idx)
                     .ok()
@@ -279,9 +239,8 @@ fn run_ours(
     let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     let mut now = Instant::now();
-    // A seed stepped at every load, as retail's clock-seeded `G_InitGame`
-    // draws are (map-cycle doc 4.8); the spawn picks they feed are retail's
-    // own, replayed.
+    // A seed stepped at every load, as retail's clock seed is (map-cycle doc
+    // 4.8).
     let mut sv = Server::with_seed(common::cfg(map, probe), now, SEED);
     sv.set_cvar("sv_pure", "0");
     let gametype = probe.strip_prefix("probe_").unwrap_or(probe);
@@ -326,9 +285,8 @@ fn run_ours(
                 sv.handle_packet(p.addr, &pkt, now);
             }
         }
-        // Retail's host time, replayed ([`RetailClock`]): the console runs
-        // first, and the frames a restart or a stall owes run back to back
-        // before one snapshot.
+        // Retail's host time, replayed ([`RetailClock`]): the console first,
+        // then the frames a restart or a stall owes, then one snapshot.
         sv.drain_console(now);
         let mut owed = 0u64;
         if sv.server_id() != server_id {
@@ -412,10 +370,9 @@ fn placed_points(
         .collect()
 }
 
-/// The point a body at `at` stands on, placed: one within two units across
-/// and four up or down of where it dropped. Two gametypes' points can share
-/// a spot at different heights and drop to the same floor; the lowest one
-/// in the lump is taken, as a pick off the lump's origins was.
+/// The placed point a body at `at` stands on, within two units across and four
+/// up or down. Two gametypes' points can drop to the same floor: the lowest one
+/// in the lump is taken.
 fn point_under(points: &[([f32; 3], [f32; 3], [f32; 3])], at: [f32; 3]) -> SpawnPin {
     points
         .iter()
@@ -434,19 +391,9 @@ fn parse_vec(v: &str) -> [f32; 3] {
     [v[0], v[1], v[2]]
 }
 
-/// Where retail spawned a role's player (client `slot`) into play, each
-/// time, in order. Retail's script draws come from a wall-clock seed
-/// (map-cycle doc 4.8), so ours replays the picks rather than its own
-/// draws, each at the point as `placeSpawnpoint` dropped it.
-///
-/// A probe that moves every spawn before a snapshot can show it
-/// (`probe_bel`) logs each pick itself, `PROBE spawned <slot> <team> <time>
-/// <origin>`, and those lines are the picks. Otherwise each life's pick is
-/// the point under its first playing snapshot (`pm_type` 0, or 1 linked)
-/// after a non-playing one, a gamestate, a restart or a killcam; a
-/// killcam's run, whose playerstate is the killer's archived one, is not a
-/// life. Every pick has to resolve: one that does not is a spawn retail
-/// never showed, which this gate cannot replay.
+/// Where retail spawned client `slot` into play, each time, in order: the probe's `PROBE
+/// spawned` lines, else the point under each life's first playing snapshot (`pm_type` 0, or
+/// 1 linked). A killcam's run is no life. Every pick has to resolve.
 fn retail_spawns(
     setup: &Setup,
     gametype: &str,
@@ -503,9 +450,8 @@ fn retail_spawns(
             continue;
         }
         let now = matches!(field(line, "pm_type"), Some("0" | "1"));
-        // A killcam's first snapshot can come before its HUD does: the
-        // run it opened is marked, and the snapshot after the killcam
-        // starts the next life.
+        // A killcam's first snapshot can come before its HUD does: mark the run
+        // it opened.
         if now && field(line, "hud").is_some_and(|h| h.contains("MPSCRIPT_KILLCAM")) {
             if playing {
                 lives.last_mut().expect("a life").1 = true;
@@ -532,20 +478,17 @@ fn retail_spawns(
         .collect()
 }
 
-/// Retail's host time, read off a role's capture, for ours to replay in its
-/// simulated clock. Retail's frame loop catches up the frames a slow
-/// `Cbuf_Execute` owes and sends one snapshot after them (cod11-map-cycle.md
-/// 4.7), so how long its host took shows in which snapshots a client got.
+/// Retail's host time, read off a role's capture: a frame loop that owes frames
+/// runs them and sends one snapshot (cod11-map-cycle.md 4.7), so the gaps in
+/// the snapshots show how long its host took.
 struct RetailClock {
     /// Each restart's time past a restart that owes no frame: the first
     /// snapshot after the burst's level start (configstring 13, UO's 14)
     /// less that start and the 350 ms of the settle frames and one frame.
     restarts: Vec<u64>,
-    /// Each stall inside a level: the level's index (restarts before it),
-    /// the last snapshot before it as ms past that level's start, and the
-    /// ms owed past one frame. A stall is two consecutive snapshots more
-    /// than 1100 ms apart, which the capture's one trace a second rules out
-    /// otherwise.
+    /// Each stall inside a level: the level's index, the last snapshot before it in ms past
+    /// that level's start, and the ms owed past one frame. Two snapshots more than 1100 ms
+    /// apart are one: the capture traces once a second.
     stalls: Vec<(usize, i64, u64)>,
 }
 
@@ -589,8 +532,6 @@ fn retail_clock(setup: &Setup, gametype: &str, role: &str) -> RetailClock {
     }
     clock
 }
-
-// ------------------------------------------------------------------ views
 
 /// `key=value` off a `!trace` line; a value never holds a space.
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
@@ -780,9 +721,8 @@ fn views(lines: &[String], gametype: &str, uo: bool) -> Vec<(&'static str, Vec<S
                 .filter_map(|l| field(l, "alias").map(str::to_string))
                 .collect(),
         ),
-        // The configstring slots behind the names: each `s`/`S` alias
-        // index, each `t` menu index, and each `d` into the alias or menu
-        // block, so ours must allocate as retail does (gametypes doc 7.6).
+        // The slots behind the names: alias and menu indices, and each `d` into
+        // those blocks (gametypes doc 7.6).
         (
             "slots",
             cmds()
@@ -806,9 +746,8 @@ fn views(lines: &[String], gametype: &str, uo: bool) -> Vec<(&'static str, Vec<S
                 .map(str::to_string)
                 .collect(),
         ),
-        // The last one only: the probe asks every 2 s, so whether a score
-        // that held for under that is seen is the asking phase. The log's
-        // state lines carry every score change.
+        // The last one only: the probe asks every 2 s and can miss a score. The
+        // log's state lines have every change.
         (
             "scoreboard",
             lines
@@ -901,10 +840,8 @@ fn views(lines: &[String], gametype: &str, uo: bool) -> Vec<(&'static str, Vec<S
     ]
 }
 
-/// Each run of adjacent `MPSCRIPT_JOINED_*` prints in a fixed order: after
-/// a restart that drops `pers[]` both probes answer the team menu off the
-/// same message, and whose answer the server reads first is the two
-/// clients' race (retail's dom run read axis first, its ctf run allies).
+/// Each run of adjacent `MPSCRIPT_JOINED_*` prints in a fixed order: after a
+/// restart that drops `pers[]` the two clients' answers race.
 fn sort_join_runs(mut prints: Vec<String>) -> Vec<String> {
     let joined = |p: &String| p.contains("MPSCRIPT_JOINED_");
     let mut i = 0;
@@ -928,11 +865,9 @@ fn scoreboard_rows(t: &str) -> String {
     out
 }
 
-/// The probe's `PROBE` lines and the stock scripts' `A;`/`K;`/`W;`/`L;`
-/// records up to `PROBE done`, with every server clock (an integer of four
-/// digits or more) blanked and every coordinate rounded to the unit: a
-/// player set down a unit and a half over a 2-degree grade settles a few
-/// hundredths of a unit apart on the two servers.
+/// The `PROBE` lines and the stock `A;`/`K;`/`W;`/`L;` records up to `PROBE done`, server
+/// clocks (four digits or more) blanked and coordinates rounded to the unit: a drop onto a
+/// grade settles hundredths apart on the two servers.
 fn log_view(lines: &[String]) -> Vec<String> {
     let keep = |l: &str| {
         l.starts_with("PROBE ") || ["A;", "K;", "W;", "L;"].iter().any(|p| l.starts_with(p))
@@ -964,13 +899,9 @@ fn log_view(lines: &[String]) -> Vec<String> {
     }))
 }
 
-/// The `getTime()` of each `PROBE spawned` pick of client `slot` (a probe
-/// that logs them, `probe_bel`), the first against the role's first
-/// playing snapshot, then each against its `PROBE placed`. Retail runs the
-/// thread a menu answer wakes on the new frame's clock, so the first pick
-/// reads that snapshot's time, and its placing `wait 0.05` wakes on the
-/// same one; a pick off `respawn`'s thread is placed 50 later
-/// (cod11-gametypes-re-bel.md 8.7).
+/// The `getTime()` of client `slot`'s `PROBE spawned` picks, the first against the role's first
+/// playing snapshot, then each against its `PROBE placed`: 0 off a menu answer's thread, whose
+/// `wait 0.05` wakes on the same clock, 50 off `respawn`'s (cod11-gametypes-re-bel.md 8.7).
 fn spawn_clock(log: &[String], slot: usize, role: &[String]) -> Vec<String> {
     let probe = |l: &str, tag: &str| -> Option<i64> {
         let w: Vec<&str> = l.strip_prefix(tag)?.split(' ').collect();
@@ -1074,9 +1005,8 @@ fn compare(
             &spawn_clock(&log, i, &ours),
         );
     }
-    // Two probe threads that wake on one frame log in an order that
-    // alternates with the frame's parity, so the state lines are their own
-    // view.
+    // Two probe threads that wake on one frame log in an order that alternates
+    // with the frame's parity.
     let split = |v: Vec<String>| -> (Vec<String>, Vec<String>) {
         v.into_iter().partition(|l| !l.starts_with("PROBE state"))
     };
@@ -1139,9 +1069,8 @@ fn uo_headquarters_matches_retail() {
     uo_gametype(&UO, "hq", 110, 90_000);
 }
 
-// The endings: each probe plays its gametype to a map end and through the
-// restart exitLevel(false) falls back to with no rotation (coduo-diff.md 22.2,
-// "Round and map ends").
+// Each to a map end and through the restart `exitLevel(false)` falls back to
+// with no rotation (coduo-diff.md 22.2).
 
 #[test]
 fn uo_capture_the_flag_drop_return_and_map_end_match_retail() {
@@ -1173,9 +1102,7 @@ fn uo_team_deathmatch_killcam_and_time_limit_match_retail() {
     uo_gametype(&UO, "tdmend", 50, 45_000);
 }
 
-// `doDamage` on a client: the callback's arguments, a dead or killcam
-// target, a kill with and without an attacker; then the killcam skipped by
-// a use tap (coduo-diff.md 22).
+// coduo-diff.md 22.
 #[test]
 fn uo_team_deathmatch_do_damage_and_killcam_skip_match_retail() {
     uo_gametype(&UO, "tdmskip", 40, 35_000);

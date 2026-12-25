@@ -1,11 +1,7 @@
 //! Which origin a `setOrigin` links a player at, against retail 1.1d
-//! (`client-probes/probe_setoriginlink.gsc` on mp_carentan,
-//! `tools/run_probe.sh`; capture in `fixtures/setoriginlink/`, recipe in
-//! the client probes' README): `radiusDamage`'s second chance reads the
-//! midpoint of the linked box, swept by radius in the frame of the
+//! (`client-probes/probe_setoriginlink`): `radiusDamage`'s second chance reads
+//! the midpoint of the linked box, swept by radius in the frame of the
 //! `setOrigin` and after his cmds (cod11-combat.md 14.3).
-//!
-//! Needs `COD_DIR` at a 1.1 install; otherwise it returns early.
 
 use crate::common;
 
@@ -45,7 +41,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
     )
 }
 
-/// Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn set_origin_links_the_player_where_retail_does() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

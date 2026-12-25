@@ -1,35 +1,11 @@
-//! The order a frame runs the threads the touch pass woke, ours against
-//! retail 1.1d's, 1.5b's and UO 1.51b's runs of
-//! `client-probes/probe_touchorder` on mp_pavlov
-//! (docs/research/cod11-combat.md 14.7.3.1;
-//! docs/research/cod11-gsc-language.md, "Engine notifies and the trigger
-//! queue"). One client stands where minefields 101 and 102 overlap beside
-//! three spawned items for a fifth of a second per phase; the script logs
-//! every `"trigger"` (`f`), item `"touch"` (`t`), mine `"touch"` (`mt`) and
-//! player `"touch"` (`pt`).
-//!
-//! Retail logs, each frame of a phase: one `f` pair, then the touch lines,
-//! then one more `f` pair for every later cmd of the frame. A `"touch"` is
-//! notified inside each cmd and only the first cmd's reaches a waiter (it
-//! has not run again by the next), where `Touch_Multi` queues its
-//! `"trigger"` and `G_RunFrame` hands the queue out one trigger per entity
-//! a round, running the threads after each.
-//!
-//! The probe client's cmds are not on the frame grid, so how many land in
-//! one frame differs run to run: the gate compares each frame's first round
-//! and its touch lines exactly, and checks that every later line is an `f`
-//! pair.
-//!
-//! The three items fall onto the floor before the first phase, and each
-//! rests at its sweep's end plus `G_BounceItem`'s random lift, a `rand()`
-//! no seed replays. The gate hands each landing retail's lift (retail's
-//! rest over ours' floor), holds it to the patch's range, (0, 0.5] on
-//! 1.1d and [0.5, 1) on 1.5b and UO (cod11-items.md 14.2), and compares
-//! every item line exactly.
-//!
-//! The `probe_trigqueue` tests fill the queue (see `check_trigqueue`).
-//! Each test runs at its own install's `COD_DIR`: 1.1, 1.5 (a UO install's
-//! `main/` counts) or UO.
+//! The order a frame runs the threads the touch pass woke, and a full trigger
+//! queue, against 1.1d, 1.5b and UO: `client-probes/probe_touchorder` and
+//! `probe_trigqueue` (cod11-combat.md 14.7.3.1; cod11-gsc-language.md, "Engine
+//! notifies and the trigger queue"). The probe client's cmds are off the frame
+//! grid, so a frame's first round is compared exactly and every later line must
+//! be an `f` pair. Each item rests at its sweep's end plus `G_BounceItem`'s
+//! `rand()` lift: ours takes retail's, held to the patch's range
+//! (cod11-items.md 14.2).
 
 use crate::common;
 
@@ -249,12 +225,9 @@ fn trigqueue(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> Vec<Strin
         .collect()
 }
 
-/// The full queue: retail 1.1d, 1.5b and UO 1.51b logged the same lines
-/// (`fixtures/touchorder/trigqueue.txt`). 256 activations in one step
-/// queue and are dropped with the round's queue; the 257th notifies on the
-/// spot, its waiter running after the step; a thread off the frame grid
-/// queues after the rounds, so its entries are handed out next frame, 256
-/// rounds of one.
+/// The full queue, alike on 1.1d, 1.5b and UO (`fixtures/touchorder/trigqueue.txt`): 256
+/// activations in one step are dropped with the round's queue, the 257th notifies on the spot, and
+/// a thread off the frame grid queues after the rounds, so its entries go out next frame.
 fn check_trigqueue(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire) {
     let Some(fs) = fs else { return };
     let retail: Vec<&str> = include_str!("fixtures/touchorder/trigqueue.txt")

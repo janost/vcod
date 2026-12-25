@@ -1,18 +1,9 @@
-//! Map effects on the wire against the retail captures
-//! `tests/fixtures/gametypes/mp_carentan-playfx-fx.txt`: what `playFx`,
-//! `playFx` with a forward, `playLoopedFx` and `playFxOnTag` put in a
-//! client's snapshots under `client-probes/probe_playfx.gsc`, and
-//! `mp_carentan-fxontag-fx.txt`: `playFxOnTag` on a script model under
-//! `client-probes/probe_fxontag.gsc`. Both are recorded by
-//! `vcod_common::net::capture::ScriptedCapture`'s `!fx` lines on both
-//! sides (docs/research/cod11-events-and-fx.md 2, "On the wire").
-//!
-//! Each `!fx` line is compared with its server time taken from the probe
-//! step before it (`mp_carentan-playfx-log.txt` for retail, the script log
-//! for ours), so the two servers' clocks need not agree, only the frame each
-//! effect reaches the wire on.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! What `playFx`, `playLoopedFx` and `playFxOnTag` put in a client's snapshots,
+//! against retail captures under `client-probes/probe_playfx` and
+//! `probe_fxontag`; both sides record
+//! `vcod_common::net::capture::ScriptedCapture`'s `!fx` lines
+//! (cod11-events-and-fx.md 2, "On the wire"). Each line's server time counts
+//! from the probe step before it, so the two clocks need not agree.
 
 use crate::common;
 
@@ -58,9 +49,8 @@ fn fx_view(lines: &[String], steps: &[i64], until: Option<i64>) -> Vec<String> {
                 return None;
             }
             let step = steps.iter().rev().find(|&&s| s <= t)?;
-            // A tag play rides the player's own ring: its origin is the
-            // settled body's, which the two servers place a few thousandths
-            // apart, not the effect's.
+            // A tag play's origin is the settled body's, a few thousandths
+            // apart on the two servers.
             let what = match what.split_once(" origin=") {
                 Some((head, _)) if what.starts_with("tag ") => head,
                 _ => what,
@@ -176,8 +166,8 @@ fn map_effects_reach_the_wire_as_retails_do() {
     compare("probe_playfx", 10);
 }
 
-/// `playFxOnTag` on a script model rides the model's own entity, and the
-/// tag pair is found again whatever the tag's case (`strcasecmp`).
+/// It rides the model's own entity, and the tag is matched whatever its case
+/// (`strcasecmp`).
 #[test]
 fn an_effect_on_a_script_models_tag_reaches_the_wire_as_retails_does() {
     compare("probe_fxontag", 3);

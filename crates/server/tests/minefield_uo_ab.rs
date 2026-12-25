@@ -1,12 +1,7 @@
-//! A United Offensive minefield kill on ours against retail's capture of it
-//! (`crates/common/tests/fixtures/net/*-uo-mine.bin`: the watcher of
-//! `client-probes/probe_minefield` with `probe_field 1` on mp_pavlov; the
-//! victim a second net probe under `--probe-fall`, whose cmds are
-//! `fixtures/triggers/mp_pavlov-uo-mine-victim.txt`, recipe in its header).
-//! Ours runs the same probe with the same two clients, the watcher first,
-//! the victim sending retail's cmds.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO minefield kill against retail's capture of it:
+//! `client-probes/probe_minefield` with a watcher and a victim, who sends
+//! retail's cmds (`fixtures/triggers/mp_pavlov-uo-mine-victim.txt`, recipe in
+//! its header).
 
 use crate::common;
 
@@ -180,16 +175,8 @@ fn ours() -> Seen {
     seen
 }
 
-/// Every snapshot carries the victim's `pos.trBase` in whole units, the
-/// origin truncated toward zero, the `setOrigin` frame's included. The
-/// `explo_mine` model, spawned at his unsnapped `origin` where he landed,
-/// keeps the fraction on both (docs/protocol-1.1.md, "A player's
-/// `pos.trBase` is whole units"). Ours runs the victim on retail's cmds,
-/// so every row retail sent, the spawn's drop and the fall into the field
-/// included, is ours to the unit on the same frame. The rows end at the
-/// death, which `minefield_kill`'s `wait(randomFloat(.5))` draws: ours dies
-/// on a later frame, and its rows past retail's last, and the sound's
-/// origin, ride that draw.
+/// A player's `pos.trBase` is whole units (protocol-1.1.md); the `explo_mine` model keeps the
+/// fraction. The rows end at the death, which `minefield_kill`'s `wait(randomFloat(.5))` draws.
 #[test]
 fn the_minefield_victim_goes_out_in_whole_units() {
     if vcod_common::testing::uo_fs().is_none() {

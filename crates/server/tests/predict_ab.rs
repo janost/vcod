@@ -1,34 +1,11 @@
-//! The client's predictor (`vcod_common::pmove::predict`) against the
-//! server's sim and against retail's mover.
-//!
-//! `predictor_ring_matches_the_server_step` runs a scripted cmd stream through
-//! `ClientSim` the way `replay_moves` does and, every fifth cmd, rebuilds the
-//! predictor from the playerstate the server would send, round-tripped
-//! through the wire codec, then runs the next cmds on both and compares the
-//! fields prediction draws from. Both run `pmove::cmd`'s step, so what this
-//! pins is `from_wire` against `to_wire` and the predictor's wrapping against
-//! the server's: everything is exact except what the wire itself narrows. The
-//! event ring's half needed `bobCycle` on the wire before it could pass.
-//!
-//! `predictor_matches_the_uo_server_step` and
-//! `predictor_matches_the_1_5_server_step` run the same comparison on a
-//! protocol 22 and a protocol 6 sim, fed retail's own cmd streams (the
-//! `moves_ab.rs` slope captures: UO's sprint, bipod, automatic fire, mounts
-//! and cook, its tank and jeep seats, a mounted MG, 1.5's moves and turns). The UO one runs
-//! at a UO install, the 1.5 one at a 1.5 or UO install.
-//!
-//! `predictor_replays_retail_slope_runs` (and its `_1_5` and `_uo` twins)
-//! replays every 1.1d (1.5b, UO 1.51b) slope capture that logs the whole
-//! playerstate through the predictor under its version's rules: each
-//! retail snapshot rebuilt through `from_wire`, retail's cmds run through
-//! `run_cmd`, the next snapshot's origin matched to the bit, but where the
-//! server moved the body and the rows `REPLAY_GAPS` names.
-//!
-//! `predictor_rides_retail_movers` predicts the ride capture's player from
-//! one snapshot to the next while the slab under him moves: the slab clipped
-//! where the snapshot's trajectory has it, the idle cmds run, the carry to
-//! the next snapshot's time (docs/research/cod11-movers.md, section 14).
-//! All three need `COD_DIR`; without the paks they return early.
+//! The client's predictor (`vcod_common::pmove::predict`) against the server's
+//! sim and against retail's mover. `*_server_step` runs one cmd stream through
+//! `ClientSim` and through a predictor rebuilt every few cmds from the
+//! playerstate the server would send: `from_wire` against `to_wire`.
+//! `predictor_replays_retail_slope_runs*` replays every slope capture that logs
+//! the whole playerstate, each next origin to the bit but for `REPLAY_GAPS`.
+//! `predictor_rides_retail_movers` predicts a player on a moving slab
+//! (cod11-movers.md 14).
 
 use glam::Vec3;
 use std::collections::{BTreeMap, HashMap};
@@ -93,9 +70,6 @@ fn over_the_wire(p: &Cod1Wire, w: &msg::PlayerState) -> msg::PlayerState {
     );
     out
 }
-
-// ---------------------------------------------------------------------------
-// The server's step against the predictor's.
 
 /// The server sim and the predictor, fed the same cmds.
 struct Run<'a> {
@@ -353,9 +327,8 @@ impl Run<'_> {
             s.jump_penalty.to_string(),
             p.jump_penalty.to_string(),
         );
-        // Unread under 1.1's rules, and by a dead body's step, linked or
-        // not: a corpse's goes out as `deadViewHeight` from its second
-        // snapshot on, as retail's does (`probe_deadlink`'s 7s too).
+        // Unread under 1.1's rules and by a dead body's step: a corpse's goes
+        // out as `deadViewHeight` from its second snapshot on.
         let dead = matches!(
             self.sim.wire_pm_type(),
             vcod_common::net::flags::PM_DEAD | vcod_common::net::flags::PM_DEAD_LINKED
@@ -506,8 +479,7 @@ fn start<'a>(
     }
 }
 
-/// A standing player 60 units ahead, handed to both sides: the run into it,
-/// a strafe along it, a jump at it and a crouched push.
+/// The run into it, a strafe along it, a jump at it and a crouched push.
 #[test]
 fn server_and_predictor_agree_beside_a_body() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -576,11 +548,8 @@ fn server_and_predictor_agree_beside_a_body() {
     );
 }
 
-/// Every movement mode, a hitch past the chop, a prone turn past the cone, a
-/// weapon switch, taps, a reload and the sight, with the event ring compared
-/// too. Footsteps fire off `bobCycle`, which `to_wire` carries, so a
-/// predictor rebuilt from the wire resumes the phase where the server left it
-/// instead of restarting at 0.
+/// Footsteps fire off `bobCycle`, which `to_wire` carries, so a rebuilt
+/// predictor resumes the phase.
 #[test]
 fn predictor_ring_matches_the_server_step() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -728,14 +697,7 @@ fn predictor_ring_matches_the_server_step() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// The same side-by-side step under 1.5's and United Offensive's wires and
-// rules, driven by retail's own cmd streams.
-
-/// UO's slope captures and their maps (`moves_ab.rs`): the seats, the sprint
-/// to exhaustion and the bipod, automatic fire, the mounts and the cook, and
-/// a death, a spectator spell and a link (`follow_state`), and a mounted MG
-/// standing and from a crouch (`follow_turret`).
+/// UO's slope captures and their maps (`moves_ab.rs`).
 const UO_RUNS: &[(&str, &str)] = &[
     ("mp_cassino-tdm-slope-8ms-tank-seats-uo.txt", "mp_cassino"),
     ("mp_cassino-tdm-slope-8ms-tank-drive-uo.txt", "mp_cassino"),
@@ -776,12 +738,9 @@ fn parse_capture(p: &Cod1Wire, text: &str) -> Vec<CaptureLine> {
         .collect()
 }
 
-/// Retail's seat at a seated capture's snapshot, put on the sim the way the
-/// server's vehicle puts it there: the boarding and the exit are script and
-/// the vehicle's step, which this harness has neither of, and in a seat the
-/// end frame places the body at the tag (coduo-vehicles.md 3). So the sim
-/// takes retail's origin and the vehicle's angles, and the cmds between
-/// snapshots run seated on both sides. Whether the sim rides now.
+/// Retail's seat at a snapshot, put on the sim: the boarding and the exit are script and the
+/// vehicle's step, and in a seat the end frame places the body at the tag (coduo-vehicles.md 3).
+/// So the sim takes retail's origin and the vehicle's angles. Whether the sim rides now.
 fn follow_seat(
     sim: &mut ClientSim,
     p: &Cod1Wire,
@@ -821,18 +780,9 @@ fn follow_seat(
     true
 }
 
-/// Retail's mounted MG at a capture's snapshot, put on the sim the way the
-/// gun's use and its turret pass put it there (`client-probes/probe_turret`,
-/// a `--probe-uoturret` capture): the use tap and its release are the
-/// game's, and the gunner's origin is the turret pass's `place_gunner`, so
-/// the sim mounts and lets go where retail's playerstate does and takes
-/// retail's origin while on the gun, as `follow_seat` does a seat's (ours'
-/// `place_gunner` lands on UO's within 0.066:
-/// `turret::tests::every_captured_uo_gunner_origin_replays`). The
-/// `-crouch` captures mount from a crouch onto the same standing gun, which
-/// stands the body up (`EF_MOUNTED_STAND`); each release carries 1.1's
-/// `EV_STANCE_FORCE_STAND` in the ring. Whether the snapshot's body was on a
-/// gun.
+/// Retail's mounted MG at a snapshot, put on the sim: the use tap is the game's and the
+/// gunner's origin the turret pass's, so the sim mounts and lets go where retail's does and
+/// takes its origin on the gun. Whether the body was on a gun.
 fn follow_turret(sim: &mut ClientSim, p: &Cod1Wire, w: &msg::PlayerState) -> bool {
     use vcod_common::net::flags::{
         EF_MOUNTED, EF_MOUNTED_DUCK, EF_MOUNTED_PRONE, EF_MOUNTED_STAND,
@@ -858,14 +808,9 @@ fn follow_turret(sim: &mut ClientSim, p: &Cod1Wire, w: &msg::PlayerState) -> boo
     true
 }
 
-/// Retail's `pm_type` at a capture's snapshot, put on the sim the way the
-/// script put it there (`client-probes/probe_uostates`, `probe_states`): a
-/// death, a `spawnPlayer`, `spawnSpectator` or `spawnIntermission` reseeded
-/// from retail's playerstate,
-/// a `linkTo` held at retail's origin, the mover being the script's, and a
-/// death under that link (`probe_deadlink`'s corpse, `pm_type` 7). The
-/// seat captures' links are `follow_seat`'s. Whether the snapshot's body
-/// was dead, spectating or linked off a seat.
+/// Retail's `pm_type` at a snapshot, put on the sim as the script put it there:
+/// a death or a spawn reseeded from retail's playerstate, a `linkTo` held at
+/// retail's origin. Whether the body was dead, spectating or linked off a seat.
 fn follow_state(run: &mut Run<'_>, w: &msg::PlayerState) -> bool {
     use vcod_common::net::flags::{
         EF_IN_VEHICLE_V22, PM_DEAD, PM_DEAD_LINKED, PM_INTERMISSION, PM_NORMAL, PM_NORMAL_LINKED,
@@ -927,14 +872,9 @@ fn follow_state(run: &mut Run<'_>, w: &msg::PlayerState) -> bool {
         || (matches!(pm, PM_NORMAL_LINKED | PM_DEAD_LINKED) && !seated)
 }
 
-/// One capture's cmds run on a server sim speaking `p` and on a predictor
-/// rebuilt from that sim's playerstate, mapped and round-tripped through the
-/// wire codec as a snapshot is, at every snapshot the capture holds and every
-/// fifth cmd between. The sim starts from retail's first snapshot and takes
-/// retail's `serverCursorHint` at each one, so a bipod deploys where retail's
-/// did. A field `to_wire` leaves out, or `from_wire` misreads, shows on the
-/// cmds after a rebuild (`iFatigueSoundTime` was one, coduo-movement.md 15).
-/// `Err` names the fields that differed.
+/// One capture's cmds on a server sim speaking `p` and on a predictor rebuilt from its
+/// playerstate through the wire codec at every snapshot and every fifth cmd. The sim takes
+/// retail's `serverCursorHint`. `Err` names the fields that differed.
 fn capture_side_by_side(
     p: &'static Cod1Wire,
     fs: &vcod_common::pk3::Pk3Fs,
@@ -1053,8 +993,7 @@ fn capture_side_by_side(
     }
 }
 
-/// United Offensive's sprint, bipod, automatic fire, mounts, cook and MG through
-/// the protocol 22 round trip. Needs `COD_DIR` at a United Offensive install.
+/// Sprint, bipod, automatic fire, mounts, cook and MG.
 #[test]
 fn predictor_matches_the_uo_server_step() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1067,8 +1006,7 @@ fn predictor_matches_the_uo_server_step() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// 1.1d's spectator spell, corpse and intermission (`probe_states`) and its
-/// linked corpse (`probe_deadlink`) through the protocol 1 round trip. Needs `COD_DIR` at a 1.1 install.
+/// The spectator spell, the corpse, the intermission and the linked corpse.
 #[test]
 fn predictor_matches_the_1_1_server_step() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1085,9 +1023,7 @@ fn predictor_matches_the_1_1_server_step() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// 1.5's jump penalty, stepped eye, prone turns and a mount from a crouch
-/// through the protocol 6 round trip. Needs `COD_DIR` at a 1.5 install, or a
-/// UO one (its `main/` is 1.5's).
+/// The jump penalty, the stepped eye, prone turns and a mount from a crouch.
 #[test]
 fn predictor_matches_the_1_5_server_step() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -1107,14 +1043,9 @@ fn predictor_matches_the_1_5_server_step() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// One state's snapshots of a retail capture through the predictor: each
-/// snapshot whose `pm_type` is `pm_type`, followed by another in it, rebuilt
-/// through `from_wire`, the capture's cmds up to the next one's
-/// `commandTime` run as a predicting client runs them, and the origin,
-/// velocity and eye compared with retail's, bit for bit. Retail's cgame
-/// predicts every own `pm_type` (cod11-player-clip.md 1.1). Panics on a
-/// difference, and when fewer than `min_compared` pairs, or `min_moved`
-/// that moved, were compared.
+/// Each snapshot in `pm_type`, rebuilt through `from_wire` and run on the cmds
+/// up to the next one: origin, velocity and eye to the bit. Panics when fewer
+/// than `min_compared` pairs, or `min_moved` that moved, were compared.
 fn retail_state_rows(
     p: &Cod1Wire,
     fs: Option<vcod_common::pk3::Pk3Fs>,
@@ -1239,11 +1170,9 @@ fn retail_state_rows(
     );
 }
 
-/// Each pair of mounted snapshots of a retail capture through the
-/// predictor, rebuilt through `from_wire` and run on the cmds up to the
-/// next, the eye and the ducked flag against retail's, bit for bit (the
-/// origin is the server's gunner placement). How many pairs the eye moved
-/// in.
+/// Each pair of mounted snapshots through the predictor: the eye and the ducked
+/// flag to the bit (the origin is the server's gunner placement). How many
+/// pairs the eye moved in.
 fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> usize {
     use vcod_common::net::flags::{EF_MOUNTED, PMF_DUCKED};
     let text = std::fs::read_to_string(format!(
@@ -1309,12 +1238,8 @@ fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> u
     climbed
 }
 
-/// A gunner who mounts the standing MG42 from a crouch on 1.5b and UO
-/// stands up to the gun: retail's eye climbs from 42 to 60 over the four
-/// snapshots after the mount (coduo-movement.md 15), and the predictor's
-/// climbs with it bit for bit, 1.5b's 62 percent through the stored
-/// fraction. Needs `COD_DIR` at a UO install for both, or a 1.5 one for
-/// 1.5's.
+/// The eye climbs from 42 to 60 over the four snapshots after the mount
+/// (coduo-movement.md 15), 1.5b's 62 percent through the stored fraction.
 #[test]
 fn predictor_stands_a_crouched_gunner_up_as_retail() {
     if let Some(fs) = vcod_common::testing::game_fs_15() {
@@ -1327,9 +1252,7 @@ fn predictor_stands_a_crouched_gunner_up_as_retail() {
     }
 }
 
-/// The spectator spell of retail UO's `probe_uostates` capture: 1.5's and
-/// UO's stored fly move (cod15-movement.md 5.2, "The fly move"). Needs
-/// `COD_DIR` at a United Offensive install.
+/// UO's stored fly move (cod15-movement.md 5.2, "The fly move").
 #[test]
 fn predictor_flies_retail_spectator() {
     retail_state_rows(
@@ -1342,9 +1265,8 @@ fn predictor_flies_retail_spectator() {
     );
 }
 
-/// The 22 s spectator spell of retail 1.1d's `probe_states` capture: 1.1's
-/// unstored fly move, its lean unconditional, flown into roofs and walls and
-/// dived onto the street. Needs `COD_DIR` at a 1.1 install.
+/// 1.1's unstored fly move, its lean unconditional, into roofs and walls and
+/// down onto the street.
 #[test]
 fn predictor_flies_retail_spectator_1_1() {
     retail_state_rows(
@@ -1357,9 +1279,8 @@ fn predictor_flies_retail_spectator_1_1() {
     );
 }
 
-/// The corpse of retail 1.1d's `probe_states` capture, killed running: its
-/// slide, the drop the ladder check gives it every frame and the eye sinking
-/// to `deadViewHeight`. Needs `COD_DIR` at a 1.1 install.
+/// Killed running: the slide, the drop the ladder check gives it every frame,
+/// and the eye sinking to `deadViewHeight`.
 #[test]
 fn predictor_drops_retail_corpse_1_1() {
     retail_state_rows(
@@ -1372,10 +1293,8 @@ fn predictor_drops_retail_corpse_1_1() {
     );
 }
 
-/// The linked corpse of retail 1.1d's `probe_deadlink` capture, killed
-/// linked in a diagonal run: `pm_type` 7 takes the linked arm, so the
-/// velocity holds, `groundEntityNum` reads 1023 and only the eye sinks.
-/// Needs `COD_DIR` at a 1.1 install.
+/// `pm_type` 7 takes the linked arm: the velocity holds, `groundEntityNum`
+/// reads 1023 and only the eye sinks.
 #[test]
 fn predictor_holds_retail_linked_corpse_1_1() {
     retail_state_rows(
@@ -1388,9 +1307,7 @@ fn predictor_holds_retail_linked_corpse_1_1() {
     );
 }
 
-/// The linked corpse of retail 1.5b's `probe_deadlink` capture: 1.5's
-/// dispatch sends `pm_type` 7 to the linked arm too. Needs `COD_DIR` at a
-/// 1.5 install, or a UO one (its `main/` is 1.5's).
+/// 1.5's dispatch sends `pm_type` 7 to the linked arm too.
 #[test]
 fn predictor_holds_retail_linked_corpse_1_5() {
     retail_state_rows(
@@ -1403,8 +1320,6 @@ fn predictor_holds_retail_linked_corpse_1_5() {
     );
 }
 
-/// The linked corpse of retail UO's `probe_deadlink` capture. Needs
-/// `COD_DIR` at a United Offensive install.
 #[test]
 fn predictor_holds_retail_linked_corpse_uo() {
     retail_state_rows(
@@ -1417,8 +1332,6 @@ fn predictor_holds_retail_linked_corpse_uo() {
     );
 }
 
-/// The corpse of retail UO's `probe_uostates` capture. Needs `COD_DIR` at a
-/// United Offensive install.
 #[test]
 fn predictor_drops_retail_corpse_uo() {
     retail_state_rows(
@@ -1431,8 +1344,7 @@ fn predictor_drops_retail_corpse_uo() {
     );
 }
 
-/// The intermission of retail 1.1d's `probe_states` capture: its cmds move
-/// nothing. Needs `COD_DIR` at a 1.1 install.
+/// Its cmds move nothing.
 #[test]
 fn predictor_holds_retail_intermission_1_1() {
     retail_state_rows(
@@ -1445,9 +1357,7 @@ fn predictor_holds_retail_intermission_1_1() {
     );
 }
 
-/// The 22 s spectator spell of retail 1.5b's `probe_states` capture: 1.5's
-/// stored fly move (cod15-movement.md 5.2, "The fly move"). Needs `COD_DIR` at
-/// a 1.5 install, or a UO one.
+/// 1.5's stored fly move (cod15-movement.md 5.2, "The fly move").
 #[test]
 fn predictor_flies_retail_spectator_1_5() {
     retail_state_rows(
@@ -1460,10 +1370,8 @@ fn predictor_flies_retail_spectator_1_5() {
     );
 }
 
-/// The corpse of retail 1.5b's `probe_states` capture, killed 1475 ms into
-/// a stance change's `pm_time`: the ladder check skipped only on a knockback
-/// or stun timer, so it drops anyway (cod11-player-clip.md 1.1). Needs
-/// `COD_DIR` at a 1.5 install, or a UO one.
+/// Killed 1475 ms into a stance change's `pm_time`: the ladder check is skipped only on a
+/// knockback or stun timer, so the body drops anyway (cod11-player-clip.md 1.1).
 #[test]
 fn predictor_drops_retail_corpse_1_5() {
     retail_state_rows(
@@ -1476,8 +1384,6 @@ fn predictor_drops_retail_corpse_1_5() {
     );
 }
 
-/// The intermission of retail 1.5b's `probe_states` capture. Needs `COD_DIR`
-/// at a 1.5 install, or a UO one.
 #[test]
 fn predictor_holds_retail_intermission_1_5() {
     retail_state_rows(
@@ -1489,10 +1395,6 @@ fn predictor_holds_retail_intermission_1_5() {
         0,
     );
 }
-
-// ---------------------------------------------------------------------------
-// Retail's slope runs through the predictor, and the playerstate fields a
-// `RIDE` line logs (`wire_from`).
 
 #[derive(Clone, Debug)]
 struct Snap {
@@ -1549,17 +1451,15 @@ struct Delta {
     retail: Vec3,
     ours: Vec3,
     ground_disagrees: bool,
-    /// Moved by the server between snapshots, which no prediction follows:
-    /// a spawn's or teleport's `eFlags` 0x8 flip, the probe gsc's
-    /// `setOrigin` (its `PROBE place <time>` line at the snapshot's time),
-    /// or a body that moved while carried ([`carried`]) at either end.
+    /// Moved by the server between snapshots, which no prediction follows: an
+    /// `eFlags` 0x8 flip, the probe's `setOrigin` (its `PROBE place <time>`
+    /// line), or a [`carried`] body that moved.
     relocated: bool,
 }
 
 /// A body whose origin the server sets each frame and whose pmove moves
-/// nothing: linked (`pm_type` 1 or 7, the parent's carry), in a UO vehicle
-/// seat (placed at the seat tag, coduo-vehicles.md 3) or on a mounted MG
-/// (placed by the turret pass, cod11-turrets.md).
+/// nothing: linked (`pm_type` 1 or 7), in a UO vehicle seat (coduo-vehicles.md
+/// 3) or on a mounted MG.
 fn carried(p: &Cod1Wire, w: &msg::PlayerState) -> bool {
     use vcod_common::net::flags::{
         EF_IN_VEHICLE_V22, EF_MOUNTED, PM_DEAD_LINKED, PM_NORMAL_LINKED,
@@ -1596,10 +1496,8 @@ fn snap_times(text: &str) -> Vec<i32> {
         .collect()
 }
 
-/// Each snapshot rebuilt through `from_wire` from the whole playerstate it
-/// logs and the cmds up to the next snapshot's `commandTime` run through
-/// `run_cmd`, as a predicting client does; one row per snapshot, the
-/// predicted origin against retail's.
+/// Each snapshot rebuilt through `from_wire` and run on the cmds up to the next
+/// one's `commandTime`: one row each, the predicted origin against retail's.
 fn replay(
     p: &Cod1Wire,
     text: &str,
@@ -1669,21 +1567,15 @@ fn replay(
 /// Rows the replay cannot match, `(file, commandTime)`, each with its reason.
 /// A listed row that matches fails the gate, so the list cannot go stale.
 const REPLAY_GAPS: &[(&str, i32)] = &[
-    // The dead driver's corpse is struck off the coasting jeep's hull by
-    // `ClientThink_real` ahead of the `Pmove`s of cmds 18718 and 18759
-    // (`VEH_PlayerCollision`, coduo-vehicles.md 11.6, 11.7.1). The strike
-    // reads the hull's velocity and origin, which no snapshot carries, so
-    // no replay of this capture can run it; `vehicle_ab` holds it.
+    // `ClientThink_real` strikes the corpse off the coasting jeep's hull (coduo-vehicles.md
+    // 11.7.1), whose velocity no snapshot carries; `vehicle_ab` holds the strike.
     ("mp_peaks-tdm-slope-8ms-jeep-die-uo.txt", 18743),
     ("mp_peaks-tdm-slope-8ms-jeep-die-uo.txt", 18793),
 ];
 
-/// Every slope capture off one retail server (`server`, its header's name)
-/// whose `!snap` lines log the whole playerstate (`wire=`), replayed under
-/// `p` exactly: a snapshot off retail's origin by any amount, or on the other
-/// side of the ground, fails unless the server moved the body
-/// ([`Delta::relocated`]). Each capture's weapons are its own `# cs7`
-/// header's, or mp_carentan's 1.1 list where it has none.
+/// Every slope capture off one retail server (its header's name) that logs the
+/// whole playerstate, replayed under `p` exactly unless the server moved the
+/// body ([`Delta::relocated`]).
 fn replay_retail_runs(
     p: &Cod1Wire,
     fs: Option<vcod_common::pk3::Pk3Fs>,
@@ -1759,27 +1651,20 @@ fn replay_retail_runs(
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The retail 1.1d slope captures. Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn predictor_replays_retail_slope_runs() {
     replay_retail_runs(&PROTOCOL_V1, vcod_common::testing::game_fs_11(), "1.1d", 15);
 }
 
-/// The retail 1.5b slope captures under 1.5's rules. Needs `COD_DIR` at a
-/// 1.5 install, or a UO one (its `main/` is 1.5's).
 #[test]
 fn predictor_replays_retail_slope_runs_1_5() {
     replay_retail_runs(&PROTOCOL_V6, vcod_common::testing::game_fs_15(), "1.5b", 10);
 }
 
-/// The retail United Offensive 1.51b slope captures under UO's rules. Needs
-/// `COD_DIR` at a United Offensive install.
 #[test]
 fn predictor_replays_retail_slope_runs_uo() {
     replay_retail_runs(&PROTOCOL_V22, vcod_common::testing::uo_fs(), "UO 1.51b", 30);
 }
-// ---------------------------------------------------------------------------
-// Riding a retail mover.
 
 const RIDE_SERVER: &str = "tests/fixtures/movers/mp_carentan-dm-ride.txt";
 const RIDE_WIRE: &str = "tests/fixtures/movers/mp_carentan-dm-ride-wire.txt";
@@ -1787,11 +1672,9 @@ const RIDE_WIRE: &str = "tests/fixtures/movers/mp_carentan-dm-ride-wire.txt";
 const SLAB: u32 = 177;
 const SLAB_MODEL: i32 = 5;
 
-/// Phases whose rider retail's own client cannot predict, with the reason.
-/// The carry is the ground mover's `pos` alone, and the slab of the two yaw
-/// phases turns in place about the world origin, so the prediction holds the
-/// rider still while the server swings him round (movers doc, section 14):
-/// 2 degrees a second at 2473 units is 4.3 units a snapshot.
+/// Phases whose rider retail's own client cannot predict: the carry is the mover's `pos`
+/// alone, and a slab that turns about the world origin swings him round (movers doc 14),
+/// 4.3 units a snapshot at 2 degrees a second and 2473 units.
 const RIDE_GAPS: &[(&str, f32)] = &[("ride_yaw", 4.4), ("ride_yaw_back", 4.4)];
 
 /// A `RIDE` line: the snapshot's time and the playerstate fields it logs.
@@ -1979,10 +1862,8 @@ const WORLDCOPY_WIRE: &str = "tests/fixtures/movers/mp_carentan-dm-worldcopy-wir
 /// 0, spawned stationary at (0, 0, -64) on the 11750 snapshot.
 const COPY: u32 = 171;
 
-/// Retail's player riding a moving world copy, predicted from each snapshot
-/// to the next as `predictor_rides_retail_movers` does the slab's rider:
-/// the copy clips as the whole world where its trajectory has it
-/// (docs/research/cod11-movers.md 20).
+/// The copy clips as the whole world where its trajectory has it
+/// (cod11-movers.md 20).
 #[test]
 fn predictor_rides_a_retail_world_copy() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -2049,13 +1930,8 @@ fn predictor_rides_a_retail_world_copy() {
     );
 }
 
-/// Where retail UO's `probe_uostates` unlink left its player, 6.8 units
-/// into mp_carentan's street terrain: the ground trace starts in solid
-/// without being all solid (a terrain clip never reads all solid), and so
-/// does its retrace from a thousandth under the origin, so the body stays
-/// off the ground under every version's rules (cod11-mantle.md, "A start
-/// in solid on the ground trace"). It used to stand there and walk off at
-/// full speed. Needs `COD_DIR` at any install.
+/// In terrain the ground trace and its retrace start in solid without being all solid, so
+/// the body stays off the ground (cod11-mantle.md, "A start in solid on the ground trace").
 #[test]
 fn a_body_sunk_in_terrain_finds_no_ground() {
     let Some(fs) = vcod_common::testing::game_fs() else {

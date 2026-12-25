@@ -1,14 +1,9 @@
-//! A United Offensive vehicle on ours against retail's, cmd for cmd. The
-//! fixtures are `--probe-vehicle seats|drive --save-slope` captures of
-//! retail UO 1.51b (`client-probes/probe_vehicle`, the header names the
-//! recipe): every usercmd the probe sent from its first seated snapshot on,
-//! and every snapshot's playerstate and, on the drive captures, the
-//! vehicle's whole entity state (`veh=`). The replay boards the same
-//! vehicle on ours through the same probe gametype and the use key, then
-//! sends the capture's cmds verbatim, rebased onto our clock and, once a
-//! seat, onto our `delta_angles`, and diffs each snapshot (docs/research/coduo-vehicles.md, "The server").
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO vehicle against retail's, cmd for cmd: `--probe-vehicle seats|drive
+//! --save-slope` captures under `client-probes/probe_vehicle`
+//! (coduo-vehicles.md, "The server"). The replay boards the same vehicle
+//! through the same gametype and the use key, sends the capture's cmds rebased
+//! onto our clock and, once a seat, onto our `delta_angles`, and compares each
+//! snapshot's playerstate and, on the drives, the vehicle's entity.
 
 use crate::common;
 
@@ -201,12 +196,9 @@ fn board(map: &str, vehicletype: &str, cvars: &[(&str, &str)]) -> Option<Boarded
     board_with(map, vehicletype, cvars, &Setup::default(), |_| {})
 }
 
-/// Each map's first spawn when a [`Setup`] pins none: a flat
-/// `mp_teamdeathmatch_spawn`, whose think starts the idle on the spawn
-/// frame, where the seeded draw's sloped point slides and sets a walk
-/// first. Every mp_cassino capture's `legsAnim` toggle reads the flat
-/// spawn's (coduo-vehicles.md 13.7, "The driver's idle"); on mp_peaks the
-/// seeded draw already reads retail's, `JEEP_GUN`'s aside ([`JEEP_GUN_PIN`]).
+/// Each map's first spawn when a [`Setup`] pins none: a flat one, whose think
+/// starts the idle on the spawn frame, where a sloped point slides and sets a
+/// walk first (coduo-vehicles.md 13.7, "The driver's idle").
 const FLAT_SPAWNS: &[(&str, Spot)] = &[("mp_cassino", ([64.0, 152.0, 0.125], [0.0, 270.0, 0.0]))];
 
 /// A spawn pin's origin and angles.
@@ -269,11 +261,8 @@ fn board_with(
     // A cmd's clock rides as a delta on the last one's, so it must not go
     // back.
     let mut last_sent = 0;
-    // Join, wait for the gsc's placement, tap use for 150 ms from 2050 ms
-    // after it, and wait for the seat. The probe settles 2 s from the
-    // placed snapshot and its use lands a frame later: every retail
-    // capture's `PROBE activated` is 2050 past its `PROBE place`
-    // (coduo-vehicles.md 13.7, "The driver's idle").
+    // The probe settles 2 s from the placed snapshot and its use lands a frame
+    // later: `PROBE activated` is 2050 past `PROBE place`.
     for i in 0..2000i64 {
         now += frame;
         let tap = placed_at.is_some_and(|at| {
@@ -337,9 +326,8 @@ fn replay_with(
         _ => None,
     });
     let first = first.expect("the capture has no snapshot line");
-    // The probe's capture opens 900 ms after the seat (every capture so
-    // far: its first message is the 64th), the probe holding the view it
-    // boarded with, which its first cmd still carries.
+    // The probe's capture opens 900 ms after the seat, still holding the view
+    // it boarded with.
     let first_cmd = lines.iter().find_map(|l| match l {
         Line::Cmd(c) => Some(*c),
         _ => None,
@@ -363,10 +351,8 @@ fn replay_with(
         ours_first = newest(&cl).raw();
     }
     let offset = ours_first - first;
-    // One rebase a seat: retail's `delta_angles` onto ours at the capture's
-    // first snapshot, and again at the first snapshot both show a changed
-    // seat on. In between each cmd goes out as the probe sent it, so a
-    // clamp push moves ours as it moved retail's, cmd for cmd.
+    // Once a seat: retail's `delta_angles` onto ours at the first snapshot both
+    // show it. In between a clamp's push moves ours as it moved retail's.
     let mut base = rebase_from(first_da, &cl);
     let mut reanchor = false;
     let mut out = Vec::new();
@@ -402,8 +388,7 @@ fn replay_with(
                 reanchor |= change;
                 last_seat = seat;
                 let want = s.t + offset;
-                // The cmds retail's frame had run by this snapshot. A spawn
-                // (`eFlags` 0x8 flips) thinks at the frame's own time, so a
+                // A spawn (`eFlags` 0x8 flips) thinks at the frame's own time, so a
                 // `commandTime` there is no cmd's: the frame ran those before.
                 let eflags = s.wire.get("eFlags").copied().unwrap_or(0);
                 let spawned = std::mem::replace(&mut last_eflags, eflags) & 8 != eflags & 8;
@@ -428,12 +413,8 @@ fn replay_with(
                         .collect();
                     pending.retain(|(c, _)| c.server_time > ran);
                     if std::mem::take(&mut change) {
-                        // The probe says `nextvehslot` as a step starts, in
-                        // the packet with the step's first cmd, and a `say`
-                        // step holds the view the last one ended on: the
-                        // change runs after the frame's cmds up to that held
-                        // run, and `SetClientViewAngle` bases the seat's
-                        // `delta_angles` on the last of them.
+                        // The seat change runs after the frame's cmds up to the last step's held
+                        // view: `SetClientViewAngle` bases `delta_angles` on the last of them.
                         let held = due
                             .iter()
                             .rev()
@@ -496,10 +477,9 @@ fn shifted(mut c: UserCmd, base: [i32; 3]) -> UserCmd {
     c
 }
 
-/// A capture cmd as the probe would have sent it to ours: it holds an
-/// absolute view, rebased on the newest `delta_angles` it saw, which on
-/// ours differ from retail's by whatever the two clients' cmds were when
-/// a seat's `SetClientViewAngle` ran.
+/// A capture cmd as the probe would have sent it to ours: an absolute view,
+/// rebased on the newest `delta_angles` it saw, which differ from retail's by
+/// the cmds at the seat's `SetClientViewAngle`.
 fn rebased(mut c: UserCmd, retail_da: [i32; 3], cl: &NetClient<ClientEnd>) -> UserCmd {
     let p = &PROTOCOL_V22;
     let ours = cl.snapshots().newest().map_or([0; 3], |s| {
@@ -738,9 +718,8 @@ fn tally(lines: &[Line], ours: &[Sample]) -> Tally {
             let i = PlayerState::field_index(p, name).unwrap();
             t.check(k, name, r.wire.get(*name).copied(), o.ps.fields[i], *kind);
         }
-        // `delta_angles` ride each side's own cmd angles, so only their step
-        // between snapshots compares: a seat change's `SetClientViewAngle`
-        // and a clamp's push (coduo-vehicles.md 11.3).
+        // `delta_angles` ride each side's own cmds, so only their step between
+        // snapshots compares (coduo-vehicles.md 11.3).
         if k > 0 {
             let (r0, o0) = (snaps[k - 1].delta_angles(), da(&ours[k - 1].ps));
             let (r1, o1) = (r.delta_angles(), da(&o.ps));
@@ -822,9 +801,8 @@ fn the_tank_drive_replays_on_ours() {
         snaps: 286..=286,
         why: "coduo-vehicles.md 14: the wire's hull yaw is a 65536th low beside a whole degree",
     }]);
-    // The engine pairs ride the first two blends while the driver runs it:
-    // retail's crew capture has 187 on aliases 17/18 (idle) and 188 on
-    // 19/20 (engine), the Panzer IV's four in the vehicle files' order.
+    // The engine pairs ride the first two blends while the driver runs it: 187
+    // for the idle, 188 for the engine.
     let driven = &ours[100];
     assert!(
         driven.blends.contains(&(187, 17, 18)),
@@ -852,9 +830,7 @@ fn the_jeep_drive_replays_on_ours() {
 const JEEP_CLOSESPEED: &str =
     "tests/fixtures/playerstate/mp_peaks-tdm-slope-8ms-jeep-closespeed-uo.txt";
 
-/// The jeep drive with the script's `closespeed` 0.5 on every vehicle
-/// (`probe_closespeed`): the step's speed cap halves, and the drive matches
-/// retail's field for field to the exit (coduo-vehicles.md 17).
+/// `probe_closespeed` halves the step's speed cap (coduo-vehicles.md 17).
 #[test]
 fn the_jeep_drive_under_closespeed_replays_on_ours() {
     let text = std::fs::read_to_string(JEEP_CLOSESPEED).unwrap();
@@ -877,8 +853,7 @@ fn the_jeep_drive_under_closespeed_replays_on_ours() {
 const TANK_CLOSESPEED: &str =
     "tests/fixtures/playerstate/mp_cassino-tdm-slope-8ms-tank-closespeed-uo.txt";
 
-/// The tank drive under `closespeed` 0.5 and `harc` 10 (`probe_harc`):
-/// half the cap, and the turret held 10 degrees off the hull
+/// Half the speed cap, and the turret held 10 degrees off the hull
 /// (coduo-vehicles.md 17).
 #[test]
 fn the_tank_drive_under_closespeed_and_harc_replays_on_ours() {
@@ -893,12 +868,8 @@ fn the_tank_drive_under_closespeed_and_harc_replays_on_ours() {
 
 const JEEP_DIE: &str = "tests/fixtures/playerstate/mp_peaks-tdm-slope-8ms-jeep-die-uo.txt";
 
-/// The jeep's driver killed in his seat 3.5 s into retail's drive
-/// (`probe_suicide`): out of the seat on the death's frame, `pm_type` 6
-/// with the view's pitch dropped, thrown off the coasting hull a cmd at a
-/// time, then respawned with the seat's `vehType` cleared and placed
-/// beside the hull, where the body slides down the slope
-/// (docs/research/coduo-vehicles.md 11.7).
+/// `probe_suicide`, coduo-vehicles.md 11.7: out of the seat on the death's frame and thrown
+/// off the coasting hull a cmd at a time, then respawned on foot with `vehType` cleared.
 #[test]
 fn the_jeep_driver_killed_in_his_seat_replays_on_ours() {
     let text = std::fs::read_to_string(JEEP_DIE).unwrap();
@@ -949,10 +920,8 @@ fn bones(log: &[String], offset: i32) -> BTreeMap<(i32, String), [f32; 3]> {
     out
 }
 
-/// The jeep driver's hands, head, chest and foot through retail's drive,
-/// the gsc's `getTagOrigin` every frame against ours: the steer's seat
-/// blend and its 100 ms ramp, the controls' easing and the rider's frame
-/// (docs/research/coduo-vehicles.md 14, "The seat blend's ramp").
+/// The steer's seat blend and its 100 ms ramp, the controls' easing and the
+/// rider's frame (coduo-vehicles.md 14, "The seat blend's ramp").
 #[test]
 fn the_jeep_driver_s_bones_follow_retail_s() {
     let text = std::fs::read_to_string(JEEP_BONES).unwrap();
@@ -996,10 +965,8 @@ fn the_jeep_driver_s_bones_follow_retail_s() {
     assert!(worst.0 <= BONE_TOLERANCE, "{worst:?} off retail's");
 }
 
-/// How far a bone may sit off retail's in one sample: all 2170 read
-/// retail's marks to the print's 0.01 but one 0.02 (17550, the hand on the
-/// first steer), through the driving and idle nodes' toggles
-/// (coduo-vehicles.md 14, "The seat blend's ramp").
+/// How far a bone may sit off retail's in one sample: all read retail's to the
+/// print's 0.01 but one 0.02 on the first steer.
 const BONE_TOLERANCE: f32 = 0.05;
 
 const JEEP_GUN: &str = "tests/fixtures/playerstate/mp_peaks-tdm-slope-8ms-jeep-gun-uo.txt";
@@ -1012,12 +979,8 @@ const JEEP_GUN_PIN: Spot = ([-3872.0, 3064.0, -25.528], [0.0, 255.0, 0.0]);
 const JEEP_GUN_SPAWN: &str =
     "tests/fixtures/playerstate/mp_peaks-tdm-slope-8ms-jeep-gun-spawn-uo.txt";
 
-/// `GUN` on the jeep again, logged from the spawn
-/// (`--slope-from-spawn`): retail's spawn on tdm spawnpoint 277
-/// (`fixtures/vehicles/mp_peaks-jeep-gun-spawn-uo.txt`) lands its think
-/// sliding at (-12, 0, -3) with the walk 128 set, so the seat reads 606.
-/// Ours on that spawn, every field from where [`replay`] opens a capture
-/// (900 ms into the seat) to the end.
+/// The spawn's think lands sliding with the walk set, so the seat reads another `legsAnim`
+/// than after a still one. Compared from where [`replay`] opens a capture.
 #[test]
 fn the_jeep_gun_from_a_logged_spawn_replays_on_ours() {
     let text = std::fs::read_to_string(JEEP_GUN_SPAWN).unwrap();
@@ -1058,19 +1021,14 @@ fn from_the_seat(lines: Vec<Line>) -> Vec<Line> {
 const TANK_GUN: &str = "tests/fixtures/playerstate/mp_cassino-tdm-slope-8ms-tank-gun-uo.txt";
 const TANK_GUN_BONES: &str = "tests/fixtures/vehicles/mp_cassino-tank-gun-bones-uo.txt";
 
-/// `GUN` on a Panzer IV: the driver's seat by use, `nextvehslot` to the
-/// gunner's, the gun swept past its spans on `tag_secondary_player`'s
-/// base, then out (coduo-vehicles.md 8). Every field of every snapshot, and
-/// the marks linked to the rider's bones, every frame of both stints. Through the first, a driver boarded by use is linked with no
-/// seat offset, so every mark reads 20 above the seat until the
-/// `nextvehslot` (coduo-vehicles.md 13.7, "The tank driver's link offset").
+/// A driver boarded by use is linked with no seat offset, so every mark reads 20 above the
+/// seat until his `nextvehslot` (coduo-vehicles.md 13.7, "The tank driver's link offset").
 #[test]
 fn the_tank_rider_s_bones_follow_retail_s_in_both_seats() {
     let text = std::fs::read_to_string(TANK_GUN).unwrap();
     let lines = parse(&text);
-    // Retail's spawn did not slide: its seat's `legsAnim` 697 is the idle
-    // with the toggle on, one set since the spawn, as ours on mp_cassino's
-    // `FLAT_SPAWNS` point.
+    // Retail's spawn did not slide: its seat's `legsAnim` is the idle, toggled
+    // once since the spawn.
     let Some(ours) = replay("mp_cassino", "panzeriv_mp", &[("probe_bones", "1")], &lines) else {
         return;
     };
@@ -1131,9 +1089,8 @@ fn the_tank_rider_s_bones_follow_retail_s_in_both_seats() {
 /// retail's marks to the print's 0.01 (driver 0, gunner 0.01 at 18500).
 const TANK_BONE_TOLERANCE: [(i32, f32, f32); 2] = [(1, 0.001, 0.02), (2, 0.001, 0.02)];
 
-/// The client's own gunner draws his gun off his view, turned into the
-/// hull and clamped to `fTorsoPitch`/`fWaistPitch` (cgame 0x300207c0): once
-/// retail's server gun has settled on the same view, the two agree.
+/// The client draws it off its view, turned into the hull and clamped to
+/// `fTorsoPitch`/`fWaistPitch` (cgame 0x300207c0).
 #[test]
 fn the_own_gunner_s_gun_settles_where_retail_s_server_puts_it() {
     use vcod_common::vehiclepose::{self, KIND_FOUR_WHEEL, VehicleFields};
@@ -1189,9 +1146,8 @@ fn the_own_gunner_s_gun_settles_where_retail_s_server_puts_it() {
             s.t,
             fields.gunner
         );
-        // On a span the client turns the clamped view back into the hull, so
-        // its yaw comes off the tilted hull's frame where the server clamps
-        // the pitch alone and keeps the unclamped yaw.
+        // On a span the client turns the clamped view back into the hull, so its yaw comes
+        // off the tilted frame; the server clamps the pitch alone.
         let tol = if on_span { 1.0 } else { 0.02 };
         assert!(dy < tol, "t={} ours {pose:?} wire {:?}", s.t, fields.gunner);
         if on_span {
@@ -1206,11 +1162,8 @@ fn the_own_gunner_s_gun_settles_where_retail_s_server_puts_it() {
     assert!(n > 100 && pinned > 20, "{n} settled, {pinned} pinned");
 }
 
-/// `ClientSpawn` takes a rider out of his seat (0x44df4) and thinks on his
-/// last cmd: a driver holding forward whom the script spawns 3 s after the
-/// seat reads the origin that cmd walked him to from the spot, inside the
-/// spawning thread, as retail's (`fixtures/seatspawn/mp_cassino-tank-uo.txt`,
-/// coduo-vehicles.md 11.5).
+/// `ClientSpawn` takes him out of the seat (0x44df4) and thinks on his last
+/// cmd, inside the spawning thread (coduo-vehicles.md 11.5).
 #[test]
 fn a_driver_spawned_out_of_the_seat_reads_retail_s_origin() {
     let Some(mut b) = board("mp_cassino", "panzeriv_mp", &[("probe_respawn", "3")]) else {
@@ -1250,12 +1203,8 @@ fn a_driver_spawned_out_of_the_seat_reads_retail_s_origin() {
     );
 }
 
-/// What the entity pass finds of a tank driver boarded by use: his turn
-/// links him with no seat offset, 20 above the seat his end frame puts
-/// `ps.origin` on (coduo-vehicles.md 13.7, "The tank driver's link offset"),
-/// so the area tree a later entity's blast or missile queries, and the body
-/// such a round traces, sit at the link through the first stint, and on
-/// the seat once a `nextvehslot` has asked for the slot it takes.
+/// His turn links him with no seat offset, 20 above where his end frame puts `ps.origin`, until a
+/// `nextvehslot` asks for a slot (coduo-vehicles.md 13.7, "The tank driver's link offset").
 #[test]
 fn a_tank_driver_boarded_by_use_sits_in_the_area_tree_at_his_link() {
     let Some(mut b) = board("mp_cassino", "panzeriv_mp", &[]) else {
@@ -1301,10 +1250,8 @@ fn a_tank_driver_boarded_by_use_sits_in_the_area_tree_at_his_link() {
 const TANK_RESPAWN: &str =
     "tests/fixtures/playerstate/mp_cassino-tdm-slope-8ms-tank-respawn-uo.txt";
 
-/// The same spawn on the capture's own cmds: the frame after it the
-/// spawned driver has fallen and walked as far as those cmds' clock took
-/// him, which `PROBE seatnext` reads (retail 31.96 here, 33.15 in
-/// `mp_cassino-tank-uo.txt`'s run); then every snapshot on foot.
+/// `PROBE seatnext`, a frame later: he has fallen and walked as far as those
+/// cmds' clock took him.
 #[test]
 fn a_driver_spawned_out_of_the_seat_moves_on_retail_s_cmds() {
     let text = std::fs::read_to_string(TANK_RESPAWN).unwrap();
@@ -1350,12 +1297,8 @@ fn new_impacts(snaps: impl Iterator<Item = Vec<(u32, [i32; 3])>>) -> Vec<[i32; 3
 
 const JEEP_RIDER: &str = "tests/fixtures/playerstate/mp_peaks-tdm-slope-8ms-jeep-rider-uo.txt";
 
-/// The jeep passenger's own round, `SEATS`' `seat_fire` with the view 75
-/// degrees down past the hull, from a kar98k with no spread
-/// (`common::STEADY_WEAPON` on both servers): UO's `CalcMuzzlePoint` puts
-/// a rider's muzzle 28 over his origin, not at his eye, so the round
-/// strikes the ground where retail's did (docs/research/cod11-combat.md
-/// 2.1).
+/// UO's `CalcMuzzlePoint` puts a rider's muzzle 28 over his origin, not at his eye
+/// (cod11-combat.md 2.1); the kar98k has no spread (`common::STEADY_WEAPON`).
 #[test]
 fn the_jeep_passenger_s_round_lands_as_on_retail() {
     let text = std::fs::read_to_string(JEEP_RIDER).unwrap();

@@ -1,23 +1,10 @@
-//! A `dm` map end and the rotation that follows, against the retail capture
-//! `tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`.
-//!
-//! The recipe is the fixture header's: `scr_dm_timelimit 1` and
-//! `sv_mapRotation "gametype dm map mp_carentan map mp_brecourt"`, one client
-//! joined allies, asking for the scoreboard every 2 s because retail pushes
-//! no `b` unasked. The rotation's first token names the map already serving,
-//! so the run crosses two level ends: a `map_restart` and then a real map
-//! change (docs/research/cod11-map-cycle.md, sections 3 and 4).
-//!
-//! What is compared is an ordered subsequence of markers (the intermission
-//! frame, the restart's three reliable commands, the respawn, the second
-//! intermission, the out-of-band notice, the gamestate and the respawn on the
-//! second map), and the interval between named pairs of them, the script
-//! waits and the respawns frame for frame on the server clock, plus the
-//! presence of each command in [`BURST_CMDS`] and [`INTERMISSION_CMDS`] on
-//! both sides. The restart's configstring burst is compared slot for slot
-//! ([`burst_slots`]); the rest is not a command-for-command diff.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! A `dm` map end and the rotation after it against retail's
+//! `netchan/mp_carentan-dm-mapchange.txt` (cod11-map-cycle.md 3 and 4). The
+//! rotation's first token names the map already serving, so the run crosses a
+//! `map_restart` and then a real map change. Compared: an ordered subsequence
+//! of markers, the intervals between named pairs of them, the presence of each
+//! command in [`BURST_CMDS`] and [`INTERMISSION_CMDS`], and the restart's
+//! configstring burst slot for slot ([`burst_slots`]).
 
 use crate::common;
 
@@ -158,12 +145,9 @@ fn level_start(cmd: &str) -> Option<i32> {
         .ok()
 }
 
-/// The server frame an untimed line went out after: the `serverTime` of the
-/// last snapshot the server built before it. A connectionless packet carries
-/// no clock, so each trace from `from_ms` up to the line counts whole frames
-/// off its own snapshot by the receive clock, and every one of them has to
-/// name the same frame: a line the traces put on two frames is a capture this
-/// cannot read, never one it rounds.
+/// The server frame a connectionless line went out after: each trace counts
+/// whole frames off its own snapshot by the receive clock, and all have to name
+/// the same frame.
 fn frame_before(who: &str, events: &[NetchanEvent], from_ms: i64, line: &NetchanEvent) -> i32 {
     let frames: Vec<i32> = events
         .iter()
@@ -184,10 +168,9 @@ fn frame_before(who: &str, events: &[NetchanEvent], from_ms: i64, line: &Netchan
     first
 }
 
-/// Every command within `window` ms either side of `at`, which is how a
-/// marker's own frame is read: the fixture sorts commands ahead of the trace
-/// that shares their `ms`, so a command raised by the same script frame as the
-/// intermission sits *before* it in the stream.
+/// Every command within `window` ms either side of `at`: the fixture sorts
+/// commands ahead of the trace that shares their `ms`, so one of the
+/// intermission's own frame stands before it.
 fn cmds_near(events: &[NetchanEvent], at: i64, window: i64) -> Vec<&str> {
     events
         .iter()
@@ -267,9 +250,8 @@ fn a_dm_map_end_and_rotation_match_retail() {
     let r = Marks::scan("retail", &retail);
     let o = Marks::scan("ours", &ours);
 
-    // --- the two script `wait 10`s, frame for frame on the server clock ---
-    // The first runs from the intermission's snapshot to the restarted
-    // level's start, the second to the frame `loadingnewmap` goes out after.
+    // The two script `wait 10`s: from the intermission's snapshot to the
+    // restarted level's start, and to the frame `loadingnewmap` goes out after.
     let waits = |m: &Marks, events: &[NetchanEvent]| {
         let restart = level_start(m.event("restart d 3").cmd().unwrap())
             .unwrap_or_else(|| panic!("{}: the restart's `d 3` carries no `t`", m.who));
@@ -291,11 +273,8 @@ fn a_dm_map_end_and_rotation_match_retail() {
          in server ms: retail {rw:?}, ours {ow:?}"
     );
 
-    // --- the respawn, frame for frame ---
-    // Each menu answer costs the probe a frame on retail: the answer to the
-    // snapshot that offered it is read on the next frame. The replay's
-    // client answers on the frame it reads a menu too, so the spawn lands on
-    // the same frame of the server clock.
+    // The respawn: each menu answer costs a frame, on retail's probe as on the
+    // replay's client.
     for (from, to) in [
         ("restart spectator", "restart playing"),
         ("map spectator", "map playing"),
@@ -334,10 +313,8 @@ fn a_dm_map_end_and_rotation_match_retail() {
         );
     }
 
-    // --- `EF_TELEPORT_BIT`, spawn for spawn ---
-    // Every spawn XORs the bit and a level boundary clears it with the rest
-    // of the playerstate, so the six traces above alternate 24, 16 in a
-    // pattern retail's capture pins exactly (map-cycle doc, 8.2).
+    // `EF_TELEPORT_BIT`: every spawn XORs it, and a level boundary clears it
+    // with the playerstate (map-cycle doc 8.2).
     for (name, _) in MARKERS.iter().filter(|(n, _)| {
         matches!(
             *n,
@@ -353,12 +330,8 @@ fn a_dm_map_end_and_rotation_match_retail() {
         assert_eq!(re, oe, "{name}: eFlags, retail {re:?} against ours {oe:?}");
     }
 
-    // The one interval that is a recorded divergence rather than a match:
-    // retail sleeps 250 ms in `SV_SpawnServer` and its client fetches the
-    // gamestate with its next message (1493 ms here); ours neither sleeps nor
-    // waits on more than the settle frames. Both send the gamestate one
-    // fragment per frame, which takes a few frames to land. Bounded so ours
-    // cannot silently become the slower of the two.
+    // A recorded divergence: retail sleeps 250 ms in `SV_SpawnServer`, ours
+    // does not. Bounded so that ours cannot become the slower of the two.
     let (r_fetch, o_fetch) = (
         r.gap("loadingnewmap", "gamestate"),
         o.gap("loadingnewmap", "gamestate"),
@@ -441,7 +414,7 @@ fn a_dm_map_end_and_rotation_match_retail() {
         );
     }
 
-    // --- the two command tables, and the gaps that suppress an entry ---
+    // --- the two command tables ---
     for (marker, table) in [
         ("restart n", BURST_CMDS),
         ("intermission", INTERMISSION_CMDS),
@@ -469,11 +442,8 @@ fn a_dm_map_end_and_rotation_match_retail() {
         }
     }
 
-    // --- the restart's configstring burst, slot for slot ---
-    // `SP_worldspawn`'s start time, the fog `G_InitGame` clears and the
-    // script sets again, then the ambient: the order `SV_AddServerCommand`'s
-    // squash leaves (map-cycle doc 4.5). The start time is the level's own
-    // clock, so it is the ambient's `t`; the fog is the map's.
+    // The restart's configstring burst in the order `SV_AddServerCommand`'s squash leaves: the
+    // start time, the fog, then the ambient, whose `t` is the start time (map-cycle doc 4.5).
     let (rb, ob) = (
         burst_slots(&retail, r.ms("restart n")),
         burst_slots(&ours, o.ms("restart n")),

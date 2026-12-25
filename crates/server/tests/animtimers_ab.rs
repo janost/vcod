@@ -1,19 +1,9 @@
-//! The anim channels' `legsTimer` and `torsoTimer` against retail's,
-//! snapshot by snapshot. The fixtures are `--save-slope` runs from
-//! `client-probes/probe_prone`'s street placement on mp_carentan, whose
-//! `wire=` column carries every non-zero netfield: the `--probe-moves`
-//! script on 1.1d (carbine and springfield) and 1.5b (jumps, landings,
-//! stance changes, shots, reloads), and UO's `--probe-sprint` run. Ours
-//! runs the same gametype and replays the capture's cmds at their own
-//! times (gunkick_ab.rs's replay), then compares both timers on every
-//! snapshot whose `commandTime` both servers reached. Each event's timer
-//! is its duration + 50 set inside the pmove of the cmd that raised it and
-//! run down by every cmd after (player-model-anim-system.md, "The weapon
-//! channel"), so a timer stamped on the wrong cmd reads off by the cmds
-//! between.
-//!
-//! Needs `COD_DIR`: the 1.1 captures run at a 1.1 install, the 1.5 one at a
-//! 1.5 or UO install, the UO one at a UO install.
+//! `legsTimer` and `torsoTimer` against retail's on every snapshot whose
+//! `commandTime` both servers reached, on the cmds of `--save-slope` runs from
+//! `client-probes/probe_prone` at 1.1d, 1.5b and UO. Each event's timer is its
+//! duration + 50, set in the pmove of the cmd that raised it
+//! (player-model-anim-system.md, "The weapon channel"): one stamped on the
+//! wrong cmd reads off by the cmds between.
 
 use crate::common;
 
@@ -340,10 +330,8 @@ fn the_anim_timers_run_like_retail_on_uo() {
     assert!(live > 100, "{live}");
 }
 
-/// The prone move key (`--probe-pronemove rifle`, springfield_mp): the
-/// sighted, rechambering and swinging presses, the dive from a crouched
-/// walk back and its `jumpbk` (`both pb_chicken_dance_crouch`, the torso
-/// on 0), with both channels' anims compared.
+/// The torso clip restarts on 0 on the dive from a crouched walk back
+/// (`jumpbk`, `both pb_chicken_dance_crouch`).
 #[test]
 fn the_prone_move_anims_run_like_retail_on_1_1() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -362,9 +350,8 @@ fn the_prone_move_anims_run_like_retail_on_1_5() {
     assert!(live > 20, "{live}");
 }
 
-/// UO's rifle run, then the bipod and the binoculars (`--probe-pronemove
-/// lmg`, mg30cal_mp, `probe_binoculars 1`): the breakdown continue on each
-/// prone flip and the flips' torso clears.
+/// Rifle, bipod and binoculars: the breakdown goes on over each prone flip, and
+/// the flips clear the torso.
 #[test]
 fn the_prone_move_anims_run_like_retail_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
