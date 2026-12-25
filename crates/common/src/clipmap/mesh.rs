@@ -53,6 +53,9 @@ impl Cx<'_> {
     /// 0x08055e78: a root whose material meets the mask; a contact nearer
     /// than the trace's takes that material's flags.
     pub(super) fn trace_aabb_tree(&mut self, tree: usize, tr: &mut ClipTrace) {
+        if self.sw.passes(&self.sw.reach, &self.reach.aabbs[tree]) {
+            return;
+        }
         let material = self.map.aabbs[tree].material;
         let (surface, contents) = self.map.materials[material as usize];
         if contents & self.sw.mask == 0 {
@@ -67,23 +70,26 @@ impl Cx<'_> {
         }
     }
 
-    /// `CM_TraceThroughAabbTree_r` (0x08055af0).
+    /// `CM_TraceThroughAabbTree_r` (0x08055af0). A child whose box the
+    /// sweep passes by more than the slack is one `CM_CullBox` culls.
     fn trace_aabb_r(&mut self, tree: usize, tr: &mut ClipTrace) {
-        let t = self.map.aabbs[tree];
+        let map = self.map;
+        let t = &map.aabbs[tree];
         if self.cull_box(t.origin, t.half_size) {
             return;
         }
         if t.child_count > 0 {
             let first = t.child_or_partition as usize;
             for c in first..first + t.child_count as usize {
-                self.trace_aabb_r(c, tr);
+                if !self.sw.passes(&self.sw.reach, &self.reach.aabbs[c]) {
+                    self.trace_aabb_r(c, tr);
+                }
             }
             return;
         }
         let Some(part) = self.stamp_partition(t.child_or_partition as usize) else {
             return;
         };
-        let map = self.map;
         if let Some(m) = &map.indexed {
             self.trace_indexed_partition(m, &part, tr);
             return;
@@ -95,17 +101,26 @@ impl Cx<'_> {
             }
             return;
         }
+        // A triangle clear of the capsule meets neither sphere, nor do its
+        // edges and corners, so leaving them unmarked changes nothing.
+        let near = self.sw.capsule_reach();
         for i in tris {
+            if near.apart(&self.reach.tris[i]) {
+                continue;
+            }
             let oz = self.sw.sphere_z;
             self.capsule_tri(i, oz, tr);
-            if self.map.tris[i].plane[2] < 0.0 {
+            if map.tris[i].plane[2] < 0.0 {
                 self.capsule_tri(i, -oz, tr);
             }
         }
         if (self.sw.sweep.x != 0.0 || self.sw.sweep.y != 0.0) && self.sw.sphere_z != 0.0 {
             let first = part.first_border as usize;
+            let near = self.sw.border_reach();
             for i in first..first + part.border_count as usize {
-                self.capsule_border(&self.map.borders[i], tr);
+                if !near.apart(&self.reach.borders[i]) {
+                    self.capsule_border(&map.borders[i], tr);
+                }
             }
         }
     }
@@ -229,8 +244,8 @@ impl Cx<'_> {
     /// edges and vertices. A downward face is met by the upper sphere too
     /// (`-oz`).
     fn capsule_tri(&mut self, i: usize, oz: f32, tr: &mut ClipTrace) {
-        let t = self.map.tris[i];
-        let n = tri_normal(&t);
+        let t = &self.map.tris[i];
+        let n = tri_normal(t);
         let (radius, delta) = (self.sw.radius, self.sw.sweep);
         let mut endp = self.sw.end;
         endp.z -= oz;
@@ -509,7 +524,10 @@ impl Cx<'_> {
 
     /// `CM_PositionTestInAabbTree_r` (0x08055d4c).
     fn position_aabb_r(&mut self, tree: usize, tr: &mut ClipTrace) {
-        let t = self.map.aabbs[tree];
+        if self.sw.passes(&self.sw.reach, &self.reach.aabbs[tree]) {
+            return;
+        }
+        let t = &self.map.aabbs[tree];
         if self.cull_box(t.origin, t.half_size) {
             return;
         }
