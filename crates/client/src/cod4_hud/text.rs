@@ -100,11 +100,9 @@ pub(crate) fn glow_text(
 /// 0x700bec).
 const GLOW_OFFSETS: [(f32, f32); 4] = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)];
 
-/// Where the line at the head of `s` stops for `width` grid units
-/// (`R_TextLineWrapPosition`, `iw3mp.exe` 0x5f1f80): just past a newline; otherwise, once the text through some
-/// character is wider than `width`, before the last whitespace seen by then
-/// (never the first character), so a word wider than the line runs on to the
-/// next break; else the whole of `s`.
+/// How much of `s` the line at its head takes at `width` grid units
+/// (`R_TextLineWrapPosition`, `iw3mp.exe` 0x5f1f80, cod4-hud.md 4): a word
+/// wider than the line runs on to the next break.
 pub(crate) fn line_break(s: &str, width: f32, measure: &impl Fn(&str) -> f32) -> usize {
     let mut last_gap = None;
     for (at, ch) in s.char_indices() {
@@ -128,10 +126,9 @@ pub(crate) fn line_break(s: &str, width: f32, measure: &impl Fn(&str) -> f32) ->
 /// The scale `iPrintLn`'s text is measured at, whatever its window draws at.
 pub(super) const MESSAGE_SCALE: f32 = 0.25;
 
-/// `iPrintLn`'s and `iPrintLnBold`'s lines, `width` grid units wide
-/// (`iw3mp.exe` 0x45eba0, cod4-hud.md 4). A line broken for its width drops
-/// the spaces after the break and opens with the running colour; one ended
-/// by a newline does neither, and an empty one stays.
+/// `iPrintLn`'s and `iPrintLnBold`'s lines at `width` grid units
+/// (`iw3mp.exe` 0x45eba0, cod4-hud.md 4). Only a line broken for its width
+/// drops the next one's leading spaces and carries the colour over.
 pub(super) fn wrap_message(f: &Font, text: &str, width: f32) -> Vec<String> {
     let measure = |t: &str| font::measure(f, t, MESSAGE_SCALE / f.unit_scale());
     let mut lines = Vec::new();
