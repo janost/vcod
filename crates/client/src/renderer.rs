@@ -637,7 +637,7 @@ impl Renderer {
         );
         let _ = crate::BACKEND.set(format!("{:?}", info.backend).to_lowercase());
 
-        gpu_caps::check_adapter(&adapter).map_err(anyhow::Error::msg)?;
+        gpu_caps::check_adapter(&instance, &adapter).map_err(anyhow::Error::msg)?;
 
         let (device, queue) = gpu_caps::open_device(&adapter, "vcod device")?;
         let faults = gpu_fault::GpuFaults::watch(&device);

@@ -68,8 +68,11 @@ pub(crate) fn open_device(
 
 /// `Ok` when `adapter` offers every required feature, the indirect
 /// execution downlevel flag and the raised limits; otherwise an error that
-/// names each miss with the GPU and its backend.
-pub(crate) fn check_adapter(adapter: &wgpu::Adapter) -> Result<(), String> {
+/// names each miss with the GPU and its backend, and the other adapters.
+pub(crate) fn check_adapter(
+    instance: &wgpu::Instance,
+    adapter: &wgpu::Adapter,
+) -> Result<(), String> {
     let mut missing: Vec<String> = Vec::new();
     let lacks = required_features() - adapter.features();
     for (name, _) in lacks.iter_names() {
@@ -98,12 +101,26 @@ pub(crate) fn check_adapter(adapter: &wgpu::Adapter) -> Result<(), String> {
     if missing.is_empty() {
         return Ok(());
     }
-    let info = adapter.get_info();
+    let name = |a: &wgpu::Adapter| {
+        let info = a.get_info();
+        format!("{} ({:?})", info.name, info.backend)
+    };
+    let used = name(adapter);
+    let mut others: Vec<String> =
+        pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+            .iter()
+            .map(name)
+            .filter(|n| *n != used)
+            .collect();
+    if others.is_empty() {
+        others.push("none".into());
+    }
     Err(format!(
-        "Your graphics card {} cannot run vcod: it lacks functions vcod needs. Update the \
-         graphics driver; if that does not help, the card is too old. Details: {:?}, {}",
-        info.name,
-        info.backend,
+        "Your graphics card {used} cannot run vcod: it lacks functions vcod needs. Update the \
+         graphics driver, or set the environment variable WGPU_BACKEND to vulkan, dx12 or metal \
+         to reach a card through another interface. If neither helps, the card is too old. \
+         Other cards found: {}. Missing: {}",
+        others.join(", "),
         missing.join(", ")
     ))
 }

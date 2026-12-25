@@ -23,7 +23,7 @@ pub(crate) fn test_adapter() -> Option<wgpu::Adapter> {
         Err(_) => "no adapter".to_string(),
         Ok(a) => {
             let info = a.get_info();
-            if let Err(e) = super::gpu_caps::check_adapter(&a) {
+            if let Err(e) = super::gpu_caps::check_adapter(&instance, &a) {
                 e
             } else {
                 eprintln!("adapter: {} {:?}", info.name, info.backend);
