@@ -5,23 +5,16 @@
 
 use glam::Vec3;
 
-/// One submodel brush as clip planes, model-local the way `Trigger::mins` is:
-/// the entity's current origin is applied at test time, so a relocated
-/// trigger takes its brushes with it. Point p is inside iff n·p <= d for
-/// every plane.
+/// One submodel brush as clip planes, model-local: the entity's current origin is applied at test
+/// time. Point p is inside iff n·p <= d for every plane.
 #[derive(Clone)]
 pub struct BrushHull {
     pub planes: Vec<(Vec3, f32)>,
 }
 
-/// Every lump-27 submodel's brushes as clip planes, indexed by model number,
-/// for the exact stage of the touch pass. Model 0's list is empty: its
-/// brushes are the map's whole solid geometry, and a scripted trigger on
-/// model 0 goes through the world copy instead.
-///
-/// Trigger brushes are not in `CollisionWorld` (it drops them on purpose,
-/// since retail leaves a trigger hollow to movement), so they are decoded
-/// straight off the lump here, through the same side decode the clip uses.
+/// Every lump-27 submodel's brushes as clip planes, by model number; model 0's list is empty (its
+/// triggers use the world copy). `CollisionWorld` drops trigger brushes, so they are decoded off
+/// the lump here.
 pub fn model_brush_hulls(bsp: &vcod_common::mapworld::MapWorld) -> Vec<Vec<BrushHull>> {
     bsp.models
         .iter()
@@ -44,10 +37,8 @@ pub fn model_brush_hulls(bsp: &vcod_common::mapworld::MapWorld) -> Vec<Vec<Brush
         .collect()
 }
 
-/// Does an absolute box touch any of a model's brushes, the model sitting at
-/// `origin`? Q3's separating-plane test, which is what a contact test reduces
-/// to for an AABB: the box clears a brush only if some plane separates it, so
-/// a brush with no separating plane is in contact.
+/// Whether an absolute box touches any of a model's brushes, the model sitting at `origin`: Q3's
+/// separating-plane test.
 pub(crate) fn box_contacts_hulls(
     centre: Vec3,
     half: Vec3,

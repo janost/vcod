@@ -27,10 +27,8 @@ pub enum ItemKind {
 
 pub fn item_kind(defs: &crate::defs::Defs, index: usize) -> Option<ItemKind> {
     let weapons = defs.proto.max_weapons;
-    // CoD2's weapon rows are the level's own list (`bg_itemlist + weapon *
-    // 0x2c`, `Drop_Weapon` Mac 0x1b165e), which the static `Defs` cannot
-    // name: every row in range reads as a weapon, and a row the table has
-    // no def for grabs nothing (`pickup_weapon`).
+    // CoD2's rows are the level's own weapon list (`Drop_Weapon` Mac 0x1b165e), which the static
+    // `Defs` cannot name; a row the table has no def for grabs nothing.
     if std::ptr::eq(defs, &crate::defs::COD2) {
         return (1..=weapons)
             .contains(&index)
@@ -423,8 +421,8 @@ fn pickup_weapon(
         out.event = Some(EV_AMMO_PICKUP);
         return true;
     }
-    // A `ps.weapon` no longer held refuses every unowned grab, silently
-    // (section 5), until pmove clears it.
+    // A `ps.weapon` no longer held refuses every unowned grab, silently, until pmove clears it
+    // (items doc 5).
     let current = inv.weapons.current as usize;
     if current != 0 && !inv.weapons.holds(current) {
         return false;
@@ -445,9 +443,8 @@ fn pickup_weapon(
         }
     };
     if let Some(o) = out_weapon {
-        // An empty `clipOnly` weapon is taken with nothing dropped, and then
-        // the new one is not given (0x4d160). UO gives it when that emptied
-        // its slot (0x54037, coduo-diff.md 12.1).
+        // The new weapon is not given either (0x4d160), but for UO when that emptied its slot
+        // (0x54037; coduo-diff.md 12.1).
         out.drop = drop_weapon(inv, table, o);
         let uo = table.list().proto.is_uo();
         if out.drop.is_none() && !(uo && empty_slot_for(&inv.weapons, table.slot(wi)).is_some()) {
@@ -698,9 +695,8 @@ mod tests {
         || 0
     }
 
-    /// A frag with no `count` (drop range 0..0, clip 3) hands out 1 or 2 on
-    /// 1.1d and 2 or 3 on 1.5b and UO: `fixtures/items/mp_carentan-dm-fragcount-*`
-    /// logged nothing else over twenty pickups each (section 4.1).
+    /// Drop range 0..0, clip 3: `fixtures/items/mp_carentan-dm-fragcount-*`, twenty pickups each
+    /// (items doc 4.1).
     #[test]
     fn a_countless_frag_draws_each_patchs_range() {
         let t = table();
@@ -767,8 +763,7 @@ mod tests {
         assert_eq!(max_pickupable(&inv, &t, c), 10);
     }
 
-    /// Both stock frags share one cap of 3, counted off every held grenade's
-    /// clip (`BG_GetMaxPickupableAmmo`'s first arm).
+    /// `BG_GetMaxPickupableAmmo`'s first arm.
     #[test]
     fn the_frags_share_a_cap_of_three() {
         let t = table();
@@ -807,9 +802,7 @@ mod tests {
         assert_eq!(inv, allies(&t));
     }
 
-    /// The capture's use1: a placed fg42 (`count 90`) into `primaryb`, clip
-    /// 20, reserve 70, `a 6`, event 146, and `weapons[0]` 4368 to 4560 with
-    /// the alt mode's bit 7 beside the fg42's 6 (section 12.4).
+    /// The capture's use1 (items doc 12.4).
     #[test]
     fn the_use_key_takes_a_placed_fg42_into_primaryb() {
         let t = table();
@@ -839,7 +832,7 @@ mod tests {
         assert_eq!(inv.weapons.slot_words()[0], 0x04060C00);
     }
 
-    /// The capture's touch2: the second fg42 onto one already held, by touch.
+    /// The capture's touch2.
     #[test]
     fn walking_over_a_held_weapon_takes_its_ammo() {
         let t = table();
@@ -870,9 +863,7 @@ mod tests {
         assert_eq!(inv.clip[d.clip_index], 20);
     }
 
-    /// One round short of full: the gain is 1. Under `g_weaponAmmoPools 0`
-    /// the item goes anyway; under 1 it stays, 69 in reserve and the clip
-    /// untouched, with no event.
+    /// Under `g_weaponAmmoPools 0` the item goes anyway.
     #[test]
     fn a_partial_take_consumes_the_item_unless_ammo_pools_is_on() {
         let t = table();
@@ -909,9 +900,7 @@ mod tests {
         }
     }
 
-    /// The capture's use2: the carbine in hand, both primaries full, a placed
-    /// panzerfaust. The carbine goes with its whole reserve and clip; the
-    /// panzerfaust's zero drop range still yields its one round.
+    /// The capture's use2: the panzerfaust's zero drop range still yields its one round.
     #[test]
     fn the_use_key_swaps_the_held_primary_for_a_panzerfaust() {
         let t = table();
@@ -946,10 +935,8 @@ mod tests {
         assert_eq!(out.commands, vec![format!("a {pf}")]);
     }
 
-    /// The capture's three grabs in order, use1, use2 and late, each ending
-    /// on the `weapons[0]` and `weaponslots[0]` words the capture read
-    /// (sections 12.4, 12.6 and 12.7). The pickup writes no `ps.weapon`: the
-    /// capture's 0 and `EV_RAISE_WEAPON` on a swap frame are pmove's.
+    /// use1, use2 and late (items doc 12.4, 12.6, 12.7). The capture's 0 in `ps.weapon` on a swap
+    /// frame is pmove's.
     #[test]
     fn the_capture_s_grabs_end_on_its_weapon_words() {
         let t = table();
@@ -997,9 +984,7 @@ mod tests {
         assert_eq!(inv.clip[t.get(pf as usize).unwrap().clip_index], 0);
     }
 
-    /// A primary picked up with a pistol in hand drops `primary` whichever
-    /// primary that is, because the test that decides reads the new weapon's
-    /// own ammo (`Pickup_Weapon`'s fourth arm).
+    /// `Pickup_Weapon`'s fourth arm reads the new weapon's own ammo.
     #[test]
     fn a_pistol_in_hand_drops_slot_one() {
         let t = table();
@@ -1022,8 +1007,6 @@ mod tests {
         assert_eq!(inv.weapons.slots[2], fg);
     }
 
-    /// The same with the new weapon's own ammo index already holding rounds:
-    /// nothing is picked up and the player is told.
     #[test]
     fn a_pistol_in_hand_and_ammo_for_the_new_weapon_refuses() {
         let t = table();
@@ -1131,8 +1114,6 @@ mod tests {
         );
     }
 
-    /// `Drop_Weapon`: 0 rounds is written -1 on the item, and a `clipOnly`
-    /// weapon with an empty clip is taken with nothing left behind.
     #[test]
     fn a_drop_carries_the_rounds_and_an_empty_clip_only_weapon_leaves_nothing() {
         let t = table();
@@ -1157,9 +1138,8 @@ mod tests {
         assert_eq!(drop_weapon(&mut inv, &t, idx("fg42_mp")), None);
     }
 
-    /// A dropped carbine picked back up: the item's -1 clip reads as 0, which
-    /// overwrites the player's clip, and `Add_Ammo`'s `fillClip` is never set
-    /// from here, so the reserve stays reserve (section 4.3).
+    /// `Add_Ammo`'s `fillClip` is never set from here, so the reserve stays reserve (items doc
+    /// 4.3).
     #[test]
     fn an_empty_clip_on_the_item_stays_empty() {
         let t = table();
@@ -1188,9 +1168,7 @@ mod tests {
         assert_eq!((inv.clip[d.clip_index], inv.ammo[d.ammo_index]), (0, 30));
     }
 
-    /// Swapping out an empty `clipOnly` weapon: `Drop_Weapon` takes it and
-    /// drops nothing, and with nothing dropped `Pickup_Weapon` returns 0
-    /// before it gives the new one (section 5).
+    /// With nothing dropped `Pickup_Weapon` returns 0 before it gives the new one (items doc 5).
     #[test]
     fn swapping_out_an_empty_panzerfaust_loses_it_and_takes_nothing() {
         let t = table();
@@ -1217,9 +1195,7 @@ mod tests {
         assert_eq!(inv.weapons.slots[1], 0);
     }
 
-    /// Between a swap and the pmove step that clears `ps.weapon`, the weapon
-    /// in hand is one the player no longer holds, and retail refuses every
-    /// unowned grab before it looks at a slot (section 5).
+    /// Between a swap and the pmove step that clears `ps.weapon` (items doc 5).
     #[test]
     fn a_weapon_gone_from_hand_refuses_an_unowned_grab() {
         let t = table();
@@ -1241,8 +1217,7 @@ mod tests {
         assert_eq!(inv, before);
     }
 
-    /// Case 5: a held weapon that sits in no slot, with no empty slot for
-    /// the new one, refuses the grab without a message.
+    /// Items doc 5, case 5.
     #[test]
     fn a_slotless_weapon_in_hand_is_never_swapped_out() {
         let t = table();
@@ -1267,8 +1242,7 @@ mod tests {
         assert_eq!(inv, before);
     }
 
-    /// An alt mode in hand counts as in its base weapon's slot, so it is not
-    /// case 5: the grenade swap goes through case 3.
+    /// Not case 5: the grenade swap goes through case 3.
     #[test]
     fn an_alt_mode_in_hand_sits_in_its_base_weapon_s_slot() {
         let t = table();
@@ -1292,10 +1266,7 @@ mod tests {
         assert_eq!(inv.weapons.slots[4], idx("stielhandgranate_mp"));
     }
 
-    /// The owned arm's leftover is written to the item's own fields: a
-    /// `count` of -1 goes 5 further below zero and that comes off the clip,
-    /// 15 to 9 (0x4d2a0..0x4d2cf), where subtracting the gain from the
-    /// resolved reserve of 0 would leave 10.
+    /// The item's own `count` of -1 goes 5 further below zero (0x4d2a0): 15 to 9, not 10.
     #[test]
     fn a_negative_count_takes_its_overflow_off_the_clip() {
         let t = table();
@@ -1322,8 +1293,7 @@ mod tests {
         assert_eq!(counts, ItemCounts { count: -1, clip: 9 });
     }
 
-    /// Under `g_weaponAmmoPools 1` a partial take keeps the item, but the
-    /// ammo line has already gone out on the gain (0x4d23b..0x4d28f).
+    /// 0x4d23b.
     #[test]
     fn a_pools_refusal_still_sends_the_ammo_line() {
         let t = table();
@@ -1370,8 +1340,7 @@ mod tests {
         assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 7);
     }
 
-    /// UO's hints sit one higher (`hintLMGMount` took 7): a springfield
-    /// sent in 1.1's numbering read as the smoke grenade before it.
+    /// `hintLMGMount` took 7.
     #[test]
     fn the_uo_cursor_hint_is_10_or_138_past_the_weapon_and_8_for_health() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -1501,9 +1470,7 @@ mod tests {
         )
     }
 
-    /// UO's `satchel` and `binocular` are slots of their own (0x32286): the
-    /// use key puts each there and keeps the mp44, where taking `primary`
-    /// for want of a slot dropped it (coduo-diff.md 12.1).
+    /// 0x32286; coduo-diff.md 12.1.
     #[test]
     fn a_uo_satchel_and_binocular_take_their_own_slots_and_keep_the_primary() {
         let t = uo_table();
@@ -1531,7 +1498,6 @@ mod tests {
         );
     }
 
-    /// UO's `doNotDrop` binocular neither drops nor leaves the hand.
     #[test]
     fn a_uo_binocular_is_never_dropped() {
         let t = uo_table();
@@ -1543,9 +1509,7 @@ mod tests {
         assert_eq!(inv.weapons.slots[7], bino);
     }
 
-    /// UO gives the new weapon when swapping out an empty panzerfaust
-    /// emptied its slot (0x54037); 1.1 takes nothing
-    /// (`swapping_out_an_empty_panzerfaust_loses_it_and_takes_nothing`).
+    /// 0x54037.
     #[test]
     fn swapping_out_an_empty_uo_panzerfaust_takes_the_new_weapon() {
         let t = uo_table();
