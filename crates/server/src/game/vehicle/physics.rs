@@ -2039,7 +2039,8 @@ fn step_prop(t: f32, c: f32, rate: f32) -> f32 {
     }
 }
 
-fn wrap(mut t: f32, c: f32) -> f32 {
+fn wrap(t: f32, c: f32) -> f32 {
+    let mut t = vcod_common::fguard::near(t, c);
     while 180.0 < t - c {
         t -= 360.0;
     }
@@ -2171,6 +2172,8 @@ mod tests {
         assert_eq!(step_const(1.0, 0.0, 30.0), 1.0);
         let y = wrap_const(-179.0, 179.0, 30.0);
         assert!((y - (-179.5)).abs() < 0.01, "{y}");
+        // A script's `harc` of -1e30 leaves the gun there.
+        assert!(wrap_const(10.0, 1e30, 30.0).is_finite());
     }
 
     /// On walkable ground the clip keeps the horizontal heading and puts the

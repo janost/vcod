@@ -6,6 +6,7 @@
 use crate::assets::misc::RawFile;
 use std::collections::HashMap;
 use vcod_common::net::FogParams;
+use vcod_common::text::float_prefix;
 
 /// C's `atof`, stored as a float.
 fn atof(s: &str) -> f32 {
@@ -104,8 +105,8 @@ pub fn script_fog(gsc: &str) -> Option<ExpFog> {
         .split(',')
         .map(|a| match a.split_once('/') {
             // mp_strike's `233/255`
-            Some((n, d)) => Some(n.trim().parse::<f32>().ok()? / d.trim().parse::<f32>().ok()?),
-            None => a.trim().parse().ok(),
+            Some((n, d)) => Some(float_prefix(n.trim())? / float_prefix(d.trim())?),
+            None => float_prefix(a.trim()),
         })
         .collect::<Option<_>>()?;
     let [start, halfway, r, g, b, time] = a[..] else {

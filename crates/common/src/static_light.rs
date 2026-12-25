@@ -190,7 +190,7 @@ impl WorldLight {
         };
         let float = |k: &str, d: f32| {
             get(k)
-                .and_then(|s| s.trim().parse::<f32>().ok())
+                .and_then(|s| crate::text::float_prefix(s.trim()))
                 .unwrap_or(d)
         };
         let vec = |k: &str| get(k).and_then(bsp::parse_vec3).map(Vec3::from_array);

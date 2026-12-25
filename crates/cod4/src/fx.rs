@@ -415,7 +415,9 @@ pub mod createfx {
     fn vec3(s: &str) -> Option<[f32; 3]> {
         let s = s.trim_start().strip_prefix('(')?;
         let s = &s[..s.find(')')?];
-        let mut it = s.split(',').map(|v| v.trim().parse::<f32>().ok());
+        let mut it = s
+            .split(',')
+            .map(|v| vcod_common::text::float_prefix(v.trim()));
         let v = [it.next()??, it.next()??, it.next()??];
         Some(v)
     }
@@ -469,7 +471,8 @@ pub mod createfx {
                 let origin = key(lines.next(), "origin").and_then(|v| vec3(&v));
                 let angles = key(lines.next(), "angles").and_then(|v| vec3(&v));
                 let fxid = string(key(lines.next(), "fxid"));
-                let delay = key(lines.next(), "delay").and_then(|v| v.parse::<f32>().ok());
+                let delay =
+                    key(lines.next(), "delay").and_then(|v| vcod_common::text::float_prefix(&v));
                 let (Some(origin), Some(angles), Some(fxid), Some(delay)) =
                     (origin, angles, fxid, delay)
                 else {

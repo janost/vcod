@@ -409,7 +409,11 @@ impl StaticModelKeys {
             let b = |i: usize| u8::from_str_radix(v.get(i..i + 2)?, 16).ok();
             Some([b(0)?, b(2)?, b(4)?, b(6)?].map(|x| f32::from(x) / 255.0))
         });
-        let scale = |key| get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
+        let scale = |key| {
+            get(key)
+                .and_then(vcod_common::text::float_prefix)
+                .unwrap_or(1.0)
+        };
         StaticModelKeys {
             ground,
             direct: scale("directLightScale"),

@@ -467,12 +467,8 @@ impl<'a> Cursor<'a> {
     }
 }
 
-/// A finite number: `inf`, `nan` and overflowing literals are refused.
 fn parse_f32(s: &str, line: usize) -> Result<f32, String> {
-    s.parse::<f32>()
-        .ok()
-        .filter(|v| v.is_finite())
-        .ok_or_else(|| format!("line {line}: invalid number '{s}'"))
+    vcod_common::text::float_prefix(s).ok_or_else(|| format!("line {line}: invalid number '{s}'"))
 }
 
 fn parse_f32_list(vals: &[&str], line: usize) -> Result<Vec<f32>, String> {

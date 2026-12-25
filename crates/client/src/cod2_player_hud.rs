@@ -1464,12 +1464,7 @@ impl PlayerHud {
                 cx.pic(r, al, item.fore, bg, out);
             }
             od::COMPASS => {
-                let north = frame
-                    .configstrings
-                    .get(CS_NORTH_YAW)
-                    .trim()
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
+                let north = vcod_common::text::cvar_float(frame.configstrings.get(CS_NORTH_YAW));
                 let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
                 let r = [
                     x,

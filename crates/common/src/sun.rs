@@ -114,7 +114,7 @@ impl SunFile {
                 continue;
             };
             let value = value.trim().trim_matches('"');
-            let n = value.parse::<f32>().ok();
+            let n = crate::text::float_prefix(value);
             let key = key.trim().to_ascii_lowercase();
             let Some(k) = Self::KEYS.iter().position(|&n| n == key) else {
                 continue;

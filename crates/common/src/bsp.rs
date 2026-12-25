@@ -728,7 +728,7 @@ fn parse_entity_pairs(block: &str) -> Vec<(String, String)> {
 }
 
 pub fn parse_vec3(s: &str) -> Option<[f32; 3]> {
-    let mut it = s.split_whitespace().map(|t| t.parse::<f32>().ok());
+    let mut it = s.split_whitespace().map(crate::text::float_prefix);
     Some([it.next()??, it.next()??, it.next()??])
 }
 
@@ -855,7 +855,7 @@ pub fn coronas(entities: &str) -> Vec<Corona> {
         }
         let b = |k: &str| render_key(&pairs, k);
         let num = |k: &str, default: f32| {
-            b(k).and_then(|v| v.trim().parse::<f32>().ok())
+            b(k).and_then(|v| crate::text::float_prefix(v.trim()))
                 .unwrap_or(default)
         };
         let scale = num("scale", 1.0);
@@ -902,7 +902,7 @@ pub fn find_spawn(entities: &str) -> Option<([f32; 3], f32)> {
                 let yaw = b
                     .get("angles")
                     .and_then(|a| a.split_whitespace().nth(1))
-                    .and_then(|t| t.parse().ok())
+                    .and_then(crate::text::float_prefix)
                     .unwrap_or(0.0);
                 return Some((pos, yaw));
             }

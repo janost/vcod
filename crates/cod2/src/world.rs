@@ -477,7 +477,10 @@ pub fn script_fog(gsc: &str) -> Option<FogParams> {
         let at = lower.find(&format!("{name}("))?;
         let args = &code[at + name.len() + 1..];
         let args = &args[..args.find(')')?];
-        let nums: Option<Vec<f32>> = args.split(',').map(|a| a.trim().parse().ok()).collect();
+        let nums: Option<Vec<f32>> = args
+            .split(',')
+            .map(|a| vcod_common::text::float_prefix(a.trim()))
+            .collect();
         Some((at, nums?))
     };
     let exp = call("setexpfog").filter(|(_, a)| a.len() == 5);
@@ -555,7 +558,7 @@ pub fn sun_colour(entities: &str) -> [f32; 3] {
     };
     let num = |k: &str, d: f32| {
         get(k)
-            .and_then(|v| v.trim().parse::<f32>().ok())
+            .and_then(|v| vcod_common::text::float_prefix(v.trim()))
             .unwrap_or(d)
     };
     let mut ambient = num("ambient", 0.0);
