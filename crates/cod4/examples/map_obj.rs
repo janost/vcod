@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::sync::Arc;
 use vcod_cod4::map::Map;
 use vcod_cod4::source::Cod4Source;
 use vcod_cod4::techset::Family;
@@ -25,7 +24,7 @@ fn main() -> Result<()> {
     let install = cod4_install().context("COD4_DIR is not a CoD4 install")?;
     let (map, walked) = Map::load(&install, "english", &name)?;
     let mut src = Cod4Source::open(&install)?;
-    src.add_zone(Arc::new(walked.assets));
+    src.add_zone(walked.assets);
     std::fs::create_dir_all(out.join("images"))?;
 
     let mut obj = format!("mtllib {name}.mtl\n");
