@@ -455,7 +455,7 @@ cod4-collision.md 3.6). `tools/re/cod4_trace_client_gdb.py` is
 ```
 COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
     GDB_PY=$PWD/tools/re/cod4_trace_client_gdb.py \
-    PROBE_GSC=crates/cod4/tests/fixtures/gsc/border_take_client/probe.gsc \
+    PROBE_GSC=<a probe with one playerPhysicsTrace a line> \
     tools/cod4_wine/run.sh +set sv_timeout 600 +set cl_timeout 600 \
     +set cl_connectTimeout 600 +set sv_connectTimeout 600 \
     +set g_gametype war +devmap mp_crash

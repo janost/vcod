@@ -1010,8 +1010,7 @@ The server's corner, border and border sphere arms on a live trace. VERIFIED
 
 - `crates/cod4/tests/fixtures/clip/border-take-mp_crash-1.7.txt`
   (2026-11-29): `cod4_lnxded` on mp_crash (`war`) ran the 400
-  `playerPhysicsTrace` sweeps of the `border_take` probe
-  (`tests/fixtures/gsc/border_take/probe.gsc`), the player's box
+  `playerPhysicsTrace` sweeps its lines hold, the player's box
   (-15,-15,0)..(15,15,70) under 0x820011 through `G_TraceCapsule`
   (0x80b408a, called at 0x80c1ec6). `tools/re/cod4_trace_gdb.py` kept each
   `trace_t` and, off a hardware watchpoint on its fraction, the last store
@@ -2252,7 +2251,7 @@ took the server's. VERIFIED (the capture), each item but where marked:
   last store that changed it (docs/dev/retail.md, "A script trace on the
   client's own server"). Two takes, 2026-11-29, in
   `crates/cod4/tests/fixtures/clip/`: `border-take-mp_crash-1.7-client.txt`
-  ran the `border_take_client` probe's 400 sweeps, aimed at the client's
+  ran 400 sweeps of its own, aimed at the client's
   arms; `border-take-mp_crash-1.7-client-server-sweeps.txt` ran section
   3.4's 400.
 - The store names the function and, for the edge kernel (0x4eff70) and

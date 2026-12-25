@@ -2337,7 +2337,7 @@ units from a resting frag, between it and both players (at 96 and about
 two for 88 and 7.
 
 VERIFIED, retail `bulletTrace` along the same segments on 1.1d and 1.5b
-(`client-probes/probe_patchseams`): the two servers stop a
+(`patch/mp_carentan-seams.txt`): the two servers stop a
 round on a curved patch at different points of its facet seams, because
 1.5b's and UO's engine build rounds where 1.1d's does not. A round on a
 1.5 or UO server clips patches and terrain in that build's arithmetic
