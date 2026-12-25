@@ -747,6 +747,12 @@ pub(crate) fn team_rgb(team: i32, cvar: &dyn Fn(&str) -> Option<String>) -> [f32
     c.map(|v| v.clamp(0.0, 1.0))
 }
 
+/// The sine of the server's clock, `k` radians a ms. In f64: an f32 of a
+/// server up for ten days steps by 64 ms.
+pub(crate) fn wave(now_ms: i32, k: f32) -> f32 {
+    (f64::from(now_ms) * f64::from(k)).sin() as f32
+}
+
 /// A line being typed after `messagemode` (`say`) or `messagemode2`
 /// (`say_team`).
 #[derive(Default)]
@@ -1232,6 +1238,16 @@ mod tests {
         );
         assert_eq!(bind_keys("[{+activate", &bound), "[{+activate");
         assert_eq!(bind_keys("x[{}]", &bound), "x[{}]");
+    }
+
+    #[test]
+    fn a_pulse_stays_smooth_on_a_server_up_for_ten_days() {
+        for k in [0.006_666_667, 0.006_283_185 * 1.7] {
+            let largest = (864_000_000..864_001_000)
+                .map(|now| (wave(now + 1, k) - wave(now, k)).abs())
+                .fold(0.0, f32::max);
+            assert!((0.005..0.02).contains(&largest), "{largest}");
+        }
     }
 
     #[test]
