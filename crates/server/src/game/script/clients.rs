@@ -4,6 +4,9 @@
 use super::*;
 use crate::game::commands::Recipient;
 
+/// The attachments a `clientState_t` has room for, on every game.
+const WIRE_ATTACHMENTS: usize = 6;
+
 impl ScriptRuntime {
     /// One client's health as the script left it, read every frame the way
     /// `HostClient::weapons` is.
@@ -489,7 +492,7 @@ impl ScriptRuntime {
                             (strip(cx.resolve(*m)), (!tag.is_empty()).then_some(tag))
                         })
                         .collect();
-                    (list, u32::from(e.attach_ignore_collision))
+                    (list, e.attach_ignore_collision)
                 },
             )
         });
@@ -585,7 +588,7 @@ impl ScriptRuntime {
         });
         let layout = self.host.allocators.layout();
         let mut out = Vec::with_capacity(pairs.len());
-        for (m, t) in pairs.iter().take(ATTACH_SLOTS) {
+        for (m, t) in pairs.iter().take(WIRE_ATTACHMENTS) {
             let tag = if t.is_empty() {
                 None
             } else if own_body {

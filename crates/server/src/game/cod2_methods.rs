@@ -206,6 +206,9 @@ const ROWS: &[Row<Fight>] = rows! {
     spawn: "self disableWeapon(); self spawn(self.origin, self.angles);" => held_down, Is(0);
     detachall: "self detachAll();" => attached, Is(0);
 };
+    // All seven slots taken, of which the wire has room for six.
+    attach: "for (i = self getAttachSize(); i < 7; i++) self attach(level.head, \"tag_\" + i);"
+        => attached, Is(6);
 
 fn frozen(f: &mut Fight) -> i32 {
     ps(f, "pm_flags") & pmf::FROZEN as i32

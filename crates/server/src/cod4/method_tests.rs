@@ -306,6 +306,9 @@ const ROWS: &[Row<Two>] = rows! {
 fn every_method_the_stock_scripts_call_reaches_the_player() {
     let Some(vm) = crate::game::cod4::census::base_scripts() else {
         return;
+    // All nineteen slots taken, of which the wire has room for six.
+    attach: "for (i = self getAttachSize(); i < 19; i++) self attach(level.head, \"tag_\" + i);"
+        => attached, Is(6);
     };
     let calls = crate::game::builtins::set::BuiltinSet::cod4().method_calls(&vm);
     assert_covered(&calls, ROWS, LEFT_OUT);

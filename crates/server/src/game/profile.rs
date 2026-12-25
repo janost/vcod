@@ -44,6 +44,12 @@ pub struct HostProfile {
     /// `earthquake()` takes no scale, duration or radius at or under 0 (CoD2's 0x81161ba,
     /// CoD4 1.7's 0x80c112e).
     pub earthquake_refuses_zero: bool,
+    /// How many models `attach()` hangs on an entity (`G_EntAttach`: 1.1 0x66190, CoD2 0x811d900,
+    /// CoD4 1.7 0x80cc686).
+    pub attach_slots: usize,
+    /// `attach()`'s refusal names the model and the tag, and it refuses no model too (CoD4 1.7's
+    /// 0x80c4360).
+    pub attach_names_refused: bool,
     /// `ClientEndFrame` stores the client's `maxspeed` in `ps.speed`
     /// (1.5b 0x3ada8, UO 0x4329f); 1.1's `(int)g_speed.value` (game.mp
     /// 0x41100).
@@ -357,6 +363,8 @@ const fn cod1(
         delete_refuses_client: false,
         solid_writes_models: false,
         earthquake_refuses_zero: false,
+        attach_slots: 6,
+        attach_names_refused: false,
         speed_off_maxspeed: !v1,
         maxspeed_and_squads: !v1,
         lowercase_shaders: false,
@@ -494,6 +502,8 @@ pub static COD2: HostProfile = HostProfile {
     delete_refuses_client: true,
     solid_writes_models: true,
     earthquake_refuses_zero: true,
+    attach_slots: 7,
+    attach_names_refused: false,
     // 1.1's, unmeasured (cod2-gsc-diff.md 5.1).
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
@@ -602,6 +612,8 @@ pub static COD4: HostProfile = HostProfile {
     delete_refuses_client: true,
     solid_writes_models: true,
     earthquake_refuses_zero: true,
+    attach_slots: 19,
+    attach_names_refused: true,
     // 1.1's, unmeasured (cod2-gsc-diff.md 5.1).
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
