@@ -18,8 +18,6 @@ them on vcod.
   - `COD_VERSION=uo` runs the United Offensive 1.51b server (default map
     `mp_cassino`). Its `COD_DIR` needs the 1.5 `main/` and the UO `uo/`. The
     net probe joins it with the UO install as `--game-dir` and `--mod-dir uo`.
-    `cargo run -p vcod-common --example handshake_probe` is the standalone
-    decoder `coduo-diff.md` was written with.
 - `tools/run_probe_cod2.sh` runs retail `cod2_lnxded` with the CoD2 movement
   probe gametype inside `unshare -rn` beside
   `crates/cod2/examples/move_probe.rs`, which writes a

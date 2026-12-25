@@ -295,7 +295,7 @@ The masks are retail's; `collision/masks.rs` names them.
 - Of the bits above 0x20000 only 0x800000 and 0x2000000 are in a mask, and no stock material carries either.
 - 0x2000 is in the shot and blast masks and 0x80 in the blast's. Both ride the kerb and floor brushes' 0x2080 word, so a bullet stops on a kerb a player walks over.
 - `collision/masks.rs` (`CLIP_BRUSH`) enters every brush whose word meets one of those masks or the item masks (0x81, 0x491), so the kerbs are in the clip and only the player mask passes them. UO's LMG mount brushes (0x404000) and vehicle clip brushes (0x200) enter too.
-- VERIFIED, `flag_census` over the stock paks: 0x2080 is the only word that meets a mask without SOLID, PLAYERCLIP or GLASS, and no 0x400-only brush exists.
+- VERIFIED, `crates/common/examples/flag_census.rs` at commit `e4203eef5` over the stock paks: 0x2080 is the only word that meets a mask without SOLID, PLAYERCLIP or GLASS, and no 0x400-only brush exists.
 - The shot mask's 0x20 is water. vcod keeps water as volumes, not clip brushes, so a bullet does not stop at mp_harbor's water as retail's does. Missiles find it through `CollisionWorld::water_hit` and `water_trace`.
 
 A census of every lump-0 material of all 49 stock maps (SP and MP) in `pak[0-4].pk3` pins two more bits:
@@ -305,7 +305,7 @@ A census of every lump-0 material of all 49 stock maps (SP and MP) in `pak[0-4].
 
 ### Soup-side content words
 
-The same census per soup material (the `flag_census` example, names printed for soup uses) sorts the world-model soups into these content words:
+The same census per soup material (`flag_census`, names printed for soup uses) sorts the world-model soups into these content words:
 
 | content word | soup use | materials |
 |---|---|---|

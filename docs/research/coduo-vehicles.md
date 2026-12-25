@@ -496,8 +496,9 @@ Recipe: `client-probes/probe_vehicle` installed as the gametype
 | `mp_cassino-tdm-slope-8ms-tank-gun-uo.txt` | 2026-10-20 | `GUN` on the Panzer IV (`+set probe_vehicletype panzeriv_mp +set probe_bones 1`, `--capture-tag tank-gun-uo`), the gun on `tag_secondary_player`'s base with the tank's 50-up span. Its `PROBE bone` lines are `fixtures/vehicles/mp_cassino-tank-gun-bones-uo.txt`. `vehicle_ab`'s `the_tank_gun_replays_on_ours` matches every field of all 923 snapshots, the gun's included (VERIFIED, replay); `the_tank_rider_s_bones_follow_retail_s_in_both_seats` matches both stints' marks (section 13, "The tank driver's link offset"). |
 
 `cargo run -p vcod-common --example rider_dump -- gamestate-uo-tank.bin
-snapshots-uo-tank.bin` lists every seated player entity of a binary UO
-capture in `crates/common/tests/fixtures/net/` with its trajectory fields.
+snapshots-uo-tank.bin` at commit `e4203eef5` lists every seated player
+entity of a binary UO capture in `crates/common/tests/fixtures/net/` with
+its trajectory fields.
 
 ## 9. What vcod does
 
@@ -2286,7 +2287,8 @@ vcod does".
     (`+0x318` or `+0x310`, `+0x314`) (VERIFIED (the instructions)): the server never
     turns the steering wheel or the front wheels, which the cgame does. At
     its bind the wheel meets the ray at y 20.27 in the model's frame
-    against retail's 20.35 (VERIFIED, `xmodel_ray` example). The server
+    against retail's 20.35 (VERIFIED,
+    `crates/common/examples/xmodel_ray.rs` at commit `e4203eef5`). The server
     poses through `vehiclepose::apply_hull`.
   - The Panzer IV gunner: with the seat blend above every ray matches
     (VERIFIED, replay).

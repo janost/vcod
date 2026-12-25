@@ -6434,7 +6434,8 @@ the ordering and the conditions in it.
   test is `test [ebp-0x2c], 0x10` at 0x5432f ahead of the `G_FreeEntity`
   call at 0x54339; 1.5b's is `and eax, 0x10` at 0x550e4 before its free at
   0x550f1. VERIFIED, the material lumps of every stock 1.1 and UO map
-  (`crates/common/examples/flag_census.rs`): the only clip-brush materials
+  (`crates/common/examples/flag_census.rs` at commit `e4203eef5`): the only
+  clip-brush materials
   carrying 0x10 or 0x4 are the `textures/sky/*` ones, every one surface
   0x434 and contents 0x801 (0x8000801 for `sky/sewer`). VERIFIED, live
   (retail 1.1d, `fixtures/missiles/mp_carentan-skyshot-rocket.txt`,

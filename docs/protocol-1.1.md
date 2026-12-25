@@ -942,7 +942,7 @@ vcod's server implements the RTCW scheme in three parts:
 
 Change the first two together: the client always subtracts `delta_angles` when it builds a cmd (`crates/common/src/net/mod.rs`), so a server that sets the delta but reads the raw cmd angle has the client compensating for an offset the server never applies, and the client walks at an angle to where it looks. The `viewangles` write is pinned by a pair of tests in `crates/server/src/spectate.rs`, one per path.
 
-A retail spectator's playerstate in the committed spectator captures also carries `bobCycle` 12, `eventSequence` 1 and `events[0]` 143 (`EV_STEP_VIEW`) with `eventParms[0]` 136: the marks of one air step like the sill step above. `crates/common/examples/snapshot_timing.rs` prints them. vcod's spectator step raises the same event and cycle (`a_spectator_steps_onto_the_sill_retail_s_did`). All four read 0 in the retail *player* captures stage 4 took (`crates/server/tests/fixtures/playerstate/*.txt`).
+A retail spectator's playerstate in the committed spectator captures also carries `bobCycle` 12, `eventSequence` 1 and `events[0]` 143 (`EV_STEP_VIEW`) with `eventParms[0]` 136: the marks of one air step like the sill step above. `crates/common/examples/snapshot_timing.rs` at commit `e4203eef5` prints them. vcod's spectator step raises the same event and cycle (`a_spectator_steps_onto_the_sill_retail_s_did`). All four read 0 in the retail *player* captures stage 4 took (`crates/server/tests/fixtures/playerstate/*.txt`).
 
 ### A spawned player's playerstate: what stage 4 settled
 
@@ -973,7 +973,7 @@ The general rule, which two vcod bugs came out of: **a field that only holds a v
 
 VERIFIED live 2026-08-28 against the retail 1.1 client, both directions. With `commandTime` clamped up to `serverTime - sv_fps_interval`, it sat 11-24 ms past the newest simulated cmd on 100% of 801 traced frames, and retail drew smooth movement with a view that juddered at snapshot rate: position was predicted while the view angles were reset from the stale snapshot 20 times a second. Reporting the true last-simulated time made `commandTime - last_simulated` exactly 0 on all 446 frames of the confirming trace, and the judder went away.
 
-The lead (`serverTime - commandTime`) is a consequence, not a target: it is however far behind the client's own clock runs. The committed captures (vcod's probe against retail) show 0-34 ms (mean 16); a retail client against vcod's server shows 63-74 ms, because a retail client runs its `serverTime` estimate behind on purpose so it always has frames to interpolate. Clamping the lead to hide that difference caused the bug. `crates/common/examples/snapshot_timing.rs` prints the capture side; `vcod-server --trace` prints the live side.
+The lead (`serverTime - commandTime`) is a consequence, not a target: it is however far behind the client's own clock runs. The committed captures (vcod's probe against retail) show 0-34 ms (mean 16); a retail client against vcod's server shows 63-74 ms, because a retail client runs its `serverTime` estimate behind on purpose so it always has frames to interpolate. Clamping the lead to hide that difference caused the bug. `crates/common/examples/snapshot_timing.rs` at commit `e4203eef5` prints the capture side; `vcod-server --trace` prints the live side.
 
 ## Clocks and rates
 
