@@ -25,7 +25,7 @@ use vcod_cod4::net::conn::Conn;
 use vcod_cod4::net::delta::{ClientState, EntityState, PlayerState};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::parse::{Client, Gamestate, Op, Snapshot};
-use vcod_common::net::Msec;
+use vcod_common::net::{JoinError, Msec, SilentFrames};
 
 use crate::cod4_fly::EntityAssets;
 use crate::play::clock::ServerClock;
@@ -194,9 +194,6 @@ enum Source {
 /// `cl_timeout`'s default, 40 s (`CL_Init`, `iw3mp.exe` 0x46d75d: 40.0 in
 /// 0..3600; cod4-handshake.md).
 pub const TIMEOUT: Duration = Duration::from_secs(40);
-/// `CL_CheckTimeout` (0x46c590) drops on the sixth frame in a row past
-/// `cl_timeout` (`cmp eax,5; jle` at 0x46c63a).
-const TIMEOUT_FRAMES: u32 = 6;
 /// `CL_DisconnectPacket` (0x46b510) honours an out-of-band `disconnect`
 /// only this long past the last sequenced message (`cmp ecx,0xbb8`).
 const OOB_DISCONNECT_QUIET: Duration = Duration::from_millis(3000);
@@ -289,7 +286,7 @@ pub struct Cod4Session {
     /// `cl_timeout`: no message this long (six frames in a row) drops the
     /// session.
     pub timeout: Duration,
-    timeout_frames: u32,
+    silent_frames: SilentFrames,
     /// The server dropped us (a `w`, an out-of-band `disconnect`) or went
     /// silent: the `EXE_*` reason, until [`Self::take_dropped`].
     dropped: Option<String>,
@@ -435,7 +432,7 @@ impl Cod4Session {
             loaded: None,
             ran_dry: None,
             timeout: TIMEOUT,
-            timeout_frames: 0,
+            silent_frames: SilentFrames::default(),
             dropped: None,
             systeminfo_seen: None,
             selector: Selector::default(),
@@ -836,13 +833,9 @@ impl Cod4Session {
                 }
                 // `CL_CheckTimeout` (0x46c590): six frames in a row past
                 // `cl_timeout` without a sequenced message.
-                if now.saturating_duration_since(*last_msg) > self.timeout {
-                    self.timeout_frames += 1;
-                    if self.timeout_frames >= TIMEOUT_FRAMES && self.dropped.is_none() {
-                        self.dropped = Some("EXE_ERR_SERVER_TIMEOUT".into());
-                    }
-                } else {
-                    self.timeout_frames = 0;
+                let silent = now.saturating_duration_since(*last_msg);
+                if self.silent_frames.timed_out(silent, self.timeout) && self.dropped.is_none() {
+                    self.dropped = Some(JoinError::TimedOut.to_string());
                 }
                 if let Some(rec) = self.recording.as_mut() {
                     // A CoD4x side channel gamestate has no netchan message.

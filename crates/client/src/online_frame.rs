@@ -1,7 +1,7 @@
 //! `Mode::Online`'s frame: the net, the cmds and the phase's draw.
 
 use super::*;
-use crate::redraw::Tick;
+use crate::redraw::{Tick, empty_frame};
 use vcod_common::net::msg::{CsField, PsField};
 
 impl App {
@@ -12,14 +12,7 @@ impl App {
         fatal: &mut Option<anyhow::Error>,
         demo_over: &mut bool,
     ) -> (renderer::Frame, Option<renderer::VmDraw>) {
-        let Tick {
-            now,
-            time,
-            local_ms,
-            cull,
-            aspect,
-            ..
-        } = *tick;
+        let Tick { now, local_ms, .. } = *tick;
         let Mode::Online { net, phase, .. } = &mut self.mode else {
             unreachable!()
         };
@@ -56,7 +49,143 @@ impl App {
         };
         let gamestate_ready = self.online_events(tick, &events, fatal, demo_over);
 
-        self.online_cmds(tick, gamestate_ready, demo_clock, fatal);
+        if gamestate_ready && let Err(e) = self.gamestate_search_path() {
+            *fatal = Some(e);
+        }
+        self.online_cmds(tick, gamestate_ready, demo_clock);
+        if gamestate_ready && self.starts_load() {
+            let text = match self.begin_load() {
+                Ok(map) => loading_text(&map, None),
+                Err(e) => {
+                    *fatal = Some(e);
+                    String::new()
+                }
+            };
+            return (self.loading_frame(tick, text, hud_quads), None);
+        }
+        let Mode::Online { net, phase, .. } = &mut self.mode else {
+            unreachable!()
+        };
+        let text = match phase {
+            // The net client gives up on a slow server, not the frame: a mod's
+            // connect notice can hold the `connectResponse` back for seconds.
+            Phase::Connecting => format!(
+                "Connecting to {}...",
+                self.connect_addr.as_deref().unwrap_or("?")
+            ),
+            Phase::Loading { loader } => {
+                let map = loader.map().to_string();
+                let map_resolves = self.fs.resolve_map(&map).is_some();
+                // A Ready or Failed loader is never stepped again: Ready
+                // swaps the phase, Failed exits.
+                let action = loader.step(&events, net.download_progress(), map_resolves, now);
+                let waited = match action {
+                    loading::Action::Wait(p) => p,
+                    _ => None,
+                };
+                if let Err(e) = self.load_step(&map, action) {
+                    *fatal = Some(e);
+                }
+                loading_text(&map, waited)
+            }
+            Phase::Live(_) => {
+                return (self.live_frame(tick, &mut prof, &mut vm, hud_quads), vm);
+            }
+        };
+        (self.loading_frame(tick, text, hud_quads), None)
+    }
+
+    /// Whether the gamestate that just came needs a load of its own: always,
+    /// but while a map loads only one for another level (a rotation during
+    /// the download), which starts the load over on its map and paks.
+    fn starts_load(&self) -> bool {
+        let Mode::Online { net, phase, .. } = &self.mode else {
+            return false;
+        };
+        match phase {
+            Phase::Connecting | Phase::Live(_) => true,
+            Phase::Loading { loader } => loader.other_level(
+                net::info_value_for_key(net.configstring(0), "mapname").unwrap_or(""),
+                net.configstring(1),
+            ),
+        }
+    }
+
+    /// Leaves the live map for the load of the gamestate's and answers its
+    /// name. The load's first step waits for the next frame, so this one can
+    /// say what loads.
+    fn begin_load(&mut self) -> Result<String> {
+        let Mode::Online { net, phase, .. } = &mut self.mode else {
+            unreachable!()
+        };
+        let map = net::info_value_for_key(net.configstring(0), "mapname")
+            .map(str::to_string)
+            .context("the server sent no mapname in its serverinfo")?;
+        match phase {
+            Phase::Live(_) => vcod_common::laps::begin_load("cod1 map change"),
+            Phase::Connecting => vcod_common::laps::mark(|| "gamestate".into()),
+            Phase::Loading { loader } => log::info!(
+                "a gamestate for another level: loading it instead of {}",
+                loader.map()
+            ),
+        }
+        if let Some(r) = &mut self.renderer {
+            r.unload_world();
+        }
+        self.world = None;
+        if let Some(hud) = &mut self.hud {
+            hud.on_gamestate();
+        }
+        // The server's team colours reach `^8`/`^9` from the first HUD frame;
+        // until then they draw white, as a fresh 1.5 or UO client's do.
+        hud::font::set_team_colours(net.protocol().team_colour_codes, &|_| None);
+        self.audio.set_protocol(net.protocol());
+        self.audio.on_gamestate(&map);
+        self.fx.restart_cgame();
+        let loader = map_loader(
+            net,
+            &map,
+            &self.game_dir,
+            &download_dirs(&self.mod_dir, &self.fs_game),
+            allow_download(&self.shell),
+            self.fs.vanilla(),
+        );
+        *phase = Phase::Loading { loader };
+        self.set_title(format!("{} — loading {map}", version_tag()));
+        Ok(map)
+    }
+
+    /// Does what the loader of `map` asked for.
+    fn load_step(&mut self, map: &str, action: loading::Action) -> Result<()> {
+        let Mode::Online { net, .. } = &mut self.mode else {
+            unreachable!()
+        };
+        match action {
+            loading::Action::BeginDownload { remote, dest } => net
+                .begin_download(&remote, &dest)
+                .map_err(|e| net::JoinError::download(remote, format!("{e:#}")).into()),
+            loading::Action::Reopen => {
+                let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
+                self.reopen_search_path(self.fs_game.clone(), self.fs_pure.clone())?;
+                // `CL_DownloadsComplete`'s `FS_Restart`.
+                self.fs.restart_fake_checksum();
+                self.fs_feed = feed;
+                Ok(())
+            }
+            loading::Action::FinishDownloads => {
+                net.finish_downloads();
+                Ok(())
+            }
+            // The server's files, whatever is in them.
+            loading::Action::Ready => fatal::contained(map, || self.enter_map(map)),
+            loading::Action::Failed(why) => Err(anyhow!(why)),
+            loading::Action::Wait(_) => Ok(()),
+        }
+    }
+
+    /// The map of the gamestate loaded and its cgame started: the phase goes
+    /// live.
+    fn enter_map(&mut self, map: &str) -> Result<()> {
         let Some(r) = &mut self.renderer else {
             unreachable!()
         };
@@ -72,242 +201,152 @@ impl App {
         else {
             unreachable!()
         };
-
-        let progress = net.download_progress();
-        // A gamestate for another level while a map loads (a rotation during
-        // the download) starts the load over on its map and paks.
-        if gamestate_ready
-            && let Phase::Loading { loader } = phase
-            && loader.other_level(
-                net::info_value_for_key(net.configstring(0), "mapname").unwrap_or(""),
-                net.configstring(1),
-            )
-        {
-            log::info!(
-                "a gamestate for another level: loading it instead of {}",
-                loader.map()
-            );
-            match start_loading(
-                net,
-                &mut self.hud,
-                &mut self.audio,
-                &mut self.fx,
-                &mut self.world,
-                r,
-                self.window.as_deref(),
-                &mut self.title,
-                &self.game_dir,
-                &download_dirs(&self.mod_dir, &self.fs_game),
-                allow_download(&self.shell),
-                self.fs.vanilla(),
-            ) {
-                Ok(next) => *phase = next,
-                Err(e) => *fatal = Some(e),
-            }
+        r.set_image_gamma(image_gamma(
+            &mut self.shell,
+            self.ignore_hw_gamma,
+            self.fs.game(),
+        ));
+        let t_load = Instant::now();
+        *phase = load_map(
+            map,
+            net,
+            &mut self.fs,
+            &mut self.audio,
+            &mut self.world,
+            r,
+            self.window.as_deref(),
+            &mut self.title,
+        )?;
+        vcod_common::laps::span(t_load, || format!("load_map {map}"));
+        // `CL_DownloadsComplete` sends it after the cgame loads; a pure
+        // server drops a client without it.
+        let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
+        net.send_reliable(&self.fs.pure_command(feed, net.protocol().pure_dlls));
+        view.set_protocol(net.protocol());
+        prewarm_viewmodels(view, r, &self.fs, net.configstrings());
+        if let Phase::Live(live) = &mut *phase {
+            prewarm_level(&mut self.fx, r, &self.fs, net, live);
         }
-        let frame = match phase {
-            Phase::Connecting => {
-                // The net client's own resend and gamestate
-                // timers decide when a slow server is given up
-                // on; a mod's connect notice can hold the
-                // `connectResponse` back for seconds.
-                if gamestate_ready {
-                    vcod_common::laps::mark(|| "gamestate".into());
-                    match start_loading(
-                        net,
-                        &mut self.hud,
-                        &mut self.audio,
-                        &mut self.fx,
-                        &mut self.world,
-                        r,
-                        self.window.as_deref(),
-                        &mut self.title,
-                        &self.game_dir,
-                        &download_dirs(&self.mod_dir, &self.fs_game),
-                        allow_download(&self.shell),
-                        self.fs.vanilla(),
-                    ) {
-                        Ok(next) => *phase = next,
-                        Err(e) => *fatal = Some(e),
-                    }
-                }
-                loading_frame(
-                    r,
-                    &self.localized,
-                    &mut self.hud,
-                    time,
-                    aspect,
-                    cull,
-                    net.configstrings(),
-                    format!(
-                        "Connecting to {}...",
-                        self.connect_addr.as_deref().unwrap_or("?")
-                    ),
-                    hud_quads,
-                )
-            }
-            Phase::Loading { loader } => {
-                let map = loader.map().to_string();
-                let map_resolves = self.fs.resolve_map(&map).is_some();
-                let mut waited = None;
-                // A Ready or Failed loader is never stepped again:
-                // Ready swaps the phase, Failed exits.
-                match loader.step(&events, progress, map_resolves, now) {
-                    loading::Action::BeginDownload { remote, dest } => {
-                        if let Err(e) = net.begin_download(&remote, &dest) {
-                            *fatal = Some(e.context("cannot start the download"));
-                        }
-                    }
-                    loading::Action::Reopen => {
-                        let (base, game) =
-                            search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
-                        match reopen_fs(
-                            &base,
-                            game.as_deref(),
-                            self.fs_pure.as_deref(),
-                            &mut self.fs,
-                            &self.shell,
-                            &mut self.localized,
-                            &mut self.hud,
-                            &mut self.audio,
-                            &mut self.fx,
-                            &mut self.quick_chat,
-                        ) {
-                            Ok(()) => {
-                                // `CL_DownloadsComplete`'s `FS_Restart`.
-                                self.fs.restart_fake_checksum();
-                                self.fs_feed = net.gamestate().map_or(0, |g| g.checksum_feed);
-                                r.reopen(&self.fs);
-                                view.reopen();
-                            }
-                            Err(e) => *fatal = Some(e),
-                        }
-                    }
-                    loading::Action::FinishDownloads => net.finish_downloads(),
-                    loading::Action::Ready => {
-                        r.set_image_gamma(image_gamma(
-                            &mut self.shell,
-                            self.ignore_hw_gamma,
-                            self.fs.game(),
-                        ));
-                        let t_load = Instant::now();
-                        // The server's files, whatever is in them.
-                        let loaded = fatal::contained(&map, || {
-                            *phase = load_map(
-                                &map,
-                                net,
-                                &mut self.fs,
-                                &mut self.audio,
-                                &mut self.world,
-                                r,
-                                self.window.as_deref(),
-                                &mut self.title,
-                            )?;
-                            vcod_common::laps::span(t_load, || format!("load_map {map}"));
-                            // `CL_DownloadsComplete` sends it
-                            // after the cgame loads; a pure
-                            // server drops a client without it.
-                            let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
-                            net.send_reliable(
-                                &self.fs.pure_command(feed, net.protocol().pure_dlls),
-                            );
-                            view.set_protocol(net.protocol());
-                            prewarm_viewmodels(view, r, &self.fs, net.configstrings());
-                            if let Phase::Live(live) = &mut *phase {
-                                prewarm_level(&mut self.fx, r, &self.fs, net, live);
-                            }
-                            // `CL_DownloadsComplete` frees the
-                            // old cgame and loads a fresh one.
-                            fresh_cgame(
-                                view,
-                                input,
-                                predictor,
-                                self.hud.as_mut(),
-                                &mut self.fx,
-                                &mut self.flame,
-                                &mut self.quick_chat,
-                            );
-                            cgame_init(
-                                view,
-                                join,
-                                &mut self.shell,
-                                &self.fs,
-                                net,
-                                &mut self.config,
-                            )
-                            .map_err(anyhow::Error::msg)?;
-                            let t_menus = Instant::now();
-                            load_script_menus(
-                                &mut self.ui,
-                                &self.fs,
-                                &self.shell,
-                                net.configstrings(),
-                                &net.protocol().cs,
-                            )
-                            .map_err(anyhow::Error::msg)?;
-                            vcod_common::laps::span(t_menus, || "script menus".into());
-                            Ok(())
-                        });
-                        if let Err(e) = loaded {
-                            *fatal = Some(e);
-                        }
-                    }
-                    loading::Action::Failed(msg) => *fatal = Some(anyhow!(msg)),
-                    loading::Action::Wait(p) => waited = p,
-                }
-                loading_frame(
-                    r,
-                    &self.localized,
-                    &mut self.hud,
-                    time,
-                    aspect,
-                    cull,
-                    net.configstrings(),
-                    loading_text(&map, waited),
-                    hud_quads,
-                )
-            }
-            Phase::Live(_) => {
-                if gamestate_ready {
-                    vcod_common::laps::begin_load("cod1 map change");
-                    match start_loading(
-                        net,
-                        &mut self.hud,
-                        &mut self.audio,
-                        &mut self.fx,
-                        &mut self.world,
-                        r,
-                        self.window.as_deref(),
-                        &mut self.title,
-                        &self.game_dir,
-                        &download_dirs(&self.mod_dir, &self.fs_game),
-                        allow_download(&self.shell),
-                        self.fs.vanilla(),
-                    ) {
-                        Ok(next) => *phase = next,
-                        Err(e) => *fatal = Some(e),
-                    }
-                    let map = match phase {
-                        Phase::Loading { loader } => loader.map().to_string(),
-                        _ => String::new(),
-                    };
-                    loading_frame(
-                        r,
-                        &self.localized,
-                        &mut self.hud,
-                        time,
-                        aspect,
-                        cull,
-                        net.configstrings(),
-                        format!("Loading {map}"),
-                        hud_quads,
-                    )
-                } else {
-                    self.live_frame(tick, &mut prof, &mut vm, hud_quads)
-                }
-            }
+        // `CL_DownloadsComplete` frees the old cgame and loads a fresh one.
+        fresh_cgame(
+            view,
+            input,
+            predictor,
+            self.hud.as_mut(),
+            &mut self.fx,
+            &mut self.flame,
+            &mut self.quick_chat,
+        );
+        cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config)
+            .map_err(anyhow::Error::msg)?;
+        let t_menus = Instant::now();
+        load_script_menus(
+            &mut self.ui,
+            &self.fs,
+            &self.shell,
+            net.configstrings(),
+            &net.protocol().cs,
+        )
+        .map_err(anyhow::Error::msg)?;
+        vcod_common::laps::span(t_menus, || "script menus".into());
+        Ok(())
+    }
+
+    /// The between-maps frame: `text` over an empty view, with chat and the
+    /// votes still flowing through the normal HUD build (no snapshot
+    /// clients).
+    fn loading_frame(
+        &mut self,
+        tick: &Tick,
+        text: String,
+        hud_quads: &mut Vec<hud::HudQuad>,
+    ) -> renderer::Frame {
+        let (Mode::Online { net, .. }, Some(r)) = (&self.mode, &self.renderer) else {
+            unreachable!()
         };
-        (frame, vm)
+        if let Some(hud) = &mut self.hud {
+            let (screen_w, screen_h) = r.screen_size();
+            *hud_quads = hud.build(&hud::HudFrame {
+                now: tick.time,
+                screen_w,
+                screen_h,
+                configstrings: net.configstrings(),
+                clients: &BTreeMap::new(),
+                protocol: net.protocol(),
+                server_time: 0,
+                snap_time: 0,
+                ps: None,
+                entities: &BTreeMap::new(),
+                predicted: None,
+                weapons: &[],
+                localized: &self.localized,
+                view_yaw: 0.0,
+                eye: [0.0; 3],
+                fov: camera::DEFAULT_FOV_DEG,
+                entity_origin: &|_| None,
+                turret_weapon: None,
+                vehicle_turret_yaw: None,
+                cvar: &|n| self.shell.cvar(n).map(str::to_string),
+                bound_key: &|_| None,
+                draw: hud::DrawToggles::default(),
+                weapon_select: 0,
+                own_client: None,
+                server_address: None,
+                interrupted: false,
+            });
+        }
+        renderer::Frame {
+            hud_lines: vec![text],
+            ..empty_frame(tick)
+        }
+    }
+
+    /// The search path of a gamestate's `fs_game` and pure list, opened again
+    /// when either changed (docs/research/cod11-front-end.md, section 16). A
+    /// demo's systeminfo sets neither (CoDMP.exe 0x415eb0).
+    fn gamestate_search_path(&mut self) -> Result<()> {
+        let Mode::Online { net, .. } = &self.mode else {
+            return Ok(());
+        };
+        let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
+        let (game, pure) = if net.is_demo() {
+            (self.fs_game.clone(), self.fs_pure.clone())
+        } else {
+            (
+                self.fs_game_cvar(),
+                net::download::pure_paks(net.configstring(1)),
+            )
+        };
+        let game_moved = game != self.fs_game;
+        let pure_moved = pure != self.fs_pure;
+        let new_pure = pure.is_some() && pure_moved;
+        if game_moved || pure_moved {
+            log::info!(
+                "fs_game {}{}: restarting the search path",
+                game.as_deref().unwrap_or("(none)"),
+                if pure.is_some() { ", pure server" } else { "" },
+            );
+            self.reopen_search_path(game, pure)?;
+            restart_ui(
+                &mut self.ui,
+                &mut self.shell,
+                &self.fs,
+                &self.game_dir,
+                &self.mod_dir,
+            );
+        }
+        // The fake checksum's clears (cod11-server-handshake.md, "Loose
+        // files"): 1.5's and UO's at a new pure list, 1.1's at the parse's
+        // `FS_Restart` on a modified `fs_game` or a new feed (CoDMP.exe
+        // 0x416258..0x416273).
+        if new_pure {
+            self.fs.pure_list_fake_checksum();
+        }
+        if game_moved || feed != self.fs_feed {
+            self.fs.restart_fake_checksum();
+            self.fs_feed = feed;
+        }
+        Ok(())
     }
 
     /// The frame's net events, then the menus' and quick chat's share of
@@ -614,19 +653,15 @@ impl App {
         gamestate_ready
     }
 
-    /// After the net events: the gamestate's search path, the soak, the demo
+    /// After the net events and a gamestate's search path: the soak, the demo
     /// clock and the cmds.
     pub(crate) fn online_cmds(
         &mut self,
         tick: &Tick,
         gamestate_ready: bool,
         demo_clock: play::clock::DemoClock,
-        fatal: &mut Option<anyhow::Error>,
     ) {
         let Tick { time, local_ms, .. } = *tick;
-        let Some(r) = &mut self.renderer else {
-            unreachable!()
-        };
         let Mode::Online {
             net,
             cam,
@@ -634,7 +669,6 @@ impl App {
             clock: cmd_clock,
             ring,
             predictor,
-            view,
             phase,
             ..
         } = &mut self.mode
@@ -645,71 +679,6 @@ impl App {
             cmd_clock.reset();
             ring.clear();
             predictor.reset();
-            // `CL_SystemInfoChanged` forced the `fs_game` cvar
-            // (`system_info_changed` above) and sets the pure
-            // list, and the gamestate parse restarts the
-            // search path when either changed
-            // (docs/research/cod11-front-end.md, section 16).
-            // A server with no `fs_game` sends no key, which
-            // leaves the cvar as it was. A demo's systeminfo
-            // sets neither (CoDMP.exe 0x415eb0).
-            let (game, pure) = if net.is_demo() {
-                (self.fs_game.clone(), self.fs_pure.clone())
-            } else {
-                (
-                    net::download::mod_dir(self.shell.cvar("fs_game").unwrap_or(""), &self.mod_dir),
-                    net::download::pure_paks(net.configstring(1)),
-                )
-            };
-            let game_moved = game != self.fs_game;
-            let new_pure = pure.is_some() && pure != self.fs_pure;
-            if game != self.fs_game || pure != self.fs_pure {
-                log::info!(
-                    "fs_game {}{}: restarting the search path",
-                    game.as_deref().unwrap_or("(none)"),
-                    if pure.is_some() { ", pure server" } else { "" },
-                );
-                self.fs_game = game;
-                self.fs_pure = pure;
-                let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
-                match reopen_fs(
-                    &base,
-                    game.as_deref(),
-                    self.fs_pure.as_deref(),
-                    &mut self.fs,
-                    &self.shell,
-                    &mut self.localized,
-                    &mut self.hud,
-                    &mut self.audio,
-                    &mut self.fx,
-                    &mut self.quick_chat,
-                ) {
-                    Ok(()) => {
-                        r.reopen(&self.fs);
-                        view.reopen();
-                        restart_ui(
-                            &mut self.ui,
-                            &mut self.shell,
-                            &self.fs,
-                            &self.game_dir,
-                            &self.mod_dir,
-                        );
-                    }
-                    Err(e) => *fatal = Some(e),
-                }
-            }
-            // The fake checksum's clears (cod11-server-handshake.md,
-            // "Loose files"): 1.5's and UO's at a new pure list, 1.1's
-            // at the parse's `FS_Restart` on a modified `fs_game` or a
-            // new feed (CoDMP.exe 0x416258..0x416273).
-            if new_pure {
-                self.fs.pure_list_fake_checksum();
-            }
-            let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
-            if game_moved || feed != self.fs_feed {
-                self.fs.restart_fake_checksum();
-                self.fs_feed = feed;
-            }
         }
         // Only with the map up: the first cmd after a gamestate
         // is what enters the client into the world
@@ -796,5 +765,80 @@ impl App {
                 net.send_cmds(&ring.packet(realtime, dup));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vcod_common::net::gamestate::Gamestate;
+    use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V22};
+
+    /// An app at a demo of `p` that is one gamestate, `cs` its configstrings.
+    fn app_on(p: &'static Cod1Wire, cs: &[(usize, &str)]) -> App {
+        let mut gs = Gamestate {
+            configstrings: vec![String::new(); p.transport.max_configstrings],
+            ..Default::default()
+        };
+        for &(i, v) in cs {
+            gs.configstrings[i] = v.into();
+        }
+        let huff = net::huffman::Huffman::new();
+        let msg = net::demo::gamestate_message(p, &huff, 0, &gs);
+        let mut w = net::demo::DemoWriter::new(Vec::new());
+        w.write_message(1, &msg).unwrap();
+        let data = w.finish().unwrap();
+        let net = net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), p, data);
+        let fs = Pk3Fs::empty();
+        let mut app = crate::tests::bare_app_on(vcod_common::game::Game::Cod1, fs);
+        app.mode = online_mode(net, None, None);
+        app
+    }
+
+    fn tick() -> Tick {
+        Tick {
+            now: Instant::now(),
+            dt: 0.0,
+            elapsed: Default::default(),
+            time: 0.0,
+            local_ms: 0.0,
+            cull: renderer::CullMode::On,
+            blood: true,
+            eject_brass: true,
+            aspect: 4.0 / 3.0,
+            widescreen: false,
+        }
+    }
+
+    /// UO's vote starts at configstring 16, 1.1's at 15, and `^8` is no colour
+    /// on 1.1. No pak holds the map, so its load is an error.
+    #[test]
+    fn a_join_names_its_map_a_frame_before_it_loads() {
+        type Shown = (Vec<String>, Vec<hud::HudQuad>, Option<String>);
+        let frame = |app: &mut App| -> Shown {
+            let (mut quads, mut fatal, mut over) = (Vec::new(), None, false);
+            let (f, _) = app.online_frame(&tick(), &mut quads, &mut fatal, &mut over);
+            (f.hud_lines, quads, fatal.map(|e| e.to_string()))
+        };
+        let join = |message: &str, chat: &str| {
+            let cs = [(0, "\\mapname\\mp_x"), (15, message)];
+            let mut app = app_on(&PROTOCOL_V22, &cs);
+            app.renderer = Some(Renderer::headless_sized(&app.fs, false, 1, (64, 64))?.0);
+            app.shell.force("g_TeamColor_Allies", "0.25 0.5 0.75");
+            let mut hud = hud::tests::bare_hud();
+            hud.chat.push(chat, 0);
+            app.hud = Some(hud);
+            Some(app)
+        };
+        let (Some(mut app), Some(mut plain)) = (join("24/7 rush", "^8a"), join("", "a")) else {
+            return;
+        };
+        let (lines, quads, fatal) = frame(&mut app);
+        assert_eq!((lines, fatal), (vec!["Loading mp_x".into()], None));
+        assert!(app.title.ends_with("loading mp_x"));
+        assert_eq!(quads.len(), frame(&mut plain).1.len(), "a vote or a code");
+        let allies = |q: &hud::HudQuad| q.rgba[..3] == [0.25, 0.5, 0.75];
+        assert!(quads.iter().any(allies), "the console's team colour");
+        assert_eq!(frame(&mut app).2, Some(couldnt_load("mp_x")), "loaded late");
     }
 }

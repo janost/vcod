@@ -123,6 +123,20 @@ impl Session {
         }
     }
 
+    /// A CoD2 map waits to load ([`crate::cod2_client::PendingLevel`]).
+    pub(crate) fn level_pending(&self) -> bool {
+        matches!(self, Session::Cod2(c) if c.pending_level.is_some())
+    }
+
+    /// A frame of [`Self::level_pending`] was drawn.
+    pub(crate) fn level_drawn(&mut self) {
+        if let Session::Cod2(c) = self
+            && let Some(p) = &mut c.pending_level
+        {
+            p.drawn = true;
+        }
+    }
+
     /// A drop's reason, or the map a new gamestate names.
     pub(crate) fn take_level_change(&mut self) -> Result<Option<String>> {
         match self {
@@ -275,6 +289,7 @@ impl Session {
     /// The drawn CoD2 frame's `serverTime`; None with no frame.
     pub(crate) fn frame_time(&self) -> Option<i32> {
         match self {
+            Session::Cod2(c) if c.pending_level.is_some() => None,
             Session::Cod2(c) => c.session.as_deref()?.frame().map(|f| f.time_ms),
             Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => None,
         }

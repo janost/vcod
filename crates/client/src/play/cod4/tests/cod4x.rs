@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vcod_cod4::net::clmsg::UserCmd;
-use vcod_cod4::net::conn::{Conn, GAMESTATE_WAIT, Join, NO_GAMESTATE, Refused};
+use vcod_cod4::net::conn::{Conn, GAMESTATE_WAIT, Join, NO_GAMESTATE};
 use vcod_cod4::net::parse::Op;
 use vcod_cod4::net::reliable::{self, BARE_ACK, Packet};
+use vcod_common::net::JoinError;
 
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
@@ -618,9 +619,8 @@ fn refused_inside(addr: SocketAddr) {
     .expect("joined without the mod's files");
     let took = t0.elapsed();
     println!("cod4x: the join ended after {took:?}: {e:#}");
-    let why = e.downcast_ref::<Refused>().map(|r| r.0.as_str());
     let want = format!("EXE_AUTODL_SERVERDISABLED\u{15}{X_MOD}/z_vcodx.iwd");
-    assert_eq!(why, Some(want.as_str()));
+    assert_eq!(e.downcast_ref(), Some(&JoinError::Refused(want)));
     assert!(took < Duration::from_secs(15), "{took:?}");
     let dir = root.path().join(X_MOD);
     let left = std::fs::read_dir(&dir).map_or(0, |d| d.count());

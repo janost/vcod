@@ -331,7 +331,7 @@ impl Cod2Session {
     ) -> anyhow::Result<Self> {
         // Shown as it is, with no "cannot connect" ahead of it.
         let to = vcod_common::net::master::resolve(addr)
-            .map_err(|e| super::ServerError(e.to_string()))?;
+            .map_err(|e| JoinError::Refused(e.to_string()))?;
         let cancel = Cancel::new(cancel, std::net::SocketAddr::V4(to));
         let sock = UdpSocket::bind("0.0.0.0:0")?;
         sock.connect(to)
@@ -366,9 +366,8 @@ impl Cod2Session {
         let mut s = Cod2Session::new(Some(sock), Client::new(qport, challenge));
         s.opts = opts.clone();
         s.progress = progress;
-        let until = clock_now() + timeout;
-        // Past the first gamestate only `cl_timeout` gives up: a download
-        // takes as long as it takes.
+        // `timeout` counts from the last packet. Past the first gamestate only
+        // `cl_timeout` gives up: a download takes as long as it takes.
         while !s.settled() {
             if cancel.superseded() {
                 return Err(cancel.error());
@@ -378,14 +377,14 @@ impl Cod2Session {
                 s.disconnect();
                 return Err(cancel.error());
             }
-            if s.view.gamestates == 0 && clock_now() > until {
-                bail!("no gamestate from {addr}");
+            if s.view.gamestates == 0 && since(s.last_msg) > timeout {
+                return Err(JoinError::NoGamestate(to.to_string()).into());
             }
             s.poll(None);
             if let Some(why) = s.dropped.take() {
                 // `Com_Error`'s `CL_Disconnect`: the server hears of it.
                 s.disconnect();
-                return Err(ServerError(why).into());
+                return Err(JoinError::Refused(why).into());
             }
             s.send_due()?;
             clock_sleep(Duration::from_millis(2));
@@ -416,9 +415,9 @@ impl KeyAuth {
 /// the challenge (`CL_CheckForResend`, CoD2MP_s.exe 0x40e316). A `needcdkey` without a
 /// key ends it with `EXE_ERR_INVALID_CD_KEY`, where retail stops before it
 /// sends; with one it sends the key again and keeps asking (0x40f07b),
-/// and a timeout then reads `EXE_AWAITINGCDKEYAUTH`, the connect
-/// screen's line. A cancel ends the challenge's ask; the connect's sends
-/// no more but waits out its time for the answer ([`Connecting`]).
+/// and a timeout then reads [`JoinError::KeyNotChecked`]. A cancel ends the
+/// challenge's ask; the connect's sends no more but waits out its time for
+/// the answer ([`Connecting`]).
 fn ask_keyed<T>(
     sock: &UdpSocket,
     p: &[u8],
@@ -451,7 +450,8 @@ fn ask_keyed_paced<T>(
             if let Some(a) = auth {
                 a.request();
             }
-            sock.send(p)?;
+            // An ICMP refusal of the last send comes back here: no answer yet.
+            let _ = sock.send(p);
             sent = true;
         }
         let until = clock_now() + wait;
@@ -469,12 +469,12 @@ fn ask_keyed_paced<T>(
             };
             let r = oob::parse_reply(pl);
             if let Reply::Error(e) = &r {
-                return Err(ServerError(e.clone()).into());
+                return Err(JoinError::Refused(e.clone()).into());
             }
             if let (Reply::NeedCdKey, Some(a)) = (&r, auth) {
                 if a.key.is_none() {
                     cdkey::warn_no_key();
-                    return Err(ServerError("EXE_ERR_INVALID_CD_KEY".into()).into());
+                    return Err(JoinError::Refused("EXE_ERR_INVALID_CD_KEY".into()).into());
                 }
                 awaiting_key = true;
                 a.request();
@@ -484,10 +484,11 @@ fn ask_keyed_paced<T>(
             }
         }
     }
-    if awaiting_key {
-        return Err(ServerError("EXE_AWAITINGCDKEYAUTH".into()).into());
+    Err(match awaiting_key {
+        true => JoinError::KeyNotChecked,
+        false => JoinError::NoAnswer(cancel.server.to_string()),
     }
-    bail!("no answer")
+    .into())
 }
 
 #[cfg(test)]
@@ -537,18 +538,16 @@ mod tests {
         let key = || CdKey::parse("AAAA-AAAA-AAAA-AAAA");
         assert_eq!(challenge_with("challengeResponse 9", None).unwrap(), 9);
         assert_eq!(challenge_with("challengeResponse 9", key()).unwrap(), 9);
-        let why = |r: anyhow::Result<i32>| match r.unwrap_err().downcast::<ServerError>() {
-            Ok(ServerError(w)) => w,
-            Err(e) => format!("{e:#}"),
+        let why = |reply, key| {
+            let e = challenge_with(reply, key).unwrap_err();
+            e.downcast::<JoinError>().unwrap()
         };
         assert_eq!(
-            why(challenge_with("needcdkey", None)),
-            "EXE_ERR_INVALID_CD_KEY"
+            why("needcdkey", None),
+            JoinError::Refused("EXE_ERR_INVALID_CD_KEY".into())
         );
-        assert_eq!(
-            why(challenge_with("needcdkey", key())),
-            "EXE_AWAITINGCDKEYAUTH"
-        );
+        assert_eq!(why("needcdkey", key()), JoinError::KeyNotChecked);
+        assert!(matches!(why("print\nhello", key()), JoinError::NoAnswer(a) if a.contains(':')));
     }
 
     /// The next packet of a connect to `server` that opens with `cmd`.
@@ -658,5 +657,30 @@ mod tests {
         assert!(more.is_err(), "another connect after the cancel");
         let _newer = join(&addr);
         assert!(ends_in(&job, SOON), "two connects on one qport");
+    }
+
+    /// The wait for the gamestate counts from the server's last packet.
+    #[test]
+    fn a_connect_waits_while_the_server_still_sends() {
+        let (server, addr) = silent();
+        let wait = Duration::from_secs(1);
+        let c = Cod2Session::connect_in_background(&addr, ConnectOpts::default(), wait);
+        let from = packet(&server, "getchallenge");
+        let answer = |p: &[u8]| server.send_to(p, from).unwrap();
+        answer(&oob::packet("challengeResponse 9"));
+        packet(&server, "connect");
+        answer(&oob::packet("connectResponse"));
+        for _ in 0..30 {
+            // A sequence already read.
+            answer(&[0; 8]);
+            let sent = Instant::now();
+            std::thread::sleep(Duration::from_millis(50));
+            // A machine that stood still was silent itself.
+            assert!(c.running() || sent.elapsed() >= wait, "given up too soon");
+        }
+        assert!(ends_in(&c.job, SOON));
+        let e = c.poll().unwrap().err().unwrap();
+        let why = e.downcast_ref::<JoinError>();
+        assert_eq!(why, Some(&JoinError::NoGamestate(addr)));
     }
 }

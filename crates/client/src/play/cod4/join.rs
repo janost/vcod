@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use vcod_cod4::net::conn::{Conn, Cp, Join};
 use vcod_cod4::net::download::DownloadProgress;
 use vcod_cod4::net::parse::Op;
-use vcod_common::net::Userinfo;
+use vcod_common::net::{JoinError, Userinfo};
 
 use super::{CS_SERVERINFO, Cod4Session, ET_PLAYER, Source, clock_now, info_value};
 use crate::play::cod4_menus::{Join as MenuJoin, ScriptMenus};
@@ -47,8 +47,8 @@ impl<'a> Connect<'a> {
 }
 
 impl Cod4Session {
-    /// Joins `addr` as `c` says and waits for its gamestate, up to 30 s (the
-    /// `cp` goes once the cgame is up, `Conn::cgame_up`). With
+    /// Joins `addr` as `c` says and waits for its gamestate, up to 30 s of
+    /// silence (the `cp` goes once the cgame is up, `Conn::cgame_up`). With
     /// [`Connect::downloads`] the files the server references that the
     /// install lacks are fetched into it (over HTTP when the server
     /// redirects and `cl_wwwDownload` is on) and the gamestate `donedl`
@@ -119,7 +119,8 @@ impl Cod4Session {
             s.set_loaded();
             return Ok(s);
         }
-        bail!("{addr}: still missing files after 16 reconnects")
+        log::warn!("cod4: {addr}: still missing files after 16 reconnects");
+        Err(JoinError::FilesChanging.into())
     }
 
     /// `connect` to `addr` as `join` says and its first gamestate, with
@@ -133,10 +134,9 @@ impl Cod4Session {
                 ..join
             },
         )?;
-        let deadline = clock_now() + Duration::from_secs(30);
         while conn.client.gamestate.is_none() {
-            if clock_now() > deadline {
-                bail!("{addr}: no gamestate");
+            if conn.silence() > Duration::from_secs(30) {
+                return Err(JoinError::NoGamestate(addr.to_string()).into());
             }
             if conn.ready_to_send() {
                 conn.send(&[], None)?;
@@ -243,10 +243,8 @@ fn fetch_rounds(
             );
         }
         if let Some(again) = names.iter().find(|n| fetched.contains(**n)) {
-            return Err(vcod_cod4::net::conn::Refused(format!(
-                "{again} is different from the server after its download"
-            ))
-            .into());
+            let why = "it still differs from the server's";
+            return Err(JoinError::download(*again, why).into());
         }
         if !download_round(conn, fetch, fetched, wanted)? {
             return Ok(false);
@@ -310,7 +308,7 @@ fn download_round(
                 }
                 DownloadEvent::Failed(why) => {
                     fetch.report(None);
-                    return Err(vcod_cod4::net::conn::Refused(why).into());
+                    return Err(JoinError::Refused(why).into());
                 }
                 DownloadEvent::Reconnect => {
                     fetch.report(None);
@@ -340,7 +338,8 @@ fn download_round(
         if clock_now().saturating_duration_since(last_heard) > Duration::from_secs(30)
             && !dls.is_disconnected()
         {
-            bail!("{}: the download stalled", conn.server());
+            let file = dls.progress().map_or("a file".into(), |p| p.file);
+            return Err(JoinError::download(file, "nothing came for 30 s").into());
         }
         let now = dls.progress();
         if now != shown {
@@ -518,11 +517,11 @@ pub fn localize_drop(why: &str, install: &std::path::Path) -> String {
     }
 }
 
-/// A refused challenge's `EXE_*` reason (`conn::Refused`) in the
+/// A failed join's `EXE_*` reason ([`JoinError`]) in the
 /// install's own words, from `localized_code_post_gfx_mp`, its arguments
 /// in ([`localize_message`]); any other error as it came.
 pub fn localize_refusal(e: anyhow::Error, install: &std::path::Path) -> anyhow::Error {
-    let Some(vcod_cod4::net::conn::Refused(why)) = e.downcast_ref() else {
+    let Some(why) = e.downcast_ref::<JoinError>().map(ToString::to_string) else {
         return e;
     };
     let Some(strings) =
@@ -530,7 +529,7 @@ pub fn localize_refusal(e: anyhow::Error, install: &std::path::Path) -> anyhow::
     else {
         return e;
     };
-    match localize_message(why, |k| strings.get(k).cloned()) {
+    match localize_message(&why, |k| strings.get(k).cloned()) {
         Some(t) => anyhow::anyhow!("{t}"),
         None => e,
     }
