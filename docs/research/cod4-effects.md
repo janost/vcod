@@ -1614,10 +1614,9 @@ draws over the same copy (cod4-world.md 9.5). To see it, `sv_cheats 1`
 and `setviewpos -525 77 -116 -90 -5` on mp_overgrown face the window of
 glass bricks from inside the building, on the floor (eye 60 units over
 it), `r_distortion 0` against 1 moving about 50000 of 245760 pixels.
-`setviewpos -406 -95 -108 163 -53`, the spot given before (and section
-13 of cod4-client-perf.md's), is 68 units over the floor and looks 53
-degrees up: the player drops 8 units and sees a sliver of the same
-window from below (4556 pixels). VERIFIED (our lavapipe frames;
+`setviewpos -406 -95 -108 163 -53`, the spot given before, is 68 units
+over the floor and looks 53 degrees up: the player drops 8 units and
+sees a sliver of the same window from below (4556 pixels). VERIFIED (our lavapipe frames;
 `cod4_live_overgrown_glass_spot_shows_the_bricks` sends the command on
 the live session). Not done: vcod's split
 copies the unlit opaque surfaces too, which retail draws in the emissive pass
