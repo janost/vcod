@@ -4649,6 +4649,18 @@ part a sedan loses, spawns a `script_origin` at `getTagOrigin(tag)` and
   fire breaks cars and barrels as a script's `radiusDamage` does
   (`game::cod4::entity_damage`, cod4-combat.md 13).
 
+### 9.5 What a mod's script calls
+
+Read off the handlers in `cod4_lnxded`. VERIFIED (the instructions):
+
+| builtin | handler | behaviour |
+|---|---|---|
+| `solid()`, `notSolid()` | 0x809a0ac, 0x8099fd2 | a `script_model`'s contents become 0x2080 (0x809a186) or 0 (0x809a053), then `SV_LinkEntity` (0x817e3f0) |
+| `earthquake(scale, t, origin, r)` | 0x80c112e | CoD2's three errors (0x821c36d, 0x821e434, 0x821c38a), in the same order |
+| `attach(model, tag, ignore)` | 0x80c4360 | `G_EntAttach` 0x80cc686 has nineteen slots (`cmp esi, 0x13` at 0x80cc6a9) and a 32-bit word of ignoreCollision bits (+0x178); no free slot and an empty model are one error, `failed to attach model '%s' to tag '%s'` (0x821eb78) |
+| `viewKick(force, origin)` | 0x80c455c | CoD2's (cod2-gsc-diff.md 5.2.2): `damage_blood` at `gclient+0x30ac`, `damage_from` at +0x30b0, `damage_fromWorld` (+0x30bc) left alone |
+| `setPlayerAngles(a)`, `getPlayerAngles()` | 0x80ab7b0, 0x80ab6c2 | the first writes `ps.viewangles` (`gclient+0x108`) at once, the second reads it |
+
 ## 10. Arrays are values
 
 `b = a; b[k] = v;` leaves `a` alone, and a write through `a` after the

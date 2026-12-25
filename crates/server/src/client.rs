@@ -361,11 +361,11 @@ impl Client {
         self.name = engine_name(self.link.raw_name());
     }
 
-    /// Commits a message that passed every check: the netchan sequence, the
-    /// acks and the timeout clock. The address is the caller's call, see
-    /// `Server::handle_client_packet`.
-    pub fn accept(&mut self, m: &ClientMessage, now: Instant, sv_time_ms: i32) {
+    /// Commits a message that passed every check: the netchan sequence, the address (NAT may
+    /// move the port; the qport is the identity), the acks and the timeout clock.
+    pub fn accept(&mut self, m: &ClientMessage, from: SocketAddr, now: Instant, sv_time_ms: i32) {
         self.link.netchan.accept(m);
+        self.link.addr = from;
         self.last_packet = now;
         self.link.last_packet_ms = sv_time_ms;
         self.message_ack = m.message_ack;

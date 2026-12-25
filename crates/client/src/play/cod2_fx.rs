@@ -4,7 +4,7 @@
 
 use crate::fx::cod2_tracer;
 use crate::fx::sim::{FxSystem, Rng, SpawnAt, TagBolt, TagPose};
-use crate::play::cod2_events::{Event2, SURFACES};
+use crate::play::cod2_events::Event2;
 use crate::play::cod2_sound::{PMF_FIRST_PERSON, muzzle_point};
 use crate::play::cod2_weapons::LevelWeapons;
 use glam::Vec3;
@@ -14,6 +14,7 @@ use vcod_cod2::net::flags::EF_TURRET_STANCE;
 use vcod_cod2::net::{ConfigStrings, EntityView, Frame, SnapshotView};
 use vcod_cod2::{es, ps};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::clipmap::SURFACE_NAMES;
 
 #[derive(Clone, Debug)]
 pub struct FxPlay {
@@ -214,7 +215,9 @@ impl ImpactTable {
                 IMPACT_KINDS
                     .iter()
                     .position(|n| n.eq_ignore_ascii_case(kind)),
-                SURFACES.iter().position(|n| n.eq_ignore_ascii_case(surf)),
+                SURFACE_NAMES
+                    .iter()
+                    .position(|n| n.eq_ignore_ascii_case(surf)),
             ) else {
                 continue;
             };
@@ -225,7 +228,7 @@ impl ImpactTable {
     pub fn get(&self, kind: usize, surface: i32) -> Option<&str> {
         let s = usize::try_from(surface)
             .ok()
-            .filter(|&s| s < SURFACES.len())?;
+            .filter(|&s| s < SURFACE_NAMES.len())?;
         self.rows.get(kind)?[s].as_deref()
     }
 }
@@ -1236,7 +1239,7 @@ mod tests {
                         loaded.is_ok(),
                         "{} {}: {p}: {:?}",
                         IMPACT_KINDS[k],
-                        SURFACES[s],
+                        SURFACE_NAMES[s],
                         loaded.err()
                     );
                 }

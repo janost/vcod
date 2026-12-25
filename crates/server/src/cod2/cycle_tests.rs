@@ -106,11 +106,12 @@ impl Rig {
                 self.sv.handle_packet(p.addr, &pkt, self.now);
             }
             self.now += Duration::from_millis(FRAME_MS as u64);
-            self.sv.drain_console(self.now);
+            self.sv.drain_console();
             self.sv.tick_frames(self.now, 1);
             for (to, pkt) in self.sv.take_outgoing() {
+                assert_ne!(to.port(), 0, "a packet to a bot");
                 let Some(p) = self.players.iter_mut().find(|p| p.addr == to) else {
-                    continue; // a bot's, which has no address
+                    continue;
                 };
                 if p.loading > 0 {
                     continue;
@@ -514,7 +515,7 @@ fn a_tdm_time_limit_ends_in_the_next_map_of_the_rotation() {
 }
 
 /// `savePersist` 1 and no gamestate; both clients and two bots keep their team
-/// through `pers[]`.
+/// through `pers[]`, an admin's `fast_restart` in the same frame or not.
 #[test]
 fn an_sd_match_start_restarts_in_place_with_n() {
     let Some(mut rig) = Rig::new("mp_toujane", "sd", &[]) else {
@@ -524,7 +525,15 @@ fn an_sd_match_start_restarts_in_place_with_n() {
     rig.run(4.0);
     rig.assert_playing("joined");
     let id = rig.sv.server_id();
-    rig.run(12.0);
+    let mut both = 0;
+    for _ in 0..12 * 20 {
+        rig.run(0.05);
+        if rig.sv.core.console.iter().any(|l| l == "fast_restart") {
+            rig.sv.push_console("fast_restart");
+            both += 1;
+        }
+    }
+    assert_eq!(both, 1, "the script's own restart");
     let log = &rig.players[0].log;
     assert!(log.iter().any(|l| l == "n"), "{log:#?}");
     assert!(!log.iter().any(|l| l == "B"));
@@ -703,7 +712,7 @@ fn scripted(body: &str, set: &[(&str, &str)]) -> Option<(Cod2Server, Instant)> {
     sv.load(Some(fs)).unwrap();
     for _ in 0..20 {
         now += Duration::from_millis(50);
-        sv.drain_console(now);
+        sv.drain_console();
         sv.tick_frames(now, 1);
     }
     Some((sv, now))
@@ -1092,17 +1101,18 @@ fn a_gametype_with_no_script_or_a_broken_one_loads_dm() {
     cfg.gametype = "tdm".into();
     let mut sv = Cod2Server::new(cfg, 7, Instant::now());
     sv.load(Some(fs)).unwrap();
+    sv.tick_frames(Instant::now(), 1);
     // The console's set latches; the restart takes it.
     sv.push_console("g_gametype bogus");
     sv.push_console("fast_restart");
-    sv.drain_console(Instant::now());
+    sv.drain_console();
     assert_eq!(sv.game.server_id, 17, "not in place");
     assert_eq!(sv.game.cfg.gametype, "tdm");
     assert_eq!(sv.game.cvars().get("g_gametype"), "dm");
     // A script's set goes live; the spawn loads `dm`.
     sv.set_cvar("g_gametype", "bogus");
     sv.push_console("map_restart");
-    sv.drain_console(Instant::now());
+    sv.drain_console();
     assert_eq!(sv.game.server_id, 33);
     assert_eq!(sv.game.cfg.gametype, "dm");
     sv.game.cfg.gametype_script = Some((
@@ -1111,7 +1121,7 @@ fn a_gametype_with_no_script_or_a_broken_one_loads_dm() {
     ));
     sv.push_console("g_gametype broken");
     sv.push_console("map_restart");
-    sv.drain_console(Instant::now());
+    sv.drain_console();
     assert!(sv.game.level.is_some());
     assert_eq!(sv.game.cfg.gametype, "dm");
     assert!(sv.fatal().is_none());
@@ -1178,6 +1188,7 @@ fn a_cod2_rotation_goes_past_bad_entries() {
             ["map mp_carentan failed to load", "", ""],
         ),
     ] {
+        sv.tick_frames(now, 1);
         let id = sv.server_id();
         sv.set_cvar("sv_mapRotation", rotation);
         sv.set_cvar("sv_mapRotationCurrent", "");
@@ -1198,7 +1209,7 @@ fn a_cod2_rotation_goes_past_bad_entries() {
 
     sv.game.cfg.gametype_script = Some(("maps/mp/gametypes/tdm".into(), broken.into()));
     sv.push_console("map_restart");
-    sv.drain_console(now);
+    sv.drain_console();
     sv.take_outgoing();
     let why = sv.fatal().expect("no map is left");
     assert!(

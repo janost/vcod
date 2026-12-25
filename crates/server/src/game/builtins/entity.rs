@@ -541,7 +541,7 @@ fn link_submodel(host: &mut GameHost, id: EntId, linked: bool) {
 
 /// The wire reads the flag, the clip reads the link: a submodel's brushes are in the world only
 /// through its entity (cod11-mantle.md, "A submodel's brushes are its entity's").
-fn set_solid(host: &mut GameHost, recv: Recv, solid: bool) -> Ret {
+fn set_solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, solid: bool) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
@@ -564,10 +564,9 @@ fn set_solid(host: &mut GameHost, recv: Recv, solid: bool) -> Ret {
         };
         host.set_link_contents(id, contents);
     }
-    // CoD4's write a `script_model`'s too: 0 (`cod4_lnxded` 0x809a053) or
-    // 0x2080 (0x809a186), which rounds meet (cod4-combat.md 13.1).
-    if model && matches!(host.ext, crate::game::host::HostExt::Cod4(_)) {
+    if model && host.profile.solid_writes_models {
         host.set_link_contents(id, if solid { 0x2080 } else { 0 });
+        host.link_entity(cx, id);
     }
     link_submodel(host, id, solid);
     Ok(Value::Undefined)
@@ -584,12 +583,12 @@ pub fn show(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> R
     set_hidden(host, recv, false)
 }
 
-pub fn solid(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_solid(host, recv, true)
+pub fn solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    set_solid(host, cx, recv, true)
 }
 
-pub fn not_solid(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
-    set_solid(host, recv, false)
+pub fn not_solid(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    set_solid(host, cx, recv, false)
 }
 
 /// `setModel(name)`: drops the links of children on a tag the new model lacks (`G_DObjUpdate`),
@@ -1773,6 +1772,25 @@ mod tests {
                 Ok(Value::Int(1)),
                 "contents 0x2080"
             );
+            use crate::game::profile;
+            for (profile, still) in [
+                (&profile::COD1_11, 1),
+                (&profile::COD2, 0),
+                (&profile::COD4, 0),
+            ] {
+                host.set_profile(profile);
+                not_solid(&mut host, cx, Some(Target::Entity(prop)), &[]).unwrap();
+                let game = profile.game;
+                assert_eq!(
+                    touching(&mut host, cx),
+                    Ok(Value::Int(still)),
+                    "notSolid {game:?}"
+                );
+                // A move meanwhile links it with no contents.
+                host.link_entity(cx, prop);
+                solid(&mut host, cx, Some(Target::Entity(prop)), &[]).unwrap();
+                assert_eq!(touching(&mut host, cx), Ok(Value::Int(1)), "solid {game:?}");
+            }
         });
     }
 

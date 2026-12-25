@@ -147,9 +147,6 @@ pub struct Cod4Game {
     /// The level's zones, which a `fast_restart` runs the scripts over
     /// again.
     zones4: Option<std::rc::Rc<crate::game::cod4::Cod4Zones>>,
-    /// `sv.start_frameTime`: the frame the level last spawned or restarted
-    /// on; a second restart in it does nothing (cod4-map-cycle.md 2).
-    start_frame: Option<i32>,
     /// `svs.tempBans`: the GUIDs `tempBanClient` kicked, vcod's address
     /// guid beside each (`oob::address_guid`), and when.
     temp_bans: Vec<(String, Option<String>, i32)>,
@@ -639,7 +636,6 @@ impl Cod4Server {
                 install: None,
                 common: Vec::new(),
                 zones4: None,
-                start_frame: None,
                 temp_bans: Vec::new(),
                 net_now: None,
                 game_seed: None,
@@ -731,7 +727,6 @@ impl Cod4Server {
         self.game.cfg.gametype = self.game.cvars.get("g_gametype").to_string();
         self.game.server_id = conn::spawn_server_id(self.game.server_id);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
-        self.game.start_frame = Some(self.core.sv_time_ms);
         self.game.zones4 = None;
         let server_id = self.game.server_id.to_string();
         self.game.cvars.set("sv_serverid", &server_id);
@@ -825,6 +820,7 @@ impl Cod4Server {
             self.core.sv_time_ms += SPAWN_FRAME_MS;
             level.run_frame(self.core.sv_time_ms);
         }
+        self.core.restarted();
         level.restart_archive();
         level.rt.host.configstrings.take_writes();
         level.rt.host.client_commands.take_stamped();
@@ -1110,14 +1106,14 @@ impl Cod4Server {
         let conn::Incoming::Message(slot, m) = conn::incoming(&mut self.core, from, pkt) else {
             return;
         };
-        let svs = self.core.sv_time_ms;
         let stale = i32::from(m.server_id) != self.game.server_id & 0xff;
         let restarted = i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0;
         let c = self.core.clients[slot].as_ref().unwrap();
         let resend = m.message_ack > c.gamestate_message;
         // Read to its `clc_EOF` before the netchan takes it: a forged or garbled one runs
         // nothing and moves neither the sequence nor the address.
-        let ops = if c.state > State::Connected && !stale {
+        let read = c.state > State::Connected && !stale;
+        let ops = if read {
             let key = clmsg::usercmd_key(
                 self.core.checksum_feed,
                 m.message_ack,
@@ -1176,11 +1172,10 @@ impl Cod4Server {
             return;
         }
         let c = self.core.clients[slot].as_mut().unwrap();
-        conn::commit(c, from, &m);
+        conn::commit(c, from, &m, read, self.core.sv_time_ms);
         if c.state == State::Zombie {
             return;
         }
-        c.link.last_packet_ms = svs;
         if c.state == State::Connected {
             // `SV_SendClientGameState`: only once all seven stats
             // packets are in; with none yet, the client is asked again.
@@ -1564,9 +1559,8 @@ impl Cod4Server {
         let was = c.state;
         c.state = State::Zombie;
         let name = c.name.clone();
-        let addr = c.link.addr;
         log::info!("{slot}:{name} {reason}");
-        self.core.challenges.release(addr);
+        self.core.challenges.release(c.link.addr);
         if let Some(level) = self.game.level.as_mut() {
             level.disconnect(slot);
         }
@@ -1586,7 +1580,7 @@ impl Cod4Server {
         if was == State::Active {
             self.send_server_command(slot, &format!("w \"{reason}\""));
         } else {
-            self.send_oob(addr, &format!("disconnect {reason}"));
+            self.send_oob_client(slot, &format!("disconnect {reason}"));
         }
     }
 

@@ -10,7 +10,7 @@
 
 use glam::Vec3;
 use vcod_cod4::pmove::{CONTENTS_BODY, PmWorld, Tr};
-use vcod_gsc::{ArrayKey, Cx, ErrorKind, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
 use crate::game::cod4::clip::Cod4Clip;
@@ -343,19 +343,9 @@ fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
         (miss_normal(q.start, q.end), "none")
     };
     let position = vcod_common::x87::lerp_stored(q.start, q.end, t.fraction);
-    let fields = [
-        ("fraction", Value::Float(t.fraction)),
-        ("position", Value::Vector(position.to_array())),
-        ("entity", hit_entity.map_or(Value::Undefined, Value::Entity)),
-        ("normal", Value::Vector(normal.to_array())),
-        ("surfacetype", Value::String(cx.intern_exact(surface))),
-    ];
-    let result = cx.new_array();
-    for (name, value) in fields {
-        let key = ArrayKey::Str(cx.intern_exact(name));
-        cx.set_index(result, key, value);
-    }
-    Ok(Value::Array(result))
+    Ok(super::combat::trace_result(
+        cx, t.fraction, position, hit_entity, normal, surface,
+    ))
 }
 
 /// `bulletTrace`'s normal on a miss (0x80c6749..0x80c679d): each `end -
@@ -405,6 +395,7 @@ fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> 
 mod tests {
     use super::*;
     use crate::game::cod4::clip::{Body4, Brush4};
+    use vcod_gsc::ArrayKey;
 
     /// The mp_crash host as `cod4_boot` loads it, with a body linked; `None`
     /// without `COD4_DIR`.

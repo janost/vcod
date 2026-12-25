@@ -8,6 +8,7 @@ use glam::Vec3;
 use vcod_cod2::collision::{CLeaf, ClipMap, ClipTrace, MASK_PLAYERSOLID};
 use vcod_cod2::d3dbsp::D3dBsp;
 use vcod_cod2::xmodel;
+use vcod_common::clipmap::SURFACE_NAMES;
 use vcod_common::testing;
 
 /// `Scr_BulletTrace` with `hitchars` false: the shot mask without BODY.
@@ -17,14 +18,6 @@ const MASK_PHYSICSTRACE: u32 = 0x82_0011;
 
 const PLAYER_MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 const PLAYER_MAXS: Vec3 = Vec3::new(15.0, 15.0, 70.0);
-
-/// `Com_SurfaceTypeToName`'s table (0x08182dec, 20-byte rows): index
-/// `surface_flags >> 20 & 0x1f`, 0 and past 22 `default`.
-const SURFACE_NAMES: [&str; 23] = [
-    "default", "bark", "brick", "carpet", "cloth", "concrete", "dirt", "flesh", "foliage", "glass",
-    "grass", "gravel", "ice", "metal", "mud", "paper", "plaster", "rock", "sand", "snow", "water",
-    "wood", "asphalt",
-];
 
 /// Records the gate tolerates, each with the doc section that explains it:
 /// `(map, kind, tag, id, why)`.

@@ -60,7 +60,7 @@ fn enemy_from_follows_the_attackers_on_toujane_sd() {
     let mut seen = [0u32; 2];
     for _ in 0..TICKS {
         now += FRAME;
-        sv.drain_console(now);
+        sv.drain_console();
         sv.tick_frames(now, 1);
         sv.take_outgoing();
         for &slot in &slots {

@@ -1735,7 +1735,7 @@ pub(crate) mod rig {
         pub fn step(&mut self) {
             self.tick += 1;
             let now = self.start + Duration::from_millis(50 * self.tick);
-            self.sv.drain_console(now);
+            self.sv.drain_console();
             self.sv.tick_frames(now, 1);
         }
 

@@ -664,7 +664,10 @@ When it goes:
 - `sv_zombietime` defaults to 2 (0x80d56cf). VERIFIED.
 - `SV_CheckTimeouts` (0x808cbc0) runs after the clock advance and game frame,
   right before `SV_SendClientMessages` (0x809045c), and frees when
-  `lastPacketTime < svs.time - sv_zombietime * 1000`. VERIFIED (code).
+  `lastPacketTime < svs.time - sv_zombietime * 1000`. VERIFIED (code). The
+  product is 32-bit (0x808cbed..0x808cbfd; 1.5b 0x8093ed6, UO 0x8094e37), so 0
+  or a negative value frees on the next frame and one past 2147483 wraps.
+  VERIFIED (the instructions).
 - The last-packet time is the last frame's `svs.time`, so the slot goes on the
   frame 2050 ms past the drop's packet, before that frame's message: two
   zombie messages off the LAN, 1000 ms apart. VERIFIED (capture,
@@ -842,7 +845,10 @@ How to read the order off a run (`q=`, `s=`, `tools/recv_order.sh`):
 ### A reconnect into a held slot (`SV_DirectConnect`)
 
 A connect from a held slot's address and qport (or port), past
-`sv_reconnectlimit`, prints `%s:reconnect` and takes the slot.
+`sv_reconnectlimit`, prints `%s:reconnect` and takes the slot. The limit is
+`svs.time - lastConnectTime < sv_reconnectlimit * 1000`, 32-bit like
+`sv_zombietime`'s (0x8085613..0x8085632; 1.5b 0x808a06b, UO 0x808ae6f): 0 or a
+negative value refuses nobody. VERIFIED (the instructions).
 
 - 1.1d (0x80859b1..0x80859cd): above `CS_ZOMBIE` it frees only the script id
   (0x808d34c, as `SV_DropClient` ends) and goes to `ClientConnect` (`VM_Call`

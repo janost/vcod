@@ -369,8 +369,8 @@ pub enum SimOp {
     },
     /// `disableWeapon` (true) and `enableWeapon` (false) of 1.5, UO and CoD2.
     WeaponDisabled(bool),
-    /// UO's `viewKick(force, origin)`: damage feedback with no damage.
-    ViewKick { force: i32, from: [f32; 3] },
+    /// `viewKick(force, origin)` of UO, CoD2 and CoD4: damage feedback with no damage.
+    ViewKick { damage: i32, from: [f32; 3] },
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
     /// no damage, from `from` (`None`: no direction).
     VehiclePain { damage: i32, from: Option<[f32; 3]> },
@@ -1894,8 +1894,16 @@ impl GameHost {
         tris
     }
 
-    /// Every linked `script_model` whose xmodel has collision, hidden or `notSolid()`ed ones too,
-    /// but not once `delete` has unlinked it (combat doc 2.7).
+    /// Whether a trace may meet script model `id`: not once `delete` has unlinked it, nor without
+    /// contents where `notSolid()` takes them (`HostProfile::solid_writes_models`).
+    fn model_stands(&self, id: EntId) -> bool {
+        let empty = |l: crate::game::entity::LinkShape| l.contents == 0;
+        self.ents.get(id).is_some_and(|e| {
+            !e.unlinked && !(self.profile.solid_writes_models && e.link.is_some_and(empty))
+        })
+    }
+
+    /// Every standing `script_model` whose xmodel has collision, hidden ones too (combat doc 2.7).
     pub fn placed_script_models(&mut self, cx: &mut Cx) -> Vec<crate::game::combat::PlacedModel> {
         let origin = cx.intern_folded("origin");
         let angles = cx.intern_folded("angles");
@@ -1906,7 +1914,7 @@ impl GameHost {
         let mut out = Vec::new();
         for (id, name) in self.script_models(cx).iter() {
             let id = *id;
-            if self.ents.get(id).is_none_or(|e| e.unlinked) {
+            if !self.model_stands(id) {
                 continue;
             }
             let Some((tris, surfs)) = self.xmodel_tris(name) else {
@@ -1939,7 +1947,7 @@ impl GameHost {
     /// their reads touched) where the placing would have.
     pub fn touch_shot_models(&mut self, cx: &mut Cx) {
         for (id, name) in self.script_models(cx).iter() {
-            if self.ents.get(*id).is_none_or(|e| e.unlinked) {
+            if !self.model_stands(*id) {
                 continue;
             }
             if self.xmodel_tris(name).is_some() {

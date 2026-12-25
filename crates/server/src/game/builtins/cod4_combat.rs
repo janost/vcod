@@ -39,7 +39,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("radiusdamage", crate::game::cod4::radius::radius_damage),
 ];
 
-/// `self getPlayerAngles()`: the view as the last cmd or spawn left it.
+/// `self getPlayerAngles()` (0x80ab6c2): `ps.viewangles`.
 fn get_player_angles(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     Ok(Value::Vector(host.cod4().clients[slot].view_angles))
