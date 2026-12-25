@@ -64,6 +64,9 @@ pub struct Rcon {
     /// A leaky bucket: one per wrong password, draining one per
     /// [`FAIL_DRAIN`]; at [`FAIL_BURST`] the address gets no answer.
     fails: HashMap<IpAddr, (f32, Instant)>,
+    /// The last [`Self::prune`]: a full table is walked once per
+    /// [`INTERVAL`], not once per packet.
+    pruned: Option<Instant>,
 }
 
 impl Verdict {
@@ -107,12 +110,15 @@ impl Rcon {
         } else {
             Verdict::Run(command_line(args.get(2..).unwrap_or(&[])))
         };
-        if self.last.len() >= MAX_TRACKED || self.fails.len() >= MAX_TRACKED {
+        if self.full()
+            && self
+                .pruned
+                .is_none_or(|t| now.saturating_duration_since(t) >= INTERVAL)
+        {
             self.prune(now);
         }
         let tracked = self.last.contains_key(&from) || self.fails.contains_key(&from);
-        let full = self.last.len() >= MAX_TRACKED || self.fails.len() >= MAX_TRACKED;
-        if full && !tracked && !matches!(verdict, Verdict::Run(_)) {
+        if self.full() && !tracked && !matches!(verdict, Verdict::Run(_)) {
             return Verdict::Limited;
         }
         self.last.insert(from, now);
@@ -121,6 +127,10 @@ impl Rcon {
             self.fails.insert(from, (level + 1.0, now));
         }
         verdict
+    }
+
+    fn full(&self) -> bool {
+        self.last.len() >= MAX_TRACKED || self.fails.len() >= MAX_TRACKED
     }
 
     /// `from`'s wrong passwords, drained to `now`.
@@ -135,6 +145,7 @@ impl Rcon {
     /// Forgets the addresses whose window has passed and whose bucket is
     /// empty.
     fn prune(&mut self, now: Instant) {
+        self.pruned = Some(now);
         self.last
             .retain(|_, t| now.saturating_duration_since(*t) < INTERVAL);
         let drained = |&(n, at): &(f32, Instant)| {
@@ -186,14 +197,17 @@ pub struct Redirect {
 }
 
 impl Redirect {
+    /// Line by line, as retail prints its lists.
     pub fn print(&mut self, msg: &str) {
-        if self.buf.chars().count() + msg.chars().count() > OUTPUT_BUF - 1 {
-            self.full.push(std::mem::take(&mut self.buf));
+        for line in msg.split_inclusive('\n') {
+            if self.buf.chars().count() + line.chars().count() > OUTPUT_BUF - 1 {
+                self.full.push(std::mem::take(&mut self.buf));
+            }
+            // `Q_strcat`: what does not fit in an empty buffer is cut.
+            let room = OUTPUT_BUF - 1 - self.buf.chars().count();
+            self.buf
+                .push_str(vcod_common::text::byte_slice(line, 0, room));
         }
-        // `Q_strcat`: what does not fit in an empty buffer is cut.
-        let room = OUTPUT_BUF - 1 - self.buf.chars().count();
-        self.buf
-            .push_str(vcod_common::text::byte_slice(msg, 0, room));
     }
 
     /// The `print\n<text>` payloads, in order.
@@ -234,6 +248,7 @@ mod tests {
 
     const A: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 2));
     const B: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 9));
+    const C: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 10));
 
     #[test]
     fn a_flood_of_bad_passwords_from_one_address_leaves_another_s_window() {
@@ -285,10 +300,37 @@ mod tests {
             r.check("secret", &bad, ip, t);
         }
         assert!(r.last.len() <= MAX_TRACKED && r.fails.len() <= MAX_TRACKED);
+        // A clean forgets the drained entry: how often it goes is how often one ran.
+        let clean = |r: &mut Rcon, at: Instant| {
+            let gone = !r.fails.contains_key(&B);
+            r.fails.insert(B, (0.0, at));
+            gone
+        };
+        clean(&mut r, t);
+        let mut cleans = 0;
+        for i in 0..10_000u32 {
+            let ip = IpAddr::V4(std::net::Ipv4Addr::from(0x0b00_0000 + i));
+            assert_eq!(r.check("secret", &bad, ip, t), Verdict::Limited);
+            cleans += u32::from(clean(&mut r, t));
+        }
+        assert_eq!(cleans, 0, "cleans in the instant of the last one");
         assert_eq!(
-            r.check("secret", &args(&["rcon", "secret", "status"]), B, t),
-            Verdict::Run(Some("status ".into()))
+            r.check("secret", &bad, IpAddr::from([10, 0, 0, 0]), t),
+            Verdict::Limited,
+            "a tracked address keeps its window"
         );
+        assert_eq!(
+            r.check("secret", &args(&["rcon", "secret", "status"]), C, t),
+            Verdict::Run(Some("status ".into())),
+            "the password from a new address"
+        );
+        let drained = t + FAIL_DRAIN;
+        assert_eq!(
+            r.check("secret", &bad, IpAddr::from([11, 0, 0, 0]), drained),
+            Verdict::BadPassword,
+            "the table takes a new address once the old ones drained"
+        );
+        assert!(r.fails.len() <= 2, "{}", r.fails.len());
     }
 
     #[test]
@@ -341,6 +383,16 @@ mod tests {
             let head = "print\n".len();
             assert_eq!(sizes, [head + 16300, head + 3700], "lines of {letter}");
         }
+        let mut r = Redirect::default();
+        let list: String = (0..300).map(|i| format!("{i:<99}\n")).collect();
+        r.print(&list);
+        let out = r.finish();
+        assert_eq!(out.len(), 2, "one print of 300 lines");
+        assert_eq!(out.concat().replace("print\n", ""), list);
+        let mut r = Redirect::default();
+        r.print(&"x".repeat(20_000));
+        let cut = format!("print\n{}", "x".repeat(OUTPUT_BUF - 1));
+        assert_eq!(r.finish(), ["print\n", &cut], "one line over the buffer");
         assert_eq!(Redirect::default().finish(), ["print\n"]);
     }
 }
