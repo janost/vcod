@@ -364,7 +364,8 @@ VERIFIED, `G_TryPushingEntity` (`0x54930`):
   `0x54995`), turns the result about the pusher's moved `r.currentOrigin`
   (`0x549d5`-`0x54aae`), and traces there with the entity's box (`0x54b3b`).
 - Clear trace: writes `0x3ff` to `groundEntityNum` unless it was the pusher
-  (`0x54b77`), the spot into `r.currentOrigin` and `s.pos.trBase`; for a
+  (`0x54b77`), the spot into `r.currentOrigin` (from `0x54b84`) and
+  `s.pos.trBase`; for a
   client adds `(int)(amove[1] * 182.044) & 0xffff` to `ps.delta_angles[1]`
   (`0x54bb5`-`0x54bf7`, 182.044 at rodata `0x75bf4`) and writes `ps.origin`
   (`0x54c00`-`0x54c1e`); steps `pushed_p` (`0x54f41`), returns 1.
@@ -3466,10 +3467,10 @@ turn. The destination is evaluated: with no ramps the one segment at its end
 capture, phase `v`: `rotatevelocity((25, 90, -10), 1.5, 0.3, 0.4)` settles at
 yaw 103.4967, where `90 * (1.5 - 0.15 - 0.2)` is 103.5 and `90 * 1.5` 135.
 
-**The step.** VERIFIED, `0x5f7b0`, the helper `Reached_ScriptMover` calls for
-each group once its `trTime + trDuration` is not past `level.time`
-(0x5f9a2..0x5f9ae, 0x5fa45..0x5fa51): an ended `TR_ACCELERATE` with a cruise
-above 0 becomes `TR_LINEAR_STOP` from `accelEnd` with
+**The step.** VERIFIED, `0x5f7b0`, the helper `Reached_ScriptMover` calls
+(0x5f9f8 for `pos`) for each group once its `trTime + trDuration` is not past
+`level.time` (0x5f9a2..0x5f9ae, 0x5fa45..0x5fa51): an ended `TR_ACCELERATE`
+with a cruise above 0 becomes `TR_LINEAR_STOP` from `accelEnd` with
 `trDelta = (cruiseEnd - accelEnd) * (1000 / trDuration)` (0x5f7d3..0x5f864); an
 ended `TR_LINEAR_STOP`, or an accelerating segment with no cruise, with a decel
 above 0 becomes `TR_DECCELERATE` from `cruiseEnd` with
@@ -3807,7 +3808,8 @@ VERIFIED, `ReturnToPos1Rotate` (1.1d 0x57cbc..0x57cfc, 1.5b 0x575d8 and
 0x575fd, UO 0x6211c and 0x62141) and `Reached_BinaryMover`'s 10-to-7 arm
 (1.1d 0x55eb1..0x55eeb, 1.5b 0x579fd and 0x57a22, UO 0x62541 and 0x62566):
 `G_Find(NULL, classname, "player")`, the first player in entity order, then
-`trap_InPVS` from his `r.currentOrigin` to the door's; the closing or
+`trap_InPVS` from his `r.currentOrigin` to the door's (1.1d 0x57cf2 and
+0x55ee4 take its answer); the closing or
 close-end sound plays only when it returns non-zero, and no player means no
 sound. The close loop is set either way (0x57d31). VERIFIED, cod_lnxded:
 `trap_InPVS` is syscall 45 (0x80883e0): each point's leaf, the second's

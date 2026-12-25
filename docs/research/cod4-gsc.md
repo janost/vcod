@@ -212,7 +212,8 @@ called builtin without a handler; `LEFT_OUT` is empty. VERIFIED (the test).
   `ClientThink_real` tests the gathered presses (client +0x3094) for
   0x10000 then 0x20000 while +0x5b4 is set, then masks buttons to 0x1300
   (0x80a5d47..0x80a5d81); the point is `(c + 128) / 255` of the minimap's
-  world size per side from its upper left (0x80a662f..0x80a669d).
+  world size per side from its upper left (0x80a662f..0x80a669d, the corner
+  at 0x8372510).
 - INFERRED: `setTeamRadar` sets the team's `ps.radarEnabled`;
   `setDepthOfField` the six `dof*`; `fragButtonPressed` (0x4000),
   `meleeButtonPressed` (4), `secondaryOffhandButtonPressed` (0x8000) read
@@ -356,8 +357,11 @@ Around it:
 
 - Wander: `G_flrand` off the level's `rand()` (cod4-combat.md 10.9);
   `hardpoint_ab`'s hover on the recovered seed stays within tolerance.
-  VERIFIED (the gate). A hover radius of 0 draws nothing (the test at
-  0x80a073c). VERIFIED (the disassembly). `Heli4::think` is this.
+  VERIFIED (the gate). A new wander is due once the place is within a quarter
+  (0x820966c) of the hover radius of goal plus wander
+  (0x80a06e8..0x80a0727). A hover radius of 0 draws nothing (the test at
+  0x80a073c) and zeroes the wander (0x80a0750..0x80a0762). VERIFIED (the
+  disassembly). `Heli4::think` is this.
   INFERRED (the code against the disassembly).
 
 The vehicle think around it (0x809fbd6, called by handler 23's think
@@ -374,15 +378,15 @@ disassembly).
   no-goal think" below. Then 0x809c1dc places the
   entity (`G_SetOrigin` at 0x809c2d2, 0x80ca276 at 0x809c2de). VERIFIED
   (the calls); 0x80ca276 being `G_SetAngle` is INFERRED.
-- The move trace (0x80a04aa..0x80a05e3): under flag 2, when 0x815cfe0
-  answers non-zero and the body moved (a zero squared move skips at
+- The move trace (0x80a04aa..0x80a05e3): under flag 2 (0x809fd13), when
+  0x815cfe0 answers non-zero and the body moved (a zero squared move skips at
   0x80a04fb), `G_TraceCapsule` (0x80b408a) from the last place to the new
   under 0x2081, passing itself, with `r.mins` and `r.maxs`; a box wider
   than tall gets its top raised to its width first (0x80a0549..0x80a055c).
   A contact (fraction under 1) with the world (hit id 0x3fe, 0x80a05ad)
-  pushes the trace's normal (+4, 0x80a05b7) and notifies
-  `script_vehicle_collision` (the `scr_const` stored at 0x80a4244 from the
-  string at 0x80a4238). The move is not undone. VERIFIED (the
+  pushes the trace's normal (+4, 0x80a05b7, 0x80a05c0) and notifies
+  `script_vehicle_collision` (0x80a05de; the `scr_const` stored at 0x80a4244
+  from the string at 0x80a4238). The move is not undone. VERIFIED (the
   disassembly). 0x815cfe0 reads two globals; that it asks whether the
   script system runs is INFERRED.
 - The box: `VEH_InitEntity` sets `r.mins` and `r.maxs` through
@@ -395,14 +399,15 @@ disassembly).
 - The touch (0x809fd20..0x809ff85): the entities in the box at the last
   place grown by the bounds' radius and the move (0x81947ac, 0x81906bc,
   then 0x811f386 with 1024 and contents 0x2806081). Only missiles
-  (`eType` 4) are read. One whose `groundEntityNum` (+0x7c) is the
+  (`eType` 4) are read. One whose `groundEntityNum` (+0x7c, 0x809fe98) is the
   vehicle, with +0x218 clear, on a weapon with `stickiness` 1
-  (`WeaponDef` +0x5a4) rides along once the vehicle moved or turned by
-  0.001 squared (0x80a0400..0x80a0485): 0x809c462 keeps its place and turn
-  in the vehicle's frame (the offset through the old axis transposed
-  times the new; the turn into `r.currentAngles` and `apos.trBase`).
-  Any other missile is touched (both touch handlers, `touch` notified
-  both ways) only when the vehicle has `r.bmodel` (+0xf5, 0x809fea4),
+  (`WeaponDef` +0x5a4, 0x80a046a) rides along once the vehicle moved or
+  turned by 0.001 squared (0x80a0400..0x80a0485; the squared move, then the
+  squared turn, against the float 0.001 at 0x80a0427..0x80a0456): 0x809c462
+  keeps its place and turn in the vehicle's frame (the offset through the old
+  axis transposed times the new; the turn into `r.currentAngles` and
+  `apos.trBase`). Any other missile is touched (both touch handlers, `touch`
+  notified both ways) only when the vehicle has `r.bmodel` (+0xf5, 0x809fea4),
   which `SV_SetBrushModel` alone sets (0x817c834). Handler 23's touch slot
   is empty (`entityHandlers` 0x826cee0, row 23). VERIFIED (the
   disassembly). A helicopter is an xmodel, so no missile touches it here.
@@ -414,7 +419,8 @@ disassembly).
   +0x58; `tag_turret` to (0, gunYaw, 0); `tag_barrel` to (gunPitch, 0, 0)
   (`gunPitch` +0x64, `gunYaw` +0x68; the bone numbers at vehicle +0x318,
   +0x31c and +0x324 from 0x80cdeb5..0x80cdf1e, off the names whose
-  strings load at 0x80a45f2..0x80a4628). Each goes through 0x81abb2a to
+  strings load at 0x80a45f2..0x80a4628). `VEH_InitEntity` starts all four
+  angles at 0 (0x809c6d6..0x809c6df). Each goes through 0x81abb2a to
   0x81b00de, which stores the angles' quat and a zero shift in the
   bone's slot (0x81b010a..0x81b0127). VERIFIED (the disassembly).
 
@@ -892,9 +898,11 @@ is the disassembly's:
   the kept values; a scale by the limit takes x kept, y and z stored
   (0x809e63c..0x809e6b1, 0x809f7c7). VERIFIED (the disassembly).
 - The move: `((v' + v) 0.5) dt` plus the place, the head's x kept when the
-  brake started in the frame (0x809e6bd..0x809e74f, 0x809ee2a). VERIFIED
+  brake started in the frame (0x809e6bd..0x809e74f, 0x809ee2a..0x809ee6c;
+  y and z are stored). VERIFIED
   (the disassembly).
-- The angles (yaw 0x809e8ff..0x809ef32, pitch 0x809f38a..0x809f4e9, roll
+- The angles (yaw 0x809e8ff..0x809ef32, its tests against the goal yaw to
+  0x809ef8a, pitch 0x809f38a..0x809f4e9, roll
   0x809f50c..0x809f6ae): the gap normalised on the stack and kept; the
   rate's step and its limits on the stack, the rate stored; the angle
   takes the kept rate, `angle + rate 0.05` normalised on the stack, then
@@ -1011,9 +1019,9 @@ disassembly) offsets:
   - `nextthink`: level time plus `(int)(projLifetime 1000)`, at most 60 s;
   - target and offset;
   - `pos`: `TR_LINEAR` at the start, `trDelta` direction times speed, or
-    `TR_INTERPOLATE` from rest under `timeToAccelerate`; gun velocity
-    added, each component truncated (0x8096f69); angles `vectoangles` of
-    the direction;
+    `TR_INTERPOLATE` from rest under `timeToAccelerate` (0x8096f07); gun
+    velocity added, each component truncated (0x8096f69); angles `vectoangles`
+    of the direction;
   - a curving weapon goes `TR_INTERPOLATE` and draws its curvature: `r1 =
     G_random()`, `r2 = G_random() projectileCurvature`, vector `right
     cos(r1 360) r2 + up sin(r1 360) r2` off the angles (0x8096fe7);
@@ -1110,7 +1118,8 @@ last cmds linked them, passing the ignored entity. INFERRED (the code). 1.7's ha
 VERIFIED (the instructions):
 
 - All three read `start`, `end` (vectors), `hitCharacters` (int),
-  `ignoreEnt` (entity, else `ENTITYNUM_NONE` 1023, 0x80c665b). A 0
+  `ignoreEnt` (entity, else `ENTITYNUM_NONE` 1023, 0x80c665b), in that order
+  (0x80c6603..0x80c6655, from 0x80bee9b, from 0x80c01a1). A 0
   `hitCharacters` drops 0x2000000 (`CONTENTS_BODY`) from the mask
   (`cmp`/`sbb`/`and 0xfe000000`, 0x80c6635).
 - `bulletTrace` (0x80c65fa), `bulletTracePassed` (0x80bee92): mask
@@ -1133,7 +1142,7 @@ Surface names: `vcod_cod4::sound::SURFACES`;
 checks keys and both arms. VERIFIED (the test).
 
 - `SV_ClipMoveToEntity`'s locational arm (0x817de77) takes the DObj
-  path for an entity with `svFlags` 2 (a player's, set by
+  path for an entity with `svFlags` 2 (0x817de86; a player's, set by
   `ClientEndFrame` 0x80a6c41) only under a priority map (`clip+0x30`,
   0x817de8a..0x817de8f); else the plain entity clip. VERIFIED (the
   instructions). So the script's bullet traces meet a player as its
@@ -3512,9 +3521,9 @@ The custom class tests build `custom1` off the stats `cac_getdata` reads
   0x80a7cc9), steps the spawn count in `stats[4]` (0x80a7cfe; the walker's
   third spawn: the connect's spectator, the team join's, the class's), and
   writes the box (-15,-15,0)..(15,15,70) (rodata 0x820e024, stored at
-  0x80a7c24..0x80a7c5a), view height 60 and 60.0, blurs 6 and 1.8, the two
-  1023s (0x80a7d2b..0x80a7dbc). VERIFIED (the instructions). What it leaves
-  is the spawn frame above.
+  0x80a7c24..0x80a7c5a), view height 60 and 60.0 (from 0x80a7d6f), blurs 6
+  and 1.8, the two 1023s (0x80a7d2b..0x80a7dbc). VERIFIED (the instructions).
+  What it leaves is the spawn frame above.
 - A follower's cmds are kept: `ClientThink` (0x80a6810) copies the last
   cmd to the old (0x80a6857) and takes each new one into `sess.cmd`
   (client+0x2f90, `SV_GetUsercmd` 0x80a686e) before `ClientThink_real`,
@@ -3583,8 +3592,13 @@ VERIFIED (the instructions) where no label says otherwise:
 - `SpectatorClientEndFrame` (0x80a49f0) never writes it. A killcam
   (`archivetime` set) and a follow both take the archived playerstate
   whole (`SV_GetArchivedClientInfo` 0x81795e2, the 0x2f64-byte copy at
-  0x80a4bd7), so they send the watched client's: 0 while it plays, 7 once
-  it is dead. The float leaves what the last think left.
+  0x80a4bd7) but `eFlags` 0x100000, which stays the watcher's own
+  (0x80a4ba9..0x80a4bc0), and the `otherFlags` written after it
+  (0x80a4bfb..0x80a4c6e), so they send the watched client's: 0 while it plays,
+  7 once it is dead. The float leaves what the last think left.
+- With nobody to watch it calls `StopFollowing` (0x80af24c), clears
+  `otherFlags` 0x10 and sets 8, or clears both when bits 1, 2 and 4 of
+  +0x3004 are all set (0x80a4b59..0x80a4b98). VERIFIED (the instructions).
 - 0x80a4c76 writes 5 (0x80a4cab), INFERRED the intermission's end frame.
   The dead read 7, 8 linked (9). INFERRED.
 - The captures agree. Every killcam reads `pm_type` 0 with `otherFlags` 2
@@ -3774,6 +3788,8 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
   offsets above. Sorted; ungrabbable items cut; each entry but a touch
   trigger and a vehicle traced to from the eye (`G_TraceCapsuleComplete`,
   mask 17), a blocked one cut; sorted again. INFERRED (control flow).
+- The hint walk switches on the entry's `eType`, 0 to 14 (0x80d33dc, the
+  jump table 0x8220954). VERIFIED (the instructions).
 - The item arm of the hint walk tests the player's `weapons` bit for the
   item's weapon (`ps+0x55c`, 0x80d3523) and both weapons'
   `inventoryType` (+0x13c) against 0 and 3 (0x80d353c..0x80d355c): the
@@ -4095,8 +4111,8 @@ matches every playerstate word and every entity but its `GAPS`. VERIFIED
   `x87::F80` and matches every logged frame;
   `the_unmanned_saw_walks_home_to_the_bit_as_1_7_does` pins eight.
 - `turret_clientaim`'s clamp (0x80b7ad0..0x80b7b59) tests the low edge
-  first on the kept `AngleDelta`: below it the low edge, else the lesser
-  of the delta and the high edge, stored once. VERIFIED (the
+  first on the kept `AngleDelta` (picked by 0x80b7ae6): below it the low edge,
+  else the lesser of the delta and the high edge, stored once. VERIFIED (the
   instructions; 130 logged aims replay exact on `F80`).
 - The barrel then matched but where the gunner's view was 1.3e-7 off the
   gun: the view's fold was ours's 53-bit one, and the turns' 1/360 a
@@ -4146,7 +4162,8 @@ stage at a time.
   the gun (0x80b7df0..0x80b7e39) stores the first product and keeps the
   sum into `target`, which subtracts the tag's z and is stored. VERIFIED
   (the instructions).
-- The rows' search (0x80b7f9f..0x80b84db) picks each row's column at `0.5
+- The rows' search (0x80b7f9f..0x80b84db, an arm of it out to 0x80b88d4)
+  picks each row's column at `0.5
   n + yaw / animHorRotateInc` kept (0x80b7e9a..0x80b7eef), the index
   truncated off the stored float and the rest stored, and blends a row's
   two columns as `a + (b - a) frac` kept (0x80b8275..0x80b82ab). The

@@ -860,7 +860,10 @@ The level runs on CoD2's tables where vcod has them:
   (names VERIFIED off the pointer tables at 0x8187cc0 and 0x8187ce0: `subleft`,
   `left`, `center`, `right`, `fullscreen`, `noscale`, `alignto640`,
   `center_safearea`; `subtop`, `top`, `middle`, `bottom`, `fullscreen`,
-  `noscale`, `alignto480`, `center_safearea`) and `foreground`. Radiant
+  `noscale`, `alignto480`, `center_safearea`) and `foreground`. The `font`,
+  `alignx` and `aligny` tables hold 1.1's names: `default`, `bigfixed`,
+  `smallfixed` (0x8187c80); `left`, `center`, `right` (0x8187c8c); `top`,
+  `middle`, `bottom` (0x8187c98). VERIFIED (the pointer tables). Radiant
   keys come from the paks' `radiant/keys.txt` (`fields::parse_radiant_keys`).
 - Spawns (2.4): `trigger_radius` is a box `(-r, -r, 0)..(r, r, height)`
   with `svFlags` 0x21, `trigger_disk` `(-(r + 64), .., -100000)..(r + 64,
@@ -1127,6 +1130,9 @@ rounds:
   double `180 / M_PI` (57.29577951308232, 0x815c0b8) on the stack and
   stores that. `acos` (0x8113f6a..0x8113fc1, 0x815c0c8) is the same, and
   `atan` (0x8113fe4..0x8113ffa, 0x815c0d0) without the range check.
+- VERIFIED (the instructions): `int` stores a float with `fistp`, CoD4's
+  with `cvttss2si` (0x80c1fbb). INFERRED (x86's rule): both give the integer
+  indefinite, 0x80000000, for a value out of range.
 - VERIFIED (the instructions), 0x80a40ea, 0x80ab14c, 0x80ab2fe, 0x80aaebe:
   `distance` stores each difference as a float, sums the squares on the
   stack, stores the sum as a float and returns libm's `sqrt` of it,

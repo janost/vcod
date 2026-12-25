@@ -50,7 +50,8 @@ and `bravo` (a spectator); the console commands went over rcon, then
   separator, then closes the file. VERIFIED. `killserver` wrote both.
   VERIFIED live. A `fast_restart` runs both functions again. INFERRED.
 - The engine's other lines: `ExitLevel: executed` (0x80b4585), `say;%s;%d;%s;%s`
-  and `sayteam;%s;%d;%s;%s` from `G_Say` (0x80ae9d5, 0x80aeb51; GUID,
+  and `sayteam;%s;%d;%s;%s` (0x821957d, 0x821958e) from `G_Say` (0x80ae9d5,
+  0x80aeb51; GUID,
   client number, the name `I_CleanStr`'d, the text), and
   `Weapon;%s;%d;%s;%s` (0x8092183, the weapon's internal name last).
   VERIFIED. A team line from a client on no team goes out and is logged

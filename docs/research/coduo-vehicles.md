@@ -2240,7 +2240,8 @@ vcod does".
     back (`180 - d`, `-180 - d`); then head less torso, torso less legs,
     and `tag_origin` gets no turn; the spine splits as on foot (VERIFIED (the instructions); vcod `Controllers::rider`).
   - `ClientThink_real` writes `r.currentOrigin` from `ps.origin` and
-    `r.currentAngles` as `(0, view yaw, 0)` on every cmd (0x41c35..0x41ca7)
+    `r.currentAngles` as `(0, view yaw, 0)` on every cmd (0x41c35..0x41ca7, the
+    angles from 0x41c74)
     (VERIFIED (the instructions)), so a round from another client's cmd usually
     meets the rider in his view's yaw, not the tag's. Posed in the tag's
     frame, the driver and passenger took rounds on the right arm and thigh
@@ -2786,7 +2787,7 @@ the same:
   0x870e9) traces from `tag_barrel` to `tag_flash` (rec `+0x308`,
   `+0x324`) with no box, passing the vehicle, under the vehicle's clipmask
   less `CONTENTS_BODY`. Clear, it runs the aim's locational trace; meeting
-  anything, it sets `rec+0x270` and keeps the far point.
+  anything, it sets `rec+0x270` (0x87192) and keeps the far point.
   `Scr_Vehicle_Think` clears the flag (0x8ca55). With it set `fireTurret`
   (0x8f33c), `fireAltTurret` (0x8fa79) and `fireGunner` (0x8ffaf) bend
   nothing and start the round at their flash less `rec+0x26c` along it,
