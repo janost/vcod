@@ -491,7 +491,7 @@ byte  data[chunkLen]
 
 Field tables are arrays of `{ char *name; int offset; int bits }` (12 bytes per entry on i386), Q3's `netField_t`. The 1.1 binary is stripped but keeps every field-name string, so the tables come back by finding the name pointers in `.data` and walking the 12-byte stride: 59 entity fields (table at `0x080d1760`) and 103 playerState fields (table at `0x080d229c`). Wire order is array order; never sort them.
 
-`bits == 0` is a float field; a positive `bits` is an integer width. The playerState table also has negative widths (`-16`, `-8`). They are not sign flags: CoD 1.1 reads them as plain unsigned of width `|bits|` (`read_delta_playerstate` `0x807e2f0`, integer read at `0x807e5d7`, no `sar`). `weaponTime` (`-16`) written as `0xffff` reads back `65535`. Take the absolute value and read unsigned.
+`bits == 0` is a float field; a positive `bits` is an integer width. The playerState table also has negative widths (`-16`, `-8`). They are not sign flags: CoD 1.1 reads them as plain unsigned of width `|bits|` (`read_delta_playerstate` `0x807e2f0`, integer read at `0x807e5d7..0x807e70a`, no `sar`). `weaponTime` (`-16`) written as `0xffff` reads back `65535`. Take the absolute value and read unsigned.
 
 The binary has two incompatible bit-field codings that agree below 8 bits and part at 8 and above: one for entity numbers and small counts, and `read_packed_bits` (`0x807cb03`) for delta field values. Use the one the engine uses at each site, or the first wide field desyncs.
 
