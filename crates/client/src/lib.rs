@@ -139,9 +139,8 @@ fn load_strings(fs: &Pk3Fs, shell: &console::shell::Shell) -> vcod_common::local
     vcod_common::localize::Localized::load(fs, vcod_common::ui_menu::language_of(chosen))
 }
 
-/// The language check (CoDMP.exe 0x4a9b10) at start-up and each
-/// `vid_restart`: `cl_languagesavailable`, and a `cl_language` whose strings
-/// load (front-end doc 1). CoD 1 only.
+/// CoDMP.exe 0x4a9b10, at start-up and each `vid_restart`: `cl_languagesavailable`, and a
+/// `cl_language` whose strings load (front-end doc 1). CoD 1 only.
 fn check_language(shell: &mut console::shell::Shell, fs: &Pk3Fs) {
     if fs.game() != vcod_common::game::Game::Cod1 {
         return;
@@ -298,11 +297,9 @@ fn given(matches: &clap::ArgMatches) -> impl Fn(&str) -> bool {
     }
 }
 
-/// The map every mode reads: the renderer builds from it, entities resolve
-/// submodels in it. `None` while `--connect` is between maps.
+/// The map every mode reads. `None` while `--connect` is between maps.
 struct World {
-    /// The parsed map until a renderer has loaded it, then `None`: only a
-    /// renderer rebuild reads it again, through `source`.
+    /// `None` once a renderer has loaded it: a rebuild reads it again, through `source`.
     bsp: Option<MapWorld>,
     /// Where a rebuild reads the map again.
     source: MapSource,
@@ -310,8 +307,7 @@ struct World {
     models: usize,
     /// The map's base name (`mp_carentan`), which a levelshot is named by.
     name: String,
-    /// The fog a load with no server draws: CoD2 fly mode's map script
-    /// `setExpFog` (`vcod_cod2::world::script_fog`).
+    /// The fog a load with no server draws: CoD2 fly mode's `setExpFog`.
     fog: Option<net::FogParams>,
     /// A CoD4 map's own materials (`cod4_fly`), which the renderer draws
     /// with in place of the game's library.
@@ -319,8 +315,8 @@ struct World {
 }
 
 impl World {
-    /// `bsp` kept for a renderer still to come, else only what a rebuild
-    /// needs to read it again.
+    /// `keep` holds `bsp` for a renderer still to come, else only what a rebuild needs to read it
+    /// again.
     fn new(name: String, bsp: MapWorld, keep: bool, source: MapSource) -> World {
         World {
             models: bsp.models.len(),
@@ -377,14 +373,12 @@ impl MapSource {
     }
 }
 
-/// Where `--connect` is between connecting and drawing a map.
 enum Phase {
     Connecting,
     Loading {
         /// Boxed to keep the variants a similar size.
         loader: Box<loading::MapLoader>,
     },
-    /// Boxed to keep the variants a similar size.
     Live(Box<LivePhase>),
 }
 
@@ -406,9 +400,8 @@ struct LivePhase {
     vehicle_trails: fx::vehicle_trails::VehicleTrails,
     /// Last frame's `entity_pos`, what prediction clips (docs/research/cod11-player-clip.md).
     drawn_pos: HashMap<u32, Vec3>,
-    /// Last frame's interpolated UO vehicle angles: a seat's prediction runs
-    /// before this frame's entities are lerped (uo cgame 0x30036070 ahead of
-    /// 0x3001f810), so it reads the centity's `lerpAngles` of the frame before.
+    /// Last frame's interpolated UO vehicle angles: a seat's prediction runs before this frame's
+    /// entities are lerped (uo cgame 0x30036070 ahead of 0x3001f810).
     drawn_vehicle_angles: HashMap<u32, [f32; 3]>,
     /// A UO four-wheel's turn carried onto its riders' view.
     seat_turn: play::seat::FourWheelTurn,
@@ -416,13 +409,11 @@ struct LivePhase {
     gunner_sway: play::seat::GunnerSway,
     /// UO's turret view sway, on state of its own (0x300dc9c0..0x300dca0c).
     turret_sway: play::seat::GunnerSway,
-    /// Last frame's predicted sight fraction in a UO seat, which decides
-    /// whether the ridden body draws there (`play::seat::own_body_drawn`).
+    /// Last frame's predicted sight fraction in a UO seat (`play::seat::own_body_drawn`).
     seat_frac: f32,
 }
 
-/// The live phase off `bsp` and its props (`placed`), with the weapons
-/// configstring 7 (`weapons_cs`) names read off `fs`.
+/// `placed` is the map's props, `weapons_cs` configstring 7.
 fn live_phase(
     fs: &Pk3Fs,
     bsp: &MapWorld,
@@ -435,9 +426,8 @@ fn live_phase(
     ))))
 }
 
-/// The client's collision map off `bsp` and its props, what `CM_LoadMap`
-/// (CoDMP.exe 0x419c90) loads for the cgame. `placed` is decoded once for
-/// it and the renderer's props (`Renderer::load_world_placed`).
+/// What `CM_LoadMap` (CoDMP.exe 0x419c90) loads for the cgame. `placed` is decoded once for it and
+/// the renderer's props (`Renderer::load_world_placed`).
 fn client_world(
     fs: &Pk3Fs,
     bsp: &MapWorld,
@@ -456,9 +446,8 @@ fn client_world(
     Ok(world)
 }
 
-/// Read once per cgame: it parses configstring 7 in its weapon setup
-/// (0x3000ef10) and `CG_ConfigStringModified` has no case for it
-/// (docs/research/cod11-hud-protocol.md, after the configstring table).
+/// Read once per cgame: it parses configstring 7 in its weapon setup (0x3000ef10) and
+/// `CG_ConfigStringModified` has no case for it.
 fn live_weapons(fs: &Pk3Fs, weapons_cs: &str) -> Vec<Option<weapon::WeaponDef>> {
     vcod_common::weapon_table::from_configstring(fs, weapons_cs)
 }
@@ -484,10 +473,9 @@ impl LivePhase {
         }
     }
 
-    /// An in-game `vid_restart`'s fresh cgame over the engine's state:
-    /// the collision map (`world`) and `cl.serverTime` (`clock`) stay, the
-    /// rest starts over and configstring 7 is parsed again as it stands
-    /// (docs/research/cod11-front-end.md section 17, "The cgame restart").
+    /// An in-game `vid_restart`'s fresh cgame: the collision map and `cl.serverTime` stay, the rest
+    /// starts over and configstring 7 is parsed again (docs/research/cod11-front-end.md section 17,
+    /// "The cgame restart").
     fn restart_cgame(self, weapons: Vec<Option<weapon::WeaponDef>>) -> LivePhase {
         LivePhase {
             clock: self.clock,
@@ -497,45 +485,36 @@ impl LivePhase {
 }
 
 enum Mode {
-    /// No map and no server: the main menu, or the full-screen console when
-    /// no menu is up, as retail's is when disconnected. A CoD1 install
-    /// reopens main each frame none is up (`App::cod1_front_end`).
+    /// The main menu, or the full-screen console when no menu is up, as retail's is when
+    /// disconnected.
     Idle,
     /// `vcod <map>`: a free camera over a CoD1, CoD2 or CoD4 map, no server.
     Fly(FlyCamera),
-    /// A CoD2 or CoD4 session, online or a demo (`App::session`'s
-    /// `Cod2Client` or `Cod4Client`): the camera follows its frames, or
-    /// flies until the first one.
+    /// A CoD2 or CoD4 session (`App::session`): the camera follows its frames, or flies until the
+    /// first one.
     Cod2(FlyCamera),
-    /// Position follows the interpolated playerstate. The client joins
-    /// through the stock menus and plays or spectates as the snapshot says.
+    /// The client joins through the stock menus and plays or spectates as the snapshot says.
     Online {
-        /// Boxed to keep the variants a similar size.
         net: Box<net::NetClient<net::UdpTransport>>,
         cam: FlyCamera,
-        /// Boxed to keep the variants a similar size.
         input: Box<play::input::PlayInput>,
         clock: play::cmds::CmdClock,
         ring: play::cmds::CmdRing,
-        /// Boxed to keep the variants a similar size.
         predictor: Box<play::predict::Predictor>,
-        /// Boxed to keep the variants a similar size.
         view: Box<play::view::OnlineView>,
         phase: Phase,
-        /// Boxed to keep the variants a similar size.
         join: Box<play::join::Join>,
     },
 }
 
 impl Mode {
-    /// `vid_restart` leaves the offline viewer's sounds playing; a game
-    /// (CoD1, or CoD2 in docs/research/cod2-sound.md section 9) stops them.
+    /// The offline viewer's stay; a game (CoD1, or CoD2 in docs/research/cod2-sound.md section 9)
+    /// stops them.
     fn keeps_sounds_on_vid_restart(&self) -> bool {
         matches!(self, Mode::Fly(_))
     }
 
-    /// No game's frame runs, so nothing in it steps the audio: the menus,
-    /// and a CoD1 server still connecting or loading.
+    /// No game's frame runs, so nothing in it steps the audio.
     fn menu_sounds(&self) -> bool {
         match self {
             Mode::Idle => true,
@@ -545,9 +524,7 @@ impl Mode {
     }
 }
 
-/// The free camera's frame once its view is set, `Mode::Fly`'s and
-/// `Mode::Cod2`'s alike: the listener, the effects' step and draw, CoD2's
-/// clouds and world HUD, then the frame.
+/// The free camera's frame once its view is set, `Mode::Fly`'s and `Mode::Cod2`'s alike.
 struct ViewTail<'a> {
     fs: &'a Pk3Fs,
     shell: &'a console::shell::Shell,
@@ -562,8 +539,8 @@ struct ViewTail<'a> {
 }
 
 impl ViewTail<'_> {
-    /// `view` is the draw's angles, fov and view weapon, `fly_fov` the
-    /// camera's own; `fx_ms` takes the effects' time.
+    /// `view` is the draw's angles, fov and view weapon, `fly_fov` the camera's own; `fx_ms` takes
+    /// the effects' time.
     fn run(
         self,
         cam: &FlyCamera,
@@ -666,8 +643,7 @@ impl ViewTail<'_> {
     }
 }
 
-/// F3 overlay text, top line first. A free function because the caller holds
-/// the renderer borrowed out of `App`.
+/// A free function because the caller holds the renderer borrowed out of `App`.
 fn hud_lines(
     mode: &Mode,
     // `Mode::Cod2`'s camera tag: the game the session plays.
@@ -874,8 +850,8 @@ fn run() -> Result<()> {
         && args.connect.is_none()
         && args.net_probe.is_none()
         && !args.list;
-    // CoD4 flies over a stock map's zone (cod4_fly), or watches a capture
-    // or a server (play::cod4) over the map its gamestate names.
+    // CoD4 flies over a stock map's zone, or watches a capture or a server over the map its
+    // gamestate names.
     let cod4_watch = game == Game::Cod4
         && (args.capture.is_some() || args.connect.is_some())
         && args.net_probe.is_none()
@@ -885,8 +861,6 @@ fn run() -> Result<()> {
         && !cod4_watch
         && args.net_probe.is_none()
         && !args.list;
-    // `--connect` to a CoD2 server spectates or plays (play::cod2), drawn
-    // in fly mode.
     let cod2_connect =
         game == Game::Cod2 && args.connect.is_some() && args.net_probe.is_none() && !args.list;
     if game == Game::Cod2
@@ -999,16 +973,13 @@ fn run() -> Result<()> {
         _ => vcod_common::game_dir::patch_warning(&args.game_dir, game),
     };
 
-    // The config's binds and cvars, or the defaults when there is none yet.
-    // On CoD2 the active profile's (`players/active.txt`) holds it, seeded
-    // from the mod directory's until the profile has one of its own
-    // (cod2-fonts-menus.md 4.1).
+    // CoD2's config is the active profile's, seeded from the mod directory's until the profile has
+    // one of its own (cod2-fonts-menus.md 4.1).
     let profile = cod2
         .then(|| frontend::profiles::active_profile(&dir.join("players")))
         .flatten();
-    // CoD4's sits in the active profile (`players/profiles/active.txt`),
-    // seeded from the `config_mp.cfg` 1.7 wrote there until vcod has
-    // written its own (cod4-front-end.md 3).
+    // CoD4's too, seeded from the `config_mp.cfg` 1.7 wrote there until vcod has written its own
+    // (cod4-front-end.md 3).
     let cod4_profile = (game == Game::Cod4)
         .then(|| play::cod4_menus::front::active_profile(&args.game_dir))
         .flatten()
@@ -1093,8 +1064,7 @@ fn run() -> Result<()> {
         }
     }
 
-    // A live CoD4 join runs beside the window, which draws the connect
-    // screen meanwhile (`cod4_loading`).
+    // The join runs beside the window, which draws the connect screen meanwhile.
     let mut cod4_loading = None;
     let cod4_session = match (&args.capture, &args.connect) {
         _ if !cod4_watch => None,
@@ -1139,11 +1109,7 @@ fn run() -> Result<()> {
         None => None,
     };
 
-    // Fly needs its map up front; online learns it from the
-    // server inside the loop and loads through the same path as a map change.
-    // With neither, the window opens on the console.
-    // A CoD2 `--connect` loads its map once the window's connect has the
-    // gamestate (`App::connect_cod2`).
+    // Fly and walk load their map here; a join loads the one its gamestate names.
     let map_arg = match &cod4_session {
         Some(s) => Some(s.map_name().context("cod4: no mapname in serverinfo")?),
         None if cod2_connect => None,
@@ -1154,8 +1120,7 @@ fn run() -> Result<()> {
         && let Some(map) = map_arg.as_deref()
     {
         let ents = cod4_session.as_ref().map(|s| s.entity_assets());
-        // A joined server's `fs_game` (configstring 1) over `--fs-game`:
-        // its mod's zone and iwds load before the map (cod4-fastfile.md 13).
+        // The mod's zone and iwds load before the map (cod4-fastfile.md 13).
         let at = match &cod4_session {
             Some(s) => s.server_path(),
             None => cod4_fly::ServerPath::of_mod(args.fs_game.as_deref()),
@@ -1235,8 +1200,6 @@ fn run() -> Result<()> {
         println!("audio: silent (no output device, or --no-audio)");
     }
 
-    // Fly mode over a CoD4 map: its effects, sounds, fog and vision set
-    // without a session.
     let cod4_fog = cod4_map
         .as_ref()
         .and_then(|c| c.level.look.fly_fog)
@@ -1272,9 +1235,8 @@ fn run() -> Result<()> {
         } else {
             cod4_fog
         };
-        // No server to send configstring 3; every stock MP map ships an
-        // `ambient_<map>` alias (iw_sound.csv), unknown names just stay silent.
-        // CoD2's are named by the map script's `ambientPlay`.
+        // No server sends configstring 3 here. Every stock MP map ships an `ambient_<map>` alias
+        // (iw_sound.csv); unknown names just stay silent.
         let ambient = match cod2_fly {
             true => fs
                 .load::<RawFile>(&format!("maps/mp/{map}.gsc"))
@@ -1343,8 +1305,7 @@ fn run() -> Result<()> {
         },
         ..App::new(&args, fs, shell, config, audio)
     };
-    // A CoD2 `--connect` runs the handshake and its downloads beside the
-    // window, as the console's `connect` does, under the connect screen.
+    // The handshake and its downloads run beside the window, under the connect screen.
     if let Some(addr) = args.connect.clone().filter(|_| cod2_connect) {
         app.start_cod2_connect(addr);
     } else if matches!(app.mode, Mode::Idle) && app.cod4_loading.is_none() {
@@ -1384,8 +1345,8 @@ const RTX_ON: [(&str, &str); 10] = [
     ("vc_grain", "1"),
 ];
 
-/// `r_gamma` in retail's 0.5..3 range; an out-of-range value is written
-/// back to the cvar, as retail's ramp rebuild does (docs/research/cod11-gamma.md).
+/// An out-of-range value is written back to the cvar, as retail's ramp rebuild does
+/// (docs/research/cod11-gamma.md).
 fn gamma_cvar(shell: &mut console::shell::Shell) -> f32 {
     let g = shell.cvar_f32("r_gamma");
     if g < gamma::GAMMA_MIN {
@@ -1412,9 +1373,8 @@ fn texture_mode_key(shell: &console::shell::Shell) -> String {
     .join("|")
 }
 
-/// `filter` under CoD4's `r_texFilterMipMode` (iw3mp.exe 0x62a005), which
-/// forces the mip blend over `r_textureMode`, and the anisotropy pair
-/// (`TextureFilter::cod4_aniso`); unchanged off CoD4.
+/// Off CoD4 `filter` as it is; on it `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend
+/// over `r_textureMode`, and the anisotropy pair applies.
 fn cod4_filter(
     shell: &console::shell::Shell,
     filter: texture_settings::TextureFilter,
@@ -1432,9 +1392,7 @@ fn cod4_filter(
     filter.cod4_aniso(aniso("r_texFilterAnisoMin"), aniso("r_texFilterAnisoMax"))
 }
 
-/// `r_picmip`, `r_picmip2`, `r_texturebits`, `r_simpleMipMaps` and
-/// `r_weightMipMaps`, and `r_textureMode`, whose unknown names keep `prev`;
-/// on CoD4 its picmip dvars and [`cod4_filter`].
+/// An unknown `r_textureMode` name keeps `prev`; CoD4 reads its picmip dvars and [`cod4_filter`].
 fn texture_cvars(
     shell: &console::shell::Shell,
     prev: texture_settings::TextureFilter,
@@ -1472,9 +1430,8 @@ fn ignore_hw_gamma(shell: &console::shell::Shell) -> bool {
     shell.cvar_f32("r_ignorehwgamma") != 0.0
 }
 
-/// The table the next world load bakes into uncompressed images: CoD1's
-/// `r_intensity` (latched), then `r_gamma` of that moment with
-/// `r_ignorehwgamma 1` (`gamma::texture_table`).
+/// The table the next world load bakes into uncompressed images: CoD1's `r_intensity` (latched),
+/// then `r_gamma` of that moment with `r_ignorehwgamma 1`.
 fn image_gamma(
     shell: &mut console::shell::Shell,
     ignore_hw: bool,
@@ -1487,9 +1444,8 @@ fn image_gamma(
     gamma::texture_table(scale, ignore_hw.then(|| gamma_cvar(shell)))
 }
 
-/// `Com_Frame`'s shortest frame in ms (CoDMP.exe 0x438040): `1000 /
-/// com_maxfps` when it is above 0, else 1. Nothing lifts it, `timedemo`
-/// included; the `dedicated` test never holds on a client.
+/// `Com_Frame`'s shortest frame in ms (CoDMP.exe 0x438040): `1000 / com_maxfps` when it is above 0,
+/// else 1, under `timedemo` too.
 fn frame_min_ms(maxfps: i32) -> u64 {
     if maxfps > 0 {
         (1000 / maxfps) as u64
@@ -1498,8 +1454,7 @@ fn frame_min_ms(maxfps: i32) -> u64 {
     }
 }
 
-/// `--exec-after`'s `"SECS LINE"` arguments as a queue; one whose SECS
-/// does not parse runs at once.
+/// `"SECS LINE"` arguments; one whose SECS does not parse runs at once.
 fn exec_after_queue(args: &[String]) -> std::collections::VecDeque<(f32, String)> {
     args.iter()
         .map(|a| {
@@ -1525,8 +1480,7 @@ pub(crate) fn cod4_options(shell: &console::shell::Shell) -> renderer::Cod4Optio
     }
 }
 
-/// A switch cvar, on unless set to 0 (on when unregistered: the CoD4
-/// Options dvars exist only on a CoD4 install).
+/// On unless set to 0, also when unregistered: the CoD4 Options dvars exist only on a CoD4 install.
 fn cvar_on(shell: &console::shell::Shell, name: &str) -> bool {
     shell
         .cvar(name)
@@ -1540,8 +1494,6 @@ fn parse_window_size(s: &str) -> Result<(u32, u32), String> {
         .ok_or_else(|| format!("{s:?} is not WxH"))
 }
 
-/// The video mode `--window` (`window`) or else the cvars ask for
-/// ([`video::video_mode`]).
 fn video_mode_or(window: Option<(u32, u32)>, shell: &console::shell::Shell) -> video::VideoMode {
     match window {
         Some(size) => video::VideoMode {
@@ -1553,7 +1505,6 @@ fn video_mode_or(window: Option<(u32, u32)>, shell: &console::shell::Shell) -> v
     }
 }
 
-/// The video mode the cvars ask for ([`video::video_mode`]).
 fn video_mode(shell: &console::shell::Shell) -> video::VideoMode {
     let int = |name| shell.cvar_f32(name) as i32;
     let mut mode = video::video_mode(
@@ -1568,9 +1519,8 @@ fn video_mode(shell: &console::shell::Shell) -> video::VideoMode {
     mode
 }
 
-/// CoD2's `r_mode` and `r_displayRefresh` as enum dvars over the primary
-/// display's modes ([`video::cod2_mode_lists`]), what the graphics menu's
-/// `dvarEnumList` items step through.
+/// `r_mode` and `r_displayRefresh` as enum dvars over the primary display's modes, for the graphics
+/// menu's `dvarEnumList` items.
 fn set_cod2_mode_lists(
     shell: &mut console::shell::Shell,
     monitor: Option<winit::monitor::MonitorHandle>,
@@ -1597,10 +1547,8 @@ fn set_cod2_mode_lists(
     shell.set_enum_domain("r_displayRefresh", rates);
 }
 
-/// Puts `window` in `mode`: windowed at its size, borderless over the
-/// monitor it is on, or that monitor switched to its mode closest to the
-/// size (the monitor's own size when `r_mode` names none). Wayland has no
-/// exclusive fullscreen, so there it is borderless.
+/// Windowed at its size, borderless over the monitor it is on, or that monitor switched to its mode
+/// closest to the size. Wayland has no exclusive fullscreen, so there it is borderless.
 fn apply_video_mode(window: &Window, mode: video::VideoMode) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::Fullscreen;
@@ -1650,10 +1598,9 @@ fn apply_video_mode(window: &Window, mode: video::VideoMode) {
     }
 }
 
-/// One key on an open chat field: `None` while it stays open, `Some(None)`
-/// when Escape (or Enter on an empty line) closes it, `Some(Some(line))`
-/// when Enter sends `line`. The field is 256 bytes and a quote would end
-/// the argument, so neither gets in.
+/// `None` while the field stays open, `Some(None)` when it closes without a line,
+/// `Some(Some(line))` when Enter sends it. The field is 256 bytes and a quote would end the
+/// argument, so neither gets in.
 fn chat_field_key(
     field: &mut hud::ChatField,
     code: KeyCode,
@@ -1678,8 +1625,7 @@ fn chat_field_key(
     None
 }
 
-/// A config file's text, decoded lossily as `exec` decodes: `None` when
-/// there is none, or with a warning when it exists but cannot be read.
+/// Decoded lossily as `exec` decodes; a warning when the file exists but cannot be read.
 fn read_config(path: &std::path::Path) -> Option<String> {
     match std::fs::read(path) {
         Ok(bytes) => Some(config_from_bytes(path, bytes)),
@@ -1699,9 +1645,8 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
     vcod_common::text::utf8_or_latin1(bytes)
 }
 
-/// A CoD2 profile's config into `shell`: vcod's when the file is there, else
-/// what the retail one holds over what is set now, written at once. A file
-/// that fails to read is never overwritten.
+/// vcod's when the file is there, else what the retail one holds over what is set now, written at
+/// once. A file that fails to read is never overwritten.
 fn load_profile_config(
     shell: &mut console::shell::Shell,
     fs: &Pk3Fs,
@@ -1749,11 +1694,9 @@ fn demo_dirs(
     dirs
 }
 
-/// `exec`'s file: the search path's, else the one under `config_dir`
-/// (vcod's own fallback), which a rooted, `..` or drive name never reaches.
-/// `.cfg` is added when the name has no extension, as `Cmd_Exec_f` does. The
-/// player's own lines read any name; a menu's or a server's only a `.cfg`,
-/// since any other file under `main/` (`codkey`) is not console text.
+/// The search path's file, else the one under `config_dir`, which a rooted, `..` or drive name
+/// never reaches. `.cfg` is added to a name without extension (`Cmd_Exec_f`). A menu or a server
+/// gets only a `.cfg`: any other file under `main/` (`codkey`) is not console text.
 fn exec_text(
     fs: &Pk3Fs,
     config_dir: Option<&std::path::Path>,
@@ -1772,8 +1715,7 @@ fn exec_text(
         .or_else(|| std::fs::read(vcod_common::game_dir::confined(config_dir?, &file)?).ok())
 }
 
-/// `record [name]` on `net` (CoDMP.exe 0x40e540): the file in `dir`, its
-/// refusals and progress printed as retail prints them.
+/// `record [name]` (CoDMP.exe 0x40e540) into `dir`, printed as retail prints it.
 fn start_record<T: net::Transport>(
     net: &mut net::NetClient<T>,
     dir: &std::path::Path,
@@ -1804,8 +1746,7 @@ fn start_record<T: net::Transport>(
     }
 }
 
-/// A client joining `net` through the stock menus, answering them with
-/// `team` and `weapon` when given.
+/// `team` and `weapon` answer the stock menus.
 fn online_mode(
     net: net::NetClient<net::UdpTransport>,
     team: Option<String>,
@@ -1824,12 +1765,9 @@ fn online_mode(
     }
 }
 
-/// The camera's (yaw, pitch, roll) in radians for our own playerstate: the
-/// raw cmd angles plus `delta_angles`, which is the view the server builds
-/// (docs/protocol-1.1.md, "View angles"). Wire pitch is down-positive, the
-/// camera's up-positive; roll keeps the wire's sign (positive tilts the head
-/// right). Pitch is drawn clamped at retail's limit; the cmd still carries
-/// the raw angle.
+/// (yaw, pitch, roll) in radians: the raw cmd angles plus `delta_angles`, the view the server
+/// builds (docs/protocol-1.1.md, "View angles"). Wire pitch is down-positive, the camera's
+/// up-positive; positive roll tilts the head right. Pitch is drawn clamped.
 fn own_view(raw: [i32; 3], delta: [i32; 3]) -> (f32, f32, f32) {
     own_view_at(raw, delta, PITCH_CLAMP_SHORT)
 }
@@ -1846,18 +1784,13 @@ fn own_view_at(raw: [i32; 3], delta: [i32; 3], clamp: i16) -> (f32, f32, f32) {
     )
 }
 
-/// Retail's view pitch clamp, 87.9 degrees in short units
-/// (docs/research/cod11-gsc-object-model.md, the defender fixture's
-/// `viewangles[0]`).
+/// 87.9 degrees in short units.
 const PITCH_CLAMP_SHORT: i16 = 16000;
 
 /// UO's in a vehicle seat (coduo-vehicles.md 3).
 const SEAT_PITCH_CLAMP: i16 = 12000;
 
-/// Reads every effect the level can play off its events, with their
-/// sprite images and mark materials, and uploads the models it registers,
-/// at the map load: not in the frame that first plays or draws one
-/// (cod11-client-soak.md).
+/// At the map load, not in the frame that first plays or draws one (cod11-client-soak.md).
 fn prewarm_level(
     fx: &mut fx::sim::FxSystem,
     r: &mut renderer::Renderer,
@@ -1896,9 +1829,7 @@ fn prewarm_level(
     );
 }
 
-/// Loads every viewmodel rig configstring 8 registers and uploads its
-/// models, at the map load and on each CS 8 change; rigs already cached
-/// cost a lookup.
+/// At the map load and on each configstring 8 change; rigs already cached cost a lookup.
 fn prewarm_viewmodels(
     view: &mut play::view::OnlineView,
     r: &mut renderer::Renderer,
@@ -1918,16 +1849,14 @@ fn prewarm_viewmodels(
     );
 }
 
-/// Synthetic muzzle for playerState-ring fire events (`entity_num ==
-/// u32::MAX` in `net::events`): the ridden body is `skip_num`, never drawn,
-/// so it has no real muzzle. 20 forward, 4 right, 3 down of the camera,
-/// aimed down the view forward. Same shape as `BuiltScene::muzzles` entries.
+/// The muzzle of playerstate-ring fire events (`entity_num == u32::MAX`): the ridden body is never
+/// drawn, so it has no real one. 20 forward, 4 right, 3 down of the camera.
 fn view_muzzle(cam_pos: Vec3, forward: Vec3, right: Vec3, up: Vec3) -> (Vec3, Vec3) {
     (cam_pos + forward * 20.0 + right * 4.0 - up * 3.0, forward)
 }
 
-/// The load of `map`: the paks its gamestate references and the client lacks,
-/// and what the player reads when no pak holds the map.
+/// The paks `map`'s gamestate references and the client lacks, and what the player reads when no
+/// pak holds the map.
 fn map_loader(
     net: &net::NetClient<net::UdpTransport>,
     map: &str,
@@ -1936,9 +1865,8 @@ fn map_loader(
     allow_download: bool,
     vanilla: bool,
 ) -> loading::MapLoader {
-    // A demo sets no pak list (`CL_SystemInfoChanged` returns first while
-    // one plays, CoDMP.exe 0x415eb0), so nothing is fetched, and a map
-    // missing here fails as `CM_LoadMap` does (0x419c90).
+    // A demo sets no pak list (`CL_SystemInfoChanged`, CoDMP.exe 0x415eb0), so nothing is fetched,
+    // and a missing map fails as `CM_LoadMap` does (0x419c90).
     let systeminfo = net.configstring(1).to_string();
     if net.is_demo() {
         return loading::MapLoader::without_downloads(map.to_string(), couldnt_load(map))
@@ -1964,8 +1892,8 @@ fn map_loader(
     let local: Vec<i32> = paks.iter().map(|p| p.checksum).collect();
     let have = |c: i32| local.contains(&c);
     let proto = net.protocol();
-    // Retail fetches no stock pak; say which ones this install lacks, as a
-    // 1.1 install on a 1.5 server does (cod15-protocol-diff.md, "Paks").
+    // Retail fetches no stock pak: say which ones this install lacks (cod15-protocol-diff.md,
+    // "Paks").
     let stock = net::download::missing_stock_paks(&systeminfo, proto, have);
     if !stock.is_empty() {
         log::warn!(
@@ -2022,8 +1950,7 @@ fn couldnt_load(map: &str) -> String {
     format!("EXE_ERR_COULDNT_LOAD\u{15}maps/mp/{map}.bsp")
 }
 
-/// [`App::restart_ui`]'s front end: `ui_menuFiles` back to its default,
-/// a fresh UI off `fs`, the server lists of `ui` carried over.
+/// `ui_menuFiles` goes back to its default; the server lists of `ui` are carried over.
 fn restart_ui(
     ui: &mut frontend::Ui,
     shell: &mut console::shell::Shell,
@@ -2097,10 +2024,9 @@ fn allow_download(shell: &console::shell::Shell) -> bool {
     shell.cvar_f32("cl_allowDownload") != 0.0
 }
 
-/// Reopens the pk3 search path after a download. Everything read off the old
-/// one is read again or dropped to reload lazily, since a new pak may carry
-/// files the old ones lacked or replace one under the same name. The GPU
-/// half is `Renderer::reopen`, the viewmodel rig `OnlineView::reopen`.
+/// A new pak may carry files the old ones lacked or replace one under the same name, so everything
+/// read off the old search path is read again. The GPU half is `Renderer::reopen`, the viewmodel
+/// rig's `OnlineView::reopen`.
 fn reopen_fs(
     base: &std::path::Path,
     game: Option<&std::path::Path>,
@@ -2147,15 +2073,14 @@ fn map_base_name(map: &str) -> String {
         .to_string()
 }
 
-/// `maps/mp/<map>.bsp` off the search path, parsed ([`MapWorld`]'s asset
-/// kind): what `CM_LoadMap` (CoDMP.exe 0x419c90) and `R_LoadWorldMap` read.
+/// `maps/mp/<map>.bsp` off the search path: what `CM_LoadMap` (CoDMP.exe 0x419c90) and
+/// `R_LoadWorldMap` read.
 fn read_map(fs: &dyn AssetSource, map: &str) -> Result<MapWorld> {
     mapworld::find(fs, map).with_context(|| format!("cannot load map '{map}'"))
 }
 
-/// `CM_LoadMap`'s drop on a bad `misc_model` (CoDMP.exe 0x41f780,
-/// xmodel-v14-format.md 5.3.2.3): the engine's text, `\x15` marking it
-/// literal for `Com_Error`'s localization.
+/// `CM_LoadMap`'s drop on a bad `misc_model` (CoDMP.exe 0x41f780, xmodel-v14-format.md 5.3.2.3);
+/// `\x15` marks the text literal for `Com_Error`'s localization.
 fn static_model_drop(entities: &str, uo: bool) -> Result<()> {
     match props::static_model_error(entities, uo) {
         Some(e) => bail!("\u{15}{e}"),
@@ -2163,8 +2088,7 @@ fn static_model_drop(entities: &str, uo: bool) -> Result<()> {
     }
 }
 
-/// The serverinfo's map, its collision map and its props off `fs`: the
-/// CPU half of [`App::reload_live_map`].
+/// The CPU half of [`App::reload_live_map`].
 fn reread_live_map(
     fs: &Pk3Fs,
     configstrings: &[String],
@@ -2179,10 +2103,7 @@ fn reread_live_map(
     Ok((bsp, world, placed))
 }
 
-/// The CPU half of [`App::restart_cgame`]: a live game's cgame state
-/// starts over as `CL_InitCGame` (CoDMP.exe 0x4049c0) loads a fresh cgame
-/// (docs/research/cod11-front-end.md section 17, "The cgame restart").
-/// False, touching nothing, before the game is live.
+/// The CPU half of [`App::restart_cgame`]. False, touching nothing, before the game is live.
 fn restart_live_cgame(
     phase: &mut Phase,
     view: &mut play::view::OnlineView,
@@ -2207,12 +2128,9 @@ fn restart_live_cgame(
     true
 }
 
-/// What a freshly loaded cgame starts without, past the live phase: the
-/// view, the HUD with its chat ring, the effects, UO's flame pool, the
-/// waiting quick chat and the prediction.
-/// `CL_InitCGame` (CoDMP.exe 0x4049c0) runs on a `vid_restart` and on every
-/// gamestate's `CL_DownloadsComplete` (0x40ffb0), which frees the old
-/// cgame first (docs/research/cod11-front-end.md section 17).
+/// What a new cgame starts without (`CL_InitCGame`, CoDMP.exe 0x4049c0;
+/// docs/research/cod11-front-end.md section 17), on a `vid_restart` and on every gamestate
+/// (0x40ffb0).
 fn fresh_cgame(
     view: &mut play::view::OnlineView,
     input: &mut play::input::PlayInput,
@@ -2234,10 +2152,9 @@ fn fresh_cgame(
     quick_chat.clear();
 }
 
-/// What `CG_Init` (cgame 0x30022f90) does with the gamestate besides the
-/// live phase: the 140/204 mirror written into the console's cvars
-/// (0x30023106) and the shellshocks registered (0x30021a3a), where a file
-/// that fails is a `CG_Error` that drops the game. `Err` is its text.
+/// `CG_Init` (cgame 0x30022f90) besides the live phase: the 140/204 mirror goes into the console's
+/// cvars (0x30023106) and the shellshocks register (0x30021a3a). `Err` is the text of the
+/// `CG_Error` that drops the game.
 fn cgame_init(
     view: &mut play::view::OnlineView,
     join: &mut play::join::Join,
@@ -2254,10 +2171,8 @@ fn cgame_init(
     view.shock.register(fs, names)
 }
 
-/// The HUD between servers. Retail's disconnect (`Com_Error`'s
-/// `ERR_DISCONNECT` arm, CoDMP.exe 0x4358a0) shuts the cgame down after
-/// `CL_Disconnect`, so the chat ring goes with the game, not at the next
-/// map load (docs/research/cod11-front-end.md section 17).
+/// Retail's disconnect (`Com_Error`'s `ERR_DISCONNECT` arm, CoDMP.exe 0x4358a0) shuts the cgame
+/// down, so the chat ring goes with the game, not at the next map load.
 fn leave_server_hud(hud: &mut hud::Hud) {
     hud.restart_cgame();
     hud.chat_field = None;
@@ -2336,15 +2251,13 @@ struct App {
     /// Where downloads land and the pk3 path reopens from.
     game_dir: std::path::PathBuf,
     mod_dir: String,
-    /// The `fs_game` the search path was last opened with, layered over
-    /// `mod_dir`; the cvar ([`App::fs_game_cvar`]) is what it follows.
+    /// The `fs_game` the search path was last opened with, layered over `mod_dir`; it follows the
+    /// cvar ([`App::fs_game_cvar`]).
     fs_game: Option<String>,
     /// A pure server's `sv_paks`: only paks with these checksums load.
     fs_pure: Option<Vec<i32>>,
     /// `fs_checksumFeed`: the gamestate feed of the last `FS_Restart`.
     fs_feed: i32,
-    /// The last server connected to: the connecting screen's text and what
-    /// `reconnect` reconnects to.
     connect_addr: Option<String>,
     /// `--team` / `--weapon`, the stock menu answers for every connect.
     team: Option<String>,
@@ -2355,8 +2268,7 @@ struct App {
     /// Whether the mouse was captured when the console opened; closing it
     /// captures it again.
     grab_before_console: bool,
-    /// Bound keys whose press reached the binds and that are still down:
-    /// what `Key_ClearStates` lets go ([`Self::clear_held_keys`]).
+    /// Bound keys whose press reached the binds and that are still down.
     keys_down: Vec<String>,
     /// The release commands a [`Self::clear_held_keys`] ran, applied at
     /// the next `about_to_wait`.
@@ -2396,14 +2308,10 @@ struct App {
     modifiers: winit::keyboard::ModifiersState,
     /// The view's mouse motion since the last frame (`CL_MouseEvent`).
     mouse: play::input::MouseAccum,
-    /// `r_ignorehwgamma` as of the last window start or `vid_restart`
-    /// (retail latches it): textures bake `r_gamma` at each world load and
-    /// the frame pass only clamps.
+    /// `r_ignorehwgamma` as of the last window start or `vid_restart` (retail latches it).
     ignore_hw_gamma: bool,
-    /// The texture settings the current renderer was built with.
     textures: texture_settings::TextureSettings,
-    /// `r_textureMode` as last seen: a change swaps the renderer's
-    /// samplers, or prints `bad filter name` (`GL_TextureMode`, 0x4ea530).
+    /// `r_textureMode` as last seen.
     texture_mode_seen: String,
     hud: Option<hud::Hud>,
     hud_ms: f32,
@@ -2418,10 +2326,8 @@ struct App {
     ui_pending: Vec<frontend::UiEffect>,
     /// Fly mode's CoD4 map effects and sounds (`cod4_fly::FlyAv`).
     cod4_fly: Option<cod4_fly::FlyAv>,
-    /// A CoD4 join in flight: the connect screen draws while it runs
-    /// (`cod4_loading`), and its session and map take over once loaded.
+    /// A CoD4 join in flight: its session and map take over once loaded.
     cod4_loading: Option<cod4_loading::Loader>,
-    /// `--window`'s size, over the cvars' video mode ([`video_mode_or`]).
     window_size: Option<(u32, u32)>,
     /// `--exec`'s lines, run at the end of `resumed`.
     exec: Vec<String>,
@@ -2433,13 +2339,11 @@ struct App {
     exec_after_last: Option<std::time::Instant>,
     /// `VCOD_SOAK`'s player (`play::cod1_soak`).
     soak: Option<play::cod1_soak::Soak>,
-    /// The menus hold the mouse over a game: the cursor shows and moves
-    /// over them and the view does not turn ([`Self::sync_menu_mouse`]).
+    /// The cursor moves over the menus and the view does not turn ([`Self::sync_menu_mouse`]).
     menu_mouse: bool,
-    /// Whether the OS cursor shows over the window ([`Self::sync_os_cursor`]).
     os_cursor: bool,
-    /// The OS pointer is locked to the window and its motion arrives as raw
-    /// deltas, for the view or the UI cursor ([`Self::sync_capture`]).
+    /// The OS pointer is locked to the window and its motion arrives as raw deltas
+    /// ([`Self::sync_capture`]).
     captured: bool,
     /// The window has the focus (retail's `activeApp`, CoDMP.exe
     /// 0x16bdd98): without it the mouse is let go whatever wants it.
@@ -2465,9 +2369,8 @@ struct App {
     told: std::collections::VecDeque<String>,
     /// The panics that ended a game ([`App::contain_game`]).
     panics: vcod_common::contain::Recent,
-    /// The game's session: CoD2's or CoD4's client or CoD4's main menu,
-    /// or CoD1's (whose state is
-    /// `mode`, `world` and `hud`).
+    /// CoD2's or CoD4's client, CoD4's main menu, or CoD1's, whose state is `mode`, `world` and
+    /// `hud`.
     session: session::Session,
     /// [`Self::leave`] ran.
     left: bool,
@@ -2476,8 +2379,7 @@ struct App {
 }
 
 impl App {
-    /// The app with no game up, before its window: `run` sets what the
-    /// command line starts.
+    /// Before its window: `run` sets what the command line starts.
     fn new(
         args: &Args,
         fs: Pk3Fs,
@@ -2578,9 +2480,8 @@ impl App {
         }
     }
 
-    /// The quit, once: what is unsaved is written and every server hears of
-    /// it. Retail's goes through `CL_Disconnect`: without the `disconnect`
-    /// the server holds the slot, and anything it owns, until `sv_timeout`.
+    /// Once: what is unsaved is written and every server hears of the quit. Without the
+    /// `disconnect` the server holds the slot, and anything it owns, until `sv_timeout`.
     fn leave(&mut self) {
         if std::mem::replace(&mut self.left, true) {
             return;
@@ -2609,10 +2510,8 @@ impl App {
         event_loop.exit();
     }
 
-    /// `CL_AdjustAngles` (CoDMP.exe 0x40ade0) online, then `CL_MouseMove`
-    /// (0x40b240) once a frame: the motion since the last frame, or with
-    /// `m_filter` its mean with the last frame's, turns the view or,
-    /// online, moves the cmd (`MouseLook::moves`).
+    /// Once a frame: `CL_AdjustAngles` (CoDMP.exe 0x40ade0) online, then `CL_MouseMove` (0x40b240)
+    /// with the motion since the last frame, or with `m_filter` its mean with the last frame's.
     fn mouse_frame(&mut self) {
         let filter = self.shell.cvar_f32("m_filter") as i32 != 0;
         let (dx, dy) = self.mouse.take(filter);
@@ -2679,10 +2578,8 @@ impl App {
         }
     }
 
-    /// Captures the OS pointer while the view or the menus take the mouse,
-    /// as retail's `IN_Frame` (CoDMP.exe 0x461a80) keeps it captured unless
-    /// the console is down in a window or the window lost the focus; a
-    /// menu's cursor then moves by the raw deltas, never by the OS pointer
+    /// Captures the OS pointer while the view or the menus take the mouse, as retail's `IN_Frame`
+    /// (CoDMP.exe 0x461a80); a menu's cursor then moves by the raw deltas
     /// (docs/research/cod11-front-end.md section 13).
     fn sync_capture(&mut self) {
         let fullscreen = self
@@ -2714,9 +2611,8 @@ impl App {
         self.sync_os_cursor();
     }
 
-    /// The OS cursor shows only while the pointer is free, as
-    /// `IN_DeactivateMouse` (CoDMP.exe 0x4616b0) shows it; a menu draws the
-    /// UI's own cursor either way (`UI_Refresh`).
+    /// The OS cursor shows only while the pointer is free, as `IN_DeactivateMouse` (CoDMP.exe
+    /// 0x4616b0) shows it; a menu draws the UI's own.
     fn sync_os_cursor(&mut self) {
         let show = !self.captured;
         if show != self.os_cursor
@@ -2727,9 +2623,7 @@ impl App {
         }
     }
 
-    /// The press `mp_QuickMessage`'s stray UI catcher swallows; held keys
-    /// let go as `_UI_KeyEvent`'s `trap_Key_ClearStates` (0x4000d768) has
-    /// them.
+    /// The press `mp_QuickMessage`'s stray UI catcher swallows (`_UI_KeyEvent`, 0x4000d768).
     fn eat_stray_key(&mut self) -> bool {
         let Mode::Online { join, .. } = &mut self.mode else {
             return false;
@@ -2741,8 +2635,7 @@ impl App {
         true
     }
 
-    /// On grab release or focus loss, so no held key stays latched. Prone
-    /// and the `--connect` stance stay, neither is a held key. The scoreboard drops, Tab is held too.
+    /// On grab release or focus loss. Prone and the `--connect` stance stay, neither is a held key.
     fn clear_held_keys(&mut self) {
         match &mut self.mode {
             Mode::Idle => {}
@@ -2757,9 +2650,8 @@ impl App {
             hud.scoreboard.hide();
         }
         self.session.hide_scoreboard();
-        // `Key_ClearStates` (CoDMP.exe 0x40e260): each held key's release
-        // goes through `CL_KeyEvent` in key number order, so a `+` bind's
-        // `-` half runs.
+        // `Key_ClearStates` (CoDMP.exe 0x40e260): each release runs in key number order, so a `+`
+        // bind's `-` half runs.
         let mut down = std::mem::take(&mut self.keys_down);
         down.sort_by_key(|k| console::keys::number(k));
         for key in down {
@@ -2768,9 +2660,8 @@ impl App {
         }
     }
 
-    /// The chat field's keys while it is open, online only. Enter sends
-    /// `say "<line>"` the way the console's field does (CoDMP.exe 0x40d40b);
-    /// Escape drops the line. False when the key is not the field's.
+    /// Online only. Enter sends `say "<line>"` the way the console's field does (CoDMP.exe
+    /// 0x40d40b). False when the key is not the field's.
     fn chat_key(&mut self, code: KeyCode, text: Option<&str>) -> bool {
         if let Some(taken) = self.session.chat_key(code, text) {
             return taken;
@@ -2793,9 +2684,8 @@ impl App {
         true
     }
 
-    /// Keys, mouse buttons and the wheel go through the binds: online, in
-    /// a CoD2 or CoD4 session (`Mode::Cod2`, `play::cod2_input`) and in
-    /// the offline modes (`offline_binds`).
+    /// Keys, mouse buttons and the wheel go through the binds: in a game or demo, and in the
+    /// offline modes (`offline_binds`).
     fn plays_binds(&self) -> bool {
         !matches!(self.mode, Mode::Idle) || self.session.live()
     }
@@ -2833,16 +2723,13 @@ impl App {
         true
     }
 
-    /// Whether the front end takes the mouse and keys: with no game up, or
-    /// as the in-game main menu.
+    /// With no game up, or as the in-game main menu.
     fn menu_active(&self) -> bool {
         !self.console.open && self.ui.active()
     }
 
-    /// `_UI_Init` again: a fresh front end off the search path, with
-    /// `ui_menuFiles` set back to its default first (0x4000d324). The
-    /// server lists carry over, as retail's survive in `servercache.dat`.
-    /// In a live game the cgame starts again too; an error is its drop
+    /// `_UI_Init` again: `ui_menuFiles` goes back to its default first (0x4000d324), the server
+    /// lists carry over. In a live game the cgame starts again too; an error is its drop
     /// ([`load_script_menus`]).
     fn restart_ui(&mut self) -> Result<(), String> {
         restart_ui(
@@ -2870,10 +2757,8 @@ impl App {
         Ok(())
     }
 
-    /// `vid_restart`'s UI half: `CL_Vid_Restart_f` (CoDMP.exe 0x40fbe0)
-    /// always shuts the UI down and starts it again, so the UI and the
-    /// script menus load again (under a latched `cl_language`'s directory)
-    /// and come back closed, the main menu aside with no game up.
+    /// `CL_Vid_Restart_f` (CoDMP.exe 0x40fbe0) always starts the UI again: its menus come back
+    /// closed, the main menu aside with no game up.
     fn vid_restart_ui(&mut self) {
         if let Err(e) = self.restart_ui() {
             self.disconnect(Some(e));
@@ -2887,8 +2772,7 @@ impl App {
         }
     }
 
-    /// The main menu, or the error popup over it when `error` says why the
-    /// game ended. The map set is the `menu` one too while no game is up.
+    /// The main menu, or the error popup over it when `error` says why the game ended.
     fn enter_menu(&mut self, error: Option<(&str, bool)>) {
         self.leave_cod4();
         if self.enter_cod4_menu(error) {
@@ -2956,11 +2840,9 @@ impl App {
         }
     }
 
-    /// Start New Server: runs `vcod-server` beside this executable with the
-    /// menu's settings, its output in `vcod-server.log` beside the config.
-    /// Dedicated No joins it once it answers (`poll_server`); LAN and
-    /// Internet leave the client in the front end. A server started
-    /// earlier goes first; one still starting is the one the click meant.
+    /// Start New Server: runs `vcod-server` beside this executable, its output in `vcod-server.log`
+    /// beside the config. A server started earlier goes first; one still starting is the one the
+    /// click meant.
     fn start_server(&mut self, req: &frontend::create::StartServer) {
         use frontend::create;
         if self.server_starting() {
@@ -3019,9 +2901,8 @@ impl App {
         self.server_process.as_ref().is_some_and(|s| s.starting())
     }
 
-    /// Once a loop: Dedicated No's server is joined once it answers
-    /// `getinfo`; a dedicated one's start, and the end of either before
-    /// that, is told.
+    /// Once a loop: Dedicated No's server is joined once it answers `getinfo`; a dedicated one's
+    /// start, and the end of either before that, is told.
     fn poll_server(&mut self) {
         use frontend::create::JoinStep;
         let Some(server) = self.server_process.as_mut() else {
@@ -3052,8 +2933,8 @@ impl App {
         }
     }
 
-    /// The line over the menu or the game while a name is looked up or a
-    /// server starts, which Esc ends ([`Self::cancel_wait`]).
+    /// Shown while a name is looked up or a server starts; Esc ends the wait
+    /// ([`Self::cancel_wait`]).
     pub(crate) fn wait_line(&self) -> Option<String> {
         let line = match (&self.lookup, &self.server_process) {
             (Some(l), _) => l.line(),
@@ -3075,9 +2956,8 @@ impl App {
         starting
     }
 
-    /// Opening the console lets go of the game's keys and the mouse, as
-    /// retail's key catcher does; closing it captures the mouse again if it
-    /// was captured before.
+    /// Opening the console lets go of the game's keys and the mouse; closing it captures the mouse
+    /// again if it was captured before.
     fn toggle_console(&mut self) {
         self.console.toggle();
         if self.console.open {
@@ -3089,7 +2969,6 @@ impl App {
         }
     }
 
-    /// A line typed into the console.
     fn console_line(&mut self, event_loop: &ActiveEventLoop, line: &str) {
         let in_game = matches!(
             &self.mode,
@@ -3272,8 +3151,7 @@ impl App {
                                 continue;
                             }
                         }
-                        // In a UO seat `weapnext` and `weapprev` ask for the
-                        // next or previous seat (uo cgame 0x300474c0,
+                        // In a UO seat they ask for the next or previous seat (uo cgame 0x300474c0,
                         // 0x30047550).
                         if matches!(
                             action,
@@ -3357,10 +3235,8 @@ impl App {
                         }
                     }
                 }
-                // The server never pushes scores: send `score` on the down
-                // edge unless one went out in the last 2 s, and every 2 s
-                // while the board is up (see the redraw tick;
-                // docs/research/cod11-hud-protocol.md, sections 3.1 and 4).
+                // The server never pushes scores: `score` goes out on the down edge, and every 2 s
+                // while the board is up (docs/research/cod11-hud-protocol.md, sections 3.1 and 4).
                 Effect::Scores(down) => {
                     if let (Mode::Online { net, .. }, Some(hud)) = (&mut self.mode, &mut self.hud) {
                         let now = (Instant::now() - self.start).as_secs_f64();
@@ -3405,10 +3281,8 @@ impl App {
                 }
                 // CoD2's; a CoD1 client has no such command.
                 Effect::OpenScriptMenu { .. } => {}
-                // cgame 0x300140e0: only with the client's own view
-                // (`pm_flags` 0x40000); CoDMP.exe 0x4034f9 adds `CA_ACTIVE`.
-                // The UI closes every menu, then opens `quickmessage` only
-                // if its menus still hold it, which `ui_load` drops.
+                // cgame 0x300140e0: only with the client's own view (`pm_flags` 0x40000) and
+                // `CA_ACTIVE` (CoDMP.exe 0x4034f9). Every menu closes first.
                 Effect::QuickMessage => {
                     let mut out = Vec::new();
                     if self
@@ -3446,10 +3320,8 @@ impl App {
                     self.ui_pending.extend(out);
                 }
                 Effect::SndRestart => {
-                    // `snd_restart` (CoDMP.exe 0x40fdf0): refused under a
-                    // listen server, else Miles shut down and started again,
-                    // which re-registers the `mss_*` cvars (0x44fe60), then
-                    // `vid_restart` (0x40fe0c calls 0x40fbe0).
+                    // `snd_restart` (CoDMP.exe 0x40fdf0) re-registers the `mss_*` cvars (0x44fe60),
+                    // then runs `vid_restart` (0x40fe0c calls 0x40fbe0).
                     if self.refuse_restart("Listen server cannot sound restart.") {
                         continue;
                     }
@@ -3466,10 +3338,8 @@ impl App {
         }
     }
 
-    /// `vid_restart` (`CL_Vid_Restart_f`, CoDMP.exe 0x40fbe0): the sounds,
-    /// the latched video cvars, the UI, the window and, in a live game, the
-    /// cgame ([`Self::restart_cgame`]). `stop_sounds` is false under
-    /// `snd_restart`, whose restored streams stand for the stop.
+    /// `CL_Vid_Restart_f` (CoDMP.exe 0x40fbe0). `stop_sounds` is false under `snd_restart`, whose
+    /// restored streams stay.
     fn vid_restart(&mut self, event_loop: &ActiveEventLoop, stop_sounds: bool) {
         if self.refuse_vid_restart() {
             return;
@@ -3490,10 +3360,8 @@ impl App {
         }
         self.vid_restart_ui();
         self.ignore_hw_gamma = ignore_hw_gamma(&self.shell);
-        // Retail's `vid_restart` reloads every image; vcod rebuilds only
-        // when what they load through moved: the format, the MSAA, an image
-        // setting or the baked table (`r_intensity`, `r_gamma` under
-        // `r_ignorehwgamma 1`; cod11-gamma.md 4).
+        // Rebuild only when the format, the MSAA, an image setting or the baked table moved
+        // (cod11-gamma.md 4); retail reloads every image.
         self.shell.cod4_set_picmip();
         let textures = self.texture_settings();
         let samples = renderer::aa_samples(self.shell.cvar_f32("r_aaSamples"));
@@ -3513,9 +3381,8 @@ impl App {
         self.restart_cgame();
     }
 
-    /// The mode lists again off the monitor the window is on: before the
-    /// first window a Wayland session may name no monitor at all, which
-    /// left Video Mode and Refresh Rate empty and greyed in a window.
+    /// The mode lists off the window's monitor: before the first window a Wayland session may name
+    /// no monitor at all.
     fn refresh_mode_lists(&mut self, window: &Window) {
         if !matches!(
             self.fs.game(),
@@ -3531,11 +3398,8 @@ impl App {
         }
     }
 
-    /// CoD4's `r_applyPicmip` (`R_ApplyPicmip`, iw3mp.exe 0x5f2c80):
-    /// `R_SetPicmip` (0x617520), then every material's file-loaded images
-    /// at a picmip that moved are reloaded (0x5f2c20), with no UI restart.
-    /// vcod reloads by rebuilding the renderer, as a `vid_restart` that
-    /// moved an image setting does.
+    /// CoD4's `r_applyPicmip` (iw3mp.exe 0x5f2c80, 0x617520, 0x5f2c20) by a renderer rebuild, with
+    /// no UI restart.
     fn apply_picmip(&mut self, event_loop: &ActiveEventLoop) {
         if self.fs.game() != vcod_common::game::Game::Cod4 {
             return;
@@ -3547,19 +3411,17 @@ impl App {
         }
     }
 
-    /// `CL_Vid_Restart_f`'s `S_StopAllSounds(1)` (CoDMP.exe 0x44fa40), with
-    /// a game or without one: the main menu's music and its click go too
-    /// (docs/research/cod11-front-end.md section 17, "The cgame restart").
-    /// The offline viewer has no retail counterpart and keeps its ambient.
+    /// `S_StopAllSounds(1)` (CoDMP.exe 0x44fa40), with a game or without one
+    /// (docs/research/cod11-front-end.md section 17, "The cgame restart"). The offline viewer has
+    /// no retail counterpart and keeps its ambient.
     fn vid_restart_stop_sounds(&mut self) {
         if !self.mode.keeps_sounds_on_vid_restart() {
             self.audio.stop_all();
         }
     }
 
-    /// A renderer for `window` with the current world, submodels and
-    /// viewmodel loaded into it. A CoD2 session is read on its own thread
-    /// meanwhile: the world's materials take long on a software adapter.
+    /// A CoD2 session is read on its own thread meanwhile: the world's materials take long on a
+    /// software adapter.
     fn build_renderer(&mut self, window: Arc<Window>) -> Result<Renderer> {
         self.session.park();
         let r = self.build_renderer_now(window);
@@ -3567,9 +3429,8 @@ impl App {
         r
     }
 
-    /// [`texture_cvars`] with the install's custom mip rule: 1.1's and
-    /// 1.5's client refuses an image over a `#N` level of the wrong size,
-    /// UO's filters the level.
+    /// 1.1's and 1.5's client refuses an image over a `#N` level of the wrong size, UO's filters
+    /// the level.
     fn texture_settings(&self) -> texture_settings::TextureSettings {
         let mut t = texture_cvars(&self.shell, self.textures.filter);
         let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
@@ -3624,11 +3485,8 @@ impl App {
         Ok(r)
     }
 
-    /// `vid_restart` with a changed `vc_hdr`, MSAA, image setting or baked
-    /// image table (or CoD4's `r_applyPicmip`): every world pipeline targets
-    /// the scene format and samples the images, so the renderer is rebuilt
-    /// and the map reloaded into it. The entity scene's model handles index the old renderer, so
-    /// a live game starts a fresh one, as a gamestate does.
+    /// Rebuilds the renderer and the entity scene, whose model handles index the old one; a live
+    /// game starts a fresh scene, as a gamestate does.
     fn rebuild_renderer(&mut self, event_loop: &ActiveEventLoop) {
         let Some(window) = self.window.clone() else {
             return;
@@ -3654,12 +3512,9 @@ impl App {
         self.cod4_prewarm();
     }
 
-    /// `r_textureMode` is read every frame (`RE_BeginFrame` tests its
-    /// modified flag, 0x4de1db) and applied to every mipmapped image in
-    /// place; vcod swaps the renderer's shared samplers. CoD4's
-    /// `r_texFilterMipMode`, `r_texFilterAnisoMin` and
-    /// `r_texFilterAnisoMax` are read every frame too
-    /// (`RB_UpdateBackEndDvarOptions`, iw3mp.exe 0x6154e0).
+    /// `r_textureMode` (`RE_BeginFrame`, 0x4de1db) and CoD4's mip and anisotropy dvars
+    /// (`RB_UpdateBackEndDvarOptions`, iw3mp.exe 0x6154e0) are read every frame: vcod swaps the
+    /// renderer's shared samplers.
     fn texture_mode_changed(&mut self) {
         let seen = texture_mode_key(&self.shell);
         if seen == self.texture_mode_seen {
@@ -3679,9 +3534,8 @@ impl App {
         }
     }
 
-    /// `exec <file>`: the file from the paks (`default_mp.cfg` lives in
-    /// `localized_english_pak0.pk3`) or else beside the config, run as
-    /// console text. A file that execs itself stops at a fixed depth.
+    /// Off the paks (`default_mp.cfg` lives in `localized_english_pak0.pk3`) or else beside the
+    /// config. A file that execs itself stops at a fixed depth.
     fn exec_file(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -3721,8 +3575,7 @@ impl App {
         self.exec_depth -= 1;
     }
 
-    /// The drawn `serverTime` (`VCOD_FRAME_DIGEST`'s line,
-    /// `--exec-in-game`): `None` with no game drawn.
+    /// The drawn `serverTime`; `None` with no game drawn.
     fn digest_time(&self) -> Option<i32> {
         if self.session.live() {
             return self.session.frame_time();
@@ -3736,8 +3589,8 @@ impl App {
         }
     }
 
-    /// Where demos go and are looked for: the server's or the player's mod
-    /// directory, then the base one the config sits in, each's `demos/`.
+    /// The `demos/` of the server's or the player's mod directory, then of the base one the config
+    /// sits in.
     fn demo_dirs(&self) -> Vec<std::path::PathBuf> {
         demo_dirs(
             self.config.path(),
@@ -3748,9 +3601,7 @@ impl App {
         )
     }
 
-    /// `demo <name>` (CoDMP.exe 0x40eb40): leaves any server, then plays
-    /// the file through the online mode with nothing sent
-    /// (docs/research/cod11-demos.md).
+    /// CoDMP.exe 0x40eb40 (docs/research/cod11-demos.md).
     fn play_demo(&mut self, name: &str) {
         let Some((path, proto)) = play::demos::find(&self.demo_dirs(), name) else {
             self.tell_player(format!(
@@ -3788,12 +3639,8 @@ impl App {
         }
     }
 
-    /// `demo <name>` / `timedemo <name>` on a CoD2 install (`CL_PlayDemo_f`,
-    /// Mac 0x14c288): `demos/<name>.dm_1` (a name already ending so kept)
-    /// out of [`Self::demo_dirs`], any game left first, the session read
-    /// to its gamestate and its map loaded as a server's
-    /// (docs/research/cod2-demos.md). A missing file is
-    /// `EXE_ERR_NOT_FOUND`.
+    /// `CL_PlayDemo_f` (Mac 0x14c288, docs/research/cod2-demos.md): any game is left first, the map
+    /// loaded as a server's. A missing file is `EXE_ERR_NOT_FOUND`.
     fn play_cod2_demo(&mut self, name: &str, timedemo: bool) {
         let file = vcod_cod2::net::demo::file_name(name);
         let path = self
@@ -3828,8 +3675,7 @@ impl App {
         }
     }
 
-    /// `Com_Frame`'s wait (CoDMP.exe 0x437f40): a frame starts once the
-    /// millisecond clock has moved `frame_min_ms(com_maxfps)` past the last.
+    /// `Com_Frame`'s wait (CoDMP.exe 0x437f40).
     fn pace_frame(&mut self) {
         let _pace = frame_prof::span(frame_prof::Stage::Pace);
         let min = frame_min_ms(self.shell.cvar_f32("com_maxfps") as i32);
@@ -3844,9 +3690,8 @@ impl App {
         }
     }
 
-    /// `CL_DemoCompleted` (CoDMP.exe 0x40e920): the `timedemo` line, the
-    /// disconnect, then `CL_NextDemo` (0x40ed80), which runs `nextdemo`
-    /// once and clears it.
+    /// `CL_DemoCompleted` (CoDMP.exe 0x40e920), then `CL_NextDemo` (0x40ed80), which runs
+    /// `nextdemo` once and clears it.
     fn demo_completed(&mut self, event_loop: &ActiveEventLoop, now_ms: i32) {
         let line = (self.shell.cvar_f32("timedemo") != 0.0)
             .then(|| self.timedemo.report(now_ms))
@@ -3854,8 +3699,7 @@ impl App {
         self.demo_finished(event_loop, line);
     }
 
-    /// `CL_DemoCompleted`'s tail on either game: the `timedemo` line when
-    /// there is one, the disconnect, then `nextdemo`.
+    /// `CL_DemoCompleted`'s tail on every game.
     fn demo_finished(&mut self, event_loop: &ActiveEventLoop, timedemo: Option<String>) {
         if let Some(line) = timedemo {
             console::log::print(&line);
@@ -3865,9 +3709,8 @@ impl App {
         self.apply(event_loop, effects);
     }
 
-    /// `rcon` (CoDMP.exe 0x40f880): to the server once its `connectResponse`
-    /// came, else to `rconAddress` (port 28960 when it names none). CoD2 and
-    /// CoD4 log in instead (`Session::login_rcon`).
+    /// CoDMP.exe 0x40f880: to the server once its `connectResponse` came, else to `rconAddress`
+    /// (port 28960 when it names none). CoD2 and CoD4 log in instead (`Session::login_rcon`).
     fn rcon(&mut self, args: &[String]) {
         use console::rcon;
         if let Some(lines) = self
@@ -3908,8 +3751,7 @@ impl App {
         }
     }
 
-    /// `connect`: joins `addr` the way `--connect` does, a host name once a
-    /// helper thread has its address (`poll_lookup`). Like retail's
+    /// A host name joins once a helper thread has its address (`poll_lookup`). Like retail's
     /// `CL_Connect_f`, the join closes the console.
     fn connect(&mut self, addr: String) {
         self.lookup = None;
@@ -3976,10 +3818,9 @@ impl App {
         }
     }
 
-    /// The panic boundary around one window or loop event's work, as
-    /// `Com_Error(ERR_DROP)` is retail's: a panic with a game up costs that
-    /// game ([`Self::contain_game`]). The renderer comes back whole, its map
-    /// gone with the game; a panic or an error in its build ends vcod.
+    /// One window or loop event's work: a panic with a game up costs that game
+    /// ([`Self::contain_game`]), as retail's `Com_Error(ERR_DROP)`. A panic or an error in the
+    /// renderer's build ends vcod.
     fn guarded(&mut self, event_loop: &ActiveEventLoop, f: impl FnOnce(&mut Self)) {
         if !self.contain_game(f) {
             return;
@@ -3991,11 +3832,9 @@ impl App {
         }
     }
 
-    /// Runs `f`; true once a panic in it has dropped the game, a demo or a
-    /// join for the main menu, the reason in the error popup, and the
-    /// renderer, which it may have left mid-frame. The panic goes on, and
-    /// ends vcod, with none of them up, when the drop panics too, and when
-    /// too many came in a row (`contain::Recent`), so none repeats for ever.
+    /// Runs `f`; true once a panic in it has dropped the game, a demo or a join for the main menu,
+    /// the renderer with it. The panic goes on and ends vcod with none of them up, when the drop
+    /// panics too, and when too many came in a row (`contain::Recent`).
     fn contain_game(&mut self, f: impl FnOnce(&mut Self)) -> bool {
         use vcod_common::contain;
         // `f` may have taken the game's state apart before it panicked, or
@@ -4004,21 +3843,17 @@ impl App {
         let Err(why) = contain::catch(false, || f(self)) else {
             return false;
         };
-        // A setting changed in the last second is kept, whether vcod goes on
-        // or ends. A marked config holds only finished changes: the mark
-        // comes after them, and what reads a whole config into the shell
-        // writes and unmarks it first (`config_file`).
+        // A marked config holds only finished changes: the mark comes after them, and what reads a
+        // whole config into the shell unmarks it first (`config_file`).
         let kept = contain::catch(false, || self.config.flush(&self.shell));
         if kept.is_err() || !(up || self.game_or_join()) || !self.panics.note(Instant::now()) {
-            // Logged where it was raised.
             std::panic::resume_unwind(Box::new(why));
         }
         log::error!("the game ends on a panic: {why}");
         let dropped = contain::catch(false, || {
             self.renderer = None;
-            // What the disconnect leaves alone and `f` may have been changing.
-            // A menu script or an exec cut short leaves its count of
-            // nested ones up, which would refuse the error popup.
+            // A menu script or an exec cut short leaves its count of nested ones up, which would
+            // refuse the error popup.
             self.ui.close_all();
             if self.fs.game() != vcod_common::game::Game::Cod4 {
                 restart_ui(
@@ -4053,17 +3888,14 @@ impl App {
         self.in_game() || self.joining()
     }
 
-    /// Leaves the server (`CL_Disconnect`) for the main menu, with
-    /// `reason` in the error popup when the server or the load is what
-    /// ended it. `Com_Error` localizes the reason as a message before it
-    /// reaches `com_errorMessage` (CoDMP.exe 0x435a40,
-    /// docs/research/cod11-front-end.md section 15).
+    /// `CL_Disconnect` for the main menu, with `reason`, localized as a message (CoDMP.exe
+    /// 0x435a40, docs/research/cod11-front-end.md section 15), in the error popup when the server
+    /// or the load ended the game.
     fn disconnect(&mut self, reason: Option<String>) {
         self.end_game(reason, false);
     }
 
-    /// [`Self::disconnect`], `notice` titling a CoD4 reason as the server's
-    /// notice.
+    /// `notice` titles a CoD4 reason as the server's notice.
     fn end_game(&mut self, reason: Option<String>, notice: bool) {
         if reason.is_none() {
             self.lookup = None;
@@ -4093,9 +3925,8 @@ impl App {
                 server.log.display()
             ));
         }
-        // Leaving the game stops the server Dedicated No started, as
-        // retail's error path shuts its own down on every disconnect
-        // (front-end doc section 18). A dedicated one keeps running.
+        // Leaving the game stops the server Dedicated No started, as retail shuts its own down on
+        // every disconnect (front-end doc section 18). A dedicated one keeps running.
         self.stop_joined_server();
         if let Some(reason) = &reason {
             log::error!("{reason}");
@@ -4111,9 +3942,9 @@ impl App {
         self.enter_menu(reason.as_deref().map(|r| (r, notice)));
     }
 
-    /// Off a server's pure list at a disconnect. `CL_Disconnect` leaves
-    /// the `fs_game` cvar, so a server's mod stays until a systeminfo or the
-    /// Mods menu names another (docs/research/cod11-front-end.md, section 16).
+    /// Off a server's pure list. `CL_Disconnect` leaves the `fs_game` cvar, so a server's mod stays
+    /// until a systeminfo or the Mods menu names another (docs/research/cod11-front-end.md, section
+    /// 16).
     fn leave_fs_game(&mut self) {
         self.switch_fs_game(self.fs_game_cvar());
     }
@@ -4159,16 +3990,14 @@ impl App {
         resolve_ci(&self.game_dir, game.as_ref())
     }
 
-    /// The `fs_game` cvar as the directory to layer over `mod_dir`: the
-    /// Mods menu's pick or the last systeminfo's, whichever forced it last.
+    /// The directory to layer over `mod_dir`: the Mods menu's pick or the last systeminfo's.
     fn fs_game_cvar(&self) -> Option<String> {
         net::download::mod_dir(self.shell.cvar("fs_game").unwrap_or(""), &self.mod_dir)
     }
 
-    /// The search path opened again over `game`, the `fs_game` directory, under
-    /// the pure list `pure`, and all that was read off the old one dropped or
-    /// read again ([`reopen_fs`]). The fake checksum, the menus and the map
-    /// are the caller's.
+    /// The search path opened again under the pure list `pure`, and all that was read off the old
+    /// one dropped or read again ([`reopen_fs`]). The fake checksum, the menus and the map are the
+    /// caller's.
     fn reopen_search_path(&mut self, game: Option<String>, pure: Option<Vec<i32>>) -> Result<()> {
         self.fs_game = game;
         self.fs_pure = pure;
@@ -4194,9 +4023,8 @@ impl App {
         Ok(())
     }
 
-    /// Reopens the search path over `game` (no pure list) and rebuilds the
-    /// front end off it, as retail's `FS_Restart` and UI reload do. Nothing
-    /// happens when that is the search path already.
+    /// Reopens the search path over `game` (no pure list) and rebuilds the front end off it.
+    /// Nothing happens when that is the search path already.
     fn switch_fs_game(&mut self, game: Option<String>) {
         let pure = self.fs_pure.take();
         if self.fs_game == game && pure.is_none() {
@@ -4220,9 +4048,8 @@ impl App {
         }
     }
 
-    /// `CL_Vid_Restart_f` refuses while `sv_running` (CoDMP.exe 0x40fbf8);
-    /// the server Dedicated No started stands in for retail's own; a
-    /// dedicated one is another process, as retail's would be.
+    /// `CL_Vid_Restart_f` refuses while `sv_running` (CoDMP.exe 0x40fbf8); the server Dedicated No
+    /// started stands in for retail's own.
     fn refuse_vid_restart(&mut self) -> bool {
         self.refuse_restart("Listen server cannot video restart.")
     }
@@ -4239,10 +4066,9 @@ impl App {
         running
     }
 
-    /// CoD2's `Com_ChangePlayerProfile` (Mac 0x111936): `players/active.txt`
-    /// names the profile, `com_playerProfile` holds it and its config file
-    /// takes over, run when it has one, else written from what is set now.
-    /// Retail resets every dvar first; vcod keeps what the file does not set.
+    /// CoD2's `Com_ChangePlayerProfile` (Mac 0x111936): the profile's config runs when it has one,
+    /// else it is written from what is set now. Retail resets every dvar first; vcod keeps what the
+    /// file does not set.
     fn load_profile(&mut self, name: &str) {
         let players = self.game_dir.join(&self.mod_dir).join("players");
         let Some(dir) = vcod_common::game_dir::confined_component(&players, name) else {
@@ -4262,17 +4088,13 @@ impl App {
         log::info!("player profile {name}: {}", self.config.path().display());
     }
 
-    /// The Mods menu's `RunMod` (and `Quake3` with `None`): `fs_game` and a
-    /// `vid_restart`, which brings the main menu back up off the mod's
-    /// paks. In a game, `vid_restart` keeps the connection: the search path
-    /// reopens under the server's pure list, the UI reloads closed and the
-    /// cgame half sends `cp` again (CoDMP.exe 0x40fbe0,
-    /// docs/research/cod11-front-end.md section 17).
+    /// The Mods menu's `RunMod` (and `Quake3` with `None`): `fs_game`, then a `vid_restart` that
+    /// keeps the connection (docs/research/cod11-front-end.md section 17).
     fn run_mod(&mut self, game: Option<String>) {
         log::info!("fs_game {}", game.as_deref().unwrap_or("(none)"));
         self.shell.force("fs_game", game.as_deref().unwrap_or(""));
-        // `RunMod` sets `fs_game` before the `vid_restart` that refuses, so
-        // the pick waits for the next restart or the end of the game.
+        // `RunMod` sets `fs_game` before the `vid_restart` that refuses, so the pick waits for the
+        // next restart.
         if self.refuse_vid_restart() {
             return;
         }
@@ -4304,11 +4126,8 @@ impl App {
         self.restart_cgame();
     }
 
-    /// A live game's map read again off the reopened search path, as
-    /// `vid_restart`'s `CL_InitCGame` (CoDMP.exe 0x4049c0) has the cgame's
-    /// `CG_Init` (0x30022f90) load the collision map and the world anew: a
-    /// mod's own `maps/mp/<map>.bsp` replaces the stock one. The live state
-    /// starts fresh, as the cgame's does; snapshots keep flowing.
+    /// A live game's map read again, as the restarted cgame's `CG_Init` (0x30022f90) does: a mod's
+    /// own `maps/mp/<map>.bsp` replaces the stock one.
     fn reload_live_map(&mut self) -> Result<()> {
         let Mode::Online {
             net,
@@ -4336,12 +4155,9 @@ impl App {
         Ok(())
     }
 
-    /// An in-game `vid_restart`'s cgame half: `CL_ShutdownCGame` (CoDMP.exe
-    /// 0x401a20) frees the cgame module and `CL_InitCGame` (0x4049c0)
-    /// loads a fresh one, so the HUD, the kick, the effects, the event
-    /// rings and the prediction start over; then `CL_SendPureChecksums`
-    /// (0x40fac0) sends `cp`. Only past `CA_LOADING`, as retail
-    /// (docs/research/cod11-front-end.md section 17, "The cgame restart").
+    /// An in-game `vid_restart`'s cgame half (`CL_ShutdownCGame`, CoDMP.exe 0x401a20;
+    /// [`fresh_cgame`]), then `CL_SendPureChecksums` (0x40fac0) sends `cp`. Only past `CA_LOADING`,
+    /// as retail.
     fn restart_cgame(&mut self) {
         let Mode::Online {
             net,
@@ -4390,11 +4206,8 @@ impl App {
         }
     }
 
-    /// A CoD4 session's map change, before the frame: a gamestate naming
-    /// another map starts its load on a worker under the loading screen
-    /// (`Cod4Client::start_map_load`, the zones over the gamestate's models
-    /// and weapons); once it lands the session takes its parts and the
-    /// world and the prewarm go to the GPU here.
+    /// Before the frame: a gamestate naming another map starts its load on a worker
+    /// (`Cod4Client::start_map_load`); once it lands the world and the prewarm go to the GPU here.
     fn cod4_level(&mut self) -> Result<()> {
         let Some(c) = self.session.cod4_mut() else {
             return Ok(());
@@ -4424,8 +4237,7 @@ impl App {
         Ok(())
     }
 
-    /// The CoD4 level's first-use builds before its first frame, while the
-    /// loading screen is still up ([`cod4_client::Cod4Client::prewarm`]).
+    /// Runs while the loading screen is still up ([`cod4_client::Cod4Client::prewarm`]).
     fn cod4_prewarm(&mut self) {
         let (Some(c), Some(r)) = (self.session.cod4_mut(), &mut self.renderer) else {
             return;
@@ -4447,9 +4259,7 @@ impl App {
         vcod_common::laps::span(t0, || "cod4 prewarm".into());
     }
 
-    /// The CoD4 join's end, once it comes: its session and loaded map
-    /// take over as the start-up's do (the search path under the level's
-    /// `fs_game`, the session's parts, the world, the camera).
+    /// The CoD4 join's end: its session and loaded map take over as the start-up's do.
     fn cod4_join_frame(&mut self) -> Result<()> {
         let Some(l) = &mut self.cod4_loading else {
             return Ok(());
@@ -4545,11 +4355,9 @@ impl App {
         self.title = title;
     }
 
-    /// Esc in a game with no menu up, as `CL_KeyEvent` does it
-    /// (docs/research/cod11-front-end.md section 13): once the game is live
-    /// the `g_scriptMainMenu` script menu (`UI_SetActiveMenu` case 2; vcod
-    /// falls back to the in-game main menu when the server named none it
-    /// loaded), before that the main menu. The game keeps running.
+    /// `CL_KeyEvent`'s Esc in a game with no menu up (docs/research/cod11-front-end.md section 13):
+    /// once live the menu `g_scriptMainMenu` names, before that the main menu, which vcod also
+    /// opens when the server named none it loaded.
     fn escape_in_game(&mut self) {
         let Mode::Online {
             net, join, phase, ..
@@ -4580,25 +4388,23 @@ impl App {
         self.sync_menu_mouse();
     }
 
-    /// No game up on a CoD1 install, whose key handler and frame follow
-    /// CoDMP.exe's with no game: the main menu, or the console over it.
+    /// No game up on a CoD1 install: the main menu, or the console over it.
     fn cod1_front_end(&self) -> bool {
         matches!(self.mode, Mode::Idle)
             && self.fs.game() == vcod_common::game::Game::Cod1
             && self.cod4_loading.is_none()
     }
 
-    /// `UI_SetActiveMenu` 1 with no game up: the main menu, and the error
-    /// popup over it while `com_errorMessage` holds one.
+    /// `UI_SetActiveMenu` 1 with no game up; the error popup stays over it while `com_errorMessage`
+    /// holds one.
     fn reopen_main(&mut self) {
         let mut out = Vec::new();
         self.ui.set_active_main(&self.shell, &mut out);
         self.ui_pending.extend(out);
     }
 
-    /// Esc in a CoD2 game with no menu up: `UI_SetActiveMenu` case 2
-    /// (Mac 0x15118e) opens the menu `g_scriptMainMenu` names, else the
-    /// main menu over the game.
+    /// `UI_SetActiveMenu` case 2 (Mac 0x15118e): the menu `g_scriptMainMenu` names, else the main
+    /// menu over the game.
     fn escape_in_cod2(&mut self) {
         let mut out = Vec::new();
         if !self.session.escape(&mut self.ui, &self.shell, &mut out) {
@@ -4609,11 +4415,8 @@ impl App {
         self.sync_menu_mouse();
     }
 
-    /// The CoD2 session's script menus, once a frame: each gamestate
-    /// loads the precached ones into the UI (closing what was up), the
-    /// `v` the session left to the player set cvars, its `t`, `u` and `K`
-    /// go through [`frontend::cod2::menu_command`], and a refused `t` is
-    /// offered again.
+    /// Once a frame: each gamestate loads the precached menus into the UI, the session's `v`, `t`,
+    /// `u` and `K` run, and a refused `t` is offered again.
     fn cod2_script_menus(&mut self) {
         if self.session.script_menus(
             &mut self.ui,
@@ -4637,12 +4440,9 @@ impl App {
         self.escape();
     }
 
-    /// Esc with no menu up: the in-game menus online, a mouse release
-    /// offline.
+    /// The in-game menus online, a mouse release offline.
     fn escape(&mut self) {
-        // A CoD4 session's menus took Esc first (`Cod4Client::menu_key`):
-        // here it frees the mouse. On the connect screen it calls the join
-        // off.
+        // A CoD4 session's menus took Esc first (`Cod4Client::menu_key`): here it frees the mouse.
         if self.cancel_join() {
             return;
         }
@@ -4662,9 +4462,8 @@ impl App {
         }
     }
 
-    /// `togglemenu`, and Esc under the console: Esc in a game. A CoD4
-    /// session's script menus take it first (`Cod4Client::menu_key`), then
-    /// it frees the mouse.
+    /// `togglemenu`, and Esc under the console. A CoD4 session's script menus take it first
+    /// (`Cod4Client::menu_key`).
     fn toggle_menu(&mut self, event_loop: &ActiveEventLoop) {
         if matches!(self.session, session::Session::Cod4(_)) {
             if self.session.chat_key(KeyCode::Escape, None) != Some(true) {
@@ -4678,17 +4477,14 @@ impl App {
         }
     }
 
-    /// `cl_bypassMouseInput` 1, which the quick message menus set: the
-    /// mouse stays on the view and its buttons reach the binds
-    /// (CoDMP.exe 0x40b0a0, 0x40dfa7).
+    /// The quick message menus set `cl_bypassMouseInput` 1: the mouse stays on the view and its
+    /// buttons reach the binds (CoDMP.exe 0x40b0a0, 0x40dfa7).
     fn bypass_mouse(&self) -> bool {
         self.shell.cvar_f32("cl_bypassMouseInput") == 1.0
     }
 
-    /// Whether a key goes to the open menus: every key, unless
-    /// `cl_bypassMouseInput` passes on the ones the focused menu has no
-    /// `execKey` for (CoDMP.exe 0x40dfa7, UI `vmMain` 14). Esc always
-    /// reaches the menus (0x40ddca).
+    /// Every key, unless `cl_bypassMouseInput` passes on the ones the focused menu has no `execKey`
+    /// for (CoDMP.exe 0x40dfa7, UI `vmMain` 14). Esc always reaches the menus (0x40ddca).
     fn menu_takes_key(&self, code: KeyCode) -> bool {
         self.menu_active()
             && (code == KeyCode::Escape
@@ -4701,17 +4497,15 @@ impl App {
         self.menu_active() && !self.bypass_mouse()
     }
 
-    /// Gives the mouse to the menus over a game while they hold it, and
-    /// back to the view once they let go; the held keys let go as the
-    /// menus take it.
+    /// Gives the mouse to the menus over a game while they hold it, and back to the view once they
+    /// let go.
     fn sync_menu_mouse(&mut self) {
         if !self.in_game() {
             self.menu_mouse = false;
             return;
         }
-        // The UI sets the bypass back to 0 once no menu has the focus
-        // (0x4000a170), so a menu closed without its `onClose` does not
-        // leave it on.
+        // The UI sets the bypass back once no menu has the focus (0x4000a170), so a menu closed
+        // without its `onClose` does not leave it on.
         if !self.ui.active() && self.shell.cvar_f32("cl_bypassMouseInput") != 0.0 {
             self.shell.execute("set cl_bypassMouseInput 0");
         }
@@ -4727,8 +4521,7 @@ impl App {
         }
     }
 
-    /// The last menu over a game closed (Back to Game, Esc): the mouse goes
-    /// back to the game unless the menus or the console still hold it.
+    /// The mouse goes back to the game unless the menus or the console still hold it.
     fn after_menu(&mut self) {
         if self.in_game() && !(self.ui.active() && !self.bypass_mouse()) && !self.console.open {
             self.menu_mouse = false;
@@ -4737,10 +4530,8 @@ impl App {
     }
 }
 
-/// The cgame's script menu precache at its start (cgame_mp_x86.dll
-/// 0x3002c060): each menu configstrings 1180..1211 name loads into the UI.
-/// A missing file is the cgame's `Com_Error(ERR_DROP)`, whose text is the
-/// error the caller drops the game with.
+/// The cgame's script menu precache at its start (cgame_mp_x86.dll 0x3002c060). A missing file is
+/// the cgame's `Com_Error(ERR_DROP)`, whose text is the error.
 fn load_script_menus(
     ui: &mut frontend::Ui,
     fs: &dyn AssetSource,
@@ -4832,8 +4623,7 @@ impl ApplicationHandler for App {
 }
 
 impl App {
-    /// `about_to_wait`'s work. The loop runs `ControlFlow::Poll`, so this
-    /// sees a signal within a frame.
+    /// The loop runs `ControlFlow::Poll`, so this sees a signal within a frame.
     fn loop_turn(&mut self, event_loop: &ActiveEventLoop) {
         if quit::requested() {
             event_loop.exit();
@@ -4853,9 +4643,8 @@ impl App {
         for line in self.session.take_menu_console() {
             self.ui_pending.push(frontend::UiEffect::Command(line));
         }
-        // `CL_Frame` (CoDMP.exe 0x4112c0..0x4112e9): disconnected, with
-        // the UI's key catcher down and no server running, the client
-        // stops its sounds and reopens the main menu every frame.
+        // `CL_Frame` (CoDMP.exe 0x4112c0..0x4112e9): disconnected with no menu up, the client stops
+        // its sounds and reopens the main menu every frame.
         if self.cod1_front_end() && !self.ui.active() && self.ui.has_menu("main") {
             self.audio.stop_all();
             self.reopen_main();
@@ -4864,8 +4653,7 @@ impl App {
         self.ui_effects(event_loop, pending);
         let releases = std::mem::take(&mut self.key_releases);
         self.apply(event_loop, releases);
-        // The CoD4 front end's option pages read the console as it is now,
-        // the menus' own lines and anything typed included, as in a game.
+        // The CoD4 front end's option pages read the console as it is now, as in a game.
         if let Some(f) = self.session.cod4_front_mut().filter(|f| f.active()) {
             f.sync(&self.shell);
         }
@@ -4934,9 +4722,8 @@ impl App {
     }
 }
 
-/// Whether a held scoreboard takes the edge of `key`, and scrolls down for
-/// it: the wheel's and the page keys' presses, `cg_scoreboardScrollStep`
-/// items each (cgame 0x30027180). A release goes on to its bind.
+/// Whether a held scoreboard takes the edge of `key`, and scrolls down for it (cgame 0x30027180). A
+/// release goes on to its bind.
 fn board_takes(key: &str, pressed: bool, held: bool) -> Option<bool> {
     if !(pressed && held) {
         return None;
@@ -4948,8 +4735,7 @@ fn board_takes(key: &str, pressed: bool, held: bool) -> Option<bool> {
     }
 }
 
-/// The cgame's key text for `cmd` (0x30046940), for a command in its bind
-/// table only (`hud::bind_commands`).
+/// 0x30046940, for a command in its bind table only (`hud::bind_commands`).
 fn bound_key(
     shell: &console::shell::Shell,
     loc: &vcod_common::localize::Localized,
@@ -4968,9 +4754,8 @@ fn cg_fov(shell: &console::shell::Shell) -> f32 {
     fguard::clamp(shell.cvar_f32("cg_fov"), weapon::CG_FOV, 160.0)
 }
 
-/// `CL_SystemInfoChanged` (CoDMP.exe 0x415eb0) at a gamestate or a `d 1`:
-/// every systeminfo key becomes a client cvar (`rate` and `snaps` among
-/// them). A demo sets none.
+/// CoDMP.exe 0x415eb0, at a gamestate or a `d 1`: every systeminfo key becomes a client cvar
+/// (`rate` and `snaps` among them). A demo sets none.
 fn system_info_changed(
     shell: &mut console::shell::Shell,
     net: &mut net::NetClient<net::UdpTransport>,
@@ -4983,9 +4768,8 @@ fn system_info_changed(
     cvar_effects(shell, net, config, out);
 }
 
-/// What a forced cvar set asks for: a userinfo cvar goes back to the
-/// server as a userinfo change, an archived one into the config, as
-/// `cvar_modifiedFlags` does. A demo's connection sends nothing.
+/// A userinfo cvar goes back to the server as a userinfo change, an archived one into the config,
+/// as `cvar_modifiedFlags` does. A demo's connection sends nothing.
 fn cvar_effects(
     shell: &console::shell::Shell,
     net: &mut net::NetClient<net::UdpTransport>,
@@ -5012,8 +4796,7 @@ fn parse_probe_say(s: &str) -> Result<(f32, String), String> {
     Ok((secs, cmd.to_string()))
 }
 
-/// The `sc_*` dvars as the cookies read them, each clamped to its
-/// registered range (cod2-materials.md 9.8).
+/// Each dvar clamped to its registered range (cod2-materials.md 9.8).
 fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
     let f = |name: &str, lo: f32, hi: f32| fguard::clamp(shell.cvar_f32(name), lo, hi);
     let n = |name: &str| f(name, 0.0, 24.0) as i32;
@@ -5035,8 +4818,7 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
 mod tests {
     use super::*;
 
-    /// The board eats a page key's press alone: its release still ends what
-    /// the key held before the board came up.
+    /// The release ends what the key held before the board came up.
     #[test]
     fn a_held_board_takes_presses_and_no_release() {
         for (key, down) in [("PGUP", false), ("MWHEELUP", false), ("KP_PGDN", true)] {
@@ -5047,8 +4829,7 @@ mod tests {
         assert_eq!(board_takes("W", true, true), None);
     }
 
-    /// A probe flag needs `--net-probe`; a default-valued one (`--probe-secs`
-    /// unset) does not trip the rule; the rest of the line parses as before.
+    /// A default-valued flag (`--probe-secs` unset) does not trip the rule.
     #[test]
     fn probe_flags_need_net_probe() {
         let parse = |a: &[&str]| Args::try_parse_from([&["vcod"], a].concat());
@@ -5070,8 +4851,6 @@ mod tests {
         assert!(parse(&["--net-probe", "x", "--slope-every-state"]).is_err());
     }
 
-    /// Every flag of the table is one of the command line's and is refused
-    /// on the games that would ignore it.
     #[test]
     fn flags_of_another_game_are_refused() {
         use vcod_common::game::Game;
@@ -5102,7 +4881,6 @@ mod tests {
         assert!(Args::try_parse_from(["vcod", "--pos", "1 2 3 4"]).is_err());
     }
 
-    /// The CoD2 and CoD4 probes refuse a flag they would drop.
     #[test]
     fn unread_probe_flags_are_named() {
         let line = [
@@ -5120,8 +4898,7 @@ mod tests {
         );
     }
 
-    /// A forced `nan` or `inf` reads 0, so the clamps hold it: the picture
-    /// and the view stay, and the config gets a number back.
+    /// A forced `nan` or `inf` reads 0, and the config gets a number back.
     #[test]
     fn a_nan_cvar_leaves_a_picture() {
         let mut s = console::shell::Shell::new();
@@ -5134,8 +4911,6 @@ mod tests {
         }
     }
 
-    /// `exec`'s disk fallback reads a file beside the config, in a
-    /// subdirectory too, and nothing a rooted, `..` or drive name points at.
     #[test]
     fn exec_reads_only_under_the_config_directory() {
         let root = tempfile::tempdir().unwrap();
@@ -5159,8 +4934,7 @@ mod tests {
         ] {
             assert_eq!(read(bad), None, "{bad}");
         }
-        // The CD key file and any other that is no config, on disk or on
-        // the search path: not for a line the player did not write.
+        // Not for a line the player did not write: the CD key file and any other that is no config.
         std::fs::write(main.join("codkey"), "k").unwrap();
         let mut fs = Pk3Fs::empty();
         fs.overlay("codkey", b"k".to_vec());
@@ -5193,8 +4967,7 @@ mod tests {
         }
     }
 
-    /// A CoD2 session's `vid_restart` stops its sounds as retail's
-    /// `SND_StopSounds(1)` does; the offline fly camera keeps them.
+    /// `SND_StopSounds(1)`.
     #[test]
     fn only_the_offline_viewer_keeps_sounds_on_vid_restart() {
         let cam = || FlyCamera::new(Vec3::ZERO, 0.0);
@@ -5203,8 +4976,7 @@ mod tests {
         assert!(!Mode::Idle.keeps_sounds_on_vid_restart());
     }
 
-    /// The chat field takes printable keys but no quote, Backspace
-    /// edits, Enter hands the line over and Escape drops it.
+    /// No quote gets in.
     #[test]
     fn the_chat_field_types_and_hands_over_its_line() {
         let mut f = hud::ChatField::default();
@@ -5222,8 +4994,7 @@ mod tests {
         assert_eq!(chat_field_key(&mut f, KeyCode::Escape, None), Some(None));
     }
 
-    /// `Com_Frame`'s integer wait: retail's default 85 is 11 ms frames
-    /// (90 fps), past 1000 no wait at all, and 0 or less the 1 ms floor.
+    /// Retail's default 85 is 11 ms frames (90 fps).
     #[test]
     fn com_maxfps_paces_in_whole_milliseconds() {
         assert_eq!(frame_min_ms(85), 11);
@@ -5233,8 +5004,6 @@ mod tests {
         assert_eq!(frame_min_ms(-5), 1);
     }
 
-    /// A demo whose map no pak holds drops with retail's text, not a wait
-    /// on a download.
     #[test]
     fn a_demo_without_its_map_says_couldnt_load() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -5253,8 +5022,7 @@ mod tests {
         );
     }
 
-    /// A bad static model drops the load with the engine's own text, which
-    /// the error popup shows as it is (xmodel-v14-format.md 5.3.2.3).
+    /// xmodel-v14-format.md 5.3.2.3.
     #[test]
     fn a_bad_static_model_drops_with_the_engines_text() {
         let ents = "{\n\"classname\" \"misc_model\"\n\"model\" \"xmodel/crate\"\n\"modelscale_vec\" \"1 1 0\"\n}\n";
@@ -5286,8 +5054,7 @@ mod tests {
         App::new(&args, fs, shell, config, audio)
     }
 
-    /// The quit writes the config and says `disconnect` once, however often
-    /// it is asked, a server still loading its map included.
+    /// Also while its map loads.
     #[test]
     fn a_quit_leaves_the_server_and_writes_the_config_once() {
         let dir = tempfile::tempdir().unwrap();
@@ -5306,8 +5073,7 @@ mod tests {
         assert!(!app.config.path().exists());
     }
 
-    /// The frame steps the audio itself where no game's does: in the menu
-    /// and while a CoD1 server connects or loads.
+    /// Where no game's frame does: in the menu and while a CoD1 server connects or loads.
     #[test]
     fn the_menu_and_the_connect_screen_step_the_audio() {
         assert!(Mode::Idle.menu_sounds());
@@ -5316,8 +5082,8 @@ mod tests {
         assert!(!Mode::Fly(FlyCamera::new(Vec3::ZERO, 0.0)).menu_sounds());
     }
 
-    /// [`bare_app`] in a CoD1 game of the server returned, which answered
-    /// the handshake. macOS delivers on loopback only after the send returns.
+    /// The returned server has answered the handshake. macOS delivers on loopback only after the
+    /// send returns.
     pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         server
@@ -5384,8 +5150,7 @@ mod tests {
         app.contain_game(f)
     }
 
-    /// A panic with a game up drops the game whole, the renderer with it,
-    /// and shows why over the main menu; vcod goes on.
+    /// The renderer goes with the game; the main menu says why.
     #[test]
     fn a_panic_in_a_game_ends_the_game_not_the_client() {
         use fatal::inject::{Site, arm, fire};
@@ -5420,8 +5185,7 @@ mod tests {
         assert!(!contained(&mut app, |_| ()));
     }
 
-    /// `connect <name>` in a game: a name nobody knows is told and the game
-    /// goes on, and so does one Esc calls off; a known one is joined.
+    /// A name nobody knows, and a lookup Esc calls off, leave the game going.
     #[test]
     fn a_join_by_name_leaves_the_game_once_the_name_is_found() {
         let (mut app, _server) = app_in_game();
@@ -5455,8 +5219,7 @@ mod tests {
         assert_eq!(app.connect_addr, Some(name));
     }
 
-    /// Start New Server says that it starts and Esc ends it; a dedicated
-    /// server that stops at once is told with what its log says.
+    /// A dedicated server that stops at once is told with what its log says.
     #[test]
     fn a_launched_server_that_stops_is_told() {
         let dir = tempfile::tempdir().unwrap();
@@ -5518,9 +5281,7 @@ mod tests {
         }
     }
 
-    /// A CoD2 join's connect screen: the address and the way out over
-    /// black, no console over it and none taking its keys, and Esc back at
-    /// the main menu at once.
+    /// No console draws over it or takes its keys.
     #[test]
     fn a_cod2_join_shows_its_screen_and_esc_ends_it() {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -5581,9 +5342,7 @@ mod tests {
         assert!(!app.session.level_pending(), "the same map stays loaded");
     }
 
-    /// A setting changed just before a panic is on disk after it, with a game
-    /// to go back from or none. A config that was only half read when the
-    /// panic came is not written over the file it was read from.
+    /// A config only half read when the panic came is not written over the file it was read from.
     #[test]
     fn a_panic_keeps_the_settings_changed_before_it() {
         use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -5628,8 +5387,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&other).unwrap(), "bind X +fire");
     }
 
-    /// A panic out of a menu's script, with its counts of nested opens up:
-    /// the popup still opens.
+    /// The panic leaves the script's counts of nested opens up.
     #[test]
     fn a_panic_in_a_menu_script_still_shows_its_popup() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -5646,8 +5404,7 @@ mod tests {
         assert!(app.ui.has_menu("error_popmenu"));
     }
 
-    /// A map's draw panics with the frame begun: the renderer goes with the
-    /// game, half its frame encoded.
+    /// Half its frame encoded.
     #[test]
     fn a_panic_in_the_draw_drops_the_renderer() {
         use fatal::inject::{Site, arm};
@@ -5673,9 +5430,7 @@ mod tests {
         assert!(why.contains("injected panic at Draw"), "{why}");
     }
 
-    /// The panic of a game that goes on panicking, and one with no game up,
-    /// ends vcod as it always did; so does one with the boundary off, which
-    /// every test runs under.
+    /// Every test runs with the boundary off.
     #[test]
     fn a_panic_that_repeats_or_has_no_game_ends_the_client() {
         use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -5710,8 +5465,8 @@ mod tests {
         z.finish().unwrap();
     }
 
-    /// The state `reopen_fs` rebuilds, as it stands when a download lands:
-    /// loaded off the old paks, the aliases filtered for the current map.
+    /// As it stands when a download lands: loaded off the old paks, the aliases filtered for the
+    /// current map.
     struct Reopened {
         localized: vcod_common::localize::Localized,
         hud: Option<hud::Hud>,
@@ -5757,8 +5512,7 @@ mod tests {
         }
     }
 
-    /// A precached script menu with no file drops the game with the
-    /// cgame's text (cgame_mp_x86.dll 0x3002c060).
+    /// cgame_mp_x86.dll 0x3002c060.
     #[test]
     fn a_missing_script_menu_is_the_games_drop() {
         let fs = Pk3Fs::empty();
@@ -5776,8 +5530,7 @@ mod tests {
         );
     }
 
-    /// A downloaded pak can carry the menus and strings the paks before it
-    /// lacked; a miss cached against the old search path must not outlive it.
+    /// A miss cached against the old search path must not outlive it.
     #[test]
     fn reopen_reads_menus_and_strings_off_the_new_paks() {
         let dir = tempfile::tempdir().unwrap();
@@ -5812,9 +5565,7 @@ mod tests {
         assert_eq!(s.localized.translate("@MODMENU_ALLIES"), "Allies");
     }
 
-    /// The fonts, the sound aliases, the effect files and the impact table
-    /// are read off the search path too, and a miss there must not outlive
-    /// it either.
+    /// A miss there must not outlive the old search path either.
     #[test]
     fn reopen_reads_fonts_aliases_and_effects_off_the_new_paks() {
         use audio::cues::{Cue, Source};
@@ -5897,8 +5648,7 @@ mod tests {
         }
     }
 
-    /// A map the renderer loaded is not kept; a rebuild reads it again
-    /// through its source, the same map each game's load parsed.
+    /// Through its source, the same map each game's load parsed.
     #[test]
     fn a_dropped_world_reads_its_map_again() {
         let dir = std::path::Path::new("");
@@ -5939,9 +5689,7 @@ mod tests {
         }
     }
 
-    /// An in-game `vid_restart` starts the cgame over on the engine's
-    /// collision map and clock, parses configstring 7 as it stands and
-    /// empties the cgame's chat; before the game is live it does nothing.
+    /// The engine's collision map and clock stay; before the game is live nothing happens.
     #[test]
     fn a_vid_restart_in_a_game_restarts_the_cgame() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -5992,7 +5740,6 @@ mod tests {
         assert!(hud.chat.is_empty());
     }
 
-    /// A disconnect frees the cgame, chat ring and all.
     #[test]
     fn leaving_a_server_drops_the_chat_ring() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -6004,8 +5751,7 @@ mod tests {
         assert!(hud.chat.is_empty());
     }
 
-    /// A map change loads a fresh cgame as `vid_restart` does: the chat
-    /// ring the gamestate's resets keep goes once the new map is up.
+    /// The gamestate's resets keep the ring until the new map is up.
     #[test]
     fn a_map_load_starts_a_fresh_cgame() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -6042,10 +5788,7 @@ mod tests {
         assert!(flame.is_empty(), "the new cgame starts its flame pool over");
     }
 
-    /// A Mods pick in a game reads the map again off the mod's paks, as
-    /// `CL_InitCGame`'s `CM_LoadMap` does with no local server: a mod that
-    /// ships its own `maps/mp/mp_carentan.bsp` replaces the stock geometry
-    /// and collision.
+    /// `CL_InitCGame`'s `CM_LoadMap`, with no local server.
     #[test]
     fn a_mod_switch_in_a_game_reads_the_mods_map() {
         let Some(stock) = vcod_common::testing::game_fs() else {
@@ -6102,8 +5845,7 @@ mod tests {
         }
     }
 
-    /// The view kick's roll rides cmd.angles[2] into the drawn roll, with
-    /// the wire's sign.
+    /// With the wire's sign.
     #[test]
     fn own_view_draws_the_kick_roll() {
         let mut input = play::input::PlayInput::default();
@@ -6127,10 +5869,7 @@ mod tests {
         assert_eq!(dir, forward);
     }
 
-    /// A config holding a byte that is not UTF-8 (a retail config's
-    /// Latin-1 `ö`) runs as Latin-1, at startup and as a CoD2 profile's,
-    /// the profile's file not overwritten, and the `ö` survives vcod's
-    /// write and read back. A UTF-8 file reads as UTF-8.
+    /// A retail config's Latin-1 `ö` survives vcod's write and read back.
     #[test]
     fn a_config_that_is_not_utf8_reads_as_latin1_and_is_kept() {
         let dir = tempfile::tempdir().unwrap();
@@ -6165,8 +5904,7 @@ mod tests {
         assert_eq!(utf8.bind("F1"), Some("say sch\u{f6}n"));
     }
 
-    /// The gamestate's search path restart and `vid_restart` rebuild the
-    /// UI through [`restart_ui`], which keeps the Internet and LAN lists.
+    /// The Internet and LAN lists.
     #[test]
     fn a_ui_restart_keeps_the_server_lists() {
         use frontend::browser::Source;
@@ -6180,9 +5918,7 @@ mod tests {
         assert_eq!(ui.browser.listed(Source::Internet), vec![addr]);
     }
 
-    /// What a `vid_restart` rebakes into uncompressed images: a latched
-    /// `r_intensity` once applied, and `r_gamma` only while the latched
-    /// `r_ignorehwgamma` is 1 (cod11-gamma.md 1, 4).
+    /// cod11-gamma.md 1, 4: `r_gamma` only while the latched `r_ignorehwgamma` is 1.
     #[test]
     fn vid_restart_rebakes_images_on_intensity_and_ignored_hw_gamma() {
         use vcod_common::game::Game;
