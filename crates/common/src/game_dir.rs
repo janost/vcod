@@ -128,6 +128,18 @@ pub fn uo_map_hint(root: &Path, mod_dir: &str) -> Option<&'static str> {
         .then_some("United Offensive maps need --mod-dir uo")
 }
 
+/// The error for a `map` that is none of `all`: those with a like name, or
+/// all of them.
+pub fn no_such_map(map: &str, all: Vec<String>, hint: Option<&str>) -> String {
+    let needle = map.to_lowercase();
+    let like =
+        |m: &&String| m.to_lowercase().contains(&needle) || crate::text::edit_distance(m, map) <= 2;
+    let similar: Vec<String> = all.iter().filter(like).cloned().collect();
+    let names = if similar.is_empty() { all } else { similar };
+    let hint = hint.map_or(String::new(), |h| format!(" ({h})"));
+    format!("map '{map}' not found{hint}; similar: {}", names.join(", "))
+}
+
 /// `base/rel` with each component of `rel` matched case-blind where the
 /// exact name is missing; `None` when a component is not there.
 pub fn resolve_dir(base: &Path, rel: &str) -> Option<PathBuf> {
@@ -383,7 +395,28 @@ mod tests {
         assert_eq!(uo_map_hint(root.path(), "main"), None);
         std::fs::create_dir_all(root.path().join("uo")).unwrap();
         std::fs::write(root.path().join("uo/PakUO00.pk3"), b"").unwrap();
-        assert!(uo_map_hint(root.path(), "main").is_some());
+        let hint = uo_map_hint(root.path(), "main");
+        assert!(hint.is_some());
+        let all = || {
+            ["mp_brecourt", "mp_carentan", "mp_ship"]
+                .map(String::from)
+                .to_vec()
+        };
+        for (map, hint, want) in [
+            (
+                "MP_Carantan",
+                None,
+                "map 'MP_Carantan' not found; similar: mp_carentan",
+            ),
+            ("ship", None, "map 'ship' not found; similar: mp_ship"),
+            (
+                "x",
+                Some("why"),
+                "map 'x' not found (why); similar: mp_brecourt, mp_carentan, mp_ship",
+            ),
+        ] {
+            assert_eq!(no_such_map(map, all(), hint), want);
+        }
         assert_eq!(uo_map_hint(root.path(), "uo"), None);
     }
 

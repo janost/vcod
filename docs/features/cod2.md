@@ -31,7 +31,8 @@ rects placed by their screen alignment
 **Join, download, spectate, play.** `--connect ip:port`, the browser or
 `connect` on the console:
 
-- Shows the address while it connects; Esc calls the join off.
+- Shows the address while it connects, then the map it loads; Esc calls the
+  join off.
 - Decodes the gamestate and delta snapshots and sends the pure `cp`
   checksums ([cod2-protocol.md](../research/cod2-protocol.md) 11).
 - Downloads the non-stock iwds the server references and the install
@@ -56,9 +57,10 @@ rects placed by their screen alignment
   (`+movedown`, `+prone`, `+moveup`, the toggles, `lowerstance`,
   `raisestance`); not `+stance`. The weapon byte is the client's own pick. X
   opens `changeweapon` for the next spawn.
-- Follows a map change, keeps the map through `map_restart`,
-  `fast_restart` and `sd` rounds, and returns to the main menu with the
-  server's reason on a kick, a server quit or `cl_timeout`.
+- Follows a map change (`Loading <map>` over black meanwhile), keeps the
+  map through `map_restart`, `fast_restart` and `sd` rounds, and returns to
+  the main menu with the server's reason on a kick, a server quit or
+  `cl_timeout`.
 - Forwards `say`, `callvote` and other unknown commands to the server.
   `rcon login`, `rcon logout` and `rcon host` stand in for 1.3's missing
   `rconPassword` ([usage.md](../usage.md), "Console").

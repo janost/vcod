@@ -7,6 +7,10 @@
 //! steps are CoD1's (`play::recoil::Recoil`): 1.7's `CG_KickAngles`
 //! (`iw3mp.exe` 0x44fe20) and the gun spring keep its constants.
 
+use vcod_cod4::pmove::PlayerState;
+use vcod_cod4::pmove::aim::{self, AimKeys, AimState};
+use vcod_cod4::pmove::weapon::WeaponDefs;
+
 use crate::play::recoil::{KickDef, Kicker};
 
 /// One weapon's kick keys off its 0x878-byte `WeaponDef`: CoD1's names
@@ -54,14 +58,18 @@ pub struct Cod4Kick {
     land: (f32, i32),
     /// `clientNum` and `stats[4]`: a change is `CG_Respawn`.
     spawn: Option<(u32, i32)>,
+    /// The aim block the view sways by, and the cg time it stands at.
+    sway: AimState,
+    sway_time: i32,
 }
 
 impl Cod4Kick {
     /// `CG_Respawn` when the view's client or spawn count changes: both
-    /// kicks zeroed.
+    /// kicks and the sway zeroed.
     pub fn check_respawn(&mut self, client: u32, spawn_count: i32) {
         if self.spawn.is_some_and(|s| s != (client, spawn_count)) {
             self.kicker.zero();
+            self.sway = AimState::default();
         }
         self.spawn = Some((client, spawn_count));
     }
@@ -110,6 +118,38 @@ impl Cod4Kick {
     /// The gun spring's pitch and yaw, degrees.
     pub fn gun_kick(&self) -> [f32; 2] {
         self.kicker.gun_kick()
+    }
+
+    /// What `BG_CalculateViewAngles` turns the view of `ps` by at cg time
+    /// `now` (cod4-client-view.md 17), eased by `hit`. The clock is the
+    /// server's: `predicted`'s, else one stepped here by the frame.
+    pub fn view_offsets(
+        &mut self,
+        ps: &PlayerState,
+        defs: Option<&dyn WeaponDefs>,
+        predicted: Option<AimState>,
+        hit: DamageKick,
+        now: i32,
+    ) -> [f32; 3] {
+        let none = AimKeys::default();
+        let keys = |w: u32| defs.and_then(|d| d.def(w)).map_or(&none, |d| &d.aim);
+        let view = keys(aim::view_weapon(ps));
+        let msec = now.wrapping_sub(self.sway_time).clamp(0, 200);
+        self.sway_time = now;
+        match predicted {
+            Some(p) => self.sway = p,
+            None => {
+                self.sway.fire_angles(ps, view, keys(ps.weapon), now, msec);
+            }
+        }
+        let mut drawn = self.sway;
+        drawn.kick = aim::DamageKick {
+            // The newest snapshot's hit can lie ahead of the drawn time.
+            time: hit.time.min(now),
+            pitch: hit.pitch,
+            roll: hit.roll,
+        };
+        drawn.view_offsets(ps, view, aim::get_speed(ps, now), 0.0, now)
     }
 
     /// `landChange` and the ms since `landTime` at `now`.
@@ -184,22 +224,6 @@ impl DamageKick {
         self.time = time;
     }
 
-    /// `BG_CalculateView_DamageKick` (0x41b8b0) at `t` ms since the hit:
-    /// in over 100 ms, out over 400, scaled by `1 - frac / 2` (times
-    /// `1 + frac / 2` under a scope's overlay); (pitch, yaw, roll).
-    pub fn view(&self, t: i32, frac: f32, overlay: bool) -> [f32; 3] {
-        let t = t.max(0);
-        if self.time == 0 {
-            return [0.0; 3];
-        }
-        let mut factor = 1.0 - frac * 0.5;
-        if frac != 0.0 && overlay {
-            factor *= frac * 0.5 + 1.0;
-        }
-        let f = ramp(t as f32, 100.0, 400.0) * factor;
-        [f * self.pitch, 0.0, f * self.roll]
-    }
-
     /// `BG_CalculateWeaponPosition_DamageKick` (0x41b2b0): the gun's, in
     /// over `100 * k` ms and out over `400 * k` for `k = frac / 2 + 0.5`,
     /// scaled by `k` (times `1 - frac * 0.75` under a scope's overlay);
@@ -240,15 +264,12 @@ mod tests {
     use super::*;
 
     /// A hit from the left (the push toward -y, yaw byte 191) on a view
-    /// at yaw 0 rolls it right and does not pitch it; 100 ms in it is
-    /// whole, 500 ms in gone.
+    /// at yaw 0 rolls it right and does not pitch it.
     #[test]
-    fn a_side_hit_rolls_the_view_in_and_out() {
+    fn a_side_hit_rolls_the_view() {
         let mut d = DamageKick::default();
         d.feedback(50, 191, 0, [0.0, 0.0], 1000);
         assert!((d.roll - 10.0).abs() < 0.05 && d.pitch.abs() < 0.1, "{d:?}");
-        assert_eq!(d.view(100, 0.0, false), [d.pitch, 0.0, d.roll]);
-        assert_eq!(d.view(500, 0.0, false), [0.0; 3]);
         let g = d.gun(50, 0.0, false);
         assert!(g[1] < 0.0 && g[2] > 0.0, "{g:?}");
         // The kick is at least 5, at most 90.
