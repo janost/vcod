@@ -381,7 +381,7 @@ fn spectator_capture_flashes_follow_the_tag() {
         let Some(scene) = s.scene() else { continue };
         let gs = s.gamestate().unwrap();
         let weapons = weapon_list(gs);
-        let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+        let cs = |k: u16| gs.text(k);
         for f in fired.iter().filter(|f| f.name == "EV_FIRE_WEAPON") {
             walker = f.entity;
             let body = scene.entities.iter().find(|d| Some(d.number) == f.entity);

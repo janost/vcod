@@ -269,8 +269,8 @@ pub(crate) fn live_join_with<T: Send + 'static>(
             }
             Ok(Ctl::AddBot(back)) => {
                 let bot = sv.add_peaceful_bots(1)[0];
-                let l = sv.game.level.as_ref().unwrap();
-                let _ = back.send(l.client_name(bot).to_string());
+                let c = sv.core.clients[bot].as_ref().unwrap();
+                let _ = back.send(c.name.clone());
             }
             Ok(Ctl::Models(back)) => {
                 let l = sv.game.level.as_mut().unwrap();

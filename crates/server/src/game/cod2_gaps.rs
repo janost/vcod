@@ -507,11 +507,7 @@ fn a_shot_moves_its_victim_back_until_the_rounds_are_done() {
         f.level.players[1].as_mut().unwrap().ps.origin.y += 1.0;
         f.frame();
         let world = f.level.world_entities(f.now);
-        let roster: Vec<_> = ["shooter", "victim"]
-            .iter()
-            .enumerate()
-            .map(|(s, n)| f.level.client_state(s, n))
-            .collect();
+        let roster: Vec<_> = (0..2).map(|s| f.level.client_state(s)).collect();
         f.level.archive_frame(Some(&world), &roster);
     }
     assert!(f.level.rt.archive_on());

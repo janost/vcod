@@ -328,13 +328,6 @@ impl GameHost {
         n
     }
 
-    fn netname(&self, slot: usize) -> &str {
-        self.clients
-            .get(slot)
-            .map(|c| &c.name)
-            .map_or("", String::as_str)
-    }
-
     /// `Scr_GetGameTypeNameForScript` for a name `Scr_IsValidGameType`
     /// accepts: the first token of `maps/mp/gametypes/<name>.txt` for a
     /// `<name>.gsc` not starting with `_` (`Scr_ParseGameTypeList`
@@ -405,7 +398,7 @@ impl GameHost {
         if by_name {
             return (0..64usize).rev().find(|&s| {
                 self.in_world(s)
-                    && crate::game::say::clean_name(self.netname(s)).eq_ignore_ascii_case(arg)
+                    && crate::game::say::clean_name(self.client_name(s)).eq_ignore_ascii_case(arg)
             });
         }
         let n = atoi(arg);
@@ -508,7 +501,7 @@ impl GameHost {
         self.set_vote_cs(CS_VOTE_NO, "0".into());
         vec![(
             None,
-            format!("e \"GAME_CALLEDAVOTE\u{15}{}\"", self.netname(slot)),
+            format!("e \"GAME_CALLEDAVOTE\u{15}{}\"", self.client_name(slot)),
         )]
     }
 
@@ -588,7 +581,7 @@ impl GameHost {
             };
             return Ok((
                 format!("{verb} \"{n}\""),
-                format!("GAME_VOTE_KICK\u{15}({n}){}", self.netname(n)),
+                format!("GAME_VOTE_KICK\u{15}({n}){}", self.client_name(n)),
             ));
         }
         // 1.5's three settings votes. drawfriend's and killcam's value test

@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use vcod_cod4::net::conn::{Conn, Cp, Join};
 use vcod_cod4::net::download::DownloadProgress;
 use vcod_cod4::net::parse::Op;
-use vcod_common::net::JoinError;
+use vcod_common::net::{JoinError, Userinfo};
 
 use super::{CS_SERVERINFO, Cod4Session, ET_PLAYER, Source, clock_now, info_value};
 use crate::play::cod4_menus::{Join as MenuJoin, ScriptMenus};
@@ -18,9 +18,8 @@ use crate::play::cod4_menus::{Join as MenuJoin, ScriptMenus};
 /// How [`Cod4Session::connect`] joins.
 #[derive(Default)]
 pub struct Connect<'a> {
-    pub name: &'a str,
-    /// The userinfo's `password`, as the browser's join sends it.
-    pub password: &'a str,
+    /// The userinfo dvars' values; [`Fetch::www`] is `cl_wwwDownload`'s.
+    pub info: Userinfo,
     pub cp: Cp,
     /// Answers the team and class menus on their own.
     pub join: MenuJoin,
@@ -35,9 +34,12 @@ pub struct Connect<'a> {
 }
 
 impl<'a> Connect<'a> {
-    pub fn new(name: &'a str, join: MenuJoin) -> Connect<'a> {
+    pub fn new(name: &str, join: MenuJoin) -> Connect<'a> {
         Connect {
-            name,
+            info: Userinfo {
+                name: name.into(),
+                ..Userinfo::default()
+            },
             join,
             ..Connect::default()
         }
@@ -55,8 +57,7 @@ impl Cod4Session {
     /// HTTP fetch (`sv_wwwDlDisconnected`) joins again once it lands.
     pub fn connect(addr: SocketAddr, c: Connect<'_>) -> Result<Cod4Session> {
         let Connect {
-            name,
-            password,
+            mut info,
             cp,
             join,
             mut downloads,
@@ -66,6 +67,8 @@ impl Cod4Session {
         let mut fetched = std::collections::HashSet::new();
         let cancel = downloads.as_ref().and_then(|d| d.cancel.clone());
         let notes = downloads.as_ref().and_then(|d| d.notes.clone());
+        let www = downloads.as_ref().is_some_and(|d| d.www);
+        info.www_download = u8::from(www).to_string();
         let qport = new_qport();
         // A reconnect a disconnected fetch, each one landing a file.
         for _ in 0..16 {
@@ -85,10 +88,8 @@ impl Cod4Session {
                 addr,
                 Join {
                     qport,
-                    name: name.into(),
-                    password: password.into(),
+                    info: info.clone(),
                     cp: cp.clone(),
-                    www: downloads.as_ref().is_some_and(|d| d.www),
                     cancel: cancel.clone(),
                     notes: notes.clone(),
                     stats: profile.as_ref().map(|(_, s)| s.clone()),
@@ -225,7 +226,7 @@ fn fetch_rounds(
 ) -> Result<bool> {
     loop {
         let gs = conn.client.gamestate.as_ref().context("gamestate")?;
-        let si = String::from_utf8_lossy(gs.configstring(1)).into_owned();
+        let si = gs.text(1);
         let map = info_value(gs.configstring(CS_SERVERINFO), "mapname")
             .filter(|m| vcod_cod4::install::is_zone_name(m));
         let wanted = vcod_cod4::net::download::missing_in(fetch.root, &si, map.as_deref());
@@ -489,7 +490,7 @@ pub(super) fn is_map_restart(text: &[u8]) -> bool {
 /// `EXE_SERVER_DISCONNECTED`; a `PB` third argument is PunkBuster's kick,
 /// its reason the same. `None` for any other command.
 pub(super) fn drop_reason(text: &[u8]) -> Option<String> {
-    let text = String::from_utf8_lossy(text);
+    let text = vcod_common::text::latin1(text);
     let args = vcod_cod4::hud::tokenize(&text);
     // The switch reads the first token's first character.
     if !args.first()?.starts_with('w') {

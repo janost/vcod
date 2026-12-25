@@ -24,19 +24,18 @@ use std::borrow::Cow;
 const MAX_STRING_CHARS: usize = 1024;
 
 /// What [`MsgWriter::write_string`] puts on the wire for `s`, the NUL
-/// aside: the first 1023 bytes, each over 127 as `.` ("get rid of 0xff
-/// chars, because old clients don't like them"). A netchan ring keeps this
-/// copy so its key walks the bytes the peer read.
+/// aside: the first 1023 bytes (one char each), each over 127 as `.` ("get
+/// rid of 0xff chars, because old clients don't like them"). A netchan ring
+/// keeps this copy so its key walks the bytes the peer read.
 pub fn wire_string(s: &str) -> Cow<'_, str> {
-    let s = &s.as_bytes()[..s.len().min(MAX_STRING_CHARS - 1)];
-    match std::str::from_utf8(s) {
-        Ok(t) if t.is_ascii() => Cow::Borrowed(t),
-        _ => Cow::Owned(
-            s.iter()
-                .map(|&b| if b > 127 { '.' } else { b as char })
-                .collect(),
-        ),
+    if s.is_ascii() {
+        return Cow::Borrowed(&s[..s.len().min(MAX_STRING_CHARS - 1)]);
     }
+    s.chars()
+        .take(MAX_STRING_CHARS - 1)
+        .map(|c| if c.is_ascii() { c } else { '.' })
+        .collect::<String>()
+        .into()
 }
 
 /// What a CoD1 client's `MSG_ReadBigString` returns for

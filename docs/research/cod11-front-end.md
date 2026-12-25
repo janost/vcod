@@ -1387,6 +1387,23 @@ multis, 16 yes/nos, 6 sliders and one edit field. VERIFIED (counted).
   (registration, strings). Reset Controls runs `exec default_mp.cfg`, which
   ships in `localized_english_pak0.pk3` and opens with `unbindall`.
   VERIFIED.
+- Reset System Defaults (`options_graphics_defaults`) runs `exec
+  "setRecommended"` on Yes and shows `MENU_YOUR_SETTINGS_ARE_NOW_SET`
+  whatever the command does; UO's and CoD2's files do the same. VERIFIED
+  (the files). `setRecommended` (handler `0x411450`) calls the autoconfigure
+  `0x436db0` with a 1: it runs `exec configure_mp.cfg`
+  (`0x4374fe`..`0x437508`), sets each cvar column of the
+  `configure_mp.csv` row nearest the machine without going over it and
+  marks it archived (`0x437529`), then queues `snd_restart`
+  (`0x437566`). VERIFIED (the instructions). The columns are `r_picmip`,
+  `r_picmip2`, `r_mode`, `r_texturebits`, `r_dynamiclight`,
+  `r_dlightQuality`, `r_lodscale`, `r_lodbias`, `r_swapInterval`,
+  `r_textureMode`, `cg_brass` and `mss_khz`, on UO also
+  `cg_vehicletrails`, `fx_cullscale`, `fx_cullbias` and `com_hunkmegs`.
+  VERIFIED (the files). CoD2's `Com_SetRecommended` (Mac `0x2f086`) does the
+  same with a CPU and a GPU row, whose columns add `sc_enable` and
+  `cg_marks`, and queues `snd_restart` only while a latched dvar is
+  pending. VERIFIED (the decompile, the file).
 - Defaults, VERIFIED at their registrations:
 
   | cvar | default | flags |
@@ -1984,6 +2001,10 @@ candidates".
 - vcod registers `r_picmip` 0, `r_picmip2` 0 and `r_swapInterval` 1
   (`configure_mp.csv`'s top row) instead of 1, 2 and 0. An older
   `vcod_mp.cfg` may still carry 1 and 2.
+- `setRecommended` puts the `r_` cvars and the CSV's other columns back to
+  vcod's registered defaults, which stand for the CSV's top row, and runs
+  `snd_restart` when one of them latched. `configure_mp.cfg` is not run: it
+  also sets the HUD, `com_maxfps` 85 and `cl_allowDownload` 0.
 - `r_lodscale` / `r_lodbias` (Model Detail) feed the xmodel LOD pick every
   frame, as `RE_RenderScene` reads them (`xmodel-v14-format.md`, "LOD
   selection").
@@ -1993,9 +2014,8 @@ candidates".
   `mss_3d_provider`, and Multiplayer Options' Show Compass
   (`cg_drawCompass`) and Team Overlay (`cg_drawTeamOverlay`), which no
   retail binary reads either (`cod11-hud-protocol.md`, "Which views draw
-  it"). `setRecommended` is an unknown command. Binds to commands vcod
-  lacks (`+lookup`, the stance toggles) are stored and
-  print `Unknown command` when pressed.
+  it"). Binds to commands vcod lacks (`messagemode3`, `mp_quickmap`,
+  `scoresUp`) are stored and do nothing when pressed.
 - Not shown: the language picker (`cl_languagesavailable` reads 1, so its
   `hideCvar` hides it), NVIDIA fog (no `r_nv_fog_available`), Driver Info
   (no `developer`). The CD key button opens `cdkey_menu` (section 23). `cl_language` latches to

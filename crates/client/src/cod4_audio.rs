@@ -859,7 +859,7 @@ fn impact_sound(w: &WeaponAv, surf: u32, flags: u32) -> Option<String> {
 
 /// Configstring `CS_AMBIENT` (821): `n\<alias>\t\<start time>`; the alias.
 pub fn ambient_alias(cs: &[u8]) -> Option<String> {
-    let s = String::from_utf8_lossy(cs);
+    let s = vcod_common::text::latin1(cs);
     let mut it = s.trim_start_matches('\\').split('\\');
     while let (Some(k), Some(v)) = (it.next(), it.next()) {
         if k == "n" && !v.is_empty() {
@@ -1038,7 +1038,7 @@ mod tests {
             }
             a.set_ambient(&fs, ambient_alias(gs.configstring(CS_AMBIENT)).as_deref());
             let weapons = crate::play::cod4::weapon_list(gs);
-            let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+            let cs = |k: u16| gs.text(k);
             for f in &fired {
                 for c in sounds.cues(f, &weapons, &cs) {
                     a.play(&fs, c);
@@ -1342,7 +1342,7 @@ mod tests {
             let fired = s.take_fired();
             let Some(gs) = s.gamestate() else { continue };
             let weapons = crate::play::cod4::weapon_list(gs);
-            let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+            let cs = |k: u16| gs.text(k);
             for f in fired
                 .iter()
                 .filter(|f| f.name.starts_with("EV_NIGHTVISION"))
@@ -1668,7 +1668,7 @@ mod tests {
             let angles = c.entity_angles();
             let ent = c.session.client().snapshots.last().and_then(|sn| {
                 let gs = c.session.gamestate()?;
-                let cs = |n: u16| String::from_utf8_lossy(gs.configstring(n)).into_owned();
+                let cs = |n: u16| gs.text(n);
                 let loops = loop_sounds(&sn.entities, &cs, &[], &crate::play::cod4::origin_of);
                 loops
                     .into_iter()

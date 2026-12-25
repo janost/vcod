@@ -500,10 +500,14 @@ Measured at 24 to 32 bots:
 ## 11. 32 bots, the same decisions
 
 - Each clip map node carries the box round its leaves' brush boxes and
-  AABB tree roots (`ClipMap::node_reach`). A sweep whose box, grown by the
+  AABB tree roots (`clipmap::Reach`). A sweep whose box, grown by the
   trace's box and a unit, misses it passes the node over: every test under
-  it would fail on that axis, so the result is the same. This holds for
-  CoD2's and CoD4's traces.
+  it would fail on that axis, so the result is the same. Brush trees,
+  brushes, AABB nodes, triangles and borders carry such boxes too. This
+  holds for CoD2's and CoD4's traces.
+- Two of these boxes need care. 1.7 meets a face where the sphere's line
+  pierces it, `0.125 / sin` past the contact, so only a steep sweep passes
+  a triangle by its box. A border is met up to a radius behind the start.
 - A brush met from two leaves is tested twice, and the second test stays: it
   can write `contents` over a brush between.
 - CoD4's bot world holds still for the level, so `BotWorld::STILL_WORLD`
