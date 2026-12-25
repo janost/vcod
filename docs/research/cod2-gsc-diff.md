@@ -743,7 +743,7 @@ from `GScr_AllocString`):
 
 | event | args | raised by |
 |---|---:|---|
-| `touch` | 1 | 0x80f4ab6 (the player's touch pass, INFERRED from its per-class touch table at 0x8187d0c), `Player_UseEntity` 0x8121054 |
+| `touch` | 1 | `ClientImpacts` 0x80f4ab6 (below), `Player_UseEntity` 0x8121054 |
 | `trigger` | 1 or 2 | `Pickup_Ammo`, `Pickup_Weapon`, `Pickup_Health`, `G_RunFrame` (the trigger queue), `ScrCmd_UseBy`, 0x811c45c (the queue append, notifying on the spot only when 0x100 entries are queued, as 1.1's `G_Trigger`), `Player_UseEntity` |
 | `damage` | 2 | `PlayerCmd_finishPlayerDamage`, `G_CheckHitTriggerDamage`, 0x811d096 |
 | `death` | 0 or 1 | `player_die` 0x810175a (the attacker), `ScrCmd_Delete` |
@@ -753,6 +753,16 @@ from `GScr_AllocString`):
 | `binocular_enter`, `_exit`, `_fire`, `_release`, `_drop` | 0 | the client event switch in 0x80f52da, events 0xa8..0xac |
 | `call_vote` | 3 | 0x8118562 |
 | `vote` | 1 | `Scr_PlayerVote` 0x81185aa |
+
+`ClientImpacts` (Mac 0x1a2556) walks the move's touch list (`pm+0x40` count,
+`pm+0x44` numbers), skips a number listed earlier (0x80f4af1..0x80f4b1f) and
+notifies `touch` on the client with the entity (0x80f4b7e), then on the entity
+with the client (0x80f4ba7), then calls the entity's touch handler and the
+client's (table 0x8187d00, 40 bytes a row, touch at +0xc). The rows with one
+are 1 and 3 (`Touch_Multi`, `hurt_touch`) and 15 to 17 (items). VERIFIED (the
+instructions). `ClientThink_real` calls it at 0x80f65c0, after
+`G_TouchTriggers` and before the use key (0x8121314). VERIFIED. INFERRED:
+no trigger or item is in the player's clip mask, so no handler runs.
 
 New against 1.1: the binocular five, `call_vote` and `vote` (votes went to
 script, with the `setvote*` builtins, where 1.1 ran them in the engine,
@@ -812,7 +822,8 @@ one `vcod_cod2::pmove::PlayerState` per client, and takes the engine's
 calls in order: `connect`, `begin`, `menu_response`, one `client_think`
 per cmd (pmove over the level's collision, then the origin, aim, ground,
 `pm_type`, offhand and view angles written back for the script, the
-binocular notifies off the new events and the touch pass), one
+binocular notifies off the new events, the touch pass and the move's
+`touch` notifies), one
 `run_frame` per frame (threads, entity pass, the frame's spawns put on
 the playerstates, `setOrigin` and `setPlayerAngles`, then
 `ClientEndFrame`'s playerstate stores). CoD2's engine,
