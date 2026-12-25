@@ -83,7 +83,7 @@ fn the_stock_cfg_builds_the_mp_def() {
     };
     let fs = vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[]).unwrap();
     let text = fs.read("ragdoll.cfg").expect("iw_00.iwd's ragdoll.cfg");
-    let defs = parse_cfg(&String::from_utf8_lossy(&text));
+    let defs = parse_cfg(&vcod_common::text::latin1(&text));
     let d = &defs[MP_DEF];
     let counts = (
         d.bones.len(),

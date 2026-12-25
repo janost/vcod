@@ -93,7 +93,7 @@ impl<T> Cache<T> {
                     warn.insert(format!("{path} is missing"));
                     return None;
                 };
-                match parse(&String::from_utf8_lossy(&raw)) {
+                match parse(&vcod_common::text::latin1(&raw)) {
                     Ok(v) => Some(v),
                     Err(e) => {
                         warn.insert(format!("{path}: {e:#}"));

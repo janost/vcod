@@ -173,6 +173,18 @@ fn minimal_map_decodes() {
 }
 
 #[test]
+fn names_and_entities_read_one_char_a_byte() {
+    let mut m = Map::minimal();
+    m.lumps[lump::MATERIALS][..3].copy_from_slice(b"t\xfc\0");
+    let b = m
+        .with(lump::ENTITIES, b"{ \"targetname\" \"t\xfcr\" }\0".to_vec())
+        .parse()
+        .unwrap();
+    assert_eq!(b.materials[0].name, "t\u{fc}");
+    assert_eq!(b.entities, "{ \"targetname\" \"t\u{fc}r\" }");
+}
+
+#[test]
 fn collision_records_decode() {
     let mut tri = le(&[f(0.0), f(0.0), f(1.0), f(0.0)]);
     tri.extend(le(&[f(1.0), 0, 0, 0, 0, f(1.0), 0, 0]));

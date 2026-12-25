@@ -20,7 +20,7 @@ use vcod_cod2::net::oob::{self, Reply};
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::{Client, Frame, NetView, UserCmd2};
 use vcod_cod2::ps;
-use vcod_common::asset_source::{Asset, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource, PakCache};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
@@ -261,7 +261,7 @@ pub struct Cod2Session {
     world: Option<(String, CollisionWorld)>,
     /// The map whose collision failed to build and the gamestate count it failed under.
     world_failed: Option<(String, u32)>,
-    weapons: LevelWeapons,
+    weapons: PakCache<LevelWeapons>,
     /// This frame's prediction, and the newest snapshot with the predicted playerstate in it.
     predicted: Option<(Predicted2, SnapshotView)>,
     /// The prediction's events not yet taken.
@@ -270,7 +270,7 @@ pub struct Cod2Session {
     predict_log: PredictLog,
     /// Each ridden gun model's `tag_aim` and `tag_player` bind positions,
     /// the gunner's eye (`None`: the model or a tag did not load).
-    gun_tags: HashMap<String, Option<(Vec3, Vec3)>>,
+    gun_tags: PakCache<HashMap<String, Option<(Vec3, Vec3)>>>,
     /// This frame's view jitter on a firing gun, pitch and yaw degrees.
     jitter: [f32; 2],
     jitter_rng: crate::fx::sim::Rng,
@@ -385,11 +385,11 @@ impl Cod2Session {
             predict_bodies: true,
             world: None,
             world_failed: None,
-            weapons: LevelWeapons::default(),
+            weapons: PakCache::default(),
             predicted: None,
             predicted_events: Vec::new(),
             predict_log: PredictLog::default(),
-            gun_tags: HashMap::new(),
+            gun_tags: PakCache::default(),
             jitter: [0.0; 2],
             jitter_rng: crate::fx::sim::Rng::new(0x6a69_7474),
             life: Life::default(),
@@ -595,7 +595,7 @@ impl Cod2Session {
         }
         if let Some(fs) = fs
             && let Some(model) = self.ridden_gun().map(|(m, _)| m)
-            && !self.gun_tags.contains_key(&model)
+            && !self.gun_tags.of(fs).contains_key(&model)
         {
             let tags = vcod_common::model::load_bones(fs, &model)
                 .ok()
@@ -603,7 +603,7 @@ impl Cod2Session {
                     let tag = |n: &str| b.iter().find(|x| x.name == n).map(|x| x.pos);
                     Some((tag("tag_aim")?, tag("tag_player")?))
                 });
-            self.gun_tags.insert(model, tags);
+            self.gun_tags.of(fs).insert(model, tags);
         }
     }
 
@@ -636,7 +636,7 @@ impl Cod2Session {
             self.predicted = None;
             self.cg_time = None;
             self.input.reset();
-            self.weapons.clear();
+            self.weapons = PakCache::default();
             self.answered.clear();
         }
         if let Some(n) = p.snapshot {
@@ -1150,7 +1150,7 @@ impl Cod2Session {
                 None => return [0.0; 2],
             }
         };
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let [v, h] = self.weapons.get(weapon).map_or([0.0; 2], |w| {
             [
                 w.def.float("vertViewJitter"),
@@ -1388,8 +1388,7 @@ impl Cod2Session {
             self.pending.clear();
             return Ok(());
         };
-        self.last_packet = clock_now();
-        let new = std::mem::take(&mut self.pending).len();
+        let new = self.pending.len();
         let n =
             packet_cmds(new, &self.dup, self.sent.len()).max(usize::from(!self.sent.is_empty()));
         let cmds: Vec<UserCmd2> = self
@@ -1398,12 +1397,17 @@ impl Cod2Session {
             .skip(self.sent.len() - n)
             .copied()
             .collect();
+        // Before anything is taken: an error loses no cmd.
+        let pkts = self.client.build_packets(&cmds)?;
+        self.pending.clear();
+        self.last_packet = clock_now();
         self.dup.push_back(new);
         while self.dup.len() > self.packet_dup {
             self.dup.pop_front();
         }
-        let pkt = self.client.build_packet(&cmds)?;
-        sock.send(&pkt);
+        for pkt in &pkts {
+            sock.send(pkt);
+        }
         self.meter
             .sent(cmds.last().map(|c| c.server_time), self.last_packet);
         self.stats.packets_sent += 1;
@@ -1511,7 +1515,7 @@ impl Cod2Session {
         let Some(weapon) = self.view.snap.as_ref().map(|s| s.ps.weapon) else {
             return;
         };
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let scale = self.move_scale(weapon);
         let now = self.real_ms();
         // `cg.nextSnap`'s solid entities where this frame draws them
@@ -1579,7 +1583,7 @@ impl Cod2Session {
             return None;
         }
         self.fx_for = self.view.gamestates;
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         Some(
             self.fx
                 .level_effects(&self.view.configstrings, &self.weapons, fs),
@@ -1631,7 +1635,7 @@ impl Cod2Session {
     /// `EV_STEP_VIEW` the eye, though not in a demo (`CG_EntityEvent`, Mac 0x1e4650, tests `cg +
     /// 8`).
     pub fn recoil_frame(&mut self, events: &[Event2], fs: &Pk3Fs) {
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
             return;
         };
@@ -1686,7 +1690,7 @@ impl Cod2Session {
         muzzles: &HashMap<u32, Vec3>,
     ) -> (Vec<Cue>, (String, Option<String>, i32)) {
         self.sounds.muzzles.clone_from(muzzles);
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let cur = self
             .render_time()
             .and_then(|t| self.view.frame(t))
@@ -1710,7 +1714,7 @@ impl Cod2Session {
 
     /// The loop sounds and the missiles' projectile sounds.
     pub fn loop_sounds(&mut self, fs: &Pk3Fs) -> (LoopSounds, LoopSounds) {
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
             return Default::default();
         };
@@ -1743,7 +1747,7 @@ impl Cod2Session {
         view: Vec3,
         scene: crate::play::cod2_fx::FxScene,
     ) -> Vec<FxPlay> {
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
             return Vec::new();
         };
@@ -1757,12 +1761,12 @@ impl Cod2Session {
 
     /// The `viewFlashEffect` of CS 7 weapon `weapon`.
     pub fn view_flash_effect(&mut self, weapon: i32, fs: &dyn AssetSource) -> Option<String> {
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         self.weapons.get(weapon)?.fx.view_flash.clone()
     }
 
     pub fn ensure_weapons(&mut self, fs: &dyn AssetSource) {
-        self.weapons.ensure(fs, &self.view.configstrings);
+        self.weapons.of(fs).ensure(fs, &self.view.configstrings);
     }
 
     /// The level's weapon files as [`Self::ensure_weapons`] last read them.
@@ -1807,7 +1811,7 @@ impl Cod2Session {
         };
         self.client.add_disconnect();
         for _ in 0..3 {
-            if let Ok(p) = self.client.build_packet(&[]) {
+            for p in self.client.build_packets(&[]).into_iter().flatten() {
                 sock.send(&p);
             }
         }
@@ -1919,12 +1923,7 @@ impl Cod2Session {
             (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
             (a, b) => a.is_none() && b.is_none(),
         };
-        let reopen = fetched || !same || !fs.reads_same_under(&self.server_paks());
-        // The files came off the old search path.
-        if reopen {
-            self.weapons.clear();
-        }
-        reopen
+        fetched || !same || !fs.reads_same_under(&self.server_paks())
     }
 }
 
@@ -2742,7 +2741,7 @@ mod tests {
         // Our weapon and the weapons held, then the rounds of the frag, the rifle and the pistol.
         let pick = |held: u32, rounds: [i32; 3], entity: u32| {
             let mut s = session(None);
-            s.weapons = crate::play::cod2_weapons::tests::level(&files);
+            *s.weapons.of(&Pk3Fs::empty()) = crate::play::cod2_weapons::tests::level(&files);
             let mut ps = PlayerState2::default();
             let mut set = |n: &str, v: u32| ps.f[field_index(&PLAYER_STATE_FIELDS, n)] = v;
             set("pm_flags", vcod_cod2::net::flags::PMF_OWN_VIEW as u32);
@@ -2850,7 +2849,7 @@ mod tests {
         assert_eq!(s.client.reliable_sequence, seq + 2);
         let id = s.server_id();
         let sent: Vec<String> = [seq + 1, seq + 2]
-            .map(|n| String::from_utf8_lossy(s.client.reliable_command(n)).into_owned())
+            .map(|n| vcod_common::text::latin1(s.client.reliable_command(n)))
             .into();
         assert_eq!(
             sent,
@@ -2996,6 +2995,26 @@ mod tests {
         assert_eq!(packet_cmds(3, &dup, 4), 4, "only what is kept");
         dup[0] = 40;
         assert_eq!(packet_cmds(3, &dup, 128), 32);
+    }
+
+    #[test]
+    fn a_message_too_long_to_go_keeps_its_cmds() {
+        let mut s = session(None);
+        // 16 KB and more that no acknowledge has come for.
+        for i in 0..100u32 {
+            let text = |n: u32| char::from(b'!' + (i * 31 + n * n) as u8 % 90);
+            s.send_command(&(0..400).map(text).collect::<String>());
+        }
+        s.keep(s.client.idle_cmd(100));
+        let at = s.last_packet;
+        assert!(s.send_due().is_err());
+        assert_eq!((s.pending.len(), s.last_packet), (1, at));
+        assert!(s.dup.is_empty());
+
+        s.client.reliable_acknowledge = 99;
+        s.send_due().unwrap();
+        assert_eq!((s.pending.len(), s.stats.packets_sent), (0, 1));
+        assert_eq!(s.dup, [1]);
     }
 
     #[test]

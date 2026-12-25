@@ -5,6 +5,7 @@ use vcod_cod2::efx::{attr, spawn};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
 use vcod_common::game::Game;
 use vcod_common::text::atoi_msvc;
+use vcod_common::text::latin1;
 
 pub struct Effect {
     pub emitters: Vec<Emitter>,
@@ -21,7 +22,7 @@ impl Asset for Effect {
         };
         match src.game() {
             Game::Cod2 | Game::Cod4 => crate::fx::cod2::load(src, path),
-            Game::Cod1 => parse(&String::from_utf8_lossy(&bytes)),
+            Game::Cod1 => parse(&latin1(&bytes)),
         }
         .map_err(anyhow::Error::msg)
     }
@@ -952,7 +953,7 @@ Tail
         let mut unknown: std::collections::BTreeMap<String, usize> = Default::default();
         let mut chained = 0;
         for name in &names {
-            let text = String::from_utf8_lossy(&fs.read(name).unwrap()).into_owned();
+            let text = latin1(&fs.read(name).unwrap());
             let eff = parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
             for em in &eff.emitters {
                 for k in &em.unknown_keys {
@@ -978,7 +979,7 @@ Tail
     fn elements_without_shaders_are_zero_sized(fs: &vcod_common::pk3::Pk3Fs) {
         let mut seen = 0;
         for name in fs.names_with_suffix(".efx") {
-            let text = String::from_utf8_lossy(&fs.read(&name).unwrap()).into_owned();
+            let text = latin1(&fs.read(&name).unwrap());
             let eff = parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
             let drawn = [
                 Kind::Particle,
@@ -1011,7 +1012,7 @@ Tail
     #[test]
     fn a_hostile_effect_never_panics() {
         vcod_common::testing::fuzz("efx", TRACER.as_bytes(), 3000, |b| {
-            let _ = parse(&String::from_utf8_lossy(b));
+            let _ = parse(&latin1(b));
         });
     }
 

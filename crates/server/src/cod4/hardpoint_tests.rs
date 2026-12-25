@@ -49,7 +49,7 @@ fn run_classes(
 ) -> Option<Seen> {
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = vcod_common::text::latin1(rt.gs.configstring(0));
     let mut low = i32::MAX;
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         let level = sv.game.level.as_mut().unwrap();

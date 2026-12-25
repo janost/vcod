@@ -856,31 +856,33 @@ impl AudioSystem {
     /// decoded sound and redoes the current map's `on_gamestate`. A CoD4 zone
     /// table stays.
     pub fn reopen(&mut self, fs: &dyn AssetSource) {
-        match self.profile.aliases {
-            AliasSource::Cod1Csv => self.aliases_all = AliasTable::load(fs),
-            AliasSource::Cod2Csv => self.aliases_all = cod2::load(fs),
-            AliasSource::Zones => {}
-        }
-        self.menu_aliases = self.aliases_all.for_map("menu");
-        self.bank = SoundBank::at_rate(self.bank.rate);
-        self.missed.clear();
-        self.warned_loops.clear();
-        match self.map.clone() {
-            Some(map) => self.on_gamestate(&map),
-            None => self.weapon_sounds.clear(),
-        }
+        self.aliases_all = match self.profile.aliases {
+            AliasSource::Cod1Csv => AliasTable::load(fs),
+            AliasSource::Cod2Csv => cod2::load(fs),
+            AliasSource::Zones => std::mem::take(&mut self.aliases_all),
+        };
+        self.start_over();
     }
 
     /// The table comes with a new search path, so every decoded sound goes.
     pub fn set_cod4_aliases(&mut self, table: AliasTable) {
         debug_assert_eq!(self.profile.aliases, AliasSource::Zones);
         self.aliases_all = table;
+        self.start_over();
+    }
+
+    /// Drops all that came off the last search path but `aliases_all`, the new one's already.
+    fn start_over(&mut self) {
         self.menu_aliases = self.aliases_all.for_map("menu");
         self.bank = SoundBank::at_rate(self.bank.rate);
         self.missed.clear();
+        self.warned_loops.clear();
         match self.map.clone() {
             Some(map) => self.on_gamestate(&map),
-            None => self.aliases = self.aliases_all.for_map(""),
+            None => {
+                self.weapon_sounds.clear();
+                self.aliases = self.aliases_all.for_map("");
+            }
         }
     }
 
@@ -3958,7 +3960,9 @@ mod tests {
             100
         );
         fs.overlay("sound/weapons/shot.wav", wav(200));
+        a.warned_loops.insert("hum".into());
         a.set_cod4_aliases(AliasTable::default());
+        assert!(a.warned_loops.is_empty(), "a loop the new paks lack too");
         assert_eq!(
             a.bank.get(&fs, "weapons/shot.wav").unwrap().frames.len(),
             200

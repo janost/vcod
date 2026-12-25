@@ -43,7 +43,7 @@ fn main() -> Result<()> {
         for op in &parsed.ops {
             match op {
                 Op::ServerCommand { text, .. } => {
-                    let t = String::from_utf8_lossy(text);
+                    let t = vcod_common::text::latin1(text);
                     if !t.starts_with("v ") {
                         println!("{} cmd {t}", l.ms);
                     }

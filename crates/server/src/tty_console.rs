@@ -12,6 +12,9 @@ const LINE_MAX: usize = 255;
 /// `TTY_HISTORY`: `Hist_Add` stops counting at 32.
 const HISTORY: usize = 32;
 
+/// The reader thread's name, which the binary's panic hook asks for.
+pub const THREAD: &str = "tty console";
+
 /// The line being typed and the lines entered before it, newest first.
 #[derive(Default)]
 pub struct Editor {
@@ -95,7 +98,7 @@ impl Editor {
                 self.history.truncate(HISTORY);
                 self.current = None;
                 out.push(b'\n');
-                Step::Line(String::from_utf8_lossy(&line).into_owned())
+                Step::Line(vcod_common::text::utf8_or_latin1(line))
             }
             b'\t' => Step::Complete,
             // A signed `char` below a space: every byte past 127 too.
@@ -152,7 +155,7 @@ impl Editor {
     /// completed with a space; several cut the line to their longest shared prefix and come
     /// back as the lines to print (`]` and the line, then each match indented four).
     pub fn complete(&mut self, names: &[String]) -> Vec<String> {
-        let text = String::from_utf8_lossy(&self.line).into_owned();
+        let text = vcod_common::text::utf8_or_latin1(self.line.clone());
         // No name holds a quote, so CoD1's rule serves every game.
         let argv = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, &text);
         let word = argv.first().map_or("", String::as_str);
@@ -237,7 +240,7 @@ pub use term::{LogStderr, is_tty, restore, start};
 /// the log writer that works around the line.
 #[cfg(unix)]
 mod term {
-    use super::{Editor, Step};
+    use super::{Editor, Step, THREAD};
     use crate::stdin_console::Input;
     use std::io::Write;
     use std::sync::mpsc::{Sender, sync_channel};
@@ -286,7 +289,10 @@ mod term {
             return Err(std::io::Error::last_os_error());
         }
         *lock(&LINE) = Some(Editor::default());
-        std::thread::spawn(move || read_keys(&tx));
+        std::thread::Builder::new()
+            .name(THREAD.into())
+            .spawn(move || read_keys(&tx))
+            .expect("start the tty console");
         Ok(())
     }
 

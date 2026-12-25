@@ -288,7 +288,7 @@ fn cod2_stock_map_fx_scripts_run() {
         });
         let script = fs
             .read(&format!("maps/mp/{map}_fx.gsc"))
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map(|b| vcod_common::text::latin1(&b))
             .unwrap_or_default();
         let loops = uncommented(&script).matches("_fx::loopfx(").count();
         // `soundfx`'s `ent = level thread createfx_showOrigin(..)` reads the struct the thread

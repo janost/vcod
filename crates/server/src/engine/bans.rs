@@ -42,7 +42,7 @@ impl Ids {
     fn add(&mut self, text: &[u8]) {
         let mut pos = 0;
         while let Some(tok) = parse_token(text, &mut pos) {
-            let num = crate::game::builtins::cvar::atoi(&String::from_utf8_lossy(tok));
+            let num = crate::game::builtins::cvar::atoi(&vcod_common::text::latin1(tok));
             self.nums.insert(num);
             self.texts.insert(tok.to_vec());
             skip_rest_of_line(text, &mut pos);

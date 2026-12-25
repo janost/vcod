@@ -356,7 +356,7 @@ mod tests {
         let mut sv = Server::new(cfg(), now);
         let wan = SocketAddr::from(([203, 0, 113, 9], 27960));
         let mut nc = connected(&mut sv, wan, now);
-        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap();
+        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap().concat();
         sv.handle_packet(wan, &pkt, now);
         sv.take_outgoing();
         sv.core.clients[0].as_mut().unwrap().link.unsent.clear();
@@ -371,7 +371,8 @@ mod tests {
         let ops = move_ops(sv.core.checksum_feed, ack, NULL_USERCMD);
         let pkt = nc
             .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
-            .unwrap();
+            .unwrap()
+            .concat();
         sv.handle_packet(wan, &pkt, t);
         assert_eq!(
             sv.core.clients[0].as_ref().unwrap().state,
@@ -432,7 +433,8 @@ mod tests {
                     ),
                     &Huffman::new(),
                 )
-                .unwrap(),
+                .unwrap()
+                .concat(),
                 at,
             );
             let s = latest_snapshot(&mut sv, &mut nc, &mut ring, at);
@@ -1269,7 +1271,8 @@ mod tests {
                 &move_ops(sv.core.checksum_feed, ack, cmd),
                 &Huffman::new(),
             )
-            .unwrap();
+            .unwrap()
+            .concat();
         sv.handle_packet(addr(5), &pkt, now);
         sv.tick(now + Duration::from_millis(50));
         let rt = sv.game.module.script.as_mut().unwrap();
@@ -1375,7 +1378,8 @@ mod tests {
                 &move_ops(sv.core.checksum_feed, ack, entering),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             now,
         );
 
@@ -1410,7 +1414,7 @@ mod tests {
             sv.take_outgoing()
                 .into_iter()
                 .filter(|(to, _)| *to == addr(crate::master::DEFAULT_MASTER.port))
-                .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+                .map(|(_, p)| vcod_common::text::latin1(&p[4..]))
                 .collect()
         };
         sv.tick(t);
@@ -1446,7 +1450,7 @@ mod tests {
                 sv.tick_frames(Instant::now(), 1);
                 for (to, p) in sv.take_outgoing() {
                     if to == master && p[4..].starts_with(b"statusResponse") {
-                        let text = String::from_utf8_lossy(&p[4..]).into_owned();
+                        let text = vcod_common::text::latin1(&p[4..]);
                         got.push((sv.svs_time_ms(), text));
                     }
                 }

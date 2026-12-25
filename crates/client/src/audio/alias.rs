@@ -426,13 +426,13 @@ impl AliasTable {
             };
             let map = path.rsplit('/').next().unwrap_or(&path);
             let map = map.trim_end_matches(".csv").to_ascii_lowercase();
-            let files = parse_load_spec(&String::from_utf8_lossy(&bytes));
+            let files = parse_load_spec(&vcod_common::text::latin1(&bytes));
             table.load_specs.insert(map, files);
         }
         for path in fs.file_list("soundaliases", ".csv") {
             match fs.read(&path) {
                 Some(bytes) => {
-                    let t = AliasTable::parse_csv(&String::from_utf8_lossy(&bytes), &path);
+                    let t = AliasTable::parse_csv(&vcod_common::text::latin1(&bytes), &path);
                     if t.skipped > 0 {
                         log::warn!("{path}: skipped {} rows without name/file", t.skipped);
                     }
@@ -680,7 +680,7 @@ mod tests {
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
         fs.overlay(
             "soundaliases/a.csv",
-            b"name,file\nshared,a.wav\nonly_a,a.wav\n".to_vec(),
+            b"name,file\nshared,a.wav\nonly_a,a.wav\nt\xfcr,a.wav\n".to_vec(),
         );
         fs.overlay(
             "soundaliases/b.csv",
@@ -701,6 +701,7 @@ mod tests {
         assert_eq!(files(&one, "only_b"), ["b.wav"]);
         // Two csvs' rows of one name and sequence keep the later csv name's.
         assert_eq!(files(&one, "shared"), ["b.wav"]);
+        assert_eq!(files(&one, "t\u{fc}r"), ["a.wav"], "a Latin-1 name");
         let two = all.for_uo_map("MP_Two");
         assert_eq!(files(&two, "shared"), ["a.wav"]);
         assert!(two.get("only_b").is_none());
@@ -1000,7 +1001,7 @@ mod tests {
             "{HEADER}\nweap_fire,1,weapons/a.wav,1.25,1.35,0.9,1.05,7,7800,weapon,streamed,2,looping,master,mp_x,\nweap_fire,2,weapons/b.wav,1,1,1,1,0,0,body,,,,slave,,\n"
         );
         vcod_common::testing::fuzz("aliases", good.as_bytes(), 3000, |b| {
-            AliasTable::parse_csv(&String::from_utf8_lossy(b), "test");
+            AliasTable::parse_csv(&vcod_common::text::latin1(b), "test");
         });
     }
 }

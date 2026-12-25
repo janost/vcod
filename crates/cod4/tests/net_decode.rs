@@ -169,7 +169,7 @@ fn server_commands_ahead_of_the_gamestate_decode() {
         .iter()
         .flat_map(|p| &p.ops)
         .filter_map(|o| match o {
-            Op::ServerCommand { text, .. } => Some(String::from_utf8_lossy(text).into_owned()),
+            Op::ServerCommand { text, .. } => Some(vcod_common::text::latin1(text)),
             _ => None,
         })
         .collect();
@@ -316,7 +316,7 @@ fn iwd_checksums_match_the_server() {
     for name in ["handshake-1.7.txt", "play-1.7-kill-shooter.txt"] {
         let w = walk(name);
         let gs = w.client.gamestate.as_ref().unwrap();
-        let si = String::from_utf8_lossy(gs.configstring(1)).into_owned();
+        let si = vcod_common::text::latin1(gs.configstring(1));
         assert_eq!(loaded_iwds(&si).len(), 14);
         let cp = pure_command(&main, &si, gs.checksum_feed);
         assert_eq!(cp.split_whitespace().count(), 2 + 14 + 1, "{cp}");

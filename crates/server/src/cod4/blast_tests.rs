@@ -29,7 +29,7 @@ fn run(act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
 fn run_held(held: &[usize], act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = vcod_common::text::latin1(rt.gs.configstring(0));
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         let level = sv.game.level.as_mut().unwrap();
         for &slot in held {
@@ -1489,7 +1489,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = vcod_common::text::latin1(rt.gs.configstring(0));
     // (wall, probe's burst) once thrown, then the frag's burst.
     let mut thrown: Option<(Vec3, Vec3)> = None;
     let mut burst = None;

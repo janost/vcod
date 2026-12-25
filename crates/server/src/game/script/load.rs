@@ -576,7 +576,7 @@ impl ScriptRuntime {
         match keys {
             Some(text) => {
                 host.radiant_keys =
-                    crate::game::fields::parse_radiant_keys(&String::from_utf8_lossy(&text));
+                    crate::game::fields::parse_radiant_keys(&vcod_common::text::latin1(&text));
             }
             None => log::warn!("no radiant/keys.txt: scripts read no script_* map key"),
         }

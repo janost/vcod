@@ -70,9 +70,9 @@ mod tests {
             let pkt = if p.cl.parser.gamestate.is_some() {
                 let base = p.cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
                 let cmd = p.cl.idle_cmd(base + FRAME_MS);
-                p.cl.build_packet(&[cmd]).unwrap()
+                p.cl.build_packets(&[cmd]).unwrap().concat()
             } else {
-                p.cl.build_packet(&[]).unwrap()
+                p.cl.build_packets(&[]).unwrap().concat()
             };
             sv.handle_packet(p.addr, &pkt, *now);
         }

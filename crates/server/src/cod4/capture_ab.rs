@@ -80,7 +80,7 @@ fn twin(lines: &[Line]) -> Twin {
                     if let ClOp::Command { sequence, text } = op
                         && !text.starts_with(b"cp ")
                     {
-                        let mut t = String::from_utf8_lossy(text).into_owned();
+                        let mut t = vcod_common::text::latin1(text);
                         if let Some(rest) = t.strip_prefix("mr ")
                             && let Some((_, menu)) = rest.split_once(' ')
                         {
@@ -208,7 +208,7 @@ fn run(install: &vcod_cod4::install::Install, pair: &Pair, hook: &mut Hook) -> R
         .collect();
     let twins: Vec<Twin> = lines.iter().map(|l| twin(l)).collect();
     let retail_sides: Vec<Side> = lines.iter().map(|l| side(l)).collect();
-    let cs0 = String::from_utf8_lossy(retail_sides[0].gs.configstring(0)).into_owned();
+    let cs0 = vcod_common::text::latin1(retail_sides[0].gs.configstring(0));
     let info = vcod_common::net::connectionless::info_pairs(&cs0);
     let get = |key: &str| info.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
     let mut sv = Cod4Server::new(

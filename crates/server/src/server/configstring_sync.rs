@@ -207,7 +207,7 @@ mod tests {
         sv.take_outgoing();
         sv.handle_packet(addr(20), &oob("getinfo x"), now);
         let (_, _, rest) = reply(&mut sv);
-        let info = String::from_utf8_lossy(&rest).to_string();
+        let info = vcod_common::text::latin1(&rest);
         assert_eq!(info_value_for_key(&info, "sv_maxclients"), Some("-8"));
         assert_eq!(info_value_for_key(&info, "hostname"), Some("scripted"));
     }

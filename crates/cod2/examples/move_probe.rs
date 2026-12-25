@@ -790,14 +790,16 @@ fn main() -> anyhow::Result<()> {
                 last_send = Instant::now();
                 let base = cl.parser.snapshot().map_or(0, |f| f.server_time.raw());
                 let cmd = cl.idle_cmd(base + snap_at.elapsed().as_millis() as i32);
-                let pkt = cl.build_packet(&[cmd])?;
-                s.send(&pkt)?;
+                for pkt in cl.build_packets(&[cmd])? {
+                    s.send(&pkt)?;
+                }
             } else if cl.parser.gamestate.is_none()
                 && last_send.elapsed() >= Duration::from_millis(500)
             {
                 last_send = Instant::now();
-                let pkt = cl.build_packet(&[])?;
-                s.send(&pkt)?;
+                for pkt in cl.build_packets(&[])? {
+                    s.send(&pkt)?;
+                }
             }
             std::thread::sleep(Duration::from_millis(1));
             continue;
@@ -899,16 +901,18 @@ fn main() -> anyhow::Result<()> {
             let from = sent_at[0].min(cmds.len() - 1);
             let batch = &cmds[from..];
             let batch = &batch[batch.len().saturating_sub(32)..];
-            let pkt = cl.build_packet(batch)?;
-            s.send(&pkt)?;
+            for pkt in cl.build_packets(batch)? {
+                s.send(&pkt)?;
+            }
             let _ = writeln!(out, "p {}", batch.len());
             sent_at = [sent_at[1], cmds.len()];
         }
     }
     cl.add_reliable("disconnect");
     for _ in 0..3 {
-        let pkt = cl.build_packet(&[])?;
-        s.send(&pkt)?;
+        for pkt in cl.build_packets(&[])? {
+            s.send(&pkt)?;
+        }
     }
     std::fs::write(out_path, out)?;
     println!("wrote {out_path}: {} cmds", cmds.len());

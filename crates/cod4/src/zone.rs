@@ -379,7 +379,7 @@ impl<R: BufRead> Zone<R> {
         if magic == SIGNED_MAGIC {
             bail!(
                 "signed fastfile ({}) not supported",
-                String::from_utf8_lossy(magic)
+                vcod_common::text::latin1(magic)
             );
         }
         ensure!(magic == MAGIC, "not a fastfile: magic {:02x?}", magic);

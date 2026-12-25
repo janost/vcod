@@ -15,6 +15,7 @@ use vcod_cod4::net::parse::Snapshot;
 
 use super::test_harness::*;
 use super::*;
+use vcod_common::text::latin1;
 
 /// The server time the command comparison stops at: the walker's spawn
 /// (47900) and the next four seconds, before its script starts walking.
@@ -127,8 +128,8 @@ fn diffs(pairs: &[(&str, &Side, &Side)]) -> Vec<String> {
         if r.gs.configstring(i) != o.gs.configstring(i) {
             out.push(format!(
                 "cs {i}: ours {:?} retail {:?}",
-                String::from_utf8_lossy(o.gs.configstring(i)),
-                String::from_utf8_lossy(r.gs.configstring(i))
+                latin1(o.gs.configstring(i)),
+                latin1(r.gs.configstring(i))
             ));
         }
     }
@@ -273,7 +274,7 @@ fn a_join_on_war_matches_retail() {
         return;
     };
     let (r_spec, r_walk) = (side(&retail("spec")), side(&retail("walk")));
-    let cs0 = String::from_utf8_lossy(r_walk.gs.configstring(0)).into_owned();
+    let cs0 = latin1(r_walk.gs.configstring(0));
     let (probes, aborts) = ours(&install, &cs0);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
     for p in &probes {
@@ -392,7 +393,7 @@ fn the_walk_replays_on_ours_as_on_retail() {
         return;
     };
     let r_walk = side(&retail("walk"));
-    let cs0 = String::from_utf8_lossy(r_walk.gs.configstring(0)).into_owned();
+    let cs0 = latin1(r_walk.gs.configstring(0));
     let (probes, aborts) = ours(&install, &cs0);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
     let o_walk = side(&probes[2].lines);
@@ -554,7 +555,7 @@ fn the_frag_flies_on_ours_as_on_retail() {
         return;
     };
     let r_walk = side(&retail("walk"));
-    let cs0 = String::from_utf8_lossy(r_walk.gs.configstring(0)).into_owned();
+    let cs0 = latin1(r_walk.gs.configstring(0));
     let (probes, aborts) = ours(&install, &cs0);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
     let o_walk = side(&probes[2].lines);
@@ -632,7 +633,7 @@ const FRAG_GAPS: &[(&str, usize, &str)] = &[];
 /// A capture's `challengeResponse`.
 fn challenge_of(lines: &[Line]) -> Option<i32> {
     lines.iter().filter(|l| l.dir == "s2c").find_map(|l| {
-        let text = String::from_utf8_lossy(l.data.get(4..)?);
+        let text = latin1(l.data.get(4..)?);
         text.strip_prefix("challengeResponse ")?.trim().parse().ok()
     })
 }
@@ -645,7 +646,7 @@ fn the_challenges_come_off_the_levels_rand() {
         return;
     };
     let r_walk = retail("walk");
-    let cs0 = String::from_utf8_lossy(side(&r_walk).gs.configstring(0)).into_owned();
+    let cs0 = latin1(side(&r_walk).gs.configstring(0));
     let (probes, _) = ours(&install, &cs0);
     for (probe, name) in [(&probes[1], "spec"), (&probes[2], "walk")] {
         let (o, r) = (challenge_of(&probe.lines), challenge_of(&retail(name)));

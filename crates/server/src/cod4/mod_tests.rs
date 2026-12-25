@@ -45,7 +45,7 @@ fn modwarfare_boots_its_own_scripts_and_names_the_mod_as_retail() {
         let _ = s.feed(l);
     }
     let gs = s.client.gamestate.expect("a gamestate");
-    let cs = |i: u16| String::from_utf8_lossy(gs.configstring(i)).into_owned();
+    let cs = |i: u16| vcod_common::text::latin1(gs.configstring(i));
     let retail0 = pairs(&cs(0));
     let ours0 = pairs(&sv.serverinfo());
     assert_eq!(

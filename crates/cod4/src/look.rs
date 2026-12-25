@@ -131,7 +131,7 @@ pub fn map_fog(raw: &[RawFile], map: &str) -> Option<ExpFog> {
     .iter()
     .find_map(|path| {
         let r = raw.iter().find(|r| r.name.eq_ignore_ascii_case(path))?;
-        script_fog(&String::from_utf8_lossy(&r.data))
+        script_fog(&vcod_common::text::latin1(&r.data))
     })
 }
 
@@ -144,7 +144,7 @@ pub fn visions(raw: &[RawFile]) -> HashMap<String, Vision> {
             let name = n.strip_prefix("vision/")?.strip_suffix(".vision")?;
             Some((
                 name.to_string(),
-                Vision::parse(&String::from_utf8_lossy(&r.data)),
+                Vision::parse(&vcod_common::text::latin1(&r.data)),
             ))
         })
         .collect()

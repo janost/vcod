@@ -99,9 +99,9 @@ impl Rig {
                     let base = p.cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
                     let mut cmd = p.cl.idle_cmd(base + FRAME_MS);
                     cmd.buttons = p.buttons;
-                    p.cl.build_packet(&[cmd]).unwrap()
+                    p.cl.build_packets(&[cmd]).unwrap().concat()
                 } else {
-                    p.cl.build_packet(&[]).unwrap()
+                    p.cl.build_packets(&[]).unwrap().concat()
                 };
                 self.sv.handle_packet(p.addr, &pkt, self.now);
             }
@@ -764,7 +764,7 @@ fn a_mod_folder_s_iwds_run_on_the_server_and_are_offered() {
     #[cfg(windows)]
     std::os::windows::fs::symlink_dir(&main, root.path().join("main")).unwrap();
     let dm = "maps/mp/gametypes/dm.gsc";
-    let script = String::from_utf8_lossy(&stock.read(dm).unwrap()).replacen(
+    let script = vcod_common::text::latin1(&stock.read(dm).unwrap()).replacen(
         "{",
         "{ logPrint(\"the mod's dm\\n\");",
         1,

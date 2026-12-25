@@ -384,6 +384,9 @@ impl crate::engine::GameModule for Cod4Game {
     fn level_up(e: &Cod4Server) -> bool {
         e.game.level.is_some()
     }
+    fn is_bot(client: &Self::Client) -> bool {
+        client.bot
+    }
     fn map_exists(e: &Cod4Server, name: &str) -> bool {
         e.map_exists(name)
     }
@@ -1929,7 +1932,7 @@ fn listed_gametypes(zones: &crate::game::cod4::Cod4Zones) -> Vec<String> {
     let text = zones.source.read(&list).unwrap_or_default();
     vcod_common::text::cmd_tokenize(
         vcod_common::game::Game::Cod4,
-        &String::from_utf8_lossy(&text),
+        &vcod_common::text::latin1(&text),
     )
 }
 

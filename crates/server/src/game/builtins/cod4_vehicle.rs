@@ -157,7 +157,7 @@ fn spawn_helicopter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> R
         .assets
         .as_ref()
         .and_then(|s| s.read(&format!("vehicles/{info_name}")))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .map(|b| vcod_common::text::latin1(&b))
         .unwrap_or_default();
     let info = VehInfo::parse(&text);
     let mut h = Heli4::new(id, slot, team, origin, angles);

@@ -260,7 +260,7 @@ fn read(file: &str) -> Capture {
         }
     }
     let gs = s.client.gamestate.as_ref().expect("a gamestate");
-    let weapons = String::from_utf8_lossy(gs.configstring(CS_WEAPONS))
+    let weapons = vcod_common::text::latin1(gs.configstring(CS_WEAPONS))
         .split_whitespace()
         .map(str::to_string)
         .collect();

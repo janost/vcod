@@ -2,12 +2,14 @@
 //! kill lines (cod2-hud.md 13-15). The board's team names, colours and banners are the server dvar
 //! mirror's.
 
+use std::collections::HashMap;
+
 use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::Frame;
 use vcod_cod2::net::delta::ClientState2;
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::{cs, es, ps};
-use vcod_common::asset_source::AssetSource;
+use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
 use vcod_common::net::protocol::CsRange;
 use vcod_common::pk3::Pk3Fs;
@@ -97,9 +99,13 @@ fn map_display_name(arenas: &[crate::frontend::create::Arena], map: &str) -> Str
     strip(&map, "mp").unwrap_or(map)
 }
 
+/// `killIcon`, `wideKillIcon` and `flipKillIcon` by weapon name: an index means another weapon
+/// once configstring 7 changes.
+type KillIcons = HashMap<String, Option<(String, bool, bool)>>;
+
 pub struct Cod2Hud {
     /// The UI fonts, loaded on first use; `None` inside once that failed.
-    fonts: Option<Option<UiFonts>>,
+    fonts: PakCache<Option<Option<UiFonts>>>,
     /// The player's own HUD: `hud.menu`'s owner draws, the crosshair.
     player: PlayerHud,
     /// `cg_weaponSelect`, set by the session each frame.
@@ -127,9 +133,7 @@ pub struct Cod2Hud {
     /// Sound alias subtitles (`CL_SubtitlePrint`, cod2-sound.md 7.11).
     pub subtitles: Window,
     pub center: CenterPrint,
-    /// `killIcon`, `wideKillIcon` and `flipKillIcon` by weapon name: an index means another weapon
-    /// once configstring 7 changes.
-    kill_icons: std::collections::HashMap<String, Option<(String, bool, bool)>>,
+    kill_icons: PakCache<KillIcons>,
     /// Configstrings 15..18 as `CG_ConfigStringModified` keeps them.
     pub vote: crate::hud::vote::Vote,
     /// `cg_objectiveText`, which `CG_SetClientDvarFromServer` keeps for the
@@ -144,8 +148,8 @@ pub struct Cod2Hud {
     pub crosshair_names: (bool, i32, i32),
     names: crate::cod2_names::CrosshairNames,
     /// The game types' and the maps' display names, loaded on first use.
-    game_types: Option<Vec<vcod_common::ui_menu::GameType>>,
-    arenas: Option<Vec<crate::frontend::create::Arena>>,
+    game_types: PakCache<Option<Vec<vcod_common::ui_menu::GameType>>>,
+    arenas: PakCache<Option<Vec<crate::frontend::create::Arena>>>,
     pub dvars: HudDvars,
     /// Voice chat's icons and talkers, set by the session each frame.
     pub voice: VoiceShown,
@@ -227,7 +231,7 @@ impl Default for Cod2Hud {
         let mut vote = crate::hud::vote::Vote::default();
         vote.style = TextStyle::COD2;
         Cod2Hud {
-            fonts: None,
+            fonts: PakCache::default(),
             player: PlayerHud::default(),
             selected: 0,
             use_key: String::new(),
@@ -249,8 +253,8 @@ impl Default for Cod2Hud {
             crosshair_hit: None,
             crosshair_names: (true, 300, 180),
             names: Default::default(),
-            game_types: None,
-            arenas: None,
+            game_types: PakCache::default(),
+            arenas: PakCache::default(),
             dvars: HudDvars::default(),
             voice: VoiceShown::default(),
         }
@@ -340,7 +344,7 @@ pub struct Obit {
 
 /// Off configstring 7, each weapon file read once.
 fn kill_icon(
-    icons: &mut std::collections::HashMap<String, Option<(String, bool, bool)>>,
+    icons: &mut KillIcons,
     cs: &vcod_cod2::net::ConfigStrings,
     index: i32,
     fs: &dyn AssetSource,
@@ -455,14 +459,6 @@ fn elem_body(e: &HudElem, text: impl FnOnce() -> String, now: i32) -> String {
 }
 
 impl Cod2Hud {
-    /// What was read off the old search path loads again on next use.
-    pub fn search_path_reopened(&mut self) {
-        self.fonts = None;
-        self.game_types = None;
-        self.arenas = None;
-        self.player.search_path_reopened();
-    }
-
     /// The frame's obituaries into the kill lines and the centre print.
     pub fn on_events(
         &mut self,
@@ -501,7 +497,7 @@ impl Cod2Hud {
             .find(|e| e.number == ev.entity)
             .map_or(1022, |e| e.raw.i32_at(es!("attackerEntityNum")));
         let own = frame.snap.ps.raw.i32_at(ps!("clientNum"));
-        let icons = &mut self.kill_icons;
+        let icons = self.kill_icons.of(fs);
         let cs = frame.configstrings.all();
         obituary(
             ev.other_entity,
@@ -528,6 +524,7 @@ impl Cod2Hud {
         let mut out = Vec::new();
         let fonts = self
             .fonts
+            .of(fs)
             .get_or_insert_with(|| match UiFonts::load(fs) {
                 Ok(f) => Some(f),
                 Err(e) => {
@@ -610,6 +607,7 @@ impl Cod2Hud {
         // the game type's `.txt`, translated by the board.
         let game_types = self
             .game_types
+            .of(fs)
             .get_or_insert_with(|| vcod_common::ui_menu::game_types(fs));
         let gametype = info("g_gametype");
         let gametype = game_types
@@ -618,6 +616,7 @@ impl Cod2Hud {
             .map_or(gametype, |g| g.name.as_str());
         let arenas = self
             .arenas
+            .of(fs)
             .get_or_insert_with(|| crate::frontend::create::load_arenas(fs));
         let map = map_display_name(arenas, info("mapname"));
         let objective = &self.objective;
@@ -730,19 +729,76 @@ mod tests {
         c
     }
 
-    /// The fonts, game types and arenas.
+    /// The new path's paks hold another kar98k_mp, and the fonts the old one lacks.
     #[test]
-    fn a_search_path_reopen_drops_what_the_old_one_gave() {
-        let mut hud = Cod2Hud {
-            fonts: Some(None),
-            game_types: Some(Vec::new()),
-            arenas: Some(Vec::new()),
-            ..Default::default()
+    fn another_search_path_leaves_nothing_of_the_old_one() {
+        use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
+        let path = |weapon: &str, fonts: bool| {
+            // CoD1's kind, whose font files are plain bytes.
+            let mut fs = Pk3Fs::empty();
+            let weapon = format!("WEAPONFILE{weapon}").into_bytes();
+            fs.overlay("weapons/mp/kar98k_mp", weapon);
+            for size in [12, 16, 18, 24, 30, 32].iter().filter(|_| fonts) {
+                fs.overlay(&format!("fonts/fontImage_{size}.dat"), vec![0; 20552]);
+            }
+            fs
         };
-        hud.search_path_reopened();
-        assert!(hud.fonts.is_none());
-        assert!(hud.game_types.is_none());
-        assert!(hud.arenas.is_none());
+        let old = path("\\killIcon\\old\\clipOnly\\1", false);
+        let new = path("\\killIcon\\new", true);
+        let loc = Localized::default();
+        let cs = crate::play::cod2_weapons::tests::cs_weapons("kar98k_mp");
+        let mut ps = vcod_cod2::net::PlayerState2::default();
+        ps.f[field_index(&PLAYER_STATE_FIELDS, "weapon")] = 1;
+        let snap = vcod_cod2::net::SnapshotView::new(
+            &vcod_cod2::net::Snapshot2 {
+                message_num: 1,
+                server_time: Msec::from_raw(1000),
+                delta_num: -1,
+                snap_flags: 0,
+                valid: true,
+                ps_lc: 0,
+                ps,
+                entities: Vec::new(),
+                clients: vec![client(0, "vcodplay", 0)],
+            },
+            0,
+        );
+        let f = Frame {
+            snap: &snap,
+            prev: None,
+            time_ms: 1000,
+            frac: 1.0,
+            configstrings: &cs,
+        };
+        let death = Event2 {
+            entity: 70,
+            event: vcod_cod2::net::events::EV_OBITUARY,
+            parm: 1,
+            etype: 0,
+            eflags: 0,
+            weapon: 0,
+            surf: 0,
+            other_entity: 0,
+            time: 0,
+            scale: 0,
+            angles2: [0.0; 2],
+            pos: glam::Vec3::ZERO,
+            angles: glam::Vec3::ZERO,
+            from_ps: false,
+        };
+        let mut hud = Cod2Hud::default();
+        let read = |hud: &mut Cod2Hud, fs: &Pk3Fs| {
+            let icon = hud.obit(&death, &f, fs).unwrap().line.icon;
+            let ammo = hud.player.counter(&f, fs, 0).unwrap();
+            hud.build(&f, fs, &loc, (640.0, 480.0), 1000, 0.0);
+            (icon, ammo, matches!(&*hud.fonts, Some(Some(_))))
+        };
+        assert_eq!(read(&mut hud, &old), ("old".into(), (-1, 0), false));
+        assert_eq!(
+            read(&mut hud, &new),
+            ("new".into(), (0, 0), true),
+            "the kill icon, the weapon table and the fonts"
+        );
     }
 
     /// `CoD2MP_s.exe` 0x4dd6b8, 0x4dcbb0, 0x4dcc20 and 0x4dcca0.

@@ -143,7 +143,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         let name_end = c[..64].iter().position(|&b| b == 0).unwrap_or(64);
         Material {
             // some materials use '\' (mp_carride's curtains)
-            name: String::from_utf8_lossy(&c[..name_end]).replace('\\', "/"),
+            name: crate::text::latin1(&c[..name_end]).replace('\\', "/"),
             surface_flags: le_u32(c, 64),
             content_flags: le_u32(c, 68),
         }
@@ -280,7 +280,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         }
     }
 
-    let entities = String::from_utf8_lossy(lump(data, &dir, LUMP_ENTITIES)?)
+    let entities = crate::text::latin1(lump(data, &dir, LUMP_ENTITIES)?)
         .trim_end_matches('\0')
         .to_string();
 
@@ -1058,6 +1058,21 @@ mod tests {
         assert_eq!(with_lump_32(0).unwrap().light_vis, [], "length 0");
         let err = with_lump_32(1).unwrap_err().to_string();
         assert!(err.contains("lump 32"), "length 1: {err}");
+    }
+
+    #[test]
+    fn names_and_entities_read_one_char_a_byte() {
+        let mut mat = [0u8; 72];
+        mat[..11].copy_from_slice(b"textures\\t\xfc");
+        let ents = b"{\n\"targetname\" \"t\xfcr\"\n}\n\0";
+        let lumps: &[(usize, &[u8])] = &[
+            (LUMP_MATERIALS, &mat),
+            (LUMP_MODELS, &[0u8; 48]),
+            (LUMP_ENTITIES, ents),
+        ];
+        let bsp = parse(&build_bsp(lumps)).unwrap();
+        assert_eq!(bsp.materials[0].name, "textures/t\u{fc}");
+        assert_eq!(bsp.entities, "{\n\"targetname\" \"t\u{fc}r\"\n}\n");
     }
 
     #[test]

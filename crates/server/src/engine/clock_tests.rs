@@ -14,6 +14,7 @@ use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use crate::server::{Cod1Game, Server, ServerConfig};
 use vcod_common::net::configstring::ConfigstringJoin;
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
+use vcod_common::net::netchan::NetchanParams;
 use vcod_common::net::{NetClient, NetEvent, Transport};
 
 const ADDR: SocketAddr =
@@ -62,8 +63,7 @@ impl<P: Player> Rig<P> {
             if to == ADDR {
                 self.player.receive(&pkt, self.sv.core.sv_time_ms, self.now);
             } else if to.ip() == MASTER.ip() {
-                self.to_master
-                    .push(String::from_utf8_lossy(&pkt[4..]).into_owned());
+                self.to_master.push(vcod_common::text::latin1(&pkt[4..]));
             }
         }
     }
@@ -252,7 +252,7 @@ impl Player for Cod2Player {
     fn packets(&mut self, _: i32, _: Instant) -> Vec<Vec<u8>> {
         self.cmd_time = next_cmd(self.cmd_time, self.snapshot());
         let cmd = (self.cl.parser.gamestate.is_some()).then(|| self.cl.idle_cmd(self.cmd_time));
-        vec![self.cl.build_packet(cmd.as_slice()).unwrap()]
+        self.cl.build_packets(cmd.as_slice()).unwrap()
     }
     fn receive(&mut self, pkt: &[u8], _: i32, _: Instant) {
         if pkt.starts_with(&[0xff; 4]) {
@@ -277,7 +277,7 @@ impl Player for Cod2Player {
         let p = &self.cl.parser;
         let last = p.server_command(p.server_command_sequence);
         last.starts_with(b"w ")
-            .then(|| String::from_utf8_lossy(last).into_owned())
+            .then(|| vcod_common::text::latin1(last))
     }
 }
 
@@ -294,7 +294,10 @@ impl Player for Probe {
         assert!(Probe::command(self, text), "no gamestate yet");
     }
     fn packets(&mut self, sv_time: i32, _: Instant) -> Vec<Vec<u8>> {
-        vec![self.packet(sv_time)]
+        let pkt = self.packet(sv_time);
+        let seq = u32::from_le_bytes(pkt[..4].try_into().unwrap());
+        let qport = u16::from_le_bytes([pkt[4], pkt[5]]);
+        NetchanParams::COD2.packets(seq, Some(qport), &pkt[6..])
     }
     fn receive(&mut self, pkt: &[u8], sv_time: i32, _: Instant) {
         Probe::receive(self, sv_time, pkt);

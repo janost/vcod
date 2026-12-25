@@ -49,7 +49,7 @@ pub fn write_weapons(fs: &Pk3Fs, names: &str, carried: &BTreeSet<usize>, list: &
         let keys = match fs.read(&format!("weapons/mp/{name}")) {
             Some(bytes) => {
                 let mut pairs: Vec<(String, String)> =
-                    weapon_pairs(&String::from_utf8_lossy(&bytes))
+                    weapon_pairs(&vcod_common::text::latin1(&bytes))
                         .into_iter()
                         .filter(|(k, v)| {
                             let named = |l: &[&str]| l.iter().any(|n| n.eq_ignore_ascii_case(k));

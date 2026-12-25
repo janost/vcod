@@ -8,7 +8,7 @@ use crate::{
 use std::sync::OnceLock;
 
 fn text(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).into_owned()
+    crate::text::latin1(b)
 }
 
 #[test]

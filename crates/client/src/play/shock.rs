@@ -145,7 +145,7 @@ impl ShockParams {
             log::warn!("shellshock: couldn't open '{path}'");
             return None;
         };
-        match parse_cvars(&String::from_utf8_lossy(&bytes), &path) {
+        match parse_cvars(&vcod_common::text::latin1(&bytes), &path) {
             Ok(v) => Some(ShockParams::from_cvars(&v)),
             Err(missing) => {
                 log::warn!(
@@ -681,7 +681,7 @@ mod tests {
             }
         }
         vcod_common::testing::fuzz("shock", DEFAULT_SHOCK.as_bytes(), 3000, |b| {
-            if let Ok(v) = parse_cvars(&String::from_utf8_lossy(b), "fuzz") {
+            if let Ok(v) = parse_cvars(&vcod_common::text::latin1(b), "fuzz") {
                 frames(&ShockParams::from_cvars(&v));
             }
         });

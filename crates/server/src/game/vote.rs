@@ -344,11 +344,7 @@ impl GameHost {
     /// token. `None` for one the list lacks.
     fn listed_gametype_name(&self, name: &str) -> Option<String> {
         let assets = self.assets.as_ref()?;
-        let read = |path: &str| {
-            assets
-                .read(path)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-        };
+        let read = |path: &str| assets.read(path).map(|b| vcod_common::text::latin1(&b));
         let list = read("maps/mp/gametypes/_gametypes.txt")?;
         cmd_tokenize(self.ext.game(), &list)
             .iter()

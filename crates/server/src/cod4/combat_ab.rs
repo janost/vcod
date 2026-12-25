@@ -12,6 +12,7 @@ use vcod_cod4::net::parse::Snapshot;
 
 use super::test_harness::*;
 use super::*;
+use vcod_common::text::latin1;
 
 /// Each tolerated row (a prefix of the report line) and why, by
 /// cod4-combat.md's section.
@@ -232,7 +233,7 @@ fn cod4_combat_ab() {
         return;
     };
     let (rt, rs) = (side(&kill("target")), side(&kill("shooter")));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let (probes, aborts) = ours(&install, &cs0);
     for a in &aborts {
         eprintln!("script error: {a}");
@@ -284,7 +285,7 @@ fn the_sight_the_trigger_and_a_switch_drive_the_weapon() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     // `assault_mp,0`: the M16 is 27, the Beretta 11 (cod4-gsc.md 7).
     let phase = |t: i32| {
         if t < 47_500 {
@@ -353,7 +354,7 @@ fn the_score_command_answers_as_retail() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     // The capture's requests, by the server time of the snapshot before
     // each, past its first snapshot.
     let score = retail("score-target");
@@ -381,7 +382,7 @@ fn the_score_command_answers_as_retail() {
                         vcod_cod4::net::parse::Op::ServerCommand { text, .. }
                             if text.starts_with(b"b ") =>
                         {
-                            let t = String::from_utf8_lossy(text).into_owned();
+                            let t = latin1(text);
                             if !replies.contains(&t) {
                                 replies.push(t);
                             }
@@ -442,7 +443,7 @@ fn a_shot_at_the_head_scores_the_head() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         if !(47_450..48_200).contains(&svs) {
             return;
@@ -487,7 +488,7 @@ fn the_melee_key_swings_and_hits() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let mut events = Vec::new();
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         if !(47_450..48_200).contains(&svs) {
@@ -540,7 +541,7 @@ fn the_kill_command_kills_its_sender() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let (probes, aborts) = ours_with(&install, &cs0, None, &[(3600, "kill")]);
     let ot = side(&probes[0].lines);
     let dead = ot
@@ -571,7 +572,7 @@ fn a_dropped_rifle_hands_its_ammo_over() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let mut before = None;
     let mut hook = |sv: &mut Cod4Server, _: &mut [Probe], svs: i32| {
         let level = sv.game.level.as_mut().unwrap();
@@ -607,7 +608,7 @@ fn the_grenade_launcher_fires_its_grenade() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let mut seen = Vec::new();
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         if !(47_450..49_000).contains(&svs) {
@@ -655,7 +656,7 @@ fn the_corpse_turns_ragdoll_when_retails_did() {
         return;
     };
     let (rt, rs) = (side(&kill("target")), side(&kill("shooter")));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let (probes, _) = ours(&install, &cs0);
     let (ot, os) = (side(&probes[0].lines), side(&probes[1].lines));
     let changes = |s: &Side| {
@@ -683,7 +684,7 @@ fn the_corpse_drifts_on_its_death_anim_as_on_retail() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let (probes, _) = ours(&install, &cs0);
     let ot = side(&probes[0].lines);
     let path = |s: &Side| {
@@ -719,7 +720,7 @@ fn a_killcam_entity_rides_the_killcam_playerstate() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = latin1(rt.gs.configstring(0));
     let mut hook = |sv: &mut Cod4Server, _: &mut [Probe], svs: i32| {
         if svs >= 50_500 {
             let level = sv.game.level.as_mut().unwrap();

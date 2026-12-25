@@ -9,6 +9,7 @@
 mod common;
 
 use std::time::{Duration, Instant};
+use vcod_common::text::latin1;
 
 use anyhow::Context;
 use common::Session;
@@ -129,15 +130,11 @@ fn main() -> anyhow::Result<()> {
             sec.messages += 1;
             sec.commands += p.commands.len();
             for (_, text) in &p.commands {
-                println!(
-                    "cmd {} {}",
-                    start.elapsed().as_millis(),
-                    String::from_utf8_lossy(text)
-                );
+                println!("cmd {} {}", start.elapsed().as_millis(), latin1(text));
                 // `CL_SystemInfoChanged`: a `fast_restart`'s new id comes
                 // as `d 1` a frame after its `B` or `n`.
                 if let Some(si) = text.strip_prefix(b"d 1 ") {
-                    cl.set_systeminfo(&String::from_utf8_lossy(si));
+                    cl.set_systeminfo(&latin1(si));
                 }
             }
             for m in &p.downloads {
@@ -276,12 +273,14 @@ fn main() -> anyhow::Result<()> {
             for (i, word) in ["one", "two", "three"].iter().enumerate() {
                 if i > 0 {
                     std::thread::sleep(Duration::from_millis(100));
-                    let pkt = cl.build_packet(&[])?;
-                    s.send(&pkt)?;
+                    for pkt in cl.build_packets(&[])? {
+                        s.send(&pkt)?;
+                    }
                 }
                 cl.add_reliable(&format!("say {word}"));
-                let pkt = cl.build_packet(&[])?;
-                s.send(&pkt)?;
+                for pkt in cl.build_packets(&[])? {
+                    s.send(&pkt)?;
+                }
             }
         }
         if score_at.is_some_and(|t| start.elapsed() >= Duration::from_secs(t)) && !scored {
@@ -301,7 +300,7 @@ fn main() -> anyhow::Result<()> {
         };
         if !silent && last_send.elapsed() >= Duration::from_millis(interval) {
             last_send = Instant::now();
-            let pkt = if have_gs {
+            let pkts = if have_gs {
                 let base = cl.parser.snapshot().map_or(0, |f| f.server_time.raw());
                 let t = base + snap_at.elapsed().as_millis() as i32;
                 let mut cmd = cl.idle_cmd(t);
@@ -319,11 +318,13 @@ fn main() -> anyhow::Result<()> {
                 if join && dead && (t / 100) % 2 == 0 {
                     cmd.buttons |= 0x20;
                 }
-                cl.build_packet(&[cmd])?
+                cl.build_packets(&[cmd])?
             } else {
-                cl.build_packet(&[])?
+                cl.build_packets(&[])?
             };
-            s.send(&pkt)?;
+            for pkt in &pkts {
+                s.send(pkt)?;
+            }
         }
         if last_print.elapsed() >= Duration::from_secs(1) {
             last_print = Instant::now();
@@ -345,7 +346,7 @@ fn main() -> anyhow::Result<()> {
                     o[2],
                     f.ps.i32("pm_type"),
                     f.snap_flags,
-                    cl.netchan.dropped,
+                    cl.netchan.total_dropped,
                     sec.max_left
                 );
             }
@@ -368,8 +369,9 @@ fn main() -> anyhow::Result<()> {
     }
     cl.add_reliable("disconnect");
     for _ in 0..3 {
-        let pkt = cl.build_packet(&[])?;
-        s.send(&pkt)?;
+        for pkt in cl.build_packets(&[])? {
+            s.send(&pkt)?;
+        }
     }
     let gone = Instant::now();
     while gone.elapsed() < Duration::from_secs(linger) {
@@ -379,11 +381,7 @@ fn main() -> anyhow::Result<()> {
             }
             if let Ok(Some(p)) = cl.receive(&d) {
                 for (_, text) in &p.commands {
-                    println!(
-                        "cmd {} {}",
-                        start.elapsed().as_millis(),
-                        String::from_utf8_lossy(text)
-                    );
+                    println!("cmd {} {}", start.elapsed().as_millis(), latin1(text));
                 }
             }
         }

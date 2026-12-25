@@ -1040,7 +1040,7 @@ mod tests {
             for ( i = 0; i < 9; i++ ) { if ( !isdefined( n ) || i & 1 ) continue; wait 0.5; }\n\
             switch ( n ) { case 1: self thread a\\b::c( &\"REF\" ); break; default: return n; }\n}\n";
         let compiles = |b: &[u8]| {
-            let text = String::from_utf8_lossy(b);
+            let text = vcod_common::text::latin1(b);
             [Dialect::Cod1, Dialect::Cod2, Dialect::Cod4].map(|dialect| {
                 let opts = crate::compile::CompileOptions {
                     dialect,

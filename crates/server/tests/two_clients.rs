@@ -1163,7 +1163,7 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
         for (to, pkt) in &sent {
             if let Some(("loadingnewmap", rest)) = vcod_common::net::connectionless::parse_oob(pkt)
             {
-                loading.push((*to, String::from_utf8_lossy(rest).into_owned()));
+                loading.push((*to, vcod_common::text::latin1(rest)));
             }
         }
         for (i, (events, join, cl)) in [(ea, &mut ja, &mut ca), (eb, &mut jb, &mut cb)]
