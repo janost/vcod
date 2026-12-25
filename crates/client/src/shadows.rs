@@ -130,6 +130,7 @@ impl Casters {
     /// `m`'s soups, `deformed` the casters that deform.
     pub(crate) fn build(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         cpu_indices: &[u32],
         world: &[CasterRange],
         models: &[Vec<CasterRange>],
@@ -166,12 +167,15 @@ impl Casters {
         let tris = (indices.len() as u32 - deformed.0.indices()) / 3;
         // a buffer can't be empty
         indices.resize(indices.len().max(3), 0);
-        use wgpu::util::DeviceExt;
-        let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("shadow casters"),
-            contents: bytemuck::cast_slice(&indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        let index_buf = crate::renderer::gpu_util::buffer_init(
+            device,
+            queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("shadow casters"),
+                contents: bytemuck::cast_slice(&indices),
+                usage: wgpu::BufferUsages::INDEX,
+            },
+        );
         Casters {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             index_buf,

@@ -134,6 +134,24 @@ pub(crate) fn entries<const N: usize>(
     })
 }
 
+/// `DeviceExt::create_buffer_init` panics when the buffer does not fit or the
+/// device is lost; here the device's handler gets the error (`gpu_fault`).
+/// The contents are whole 4-byte words.
+pub(crate) fn buffer_init(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    desc: &wgpu::util::BufferInitDescriptor<'_>,
+) -> wgpu::Buffer {
+    let buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: desc.label,
+        size: desc.contents.len() as u64,
+        usage: desc.usage | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buf, 0, desc.contents);
+    buf
+}
+
 /// What a pass draws into and a later one samples.
 pub(crate) const TARGET: wgpu::TextureUsages =
     wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);

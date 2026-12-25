@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -98,6 +98,7 @@ mod fx_feather;
 mod fx_pass;
 mod geometry_pool;
 pub(crate) mod gpu_caps;
+pub(crate) mod gpu_fault;
 pub(crate) mod gpu_util;
 pub(crate) mod headless;
 mod hud_pass;
@@ -374,6 +375,7 @@ pub struct Renderer {
     target: Target,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    pub(crate) faults: Arc<gpu_fault::GpuFaults>,
     /// The tables group's buffers, images and views: the lit world's
     /// records and images.
     tables: tables::Tables,
@@ -679,6 +681,8 @@ impl Renderer {
         }))
         .context("failed to create the wgpu device")?;
 
+        let faults = gpu_fault::GpuFaults::watch(&device);
+
         let caps = surface.get_capabilities(&adapter);
         // With the scene's format on the swapchain, a frame with an identity
         // gamma ramp draws straight into it (`Renderer::gamma_direct`).
@@ -728,6 +732,7 @@ impl Renderer {
         Ok(Self::build(
             device,
             queue,
+            faults,
             Target::Surface(surface),
             config,
             timestamps,
@@ -743,6 +748,7 @@ impl Renderer {
     fn build(
         device: wgpu::Device,
         queue: wgpu::Queue,
+        faults: Arc<gpu_fault::GpuFaults>,
         target: Target,
         config: wgpu::SurfaceConfiguration,
         timestamps: bool,
@@ -1080,6 +1086,7 @@ impl Renderer {
             target,
             device,
             queue,
+            faults,
             tables,
             config,
             msaa_view,
