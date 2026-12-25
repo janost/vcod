@@ -3115,7 +3115,7 @@ says:
 | `localToWorldCoords(v)` | 0x5f574 | 0x61d95 | 0x6dc79 | 0x8116574 | 0x80c5aac | `v` by `AnglesToAxis` of `r.currentAngles`, stored, plus the origin |
 | `hasWeapon(name)` | 0x44b84 | 0x3da22 | 0x45f46 | 0x80fa0f6 | | the held bit; CoD2 looks the name up without registering it |
 | `giveStartAmmo(name)` | 0x44d14 | 0x3dc21 | 0x4627d | 0x80fa3a2 | | a held weapon's `startAmmo` less its reserve through `Add_Ammo` (0x4ca10), the clip left |
-| `meleeButtonPressed()` | 0x44f84 | 0x3e4db | 0x46b37 | 0x80faba8 | 0x80a997c | the last cmd's 0x20; CoD2 its 4 or a latched one |
+| `meleeButtonPressed()` | 0x44f84 | 0x3e4db | 0x46b37 | 0x80faba8 | 0x80a997c | the last cmd's 0x20; on CoD2 and CoD4 its 4 or a latched one |
 | `showScoreboard()` | 0x45238 | 0x3e9cc | 0x4718a | 0x80faf2c | 0x80ab142 | `Cmd_Score_f` for the player: the `b` line he gets for `score` |
 
 VERIFIED (the instructions): 1.5b and UO add `spawnTurret(classname, origin,

@@ -409,9 +409,9 @@ called from:
 ************************************
 ```
 
-- Each caller follows the failed op, a call by a `thread` on the same stack too. The last entry is no caller but where the thread was resumed: its last `wait` or `waittill`, or for a thread still in its first run the line of its function's name. CoD2 and CoD4 head that entry `started from:` and print it last; 1.1d puts it right under the call that waited, and once that call returned names the call itself (cases 28 and 29).
+- VERIFIED live: each caller follows the failed op, a call by a `thread` on the same stack too. The last entry is no caller but where the thread was resumed: its last `wait` or `waittill`, or for a thread still in its first run the line of its function's name. CoD2 and CoD4 head that entry `started from:` and print it last; 1.1d puts it right under the call that waited, and once that call returned names the call itself (cases 28 and 29).
 - VERIFIED live: 1.1d, 1.5b and UO print paths with `\`, CoD2 and CoD4 with `/`. CoD4 puts `Error: ` ahead of the lines that go through its error channel.
-- The `*` stands under the operand the message is about, on its own line in a call that spans several: the operator of a pair, the last name of a field, the index or the array, a condition's right side after `&&`, a builtin's bad argument, a `wait`'s operand. VERIFIED live, the same cases.
+- VERIFIED live: the `*` stands under the operand the message is about, on its own line in a call that spans several: the operator of a pair, the last name of a field, the index or the array, a condition's right side after `&&`, a builtin's bad argument, a `wait`'s operand.
 - VERIFIED live: 1.5b prints nothing for most errors on undefined (a condition, a field, an index, a wait, a cast); the pairs, `divide by 0` and the stack overflow it prints as 1.1d.
 - VERIFIED live, case 1 at `developer 0` with `logfile 2`: UO writes the same block to `console_mp_server.log` alone, CoD2 to the console, and the level runs on. 1.1d writes nothing (0x809bda4 tests the one flag at 0x81613b0).
 
