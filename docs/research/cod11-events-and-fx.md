@@ -916,6 +916,17 @@ keys, and stores one effect handle per surface type into these tables:
 | `molotov_explode_normal` | `0x301d6414` | (`EV_MOLOTOV_*` is unhandled in MP) |
 | `molotov_explode_reflect` | `0x301d6470` | (unhandled) |
 
+VERIFIED (`CG_BulletHitWall`): 0x30039654 and 0x3003966b load the normal
+handle, 0x3003965b and 0x30039672 the reflect one, and each that is not 0
+plays through syscall `0xe4`, the normal along the first direction (0x300396ae),
+the reflect one along the second (0x300396c7). `cg_blood` 0 on `surfType` 7
+swaps the normal handle and zeroes the reflect one (0x30039688). 1.5's cgame
+has the same function at `0x3003ad90`.
+
+Letter case is free in both name columns. VERIFIED (the calls): the type
+compares through `stricmp` (0x300581b0), the surface through syscall `0xc4`,
+the engine's 0x401c60, which calls `CoDMP.exe`'s `stricmp` 0x53549f.
+
 Later-alphabetical CSVs override earlier ones. A missing (type, surface) cell is
 a hard error at load: *"%i missing entries in effect CSV files"*.
 
@@ -934,8 +945,7 @@ transcription; the facts the rest of this document rests on are these:
   both sizes. Several surfaces share one effect (concrete, plaster and asphalt
   all use `small_concrete.efx` for small hits).
 - Both `bullet_small_reflect` and `bullet_large_reflect` are blank for every
-  surface in stock 1.1, so in practice only the normal-facing effect plays for a
-  bullet impact. `grenade_bounce` is blank for every surface too.
+  surface in stock 1.1, so only a mod's table shows the reflect effect. `grenade_bounce` is blank for every surface too.
 - `grenade_explode` and `rocket_explode` are populated for every surface
   (`grenade_explode` default is `fx/explosions/grenade2.efx`, `rocket_explode`
   default is `fx/impacts/newimps/v_blast1.efx`), with surface-specific
