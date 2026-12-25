@@ -100,7 +100,7 @@ impl Server {
         let Some(rt) = self.game.module.script.as_mut() else {
             return;
         };
-        if crate::game::builtins::cvar::atof(rt.host.cvars.get("timescale")) <= 0.0 {
+        if rt.host.cvars.float("timescale") <= 0.0 {
             rt.host.cvars.set("timescale", "1");
         }
     }
@@ -288,7 +288,7 @@ impl Server {
         self.game.gametype_seen = Some(cvars.get("g_gametype").to_string());
         self.game.fs = Some(fs.clone());
         // `sv_pure`: retail's default 1, a `--set` over it, kept across levels.
-        let pure = cvars.get("sv_pure").trim().parse::<i32>().unwrap_or(0) != 0;
+        let pure = cvars.on("sv_pure");
         if let Some(cs0) = self.core.configstrings.get_mut(0) {
             *cs0 = configstrings::with_sv_pure(cs0, pure);
         }
@@ -569,7 +569,7 @@ impl Server {
             self.core.masters.set(i, value);
         }
         match lower.as_str() {
-            "dedicated" => self.game.dedicated = value.trim().parse().unwrap_or(0),
+            "dedicated" => self.game.dedicated = vcod_common::text::atoi(value),
             "rconpassword" => self.game.rcon_password = value.to_string(),
             "sv_maprotation" => self.game.sv_map_rotation = value.to_string(),
             "sv_hostname" => {
@@ -630,15 +630,14 @@ impl Server {
     /// flush, which carries them in slot 1 to the clients that predict with
     /// them. Both tables, as [`Self::refresh_serverinfo`].
     pub(super) fn refresh_fall_heights(&mut self) {
-        use crate::game::builtins::cvar::atof;
         let v6 = self.systeminfo_v6();
         let Some(rt) = self.game.module.script.as_mut() else {
             return;
         };
         let cvars = rt.cvars();
         let fall = FallHeights {
-            min: atof(cvars.get("bg_fallDamageMinHeight")),
-            max: atof(cvars.get("bg_fallDamageMaxHeight")),
+            min: cvars.float("bg_fallDamageMinHeight"),
+            max: cvars.float("bg_fallDamageMaxHeight"),
         };
         self.game.module.fall_heights = fall;
         // Rebuilt only when an input moved or something else wrote slot 1.

@@ -20,10 +20,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getattachignorecollision", get_attach_ignore_collision),
 ];
 
-/// The six attachment slots of a `gentity_t` (`+0x2ec` models, `+0x2f2`
-/// tags): `G_EntAttach` (0x66190) refuses a seventh.
-pub const ATTACH_SLOTS: usize = 6;
-
 /// `self attach(model[, tag])` (0x5d334; object model doc, "attach and detach"). Without a tag
 /// retail takes the xmodel's root bone; here the empty tag stands in. Nothing indexes the tag here:
 /// `ClientEndFrame` does for a client's own.
@@ -50,7 +46,14 @@ pub fn attach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
         )));
     }
     let count = host.ents.get(id).map_or(0, |e| e.attachments.len());
-    if count >= ATTACH_SLOTS {
+    let full = count >= host.profile.attach_slots;
+    let tag = tag_text.to_ascii_lowercase();
+    if host.profile.attach_names_refused && (full || text.is_empty()) {
+        return Err(ErrorKind::Custom(format!(
+            "failed to attach model '{text}' to tag '{tag}'"
+        )));
+    }
+    if full {
         return Err(ErrorKind::Custom("maximum attached models exceeded".into()));
     }
     // An empty name is index 0, a slot `getAttachSize` stops at and the next attach takes again:
@@ -65,7 +68,7 @@ pub fn attach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
         host.initializing,
     )?;
     let model = cx.intern_exact(&host.configstrings[slot]);
-    let tag = cx.intern_exact(&tag_text.to_ascii_lowercase());
+    let tag = cx.intern_exact(&tag);
     let e = host
         .ents
         .get_mut_quiet(id)
@@ -282,10 +285,21 @@ mod tests {
         });
     }
 
-    /// Object model doc 24.
+    /// Object model doc 24; CoD2's `G_EntAttach` 0x811d900, CoD4's 0x80cc686.
     #[test]
     fn attach_refuses_as_retail_does() {
+        use crate::game::profile::{COD1_11, COD2, COD4};
+        let full = "maximum attached models exceeded";
+        let failed = "failed to attach model 'xmodel/crate_misc2a' to tag 'tag_19'";
+        attach_refuses(&COD1_11, 6, full);
+        attach_refuses(&COD2, 7, full);
+        attach_refuses(&COD4, 19, failed);
+    }
+
+    fn attach_refuses(profile: &'static crate::game::profile::HostProfile, slots: i32, full: &str) {
+        let game = profile.game;
         let (mut vm, mut host) = fixture();
+        host.set_profile(profile);
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
             let t = Some(Target::Entity(e));
@@ -305,24 +319,30 @@ mod tests {
                 ))
             );
             assert_eq!(host.ents.get(e).unwrap().attachments.len(), 0);
-            for i in 0..ATTACH_SLOTS {
+            for i in 0..slots {
                 let tag = Value::String(cx.intern_exact(&format!("tag_{i}")));
-                attach(&mut host, cx, t, &[model, tag]).unwrap();
+                let ignore = Value::Int(i32::from(i == slots - 1));
+                attach(&mut host, cx, t, &[model, tag, ignore])
+                    .unwrap_or_else(|e| panic!("{game:?}: slot {i}: {e:?}"));
             }
-            let tag = Value::String(cx.intern_exact("tag_6"));
+            let ignores = [0, slots - 1]
+                .map(|i| get_attach_ignore_collision(&mut host, cx, t, &[Value::Int(i)]).unwrap());
+            assert_eq!(ignores, [Value::Int(0), Value::Int(1)], "{game:?}");
+            let tag = Value::String(cx.intern_exact(&format!("tag_{slots}")));
             assert_eq!(
                 attach(&mut host, cx, t, &[model, tag]),
-                Err(ErrorKind::Custom("maximum attached models exceeded".into()))
+                Err(ErrorKind::Custom(full.into())),
+                "{game:?}"
             );
             assert_eq!(
-                get_attach_model_name(&mut host, cx, t, &[Value::Int(6)]),
+                get_attach_model_name(&mut host, cx, t, &[Value::Int(slots)]),
                 Err(ErrorKind::Custom("bad index".into()))
             );
             assert_eq!(
                 detach(&mut host, cx, t, &[model, tag]),
-                Err(ErrorKind::Custom(
-                    "failed to detach model 'xmodel/crate_misc2a' from tag 'tag_6'".into()
-                ))
+                Err(ErrorKind::Custom(format!(
+                    "failed to detach model 'xmodel/crate_misc2a' from tag 'tag_{slots}'"
+                )))
             );
         });
     }

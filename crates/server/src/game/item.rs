@@ -657,11 +657,10 @@ pub(crate) fn launch(
 fn hold_drop(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let rules = &host.profile.items;
     let old = if rules.drop_ring_farthest {
-        let cap = match host.cvars.get("g_maxDroppedWeapons").trim() {
-            "" => 16,
-            v => v.parse::<i32>().unwrap_or(0),
-        }
-        .clamp(1, DROP_RING as i32) as usize;
+        let cap = host
+            .cvars
+            .int("g_maxDroppedWeapons")
+            .clamp(1, DROP_RING as i32) as usize;
         let players = playing_origins(host, cx);
         let mut scores = std::collections::HashMap::new();
         let held: Vec<EntId> = host.drop_ring.slots.iter().flatten().copied().collect();
@@ -1138,7 +1137,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     };
     let before = inventory(host, slot);
     let mut inv = before;
-    let pools = host.cvars.get("g_weaponAmmoPools") == "1";
+    let pools = host.cvars.on("g_weaponAmmoPools");
     let weapons = host.weapons.clone();
     let out = crate::game::pickup::touch_item(
         &mut inv,
@@ -1262,9 +1261,7 @@ fn respawn_secs(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) -> Op
         return None;
     }
     let mut secs = match item_kind(host.defs, index)? {
-        ItemKind::Weapon(_) if spawnflags & 8 != 0 => {
-            host.cvars.get("g_weaponrespawn").parse().unwrap_or(0)
-        }
+        ItemKind::Weapon(_) if spawnflags & 8 != 0 => host.cvars.int("g_weaponrespawn"),
         ItemKind::Weapon(_) | ItemKind::Health { .. } => -1,
         ItemKind::Ammo => 40,
     };
@@ -1382,7 +1379,7 @@ mod tests {
     fn a_full_uo_ring_evicts_the_drop_farthest_from_the_players() {
         let mut vm = vcod_gsc::Vm::new();
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
-        host.cvars.set("g_maxDroppedWeapons", "3");
+        host.cvars.set("g_maxDroppedWeapons", "3.0");
         let index = crate::items::classname_index(host.defs, "item_health").unwrap();
         host.clients[0].roster = Some(crate::game::scoreboard::RosterSlot {
             active: true,
@@ -1406,11 +1403,12 @@ mod tests {
         }
     }
 
-    /// The ring is 16 drops unset (cod2-combat.md 6.3).
+    /// cod2-combat.md 6.3.
     #[test]
     fn a_full_cod2_ring_frees_the_drop_farthest_from_the_players_at_once() {
         let mut vm = vcod_gsc::Vm::new();
         let mut host = GameHost::new(&crate::game::profile::COD2, vec![String::new(); 2048]);
+        host.cvars.set("g_maxDroppedWeapons", "16");
         host.clients[0].roster = Some(crate::game::scoreboard::RosterSlot {
             active: true,
             ..Default::default()
@@ -1772,6 +1770,7 @@ mod tests {
         host.clients[0].weapons.give(colt, 3);
         host.clients[0].vitals.max_health = 100;
         host.clients[0].vitals.health = 40;
+        host.cvars.set("g_weaponrespawn", "5.5");
         host.level_time_ms = 1000;
         let (weapon, health, plain) = vm.with_cx(|cx| {
             host.ents.spawn_client(cx, 0, None).unwrap();
@@ -1820,7 +1819,11 @@ mod tests {
             vm.with_cx(|cx| run_items(&mut host, cx, now));
             let ents = vm.with_cx(|cx| crate::game::wire::packet_entities(&mut host, cx, p));
             assert_eq!(ents.contains_key(&health.0), now >= 2000, "health at {now}");
-            assert_eq!(ents.contains_key(&weapon.0), now >= 6000, "colt at {now}");
+            assert_eq!(
+                ents.contains_key(&weapon.0),
+                now >= 6000,
+                "colt at {now}, `g_weaponrespawn 5.5`"
+            );
             if now == 2000 {
                 let e = &ents[&health.0];
                 assert_eq!(e.field_i32(p, "eFlags"), 16 | EF_NODRAW);
@@ -1832,5 +1835,12 @@ mod tests {
             }
         }
         assert!(taken(&host, plain));
+        let d = host.weapons.get(colt).unwrap().clone();
+        for (pools, goes) in [("2", false), ("0.0", true)] {
+            host.cvars.set("g_weaponAmmoPools", pools);
+            host.clients[0].ammo.ammo[d.ammo_index] = d.max_ammo as i16 - 1;
+            vm.with_cx(|cx| touch(&mut host, cx, weapon, 0, true));
+            assert_eq!(taken(&host, weapon), goes, "`g_weaponAmmoPools {pools}`");
+        }
     }
 }

@@ -297,7 +297,9 @@ impl Player for Probe {
         let pkt = self.packet(sv_time);
         let seq = u32::from_le_bytes(pkt[..4].try_into().unwrap());
         let qport = u16::from_le_bytes([pkt[4], pkt[5]]);
-        NetchanParams::COD2.packets(seq, Some(qport), &pkt[6..])
+        let mut pkts = self.due_stats();
+        pkts.extend(NetchanParams::COD2.packets(seq, Some(qport), &pkt[6..]));
+        pkts
     }
     fn receive(&mut self, pkt: &[u8], sv_time: i32, _: Instant) {
         Probe::receive(self, sv_time, pkt);

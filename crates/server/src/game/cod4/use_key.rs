@@ -21,12 +21,6 @@ use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
 /// 512 and half the angle weight, `cod4_lnxded` 0x80d3655..0x80d36c4).
 const MISSILE_OFFSET: f32 = 512.0;
 const TURRET_OFFSET: f32 = 128.0;
-/// The defaults of `player_throwbackInnerRadius` (0x80b5343), `player_throwbackOuterRadius`
-/// (0x80b537c), `player_MGUseRadius` (0x80b53b5) and `bg_maxGrenadeIndicatorSpeed`.
-const THROWBACK_INNER: f32 = 90.0;
-const THROWBACK_OUTER: f32 = 160.0;
-const MG_USE_RADIUS: f32 = 128.0;
-const MAX_GRENADE_INDICATOR_SPEED: f32 = 20.0;
 /// `inventoryType` 0 and 3, `offhandClass` 2 (smoke) and 3 (flash).
 const INV_PRIMARY: i32 = 0;
 const INV_ALTMODE: i32 = 3;
@@ -75,18 +69,6 @@ impl crate::game::use_list::Scored for UseEntry {
     }
 }
 
-/// A float dvar off the host's cvars, `default` when unset or unparsed.
-fn dvar(level: &Cod4Level, name: &str, default: f32) -> f32 {
-    level
-        .rt
-        .host
-        .cvars
-        .get(name)
-        .trim()
-        .parse()
-        .unwrap_or(default)
-}
-
 /// Weapon states 15..20 (the offhand's) refuse the press.
 const OFFHAND_STATES: std::ops::RangeInclusive<i32> = 15..=20;
 
@@ -116,14 +98,11 @@ impl Cod4Level {
             (ps.origin + PLAYER_MINS).to_array(),
             (ps.origin + PLAYER_MAXS).to_array(),
         );
-        let outer = dvar(self, "player_throwbackOuterRadius", THROWBACK_OUTER);
-        let inner = dvar(self, "player_throwbackInnerRadius", THROWBACK_INNER);
-        let mg = dvar(self, "player_MGUseRadius", MG_USE_RADIUS);
-        let max_speed = dvar(
-            self,
-            "bg_maxGrenadeIndicatorSpeed",
-            MAX_GRENADE_INDICATOR_SPEED,
-        );
+        let cvars = &self.rt.host.cvars;
+        let outer = cvars.float("player_throwbackOuterRadius");
+        let inner = cvars.float("player_throwbackInnerRadius");
+        let mg = cvars.float("player_MGUseRadius");
+        let max_speed = cvars.float("bg_maxGrenadeIndicatorSpeed");
         let prev_hint = ps.cursor_hint_ent_index as u32;
         // The angle term plus the distance, in 1.7's order.
         let score_within = |centre: Vec3, reach: f32| -> Option<f32> {
@@ -425,7 +404,7 @@ impl Cod4Level {
     /// `g_useholdtime`, the target is used ([`Self::use_entity`]).
     pub(super) fn update_activate(&mut self, slot: usize, buttons: u32, old: u32) {
         let now = self.level_time();
-        let hold_ms = crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("g_useholdtime"));
+        let hold_ms = self.rt.host.cvars.int("g_useholdtime");
         let Some(ps) = self.pm_state(slot) else {
             return;
         };

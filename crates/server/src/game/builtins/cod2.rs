@@ -5,8 +5,10 @@
 use super::args::{float, int, noop, string_or_localized, vector};
 use crate::game::host::{GameHost, WeaponOp};
 use crate::game::slot::ClientSlot;
+use glam::Vec3;
 use vcod_common::net::msg::EsField;
-use vcod_gsc::{Cx, ErrorKind, Value};
+use vcod_common::{clipmap, x87};
+use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
 use super::client::client_receiver;
 use super::precache::{before_any_wait, name_arg};
@@ -38,6 +40,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     // Developer statements, as `assert` above.
     ("print", noop),
     ("line", noop),
+    ("bullettrace", bullet_trace),
     ("bullettracepassed", bullet_trace_passed),
     ("closeingamemenu", close_in_game_menu),
     ("cloneplayer", clone_player),
@@ -73,7 +76,7 @@ fn is_split_screen(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Val
 /// (500 ms) of `level.time`, a negative age not (cod2-voice.md 3).
 pub(super) fn is_talking(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let window = crate::game::builtins::cvar::atoi(host.cvars.get("g_voiceChatTalkingDuration"));
+    let window = host.cvars.int("g_voiceChatTalkingDuration");
     let now = host.level_time_ms;
     let on = host
         .last_voice_time(slot)
@@ -256,31 +259,87 @@ fn spawn_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
     Ok(Value::Entity(id))
 }
 
-/// `bulletTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_BulletTracePassed` 0x8113a4a).
-/// Retail's mask is 0x2802831, 0x802831 without characters; this is `bulletTrace`'s trace, with
-/// 1.1's mask.
+/// `(start, end, hitCharacters, ignoreEnt)`.
+fn trace_args(args: &[Value]) -> Result<(Vec3, Vec3, bool, Option<EntId>), ErrorKind> {
+    const USAGE: &str = "a bullet trace takes a start, an end, hitCharacters and ignoreEnt";
+    let start = vector(args.first(), USAGE)?.to_array();
+    let end = vector(args.get(1), USAGE)?.to_array();
+    let characters = int(args.get(2), USAGE)? != 0;
+    let ignore = match args.get(3) {
+        Some(Value::Entity(id)) => Some(*id),
+        _ => None,
+    };
+    Ok((start.into(), end.into(), characters, ignore))
+}
+
+/// `bulletTrace(start, end, hitCharacters, ignoreEnt)` (`Scr_BulletTrace` 0x8113818) under the
+/// mask 0x2802831, 0x802831 without characters.
+fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
+    let (start, end, characters, ignore) = trace_args(args)?;
+    let mut hit = super::combat::bullet_hit(host, cx, start, end, false, ignore).0;
+    if characters {
+        let limit = hit.map_or(1.0, |h| h.0);
+        hit = player_hit(host, start, end, ignore, limit).or(hit);
+    }
+    let (fraction, normal, entity, surface) = match hit {
+        Some((fraction, normal, entity, flags)) => {
+            let material = (flags & clipmap::SURF_MATERIAL_MASK) >> 20;
+            let name = clipmap::SURFACE_NAMES.get(material as usize);
+            (fraction, normal, entity, *name.unwrap_or(&"default"))
+        }
+        None => (1.0, x87::vec3_normalize_stored(end - start).0, None, "none"),
+    };
+    let position = x87::lerp_stored(start, end, fraction);
+    Ok(super::combat::trace_result(
+        cx, fraction, position, entity, normal, surface,
+    ))
+}
+
+/// The player a script's trace meets before `limit`: his box's capsule, not his bones, and no
+/// surface (cod2-combat.md 9.7). One in noclip or ufo, or killed this frame, has no contents.
+fn player_hit(
+    host: &GameHost,
+    start: Vec3,
+    end: Vec3,
+    ignore: Option<EntId>,
+    mut limit: f32,
+) -> Option<(f32, Vec3, Option<EntId>, u32)> {
+    let mut hit = None;
+    for (slot, c) in host.cod2().clients.iter().enumerate() {
+        let Some(b) = c.body.filter(|_| !c.noclip && !c.ufo) else {
+            continue;
+        };
+        let entity = slot as u32;
+        if ignore.is_some_and(|i| i.0 == entity) || host.clients[slot].vitals.dead {
+            continue;
+        }
+        let body = vcod_common::movetrace::Body {
+            entity,
+            origin: b.origin,
+            mins: b.mins,
+            maxs: b.maxs,
+            contents: clipmap::CONTENTS_BODY,
+        };
+        let t = vcod_common::movetrace::body_trace(start, end, Vec3::ZERO, Vec3::ZERO, &body);
+        if t.fraction < limit {
+            limit = t.fraction;
+            hit = Some((t.fraction, t.normal, host.ents.handle(entity), 0));
+        }
+    }
+    hit
+}
+
+/// `bulletTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_BulletTracePassed` 0x8113a4a):
+/// [`bullet_trace`]'s trace met nothing.
 pub(crate) fn bullet_trace_passed(
     host: &mut GameHost,
     cx: &mut Cx,
     _recv: Recv,
     args: &[Value],
 ) -> Ret {
-    const USAGE: &str = "bulletTracePassed takes a start, an end, hitCharacters and ignoreEnt";
-    let from = vector(args.first(), USAGE)?.to_array();
-    let to = vector(args.get(1), USAGE)?.to_array();
-    let chars = int(args.get(2), USAGE)? != 0;
-    let ignore = match args.get(3) {
-        Some(Value::Entity(id)) => Some(*id),
-        _ => None,
-    };
-    let passed = super::combat::bullet_passed(
-        host,
-        cx,
-        glam::Vec3::from(from),
-        glam::Vec3::from(to),
-        chars,
-        ignore,
-    );
+    let (start, end, characters, ignore) = trace_args(args)?;
+    let passed = super::combat::bullet_passed(host, cx, start, end, ignore)
+        && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
     Ok(Value::Int(i32::from(passed)))
 }
 

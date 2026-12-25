@@ -29,8 +29,6 @@ const SURF_FLESH: u32 = 0x70_0000;
 /// `SURF_NOPENETRATE`: such a surface stops a round.
 const SURF_NOPENETRATE: u32 = 0x100;
 use vcod_common::clipmap::SURF_SKY;
-/// `bullet_penetrationMinFxDist`'s default.
-const PENETRATION_MIN_FX_DIST: f32 = 30.0;
 /// Glass's contents bit: an extended round shoots on through it
 /// (`cod4_lnxded` 0x808a8f4, cod4-combat.md 13.2).
 const CONTENTS_GLASS: u32 = 0x10;
@@ -188,10 +186,7 @@ impl Cod4Level {
             .body()
             .map_or(0, |s| self.rt.host.cod4().clients[s].perks);
         if perks & PERK_BULLET_PENETRATION != 0 {
-            let m = crate::game::builtins::cvar::atof(
-                self.rt.host.cvars.get("perk_bulletPenetrationMultiplier"),
-            );
-            depth * if m == 0.0 { 2.0 } else { m }
+            depth * self.rt.host.cvars.float("perk_bulletPenetrationMultiplier")
         } else {
             depth
         }
@@ -496,8 +491,7 @@ impl Cod4Level {
     /// only: else the clients draw their own. Not on the sky or a client. `shooter` is the round's
     /// entity: the client's, or a turret's.
     fn impact_event(&mut self, shooter: u32, d: &WeaponDef, h: &Hit, dir: Vec3, flags: i32) {
-        let client_side =
-            crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("sv_clientSideBullets")) != 0;
+        let client_side = self.rt.host.cvars.on("sv_clientSideBullets");
         if client_side || h.fraction >= 1.0 || h.surface_flags & SURF_SKY != 0 || h.client.is_some()
         {
             return;
@@ -518,18 +512,6 @@ impl Cod4Level {
             origin2: None,
         };
         self.rt.with_host(|h, cx| h.add_temp_entity(cx, event));
-    }
-
-    /// `bullet_penetrationMinFxDist` squared: a contact this close to the
-    /// last raises no impact (0x808ac86, 0x808adb4).
-    fn min_fx_dist_sq(&self) -> f32 {
-        let v = self.rt.host.cvars.get("bullet_penetrationMinFxDist");
-        let d = if v.is_empty() {
-            PENETRATION_MIN_FX_DIST
-        } else {
-            crate::game::builtins::cvar::atof(v)
-        };
-        d * d
     }
 
     /// One round from `start` toward `end`: `Bullet_FirePenetrate` while
@@ -553,7 +535,7 @@ impl Cod4Level {
             mult: 1.0,
             shooter,
         };
-        let enabled = self.rt.host.cvars.get("bullet_penetrationEnabled") != "0";
+        let enabled = self.rt.host.cvars.on("bullet_penetrationEnabled");
         if enabled && d.penetrate_type != 0 {
             self.fire_penetrate(d, &mut bp, game_time, origins);
         } else {
@@ -605,8 +587,7 @@ impl Cod4Level {
         if !d.rifle_bullet {
             return false;
         }
-        let friendly_fire =
-            crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("scr_friendlyfire")) != 0;
+        let friendly_fire = self.rt.host.cvars.on("scr_friendlyfire");
         friendly_fire
             || !by
                 .body()
@@ -628,7 +609,13 @@ impl Cod4Level {
             return;
         };
         let mut stale = self.bullet_process(d, bp, &entry, 0, game_time, true);
-        let near = self.min_fx_dist_sq();
+        // A contact this close to the last raises no impact (0x808ac86, 0x808adb4).
+        let near = self
+            .rt
+            .host
+            .cvars
+            .float("bullet_penetrationMinFxDist")
+            .powi(2);
         for _ in 0..SURFACES_PAST_FIRST {
             let entry_depth = self.pen_depth(bp.shooter, d, entry.depth_surface);
             if entry_depth <= 0.0 {

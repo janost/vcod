@@ -164,7 +164,7 @@ impl Server {
 
     /// `SV_DropClient` (0x8085cf4). `ClientDisconnect` runs after the notice on 1.1, before
     /// it on 1.5 and UO (cod11-server-handshake.md, "When the game hears a drop"). The slot
-    /// stays a zombie for [`ZOMBIE_TIME`]; a bot's is free at once.
+    /// stays a zombie for `sv_zombietime`; a bot's is free at once.
     pub(super) fn drop_client(&mut self, slot: usize, reason: &str) {
         let Some(mut c) = self.core.clients[slot].take() else {
             return;
@@ -274,6 +274,10 @@ impl Server {
         let Some(m) = z.link.netchan.process_in(pkt) else {
             return;
         };
+        if !z.link.in_window(&m) {
+            return;
+        }
+        z.link.netchan.accept(&m);
         if (0..z.link.netchan.outgoing_sequence as i32).contains(&m.message_ack) {
             z.message_ack = m.message_ack;
         }
@@ -293,7 +297,7 @@ impl Server {
     {
         let allow = self
             .level_cvar("sv_allowDownload")
-            .is_none_or(|v| v.trim().parse::<i32>().unwrap_or(0) != 0);
+            .is_none_or(|v| vcod_common::text::atoi(&v) != 0);
         let pure = self.game.paks.pure;
         let fs = self.game.fs.clone();
         // No stock-pak refusal: retail's `FS_idPak` test gets the name with its
@@ -451,7 +455,8 @@ impl Server {
     /// netchan message is held to `slot::NO_NETCHAN_TIMEOUT_S`, vcod's own.
     pub(super) fn check_timeouts(&mut self) {
         let now = self.svs_time_ms();
-        let zombie_ms = ZOMBIE_TIME.as_millis() as i32;
+        let zombie = self.live_cvar("sv_zombietime", ZOMBIE_TIME_DEFAULT);
+        let zombie_ms = crate::game::builtins::cvar::atoi(&zombie).wrapping_mul(1000);
         for z in &mut self.game.zombies {
             if let Some(c) = z.take_if(|c| now.wrapping_sub(c.link.last_packet_ms) > zombie_ms) {
                 log::debug!("Going from CS_ZOMBIE to CS_FREE for {}", c.name);
@@ -553,6 +558,25 @@ impl Server {
 mod tests {
     use super::*;
     use crate::server::tests::*;
+
+    #[test]
+    fn a_levels_sv_allowdownload_reads_as_a_number() {
+        use crate::download::Refusal;
+        let mut sv = Server::new(cfg(), Instant::now());
+        install_script(
+            &mut sv,
+            crate::game::script::ScriptRuntime::for_test("main() {}"),
+        );
+        for (value, refusal) in [
+            ("1.0", Refusal::NotFound),
+            ("0", Refusal::Disabled { pure: false }),
+        ] {
+            let cvars = &mut sv.game.module.script.as_mut().unwrap().host.cvars;
+            cvars.set("sv_allowDownload", value);
+            let got = sv.download_opener()("main/none").err();
+            assert_eq!(got, Some(refusal), "`sv_allowDownload {value}`");
+        }
+    }
 
     /// The `w` squashes the unsent prints (`client-probes/probe_reconnect`).
     #[test]
@@ -938,9 +962,21 @@ mod tests {
         sv.drop_client(0, "EXE_DISCONNECTED");
         let _ = connected(&mut sv, SocketAddr::from(([10, 0, 0, 2], 5)), t);
         assert!(sv.core.clients[0].is_none() && sv.core.clients[1].is_some());
-        let t2 = t + RECONNECT_LIMIT + Duration::from_millis(100);
+        let t2 = t + Duration::from_millis(3100);
         let _ = connected(&mut sv, addr(5), t2);
         assert!(sv.core.clients[0].is_some() && sv.game.zombies[0].is_none());
+
+        // `integer * 1000` in 32 bits.
+        for seconds in ["-1", "2147484"] {
+            sv.set_cvar("sv_zombietime", seconds);
+            sv.drop_client(1, "EXE_DISCONNECTED");
+            sv.tick(t2);
+            assert!(sv.game.zombies[1].is_none(), "sv_zombietime {seconds}");
+            sv.take_outgoing();
+            sv.set_cvar("sv_reconnectlimit", seconds);
+            let _ = connected(&mut sv, SocketAddr::from(([10, 0, 0, 2], 5)), t2);
+            assert!(sv.core.clients[1].is_some(), "sv_reconnectlimit {seconds}");
+        }
     }
 
     /// `SV_CalcPings`, on the server's frame clock.

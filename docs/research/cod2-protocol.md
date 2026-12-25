@@ -373,23 +373,30 @@ near `i32::MIN` is clamped where retail's wraps into the window (SEC-001).
 0x8096236) has taken the sequence, and after the port fix-up
 (0x80961fb..0x809621d); the store of `svs.time` into +0x20e20 comes
 only past the decode (0x809634f), so the clamp leaves it. VERIFIED (the
-instructions). That +0x20e20 is `lastPacketTime` is INFERRED. Every
-other netchan check in vcod-server commits nothing: the sequence and the
-address move only once a message is read to its end
-(`engine::conn::commit`), so a forged one cannot stall the slot behind a
-huge sequence or redirect its replies (vcod's). A message with a stale
-`serverId` reads nothing, so it counts only when something comes of it: a
-primed client enters the world, or the gamestate goes out again (CoD4 also
-runs its commands, and drops one whose commands skip a sequence). The clamp
-keeps the sequence as retail does, which a forgery could use to stall the slot, so
-vcod keeps it only when it is at most `CLAMP_SEQUENCE_WINDOW` (32) past
-the last one (`Link::take_ack_clamp`). A client's sequence steps by one a
-packet, so a real client's clamp message lands in the window unless more
-than 31 packets were lost in a row; past it the only difference from
-retail is that a late packet below that sequence is still read. The
-address and `lastPacketTime` stay. CoD1 (`CoDMP.exe` 0x45abda before
-0x45ac5f, the `+0x10b0c` store at 0x45ac98 after it) and CoD4 (`cod4_lnxded` 0x8177d59
-before 0x8177dd6) order it the same way. VERIFIED (the instructions).
+instructions). That +0x20e20 is `lastPacketTime` is INFERRED. CoD1
+(`CoDMP.exe` 0x45abda before 0x45ac5f, the `+0x10b0c` store at 0x45ac98
+after it) and CoD4 (`cod4_lnxded` 0x8177d59 before 0x8177dd6) order it the
+same way. VERIFIED (the instructions).
+
+vcod-server moves the sequence, the address, the acknowledge and
+`lastPacketTime` only for a message it has read to its end, whatever its
+sequence (`engine::conn::commit`; CoD1 `Client::accept`). A message it does not
+read moves them only when its sequence is at most `UNREAD_SEQUENCE_WINDOW` (32)
+past the last one (`Link::in_window`, vcod's): any forgery can carry a huge
+sequence, which would stall the slot, and another port, which would take its
+replies. A client steps by one a packet, so a real one is past the window only
+after more than 31 lost in a row. Not read are:
+
+- The clamp's message. The clamp itself runs past the window too; the address
+  and `lastPacketTime` stay in any case, as on retail.
+- One with a stale `serverId`. It counts only when something comes of it: a
+  primed client enters the world, or the gamestate goes out again (CoD4 also
+  runs its commands, and drops one whose commands skip a sequence). That
+  answer goes out past the window too: during a map change every message is
+  stale until the client has his gamestate, so without it 33 lost packets
+  would shut him out. His first message under the new `serverId` is read, and
+  commits at any sequence.
+- A zombie's, and on CoD4 one of a client who has no gamestate yet.
 
 The client's side, `CL_PacketEvent` (`CoD2MP_s.exe` 0x40f3a4..0x40f46b):
 after `Netchan_Process` (0x4481b0 at 0x40f3b6) it keeps

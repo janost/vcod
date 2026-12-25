@@ -369,8 +369,8 @@ pub enum SimOp {
     },
     /// `disableWeapon` (true) and `enableWeapon` (false) of 1.5, UO and CoD2.
     WeaponDisabled(bool),
-    /// UO's `viewKick(force, origin)`: damage feedback with no damage.
-    ViewKick { force: i32, from: [f32; 3] },
+    /// `viewKick(force, origin)` of UO, CoD2 and CoD4: damage feedback with no damage.
+    ViewKick { damage: i32, from: [f32; 3] },
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
     /// no damage, from `from` (`None`: no direction).
     VehiclePain { damage: i32, from: Option<[f32; 3]> },
@@ -686,6 +686,9 @@ pub struct ClientLife {
     /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,
     /// CoD2 +0x282c).
     pub lookat: Option<EntId>,
+    /// `g_inactivity`'s, and UO's `g_inactivityspectator`'s.
+    pub idle: crate::game::inactivity::Timer,
+    pub watched: crate::game::inactivity::Timer,
 }
 
 /// One client slot's share of the `gclient_t`: what the builtins write and what `Server` mirrors
@@ -1178,7 +1181,7 @@ impl GameHost {
     pub fn connect_client(&mut self, cx: &mut Cx, slot: usize, name: &str) -> Option<EntId> {
         // A reconnect must not inherit the previous occupant's weapons, health or spectate mask in
         // the frames before its first `spawn`.
-        let g_speed = crate::game::builtins::cvar::atoi(self.cvars.get("g_speed"));
+        let g_speed = self.cvars.int("g_speed");
         if let Some(c) = self.clients.get_mut(slot) {
             c.reconnect(g_speed);
         }
@@ -1892,8 +1895,16 @@ impl GameHost {
         tris
     }
 
-    /// Every linked `script_model` whose xmodel has collision, hidden or `notSolid()`ed ones too,
-    /// but not once `delete` has unlinked it (combat doc 2.7).
+    /// Whether a trace may meet script model `id`: not once `delete` has unlinked it, nor without
+    /// contents where `notSolid()` takes them (`HostProfile::solid_writes_models`).
+    fn model_stands(&self, id: EntId) -> bool {
+        let empty = |l: crate::game::entity::LinkShape| l.contents == 0;
+        self.ents.get(id).is_some_and(|e| {
+            !e.unlinked && !(self.profile.solid_writes_models && e.link.is_some_and(empty))
+        })
+    }
+
+    /// Every standing `script_model` whose xmodel has collision, hidden ones too (combat doc 2.7).
     pub fn placed_script_models(&mut self, cx: &mut Cx) -> Vec<crate::game::combat::PlacedModel> {
         let origin = cx.intern_folded("origin");
         let angles = cx.intern_folded("angles");
@@ -1904,7 +1915,7 @@ impl GameHost {
         let mut out = Vec::new();
         for (id, name) in self.script_models(cx).iter() {
             let id = *id;
-            if self.ents.get(id).is_none_or(|e| e.unlinked) {
+            if !self.model_stands(id) {
                 continue;
             }
             let Some((tris, surfs)) = self.xmodel_tris(name) else {
@@ -1937,7 +1948,7 @@ impl GameHost {
     /// their reads touched) where the placing would have.
     pub fn touch_shot_models(&mut self, cx: &mut Cx) {
         for (id, name) in self.script_models(cx).iter() {
-            if self.ents.get(*id).is_none_or(|e| e.unlinked) {
+            if !self.model_stands(*id) {
                 continue;
             }
             if self.xmodel_tris(name).is_some() {
@@ -2054,7 +2065,7 @@ impl GameHost {
         if self.profile.speed_off_maxspeed {
             self.clients.get(slot).map(|c| c.max_speed).unwrap_or(0)
         } else {
-            crate::game::builtins::cvar::atof(self.cvars.get("g_speed")) as i32
+            self.cvars.float("g_speed") as i32
         }
     }
 
@@ -2062,7 +2073,7 @@ impl GameHost {
     /// `(int)g_gravity.value`, truncated, on all three servers (1.1d
     /// game.mp 0x410aa-0x410cc, cod15-movement.md "ps.gravity").
     pub fn client_gravity(&self) -> i32 {
-        crate::game::builtins::cvar::atof(self.cvars.get("g_gravity")) as i32
+        self.cvars.float("g_gravity") as i32
     }
 
     /// The movement cvars every body's pmove reads, its `vmCvar.integer`s
@@ -3820,6 +3831,7 @@ mod tests {
             ping_until: 9,
             frozen: true,
             lookat: Some(id),
+            ..ClientLife::default()
         };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {

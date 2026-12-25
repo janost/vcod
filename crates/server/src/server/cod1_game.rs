@@ -25,7 +25,7 @@ pub struct Cod1Game {
     /// `sv_serverid`, `0x10` per map load plus the restart count in the low
     /// nibble. u8 because the client echoes it in a one-byte header field.
     pub(super) server_id: u8,
-    /// `CS_ZOMBIE` slots by index: a dropped client kept for [`ZOMBIE_TIME`]
+    /// `CS_ZOMBIE` slots by index: a dropped client kept for `sv_zombietime`
     /// past its last packet so that the drop notice reaches it. A slot is free
     /// only when this and `clients` are both `None`.
     pub(super) zombies: Vec<Option<Client>>,
@@ -91,9 +91,6 @@ pub struct Cod1Game {
     /// of the last game frame, or the one the level loaded under. A persisting
     /// restart loads its scripts (map-cycle doc 5.5.2, "The game's copy").
     pub(super) gametype_copy: Option<String>,
-    /// `svs.time` of the last spawn or restart, for the same-frame guard
-    /// (doc section 4 step 1).
-    pub(super) last_spawn_tick: Option<i32>,
     /// The load failure that left no level and no map to go back to, waiting
     /// for `main` to end the process on it.
     pub(super) fatal: Option<anyhow::Error>,
@@ -439,6 +436,9 @@ impl crate::engine::GameModule for Cod1Game {
     }
     fn level_up(e: &Server) -> bool {
         e.game.module.script.is_some()
+    }
+    fn is_bot(client: &Self::Client) -> bool {
+        client.is_bot
     }
     fn map_exists(e: &Server, name: &str) -> bool {
         e.map_exists(name)

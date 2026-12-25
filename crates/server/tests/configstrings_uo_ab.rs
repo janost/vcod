@@ -222,7 +222,7 @@ fn a_pure_server_s_systeminfo_matches_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
         return;
     };
-    let mut sv = server_with(fs, "mp_foy", "dm", 0, &[("sv_pure", "1")], 0);
+    let mut sv = server_with(fs, "mp_foy", "dm", 0, &[("sv_pure", "1.0")], 0);
     sv.push_console("map mp_cassino");
     // The load runs in the tick, the cvar refresh with it.
     let t = std::time::Instant::now();

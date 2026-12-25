@@ -147,9 +147,6 @@ pub struct Cod4Game {
     /// The level's zones, which a `fast_restart` runs the scripts over
     /// again.
     zones4: Option<std::rc::Rc<crate::game::cod4::Cod4Zones>>,
-    /// `sv.start_frameTime`: the frame the level last spawned or restarted
-    /// on; a second restart in it does nothing (cod4-map-cycle.md 2).
-    start_frame: Option<i32>,
     /// `svs.tempBans`: the GUIDs `tempBanClient` kicked, vcod's address
     /// guid beside each (`oob::address_guid`), and when.
     temp_bans: Vec<(String, Option<String>, i32)>,
@@ -384,6 +381,9 @@ impl crate::engine::GameModule for Cod4Game {
     fn level_up(e: &Cod4Server) -> bool {
         e.game.level.is_some()
     }
+    fn is_bot(client: &Self::Client) -> bool {
+        client.bot
+    }
     fn map_exists(e: &Cod4Server, name: &str) -> bool {
         e.map_exists(name)
     }
@@ -579,7 +579,7 @@ impl Cod4Server {
         // 1.7's flags, not CoD1's, decide what the console refuses.
         {
             use crate::cvars::flag;
-            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT);
+            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT | flag::FIXED);
         }
         cvars.remirror(&PROTOCOL_17.cs, oob::MIRRORED);
         // 1.7's archived dvars, not the CoD1 table's (`writeconfig`).
@@ -632,7 +632,6 @@ impl Cod4Server {
                 install: None,
                 common: Vec::new(),
                 zones4: None,
-                start_frame: None,
                 temp_bans: Vec::new(),
                 net_now: None,
                 game_seed: None,
@@ -723,7 +722,6 @@ impl Cod4Server {
         self.game.cfg.gametype = self.game.cvars.get("g_gametype").to_string();
         self.game.server_id = conn::spawn_server_id(self.game.server_id);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
-        self.game.start_frame = Some(self.core.sv_time_ms);
         self.game.zones4 = None;
         let server_id = self.game.server_id.to_string();
         self.game.cvars.set("sv_serverid", &server_id);
@@ -817,6 +815,7 @@ impl Cod4Server {
             self.core.sv_time_ms += SPAWN_FRAME_MS;
             level.run_frame(self.core.sv_time_ms);
         }
+        self.core.restarted();
         level.restart_archive();
         level.rt.host.configstrings.take_writes();
         level.rt.host.client_commands.take_stamped();
@@ -1102,14 +1101,14 @@ impl Cod4Server {
         let conn::Incoming::Message(slot, m) = conn::incoming(&mut self.core, from, pkt) else {
             return;
         };
-        let svs = self.core.sv_time_ms;
         let stale = i32::from(m.server_id) != self.game.server_id & 0xff;
         let restarted = i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0;
         let c = self.core.clients[slot].as_ref().unwrap();
         let resend = m.message_ack > c.gamestate_message;
         // Read to its `clc_EOF` before the netchan takes it: a forged or garbled one runs
         // nothing and moves neither the sequence nor the address.
-        let ops = if c.state > State::Connected && !stale {
+        let read = c.state > State::Connected && !stale;
+        let ops = if read {
             let key = clmsg::usercmd_key(
                 self.core.checksum_feed,
                 m.message_ack,
@@ -1168,11 +1167,10 @@ impl Cod4Server {
             return;
         }
         let c = self.core.clients[slot].as_mut().unwrap();
-        conn::commit(c, from, &m);
+        conn::commit(c, from, &m, read, self.core.sv_time_ms);
         if c.state == State::Zombie {
             return;
         }
-        c.link.last_packet_ms = svs;
         if c.state == State::Connected {
             // `SV_SendClientGameState`: only once all seven stats
             // packets are in; with none yet, the client is asked again.
@@ -1412,9 +1410,7 @@ impl Cod4Server {
                     self.send_server_command(slot, &reply);
                 }
             }
-            "setviewpos"
-                if crate::game::builtins::cvar::atoi(level.rt.host.cvars.get("sv_cheats")) != 0 =>
-            {
+            "setviewpos" if level.rt.host.cvars.on("sv_cheats") => {
                 let n = |i: usize| {
                     args.get(i)
                         .map_or(0.0, |a| crate::game::builtins::cvar::atof(a))
@@ -1504,16 +1500,9 @@ impl Cod4Server {
             c.last_cmd_time = cmd.server_time;
             c.extra.command_time = cmd.server_time;
             if let Some(level) = self.game.level.as_mut() {
-                use crate::game::cod4::level::Inactivity;
-                match level.inactivity_timer(slot, cmd) {
-                    Inactivity::Drop => return self.drop_client(slot, "GAME_DROPPEDFORINACTIVITY"),
-                    // `SV_GameSendServerCommand(.., "%c \"GAME_INACTIVEDROPWARNING\"", 'c')`
-                    // (0x80a4e10), VERIFIED live.
-                    Inactivity::Warn => level
-                        .rt
-                        .host
-                        .command_to(slot, "c \"GAME_INACTIVEDROPWARNING\"".to_string()),
-                    Inactivity::Keep => {}
+                let active = cmd.forwardmove != 0 || cmd.rightmove != 0 || cmd.buttons & 0x401 != 0;
+                if level.rt.inactivity_timer(slot, active) {
+                    return self.drop_client(slot, crate::game::inactivity::DROPPED);
                 }
                 level.client_think(slot, cmd);
             }
@@ -1565,9 +1554,8 @@ impl Cod4Server {
         let was = c.state;
         c.state = State::Zombie;
         let name = c.name.clone();
-        let addr = c.link.addr;
         log::info!("{slot}:{name} {reason}");
-        self.core.challenges.release(addr);
+        self.core.challenges.release(c.link.addr);
         if let Some(level) = self.game.level.as_mut() {
             level.disconnect(slot);
         }
@@ -1587,7 +1575,7 @@ impl Cod4Server {
         if was == State::Active {
             self.send_server_command(slot, &format!("w \"{reason}\""));
         } else {
-            self.send_oob(addr, &format!("disconnect {reason}"));
+            self.send_oob_client(slot, &format!("disconnect {reason}"));
         }
     }
 

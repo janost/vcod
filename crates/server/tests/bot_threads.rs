@@ -244,7 +244,7 @@ fn cod2_match() -> (Vec<u64>, [u32; 6]) {
         let (mut dealt, mut hashes) = (Dealt::default(), Vec::new());
         for _ in 0..DEALT_BY {
             now += FRAME;
-            sv.drain_console(now);
+            sv.drain_console();
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let mut h = Fnv::new();

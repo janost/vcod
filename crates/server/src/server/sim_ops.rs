@@ -122,7 +122,7 @@ fn apply_sim_op(
             crate::game::turret::mount_sim(sim, rule, turret, stance, view);
         }
         SimOp::WeaponDisabled(on) => sim.ps.weapon_disabled = on,
-        SimOp::ViewKick { force, from } => sim.view_kick(force, from),
+        SimOp::ViewKick { damage, from } => sim.view_kick(damage, from),
         SimOp::VehiclePain { damage, from } => sim.vehicle_pain(damage, from),
         // CoD2's alone.
         SimOp::ShellshockAnim => {}
@@ -359,7 +359,7 @@ pub(super) fn mirror_vitals(clients: &mut [Option<Client>], rt: &script::ScriptR
 fn mirror_vitals_of(sim: &mut ClientSim, rt: &script::ScriptRuntime, slot: usize) {
     sim.max_speed = rt.host.client_speed(slot);
     sim.gravity = rt.host.client_gravity();
-    sim.knockback = crate::game::builtins::cvar::atof(rt.host.cvars.get("g_knockback"));
+    sim.knockback = rt.host.cvars.float("g_knockback");
     sim.ps.bg = rt.host.bg_cvars();
     // Only a playing sim: the intermission and spectator end frames copy no
     // health (map-cycle doc 6.2).

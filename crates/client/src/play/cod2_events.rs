@@ -9,6 +9,7 @@ use vcod_cod2::net::events::{self as ev, ET_CORPSE, ET_EVENTS, ET_GENERAL, ET_MI
 use vcod_cod2::net::flags::EF_TELEPORT_BIT;
 use vcod_cod2::net::{EntityState2, SnapshotView};
 use vcod_cod2::{es, ps};
+use vcod_common::clipmap::SURFACE_NAMES;
 
 /// A corpse whose `eFlags` carry this replays its ring on entering
 /// (`CG_ResetEntity`, Mac 0x1deb10: the `cent[0xfa] & 8` test).
@@ -196,17 +197,10 @@ impl EventTracker {
 pub fn surface_name(surf: i32) -> &'static str {
     usize::try_from(surf)
         .ok()
-        .and_then(|i| SURFACES.get(i))
+        .and_then(|i| SURFACE_NAMES.get(i))
         .copied()
         .unwrap_or("default")
 }
-
-/// `Com_SurfaceTypeToName`'s order; `surfType` indexes it.
-pub const SURFACES: [&str; 23] = [
-    "default", "bark", "brick", "carpet", "cloth", "concrete", "dirt", "flesh", "foliage", "glass",
-    "grass", "gravel", "ice", "metal", "mud", "paper", "plaster", "rock", "sand", "snow", "water",
-    "wood", "asphalt",
-];
 
 #[cfg(test)]
 mod tests {
@@ -232,7 +226,7 @@ mod tests {
 
     #[test]
     fn surfaces_follow_the_footstep_events() {
-        for (i, s) in SURFACES.iter().enumerate() {
+        for (i, s) in SURFACE_NAMES.iter().enumerate() {
             let name = ev::EV_NAMES[ev::EV_FOOTSTEP_RUN as usize + i];
             assert_eq!(
                 name.strip_prefix("EV_FOOTSTEP_RUN_"),

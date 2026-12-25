@@ -749,7 +749,7 @@ impl Cod1Module {
             }
             // `ClientEndFrame`'s tail per slot (turrets doc 6.1): a gunner's rounds meet a
             // lower slot's new pose and a higher slot's old one (combat doc 16).
-            let swing_speed = crate::game::builtins::cvar::atof(rt.cvars().get("bg_swingSpeed"));
+            let swing_speed = rt.cvars().float("bg_swingSpeed");
             let mount_boxes = rt.mount_boxes();
             for slot in 0..clients.len() {
                 let Some(c) = clients[slot].as_mut() else {

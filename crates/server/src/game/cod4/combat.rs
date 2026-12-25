@@ -612,6 +612,14 @@ fn cod4_body() -> PlayerBody {
 }
 
 impl Combat4 {
+    /// `viewKick`'s write (0x80c455c): `slot`'s blood is `damage`, `from` the source to his origin.
+    /// `damage_fromWorld` stands if a hit of this frame set it.
+    pub(super) fn view_kick(&mut self, slot: usize, damage: i32, from: Vec3) {
+        let blood = &mut self.bodies[slot].life.blood;
+        let from_world = blood.0 != 0 && blood.1.is_none();
+        *blood = (damage, (!from_world).then(|| from.to_array()));
+    }
+
     pub fn new(src: Option<Arc<BodySource>>, slots: usize) -> Combat4 {
         Combat4 {
             src,
@@ -1045,9 +1053,9 @@ impl Cod4Level {
         let models: Vec<_> = targets.boxes.iter().chain(grenades).collect();
         let cvars = &self.rt.host.cvars;
         let reach = [
-            cvar_float(cvars, "player_meleeRange", 64.0),
-            cvar_float(cvars, "player_meleeWidth", 10.0),
-            cvar_float(cvars, "player_meleeHeight", 10.0),
+            cvars.float("player_meleeRange"),
+            cvars.float("player_meleeWidth"),
+            cvars.float("player_meleeHeight"),
         ];
         let corners = melee_ends(eye, [forward, right, up], reach);
         let rays = corners.iter().map(|&end| (eye, end, false));
@@ -1671,9 +1679,9 @@ impl Cod4Level {
     /// hands and health 0. Then the live grenades `player_die` dropped.
     pub(super) fn apply_damage_ops(&mut self) {
         let ops = std::mem::take(&mut self.rt.host.cod4_mut().damage_ops);
-        let g_knockback = g_knockback(&self.rt.host.cvars);
-        let per_point = cvar_float(&self.rt.host.cvars, "player_dmgtimer_timePerPoint", 100.0);
-        let max_time = cvar_float(&self.rt.host.cvars, "player_dmgtimer_maxTime", 750.0);
+        let g_knockback = self.rt.host.cvars.float("g_knockback");
+        let per_point = self.rt.host.cvars.float("player_dmgtimer_timePerPoint");
+        let max_time = self.rt.host.cvars.float("player_dmgtimer_maxTime");
         for op in ops {
             let health = self.rt.client_vitals(op.slot).health;
             let Some(p) = self.players[op.slot].as_mut() else {
@@ -2050,10 +2058,8 @@ impl Cod4Level {
     }
 }
 
-/// `finishPlayerDamage`'s numbers (cod4-combat.md 4): `g_knockback`'s
-/// default, the body's mass, the push's cap, `pm_time`'s bounds, and the
-/// damage timer's ms a point and cap.
-const DEFAULT_KNOCKBACK: f32 = 1000.0;
+/// `finishPlayerDamage`'s numbers (cod4-combat.md 4): the body's mass, the
+/// push's cap and `pm_time`'s bounds.
 const PLAYER_MASS: f32 = 250.0;
 const MAX_KNOCKBACK: i32 = 60;
 const KNOCKBACK_TIME_MS: (i32, i32) = (50, 200);
@@ -2094,14 +2100,6 @@ pub(crate) fn damage_timer(timer: i32, damage: i32, per_point: f32, max_time: f3
     }
 }
 
-/// A float dvar as the host's cvars hold it, `default` while unset.
-pub(super) fn cvar_float(cvars: &crate::cvars::Cvars, name: &str, default: f32) -> f32 {
-    match cvars.get(name) {
-        "" => default,
-        v => crate::game::builtins::cvar::atof(v),
-    }
-}
-
 /// `P_DamageFeedback`'s count cap and how long a count stands.
 const MAX_DAMAGE_COUNT: i32 = 127;
 const DAMAGE_COUNT_MS: i32 = 500;
@@ -2132,13 +2130,6 @@ pub(crate) fn knockback(
         velocity[k] = (f64::from(velocity[k]) + f64::from(dir[k]) * speed) as f32;
     }
     Some(push)
-}
-
-pub(crate) fn g_knockback(cvars: &crate::cvars::Cvars) -> f32 {
-    match cvars.get("g_knockback") {
-        "" => DEFAULT_KNOCKBACK,
-        v => crate::game::builtins::cvar::atof(v),
-    }
 }
 
 /// [`knockback`] on `ps`. A push starts the knockback timer, twice the

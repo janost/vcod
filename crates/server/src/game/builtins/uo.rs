@@ -238,11 +238,18 @@ pub fn view_kick(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) 
         Value::Float(f) => *f as i32,
         _ => return Err(ErrorKind::BadType("viewkick takes a force")),
     };
-    if force < 0 {
+    let max_health = host.clients[slot].vitals.max_health;
+    let damage = force.wrapping_mul(max_health).wrapping_add(50) / 100;
+    if damage < 0 {
         return Err(ErrorKind::Custom(format!("viewkick: damage {force} < 0\n")));
     }
-    host.client_sim_ops
-        .push((slot, SimOp::ViewKick { force, from: *from }));
+    host.client_sim_ops.push((
+        slot,
+        SimOp::ViewKick {
+            damage,
+            from: *from,
+        },
+    ));
     Ok(Value::Undefined)
 }
 

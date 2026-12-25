@@ -664,7 +664,8 @@ in 1.5's paks already and `_callbacksetup.gsc` comes from `main/`
   `capturing` entity field is plain storage no engine code reads (INFERRED).
   Rank is script plus localized strings (`GMI_RANK_*` is in no binary,
   VERIFIED). New in the engine: the vehicle compass, `killcam` and `F`,
-  spectator inactivity (`g_inactivityspectator`, `noInactivityKick`),
+  spectator inactivity (`g_inactivityspectator`, `noInactivityKick`,
+  cod11-map-cycle.md 11),
   `g_obituary`, `g_night` (VERIFIED, symbols).
 - **Map entities** (VERIFIED, BSP entity lumps). Beside the vehicles:
   `script_vehicle_collmap` (46), `trigger_damage` (18: stanjel's 17

@@ -820,6 +820,7 @@ fn run() -> Result<()> {
     let mut args = Args::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     log::info!("{TITLE}{}", if args.vanilla { " (vanilla)" } else { "" });
     fatal::install_hook();
+    let _console = vcod_common::os::no_quick_edit();
     // Flags no player gives by hand.
     if args.list || args.no_audio || args.net_probe.is_some() || args.probe_demo.is_some() {
         fatal::set_scripted();

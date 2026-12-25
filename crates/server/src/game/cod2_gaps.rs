@@ -30,6 +30,97 @@ fn radius_damage_reaches_a_cod2_body() {
     assert_no_script_errors(&mut f);
 }
 
+/// `Scr_BulletTrace` 0x8113818, `Scr_BulletTracePassed` 0x8113a4a (cod2-gsc-diff.md 5.2).
+#[test]
+fn a_script_trace_stops_at_a_player_s_capsule() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    let [me, you] = [0, 1].map(|s| f.level.players[s].as_ref().unwrap().ps.origin + Vec3::Z * 44.0);
+    // From outside the shooter's own body to the middle of the other's.
+    let from = me + (you - me).normalize() * 40.0;
+    for (name, at) in [("from", from), ("to", you)] {
+        f.level
+            .rt
+            .set_level_field_for_test(name, Value::Vector(at.to_array()));
+    }
+    f.level.rt.install_for_test(
+        "ask(chars, skip) {\n\
+             t = bulletTrace(level.from, level.to, chars, skip);\n\
+             who = \"none\";\n\
+             if (isDefined(t[\"entity\"])) who = t[\"entity\"] getEntityNumber();\n\
+             level.at = t[\"position\"];\n\
+             level.log = who + \" \" + t[\"surfacetype\"] + \" \" \
+                 + bulletTracePassed(level.from, level.to, chars, skip);\n\
+         }\n\
+         with() { ask(true, undefined); }\n\
+         without() { ask(false, undefined); }\n\
+         past() { ask(true, getEntArray(\"player\", \"classname\")[1]); }\n",
+    );
+    let ent = f.level.rt.client_entity(0).unwrap();
+    let ask = |f: &mut super::cod2_fight::Fight, call: &str| {
+        f.level.rt.start_thread_for_test(ent, call);
+        f.frame();
+        f.level.rt.level_field_str("log")
+    };
+    assert_eq!(ask(&mut f, "with"), "1 default 0");
+    let Value::Vector(at) = f.level.rt.level_field("at") else {
+        panic!("a position");
+    };
+    let off = (Vec3::from(at) - you).truncate().length();
+    assert!((off - 15.0).abs() < 0.2, "{off} from his axis");
+    assert_eq!(ask(&mut f, "without"), "none none 1", "no characters");
+    assert_eq!(ask(&mut f, "past"), "none none 1", "he is the ignored one");
+    f.level.rt.host.cod2_mut().clients[1].noclip = true;
+    assert_eq!(ask(&mut f, "with"), "none none 1", "he is in noclip");
+    f.level.rt.host.cod2_mut().clients[1].noclip = false;
+    f.level.rt.host.clients[1].vitals.dead = true;
+    assert_eq!(ask(&mut f, "with"), "none none 1", "he died this frame");
+    assert_no_script_errors(&mut f);
+}
+
+/// `Scr_Delete` 0x8111ea2 ends in `G_FreeEntity` (0x811ee50).
+#[test]
+fn a_deleted_grenade_never_goes_off() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    f.level.rt.install_for_test(
+        "look() { level.at = getEntArray(\"grenade\", \"classname\")[0].origin; }\n\
+         remove() { getEntArray(\"grenade\", \"classname\")[0] delete(); }\n",
+    );
+    let weapon = f.level.rt.with_host(|h, _| {
+        let all = ["frag_grenade_german_mp", "frag_grenade_british_mp"];
+        let held = all.iter().find_map(|n| h.weapon_index(n));
+        held.expect("a side's frag") as u8
+    });
+    let ent = f.level.rt.client_entity(0).unwrap();
+    for deleted in [true, false] {
+        let at = f.level.players[1].as_ref().unwrap().ps.origin + Vec3::Z * 40.0;
+        let toss = Vec3::new(20.0, 0.0, 150.0);
+        f.level.fire_grenade(Some(0), weapon, at, toss, 250);
+        for flown in [0, 2] {
+            f.frames(flown);
+            let origin = f.level.combat.missiles[0].origin;
+            f.level.rt.start_thread_for_test(ent, "look");
+            f.frame();
+            let seen = f.level.rt.level_field("at");
+            assert_eq!(seen, Value::Vector(origin.to_array()), "{flown} frames on");
+        }
+        // In the frame of its fuse.
+        if deleted {
+            f.level.rt.start_thread_for_test(ent, "remove");
+        }
+        f.frame();
+        assert_eq!(f.level.combat.missiles.is_empty(), deleted);
+        f.frames(10);
+        assert_eq!(f.level.combat.hits.is_empty(), deleted, "deleted {deleted}");
+    }
+    assert_no_script_errors(&mut f);
+}
+
 /// `hit-rocket-cover`'s spots (cod2-combat.md 9.7): the target behind mp_toujane's static panzer.
 #[test]
 fn radius_damage_stops_on_a_static_model() {
