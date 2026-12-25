@@ -553,6 +553,9 @@ fn a_round_goes_through_a_wall_and_deep_impact_goes_further() {
     assert_eq!(plain, 31);
     let deep = through_the_wall(&[], bit("specialty_bulletpenetration")).unwrap();
     assert_eq!(deep, 35);
+    let none = [("perk_bulletPenetrationMultiplier", "0")];
+    let stopped = through_the_wall(&none, bit("specialty_bulletpenetration"));
+    assert_eq!(stopped, Some(0), "`perk_bulletPenetrationMultiplier 0`");
     let off = through_the_wall(&[("bullet_penetrationEnabled", "0")], 0).unwrap();
     assert_eq!(off, 0);
     // Stopping Power on top, `int(31 * 140 / 100)`: what retail's first two

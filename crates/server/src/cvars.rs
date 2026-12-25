@@ -75,6 +75,8 @@ pub mod flag {
     /// level load clears it (cod11-map-cycle.md 5.5.2, "The 0x2000 flag").
     /// CoD2's 0x400 here (cod2-protocol.md 15.4.1.5).
     pub const SCRIPT_SERVERINFO: u16 = 0x2000;
+    /// vcod's own: a cvar without effect whose set the console refuses.
+    pub const FIXED: u16 = 0x8000;
     /// What `Cvar_InfoString` of the serverinfo takes, and `cvarlist`'s `S`
     /// (1.5b 0x8094623, 0x8073c11).
     pub const ANY_SERVERINFO: u16 = SERVERINFO | SCRIPT_SERVERINFO;
@@ -136,6 +138,12 @@ struct Cvar {
 }
 
 impl Cvar {
+    fn fixed(&self) -> Option<String> {
+        (self.flags & flag::FIXED != 0)
+            .then(|| no_effect(Game::Cod1, &self.name))?
+            .map(|line| line + "\n")
+    }
+
     /// What a write that changes the value ORs into the modified flags.
     fn modified_bits(&self) -> u16 {
         self.flags | if self.mirrored { flag::MIRRORED } else { 0 }
@@ -353,6 +361,9 @@ impl Cvars {
             cv.register(name, value);
             cv.add_flags(name, flag::parse(flags));
         }
+        for name in registry::FIXED {
+            cv.add_flags(name, flag::FIXED);
+        }
         let systeminfo: &[&str] = if uo { registry::SYSTEMINFO_V22 } else { &[] };
         if v6 {
             for name in registry::SYSTEMINFO_V6.iter().chain(systeminfo) {
@@ -396,6 +407,21 @@ impl Cvars {
 
     pub fn get(&self, name: &str) -> &str {
         self.var(name).map_or("", |c| c.value.as_str())
+    }
+
+    /// Retail's `cvar_t.integer`; 0 for a name that is not set.
+    pub fn int(&self, name: &str) -> i32 {
+        vcod_common::text::atoi(self.get(name))
+    }
+
+    /// Retail's `cvar_t.value`; 0 for a name that is not set.
+    pub fn float(&self, name: &str) -> f32 {
+        vcod_common::text::atof(self.get(name)) as f32
+    }
+
+    /// A switch: [`Cvars::int`] is not 0.
+    pub fn on(&self, name: &str) -> bool {
+        self.int(name) != 0
     }
 
     /// `Cvar_Command`'s view of one cvar: the registration spelling, the
@@ -535,6 +561,9 @@ impl Cvars {
             return Some(msg);
         }
         let c = self.var(name)?;
+        if let Some(line) = c.fixed() {
+            return Some(line);
+        }
         let why = if c.flags & flag::ROM != 0 {
             "read only"
         } else if c.flags & flag::INIT != 0 {
@@ -592,6 +621,9 @@ impl Cvars {
             self.set(name, value);
             return ConsoleSet::Applied;
         };
+        if let Some(line) = c.fixed() {
+            return ConsoleSet::Refused(line);
+        }
         if c.flags & flag::ROM != 0 {
             return ConsoleSet::Refused(format!("{name} is read only.\n"));
         }
@@ -1144,6 +1176,28 @@ mod tests {
         assert_eq!(cs[223], "GAME_ALLIES");
         assert_eq!(cs[160], "g_TeamName_Axis");
         assert_eq!(cs[224], "GAME_AXIS");
+    }
+
+    #[test]
+    fn a_number_reads_as_c_reads_it() {
+        let mut cv = Cvars::new();
+        for (text, int, float) in [
+            ("30.5", 30, 30.5),
+            (" 16 drops", 16, 16.0),
+            ("-3", -3, -3.0),
+            ("00", 0, 0.0),
+            ("0.5", 0, 0.5),
+            ("yes", 0, 0.0),
+            ("", 0, 0.0),
+        ] {
+            cv.set("x", text);
+            assert_eq!(
+                (cv.int("x"), cv.float("x"), cv.on("x")),
+                (int, float, int != 0),
+                "{text:?}"
+            );
+        }
+        assert_eq!(cv.int("unset"), 0);
     }
 
     /// The shapes are `default_mp.cfg`'s own: tab-separated binds, a quoted

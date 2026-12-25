@@ -7,7 +7,6 @@ use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
 
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::text::atoi;
 
 use super::{Cod2Server, State};
 use crate::game::cod2::{Cod2Init, Cod2Level};
@@ -59,18 +58,7 @@ impl Cod2Server {
         drop(p);
         let gametype = self.game.cvars().get("g_gametype").to_string();
         let line = format!("loadingnewmap\n{map}\n{gametype}");
-        let to: Vec<_> = self
-            .core
-            .clients
-            .iter()
-            .flatten()
-            // A bot has no address to tell (`NA_BOT`).
-            .filter(|c| c.state > State::Connected && !c.bot)
-            .map(|c| c.link.addr)
-            .collect();
-        for addr in to {
-            self.send_oob(addr, &line);
-        }
+        self.send_oob_all(State::Primed, &line);
         // `NET_Sleep(250)` past the loop, with or without a client to tell
         // (0x8093520). The lines go out first.
         if let Some(net) = self.game.net_now.as_mut() {
@@ -132,6 +120,9 @@ impl Cod2Server {
             level.rt.host.save_persist = false;
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
+        }
+        if self.core.restarted_this_frame() {
+            return Ok(());
         }
         let persist = level.save_persist();
         let carry = level.take_carry(true);
@@ -220,7 +211,7 @@ impl Cod2Server {
     pub(super) fn follow_maxclients(&mut self) {
         let len = self.core.clients.len();
         let array = len + self.game.past_maxclients.len();
-        let n = atoi(self.game.cvars().get("sv_maxclients"));
+        let n = self.game.cvars().int("sv_maxclients");
         let n = (n.max(1) as usize).min(array);
         if n < len {
             self.forget_brains_from(n);
@@ -413,6 +404,7 @@ impl Cod2Server {
             level.rt.script_lag_ms += super::SPAWN_FRAME_MS - super::FRAME_MS;
             level.run_frame(self.core.sv_time_ms);
         }
+        self.core.restarted();
         drop(p);
         laps.lap("spawn frames");
         laps.finish();

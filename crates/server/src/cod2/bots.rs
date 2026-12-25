@@ -665,7 +665,7 @@ mod tests {
             sv.game.bots.as_ref().unwrap().shoots()
         };
         sv.set_cvar("vc_bot_shoot", "0");
-        sv.set_cvar("vc_bot_names", "0");
+        sv.set_cvar("vc_bot_names", "0.0");
         assert_eq!(sv.add_bots(3), [0, 1, 2]);
         assert!(!pass(&mut sv), "vc_bot_shoot 0 before the bots");
         run(&mut sv, "vc_bot_shoot 1");
@@ -749,7 +749,7 @@ mod tests {
         let mut frames = |sv: &mut Cod2Server, n: u64| {
             for _ in 0..n {
                 t += 50;
-                sv.drain_console(now);
+                sv.drain_console();
                 sv.tick_frames(now + std::time::Duration::from_millis(t), 1);
             }
         };

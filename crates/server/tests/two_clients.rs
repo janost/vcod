@@ -1148,8 +1148,16 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
     sv.push_console(&format!("map {NEXT}"));
     let mut gamestates = [0usize; 2];
     let mut loading = Vec::new();
-    for _ in 0..600 {
+    for frame in 0..600 {
         now += Duration::from_millis(50);
+        // The level is new by now, and 200 of A's messages are lost.
+        if frame == 1 {
+            let sent = |q: &Rc<RefCell<Queues>>| q.borrow().to_server.len();
+            while sent(&qa) < 200 {
+                ca.send_frame(&vcod_common::net::msg::NULL_USERCMD);
+            }
+            qa.borrow_mut().to_server.clear();
+        }
         ca.send_frame(&crate::common::echo_weapon(
             &ca,
             &vcod_common::net::msg::NULL_USERCMD,

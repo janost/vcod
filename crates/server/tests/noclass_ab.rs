@@ -90,6 +90,6 @@ fn a_connected_client_reads_as_retail_uo() {
     check(
         vcod_common::testing::uo_fs(),
         include_str!("fixtures/noclass/mp_carentan-uo.txt"),
-        "1",
+        "1.0",
     );
 }

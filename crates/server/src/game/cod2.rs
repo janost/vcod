@@ -24,8 +24,8 @@ pub struct Cod2ClientState {
     /// `ps.offHandIndex` (ps+0xd0): the offhand weapon the client's cmds
     /// select, `getCurrentOffhand`'s answer.
     pub offhand: u8,
-    /// `ps.viewangles` after the client's last think, `getPlayerAngles`'
-    /// answer (`PlayerCmd_getAngles` 0x80fa9ec reads ps+0xe8).
+    /// `ps.viewangles`, `getPlayerAngles`' answer (`PlayerCmd_getAngles`
+    /// 0x80fa9ec reads ps+0xe8).
     pub view_angles: [f32; 3],
     /// `gclient+0x289c`, the time the client last saw the world at, which
     /// `SV_ClientThink` (0x8090dac) moves to each cmd's `serverTime`
@@ -302,7 +302,7 @@ impl Cod2Player {
         }
     }
 
-    /// The unit direction of the last blow, from the attacker toward the body. Not from
+    /// The direction of the last blow, from the attacker toward the body. Not from
     /// `damageYaw`/`damagePitch`: a real direction can pack as their 255 none (cod2-combat.md 9.2).
     pub fn damage_dir(&self) -> Option<Vec3> {
         (!self.damage_from_world && self.damage_from != Vec3::ZERO).then_some(self.damage_from)
@@ -1215,9 +1215,14 @@ impl Cod2Level {
                     set_bit(&mut p.ps.pm_flags, bit, on);
                 }
                 SimOp::ShellshockAnim => self.shellshock_anim(slot),
-                // UO's vehicles, CoD1's guns (`cod2_turret` has CoD2's) and
-                // `viewKick`, which no stock CoD2 script calls.
-                SimOp::Mount { .. } | SimOp::VehiclePain { .. } | SimOp::ViewKick { .. } => {}
+                // `damage_fromWorld` stands if a hit of this frame set it (0x811648e).
+                SimOp::ViewKick { damage, from } => {
+                    p.damage_from_world &= p.damage_blood != 0;
+                    p.damage_blood = damage;
+                    p.damage_from = p.ps.origin - Vec3::from(from);
+                }
+                // UO's vehicles and CoD1's guns (`cod2_turret` has CoD2's).
+                SimOp::Mount { .. } | SimOp::VehiclePain { .. } => {}
             }
         }
     }

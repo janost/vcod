@@ -89,12 +89,10 @@ use vehicles::{
 const SNAPFLAG_NOT_ACTIVE: u32 = 2;
 /// `sv_timeout` default (cod_lnxded 0x80d56c0).
 const TIMEOUT_DEFAULT: &str = "240";
-/// `sv_zombietime` default (cod_lnxded 0x80d56cf): how long a dropped slot
-/// stays `CS_ZOMBIE` past the client's last packet.
-const ZOMBIE_TIME: Duration = Duration::from_secs(2);
-/// `sv_reconnectlimit` default. Also how long a slot must have been silent
-/// before a connect carrying a different challenge may reclaim it.
-const RECONNECT_LIMIT: Duration = Duration::from_secs(3);
+/// `sv_zombietime` default (cod_lnxded 0x80d56cf).
+const ZOMBIE_TIME_DEFAULT: &str = "2";
+/// `sv_reconnectlimit` default (cod_lnxded 0x80d5740).
+const RECONNECT_LIMIT_DEFAULT: &str = "3";
 const MAX_PACKET_USERCMDS: u8 = vcod_common::net::MAX_MOVE_CMDS as u8;
 /// Queued-but-unreplayed usercmds per client; past this a flood drops the
 /// oldest rather than building latency.
@@ -462,7 +460,6 @@ impl Server {
             level_cvars: None,
             gametype_seen: None,
             gametype_copy: None,
-            last_spawn_tick: None,
             fatal: None,
             test_client_counter: 0,
             udp_slots: 0,

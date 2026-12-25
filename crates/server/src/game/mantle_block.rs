@@ -23,8 +23,7 @@ impl<B> Default for MantleBlocks<B> {
 
 impl<B: Copy> MantleBlocks<B> {
     /// Spawns a block whose box `make` builds off its entity number, due
-    /// `duration` plus `g_mantleBlockTimeBuffer` (500, 0 to 60000) ms
-    /// after `now`.
+    /// `duration` plus `g_mantleBlockTimeBuffer` ms after `now`.
     pub fn spawn(
         &mut self,
         rt: &mut ScriptRuntime,
@@ -32,14 +31,7 @@ impl<B: Copy> MantleBlocks<B> {
         duration: i32,
         make: impl FnOnce(u32) -> B,
     ) {
-        let buffer = rt
-            .host
-            .cvars
-            .get("g_mantleBlockTimeBuffer")
-            .trim()
-            .parse::<i32>()
-            .unwrap_or(500)
-            .clamp(0, 60000);
+        let buffer = rt.host.cvars.int("g_mantleBlockTimeBuffer");
         match rt.with_host(|h, cx| h.ents.spawn(cx)) {
             Ok(id) => self.list.push((id, now + duration + buffer, make(id.0))),
             Err(e) => log::warn!("mantle block dropped: {e:?}"),

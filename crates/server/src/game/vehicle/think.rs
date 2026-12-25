@@ -150,8 +150,8 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
     let closespeed = script_float(host, cx, id, "closespeed");
     let harc = script_float(host, cx, id, "harc");
     let world = host.world.clone();
-    let tex_scroll = crate::game::builtins::cvar::atof(host.cvars.get("g_vehicleTexScrollScale"));
-    let horns = host.cvars.get("g_vehicleHorns") != "0";
+    let tex_scroll = host.cvars.float("g_vehicleTexScrollScale");
+    let horns = host.cvars.on("g_vehicleHorns");
     let bmodel = host
         .vehicles
         .live
@@ -290,8 +290,7 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
     }
     // 0x827ab's two `G_Damage`s land before the readers and the sounds read the seats and the
     // health (coduo-vehicles.md 12, "Self-damage").
-    let collision_damage =
-        crate::game::builtins::cvar::atoi(host.cvars.get("g_vehicleEnableCollisionDamage")) != 0;
+    let collision_damage = host.cvars.on("g_vehicleEnableCollisionDamage");
     let hurt = self_damage(host, cx, id, &out.collisions, collision_damage);
     let (health, driver, gunner) = if hurt {
         let seats = host.vehicles.live[&id].seats;
