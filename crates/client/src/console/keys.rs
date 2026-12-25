@@ -87,10 +87,9 @@ pub fn canonical(name: &str) -> Option<String> {
     }
 }
 
-/// Retail's key number for a name (CoDMP.exe's keynames table at
-/// 0x57b8d0, name and number pairs): the ASCII keys by their code, letters
-/// lowercase, the rest from 128 up with the mouse at 200..206. A name the
-/// table lacks sorts last.
+/// Retail's key number for a name (CoDMP.exe's keynames table at 0x57b8d0): the
+/// ASCII keys by their code, letters lowercase, the rest from 128 up. A name
+/// the table lacks sorts last.
 pub fn number(name: &str) -> u32 {
     match name {
         "TAB" => 9,
@@ -276,12 +275,9 @@ pub fn mouse_name(button: MouseButton) -> Option<&'static str> {
     })
 }
 
-/// Whole wheel notches out of winit's scroll events. A wheel's notch is a
-/// `LineDelta` of 1 (X11, or Wayland's `axis_discrete`); a high-resolution
-/// wheel on Wayland adds a `PixelDelta` for every part of a notch before
-/// the discrete one, and a touchpad sends only those. Retail turns one
-/// notch into one `MWHEELUP`/`MWHEELDOWN`, so counting every event fired
-/// `weapnext` several times a notch, often an even number of times.
+/// Whole wheel notches out of winit's scroll events: a high-resolution wheel on Wayland
+/// sends `PixelDelta` parts before each notch's `LineDelta`, a touchpad only those.
+/// Counting every event would fire `weapnext` several times a notch.
 #[derive(Default)]
 pub struct WheelNotches {
     lines: f32,

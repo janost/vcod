@@ -16,10 +16,8 @@ pub const NOT_CONNECTED: &str =
     "You must either be connected,\nor set the 'rconAddress' cvar\nto issue rcon commands";
 pub const TOO_LONG: &str = "rcon command too long";
 
-/// The datagram for `rcon <args>`: `rcon `, the password as it stands (an
-/// empty one too), then each argument after a space, quoted when it is
-/// empty or holds a byte at or below a space, and the terminating NUL.
-/// `None` when it fills retail's buffer.
+/// The datagram for `rcon <args>`, the password as it stands (an empty one too)
+/// and a terminating NUL. `None` when it fills retail's buffer.
 pub fn packet(password: &str, args: &[String]) -> Option<Vec<u8>> {
     let mut p = connectionless::build_oob("rcon ");
     p.extend(latin1_bytes(password));
@@ -88,11 +86,9 @@ impl RconSocket {
     }
 }
 
-/// CoD4 1.7's `rcon` (`CL_Rcon_f`, `iw3mp.exe` 0x471af0;
-/// docs/research/cod4-handshake.md 14.2), and CoD2 1.3's, the same
-/// function (`CoD2MP_s.exe` 0x4b41d0; cod2-protocol.md 1.6): no password
-/// dvar, but `rcon login <password>`, `rcon logout` and `rcon host
-/// <address>`; any other line goes to the server joined, else to the host.
+/// CoD4 1.7's `rcon` (`iw3mp.exe` 0x471af0; docs/research/cod4-handshake.md 14.2) and
+/// CoD2 1.3's (`CoD2MP_s.exe` 0x4b41d0; cod2-protocol.md 1.6): `login`, `logout` and
+/// `host`, no password dvar. Any other line goes to the server joined, else to the host.
 #[derive(Default)]
 pub struct Cod4Rcon {
     /// `rcon login`'s password (0xe11558).
@@ -281,8 +277,6 @@ mod tests {
         );
     }
 
-    /// The packet against vcod-server's `SVC_RemoteCommand` in process, and
-    /// its answer read back as the console's line.
     #[test]
     fn vcod_server_answers_the_packet() {
         let t = std::time::Instant::now();
