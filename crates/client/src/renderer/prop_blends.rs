@@ -92,12 +92,8 @@ fn stock_model_blends_take_their_pipelines() {
     assert!(census.keys().any(|k| k.1 == "AdditiveFixed"));
 }
 
-/// mp_toujane's crate labels (`mtl_dak_crate_decals`, a `vertcol_mul`
-/// decal over `prop_crate_dak1`) keep the near-white colours the model
-/// stores through the grid lighting, so the multiply leaves the wood
-/// under the stencil's white; the crate's body takes the grid times the
-/// greys its model stores (`lprobe_smc.hlsl`), each vertex its white
-/// model's colour scaled by its own grey.
+/// `mtl_dak_crate_decals`, a `vertcol_mul` over `prop_crate_dak1`: near-white
+/// stored colours, so the multiply leaves the wood under the stencil's white.
 #[test]
 fn toujane_crate_labels_keep_the_model_colours() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -181,11 +177,8 @@ fn toujane_crate_labels_keep_the_model_colours() {
     assert!(grey / n < 180.0, "{}", grey / n);
 }
 
-/// Every stock xmodel surface material's technique set by the model light
-/// it takes (cod2-materials.md 9.2): the `phong_*` sets probe lit, the
-/// `ambient_*` ones by their model's centre, the effects and unlit sets by
-/// their stages. Prints, per set, the materials, LOD 0 vertices and the
-/// mean red the models store, which the lit techniques multiply by.
+/// cod2-materials.md 9.2. Prints per set the materials, LOD 0 vertices and mean
+/// stored red, which the lit techniques multiply by.
 #[test]
 fn stock_model_sets_take_their_light() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

@@ -347,6 +347,8 @@ compiles every key before the first frame, on eight threads.
 
 `lit_pipeline_register_census` (ignored) builds each path behind a
 `LIT_REGS` line for a driver that prints shader statistics.
+RADV does without a card under `VK_DRIVER_FILES=<radeon_icd.json>
+RADV_FORCE_FAMILY=navi21 RADV_DEBUG=shaderstats`.
 `VCOD_LIT_SPLIT=0` at load keeps the one shader.
 
 ## 30. No gamma pass at an identity ramp

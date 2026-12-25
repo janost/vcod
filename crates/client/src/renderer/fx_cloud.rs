@@ -398,10 +398,9 @@ impl Renderer {
         self.fx.clouds.source = src;
     }
 
-    /// The frame's CoD2 clouds, far to near, after [`Self::set_fx_quads`]
-    /// (which drops the last frame's). `map` names the level whose
-    /// outdoor image the snow is tested against; until it is built no
-    /// cloud draws.
+    /// The frame's CoD2 clouds, far to near, after [`Self::set_fx_quads`],
+    /// which drops the last frame's. No cloud draws until `map`'s outdoor
+    /// image, which the snow is tested against, is built.
     pub fn set_fx_clouds(
         &mut self,
         fs: &dyn AssetSource,
@@ -534,12 +533,8 @@ fn instance(
     }
 }
 
-/// The pass's own pipelines on a software adapter against
-/// `lib/particle_cloud.hlsl` evaluated on the CPU: every flake's corners
-/// through `FxCloud::corner` (`vs_main`), rasterized here with
-/// perspective-correct texcoords, shaded as `ps_main` with the outdoor
-/// variant's test and blended `SrcAlpha, InvSrcAlpha` in buffer order.
-/// Vulkan or Metal only; passes vacuously on a machine with no adapter.
+/// `lib/particle_cloud.hlsl` on the CPU against the pass's own pipelines on a
+/// software adapter.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -547,9 +542,6 @@ mod tests {
     use glam::{Vec2, Vec4};
     use vcod_common::fguard;
 
-    /// Past the cap a group keeps the part that fits with all its stages,
-    /// the far end left out, and later groups still get what room is
-    /// left (BUG-094).
     #[test]
     fn a_group_past_the_cap_keeps_what_fits_with_every_stage() {
         assert_eq!(fits(512, 600, 1), 512);

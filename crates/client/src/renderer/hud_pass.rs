@@ -43,7 +43,6 @@ pub(super) struct HudPass {
 
 impl HudPass {
     /// The runs into `pass`, the single-sample pipelines when `single`.
-    /// Returns the draws.
     pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, single: bool) -> usize {
         let mut draws = 0;
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
@@ -259,8 +258,8 @@ pub(super) fn create_hud_text_pass(
     }
 }
 
-/// What [`Renderer::set_hud_quads`] resolves and uploads HUD quads with,
-/// apart so an offscreen test can draw a frame through the same HUD pass.
+/// [`Renderer::set_hud_quads`]'s inputs, apart from the renderer for the
+/// offscreen tests.
 pub(super) struct HudUpload<'a> {
     pub(super) device: &'a wgpu::Device,
     pub(super) queue: &'a wgpu::Queue,
@@ -374,9 +373,8 @@ impl HudUpload<'_> {
     }
 }
 
-/// Like `create_hud_text_pass` but with `hud.wgsl`, which samples an image
-/// with mipmaps through `r_textureMode`'s sampler and one without through
-/// `GL_LINEAR` ([`HudTexture`]).
+/// `hud.wgsl` samples an image with mipmaps through `r_textureMode`'s sampler,
+/// one without through `GL_LINEAR`.
 pub(super) fn create_hud_pass(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
@@ -496,10 +494,8 @@ pub(super) fn create_hud_pass(
     }
 }
 
-/// Where a HUD texture name resolves. `white` and `$whiteimage` are the
-/// engine built-in; `black` (pak4 `scripts/hud.shader`: `map $whiteimage`,
-/// `rgbGen const 0`) shares the same texture, and `set_hud_quads` forces the
-/// quad colour to black for it.
+/// `black` (pak4 `scripts/hud.shader`: `map $whiteimage`, `rgbGen const 0`)
+/// shares the white texture, and `set_hud_quads` forces its quads black.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum HudTex {
     White,
@@ -511,10 +507,9 @@ pub(super) enum HudTex {
     Missing,
 }
 
-/// A material name (`hudStanceStand`, `hintHealth`) resolves through the
-/// shader-script image map, same as fx; anything else is a bare pk3 path.
-/// `ShaderLib::load` folds every material name to lowercase, so the lookup
-/// does too before falling back to the name as given.
+/// A material name resolves through the shader scripts' image map, as fx;
+/// anything else is a bare pk3 path. `ShaderLib::load` folds material names to
+/// lowercase, so the lookup does too.
 pub(super) fn hud_texture_path(
     name: &str,
     image_map: &HashMap<String, String>,
@@ -575,9 +570,8 @@ pub(super) fn default_shader_fallback(name: &str) -> Option<&str> {
     name.strip_prefix(hud::DEFAULT_SHADER)?.strip_prefix(':')
 }
 
-/// How retail uploads a HUD or menu image: flag 1 (mipmapped), flag 2
-/// (`r_picmip`) and clamped (flags 0x10 and 0x20,
-/// docs/research/cod11-front-end.md, section 14).
+/// How retail uploads a HUD or menu image: flag 1, flag 2 (`r_picmip`), flags
+/// 0x10 and 0x20 (docs/research/cod11-front-end.md, section 14).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HudImage {
     pub(super) mip: bool,
@@ -585,11 +579,9 @@ pub(super) struct HudImage {
     pub(super) clamp: bool,
 }
 
-/// A scripted shader's stage `map` sets the flags from its keywords whatever
-/// registered it; an implicit one takes flags 3 (mipmapped, picmipped,
-/// repeating) from `RE_RegisterShader` and 0x30 (clamped, neither) from
-/// `RE_RegisterShaderNoMip`, and of the cgame's 2D images only those in
-/// `mip_names` go through the former.
+/// A scripted stage takes its flags from its keywords. An implicit shader takes
+/// 3 (mipmapped, picmipped, repeating) from `RE_RegisterShader`, for the names
+/// in `mip_names`, and 0x30 (clamped) from `RE_RegisterShaderNoMip`.
 pub(super) fn hud_image(
     name: &str,
     sh: Option<&Material>,
@@ -625,11 +617,9 @@ pub(super) fn hud_image_key(name: &str) -> String {
     }
 }
 
-/// The implicit 2D images the cgame registers through trap 0x30
-/// (`RE_RegisterShader`, mipmapped) rather than 0x58 (`NoMip`): the four
-/// icons of each weapon in `weapons`, configstring 7's table
-/// (`CG_RegisterWeapon`, cgame 0x30034cf0), and the fixed names of
-/// `CG_RegisterGraphics` (0x30020da0).
+/// The implicit 2D images the cgame registers mipmapped, through trap 0x30, not
+/// 0x58 (`NoMip`): each weapon's four icons (`CG_RegisterWeapon`, cgame
+/// 0x30034cf0) and `CG_RegisterGraphics`' names (0x30020da0).
 pub(super) fn hud_mip_names(weapons: &[Option<vcod_common::weapon::WeaponDef>]) -> HashSet<String> {
     const GRAPHICS: [&str; 5] = [
         "gfx/2d/net",
@@ -680,10 +670,7 @@ pub(super) fn hud_bind_group(
     })
 }
 
-/// A HUD texture by name ([`hud_texture_path`]), uploaded as `how` says
-/// with `picmip` levels dropped, `gamma` baked as retail's upload bakes it
-/// and stored as `store` says. Unresolvable names warn once; the caller
-/// caches the `None`.
+/// A name that does not resolve warns once; the caller caches the `None`.
 pub(super) fn resolve_hud_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

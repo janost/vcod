@@ -40,10 +40,8 @@ fn quad(c: [[f32; 3]; 4], feather: f32) -> [FxVert; 4] {
     })
 }
 
-/// A black wall `x = 100 + 0.2 y` over the bottom half of a 90 degree
-/// view down +x, a feathered sprite at depth 100 over the same half (in
-/// front of the wall on the left, behind it on the right) and another at
-/// depth 20 over the top half with only the cleared far plane behind it.
+/// The wall `x = 100 + 0.2 y` lies behind the sprite at depth 100 on the left
+/// and before it on the right.
 #[test]
 fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     let Some((device, queue)) = headless() else {

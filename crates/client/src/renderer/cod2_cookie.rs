@@ -1,15 +1,8 @@
-//! CoD2's shadow cookies (docs/research/cod2-materials.md 9.8): each frame
-//! the scene's model entities nearest for their size (at most 24, the
-//! cut-off sliding toward `sc_wantCount`) each draw their depth along the
-//! sun into a 128 x 128 cookie, which `sc_blur` blurs. Every visible world
-//! surface whose material names a `shadowcookie receiver` technique then
-//! writes `1 - alpha * fade * clip` of each cookie into the screen's
-//! dynamic shadow (`shadowcookie_receiver.hlsl`), which the lit world and
-//! models multiply their sun by at the pixel. vcod keeps the 24 cookies as
-//! tiles of one atlas and folds every cookie into one receiver draw per
+//! CoD2's shadow cookies (docs/research/cod2-materials.md 9.8). vcod keeps the
+//! 24 cookies as tiles of one atlas and folds them into one receiver draw per
 //! world surface, in a pass ahead of the main one, over the world's depth
-//! prepass when it runs; each draw carries the cookies its box can reach
-//! ([`Cookies::receiver_masks`]), and its pixels test only those.
+//! prepass when it runs. The lit world and models multiply their sun by the
+//! result.
 
 use crate::renderer::tables::EntRecord;
 use crate::renderer::{CastFrame, Geometry, GeometryBufs, RunEncoder, RunKey, gpu_util};
@@ -118,8 +111,7 @@ impl Default for CookieClock {
 impl CookieClock {
     /// This frame's cookies, nearest for their size first: each candidate's
     /// index and its fade (`shadowParms.a`). Steps the cut-off toward
-    /// `sc_wantCount` cookies by the time since the last call
-    /// (0x10028330).
+    /// `sc_wantCount` cookies (0x10028330).
     pub fn pick(
         &mut self,
         s: &CookieSettings,
@@ -171,10 +163,8 @@ impl CookieClock {
     }
 }
 
-/// The 24 candidates with the smallest distance from `view` over their
-/// box's longest side, smallest first; `None` past the last
-/// (`R_GetShadowCandidates`, 0x100280f0, then the sort by
-/// `R_ShadowCandidatePred`). A flat or empty box never casts.
+/// The 24 candidates nearest for their box's longest side, smallest first
+/// (`R_GetShadowCandidates`, 0x100280f0). A flat or empty box never casts.
 fn candidates(view: Vec3, cands: &[Candidate]) -> [Option<(usize, f32)>; MAX_COOKIES] {
     const EMPTY: f32 = 1e8;
     let mut slots = [(None, EMPTY); MAX_COOKIES];
@@ -233,9 +223,8 @@ pub(crate) struct CookieMatrices {
 }
 
 /// The cookie over the world box `mins..maxs` (`R_ShadowCookieMatrix`
-/// 0x10027680 and the lookup `R_AddShadowCookie` 0x10027ac0 makes of
-/// it); `None` for a box flat across the sun, which retail divides by
-/// zero on.
+/// 0x10027680, `R_AddShadowCookie` 0x10027ac0); `None` for a box flat across
+/// the sun, which retail divides by zero on.
 pub(crate) fn cookie_matrices(
     axes: [Vec3; 3],
     mins: Vec3,
@@ -317,8 +306,6 @@ const MASK_MARGIN: f32 = 1.0 / 1024.0;
 /// `Cookies` in the WGSL: a count, then 24 of a matrix and a vec4.
 const RECV_BYTES: u64 = 16 + MAX_COOKIES as u64 * 80;
 
-/// One cookie this frame: the candidate it was cast for, its matrices and
-/// its fade.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FrameCookie {
     pub candidate: usize,
@@ -408,7 +395,6 @@ impl Cookies {
             })
         };
 
-        // casters
         let caster_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod2 cookie caster layout"),
             entries: &[uniform(0, wgpu::ShaderStages::VERTEX, true, 64)],
@@ -456,7 +442,6 @@ impl Cookies {
             cache: None,
         });
 
-        // blur
         let blur_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod2 cookie blur layout"),
             entries: &[
@@ -636,13 +621,9 @@ impl Cookies {
         out
     }
 
-    /// The receiving cookies whose square a receiver inside the world box
-    /// `lo..hi` can fall in, bit `i` cookie `i`: a receiver draw's first
-    /// instance, which `fs_receive` tests in place of every cookie. The
-    /// lookup is affine, so the box's reach along its u and v rows is
-    /// exact; a cookie left out would have skipped every pixel of the box,
-    /// so the dynamic shadow is the same. Every receiving cookie without
-    /// a box. The closure holds this frame's lookups, apart from `self`.
+    /// Bit `i`: cookie `i`'s square can reach the world box; all without a box.
+    /// A receiver draw's first instance, which `fs_receive` tests. The lookup
+    /// is affine, so the box's reach is exact.
     pub fn receiver_masks(&self) -> impl Fn(Option<(Vec3, Vec3)>) -> u32 + use<> {
         let lookups = self.lookups.clone();
         move |bounds| box_mask(&lookups, bounds)
@@ -654,10 +635,9 @@ impl Cookies {
         self.live
     }
 
-    /// Clears the atlas, draws each cookie's casters out of the geometry
-    /// pool `geo` into its tile's inner 126 texels (`R_DrawShadowCookies`'
-    /// viewport 1, 1, 126, 126), a multi-draw per cookie through `cf`, and
-    /// runs `sc_blur` rounds over the tiles.
+    /// Clears the atlas, draws each cookie's casters into its tile's inner 126
+    /// texels (`R_DrawShadowCookies`' viewport 1, 1, 126, 126), then runs
+    /// `sc_blur` rounds over the tiles.
     pub fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -752,17 +732,9 @@ impl Cookies {
         })
     }
 
-    /// Draws the screen's dynamic shadow (`$dynamic_shadows`, render
-    /// target 3): cleared, then the nearest receiving world surface at
-    /// each pixel writes the share of the sun every cookie together leaves.
-    /// `views` are each world set's view-projection and pose; `draw` binds
-    /// the world's buffers and draws set `n`'s visible receivers, each
-    /// draw's first instance its [`Self::receiver_masks`]. With no
-    /// cookie the target is only cleared, and only when the last frame
-    /// wrote it. With `prepass`, the scene's depth after its world
-    /// prepass, a receiver draws where it is no farther than that depth,
-    /// as retail's do over theirs, and writes none; without, the
-    /// receivers keep a depth of their own, the nearest one's keep.
+    /// Draws the screen's dynamic shadow (`$dynamic_shadows`): each draw's first instance
+    /// is its [`Self::receiver_masks`]. With `prepass`, the scene's world depth, a
+    /// receiver tests that and writes none; else it keeps a depth of its own.
     pub fn encode_receivers(
         &mut self,
         device: &wgpu::Device,
@@ -821,12 +793,9 @@ impl Cookies {
     }
 }
 
-/// The screen's dynamic shadow the lit world and models read their sun
-/// through (`dynamicShadowSampler`, lib/lightmap.hlsl and
-/// lib/lightprobe.hlsl), and its depth; screen sized, single sample. It
-/// holds retail's, the share of the sun left, so a cleared or new one
-/// (white) takes none; the lit shaders read it through screen coordinates
-/// their vertex writes, as retail's `tex2Dproj` (cod2-client-perf.md 10).
+/// The share of the sun left at each screen pixel (`dynamicShadowSampler`),
+/// white where no cookie falls. Read through screen coordinates the vertex
+/// writes, as retail's `tex2Dproj` (cod2-client-perf.md 10).
 pub(crate) struct DynamicShadows {
     view: wgpu::TextureView,
     depth: wgpu::TextureView,
@@ -932,17 +901,13 @@ mod tests {
     use crate::renderer::write_level;
     use vcod_common::fguard;
 
-    /// The receiver's darkening at a world point: what retail's blend
-    /// multiplies the scene by, one cookie's `texel` (rgba, 0..1) being
-    /// the bilinear sample at the point's cookie texture position
-    /// (`shadowcookie_receiver.hlsl`).
+    /// What retail's blend multiplies the scene by for one cookie, `texel` the
+    /// bilinear sample at the point (`shadowcookie_receiver.hlsl`).
     fn receiver_keep(depth: f32, texel: [f32; 4], fade: f32) -> f32 {
         let clip = fguard::clamp((depth - texel[2]) * 64.0 + 0.5, 0.0, 1.0);
         1.0 - texel[3] * fade * clip
     }
 
-    /// A box's mask holds every cookie whose square a point in it falls
-    /// in, as `fs_receive` tests it, and leaves out ones it cannot reach.
     #[test]
     fn receiver_mask_keeps_every_cookie_a_point_in_the_box_reaches() {
         let axes = light_axes(Vec3::new(-0.4, 0.3, 0.86).normalize());
@@ -1003,8 +968,6 @@ mod tests {
         }
     }
 
-    /// Thirty boxes of one size in a row: the 24 nearest come back
-    /// nearest first; a flat box never does.
     #[test]
     fn the_24_nearest_for_their_size_are_the_candidates() {
         let mut cands: Vec<Candidate> = (0..30)
@@ -1022,10 +985,8 @@ mod tests {
         assert_eq!(slots[0].unwrap().1, 100.0 / 16.0);
     }
 
-    /// The cut-off at 10 takes the boxes up to ten of their sides away,
-    /// fading the last quarter; with fewer than `sc_wantCount - margin`
-    /// under it, it rises at 5 a second, with all 24 under it it falls
-    /// at 2.
+    /// It rises at 5 a second with fewer than `sc_wantCount - margin` under it
+    /// and falls at 2 with all 24.
     #[test]
     fn the_cutoff_fades_the_far_cookies_and_slides_toward_want() {
         let s = CookieSettings::default();
@@ -1060,12 +1021,8 @@ mod tests {
         assert_eq!(clock.cutoff, 10.0);
     }
 
-    /// The axes are the light's travel, a right and an up seen from the
-    /// sun (up x right is the travel), and the
-    /// two matrices put the box's corners where the caster pass and the
-    /// receiver lookup expect them: x and y within 0.9375 * 126/128 of the
-    /// clip square, the texture's v down, the depth 0.5 at the middle and
-    /// one `sc_length` away at 0 and 1.
+    /// up x right is the light's travel; the box fills 0.9375 * 126/128 of the
+    /// clip square, depth 0.5 at its middle.
     #[test]
     fn the_matrices_fit_the_box_and_agree_on_depth() {
         let sun = Vec3::new(-0.5, 0.3, 0.8).normalize();
@@ -1113,8 +1070,6 @@ mod tests {
         assert_eq!(receiver_keep(0.6, [0.5, 0.5, 0.5, 0.0], 1.0), 1.0);
         assert_eq!(receiver_keep(0.6, [0.5, 0.5, 0.5, 0.5], 0.5), 0.75);
     }
-
-    // ---- on a device: lavapipe, or any non-GL adapter ----
 
     fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
         crate::renderer::headless::test_device()
@@ -1209,9 +1164,7 @@ mod tests {
         out
     }
 
-    /// Two blur rounds over two tiles of a hard-edged caster: each pass
-    /// matches the CPU's over the same input to a byte (the second of a
-    /// round reading half a texel back), the ring keeps the clear.
+    /// The second pass of a round reads half a texel back.
     #[test]
     fn the_blur_matches_the_cpu_passes() {
         let Some((device, queue)) = headless() else {
@@ -1276,10 +1229,8 @@ mod tests {
         assert!(edge(29) > 0 && edge(29) < 255 && edge(27) > 0 && edge(32) < 255);
     }
 
-    /// A tilted square, drawn as an entity surface into cookie 0 with the
-    /// sun overhead, fills the texels its footprint covers with its depth
-    /// along the sun (rgb) and full alpha, as the caster matrix puts it in
-    /// the tile's inner 126 texels; the rest of the tile keeps the clear.
+    /// The caster matrix keeps to the tile's inner 126 texels; the rest keeps
+    /// the clear.
     #[test]
     fn a_caster_writes_its_depth_where_it_covers() {
         let Some((device, queue)) = headless() else {
@@ -1449,11 +1400,7 @@ mod tests {
         a.1 + u * (b.1 - a.1) + v * (c.1 - a.1)
     }
 
-    /// Two overlapping cookies over a flat floor, viewed straight down:
-    /// each pixel of the dynamic shadow takes the sun but the product of
-    /// every cookie's `1 - alpha * fade * clip` at its floor point, as the
-    /// CPU reads the atlas bilinearly, to two bytes; off both cookies it
-    /// takes none.
+    /// Each cookie keeps `1 - alpha * fade * clip` at the floor point.
     #[test]
     fn the_receivers_write_each_cookies_keep() {
         let Some((device, queue)) = headless() else {

@@ -54,14 +54,12 @@ pub(super) struct WorldGpu {
     pub(super) vis: WorldVis,
     pub(super) gathered: Vec<u32>,
     pub(super) gather_scratch: Vec<Vec<IndexRange>>,
-    /// The ranges the world's part of `gathered` (its first
-    /// `world_gathered` indices) was gathered from, so a frame whose
-    /// visible set holds still neither gathers, orders nor uploads it again.
+    /// The ranges the world's part of `gathered` came from: while they hold,
+    /// nothing is gathered, ordered or uploaded again.
     pub(super) gathered_from: Vec<IndexRange>,
-    /// The kept cull's key `gathered_from` was taken under (`None` off
-    /// `CullMode::On`, and after `static_models` changes): while the frame's
-    /// key and the props' LODs hold, the ranges are not collected again
-    /// (cod4-client-perf.md 49).
+    /// The cull key `gathered_from` was taken under: while it and the props'
+    /// LODs hold, the ranges are not collected again (cod4-client-perf.md 49).
+    /// `None` off `CullMode::On`.
     pub(super) gathered_key: Option<CullKey>,
     pub(super) world_gathered: usize,
     /// The frozen set and the prop flags it was computed with, so `Locked`
@@ -92,10 +90,8 @@ pub(super) struct WorldGpu {
     /// Per model, its lit draws' records when moved ([`MovedRecords`]);
     /// `None` for model 0 and a model with no lit draw; empty for a CoD1 world.
     pub(super) moved_records: Vec<Option<MovedRecords>>,
-    /// The brush models drawn off their spawn pose this frame, with that
-    /// pose: their soups gathered after the world's, under their own camera.
+    /// The brush models off their spawn pose this frame, with that pose.
     pub(super) moved: Vec<(usize, glam::Mat4)>,
-    /// Per entry of `moved`, its gathered draws and their emission order.
     pub(super) moved_draws: Vec<(Vec<DrawRange>, Vec<FrameDraw>)>,
     /// Per vertex, the tangent s axis the dlight projection reads
     /// (`dlight::soup_s_axes`; zero for props).
@@ -119,12 +115,11 @@ pub(super) struct WorldGpu {
     /// Per batch, a CoD2 BSP surface whose material takes the shadow
     /// cookies (`cod2_cookie`; static models never do).
     pub(super) cookie_receive: Vec<bool>,
-    /// By a receiving soup's range (its first index), the soup's bounds:
-    /// a receiver draw's box for its cookie mask.
+    /// By a receiving soup's first index, its bounds: the box for its cookie
+    /// mask.
     pub(super) cookie_bounds: HashMap<u32, (glam::Vec3, glam::Vec3)>,
-    /// Every receiving soup of the last gather (`gathered_from`), in the
-    /// gathered order: its range of `gathered` and its box (`None`: every
-    /// cookie), what the receivers draw and mask soup by soup.
+    /// The last gather's receiving soups in its order: range of `gathered` and
+    /// box (`None`: every cookie).
     pub(super) cookie_runs: Vec<CookieRun>,
     /// The lightmaps' measured shadow darkness for `vc_shadows`.
     pub(super) sun_keep: SunKeepState,
@@ -296,10 +291,9 @@ pub(super) fn stage_cast(first_depth: Option<(u32, bool)>, deformed: bool) -> Sh
     }
 }
 
-/// Whether stage batch `sb` draws through the tables alone, so nothing
-/// binds its stage groups: a lit draw (`way`) that is no `cod4_worldfx`
-/// stage and not its batch's `vc_shadows` cut ([`stage_cast`]). CoD2's
-/// water binds its own groups.
+/// Whether `sb` binds no stage groups: a lit draw that is no `cod4_worldfx`
+/// stage and not its batch's `vc_shadows` cut ([`stage_cast`]). CoD2's water
+/// binds its own groups.
 pub(super) fn reads_tables_alone(
     way: Option<LitWay>,
     fx: cod4_worldfx::WorldFx,
@@ -335,11 +329,9 @@ pub(super) fn note_first_depth(
     *slot = Some((sb as u32, cuts));
 }
 
-/// Encodes the soups of every sprite-deformed map material for `vs_stage`
-/// (`vcod_common::deform`), their vertices in `vertices` and their index
-/// runs in `indices` in place. Autosprite rewrites a soup's indices as
-/// stamps, so a soup whose index count is not six per four vertices keeps
-/// its geometry and is warned.
+/// Encodes the soups of every sprite-deformed map material in place
+/// (`vcod_common::deform`). Autosprite needs six indices per four vertices: any
+/// other soup keeps its geometry and is warned.
 pub(super) fn encode_world_sprites(
     bsp: &MapWorld,
     lib: &MaterialLib,
@@ -372,7 +364,6 @@ impl Renderer {
     pub fn set_material_lib(&mut self, lib: MaterialLib) {
         self.shader_lib = lib;
         self.lib_warn_count = self.shader_lib.warn_count();
-        // The mark shaders resolved through the old lib and search path.
         self.marks.reopen();
     }
 
@@ -381,8 +372,8 @@ impl Renderer {
         self.load_world_placed(bsp, fs, None)
     }
 
-    /// [`Self::load_world`] baking its props off `placed`, the map's
-    /// placements and models a caller already decoded for its collision.
+    /// `placed`: the map's placements and models a caller already decoded for
+    /// its collision.
     pub fn load_world_placed(
         &mut self,
         bsp: &MapWorld,
@@ -407,9 +398,6 @@ impl Renderer {
         let (kinds, active_sky, (mut indices, batches, soup_ranges), light_world) =
             std::thread::scope(|sc| {
                 let light_world = sc.spawn(|| StaticLighting::collision_for(bsp));
-                // Per-material draw decision: authored blocks classify from
-                // their parsed surface bits, implicit names from the
-                // gameplay prefixes.
                 let kinds = vcod_common::sun::material_kinds(&self.shader_lib, bsp);
                 let active_sky = vcod_common::sun::active_sky(&self.shader_lib, bsp, &kinds);
                 // Props (misc_model entities) are baked to world space on the
@@ -902,9 +890,8 @@ impl Renderer {
 
         laps.lap("prop skins");
 
-        // One dynamic-offset slot per authored stage of every map material
-        // that resolves in the shader lib; batches of one material share the
-        // slot per stage. Implicit materials use no slots.
+        // One dynamic-offset slot per authored stage of a material, shared by
+        // its batches. Implicit materials use none.
         let mut stage_slots: Vec<(&Material, usize)> = Vec::new();
         let mut slot_of: HashMap<(u16, usize), u32> = HashMap::new();
         for (mi, mat) in bsp.materials.iter().enumerate() {
@@ -915,11 +902,8 @@ impl Renderer {
                 }
             }
         }
-        // A prop skin with a `skins/<name>` block, or a template the prop
-        // path cannot draw, goes through its stages like a map material,
-        // slotted after them (shader doc 8.2).
-        // A lit CoD2 prop's stages read its baked light as `lightingDiffuse`,
-        // rescaled from identityLight 0.5 as `vs_prop` does, never raw.
+        // A scripted prop skin goes through its stages (shader doc 8.2). A lit
+        // CoD2 prop reads its baked light as `lightingDiffuse`, never raw.
         let cod2_lit: HashMap<&str, Material> = props
             .batches
             .iter()
@@ -962,11 +946,8 @@ impl Renderer {
                 (!sh.stages.is_empty()).then_some((sh, first))
             })
             .collect();
-        // The dlight pass's stages (shader doc 3), slotted after the base
-        // stages: per scripted material its own as single-stage blocks that
-        // keep the material's deform and culling, then the implicit
-        // surfaces' copy (texture times the dlight image, rgbGen identity),
-        // the same alpha-tested for masked overlays, and `dlightshader`.
+        // The dlight pass's stages (shader doc 3): each scripted material's own, the
+        // implicit surfaces' copy, that alpha-tested, and `dlightshader`.
         let blob = self.shader_lib.get("dlightshader");
         let mut dl_shaders: Vec<Material> = Vec::new();
         let mut dl_of_material: HashMap<u16, Vec<u32>> = HashMap::new();
@@ -1054,9 +1035,8 @@ impl Renderer {
         }
 
         laps.lap("stage slots");
-        // Expand authored materials: one StageBatch per parsed stage sharing
-        // the parent batch's index range. Implicit materials and blocks with
-        // no effective stages keep the legacy fast path.
+        // One StageBatch per parsed stage, sharing the parent batch's index
+        // range.
         let mut stage_batches: Vec<StageBatch> = Vec::new();
         let mut stages_of_batch: Vec<Vec<u32>> = vec![Vec::new(); batch_draws.len()];
         // per batch, its first depth-writing stage batch and whether it cuts
@@ -1260,9 +1240,8 @@ impl Renderer {
             }
         }
 
-        // The dlight pass per world batch: a scripted material's stages
-        // through their own bind groups, an implicit one through its base
-        // bind group and a neutral bundle 1.
+        // A scripted material's dlight stages bind their own groups, an
+        // implicit one its base group and a neutral bundle 1.
         laps.lap("stage images");
         let implicit_stage_bg =
             AnimFrames::static_(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1335,9 +1314,8 @@ impl Renderer {
                 }
                 continue;
             }
-            // retail's implicit shader multiplies the texture by the
-            // lightmap (0x4fc440), which the copy takes; a vertex-lit one
-            // has no lightmap bundle and gets `dlightshader`
+            // retail's implicit shader multiplies by the lightmap (0x4fc440),
+            // which the copy takes; a vertex-lit one gets `dlightshader`
             if sh.is_some_and(|sh| sh.dlight.is_none()) {
                 continue;
             }
@@ -1363,7 +1341,6 @@ impl Renderer {
         }
         self.shader_dropped = dropped_stages;
 
-        // ---- sky pass: farbox now, cloud dome through the stage path ----
         self.level.sky = None;
         laps.lap("dlight stages");
         let mut sky_stages: Vec<(Material, usize, u32)> = Vec::new();
@@ -1549,12 +1526,8 @@ impl Renderer {
             }
         }
 
-        // Retail's sorted shader list over the map's shaders (shader doc 5):
-        // one shader per (material, lightmap), registered in batch order,
-        // which follows the shader lump's first-use order; images number
-        // as they first load, white and the lightmap pages before the
-        // textures. vcod's own: props and the implicit overlays keep their
-        // slot after every other opaque.
+        // One shader per (material, lightmap), images numbered as they first load (shader
+        // doc 5). vcod's own: props and implicit overlays come last among the opaques.
         laps.lap("sky and sun");
         let (batch_keys, shader_list) = {
             let mut images = ImageNumbers::default();
@@ -1742,9 +1715,8 @@ impl Renderer {
                     .then(|| (r.first, vcod_common::vis::soup_bounds(bsp, si)))
             })
             .collect();
-        // A material over several lightmaps or lights pushed its slot once
-        // per batch; the frame writes each slot once, with the last push's
-        // params as the repeated writes left it.
+        // A material over several lightmaps or lights pushed its slot once per
+        // batch: the last push's params stay.
         let mut written = HashSet::new();
         animated.reverse();
         animated.retain(|(_, _, slot)| written.insert(*slot));
@@ -1864,11 +1836,9 @@ impl Renderer {
         Ok(())
     }
 
-    /// This frame's CoD4 light entity slots (`light_entity::client_slot`,
-    /// cod4-world.md 3.5.2.2): each rewrites its spot or omni light's
-    /// constants for the entities, the world and static models and the
-    /// spot shadows. A slot keeps the last one written until the map
-    /// unloads, as retail's scene slot does.
+    /// This frame's CoD4 light entity slots (cod4-world.md 3.5.2.2). A slot
+    /// keeps the last one written until the map unloads, as retail's scene slot
+    /// does.
     pub fn set_cod4_light_slots(&mut self, slots: &[(u8, vcod_cod4::light_entity::Slot)]) {
         let Some(c4) = &mut self.dynamic.cod4_light else {
             return;
@@ -1889,13 +1859,9 @@ impl Renderer {
         }
     }
 
-    /// The submodels drawn this frame, each with its entity's pose. One at
-    /// the identity stands where the map put it and draws with the world;
-    /// any other draws its own soups through a camera carrying its pose
-    /// (its lit draws through its `transforms` row), so both keep the
-    /// baked lightmap, as retail's brush model ref entity does. A submodel
-    /// not listed, one whose entity is not in the snapshot, draws nowhere:
-    /// retail's world draw holds model 0's surfaces only.
+    /// The submodels drawn this frame with their entities' poses. One at the identity
+    /// draws with the world, any other through a camera with its pose. One not listed
+    /// draws nowhere, as retail's world draw holds model 0's surfaces only.
     pub fn set_submodels(&mut self, models: &[(usize, glam::Mat4)]) {
         let Some(world) = &mut self.world else {
             return;
@@ -1918,9 +1884,8 @@ impl Renderer {
         }
     }
 
-    /// A download reopened the search path: reparse the shader scripts the
-    /// next `load_world` classifies against, and drop the fx and HUD textures
-    /// resolved off the old paks, misses included.
+    /// A download reopened the search path: drops what was resolved off the old
+    /// paks, misses included.
     pub fn reopen(&mut self, fs: &dyn AssetSource) {
         self.shaders = ShaderLib::load(fs);
         self.shader_lib = material_lib(fs);
@@ -1941,10 +1906,8 @@ impl Renderer {
         self.dynamic.skin_images.clear();
     }
 
-    /// The load's end, at its first frame in game, once the level's
-    /// prewarm has placed its images: shrinks the image buckets to their
-    /// use (`Tables::fit_images`). Only the first call after a load does
-    /// anything.
+    /// Shrinks the image buckets at the first frame in game, once the prewarm
+    /// has placed its images. Only the first call after a load does anything.
     pub fn finish_load(&mut self) {
         let t0 = std::time::Instant::now();
         let Some(before) = self.tables.fit_images(&self.device, &self.queue) else {
@@ -1965,14 +1928,10 @@ impl Renderer {
         );
     }
 
-    /// Drops the map, every model uploaded for it and the effect and HUD
-    /// images drawn on it; the old map's `ModelHandle`s go stale and draw
-    /// nothing.
+    /// The old map's `ModelHandle`s go stale and draw nothing.
     pub fn unload_world(&mut self) {
         self.world = None;
-        // the world's, the entities' and the view model's records and
-        // images go together: the materials and skins below are cleared
-        // with them
+        // the materials and skins below name these tables' records and images
         self.tables.reset();
         self.marks.unload();
         self.level = LevelState::default();
@@ -1998,8 +1957,7 @@ impl Renderer {
         self.vm_pass.images.clear();
         self.vm_pass.skin_images.clear();
         // the cache's parts name the pool's old rows; the drawn view model
-        // outlives the map, as a client keeps its gun, so its parts go
-        // back in, and back in the cache under their keys
+        // outlives the map, so its parts go back in and back in the cache
         self.dynamic.pool.reset();
         let old = std::mem::take(&mut self.vm_pass.cache);
         let (device, queue, pool) = (&self.device, &self.queue, &mut self.dynamic.pool);
@@ -2010,8 +1968,7 @@ impl Renderer {
             }
             *m = moved;
         }
-        // decoded under the old map's search path, which a CoD4 map change
-        // swaps without a `reopen`
+        // a CoD4 map change swaps the search path without a `reopen`
         self.model_images.clear();
     }
 }
@@ -2038,11 +1995,9 @@ pub(super) fn uploads_cutout(img: &Image, levels: &[Vec<u8>]) -> bool {
             .any(|l| l.iter().skip(3).step_by(4).any(|&a| a < 128))
 }
 
-/// Whether a script-less `<type>@<image>` world material's
-/// `shadertypes/world/<type>.stype` draws opaque: no stage alpha-tests and
-/// the first one does not blend. Its image's alpha is then read by nothing
-/// (wood@chateau_exteriordoor's is a gloss mask; docs/research/
-/// cod11-shader-scripts.md, "World shader types").
+/// Whether a script-less `<type>@<image>` world material draws opaque: no stage of its
+/// `.stype` alpha-tests and the first does not blend, so nothing reads its image's alpha
+/// (docs/research/cod11-shader-scripts.md, "World shader types").
 pub(super) fn world_type_draws_opaque(fs: &dyn AssetSource, name: &str) -> bool {
     crate::entity_material::skin_type(name)
         .and_then(|kind| {
@@ -2052,12 +2007,9 @@ pub(super) fn world_type_draws_opaque(fs: &dyn AssetSource, name: &str) -> bool 
         .is_some_and(|file| stype_draws_opaque(&file.text()))
 }
 
-/// The materials a CoD1 map's script-less `<type>@<image>` world surfaces
-/// take when their `shadertypes/world/<type>.stype` blends its first stage
-/// (`cloth_blend`, `glass_blend_*`, `foliage_blend`, UO's `dirt_blend`):
-/// the template with `$texturename` bound to the surface's image, drawn by
-/// the stage path as retail builds it (0x4fc748). Decals and `*_masked`
-/// overlays keep their pass (shader doc 8.3).
+/// The materials of a CoD1 map's script-less `<type>@<image>` surfaces whose `.stype`
+/// blends its first stage: the template with `$texturename` bound to the image, as retail
+/// builds it (0x4fc748). Decals and `*_masked` overlays keep their pass (shader doc 8.3).
 pub(super) fn blended_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
