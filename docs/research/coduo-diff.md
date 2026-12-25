@@ -3836,7 +3836,8 @@ a UO install:
 
 ### 22.1 What each probe drives
 
-- **ctf** (mp_cassino, 75 s). The first level ends in ctf's own match start:
+- **ctf** (mp_cassino, 75 s; `probe_ctf` and its captures are in git at
+  3d5a0e8a4, `probe_ctfend` of 22.2 plays the same pickup and capture). The first level ends in ctf's own match start:
   once both teams hold a weapon, `CheckMatchStart` calls `endRound("reset")`,
   a 15 s stopwatch (`setClock`) and `map_restart(true)` (INFERRED from the
   script; the restart itself VERIFIED, the capture's `n`). On the second
@@ -3844,7 +3845,7 @@ a UO install:
   and picks the flag up 50 ms later with the carrier status icon
   `hud@ctf_german.dds`. Set into the axis flag's `goal` trigger, he captures
   50 ms later: allies 1, his score 13, the rank 2 icon a frame after
-  (VERIFIED, the retail log). The gate matches every view (VERIFIED).
+  (VERIFIED, the retail log). The gate matched every view (VERIFIED).
 - **dom** (mp_cassino, 75 s). The same restart. The allied player stood on
   `flag5_neutral` (trigger `*3`, `script_timer` 3) owns the flag 3.05 s
   later, allies 1, his score 3; the axis player on the same spot retakes it
@@ -3861,13 +3862,14 @@ a UO install:
   retail log and captures). The radio is a random pick on both servers, so
   the gate drops objective origins and compares the radio models as a set;
   everything else matches (VERIFIED).
-- **bas** (mp_foy, 80 s). The same restart as ctf. The probe's
+- **bas** (mp_foy, 80 s; `probe_bas` and its captures are in git at
+  3d5a0e8a4, `probe_basend` of 22.2 breaches all three bases so). The same restart as ctf. The probe's
   `doDamage(30000, origin + (0,0,64), allied, allied, "MOD_GRENADE_SPLASH")`
   on the axis `hq` base (`gmi_base`, 24500 health) breaches it 50 ms later:
   health -5500, status `destroyed`, the attacker's score 8 (VERIFIED, the
   retail log). No tank is needed: the base takes any player's `MOD_GRENADE*`,
   `MOD_PROJECTILE*` or `MOD_ARTILLERY*` (INFERRED from bas.gsc 3954). The
-  gate matches every view (22.5).
+  gate matched every view (22.5).
 
 ### 22.2 Round and map ends
 
@@ -4303,8 +4305,8 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   bomb icon one cycle. The same replay closes it.
 - **A restart's `d 14`.** The burst carries `SP_worldspawn`'s level start,
   the fog and the ambient as retail's does (cod11-map-cycle.md 4.5).
-  Retail's burst at mp_foy's first restart (`mp_foy-bas-attacker-uo.txt`,
-  `ms=19467`): `d 14 23300`, `d 13` with the fog, `d 3
+  Retail's burst at mp_foy's first restart (`mp_foy-bas-attacker-uo.txt`
+  in git at 3d5a0e8a4, `ms=19467`): `d 14 23300`, `d 13` with the fog, `d 3
   n\ambient_mp_foy\t\23300`, then `n` (VERIFIED).
 - `doDamage` on a client: measured, `probe_tdmskip` above.
 

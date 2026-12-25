@@ -746,8 +746,8 @@ ring and temp entities, means of death.
     report");
   - `--probe-items` beside `probe_itemdrop`, `probe_respawnsign` and `probe_fragcount`
     (`cod11-items.md` 4.1, 14.7);
-  - `--save-scripted` beside `probe_ctf`, `probe_dom`, `probe_hq`,
-    `probe_bas`, their `*end` endings, `probe_ctftime`, `probe_tdmend`,
+  - `--save-scripted` beside `probe_dom`, `probe_hq`, the endings
+    `probe_{ctf,dom,hq,bas}end`, `probe_ctftime`, `probe_tdmend`,
     `probe_tdmskip`, `probe_hqtime`, `probe_bastime`, `probe_domtime`,
     `probe_tdmrank` and
     `probe_menuclock`;
