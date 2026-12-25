@@ -258,14 +258,9 @@ impl LeafWalk {
         (-(num + 1)) as u32
     }
 
-    /// The leaves a trace from `start` to `end` with half `extents` about
-    /// them enters, in the walk's order; `point` is retail's `isPoint`, a
-    /// zero box. The walk splits the segment at each node as
-    /// `CM_TraceThroughTree` does. `visit` clips a leaf entered at a
-    /// fraction and returns the trace's fraction after it; as retail's,
-    /// the walk drops any node or leaf entered at or past that fraction.
-    /// It also passes by a node or leaf that lists nothing in `swept`, the
-    /// box of the trace cut at a fraction.
+    /// `CM_TraceThroughTree` from `start` to `end`, half `extents` about them: `visit` clips a leaf
+    /// entered at a fraction and returns the trace's after it. A node or leaf entered past that, or
+    /// listing nothing in `swept`, the trace's box at a fraction, is passed. `point`: a zero box.
     pub fn visit(
         &self,
         start: [f32; 3],
