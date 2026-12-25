@@ -73,12 +73,12 @@ use crate::audio::cues::Cue;
 use crate::camera::FlyCamera;
 use crate::console::shell::Effect;
 use crate::play::clock::ServerClock;
-use crate::play::cmds::CmdClock;
+use crate::play::cmds::{CmdClock, KEPT_CMDS};
 use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
 use crate::play::cod2_input::Cod2Input;
 use crate::play::cod2_net::{Lagometer, LerpStats, NetMeter};
-use crate::play::cod2_predict::{CMD_BACKUP, Cod2Predictor, Predicted2};
+use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
 use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
@@ -156,6 +156,8 @@ fn short_to_angle(d: i32) -> f32 {
 /// Shortest gap between two of the pump's cmds ([`Cod2Session::pump`]); the
 /// packet carries every cmd since the last one sent.
 const PUMP_CMD_MS: u64 = 16;
+/// Retail's `CMD_BACKUP`, which [`Cod2Session::interrupted`] looks back over.
+const CMD_BACKUP: usize = 128;
 /// Shortest gap between two packets off the LAN: `1000 / cl_maxpackets`,
 /// 30 by default (`CL_SendCmdInternal`, Mac 0x18a032).
 const PACKET_MS: u64 = 1000 / 30;
@@ -321,7 +323,7 @@ pub struct Cod2Session {
     epoch: Instant,
     clock: ServerClock,
     cmd_clock: CmdClock,
-    /// Every cmd built, oldest first, at most [`CMD_BACKUP`].
+    /// Every cmd built, oldest first, at most [`KEPT_CMDS`].
     sent: VecDeque<UserCmd2>,
     predictor: Cod2Predictor,
     /// The [`NetView::mirror_writes`] the predictor's rules were read at.
@@ -1450,7 +1452,7 @@ impl Cod2Session {
     fn keep(&mut self, cmd: UserCmd2) {
         self.pending.push(cmd);
         self.sent.push_back(cmd);
-        while self.sent.len() > CMD_BACKUP {
+        while self.sent.len() > KEPT_CMDS {
             self.sent.pop_front();
         }
     }

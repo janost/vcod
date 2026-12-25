@@ -1934,7 +1934,6 @@ struct Placement {
 /// always above the gunner's.
 fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
     let Frame {
-        a,
         b,
         f,
         from,
@@ -2074,7 +2073,6 @@ fn draw_entity(
 ) {
     let Caches { states, .. } = c;
     let Frame {
-        a,
         b,
         f,
         from,
