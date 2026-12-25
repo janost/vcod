@@ -492,21 +492,9 @@ fn elem_body(e: &HudElem, text: impl FnOnce() -> String, now: i32) -> String {
     match e.kind {
         1 => text(),
         2 => crate::hud::hudelem::format_g(e.value),
-        7..=10 => timer(e, now),
+        7..=10 => crate::hud::hudelem::timer_text(e.kind - 3, e.time, now),
         _ => String::new(),
     }
-}
-
-/// `m:ss` of a timer element at `now`: counting down to `time` (7, 9) or
-/// up from it (8, 10), whole seconds.
-fn timer(e: &HudElem, now: i32) -> String {
-    let ms = match e.kind {
-        8 | 10 => now - e.time,
-        _ => e.time - now,
-    }
-    .max(0);
-    let s = ms / 1000;
-    format!("{}:{:02}", s / 60, s % 60)
 }
 
 impl Cod2Hud {
@@ -844,6 +832,31 @@ mod tests {
             ..e
         };
         assert_eq!(elem_body(&e, String::new, 0), "1.23457e+06");
+    }
+
+    /// `CoD2MP_s.exe` 0x4dcbb0, 0x4dcc20 and 0x4dcca0: a countdown rounds
+    /// up, the tenths timers print tenths, an hour adds a field.
+    #[test]
+    fn a_timer_prints_retails_text() {
+        let now = 7_000_000;
+        let text = |kind, time| {
+            let e = HudElem {
+                kind,
+                time,
+                ..Default::default()
+            };
+            elem_body(&e, String::new, now)
+        };
+        assert_eq!(text(7, now + 65_000), "1:05");
+        assert_eq!(text(7, now + 64_100), "1:05");
+        assert_eq!(text(8, now - 64_900), "1:04");
+        assert_eq!(text(9, now + 5_250), "0:05.3");
+        assert_eq!(text(10, now - 5_250), "0:05.2");
+        assert_eq!(text(8, now - 3_720_000), "1:02:00");
+        assert_eq!(text(7, now + 4_500_000), "1:15:00");
+        // A hostile time wraps as retail's int does.
+        assert_eq!(text(7, i32::MIN), "594:34:44");
+        assert_eq!(text(8, i32::MIN), "0:00");
     }
 
     /// The HUD dvars: a vec2 dvar's two numbers, the stance prints' keys

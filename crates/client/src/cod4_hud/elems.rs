@@ -183,9 +183,9 @@ fn elem_time(e: &HudElem, now: i32) -> i32 {
     let unit = match e.kind {
         h::kind::TIMER_DOWN => 1000,
         h::kind::TENTHS_TIMER_DOWN => 100,
-        _ => return (now - e.time).max(0),
+        _ => return now.wrapping_sub(e.time).max(0),
     };
-    (e.time - now + unit - 1).max(0)
+    e.time.wrapping_sub(now).wrapping_add(unit - 1).max(0)
 }
 
 /// `setPulseFX`: letters come in one per `fxLetterTime` from
@@ -195,7 +195,7 @@ fn pulse(e: &HudElem, text: &str, now: i32, rgba: &mut [f32; 4]) -> String {
     if e.fx_birth_time == 0 || e.fx_letter_time <= 0 {
         return text.to_string();
     }
-    let t = now - e.fx_birth_time;
+    let t = now.wrapping_sub(e.fx_birth_time);
     if t < 0 {
         return String::new();
     }

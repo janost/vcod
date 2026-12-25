@@ -27,9 +27,17 @@ vcod draws it in `crates/client/src/cod2_player_hud.rs`, called from
 A value hudelem (type 2) prints its float at `+0x70` through `va("%g")`:
 `CoD2MP_s.exe` 0x4dd6b8 loads it, widens it to a double and pushes
 `"%g"` (0x5a85f4) before the `va` call at 0x4dd6c6; the timers' arms of the
-same switch call 0x4dcc20 and 0x4dcca0, one of which formats `%i:%02i`
-(0x5b6a50, at 0x4dcc86). VERIFIED (the instructions and the strings). vcod:
-`cod2_hud::elem_body`, `hud::hudelem::format_g`.
+same switch call 0x4dcc20 and 0x4dcca0. VERIFIED (the instructions and the
+strings). vcod: `cod2_hud::elem_body`, `hud::hudelem::format_g`.
+
+A timer's ms come from 0x4dcbb0, which switches on the type less 7 (table
+0x4dcbfc): 7 (`setTimer`) is `time - now + 999`, 9 (`setTenthsTimer`) `time -
+now + 99`, 11 (the down clock) `time - now`, and 8, 10 and 12 `now - time`,
+all no lower than 0. Types 7 and 8 print at 0x4dcc20 in whole seconds
+(`%i:%02i`, 0x5b6a50, or `%i:%02i:%02i`, 0x5b6a58, from an hour on), 9 and 10
+at 0x4dcca0 in tenths (`%i:%02i.%i`, 0x5b6a34, or `%i:%02i:%02i.%i`, 0x5b6a40).
+VERIFIED (the instructions). These are 1.1's rules for its types 4 to 9, so
+vcod reads both games' with `hud::hudelem::timer_ms` and `timer_text`.
 
 `ui_mp/hud.txt` loads `ui_mp/hud.menu` only. VERIFIED (the stock file). Its
 visible menus and their owner draws, numbered by `ui/menudefinition.h`.
