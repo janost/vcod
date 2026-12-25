@@ -425,7 +425,7 @@ pub fn trap_height(font: &Font, scale: f32) -> f32 {
 
 /// Names decode as latin-1 (`ClientState::name`), so every byte has its own
 /// record; anything above 0xFF becomes `?`.
-fn glyph_index(c: char) -> usize {
+pub(crate) fn glyph_index(c: char) -> usize {
     let cp = c as u32;
     if cp <= 0xFF {
         cp as usize
