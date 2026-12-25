@@ -479,10 +479,9 @@ pub struct Cod2Level {
     pub anims: Option<Rc<vcod_cod2::pmove::AnimTable>>,
     /// The frames a killcam replays, kept while `setarchive` is on.
     pub archive: crate::game::cod2_archive::Cod2Archive,
-    /// The slots of clients that are no bot, a bit each, every slot until the
-    /// engine says: whose killcams show the archive's entities
-    /// ([`crate::engine::archive::FrameRing::lookup`]) and whose crosshair
-    /// reads the bones.
+    /// The slots of clients that are no bot, a bit each, all until the engine
+    /// says: whose killcams show the archive's entities (`FrameRing::lookup`)
+    /// and whose crosshair reads the bones.
     pub readers: u64,
     /// Each mantle's block entity, the level time its think frees it
     /// (lnxded 0x80f5c34) and the box other players' moves clip.

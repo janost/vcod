@@ -433,12 +433,9 @@ impl Cod4Level {
         Some(hit)
     }
 
-    /// `Bullet_Process` (0x808a136): the impact when `impact` asks for it
-    /// ([`Self::impact_event`], before the damage), then a body hit takes
-    /// `Bullet_GetDamage` (the range falloff off the round's first start)
-    /// times what is left of the round, truncated; the shooter's own body
-    /// takes nothing. Whether the damage callback ran, so that what the round
-    /// can meet may have changed.
+    /// `Bullet_Process` (0x808a136): the impact, then `Bullet_GetDamage` times
+    /// what is left of the round, but on the shooter's own body. Whether the
+    /// damage callback ran, after which the round's targets are stale.
     fn bullet_process(
         &mut self,
         d: &WeaponDef,

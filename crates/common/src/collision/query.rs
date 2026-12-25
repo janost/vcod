@@ -331,10 +331,9 @@ impl CollisionWorld {
         self.trace_with_mask(start, end, Vec3::ZERO, Vec3::ZERO, mask, statics, None)
     }
 
-    /// The nearest entity a point segment meets before `limit`: the linked
-    /// submodels, posed ones, world copies and model instances, on a world
-    /// whose model 0 is its [`WorldClip`](super::WorldClip). What a trace
-    /// adds to a world pass the caller has made.
+    /// What a trace adds to a world pass that stopped at `limit`: the nearest
+    /// submodel, world copy or model instance before it, on a world whose model 0
+    /// is its [`WorldClip`](super::WorldClip).
     pub fn entity_trace(&self, start: Vec3, end: Vec3, mask: u32, limit: f32) -> Option<Trace> {
         sweep(start, end, Vec3::ZERO, Vec3::ZERO);
         let mut trace = Trace::clear(end);

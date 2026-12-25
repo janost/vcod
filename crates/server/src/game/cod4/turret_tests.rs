@@ -536,9 +536,8 @@ fn a_mounted_gun_hits_the_helicopter_in_its_line() {
     assert!(health(run.level()) < before);
 }
 
-/// A helicopter's rounds take a player's path (`Bullet_Fire`, called at
-/// 0x809dd74): they hurt a player in the open, its owner too, and a car
-/// between takes them, notified `damage` once it is open to it.
+/// `Bullet_Fire` at 0x809dd74: a player in the open is hurt, the owner too,
+/// and a car between takes the round.
 #[test]
 fn a_car_stands_in_the_helicopters_line() {
     let Some(mut run) = Run::backlot(2) else {

@@ -144,9 +144,8 @@ impl DamageBox {
 }
 
 /// What a round or a swing under one mask can meet besides the world, the
-/// playing bodies and the brush entities: the script models and entities open
-/// to damage, the model-less script models, the grenades with their throwers
-/// and contents, and the fresh corpses. It holds until script runs.
+/// playing bodies, the brush entities and the helicopters; the grenades with
+/// their throwers and contents. It holds until script runs.
 pub(super) struct Targets {
     pub boxes: Vec<DamageBox>,
     pub bare: Vec<BarePoint>,

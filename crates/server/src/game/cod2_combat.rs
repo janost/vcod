@@ -1610,10 +1610,9 @@ impl Cod2Level {
             })
     }
 
-    /// The look of a client nobody watches, among the bodies `near` its line:
-    /// the nearest by its bounds, not its bones, which only a later killcam
-    /// shows. Each it meets still eases its controls, as a build does
-    /// (cod2-combat.md 9.5). The line ends past the last of them.
+    /// The look of a client nobody watches, among the bodies `near` its line: the
+    /// nearest by its bounds, which only a later killcam shows. Those it meets
+    /// ease their controls, as a build does (cod2-combat.md 9.5).
     fn look_at_bounds(
         &mut self,
         slot: usize,
@@ -2754,11 +2753,9 @@ impl Cod2Level {
     }
 }
 
-/// The entity with no client a segment meets before `limit` under the
-/// trace's own `mask` (`SV_Trace`'s entity clip, cod2-combat.md 9.3): a
-/// linked brush model or, nearer, a script model's xmodel collision, passing
-/// `ignore`. The fraction, normal, entity and surface
-/// flags. A `limit` of 0 meets nothing and still loads the models.
+/// The brush model or script model a segment meets before `limit` under the
+/// trace's own `mask` (cod2-combat.md 9.3), passing `ignore`: fraction, normal,
+/// entity, surface flags. A `limit` of 0 meets nothing and still loads the models.
 pub(super) fn entity_hit(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -2812,9 +2809,8 @@ mod tests {
         Some((flags & 0x20_0000 != 0, *b.body.controls(), posed))
     }
 
-    /// A bot's crosshair reads the body's bounds and poses no bone, eases
-    /// the same controls a client's does, and a client who follows the bot
-    /// sees the bones' answer again. Needs `COD2_DIR`.
+    /// A client's eases the same controls, and one who follows the bot gets
+    /// the bones' answer. Needs `COD2_DIR`.
     #[test]
     fn a_bots_crosshair_eases_the_body_it_meets_and_poses_nothing() {
         let (Some(client), Some(bot)) = (look(u64::MAX, 0.0), look(0, 0.0)) else {
