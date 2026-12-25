@@ -89,6 +89,14 @@ impl Session {
         matches!(self, Session::Cod4Menu(f) if f.active())
     }
 
+    /// The CoD4 front end's zones, once loaded.
+    pub(crate) fn cod4_front_hud(&self) -> Option<&crate::cod4_hud::Cod4Hud> {
+        match self {
+            Session::Cod4Menu(f) => f.loaded_hud(),
+            Session::Cod1 | Session::Cod2(_) | Session::Cod4(_) => None,
+        }
+    }
+
     /// The CoD4 front end's quads on a `size` window.
     pub(crate) fn cod4_front_quads(&self, size: (f32, f32)) -> Vec<hud::HudQuad> {
         match self {
@@ -120,6 +128,20 @@ impl Session {
         match self {
             Session::Cod2(c) => c.script_menus(ui, fs, shell, pending),
             Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => false,
+        }
+    }
+
+    /// A CoD2 map waits to load ([`crate::cod2_client::PendingLevel`]).
+    pub(crate) fn level_pending(&self) -> bool {
+        matches!(self, Session::Cod2(c) if c.pending_level.is_some())
+    }
+
+    /// A frame of [`Self::level_pending`] was drawn.
+    pub(crate) fn level_drawn(&mut self) {
+        if let Session::Cod2(c) = self
+            && let Some(p) = &mut c.pending_level
+        {
+            p.drawn = true;
         }
     }
 
@@ -275,6 +297,7 @@ impl Session {
     /// The drawn CoD2 frame's `serverTime`; None with no frame.
     pub(crate) fn frame_time(&self) -> Option<i32> {
         match self {
+            Session::Cod2(c) if c.pending_level.is_some() => None,
             Session::Cod2(c) => c.session.as_deref()?.frame().map(|f| f.time_ms),
             Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => None,
         }

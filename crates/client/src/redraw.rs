@@ -17,7 +17,14 @@ impl App {
     fn redraw_frame(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.mouse_frame();
-        self.cod2_script_menus();
+        // Ahead of the script menus, which load off the map's own search
+        // path. A drop or a failed load ends the game with its reason.
+        if let Err(e) = self.cod2_level() {
+            self.disconnect(Some(format!("{e:#}")));
+        }
+        if !self.session.level_pending() {
+            self.cod2_script_menus();
+        }
         let now = frame_clock::tick(Instant::now(), self.avidemo());
         let dt = now
             .saturating_duration_since(self.last_frame)
@@ -40,11 +47,6 @@ impl App {
             .as_ref()
             .is_some_and(|w| w.fullscreen().is_some());
         let overbright = gamma::overbright_bits(self.fs.game(), fullscreen, !self.ignore_hw_gamma);
-        // A drop or a failed map load ends the game for the main
-        // menu with its reason, as a CoD1 server's does.
-        if let Err(e) = self.cod2_level() {
-            self.disconnect(Some(format!("{e:#}")));
-        }
         // The join in flight: its session and map once loaded; a
         // refused or failed join or load comes back to the main
         // menu with its reason.
@@ -99,7 +101,8 @@ impl App {
         // What the mode draws on the 2D layer; the console goes on top.
         let mut hud_quads: Vec<hud::HudQuad> = Vec::new();
         if let Some(l) = &mut self.cod4_loading {
-            hud_quads.extend(l.quads(r.screen_size(), elapsed.as_millis() as i32));
+            let hud = self.session.cod4_front_hud();
+            hud_quads.extend(l.quads(hud, r.screen_size(), elapsed.as_millis() as i32));
         }
         let tick = Tick {
             now,
@@ -118,29 +121,10 @@ impl App {
         if self.mode.menu_sounds() {
             self.audio.step(&HashMap::new(), &HashMap::new(), None);
         }
+        let level_pending = self.session.level_pending();
         let (mut frame, vm) = match &mut self.mode {
-            Mode::Idle => (
-                renderer::Frame {
-                    // `Renderer::unload_world` left nothing in the world to
-                    // draw, so any projection works.
-                    view_proj: camera::view_proj_from(
-                        Vec3::ZERO,
-                        0.0,
-                        0.0,
-                        0.0,
-                        camera::DEFAULT_FOV_DEG,
-                        aspect,
-                    ),
-                    eye: Vec3::ZERO,
-                    fwd: camera::basis(0.0, 0.0).0,
-                    up: Vec3::Z,
-                    time,
-                    fov_x: camera::DEFAULT_FOV_DEG,
-                    cull,
-                    hud_lines: Vec::new(),
-                },
-                None,
-            ),
+            Mode::Idle => (empty_frame(&tick), None),
+            Mode::Cod2(_) if level_pending => (empty_frame(&tick), None),
             Mode::Fly(_) => self.fly_frame(&tick, &mut hud_quads),
             Mode::Cod2(_) => self.cod2_frame(&tick, &mut hud_quads),
             Mode::Online { .. } => {
@@ -201,10 +185,11 @@ impl App {
             frame_digest::view(&frame, vm.as_ref(), !self.session.live());
         }
         if self.shot.is_some() {
-            r.request_capture(screenshot::pre_gamma(self.game, overbright));
+            r.request_capture(screenshot::pre_gamma(self.fs.game(), overbright));
         }
         let t0 = Instant::now();
         r.render(frame, vm);
+        self.session.level_drawn();
         self.render_ms = t0.elapsed().as_secs_f32() * 1000.0;
         crate::voice_meter::close_idle();
         if let Some(cap) = r.take_capture()
@@ -214,7 +199,7 @@ impl App {
                 Some(cap) => {
                     let dir = self.gamedir();
                     let map = self.world.as_ref().map(|w| w.name.as_str());
-                    self.shooter.run(self.game, &dir, map, &req, &cap)
+                    self.shooter.run(self.fs.game(), &dir, map, &req, &cap)
                 }
                 None => vec!["^1ERROR: cannot take screenshot".into()],
             };
@@ -335,7 +320,7 @@ impl App {
         r.set_swap_interval(self.shell.cvar_f32("r_swapInterval") as i32 != 0);
         // CoD4's Model Detail sets the rigid pair (iw3mp.exe
         // 0x62a29c; cod4-front-end.md 9); vcod has one LOD scale.
-        let (lod_scale, lod_bias) = if self.game == vcod_common::game::Game::Cod4 {
+        let (lod_scale, lod_bias) = if self.fs.game() == vcod_common::game::Game::Cod4 {
             ("r_lodScaleRigid", "r_lodBiasRigid")
         } else {
             ("r_lodscale", "r_lodbias")
@@ -344,7 +329,7 @@ impl App {
             self.shell.cvar_f32(lod_scale),
             self.shell.cvar_f32(lod_bias),
         );
-        let cod1 = self.game == vcod_common::game::Game::Cod1;
+        let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         let f = |n: &str| self.shell.cvar_f32(n);
         r.set_zfar(if cod1 { f("r_zfar") } else { 0.0 });
         r.set_lod_force(if cod1 {
@@ -366,7 +351,7 @@ impl App {
         // CoD4's views project at `r_aspectRatio`'s aspect, the
         // value its last `vid_restart` latched, and its 2D layer
         // places by the same `vidConfig` (camera::Cod4Screen)
-        r.set_view_aspect((self.game == vcod_common::game::Game::Cod4).then(|| {
+        r.set_view_aspect((self.fs.game() == vcod_common::game::Game::Cod4).then(|| {
             let (w, h) = r.screen_size();
             let setting = self.shell.cvar("r_aspectRatio").unwrap_or_default();
             let screen = camera::Cod4Screen::of(
@@ -1011,11 +996,11 @@ impl App {
     }
 
     /// The CoD2 connect screen on a window of `size`: the address and the
-    /// download over black, as nothing else is drawn. A session that
+    /// download, or the map about to load, over black. A session that
     /// downloads for its next map has its line over the game.
     pub(crate) fn connect_quads(&self, (w, h): (f32, f32)) -> Vec<hud::HudQuad> {
         let mut quads = Vec::new();
-        if self.session.busy() {
+        if self.session.busy() || self.session.level_pending() {
             let black = [0.0, 0.0, 0.0, 1.0];
             quads.push(hud::HudQuad::rect([0.0, 0.0, w, h], black, "white"));
         }
@@ -1025,6 +1010,28 @@ impl App {
             quads.extend(self.console.screen_text(line, 24.0, y, w, h));
         }
         quads
+    }
+}
+
+/// A frame of no world: `Renderer::unload_world` left nothing to draw, so any
+/// projection works.
+pub(crate) fn empty_frame(tick: &Tick) -> renderer::Frame {
+    renderer::Frame {
+        view_proj: camera::view_proj_from(
+            Vec3::ZERO,
+            0.0,
+            0.0,
+            0.0,
+            camera::DEFAULT_FOV_DEG,
+            tick.aspect,
+        ),
+        eye: Vec3::ZERO,
+        fwd: camera::basis(0.0, 0.0).0,
+        up: Vec3::Z,
+        time: tick.time,
+        fov_x: camera::DEFAULT_FOV_DEG,
+        cull: tick.cull,
+        hud_lines: Vec::new(),
     }
 }
 

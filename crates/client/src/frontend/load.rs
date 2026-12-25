@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use vcod_common::asset_source::{Asset, AssetSource};
+use vcod_common::game::Game;
 use vcod_common::net::cdkey;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::ui_menu;
@@ -139,10 +140,11 @@ impl Ui {
         };
         let mut browser = Browser::default();
         lay_out(&mut browser, &menus, &arenas);
-        // The install's own protocol only: 1.1, 1.5, UO 1.51 or CoD2 1.3.
+        // The install's own protocol only.
         browser.master_query = Some(browser::MasterQuery::of(match fs.game() {
-            vcod_common::game::Game::Cod2 => &vcod_cod2::net::PROTOCOL_118.transport,
-            _ => &vcod_common::net::protocol::install_protocol(fs).transport,
+            Game::Cod1 => &vcod_common::net::protocol::install_protocol(fs).transport,
+            Game::Cod2 => &vcod_cod2::net::PROTOCOL_118.transport,
+            Game::Cod4 => &vcod_cod4::net::wire::PROTOCOL_17.transport,
         }));
         let fonts = load
             .then(|| {
@@ -213,10 +215,11 @@ impl Ui {
             key_fields: Default::default(),
             refused: HashSet::new(),
             server_cvars: HashMap::new(),
-            cod2: (fs.game() == vcod_common::game::Game::Cod2).then(cod2::Cod2Rects::default),
+            cod2: (fs.game() == Game::Cod2).then(cod2::Cod2Rects::default),
             key_game: match fs.game() {
-                vcod_common::game::Game::Cod2 => (cdkey::KeyGame::Cod2, false),
-                _ => {
+                Game::Cod2 => (cdkey::KeyGame::Cod2, false),
+                Game::Cod4 => (cdkey::KeyGame::Cod4, false),
+                Game::Cod1 => {
                     let proto = vcod_common::net::protocol::install_protocol(fs);
                     match proto.is_uo() {
                         true => (cdkey::KeyGame::Uo, false),

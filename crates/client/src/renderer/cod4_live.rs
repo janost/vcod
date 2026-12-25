@@ -1,5 +1,5 @@
 //! CoD4's live draw path, as a joined session hands it over: the
-//! install's iwd search path (which reads as CoD2's), the zone's material
+//! install's iwd search path, the zone's material
 //! library, the view weapon posed by `cod4_viewmodel` and a body, through
 //! `Renderer::set_viewmodel` and `set_dynamic_models` as `cod4_client`
 //! calls them. With `VCOD_C4_SHOTS=<dir>` each frame is written there as
@@ -134,8 +134,7 @@ fn view_weapon(l: &mut Live, light_origin: Vec3) -> VmDraw {
 /// The view weapon and a body, lit off the light grid at the lighting
 /// origin the session hands over: the same frame drawn with the sunny
 /// spot's origin and with a shaded one differs on the gun and the body
-/// (cod4-world.md 3.3). The session's iwd search path reads as CoD2's,
-/// which once sent every CoD4 model material down CoD2's unlit path.
+/// (cod4-world.md 3.3).
 #[test]
 fn cod4_live_gun_and_body_take_the_light_grid() {
     let body = "body_mp_usmc_assault";

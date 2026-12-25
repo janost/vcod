@@ -627,14 +627,10 @@ impl Cod4Level {
         }
         let friendly_fire =
             crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("scr_friendlyfire")) != 0;
-        friendly_fire || !by.body.is_some_and(|s| self.same_team(s, body))
-    }
-
-    /// `OnSameTeam`: both on one team that is not `free`.
-    fn same_team(&mut self, a: usize, b: usize) -> bool {
-        let ta = self.rt.client_field(a, "sessionteam");
-        let tb = self.rt.client_field(b, "sessionteam");
-        ta.is_some() && ta.as_deref() != Some("free") && ta == tb
+        friendly_fire
+            || !by
+                .body
+                .is_some_and(|s| self.rt.with_host(|h, cx| h.same_team(cx, s, body)))
     }
 
     /// `Bullet_FirePenetrate`: the round damages its first contact, then

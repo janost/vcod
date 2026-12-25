@@ -205,6 +205,8 @@ pub struct HudFrame<'a> {
     pub own_client: Option<u32>,
     /// The server's `ip:port`, which the scoreboard's footer shows.
     pub server_address: Option<&'a str>,
+    /// The server runs our cmds no more (`CmdRing::interrupted`).
+    pub interrupted: bool,
 }
 
 /// `cg_drawCrosshair` and `cg_drawStatus`, read as the cgame's vmCvar
@@ -608,6 +610,9 @@ impl Hud {
                 );
             self.timeout
                 .build(&self.fonts, f.localized, now_ms, &v, &mut out);
+            if f.interrupted {
+                connection_interrupted(&self.fonts, f, &v, &mut out);
+            }
         }
         // The viewer's own team colours the chat strip and names.
         let team = f.ps.map_or(0, |ps| {
@@ -648,6 +653,25 @@ impl Hud {
         }
         out.extend(board);
         out
+    }
+}
+
+/// `CG_DrawDisconnect` (cgame 1.1 0x30015450; cod11-hud-protocol.md 9.16).
+/// 1.1 spells the key with one R.
+fn connection_interrupted(fonts: &UiFonts, f: &HudFrame, v: &Virtual, out: &mut Vec<HudQuad>) {
+    let key = match f.protocol.is_v1() {
+        true => "CGAME_CONNECTIONINTERUPTED",
+        false => "CGAME_CONNECTIONINTERRUPTED",
+    };
+    let text = f.localized.message(key);
+    let scale = 1.0 / 3.0;
+    let font = fonts.pick(font::Slot::Default, scale, 480.0 * v.scale);
+    let w = player::text_width(font, &text, scale) as i32;
+    let at = (((640 - w) / 2) as f32, 100.0);
+    let style = font::TextStyle::default();
+    player::menu_text_rgba(font, &text, at, scale, [1.0; 4], style, v, out);
+    if f.server_time & 0x200 == 0 {
+        out.push(v.quad(296.0, 416.0, 48.0, 48.0, [1.0; 4], "gfx/2d/net.tga"));
     }
 }
 
@@ -1208,7 +1232,7 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use vcod_common::net::protocol::PROTOCOL_V22;
 
@@ -1287,7 +1311,7 @@ mod tests {
 
     /// A HUD over in-memory fonts and no paks: no `hud.menu`, no game
     /// types. The state a HUD keeps across frames needs nothing more.
-    fn bare_hud() -> Hud {
+    pub(crate) fn bare_hud() -> Hud {
         Hud::with_fonts(hudelem::tests::test_fonts(), &Pk3Fs::empty())
     }
 
@@ -1323,6 +1347,7 @@ mod tests {
             weapon_select: 0,
             own_client: None,
             server_address: None,
+            interrupted: false,
         }
     }
 
@@ -1657,6 +1682,28 @@ mod tests {
             ..frame(&ps, None, &loc, &clients)
         };
         assert_eq!(quads(0, true, true), chat_only.build(&f).len());
+        // A silent server's line, its key's own letters with no strings.
+        let silent = |protocol, pm_type: i32, server_time| {
+            let mut ps = PlayerState::null(protocol);
+            ps.fields[PlayerState::field_index(protocol, "pm_type").unwrap()] = pm_type;
+            let draw = |interrupted| {
+                let f = HudFrame {
+                    protocol,
+                    server_time,
+                    interrupted,
+                    ..frame(&ps, None, &loc, &clients)
+                };
+                bare_hud().build(&f)
+            };
+            let (off, on) = (draw(false).len(), draw(true));
+            let icon = on.iter().any(|q| q.texture == "gfx/2d/net.tga");
+            (on.len() - off - usize::from(icon), icon)
+        };
+        let (v1, icon) = silent(&PROTOCOL_V1, 0, 0);
+        assert!(v1 > 0 && icon, "1.1's line and icon");
+        assert_eq!(silent(&PROTOCOL_V1, 0, 0x200), (v1, false), "blinked off");
+        assert_eq!(silent(&PROTOCOL_V22, 0, 0), (v1 + 2, true), "UO's second R");
+        assert_eq!(silent(&PROTOCOL_V1, 5, 0), (0, false), "at intermission");
     }
 
     /// The three games' fields scroll: a long line shows its end and the

@@ -488,11 +488,14 @@ impl Mixer {
 }
 
 impl AudioSystem {
-    /// CoD 1's or CoD2's system, by the search path's game, over its csvs.
+    /// The system of the search path's game, CoD1's and CoD2's over its
+    /// csvs; CoD4's aliases come with [`Self::set_cod4_aliases`].
     pub fn new(fs: &dyn AssetSource, opts: AudioOpts) -> AudioSystem {
-        let (aliases, profile) = match fs.game() == vcod_common::game::Game::Cod2 {
-            true => (cod2::load(fs), AudioProfile::COD2),
-            false => (AliasTable::load(fs), AudioProfile::COD1),
+        use vcod_common::game::Game;
+        let (aliases, profile) = match fs.game() {
+            Game::Cod1 => (AliasTable::load(fs), AudioProfile::COD1),
+            Game::Cod2 => (cod2::load(fs), AudioProfile::COD2),
+            Game::Cod4 => return Self::with_aliases(fs, opts, AliasTable::default()),
         };
         Self::build(opts, aliases, profile)
     }
@@ -2606,9 +2609,7 @@ impl AudioSystem {
 
 /// The cvar the frame's master volume reads: CoD2's `snd_volume` where
 /// the shell registered it (its options slider), else CoD1's
-/// `mss_volume`. Keyed on the shell, not the search path: CoD4's `.iwd`
-/// path reads as CoD2's while its shell has no `snd_volume`, and an
-/// unregistered cvar reads 0, a silent master.
+/// `mss_volume`: an unregistered cvar reads 0, a silent master.
 pub fn volume_cvar(shell: &crate::console::shell::Shell) -> &'static str {
     match shell.cvar("snd_volume") {
         Some(_) => "snd_volume",

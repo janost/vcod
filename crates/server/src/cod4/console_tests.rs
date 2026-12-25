@@ -354,7 +354,11 @@ fn cod4_writeconfig_matches_retail() {
     let retail = include_str!("../../../cod4/tests/fixtures/net/writeconfig-1.7.cfg");
     let ours = std::fs::read_to_string(home.path().join("players/vtest.cfg")).unwrap();
     assert_eq!(ours, retail);
-    console(&mut sv, "seta g_inactivity 5");
+    assert_eq!(console(&mut sv, "seta g_inactivity 5"), "");
+    assert_eq!(
+        console(&mut sv, "set logfile 2"),
+        "logfile has no effect: the server logs to stderr, which the shell can send to a file\n"
+    );
     console(&mut sv, "seta vnew 7");
     console(&mut sv, "set vplain 3");
     assert_eq!(

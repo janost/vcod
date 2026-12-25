@@ -50,7 +50,7 @@ if [[ ${SOAK_INNER:-} == map ]]; then
 	# The per-snapshot trace lines are dropped; the per-second `tick:` ones
 	# are what the report reads.
 	RUST_LOG=info "$BIN/vcod-server" "$map" "${ga[@]}" --vanilla --gametype "${g[0]}" \
-		--bots 6 --bots-shoot --max-clients 8 --trace "${sets[@]}" \
+		--bots 6 --max-clients 8 --trace "${sets[@]}" \
 		> >(grep --line-buffered -v '] trace c' > "$out/server.log") 2>&1 &
 	spid=$!
 	for _ in $(seq 1200); do

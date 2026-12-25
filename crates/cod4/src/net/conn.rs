@@ -17,12 +17,13 @@ use super::reliable::{self, Link, Packet, StatsMsg};
 use super::stats::{STAT_PACKETS, Stats};
 use super::voice;
 use super::wire::Dialect;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use vcod_common::net::JoinError;
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::netchan::{Netchan, NetchanParams, scramble_client_ops};
 
@@ -187,19 +188,6 @@ fn sleep(d: Duration) {
         None => std::thread::sleep(d),
     }
 }
-
-/// The server's refusal of the challenge: an `EXE_*` reason to localize,
-/// or its `error` text.
-#[derive(Debug)]
-pub struct Refused(pub String);
-
-impl std::fmt::Display for Refused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Refused {}
 
 /// The join was called off (Esc on the connect screen) through
 /// [`Join::cancel`].
@@ -403,6 +391,8 @@ pub struct Conn {
     side_downloads: Vec<XDownloadMsg>,
     /// What the side channel's millisecond clock counts from.
     born: Instant,
+    /// When the server last sent anything.
+    heard: Instant,
 }
 
 impl Conn {
@@ -461,6 +451,7 @@ impl Conn {
             side_stats: None,
             side_downloads: Vec::new(),
             born: now(),
+            heard: now(),
         };
         c.note(JoinNote::Challenging);
         let key = cdkey::lookup(KeyGame::Cod4);
@@ -470,13 +461,17 @@ impl Conn {
         let dialect = match cod4x_proto(&chal) {
             None => Dialect::V17,
             Some(XPROTO) => Dialect::X21,
-            Some(x) => return Err(Refused(cod4x_refusal(x)).into()),
+            Some(x) => return Err(JoinError::Refused(cod4x_refusal(x)).into()),
         };
         c.challenge = String::from_utf8_lossy(&chal)
             .split_whitespace()
             .nth(1)
-            .context("challenge")?
-            .parse()?;
+            .and_then(|n| n.parse().ok())
+            .ok_or_else(|| {
+                let reply = String::from_utf8_lossy(&chal).into_owned();
+                log::warn!("cod4: no challenge in {reply:?}");
+                JoinError::BadData(reply)
+            })?;
         let www = if opts.www { "\\cl_wwwDownload\\1" } else { "" };
         let vc = if opts.voice { "\\cl_voice\\1" } else { "" };
         let mut ui = format!(
@@ -501,7 +496,7 @@ impl Conn {
                 10,
             )
             .map_err(cod4x_mismatch)?
-            .context("no connectResponse")?;
+            .ok_or_else(|| JoinError::NoAnswer(server.to_string()))?;
         c.note(JoinNote::Connected);
         let fs_game = String::from_utf8_lossy(&reply[b"connectResponse".len()..]);
         if let Some(stats) = opts.stats_for.and_then(|mut f| f(fs_game.trim())) {
@@ -522,7 +517,8 @@ impl Conn {
         let deadline = now() + Duration::from_secs(15);
         while c.state == ConnState::SendingStats {
             if now() >= deadline {
-                bail!("stats not accepted (mask {})", c.stat_mask);
+                log::warn!("cod4: stats not accepted (mask {})", c.stat_mask);
+                return Err(JoinError::NoGamestate(server.to_string()).into());
             }
             c.check_for_resend()?;
             let stop = now() + FRAME;
@@ -539,9 +535,14 @@ impl Conn {
         self.server
     }
 
+    /// How long the server has sent nothing.
+    pub fn silence(&self) -> Duration {
+        now().saturating_duration_since(self.heard)
+    }
+
     /// Queues a reliable command; returns its sequence. Past
     /// [`KEPT_COMMANDS`] unacknowledged, `CL_AddReliableCommand` drops the
-    /// connection with `EXE_ERR_CLIENT_CMD_OVERFLOW` (cod4-handshake.md 4):
+    /// connection (cod4-handshake.md 4), here with [`JoinError::Overflow`]:
     /// nothing queues and the next [`Self::send`] or [`Self::poll`] fails.
     pub fn command(&mut self, text: impl Into<Vec<u8>>) -> usize {
         if i64::from(self.reliable_sequence()) - i64::from(self.commands_acked)
@@ -597,7 +598,7 @@ impl Conn {
 
     fn check_overflow(&self) -> Result<()> {
         if self.overflowed {
-            bail!("EXE_ERR_CLIENT_CMD_OVERFLOW");
+            return Err(JoinError::Overflow.into());
         }
         Ok(())
     }
@@ -898,7 +899,7 @@ impl Conn {
         if let Err(e) = self.disconnect() {
             log::warn!("cod4x: disconnect: {e:#}");
         }
-        Refused(why.into()).into()
+        JoinError::Refused(why.into()).into()
     }
 
     /// One side channel packet: its acknowledge, and the messages it
@@ -1294,6 +1295,7 @@ impl Conn {
             }
             match self.sock.recv_from(buf) {
                 Ok((n, peer)) if peer == self.server => {
+                    self.heard = now();
                     let d = buf[..n].to_vec();
                     self.tap("s2c", peer, &d)?;
                     // `CL_ConnectionlessPacket`'s `print` in any state.
@@ -1326,7 +1328,7 @@ impl Conn {
     /// nothing for a LAN server), then `ask`, for 30 s. `needcdkey`
     /// without a key refuses with `EXE_ERR_INVALID_CD_KEY`, where retail
     /// stops before it sends; with one the key goes again, and a timeout
-    /// then reads `EXE_AWAITINGCDKEYAUTH` (docs/research/cod4-handshake.md).
+    /// then reads [`JoinError::KeyNotChecked`] (docs/research/cod4-handshake.md).
     fn challenge_reply(&mut self, ask: &[u8], key: Option<&CdKey>) -> Result<Vec<u8>> {
         let end = now() + Duration::from_secs(30);
         let mut awaiting_key = false;
@@ -1345,23 +1347,25 @@ impl Conn {
                 }
                 if let Some(why) = text.strip_prefix(b"error\n") {
                     let why = String::from_utf8_lossy(why);
-                    return Err(Refused(why.trim_end_matches(['\n', '\0']).to_string()).into());
+                    let why = why.trim_end_matches(['\n', '\0']).to_string();
+                    return Err(JoinError::Refused(why).into());
                 }
                 if text.starts_with(b"needcdkey") {
                     self.note(JoinNote::Message("EXE_AWAITINGCDKEYAUTH".into()));
                     let Some(k) = key else {
                         cdkey::warn_no_key();
-                        return Err(Refused("EXE_ERR_INVALID_CD_KEY".into()).into());
+                        return Err(JoinError::Refused("EXE_ERR_INVALID_CD_KEY".into()).into());
                     };
                     awaiting_key = true;
                     cdkey::request_authorization(KeyGame::Cod4, k, self.server);
                 }
             }
         }
-        if awaiting_key {
-            return Err(Refused("EXE_AWAITINGCDKEYAUTH".into()).into());
+        Err(match awaiting_key {
+            true => JoinError::KeyNotChecked,
+            false => JoinError::NoAnswer(self.server.to_string()),
         }
-        bail!("no challengeResponse")
+        .into())
     }
 
     /// Resends `ask` every 3 s until an OOB reply starting with `prefix`.
@@ -1381,7 +1385,8 @@ impl Conn {
                     .and_then(|t| t.strip_prefix(b"error\n"))
                 {
                     let why = String::from_utf8_lossy(why);
-                    return Err(Refused(why.trim_end_matches(['\n', '\0']).to_string()).into());
+                    let why = why.trim_end_matches(['\n', '\0']).to_string();
+                    return Err(JoinError::Refused(why).into());
                 }
             }
         }
@@ -1432,7 +1437,7 @@ pub fn cod4x_refusal(xproto: &str) -> String {
 /// `{OOBErrorParser protocolmismatch CoD4X- <n>}` (0x2c1538,
 /// cod4x-protocol.md 3), in plain words; any other error as it came.
 fn cod4x_mismatch(e: anyhow::Error) -> anyhow::Error {
-    let Some(Refused(why)) = e.downcast_ref() else {
+    let Some(JoinError::Refused(why)) = e.downcast_ref() else {
         return e;
     };
     let Some(n) = why
@@ -1443,7 +1448,7 @@ fn cod4x_mismatch(e: anyhow::Error) -> anyhow::Error {
     else {
         return e;
     };
-    Refused(format!(
+    JoinError::Refused(format!(
         "This server needs CoD4x protocol {n}; vcod speaks CoD4x protocol 21."
     ))
     .into()
@@ -1578,6 +1583,7 @@ mod tests {
             side_stats: None,
             side_downloads: Vec::new(),
             born: Instant::now(),
+            heard: Instant::now(),
         }
     }
 
@@ -1795,7 +1801,7 @@ mod tests {
         c.send(&[], None).unwrap();
         assert_eq!(c.command("x"), KEPT_COMMANDS + 1);
         let e = c.send(&[], None).unwrap_err();
-        assert_eq!(e.to_string(), "EXE_ERR_CLIENT_CMD_OVERFLOW");
+        assert_eq!(e.downcast_ref(), Some(&JoinError::Overflow));
         assert!(c.poll(Instant::now()).is_err());
     }
 
@@ -2276,12 +2282,12 @@ mod tests {
     fn a_cod4x_protocol_mismatch_reads_plainly() {
         let why = "This server requires protocol version: 22\nPlease restart CoD4 \
                    {OOBErrorParser protocolmismatch CoD4X- 22}";
-        let e = cod4x_mismatch(Refused(why.into()).into());
+        let e = cod4x_mismatch(JoinError::Refused(why.into()).into());
         assert_eq!(
             e.to_string(),
             "This server needs CoD4x protocol 22; vcod speaks CoD4x protocol 21."
         );
-        let e = cod4x_mismatch(Refused("GAME_INVALIDPASSWORD".into()).into());
+        let e = cod4x_mismatch(JoinError::Refused("GAME_INVALIDPASSWORD".into()).into());
         assert_eq!(e.to_string(), "GAME_INVALIDPASSWORD");
     }
 
