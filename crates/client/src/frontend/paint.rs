@@ -957,8 +957,7 @@ mod tests {
         }
     }
 
-    /// Menu text takes the item's `textstyle`: CoD1's shadow offset is in
-    /// virtual units, CoD2's in window px (cod2-fonts-menus.md 1.1).
+    /// cod2-fonts-menus.md 1.1.
     #[test]
     fn menu_text_draws_in_the_items_style() {
         let fonts = crate::hud::hudelem::tests::test_fonts();
@@ -981,8 +980,7 @@ mod tests {
         assert_eq!((offset(&q), q[0].rgba[3]), (2.0, 1.0));
     }
 
-    /// `textfont` picks the atlas as `0x400079e0` does: 2, 3 and 5 at any
-    /// size, 4 small, normal or bold by drawn size, the rest by drawn size.
+    /// 0x400079e0.
     #[test]
     fn textfont_picks_the_retail_font() {
         let font = |size| font::Font {
@@ -1326,8 +1324,6 @@ mod tests {
         assert_eq!(p.width("^1Join ^7Game", 0.4), w);
     }
 
-    /// The driver info page's `UI_GLINFO` over its stock rect: the three
-    /// lines, then 35 rows of three extensions down to y 465.
     #[test]
     fn the_driver_info_lays_out_as_ui_draw_gl_info() {
         let info = GpuInfo {
@@ -1351,8 +1347,6 @@ mod tests {
         assert_eq!(lines.last().unwrap().2, 465.0);
     }
 
-    /// CoD2's voice page draws `UI_RECORDLEVEL` as the meter: with no input
-    /// level, the four frame lines.
     #[test]
     fn the_record_level_owner_draw_draws_the_meter_frame_on_cod2() {
         let body = r#"{ menuDef { name "main" rect 0 0 640 480 visible 1
@@ -1423,8 +1417,6 @@ mod tests {
         );
     }
 
-    /// `Item_Text_AutoWrapped_Paint` evens its lines out: a text one and a
-    /// half rects wide breaks near its middle, not where the rect fills.
     #[test]
     fn autowrapped_text_breaks_into_even_lines_and_its_rect_sits_on_the_last() {
         let Some(mut ui) = ui() else { return };
@@ -1612,7 +1604,6 @@ mod tests {
         assert_eq!(refresh_date(t, &loc), "EXE_MONTH_ABV_JUN 1, 2026   23:59");
     }
 
-    /// A refresh with no answer does not read as one that found nobody.
     #[test]
     fn a_failed_refresh_and_an_empty_network_say_so() {
         let mut ui = super::super::tests::ui_with_menu("{ }");

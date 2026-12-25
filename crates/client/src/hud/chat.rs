@@ -427,8 +427,7 @@ mod tests {
         );
     }
 
-    /// UO opens a continuation with the message's first code, then the
-    /// last; byte 0xff while none was read (cod11-chat.md 3.2).
+    /// cod11-chat.md 3.2.
     #[test]
     fn a_uo_continuation_opens_with_the_first_and_the_last_code() {
         let x88 = "x".repeat(88);

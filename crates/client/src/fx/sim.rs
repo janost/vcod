@@ -2898,7 +2898,6 @@ mod tests {
         assert_eq!(xs, vec![5.0, 20.0, 50.0]);
     }
 
-    /// Retail's scene queue keeps the first 32 lights added, near or far.
     #[test]
     fn lights_keep_the_first_32_spawned() {
         let mut e = simple_emitter();
@@ -3528,7 +3527,7 @@ mod tests {
         assert!(c.z > 0.0 && c.z < 1.0, "{c:?}");
     }
 
-    /// Retail tests `cullrange` once, when the effect plays (0x493a1f).
+    /// 0x493a1f.
     #[test]
     fn cullrange_is_tested_at_spawn_only_and_zero_never_culls() {
         let far = SpawnAt::Point {
@@ -4121,8 +4120,7 @@ mod tests {
         assert!((c[1] - Vec3::new(10.0, 5.0, 0.0)).length() < 1e-4, "{c:?}");
     }
 
-    /// A bolted physics particle traces its move posed on the tag, so it
-    /// stops on the floor instead of falling through (0x48dfa3..0x48e0b1).
+    /// 0x48dfa3.
     #[test]
     fn a_bolted_physics_particle_traces_its_move() {
         let world = vcod_common::collision::test_world(&[]);

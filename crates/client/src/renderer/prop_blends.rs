@@ -1,10 +1,6 @@
-//! Every stock CoD2 xmodel surface material whose technique set is not
-//! opaque, by the stage pipeline its first stage draws with, and how a
-//! static prop colours its vertices for it: the multiply decals (the
-//! crates' stencilled labels), the additive glows and the alpha blends sort
-//! after the opaque models and write no depth, the alpha-tested ones draw
-//! opaque, and only the light-probe sets take the grid. Prints the census.
-//! Needs `COD2_DIR`; passes vacuously without it.
+//! Every stock CoD2 xmodel surface material whose technique set is not opaque:
+//! the stage pipeline it draws with and how a static prop colours its vertices
+//! for it. Prints the census. Needs `COD2_DIR`.
 
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};

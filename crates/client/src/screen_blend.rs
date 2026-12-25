@@ -199,8 +199,8 @@ fn bind(
 mod tests {
     use super::*;
 
-    /// One 60 Hz frame under the 400 ms decay keeps 83% of the last frame;
-    /// a capture the same millisecond keeps 0.99's byte.
+    /// One 60 Hz frame under the 400 ms decay keeps 83%; one in the same
+    /// millisecond keeps 0.99's byte.
     #[test]
     fn alpha_decays_to_a_hundredth_over_the_decay() {
         assert_eq!(alpha(0, 400), 252.0 / 255.0);

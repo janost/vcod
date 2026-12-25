@@ -2663,8 +2663,7 @@ mod tests {
         }
     }
 
-    /// `weaponslot` takes UO's eight names, case folded, or a number as
-    /// `atol` reads it, and says nothing for anything else (0x300382f0).
+    /// UO's eight names; 0x300382f0.
     #[test]
     fn weaponslot_takes_names_and_numbers() {
         let mut s = Shell::new();
@@ -3044,8 +3043,7 @@ mod tests {
         assert!(!s.config_text().contains("fs_game"));
     }
 
-    /// `CL_SystemInfoChanged` forces every key: read-only, cheat and
-    /// latched cvars too, and keys the client never registered.
+    /// `CL_SystemInfoChanged`.
     #[test]
     fn the_systeminfo_forces_every_key() {
         let mut s = Shell::new();

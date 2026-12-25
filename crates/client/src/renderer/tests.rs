@@ -74,8 +74,7 @@ fn hud_colour_scales_rgb_by_identity_light_and_keeps_alpha() {
     assert_eq!(hud_colour([0.15; 4], 1.0), [0.15; 4]);
 }
 
-/// Lit gens and implicit materials take identityLight; identity,
-/// exactVertex and const draw their colour as it is (0x4ffa60).
+/// 0x4ffa60.
 #[test]
 fn colour_scale_follows_the_first_stage_gen() {
     let with = |rgb_gen: RgbGen| {
@@ -248,8 +247,7 @@ fn fx_stage_draws_every_base_stage() {
     assert_eq!(image(0.8), "a.tga");
 }
 
-/// `headiconYouInKillCam` (pak4 `scripts/hud.shader`) skips the depth test,
-/// as its stage state says; a plain stage keeps it.
+/// `headiconYouInKillCam` (pak4 `scripts/hud.shader`).
 #[test]
 fn a_depth_always_stage_draws_without_the_depth_test() {
     let killcam = parse_fx(
@@ -316,8 +314,6 @@ fn fx_stage_rgba_follows_the_stage_gens() {
     );
 }
 
-/// Each fx pipeline's colour blend is retail's glBlendFunc for its
-/// `FxBlend`; the additive ones leave the target's alpha alone.
 #[test]
 fn fx_blend_states_match_the_gl_pairs() {
     use wgpu::BlendFactor as W;
@@ -589,8 +585,7 @@ fn stage_params_carry_the_environment_axes() {
     );
 }
 
-/// A CoD4 reflex sight's stage carries its code and `detailScale` to
-/// viewmodel.wgsl, which projects the dot (cod4-client-view.md 4.5).
+/// cod4-client-view.md 4.5.
 #[test]
 fn stage_params_mark_a_reflex_sight() {
     let sh = Material::from_shader(&vcod_common::shader::parse_shader(
@@ -902,7 +897,6 @@ fn an_entity_clock_moves_the_deforms_by_their_rates() {
     assert_eq!(now.deform[2], [0.0, 0.0, 2.0, 0.0]);
 }
 
-/// deform.wgsl's kind codes are the ones `stage_params` writes.
 #[test]
 fn deform_wgsl_codes_are_the_renderer_ones() {
     let src = include_str!("../deform.wgsl");
@@ -943,7 +937,6 @@ fn deform_wgsl_codes_are_the_renderer_ones() {
     assert_eq!(deform_form(&WaveForm::Sin), 0, "table_entry's fallthrough");
 }
 
-/// cod2_model.wgsl's stage flags are the ones `stage_params` writes.
 #[test]
 fn cod2_model_wgsl_flags_are_the_renderer_ones() {
     let src = include_str!("../cod2_model.wgsl");
@@ -965,8 +958,6 @@ fn cod2_model_wgsl_flags_are_the_renderer_ones() {
     assert!(src.contains(&format!("const COD4_FLAG: u32 = {DEFORM_COD4_FLAG}u;")));
 }
 
-/// noise.wgsl spells out the noise tables `deformVertexes normal` reads
-/// on the GPU; they must be vcod_common's, entry for entry.
 #[test]
 fn noise_wgsl_tables_are_the_common_ones() {
     let src = include_str!("../noise.wgsl");
@@ -1023,8 +1014,7 @@ fn stage_params_mark_a_flag_stage() {
     assert_eq!(stage_params(&sh, 0, 0.0).unwrap().deform_kinds, [0; 4]);
 }
 
-/// The deform records reach the shader in script order, each in its
-/// slot with retail's deform number (0x5149b0 runs them in order).
+/// 0x5149b0 runs them in order.
 #[test]
 fn stage_params_carry_the_deforms_in_script_order() {
     let sh = parsed(
@@ -1126,8 +1116,7 @@ fn stage_params_identity_gens_stay_white_without_flags() {
     }
 }
 
-/// identityLighting and constLighting take identityLight in the
-/// shader; const passes through (0x4ffa60's colour switch).
+/// 0x4ffa60.
 #[test]
 fn stage_params_identity_light_flags_the_lighting_gens() {
     let cases: &[(RgbGen, [f32; 3], u32)] = &[
@@ -1512,7 +1501,6 @@ fn wgsl_modules_translate() {
     }
 }
 
-/// Every module is valid, and every `.wgsl` file under src is part of one.
 #[test]
 fn wgsl_modules_validate() {
     validated();

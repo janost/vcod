@@ -772,8 +772,7 @@ fn floatz_search(map: &str) -> Option<FloatzDiff> {
     Some(d.expect("the session ended before a view was compared"))
 }
 
-/// The depth prepass's `floatZ` against the split's copy at the sedan spot
-/// of cod4-client-perf.md 32: `r_zFeather` 0 draws the same bytes either way.
+/// The sedan spot of cod4-client-perf.md 32.
 #[test]
 fn cod4_live_floatz_prepass_against_the_copy_at_the_sedan() {
     if let Some(d) = floatz_view("mp_crash", "-279 1396 233 -15 28") {

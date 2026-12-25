@@ -1,11 +1,8 @@
-//! Counts the operations a WGSL entry point runs along one material's path
-//! (cod4-client-perf.md 26), to set beside the instruction slots of
-//! retail's compiled technique for the same material (`tools/re/d3d9dis.py
-//! --count`). A path is the source with its uniform switches written in as
-//! literals ([`Path::subs`]); the walk follows naga's IR from the entry,
-//! inlines every call with its arguments, takes only the branch a known
-//! condition picks, runs a counted loop its count of times and skips what
-//! folds to a constant. `SHADER_OPS=1` prints the table.
+//! Counts the operations a WGSL entry point runs along one material's path,
+//! against retail's compiled technique (cod4-client-perf.md 26,
+//! `tools/re/d3d9dis.py --count`): naga's IR with the uniform switches written
+//! in ([`Path::subs`]), calls inlined, known branches taken, constants folded.
+//! `SHADER_OPS=1` prints the table.
 
 use std::collections::HashMap;
 use wgpu::naga;

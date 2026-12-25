@@ -829,9 +829,8 @@ pub(super) struct HitProbe {
     /// The map's collision, for the eye-to-eye trace. `None` without game data
     /// or when the map did not resolve; the approach then runs to its limit.
     pub(super) world: Option<Box<vcod_common::collision::CollisionWorld>>,
-    /// The two wire words `cmd` puts in the usercmd. Absolute, not relative to
-    /// the spawn heading: what the retail server's `viewangles` reads back is
-    /// what the usercmd carried, measured against the bearing to the target.
+    /// The two wire words `cmd` puts in the usercmd, absolute, not relative to
+    /// the spawn heading.
     aim: Option<(i32, i32)>,
     period: Duration,
     weapon_read: bool,
@@ -1467,8 +1466,6 @@ traced={} obituaries={} corpse_edges={}\n",
 mod tests {
     use super::*;
 
-    /// A weapon file's negative or non-finite time is no duration, not a
-    /// panic.
     #[test]
     fn a_weapon_time_that_is_no_duration_is_refused() {
         for bad in [-1.0, f32::NAN, f32::INFINITY] {

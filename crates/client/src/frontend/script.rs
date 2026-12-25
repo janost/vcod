@@ -550,8 +550,6 @@ mod tests {
     };
     use crate::console::shell::Effect;
 
-    /// Single Player clicks as retail's button does and says why nothing
-    /// opens.
     #[test]
     fn a_menu_vcod_does_not_show_is_explained() {
         let mut ui = ui_with_menu(
@@ -639,8 +637,7 @@ mod tests {
         );
     }
 
-    /// The list's clock runs only while a menu shows the list, as retail's
-    /// build runs off that listbox's `feederCount`.
+    /// Retail's build runs off that listbox's `feederCount`.
     #[test]
     fn the_player_list_counts_only_while_a_menu_shows_it() {
         let mut ui = super::super::tests::ui_with_menu(
@@ -862,8 +859,6 @@ mod tests {
         assert_eq!(shell.bind("W"), Some("+forward"));
     }
 
-    /// A server's menu starts no frame capture and learns nothing of the
-    /// player's rcon password; its other cvars still set.
     #[test]
     fn a_servers_menu_sets_and_tests_no_local_cvar() {
         let (mut ui, mut shell, _) = opened(

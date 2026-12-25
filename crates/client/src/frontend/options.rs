@@ -1122,7 +1122,6 @@ mod tests {
         assert!(ui.options.overstrike);
     }
 
-    /// A cvar that fills the edit buffer takes no more characters.
     #[test]
     fn typing_into_a_huge_value_changes_nothing() {
         for cod2 in [false, true] {
@@ -1137,8 +1136,7 @@ mod tests {
         }
     }
 
-    /// The arrows, Home, End, Del and Backspace (0x4001271a, 0x40012a47..
-    /// 0x40012ac6).
+    /// 0x4001271a, 0x40012a47.
     #[test]
     fn the_cursor_moves_and_deletes_at_its_spot() {
         let (mut ui, f) = field_ui(4, "");
@@ -1206,8 +1204,7 @@ mod tests {
         assert_eq!(value(&ui, f, &loc, &shell), "", "after the edit too");
     }
 
-    /// Outside overstrike a full field drops a character; in it the cursor
-    /// at `maxChars` does (0x400127ca, 0x40012958).
+    /// 0x400127ca, 0x40012958.
     #[test]
     fn max_chars_stops_both_modes_at_their_own_test() {
         let (mut ui, f) = field_ui(4, "maxChars 3");
@@ -1226,7 +1223,7 @@ mod tests {
         assert_eq!(shell.cvar("field"), Some("xyz"), "insert into a full field");
     }
 
-    /// A numeric field's letter ends the edit (0x40012798).
+    /// 0x40012798.
     #[test]
     fn a_letter_ends_a_numeric_fields_edit() {
         let (mut ui, f) = field_ui(9, "");

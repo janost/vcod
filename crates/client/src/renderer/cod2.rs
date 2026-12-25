@@ -1946,9 +1946,8 @@ fn lit_pipeline(
     })
 }
 
-/// Uploads a cube's six faces (`D3DCUBEMAP_FACES` order, which is wgpu's
-/// layer order) as one cube texture: every level of a block-compressed
-/// cube, the top level of a bitmap one.
+/// `D3DCUBEMAP_FACES` order is wgpu's layer order. Every level of a
+/// block-compressed cube, the top level of a bitmap one.
 pub(super) fn upload_cube(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -2008,9 +2007,8 @@ pub fn load_cube_faces(fs: &dyn AssetSource, path: &str) -> Option<Vec<Image>> {
     Some((0..6).map(|f| iwi.take_face(f)).collect())
 }
 
-/// The CoD2 sky as a [`SkyBox`]: the farbox geometry, every side bound to
-/// the one cube texture, `sky_cube.wgsl` sampling it along the direction.
-/// `None` when the cube does not load (the sky then draws nothing).
+/// The farbox geometry with every side bound to the one cube. `None` when the
+/// cube does not load (the sky then draws nothing).
 pub(super) fn build_sky_cube(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

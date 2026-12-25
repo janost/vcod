@@ -407,9 +407,8 @@ impl Tables {
         self.stale = true;
     }
 
-    /// Rebuilds the group when a reserve replaced a buffer, the images or
-    /// the probes changed, or a plain view did. Call once a frame, before
-    /// any encoding.
+    /// Rebuilds the group when a buffer, the images, the probes or a plain view
+    /// changed. Call once a frame, before any encoding.
     pub fn prepare(&mut self, device: &wgpu::Device) {
         // every table is asked: each clears its own flag
         let replaced = [
@@ -631,7 +630,6 @@ mod tests {
         assert_eq!(size_of::<SunUniform>(), 624);
     }
 
-    /// The fixed handles tables.wgsl names are `image_buckets`' own.
     #[test]
     fn wgsl_fixed_handles_match_rust() {
         use super::super::image_buckets::{LIGHTMAP_WEIGHTS, SPECULARITY};

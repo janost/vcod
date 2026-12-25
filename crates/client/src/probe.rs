@@ -130,16 +130,13 @@ fn drain_v1(
     events
 }
 
-/// An event id off a raw `events[]` slot in vcod's (1.1's) numbering, the
-/// one every probe line and capture prints, as `pm_flags` and `eFlags`
-/// already are once decoded.
+/// An event id off a raw `events[]` slot in 1.1's numbering, the one every
+/// probe line and capture prints.
 fn ev_v1(raw: i32) -> i32 {
     nearest_v1((wire().event_to_v1)(raw))
 }
 
-/// The 1.1 event a United Offensive one the client keeps apart stands
-/// for in a probe line: its bullet hit as the small one, its projectile
-/// explodes as the grenade's and the rocket's no-marks one.
+/// The 1.1 event a United Offensive one stands for in a probe line.
 fn nearest_v1(event: i32) -> i32 {
     use net::event_ids::*;
     match event {
@@ -150,9 +147,7 @@ fn nearest_v1(event: i32) -> i32 {
     }
 }
 
-/// Every `--net-probe` flag, flattened into the client's `Args` under its own
-/// help heading. The group needs `--net-probe`: a probe flag given alone is an
-/// error rather than ignored. [`probe`] takes the whole struct.
+/// A probe flag given without `--net-probe` is an error rather than ignored.
 #[derive(clap::Args, Clone, Debug)]
 #[command(next_help_heading = "Probe flags (all need --net-probe)")]
 #[group(id = "probe_args", requires = "net_probe")]
@@ -1306,7 +1301,6 @@ mod tests {
         );
     }
 
-    /// A fixture-writing mode off 1.1 needs a tag; watching does not.
     #[test]
     fn another_protocol_needs_a_capture_tag_to_write() {
         use net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
@@ -1317,8 +1311,6 @@ mod tests {
         assert!(check_capture_tag(&PROTOCOL_V22, false, None).is_ok());
     }
 
-    /// A server's mapname or g_gametype names the fixture file; one that
-    /// could leave the fixture directory ends the run.
     #[test]
     fn a_hostile_map_name_cannot_name_a_fixture() {
         let info = |map: &str, gt: &str| format!("\\mapname\\{map}\\g_gametype\\{gt}");
@@ -1347,8 +1339,6 @@ mod tests {
         }
     }
 
-    /// Under UO's protocol an event ring slot, an obituary's means of death
-    /// and the header's build read as 1.1's ids and UO's name.
     #[test]
     fn a_uo_capture_prints_1_1_ids() {
         use net::event_ids::{EV_GRENADE_EXPLODE, EV_OBITUARY};

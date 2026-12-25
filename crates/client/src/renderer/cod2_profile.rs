@@ -1,7 +1,6 @@
 //! The CoD2 renderer profiles, each a `client_tools` run (`COD2_DIR`, a
-//! headless adapter with BC textures: lavapipe will do; maps from
-//! `VCOD_PROFILE_MAPS`, space separated). They print what they measured
-//! and pass or fail nothing but a wgpu validation error.
+//! headless adapter with BC textures; maps from `VCOD_PROFILE_MAPS`, space
+//! separated). They fail on nothing but a wgpu validation error.
 
 use glam::Vec3;
 

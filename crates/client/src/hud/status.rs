@@ -93,8 +93,7 @@ mod tests {
         assert_eq!(s.timer.as_deref(), Some("00:00"));
     }
 
-    /// Retail UO's gamestate holds the fog at 13 and the start time at 14
-    /// (`setWind` took 12), so the header reads 14 there (coduo-diff.md 7).
+    /// `setWind` took 12 there (coduo-diff.md 7).
     #[test]
     fn the_uo_timer_reads_the_rebased_start_slot() {
         let p = &PROTOCOL_V22;

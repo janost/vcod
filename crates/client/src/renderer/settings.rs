@@ -85,8 +85,7 @@ impl Renderer {
         self.cod4_dof = Some(dof);
     }
 
-    /// A CoD4 session's shellshock screen for the next frame only
-    /// (`play::cod4_shock::Screen`); without one the frame takes
+    /// For the next frame only; without one the frame takes
     /// [`Self::set_screen_blend`]'s.
     pub fn set_cod4_shock(&mut self, screen: Option<crate::play::cod4_shock::Screen>) {
         self.cod4_shock = screen;

@@ -251,8 +251,6 @@ impl ViewWeapon {
 mod tests {
     use super::*;
 
-    /// The real kar98k's shot and bolt clips each move the gun, from the hip
-    /// and down the sight, and every pose is finite.
     #[test]
     fn real_kar98k_animates_through_a_fire_and_ads_cycle() {
         let Some(fs) = vcod_common::testing::game_fs() else {

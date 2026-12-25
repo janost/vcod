@@ -1046,8 +1046,6 @@ mod tests {
         assert!(v.speex.is_some());
     }
 
-    /// With no codec the talk key says so once and shows no icon, on either
-    /// game's test.
     #[test]
     fn a_voice_that_cannot_go_out_is_told_and_shows_no_icon() {
         let mut v = VoiceChat::with(COD4_RATE, None, None);

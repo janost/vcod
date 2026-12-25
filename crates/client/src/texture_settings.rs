@@ -800,8 +800,7 @@ mod tests {
         assert_eq!(&plain[0][..4], &[100, 50, 200, 77]);
     }
 
-    /// A DXT level's endpoints blend per 565 field; DXT1 keeps their order
-    /// where DXT5 swaps them back and trades indices 0 and 1 (0x4ebc00).
+    /// DXT1 keeps the endpoints' order where DXT5 swaps them back (0x4ebc00).
     #[test]
     fn color_mip_levels_tint_dxt_endpoints() {
         // white over black, index pattern 0 1 2 3 repeated
@@ -1254,8 +1253,7 @@ mod tests {
         assert_eq!(halve_kernel(4, 1, &line), (2, 1, line[..8].to_vec()));
     }
 
-    /// 1.7's picmip refusal (iw3mp.exe 0x64244b): flags 0x3 or a side
-    /// under 32; a CoD2 header keeps the level.
+    /// iw3mp.exe 0x64244b.
     #[test]
     fn cod4_iwi_header_refuses_picmip() {
         let head = |version: u8, flags: u8, w: u16, h: u16| {
@@ -1274,7 +1272,7 @@ mod tests {
         assert_eq!(iwi_picmip(&head(5, 1, 512, 256), 2), 2);
     }
 
-    /// `R_SetTexFilter`'s linear mipped anisotropy (iw3mp.exe 0x631740).
+    /// iw3mp.exe 0x631740.
     #[test]
     fn cod4_anisotropy_is_the_minimum_under_the_maximum() {
         let tri = TextureFilter::by_name("GL_LINEAR_MIPMAP_LINEAR").unwrap();

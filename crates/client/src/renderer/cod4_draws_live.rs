@@ -1,13 +1,7 @@
-//! What a CoD4 frame draws and binds (cod4-client-perf.md 21): vcod-server's
-//! war on mp_crossfire with us joined, the session's renderer at 1920 x
-//! 1080 and one sample (`r_aaSamples`' CoD4 default) with the depth
-//! prepass on, the eye held at the map's heavy views. Per view it prints
-//! the [`PassCensus`] and the frame's encode-to-readback time (lavapipe's)
-//! with the draws and binds one by one and joined (`draw_joins`), and
-//! holds the two frames byte for byte. The lit world and the entities draw
-//! as multi-draw runs over the tables group, so the expected shape is
-//! `bind groups` far below `draws` and `multidraws` below both. Needs
-//! `COD4_DIR` and an adapter with BC textures (lavapipe will do).
+//! What a CoD4 frame draws and binds (cod4-client-perf.md 21), at
+//! mp_crossfire's heavy views. Prints per view the [`PassCensus`] and the
+//! encode-to-readback time, draws one by one and joined (`draw_joins`), and
+//! holds the two frames byte for byte.
 
 use super::cod4_worldfx_live::session_sized;
 use super::*;

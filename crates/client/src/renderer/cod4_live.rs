@@ -124,8 +124,7 @@ fn view_weapon(l: &mut Live, light_origin: Vec3) -> VmDraw {
     }
 }
 
-/// The light grid at the lighting origin (cod4-world.md 3.3) and
-/// `r_specular` (cod4-front-end.md 9.2) on the view weapon and a body.
+/// cod4-world.md 3.3, cod4-front-end.md 9.2.
 #[test]
 fn cod4_live_gun_and_body_take_the_light_grid() {
     let body = "body_mp_usmc_assault";

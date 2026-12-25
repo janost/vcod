@@ -1204,8 +1204,6 @@ fn cod1_frame_shapes_draw_without_validation_errors() {
     }
 }
 
-/// [`draw_shapes`] over mp_toujane at one sample and at four, and
-/// [`assert_runs_hold`] with the retail capture's entities.
 #[test]
 fn cod2_frame_shapes_draw_without_validation_errors() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

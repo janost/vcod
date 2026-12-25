@@ -2258,8 +2258,7 @@ mod tests {
         assert!(close(x, 55.0) && close(y, 425.0 - 43.75), "{x} {y}");
     }
 
-    /// UO's objective pointer (0x3002fe70) measures bearing, range and
-    /// height from the drawn vehicle while seated, not from the eye.
+    /// 0x3002fe70.
     #[test]
     fn a_seated_uo_objective_pointer_measures_from_the_vehicle() {
         let layout = &vcod_common::net::protocol::CS_LAYOUT_V22;

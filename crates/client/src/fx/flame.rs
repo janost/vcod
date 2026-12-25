@@ -1657,8 +1657,7 @@ mod tests {
         assert_eq!(got, sent);
     }
 
-    /// 0x3002693c..0x3002698c: a trail flame never burns, nor any chunk
-    /// at 0.9 of its life; smoke does.
+    /// 0x3002693c.
     #[test]
     fn trail_flames_and_spent_chunks_never_report_but_smoke_does() {
         let burns = |c: Chunk| {
@@ -2229,8 +2228,7 @@ mod tests {
         }
     }
 
-    /// 0x30025cd0: a chunk clips the snapshot's bodies but its owner's,
-    /// and `cg.snap`'s own player's capsule unless the chunk is its own.
+    /// 0x30025cd0.
     #[test]
     fn chunks_strike_bodies_and_the_local_player_but_not_their_owner() {
         let nozzle = Vec3::new(0.0, 0.0, 30.0);
@@ -2250,8 +2248,7 @@ mod tests {
         assert!(stream_reach(&[], Some(local), VICTIM.client, inside) > 500.0);
     }
 
-    /// 0x30025da0: a first bounce off a client leaves no residue and spends
-    /// the chunk's one chance; off another entity it may leave one.
+    /// 0x30025da0.
     #[test]
     fn a_bounce_off_a_client_leaves_no_residue() {
         let world = vcod_common::collision::test_world(&[]);

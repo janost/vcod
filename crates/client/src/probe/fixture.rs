@@ -73,9 +73,8 @@ pub(super) fn finish_probe(
 static CONFIGSTRINGS_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/configstrings");
 
-/// Writes the non-empty configstring table to
-/// `<map>-<gametype>.txt`. The map, gametype, client count and pureness come
-/// out of cs 0 (serverinfo) itself, so nothing here is hand-typed.
+/// The map, gametype, client count and pureness come out of cs 0 (serverinfo)
+/// itself.
 pub(super) fn write_configstrings_fixture(
     configstrings: &[String],
     tag: Option<&str>,
@@ -257,9 +256,7 @@ pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
 static GAMETYPES_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/gametypes");
 
-/// Writes the scripted gametype capture to
-/// `<map>-<gametype>-<role>.txt`, the gametype as the stock name the gsc
-/// probe wraps. The recipe in the header is the one the gate's doc names.
+/// The gametype is the stock name the gsc probe wraps.
 pub(super) fn write_scripted_fixture(
     role: &str,
     configstrings: &[String],
@@ -317,9 +314,8 @@ pub(super) fn write_scripted_fixture(
     Ok(())
 }
 
-/// Writes the spawned player's wire state to `<map>-<gametype>.txt`. The map
-/// and gametype come out of cs 0 (serverinfo); the server settings line is
-/// fixed text, not read off the server.
+/// The map and gametype come out of cs 0; the server settings line is fixed
+/// text, not read off the server.
 pub(super) fn write_playerstate_fixture(
     snap: &net::snapshot::Snapshot,
     configstrings: &[String],

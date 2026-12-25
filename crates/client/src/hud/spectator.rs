@@ -169,8 +169,7 @@ mod tests {
         assert_eq!(texts(Rules::V1, PMF_FOLLOW, &|_| None).len(), 3);
     }
 
-    /// 1.5 (0x30019740) and UO (0x3001bd50) draw on the permissions; UO's
-    /// lines sit ten units higher (0x3001bda4, 0x3001bf7d).
+    /// 1.5 0x30019740, UO 0x3001bd50, 0x3001bda4 and 0x3001bf7d.
     #[test]
     fn the_1_5_and_uo_key_lines_follow_the_permissions() {
         let run = |c: &str| (c == "+speed").then(|| "SHIFT".to_string());

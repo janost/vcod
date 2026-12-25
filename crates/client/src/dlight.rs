@@ -177,9 +177,8 @@ pub struct DlightPass {
 }
 
 impl DlightPass {
-    /// `groups` are the camera, material and stage layouts; `clamp` a
-    /// clamping sampler, `bias` the decal depth bias, `target` the scene's
-    /// format and sample count.
+    /// `clamp` is a clamping sampler, `bias` the decal depth bias, `target` the
+    /// scene's format and sample count.
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -410,8 +409,8 @@ mod tests {
         assert!((Vec3::from_array(s[0]).length() - 1.0).abs() < 1e-6);
     }
 
-    /// A triangle whose t never changes has no axis: retail's normalize
-    /// leaves the zero vector, so the projection reads s = 0.5 there.
+    /// Retail's normalize leaves the zero vector, so the projection reads s =
+    /// 0.5 there.
     #[test]
     fn a_flat_t_triangle_has_no_axis() {
         let s = s_axes(

@@ -193,8 +193,6 @@ mod tests {
         }
     }
 
-    /// The packet off the cvar and the typed line: arguments rebuilt one
-    /// space apart, quoted where retail quotes them.
     #[test]
     fn the_packet_carries_the_password_and_the_rebuilt_line() {
         let mut shell = Shell::new();
@@ -219,8 +217,7 @@ mod tests {
         assert_eq!(packet("", &["x".repeat(1013)]).unwrap().len(), 0x400);
     }
 
-    /// CoD4's `CL_Rcon_f` (cod4-handshake.md 14.2): its login, logout and
-    /// host, the target it picks and the packet's text.
+    /// cod4-handshake.md 14.2.
     #[test]
     fn cod4_rcon_logs_in_and_picks_its_target() {
         let a = |l: &str| -> Vec<String> { l.split(' ').map(str::to_string).collect() };

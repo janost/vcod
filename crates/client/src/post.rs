@@ -1,13 +1,9 @@
-//! Post-processing before the HUD: CoD4's depth of field, a CoD4 vision
-//! set's film tweak (retail's `postfx_color`, docs/research/cod4-world.md
-//! 11) and its glow added after it (`glow_apply_bloom`, the chain in
-//! `crate::cod2_glow`), and the vcod-only `vc_hdr` tonemap from the float
-//! world target, `vc_grade`, `vc_vignette` and `vc_grain`. While any is on,
-//! the map pass resolves into this pass's world target, the pass writes
-//! retail's framebuffer bytes into the gamma pass's scene, and the HUD draws
-//! over that, so none of it touches the HUD. With all of them off it never
-//! runs and the frame is the retail path (docs/research/cod11-gamma.md,
-//! section 9).
+//! Post-processing before the HUD: CoD4's depth of field, film (`postfx_color`,
+//! docs/research/cod4-world.md 11) and glow (`crate::cod2_glow`), and the
+//! vcod-only `vc_hdr`, `vc_grade`, `vc_vignette` and `vc_grain`
+//! (docs/research/cod11-gamma.md, section 9). While any is on, the world
+//! resolves into this pass's target and the pass writes the gamma scene, which
+//! the HUD draws over. With all off it never runs.
 
 use crate::renderer::SCENE_FORMAT;
 use crate::renderer::gpu_util;
@@ -252,7 +248,6 @@ fn create_bind_group(
 mod tests {
     use super::*;
 
-    /// All four off is the retail path: the pass never runs.
     #[test]
     fn only_hdr_or_a_strength_runs_the_pass() {
         let off = PostSettings::default();

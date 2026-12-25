@@ -77,9 +77,9 @@ pub fn bake_image(img: &mut vcod_common::assets::Image, table: Option<&[u8; 256]
     }
 }
 
-/// The scene target, which holds retail's framebuffer bytes, and the pass
-/// that maps it through the ramp onto the swapchain every frame: the ramp
-/// carries the overbright doubling, as retail's hardware ramp does.
+/// The scene target, which holds retail's framebuffer bytes, and the pass that
+/// maps it through the ramp onto the swapchain, the overbright doubling
+/// included.
 pub struct GammaPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -317,7 +317,6 @@ mod tests {
         assert_eq!(texture_table(0.5, Some(2.0)), Some(ramp(2.0, 0)));
     }
 
-    /// Hand-computed rows of retail's formula.
     #[test]
     fn ramp_matches_retail_formula() {
         // 255 * (64/255)^(1/2) + 0.5 = 128.25 -> 128, << 1 = 256 -> 255

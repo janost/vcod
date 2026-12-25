@@ -1200,8 +1200,7 @@ pub(crate) mod tests {
     use super::*;
     use vcod_common::net::protocol::PROTOCOL_V22;
 
-    /// 0x300229b0: the first `[{command}]` takes the command's key text;
-    /// an unbound command, an unclosed one or a later one stays as written.
+    /// 0x300229b0.
     #[test]
     fn bind_keys_fills_the_first_bound_command() {
         let bound = |c: &str| match c {
@@ -1315,8 +1314,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The weapon name follows `cg.weaponSelect` while the playerstate
-    /// holds it, and the playerstate's weapon otherwise (0x30023c30).
+    /// 0x30023c30.
     #[test]
     fn the_weapon_name_shows_the_held_selection() {
         let p = &PROTOCOL_V1;
@@ -1523,8 +1521,7 @@ pub(crate) mod tests {
         assert!(hud.build(&loading).iter().all(|q| q.texture != header));
     }
 
-    /// A retail 1.1 client drew a level and a client hudelem alive and
-    /// neither at intermission, with both still in the snapshot.
+    /// The snapshot still carries both.
     #[test]
     fn the_intermission_capture_draws_no_hudelems() {
         let fixture = include_str!("../../tests/fixtures/retail-client-intermission.txt");
@@ -1666,8 +1663,7 @@ pub(crate) mod tests {
         assert_eq!(silent(&PROTOCOL_V1, 5, 0), (0, false), "at intermission");
     }
 
-    /// The three games' fields scroll: a long line shows its end and the
-    /// cursor, and its label stays (cod11-chat.md 4).
+    /// cod11-chat.md 4.
     #[test]
     fn a_long_typed_line_stays_inside_the_field() {
         let fonts = hudelem::tests::test_fonts();
@@ -1706,8 +1702,7 @@ pub(crate) mod tests {
         assert_eq!(field.shown(|t| t.len() as f32).len(), 100);
     }
 
-    /// The follow key lines start at x 240 while the board is down and
-    /// `cg_descriptiveText` is set (0x300188bf, 0x30018553).
+    /// 0x300188bf, 0x30018553.
     #[test]
     fn the_spectator_key_lines_draw_under_no_board() {
         let (loc, clients) = (Localized::default(), BTreeMap::new());
@@ -2089,8 +2084,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// `CG_Obituary` centre prints a kill by the drawn player only, with
-    /// the teammate form for a kill on its own team; UO skips a follower's.
+    /// UO skips a follower's.
     #[test]
     fn a_kill_by_the_drawn_player_centre_prints() {
         use vcod_common::net::events::GameEvent;

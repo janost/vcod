@@ -41,9 +41,8 @@ use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::weapon::WeaponSounds;
 
-/// Kira's per-track sound cap. Retail's pools (research doc, section 2) are
-/// enforced per class in `VoiceTable`, which evicts a victim instead; this
-/// only backstops kira itself.
+/// Kira's per-track sound cap, a backstop: `VoiceTable` enforces retail's pools
+/// (research doc, section 2).
 const SOUND_CAPACITY: usize = 256;
 
 /// Applied to every alias's random volume; `FUN_0044d5c0` @ `CoDMP.exe
@@ -853,9 +852,9 @@ impl AudioSystem {
         }
     }
 
-    /// A download reopened the search path: reload the alias csvs, drop every
-    /// decoded sound, and redo the current map's `on_gamestate` against the
-    /// new table. A CoD4 zone table has no csvs to reload and stays.
+    /// A download reopened the search path: reloads the aliases, drops every
+    /// decoded sound and redoes the current map's `on_gamestate`. A CoD4 zone
+    /// table stays.
     pub fn reopen(&mut self, fs: &dyn AssetSource) {
         match self.profile.aliases {
             AliasSource::Cod1Csv => self.aliases_all = AliasTable::load(fs),
@@ -3023,8 +3022,6 @@ mod tests {
         words.iter().map(|w| w.to_string()).collect()
     }
 
-    /// Retail's `snd_restart` saves every stream but the ambient slots and
-    /// reopens each at its position (research doc, section 10).
     #[test]
     fn snd_restart_resumes_dialog_and_restarts_the_ambient_from_the_top() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3071,8 +3068,7 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// `o` plays only into an idle music slot; `p 0` frees it
-    /// (CoDMP.exe 0x44dc40, 0x44db90). The track survives `snd_restart`.
+    /// CoDMP.exe 0x44dc40, 0x44db90.
     #[test]
     fn music_play_waits_for_an_idle_slot_and_survives_snd_restart() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3104,8 +3100,7 @@ mod tests {
         );
     }
 
-    /// `p N` ramps the track's volume to 0 over N ms and closes it there; a
-    /// second `p N` leaves the ramp alone (CoDMP.exe 0x44db90, 0x44e7a0).
+    /// CoDMP.exe 0x44db90, 0x44e7a0.
     #[test]
     fn music_stop_ramps_the_track_out_and_closes_it() {
         let Some(fs) = vcod_common::testing::game_fs() else {

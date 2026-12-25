@@ -1,9 +1,7 @@
-//! CoD2's particle clouds (`fx::cod2_cloud`): every cloud draws the one
-//! shared 1024-flake buffer through `fx_cloud.wgsl`, the port of
-//! `lib/particle_cloud.hlsl`, with its world matrix, `particleCloudMatrix`
-//! and colour as instance data, and the outdoor test against the map's
-//! `$outdoor` image (`vcod_cod2::outdoor`). Cloud runs sit in the fx run
-//! list by material sort (`FxRun::cloud`); cod2-materials.md 9.14.
+//! CoD2's particle clouds (`fx::cod2_cloud`, cod2-materials.md 9.14): every
+//! cloud draws the one shared 1024-flake buffer through `fx_cloud.wgsl`, with
+//! the outdoor test against the map's `$outdoor` image. Cloud runs sit in the
+//! fx run list by material sort.
 
 use super::*;
 use crate::fx::cod2_cloud::{self, Clouds, FLAKES};

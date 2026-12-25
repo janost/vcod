@@ -698,8 +698,7 @@ mod tests {
 
 #[cfg(test)]
 mod font_tests {
-    /// `fontImage_18` is an 8x16 cell font at a third of its `glyphScale`,
-    /// which is what fills retail's 8 px columns and 16 px rows.
+    /// `fontImage_18` at a third of its `glyphScale`.
     #[test]
     fn console_glyphs_are_8_by_16_px() {
         let Some(fs) = vcod_common::testing::game_fs() else {

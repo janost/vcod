@@ -439,8 +439,6 @@ mod tests {
         click_item, response, top_name, ui, ui_with_menu, ui_with_team_menu,
     };
 
-    /// `UI_SetActiveMenu` 1, which the disconnected frame and Esc run:
-    /// main, the error popup over it while an error other than `;` waits.
     #[test]
     fn set_active_main_reopens_main_and_a_waiting_error() {
         let Some(mut ui) = ui() else { return };

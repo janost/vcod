@@ -396,8 +396,6 @@ mod tests {
         assert_eq!(alpha(Vec3::new(55.0, 1000.0, 0.0)), 0.0, "edge-on");
     }
 
-    /// A trail on an effect moving 100 units drops a section every
-    /// `splitDist` (10) and draws a quad between each neighbouring pair.
     #[test]
     fn a_moving_trail_drops_a_section_every_split_distance() {
         let el = Arc::new(Element {

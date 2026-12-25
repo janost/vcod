@@ -1,9 +1,7 @@
-//! `screenshot`, `screenshotJPEG` and `cl_avidemo`'s shot a frame, as each
-//! game's renderer writes them: the file's name and folder, the TGA header
-//! and row order, the JPEG quality, the gamma and the console line, and the
-//! `levelshot` and `savegame` pictures' filters (cod11-demos.md 10,
-//! cod2-demos.md 8, cod4-demos.md 10). The frame comes
-//! from `Renderer::request_capture` and `take_capture`.
+//! `screenshot`, `screenshotJPEG`, `cl_avidemo`'s shot a frame, `levelshot` and
+//! `savegame`, as each game's renderer writes them (cod11-demos.md 10,
+//! cod2-demos.md 8, cod4-demos.md 10). The frame comes from
+//! `Renderer::request_capture`.
 
 use std::path::Path;
 use std::time::Duration;

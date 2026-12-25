@@ -1313,8 +1313,6 @@ mod tests {
         );
     }
 
-    /// `CG_Tracer` draws nothing for the body the view rides, ours or a
-    /// followed one, and still resolves the impact.
     #[test]
     fn the_viewed_bodys_hits_draw_no_tracer() {
         let mut muzzles = HashMap::new();
@@ -1358,8 +1356,6 @@ mod tests {
         assert!(tracer(&resolve_for(0x20000, 3, 3)));
     }
 
-    /// `CG_BulletHitFlesh` hands `CG_Tracer` the same shooter, impact and
-    /// `surfType` the wall path does and spawns no effect.
     #[test]
     fn client_hit_draws_the_flesh_tracer_and_no_effect() {
         let mut muzzles = HashMap::new();
@@ -1682,7 +1678,7 @@ mod tests {
         assert_eq!(path(7, 5).as_deref(), Some("fx/muzzleflashes/thompson.efx"));
     }
 
-    /// Impact first, then tracer: the order `CG_BulletHitWall` runs them.
+    /// `CG_BulletHitWall`'s order.
     #[test]
     fn bullet_hit_yields_both_impact_and_tracer_when_both_are_known() {
         let mut table = ImpactTable::default();
@@ -1769,8 +1765,7 @@ mod tests {
         }
     }
 
-    /// 1.1's explodes add the weapon's `projExplosionEffect` after the table
-    /// row; a bounce does not (cod11-events-and-fx.md 5a).
+    /// cod11-events-and-fx.md 5a.
     #[test]
     fn a_1_1_explode_adds_the_weapons_own_effect() {
         let mut table = ImpactTable::default();
@@ -2086,8 +2081,8 @@ mod tests {
         }
     }
 
-    /// The UO capture's kar98k hits (`net/snapshots-uo-quake.bin`): the
-    /// rifle row, normal off the parm, reflection off `es.scale`.
+    /// `net/snapshots-uo-quake.bin`: the normal off the parm, the reflection
+    /// off `es.scale`.
     #[test]
     fn the_uo_capture_bullet_hits_play_the_rifle_rows() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -2572,7 +2567,6 @@ mod uo_capture_gates {
         }
     }
 
-    /// Every event of the captures is one the client knows.
     #[test]
     fn the_uo_captures_carry_no_unknown_event() {
         for tag in [

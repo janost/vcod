@@ -635,8 +635,6 @@ mod tests {
         );
     }
 
-    /// A filter that shortens a scrolled list shows it from the top, and a
-    /// Quick Refresh starts there; the last scroll step stays reachable.
     #[test]
     fn a_shortened_server_list_shows_its_rows() {
         let mut ui = ui_with_menu(
@@ -684,8 +682,6 @@ mod tests {
         assert_eq!(ui.tops[FEEDER_SERVERS], 0);
     }
 
-    /// New Favorite with a host name says that it looks the name up, then
-    /// how it went.
     #[test]
     fn a_favourite_by_host_name_is_looked_up() {
         let mut ui = ui_with_menu("{ }");

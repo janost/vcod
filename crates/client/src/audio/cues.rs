@@ -1,10 +1,7 @@
-//! `GameEvent` to sound-cue resolution
-//! (docs/research/cod11-sound-system.md, sections 6-8). Pure; everything
-//! comes in through [`CueCtx`].
-//!
-//! As in retail: no `_default` alias fallback (section 7) and no own-entity
-//! special case (section 5). The alias row owns the channel, so a [`Cue`]
-//! never carries one.
+//! `GameEvent` to sound-cue resolution (docs/research/cod11-sound-system.md,
+//! sections 6-8). As in retail: no `_default` alias fallback (section 7) and no
+//! own-entity special case (section 5). The alias row owns the channel, so a
+//! [`Cue`] has none.
 
 use std::collections::HashMap;
 
@@ -62,9 +59,8 @@ pub enum Source {
     Point(Vec3),
     /// `pos` is the position at fire time.
     Entity { num: u32, pos: Vec3 },
-    /// Started at `pos`, a tag on entity `num`, and carried with the entity
-    /// at that offset from where it was drawn (`FUN_0044c040` keeps the
-    /// start as an entity-space offset, section 3).
+    /// Started at `pos`, a tag on entity `num`, and carried with it at that
+    /// offset (CoDMP.exe 0x44c040, section 3).
     Tag { num: u32, pos: Vec3 },
 }
 
@@ -1008,7 +1004,6 @@ mod tests {
         assert!(cues.iter().any(|q| q.alias == "whizby"));
     }
 
-    /// A body with no muzzle tag whizzes from its stance point, as
     /// `CG_Tracer` hands `CG_BulletWhizby` `CG_CalcMuzzlePoint`'s result.
     #[test]
     fn whizby_starts_at_a_tagless_bodys_stance_point() {

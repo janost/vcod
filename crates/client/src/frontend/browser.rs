@@ -1208,8 +1208,7 @@ mod tests {
         assert_eq!(names(&b), ["^1zed", "[a]", "c", "b"]);
     }
 
-    /// CoD2 sorts by 1.5's compare over its own eleven columns: on the ping
-    /// from the start, and a map by its arena's name.
+    /// 1.5's compare; a map sorts by its arena's name.
     #[test]
     fn the_cod2_list_sorts_by_its_columns_both_ways() {
         let mut b = Browser {
@@ -1270,8 +1269,6 @@ mod tests {
         assert_eq!(names(&b), ["dm"]);
     }
 
-    /// A master that keeps answering fills the Internet list to the size
-    /// retail's arrays hold and no further.
     #[test]
     fn the_internet_list_stops_at_retails_size() {
         let addrs = |from: u32, n: u32| {
