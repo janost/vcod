@@ -1250,7 +1250,7 @@ Addresses are `iw3mp.exe` 1.7.
   104, `(0, -1, 0)`), its exit (13, `un1` 4, `eventParm` 32, `(0, 1, 0)`)
   and the cloth far beyond (4). Not one sets
   `lerp.u`. Under 1 the kill capture's shooter sees only flesh hits.
-  VERIFIED (the gate `net_decode::server_side_bullets_send_every_contact`).
+  VERIFIED live.
   The exit's `eventParm` is the round's own direction, not the far
   face's normal: 0x808ad29 hands 0x808a05c `ebp-0x2c`, the direction
   `Bullet_Endpos` wrote (0x808a7b0, 0x808a7d1). VERIFIED (the code). The

@@ -16,9 +16,7 @@ the netchan, the scramble, the Huffman code and the configstring op. Code:
   labelled INFERRED that names no 1.7 address is not yet confirmed on
   1.7.
 - Live captures, `crates/cod4/tests/fixtures/net/`: `handshake-1.7.txt`
-  and `handshake-1.7-cmds.txt` (`cod4-handshake.md`), and
-  `snapshots-1.7.txt`, 15 s of spectator snapshots on mp_crash
-  (section 6), the playing pair `play-1.7-walk.txt` and `-spec.txt`
+  and `handshake-1.7-cmds.txt` (`cod4-handshake.md`), the playing pair `play-1.7-walk.txt` and `-spec.txt`
   (section 8) and the kill pair `play-1.7-kill-target.txt` and
   `-shooter.txt` (section 10).
 
@@ -242,7 +240,7 @@ ends on its block's last byte. VERIFIED live.
 
 ## 6. The snapshot capture
 
-`snapshots-1.7.txt`: `cargo run -p vcod-cod4 --example cod4_probe --
+A run whose datagrams are not kept: `cargo run -p vcod-cod4 --example cod4_probe --
 127.0.0.1:28960 out.txt --secs 15 --auth 127.0.0.2` against `cod4_lnxded
 +set developer 0 +set sv_pure 0 ... +map mp_crash` inside the namespace of
 `cod4-handshake.md` 7. 513 datagrams over 18.2 s, 91 KB of hex; 303 server
@@ -269,11 +267,12 @@ first 1987 bytes, the rest about 25). VERIFIED live.
 and playerstate delta, and `parse.rs`'s `Client::write` puts a parsed
 server message back together; `clmsg.rs` does the same for the client's
 ops. The gate (`tests/net_decode.rs`'s `walk`) re-encodes every message
-of every committed capture and compares the compressed block byte for
-byte, both directions. Every capture it walks passes:
-`handshake-1.7.txt`, `handshake-1.7-cmds.txt`, `snapshots-1.7.txt`,
-`play-1.7-fly.txt` (the free spectator), the two of section 8 and the
-two of section 10. VERIFIED live.
+of a capture and compares the compressed block byte for byte, both
+directions. It walks the captures of
+`net_decode::captures_decode_and_reencode`, which between them hold every
+op, netfield and form of a field code of the committed 1.7 captures, the
+two handshakes above and the kill pair (section 10). Every one passes.
+VERIFIED live.
 
 The writer's forms follow `MSG_WriteDeltaField` and its helpers,
 INFERRED; that every capture
@@ -435,7 +434,7 @@ VERIFIED. The client indexes it by the event number: `CG_EntityEvent`
 loads `[esi*4+0x7294f0]` and prints it after `CG_EntityEvent:%s`
 (0x6c8544) at 0x435d88. VERIFIED.
 
-The capture's ids by name (`walk_capture_events_have_1_7_names`), each
+The capture's ids by name, each
 VERIFIED off the table:
 
 | id | name | id | name |
@@ -488,16 +487,16 @@ messages; the shooter: 349 and 382. VERIFIED live.
   replayed the shooter's view (`clientNum` 1, the shooter's temp
   entities again), then the target respawned about 4500 units away with
   `pm_type` 0 and the rifle back. VERIFIED live.
-- Every message of both re-encodes (`kill_captures_decode_and_reencode`)
-  once the stats mask is kept (section 7). VERIFIED live.
+- Every message of both re-encodes once the stats mask is kept
+  (section 7). VERIFIED live.
 - Entity types seen across every capture: 0 general, 1 player, 2 corpse,
   3 item, 4 missile, 6 script mover, and events 17 + {41, 43, 61, 66}.
   Never seen: 5 sound blend, 7 fx, 8 loop fx, 9 helicopter, 10 plane, 11
   vehicle (the eType numbers are the per-type table's order, section 1).
   VERIFIED live. The planes and helicopter are in the later hardpoint
   captures (`play-1.7-hardpoint.txt`, `play-1.7-planefx.txt`; eType 13 in
-  cod4-gsc.md 3.2), which the hardpoint gates read; this gate does not
-  re-encode them.
+  cod4-gsc.md 3.2), which the hardpoint gates read and section 7's gate
+  re-encodes.
 
 ### 10.1 The stats block
 
