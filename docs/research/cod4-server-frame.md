@@ -268,8 +268,8 @@ The other readers of the dvar, each read off its arithmetic:
 
 - 0x80a2a54, the antilag: a shot is rewound only when it is older than
   `1000 / sv_fps` and no older than 400 ms. INFERRED.
-- 0x81798ca, the walk for a client's position at a time: `1000 / sv_fps`
-  and `400` over it. INFERRED.
+- 0x81798ca (in 0x81798be), the walk for a client's position at a time:
+  `1000 / sv_fps` and `400` over it. INFERRED.
 - 0x81795fa and 0x817a30f turn an age in ms into archived frames,
   `ms * sv_fps / 1000` (the 0x10624dd3 multiply), against a ring of 1200
   frames (0x4b0). INFERRED.
@@ -565,7 +565,7 @@ ours).
 ### 14.2 `bulletTracePassed` stops on the world
 
 `SV_TracePassed` (0x817d0fe) calls the world test at 0x817d139 and returns
-0 when it hits (`jne 0x817d2bd`, `xor %eax,%eax`) before the static
+0 when it hits (0x817d140, `jne 0x817d2bd`, `xor %eax,%eax`) before the static
 models (0x817d2b0) and the entity walk (0x811e6c0). INFERRED (the
 instructions, this doc's rule). vcod's sight form returns there too.
 

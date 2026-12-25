@@ -27,10 +27,8 @@ pub enum Step {
     Freed,
 }
 
-/// `BG_EvaluateTrajectory` (0x80536ba) for an item's `pos`: `TR_LINEAR_STOP`
-/// (0x80536f5) clamps the time to `trTime + trDuration` and at 0, the
-/// `0.001f` times the ms kept on the stack, each axis `delta t + base` one
-/// store; `TR_GRAVITY` as a missile's.
+/// `BG_EvaluateTrajectory` (0x80536ba) for an item's `pos`: `TR_LINEAR_STOP` clamps the time at
+/// `trTime + trDuration` and at 0; each axis is stored once.
 pub fn evaluate(it: &Item4, at_ms: i32) -> Vec3 {
     match it.tr_type {
         TR_LINEAR_STOP => {
@@ -49,12 +47,9 @@ pub fn evaluate(it: &Item4, at_ms: i32) -> Vec3 {
     }
 }
 
-/// Whether a player at `origin` whose box is `height` tall touches `it` at
-/// `level.time` `now` in `G_TouchTriggers` (`cod4_lnxded` 0x80a5352,
-/// cod4-combat.md 6.2.1): the item's link box meets the player's grown by
-/// 20 (0x8209654), both boxes grown 1 as [`crate::area::Link::boxed`]
-/// does, and `BG_PlayerTouchesItem` (0x8053910) finds `pos` within 36
-/// across and from 18 below to 88 above the origin. Falling or at rest.
+/// Whether a player at `origin` with a box `height` tall touches `it` in `G_TouchTriggers`
+/// (0x80a5352; cod4-combat.md 6.2.1): the link boxes within 20, then `BG_PlayerTouchesItem`
+/// (0x8053910), 36 across, 18 below to 88 above.
 pub fn player_touches(it: &Item4, origin: Vec3, height: f32, now: i32) -> bool {
     const REACH: f32 = 20.0;
     let lo = origin + vcod_cod4::pmove::PLAYER_MINS - (1.0 + REACH);
@@ -68,10 +63,8 @@ pub fn player_touches(it: &Item4, origin: Vec3, height: f32, now: i32) -> bool {
     (-36.0..=36.0).contains(&d.x) && (-36.0..=36.0).contains(&d.y) && (-88.0..=18.0).contains(&d.z)
 }
 
-/// One `G_RunItem` at level time `now` against `world` (the clip map and
-/// the brush entities). `moves` says whether an entity's `pos.trType` is
-/// set (a client's always is); `contents` is `SV_PointContents` at a
-/// point.
+/// One `G_RunItem` at level time `now`. `moves` says whether an entity's `pos.trType` is set (a
+/// client's always is); `contents` is `SV_PointContents` at a point.
 pub fn run(
     it: &mut Item4,
     now: i32,
@@ -79,10 +72,8 @@ pub fn run(
     moves: impl Fn(u32) -> bool,
     contents: impl Fn(Vec3) -> u32,
 ) -> Step {
-    // With no ground, or one that moves, an item not already falling falls
-    // from where it is (0x80908cb..0x809096b). An item in flight has
-    // `groundEntityNum` 0, so one met mid-air falls on from rest. `trType`
-    // 5 or 10 is already falling (cod4-combat.md 6.1).
+    // With no ground, or one that moves, an item falls from where it is (0x80908cb; cod4-combat.md
+    // 6.1). In flight its `groundEntityNum` is 0, so one met mid-air falls on from rest.
     if (it.ground == NONE || moves(it.ground)) && it.tr_type != TR_GRAVITY && it.tr_type != 10 {
         it.tr_type = TR_GRAVITY;
         it.start_ms = now;
@@ -178,10 +169,8 @@ pub fn vectoangles(v: Vec3) -> Vec3 {
     Vec3::from(crate::game::builtins::math::vectoangles_1_7(v.to_array()))
 }
 
-/// `AxisToAngles` (0x81951fe): pitch and yaw are the forward's
-/// [`vectoangles`]; the roll turns the left back by the yaw and pitch
-/// (`sinf`, `cosf` of the negated angles in radians, stored floats) and
-/// takes `-180 / pi * atan2` of what is left of its z over its x and y.
+/// `AxisToAngles` (0x81951fe): the roll turns the left back by the yaw and pitch (`sinf`, `cosf` of
+/// the negated radians, stored as floats) and is the `atan2` of what is left of it.
 pub fn axis_to_angles(forward: Vec3, left: Vec3) -> Vec3 {
     let mut out = vectoangles(forward);
     let rad = |deg: f32| (-f64::from(deg) * (std::f64::consts::PI / 180.0)) as f32;
@@ -286,9 +275,7 @@ mod tests {
         }
     }
 
-    /// 1.7's reach: 36 across, 18 below and 88 above a standing player's
-    /// origin; a prone one's box, 30 tall, cuts the top at 53; a falling
-    /// item is met where its arc puts it at the frame's time.
+    /// A prone player's box, 30 tall, cuts the top at 53.
     #[test]
     fn a_player_touches_an_item_within_1_7_s_reach() {
         let o = Vec3::new(100.0, 200.0, 50.0);
@@ -307,10 +294,7 @@ mod tests {
         assert!(player_touches(&falling, o, 70.0, 200));
     }
 
-    /// With no ground it falls from where it is; free of the floor it goes
-    /// to the arc's point 50 ms on; a hit makes the 50 ms stop along the
-    /// move; the contact under 0.01 of the move rests it on the floor, its
-    /// ground the struck entity (cod4-combat.md 6.1).
+    /// cod4-combat.md 6.1.
     #[test]
     fn a_dropped_item_falls_stops_and_rests() {
         let floor = Slab { ceiling: false };
@@ -347,8 +331,6 @@ mod tests {
         assert_eq!((it.ground, it.delta), (1022, Vec3::ZERO));
     }
 
-    /// A rest against a surface facing down (a start against it, so the
-    /// one slide does not run), or in `CONTENTS_NODROP`, frees the item.
     #[test]
     fn an_item_resting_upside_down_or_in_nodrop_is_freed() {
         let mut it = dropped(Vec3::new(0.0, 0.0, 99.0));

@@ -1399,13 +1399,13 @@ same shape off UO's playerstate (`viewHeightCurrent` `ps+0xf8`, `eFlags`
 `ps+0x84`, viewangles `ps+0xe8`), with three changes. A rider (`eFlags`
 0x100000, UO's in-vehicle bit) takes 28 (rodata 0xa5f88) in place of the
 eye; the mount test is UO's 0x6000; and between the mount test and the
-bob, a weapon of `weaponClass` 3 (`lmg`) with `pm_flags` 0x20 (the bipod)
-traces an 8-unit box (.data 0xae93c/0xae948, -8..8) from the muzzle 19
-forward (rodata 0xa5f8c) along `(0, proneDirection, 0)` (`ps+0x5a4`) under
-mask 0x11, passing the shooter, and takes the end point unless the trace's
-byte +0x2e is set. The floor is 8 (0xa5f90). VERIFIED. INFERRED: byte
-+0x2e is `allsolid` (`cod11-mantle.md`'s ground trace reads it so).
-VERIFIED (disassembly): the trace is `trap_Trace` at 0x7bab0 with the
+bob, a weapon of `weaponClass` 3 (`lmg`) with `pm_flags` 0x20 (the bipod;
+the arm ends at 0x7bae2) traces an 8-unit box (.data 0xae93c/0xae948, -8..8)
+from the muzzle 19 forward (rodata 0xa5f8c) along `(0, proneDirection, 0)`
+(`ps+0x5a4`) under mask 0x11, passing the shooter, and takes the end point
+unless the trace's byte +0x2e is set. The floor is 8 (0xa5f90). VERIFIED.
+INFERRED: byte +0x2e is `allsolid` (`cod11-mantle.md`'s ground trace reads it
+so). VERIFIED (disassembly): the trace is `trap_Trace` at 0x7bab0 with the
 shooter's `s.number` as the pass entity and 0x11 pushed at 0x7ba74.
 VERIFIED, `cod_lnxded` 1.1d, the per-entity clip (0x809105c): a trace
 without the locational flag (`clip+0x54`, tested at 0x80910c8) goes to
@@ -3982,7 +3982,8 @@ list below. INFERRED: the numbering and every condition in it.
 11. `client->ps.stats[1]` (`ps+0xF8`) takes `(int)vectoyaw(attacker->origin -
     self->origin)`, or `(int)vectoyaw(inflictor->origin - self->origin)` when
     there is no usable attacker, or `(int)self->angles[1]` when there is
-    neither. VERIFIED: the three stores. VERIFIED, 0x49c2c..0x49ca3: an
+    neither. VERIFIED: the three stores (the first two share 0x49d01, the
+    last is 0x49ccb). VERIFIED, 0x49c2c..0x49ca3: an
     attacker is usable when it is non-null and not `self`, an inflictor the
     same; `origin` is `r.currentOrigin` (`+0x134`) and `angles[1]`
     `r.currentAngles[1]` (`+0x144`), each truncated by a `fistp` under `|
@@ -7251,10 +7252,10 @@ rocket's `+0x330` takes the vehicle's own `r.ownerNum` (0x5fd3f, 0x5fd45),
 else 0x3ff (0x5fd50); its `r.ownerNum` and `parent` are the vehicle
 (0x5fd62, 0x5fd6e). INFERRED: the vehicle's `r.ownerNum` is its driver. VERIFIED: `G_MissileImpact` reads `+0x330`
 as the attacker when the owner's `eType` is 12 and it is not 0x3ff
-(0x5dcff..0x5dd1d), and `G_FreeEntityRefs` makes no store into `+0x330`
-(0x79a06..0x79b40). INFERRED: a driver who leaves keeps the credit for a
-shell already fired, and the client who next takes his slot is charged
-with it, as vcod charges the slot (`Missile::owner`, kept by
+(0x5dcff..0x5dd1d, stored at 0x5dd33), and `G_FreeEntityRefs` makes no store
+into `+0x330` (0x79a06..0x79b40). INFERRED: a driver who leaves keeps the
+credit for a shell already fired, and the client who next takes his slot is
+charged with it, as vcod charges the slot (`Missile::owner`, kept by
 `free_owner_refs` for a vehicle's shell). A vehicle freed under its shell
 sweeps the shell's `r.ownerNum` to 0x3ff, which drops the `+0x330` read:
 vcod's `Missiles::free_vehicle_refs`, from `GameHost::free_entity`.
@@ -8076,9 +8077,9 @@ tail (0x66bb3..0x66bd8), the body queue never. VERIFIED: `G_TempEntity`
 `G_RunEntity`: when `level.time - ent+0x180` (`eventTime`) is above 300
 (0x50309) and `ent+0x184` (`freeAfterEvent`) is set it calls
 `G_FreeEntity` (0x5031d), and a set `freeAfterEvent` returns before any arm
-(0x5035c). INFERRED: the free list is first in, first out, and every temp
-entity, a bullet impact, a `playFx`, an obituary, a teleport's pair, takes a
-number from the same list as a script `spawn`, holds it on the wire until
+(0x5035c, 0x50363). INFERRED: the free list is first in, first out, and every
+temp entity, a bullet impact, a `playFx`, an obituary, a teleport's pair, takes
+a number from the same list as a script `spawn`, holds it on the wire until
 the first pass more than 300 ms past its event and then goes to the back of
 the queue.
 
@@ -8341,12 +8342,13 @@ paks: no 1.1 or 1.5 MP map places one; UO's `mp_uo_stanjel` places 17
 UO 0x76f59), with the `.rodata` strings at 1.1d 0x79940..0x79aae:
 `G_SpawnFloat("wait", "0.5")` to +0x268 (UO +0x278), `G_SpawnFloat("random",
 "0")` to +0x26c; when `wait <= random` and `wait >= 0`, `random = wait - 100`
-(`.rodata` 0x79ab8, 100.0) and `G_Printf("trigger_damage has random >=
-wait")`; `G_SpawnInt("accumulate", "0")` to +0x250 (UO +0x260) and
+(`.rodata` 0x79ab8, UO 0xa5d88, 100.0) and
+`G_Printf("trigger_damage has random >= wait")`;
+`G_SpawnInt("accumulate", "0")` to +0x250 (UO +0x260) and
 `G_SpawnInt("threshold", "0")` to +0x2a8 (UO +0x2b8). Then `health` 32000,
-`takedamage` 1, `use`/`pain`/`die` = `Use_`/`Pain_`/`Die_trigger_damage`,
-the brush model, contents 0x405c0008, `svFlags |= 2`, and a link. UO alone
-reads `teamname` (+0x1e8): `axis` stores 1 at +0x2dc, `allies` 2, else 0.
+`takedamage` 1, `use`/`pain`/`die` = `Use_`/`Pain_`/`Die_trigger_damage`, the
+brush model, contents 0x405c0008, `svFlags |= 2`, and a link. UO alone reads
+`teamname` (+0x1e8): `axis` stores 1 at +0x2dc, `allies` 2, else 0.
 
 **`Respond_trigger_damage(self, mod)`** (1.1d 0x65024, 1.5b 0x6a7f5, UO
 0x76aca). VERIFIED, the jump tables at 1.1d 0x799a8 and 0x79a00 read

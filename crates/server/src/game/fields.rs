@@ -8,13 +8,8 @@
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum FieldType {
     Int,
-    /// Stored as an int, seen by script as one of a fixed set of strings.
-    /// Retail spells this as a set/get hook pair on the field record rather
-    /// than a storage type: the setter (0x4af80, shared by every such field)
-    /// walks the name table, stores the matching index, and raises a script
-    /// error naming the whole table when nothing matches; the getter maps
-    /// the index back to its name. The slice is that name table, in index
-    /// order.
+    /// Stored as an int, seen by script as one of these strings, in index order. The shared setter
+    /// (0x4af80) raises an error that names the whole table when nothing matches.
     Enum(&'static [&'static str]),
     Float,
     CString,
@@ -79,15 +74,9 @@ pub const ENTITY_FIELDS: &[EngineField] = &[
     f("track", 732, IString),
 ];
 
-/// `Route::Client(i)` indexes this table by raw position, not through
-/// `slot_of`'s offset dedup the way `route_entity` does. That is
-/// deliberate: five of these entries (`sessionteam`, `sessionstate`,
-/// `statusicon`, `headicon`, `headiconteam`) carry `offset: 0` because
-/// retail's dump marks them "fully custom get and set"
-/// (docs/research/cod11-gsc-object-model.md, "Client fields, 0x72ed4"):
-/// they have no struct offset to alias on, not a shared one. Deduping by
-/// offset the way `ENTITY_FIELDS` does would silently merge those five
-/// distinct fields into one storage cell.
+/// Routed by raw position, not by offset: five of these (`sessionteam`, `sessionstate`,
+/// `statusicon`, `headicon`, `headiconteam`) carry `offset: 0` because they have none, and deduping
+/// would merge them (object model doc, "Client fields, 0x72ed4").
 pub const CLIENT_FIELDS: &[EngineField] = &[
     f("name", 8628, CString),
     f("sessionteam", 0, IString),
@@ -118,10 +107,8 @@ pub const HUD_FIELDS: &[EngineField] = &[
     f("archived", 120, Int),
 ];
 
-/// The packed RGBA word `color` and `alpha` share (`hudelem_t+0x1c`): byte
-/// lanes r, g, b, a from the low byte up, which is the order the two getters
-/// read them back in (0x4c1b5 takes +0x1c..+0x1e, 0x4c285 takes +0x1f).
-/// White and opaque, `GScr_NewHudElem`'s seed (0x4b1d9).
+/// The packed word `color` and `alpha` share (`hudelem_t+0x1c`): lanes r, g, b, a from the low byte
+/// up. White and opaque, `GScr_NewHudElem`'s seed (0x4b1d9).
 pub const HUD_WHITE: i32 = -1;
 
 /// One colour lane, script's 0..1 float as retail stores it: clamped, times
@@ -131,10 +118,8 @@ pub fn hud_color_byte(v: f32) -> u32 {
     ((fguard::clamp(v, 0.0, 1.0) * 255.0) + 0.5) as u32
 }
 
-/// CoD4's lane (`HudElem_SetColor`): clamped, times 255 on the
-/// x87 stack, rounded to nearest. A `glowcolor` of
-/// (0.7, 0.3, 0.2) reads 0xb2, 0x4d, 0x33 in the walk capture, VERIFIED
-/// live; an `f32` product rounds 0.7's up to 179.
+/// CoD4's lane (`HudElem_SetColor`): the product is on the x87 stack, rounded to nearest. An `f32`
+/// product rounds a `glowcolor`'s 0.7 up to 179, where the walk capture reads 178.
 pub fn hud_color_byte_cod4(v: f32) -> u32 {
     (f64::from(fguard::clamp(v, 0.0, 1.0)) * 255.0).round_ties_even() as u32
 }
@@ -255,11 +240,9 @@ pub fn route_hud(folded: &str) -> Route {
     routes().hud.get(folded).copied().unwrap_or(Route::Script)
 }
 
-/// CoD2 1.3's entity field table, `GScr_AddFieldsForEntity` (cod2_lnxded
-/// 0x811ac48) over 0x815e820: ten of 1.1's names, VERIFIED
-/// (cod2-gsc-diff.md 2.1). Each keeps 1.1's storage slot and type; a name
-/// 1.1 has and CoD2 dropped (`speed`, `wait`, `radius`, ...) is a script
-/// field on CoD2, or a Radiant key's.
+/// CoD2 1.3's entity fields (`GScr_AddFieldsForEntity` 0x811ac48; cod2-gsc-diff.md 2.1), on 1.1's
+/// slots and types. A name CoD2 dropped (`speed`, `wait`, `radius`, ...) is a script field or a
+/// Radiant key's.
 const COD2_ENTITY_FIELDS: &[&str] = &[
     "classname",
     "origin",
@@ -273,12 +256,8 @@ const COD2_ENTITY_FIELDS: &[&str] = &[
     "angles",
 ];
 
-/// CoD2 1.3's hudelem table (0x8103dca over 0x8159ee0, 15 fields,
-/// cod2-gsc-diff.md 2.3). The names 1.1 has keep 1.1's offsets, so their
-/// storage slots (a slot is the offset's first-appearance rank, so they
-/// lead in 1.1's order), with `x` and `y` now floats; `z`, `horzalign`,
-/// `vertalign` and `foreground` follow at offsets past 1.1's table (CoD2's
-/// own are `+12`, `+28` packed twice and `+124`), on slots of their own.
+/// CoD2 1.3's hudelem table (0x8159ee0; cod2-gsc-diff.md 2.3). The names 1.1 has keep 1.1's
+/// offsets, so their slots; the four new ones sit past 1.1's table, not at CoD2's own offsets.
 pub const COD2_HUD_FIELDS: &[EngineField] = &[
     f("x", 4, Float),
     f("y", 8, Float),
@@ -297,10 +276,8 @@ pub const COD2_HUD_FIELDS: &[EngineField] = &[
     f("foreground", 1124, Int),
 ];
 
-/// CoD2's `horzalign` and `vertalign` names, in index order: the pointer
-/// tables at cod2_lnxded 0x8187cc0 and 0x8187ce0, VERIFIED. Its `font`,
-/// `alignx` and `aligny` tables (0x8187c80, 0x8187c8c, 0x8187c98) hold 1.1's
-/// three names each.
+/// CoD2's `horzalign` and `vertalign` names, in index order (0x8187cc0, 0x8187ce0). Its `font`,
+/// `alignx` and `aligny` tables hold 1.1's names.
 const HORZ_ALIGN: &[&str] = &[
     "subleft",
     "left",
@@ -329,12 +306,8 @@ pub fn hud_slot_count_any() -> usize {
         .max(slot_count(COD4_HUD_FIELDS))
 }
 
-/// CoD4 1.7's hudelem fields, the 28-byte rows `{name, offset, type, mask,
-/// shift, setter, getter}` at cod4_lnxded 0x8215a20 (19 rows, VERIFIED off
-/// the binary; cod4-gsc.md 3). Type 1 is a float, 0 an int or a setter's
-/// own. `foreground`, `hidewhendead` and `hidewheninmenu` are bits of the
-/// one word at 0x9c and `color`/`alpha`, `glowcolor`/`glowalpha` share a
-/// word each; the three flags sit at offsets of their own here so each
+/// CoD4 1.7's hudelem fields (0x8215a20; cod4-gsc.md 3). `foreground`, `hidewhendead` and
+/// `hidewheninmenu` are bits of the one word at 0x9c; they sit at offsets of their own here so each
 /// keeps its own slot.
 pub const COD4_HUD_FIELDS: &[EngineField] = &[
     f("x", 0x4, Float),
@@ -358,9 +331,7 @@ pub const COD4_HUD_FIELDS: &[EngineField] = &[
     f("archived", 0xa8, Int),
 ];
 
-/// CoD4's `font` names in index order, the pointer table at cod4_lnxded
-/// 0x826ce18, VERIFIED. Its align tables (0x826cdc0 .. 0x826ce14) hold
-/// CoD2's names.
+/// CoD4's `font` names in index order (0x826ce18). Its align tables hold CoD2's names.
 const COD4_FONTS: &[&str] = &[
     "default",
     "bigfixed",
@@ -370,7 +341,6 @@ const COD4_FONTS: &[&str] = &[
     "small",
 ];
 
-/// [`route_hud`] under CoD4's table.
 pub fn route_hud_cod4(folded: &str) -> Route {
     routes()
         .cod4_hud
@@ -394,7 +364,6 @@ pub fn route_entity_cod2(folded: &str) -> Route {
     }
 }
 
-/// [`route_hud`] under CoD2's table.
 pub fn route_hud_cod2(folded: &str) -> Route {
     routes()
         .cod2_hud
@@ -427,9 +396,7 @@ pub fn parse_radiant_keys(text: &str) -> HashMap<String, FieldType> {
 mod tests {
     use super::*;
 
-    /// The dumped counts. `light` is type 9, which
-    /// `GScr_AddFieldsForEntity` rejects, so it is not a script field and is
-    /// not in the table below: 34 records, 33 fields.
+    /// `light` is type 9, which `GScr_AddFieldsForEntity` rejects: 34 records, 33 fields.
     #[test]
     fn the_tables_have_the_dumped_shape() {
         assert_eq!(ENTITY_FIELDS.len(), 33);
@@ -438,10 +405,7 @@ mod tests {
         assert!(!ENTITY_FIELDS.iter().any(|f| f.name == "light"));
     }
 
-    /// Retail aliases fields by sharing a struct offset: `speed`/`time`,
-    /// `count`/`shard` and `_color`/`color` are three pairs of names over
-    /// three storage slots, so a write through one name is visible through
-    /// the other. Slots are dense indices over the distinct offsets.
+    /// `speed`/`time`, `count`/`shard` and `_color`/`color` share struct offsets.
     #[test]
     fn aliased_names_share_one_storage_slot() {
         let slot = |n: &str| match route_entity(n) {
@@ -455,10 +419,7 @@ mod tests {
         assert_eq!(engine_slot_count(), 30);
     }
 
-    /// Field names arrive already folded: `Cx::resolve_folded` lowercases,
-    /// and so does the map load's key walk, so the table compares exactly.
-    /// The engine-level folding this rests on is covered where it happens,
-    /// in `host.rs`'s `field_access_folds_case`.
+    /// `Cx::resolve_folded` and the map load's key walk lowercase ahead of the table.
     #[test]
     fn the_table_matches_folded_names_exactly() {
         assert!(matches!(route_entity("targetname"), Route::Engine { .. }));
@@ -466,10 +427,6 @@ mod tests {
         assert!(matches!(route_hud("fontscale"), Route::Engine { .. }));
     }
 
-    /// The three-way split. `sessionteam` is a client field, so it routes to
-    /// the client table; `script_exploder` is in radiant/keys.txt and every
-    /// unknown name is script-defined, and both land on the entity's own
-    /// struct.
     #[test]
     fn the_split_is_three_ways() {
         assert!(matches!(route_entity("origin"), Route::Engine { .. }));
@@ -478,8 +435,6 @@ mod tests {
         assert!(matches!(route_entity("no_such_field"), Route::Script));
     }
 
-    /// CoD2's tables: ten entity fields, `psoffsettime` in `handicap`'s
-    /// cell, and the shared HUD names on 1.1's slots.
     #[test]
     fn cod2_routes_its_own_tables() {
         assert!(matches!(route_entity_cod2("origin"), Route::Engine { .. }));

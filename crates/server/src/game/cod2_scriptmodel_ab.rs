@@ -53,12 +53,8 @@ fn traces(lines: &[&str]) -> Vec<Row> {
     out
 }
 
-/// A Sherman (24 surfaces) 300 over a mp_toujane spawn at yaw 0 and 90:
-/// each segment that enters a later surface's bounds past an earlier
-/// surface's hit stops where retail's walk stops it, not on the nearer
-/// triangle a clip of every triangle at once finds; the two controls and
-/// the world alone agree. Fractions within 2e-6, normals within 1e-4,
-/// positions within 0.002.
+/// A Sherman 300 over a mp_toujane spawn: each segment enters a later surface's bounds past an
+/// earlier surface's hit, where a clip of every triangle at once finds the nearer one.
 #[test]
 fn a_script_model_clips_surface_by_surface_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

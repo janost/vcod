@@ -11,11 +11,9 @@ use vcod_gsc::{Cx, EntId, Value};
 use super::level::Cod4Level;
 use crate::game::host::GameHost;
 
-/// `SP_light`: a block whose `pl#` key (`G_SpawnInt`) names a comworld
-/// light stays, at the light's origin and facing down its beam
-/// (`vectoangles` of `-dir`), sending the light's seed
-/// ([`LightState::spawn`]); one without the key is freed. A key past the
-/// map's lights, which retail reads out of bounds, is freed too.
+/// `SP_light`: a block whose `pl#` key names a comworld light stays, facing down its beam; one
+/// without the key is freed. A key past the map's lights, which retail reads out of bounds, is
+/// freed too.
 pub fn spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, pairs: &[(String, String)]) -> bool {
     let Some(v) = spawn_string(pairs, KEY) else {
         return false;
@@ -44,8 +42,7 @@ pub fn spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, pairs: &[(String, Stri
 }
 
 impl Cod4Level {
-    /// Each kept light the host built (a general entity at its pose) as
-    /// 1.7 sends it: `ET_PRIMARY_LIGHT`, the light in `index`, its seed in
+    /// Each kept light as 1.7 sends it: `ET_PRIMARY_LIGHT`, the light in `index`, its seed in
     /// `lerp.u.anonymous.data[0..5]`. A deleted one's record goes.
     pub(super) fn light_entities(&mut self, out: &mut BTreeMap<u32, EntityState>) {
         let host = &mut self.rt.host;

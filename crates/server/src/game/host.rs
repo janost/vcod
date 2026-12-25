@@ -45,16 +45,11 @@ pub fn empty_objective() -> Objective {
 pub static KEEP_SCRIPT_LOG: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(true);
 
-/// One client lifecycle step the netcode raised, by client slot. `Connect`
-/// and `Begin` are two events on purpose: `Callback_PlayerConnect` blocks on
-/// `waittill("begin")` as its second statement, so the thread has to be
-/// running and parked on that wait before the notify goes out.
+/// One client lifecycle step the netcode raised, by client slot. `Callback_PlayerConnect` parks on
+/// `waittill("begin")`, so `Connect` must run before `Begin` notifies.
 pub enum ClientEvent {
-    /// The client was admitted a slot; allocates its entity, fills `.name`
-    /// in from the userinfo the netcode already sanitized, and runs
-    /// `CodeCallback_PlayerConnect` on it. The name travels with the event
-    /// because the callback reads it (`dm.gsc`'s `logPrint("J;" + ... +
-    /// self.name)`), and the object table has nowhere else to get it.
+    /// Allocates the client's entity and runs `CodeCallback_PlayerConnect` on it. The callback
+    /// reads `.name`, already sanitized, and the object table has nowhere else to get it.
     Connect { slot: usize, name: String },
     /// `ClientBegin`, raised when the client enters the world; notifies
     /// the parked callback.
@@ -64,12 +59,9 @@ pub enum ClientEvent {
     Disconnect(usize),
 }
 
-/// What CoD2's damage and killed callbacks take past 1.1's arguments
-/// (cod2-gsc-diff.md 4.1): a hit's
-/// `timeOffset` ([`crate::game::cod2::time_offset`] for a bullet, 0 for
-/// every other `G_Damage` caller) and the death anim's length
-/// `BG_AnimScriptEvent` returns. Both 0 until a hit sets them. CoD4's
-/// level fills the same pair (`Cod4HostState::callback`).
+/// What CoD2's damage and killed callbacks take past 1.1's arguments (cod2-gsc-diff.md 4.1): a
+/// bullet hit's `timeOffset`, 0 from any other caller, and the death anim's length. CoD4's level
+/// fills the same pair (`Cod4HostState::callback`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cod2CallbackArgs {
     pub time_offset: i32,
@@ -139,13 +131,10 @@ pub struct Cod2HostState {
     /// the toggle) its kills take in turn over the drawn one, the draw
     /// still made: a gate replays retail's clock-seeded picks with it.
     pub death_pins: Vec<std::collections::VecDeque<i32>>,
-    /// Test-facing: the `crandom()` values a CoD2 weapon drop takes in
-    /// turn over the drawn ones (its climb, then its spin's roll, yaw and
-    /// pitch), the draw still made: a gate replays retail's clock-seeded
-    /// draws, read off the item in flight, with it.
+    /// Test-facing: the `crandom()` values a CoD2 weapon drop takes over the drawn ones (its climb,
+    /// then its spin's roll, yaw and pitch), the draw still made: retail's draws are clock-seeded.
     pub drop_pins: std::collections::VecDeque<f64>,
-    /// CoD2 weapons dropped from a tag, waiting for the dropper's pose
-    /// (`game::cod2_items::TagDrop`).
+    /// CoD2 weapons dropped from a tag, waiting for the dropper's pose.
     pub tag_drops: Vec<crate::game::cod2_items::TagDrop>,
     /// The weapon files the registrations read, which the next level over
     /// the same paks takes ([`WeaponFiles`]).
@@ -159,11 +148,8 @@ pub struct Cod2HostState {
     pub blockers: crate::game::cod2_blast::Blockers,
 }
 
-/// The weapon files CoD2's registrations (`precacheItem` and kin) read and
-/// parsed, by the name the script gave, kept across levels over one
-/// search path (`Carry::weapon_files`): a restart registers the same list,
-/// so it takes them instead of reading and parsing each file twice again,
-/// and touches the file, so its iwd is referenced as a read's would be
+/// The weapon files CoD2's registrations read, by the name the script gave, kept across levels over
+/// one search path. A reuse touches the file, so its iwd is referenced as a read's would be
 /// (cod4-server-frame.md 9.7.2).
 #[derive(Clone, Default)]
 pub struct WeaponFiles {
@@ -171,7 +157,6 @@ pub struct WeaponFiles {
     files: HashMap<String, Rc<WeaponFile>>,
 }
 
-/// One weapon file: its def and its keys.
 pub struct WeaponFile {
     pub def: vcod_common::weapon::WeaponDef,
     pub keys: vcod_common::xmodel::WeaponKeys,
@@ -247,12 +232,9 @@ pub struct SpawnRequest {
     pub mode: SpawnMode,
 }
 
-/// `SV_AddTestClient`'s state (cod_lnxded 0x808753c). `counter` is the
-/// process-wide `bot%d` number, also the bot address's port, and `svs_time_ms`
-/// the network clock `Server` mirrors in before the script runs; `udp_slots`
-/// the slots a UDP client ever connected into (a bit each, CoD1 only);
-/// `added` are the slots the builtin connected, with each one's port and
-/// name, for `Server` to give a `Client`.
+/// `SV_AddTestClient`'s state (cod_lnxded 0x808753c). `counter` is the process-wide `bot%d` number
+/// and the bot address's port, `udp_slots` a bit for each slot a UDP client ever took (CoD1 only),
+/// `added` what `Server` still has to give a `Client`.
 #[derive(Default)]
 pub struct TestClients {
     pub counter: u32,
@@ -261,10 +243,8 @@ pub struct TestClients {
     pub added: Vec<(usize, u16, String)>,
 }
 
-/// Which movement path `self spawn(origin, angles)` puts a client on, read
-/// off its `sessionstate` (map-cycle doc, 6.1: the four legal strings and
-/// the word they map onto). `dead` spawns as a spectator: nothing simulates
-/// it either, and a death does not go through this builtin.
+/// Which movement path `self spawn(origin, angles)` puts a client on, read off its `sessionstate`
+/// (map-cycle doc 6.1). `dead` spawns as a spectator: nothing simulates it either.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SpawnMode {
     Player,
@@ -272,10 +252,9 @@ pub enum SpawnMode {
     Intermission,
 }
 
-/// One edge a weapon builtin made in a client's playerstate, queued for the
-/// same reason `SpawnRequest` is: the sim lives in `Server`, out of a
-/// builtin's reach. `ps.weapons`, `ps.weaponslots` and the viewmodel are not
-/// here; those are state the host owns and `Server` mirrors every frame.
+/// One edge a weapon builtin made in a client's playerstate, queued because the sim lives in
+/// `Server`. `ps.weapons`, `ps.weaponslots` and the viewmodel are not here: the host owns them and
+/// `Server` mirrors them every frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeaponOp {
     /// Index into `ps.ammoclip`, rounds.
@@ -292,10 +271,9 @@ pub enum WeaponOp {
     SetCurrent(u8),
 }
 
-/// A client's `ps.ammo` and `ps.ammoclip` as the host last knew them: copied
-/// from the sim once a tick before the touch pass, and moved by every
-/// [`GameHost::weapon_op`] in between, so a pickup and a `dropItem` in the
-/// same tick read each other's writes.
+/// A client's `ps.ammo` and `ps.ammoclip`: copied from the sim once a tick and moved by every
+/// [`GameHost::weapon_op`] in between, so a pickup and a `dropItem` in one tick read each other's
+/// writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AmmoArrays {
     pub ammo: [i16; NUM_AMMO],
@@ -338,11 +316,8 @@ pub struct Vitals {
     pub health: i32,
     pub max_health: i32,
     pub dead: bool,
-    /// `ent->takedamage` (`+0x171`), what a blast's victim walk tests
-    /// (combat doc, 14.5): `ClientEndFrame` rewrites it from `sessionstate`
-    /// every frame, set while playing and clear otherwise, and `player_die`
-    /// sets it, so a death leaves the client a candidate until its own end
-    /// frame.
+    /// `ent->takedamage` (`+0x171`): `ClientEndFrame` rewrites it from `sessionstate`, `player_die`
+    /// sets it, so a death leaves the client a candidate until its own end frame (combat doc 14.5).
     pub takedamage: bool,
 }
 
@@ -383,7 +358,7 @@ pub enum SimOp {
     Event { event: i32, parm: i32 },
     /// A player's `setOrigin`, the unit lift already applied.
     SetOrigin { origin: [f32; 3] },
-    /// A player's `setPlayerAngles`: `SetClientViewAngle` on the sim.
+    /// `SetClientViewAngle`.
     SetViewAngles { angles: [f32; 3] },
     /// A gun's `useBy` with the player: `turret_use`'s player half
     /// (`crate::game::turret::mount_sim`), its record half already run.
@@ -404,11 +379,8 @@ pub enum SimOp {
     ShellshockAnim,
 }
 
-/// `linkTo` and `unlink` on a client, queued the way `SimOp` is: the link
-/// pins the client's playerstate, which lives on the sim. The offset is the
-/// gap the client already stood at when it linked, which is what retail's
-/// `G_SetFixedLink` mode-2 arm re-applies every frame
-/// (docs/research/cod11-gsc-object-model.md, 23.2).
+/// `linkTo` and `unlink` on a client. The offset is the gap he stood at when he linked, which
+/// retail re-applies every frame (object model doc 23.2).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LinkOp {
     Link { parent: EntId, offset: [f32; 3] },
@@ -465,12 +437,9 @@ impl EntityHit {
 /// ([`GameHost::placed_script_models`]' walk).
 type ScriptModels = std::sync::Arc<[(EntId, String)]>;
 
-/// `getEntArray(text, key)`'s matches for a key routed to an engine slot,
-/// by slot and text, in entity order. A slot changes only through a mutable
-/// reach into its entity, which moves `ObjectTable::edits` or, for a write
-/// to that slot alone, its `ObjectTable::slot_edits`; an answer holds while
-/// both read what it was built on. A spawn wave's 500 calls walk the table
-/// once per edit instead of once each (cod4-server-frame.md 9.1).
+/// `getEntArray(text, key)`'s matches for a key routed to an engine slot, in entity order. An
+/// answer holds while `ObjectTable::edits` and the slot's `slot_edits` both read what it was built
+/// on (cod4-server-frame.md 9.1).
 #[derive(Default)]
 pub(crate) struct EntArrays {
     edits: u64,
@@ -519,10 +488,8 @@ impl EntArrays {
         self.answers.iter().any(|a| a.slot == slot)
     }
 
-    /// A write to `ent`'s `slot` that read `old` before and `new` after, at
-    /// `edits` and the slot's edits `before` and `after` it: each answer over
-    /// the slot current before it takes `ent` in or out as its text is `new`
-    /// or `old`, and is restamped; any other goes.
+    /// A write to `ent`'s `slot` that read `old` before and `new` after: each answer over the slot
+    /// current at `before` takes `ent` in or out and is restamped to `after`; any other goes.
     pub(crate) fn wrote(
         &mut self,
         cx: &Cx,
@@ -570,11 +537,9 @@ impl EntArrays {
     }
 }
 
-/// The routes and builtins `profile`'s tables give each atom's folded
-/// name, worked out on first use: the table lookups hash the name's text,
-/// which was a seventh of the spawn wave's script time
-/// (cod4-server-frame.md 9.7). Keyed on the interner
-/// ([`Cx::interner_id`]) and the profile; either changing empties it.
+/// Each atom's route and builtin, found on first use: the table lookups hash the name's text
+/// (cod4-server-frame.md 9.7). Emptied when the interner ([`Cx::interner_id`]) or the profile
+/// changes.
 #[derive(Default)]
 struct AtomMemo {
     interner: u64,
@@ -706,8 +671,8 @@ impl AtomMemo {
     }
 }
 
-/// What the scripts did to a player that ends with his life: `ClientSpawn`'s
-/// memset takes all of it on every game, so a spawn replaces it whole.
+/// What the scripts did to a player that ends with his life: `ClientSpawn`'s memset takes it on
+/// every game, so a spawn replaces it whole.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ClientLife {
     /// `ps.shellshockIndex`, `shellshockTime` and `shellshockDuration`, as
@@ -723,27 +688,21 @@ pub struct ClientLife {
     pub lookat: Option<EntId>,
 }
 
-/// One client slot's share of the `gclient_t` the script and the engine
-/// both read: what the builtins write and what `Server` mirrors in. A
-/// connect rebuilds it from [`HostClient::default`] (`HostClient::reconnect`).
+/// One client slot's share of the `gclient_t`: what the builtins write and what `Server` mirrors
+/// in. A connect rebuilds it (`HostClient::reconnect`).
 #[derive(Clone)]
 pub struct HostClient {
-    /// The client's weapons. `giveWeapon` and `setSpawnWeapon` write them,
-    /// `spawn` clears them, and `Server` copies them into the sim every
-    /// frame: the same re-read-it-each-frame arrangement the configstring
-    /// table has, because a thread past a `wait` can still change them.
+    /// Written by `giveWeapon` and `setSpawnWeapon`, cleared by `spawn`. `Server` copies them into
+    /// the sim every frame, since a thread past a `wait` can still change them.
     pub weapons: crate::weapons::PlayerWeapons,
-    /// The viewmodel, as the model configstring index retail's
-    /// `setViewmodel` stores on the `gclient_t` (object model doc, section
-    /// 20). Mirrored into the sim every frame the way `weapons` is.
+    /// The viewmodel's model configstring index (object model doc 20), mirrored into the sim every
+    /// frame.
     pub viewmodel: i32,
     /// What a spawn ends.
     pub life: ClientLife,
-    /// The ammo arrays ([`AmmoArrays`]).
     pub ammo: AmmoArrays,
-    /// Health, authoritative here: the `health` and `maxhealth` accessors on
-    /// a client entity read and write it, and `Server` mirrors it into the
-    /// sim every frame.
+    /// Authoritative here: the `health` and `maxhealth` accessors read and write it, and `Server`
+    /// mirrors it into the sim every frame.
     pub vitals: Vitals,
     /// The slot as `Server` last mirrored it, for the scoreboard and
     /// `player_die`'s follower walk, which run inside the VM.
@@ -755,8 +714,7 @@ pub struct HostClient {
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
     /// `None` for a client no engine holds (a test's).
     pub addr: Option<std::net::IpAddr>,
-    /// The last usercmd's buttons, mirrored in by `Server` before the frame,
-    /// for `useButtonPressed`.
+    /// The last usercmd's buttons, for `useButtonPressed`.
     pub buttons: u8,
     /// The last usercmd, mirrored in beside `buttons`: what the `spawn`
     /// builtin's think runs on 1.5 and UO.
@@ -765,15 +723,11 @@ pub struct HostClient {
     /// refuses a follow of that team, `1 << 4` free flight. Session state:
     /// a spawn keeps it. `Server` reads it for the spectator rules.
     pub no_spectate: u8,
-    /// The wire `ps.pm_type`, mirrored in by `Server::replay_moves` with the
-    /// origin the touch pass tests. `G_TouchTriggers` gates on it
-    /// (`docs/research/cod11-gsc-object-model.md`, 8.2).
+    /// The wire `ps.pm_type`, on which `G_TouchTriggers` gates (object model doc 8.2).
     pub pm_type: i32,
-    /// `ps.on_ground`, mirrored in beside `pm_type`, for `isOnGround`
-    /// (`docs/research/cod11-gsc-object-model.md`, 23.5).
+    /// `ps.on_ground`, for `isOnGround` (object model doc 23.5).
     pub on_ground: bool,
-    /// The stance (`pm_flags` prone and ducked), mirrored beside
-    /// `on_ground`, for UO's `getStance`.
+    /// The stance, for UO's `getStance`.
     pub stance: vcod_common::pmove::Stance,
     /// The prone cone, mirrored beside `stance` and set by `spawn`: what
     /// `setPlayerAngles` holds the entity's `angles` in.
@@ -785,31 +739,23 @@ pub struct HostClient {
     /// The previous cmd's buttons, for the use key's rising edge
     /// (`ClientThink_real` 0x40106..0x4011d).
     pub old_buttons: u8,
-    /// `ps.grenadeTimeLeft`, mirrored in by `Server::replay_moves` with the
-    /// entity state, which is the last read of it before a kill this tick:
-    /// what a death drops (`docs/research/cod11-combat.md` 5.1 step 5).
+    /// `ps.grenadeTimeLeft`: what a death drops (combat doc 5.1 step 5).
     pub grenade_ms: i32,
-    /// The box height (`maxs.z - mins.z`, by stance), mirrored in with the
-    /// entity state, for the height `Drop_Weapon` launches from.
+    /// The box height (`maxs.z - mins.z`, by stance), which `Drop_Weapon` launches from.
     pub height: f32,
-    /// The eye off the feet, lean included, mirrored in with the height:
-    /// what `CanDamage` probes a client from (combat doc 14.3).
+    /// The eye off the feet, lean included: what `CanDamage` probes a client from (combat doc
+    /// 14.3).
     pub eye_offset: glam::Vec3,
-    /// `r.currentOrigin` at the last link, mirrored with the height and
-    /// moved by `setOrigin`: where the `radiusDamage` walk finds the box
-    /// (combat doc 14.3).
+    /// `r.currentOrigin` at the last link, moved by `setOrigin` too: where the `radiusDamage` walk
+    /// finds the box (combat doc 14.3).
     pub link_origin: [f32; 3],
-    /// The entity state as the tick's moves left it, mirrored in by
-    /// `Server::replay_moves` before the script frame. `cloneplayer` copies
-    /// it into the body queue; nothing else reads it.
+    /// The entity state as the tick's moves left it, mirrored in before the script frame.
     pub entity_state: Option<vcod_common::net::msg::EntityState>,
-    /// A live, playing client's body as the tick's moves left it, mirrored
-    /// in beside `entity_state`: what a scripted blast's `CanDamage` traces
-    /// meet (combat doc, 14.4). `None` for a client with no body.
+    /// A live, playing client's body as the tick's moves left it: what a scripted blast's
+    /// `CanDamage` traces meet (combat doc 14.4).
     pub body: Option<crate::game::combat::HitBody>,
-    /// The posed model, live or dead, mirrored beside `body` and before
-    /// every damage callback: what `dropItem`'s tag lookup poses
-    /// (docs/research/cod11-items.md section 8).
+    /// The posed model, live or dead, also mirrored before every damage callback: what `dropItem`'s
+    /// tag lookup poses (items doc 8).
     pub dobj: Option<crate::game::combat::HitBody>,
     /// `ps.eFlags` 0x20000: the client's vote is in. `Server` mirrors it
     /// into the sim at end frame.
@@ -824,10 +770,9 @@ pub struct HostClient {
     /// none, 1 `squad_alpha`, 2 `squad_bravo`. 1.1 has none
     /// (cod15-protocol-diff.md, "say_squad").
     pub squad: u8,
-    /// `client+0x3e8`, the client's own copy of the 16 objective records,
-    /// which is what block 4 carries. The per-frame filter writes into it
-    /// rather than rebuilding it, so a record the filter blanks keeps the
-    /// six fields the last copy left there ([`GameHost::objectives_for`]).
+    /// `client+0x3e8`, the client's own copy of the objective records. The filter writes into it,
+    /// so a record it blanks keeps the fields the last copy left there
+    /// ([`GameHost::objectives_for`]).
     pub objectives: [Objective; MAX_OBJECTIVES],
 }
 
@@ -878,8 +823,7 @@ impl HostClient {
             // Written ahead of the connect (`Cod2Level::connect_at`,
             // `Cod4Level::connect`, `addTestClient`) and mirrored by `Server`.
             roster: old.roster,
-            // Mirrored in from the sim by `Server` every tick
-            // (`replay_moves`).
+            // Mirrored in from the sim every tick (`replay_moves`).
             prone_cone: old.prone_cone,
             height: old.height,
             eye_offset: old.eye_offset,
@@ -896,56 +840,45 @@ impl HostClient {
 pub struct GameHost {
     pub configstrings: crate::configstrings::ConfigStrings,
     pub ents: ObjectTable,
-    /// Client lifecycle events the netcode raised, drained by `run_frame`
-    /// before the think pass: a callback run inline from `SV_ClientCommand`
-    /// would reenter the VM mid-frame.
+    /// Client lifecycle events the netcode raised, drained by `run_frame`: a callback run inline
+    /// from `SV_ClientCommand` would reenter the VM mid-frame.
     pub client_events: Vec<ClientEvent>,
-    /// Per-client server commands the script asked for, by client slot,
-    /// drained by `Server` after `run_frame`. A builtin cannot reach the
-    /// netchan, so it queues, the same reason `client_events` does.
+    /// Server commands the script asked for, drained by `Server` after `run_frame`: a builtin
+    /// cannot reach the netchan.
     pub client_commands: crate::game::commands::ClientCommands,
-    /// Spawns the script performed this frame, drained by `Server` after
-    /// `run_frame` the way `client_commands` is.
+    /// Spawns the script performed this frame, drained by `Server` after `run_frame`.
     pub client_spawns: Vec<SpawnRequest>,
     /// Test-only: each slot's queue of `(origin, angles)` that its next
     /// playing `spawn` takes in place of the script's pick.
     pub spawn_pins: Option<SpawnPins>,
     /// `addTestClient`'s engine half, mirrored with `Server`.
     pub test_clients: TestClients,
-    /// Each client slot's per-client state ([`HostClient`]), by slot.
     pub clients: Vec<HostClient>,
     /// How many slots the CoD1 engine has (its `sv_maxclients`), set where
     /// `Server` mirrors the roster; `MAX_CLIENTS` until then and on CoD2
     /// and CoD4. `addTestClient` searches no further.
     pub engine_slots: usize,
-    /// What the weapon builtins did to a client's ammo and current weapon,
-    /// by slot, in call order. Unlike `HostClient::weapons` these are edges rather
-    /// than state (`ps.ammoclip` is spent by firing, so re-applying a full
-    /// clip every frame would make the weapon bottomless), so `Server`
-    /// drains them after `run_frame` and applies each once.
+    /// What the weapon builtins did to a client's ammo and current weapon, in call order. Edges,
+    /// applied once each after `run_frame`: a full clip applied every frame would make the weapon
+    /// bottomless.
     pub client_weapon_ops: Vec<(usize, WeaponOp)>,
-    /// `(trigger, toucher)` for every trigger that fired since the last
-    /// script frame: `G_RunFrame`'s trigger queue, handed out in rounds
-    /// once that frame's clock is set (`ScriptRuntime::trigger_rounds`).
+    /// `G_RunFrame`'s trigger queue, `(trigger, toucher)`, handed out in rounds once the frame's
+    /// clock is set (`ScriptRuntime::trigger_rounds`).
     pub trigger_fires: Vec<(EntId, EntId)>,
     /// `setarchive`'s flag: whether the engine keeps a frame archive for
     /// the killcam (`crate::archive`).
     pub archive_on: bool,
-    /// `(entity, event, args)` for every notify retail raises on the spot
-    /// outside a script step (the touch pass's `"touch"`, an item's or the
-    /// use key's `"trigger"`, the entity pass's `movedone`/`rotatedone`)
-    /// since the last script frame. Nothing runs between them on retail,
-    /// so delivering them at the frame's start wakes the same waiters.
+    /// `(entity, event, args)` for every notify retail raises on the spot outside a script step.
+    /// Nothing runs between them on retail, so the next frame's start wakes the same waiters.
     pub engine_notifies: Vec<(EntId, &'static str, Vec<Value>)>,
     /// UO: what each client wore at every `G_DObjUpdate` a script ran on
     /// him, in order (`link::model_changed`), for the sim's DObj to take
     /// ahead of the end frame's update.
     pub dobj_updates: Vec<(usize, crate::game::hitrig::Assembly)>,
-    /// What `finishPlayerDamage` did to a client this frame, drained by
-    /// `Server` after `run_frame` and applied to the sim once each.
+    /// What `finishPlayerDamage` did to a client this frame, applied to the sim once each after
+    /// `run_frame`.
     pub client_sim_ops: Vec<(usize, SimOp)>,
-    /// What `linkTo` and `unlink` did to a client this frame, drained by
-    /// `Server` after `run_frame`. Edges, like `client_sim_ops`.
+    /// What `linkTo` and `unlink` did to a client this frame. Edges, like `client_sim_ops`.
     pub client_link_ops: Vec<(usize, LinkOp)>,
     /// The map's weapon table, for the fields the builtins need: the ammo and
     /// clip indexes an op addresses, and the rounds it hands out.
@@ -953,12 +886,9 @@ pub struct GameHost {
     /// Runtime configstring slot allocators, one per engine indexer
     /// (`G_ModelIndex` and its siblings).
     pub allocators: Allocators,
-    /// The cvar table. `getCvar` and friends read it, `setCvar` and
-    /// `makeCvarServerInfo` write it, and the 140/204 configstring mirror is
-    /// rebuilt from it. `Server` seeds it at load and reads it back every
-    /// frame, the same single-owner arrangement the configstring table has.
+    /// The 140/204 configstring mirror is rebuilt from it. `Server` seeds it at load and reads it
+    /// back every frame.
     pub cvars: crate::cvars::Cvars,
-    /// 1.5's match timeout state, reset with the level.
     pub timeout: crate::game::timeout::MatchTimeout,
     /// The running vote, reset with the level.
     pub vote: crate::game::vote::Vote,
@@ -968,10 +898,8 @@ pub struct GameHost {
     /// The frame did not move the game clock (`G_IsInMatchTimeout`,
     /// 1.5b 0x51043: `level.frametime == 0`).
     pub frozen: bool,
-    /// The map's collision, once one exists. `None` in every unit test and
-    /// on a fresh `GameHost`; `bulletTrace` traces against it when present
-    /// and reports a clean miss when it is not. Each level load sets it from
-    /// the map the server built (`Server::load_world`).
+    /// The map's collision, set by each level load; `None` in a unit test, where `bulletTrace`
+    /// reports a clean miss.
     pub world: Option<std::rc::Rc<crate::world::World>>,
     /// Counts the script's link changes of submodel brushes (`delete`,
     /// `notSolid`, `solid`): the bots' navigation graph is rebuilt once
@@ -981,16 +909,12 @@ pub struct GameHost {
     /// entity goes through and a blast's victim walk reads
     /// (`crate::area`, combat doc 14.7).
     pub area: crate::area::AreaTree,
-    /// The game's libc `rand()` (the pickups, the teams, the drops,
-    /// `multi_wait`, the bounces). CoD1's is the engine's glibc stream,
-    /// shared and `srand`ed at each level's load (`Carry::rand`, map-cycle
-    /// doc 4.8.1); CoD2's and CoD4's a host-local xorshift.
+    /// The game's libc `rand()`. CoD1's is the engine's glibc stream, shared and `srand`ed at each
+    /// level's load (`Carry::rand`, map-cycle doc 4.8.1); CoD2's and CoD4's a host-local xorshift.
     pub rng: crate::engine::core::LibcRand,
-    /// CoD1's `holdrand`: the script's `randomInt`, `randomFloat`,
-    /// `randomIntRange` and `randomFloatRange`, the grenade's launch tumble
-    /// and UO's barrage draw from it. Each level's load seeds it
-    /// (`Carry::seed`), as `G_InitGame`'s `Rand_Init(trap_Milliseconds())`
-    /// does (map-cycle doc 4.8). CoD2 keeps its own (`Cod2HostState::rand`).
+    /// CoD1's `holdrand`: the script's four draws, the grenade's launch tumble and UO's barrage.
+    /// Each level's load seeds it (`Carry::seed`, map-cycle doc 4.8). CoD2 keeps its own
+    /// (`Cod2HostState::rand`).
     pub holdrand: vcod_common::rng::HoldRand,
     /// Every `print` and `logPrint` line, in order, for the tests and gates
     /// that replay a retail capture (`games_mp.log` is [`Self::log_printf`]'s).
@@ -1000,33 +924,22 @@ pub struct GameHost {
     /// each with `level.time`, for the engine to write to `games_mp.log`
     /// (`engine::gamelog`).
     pub game_log: Vec<(i32, String)>,
-    /// The level clock in milliseconds: `getTime()` reads it, and it is set
-    /// by `ScriptRuntime::load` at map load and by `run_frame` every frame
-    /// after: milliseconds of `level.time` (cod11-gsc-language.md 9).
-    /// The deferred entity free reads it too.
+    /// `level.time` in ms, set by `ScriptRuntime::load` and by every `run_frame`.
     pub level_time_ms: i32,
-    /// `level.initializing` (`level+0x1c`): set by `G_InitGame` before the
-    /// gametype's `main`, the map's `main` and `Callback_StartGameType` run
-    /// to their first `wait`, cleared after (game.mp 0x4fc5d, 0x4fe7e).
-    /// `loadFx` of a new effect is an error once it is clear. A host no
-    /// bootstrap has finished on reads set.
+    /// `level.initializing` (`level+0x1c`): set while the bootstrap's three entry points run to
+    /// their first `wait`, cleared after (0x4fc5d, 0x4fe7e). A host no bootstrap has finished on
+    /// reads set.
     pub initializing: bool,
     /// The level time the players' DObjs were last advanced to: the last
     /// frame's until `G_DObjUpdateServerTime` runs past the frame's first
     /// thread pass (`G_RunFrame` 0x50653, 0x506ed), this frame's after.
     pub dobj_time_ms: i32,
-    /// When each bone of each client's skeleton was posed under the
-    /// current stamp, and the controls his last build eased to. The engine
-    /// caches a DObj's bones under a stamp `SV_Frame` bumps ahead of the
-    /// bots' cmds and of `G_RunFrame`, and `SV_PacketEvent` ahead of each
-    /// client packet (`cod_lnxded` 0x0808cdf8, 0x0808c870, 0x080c4eb8), so
-    /// a bone, and every bone above it, keeps the pose the stamp first asked
-    /// for (movers doc 15.9).
+    /// When each bone of each client's skeleton was posed under the current stamp, and the controls
+    /// his last build eased to. A bone keeps the pose the stamp first asked for (cod_lnxded
+    /// 0x0808cdf8, 0x0808c870, 0x080c4eb8; movers doc 15.9).
     pub dobj_posed: Vec<crate::game::combat::DobjStamps>,
-    /// `level+0x29f0`, the one-shot latch `map_restart` and `exitLevel`
-    /// share (docs/research/cod11-map-cycle.md section 1): 0 until one of
-    /// them runs, then 1 or 2, and the second call is a script error naming
-    /// whichever got there first.
+    /// `level+0x29f0`, the one-shot latch `map_restart` and `exitLevel` share (map-cycle doc 1):
+    /// the second call is an error naming whichever got there first.
     pub level_latch: LevelLatch,
     /// One client's `pers[]` from the outgoing level, by slot, installed by
     /// `spawn_client` at the `ClientConnect` a restart reruns and taken as
@@ -1039,9 +952,7 @@ pub struct GameHost {
     /// Who owns a client's name, from `setClientNameMode`. Only CoD4's
     /// userinfo change reads it.
     pub client_name_mode: builtins::cvar::ClientNameMode,
-    /// The registered-item bitset. `precacheItem` writes it and mirrors it
-    /// into configstring 8 (`crate::items`); nothing else reads or writes
-    /// it directly.
+    /// The registered-item bitset, mirrored into configstring 8 (`crate::items`).
     pub items: crate::items::Items,
     /// The game module's tables for the server's protocol (`crate::defs`):
     /// the weapon list, the item rows, the means of death and, through
@@ -1053,33 +964,25 @@ pub struct GameHost {
     /// What `profile`'s tables answer for each field and builtin name,
     /// per atom ([`AtomMemo`]).
     memo: AtomMemo,
-    /// `radiant/keys.txt` as the load read it (`fields::parse_radiant_keys`).
     pub radiant_keys: std::collections::HashMap<String, fields::FieldType>,
     /// The game's own state beside the shared tables ([`HostExt`]), read
     /// through [`GameHost::cod2`].
     pub ext: HostExt,
-    /// The mounted paks, once there are any. `register_item` reads a
-    /// weapon's models out of its weapon file through this; `None` on a
-    /// fresh host, so a unit test that mounts nothing registers the bit and
-    /// precaches no weapon model.
+    /// `register_item` reads a weapon's models through this; without it, on a fresh host, an item
+    /// registers its bit and no model.
     pub fs: Option<std::rc::Rc<vcod_common::pk3::Pk3Fs>>,
     /// The level's asset source where it is not the paks: CoD4's zones
     /// over its iwds (`game::cod4`). `None` on CoD1 and CoD2, which read
     /// [`Self::fs`].
     pub assets: Option<std::rc::Rc<dyn vcod_common::asset_source::AssetSource>>,
-    /// Each turret's live record, by entity, built at spawn from its weapon
-    /// file and its own arc/damage keys (`crate::game::turret`). `wire.rs`
-    /// reads `angles2` and the view-lock/firing bits off it; mount, aim,
+    /// Each turret's live record, built at spawn from its weapon file and its own keys. Mount, aim,
     /// fire and release mutate it in place.
     pub turrets: std::collections::HashMap<EntId, crate::game::turret::TurretRecord>,
-    /// Every `misc_spawner` `SP_misc_spawner` gave `misc_spawner_use`: a map
-    /// one with a `spawnitem` (`crate::game::item::spawn_misc_spawner`).
     pub misc_spawners: std::collections::HashSet<EntId>,
-    /// United Offensive's vehicle files and live vehicles
-    /// (`crate::game::vehicle`); empty on 1.1 and 1.5.
+    /// Empty on 1.1 and 1.5.
     pub vehicles: crate::game::vehicle::Vehicles,
     /// Script entities UO's `setTakeDamage(1)` opened to `G_Damage`
-    /// (`ent+0x17d`, game.mp.uo 0x791d2): bas's bases.
+    /// (`ent+0x17d`, game.mp.uo 0x691d2): bas's bases.
     pub script_takedamage: std::collections::BTreeSet<EntId>,
     /// `playLoopedFx`'s `ET_FX` entities, what `wire.rs` sends for each.
     pub looped_fx: std::collections::HashMap<EntId, builtins::fx::LoopedFx>,
@@ -1094,12 +997,8 @@ pub struct GameHost {
     /// The eight corpse entities `cloneplayer` fills
     /// (`crate::game::bodies`).
     pub bodies: crate::game::bodies::BodyQueue,
-    /// The grenades in the air (`crate::game::missile`).
     pub missiles: crate::game::missile::Missiles,
-    /// United Offensive's artillery strikes in progress
-    /// (`crate::game::artillery`).
     pub barrages: Vec<crate::game::artillery::Barrage>,
-    /// Every entity a mover verb has been called on (`crate::game::mover`).
     pub movers: crate::game::mover::Movers,
     /// A `G_Error` raised in the entity pass: the rest of the frame does
     /// not run and the server drops the level (`Server::drop_level`).
@@ -1107,25 +1006,19 @@ pub struct GameHost {
     /// `linkTo` records of every linked entity that is not a client
     /// (`crate::game::link`).
     pub links: crate::game::link::Links,
-    /// The map's triggers. Host-side beside the object table for the reason
-    /// `missiles` is: retail's own state lives on the `gentity_t`, ours in a
-    /// table the object model does not have to carry.
+    /// Retail keeps this state on the `gentity_t`.
     pub triggers: crate::game::trigger::Triggers,
-    /// Per lump-27 model, its clip bounds (`mapworld::Model::clip_bounds`), for
-    /// the brush entities that read one. Filled at map load from the BSP;
-    /// empty in a test that mounts no map.
+    /// Per lump-27 model, its clip bounds (`mapworld::Model::clip_bounds`); empty in a test that
+    /// mounts no map.
     pub model_bounds: Vec<([f32; 3], [f32; 3])>,
-    /// Per lump-27 model, its brushes as clip planes, which is what the touch
-    /// pass's exact test measures against (`trigger::model_brush_hulls`).
-    /// Filled alongside `model_bounds`; empty in a test that mounts no map.
+    /// Per lump-27 model, its brushes as clip planes, which the touch pass's exact test measures
+    /// against (`trigger::model_brush_hulls`).
     pub model_brushes: Vec<Vec<crate::game::trigger::BrushHull>>,
-    /// `setPlayerIgnoreRadiusDamage`'s flag, which sits on the level and not
-    /// on a client (combat doc, 14.2): the `radiusDamage` builtin is the one
-    /// reader, and a grenade's own blast never looks at it.
+    /// `setPlayerIgnoreRadiusDamage`'s flag, on the level and not on a client (combat doc 14.2).
+    /// Only the `radiusDamage` builtin reads it, never a grenade's blast.
     pub ignore_radius_damage: bool,
-    /// `level+0x29F4`, the copy of that flag the builtin takes for the
-    /// length of its walk and zeroes when the walk ends (14.2), which is the
-    /// word the walk tests per victim.
+    /// `level+0x29F4`, the copy of that flag the builtin takes for the length of its walk (14.2):
+    /// the word the walk tests per victim.
     pub radius_ignore_active: bool,
     /// The `radiusDamage` walks under way, innermost last: a damage callback
     /// can call the builtin again before its first `wait`.
@@ -1134,40 +1027,28 @@ pub struct GameHost {
     /// the client its attacker argument named (UO, CoD4), for CoD1's bots'
     /// hearing; CoD2's and CoD4's frames drop them unread.
     pub blast_noises: Vec<([f32; 3], Option<usize>)>,
-    /// Each bomb plant or defuse sound a client played
-    /// ([`crate::game::builtins::sound::OBJECTIVE_ALIASES`]): where he stood,
-    /// his slot and the level time, until the bots' driver takes them.
-    /// [`crate::game::builtins::sound::note_objective`] drops any a second
-    /// old, so a server with no bots keeps none.
+    /// Each bomb plant or defuse sound a client played: where he stood, his slot and the level
+    /// time, for the bots. [`crate::game::builtins::sound::note_objective`] drops any a second old,
+    /// so a server with no bots keeps none.
     pub objective_noises: Vec<([f32; 3], usize, i32)>,
     /// Each quick message a client played that the bots read
     /// ([`crate::game::builtins::sound::QUICK_ALIASES`]): his slot, the
     /// message and the level time, kept as [`Self::objective_noises`] are.
     pub quick_calls: Vec<(usize, crate::game::builtins::sound::QuickCall, i32)>,
-    /// The value retail's `vmMain` case 16 returns
-    /// (docs/research/cod11-map-cycle.md section 1): whether the outgoing
-    /// level asked to keep its script `pers` and `game` variable across the
-    /// boundary. Written by the `map_restart`/`exitLevel` builtins.
+    /// What retail's `vmMain` case 16 returns: whether the outgoing level asked to keep `pers` and
+    /// `game` across the boundary (map-cycle doc 1).
     pub save_persist: bool,
-    /// `level+0x1fc` and `level+0x200`, axis first (map-cycle doc, 6.3):
-    /// what `getTeamScore` reads, what `setTeamScore` writes alongside
-    /// configstrings 5 and 6, and what the scoreboard's tokens 2 and 3
-    /// carry.
+    /// `level+0x1fc` and `level+0x200`, axis first (map-cycle doc 6.3).
     pub team_scores: [i32; 2],
-    /// `level+0x20c`: a score moved (map-cycle doc, 6.3). The `score` field's
-    /// setter stands in for `CalculateRanks`. The scoreboard drain clears it
-    /// whether or not a client is in intermission.
+    /// `level+0x20c`: a score or the roster changed (map-cycle doc 6.3). The scoreboard drain
+    /// clears it whether or not a client is in intermission.
     pub ranks_dirty: bool,
-    /// `level+0x20`, the 16 objective records
-    /// (docs/research/cod11-gsc-object-model.md 23.3). A slot no
-    /// `objective_onentity` has attached reads `entNum` 0x3ff, which is what
-    /// `objective_add` and `objective_delete` write, so a fresh table starts
-    /// there rather than at the zeroed field's 0.
+    /// `level+0x20`, the 16 objective records (object model doc 23.3). An unattached one reads
+    /// `entNum` 0x3ff, so a fresh table starts there, not at 0.
     pub objectives: [Objective; MAX_OBJECTIVES],
-    /// Each xmodel's collision triangles in its own frame and their
-    /// surfaces, by `.model` name, loaded through `fs` the first time a
-    /// trace meets an entity carrying it; `None` for a name that did not
-    /// load or has no collision.
+    /// Each xmodel's collision triangles in its own frame, by `.model` name, loaded the first time
+    /// a trace meets an entity carrying it; `None` for a name that did not load or has no
+    /// collision.
     pub xmodel_collision: HashMap<String, Option<ModelClip>>,
     /// Each xmodel's descriptor bounds by `.model` name, for the box a
     /// `script_model` is filed in the area tree under; `None` for a name
@@ -1178,10 +1059,8 @@ pub struct GameHost {
     /// The carried entries a reload has not used yet, whose reads their
     /// first use touches ([`ModelCaches::reload`]).
     pub xmodel_untouched: ModelReads,
-    /// [`GameHost::placed_script_models`]' walk: each in-use
-    /// `script_model` and its `.model`, in entity order, as of
-    /// `ObjectTable::edits` and the `classname` and `model` slots' edits
-    /// (the `.0`) and the profile (the `.1`).
+    /// [`GameHost::placed_script_models`]' walk, in entity order, as of `ObjectTable::edits`, the
+    /// `classname` and `model` slots' edits and the profile.
     script_models: Option<([u64; 3], usize, ScriptModels)>,
     /// `getEntArray`'s answers over engine fields, as of one
     /// `ObjectTable::edits` ([`EntArrays`]).
@@ -1207,10 +1086,8 @@ pub struct GameHost {
     /// `G_FindTeams`' line at the load: the teams and their entities
     /// (`crate::game::teams::find_teams`).
     pub team_counts: (u32, u32),
-    /// Test-facing: the points the next barrage incomings land on in turn
-    /// over the drawn ones, the draws still made. A gate replays a retail
-    /// capture's strike with them: its yaw and spread draw off clock-seeded
-    /// streams (map-cycle doc 4.8).
+    /// Test-facing: the points the next barrage incomings land on over the drawn ones, the draws
+    /// still made: retail's are clock-seeded (map-cycle doc 4.8).
     pub barrage_pins: std::collections::VecDeque<glam::Vec3>,
 }
 
@@ -1221,10 +1098,8 @@ pub type Bounds = ([f32; 3], [f32; 3]);
 /// them ([`vcod_common::props::bind_collision_surfs`]).
 pub type ModelClip = (std::sync::Arc<[ModelTri]>, std::sync::Arc<[ModelSurf]>);
 
-/// [`GameHost`]'s xmodel caches, which [`crate::game::script::Carry`]
-/// hands a restart: `xmodel_collision`, `xmodel_bounds` and the vehicles'
-/// rigs. Loaded again after a `bas` restart they held the bot pass's first
-/// model gather 20 to 27 ms (map-cycle doc 4.9).
+/// [`GameHost`]'s xmodel caches, which [`crate::game::script::Carry`] hands a restart (map-cycle
+/// doc 4.9).
 #[derive(Clone, Default)]
 pub struct ModelCaches {
     pub collision: HashMap<String, Option<ModelClip>>,
@@ -1234,10 +1109,9 @@ pub struct ModelCaches {
     pub reads: ModelReads,
     /// Those of the entries no level used since the flags were cleared.
     pub untouched: ModelReads,
-    /// For a load that cleared the referenced flags (a CoD2 `map` or
-    /// `map_restart`), the paks the caches came off: a level over them
-    /// takes the caches and touches each entry's reads on its first use,
-    /// when its own load would have read them (cod4-server-frame.md 9.1).
+    /// The paks the caches came off, for a load that cleared the referenced flags (a CoD2 `map` or
+    /// `map_restart`): a level over them touches each entry's reads on its first use
+    /// (cod4-server-frame.md 9.1).
     pub reload: Option<std::rc::Weak<vcod_common::pk3::Pk3Fs>>,
 }
 
@@ -1274,16 +1148,13 @@ fn logged<R>(f: impl FnOnce() -> R) -> (R, Rc<[String]>) {
     (r, paths.into())
 }
 
-/// Per client slot, the spawn points a gate replays from a retail capture,
-/// in spawn order (`None` keeps the script's own pick): the pick draws from
-/// a clock-seeded generator on retail (map-cycle doc 4.8), so no seed
-/// reproduces it.
+/// Per client slot, the spawn points a gate replays from a retail capture, in spawn order, `None`
+/// for the script's own pick: retail's generator is clock-seeded (map-cycle doc 4.8).
 pub type SpawnPins = std::rc::Rc<std::cell::RefCell<Vec<std::collections::VecDeque<SpawnPin>>>>;
 /// One replayed spawn: `(origin, angles)`, or `None` for the script's own.
 pub type SpawnPin = Option<([f32; 3], [f32; 3])>;
 
-/// Fixed non-zero xorshift64* seed. Any non-zero constant works; a zero
-/// state is the one xorshift degenerates on.
+/// Any non-zero constant works; a zero state is the one xorshift degenerates on.
 pub(crate) const RNG_SEED: u64 = 0x9e37_79b9_7f4a_7c15;
 
 impl GameHost {
@@ -1305,9 +1176,8 @@ impl GameHost {
     /// the name taken, the entity allocated with any carried `pers`. The
     /// caller runs `CodeCallback_PlayerConnect` on the entity it returns.
     pub fn connect_client(&mut self, cx: &mut Cx, slot: usize, name: &str) -> Option<EntId> {
-        // The slot's `gclient_t` starts clean, so a reconnect into a slot
-        // cannot inherit the previous occupant's weapons, health or
-        // spectate mask in the frames before its first `spawn`.
+        // A reconnect must not inherit the previous occupant's weapons, health or spectate mask in
+        // the frames before its first `spawn`.
         let g_speed = crate::game::builtins::cvar::atoi(self.cvars.get("g_speed"));
         if let Some(c) = self.clients.get_mut(slot) {
             c.reconnect(g_speed);
@@ -1339,19 +1209,15 @@ impl GameHost {
         Some(id)
     }
 
-    /// The vitals half of `player_die`, the one place a client dies: health
-    /// 0, dead until the next spawn, `takedamage` set (5.1 step 10). The
-    /// follower walk runs once the killed callback returns
-    /// ([`GameHost::player_die_walk`]).
+    /// The vitals half of `player_die`, the one place a client dies (combat doc 5.1 step 10). The
+    /// follower walk runs once the killed callback returns ([`GameHost::player_die_walk`]).
     pub fn die(&mut self, slot: usize) {
         let v = &mut self.clients[slot].vitals;
         v.health = 0;
         v.dead = true;
         v.takedamage = true;
-        // `player_die` unlinks and links again with `CONTENTS_CORPSE` and
-        // `r.maxs[2]` 30, so the dying player goes to its node's head (combat
-        // doc 14.7) with the box `isTouching` reads until his next cmd
-        // (object-model doc 22.3).
+        // `player_die` relinks, so the dying player goes to its node's head (combat doc 14.7) with
+        // the box `isTouching` reads until his next cmd (object model doc 22.3).
         self.clients[slot].height = PLAYER_DIE_HEIGHT;
         if let Some(link) = self.area.last_link(slot as u32) {
             let contents = vcod_common::movetrace::CONTENTS_CORPSE as i32;
@@ -1385,7 +1251,6 @@ impl GameHost {
         self.link_entity(cx, id);
     }
 
-    /// A registered trigger's spawn links (`trigger::link`), spawnflags 0.
     pub fn link_trigger(&mut self, cx: &mut Cx, id: EntId) {
         crate::game::trigger::link(self, cx, id, 0);
     }
@@ -1470,11 +1335,9 @@ impl GameHost {
         }
     }
 
-    /// [`Self::link_entity`] at `pose` (origin, angles) rather than the
-    /// fields: a mover's `r.currentOrigin`, which runs a frame ahead of what
-    /// script reads (movers doc, section 8). Every link first snaps
-    /// `.angles` (`r.currentAngles`) as `SV_LinkEntity` does, linked or not
-    /// (the profile's `link_snap`, movers doc 12.2).
+    /// [`Self::link_entity`] at `pose` (origin, angles) rather than the fields: a mover's runs a
+    /// frame ahead of what script reads (movers doc 8). Every link first snaps `.angles`, linked or
+    /// not (`link_snap`, movers doc 12.2).
     pub fn link_entity_at(&mut self, cx: &mut Cx, id: EntId, pose: Option<([f32; 3], [f32; 3])>) {
         use crate::game::entity::LinkKind;
         let Some(e) = self.ents.get(id) else {
@@ -1549,9 +1412,8 @@ impl GameHost {
             }
         };
         self.area.link(id.0, &link);
-        // A brush model's clip goes where it is linked: `bas.gsc` lifts a
-        // base's `rubble` 1000 units with a bare `origin` write
-        // (`BaseAssault_base_think`). A mover has posed it there already.
+        // A brush model's clip goes where it is linked: `bas.gsc` lifts a base's `rubble` with a
+        // bare `origin` write. A mover has posed it already.
         if let (Some(n), Some(world)) = (
             self.ents
                 .get(id)
@@ -1650,10 +1512,8 @@ impl GameHost {
         self.area.link(slot as u32, &link);
     }
 
-    /// A client's `r.mins`/`r.maxs`: the stance box its last cmd's pmove left
-    /// (`ClientThink_real` copies `pm.mins`/`pm.maxs`,
-    /// docs/research/cod11-gsc-object-model.md 22.3), for a link, the touch
-    /// pass and `isTouching`. The stance lives on the sim, the height here.
+    /// A client's `r.mins`/`r.maxs`: the stance box its last cmd's pmove left (object model doc
+    /// 22.3).
     pub fn client_box(&self, slot: usize) -> ([f32; 3], [f32; 3]) {
         use vcod_common::pmove::HALF_WIDTH;
         (
@@ -1662,11 +1522,9 @@ impl GameHost {
         )
     }
 
-    /// Every live entity with no client that a blast can damage, in entity
-    /// order: the turrets, `takedamage` from `G_SpawnTurret` on (0x5301a),
-    /// with the box it links (combat doc, 14.6), the linked `func_static`s
-    /// with `takedamage`, with their brush model's box (movers doc 21), and
-    /// what `setTakeDamage` opened, with its brush model's or its link's.
+    /// Every live entity with no client that a blast can damage, in entity order: turrets (combat
+    /// doc 14.6), linked `func_static`s with `takedamage` (movers doc 21), doors, and what
+    /// `setTakeDamage` opened.
     pub fn blast_entities(&mut self, cx: &mut Cx) -> Vec<crate::game::combat::EntityVictim> {
         let origin = cx.intern_folded("origin");
         let (tmins, tmaxs) = crate::game::turret::TURRET_BOX;
@@ -1719,9 +1577,8 @@ impl GameHost {
                 })
             })
             .collect();
-        // A door, measured off its link's `r.absmin`/`r.absmax`: a turned
-        // one links a box of its farthest corner's radius about its origin
-        // (movers doc 26.9).
+        // A door off its link's box: a turned one links a box of its farthest corner's radius about
+        // its origin (movers doc 26.9).
         for id in crate::game::mover::door::damageable(self) {
             let (Value::Vector(at), Some(link)) =
                 (self.get_field(cx, id, origin), self.area.last_link(id.0))
@@ -1811,11 +1668,8 @@ impl GameHost {
         victims
     }
 
-    /// `G_Damage` on an entity with no client: a `func_static`'s or a door's
-    /// `use` arm ([`crate::game::mover::use_static`],
-    /// [`crate::game::mover::door::damaged`]), its `"trigger"` notify with the
-    /// attacker, or else [`Self::damage_entity`]. The notifies are returned
-    /// for the caller to raise, in order.
+    /// `G_Damage` on an entity with no client: a `func_static`'s or a door's `use` arm, or else
+    /// [`Self::damage_entity`]. Returns the notifies to raise, in order.
     pub fn damage_nonclient(
         &mut self,
         cx: &mut Cx,
@@ -1851,10 +1705,9 @@ impl GameHost {
         out
     }
 
-    /// A script's move of a client to `origin` (`setOrigin`, `spawn`), which
-    /// relinks him there at once: the bodies a later spawn's think and a
-    /// scripted blast meet in the same frame move with it
-    /// (docs/research/cod11-player-clip.md 13.5). `None` takes the body out.
+    /// A script's move of a client (`setOrigin`, `spawn`), which relinks him at once: a later
+    /// spawn's think and a scripted blast in the same frame meet him there (player-clip doc 13.5).
+    /// `None` takes the body out.
     pub fn move_client_body(&mut self, slot: usize, origin: Option<[f32; 3]>) {
         let Some(b) = self.clients.get_mut(slot).map(|c| &mut c.body) else {
             return;
@@ -1891,11 +1744,9 @@ impl GameHost {
             .collect()
     }
 
-    /// `ClientImpacts` (1.1d 0x3f780, 1.5b 0x38574, UO 0x3f9ba) after a
-    /// client's `Pmove`, as `(notified, other)` pairs: per entity its move
-    /// touched, once each, a `"touch"` on the client with the entity, then
-    /// one on the entity with the client (docs/research/cod11-player-clip.md
-    /// 13).
+    /// `ClientImpacts` (1.1d 0x3f780, 1.5b 0x38574, UO 0x3f9ba; player-clip doc 13) after a
+    /// client's `Pmove`, as `(notified, other)` pairs: per entity touched, once, the client with
+    /// it, then it with the client.
     pub fn impacts(&self, slot: usize, touched: &[u32]) -> Vec<(EntId, Value)> {
         let Some(client) = u32::try_from(slot).ok().and_then(|n| self.ents.handle(n)) else {
             return Vec::new();
@@ -1919,12 +1770,9 @@ impl GameHost {
         }
     }
 
-    /// `G_Trigger` (1.5b 0x69f68, UO 0x76218; 1.1d inlines it): queues a
-    /// `"trigger"` on `id` with `activator` for `G_RunFrame`'s rounds, or
-    /// returns false when the queue already holds its 0x100 entries, where
-    /// retail notifies on the spot and the caller does
-    /// (docs/research/cod11-gsc-language.md, "Engine notifies and the
-    /// trigger queue").
+    /// `G_Trigger` (1.5b 0x69f68, UO 0x76218; 1.1d inlines it): queues a `"trigger"` for
+    /// `G_RunFrame`'s rounds. False with the queue full, where the caller notifies on the spot as
+    /// retail does (language doc, "Engine notifies and the trigger queue").
     pub fn queue_trigger(&mut self, id: EntId, activator: EntId) -> bool {
         if self.trigger_fires.len() >= TRIGGER_QUEUE_LEN {
             return false;
@@ -1970,13 +1818,9 @@ impl GameHost {
         }
     }
 
-    /// `G_Damage`'s arm for an entity with no client (combat doc, 4.2):
-    /// a charge of 0 is raised to 1 and comes off `health`, and the entity
-    /// is notified `"damage"` with the damage and the attacker; at or below
-    /// 0 health is clamped at -999 and `"death"` follows with the attacker,
-    /// on every such hit, since nothing clears `takedamage`. A turret has no
-    /// `pain` or `die` to call. The notifies are returned for the caller to
-    /// raise, in order.
+    /// `G_Damage` on an entity with no client: at least 1 off `health`, held at -999. Returns the
+    /// notifies to raise, in order (combat doc 4.2). `"death"` goes out on every hit at or below 0,
+    /// since nothing clears `takedamage`.
     pub fn damage_entity(
         &mut self,
         cx: &mut Cx,
@@ -2047,10 +1891,8 @@ impl GameHost {
         tris
     }
 
-    /// Every linked `script_model` whose xmodel has collision, where a
-    /// locational trace meets it: hidden or `notSolid()`ed alike, so neither
-    /// is read, but not once `delete` has unlinked it, though its slot waits
-    /// (docs/research/cod11-combat.md 2.7).
+    /// Every linked `script_model` whose xmodel has collision, hidden or `notSolid()`ed ones too,
+    /// but not once `delete` has unlinked it (combat doc 2.7).
     pub fn placed_script_models(&mut self, cx: &mut Cx) -> Vec<crate::game::combat::PlacedModel> {
         let origin = cx.intern_folded("origin");
         let angles = cx.intern_folded("angles");
@@ -2103,10 +1945,9 @@ impl GameHost {
         }
     }
 
-    /// What UO's bipod muzzle trace (`trap_Trace`, mask `mask`) meets
-    /// besides the world: each linked `script_model` whose contents meet
-    /// the mask, as the temp box of its `r.mins`/`r.maxs` about its origin,
-    /// a point unless a script gave it a box (cod11-combat.md 2.1).
+    /// What UO's bipod muzzle trace meets besides the world: each linked `script_model` whose
+    /// contents meet the mask, as its box about its origin, a point unless a script gave it one
+    /// (combat doc 2.1).
     pub fn muzzle_boxes(&mut self, cx: &mut Cx, mask: i32) -> Vec<vcod_common::movetrace::ClipBox> {
         use crate::game::entity::LinkKind;
         let origin = cx.intern_folded("origin");
@@ -2134,10 +1975,8 @@ impl GameHost {
             .collect()
     }
 
-    /// Every in-use `script_model` with its `.model` text, in entity order:
-    /// the classname and model reads behind [`Self::placed_script_models`],
-    /// walked again only once a slot was spawned, freed or reached mutably
-    /// (`ObjectTable::edits`), so a frame's burst of traces walks once.
+    /// Every in-use `script_model` with its `.model` text, in entity order, walked again only once
+    /// a slot was spawned, freed or reached mutably (`ObjectTable::edits`).
     fn script_models(&mut self, cx: &mut Cx) -> ScriptModels {
         let classname = cx.intern_folded("classname");
         let model = cx.intern_folded("model");
@@ -2189,11 +2028,9 @@ impl GameHost {
         out
     }
 
-    /// What one victim's `CanDamage` traces meet besides the world and the
-    /// bodies: every script model but the victim, and on United Offensive
-    /// every vehicle's hull but the victim's own and one it drives, the
-    /// victim being the traces' pass entity (docs/research/coduo-vehicles.md
-    /// 13).
+    /// What one victim's `CanDamage` traces meet besides the world and the bodies: every script
+    /// model but the victim, and on UO every vehicle's hull but the victim's own and one it drives
+    /// (coduo-vehicles.md 13).
     pub fn blast_models(
         &mut self,
         cx: &mut Cx,
@@ -2271,9 +2108,7 @@ impl GameHost {
         self.defs = profile.defs;
     }
 
-    /// CoD2's state, `None` on another game's host: the way in for code
-    /// When `slot` last relayed a voice frame (CoD2 and CoD4), `None` on
-    /// CoD1 or before any.
+    /// When `slot` last relayed a voice frame; `None` on CoD1 or before any.
     pub fn last_voice_time(&self, slot: usize) -> Option<i32> {
         match &self.ext {
             HostExt::Cod1 => None,
@@ -2305,7 +2140,6 @@ impl GameHost {
         }
     }
 
-    /// [`Self::script_irand`]'s `flrand`.
     pub fn script_flrand(&mut self, min: f32, max: f32) -> f32 {
         match &self.ext {
             HostExt::Cod2(c) => c.rand.flrand(min, max),
@@ -2321,7 +2155,6 @@ impl GameHost {
         }
     }
 
-    /// [`Self::as_cod2`], mutable.
     pub fn as_cod2_mut(&mut self) -> Option<&mut Cod2HostState> {
         match &mut self.ext {
             HostExt::Cod2(c) => Some(c),
@@ -2329,7 +2162,6 @@ impl GameHost {
         }
     }
 
-    /// CoD4's state, `None` on another game's host.
     pub fn as_cod4(&self) -> Option<&crate::game::cod4::Cod4HostState> {
         match &self.ext {
             HostExt::Cod4(c) => Some(c),
@@ -2337,7 +2169,6 @@ impl GameHost {
         }
     }
 
-    /// [`Self::as_cod4`], mutable.
     pub fn as_cod4_mut(&mut self) -> Option<&mut crate::game::cod4::Cod4HostState> {
         match &mut self.ext {
             HostExt::Cod4(c) => Some(c),
@@ -2345,10 +2176,8 @@ impl GameHost {
         }
     }
 
-    /// CoD2's state; panics on another game's host. Only CoD2's own
-    /// modules call it, where the builtin table or the level proves the
-    /// game (`shared_code_reaches_game_state_without_panicking`); shared
-    /// code takes [`Self::as_cod2`].
+    /// CoD2's state; panics on another game's host. For CoD2's own modules, where the builtin table
+    /// or the level proves the game; shared code takes [`Self::as_cod2`].
     pub fn cod2(&self) -> &Cod2HostState {
         match &self.ext {
             HostExt::Cod2(c) => c,
@@ -2356,7 +2185,6 @@ impl GameHost {
         }
     }
 
-    /// [`Self::cod2`], mutable.
     pub fn cod2_mut(&mut self) -> &mut Cod2HostState {
         match &mut self.ext {
             HostExt::Cod2(c) => c,
@@ -2364,8 +2192,7 @@ impl GameHost {
         }
     }
 
-    /// CoD4's state; panics on another game's host. As [`Self::cod2`],
-    /// for CoD4's own modules only.
+    /// CoD4's state, for CoD4's own modules, as [`Self::cod2`].
     pub fn cod4(&self) -> &crate::game::cod4::Cod4HostState {
         match &self.ext {
             HostExt::Cod4(c) => c,
@@ -2373,7 +2200,6 @@ impl GameHost {
         }
     }
 
-    /// [`Self::cod4`], mutable.
     pub fn cod4_mut(&mut self) -> &mut crate::game::cod4::Cod4HostState {
         match &mut self.ext {
             HostExt::Cod4(c) => c,
@@ -2391,12 +2217,9 @@ impl GameHost {
         }
     }
 
-    /// An engine callback's arguments as the game passes them, `name` the
-    /// `_callbacksetup` function. CoD2's damage callback takes a tenth,
-    /// `timeOffset`, and the killed callback two more, `timeOffset` and
-    /// `deathAnimDuration` (cod2_lnxded `Scr_PlayerDamage` 0x81183b8,
-    /// `Scr_PlayerKilled` 0x8118492; cod2-gsc-diff.md 4.1), off
-    /// [`Cod2HostState::callback`].
+    /// An engine callback's arguments as the game passes them, `name` the `_callbacksetup`
+    /// function. CoD2's damage callback takes one more and its killed callback two
+    /// (`Scr_PlayerDamage` 0x81183b8, `Scr_PlayerKilled` 0x8118492; cod2-gsc-diff.md 4.1).
     pub fn callback_args(&self, name: &str, mut args: Vec<Value>) -> Vec<Value> {
         if self.profile.callback_extra_args {
             let c = match &self.ext {
@@ -2518,12 +2341,9 @@ impl GameHost {
         }
     }
 
-    /// One client's copy of the table, stepped the way the filter inlined in
-    /// `G_RunFrame` steps it: a record whose state is 0, or whose team is set
-    /// and is not the client's, contributes its state alone, and every other
-    /// one is copied whole (docs/research/cod11-gsc-object-model.md 23.3).
-    /// That is why a deleted slot keeps the icon and origin an earlier frame
-    /// copied over.
+    /// Steps the client's copy as `G_RunFrame` does: a record it may not see changes its state
+    /// alone, so a deleted slot keeps the icon and origin of an earlier frame (object model doc
+    /// 23.3).
     pub fn objectives_for(&mut self, slot: usize, team: i32) -> [Objective; MAX_OBJECTIVES] {
         let table = self.objectives;
         let Some(copy) = self.clients.get_mut(slot).map(|c| &mut c.objectives) else {
@@ -2546,15 +2366,9 @@ impl GameHost {
         }
     }
 
-    /// `ExitLevel`'s first pass (map-cycle doc, section 2): every connected
-    /// client's `score` back to 0. It writes the field rather than calling
-    /// the setter, so the ranks are not dirtied and the outgoing level
-    /// pushes no last scoreboard.
-    ///
-    /// The second pass, which demotes each connected client to the
-    /// "connecting" state, has no counterpart here: nothing between this and
-    /// the `map_rotate` the same builtin queues reads a connection state, so
-    /// the demotion would be invisible on the wire.
+    /// `ExitLevel`'s first pass: every score back to 0 (map-cycle doc 2). It writes the field, not
+    /// through the setter, so the ranks are not dirtied and no last scoreboard goes out. The second
+    /// pass, the connection states, is left out.
     pub fn zero_client_scores(&mut self) {
         let i = fields::client_index("score");
         for slot in 0..MAX_CLIENTS {
@@ -2589,19 +2403,9 @@ impl GameHost {
         }
     }
 
-    /// `RegisterItem` (0x4e504): the registration bit, the alt-fire link,
-    /// the item's own two model fields and configstring 8. Every caller
-    /// goes through here rather than `Items::register`, so an item takes
-    /// its model slots wherever it is registered: at spawn for a placed
-    /// weapon, in `precacheItem` for the script's own list.
-    ///
-    /// A chained alt mode gets the same model pair as the item itself,
-    /// which retail may not: it reads a different struct there (object
-    /// model doc, section 15, M3). No stock alt-fire file carries a model
-    /// the base does not, so the two readings cannot be told apart.
-    ///
-    /// A new item past `level.initializing` is a script error
-    /// (`Scr_Error` at 0x4e577; UO and 1.5b the same).
+    /// `RegisterItem` (0x4e504; object model doc 15): the bit, the alt mode, both models,
+    /// configstring 8. A new item is an error once `initializing` is clear. The alt mode gets the
+    /// item's own model pair; no stock alt file tells retail's reading apart.
     pub fn register_item(&mut self, name: &str) -> Result<(), ErrorKind> {
         // CoD2's `RegisterItem` of a weapon is `G_GetWeaponIndexForName`.
         if self.profile.weapons == WeaponNumbering::Registered {
@@ -2674,17 +2478,12 @@ impl GameHost {
         self.clients[slot].link_origin = origin;
     }
 
-    /// Free an entity and everything the host hangs off it. Retail's
-    /// `G_FreeEntity` unlinks the entity, which is what takes a submodel's
-    /// brushes out of the clip and a trigger out of the touch pass, so the
-    /// three have one entry point here rather than three call sites each.
+    /// Frees an entity and every host table row keyed by it.
     pub fn free_entity(&mut self, id: EntId) {
         self.temp_entities.retain(|t| t.id != id);
         self.misc_spawners.remove(&id);
-        // `G_FreeTurret` (turrets doc 8): a manned gun lets its gunner go
-        // before the record goes. `TeleportPlayer`'s link and origin happen
-        // here, in the freeing thread; the sim half waits for
-        // `ClientEndFrame`.
+        // `G_FreeTurret` (turrets doc 8): `TeleportPlayer`'s link and origin happen here, in the
+        // freeing thread; the sim half waits for `ClientEndFrame`.
         if let Some(mut rec) = self.turrets.remove(&id)
             && let Some((slot, origin, stance)) = crate::game::turret::release(&mut rec)
         {
@@ -2713,9 +2512,8 @@ impl GameHost {
             self.area.unlink(id.0);
         }
         self.unlink_world_copy(id);
-        // A mover's row goes with the entity rather than a frame later: the
-        // number is on the free list from here, and the next entity to take
-        // it would start out on the dead one's trajectory.
+        // The number is on the free list from here: its next tenant would start on the dead one's
+        // trajectory.
         self.movers.forget(id);
         self.links.forget(id);
         self.free_ground_refs(id.0);
@@ -2724,18 +2522,14 @@ impl GameHost {
             self.bodies.free(id.0);
         }
         self.ents.free(id);
-        // `G_FreeEntity` lets the children go where they stand
-        // (0x669f1..0x66a9e), so a child later in the entity pass is never
+        // `G_FreeEntity` lets the children go where they stand (0x669f1), so a later child is never
         // re-anchored on a freed parent.
         crate::game::link::prune(self);
     }
 
-    /// `G_FreeEntity`'s sweep (game.mp 0x66ad1..0x66b13; 1.5b's and UO's
-    /// `G_FreeEntityRefs`, turrets doc 8): every entity in
-    /// use whose `s.groundEntityNum` names the freed number reads 1023 from
-    /// then on. A script model or a turret holds `G_Spawn`'s 0, entity 0,
-    /// so the first client's disconnect turns them all (protocol doc,
-    /// "The static fields"). A player's comes off its playerstate instead.
+    /// `G_FreeEntity`'s sweep (0x66ad1; turrets doc 8): every `s.groundEntityNum` naming the freed
+    /// number reads 1023. `G_Spawn` leaves 0, so the first client's disconnect turns them all
+    /// (protocol doc, "The static fields").
     pub fn free_ground_refs(&mut self, num: u32) {
         let num = num as i32;
         for e in self.ents.iter_inuse_mut() {
@@ -2751,11 +2545,8 @@ impl GameHost {
         self.missiles.free_ground_refs(num);
     }
 
-    /// Every due think at once, each `ThinkFn::Free` routed through
-    /// `free_entity`. The `delete` builtin and an evicted drop both schedule
-    /// the free, so this is the path a deleted trigger's row is dropped on.
-    /// The server runs [`GameHost::run_entity_think`] on each entity's turn
-    /// instead; this is for tests and callers with no entity pass.
+    /// Every due think at once, for tests. The server runs [`GameHost::run_entity_think`] on each
+    /// entity's turn.
     pub fn run_entity_thinks(&mut self, _cx: &mut Cx, now_ms: i32) {
         for (id, think) in self.ents.run_thinks(now_ms) {
             self.finish_think(id, think);
@@ -2776,10 +2567,9 @@ impl GameHost {
         }
     }
 
-    /// `G_RunEntity`'s `freeAfterEvent` arm (0x502f9..0x50363) for `id`, on
-    /// its turn: a temp entity is freed once `level.time` is more than 300
-    /// ms past its event, and runs nothing else either way. Returns whether
-    /// `id` is a temp entity.
+    /// `G_RunEntity`'s `freeAfterEvent` arm (0x502f9) for `id`: a temp entity is freed once
+    /// `level.time` is more than 300 ms past its event. Returns whether `id` is a temp entity,
+    /// which runs nothing else.
     pub fn run_temp_entity(&mut self, id: EntId, now_ms: i32) -> bool {
         let Some(t) = self.temp_entities.iter().find(|t| t.id == id) else {
             return false;
@@ -2868,10 +2658,8 @@ impl GameHost {
         }
     }
 
-    /// The second entity `G_ExplodeMissile` spawns after its blast
-    /// (0x53f6f): unlinked and never sent, it holds a number off the free
-    /// list until `Concussive_think` frees it, 700 ms on (combat doc 13.2,
-    /// 14.7 "Entity numbers").
+    /// The second entity `G_ExplodeMissile` spawns (0x53f6f; combat doc 13.2, 14.7 "Entity
+    /// numbers"): never sent, it holds a number until `Concussive_think` frees it, 700 ms on.
     pub fn spawn_concussive(&mut self, cx: &mut Cx) {
         use crate::game::entity::CONCUSSIVE_THINK_MS;
         let Ok(id) = self.ents.spawn(cx) else {
@@ -2885,10 +2673,8 @@ impl GameHost {
         );
     }
 
-    /// `turret_think` (0x5328c, turrets doc 9) for a gun nobody mans, on its
-    /// turn in the entity pass: the loop sound runs out, the firing bit
-    /// clears and the barrel walks home. A manned gun's frame is
-    /// `ScriptRuntime::turret_think_client`.
+    /// `turret_think` (0x5328c; turrets doc 9) for a gun nobody mans: the loop sound runs out and
+    /// the barrel walks home. A manned gun's frame is `ScriptRuntime::turret_think_client`.
     pub fn run_turret_think(&mut self, id: EntId) {
         use crate::game::turret::{loop_tick, slew_home, sound_indices};
         let Some(rec) = self.turrets.get_mut(&id) else {
@@ -2934,11 +2720,9 @@ impl GameHost {
         }
     }
 
-    /// The three HUD fields whose retail setter is not a plain store, and
-    /// `None` for every other name so the caller falls through to the
-    /// generic path. `color` (0x4b03c) and `alpha` (0x4c1fc) write byte
-    /// lanes of one packed word; `label` (0x4c400) takes a localized string
-    /// and stores what `G_LocalizedStringIndex` answers.
+    /// The three HUD fields whose setter is not a plain store, `None` for every other name. `color`
+    /// and `alpha` are byte lanes of one packed word; `label` (0x4c400) stores what
+    /// `G_LocalizedStringIndex` answers.
     fn set_hud_field(
         &mut self,
         cx: &Cx,
@@ -3067,10 +2851,9 @@ fn unit_of(x: u64) -> f32 {
     (u64_to_f32(x) / u64::MAX as f32).min(f32::from_bits(0x3f7f_ffff))
 }
 
-/// `x as f32` without a `u64` to `f32` cast: LLVM 23's instruction selection
-/// for x86_64-pc-windows-msvc ran out of memory on `combat::aim_end` with
-/// `rand_unit`'s cast inlined into it. Above `i64::MAX` the halving keeps the
-/// low bit (round to odd), so the signed cast rounds as the unsigned one.
+/// `x as f32` without a `u64` to `f32` cast: LLVM 23 ran out of memory on it for
+/// x86_64-pc-windows-msvc. Above `i64::MAX` the halving keeps the low bit (round to odd), so the
+/// signed cast rounds as the unsigned one.
 fn u64_to_f32(x: u64) -> f32 {
     match i64::try_from(x) {
         Ok(v) => v as f32,
@@ -3104,9 +2887,8 @@ fn read_route(
             },
             other => other,
         },
-        // `Scr_GetGenericField`'s type-8 arm (0x6248c) reads the model
-        // byte through `G_ModelName`, so a model never set reads model
-        // configstring 0, "".
+        // `Scr_GetGenericField` (0x6248c) reads the model through `G_ModelName`, so one never set
+        // reads model configstring 0, "".
         Route::Engine {
             slot,
             ty: FieldType::ModelIndex,
@@ -3114,9 +2896,7 @@ fn read_route(
             Value::Undefined => Value::String(cx.intern_exact("")),
             other => other,
         },
-        // `Scr_GetGenericField` reads an int, float or vector straight
-        // out of the zeroed `gentity_t` (object model doc, section 4):
-        // never undefined.
+        // Read straight out of the zeroed `gentity_t`: never undefined (object model doc 4).
         Route::Engine { slot, ty } if ent.0 < FIRST_HUD_ELEM => match (e.engine[slot], ty) {
             (Value::Undefined, FieldType::Int) => Value::Int(0),
             (Value::Undefined, FieldType::Float) => Value::Float(0.0),
@@ -3124,19 +2904,14 @@ fn read_route(
             (v, _) => v,
         },
         Route::Engine { slot, .. } => e.engine[slot],
-        // `e.client` is `Some` only for an entity `spawn_client` made:
-        // that is the real test, not a number range that would merely
-        // coincide with it. Retail errors on a null `ent->client`; a
-        // read has no error channel, so a client-less entity reads
+        // Retail errors on a null `ent->client`; a read has no error channel here, so it is
         // undefined and the write path carries the error.
         Route::Client(i) => match &e.client {
             Some(c) if i == fields::client_index("archivetime") => {
                 Value::Float(archive_time_seconds(archive_time_ms(c[i])))
             }
             Some(c) => c[i],
-            // CoD4 reaches the client fields only for a client: on any
-            // other entity `pers` and `maxhealth` are its own (the
-            // helicopter's, cod4-gsc.md 3.2).
+            // On any other CoD4 entity `pers` and `maxhealth` are its own (cod4-gsc.md 3.2).
             None if matches!(ext, HostExt::Cod4(_)) => cx.get_field(e.script, field),
             None => Value::Undefined,
         },
@@ -3183,10 +2958,8 @@ impl Host for GameHost {
         self.ents.get(ent).is_some()
     }
 
-    /// A `spawn_then` is a `radiusDamage` victim's
-    /// `CodeCallback_PlayerDamage` (CoD1's walk or CoD4's), whose walk goes on
-    /// to the next victim, a vehicle's death, or a
-    /// `CodeCallback_PlayerKilled` whose token is the victim's slot.
+    /// The token is `radiusDamage`'s, whose walk goes on to the next victim, a vehicle death's, or
+    /// a `CodeCallback_PlayerKilled`'s, the victim's slot.
     fn spawn_returned(&mut self, cx: &mut Cx, token: u32) {
         if token == crate::game::builtins::combat::BLAST_TOKEN {
             crate::game::builtins::combat::blast_step(self, cx);
@@ -3213,11 +2986,8 @@ impl Host for GameHost {
         if except.is_none() {
             return Some(read_route(&self.ext, cx, ent, e, field, route));
         }
-        // A player's health lives on the host, not in the entity's engine
-        // slot: retail's `health` setter (`Scr_SetHealth`) writes
-        // `ps.stats[0]` and `maxhealth`'s writes `sess.maxHealth`, which is
-        // what the wire and the damage path read (docs/protocol-1.1.md,
-        // "Block 1"). A map entity's `health` is still its own slot.
+        // A player's health is `ps.stats[0]` and `sess.maxHealth` (protocol doc, "Block 1"), kept
+        // on the host. A map entity's `health` is its own slot.
         if let (Some(c), Some(slot)) = (&e.client, ClientSlot::of_entity(&self.ents, ent)) {
             let slot = slot.index();
             match cx.resolve_folded(field) {
@@ -3240,9 +3010,8 @@ impl Host for GameHost {
                     let name = SQUADS[self.clients[slot].squad as usize];
                     return Some(Value::String(cx.intern_exact(name)));
                 }
-                // Retail keeps an icon index and reads 0 back as ""
-                // (0x41b7c); the name is stored here, so only the unset
-                // case needs the answer.
+                // Retail keeps an icon index and reads 0 back as "" (0x41b7c); the name is stored
+                // here.
                 "statusicon" => {
                     let i = fields::client_index("statusicon");
                     if c[i] == Value::Undefined {
@@ -3269,18 +3038,15 @@ impl Host for GameHost {
                 _ => {}
             }
         }
-        // A CoD2 corpse's `origin` is its `r.currentOrigin`, which
-        // `cloneplayer` set to the player's (`G_SetOrigin`, Mac 0x1c3574)
-        // and its fall moves; the engine slot is never written for one
-        // (cod2-hud.md 19.1, the death icons).
+        // A CoD2 corpse's `origin` is its `r.currentOrigin`, which its fall moves; the engine slot
+        // is never written for one (cod2-hud.md 19.1).
         if except == ORIGIN
             && let Some(o) = self.bodies.cod2_origin(ent.0)
         {
             return Some(Value::Vector(o.to_array()));
         }
-        // A CoD4 corpse's `origin` is where `clonePlayer` stood it; the
-        // engine slot is never written for one either (the death icons,
-        // cod4-hud.md 16.4).
+        // A CoD4 corpse's is where `clonePlayer` stood it; its engine slot is never written either
+        // (cod4-hud.md 16.4).
         if self.profile.game == vcod_common::game::Game::Cod4
             && except == ORIGIN
             && let Some(o) = self
@@ -3313,11 +3079,9 @@ impl Host for GameHost {
         Some(read_route(&self.ext, cx, ent, e, field, route))
     }
 
-    /// The field write, then `Scr_SetOrigin`'s link (0x5c64f) for an
-    /// `origin` on an entity with no client (on a missile its `G_SetOrigin`
-    /// stops the flight, `Missiles::set_origin`): the setter script reaches and
-    /// the one every engine move here (an item's flight, a drop, a placement)
-    /// stands in for. `angles` has no link behind it (`Scr_SetAngles`).
+    /// The field write, then `Scr_SetOrigin`'s link (0x5c64f) for an `origin` on an entity with no
+    /// client. Every engine move here goes through it too. `angles` has no link behind it
+    /// (`Scr_SetAngles`).
     fn set_field(
         &mut self,
         cx: &mut Cx,
@@ -3344,10 +3108,8 @@ impl Host for GameHost {
         Ok(())
     }
 
-    /// `classname`, `model` and `spawnflags` (and UO's `vehicletype`) carry
-    /// the read-only setter (1.1d 0x6262c, 1.5b 0x65344, UO 0x71480): a
-    /// script write is an error and leaves the field alone
-    /// (cod11-combat.md 5.9).
+    /// `classname`, `model` and `spawnflags` (and UO's `vehicletype`) are read-only: a write is an
+    /// error (1.1d 0x6262c, 1.5b 0x65344, UO 0x71480; combat doc 5.9).
     fn store_field(
         &mut self,
         cx: &mut Cx,
@@ -3368,12 +3130,8 @@ impl Host for GameHost {
         self.set_field(cx, ent, field, value)
     }
 
-    /// The print and log builtins, whose handlers in every game render
-    /// their arguments to a `String` and keep no atom (`io::render`,
-    /// `message::construct`, `developer_statement`, `is_defined`): stock
-    /// CoD4's `logPrint` lines were most of a never-rotating level's string
-    /// growth (cod2-gsc-diff.md 3.7). A handler added under one of these
-    /// names that keeps an argument's atom must come off this list.
+    /// Builtins whose handlers in every game render their arguments to a `String` and keep no atom
+    /// (cod2-gsc-diff.md 3.7). A handler that keeps an argument's atom must come off this list.
     fn reads_text_only(&mut self, cx: &Cx, name: Atom) -> bool {
         matches!(
             cx.resolve_folded(name),
@@ -3408,7 +3166,6 @@ impl GameHost {
         self.vec_field_at(cx, id, atom)
     }
 
-    /// [`Self::vec_field`] by an already-interned field atom.
     pub fn vec_field_at(&mut self, cx: &mut Cx, id: EntId, field: Atom) -> glam::Vec3 {
         match self.get_field(cx, id, field) {
             Value::Vector(v) => glam::Vec3::from(v),
@@ -3511,9 +3268,7 @@ impl GameHost {
                 ));
             }
         }
-        // A plain name off the tables is the entity's script struct alone,
-        // in the VM's heap: no slot of the table is reached, so
-        // `ObjectTable::edits` holds.
+        // A script struct's name reaches no slot of the table, so `ObjectTable::edits` holds.
         if matches!(route, Route::Script)
             && ent.0 < FIRST_HUD_ELEM
             && self.memo.plain(self.profile, cx, field)
@@ -3534,10 +3289,8 @@ impl GameHost {
             return Ok(());
         }
         let cod1 = matches!(self.ext, HostExt::Cod1);
-        // The reach names what the write moves (`ObjectTable::edits`): a
-        // client field, or what the client arm below keeps off the entity,
-        // moves none of what the table's caches read (but `maxspeed`'s
-        // `speed`), an engine field its own slot alone.
+        // What the write moves (`ObjectTable::edits`): a client field none of what the caches read,
+        // but `maxspeed`'s `speed`; an engine field its own slot alone.
         let client_arm = cx.resolve_folded(field);
         let client_arm = matches!(
             client_arm,
@@ -3587,8 +3340,7 @@ impl GameHost {
                     v.health = as_health(value)?;
                     return Ok(());
                 }
-                // The setter clamps the health down to the new maximum
-                // (docs/protocol-1.1.md, "Block 1", INFERRED there).
+                // The setter clamps the health down to the new maximum (protocol doc, "Block 1").
                 "maxhealth" => {
                     v.max_health = as_health(value)?;
                     v.health = v.health.min(v.max_health);
@@ -3646,19 +3398,15 @@ impl GameHost {
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for a client field"));
                 }
-                // `archivetime` is milliseconds behind the float script
-                // sees (0x41db8, 0x41dfc), and the engine trims it in place
-                // (`crate::archive`).
+                // Milliseconds behind the float script sees (0x41db8, 0x41dfc); the engine trims it
+                // in place (`crate::archive`).
                 c[i] = if i == fields::client_index("archivetime") {
                     Value::Int(archive_time_from_seconds(value))
                 } else {
                     value
                 };
-                // Retail reaches `CalculateRanks` from the client field
-                // setter (`game.mp.i386.so` relocations at 0x418ef and
-                // 0x41b07), and that is what arms the intermission
-                // scoreboard drain (map-cycle doc, 6.3). Only a score moves
-                // a rank here.
+                // Retail's setter reaches `CalculateRanks`, which arms the intermission scoreboard
+                // drain (map-cycle doc 6.3).
                 if fields::CLIENT_FIELDS[i].name == "score" {
                     self.ranks_dirty = true;
                 }
@@ -3690,10 +3438,8 @@ fn head_icon_team_of(c: &[Value]) -> i32 {
     }
 }
 
-/// `.statusicon`'s setter (0x41b50) through `GScr_GetStatusIconIndex`
-/// (0x5c7c8): "" is no icon, a precached icon (`Q_stricmp`) is kept as its
-/// precached spelling, which is what the getter (0x41b7c) reads back off
-/// the index, and anything else is an error at any time.
+/// `.statusicon`'s setter (0x41b50) through `GScr_GetStatusIconIndex` (0x5c7c8): "" is no icon, a
+/// precached icon is kept as its precached spelling, anything else is an error at any time.
 fn status_icon_name(
     cs: &[String],
     layout: &CsLayout,
@@ -3715,10 +3461,9 @@ fn status_icon_name(
     Ok(cx.intern_exact(icon))
 }
 
-/// `.headicon`'s setter (0x41bd4) through `GScr_GetHeadIconIndex`
-/// (0x5c840): "" is 0, a precached icon its 1-based slot in
-/// `CsRange::HeadIcon`, anything else an error. The index is what the
-/// entity's `iHeadIcon` carries (docs/research/cod11-gametypes-re-bel.md, 7.3).
+/// `.headicon`'s setter (0x41bd4) through `GScr_GetHeadIconIndex` (0x5c840;
+/// cod11-gametypes-re-bel.md 7.3): "" is 0, a precached icon its 1-based slot in
+/// `CsRange::HeadIcon`, anything else an error.
 fn head_icon_index(
     cs: &[String],
     layout: &CsLayout,
@@ -3761,11 +3506,9 @@ fn squad_of(cx: &mut Cx, value: Value) -> Result<u8, ErrorKind> {
         })
 }
 
-/// `.headiconteam`'s setter: `none`, `axis` and `allies` store 0, 1 and 2;
-/// 1.1d (0x41c84) and 1.5b (0x3bb58) store 3 for
-/// any string but the four names and refuse "spectator"; UO's (0x43e4c)
-/// stores 3 for "spectator" and refuses the rest (gametypes doc 7.3). The
-/// names compare case and all.
+/// `.headiconteam`'s setter (gametypes doc 7.3): 1.1d (0x41c84) and 1.5b (0x3bb58) store 3 for any
+/// string but the four names and refuse "spectator"; UO's (0x43e4c) stores 3 for "spectator" and
+/// refuses the rest.
 fn head_icon_team(cx: &mut Cx, value: Value, uo: bool) -> Result<i32, ErrorKind> {
     let Value::String(a) = value else {
         return Err(ErrorKind::BadType("headiconteam takes a string"));
@@ -3849,17 +3592,8 @@ fn enum_index(cx: &Cx, names: &[&str], value: Value) -> Result<Value, ErrorKind>
     }
 }
 
-/// The one conversion a field setter makes before the type check: a float
-/// into an int-typed slot, truncated toward zero.
-///
-/// INFERRED, and only from the fact that stock `sd.gsc` runs on retail: the
-/// hudelem `x` is type 0, an int, in retail's field table (object-model doc,
-/// "HUD element fields"), and the plant writes
-/// `320 - level.barsize / 2.0` into it, so `Scr_SetGenericField`'s int arm
-/// cannot be refusing a float. The rounding is not measured (that value is
-/// 176.0, integral whichever way retail rounds), and truncation toward zero
-/// is taken from the language doc's other numeric conversions. Open: a probe
-/// writing 1.7 into an int field and reading it back would pin it.
+/// A float into an int-typed slot, truncated toward zero: stock `sd.gsc` writes one into the
+/// hudelem `x`. The rounding is not measured (object model doc, "HUD element fields").
 fn coerce(ty: FieldType, v: Value) -> Value {
     match (ty, v) {
         (FieldType::Int, Value::Float(f)) => Value::Int(f as i32),
@@ -3867,10 +3601,9 @@ fn coerce(ty: FieldType, v: Value) -> Value {
     }
 }
 
-/// Which `Value` shapes each field type accepts once [`coerce`] has run.
-/// Retail converts more widely in `Scr_SetGenericField`; anything that is not
-/// the float-into-int above is refused here, so a script bug surfaces where
-/// retail would silently store a zero.
+/// Which `Value` shapes each field type accepts once [`coerce`] has run. Retail converts more
+/// widely in `Scr_SetGenericField`; refusing surfaces a script bug where retail would silently
+/// store a zero.
 fn type_accepts(ty: FieldType, v: Value) -> bool {
     use FieldType::*;
     match ty {
@@ -3891,9 +3624,7 @@ mod tests {
     use super::*;
     use crate::game::testing::fixture;
 
-    /// Code every game shares reaches a game's state through
-    /// `GameHost::as_cod2` and kin; the panicking accessors stay in the
-    /// game's own modules, the files whose paths name it.
+    /// The panicking accessors stay in the files whose paths name the game.
     #[test]
     fn shared_code_reaches_game_state_without_panicking() {
         fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -3938,10 +3669,7 @@ mod tests {
         );
     }
 
-    /// UO's `CanDamage` on a script model `setTakeDamage` opened: the
-    /// victim is the traces' pass entity, so its own mesh stops no probe and
-    /// another's does, and the probes start at the middle of its link box
-    /// (0x503f8).
+    /// The probes start at the middle of its link box (0x503f8).
     #[test]
     fn a_blast_measures_a_script_model_by_its_link_box_and_passes_its_mesh() {
         use glam::Vec3;
@@ -4007,7 +3735,6 @@ mod tests {
         });
     }
 
-    /// The workaround cast rounds as `as f32` does, ties and the top included.
     #[test]
     fn u64_to_f32_rounds_as_the_cast() {
         let mut s = 0x1234_5678_9abc_def1u64;
@@ -4066,10 +3793,6 @@ mod tests {
         ]
     }
 
-    /// `ClientConnect`'s clean `gclient_t`, field by field: each field a
-    /// connect clears reads as a fresh host's, `maxspeed` takes `g_speed`,
-    /// and each the engine writes ahead of the connect or mirrors in every
-    /// frame reads as the last occupant left it (BUG-141, QUAL-031).
     #[test]
     fn a_connect_clears_the_slot_and_keeps_what_the_engine_mirrors() {
         use crate::game::combat::{BodyPose, HitBody};
@@ -4166,8 +3889,7 @@ mod tests {
         }
     }
 
-    /// The top 2^39 words round to 2^64 as f32; the draw still stays under
-    /// 1, so CoD4's `randomInt(n)` stays under `n` (BUG-140).
+    /// The top 2^39 words round to 2^64 as f32.
     #[test]
     fn the_top_generator_words_stay_under_one() {
         for x in [u64::MAX, u64::MAX - (1 << 38), 1 << 63] {
@@ -4177,9 +3899,7 @@ mod tests {
         assert_eq!(unit_of(0), 0.0);
     }
 
-    /// `mp_pavlov.gsc` opens with exactly these two calls, and they are the
-    /// only configstrings the script writes so far: slot 12 from setCullFog
-    /// (docs/protocol-1.1.md, "Constants worth having") and slot 3 from ambientPlay.
+    /// Protocol doc, "Constants worth having".
     #[test]
     fn setcullfog_and_ambientplay_write_their_configstring_slots() {
         let mut vm = vcod_gsc::Vm::new();
@@ -4198,9 +3918,7 @@ mod tests {
         assert_eq!(host.configstrings[3], "n\\ambient_mp_pavlov\\t\\0");
     }
 
-    /// `ambientPlay`'s `t` is `level.time` plus the fade's milliseconds
-    /// (`GScr_AmbientPlay` 0x5adc4), and each write is logged in call order,
-    /// the fog's after the ambient's here.
+    /// `GScr_AmbientPlay` 0x5adc4.
     #[test]
     fn ambientplay_stamps_the_level_time_and_writes_keep_call_order() {
         let mut vm = vcod_gsc::Vm::new();
@@ -4227,9 +3945,7 @@ mod tests {
         assert_eq!(slots, [3, 12]);
     }
 
-    /// `G_FreeEntity`'s sweep (0x66b0e..0x66b13): a freed number goes out of
-    /// every `groundEntityNum` that names it, the zeroed one a script model
-    /// spawns with included, and no other.
+    /// 0x66b0e..0x66b13. A script model spawns with 0 there.
     #[test]
     fn freeing_an_entity_clears_the_ground_that_names_it() {
         let mut host = run_main(r#"main() { e = spawn("script_model", (0, 0, 0)); }"#).unwrap();
@@ -4257,10 +3973,8 @@ mod tests {
             .map_err(|e| e.kind)
     }
 
-    /// mp_chateau's own call, against the retail capture's slot 12
-    /// (`tests/fixtures/configstrings/mp_chateau-re.txt`): near 0 and far 1
-    /// fixed, the density in `%g`'s exponent form, the time in ms. A
-    /// transition time goes out as milliseconds on `setCullFog` too.
+    /// mp_chateau's own call; the capture's slot 12 is in
+    /// `tests/fixtures/configstrings/mp_chateau-re.txt`.
     #[test]
     fn setexpfog_writes_slot_12_in_retails_format() {
         let host = run_main("main() { setExpFog(0.00001, 0, 0, 0, 0); }").unwrap();
@@ -4277,8 +3991,7 @@ mod tests {
         }
     }
 
-    /// Every handler dispatches under the version that lists it (UO lists
-    /// them all). Argument errors are fine here, `MissingBuiltin` is not.
+    /// An argument error is fine here, `MissingBuiltin` is not.
     #[test]
     fn every_listed_builtin_dispatches() {
         for (name, _) in builtins::set::implementations() {
@@ -4301,10 +4014,7 @@ mod tests {
         }
     }
 
-    /// The 37 builtins `mp_pavlov`'s closure calls, from the server's own
-    /// load-time census. The stage gate is a clean pre-scan on the map
-    /// path, so a name dropped here is a regression the map load would hit
-    /// at runtime.
+    /// The 37 builtins of the load-time census.
     #[test]
     fn every_builtin_mp_pavlovs_closure_calls_is_answered() {
         const CENSUS: &[&str] = &[
@@ -4352,9 +4062,6 @@ mod tests {
         assert!(missing.is_empty(), "not answered: {missing:?}");
     }
 
-    /// An engine field round-trips through its typed slot; a script-defined
-    /// name round-trips through the entity's own struct in the VM heap. One
-    /// object, two stores, chosen by the field table.
     #[test]
     fn engine_and_script_fields_use_their_own_stores() {
         let (mut vm, mut host) = fixture();
@@ -4374,10 +4081,6 @@ mod tests {
         });
     }
 
-    /// `color` and `alpha` are byte lanes of one word, so each has to leave
-    /// the other's lane alone, and both read back as the 0..1 numbers script
-    /// wrote. The record starts opaque white, which is what the retail round
-    /// clock carries on the wire.
     #[test]
     fn color_and_alpha_share_one_packed_word() {
         let (mut vm, mut host) = fixture();
@@ -4405,8 +4108,7 @@ mod tests {
         });
     }
 
-    /// `label` takes a localized string and stores the index the client
-    /// resolves through configstring `1244 + n`, not the string.
+    /// The client resolves it through configstring `1244 + n`.
     #[test]
     fn a_hud_label_stores_a_localized_index() {
         let (mut vm, mut host) = fixture();
@@ -4420,12 +4122,7 @@ mod tests {
         });
     }
 
-    /// A HUD enum field stores retail's index and reads back the name, the
-    /// set/get hook pair retail hangs on the field record. The stock
-    /// `startGame` writes `level.clock.alignX = "center"`, so a string has
-    /// to be what the field takes, but `"center"` alone proves nothing
-    /// about the order, since it is index 1 of three either way, so every
-    /// name in all three tables is checked against its index here.
+    /// `"center"` is index 1 of three either way, so it proves nothing about the order.
     #[test]
     fn the_hud_enum_fields_store_retails_indices_and_read_back_names() {
         const TABLES: &[(&str, [&str; 3])] = &[
@@ -4470,11 +4167,7 @@ mod tests {
         }
     }
 
-    /// Reading a Radiant key nothing has written is `undefined`, which is
-    /// what makes `isDefined(ents[i].script_exploder)` in `_load.gsc` the
-    /// filter it is. An engine int reads the zeroed `gentity_t`: retail's
-    /// `probe_bobbing` logged a script-spawned entity's `spawnflags` as 0
-    /// (movers doc 18).
+    /// Retail's `probe_bobbing` logged a spawned entity's `spawnflags` as 0 (movers doc 18).
     #[test]
     fn an_unwritten_field_reads_undefined() {
         let (mut vm, mut host) = fixture();
@@ -4487,7 +4180,6 @@ mod tests {
         });
     }
 
-    /// Field names fold case: `.TargetName` and `.targetname` are one field.
     #[test]
     fn field_access_folds_case() {
         let (mut vm, mut host) = fixture();
@@ -4501,12 +4193,7 @@ mod tests {
         });
     }
 
-    /// A client field reads back what was written, and the same field on a
-    /// map entity is still an error, because retail has no `gclient_t` there.
-    /// The map-entity refusal is pinned to its exact message, not just
-    /// `is_err()`: `set_field` has two distinct refusals now (a nonexistent
-    /// entity's "no such entity" and a client-less entity's "that entity has
-    /// no client"), and this test exists to exercise the second, not either.
+    /// The exact message: `set_field` has a second refusal, "no such entity".
     #[test]
     fn a_client_field_round_trips_and_a_map_entity_still_refuses_one() {
         let (mut vm, mut host) = fixture();
@@ -4525,12 +4212,7 @@ mod tests {
         });
     }
 
-    /// `Route::Client(i)` and `Route::Engine{slot}` (from `ENTITY_FIELDS`)
-    /// used to share one `GEntity.engine` array on a client entity, with two
-    /// unrelated index spaces landing in the same cells: client index 1
-    /// (`sessionteam`) and engine slot 1 (`origin`) collided. `client` is
-    /// now a separate store, so setting both on one client entity must not
-    /// let either overwrite the other, in either write order.
+    /// Client index 1 (`sessionteam`) and engine slot 1 (`origin`) must not share a cell.
     #[test]
     fn a_client_field_and_an_entity_field_do_not_alias_on_a_client_entity() {
         let (mut vm, mut host) = fixture();
@@ -4554,10 +4236,6 @@ mod tests {
         });
     }
 
-    /// Writing the wrong type into a typed engine slot is refused. Retail
-    /// converts per field type in `Scr_SetGenericField`; only the
-    /// float-into-int [`coerce`] makes is followed here, and every other
-    /// mismatch is refused so a script bug surfaces.
     #[test]
     fn an_engine_slot_refuses_the_wrong_type() {
         let (mut vm, mut host) = fixture();
@@ -4572,13 +4250,7 @@ mod tests {
         });
     }
 
-    /// A numeric client field reads 0 before anything writes it, which is
-    /// what retail's getter finds on the `gclient_t` `ClientConnect` zeroed.
-    /// It is what lets `self.deaths++` and `attacker.score++` run on a
-    /// client that has neither yet; `.pers` is still the array
-    /// `spawn_client` seeded, and a string field is still undefined.
-    /// `spectatorclient` is the exception: `ClientConnect` writes -1 into it
-    /// after the zeroing.
+    /// `ClientConnect` zeroes the `gclient_t`, then writes -1 into `spectatorclient`.
     #[test]
     fn a_numeric_client_field_starts_at_zero() {
         let (mut vm, mut host) = fixture();
@@ -4601,9 +4273,7 @@ mod tests {
         });
     }
 
-    /// `archivetime` is milliseconds under the seconds script reads: the
-    /// setter truncates toward zero and the getter scales back (0x41db8,
-    /// 0x41dfc).
+    /// 0x41db8, 0x41dfc.
     #[test]
     fn archivetime_is_whole_milliseconds() {
         let (mut vm, mut host) = fixture();

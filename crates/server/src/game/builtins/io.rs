@@ -33,14 +33,9 @@ fn log_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     print_line(host, cx, None, args)
 }
 
-/// `iPrintLn(message [, args...])` and its receiver form: the reliable
-/// command `f "<message>"` to every client, or to the receiver alone when
-/// one is given (`Scr_MakeGameMessage` 0x5ccd8 with the word `f`, reached
-/// from 0x5cd28 with client -1 and from 0x45594 with the receiver). The
-/// message itself is packed by [`super::message::construct`].
-///
-/// Retail writes no log line here; this one is vcod's, because the probe
-/// reads the server log to see what a run did.
+/// `iPrintLn(message [, args...])` (`Scr_MakeGameMessage` 0x5ccd8): the reliable command `f
+/// "<message>"`, to the receiver alone when there is one. The log line is vcod's: the probe reads
+/// it.
 pub fn iprint_line(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let text = super::message::construct(host, cx, args);
     log::info!("script: iprintln {text}");
@@ -70,21 +65,15 @@ pub fn iprint_line(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     Ok(Value::Undefined)
 }
 
-/// The word CoD2's and CoD4's `iPrintLn` sends for `players` player
-/// arguments. Retail formats the word and the names through `va`'s two
-/// buffers, so with one player it reads empty: `iprintln(&"MP_CONNECTED",
-/// self)` goes out as ` "MP_CONNECTED\x15<name>^7"`, VERIFIED live. With two
-/// it reads as a player's name there, a command he could pick for every
-/// client; vcod sends `f` (cod2-protocol.md 15.5).
+/// The word CoD2's and CoD4's `iPrintLn` sends. With one player retail's reads empty; with two it
+/// reads as a player's name, a command he could pick for every client, so vcod sends `f`
+/// (cod2-protocol.md 15.5).
 fn cod2_print_word(players: usize) -> &'static str {
     if players == 1 { "" } else { "f" }
 }
 
-/// `announcement(message [, args...])` (0x5f0f0) and
-/// `clientAnnouncement(player, message [, args...])` (0x5f134): the reliable
-/// command `c "<message>" 2`, to every client or to `player` alone. The
-/// message is packed by [`super::message::construct`], the same packer
-/// `iPrintLn` uses (docs/research/cod11-gametypes-re-bel.md, section 3).
+/// `announcement(message [, args...])` (0x5f0f0) and `clientAnnouncement(player, message [,
+/// args...])` (0x5f134): the reliable command `c "<message>" 2` (cod11-gametypes-re-bel.md 3).
 fn announcement(host: &mut GameHost, cx: &mut Cx, to: Recv, args: &[Value]) -> Ret {
     let text = super::message::construct(host, cx, args);
     log::info!("script: announcement {text}");
@@ -120,10 +109,8 @@ pub(crate) fn render(cx: &Cx, args: &[Value]) -> String {
     for a in args {
         match cx.format_number(*a) {
             Some(s) => out.push_str(&s),
-            // Undefined, entities, structs, arrays, function pointers and
-            // anim references: none of these render for concatenation
-            // either, but a print is a log line, not a runtime error, so
-            // it prints something rather than failing the thread.
+            // A print is a log line, not a runtime error, so it prints something rather than
+            // failing the thread.
             None => out.push_str(&format!("{a:?}")),
         }
     }
@@ -136,10 +123,7 @@ mod iprintln_tests {
     use crate::game::commands::one;
     use crate::game::host::GameHost;
 
-    /// The two forms, against the retail capture's own lines: the global
-    /// `iprintln(&"MPSCRIPT_CONNECTED", self)` reaches every client as
-    /// `f "MPSCRIPT_CONNECTED\x15vcod^7"`, and the receiver form reaches one
-    /// (`tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`).
+    /// The lines of `tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`.
     #[test]
     fn iprintln_goes_out_as_the_f_reliable_command() {
         let mut vm = vcod_gsc::Vm::new();
@@ -175,9 +159,6 @@ mod iprintln_tests {
         );
     }
 
-    /// CoD2's and CoD4's print word is empty for one player, as captured,
-    /// and `f` for any other count: a name is never in front of the first
-    /// quote, where `w x` would drop everybody.
     #[test]
     fn a_print_that_names_two_players_keeps_the_names_in_the_quotes() {
         use crate::game::profile::{COD2, COD4};
@@ -211,9 +192,7 @@ mod iprintln_tests {
         }
     }
 
-    /// `announcement` reaches every client as `c "<message>" 2`, the form
-    /// retail sent for `re`'s `RE_MATCHSTARTING`, and `clientAnnouncement`'s
-    /// receiver form reaches one (docs/research/cod11-gametypes-re-bel.md 3).
+    /// cod11-gametypes-re-bel.md 3.
     #[test]
     fn announcement_goes_out_as_the_c_reliable_command() {
         let mut vm = vcod_gsc::Vm::new();
@@ -248,10 +227,7 @@ mod tests {
     use std::cell::RefCell;
     use vcod_gsc::{Atom, EntId, Host, Target};
 
-    /// A `Host` that hands `render`'s output back to the test instead of
-    /// the server log, so the assertion below does not need a log-capturing
-    /// harness. Its `builtin` ignores `name` and always renders `args`,
-    /// since the test only needs one call site.
+    /// A `Host` that hands `render`'s output back to the test instead of the server log.
     struct CaptureHost(RefCell<String>);
 
     impl Host for CaptureHost {
@@ -283,10 +259,8 @@ mod tests {
         fn roots(&self, _out: &mut Vec<Value>) {}
     }
 
-    /// `f32::to_string` and `Cx::format_number`'s `%g` renderer diverge for
-    /// `1.0 / 3.0`: `"0.33333334"` vs. `"0.333333"`. `print_line` must use
-    /// the latter, the same renderer `env::set_cull_fog` uses, so a number
-    /// prints identically no matter which builtin printed it.
+    /// `f32::to_string` gives `"0.33333334"` for `1.0 / 3.0`, `Cx::format_number`'s `%g`
+    /// `"0.333333"`.
     #[test]
     fn print_line_renders_floats_through_format_number() {
         let mut vm = vcod_gsc::Vm::new();

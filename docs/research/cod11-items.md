@@ -347,7 +347,8 @@ through the event pointer (0x4d218), `Add_Ammo(player, W, reserve + clip, 0)`
 displayName (0x4d23d..0x4d28f). INFERRED: the string goes only on a non-zero
 gain. INFERRED, off 0x4d297..0x4d2ff: a gain of the whole amount goes straight
 to the notify at 0x4d3a1; a partial take subtracts the gain from `count`, then
-the overflow from the clip, writing -1 for an emptied `count` or clip; with
+the overflow from the clip, writing -1 for an emptied `count` or clip
+(0x4d2a0..0x4d2cf); with
 ammo left over it reaches the notify when `g_weaponAmmoPools` is 0 (item
 consumed, remainder lost), and returns 0 at 0x4d2ff when it is 1 (item stays
 with the reduced counts, no event, no notify). VERIFIED: the
@@ -1613,7 +1614,12 @@ before `fsincos`, and rounds the sine and cosine to floats too
 difference on the x87 stack and rounds each component once. `AxisToAngles`
 (0x3c808) takes `fpatan` on the stack, stores the result as a double, then
 multiplies it by 180 or -180 (doubles at 0x72948, 0x72960) and divides it by
-pi (0x72950) before it rounds to a float. It also rounds the pitch's
+pi (0x72950) before it rounds to a float (0x3c869..0x3c8c9). A yaw or pitch
+below 0 gains 360 (0x72958). A forward axis with no horizontal part takes
+yaw 0 and pitch 90 (0x72940), or 270 (0x7293c) when its z is above 90
+itself. The roll changes sign when the turned-back right axis has a y of 0
+or more, else it gains 180 (0x7296c) when negative and -180 (0x72970) when
+not (0x3ca11..0x3ca3c), and is never wrapped. It also rounds the pitch's
 horizontal length to a float before its `fpatan` (0x3c8a9). Against the
 retail gamestate (`crates/common/tests/fixtures/net/gamestate.bin`,
 `mp_carentan` dm), entities 248 and 249 read `apos.trBase[0]` 1063880428

@@ -52,15 +52,11 @@ pub(super) fn sounds_base(host: &GameHost) -> usize {
     host.allocators.layout().sounds()
 }
 
-/// `EV_SOUND_ALIAS`, what `G_PlaySoundAlias` appends
-/// (docs/research/cod11-sound-system.md, section 9).
 use vcod_common::net::event_ids::EV_SOUND_ALIAS;
 
-/// `<ent> playSound(alias)`: `G_SoundAliasIndex` -> `G_PlaySoundAlias`. The
-/// two rings that call chooses between are owned by different halves of the
-/// server (sound doc, section 9): a client's is the sim's playerstate, so it
-/// travels as a `SimOp`, and an entity's is the one `crate::game::wire`
-/// writes into its snapshots. Either way the entity turns `SVF_BROADCAST`.
+/// `<ent> playSound(alias)`: `G_SoundAliasIndex`, then `G_PlaySoundAlias` (sound doc 9). A client's
+/// event ring is the sim's playerstate, so his travels as a `SimOp`. Either way the entity turns
+/// `SVF_BROADCAST`.
 pub fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let parm = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
@@ -109,7 +105,6 @@ pub(super) fn play_sound_temp(
     Ok(Value::Undefined)
 }
 
-/// A sound alias's temp entity at `origin`.
 pub(super) fn sound_temp(origin: glam::Vec3, event: i32, parm: i32, scope: Scope) -> TempEntity {
     TempEntity {
         event,
@@ -127,12 +122,9 @@ pub(super) fn sound_temp(origin: glam::Vec3, event: i32, parm: i32, scope: Scope
     }
 }
 
-/// The stock scripts' bomb plant and defuse sounds, played once on the
-/// planter or defuser: as each use starts in `sd.gsc` on 1.1 (1872,
-/// 2041), UO (2199, 2388) and CoD2 (1696, 1910); on CoD4 the defuse as it
-/// starts (`sd.gsc` 579, `onBeginUse`) and the plant as it ends (`sd.gsc`
-/// 648, `sab.gsc` 573). The bots hear them
-/// ([`crate::bots::objective_sound`]). Folded.
+/// The stock scripts' bomb plant and defuse sounds, folded, played on the player; CoD4 plays the
+/// plant's as it ends, the others as the use starts. The bots hear them
+/// ([`crate::bots::objective_sound`]).
 pub(crate) const OBJECTIVE_ALIASES: &[&str] = &["mp_bomb_plant", "mp_bomb_defuse"];
 
 /// A stock quick message the bots answer or read ([`QUICK_ALIASES`]).
@@ -144,12 +136,9 @@ pub enum QuickCall {
     EnemySpotted,
 }
 
-/// The alias suffixes of the quick messages the bots read, folded: the
-/// nationality's prefix varies. 1.1's, 1.5's and UO's `_teams.gsc`
-/// (`american_follow_me`, `british_`, `russian_`, `german_`), CoD2's
-/// `_quickmessages.gsc` (`US_mp_cmd_followme`, `UK_`, `RU_`, `GE_`) and
-/// CoD4's (`US_mp_cmd_followme`, `UK_`, `RU_`, `AB_`); each plays its alias
-/// through `doQuickMessage`'s `playSound` on the caller.
+/// The alias suffixes of the quick messages the bots read, folded: the nationality's prefix varies.
+/// CoD1's and UO's `_teams.gsc` spells `_follow_me`, CoD2's and CoD4's `_quickmessages.gsc`
+/// `_cmd_followme`.
 pub(crate) const QUICK_ALIASES: &[(&str, QuickCall)] = &[
     ("_follow_me", QuickCall::FollowMe),
     ("_mp_cmd_followme", QuickCall::FollowMe),
@@ -157,7 +146,6 @@ pub(crate) const QUICK_ALIASES: &[(&str, QuickCall)] = &[
     ("_mp_stm_enemyspotted", QuickCall::EnemySpotted),
 ];
 
-/// The quick message `alias` plays ([`QUICK_ALIASES`]), if any.
 fn quick_call(alias: &str) -> Option<QuickCall> {
     let a = alias.as_bytes();
     (QUICK_ALIASES.iter())
@@ -171,10 +159,8 @@ fn quick_call(alias: &str) -> Option<QuickCall> {
 /// driver, ms.
 const OBJECTIVE_KEEP_MS: i32 = 1000;
 
-/// `playSound` of `args`' alias on entity `id`: a client playing one of
-/// [`OBJECTIVE_ALIASES`] is noted where he stands
-/// ([`GameHost::objective_noises`]), one playing one of [`QUICK_ALIASES`]
-/// by his slot ([`GameHost::quick_calls`]), bot or not.
+/// Notes `args`' alias played on `id` for the bots: an [`OBJECTIVE_ALIASES`] with the client's
+/// place, a [`QUICK_ALIASES`] with his slot.
 pub(crate) fn note_objective(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -213,11 +199,8 @@ pub(crate) fn note_objective(
 /// How long 1.5's and UO's `playSound` keeps its entity unculled.
 const BROADCAST_MS: i32 = 300;
 
-/// `<ent> playLoopSound(alias)` (`0x5d980`): `es.loopSound = idx`, the index
-/// counted from `CS_SOUNDS` the same way `EV_SOUND_ALIAS`'s parm is. The field
-/// is state, not an event: the client plays `CS_SOUNDS + loopSound` every
-/// frame the entity is on the wire and the engine's looping dedupe collapses
-/// that into one voice (sound doc, section 9).
+/// `<ent> playLoopSound(alias)` (0x5d980; sound doc 9): `es.loopSound`, counted from `CS_SOUNDS`.
+/// State, not an event: the client plays it every frame the entity is on the wire.
 pub fn play_loop_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let idx = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
@@ -331,8 +314,6 @@ mod tests {
     use vcod_common::net::protocol::CS_SOUNDS_V1;
     use vcod_gsc::{Host, Target};
 
-    /// `playSound` on a player queues the event for that client's sim: the
-    /// playerstate ring is the sim's, so the builtin cannot write it itself.
     #[test]
     fn playsound_on_a_player_queues_the_event_for_its_sim() {
         let (mut vm, mut host) = fixture();
@@ -354,9 +335,8 @@ mod tests {
         });
     }
 
-    /// `playSound` on a plain entity rides that entity's own event ring, and
-    /// the ring reaches the wire: the slot is written first and the sequence
-    /// after it, so the first event sits below sequence 1.
+    /// The slot is written first and the sequence after it, so the first event sits below sequence
+    /// 1.
     #[test]
     fn playsound_on_an_entity_rides_its_own_event_ring() {
         let (mut vm, mut host) = fixture();
@@ -392,9 +372,7 @@ mod tests {
         });
     }
 
-    /// A `script_origin` rides no snapshot until `playSound` makes it
-    /// broadcast, and every one after: retail's, `client-probes/
-    /// probe_originsound` (sound doc, section 9).
+    /// `client-probes/probe_originsound` on retail (sound doc 9).
     #[test]
     fn playsound_puts_a_script_origin_on_the_wire() {
         let (mut vm, mut host) = fixture();
@@ -416,11 +394,7 @@ mod tests {
         });
     }
 
-    /// United Offensive's sound builtins stamp `r.broadcastTime` and leave
-    /// `svFlags` alone: `playSound` 300 ms past the level time, so a
-    /// `script_origin` stays off the wire; `playLoopSound` -1, for as long
-    /// as it loops; `stopLoopSound` 300 ms again (game.mp.uo 0x68abb,
-    /// 0x68b2e, 0x68b8d).
+    /// game.mp.uo 0x68abb, 0x68b2e, 0x68b8d.
     #[test]
     fn uo_sounds_broadcast_for_a_while_not_for_good() {
         let (mut vm, mut host) = fixture();
@@ -447,10 +421,8 @@ mod tests {
         });
     }
 
-    /// A `script_model` with no model rides every snapshot from its spawn,
-    /// `eType` 8 and `index` 0, and carries its `playSound`: 1.5's and UO's
-    /// minefields sound their explosion on one (`client-probes/
-    /// probe_minefield`, sound doc, section 9).
+    /// 1.5's and UO's minefields play their explosion on one (`client-probes/probe_minefield`,
+    /// sound doc 9).
     #[test]
     fn a_modelless_script_model_is_on_the_wire_and_sounds() {
         let (mut vm, mut host) = fixture();
@@ -472,9 +444,6 @@ mod tests {
         });
     }
 
-    /// `playLoopSound` writes `es.loopSound` and it reaches the wire; the
-    /// index counts from `CS_SOUNDS`, and `stopLoopSound` puts back 0 without
-    /// touching the alias's slot.
     #[test]
     fn playloopsound_writes_the_loopsound_netfield() {
         let (mut vm, mut host) = fixture();
@@ -504,9 +473,7 @@ mod tests {
         });
     }
 
-    /// The music and fade builtins reach every client with retail's text,
-    /// trailing newline on `q` included (`.rodata` 0x77510, 0x77563,
-    /// 0x77568).
+    /// `.rodata` 0x77510, 0x77563, 0x77568.
     #[test]
     fn music_and_fade_builtins_broadcast_retail_text() {
         let (mut vm, mut host) = fixture();
@@ -541,9 +508,6 @@ mod tests {
         });
     }
 
-    /// A player's "Follow me" and "Enemy spotted" note his slot, whichever
-    /// family's alias he plays and in whatever case; any other alias and a
-    /// plain entity note nothing.
     #[test]
     fn follow_aliases_of_both_families_are_noted() {
         let (mut vm, mut host) = fixture();
@@ -576,9 +540,6 @@ mod tests {
         assert!(host.objective_noises.is_empty());
     }
 
-    /// `playLocalSound` is `s <idx>` to the receiving client alone, and the
-    /// index counts from `CS_SOUNDS` rather than from the alias range: the
-    /// first alias travels as 1.
     #[test]
     fn playlocalsound_sends_s_idx_to_that_client_only() {
         let (mut vm, mut host) = fixture();

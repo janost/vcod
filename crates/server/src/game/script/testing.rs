@@ -3,7 +3,6 @@
 use super::*;
 
 impl ScriptRuntime {
-    /// A client's `sessionteam`, as a test sets it (`Server::test_set_client_team`).
     #[cfg(any(test, feature = "testing"))]
     pub fn set_client_team_for_test(&mut self, slot: usize, team: &str) {
         self.set_client_string_for_test(slot, "sessionteam", team);
@@ -136,7 +135,6 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.link_trigger(cx, id));
     }
 
-    /// Whether the interner holds `text`.
     #[cfg(test)]
     pub fn interned_for_test(&self, text: &str) -> bool {
         self.vm.interner().get_exact(text).is_some()
@@ -201,7 +199,6 @@ impl ScriptRuntime {
         self.vm.install(fns).expect("test script installs");
     }
 
-    /// A map entity at `origin`, the way the entity lump makes one.
     #[cfg(any(test, feature = "testing"))]
     pub fn spawn_map_entity_for_test(&mut self, origin: [f32; 3]) -> EntId {
         use vcod_gsc::Host;
@@ -214,7 +211,6 @@ impl ScriptRuntime {
         })
     }
 
-    /// A client entity in `slot` at `origin`.
     #[cfg(any(test, feature = "testing"))]
     pub fn spawn_client_for_test(&mut self, slot: usize, origin: [f32; 3]) -> EntId {
         let host = &mut self.host;
@@ -239,10 +235,8 @@ impl ScriptRuntime {
         });
     }
 
-    /// A client's `sessionstate`, which `spawn_client` leaves at
-    /// `"spectator"`; the four legal strings are in
-    /// docs/research/cod11-map-cycle.md 6.1. Also the `takedamage` the
-    /// client's next end frame would write for it.
+    /// One of map-cycle doc 6.1's four strings, and the `takedamage` the client's next end frame
+    /// would write for it.
     #[cfg(any(test, feature = "testing"))]
     pub fn set_client_state_for_test(&mut self, slot: usize, state: &str) {
         use vcod_gsc::Host;
@@ -258,7 +252,6 @@ impl ScriptRuntime {
         });
     }
 
-    /// Start `name` as a thread on `ent`, the way a script's `thread` does.
     #[cfg(any(test, feature = "testing"))]
     pub fn start_thread_for_test(&mut self, ent: EntId, name: &str) {
         let f = self.vm.func_ref(&self.entry, name);
@@ -285,7 +278,6 @@ impl ScriptRuntime {
         self.vm.start_thread(&mut self.host, f, recv, args);
     }
 
-    /// Set a test client's health and max health, the way a spawn does.
     #[cfg(any(test, feature = "testing"))]
     pub fn set_client_health_for_test(&mut self, slot: usize, health: i32) {
         if let Some(v) = self.host.clients.get_mut(slot).map(|c| &mut c.vitals) {
@@ -294,7 +286,6 @@ impl ScriptRuntime {
         }
     }
 
-    /// Writes a folded field on `level`.
     #[cfg(any(test, feature = "testing"))]
     pub fn set_level_field_for_test(&mut self, name: &str, v: Value) {
         let level = self.vm.level_id();

@@ -1,17 +1,6 @@
-//! Precache builtins. Each interns a name into the configstring range its
-//! engine indexer walks, so a name precached twice (in any case) takes one
-//! slot and the slots come out in call order, which is what the retail
-//! capture pins. None of them answers anything: retail pushes no return
-//! value, so the call reads `undefined`.
-//!
-//! Model, shellshock, item, shader and string precaches are refused past the
-//! script's first wait (`level.initializing` clear); menus and icons are not
-//! (docs/research/cod11-gsc-language.md, "Precache builtins").
-//!
-//! `precacheItem` (below) is the exception: it registers a `bg_itemlist`
-//! entry (`crate::items::Items`) and writes the whole configstring 8
-//! bitstring rather than allocating the next slot of a range, so it is not
-//! a range allocator like its neighbours here.
+//! Precache builtins. Each interns a name into its configstring range, so a name precached twice,
+//! in any case, takes one slot; `precacheItem` sets a bit of configstring 8 instead. Past the
+//! script's first wait all but menus and icons are errors (language doc, "Precache builtins").
 
 use crate::configstrings::CsRange;
 use crate::game::host::GameHost;
@@ -191,11 +180,7 @@ mod tests {
         NAMES.iter().find(|r| r.0 == name).unwrap().1
     }
 
-    /// Each precache builtin allocates into its own range, and the first
-    /// allocation lands on the range's first slot, which is what the
-    /// retail capture holds: `status_dead` at 21, the head icon at 29,
-    /// the first menu at 1180, the first localized string at 1245 and the
-    /// first shader at 1501. None answers a value.
+    /// The slots of the retail capture.
     #[test]
     fn each_precache_allocates_the_first_slot_of_its_range() {
         let (mut vm, mut host) = fixture();
@@ -251,9 +236,7 @@ mod tests {
         });
     }
 
-    /// probe_precache_wait on retail: past the first wait the model, shader,
-    /// string, item and shellshock precaches are script errors even for a
-    /// name already precached, while menus and icons still allocate.
+    /// `probe_precache_wait` on retail: an error even for a name already precached.
     #[test]
     fn past_the_first_wait_only_menus_and_icons_precache() {
         let (mut vm, mut host) = fixture();
@@ -291,9 +274,7 @@ mod tests {
         );
     }
 
-    /// A status icon in another case is the one already there
-    /// (`Q_stricmp`), and the ninth distinct one is the range's script
-    /// error (probe_precache_icon_full).
+    /// `Q_stricmp`; `probe_precache_icon_full` on retail.
     #[test]
     fn status_icons_fold_case_and_stop_at_eight() {
         let (mut vm, mut host) = fixture();
@@ -318,8 +299,7 @@ mod tests {
         assert_eq!(host.configstrings[21], "icon_1");
     }
 
-    /// probe_precache_empty and probe_precache_unknown_item: an empty model
-    /// or string is skipped, an empty shader and an unknown item are errors.
+    /// `probe_precache_empty` and `probe_precache_unknown_item` on retail.
     #[test]
     fn empty_names_and_unknown_items_answer_as_retail() {
         let (mut vm, mut host) = fixture();
@@ -343,10 +323,7 @@ mod tests {
         assert_eq!(host.configstrings[1245], "");
     }
 
-    /// `RegisterItem` precaches the item's own two model fields
-    /// (`bg_itemlist` +0x8 and +0xc) as well as setting its bit, which is
-    /// why retail's model block carries `xmodel/health_medium` between the
-    /// map's props and the team player models.
+    /// `RegisterItem` indexes `bg_itemlist`'s two model fields too (+0x8 and +0xc).
     #[test]
     fn precache_item_takes_a_model_slot_for_the_items_world_model() {
         let (mut vm, mut host) = fixture();
@@ -358,9 +335,6 @@ mod tests {
         assert_eq!(host.configstrings[270], "");
     }
 
-    /// `precacheString` takes a localized literal (`&"KEY"`), which is
-    /// `Value::Localized`, not `Value::String`. Both spellings resolve to
-    /// the same atom text, so both are accepted.
     #[test]
     fn precache_string_accepts_a_localized_literal_and_a_plain_string() {
         let (mut vm, mut host) = fixture();

@@ -41,11 +41,8 @@ pub fn launch(
     );
 }
 
-/// CoD2's trace for the clone: `allsolid` reads it stuck, `startsolid`
-/// rests it where it is, the fall ends at the trace's own end point and
-/// a drag at the lerp; the ground is the entity the trace names. INFERRED:
-/// the trace fields' names (startsolid, allsolid, entity) off the trace
-/// layout.
+/// `allsolid` reads the clone stuck, `startsolid` rests it where it is, the fall ends at the
+/// trace's own end point and a drag at the lerp. The fields' names are read off the trace layout.
 impl CorpseWorld for CollisionWorld {
     fn kinds(&self, _: i32) -> Kinds {
         KINDS
@@ -91,10 +88,9 @@ pub fn run(
 }
 
 impl super::cod2::Cod2Level {
-    /// Every CoD2 corpse's frame (`G_RunCorpse`), on the level's clock:
-    /// its death anim's node time stepped (`G_RunFrame`'s DObj pass), the
-    /// move with that step's root motion, then the anim update, which
-    /// starts a death anim the corpse's tree does not play yet at 0.
+    /// Every CoD2 corpse's frame (`G_RunCorpse`): the death anim's step, the move with that step's
+    /// root motion, then the anim update, which starts a death anim the corpse's tree does not play
+    /// yet at 0.
     pub fn run_corpses(&mut self) {
         let now = self.level_time();
         let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
@@ -291,8 +287,6 @@ mod tests {
         "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
     ];
 
-    /// The fall, the landing, the wall's nudge and the drag along the
-    /// floor, frame by frame, held to the bit.
     #[test]
     fn a_corpse_falls_lands_and_drags_frame_by_frame() {
         let floor = test_world(&[]);

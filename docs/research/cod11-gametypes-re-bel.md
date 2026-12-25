@@ -434,7 +434,7 @@ Arm 3 needs a mod's `.voice` files: stock paks ship none (cod11-quick-chat.md
 
 VERIFIED: `objective_position` (0x5e128) opens with the same detach
 `objective_onentity` makes: when the slot's `entNum` (`+0x10`) is not
-0x3ff it clears `eFlags` bit 0x10 on that entity (0x5e190) and writes
+0x3ff (0x5e179) it clears `eFlags` bit 0x10 on that entity (0x5e190) and writes
 0x3ff (0x5e197), then stores the origin. `re.gsc` relies on it:
 `drop_objective` never touches the objective, and the `objective_position`
 at the top of the `retrieval_think` it restarts pins the marker where the

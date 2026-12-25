@@ -8,8 +8,7 @@ use vcod_gsc::{Cx, EntId, ErrorKind};
 
 use super::host::GameHost;
 
-/// `g_dropForwardSpeed`, `g_dropUpSpeedBase` and `g_dropUpSpeedRand`'s
-/// defaults (`Dvar_RegisterFloat`, 10, 10 and 5). VERIFIED.
+/// The defaults of `g_dropForwardSpeed`, `g_dropUpSpeedBase` and `g_dropUpSpeedRand`.
 const FORWARD: f32 = 10.0;
 const UP_BASE: f32 = 10.0;
 const UP_RAND: f32 = 5.0;
@@ -21,12 +20,9 @@ fn cvar(host: &GameHost, name: &str, default: f32) -> f32 {
     }
 }
 
-/// `Drop_Item(player, item, 0, 0)`'s launch (lnxded 0x81063d4): from the
-/// player's `r.currentOrigin` raised by half its box's height, along
-/// `AngleVectors((0, yaw, 0))`'s forward times `g_dropForwardSpeed`,
-/// climbing at `g_dropUpSpeedBase + crandom() * g_dropUpSpeedRand` off the
-/// game's `rand()`, under `TR_GRAVITY` from this frame (cod2-combat.md
-/// 6.3). `yaw` is in degrees.
+/// `Drop_Item(player, item, 0, 0)`'s launch (0x81063d4; cod2-combat.md 6.3): from half the box's
+/// height over `r.currentOrigin`, climbing at `g_dropUpSpeedBase + crandom() * g_dropUpSpeedRand`
+/// off the game's `rand()`. `yaw` is in degrees.
 pub fn launch_off(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -61,10 +57,9 @@ pub fn launch_off(
     super::item::launch(host, cx, index, origin, velocity, Some(slot as u8))
 }
 
-/// A thrown weapon whose start waits for the dropper's posed tag: the
-/// script call that dropped it cannot reach the body's pose, so
-/// [`super::cod2::Cod2Level`] places it before the next frame
-/// ([`Cod2Level::place_drops`](super::cod2::Cod2Level)).
+/// A thrown weapon whose start waits for the dropper's posed tag: a script call cannot reach the
+/// body's pose, so [`Cod2Level::place_drops`](super::cod2::Cod2Level) places it before the next
+/// frame.
 #[derive(Clone, Debug)]
 pub struct TagDrop {
     pub item: EntId,
@@ -81,10 +76,8 @@ fn crandom(host: &mut GameHost) -> f64 {
     c2.drop_pins.pop_front().unwrap_or(drawn)
 }
 
-/// `Drop_Weapon`'s spin (lnxded 0x81064de): three `crandom()` draws, the
-/// first the roll's at 60 degrees a second, then the yaw's at 40, then
-/// the pitch's at 50, each stored. VERIFIED, the calls and rodata
-/// 0x815a3e8..0x815a3f0.
+/// `Drop_Weapon`'s spin (0x81064de), degrees a second: three `crandom()` draws, the roll's at 60,
+/// then the yaw's at 40, then the pitch's at 50.
 pub fn spin(host: &mut GameHost) -> Vec3 {
     let roll = crandom(host);
     let yaw = crandom(host);
@@ -96,14 +89,9 @@ pub fn spin(host: &mut GameHost) -> Vec3 {
     )
 }
 
-/// `G_RunItem`'s flight (lnxded 0x8107de6), CoD2's own: the arc read 50 ms
-/// ahead (a unit lower when that is under 0.1 squared off), swept from
-/// `origin`; a stop eases the item there over 50 ms (`TR_LINEAR_STOP` at 20
-/// times the move) after a slide along a steep face met at once (under
-/// 0.01 of the way, a normal's z under 0.5); a stop under 0.01 of the way
-/// rests it on a face whose normal climbs, else frees it, as does a rest in
-/// `CONTENTS_NODROP`. VERIFIED, the calls, the stores and rodata
-/// 0x815a538..0x815a540; INFERRED, which `trace_t` byte is allsolid.
+/// `G_RunItem`'s flight (0x8107de6), CoD2's own: the arc is read 50 ms ahead and a stop eases the
+/// item there over 50 ms. A stop at once rests it on a face whose normal climbs, else frees it, as
+/// does a rest in `CONTENTS_NODROP`.
 pub fn run_flight(
     world: &vcod_common::collision::CollisionWorld,
     pos: &mut vcod_common::net::trajectory::Trajectory,

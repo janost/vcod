@@ -24,14 +24,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// tags): `G_EntAttach` (0x66190) refuses a seventh.
 pub const ATTACH_SLOTS: usize = 6;
 
-/// `self attach(model[, tag])` (0x5d334): a pair already on the entity is
-/// detached and then a script error, a seventh model is one too, and the
-/// model indexes through `G_ModelIndex`'s gate. The tag is kept as its
-/// lower-case script string; nothing indexes it here, `ClientEndFrame` does
-/// for a client's own (`client_attachments`). With no tag, retail derives
-/// the root bone from the xmodel (docs/research/player-model-anim-system.md);
-/// the empty tag stands in. docs/research/cod11-gsc-object-model.md,
-/// "attach and detach".
+/// `self attach(model[, tag])` (0x5d334; object model doc, "attach and detach"). Without a tag
+/// retail takes the xmodel's root bone; here the empty tag stands in. Nothing indexes the tag here:
+/// `ClientEndFrame` does for a client's own.
 pub fn attach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(Value::String(model)) = args.first() else {
@@ -58,10 +53,8 @@ pub fn attach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> R
     if count >= ATTACH_SLOTS {
         return Err(ErrorKind::Custom("maximum attached models exceeded".into()));
     }
-    // `G_EntAttach` indexes the model the way `G_ModelIndex` does, gate
-    // included, and keeps the index: the name reads back as the precached
-    // spelling. An empty name is index 0, a slot `getAttachSize` stops at
-    // and the next attach takes again: nothing to keep.
+    // An empty name is index 0, a slot `getAttachSize` stops at and the next attach takes again:
+    // nothing to keep.
     if text.is_empty() {
         return Ok(Value::Undefined);
     }
@@ -230,9 +223,6 @@ mod tests {
     use crate::game::testing::fixture;
     use vcod_gsc::Target;
 
-    /// `attach` appends to the entity's attachment list; `getAttachSize`,
-    /// `getAttachModelName` and `getAttachTagName` read it back in order,
-    /// and `detachAll` empties it.
     #[test]
     fn attach_builds_a_list_detachall_clears_it() {
         let (mut vm, mut host) = fixture();
@@ -269,8 +259,6 @@ mod tests {
         });
     }
 
-    /// 1.5's third `attach` argument rides per attachment and comes back
-    /// through `getAttachIgnoreCollision`; `detachAll` clears it.
     #[test]
     fn attach_keeps_ignore_collision_per_slot() {
         let (mut vm, mut host) = fixture();
@@ -294,9 +282,7 @@ mod tests {
         });
     }
 
-    /// Retail's three refusals: a pair already on the entity (taken off
-    /// first), a seventh model, a reader past the count; the tag reads
-    /// back lower-cased (cod11-gsc-object-model.md 24).
+    /// Object model doc 24.
     #[test]
     fn attach_refuses_as_retail_does() {
         let (mut vm, mut host) = fixture();
@@ -341,8 +327,6 @@ mod tests {
         });
     }
 
-    /// `detach` drops the matching pair and shifts the rest, ignore bits
-    /// with them; a pair that is not there is an error.
     #[test]
     fn detach_drops_one_attachment_and_keeps_the_rest_in_order() {
         let (mut vm, mut host) = fixture();

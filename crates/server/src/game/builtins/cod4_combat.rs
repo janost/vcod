@@ -57,11 +57,8 @@ const TR_RAGDOLL: i32 = 9;
 const TR_RAGDOLL_GRAVITY: i32 = 10;
 const TR_RAGDOLL_INTERPOLATE: i32 = 11;
 
-/// `ent startRagdoll(<int>)` (0x80c4f08, VERIFIED): the argument read and
-/// dropped, then `pos` and `apos` each turned into a ragdoll type,
-/// `TR_INTERPOLATE` to 11, `TR_GRAVITY` to 10, anything else to 9. The
-/// client runs the ragdoll once it sees one (cod4-combat.md 5.1). Only a
-/// corpse carries a body here; on any other entity it does nothing.
+/// `ent startRagdoll(<int>)` (0x80c4f08; cod4-combat.md 5.1): retail drops the argument. The client
+/// runs the ragdoll once it sees a ragdoll `trType`. Only a corpse carries a body here.
 fn start_ragdoll(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let p = &crate::game::cod4::COD4_HOST_PROTO;
@@ -78,8 +75,7 @@ fn start_ragdoll(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Re
     Ok(Value::Undefined)
 }
 
-/// `ent isRagdoll()` (0x80c4eb4, VERIFIED): whether `pos.trType` is one of
-/// the three ragdoll types.
+/// `ent isRagdoll()` (0x80c4eb4).
 fn is_ragdoll(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let p = &crate::game::cod4::COD4_HOST_PROTO;
@@ -108,7 +104,6 @@ enum Outcome {
 struct Hit {
     inflictor: EntId,
     attacker: EntId,
-    /// The attacker's slot when he is a player.
     attacker_slot: Option<usize>,
     damage: i32,
     dflags: i32,
@@ -221,14 +216,9 @@ impl Hit {
     }
 }
 
-/// `self finishPlayerDamage(eInflictor, eAttacker, iDamage, iDFlags,
-/// sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc, psOffsetTime)`
-/// (0x80ac58e; cod4-combat.md 4, "Last Stand"). Nothing lands inside
-/// Last Stand's 500 ms or for a damage under 1; a dead victim is an
-/// error. A bullet raises the flesh events, the health comes off,
-/// `damage` is notified with the damage and the attacker, and then the
-/// victim lives, goes down (Last Stand) or dies. The knockback, the blood
-/// and the dead playerstate go to the level as a [`Damage4`].
+/// `self finishPlayerDamage(.., vPoint, vDir, sHitLoc, psOffsetTime)` (0x80ac58e; cod4-combat.md 4,
+/// "Last Stand"). Nothing lands inside Last Stand's 500 ms. The playerstate's half goes to the
+/// level as a [`Damage4`].
 fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if args.len() < 9 {
@@ -276,11 +266,9 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     Ok(Value::Undefined)
 }
 
-/// The knockback `finishPlayerDamage` adds to `ps.velocity` first thing
-/// (0x80aca21..0x80aca9b, ahead of the health and the `damage` notify),
-/// onto what the scripts read of it before the level applies the
-/// [`Damage4`]: `getVelocity` and the killed callback's `clonePlayer`,
-/// whose corpse leaves at the pushed velocity (cod4-combat.md 4).
+/// The knockback `finishPlayerDamage` adds to `ps.velocity` first (0x80aca21), onto what the
+/// scripts read before the level applies the [`Damage4`]: `getVelocity` and the killed callback's
+/// `clonePlayer` (cod4-combat.md 4).
 fn push_mirrors(host: &mut GameHost, slot: usize, hit: &Hit) {
     use crate::game::cod4::combat::{DFLAG_NO_KNOCKBACK, g_knockback, knockback};
     if hit.dflags & DFLAG_NO_KNOCKBACK != 0 {
@@ -305,12 +293,9 @@ fn push_mirrors(host: &mut GameHost, slot: usize, hit: &Hit) {
     );
 }
 
-/// A bullet's two flesh events at the impact (0x80acb07..0x80acc04,
-/// cod4-effects.md): `EV_BULLET_HIT` for everyone but the victim, its parm
-/// the direction's byte and its scale the headshot bit, 2 added on a kill
-/// (0x80acca4); `EV_BULLET_HIT_CLIENT_SMALL` or `_LARGE` by
-/// `rifleBullet` for the victim alone. Both carry the flesh surface (7),
-/// the attacker and the weapon.
+/// A bullet's two flesh events (0x80acb07, 0x80acca4; cod4-effects.md): `EV_BULLET_HIT` for
+/// everyone but the victim, its scale the headshot bit plus 2 on a kill, and
+/// `EV_BULLET_HIT_CLIENT_*` for him alone.
 fn flesh_events(host: &mut GameHost, cx: &mut Cx, slot: usize, hit: &Hit, killed: bool) {
     let Some(rifle) = hit.rifle_bullet(host) else {
         return;
@@ -343,11 +328,9 @@ fn flesh_events(host: &mut GameHost, cx: &mut Cx, slot: usize, hit: &Hit, killed
     host.add_temp_entity(cx, felt);
 }
 
-/// Last Stand's arm (0x80acc2a..0x80acc90): the flag up, no damage for
-/// 500 ms, the playerstate takes the hit as any other, and
-/// `CodeCallback_PlayerLastStand` (pushed at 0x80c293a) runs with the
-/// killed callback's arguments and a `deathAnimDuration` of 0. The end
-/// frame puts the client in `PM_LASTSTAND`.
+/// Last Stand's arm (0x80acc2a): no damage for 500 ms and `CodeCallback_PlayerLastStand`
+/// (0x80c293a) with the killed callback's arguments, `deathAnimDuration` 0. The end frame sets
+/// `PM_LASTSTAND`.
 fn go_down(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Recv, hit: &Hit) {
     let until = host.level_time_ms + 500;
     let c4 = host.cod4_mut();
@@ -393,10 +376,9 @@ fn kill(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Recv, hit: &Hit) {
     host.cod4_mut().callback = Default::default();
 }
 
-/// `player_die`'s `STAT_DEAD_YAW` (`cod4_lnxded` 0x80b1cf5..0x80b1d52,
-/// 0x80b1ddc..0x80b1e12): `(int)vectoyaw` toward the attacker, or for a
-/// death by one's own hand toward an inflictor of another; `None` for
-/// neither, where the body's own yaw stands (0x80b1f44).
+/// `player_die`'s `STAT_DEAD_YAW` (0x80b1cf5, 0x80b1ddc): toward the attacker, or after a death by
+/// one's own hand toward an inflictor of another. `None` for neither: the body's own yaw stands
+/// (0x80b1f44).
 fn dead_yaw(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -437,11 +419,8 @@ fn draw_death_anim(host: &mut GameHost, slot: usize) -> Option<EventAnim> {
     Some(anim)
 }
 
-/// `self suicide()` (`PlayerCmd_Suicide`): health 0 and
-/// `player_die` with the client as inflictor and attacker, 100000 damage
-/// and `MOD_SUICIDE`, the death anim drawn as any death's, so the corpse
-/// the killed callback clones falls (the stock team and spectator switches
-/// kill a live player this way, cod4-combat.md 5).
+/// `self suicide()` (`PlayerCmd_Suicide`): 100000 damage, `MOD_SUICIDE`. The stock team and
+/// spectator switches kill a live player this way, so it draws the death anim (cod4-combat.md 5).
 fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if host
@@ -511,12 +490,9 @@ fn g_crandom(host: &mut GameHost) -> f32 {
     (f64::from(r) * f64::from(1.0f32 / 2_147_483_648.0) * 2.0 - 1.0) as f32
 }
 
-/// `player_die`'s death grenade drop (`cod4_lnxded` 0x80b1af7, VERIFIED):
-/// a grenade held (`grenadeTimeLeft` not 0; the offhand under
-/// `PWF_USING_OFFHAND`) drops live with its time left, then, but for a
-/// suicide, Martyrdom (`perks` 0x40) drops `perk_grenadeDeath` on its own
-/// fuse. Each from 40 over the body at three `G_crandom`s times 160,
-/// drawn here, ahead of the death anim's draw; the level fires them.
+/// `player_die`'s death grenades (0x80b1af7): the one held, with its time left, then Martyrdom's,
+/// but not for a suicide. The three `G_crandom`s of each are drawn here, ahead of the death anim's
+/// draw; the level fires them.
 pub(crate) fn death_grenades(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -582,12 +558,9 @@ pub(crate) fn death_grenades(
         });
 }
 
-/// `obituary(victim, attacker, sWeapon, sMeansOfDeath)` (`GScr_Obituary`):
-/// `EV_OBITUARY` broadcast at the world's origin, the victim
-/// in `otherEntityNum`, an entity attacker in `attackerEntityNum` (1022
-/// otherwise), the parm the weapon's number, or `0x80 |` the means of
-/// death for a melee, headshot, crush, fall, suicide or `MOD_IMPACT`
-/// (7, 8, 9, 11, 12, 15). The kill capture's parm 27 is the M16's number.
+/// `obituary(victim, attacker, sWeapon, sMeansOfDeath)` (`GScr_Obituary`): the parm is the weapon's
+/// number, or `0x80 |` the means of death for a melee, headshot, crush, fall, suicide or
+/// `MOD_IMPACT`.
 fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::Entity(victim)), Some(attacker), Some(Value::String(weapon)), Some(means)) =
         (args.first(), args.get(1), args.get(2), args.get(3))
@@ -629,12 +602,8 @@ fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Re
     Ok(Value::Undefined)
 }
 
-/// `self clonePlayer(deathAnimDuration)` (`PlayerCmd_ClonePlayer`): a corpse
-/// (`eType` 2) in the body queue from 64 (the kill
-/// capture's entity 64, VERIFIED live), the client's body where it
-/// stands: its `eFlags` with `EF_DEAD`, its anims, the view's yaw, the
-/// client number, the death anim `player_die` drew, falling in the live
-/// body's box (`game::cod4::corpse`, cod4-combat.md 5, 5.2).
+/// `self clonePlayer(deathAnimDuration)` (`PlayerCmd_ClonePlayer`; cod4-combat.md 5, 5.2): a corpse
+/// in the body queue from 64, falling in the live body's box (`game::cod4::corpse`).
 fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let p = &crate::game::cod4::COD4_HOST_PROTO;
@@ -652,8 +621,7 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     let mut set = |f: EsField, v: i32| e.set(p, f, v);
     set(EsField::EType, vcod_common::net::flags::ET_CORPSE);
     set(EsField::ClientNum, slot as i32);
-    // `EF_DEAD` and the fresh corpse's 0x80000 over the body's own (the
-    // kill capture's 0xa0002 off the target's 0x2, VERIFIED live).
+    // `EF_DEAD` and the fresh corpse's 0x80000.
     set(EsField::EFlags, (c.e_flags | 0xa_0000) as i32);
     set(EsField::LegsAnim, c.legs_anim as i32);
     set(EsField::TorsoAnim, c.torso_anim as i32);
@@ -662,9 +630,7 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     let number = host
         .bodies
         .push_raw(e, now, None, p, Some((0x8_0000, duration)));
-    // The clone falls from the body's origin at its velocity; the level's
-    // corpse pass lands it and moves it by its death anim
-    // (`game::cod4::corpse`, cod4-combat.md 5.2).
+    // The level's corpse pass lands it and moves it by its death anim (cod4-combat.md 5.2).
     if let Some(b) = host.bodies.body_mut(number) {
         crate::game::cod4::corpse::launch(
             b,
@@ -704,12 +670,8 @@ pub struct CorpseSource {
     pub torso_anim: u32,
 }
 
-/// `self dropItem(name [, tag])` (`PlayerCmd_dropItem`, `Drop_Weapon`,
-/// `LaunchItem`): a weapon the client holds with ammo to hand over goes
-/// into the world as an item (`ET_ITEM`, its class `weapon_<name>`) at
-/// the hand's tag (`tag_weapon_right` when the script names none), and
-/// leaves the client's weapons (`BG_TakePlayerWeapon`); see
-/// [`launch_weapon`].
+/// `self dropItem(name [, tag])` (`PlayerCmd_dropItem`, `Drop_Weapon`): a weapon held with ammo to
+/// hand over, at the hand's tag; see [`launch_weapon`].
 fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(weapon) = weapon_arg(host, cx, args.first())? else {
@@ -734,19 +696,8 @@ fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Re
     Ok(Value::Entity(id))
 }
 
-/// `Drop_Item`'s launch of `weapon` out of the client in `slot`: the item,
-/// its two ammo slots off the client's ([`dropped_ammo`]), its camo the client's
-/// `weaponmodels[weapon]` (both callers read it, `cod4_lnxded` 0x8092752,
-/// 0x80aafac); the client's weapons are left alone. `LaunchItem`
-/// (0x80910ec) puts it at the body's x, y and `z + (maxs.z - mins.z) / 2`
-/// along its yaw at `g_dropForwardSpeed` (10) and up at
-/// `g_dropUpSpeedBase` (10), plus `crandom() * g_dropUpSpeedRand` (5) up
-/// and `crandom() * g_dropHorzSpeedRand` (100) on x and y, three draws in
-/// that order (0x80915b3..0x80915f9). With `tag` posed on the body,
-/// `Drop_Weapon` moves it to where its box swept from the body's box
-/// middle toward the tag stops (0x80918ed..0x80919f7); either way it takes
-/// the body's angles (cod4-combat.md 6.1). `taking` is the item a swap is
-/// picking up, which the dropped weapons' cap leaves ([`hold_dropped`]).
+/// `LaunchItem` (0x80910ec; cod4-combat.md 6.1): three `crandom` draws, z, then x, then y; the
+/// client's weapons are left alone. `taking` is the item a swap picks up, which the cap leaves.
 /// `None` before the client's first end frame.
 pub(crate) fn launch_weapon(
     host: &mut GameHost,
@@ -844,10 +795,8 @@ pub(crate) fn launch_weapon(
     Ok(Some(id))
 }
 
-/// `Drop_Weapon`'s counts for `weapon` off the client in `slot`
-/// (`cod4_lnxded` 0x809171b..0x8091825): the clip and the reserve less what
-/// its ammo slot keeps without it (0x805f538), floored at 0; then the same
-/// for the def's `altWeapon` (+0x540) in the second slot, held or not.
+/// `Drop_Weapon`'s counts (0x809171b..0x8091825): the clip, and the reserve less what its ammo slot
+/// keeps without the weapon (0x805f538); then the same for the `altWeapon`, held or not.
 fn dropped_ammo(host: &GameHost, slot: usize, weapon: usize) -> ((i32, i32), AltAmmo) {
     let c4 = host.cod4();
     let (l, t) = (&c4.clients[slot].loadout, &c4.table);
@@ -871,13 +820,9 @@ fn dropped_ammo(host: &GameHost, slot: usize, weapon: usize) -> ((i32, i32), Alt
     (counts(weapon), alt)
 }
 
-/// `LaunchItem`'s hold on the new item `id` (`cod4_lnxded` 0x8091174..
-/// 0x8091387, right after its `G_Spawn`): the first empty slot of the list's
-/// first `g_maxDroppedWeapons`; with none, the item of a full list farthest
-/// from its nearest playing client is freed and its slot taken. An item a
-/// pickup is taking (entity flag 0x1000000, 0x8091201) or whose weapon has
-/// `avoidDropCleanup` (0x809121f) is never freed; with none to free, slot
-/// 0's is, with a warning (0x8215cd4).
+/// `LaunchItem`'s hold (0x8091174): the first empty of the first `g_maxDroppedWeapons` slots; in a
+/// full list the item farthest from its nearest playing client goes. Never one a pickup is taking
+/// or with `avoidDropCleanup`; with none left, slot 0's.
 fn hold_dropped(host: &mut GameHost, cx: &mut Cx, id: EntId, taking: Option<EntId>) {
     let n = match host.cvars.get("g_maxDroppedWeapons") {
         "" => 16,
@@ -949,10 +894,8 @@ fn hold_dropped(host: &mut GameHost, cx: &mut Cx, id: EntId, taking: Option<EntI
     host.cod4_mut().dropped_weapons[slot] = Some(id);
 }
 
-/// `item itemWeaponSetAmmo(clip, stock [, alt])` (`cod4_lnxded`
-/// 0x80c4c96): the counts ammo slot `alt` (0 or 1) hands its taker, the
-/// clip held to the slot weapon's `clipSize` (+0x338); a slot with no
-/// weapon is left alone.
+/// `item itemWeaponSetAmmo(clip, stock [, alt])` (0x80c4c96): the counts ammo slot `alt` hands its
+/// taker, the clip capped at `clipSize`.
 fn item_weapon_set_ammo(host: &mut GameHost, _: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let Some(Target::Entity(id)) = recv else {
         return Ok(Value::Undefined);
@@ -1053,8 +996,7 @@ fn get_stance(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret 
 mod tests {
     use super::*;
 
-    /// `isMantling` reads `pm_flags`' 0x4 as `isOnLadder` reads 0x8
-    /// (BUG-023: it answered 0 always).
+    /// `pm_flags` 0x4.
     #[test]
     fn is_mantling_reads_the_mantle_bit() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1071,7 +1013,6 @@ mod tests {
         });
     }
 
-    /// An M16 item (weapon 27) at `x` on the level's list.
     fn item(host: &mut GameHost, cx: &mut Cx, x: f32) -> EntId {
         let id = host.ents.spawn(cx).unwrap();
         host.cod4_mut().items.push(Item4 {
@@ -1114,9 +1055,7 @@ mod tests {
         (m16, t.register(def("gl_m16", 1)))
     }
 
-    /// `itemWeaponSetAmmo`'s alt index fills the item's second slot and
-    /// the clip stops at the slot weapon's `clipSize`; index 2 and a
-    /// negative count are script errors (`cod4_lnxded` 0x80c4c96).
+    /// 0x80c4c96.
     #[test]
     fn item_weapon_set_ammo_fills_the_alt_slot() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1142,8 +1081,7 @@ mod tests {
         });
     }
 
-    /// `Drop_Weapon` fills both slots off the dropper: the clip and the
-    /// reserve, the alt's in the second (`cod4_lnxded` 0x809171b..0x8091825).
+    /// 0x809171b..0x8091825.
     #[test]
     fn a_drop_carries_the_alt_modes_rounds() {
         let mut host = GameHost::new(&crate::game::profile::COD4, vec![String::new(); 2048]);
@@ -1164,9 +1102,7 @@ mod tests {
         assert_eq!(dropped_ammo(&host, 0, m16), ((12, 60), alt));
     }
 
-    /// `g_maxDroppedWeapons`' cap (cod4-combat.md 6.1): a new item takes
-    /// the first empty slot; a full list frees the first item (none
-    /// playing, so every item ties) but the one a pickup is taking.
+    /// cod4-combat.md 6.1; none plays, so every item ties.
     #[test]
     fn a_full_dropped_weapons_list_frees_one_for_the_new_item() {
         let Some(mut rt) = crate::game::cod4::boot::booted_for_test() else {

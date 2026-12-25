@@ -1,10 +1,6 @@
-//! CoD4 1.7's hardpoint vehicles' builtins: the airstrike's `spawnPlane`,
-//! the helicopter's `spawnHelicopter` and its vehicle methods (the 1.7
-//! vehicle table at 0x821be40, cod4-gsc.md 2), the missile attractors
-//! and repulsors the helicopter's flares use, and the two physics calls
-//! (docs/research/cod4-gsc.md 3.2). The level flies and fires what these
-//! set (`game::cod4::vehicle`). Semantics are INFERRED
-//! (`GScr_SpawnPlane`, `GScr_SpawnHelicopter`, `CMD_VEH_*`).
+//! CoD4 1.7's hardpoint builtins: `spawnPlane`, `spawnHelicopter` and its methods (the table at
+//! 0x821be40, cod4-gsc.md 2), the missile attractors and the physics calls (cod4-gsc.md 3.2).
+//! `game::cod4::vehicle` flies and fires what these set.
 
 use super::args::{float, string, vector};
 use crate::game::slot::ClientSlot;
@@ -98,13 +94,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("physicsjitter", physics_jitter),
 ];
 
-/// `EV_PHYS_EXPLOSION_SPHERE`: 1.7's 57 (`vcod_cod4::net::events`).
 const EV_PHYS_EXPLOSION_SPHERE: i32 = 57;
-/// `EV_PHYS_EXPLOSION_CYLINDER`: 58.
 const EV_PHYS_EXPLOSION_CYLINDER: i32 = 58;
-/// `EV_PHYS_JITTER`: 60.
 const EV_PHYS_JITTER: i32 = 60;
-/// `TR_PHYSICS`.
 pub const TR_PHYSICS: u32 = 8;
 
 /// The owner argument: a player's slot and its `sess.cs.team` (0 free,
@@ -361,7 +353,6 @@ fn weapon_index(host: &GameHost, name: &str) -> u32 {
         .map_or(0, |i| i as u32)
 }
 
-/// `setVehWeapon(name)`: `s.weapon`.
 fn set_veh_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let name = string(cx, a.first(), "setVehWeapon takes a weapon")?.to_owned();
     let w = weapon_index(host, &name);
@@ -436,11 +427,9 @@ fn set_turret_target_ent(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value
     Ok(Value::Undefined)
 }
 
-/// `missile_create{Attractor,Repulsor}{Ent,Origin}(what, strength,
-/// maxDist)` (0x8093486, 0x8096c28, 0x8096b5c, 0x8096a80): the first free
-/// of the 32 slots takes the entity (or the point), the strength and the
-/// reach, and its number comes back. `G_RunMissile` bends an unguided
-/// rocket by every slot in use (`Cod4Level::attract`).
+/// `missile_create{Attractor,Repulsor}{Ent,Origin}(what, strength, maxDist)` (0x8093486, 0x8096c28,
+/// 0x8096b5c, 0x8096a80): the first free of 32 slots. `G_RunMissile` bends an unguided rocket by
+/// each (`Cod4Level::attract`).
 fn create_attractor(host: &mut GameHost, a: &[Value], attract: bool, on_entity: bool) -> Ret {
     // `G_FreeEntity` clears the slots naming the entity it frees
     // (0x8093402); vcod clears them when a slot is next looked for.
@@ -541,11 +530,8 @@ fn missile_set_target(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
     Ok(Value::Undefined)
 }
 
-/// `ent physicsLaunch([contact, force])`: the entity's trajectories go
-/// `TR_PHYSICS` from where it stands, the contact point and the force in
-/// their deltas; the client's physics flies it. Only script models,
-/// brush models, origins and lights take it. The part stops clipping and
-/// taking damage (`r.contents` and `takedamage` 0, 0x809afb4).
+/// `ent physicsLaunch([contact, force])`: `TR_PHYSICS` with the contact point and the force in the
+/// deltas; the client's physics flies it. The part stops clipping and taking damage (0x809afb4).
 fn physics_launch(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let cn = cx.intern_folded("classname");
@@ -584,31 +570,21 @@ fn physics_launch(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
     Ok(Value::Undefined)
 }
 
-/// `physicsExplosionSphere(origin, outer, inner, magnitude)`: an
-/// `EV_PHYS_EXPLOSION_SPHERE` temp entity, the outer radius its parm,
-/// the inner radius and the magnitude in `lerp.u` words 0 and 1
-/// (0x80bd00e). They ride `origin2` here, which
-/// `Cod4Level::temp_entities4` writes to those words for this event.
+/// `physicsExplosionSphere(origin, outer, inner, magnitude)` (0x80bd00e): the outer radius is the
+/// parm. The other two ride `origin2` here, which `Cod4Level::temp_entities4` writes to `lerp.u`.
 fn physics_explosion_sphere(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     physics_explosion(host, cx, a, EV_PHYS_EXPLOSION_SPHERE)
 }
 
-/// `physicsExplosionCylinder`: [`physics_explosion_sphere`]'s arguments
-/// and checks on an `EV_PHYS_EXPLOSION_CYLINDER`
-/// (`Scr_PhysicsExplosionCylinder`), which the client measures
-/// and pushes level (cod4-player-anims.md 10.1).
+/// `physicsExplosionCylinder`, with [`physics_explosion_sphere`]'s arguments and checks
+/// (cod4-player-anims.md 10.1).
 fn physics_explosion_cylinder(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     physics_explosion(host, cx, a, EV_PHYS_EXPLOSION_CYLINDER)
 }
 
-/// `physicsJitter(origin, outer, inner, min, max)` (`Scr_PhysicsJitter`,
-/// 0x80bce34): an `EV_PHYS_JITTER` temp entity, the outer radius its parm
-/// (an int), the inner radius and the two pushes in `lerp.u` words 0 to
-/// 2, riding `origin2` here as [`physics_explosion_sphere`]'s do. Five
-/// arguments, an inner radius neither negative nor past the outer, and a
-/// minimum at most the maximum, or the script errors (0x80bce45,
-/// 0x80bceff, 0x80bcef1, 0x80bcedf). Each client lifts its own props
-/// with it (cod4-world.md 13.8).
+/// `physicsJitter(origin, outer, inner, min, max)` (`Scr_PhysicsJitter` 0x80bce34; cod4-world.md
+/// 13.8): the outer radius is the parm as an int, the rest rides `origin2` as
+/// [`physics_explosion_sphere`]'s does.
 fn physics_jitter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if a.len() != 5 {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
@@ -712,9 +688,6 @@ mod tests {
         host.cod4().helis[0].pace
     }
 
-    /// `setSpeed` stores the speed before it tests the rates: a zero
-    /// acceleration errors with the speed kept and both rates back at one
-    /// mph. A negative speed errors before it stores anything.
     #[test]
     fn set_speed_stores_before_it_raises() {
         let (mut vm, mut host) = fixture();
@@ -734,8 +707,6 @@ mod tests {
         });
     }
 
-    /// Speeding up caps the acceleration at the speed; the deceleration is
-    /// half of what is left unless given.
     #[test]
     fn set_speed_caps_the_acceleration_at_the_speed() {
         let (mut vm, mut host) = fixture();
@@ -755,8 +726,6 @@ mod tests {
         });
     }
 
-    /// `setYawSpeed` stores all three rates, then the overshoot's range
-    /// test, then the sign test: each error leaves what came before it.
     #[test]
     fn set_yaw_speed_stores_before_it_raises() {
         let (mut vm, mut host) = fixture();
@@ -777,8 +746,6 @@ mod tests {
         });
     }
 
-    /// The 32 slots fill in order and the 33rd errors; a deleted slot is
-    /// the next one taken, and so is a slot whose entity was freed.
     #[test]
     fn attractors_reuse_the_first_free_of_32_slots() {
         let (mut vm, mut host) = fixture();
@@ -818,7 +785,6 @@ mod tests {
         });
     }
 
-    /// A reach of 0 or less errors and takes no slot.
     #[test]
     fn an_attractor_needs_a_reach() {
         let (mut vm, mut host) = fixture();
@@ -833,9 +799,7 @@ mod tests {
         });
     }
 
-    /// `physicsJitter` compares the inner radius with the outer one read
-    /// as unsigned (`fild qword`, 0x80bcea9): a negative outer is past
-    /// any inner, so it passes; the outer rides the parm as its int.
+    /// Read as unsigned (`fild qword`, 0x80bcea9), a negative outer is past any inner.
     #[test]
     fn physics_jitter_compares_the_outer_radius_unsigned() {
         let (mut vm, mut host) = fixture();

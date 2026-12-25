@@ -46,16 +46,9 @@ pub(crate) mod census;
 #[cfg(test)]
 mod turret_tests;
 
-/// 1.7's configstring blocks as vcod-server allocates in them: each range
-/// runs from the first slot its indexer in `cod4_lnxded` writes to the
-/// last it scans, the same upper bounds as the wire's
-/// `vcod_cod4::net::wire::CS_LAYOUT_17` (cod4-handshake.md 5). The indexers
-/// that take a name (`G_FindConfigstringIndex`, 0x80cae70, whose scan
-/// starts at 1, 0x80caeb6; `G_ModelIndex` 0x80cac52, from 1 below 512,
-/// 0x80caccc..0x80cace6) never write their block's base; the status icon,
-/// head icon and menu loops start on it. The capture's first model (831),
-/// effect (1599), shellshock (1955), localized string (310) and material
-/// (2003) sit one past their bases. VERIFIED (the constants, the capture).
+/// 1.7's configstring blocks, from the first slot each indexer in `cod4_lnxded` writes to the last
+/// it scans (cod4-handshake.md 5). An indexer that takes a name (0x80cae70, 0x80cac52) starts one
+/// past its block's base; the status icon, head icon and menu loops start on it.
 pub const CS_LAYOUT_COD4: CsLayout = CsLayout {
     ranges: [
         // Unrolled over 0x8d3..0x8da (0x80bc95d..0x80bca91).
@@ -100,11 +93,8 @@ pub const CS_LAYOUT_COD4: CsLayout = CsLayout {
     winner: 19,
 };
 
-/// `MAX_CONFIGSTRINGS`: `SV_SetConfigstring` (0x8173e54) refuses an index
-/// above 2441 (the compare at 0x8173e60) and `SV_SendClientGameState`
-/// (0x816e10a) loops to 2442, as the wire's
-/// `vcod_cod4::net::parse::MAX_CONFIGSTRINGS`. VERIFIED. The highest slot
-/// 1.7's gamestate carries is 2314 (cod4-handshake.md 5).
+/// `SV_SetConfigstring` (0x8173e54) refuses an index above 2441, as the wire's
+/// `vcod_cod4::net::parse::MAX_CONFIGSTRINGS`.
 pub const MAX_CONFIGSTRINGS: usize = 2442;
 
 /// `g_maxDroppedWeapons`' top (its range 2..32, default 16; cod4-combat.md
@@ -115,7 +105,6 @@ pub const MAX_DROPPED_WEAPONS: usize = 32;
 pub const CS_GAMEENDTIME: usize = 11;
 /// The map centre `setMapCenter` writes.
 pub const CS_MAPCENTER: usize = 12;
-/// 1.7's ambient sound, north yaw, minimap and the two vision sets.
 pub const CS_AMBIENT: usize = 821;
 pub const CS_NORTHYAW: usize = 822;
 pub const CS_MINIMAP: usize = 823;
@@ -125,9 +114,8 @@ pub const CS_VISIONSET_NIGHT: usize = 825;
 pub const CS_LOC_SEL_MTLS: usize = 827;
 /// The weapon files, space-separated, `defaultweapon_mp` first.
 pub const CS_WEAPONFILES: usize = 2258;
-/// The registered weapons' bits.
 pub const CS_ITEMS: usize = 2314;
-/// `MAX_WEAPONS`: the items bitstring's 32 digits.
+/// The items bitstring's 32 digits, four weapons each.
 pub const MAX_WEAPONS: usize = 128;
 
 /// The host's CoD1-shaped protocol for a CoD4 level: CoD2's shim with 1.7's
@@ -232,10 +220,8 @@ pub struct Cod4Zones {
     /// boxes, what the shots pose bodies with (`combat`); `None` when the
     /// tree does not load.
     pub bodies: Option<std::sync::Arc<vcod_cod4::anim::BodySource>>,
-    /// `main/`'s iwds for the scripts' file reads, opened by the level's
-    /// first [`load_with`] and kept for its `fast_restart`s: a reopen
-    /// indexes every file again, 60 ms of each round's restart
-    /// (cod4-server-frame.md 9).
+    /// `main/`'s iwds for the scripts' file reads, kept for the level's `fast_restart`s: a reopen
+    /// indexes every file again (cod4-server-frame.md 9).
     pub iwds: std::cell::OnceCell<Rc<vcod_common::pk3::Pk3Fs>>,
     /// The mantle clips out of these zones, the mod's first.
     pub mantle: Option<&'static vcod_cod4::pmove::mantle::MantleAnims>,
@@ -337,9 +323,7 @@ impl Cod4Zones {
                 }
             }
         }
-        // An unanimated DObj's bones as 1.7's skeleton composes them
-        // (`vcod_cod4::skel`), the zone's `baseMat` where the arrays are
-        // short.
+        // Without the skeleton's arrays, the zone's `baseMat` stands in.
         let model_tags = skeletons
             .iter()
             .map(|(k, m): (&String, &vcod_common::model::Model)| {
@@ -452,10 +436,8 @@ impl Cod4Zones {
 /// One model's bones at its bind pose: name, model-space origin and turn.
 pub type ModelTags = Vec<(String, glam::Vec3, glam::Quat)>;
 
-/// What a DObj of one xmodel reads beside [`ModelTags`]: each bone's
-/// parent in the same order (-1 for a root), and the model's radius, which
-/// `DObjGetBounds` (`cod4_lnxded` 0x81ac44c) makes the entity's box on
-/// every axis (the DObj's radius is its models' summed, 0x81ac954).
+/// What a DObj of one xmodel reads beside [`ModelTags`]: each bone's parent (-1 for a root) and the
+/// radius, which `DObjGetBounds` (0x81ac44c) makes the entity's box on every axis.
 #[derive(Debug)]
 pub struct ModelRig {
     pub parents: Vec<i32>,
@@ -526,11 +508,9 @@ impl WeaponFile {
     }
 }
 
-/// Under a set `fs_game` `BG_LoadWeaponDef` reads `weapons/mp/<name>` off
-/// the search path, not the zone's struct (cod4-fastfile.md 13), a mod's
-/// iwd over `main/`'s: [`vcod_cod4::weapon_file::load_overlay`]'s files,
-/// and the zone's struct for a name whose file and `defaultweapon_mp`'s
-/// both fail.
+/// Under a set `fs_game` `BG_LoadWeaponDef` reads `weapons/mp/<name>` off the search path
+/// (cod4-fastfile.md 13). The zone's struct stands in for a name whose file and
+/// `defaultweapon_mp`'s both fail.
 fn weapon_files_on_disk(
     source: &Cod4Source,
     mut zone: HashMap<String, Rc<WeaponFile>>,
@@ -590,9 +570,8 @@ pub type TableIndex = (Rc<StringTable>, HashMap<String, usize>);
 /// What CoD4's game module keeps on the host that CoD1's has no field for
 /// ([`crate::game::host::GameHost::cod4`]).
 pub struct Cod4HostState {
-    /// The install the level loaded from, where a map vote looks its map up.
+    /// Where a map vote looks its map up.
     pub install: Option<Install>,
-    /// The zones' string tables by lowercased name (`tableLookup`).
     pub string_tables: HashMap<String, Rc<StringTable>>,
     /// `tableLookup`'s index by table and search column: each cell's
     /// lowercased text to the first row holding it, built on the first
@@ -609,7 +588,6 @@ pub struct Cod4HostState {
     /// Every weapon file the zones carry and the models it registers
     /// ([`Cod4Zones::weapon_files`]; `precacheItem` refuses others).
     pub weapon_files: HashMap<String, Rc<WeaponFile>>,
-    /// [`Cod4Zones::model_bones`].
     pub model_bones: HashMap<String, Rc<Vec<String>>>,
     /// `s.partBits` of each entity `hidePart` touched, by number, with the
     /// handle it was set on: one bit per bone of its model.
@@ -617,7 +595,6 @@ pub struct Cod4HostState {
     /// `script_struct` blocks in lump order, for the load to turn into
     /// `level.struct` once the spawn pass is done.
     pub script_structs: Vec<Vec<(String, String)>>,
-    /// Each slot's client-state fields the script sets.
     pub clients: Vec<Cod4ClientState>,
     /// The tenth and later arguments of the damage and killed callbacks
     /// (`timeOffset`, `deathAnimDuration`), set around each call.
@@ -628,7 +605,6 @@ pub struct Cod4HostState {
     /// The live grenades `player_die` drops, for the level to fire
     /// (`combat::DeathGrenade4`).
     pub death_grenades: Vec<combat::DeathGrenade4>,
-    /// The weapons `dropItem` put in the world (`combat::Item4`).
     pub items: Vec<combat::Item4>,
     /// `g_maxDroppedWeapons`' list (`cod4_lnxded` 0x8370c04): the item each
     /// slot holds, by slot (`builtins::cod4_combat::hold_dropped`).
@@ -647,10 +623,9 @@ pub struct Cod4HostState {
     /// at 0x808a71c) at their rewound `r.currentOrigin`, until its restore
     /// (0x808a99a): what a `dropItem` inside the round's damage reads.
     pub antilag: HashMap<usize, glam::Vec3>,
-    /// The bodies a script's tag read posed first in a frame (slot, level
-    /// time, the eased controls), for the level to take before its next
-    /// pose: 1.7 eases the controls once in a frame, at the first pose,
-    /// whoever asks (cod4-combat.md 3.3).
+    /// The bodies a script's tag read posed first in a frame (slot, level time, the eased
+    /// controls): 1.7 eases the controls once in a frame, at the first pose, whoever asks
+    /// (cod4-combat.md 3.3).
     pub script_poses: Vec<(usize, i32, vcod_common::playerpose::Controllers)>,
     /// Each slot's `death` event commands as its last end frame would play
     /// them; `player_die` draws one (`vcod_cod4::pmove::anim::event_choices`).
@@ -665,13 +640,9 @@ pub struct Cod4HostState {
     /// The script's `radiusDamage` walks, innermost last
     /// (`radius::ScriptBlast4`).
     pub script_blasts: Vec<radius::ScriptBlast4>,
-    /// The map's clip map ([`Cod4Zones::clip`]).
     pub clip: Option<Arc<vcod_cod4::collision::ClipMap>>,
-    /// The process's glibc `rand()`, seeded by `G_InitGame`'s `srand`
-    /// (0x80b56ee) at each load: the map's weapon pickups, the challenges,
-    /// the anim script's events, the fire recoil, a drop's spreads, the
-    /// death anim, the grenades (cod4-combat.md 10.9). The scripts'
-    /// `randomInt` and `randomFloat` draw elsewhere.
+    /// The process's glibc `rand()`, seeded by `G_InitGame`'s `srand` (0x80b56ee) at each load
+    /// (cod4-combat.md 10.9). The scripts' `randomInt` and `randomFloat` draw elsewhere.
     pub rand: vcod_common::rng::GlibcRand,
     /// The effect entities `spawnFx` and `playLoopedFx` made, by handle
     /// (`builtins::cod4_script`); the level sends each while it lives.
@@ -685,11 +656,8 @@ pub struct Cod4HostState {
     /// Each body queue corpse's `legsAnim`, by entity number
     /// (`getCorpseAnim`).
     pub corpse_anims: HashMap<u32, u32>,
-    /// [`Cod4Zones::model_tags`].
     pub model_tags: HashMap<String, Rc<ModelTags>>,
-    /// [`Cod4Zones::model_rigs`].
     pub model_rigs: HashMap<String, Rc<ModelRig>>,
-    /// [`Cod4Zones::model_coll`].
     pub model_coll: HashMap<String, Rc<Vec<vcod_cod4::assets::model::XModelCollSurf>>>,
     /// Each slot's `ps.velocity` after its last cmd (`getVelocity`).
     pub velocity: Vec<[f32; 3]>,
@@ -705,7 +673,6 @@ pub struct Cod4HostState {
     /// `spawnPlane`'s planes, each with its `teamAndOwnerIndex`
     /// (`vehicle`).
     pub planes: HashMap<vcod_gsc::EntId, u32>,
-    /// `spawnHelicopter`'s helicopters (`vehicle::Heli4`).
     pub helis: Vec<vehicle::Heli4>,
     /// `physicsLaunch`'s entities: the launch's level time, contact point
     /// and force, which the client's physics flies from (`TR_PHYSICS`).
@@ -733,7 +700,6 @@ pub struct Cod4HostState {
     pub light_ents: HashMap<vcod_gsc::EntId, (u16, vcod_cod4::light_entity::LightState)>,
 }
 
-/// 1.7's `ET_FX` and `ET_LOOP_FX`.
 pub const ET_FX: u32 = 8;
 pub const ET_LOOP_FX: u32 = 9;
 
@@ -752,7 +718,6 @@ pub struct Fx4 {
 }
 
 impl Fx4 {
-    /// Its entity state under number `n`.
     pub fn entity(&self, n: u32) -> vcod_cod4::net::delta::EntityState {
         use vcod_cod4::net::delta::EntityState;
         let mut e = EntityState::default();
@@ -796,12 +761,9 @@ pub struct Compass {
 }
 
 impl Compass {
-    /// The world point under a location cursor (`usercmd.selectedLocation`,
-    /// a signed byte a side): each side's fraction of the minimap, `(c +
-    /// 128) / 255`, times its world size, then turned onto the map's axes
-    /// from the upper left corner, in the order `ClientThink_real` sums
-    /// them (`cod4_lnxded` 0x80a662f..0x80a669d, the frame at 0x8372510).
-    /// The height is 0.
+    /// The world point under a location cursor (`usercmd.selectedLocation`), summed in
+    /// `ClientThink_real`'s order (0x80a662f): each side's fraction of the minimap, `(c + 128) /
+    /// 255`, turned onto the map's axes from the upper left corner. The height is 0.
     pub fn world_point(&self, cursor: [u8; 2]) -> [f32; 3] {
         let [across, down] = std::array::from_fn(|k| {
             (f32::from(cursor[k] as i8) + 128.0) / 255.0 * self.world_size[k]
@@ -816,10 +778,8 @@ impl Compass {
     }
 }
 
-/// The radius of entity `id`'s DObj with base model `model` (+0x4c,
-/// 0x81ab890): its models' xmodel radii (+0xa8) summed, base then
-/// attachments (0x81ac948..0x81ac978). `None` with no model, which makes
-/// no DObj (cod4-collision.md 3.4.1.5.1).
+/// The radius of entity `id`'s DObj: its models' xmodel radii summed, base then attachments
+/// (0x81ac948). `None` with no model, which makes no DObj (cod4-collision.md 3.4.1.5.1).
 pub fn dobj_radius(
     host: &crate::game::host::GameHost,
     cx: &vcod_gsc::Cx,
@@ -907,7 +867,6 @@ pub fn frame_ms(cvars: &crate::cvars::Cvars) -> i32 {
 }
 
 impl Cod4HostState {
-    /// `rand()`: 0..2^31.
     pub fn rand(&mut self) -> i32 {
         self.rand.next_u31() as i32
     }
@@ -916,7 +875,6 @@ impl Cod4HostState {
 /// One client's fields beside the shared tables.
 #[derive(Clone, Debug, Default)]
 pub struct Cod4ClientState {
-    /// `setRank`'s rank and prestige, the roster's.
     pub rank: u8,
     pub prestige: u8,
     /// The playerstate's `perks`, one bit a `PERKS` row
@@ -931,7 +889,6 @@ pub struct Cod4ClientState {
     /// `PMF_SHELLSHOCKED` as `shellShock` (on) or `stopShellShock` (off)
     /// left it, for the end frame to write.
     pub shock_pmf: Option<bool>,
-    /// `setDepthOfField`'s six values, for the end frame to write.
     pub dof: Option<[f32; 6]>,
     /// `ps.locationSelectionInfo` as `beginLocationSelection` (or 0, the
     /// end) left it, for the end frame to write.
@@ -1044,11 +1001,9 @@ impl Default for Cod4HostState {
     }
 }
 
-/// Loads `gametype` on `map` from `zones` and runs the bootstrap: the
-/// gametype's `main`, the map's, then `CodeCallback_StartGameType`, each to
-/// its first wait. `overrides` is the probe directory [`Cod4Scripts`]
-/// reads first. `fresh_mirror` starts 1.7's dvar mirror empty; the server
-/// hands in its cvars with the engine's mirrored dvars already in it.
+/// Runs the bootstrap: the gametype's `main`, the map's, then `CodeCallback_StartGameType`, each to
+/// its first wait. `overrides` is a probe directory [`Cod4Scripts`] reads first; `fresh_mirror`
+/// starts 1.7's dvar mirror empty.
 pub fn load(
     zones: &Cod4Zones,
     install: &Install,
@@ -1074,10 +1029,8 @@ pub fn load(
     )
 }
 
-/// The entity string with the clip map's inline models: each `cmodel_t`'s
-/// bounds (`CM_ModelBounds`, what `SV_SetBrushModel` gives a brush
-/// entity) and its brushes' planes, which a trigger's touch and
-/// `isTouching` test (`SV_EntityContact`'s position test).
+/// The entity string with the clip map's inline models: each one's bounds, which `SV_SetBrushModel`
+/// gives a brush entity, and its brushes' planes, which a trigger's touch and `isTouching` test.
 fn brush_models(entities: String, clip: Option<&vcod_cod4::collision::ClipMap>) -> LevelMap {
     let Some(clip) = clip else {
         return LevelMap::of_parts(entities, Vec::new(), Vec::new());
@@ -1098,9 +1051,8 @@ fn brush_models(entities: String, clip: Option<&vcod_cod4::collision::ClipMap>) 
     LevelMap::of_parts(entities, bounds, hulls)
 }
 
-/// [`load`] across a level boundary: `carry`'s `game[]`, `pers[]`, compiled
-/// scripts and seed, and on a `fast_restart` the last level's
-/// configstrings, which `SV_RestartGameProgs` keeps (cod4-map-cycle.md 2).
+/// [`load`] with `carry`'s `game[]`, `pers[]`, compiled scripts and seed, and on a `fast_restart`
+/// the last level's configstrings (cod4-map-cycle.md 2).
 pub fn load_with(
     zones: &Cod4Zones,
     install: &Install,
@@ -1201,10 +1153,8 @@ pub fn load_with(
             c4.primary_lights = primary_lights;
             // `G_InitGame`'s `srand`, ahead of the spawn pass's draws.
             c4.rand = vcod_common::rng::GlibcRand::new(seed);
-            // `G_SetupWeaponDef` (0x80a2bfe): `defaultweapon_mp` is weapon
-            // 1 before any script runs, as the capture's list opens with it;
-            // a `fast_restart` keeps the last level's weapons instead
-            // (cod4-handshake.md 2.1.3).
+            // `G_SetupWeaponDef` (0x80a2bfe): `defaultweapon_mp` is weapon 1 before any script
+            // runs; a `fast_restart` keeps the last level's weapons (cod4-handshake.md 2.1.3).
             match kept_weapons {
                 Some((names, table)) => {
                     let c4 = host.cod4_mut();
@@ -1227,9 +1177,6 @@ pub fn load_with(
 mod layout_tests {
     use super::*;
 
-    /// The server's blocks end where the wire's do; they start one past
-    /// the wire's base but for the status icons, head icons and menus,
-    /// whose loops start on it.
     #[test]
     fn the_servers_configstring_blocks_match_the_wires() {
         let wire = vcod_cod4::net::wire::CS_LAYOUT_17;
@@ -1278,9 +1225,6 @@ mod weapon_file_tests {
             .collect()
     }
 
-    /// A mod's mixed-case `weapons/mp/My_Gun_MP` reads under its
-    /// lowercased name; a broken file takes `defaultweapon_mp`'s, and the
-    /// zone's struct stays only when the default is gone too.
     #[test]
     fn a_mods_weapon_files_replace_the_zones_by_lowercased_name() {
         let gun = file(30);

@@ -70,10 +70,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getguid", get_guid),
 ];
 
-/// `logPrint(text, ...)` (`GScr_LogPrint`, 0x80bd1ac): the arguments
-/// joined up to 1023 bytes and handed to `G_LogPrintf` as they are, so a
-/// line without its `\n` runs into the next (cod4-server-gaps.md,
-/// "games_mp.log"). The test-facing `script_log` keeps its lines too.
+/// `logPrint(text, ...)` (`GScr_LogPrint` 0x80bd1ac; cod4-server-gaps.md, "games_mp.log"): up to
+/// 1023 bytes as they are, so a line without its `\n` runs into the next.
 fn log_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let mut text = super::io::render(cx, args);
     vcod_common::text::truncate_bytes(&mut text, 1023);
@@ -82,8 +80,8 @@ fn log_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `self getGuid()`: the GUID the client's `getchallenge` named, the one
-/// `status` lists (VERIFIED live: the J lines of `games_mp.log` carry it).
+/// `self getGuid()`: the GUID the client's `getchallenge` named, as `status` and `games_mp.log`
+/// show it.
 fn get_guid(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = super::client::client_receiver(host, recv)?.index();
     if !args.is_empty() {
@@ -98,14 +96,12 @@ fn get_guid(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret
     Ok(Value::String(cx.intern_exact(&guid)))
 }
 
-/// `abs(x)`: a float back.
 fn abs(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
         double(a.first(), "abs takes a number")?.abs() as f32
     ))
 }
 
-/// `min(a, b)` and `max(a, b)`: floats back.
 fn min(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (x, y) = (
         double(a.first(), "min takes numbers")?,
@@ -161,7 +157,6 @@ fn random_float(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(host.rand_unit() * f as f32))
 }
 
-/// `randomIntRange(lo, hi)`: lo..hi, hi excluded, off the level's draw.
 fn random_int_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (Some(Value::Int(lo)), Some(Value::Int(hi))) = (a.first(), a.get(1)) else {
         return Err(ErrorKind::BadType("randomIntRange takes two ints"));
@@ -170,7 +165,6 @@ fn random_int_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Re
     Ok(Value::Int(*lo + (host.rand_unit() * span as f32) as i32))
 }
 
-/// `randomFloatRange(lo, hi)`.
 fn random_float_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let lo = double(a.first(), "randomFloatRange takes numbers")?;
     let hi = double(a.get(1), "randomFloatRange takes numbers")?;
@@ -246,20 +240,14 @@ fn table_lookup(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::String(cx.intern_exact(&found)))
 }
 
-/// `tableLookupIString`: the cell as a localized string.
 fn table_lookup_istring(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let found = lookup(host, cx, a)?.unwrap_or_default();
     Ok(Value::Localized(cx.intern_exact(&found)))
 }
 
-/// `self getStat(index)` (`GScr_GetStat` 0x80c55f6): the slot's stats
-/// block, the one the client sent in its seven `stats` packets (a fresh
-/// profile's until it is in, as a test client's), as the script left it.
-/// A receiver with no client, an index past 3499 unsigned and a slot no
-/// longer connected (`sess.connected`, client +0x2f8c, at most 0) are
-/// script errors, in that order; 3498 and 3499 read 0
-/// (`SV_GetClientStat` 0x816de58; cod4-gsc.md, "The stats, the loadout,
-/// the perks").
+/// `self getStat(index)` (`GScr_GetStat` 0x80c55f6, `SV_GetClientStat` 0x816de58; cod4-gsc.md, "The
+/// stats, the loadout, the perks"): the block the client sent. The three script errors are in
+/// retail's order; 3498 and 3499 read 0.
 fn get_stat(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let Some(&Value::Int(i)) = a.first() else {
@@ -286,16 +274,9 @@ fn stat_player(host: &GameHost, id: vcod_gsc::EntId, name: &str) -> Result<Clien
         .ok_or_else(|| ErrorKind::Custom(format!("{name}: entity must be a player entity")))
 }
 
-/// `self setStat(index, value)` (`GScr_SetStat` 0x80c5490): a receiver
-/// with no client, then `developer_script` on (`setstat: developer_script
-/// is false.`, the dvar's bool read at 0x80c54e4), then a call without two
-/// arguments, an index past 3499 or a byte stat (under 2000) set past 255
-/// is a script error; otherwise `SV_SetClientStat` (0x816e712) writes a
-/// changed stat into the slot's block and sends the client the reliable
-/// `N <index> <value>` (`%c %i %i` at 0x8217f78 with 0x4e), which its
-/// profile takes. The `impure scripts loaded.` refusal ahead of the dvar's
-/// is never met: its flag needs a loose script read with `useFastFile` 0
-/// (cod4-gsc.md 7.3).
+/// `self setStat(index, value)` (`GScr_SetStat` 0x80c5490, `SV_SetClientStat` 0x816e712;
+/// cod4-gsc.md 7.3), refused under `developer_script` as on retail. Not there: the `impure scripts
+/// loaded.` refusal, whose flag needs `useFastFile` 0.
 fn set_stat(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let to = stat_player(host, id, "setstat")?;
@@ -337,11 +318,8 @@ fn set_stat(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `visionSetNaked(name, transitionTime)` and `visionSetNight`: their
-/// configstring (824, 825) at `"<name>" <ms>` (`cod4_lnxded`'s `"%s" %i`,
-/// 0x82193a8), the transition in ms. The capture's `"default_night" 1000`
-/// for `_load.gsc`'s one-argument `VisionSetNight("default_night")` says a
-/// missing time is a second.
+/// `visionSetNaked(name, transitionTime)` and `visionSetNight`: `"<name>" <ms>` (0x82193a8). A
+/// missing time is a second, off the capture's `_load.gsc` call.
 fn vision_set(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -381,12 +359,9 @@ fn vision_set_night(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> R
     )
 }
 
-/// `setExpFog(startDist, halfwayDist, r, g, b, transitionTime)`: the fog
-/// slot (9) through `"%g %g %g %g %g %.0f"` (0x821c072): the start, the
-/// density `ln 2 / halfwayDist`, the colour and the time in ms. The
-/// capture's `500 0.000198042 ...` for mp_crash's `setExpFog(500, 3500,
-/// ...)` is `ln 2 / 3500`. The two distance checks are the binary's
-/// messages (0x821da24, 0x821da58).
+/// `setExpFog(startDist, halfwayDist, r, g, b, transitionTime)`: `"%g %g %g %g %g %.0f"`
+/// (0x821c072) with the density `ln 2 / halfwayDist`, as the capture's `500 0.000198042` for a
+/// halfway of 3500 shows.
 fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     const USAGE: &str =
         "USAGE: setExpFog(<startDist>, <halfwayDist>, <red>, <green>, <blue>, <transition time>)";
@@ -429,10 +404,7 @@ fn is_split_screen(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Int(0))
 }
 
-/// `getArrayKeys(array)`: a new array of its keys, the most recently
-/// added first: `_globallogic.gsc`'s precache of `game["strings"]` over
-/// them lands in the capture's localized slots in the reverse of the
-/// keys' first assignments (cod4-gsc.md 3).
+/// `getArrayKeys(array)`: the most recently added key first (cod4-gsc.md 3).
 fn get_array_keys(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Array(arr)) = a.first() else {
         return Err(ErrorKind::BadType("getArrayKeys takes an array"));
@@ -449,7 +421,6 @@ fn get_array_keys(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Array(out))
 }
 
-/// `toLower(s)`: ASCII lowercase.
 fn to_lower(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let s = string(cx, a.first(), "toLower takes a string")?.to_ascii_lowercase();
     Ok(Value::String(cx.intern_exact(&s)))
@@ -472,7 +443,6 @@ fn str_tok(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Array(out))
 }
 
-/// `isSubStr(s, sub)`.
 fn is_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let s = string(cx, a.first(), "isSubStr takes two strings")?;
     let sub = string(cx, a.get(1), "isSubStr takes two strings")?;
@@ -492,10 +462,8 @@ fn get_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::String(cx.intern_exact(&text)))
 }
 
-/// Adds `name` to the level's weapon list if it is new and writes the list
-/// to [`crate::game::cod4::CS_WEAPONFILES`], space-separated: the capture's
-/// list is `defaultweapon_mp` then the bootstrap's `precacheItem` order.
-/// Its world and projectile models are indexed; its effects are not yet.
+/// Adds `name` to the weapon list if it is new and writes [`crate::game::cod4::CS_WEAPONFILES`],
+/// space-separated. Its world and projectile models are indexed; its effects are not yet.
 pub fn register_weapon(host: &mut GameHost, name: &str) -> Result<usize, ErrorKind> {
     let c4 = host.cod4_mut();
     if let Some(i) = c4.weapons.iter().position(|w| w == name) {
@@ -523,9 +491,8 @@ pub fn register_weapon(host: &mut GameHost, name: &str) -> Result<usize, ErrorKi
     let n = c4.table.register(def);
     debug_assert_eq!(n, index);
     let file = c4.weapon_files.get(name).cloned();
-    // `G_RegisterWeapon`: the use hint's and the drop hint's
-    // slots (mp_backlot's SAW takes 277 and 278, VERIFIED live,
-    // cod4-gsc.md 9.2), each world model, then the projectile's.
+    // `G_RegisterWeapon`: the use hint's and the drop hint's slots, each world model, then the
+    // projectile's (cod4-gsc.md 9.2).
     for hint in file
         .iter()
         .flat_map(|f| [&f.use_hint, &f.drop_hint])
@@ -581,13 +548,8 @@ pub fn register_weapon_pickup(host: &mut GameHost, name: &str) -> Result<(), Err
     Ok(())
 }
 
-/// `G_SpawnItem`'s ammo for a weapon pickup (0x8090072): `rand() % (max -
-/// min + 1) + min` over the def's `dropAmmoMin..Max` (the pair ordered,
-/// none when the larger is negative), then, with a reserve and a clip of
-/// more than one, `rand() % (clip + 1)`; the alt weapon the same when it
-/// shares no ammo cap. The script deletes the stock maps' pickups before
-/// the baselines, so only the draws are kept: mp_crash's eight make 17
-/// (VERIFIED, a traced run, cod4-combat.md 10.9).
+/// `G_SpawnItem`'s ammo for a weapon pickup (0x8090072; cod4-combat.md 10.9). The stock scripts
+/// delete the maps' pickups before the baselines, so only the `rand` draws are kept.
 fn pickup_ammo_draws(host: &mut GameHost, index: usize) {
     let draws = |d: &crate::game::cod4::weapons::WeaponDef4| {
         let (lo, hi) = (
@@ -629,11 +591,8 @@ fn precache_item(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret 
     Ok(Value::Undefined)
 }
 
-/// `self hidePart(tag[, model])` and `showPart`: the bone's bit in the
-/// entity's `s.partBits`, `0x80000000 >> (i % 32)` of word `i / 32` for
-/// the model's `i`th bone: the destructible cars' ten hidden parts read
-/// the walk capture's 0x242a, 0x92480000 that way (VERIFIED live,
-/// `cod4::wire_ab`). A tag the model lacks changes nothing.
+/// `self hidePart(tag[, model])` and `showPart`: bone `i` is `0x80000000 >> (i % 32)` of word `i /
+/// 32` in `s.partBits`. A tag the model lacks changes nothing.
 fn part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value], hide: bool) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let Some(&Value::String(tag)) = a.first() else {
@@ -734,11 +693,9 @@ fn set_mini_map(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `precacheLocationSelector(material)`: the next of the three slots from
-/// configstring 827 (the capture's `map_artillery_selector`); a fourth name
-/// is a script error (0x821d718), a second precache of one name only a
-/// developer print (0x80bc5f2), which every `fast_restart` round hits as
-/// the kept configstrings still hold it (cod4-gsc.md 4).
+/// `precacheLocationSelector(material)` (cod4-gsc.md 8): one of three slots from configstring 827;
+/// a fourth name is an error (0x821d718). A second precache of a name is none: every `fast_restart`
+/// round does it.
 fn precache_location_selector(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let name = string(cx, a.first(), "precacheLocationSelector takes a material")?.to_string();
     let base = crate::game::cod4::CS_LOC_SEL_MTLS;
@@ -760,10 +717,8 @@ fn precache_location_selector(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Va
     Ok(Value::Undefined)
 }
 
-/// `setGameEndTime(ms)`: configstring 11 at the level time the match ends
-/// (the capture's `619800`, a 10 minute limit), written only when `ms`
-/// is more than 500 off the slot's number (0x817c658,
-/// cod4-handshake.md 2.1.3).
+/// `setGameEndTime(ms)`: configstring 11, written only when `ms` is more than 500 off the slot's
+/// number (0x817c658; cod4-handshake.md 2.1.3).
 fn set_game_end_time(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Int(ms)) = a.first() else {
         return Err(ErrorKind::BadType("setGameEndTime takes an int"));
@@ -777,15 +732,9 @@ fn set_game_end_time(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> R
     Ok(Value::Undefined)
 }
 
-/// `self placeSpawnPoint()` (1.7's 0x80c56c6, cod4-collision.md 5): the
-/// player's capsule (-15,-15,0)..(15,15,70) swept 128 up under
-/// `MASK_PLAYERSOLID`, then 262144 down from where it stopped, the entity
-/// set where the second stopped, with a warning when the capsule is all
-/// solid there. Each stop is `Vec3Lerp(start, end,
-/// fraction)` rounded once (INFERRED: CoD2's kept arithmetic); the shared
-/// `placeSpawnPoint`'s shifted Q3 end point lands the walk capture's spawn
-/// 2 bits under retail's 224.25427 (VERIFIED, `cod4::wire_ab`). A level with
-/// no clip map leaves the origin alone.
+/// `self placeSpawnPoint()` (0x80c56c6; cod4-collision.md 5). Each stop is `Vec3Lerp(start, end,
+/// fraction)` rounded once; the shared `placeSpawnPoint`'s end point lands a captured spawn 2 bits
+/// lower (`cod4::wire_ab`).
 fn place_spawn_point(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let origin_field = cx.intern_folded("origin");
@@ -857,9 +806,6 @@ pub(super) mod tests {
         }
     }
 
-    /// `getSubStr`'s byte bounds clamp into the string and an end before
-    /// the start is empty; `strTok` drops the empty runs between any of
-    /// its delimiters.
     #[test]
     fn substrings_and_tokens_slice_by_bytes_and_delimiters() {
         let mut vm = vcod_gsc::Vm::new();
@@ -898,10 +844,6 @@ pub(super) mod tests {
         })
     }
 
-    /// `tableLookup`: the first row whose search column matches case-blind,
-    /// a number value matched as its text, `""` for no row or a column off
-    /// the table, an error for a table not loaded; and a table loaded anew
-    /// under the same name rebuilds the column's index.
     #[test]
     fn table_lookup_finds_the_first_row_and_follows_a_reloaded_table() {
         let mut vm = vcod_gsc::Vm::new();
@@ -931,10 +873,6 @@ pub(super) mod tests {
         });
     }
 
-    /// `setStat` writes a changed stat and tells the client `N <i> <v>`; a
-    /// byte stat past 255, an index past 3499, a third argument and
-    /// `developer_script` on are errors; 3498 and 3499 read 0 and keep
-    /// nothing. `getStat` refuses a slot no longer connected.
     #[test]
     fn stats_keep_their_bounds_and_tell_the_client() {
         let mut vm = vcod_gsc::Vm::new();
@@ -965,8 +903,6 @@ pub(super) mod tests {
         });
     }
 
-    /// Configstring 2314's weapon bits: the capture's 113 weapons, and
-    /// weapon 0 alone.
     #[test]
     fn the_registered_bits_read_as_the_capture() {
         assert_eq!(registered_bits(113), "ffffffffffffffffffffffffffff3000");
@@ -974,9 +910,7 @@ pub(super) mod tests {
         assert_eq!(registered_bits(127), "f".repeat(32));
     }
 
-    /// `setExpFog`'s density is `ln 2` over the halfway distance (the
-    /// capture's `0.000198042` for 3500) and its time is in ms;
-    /// `visionSetNaked` writes `"<name>" <ms>`, a missing time a second.
+    /// The capture's `0.000198042` for 3500.
     #[test]
     fn fog_and_vision_sets_write_the_capture_formats() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1011,8 +945,7 @@ pub(super) mod tests {
         });
     }
 
-    /// `setGameEndTime` writes slot 11 only for a time more than 500 off
-    /// the slot's, an empty slot reading 0 (0x817c658).
+    /// 0x817c658; an empty slot reads 0.
     #[test]
     fn set_game_end_time_skips_a_move_of_500_or_less() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1030,9 +963,6 @@ pub(super) mod tests {
         });
     }
 
-    /// Weapon 127 is the last the held bits and the 128-slot ammo arrays
-    /// hold: the 128th registration is a script error, and 127 can be
-    /// given and counted.
     #[test]
     fn a_cod4_level_registers_at_most_127_weapons() {
         let mut host = GameHost::new(

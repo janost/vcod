@@ -5,18 +5,16 @@
 
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
-// `G_SpawnPlayerClone` inverts `EF_TELEPORT_BIT` on every push so the word
-// differs from the slot's previous occupant's and the client restarts the
-// anim; `cloneplayer` sets `EF_CORPSE_FRESH`, which the think armed at
-// `level.time + 250` clears (`.so` 0x456DC, sections 5.2 and 5.3).
+// The inverted `EF_TELEPORT_BIT` makes the client restart the anim in a reused slot; the think at
+// `level.time + 250` clears `EF_CORPSE_FRESH` (0x456DC; combat doc 5.2, 5.3).
 use vcod_common::net::flags::{EF_CORPSE_FRESH, EF_DEAD, EF_TELEPORT_BIT};
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_NONE, ENTITYNUM_WORLD};
 use vcod_common::net::trajectory::{TR_GRAVITY, TR_STATIONARY};
 use vcod_common::playerpose::EF_ADS;
 
-/// `ET_CORPSE`. The client resolves the body model through `clientNum` on
-/// the roster (`docs/research/clientstate-wire-format.md`).
+/// The client resolves the body model through `clientNum` on the roster
+/// (clientstate-wire-format.md).
 pub use vcod_common::net::flags::ET_CORPSE;
 
 /// `G_SpawnPlayerClone` indexes `&g_entities[64 + level->bodyQueIndex]` and
@@ -32,10 +30,8 @@ const CORPSE_FRESH_MS: i32 = 250;
 /// item 13); the width is the player's own.
 const CORPSE_HEIGHT: f32 = 30.0;
 
-/// How far the settle looks for ground below the body. Retail's own
-/// `G_BounceItem` re-trace distance (0x4E916). A body born higher than this
-/// above the floor keeps its birth height rather than arcing down: there is
-/// no per-frame item physics here, only the one contact.
+/// How far the settle looks for ground below the body (`G_BounceItem` 0x4E916). One born higher
+/// than this keeps its birth height: there is no per-frame item physics here.
 const SETTLE_DROP: f32 = 128.0;
 
 /// The lift `G_BounceItem` adds to the contact point before it settles
@@ -75,10 +71,8 @@ pub struct Body {
     pub cod2: Option<Cod2Corpse>,
 }
 
-/// What a clone carries beyond its entity state, in CoD2 and CoD4 alike:
-/// `r.currentOrigin`, which its fall and its death anim move, `r.maxs` as
-/// the clone took it, and the death anim's node time once its own anim
-/// update set it (`game::corpse`).
+/// What a CoD2 or CoD4 clone carries beyond its entity state: `r.currentOrigin`, `r.maxs` as the
+/// clone took it, and the death anim's node time (`game::corpse`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cod2Corpse {
     pub origin: Vec3,
@@ -107,11 +101,9 @@ impl BodyQueue {
         }
     }
 
-    /// Clones the dying player's entity state into the next slot and returns
-    /// the body's entity number. `source` is the client slot the server
-    /// refreshes the body from once, at the first snapshot build after its
-    /// birth, so a death animation the script raised after this call still
-    /// lands on the corpse.
+    /// Clones the dying player's entity state into the next slot. The body is refreshed from client
+    /// `source` once, at the first snapshot build, so a death animation raised after this call
+    /// still lands on the corpse.
     pub fn push(
         &mut self,
         state: EntityState,
@@ -134,12 +126,9 @@ impl BodyQueue {
         number
     }
 
-    /// A corpse the caller built whole (CoD2's `cloneplayer`, whose
-    /// `eFlags` are not 1.1's): numbered into the next slot and settled,
-    /// nothing else rewritten and no refresh from a sim, but for the
-    /// teleport bit 0x2, which the slot flips on each use (lnxded
-    /// 0x811eaa4, cod2-protocol.md 15.7). `fresh` is the `eFlags` bit its
-    /// think takes out and the ms after birth it does.
+    /// A corpse the caller built whole: settled, no refresh from a sim, only the teleport bit
+    /// flipped on each use of the slot (0x811eaa4; cod2-protocol.md 15.7). `fresh` is the `eFlags`
+    /// bit its think takes out and the ms after birth it does.
     pub fn push_raw(
         &mut self,
         mut state: EntityState,
@@ -167,7 +156,6 @@ impl BodyQueue {
         number
     }
 
-    /// The live body numbered `number`.
     pub fn body_mut(&mut self, number: u32) -> Option<&mut Body> {
         number
             .checked_sub(BODY_FIRST)
@@ -207,10 +195,9 @@ impl BodyQueue {
         self.slots.iter_mut().flatten()
     }
 
-    /// Re-reads every body born since the last call from its source
-    /// client's sim, keeping the place and facing it was cloned with. A
-    /// body cloned inside a cmd's callback was born on the last frame's
-    /// `level.time`, so the source, not the stamp, marks it new.
+    /// Re-reads every body born since the last call from its source client's sim, keeping its place
+    /// and facing. A body cloned inside a cmd was born on the last frame's `level.time`, so the
+    /// source, not the stamp, marks it new.
     pub fn refresh_newborn(
         &mut self,
         mut from_sim: impl FnMut(usize) -> Option<EntityState>,
@@ -289,15 +276,8 @@ impl BodyQueue {
     }
 }
 
-/// The corpse `cloneplayer` builds out of the dying player's entity state:
-/// the fields section 5.2's table names, written onto an empty state rather
-/// than onto a copy of the player's, which is what the retail function does.
-/// `toggle` is the slot's inverted `eFlags` anim bit.
-///
-/// Retail's clone is launched under gravity and settled by the next frame's
-/// `G_RunItem` / `G_BounceItem`; `settle` does both halves here, so the birth
-/// values below are what a retail body carries for a frame and the settled
-/// ones are what reaches the wire.
+/// The corpse `cloneplayer` builds: the fields combat doc 5.2 names, onto an empty state. `toggle`
+/// is the slot's inverted `eFlags` anim bit. [`settle`] does the launch and the landing here.
 fn clone_of(
     state: &EntityState,
     number: u32,
@@ -338,19 +318,8 @@ fn clone_of(
     e
 }
 
-/// The landing `G_RunItem` (0x4EB18) and `G_BounceItem` (0x4E858) give a
-/// clone on its first frame: one downward trace, and on contact
-/// `G_SetOrigin(ent, trace.endpos)` (`pos.trType` 0, `pos.trDelta` 0,
-/// `pos.trTime` 0, `pos.trBase` at the endpoint) plus
-/// `s.groundEntityNum = trace.entityNum`. A clone's `physicsBounce` is 0, so
-/// the reflected velocity is multiplied away and the first contact settles
-/// it; no bounce loop is needed.
-///
-/// The trajectory rewrite happens whether or not a trace found ground: a
-/// corpse left under `TR_GRAVITY` sinks by `400 * age^2` on a retail client,
-/// which clips a body against nothing (section 5.3). With no
-/// collision world (every unit test, and any host built without a map)
-/// the body settles where it fell.
+/// One downward trace instead of retail's launch and bounce (0x4EB18, 0x4E858). The body rests even
+/// without ground: a retail client sinks one left under `TR_GRAVITY` (combat doc 5.3).
 fn settle(e: &mut EntityState, collision: Option<&CollisionWorld>, p: &Cod1Wire) {
     e.set(p, EsField::PosTrType, TR_STATIONARY);
     e.set(p, EsField::PosTrTime, 0);
@@ -417,8 +386,7 @@ mod tests {
         assert_eq!(body.origin(p)[0], 32.0);
     }
 
-    /// Nothing frees a body on a timer; only the ninth death does. The dm
-    /// hit fixture's first corpse is still on the wire 190 s after it died
+    /// The dm hit fixture's first corpse is on the wire 190 s after its death
     /// (`playerstate/mp_carentan-dm-hit-target.txt`, in git at 3d5a0e8a4).
     #[test]
     fn a_body_outlives_any_timer_and_only_reuse_frees_it() {
@@ -444,8 +412,7 @@ mod tests {
         assert_eq!(reused.1.field_i32(p, "clientNum"), 3);
     }
 
-    /// The slot's `eFlags` anim-restart bit is inverted on every push, so
-    /// two occupants of one slot never send the same word (section 5.2).
+    /// Combat doc 5.2.
     #[test]
     fn a_slots_anim_toggle_flips_on_every_push() {
         let p = &PROTOCOL_V1;
@@ -463,9 +430,6 @@ mod tests {
         assert_eq!(first & EF_CORPSE_FRESH, EF_CORPSE_FRESH);
     }
 
-    /// A new body is re-read from its source client's sim once, so a death
-    /// animation raised after the clone still reaches the wire. A body
-    /// already refreshed is left alone.
     #[test]
     fn refresh_newborn_takes_the_sims_anims_once() {
         let p = &PROTOCOL_V1;
@@ -488,9 +452,7 @@ mod tests {
         assert_eq!(q.entities().next().unwrap().1.field_i32(p, "legsAnim"), 18);
     }
 
-    /// A gunner's release teleports its sim back to the mount spot after the
-    /// clone (turrets doc 8), so the refresh keeps the place and facing the
-    /// body was cloned with and takes only the rest.
+    /// Turrets doc 8.
     #[test]
     fn refresh_newborn_keeps_the_place_it_was_cloned_at() {
         let p = &PROTOCOL_V1;
@@ -514,8 +476,7 @@ mod tests {
         assert_eq!(body.field_i32(p, "legsAnim"), 18);
     }
 
-    /// The queue is retail's own eight slots at 64..71, the numbers the
-    /// retail hit fixtures show corpses arriving on.
+    /// The numbers of the retail hit fixtures.
     #[test]
     fn the_queue_is_eight_slots_starting_at_sixty_four() {
         let p = &PROTOCOL_V1;
@@ -527,11 +488,7 @@ mod tests {
         assert_eq!(numbers, vec![64, 65, 66, 67]);
     }
 
-    /// A body leaves the queue settled, the way `G_BounceItem`'s first
-    /// contact leaves retail's: `trType` 0, no delta, `trTime` 0 and the
-    /// world as its ground entity. A retail client evaluates the trajectory
-    /// forward and clips it against nothing, so a body still under
-    /// `TR_GRAVITY` sinks by `400 * age^2` for as long as it lives.
+    /// A retail client clips a body against nothing, so one under `TR_GRAVITY` sinks.
     #[test]
     fn a_body_reaches_the_wire_settled() {
         let p = &PROTOCOL_V1;
@@ -547,8 +504,7 @@ mod tests {
         }
     }
 
-    /// The settle traces down and takes the contact point, plus the sub-unit
-    /// lift `G_BounceItem` adds. The test world's floor is a plane at z = 0.
+    /// The test world's floor is a plane at z = 0.
     #[test]
     fn a_body_born_above_the_floor_lands_on_it() {
         let p = &PROTOCOL_V1;
@@ -565,8 +521,6 @@ mod tests {
         );
     }
 
-    /// A body already standing on the floor keeps its height: the trace is a
-    /// no-op settle, not a 128-unit fall.
     #[test]
     fn a_body_on_the_floor_stays_where_it_fell() {
         let p = &PROTOCOL_V1;
@@ -583,9 +537,7 @@ mod tests {
         );
     }
 
-    /// The `0x800` marker rides for 250 ms and then the think takes it off.
-    /// A retail client plays the death animation from the top while it is
-    /// set and snaps to the clip's last frame once it is clear (section 5.2).
+    /// Combat doc 5.2.
     #[test]
     fn the_fresh_corpse_bit_lasts_two_hundred_and_fifty_ms() {
         let p = &PROTOCOL_V1;

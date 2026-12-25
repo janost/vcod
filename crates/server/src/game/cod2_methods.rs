@@ -1,6 +1,5 @@
-//! What each player method of the stock CoD2 scripts does to its player,
-//! on `dm` at mp_toujane (`player_methods`). Needs `COD2_DIR`; without it
-//! every test passes.
+//! What each player method of the stock CoD2 scripts does to its player, on `dm` at mp_toujane
+//! (`player_methods`).
 
 use vcod_cod2::net::EntityState2;
 use vcod_cod2::pmove::{pm_type, pmf, weapon::wpf};
@@ -237,15 +236,12 @@ fn every_method_the_stock_scripts_call_reaches_the_player() {
     run(&mut f, SETUP, ROWS);
 }
 
-/// A thread of the test's own script on client 0.
 fn thread(f: &mut Fight, name: &str) {
     let me = f.level.rt.client_entity(0).unwrap();
     f.level.rt.start_thread_for_test(me, name);
 }
 
-/// `disableWeapon` as `sd` calls it on a planter: the rifle goes down, and
-/// neither the trigger nor the frag key does anything until `enableWeapon`
-/// brings it back up.
+/// `sd` calls it on a planter.
 #[test]
 fn a_planter_s_rifle_stays_down_until_enabled() {
     let Some(mut f) = fight() else {
@@ -278,9 +274,7 @@ fn a_planter_s_rifle_stays_down_until_enabled() {
     assert_eq!(fired(&f).0, before.0 - 1);
 }
 
-/// A script's `suicide()`, which the stock scripts run on a live player who
-/// changes team, takes a god too, and hands the killed callback the
-/// `deathAnimDuration` of the anim the body falls in.
+/// The stock scripts run it on a live player who changes team.
 #[test]
 fn a_script_suicide_falls_as_any_death() {
     let Some(mut f) = fight() else {

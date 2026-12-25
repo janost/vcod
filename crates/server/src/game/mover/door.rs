@@ -245,10 +245,8 @@ fn leg_ms(dist: f32, speed: f32) -> i32 {
     ms.max(1)
 }
 
-/// The spawn of `classname` on `id` from its map block's `keys`, or a
-/// script `spawn`'s, which reads none (`G_ParseSpawnVars` cleared them) and
-/// keeps model 0, the world's (movers doc 26.10): false for a classname not
-/// one of the three.
+/// Spawns `classname` on `id` from its map block's `keys`; a script `spawn` passes none and keeps
+/// model 0, the world's (movers doc 26.10). False for another classname.
 pub fn spawn(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -294,9 +292,8 @@ pub fn spawn(
             let origin = host.vec_field(cx, id, "origin");
             d.pos1 = origin;
             link_brush(host, cx, id);
-            // The spawn left the `angles` key in `apos.trBase` too, which
-            // `G_SetMovedir` does not clear: the first `G_MoverTeam` turns
-            // the door by it (movers doc 26.5).
+            // `G_SetMovedir` does not clear `apos.trBase`: the first `G_MoverTeam` turns the door
+            // by the `angles` key (movers doc 26.5).
             apos.base = host.vec_field(cx, id, "angles");
             let dir = set_movedir(host, cx, id);
             let (mins, maxs) = brush_box(host, id);
@@ -452,10 +449,8 @@ fn rotating_axis(spawnflags: i32) -> Vec3 {
 /// `finishSpawningKeyedMover`'s.
 const FINISH_MS: i32 = 100;
 
-/// `InitMover` (0x56454) for a `func_door` or `func_rotating`: `noise`,
-/// `r.currentOrigin = pos1` (zero for a `func_rotating`, which writes no
-/// `pos1`), `moverState` 0, the link, `pos.trBase = pos1`, a zero speed
-/// made 100 and the leg times.
+/// `InitMover` (0x56454) for a `func_door` or `func_rotating`, which writes no `pos1` and so sits
+/// at zero. A zero speed is made 100.
 fn init_mover(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -491,10 +486,9 @@ fn init_mover(
     }
 }
 
-/// `SetMoverState` (0x55904): `moverState`, both `trTime`s, the group the
-/// state moves, then `r.currentOrigin` off `pos` at the level time and a
-/// link. 1.1d keeps `1000 / trDuration` on the stack; 1.5b and UO round it
-/// to a float (1.5b 0x56dea).
+/// `SetMoverState` (0x55904): the group the state moves, then `r.currentOrigin` off `pos` at the
+/// level time and a link. 1.1d keeps `1000 / trDuration` on the x87 stack; 1.5b (0x56dea) and UO
+/// round it to a float.
 pub fn set_state(host: &mut GameHost, cx: &mut Cx, id: EntId, state: u8, t: i32) {
     let level = host.level_time_ms;
     let angles = host.vec_field(cx, id, "angles");
@@ -593,11 +587,9 @@ fn match_team(host: &mut GameHost, cx: &mut Cx, master: EntId, state: u8, t: i32
     }
 }
 
-/// `Reached_BinaryMover` (0x55c9c) on a door: a 1-to-2 leg or turn
-/// settles open and arms `ReturnToPos1` or `ReturnToPos1Rotate` `wait` on
-/// (never under a toggle, never at a `wait` of -1000), a 2-to-1 one
-/// settles closed and shuts its area portal; any other state drops the
-/// level.
+/// `Reached_BinaryMover` (0x55c9c) on a door: settled open it arms its return `wait` on (never
+/// under a toggle, never at a `wait` of -1000), settled closed it shuts its area portal; any other
+/// state drops the level.
 pub fn reached(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let Some((class, state)) = door(host, id).map(|d| (d.class, d.state)) else {
         return;
@@ -686,11 +678,8 @@ pub fn run_think(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
 }
 
-/// The test `ReturnToPos1Rotate` (0x57cc7..0x57cf2) and the 2-to-1 turn's
-/// end in `Reached_BinaryMover` (0x55eb1..0x55ee4) put on their sound:
-/// `G_Find(NULL, classname, "player")`, the first in-use player in entity
-/// order, then `trap_InPVS` from his `r.currentOrigin` to the door's.
-/// No player, no sound (docs/research/cod11-movers.md 26.8).
+/// Whether the first in-use player in entity order sees the door: `ReturnToPos1Rotate` (0x57cc7)
+/// and the 2-to-1 turn's end (0x55eb1) play their sound only then (movers doc 26.8).
 fn player_in_pvs(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
     let classname = cx.intern_folded("classname");
     let ids: Vec<EntId> = host.ents.iter_inuse().map(|(e, _)| e).collect();
@@ -704,11 +693,8 @@ fn player_in_pvs(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
     host.world.as_ref().is_none_or(|w| in_pvs(&w.vis, from, to))
 }
 
-/// `trap_AdjustAreaPortalState(ent, open)` where `Use_BinaryMover`,
-/// `Reached_BinaryMover` and `Think_SpawnNewAutoDoorTrigger` call it, under
-/// their `teammaster == ent || !teammaster` test: a door that is no team's
-/// slave opens or closes the portal between its link's two areas
-/// (cod11-movers.md 26.11).
+/// `trap_AdjustAreaPortalState(ent, open)`: a door that is no team's slave opens or closes the
+/// portal between its link's two areas (movers doc 26.11).
 fn area_portal(host: &GameHost, id: EntId, open: bool) {
     let slave = host
         .ents
@@ -789,10 +775,8 @@ const CONTENTS_TRIGGER: i32 = 0x4000_0000;
 /// (0x75ccc).
 const TRIGGER_REACH: f32 = 120.0;
 
-/// `Think_SpawnNewDoorTrigger` (0x57d8c, its body at 0x56a14): the team
-/// takes damage, a `G_Spawn`ed trigger over the team's link boxes grown 120
-/// on their thinnest axis touches with `Touch_DoorTrigger`, then
-/// `MatchTeam` at the door's state.
+/// `Think_SpawnNewDoorTrigger` (0x57d8c): the team takes damage, and a trigger over its link boxes,
+/// grown 120 on their thinnest axis, touches with `Touch_DoorTrigger`.
 fn spawn_trigger(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let parts = chain(host, id);
     let mut bounds: Option<(Vec3, Vec3)> = None;
@@ -853,10 +837,9 @@ pub fn touch_trigger(host: &mut GameHost, cx: &mut Cx, parent: u32, toucher: Ent
     use_binary(host, cx, id, Some(toucher));
 }
 
-/// `G_TryDoor` (0x57718), the use key's arm for a door (`Cmd_Activate_f`
-/// 0x4851e): a door at rest and not `active` notifies `"trigger"` with the
-/// player and is used, a locked one plays its locked sound. A slave's use
-/// goes to its master.
+/// `G_TryDoor` (0x57718), the use key's arm for a door: one at rest and not `active` notifies
+/// `"trigger"` with the player and is used, a locked one plays its locked sound. A slave's use goes
+/// to its master.
 pub fn try_door(host: &mut GameHost, cx: &mut Cx, id: EntId, player: EntId) {
     let Some(m) = host.movers.rows.get(&id) else {
         return;
@@ -1071,17 +1054,13 @@ pub fn damageable(host: &GameHost) -> Vec<EntId> {
     ids
 }
 
-/// Whether `id` is one of [`damageable`].
 pub fn is_damageable(host: &GameHost, id: EntId) -> bool {
     door(host, id).is_some_and(|d| d.takedamage) && host.area.last_link(id.0).is_some()
 }
 
-/// `G_Damage`'s `eType` 5 arm (0x49e93..0x49ee1) on a door with
-/// `takedamage`: at `moverState` 0 the `"trigger"` notify with the
-/// attacker, then its `use` with the attacker as activator; at any other
-/// state nothing, so a rotating door (7 at rest) never opens to damage. No
-/// `health` comes off. `None` for anything not a door with `takedamage`;
-/// the notifies are the caller's to raise.
+/// `G_Damage`'s `eType` 5 arm (0x49e93) on a door: at `moverState` 0 it is used and notifies, at
+/// any other nothing, so a rotating door (7 at rest) never opens to damage. No `health` comes off.
+/// `None` for one that takes no damage.
 pub fn damaged(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -1133,10 +1112,8 @@ pub fn blocked_damage(host: &GameHost, master: EntId, dead: bool) -> Vec<i32> {
     out
 }
 
-/// The tail of `Blocked_Door` and `Blocked_DoorRotate`: every part turns
-/// back from where it is, the leg's remaining time mirrored
-/// (`level.time - (trDuration - (level.time - trTime))`), and links. A
-/// sliding crusher (spawnflags 4) never turns back.
+/// The tail of `Blocked_Door` and `Blocked_DoorRotate`: every part turns back from where it is, the
+/// leg's remaining time mirrored. A sliding crusher (spawnflags 4) never turns back.
 pub fn reverse(host: &mut GameHost, cx: &mut Cx, master: EntId) {
     let Some(d) = door(host, master) else {
         return;

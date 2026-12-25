@@ -62,20 +62,9 @@ pub fn get_cvar_float(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
     Ok(Value::Float(atof(host.cvars.get(&text))))
 }
 
-/// `setCvar(name, value)`: renders the value through `Cx::format_number`,
-/// not Rust's own formatter, so a float renders the way `%g` does.
-/// `dm.gsc` calls `setCvar("scr_allow_vote", level.allowvote)` with an int
-/// and `updateScriptCvars` writes floats; both go through the same
-/// renderer `println` and `setCullFog` use. A localized key renders the way
-/// `setClientCvar`'s does, `KEY\x15`: `_teams::scoreboard`'s
-/// `setcvar("g_TeamName_Allies", &"MPSCRIPT_AMERICAN")` reaches the
-/// gamestate as `MPSCRIPT_AMERICAN\x15`
-/// (`tests/fixtures/configstrings/mp_carentan-sd.txt`, slots 223 and 224).
-/// On 1.5, UO, CoD2 and CoD4 a true third argument also marks the cvar
-/// serverinfo, after the set, until the next level load
-/// ([`crate::cvars::flag::SCRIPT_SERVERINFO`]; CoD2's load clears only
-/// some, cod2-protocol.md 15.4.1.5; CoD4's `setDvar`, cod4-handshake.md
-/// 2.1).
+/// `setCvar(name, value)`: numbers print as `%g`, a localized key as `KEY\x15`. From 1.5 a true
+/// third argument marks the cvar serverinfo until the next load
+/// ([`crate::cvars::flag::SCRIPT_SERVERINFO`]; cod2-protocol.md 15.4.1.5, cod4-handshake.md 2.1).
 pub fn set_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::String(name)), Some(&value)) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::BadType("setCvar takes a name and a value"));
@@ -119,12 +108,9 @@ pub fn set_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
 /// through 0x80b4300, the colour register).
 pub(crate) const COD2_COLOR_DVARS: &[&str] = &["g_TeamColor_Allies", "g_TeamColor_Axis"];
 
-/// The int, float and bool dvars the CoD2 game registers, in its call
-/// order: `G_InitGame`'s (0x81084c1..0x8108ddc) and then
-/// `BG_RegisterDvars`' (0x80de830, called at 0x8108de6). Name, default,
-/// domain, flags (`tools/re/cod2_dvars.py`, cod2-protocol.md 15.4.1). The
-/// engine's own (`sv_cheats`, `sv_maxclients`, `dedicated`) are left to
-/// `cod2::oob`.
+/// The dvars the CoD2 game registers, in its call order: `G_InitGame`'s (0x81084c1..0x8108ddc),
+/// then `BG_RegisterDvars`' (0x80de830; cod2-protocol.md 15.4.1). The engine's own are
+/// `cod2::oob`'s.
 pub(crate) const COD2_DVARS: &[(&str, &str, Domain, u16)] = {
     use crate::cvars::Domain::{Bool, Float, Int};
     &[
@@ -278,10 +264,8 @@ pub(crate) const COD2_DVARS: &[(&str, &str, Domain, u16)] = {
     ]
 };
 
-/// CoD4 1.7's colour dvars: every `g_ScoresColor_*` and `g_TeamColor_*`
-/// the mirror carries. `_scoreboard.gsc`'s `setdvar("g_TeamColor_Allies",
-/// "0.6 0.64 0.69")` reads `0.6 0.639216 0.690196 0` in `handshake-1.7.txt`,
-/// CoD2's byte rule. VERIFIED live.
+/// CoD4 1.7's colour dvars. A stored component is a byte, as on CoD2: 0.64 reads back 0.639216
+/// (`handshake-1.7.txt`).
 pub(crate) const COD4_COLOR_DVARS: &[&str] = &[
     "g_ScoresColor_Allies",
     "g_ScoresColor_Axis",
@@ -297,10 +281,8 @@ pub(crate) const COD4_COLOR_DVARS: &[&str] = &[
     "g_TeamColor_Spectator",
 ];
 
-/// `makeCvarServerInfo(name, default)`: flags the cvar into the 140/204
-/// mirror, registering it with `default` only when it does not already
-/// exist, which is what lets a command-line override survive
-/// `_teams::initGlobalCvars`.
+/// `makeCvarServerInfo(name, default)`: flags the cvar into the 140/204 mirror. An existing value
+/// stays, which lets a command-line override survive `_teams::initGlobalCvars`.
 pub fn make_cvar_server_info(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::String(name)), Some(&default)) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::BadType(
@@ -353,20 +335,13 @@ pub enum ClientNameMode {
     Manual,
 }
 
-/// `setClientNameMode(mode)` (`game.mp.i386.so` 0x5f208). Retail resolves
-/// the argument as a const string, matches it against `auto_change` and
-/// `manual_change` (`scr_const+0xfc` and `+0xfe`, named by `GScr_LoadConsts`
-/// 0x58550), stores 0 or 1 in `level+0x210`, and raises `Scr_Error("Unknown
-/// mode")` on anything else.
-///
-/// `ClientUserinfoChanged` (0x421eb, [`crate::game::netname`]) reads it.
+/// `setClientNameMode(mode)` (0x5f208), read by `ClientUserinfoChanged` (0x421eb,
+/// [`crate::game::netname`]).
 pub fn set_client_name_mode(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(mode)) = args.first() else {
         return Err(ErrorKind::BadType("setClientNameMode takes a mode string"));
     };
-    // String values intern exactly, so this compares the spelling the script
-    // wrote against retail's two const strings, which is the comparison
-    // retail makes.
+    // Atoms intern exactly, so this compares the spelling as written, as retail does.
     host.client_name_mode = match cx.resolve(*mode) {
         "auto_change" => ClientNameMode::Auto,
         "manual_change" => ClientNameMode::Manual,
@@ -375,10 +350,8 @@ pub fn set_client_name_mode(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args:
     Ok(Value::Undefined)
 }
 
-/// `exitLevel([savePersist])` (map-cycle doc, sections 1 and 2): the shared
-/// one-shot latch, then `ExitLevel` itself: the queued `map_rotate`, both
-/// team scores and every connected client's score back to 0, and the log
-/// line. Nothing else: no intermission state, no camera and no timer.
+/// `exitLevel([savePersist])` (map-cycle doc 1, 2): the one-shot latch, then the queued
+/// `map_rotate`, every score back to 0 and the log line. No intermission state, camera or timer.
 pub fn exit_level(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     latch(host, LevelLatch::ExitLevel, args)?;
     host.console.push("map_rotate".to_string());
@@ -394,8 +367,7 @@ pub fn exit_level(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]
 /// and the same optional argument, queueing the other console command.
 pub fn map_restart(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     latch(host, LevelLatch::MapRestart, args)?;
-    // CoD2's `GScr_MapRestart` (0x8116a3c) runs `fast_restart`, its
-    // in-place restart; `map_restart` there is a full load
+    // CoD2's `GScr_MapRestart` (0x8116a3c) runs `fast_restart`; its `map_restart` is a full load
     // (cod2-map-cycle.md 1).
     host.console.push(host.profile.restart_command.to_string());
     Ok(Value::Undefined)
@@ -410,9 +382,7 @@ fn latch(host: &mut GameHost, which: LevelLatch, args: &[Value]) -> Result<(), E
         LevelLatch::MapRestart => return Err(ErrorKind::BadType("map_restart already called")),
         LevelLatch::ExitLevel => return Err(ErrorKind::BadType("exitlevel already called")),
     }
-    // The argument is read before the latch takes, so a call that raises
-    // leaves the level able to end later; `Scr_GetInt` truncates a float
-    // rather than testing it against zero.
+    // Read before the latch takes, so a call that raises leaves the level able to end later.
     let save_persist = match args.first() {
         None => false,
         Some(Value::Int(i)) => *i != 0,
@@ -430,8 +400,6 @@ mod tests {
     use crate::game::testing::fixture;
     use vcod_gsc::Host;
 
-    /// `setClientNameMode` records retail's two modes and raises on anything
-    /// else, the way `Scr_Error("Unknown mode")` does.
     #[test]
     fn setclientnamemode_records_the_mode_and_refuses_any_other() {
         let (mut vm, mut host) = fixture();
@@ -448,10 +416,7 @@ mod tests {
         });
     }
 
-    /// The two level-ending builtins share one latch, take the same
-    /// optional `savePersist` and queue different console lines
-    /// (docs/research/cod11-map-cycle.md sections 1 and 2). The second call
-    /// names whichever got there first, not the one being refused.
+    /// Map-cycle doc 1, 2.
     #[test]
     fn map_restart_and_exitlevel_latch_once_and_stash_save_persist() {
         let (mut vm, mut host) = fixture();
@@ -481,10 +446,8 @@ mod tests {
         });
     }
 
-    /// `ExitLevel`'s two passes and its log line (map-cycle doc, section 2):
-    /// both team scores and every connected client's score back to 0, and
-    /// no scoreboard pushed for it: the passes write the field rather
-    /// than calling the setter, so the ranks stay clean.
+    /// Map-cycle doc 2. The passes write the field, not through the setter, so the ranks stay
+    /// clean.
     #[test]
     fn exitlevel_zeroes_the_team_scores_and_every_client_score() {
         let (mut vm, mut host) = fixture();
@@ -507,8 +470,6 @@ mod tests {
         });
     }
 
-    /// No argument is `savePersist` 0, the same as an explicit zero, and a
-    /// non-number is a script error where retail's `Scr_GetInt` raises one.
     #[test]
     fn save_persist_defaults_off_and_refuses_a_non_number() {
         let (mut vm, mut host) = fixture();
@@ -535,8 +496,6 @@ mod tests {
         });
     }
 
-    /// `getCvar` answers from the server's cvar table and returns an empty
-    /// string for one that is not set, which is what retail does.
     #[test]
     fn getcvar_answers_from_the_server_and_empty_for_unknown() {
         let (mut vm, mut host) = fixture();
@@ -555,8 +514,7 @@ mod tests {
         });
     }
 
-    /// `getCvarInt`/`getCvarFloat` are `atoi`/`atof`: a non-numeric string is
-    /// 0 and a numeric prefix parses, both measured by probe_cvar.
+    /// Measured by `probe_cvar`.
     #[test]
     fn getcvarint_and_getcvarfloat_are_atoi_and_atof() {
         let (mut vm, mut host) = fixture();
@@ -589,9 +547,6 @@ mod tests {
         });
     }
 
-    /// `setCvar` renders a number through `Cx::format_number`, not Rust's
-    /// formatter: `dm.gsc` calls `setCvar("scr_allow_vote", level.allowvote)`
-    /// with an int, and `updateScriptCvars` writes floats.
     #[test]
     fn setcvar_renders_numbers_the_way_retail_does() {
         let (mut vm, mut host) = fixture();
@@ -605,8 +560,7 @@ mod tests {
         });
     }
 
-    /// A script's `setCvar` leaves the file roots alone, so a map cannot
-    /// point `games_mp.log` outside the home path through `fs_homepath`.
+    /// `fs_homepath` would put `games_mp.log` outside the home path.
     #[test]
     fn setcvar_leaves_the_file_roots_alone() {
         let (mut vm, mut host) = fixture();
@@ -623,9 +577,6 @@ mod tests {
         assert_eq!(host.cvars.get("fs_game"), "");
     }
 
-    /// `makeCvarServerInfo` puts the cvar in the 140/204 mirror and leaves an
-    /// existing value alone, which is what lets a command-line override
-    /// survive `_teams::initGlobalCvars`.
     #[test]
     fn makecvarserverinfo_flags_without_overwriting() {
         let (mut vm, mut host) = fixture();

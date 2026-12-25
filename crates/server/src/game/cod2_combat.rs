@@ -1,15 +1,6 @@
-//! CoD2's shots, damage, deaths and missiles on a [`Cod2Level`]:
-//! `ClientEvents`' fire arms (`FireWeaponAntiLag`, `FireWeaponMelee`,
-//! `G_UseOffHand`), `Bullet_Fire_Extended`'s locational trace through the
-//! world and the players' posed hit boxes, `G_Damage`'s hit-location
-//! multipliers into the script's damage callback, and the grenades and
-//! rockets `fire_grenade` and `fire_rocket` put in the air with their
-//! `G_RunMissile`, `G_BounceMissile`, `G_ExplodeMissile` and
-//! `G_RadiusDamage`. docs/research/cod2-combat.md.
-//!
-//! The script half (`finishPlayerDamage`, `cloneplayer`) is CoD2's own in
-//! `builtins::cod2`; `player_die`'s playerstate half runs here off the
-//! `SimOp::Damaged` the builtin queues.
+//! CoD2's shots, damage, deaths and missiles on a [`Cod2Level`] (cod2-combat.md). The script half
+//! (`finishPlayerDamage`, `cloneplayer`) is in `builtins::cod2`; `player_die`'s playerstate half
+//! runs here off the `SimOp::Damaged` the builtin queues.
 
 use crate::game::combat::Parties;
 use std::collections::{HashMap, VecDeque};
@@ -39,8 +30,7 @@ use super::combat::{Hit, segment_meets_box};
 use super::host::{GameHost, SimOp};
 use super::temp_entity::{Scope, TempEntity};
 
-/// `bulletPriorityMap` (lnxded 0x8187c0c) and `riflePriorityMap`
-/// (0x8187c1f), one byte per hit location. VERIFIED, `.data`.
+/// `bulletPriorityMap` (0x8187c0c) and `riflePriorityMap` (0x8187c1f), one byte per hit location.
 pub const BULLET_PRIORITY: PriorityMap = [1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0];
 pub const RIFLE_PRIORITY: PriorityMap = [1, 9, 9, 9, 8, 7, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 3, 3, 0];
 
@@ -213,13 +203,9 @@ pub struct Combat {
     /// The last few hits `G_Damage` handed the damage callback, newest
     /// last: what a test or a log reads back.
     pub hits: VecDeque<Hit>,
-    /// The game's two generators: `rand()` (the spread, the gun spring's
-    /// kick, the torso events' picks, the melee's extra damage) and
-    /// `holdrand` (the rocket's wobble, the grenade's tumble, the script's
-    /// `random*`); shared with the host's `Cod2HostState::rand`, which
-    /// `player_die`'s death anim and the script's builtins draw from.
+    /// The game's two generators, shared with the host's `Cod2HostState::rand`: `player_die`'s
+    /// death anim and the script's builtins draw from the same streams.
     pub rand: std::rc::Rc<GameRand>,
-    /// Each client's body as the server animates it.
     bodies: Vec<ServerBody>,
     /// `SV_ResetSkeletonCache`'s stamp (lnxded 0x8091edc): a new one each
     /// client packet and each frame, and a body's skeleton is built once
@@ -227,10 +213,8 @@ pub struct Combat {
     stamp: u32,
 }
 
-/// One client's body on the server: its `clientInfo_t` (lnxded
-/// `0x87035bc + client * 0x4b8`, zeroed by `ClientConnect`, not by a spawn)
-/// and the skeleton last built from it, under which stamp. cod2-combat.md
-/// 9.5, "The hit pose".
+/// One client's body on the server: its `clientInfo_t`, zeroed by `ClientConnect`, not by a spawn,
+/// and the skeleton last built from it (cod2-combat.md 9.5, "The hit pose").
 #[derive(Clone, Default)]
 struct ServerBody {
     body: PlayerBody,
@@ -399,10 +383,8 @@ impl Combat {
         self.rand.g_random()
     }
 
-    /// `G_PlayerEvent` (lnxded 0x80f7b38) over a cmd's new events, from
-    /// `g_smoothClients`' entity copy after `Pmove`: each fire event (158,
-    /// 159, 160, 175) kicks the gun spring (`BG_WeaponFireRecoil`), four
-    /// draws.
+    /// `G_PlayerEvent` (0x80f7b38) over a cmd's new events, after `Pmove`: each fire event kicks
+    /// the gun spring (`BG_WeaponFireRecoil`), four draws.
     pub fn fire_recoil(
         &self,
         aim: &mut vcod_cod2::pmove::aim::AimState,
@@ -417,11 +399,9 @@ impl Combat {
         }
     }
 
-    /// Pins the game's `rand()` to glibc's seeded `srand(seed)`, `skip`
-    /// draws in, leaving `holdrand` as the level's draws left it: a test
-    /// replaying a capture seeds both at the load ([`GameRand::reseed`],
-    /// retail's `G_InitGame` seeds both off one wall-clock read,
-    /// cod2-combat.md 9.6, 9.7), then pins glibc's where its replay starts.
+    /// Pins the game's `rand()` to glibc's `srand(seed)`, `skip` draws in, and leaves `holdrand`
+    /// alone: a replay seeds both at the load ([`GameRand::reseed`]; cod2-combat.md 9.6, 9.7), then
+    /// pins glibc's where it starts.
     pub fn pin_rand(&mut self, seed: u32, skip: usize) {
         *self.rand.g.borrow_mut() = vcod_common::rng::GlibcRand::new(seed);
         for _ in 0..skip {
@@ -501,7 +481,6 @@ impl Combat {
         self.rigs = rigs;
     }
 
-    /// The rig of the character `c` names, loaded once.
     fn rig(&mut self, fs: &dyn AssetSource, c: &Character) -> Option<Rc<PlayerRig>> {
         if let Some(r) = self.rigs.rigs.get(c) {
             return r.clone();
@@ -518,12 +497,9 @@ impl Combat {
     }
 }
 
-/// The game module's two generators: glibc's `rand()`, as `cod2_lnxded`
-/// links it, and q_shared's `holdrand`, which `G_InitGame` seeds each level
-/// with one seed ([`GameRand::reseed`], cod2-combat.md 2.6.1, 9.6).
-/// Unseeded they are glibc's `srand(1)` and `holdrand`'s static 0x89abcdef
-/// (lnxded .data 0x817e338). Behind cells so a draw can sit beside a borrow
-/// of the weapon table.
+/// The game module's two generators (cod2-combat.md 2.6.1, 9.6): glibc's `rand()` and q_shared's
+/// `holdrand`, its static 0x89abcdef (0x817e338). Behind cells so a draw can sit beside a borrow of
+/// the weapon table.
 #[derive(Debug)]
 pub struct GameRand {
     g: std::cell::RefCell<vcod_common::rng::GlibcRand>,
@@ -662,10 +638,8 @@ impl Cod2Level {
         ))
     }
 
-    /// `G_AntiLagRewindClientPos`' lookup (lnxded 0x811fc76) for `slot` at
-    /// `time`: the archive's record, or with an age walked to 0 the live
-    /// playerstate's origin while it carries `pm_flags` 0x800000
-    /// (`GetFollowPlayerState`).
+    /// `G_AntiLagRewindClientPos`' lookup (0x811fc76) for `slot` at `time`: the archive's record,
+    /// or with an age walked to 0 the live playerstate's origin (`GetFollowPlayerState`).
     pub(super) fn rewound_origin(&self, slot: usize, time: i32) -> Option<Rewind> {
         use super::cod2_archive::{ClientInfo, position_at_time};
         let (on, now) = (self.rt.host.archive_on, self.level_time());
@@ -692,13 +666,11 @@ impl Cod2Level {
     fn body_frame(&self, slot: usize, origin: Vec3) -> Option<BodyFrame> {
         let ps = &self.players.get(slot)?.as_ref()?.ps;
         self.combat.anims.as_ref()?;
-        // The anims pmove picked. A spawn's own end frame carries none (0),
-        // and the end frame sets no clip off it: the idle starts a frame
-        // later, when the first cmd's pmove picks it (cod2-player-anims.md 7).
+        // A spawn's own end frame carries none (0): the idle starts a frame later, when the first
+        // cmd's pmove picks it (cod2-player-anims.md 7).
         let legs = ps.legs_anim;
-        // The entity's words as `BG_PlayerStateToEntityState` (0x80dfcc2)
-        // writes them: `eFlags` with 0x20000 dead and 0x40000 sighted,
-        // `angles2[1]` the move's direction, the prone pitches.
+        // As `BG_PlayerStateToEntityState` (0x80dfcc2) writes them: `eFlags` with 0x20000 dead and
+        // 0x40000 sighted.
         let mut eflags = ps.e_flags as i32;
         if ps.pm_type >= pm_type::DEAD {
             eflags |= vcod_cod2::player::eflags::DEAD;
@@ -710,8 +682,7 @@ impl Cod2Level {
         let pitches = if prone { ps.prone_valid } else { [0.0; 3] };
         Some(BodyFrame {
             origin,
-            // The swings and the controls read the playerstate's view
-            // (`ClientEndFrame` copies ps+0xe8 to ci+0x3e8), not the
+            // The playerstate's view (`ClientEndFrame` copies ps+0xe8 to ci+0x3e8), not the
             // entity's snapped angles.
             angles: [ps.view_angles[0], ps.view_angles[1], 0.0],
             legs_anim: legs,
@@ -733,10 +704,8 @@ impl Cod2Level {
         let Some(p) = self.players.get(slot).and_then(Option::as_ref) else {
             return;
         };
-        // The lerp frames measure the rate off the entity's `pos.trBase`
-        // (0x80da42a reads es+0x18), which the end frame's
-        // `BG_PlayerStateToEntityState` (0x80dfcc2) truncated to whole
-        // units (`fistp` under control word | 0xc00).
+        // The lerp frames measure the rate off the entity's `pos.trBase` (0x80da42a), truncated to
+        // whole units.
         let Some(f) = self.body_frame(slot, p.ps.origin.map(f32::trunc)) else {
             return;
         };
@@ -760,14 +729,9 @@ impl Cod2Level {
         );
     }
 
-    /// `slot`'s body posed at `origin`: its rig, its pose and its frame.
-    /// The skeleton is built once a stamp (`G_DObjCalcPose`, lnxded
-    /// 0x811e3c0): the build runs the controller hook (`G_PlayerController`,
-    /// 0x80f729a), which eases the controls one `level.frametime` on, and
-    /// samples each clip at its node time, in `cod2_lnxded`'s arithmetic
-    /// (`PlayerBody::dobj_mats`, cod2-player-anims.md 11). The hook reads
-    /// the `clientInfo_t` the body's last end frame filled, not a view a
-    /// later cmd or a lower slot's end frame moved (cod2-combat.md 9.7).
+    /// `slot`'s body posed at `origin`. The skeleton is built once a stamp (`G_DObjCalcPose`
+    /// 0x811e3c0), since a build eases the controls a frame on. The hook reads the `clientInfo_t`
+    /// of the body's last end frame, not a later cmd's view (cod2-combat.md 9.7).
     fn body_pose(
         &mut self,
         slot: usize,
@@ -832,11 +796,9 @@ impl Cod2Level {
         Some((rig, mats, f))
     }
 
-    /// `G_DObjGetWorldTagMatrix`'s origin (lnxded 0x811e542) for `slot`'s
-    /// `tag`: the tag's posed place ([`Self::body_pose`]) turned by
-    /// `AnglesToAxis(r.currentAngles)`, (0, the view's yaw, 0), and moved
-    /// to `origin` (`MatrixTransformVector43` 0x80a7436, each component's
-    /// sum on the stack, stored). `None` without the paks or the tag.
+    /// `G_DObjGetWorldTagMatrix`'s origin (0x811e542) for `slot`'s `tag`, turned by (0, the view's
+    /// yaw, 0) and moved to `origin`, each component stored once. `None` without the paks or the
+    /// tag.
     fn world_tag(&mut self, slot: usize, origin: Vec3, tag: &str) -> Option<Vec3> {
         // The controller hook reads the `clientInfo_t` its last end frame
         // filled, not the playerstate the death since rewrote.
@@ -853,12 +815,9 @@ impl Cod2Level {
         Some(Vec3::new(at(0), at(1), at(2)))
     }
 
-    /// `Drop_Weapon`'s start from a tag (lnxded 0x81064de) for every weapon
-    /// a script dropped since the last call (`game::cod2_items::TagDrop`):
-    /// a capsule of the item's box swept from the dropper's box's centre to
-    /// the tag under 0x491 (the item has no clipmask yet), the item placed
-    /// where it stops and its `pos.trTime` the level's. A body with no
-    /// tag keeps the launch's start. VERIFIED, the calls and stores.
+    /// `Drop_Weapon`'s start from a tag (0x81064de) for every weapon a script dropped since the
+    /// last call: the item's box swept from the dropper's centre to the tag under 0x491. A body
+    /// with no tag keeps the launch's start.
     pub fn place_drops(&mut self) {
         let drops = std::mem::take(&mut self.rt.host.cod2_mut().tag_drops);
         for d in drops {
@@ -920,9 +879,8 @@ impl Cod2Level {
         let (rig, pose, _) = self.body_pose(slot, origin)?;
         drop(p);
         let _p = crate::tick_profile::phase("bodies/bones");
-        // The DObj sits at `r.currentAngles`, the unsnapped view's yaw;
-        // `SV_PointTraceToEntity` (lnxded 0x809d0b1) moves the line into
-        // its frame (0x80a74f8) and turns the normal back out (0x80a71b6).
+        // The DObj sits at `r.currentAngles`, the unsnapped view's yaw (`SV_PointTraceToEntity`
+        // 0x809d0b1).
         let yaw = self.players[slot].as_ref()?.ps.view_angles[1];
         let axis = vcod_common::x87::angles_to_axis(Vec3::new(0.0, yaw, 0.0));
         let into = |p: Vec3| vcod_common::x87::into_frame_x87(p, &axis, origin).to_array();
@@ -943,10 +901,8 @@ impl Cod2Level {
         })
     }
 
-    /// Where `names` sit in the world on a skeleton built at `now_ms` from
-    /// `slot`'s body as it stands, its controls eased once, as a link's
-    /// `G_DObjGetWorldTagPos` in the entity pass builds it. What
-    /// `probe_combat.gsc`'s `probe_tags` lines log.
+    /// Where `names` sit in the world on a skeleton built at `now_ms` with the controls eased once:
+    /// `probe_combat.gsc`'s `probe_tags` lines.
     #[cfg(test)]
     pub(super) fn tag_positions(&mut self, slot: usize, now_ms: i32, names: &[&str]) -> Vec<Vec3> {
         let fs = self.rt.host.fs.clone().unwrap();
@@ -982,11 +938,8 @@ impl Cod2Level {
             .collect()
     }
 
-    /// The look-at trace (`Player_UpdateLookAtEntity`, as
-    /// [`Self::look_at_flags`] runs it) of a shooter the gate keeps out of
-    /// the level, off its playerstate `ps`: a body whose actor box the view
-    /// meets builds its skeleton under the frame's stamp, so its controls
-    /// ease once a frame (cod2-combat.md 9.5).
+    /// The look-at trace of a shooter the gate keeps out of the level, off its playerstate `ps`: a
+    /// body whose actor box the view meets eases its controls (cod2-combat.md 9.5).
     #[cfg(test)]
     pub(super) fn look_trace_from(&mut self, ps: &PlayerState) {
         let eye = Self::player_view_origin(ps, &self.rules.bob, self.level_time());
@@ -1029,10 +982,8 @@ impl Cod2Level {
         })
     }
 
-    /// `G_LocationalTrace` from `start` to `end` under `mask`, passing
-    /// `skip`'s body: the world's clip, then every other playing body's
-    /// hit boxes, each walked only where its box meets the segment.
-    /// `origins` overrides where a client stands (the antilag's rewind).
+    /// `G_LocationalTrace` under `mask`, passing `skip`'s body: the world's clip, then the other
+    /// bodies' hit boxes. `origins` overrides where a client stands (the antilag's rewind).
     fn locational_trace(
         &mut self,
         start: Vec3,
@@ -1066,9 +1017,8 @@ impl Cod2Level {
                 hit_location: 0,
             },
         };
-        // `SV_Trace` with `locational` clips the static models after the
-        // world, before the entities (cod2-d3dbsp-format.md, "The trace";
-        // cod2-combat.md 9.3).
+        // `SV_Trace` clips the static models after the world, before the entities (cod2-combat.md
+        // 9.3).
         _p = crate::tick_profile::phase("trace/statics");
         if let Some(statics) = &self.combat.statics {
             let t = statics.point_trace(start, end, mask & !CONTENTS_BODY, true);
@@ -1100,10 +1050,8 @@ impl Cod2Level {
                 Some(Rewind::Nowhere) => continue,
                 None => ps.origin,
             };
-            // A body with no DObj yet (none until its first end frame's
-            // `G_DObjUpdate`, lnxded 0x80f7a5c) is clipped as its temp box
-            // model, the capsule of `r.mins` and `r.maxs`, with no part and
-            // no build (`SV_ClipMoveToEntity` 0x809cfbb; cod2-combat.md 9.7).
+            // Before its first end frame a body has no DObj (0x80f7a5c) and clips as its box's
+            // capsule (`SV_ClipMoveToEntity` 0x809cfbb; cod2-combat.md 9.7).
             if !self.combat.bodies[slot].dobj {
                 let body = vcod_common::movetrace::Body {
                     entity: slot as u32,
@@ -1127,9 +1075,8 @@ impl Cod2Level {
                 }
                 continue;
             }
-            // A trace under a priority map culls a body by the actor box
-            // about `r.currentOrigin`, not its bounds, and builds the
-            // skeleton past the cull (cod2-combat.md 9.5).
+            // Under a priority map a body is culled by the actor box about `r.currentOrigin`, and
+            // its skeleton built past the cull (cod2-combat.md 9.5).
             let (lo, hi) = (
                 origin + ACTOR_LOCATIONAL_MINS,
                 origin + ACTOR_LOCATIONAL_MAXS,
@@ -1155,11 +1102,8 @@ impl Cod2Level {
         best
     }
 
-    /// A round's `G_LocationalTrace` from `start` to `end` under the
-    /// pistol-bullet priority map, no body passed, the clients in
-    /// `origins` standing there: the fraction, the client struck and its
-    /// hit location. `cod2_hitpose_ab` and `cod2_antilag_ab` replay
-    /// retail's rounds through it.
+    /// A round's `G_LocationalTrace` under the pistol-bullet priority map, no body passed, the
+    /// clients in `origins` standing there: the fraction, the client struck and its hit location.
     #[cfg(test)]
     pub(super) fn round_trace(
         &mut self,
@@ -1172,11 +1116,8 @@ impl Cod2Level {
         (c.fraction, c.client, c.hit_location)
     }
 
-    /// `ClientEvents` (Mac 0x1a30ec) for the events `slot`'s cmd raised: a
-    /// fire event shoots (`FireWeaponAntiLag` at the client's lag time
-    /// under `g_antilag`, else `level.time`), the melee strikes, the
-    /// offhand throws, a grenade cooked to its end kills its holder, and a
-    /// hard landing hurts.
+    /// `ClientEvents` (Mac 0x1a30ec) for the events `slot`'s cmd raised. A shot goes off at the
+    /// client's lag time under `g_antilag`, else at `level.time`.
     pub fn client_events(&mut self, slot: usize, events: &[(i32, i32)]) {
         use vcod_cod2::pmove::weapon::ev as wev;
         for &(event, parm) in events {
@@ -1259,15 +1200,9 @@ impl Cod2Level {
         }
     }
 
-    /// `Bullet_Fire` (lnxded 0x8120484): every playing client, the shooter
-    /// too, rewound to the lag time (`G_AntiLagRewindClientPos`, when it is
-    /// more than a frame back; only `setarchive` gives it a past to read),
-    /// then one round, or `shotCount` pellets out to
-    /// `minDamageRange` for a spread weapon. `w` is the round's weapon,
-    /// `weapon` the one `G_Damage` reads off the shooter's entity: a
-    /// gunner's is the weapon in his hands (cod2-turrets.md 11). `owner`
-    /// is the entity a world impact names (`otherEntityNum`): the shooter,
-    /// or a gunner's turret.
+    /// `Bullet_Fire` (0x8120484): every playing client, the shooter too, rewound to the lag time.
+    /// `weapon` is the one `G_Damage` reads, a gunner's the one in his hands (cod2-turrets.md 11);
+    /// `owner` the entity a world impact names, a gunner's turret.
     pub(crate) fn bullet_fire(
         &mut self,
         slot: usize,
@@ -1289,11 +1224,8 @@ impl Cod2Level {
             }
         }
         let saved = self.antilag_move(&origins);
-        // `G_Damage`'s tenth argument, `timeOffset`, from the bullet path is
-        // `level.time` minus the shot's time (0x811fe90's caller passes
-        // `DAT_0864c56c - param_9`); `client_events` hands `lag_time` under
-        // `g_antilag` 1, its default (0x8111842..), else `level.time`, so 0.
-        // Every other `G_Damage` caller passes 0. VERIFIED, the call sites.
+        // `G_Damage`'s tenth argument, `timeOffset`: `level.time` less the shot's time (0x811fe90's
+        // caller); 0 from every other caller.
         let time_offset = now - lag_time;
         let (pellets, range) = if w.weap_class == 3 {
             (w.shot_count.max(0), w.min_damage_range)
@@ -1320,11 +1252,9 @@ impl Cod2Level {
         self.antilag_restore(saved);
     }
 
-    /// `G_AntiLagRewindClientPos`' move (lnxded 0x811fc76): each rewound
-    /// client's `r.currentOrigin` (the blast body's origin, the script's
-    /// `origin`) set to its answer and relinked, `ps.origin` left alone.
-    /// What the shot's callbacks read until [`Self::antilag_restore`]
-    /// (cod2-combat.md 2.3.2). Returns each one's saved pair.
+    /// `G_AntiLagRewindClientPos`' move (0x811fc76; cod2-combat.md 2.3.2): each rewound client's
+    /// `r.currentOrigin` relinked at its answer until [`Self::antilag_restore`], `ps.origin` left
+    /// alone. Returns each one's saved pair.
     fn antilag_move(
         &mut self,
         origins: &HashMap<usize, Rewind>,
@@ -1361,10 +1291,8 @@ impl Cod2Level {
         }
     }
 
-    /// `Bullet_Endpos` (lnxded 0x811fac8): `range` along the aim, pushed
-    /// off it by up to `tan(spread) * range` at a random angle. Two draws:
-    /// the angle `360 * G_random()`, then the fraction (0x811fa70); every
-    /// product stored, each `VectorMA` component stored.
+    /// `Bullet_Endpos` (0x811fac8). Two draws: the angle `360 * G_random()`, then the fraction
+    /// (0x811fa70); every product and `VectorMA` component stored.
     fn bullet_endpos(&mut self, spread: f32, axes: [Vec3; 3], muzzle: Vec3, range: f32) -> Vec3 {
         let d = f64::from;
         let rad = std::f64::consts::PI / 180.0;
@@ -1388,10 +1316,8 @@ impl Cod2Level {
         ma(end, y, axes[2])
     }
 
-    /// `Bullet_Fire_Extended` (lnxded 0x811fe90): the trace, the world's
-    /// impact event, glass passed a quarter unit on, and a struck client's
-    /// `G_Damage` at the range's damage times `scale`; a rifle round goes
-    /// on through a client not on the shooter's side at half.
+    /// `Bullet_Fire_Extended` (0x811fe90): glass passes the round a quarter unit on, and a rifle
+    /// round goes on at half through a client not on the shooter's side.
     #[expect(clippy::too_many_arguments)]
     fn bullet_extended(
         &mut self,
@@ -1669,10 +1595,9 @@ impl Cod2Level {
             )
     }
 
-    /// `G_Damage` on a client (Mac 0x1c4272): the inflictor's weapon's
-    /// `loc*` multiplier for a bullet weapon, else the level's hit-location
-    /// table, truncated; a result above 0 goes to the damage callback with
-    /// `timeOffset`.
+    /// `G_Damage` on a client (Mac 0x1c4272): the weapon's `loc*` multiplier for a bullet weapon,
+    /// else the level's hit-location table, truncated; a result above 0 goes to the damage
+    /// callback.
     pub fn g_damage(
         &mut self,
         Parties { victim, attacker }: Parties,
@@ -1736,23 +1661,13 @@ impl Cod2Level {
         self.apply_damage_ops();
     }
 
-    /// `FireWeaponMelee` (lnxded 0x8120a70): `Weapon_Melee` (0x811f844)
-    /// from `G_GetPlayerViewOrigin` along the view's own axes
-    /// (`G_GetPlayerViewDirection`, `ps.viewangles`), unless the client is
-    /// on a turret. `Melee_Trace` (0x811f6b0) tries up to five traces of
-    /// `player_meleeRange` under the shot mask, the centre then the
-    /// corners `player_meleeWidth` right and `player_meleeHeight` up off
-    /// it, and keeps the first that meets something without
-    /// `SURF_NOIMPACT`; the hit triggers take the first trace's sweep. A
-    /// contact raises `EV_MELEE_HIT` on a client, `EV_MELEE_MISS` on
-    /// anything else, and a struck target that takes damage takes
-    /// `meleeDamage` plus `rand() % 5` (cod2-combat.md 2.7).
+    /// `FireWeaponMelee` (0x8120a70; cod2-combat.md 2.7): the centre, then four corners; the first
+    /// contact without `SURF_NOIMPACT` counts. The hit triggers take the first trace's sweep.
     fn fire_melee(&mut self, slot: usize) {
         let Some(p) = self.players.get(slot).and_then(Option::as_ref) else {
             return;
         };
-        // Retail tests `ent+0x162` beside the turret bits; vcod's gunner
-        // never has it clear. INFERRED.
+        // Retail tests `ent+0x162` too, which vcod's gunner never has clear (not measured).
         if p.ps.e_flags & 0x300 != 0 {
             return;
         }
@@ -1892,11 +1807,9 @@ impl Cod2Level {
         m.delta += n * vel.dot(n);
     }
 
-    /// `fire_grenade` (lnxded 0x810e68e): a `TR_GRAVITY` missile from
-    /// `origin` at the truncated `velocity`, tumbling (`apos` `TR_LINEAR` at
-    /// 720 and 360 degrees a second, each plus `flrand(-45, 45)` off
-    /// `holdrand`), its fuse `fuse_ms` out. Returns its index in the
-    /// level's list.
+    /// `fire_grenade` (0x810e68e): from `origin` at the truncated `velocity`, tumbling at 720 and
+    /// 360 degrees a second plus a `flrand(-45, 45)` each, its fuse `fuse_ms` out. Returns its
+    /// index in the level's list.
     pub fn fire_grenade(
         &mut self,
         owner: Option<usize>,
@@ -1968,12 +1881,9 @@ impl Cod2Level {
         }
     }
 
-    /// `fire_rocket` (lnxded 0x810e938): a `TR_LINEAR` missile from `start`
-    /// along `dir` normalized, at `projectileSpeed` truncated to whole
-    /// units, its clock 50 ms back (`trTime` `level.time - 50`), `eFlags`
-    /// 0x400, `apos` stationary at the flight's angles (`G_SetAngle`), the
-    /// first wobble `destabilizeDistance / projectileSpeed` seconds out and
-    /// the explode 30 s out.
+    /// `fire_rocket` (0x810e938): along `dir` at `projectileSpeed` truncated to whole units,
+    /// `trTime` 50 ms back, the first wobble `destabilizeDistance / projectileSpeed` seconds out
+    /// and the explode 30 s out.
     fn fire_rocket(&mut self, slot: usize, w: &WeaponParams, weapon: u8, start: Vec3, dir: Vec3) {
         let dir = vcod_common::x87::normalize_stored(dir);
         let now = self.level_time();
@@ -2015,13 +1925,9 @@ impl Cod2Level {
         });
     }
 
-    /// `G_RunMissile`'s wobble (lnxded 0x810de4e) for a rocket in clear
-    /// air once `destab` ms have passed since `trTime`: its direction
-    /// pushed by `tan(destabilizationAngleMax)` times three
-    /// `flrand(-1, 1)` off `holdrand`, renormalized, flown on at
-    /// `projectileSpeed` from where it is now. The next wobble is
-    /// `destabilizationBaseTime` seconds out, each after that
-    /// `destabilizationTimeReductionRatio` of the last.
+    /// `G_RunMissile`'s wobble (0x810de4e) for a rocket in clear air: three `flrand(-1, 1)` times
+    /// `tan(destabilizationAngleMax)`. The next is `destabilizationBaseTime` seconds out, each
+    /// after that `destabilizationTimeReductionRatio` of the last.
     fn wobble_rocket(&mut self, i: usize) {
         use vcod_common::x87::normalize_stored;
         let now = self.level_time();
@@ -2098,7 +2004,6 @@ impl Cod2Level {
         })
     }
 
-    /// A temp entity at the level's clock.
     fn temp_entity(&mut self, te: TempEntity) {
         self.rt.with_host(|h, cx| h.add_temp_entity(cx, te));
     }
@@ -2135,10 +2040,7 @@ impl Cod2Level {
         }
     }
 
-    /// One missile's move (Mac 0x1ca0e4): the trace from where it is to
-    /// where its trajectory puts it, a bounce off the world
-    /// (`G_BounceMissile`) with its event, a rocket's impact explode.
-    /// Returns false when the missile is freed.
+    /// One missile's move (Mac 0x1ca0e4). False when the missile is freed.
     fn run_missile(&mut self, i: usize) -> bool {
         let now = self.level_time();
         let m = self.combat.missiles[i].clone();
@@ -2161,10 +2063,8 @@ impl Cod2Level {
         );
         let lerp = vec3_lerp;
         let mut hit = lerp(m.origin, to, tr.fraction);
-        // A bouncing missile that flew clear or met a floor (normal z over
-        // 0.7) probes 1.5 down; on the world it rides 1.5 above the ground
-        // it meets there, and the bounce reads that trace instead
-        // (cod2-combat.md 9.4).
+        // A missile that flew clear or met a floor rides 1.5 above the ground it finds 1.5 down,
+        // and bounces off that trace (cod2-combat.md 9.4).
         if !m.rocket && (tr.fraction >= 1.0 || tr.normal.z > 0.7) {
             let below = hit - Vec3::Z * 1.5;
             let down = self.locational_trace(
@@ -2184,9 +2084,8 @@ impl Cod2Level {
         }
         self.combat.missiles[i].origin = hit;
         if tr.fraction >= 1.0 {
-            // In the air: no ground, and a projectile weapon's missile
-            // wobbles unless `setStableMissile` marked it (lnxded
-            // 0x810e0ce's clear arm, 0x810e66c).
+            // In the air a projectile weapon's missile wobbles unless `setStableMissile` marked it
+            // (0x810e66c).
             if self.combat.missiles[i].delta != Vec3::ZERO {
                 self.combat.missiles[i].ground = 1023;
                 let projectile = self
@@ -2220,12 +2119,9 @@ impl Cod2Level {
         true
     }
 
-    /// A rocket's contact (lnxded 0x810d512): the struck body or entity
-    /// takes the weapon's `damage`, the hit triggers at the point take it
-    /// too, and the rocket goes off at the point snapped to whole units
-    /// toward its `trBase` (`SnapVectorTowards`), `trTime` 0, with
-    /// `EV_ROCKET_EXPLODE`, or its no-marks twin on a body. The blast
-    /// passes the struck one (`G_RadiusDamage`'s `ignore`).
+    /// A rocket's contact (0x810d512): it goes off at the point snapped to whole units toward its
+    /// `trBase` (`SnapVectorTowards`), with a no-marks event on a body. The blast passes the struck
+    /// one, which has taken the weapon's `damage`.
     fn rocket_impact(&mut self, i: usize, tr: &Contact, hit: Vec3) {
         let m = self.combat.missiles[i].clone();
         if let Some(v) = tr.client {
@@ -2309,13 +2205,9 @@ impl Cod2Level {
         );
     }
 
-    /// `G_BounceMissile` (lnxded 0x810d1a8, Mac 0x1c9db0): the velocity at
-    /// the contact reflected, scaled by the weapon's `parallel`/`perpendicular`
-    /// bounce for the surface by how square it struck; one slower than 20 on
-    /// a floor (normal z over 0.7) comes to rest. Returns whether the bounce
-    /// raises its event: not in water and the velocity changed by over 100.
-    /// Each float the build stores is rounded where it stores it
-    /// (cod2-combat.md 9.4).
+    /// `G_BounceMissile` (0x810d1a8, Mac 0x1c9db0; cod2-combat.md 9.4): returns whether the bounce
+    /// raises its event, not in water and the velocity changed by over 100. Each float the build
+    /// stores is rounded where it stores it.
     fn bounce_missile(&mut self, i: usize, tr: &Contact, at: i32) -> bool {
         let now = self.level_time();
         let surf = ((tr.surface_flags & 0x1f0_0000) >> 20) as usize;
@@ -2332,10 +2224,8 @@ impl Cod2Level {
             .as_ref()
             .is_some_and(|c| c.point_contents(self.combat.missiles[i].origin) & 0x20 != 0);
         let f = F80::from_f32;
-        // `DotProduct` (0x810ecf2) and `VectorLength` (0x810ed26) sum on
-        // the stack; the length's square is stored before libm `sqrt` and
-        // the root stored again (0x810ed64). `VectorMA` (0x810ec9e) and
-        // `VectorScale` (0x810ec66) store each component.
+        // `DotProduct` and `VectorLength` sum on the x87 stack; the length's square and its root
+        // are stored (0x810ed26). `VectorMA` and `VectorScale` store each component.
         let dot3 = |a: Vec3, b: Vec3| (f(a.x) * f(b.x) + f(a.y) * f(b.y)) + f(a.z) * f(b.z);
         let length = |v: Vec3| (f64::from(dot3(v, v).to_f32())).sqrt() as f32;
         let scale =
@@ -2404,10 +2294,8 @@ impl Cod2Level {
         );
     }
 
-    /// The explode's tail: the entity turns `ET_GENERAL`, hidden, with
-    /// `EV_GRENADE_EXPLODE` (`EV_ROCKET_EXPLODE` for a rocket,
-    /// `EV_CUSTOM_EXPLODE` for `projExplosionType` none) on its ring, and
-    /// `G_RadiusDamage` with the weapon's explosion keys, passing `ignore`.
+    /// The explode's tail: the entity turns into its explode event, hidden, and `G_RadiusDamage`
+    /// runs with the weapon's explosion keys, passing `ignore`.
     fn explode_missile_at(&mut self, i: usize, at: Vec3, normal: Vec3, ignore: Struck) {
         let now = self.level_time();
         let weapon = self.combat.missiles[i].weapon;
@@ -2453,14 +2341,9 @@ impl Cod2Level {
         }
     }
 
-    /// `G_RadiusDamage` (Mac 0x1c45b8) over the playing clients: each
-    /// within `radius` of `at` takes the outer-to-inner lerp by distance
-    /// times `CanDamage`'s share; one `CanDamage` cannot see takes a tenth
-    /// when a capsule trace to its box's centre meets something within a
-    /// fifth of the radius. The direction is the victim's origin less the
-    /// point, raised 24. Under `setPlayerIgnoreRadiusDamage` no client is
-    /// touched. A thrower who left takes no walk at all. `ignore` is
-    /// passed over.
+    /// `G_RadiusDamage` (Mac 0x1c45b8) over the playing clients. One `CanDamage` cannot see takes a
+    /// tenth when a trace to its box's centre meets something within a fifth of the radius. A
+    /// thrower who left takes no walk at all.
     pub fn radius_damage(
         &mut self,
         at: Vec3,
@@ -2538,10 +2421,8 @@ impl Cod2Level {
             .with_host(|h, cx| super::cod2_blast::passed(h, cx, a, b, probe, ignore))
     }
 
-    /// The missiles' entities for the snapshot, in CoD2's numbers over
-    /// its table: `ET_MISSILE` with its two trajectories and the bounce
-    /// flag in the air, `ET_GENERAL` with `EF_NODRAW` once it went off
-    /// (`G_ExplodeMissile` 0x810d970), each with its ring.
+    /// The missiles for the snapshot, in CoD2's numbers: `ET_MISSILE` in the air, `ET_GENERAL` with
+    /// `EF_NODRAW` once it went off (`G_ExplodeMissile` 0x810d970).
     pub fn missile_entities(&self) -> Vec<(u32, vcod_common::net::msg::EntityState)> {
         use vcod_common::net::msg::EntityState;
         let p = vcod_cod2::net::PROTOCOL_118.as_cod1_shim();
@@ -2557,11 +2438,8 @@ impl Cod2Level {
                     EsField::EType,
                     if exploded { ET_GENERAL } else { ET_MISSILE },
                 );
-                // `EF_NODRAW` once exploded; the 0x1000000 bounce flag,
-                // above the field's 24 bits, which the delta's change and
-                // zero bits still carry (cod2-protocol.md 5.2). A rocket
-                // flies with 0x400 and keeps it past the impact, which
-                // toggles `EF_TELEPORT_BIT` (lnxded 0x810d512).
+                // The bounce flag 0x1000000 lies above the field's 24 bits; the delta's change and
+                // zero bits still carry it (cod2-protocol.md 5.2).
                 let flags = match (m.rocket, exploded) {
                     (false, false) => 0x0100_0000,
                     (false, true) => 0x20,
@@ -2626,12 +2504,9 @@ impl Cod2Level {
         self.rt.host.client_sim_ops.extend(rest);
     }
 
-    /// `finishPlayerDamage`'s playerstate stores (Mac 0x1c2e32): the
-    /// knockback ([`vcod_cod2::pmove::knock_back`]); the damage timer
-    /// (`player_dmgtimer_timePerPoint` 100 a point, at most
-    /// `player_dmgtimer_maxTime` 750) and the flinch's yaw. A fatal one runs
-    /// `player_die`'s (Mac 0x1c4a7c): a grenade still in hand drops live,
-    /// `pm_type` goes dead, the box's top to 30.
+    /// `finishPlayerDamage`'s playerstate stores (0x80fb170, Mac 0x1c2e32): the knockback, the
+    /// damage timer (100 ms a point, 750 at most) and the flinch's yaw. A fatal one runs
+    /// `player_die`'s (Mac 0x1c4a7c).
     fn damaged(
         &mut self,
         slot: usize,
@@ -2662,9 +2537,8 @@ impl Cod2Level {
         // `P_DamageFeedback`'s input (`gclient+0x27e0..`).
         let from_world = dir == Vec3::ZERO;
         let from = if from_world { ps.origin } else { dir };
-        // Two truncations and an int subtraction on lnxded (0x80fb170;
-        // the Mac build subtracts in float): `(int)vectoyaw(dir) -
-        // (int)viewYaw` (cod2-combat.md 9.2).
+        // Two truncations and an int subtraction (0x80fb170; cod2-combat.md 9.2). The Mac build
+        // subtracts in float.
         let flinch = if dir == Vec3::ZERO {
             0
         } else {
@@ -2693,10 +2567,8 @@ impl Cod2Level {
             pm_type::DEAD
         };
         p.ps.maxs.z = 30.0;
-        // The view takes the entity's angles, which each
-        // `ClientThink_real` leaves at (0, view yaw, 0) (Mac 0x1a3d00):
-        // the dead look level (cod2-killcam.md 5). A `setPlayerAngles`
-        // since the last cmd, which sets them whole, is not kept apart.
+        // The dead look level, (0, view yaw, 0) (cod2-killcam.md 5). A `setPlayerAngles` since the
+        // last cmd, which sets them whole, is not kept apart.
         if !was_dead {
             p.ps.view_angles = [0.0, p.ps.view_angles[1], 0.0];
         }
@@ -2792,8 +2664,6 @@ mod tests {
         Some((flags & 0x20_0000 != 0, *b.body.controls(), posed))
     }
 
-    /// A client's eases the same controls, and one who follows the bot gets
-    /// the bones' answer. Needs `COD2_DIR`.
     #[test]
     fn a_bots_crosshair_eases_the_body_it_meets_and_poses_nothing() {
         let (Some(client), Some(bot)) = (look(u64::MAX, 0.0), look(0, 0.0)) else {

@@ -1,9 +1,6 @@
-//! CoD4 1.7 builtins the builtin census (`game::cod4::census`) found the
-//! stock scripts calling with no handler: the console stubs, the vector
-//! math, the corpse's anim, the effects `_fx.gsc` spawns, the hud element
-//! targets, the button reads, the location selector and the rest
-//! (docs/research/cod4-gsc.md 3.1). A row's semantics are
-//! INFERRED unless its comment says VERIFIED.
+//! CoD4 1.7 builtins the stock scripts call (`game::cod4::census`; cod4-gsc.md 3.1): the console
+//! stubs, the vector math, effects, hud element targets, the button reads and the location
+//! selector.
 
 use super::args::{float, string, vector};
 use glam::{Mat3, Vec3};
@@ -103,13 +100,11 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// The host's element type for `HE_TYPE_PLAYERNAME` (1.7's 3, which the
 /// host's own numbering spends on materials; `cod4::wire` maps it back).
 pub const HOST_PLAYERNAME: i32 = 14;
-/// `HE_TYPE_WAYPOINT`, the same 13 as CoD2's.
 const HE_TYPE_WAYPOINT: i32 = 13;
 /// 1.7's `EV_SOUND_ALIAS` and `EV_SOUND_ALIAS_AS_MASTER`
 /// (`vcod_cod4::net::events`).
 const EV_SOUND_ALIAS: i32 = 3;
 const EV_SOUND_ALIAS_AS_MASTER: i32 = 4;
-/// 1.7's `EV_PLAY_FX` (`vcod_cod4::net::events`).
 const EV_PLAY_FX: i32 = 55;
 /// `physicsTrace`'s and `playerPhysicsTrace`'s mask (`cod4_lnxded`
 /// 0x80be7e0, 0x80c1e98).
@@ -117,20 +112,16 @@ const MASK_PHYSICS: u32 = 0x82_0011;
 /// `damageConeTrace`'s and `sightConeTrace`'s masks (0x80c5d3a, 0x80c5d28).
 const MASK_DAMAGE_CONE: u32 = 0x80_2011;
 const MASK_SIGHT_CONE: u32 = 0x801;
-/// `playerMins`, `playerMaxs` (0x820e024, 0x820e030).
 use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
 
-/// The handlers 1.7 leaves empty (`push ebp; mov ebp,esp; pop ebp; ret`,
-/// VERIFIED: `sendRanks` 0x80bb058, `endParty` 0x80bb05e, `endLobby`
-/// 0x80bb088, `fprintln` 0x80bb022, `devAddPitch` 0x8099f60, `devAddYaw`
-/// 0x8099f66, `devAddRoll` 0x8099f6c), and `setPrintChannel`, a developer
-/// row that does nothing at `developer 0`.
+/// Empty in 1.7: `sendRanks` 0x80bb058, `endParty` 0x80bb05e, `endLobby` 0x80bb088, `fprintln`
+/// 0x80bb022, `devAddPitch` 0x8099f60, `devAddYaw` 0x8099f66, `devAddRoll` 0x8099f6c.
+/// `setPrintChannel` does nothing at `developer 0`.
 fn empty(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `getAssignedTeam` (0x80bb48e) and `buttonPressed` (0x80a9838) add 0,
-/// VERIFIED.
+/// `getAssignedTeam` (0x80bb48e) and `buttonPressed` (0x80a9838).
 fn zero(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Int(0))
 }
@@ -153,11 +144,8 @@ fn axis(angles: Vec3) -> [Vec3; 3] {
     [f, -r, u]
 }
 
-/// An `AxisToAngles` in plain f32: pitch and yaw off the forward row as
-/// `vectoangles` reads them (0..360), roll off the left and up rows'
-/// heights. INFERRED: not read off 1.7, whose `AxisToAngles` (0x81951fe)
-/// is [`crate::game::cod4::item::axis_to_angles`]; no gate pins these
-/// builtins' last bits.
+/// An `AxisToAngles` in plain f32. 1.7's own (0x81951fe) is
+/// [`crate::game::cod4::item::axis_to_angles`]; no gate pins these builtins' last bits.
 fn axis_to_angles(a: [Vec3; 3]) -> Vec3 {
     let f = a[0];
     let mut yaw = f.y.atan2(f.x).to_degrees();
@@ -272,7 +260,6 @@ fn get_anim_length(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Re
     Ok(Value::Float(clip_of(host, cx, a.first())?.length))
 }
 
-/// `animHasNotetrack(anim, name)`.
 fn anim_has_notetrack(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let clip = clip_of(host, cx, a.first())?;
     let note = string(cx, a.get(1), "animHasNotetrack takes a notetrack")?.to_owned();
@@ -480,7 +467,6 @@ fn detonate(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `G_SoundAliasIndex` and the alias's number as the event parm carries it.
 fn alias_parm(host: &mut GameHost, cx: &mut Cx, a: &[Value]) -> Result<i32, ErrorKind> {
     Ok((super::sound::alloc_alias(host, cx, a)? - super::sound::sounds_base(host)) as i32)
 }
@@ -530,16 +516,12 @@ fn play_sound_to_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value])
     Ok(Value::Undefined)
 }
 
-/// `ent playSound(alias)`: an `EV_SOUND_ALIAS` temp entity at the
-/// entity, broadcast (the script sound start, INFERRED).
-/// The shared handler raised CoD1's event number in the entity's ring,
-/// which no CoD4 client names.
+/// `ent playSound(alias)`: a broadcast temp entity. The shared handler raises CoD1's event number
+/// in the entity's ring, which no CoD4 client names.
 fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     super::sound::play_sound_temp(host, cx, recv, a, EV_SOUND_ALIAS)
 }
 
-/// `ent playSoundAsMaster(alias)`: an `EV_SOUND_ALIAS_AS_MASTER` temp
-/// entity at the entity, broadcast.
 fn play_sound_as_master(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let parm = alias_parm(host, cx, a)?;
@@ -551,10 +533,7 @@ fn play_sound_as_master(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value
     Ok(Value::Undefined)
 }
 
-/// `Scr_SetFxAngles` (`cod4_lnxded` 0x80c6852): no direction (270, 0, 0),
-/// pointing straight up (0x80c6869), a forward its `vectoangles`, a
-/// forward and an up the axis they make (the up made square to the
-/// forward first).
+/// `Scr_SetFxAngles` (0x80c6852): without a direction (270, 0, 0), straight up.
 fn fx_angles(forward: Option<Vec3>, up: Option<Vec3>, fx: i32) -> Result<[f32; 3], ErrorKind> {
     let nonzero = |v: Vec3, what: &str| {
         let n = v.normalize_or_zero();
@@ -583,7 +562,6 @@ fn fx_angles(forward: Option<Vec3>, up: Option<Vec3>, fx: i32) -> Result<[f32; 3
     Ok(axis_to_angles([f, u.cross(f), u]).to_array())
 }
 
-/// A `G_Spawn`ed effect entity, broadcast, at `origin`.
 fn spawn_fx_entity(host: &mut GameHost, cx: &mut Cx, origin: Vec3, fx: Fx4) -> Ret {
     let id = host.ents.spawn(cx)?;
     let classname = cx.intern_folded("classname");
@@ -595,11 +573,8 @@ fn spawn_fx_entity(host: &mut GameHost, cx: &mut Cx, origin: Vec3, fx: Fx4) -> R
     Ok(Value::Entity(id))
 }
 
-/// `playFx(fx, origin[, forward[, up]])`: an `EV_PLAY_FX` temp entity at
-/// `origin`, the id's low byte its parm and `Scr_SetFxAngles`' angles in
-/// its `apos.trBase` (here its `origin2`, which `cod4::combat`'s
-/// `temp_entities4` moves there) (`Scr_PlayFX`, INFERRED). The
-/// shared handler raised CoD1's event number, which no CoD4 client names.
+/// `playFx(fx, origin[, forward[, up]])` (`Scr_PlayFX`): the id's low byte is the parm. The angles
+/// go into `origin2` here, which `temp_entities4` moves to `apos.trBase`.
 fn play_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(2..=4).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
@@ -714,11 +689,8 @@ fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     spawn_fx_entity(host, cx, origin, rec)
 }
 
-/// A playing body's tag `name` as the last frame posed it
-/// (`G_DObjGetWorldTagPos` over the client's DObj), its
-/// attachments' bones included, or a helicopter's as its controller poses
-/// it (`vehicle::heli_tag`): (origin, axis rows). `None` for an entity no
-/// frame posed or a bone it lacks.
+/// The tag `name` of a playing body as the last frame posed it, its attachments' bones included, or
+/// of a helicopter: (origin, axis rows). `None` for an entity no frame posed or a bone it lacks.
 pub(crate) fn posed_tag(host: &mut GameHost, id: EntId, name: &str) -> Option<(Vec3, [Vec3; 3])> {
     if let Some(h) = host.cod4().helis.iter().find(|h| h.id == id) {
         let (at, turn) = crate::game::cod4::vehicle::heli_tag(host.cod4(), h, name)?;
@@ -728,13 +700,9 @@ pub(crate) fn posed_tag(host: &mut GameHost, id: EntId, name: &str) -> Option<(V
     posed_body_tag(host, id.0, name)
 }
 
-/// [`posed_tag`] of the playing body `entity`: the pose the last frame
-/// built, its controls eased for this frame unless a trace eased them
-/// already (the read builds the frame's skeleton, cod4-combat.md 3.3),
-/// placed where the body stands at the call. `G_DObjGetWorldTagMatrix`
-/// (0x80cc7ba) reads `r.currentOrigin` and `r.currentAngles` then
-/// (0x80cc810, 0x80cc815), so a tag read after the body's own cmds moved
-/// or turned it follows them (cod4-combat.md 6.1).
+/// [`posed_tag`] placed where the body stands at the call: `G_DObjGetWorldTagMatrix` (0x80cc7ba)
+/// reads `r.currentOrigin` and `r.currentAngles` then (cod4-combat.md 3.3, 6.1). The read eases the
+/// frame's controls unless a trace did already.
 pub(crate) fn posed_body_tag(
     host: &mut GameHost,
     entity: u32,
@@ -764,14 +732,8 @@ pub(crate) fn posed_body_tag(
     Some(world_tag(&mat, origin, yaw))
 }
 
-/// `G_DObjGetWorldTagMatrix` (0x80cc7ba) of a body standing at `origin`
-/// turned `yaw`: `AnglesToAxis` (0x818e910, glibc's `sinf` and `cosf`) of
-/// (0, yaw, 0), the bone's weighted rows ([`AnimMat::axis`]) through it
-/// (`MatrixMultiply` 0x818effc) and its `trans` through it plus the origin
-/// (`MatrixTransformVector43` 0x819016e), each sum on the x87 stack and
-/// stored once: (origin, axis rows).
-///
-/// [`AnimMat::axis`]: vcod_cod4::skel::AnimMat::axis
+/// `G_DObjGetWorldTagMatrix` (0x80cc7ba) of a body at `origin` turned `yaw`: each sum on the x87
+/// stack and stored once. Returns (origin, axis rows).
 fn world_tag(mat: &vcod_cod4::skel::AnimMat, origin: Vec3, yaw: f32) -> (Vec3, [Vec3; 3]) {
     use vcod_common::x87::F80;
     let r = vcod_common::x87::radians(yaw);
@@ -867,12 +829,9 @@ fn get_tag_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
 /// 1.7's `EV_PLAY_FX_ON_TAG` (`vcod_cod4::net::events`, 56).
 const EV_PLAY_FX_ON_TAG: i32 = 56;
 
-/// `playFxOnTag(fx, entity, tag)`: the effect id 1..99 (`MAX_EFFECT_NAMES`
-/// 100), the entity's model carrying the tag (its bind pose's bones,
-/// `model_tags`), `"%02d%s"` of the id and the tag indexed into the effect
-/// tags from 1698, and `EV_PLAY_FX_ON_TAG` with that index on the entity
-/// (`Scr_PlayFXOnTag`). A player's event is left out: the level
-/// keeps its own playerstate ring.
+/// `playFxOnTag(fx, entity, tag)` (`Scr_PlayFXOnTag`): the id is 1..99, and `"%02d%s"` of it and
+/// the tag is indexed from 1698. A player's event is left out: the level keeps its own playerstate
+/// ring.
 fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = a else {
         return Err(ErrorKind::BadType(
@@ -942,11 +901,9 @@ fn button(host: &GameHost, recv: Recv, bit: u32) -> Ret {
     )))
 }
 
-/// `useButtonPressed` (`cod4_lnxded` 0x80a9b46) tests 0x28, `+activate`
-/// or `+usereload`; `attackButtonPressed` (0x80a9aae) 0x1 and
-/// `adsButtonPressed` (0x80a9a14) 0x800. A killcam's follower's cmds
-/// count too (its `SpectatorThink` stores them): the stock
-/// `_killcam::waitSkipKillcamButton` polls the use key (cod4-combat.md 7).
+/// `useButtonPressed` (0x80a9b46) tests 0x28, `attackButtonPressed` (0x80a9aae) 0x1,
+/// `adsButtonPressed` (0x80a9a14) 0x800. A killcam follower's cmds count too: the stock skip polls
+/// the use key (cod4-combat.md 7).
 fn use_button_pressed(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     button(host, recv, 0x28)
 }
@@ -976,10 +933,8 @@ fn secondary_offhand_button_pressed(
     button(host, recv, 0x8000)
 }
 
-/// `player beginLocationSelection(material[, radius])`:
-/// `ps.locationSelectionInfo` the material's place among the three
-/// selector slots (1-based) and the radius over the minimap's height in
-/// six bits (0.15 without one).
+/// `player beginLocationSelection(material[, radius])`: `ps.locationSelectionInfo` is the selector
+/// slot, 1-based, and the radius over the minimap's height in six bits, 0.15 without one.
 fn begin_location_selection(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let name = string(cx, a.first(), "beginLocationSelection takes a material")?.to_owned();
@@ -1068,7 +1023,6 @@ fn set_waypoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Re
     Ok(Value::Undefined)
 }
 
-/// `hud setTargetEnt(ent)`: `targetEntNum`.
 fn set_target_ent(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let Some(&Value::Entity(t)) = a.first() else {
@@ -1134,8 +1088,6 @@ mod tests {
         (a - b).abs().max_element() < 1e-3
     }
 
-    /// CoD4's own `playSound` notes a player's plant for the bots, as the
-    /// shared handler does; another alias, or one on no player, it leaves.
     #[test]
     fn play_sound_notes_a_players_plant() {
         let (mut vm, mut host) = crate::game::testing::fixture();

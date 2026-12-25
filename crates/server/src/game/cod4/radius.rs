@@ -27,10 +27,8 @@ const BODY_CORNERS: [(f32, f32); 4] = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1
 const BOX_CORNERS: [(f32, f32); 4] = [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
 const NONE: u32 = 1023;
 
-/// One blast: its centre, the inflictor `CanDamage` passes (the bursting
-/// missile, the script method's entity), the damage at the centre and at
-/// the edge, the reach, at least 1 (0x80b2fa6..0x80b2fb1, 0x80b333c), and
-/// the cone, [`NO_CONE`] for none.
+/// One blast: the inflictor is what `CanDamage` passes, the reach at least 1 (0x80b2fa6), the cone
+/// [`NO_CONE`] for none.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Blast4 {
     pub origin: Vec3,
@@ -63,10 +61,8 @@ impl Blast4 {
         }
     }
 
-    /// How far `at` lies from the centre, inside the reach: each
-    /// difference stored, the squares summed on the x87 stack and held
-    /// under the stored square of the radius, the root stored
-    /// (0x80b313e..0x80b3171).
+    /// How far `at` lies from the centre, inside the reach: the squares are summed on the x87 stack
+    /// and held under the stored square of the radius (0x80b313e).
     fn reach(&self, at: Vec3) -> Option<f32> {
         let off = at - self.origin;
         let dist2 = off.as_dvec3().length_squared();
@@ -91,10 +87,8 @@ impl Blast4 {
     }
 }
 
-/// How `CanDamage` scores its lines. A client takes a third a clear
-/// line, all from three on (0x80b23a4..0x80b23c4); any other entity all
-/// on its first clear line and nothing without one (0x80b2f46, the five
-/// tries from 0x80b2bfa).
+/// How `CanDamage` scores its lines: a client takes a third a clear line, all from three on
+/// (0x80b23a4); any other entity all on its first clear line (0x80b2f46).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LineScore {
     Thirds,
@@ -130,12 +124,9 @@ pub(crate) enum Victim {
     Entity(EntId),
 }
 
-/// The entities a blast walks, in `CM_AreaEntities`' order (0x811f386):
-/// the world sector tree's walk over the blast's centre less and plus the
-/// radius times √2, contents -1 (0x80b2fc4..0x80b3032), all but `ignore`
-/// and the inflictor; a client is one playing, any other entity one open
-/// to damage. Each is measured when its turn comes. The helicopters, which
-/// vcod files in no tree, follow by number (cod4-collision.md 3.4.1.5.1).
+/// The entities a blast walks, in `CM_AreaEntities`' order (0x811f386) over the radius times √2
+/// (0x80b2fc4). Each is measured when its turn comes. The helicopters, which vcod files in no tree,
+/// follow by number (cod4-collision.md 3.4.1.5.1).
 pub(crate) fn victims(host: &GameHost, blast: &Blast4, ignore: Option<u32>) -> Vec<Victim> {
     let inflictor = blast.inflictor;
     let out_of_walk = |n: u32| Some(n) == ignore || inflictor.is_some_and(|i| i.0 == n);
@@ -168,10 +159,8 @@ pub(crate) fn victims(host: &GameHost, blast: &Blast4, ignore: Option<u32>) -> V
     out
 }
 
-/// A client's share of a blast and the push toward him: playing, open to
-/// damage, within the reach of his origin, at least one of
-/// [`body_share`]'s lines under `mask` clear. `None` when he takes
-/// nothing.
+/// A client's share of a blast and the push toward him, by [`body_share`]'s lines under `mask`.
+/// `None` when he takes nothing.
 pub(crate) fn client_reach(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -193,11 +182,8 @@ pub(crate) fn client_reach(
     (share > 0.0).then(|| (blast.damage(dist, share), blast.push(ps.origin)))
 }
 
-/// A helicopter's damage and push: one inside the reach, measured to its
-/// box (its collision surfaces' bounds at its origin, unturned), takes
-/// the falloff whole when a world line from the blast to the box's middle
-/// under [`MASK_RADIUS_LOS`] is clear, toward the middle. INFERRED:
-/// `CanDamage`'s corner lines and the turned box are left out.
+/// A helicopter's damage and push, all or nothing: one world line to the middle of its unturned box
+/// under [`MASK_RADIUS_LOS`]. `CanDamage`'s corner lines and the turned box are left out.
 pub(crate) fn heli_reach(
     host: &GameHost,
     brushes: &[Brush4],
@@ -224,10 +210,8 @@ pub(crate) fn heli_reach(
     Some((damage as i32, mid - blast.origin))
 }
 
-/// An entity's damage and push (cod4-combat.md 13): inside the reach of
-/// its `r.currentOrigin`, the falloff whole when one of `CanDamage`'s
-/// five lines to its box ([`entity_damage::blast_box`]) is clear
-/// ([`LineScore::FirstClear`]).
+/// An entity's damage and push (cod4-combat.md 13), from its `r.currentOrigin`: whole when one of
+/// the five lines to its box ([`entity_damage::blast_box`]) is clear.
 pub(crate) fn entity_reach(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -242,11 +226,9 @@ pub(crate) fn entity_reach(
     (share > 0.0).then(|| (blast.damage(dist, share), blast.push(b.origin)))
 }
 
-/// `CanDamage` on a client (cod4-combat.md 10.3): the share of lines
-/// from the blast under `mask` that reach the middle of his body (half way
-/// from the feet to the eye) and the four points 15 to either side of it
-/// across the line from the blast, raised and lowered by half the eye's
-/// height. `pass` is [`blast_share`]'s.
+/// `CanDamage` on a client (cod4-combat.md 10.3): the middle of his body, half way from the feet to
+/// the eye, and four points 15 to either side across the line from the blast, raised and lowered by
+/// half the eye's height.
 pub(crate) fn body_share(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -275,10 +257,8 @@ pub(crate) fn body_share(
     )
 }
 
-/// `CanDamage` on an entity (cod4-combat.md 13): whole when a line from
-/// the blast under `mask` reaches the middle of its box or one of the four
-/// points that middle pushed across the line from the blast, sideways and
-/// up, by as far as the box reaches along each; else nothing.
+/// `CanDamage` on an entity (cod4-combat.md 13): the middle of its box and four points pushed
+/// across the line from the blast, sideways and up, by as far as the box reaches along each.
 pub(crate) fn entity_share(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -300,16 +280,9 @@ pub(crate) fn entity_share(
     blast_share(host, cx, brushes, blast, points, mask, score, pass)
 }
 
-/// `CanDamage` (0x80b1f60) over five points: the lines from the blast
-/// under `mask` that reach them unblocked, a point outside the cone left
-/// untried, scored by `score`. Each line is `SV_TracePassed` with the
-/// locational flag (0x80b21f9 into 0x80b3f06): the clip map, the brush
-/// entities and the static models, then, by their model's collision, the
-/// script models (contents 0x2080), the grenades (0x2100) and the
-/// helicopters (0x2080) the mask meets, all but the two `pass` entities
-/// (the target and the inflictor, 0x80b21dc..0x80b21ef) and what each
-/// threw (cod4-collision.md 3.4.1.5); a model-less script model through
-/// the sight test, which stops a line aimed at its origin (3.4.1.6).
+/// `CanDamage` (0x80b1f60) over five points, one outside the cone left untried. Each line is
+/// `SV_TracePassed` past the two `pass` entities (the target and the inflictor) and what each threw
+/// (cod4-collision.md 3.4.1.5, 3.4.1.6).
 pub(crate) fn blast_share(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -405,15 +378,9 @@ pub struct ScriptBlast4 {
 /// The `spawn_then` token of a script blast's `CodeCallback_PlayerDamage`.
 pub const BLAST4_TOKEN: u32 = u32::MAX - 2;
 
-/// `radiusDamage(origin, range, maxDamage, minDamage [, attacker, meansOfDeath,
-/// weapon])`, function and method (0x80bdc12, 0x80c5e32, both into
-/// 0x80bdab0): `G_RadiusDamage` with the method's entity as inflictor and
-/// `ignore`, the attacker the world unless given, `MOD_EXPLOSIVE` and
-/// weapon -1 unless given, no cone, and `setPlayerIgnoreRadiusDamage`'s
-/// flag copied into the word the walk reads and zeroed when it ends
-/// (0x80bdb34..0x80bdb82). A client's `CodeCallback_PlayerDamage` runs to
-/// its first `wait` before the next victim is measured ([`step`]); an
-/// entity's notifies wake their waiters once the call returns.
+/// `radiusDamage(origin, range, maxDamage, minDamage [, attacker, meansOfDeath, weapon])`, function
+/// and method (0x80bdc12, 0x80c5e32, both into 0x80bdab0). A client's callback runs to its first
+/// `wait` before the next victim is measured ([`step`]).
 pub(crate) fn radius_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let [Value::Vector(origin), range, max, min, rest @ ..] = args else {
         return Err(ErrorKind::BadType(
@@ -607,13 +574,9 @@ pub(crate) fn script_state(host: &GameHost, slot: usize) -> Option<PlayerState> 
     Some(ps)
 }
 
-/// `CodeCallback_PlayerDamage`'s nine arguments for a script blast's
-/// victim (`G_DamageClient`, 0x80b14f8): the inflictor (undefined for
-/// none), the attacker, the damage times the location multiplier of
-/// hitloc `none` (at least 1), the radius flags, the means of death, the
-/// weapon, the blast's centre and the push. With weapon -1 the weapon is
-/// the inflictor's, else the attacker's: a client's held weapon, any other
-/// entity's `s.weapon` (0x80b1625..0x80b16b8).
+/// `CodeCallback_PlayerDamage`'s arguments for a script blast's victim (`G_DamageClient`
+/// 0x80b14f8). With weapon -1 the weapon is the inflictor's, else the attacker's: a client's held
+/// weapon, any other entity's `s.weapon` (0x80b1625).
 fn client_damage_args(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -729,14 +692,8 @@ PROBE radius done";
         out
     }
 
-    /// The script's `radiusDamage` on mp_crash as retail ran it: a sedan
-    /// script model stops every line to a target past it, and takes the
-    /// blast by its physics bounds once open to damage; the method's entity
-    /// is passed and not damaged; the world, `MOD_EXPLOSIVE` and the
-    /// radius flags unless the call names others; `G_Damage`'s nine
-    /// notify arguments with the push unnormalized; the script traces meet a
-    /// model-less script model as a point, `bulletTracePassed` along any
-    /// line aimed at it (cod4-collision.md 3.4.1.6).
+    /// Retail on mp_crash (cod4-collision.md 3.4.1.6): a sedan script model stops every line to a
+    /// target past it, and takes the blast by its physics bounds once open to damage.
     #[test]
     fn script_radius_damage_reaches_what_retails_reaches() {
         let Some(mut level) = crate::game::cod4::level::probe_level(std::path::Path::new(&*PROBE))

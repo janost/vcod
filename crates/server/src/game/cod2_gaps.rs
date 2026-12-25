@@ -1,6 +1,5 @@
-//! The combat follow-ups on mp_toujane through `Cod2Level`: the script's
-//! `radiusDamage` on CoD2 bodies. Needs `COD2_DIR`; without it every test
-//! passes.
+//! Combat rules on mp_toujane through `Cod2Level`: `radiusDamage`, triggers, corpses, item swaps,
+//! the binoculars and the antilag.
 
 use glam::Vec3;
 use vcod_gsc::Value;
@@ -31,10 +30,7 @@ fn radius_damage_reaches_a_cod2_body() {
     assert_no_script_errors(&mut f);
 }
 
-/// `hit-rocket-cover`'s spots (cod2-combat.md 9.7): the target behind
-/// mp_toujane's static panzer, the blast where the rocket struck it. On
-/// retail every `CanDamage` probe meets the static model and the target
-/// takes nothing; the builtin's walk clips the same blockers (7).
+/// `hit-rocket-cover`'s spots (cod2-combat.md 9.7): the target behind mp_toujane's static panzer.
 #[test]
 fn radius_damage_stops_on_a_static_model() {
     let Some(mut f) = fight() else {
@@ -185,8 +181,7 @@ fn a_look_fires_a_trigger_lookat_and_backs_islookingat() {
     assert_no_script_errors(&mut f);
 }
 
-/// A script's `setCvar` changes the movement on the next frame: a jump
-/// goes as high as the clients, which read the mirror, predict.
+/// The clients predict off the mirror.
 #[test]
 fn a_jump_goes_as_high_as_the_dvar_says() {
     let Some(mut f) = fight() else {
@@ -217,10 +212,7 @@ fn a_jump_goes_as_high_as_the_dvar_says() {
     assert!((85.0..100.5).contains(&rise("100")));
 }
 
-/// A `script_model` with collision between the shooter and the victim
-/// stops the round, which leaves its impact on it. Nothing in CoD2 MP gives
-/// a script model `takedamage` (only `ClientEndFrame`, `player_die` and
-/// `SP_trigger_damage` store a 1 there), so its `health` stands.
+/// Nothing in CoD2 MP gives a script model `takedamage`, so its `health` stands.
 #[test]
 fn a_script_model_stops_a_round() {
     let Some(mut f) = fight() else {
@@ -262,10 +254,6 @@ fn a_script_model_stops_a_round() {
     assert_no_script_errors(&mut f);
 }
 
-/// A body killed in the air: its clone falls under gravity from where the
-/// player was, comes to rest on the floor (`TR_INTERPOLATE`, the world
-/// its ground) and the fresh-corpse bit goes at the death
-/// anim's end.
 #[test]
 fn a_corpse_falls_and_rests() {
     let Some(mut f) = fight() else {
@@ -318,10 +306,7 @@ fn a_corpse_falls_and_rests() {
     assert_no_script_errors(&mut f);
 }
 
-/// The stock `_deathicons.gsc` puts its waypoints (`type` 13) at the
-/// clone's `origin` plus 54 up: `cloneplayer`'s body reads the player's
-/// origin as retail's `G_SetOrigin` left it, not `(0, 0, 0)`
-/// (cod2-hud.md 19.1).
+/// The stock `_deathicons.gsc` reads the clone's `origin` (cod2-hud.md 19.1).
 #[test]
 fn a_death_icon_sits_over_the_corpse() {
     let Some(mut f) = fight() else {
@@ -377,10 +362,6 @@ fn items(f: &mut super::cod2_fight::Fight) -> Vec<(vcod_gsc::EntId, u8, Vec3)> {
     })
 }
 
-/// The stock `dm` killed callback's `dropWeapon` leaves the victim's
-/// weapon on the ground, which falls and rests; the killer standing on it
-/// with both primary slots full takes nothing by touch, and the use key,
-/// looking down at it, swaps his weapon for it, his own left where it lay.
 #[test]
 fn a_dead_players_weapon_drops_and_is_swapped_up() {
     let Some(mut f) = fight() else {
@@ -452,9 +433,6 @@ fn a_dead_players_weapon_drops_and_is_swapped_up() {
     assert_no_script_errors(&mut f);
 }
 
-/// The stock spawn's `giveBinoculars` and the `+binoculars` press on
-/// vcod-server: the rifle goes down, the binoculars come up and hold, and
-/// `binocular_enter` reaches the script (a `waittill` on the player).
 #[test]
 fn the_binoculars_come_up_on_the_server() {
     let Some(mut f) = fight() else {
@@ -490,9 +468,7 @@ probe_damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vP
     level.probe_offset = timeOffset;\n\
 }\n";
 
-/// `G_AntiLagRewindClientPos` moves the victim's `r.currentOrigin` for the
-/// whole shot: the damage callback reads the rewound `self.origin`, and
-/// `G_AntiLag_RestoreClientPos` puts it back after (cod2-combat.md 2.3.2).
+/// cod2-combat.md 2.3.2.
 #[test]
 fn a_shot_moves_its_victim_back_until_the_rounds_are_done() {
     let Some(mut f) = fight() else {
@@ -532,9 +508,7 @@ fn a_shot_moves_its_victim_back_until_the_rounds_are_done() {
     assert_no_script_errors(&mut f);
 }
 
-/// A shot whose lag reaches past the archive's first frame: retail's
-/// lookup divides 0 by 0 and links the victim at NaN, which no round
-/// meets; vcod leaves him where he stands, unstruck (cod2-combat.md 2.3.3).
+/// Retail divides 0 by 0 and links the victim at NaN (cod2-combat.md 2.3.3).
 #[test]
 fn a_shot_past_the_archive_start_strikes_no_rewound_body() {
     let Some(mut f) = fight() else {

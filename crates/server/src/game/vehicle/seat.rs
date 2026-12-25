@@ -267,10 +267,9 @@ impl HullCollision {
     }
 }
 
-/// [`posed`]'s collision in the vehicle's own frame, with its origin and
-/// rotation: posed again only when the model or the hull's controls
-/// changed since the last ask (`Vehicle::hull`), as every round and
-/// blast victim asks for every vehicle.
+/// [`posed`]'s collision in the vehicle's own frame, with its origin and rotation: posed again only
+/// when the model or the hull's controls changed, as every round and blast victim asks for every
+/// vehicle.
 pub fn hull_collision(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -641,8 +640,7 @@ pub fn unlink_player(
         v.wire.other = ENTITYNUM_NONE;
     }
     let pop = voluntary && now < v.coast_until;
-    // `isInVehicle` reads the entity state's bit, which only a dismount's
-    // `SetClientOrigin` updates before the end frame
+    // Only a dismount's `SetClientOrigin` updates the entity state's bit before the end frame
     // (`PlayerCmd_isInVehicle` 0x46ca0).
     if spot.is_none() {
         host.vehicles.stale_seated.insert(slot);
@@ -763,9 +761,6 @@ mod tests {
             .count()
     }
 
-    /// The search wraps 6 to 1 forward and 1 to 6 back, never lands on
-    /// its start, takes seat 2 only with a gunner's seat and seat n from 3
-    /// only under the passenger count, and passes a taken seat.
     #[test]
     fn the_free_seat_search_wraps_both_ways() {
         let mut v = Vehicle::for_test(0);
@@ -784,9 +779,7 @@ mod tests {
         assert_eq!(next_free_seat(&v, true, 0, 0, false), None);
     }
 
-    /// A tank's first entry stamps now, so a use within 1500 ms is the
-    /// exit delay's and a forced exit is not; an entry inside 250 ms of
-    /// the rider's stamp is refused.
+    /// The exit delay is 1500 ms, the entry's 250.
     #[test]
     fn a_tank_refuses_an_exit_inside_its_delay() {
         let (mut vm, mut host, id) = rig(tank(), &[3, 4]);
@@ -816,9 +809,6 @@ mod tests {
         });
     }
 
-    /// A blocked exit searches once a frame: a second press in it is told
-    /// the same without a search, the next frame's searches again, and so
-    /// does a rider who took a new seat.
     #[test]
     fn a_blocked_exit_searches_once_a_frame() {
         let info = VehicleInfo {
@@ -868,7 +858,6 @@ mod tests {
         });
     }
 
-    /// No boarding while falling past -80 units/s off the ground.
     #[test]
     fn a_falling_body_does_not_board() {
         let (mut vm, mut host, id) = rig(tank(), &[3]);
@@ -881,10 +870,8 @@ mod tests {
         });
     }
 
-    /// `nextvehslot` inside 250 ms of the stamp says the delay at most once
-    /// per 500 ms and moves nothing; past it the rider goes to the next
-    /// free seat, the count up and the stamp 1500 ms ahead. A tank's first
-    /// cycle clears the stamp, so it is never held.
+    /// The delay is said at most once per 500 ms. A tank's first cycle clears the stamp, so it is
+    /// never held.
     #[test]
     fn a_cycle_waits_out_the_change_gap() {
         let info = VehicleInfo {

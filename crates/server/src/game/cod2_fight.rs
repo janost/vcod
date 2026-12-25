@@ -1,7 +1,4 @@
-//! Two clients fighting on mp_toujane through `Cod2Level`: a rifle round
-//! and an smg burst into the other's body, the stock `dm` callbacks
-//! running on them, the kill, the score and the respawn, and a grenade's
-//! blast. Needs `COD2_DIR`; without it every test passes.
+//! Two clients fighting on mp_toujane through `Cod2Level` under the stock `dm` callbacks.
 
 use std::rc::Rc;
 
@@ -356,7 +353,6 @@ fn a_grenade_at_the_feet_kills_by_its_blast() {
     assert!(blast.inflictor.is_some());
     assert_eq!(blast.dflags & 1, 1);
     assert_eq!(f.field(1, "sessionstate"), "dead");
-    // As the wire sends it.
     let explode = f.level.missile_entities().iter().any(|(_, e)| {
         let c = crate::game::cod2_wire::to_cod2_entity(e).unwrap();
         (0..4).any(|k| c.i32(&format!("events[{k}]")) == vcod_cod2::net::events::EV_GRENADE_EXPLODE)
@@ -365,10 +361,8 @@ fn a_grenade_at_the_feet_kills_by_its_blast() {
     assert_no_script_errors(&mut f);
 }
 
-/// The bots' lob search drops a pitch once its frag can only land off the
-/// target, and finds what flying every pitch to its end finds: at 200
-/// points about a spawn, on CoD2's fuse and on a cooked one that may go off
-/// in the air over them. It flies under half the traces.
+/// 200 points about a spawn, on CoD2's fuse and on a cooked one that may go off in the air over
+/// them.
 #[test]
 fn the_lob_search_finds_what_every_pitch_flown_whole_finds() {
     let Some(f) = fight() else {
@@ -402,9 +396,7 @@ fn the_lob_search_finds_what_every_pitch_flown_whole_finds() {
     assert!(pruned * 2 < whole.get(), "{pruned} of {}", whole.get());
 }
 
-/// A frag thrown at a wall a short way off goes off where the bots' lob
-/// probe flies it (`bots::flight`): off the wall and back, not where it
-/// first met the wall.
+/// The probe is the bots' (`bots::flight`).
 #[test]
 fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
     let Some(mut f) = fight() else {
@@ -458,8 +450,7 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
     );
 }
 
-/// The level's turrets load their v20 models: `G_SpawnTurret`'s rest
-/// pitch sweep reads the gun's bones (`turret_bones`).
+/// `G_SpawnTurret`'s rest pitch sweep reads the gun's bones.
 #[test]
 fn the_turrets_load_their_v20_bones() {
     let Some(f) = fight() else {
@@ -471,11 +462,7 @@ fn the_turrets_load_their_v20_bones() {
     assert!(bones.iter().any(|b| b.name == "tag_aim"));
 }
 
-/// A kill as retail's walker capture shows it (`cod2-player-anims.md` 10):
-/// the death anim on the victim's legs, no anim on its torso, both
-/// toggled; the corpse (`eType` 2) with those anims and `eFlags` 0xa0000
-/// on the wire, the fresh bit out once the death anim has played; and
-/// under `scr_forcerespawn 0` the victim back only on the use key.
+/// Retail's walker capture (cod2-player-anims.md 10), under `scr_forcerespawn 0`.
 #[test]
 fn a_kill_plays_the_death_anim_on_the_corpse_and_use_respawns() {
     let Some(mut f) = fight() else {
@@ -522,10 +509,7 @@ fn a_kill_plays_the_death_anim_on_the_corpse_and_use_respawns() {
     assert_no_script_errors(&mut f);
 }
 
-/// The stock killcam (`_killcam.gsc`'s `waitSkipKillcamButton`) ends on a
-/// use press after a release, the follower's cmds read by
-/// `useButtonPressed` as retail's `SpectatorThink` arm stores them
-/// (cod2-killcam.md 1.1).
+/// `_killcam.gsc`'s `waitSkipKillcamButton` wants a press after a release (cod2-killcam.md 1.1).
 #[test]
 fn a_use_press_skips_the_killcam() {
     let Some(mut f) = fight_with(&[("scr_killcam", "1"), ("scr_forcerespawn", "0")]) else {
@@ -557,9 +541,7 @@ fn a_use_press_skips_the_killcam() {
     assert_no_script_errors(&mut f);
 }
 
-/// `kill`: the asker dies by `MOD_SUICIDE` (obituary parm `0x80 | 12`,
-/// attacker himself), and `score` then ranks the two by score, the
-/// suicide's -1 last (`SortRanks`, cod2-protocol.md 3.4.1).
+/// `SortRanks` (cod2-protocol.md 3.4.1); the obituary parm is `0x80 | 12`.
 #[test]
 fn kill_obituary_and_score_rank_a_suicide_last() {
     let Some(mut f) = fight() else {
@@ -593,8 +575,7 @@ fn kill_obituary_and_score_rank_a_suicide_last() {
     assert_no_script_errors(&mut f);
 }
 
-/// `client_think` scales the walk by the held weapon's `moveSpeedScale`
-/// (0x80e1c58): an mp40 (1.05) runs faster than the rifle beside it.
+/// 0x80e1c58: an mp40's `moveSpeedScale` is 1.05.
 #[test]
 fn the_held_weapon_scales_the_run() {
     let Some(mut f) = fight() else {
@@ -655,10 +636,7 @@ fn stacked(f: &mut Fight, apart: f32) -> Vec3 {
     at
 }
 
-/// A run into another player stops at the two capsules (15 + 15) and
-/// notifies both `"touch"` (lnxded 0x80f4ab6), and two players set down overlapping are pushed apart by `StuckInClient`
-/// (lnxded 0x80f6e9e), each whose turn found the pair going to contents
-/// 0x4000000 for the frame (cod2-turrets.md 14.2).
+/// 0x80f4ab6; `StuckInClient` 0x80f6e9e (cod2-turrets.md 14.2).
 #[test]
 fn players_block_each_other_and_overlapping_ones_part() {
     let Some(mut f) = fight() else {

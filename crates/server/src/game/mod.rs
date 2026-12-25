@@ -1,5 +1,4 @@
-//! The game module: the script runtime and the CoD-specific host the VM
-//! calls into. `server.rs` keeps the engine side.
+//! The game module: the script runtime and the CoD-specific host the VM calls into.
 
 pub mod artillery;
 pub mod bodies;
@@ -85,10 +84,9 @@ pub mod vehicle;
 pub mod vote;
 pub mod wire;
 
-/// `ClientThink_real`'s hold on a cmd's clock: at most 1000 ms behind and
-/// 200 ms ahead of `level_time` (CoD1 player-clip doc 8.12, cod2-movement.md
-/// 21, CoD4's twin). Widened so neither bound wraps: past `i32::MAX - 200`
-/// the plain clamp's bounds cross and it panics.
+/// `ClientThink_real`'s hold on a cmd's clock: at most 1000 ms behind and 200 ms ahead of
+/// `level_time` (player-clip doc 8.12, cod2-movement.md 21). Widened: past `i32::MAX - 200` a plain
+/// clamp's bounds cross and it panics.
 pub fn hold_cmd_time(server_time: i32, level_time: i32) -> i32 {
     let level = i64::from(level_time);
     i64::from(server_time).clamp(level - 1000, level + 200) as i32

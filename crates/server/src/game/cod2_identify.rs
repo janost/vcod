@@ -56,13 +56,9 @@ fn pick(
 }
 
 impl Cod2Level {
-    /// The pass after the end frames (0x811c382): each connected client
-    /// not following gets the body its view meets within 8192 units, a
-    /// capsule trace of no size under mask 0x2000001 passing its own
-    /// entity, when that body is a client's and the viewer is not playing
-    /// or is on its team; a playing client in no team (`dm`) gets none.
-    /// VERIFIED, the stores. Script models' xmodel collision does not stop
-    /// the trace here; the world and its brush models do.
+    /// The pass after the end frames (0x811c382): each connected client not following gets the body
+    /// its view meets within 8192 units, his own team's if he plays, nobody's in `dm`. Script
+    /// models' xmodel collision does not stop the trace here.
     pub(super) fn identify_clients(&mut self) {
         let now = self.level_time();
         let mut bodies = Vec::new();
@@ -150,9 +146,6 @@ mod tests {
         );
     }
 
-    /// Two clients on mp_toujane, the shooter looking at the other's chest:
-    /// `dm` names nobody, one team names the other with his health.
-    /// Needs `COD2_DIR`.
     #[test]
     fn a_teammate_under_the_crosshair_rides_stats_3_and_4() {
         let Some(mut f) = crate::game::cod2_fight::fight() else {

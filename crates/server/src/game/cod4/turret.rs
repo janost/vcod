@@ -1,13 +1,7 @@
-//! CoD4 1.7's mounted guns on a [`Cod4Level`]: the stock maps'
-//! `misc_turret` SAWs (docs/research/cod4-gsc.md 9.2). The mount
-//! (`turret_use`, reached through the use key, `super::use_key`), the
-//! gunner's frame in `ClientEndFrame` (`turret_think_client`: aim, fire,
-//! release) and the release (`G_ClientStopUsingTurret`). The record each
-//! gun keeps is the shared [`TurretRecord`] `G_SpawnTurret` built; an
-//! unmanned gun's walk home runs in the shared entity pass
-//! (`GameHost::run_turret_think`) as 1.7's x87 walk, [`slew_home_x87`]. Names and order are
-//! INFERRED; the values the capture shows are VERIFIED
-//! live there.
+//! CoD4 1.7's mounted guns on a [`Cod4Level`] (cod4-gsc.md 9.2): the mount (through
+//! `super::use_key`), the gunner's frame in `ClientEndFrame` and the release. The record is the
+//! shared [`TurretRecord`]; an unmanned gun walks home in the shared entity pass
+//! (`GameHost::run_turret_think`) by [`slew_home_x87`].
 
 use std::collections::BTreeMap;
 
@@ -59,10 +53,8 @@ fn angle_delta_kept(a: f32, b: f32) -> f64 {
     (t - (t + 0.5).floor()) * 360.0
 }
 
-/// `AngleDelta(a, b)` as 1.7's turret code keeps it on the x87 stack
-/// (`turret_clientaim` 0x80b7a6e..0x80b7b3c, the walk home): the
-/// difference times the float 1/360, less `floor(x + 0.5)` (stored),
-/// times 360; the clamp reads the unstored result.
+/// `AngleDelta(a, b)` as 1.7's turret code keeps it on the x87 stack (`turret_clientaim`
+/// 0x80b7a6e): only the floor is stored; the clamp reads the unstored result.
 fn angle_delta_x87(a: F80, b: F80) -> F80 {
     let x = (a - b) * F80::from_f32(INV_360_F32);
     let fl = (x + F80::from_f32(0.5)).floor();
@@ -81,12 +73,9 @@ fn cap_x87(d: F80, cap: F80) -> F80 {
     }
 }
 
-/// 1.7's unmanned walk home (`turret_think`, `cod4_lnxded`
-/// 0x80b8eaa..0x80b9105; cod4-gsc.md 9.2.1): CoD1's two caps of
-/// [`crate::game::turret::slew_home`] with every sum, delta and cap on the
-/// x87 stack and only the barrel's three words stored. The first cap is
-/// `0.05 * 200` unrounded, the second the float 10; the roll word carries
-/// what the second refused, an ulp's residue where CoD1's reads 0.
+/// 1.7's unmanned walk home (`turret_think` 0x80b8eaa; cod4-gsc.md 9.2.1): CoD1's two caps with
+/// every sum on the x87 stack. The roll word carries what the second cap refused, an ulp's residue
+/// where CoD1's reads 0.
 pub(crate) fn slew_home_x87(rec: &mut TurretRecord) {
     let f = F80::from_f32;
     let [a0, a1, a2] = rec.angles2;
@@ -125,10 +114,8 @@ impl Arc {
         [rec.pitch_range, rec.yaw_range].map(|[low, high]| Arc { low, high })
     }
 
-    /// The barrel's offset for a view at `look` on a gun facing `rest`: the
-    /// view's kept delta pinned to the arc, the low edge tested first
-    /// (0x80b7ad0..0x80b7ae6; the capture's yaw 45 for a view 70 past,
-    /// cod4-gsc.md 9.2).
+    /// The barrel's offset for a view at `look` on a gun facing `rest`, pinned to the arc, the low
+    /// edge tested first (0x80b7ad0).
     fn pin(self, look: f32, rest: f32) -> f32 {
         let off = angle_delta_x87(F80::from_f32(look), F80::from_f32(rest));
         if (F80::from_f32(self.low) - off).to_f64() >= 0.0 {
@@ -150,8 +137,7 @@ impl Arc {
     }
 }
 
-/// The barrel's angles for `view` on a gun at `gun`: pitch and yaw pinned
-/// to the arcs, never a roll (`turret_clientaim`).
+/// The barrel's angles for `view` on a gun at `gun` (`turret_clientaim`), never a roll.
 fn barrel_for(rec: &TurretRecord, view: [f32; 3], gun: [f32; 3]) -> [f32; 3] {
     let [pitch, yaw] = Arc::pair(rec);
     [pitch.pin(view[0], gun[0]), yaw.pin(view[1], gun[1]), 0.0]
@@ -175,7 +161,6 @@ fn body_entity(slot: usize, ps: &PlayerState4, box_flags: Option<u32>) -> Entity
     e
 }
 
-/// Entity field `name` of `e`'s type.
 fn set_field(e: &mut EntityState, name: &str, v: u32) {
     if let Some(f) = EntityState::table(e.etype())
         .iter()
@@ -228,10 +213,8 @@ fn stance_restore(stance: Stance) -> (u32, i32, u32) {
     }
 }
 
-/// One frame of the gun's fire timer: whether a round leaves. The timer
-/// runs down a frame and holds at 0; a held trigger then fires, a
-/// single-shot gun only on a fresh press (cod4-gsc.md 9.2: the SAW's
-/// `fireTime` 50 rings a round every frame the trigger is held).
+/// One frame of the gun's fire timer: whether a round leaves. A held trigger fires at 0, a
+/// single-shot gun only on a fresh press.
 fn round_due(timer: &mut i32, latched: &mut bool, held: bool, single_shot: bool) -> bool {
     let left = *timer - FRAME_MS;
     *timer = left.max(0);
@@ -301,9 +284,8 @@ impl Cod4Level {
             )
     }
 
-    /// The cursor hint a usable gun shows (`Player_UpdateCursorHints`'s
-    /// `ET_MG42` arm): its weapon plus 4 and its use hint's slot (the
-    /// capture's SAW, weapon 8: 12 and 0, VERIFIED live).
+    /// The cursor hint a usable gun shows (`Player_UpdateCursorHints`'s `ET_MG42` arm): its weapon
+    /// plus 4, and its use hint's slot.
     pub(super) fn turret_hint(&mut self, slot: usize, id: EntId) -> Option<(u32, i32)> {
         if !self.turret_usable(slot, id) {
             return None;
@@ -316,13 +298,9 @@ impl Cod4Level {
         ))
     }
 
-    /// `turret_use`: the player takes the gun. The gun is owned and busy,
-    /// the view locked on it, where he stood and how kept for the release,
-    /// his `eFlags` carry the gun's stance, the barrel turns to his view
-    /// inside the arcs and the view clamp sits on the arcs' middle. The
-    /// view itself is left alone. cod4-gsc.md 9.2 (the mount capture:
-    /// `eFlags` 0x200, `viewlocked` 1 on 393, the clamp's 360/45 and
-    /// 7.4999995/22.5).
+    /// `turret_use` (cod4-gsc.md 9.2): the gun is owned and busy, the barrel turns to the player's
+    /// view inside the arcs and the view clamp sits on the arcs' middle. Where he stood and how is
+    /// kept for the release; the view itself is left alone.
     pub(super) fn turret_use(&mut self, slot: usize, id: EntId) {
         let Some(gun) = self.gun(id) else {
             return;
@@ -375,7 +353,6 @@ impl Cod4Level {
         self.rt.gun_list()
     }
 
-    /// The gun `slot` mans, if any.
     pub fn manned_gun(&self, slot: usize) -> Option<EntId> {
         self.rt.host.manned_gun(slot)
     }
@@ -395,10 +372,8 @@ impl Cod4Level {
         }
     }
 
-    /// `turret_think_client` (0x80b79e4): a gunner still on the gun
-    /// (`active` 1, 0x80b7a1e), playing (`sessionState` 0, 0x80b7a40) and
-    /// not in Last Stand (`pm_type` 6, 0x80b7a4a) gets `turret_track`,
-    /// anyone else the release, a dead gunner on his death frame.
+    /// `turret_think_client` (0x80b79e4): a gunner still on the gun, playing and not in Last Stand
+    /// gets `turret_track`, anyone else the release, a dead gunner on his death frame.
     fn turret_think_client(&mut self, slot: usize, id: EntId) {
         let active = self.players[slot].as_ref().map_or(0, |p| p.turret_active);
         let playing = self.rt.client_session(slot).map(|s| s.state)
@@ -413,15 +388,9 @@ impl Cod4Level {
         }
     }
 
-    /// `turret_track`, one manned frame (cod4-gsc.md 9.2). The body is set
-    /// on the gun off the barrel's last frame ([`Self::place_gunner`]),
-    /// then the barrel follows the view; the first frame after a mount
-    /// flips the gun's teleport bit. The view stays locked, `viewlocked` 2
-    /// on a frame that fires. A round sets the timer to `fireTime` and the
-    /// loop sound's delay to three of them (`turret_shoot_internal`), lights
-    /// the gun's firing bit and goes out through [`Self::fire_lead`]; a
-    /// frozen gunner never fires. The capture: `EV_FIRE_WEAPON_MG42` every
-    /// held frame, `eFlags` 0x40, `viewlocked` 2 (VERIFIED live).
+    /// `turret_track`, one manned frame (cod4-gsc.md 9.2): the body goes on the gun off the
+    /// barrel's last frame ([`Self::place_gunner`]), then the barrel follows the view. The first
+    /// frame after a mount flips the gun's teleport bit. A frozen gunner never fires.
     fn turret_track(&mut self, slot: usize, id: EntId) {
         let (Some(gun), Some((_, def))) = (self.gun(id), self.gun_weapon(id)) else {
             return;
@@ -459,15 +428,9 @@ impl Cod4Level {
         self.fire_lead(slot, id, &def, gun, barrel, tags, spread, view);
     }
 
-    /// `G_PlayerTurretPositionAndBlend`: the legs' `turretanim` group
-    /// blended by the barrel's yaw over the gun's `animHorRotateInc` and by
-    /// the body's height over its rows, hung off `tag_weapon`, all at 1.7's
-    /// precision ([`super::turret_place`]), then a point trace from the
-    /// eye's height to 60 under the spot sets the body's height. The gun's
-    /// `tag_weapon` is posed with `barrel`, the angles its last frame left,
-    /// so the body trails the barrel a frame (cod4-gsc.md 9.2). Skipped with
-    /// no tags, no anims or a legs anim that is not a turret group, as
-    /// retail's anim flag test skips it.
+    /// `G_PlayerTurretPositionAndBlend` ([`super::turret_place`]; cod4-gsc.md 9.2), then a trace
+    /// from the eye's height to 60 under the spot. `barrel` is the angles the gun's last frame
+    /// left, so the body trails it a frame. Skipped with a legs anim that is no turret group.
     fn place_gunner(&mut self, slot: usize, id: EntId, g: Gun4, barrel: [f32; 3]) {
         use super::turret_place as tp;
         /// `end[2] -= 60` under the placed spot.
@@ -537,12 +500,9 @@ impl Cod4Level {
         self.rt.set_client_origin(slot, at.to_array());
     }
 
-    /// `Fire_Lead`: `Turret_FillWeaponParms`' muzzle (the gunner's eye at
-    /// the gun's `tag_player`, the round leaving that far along the view as
-    /// `tag_flash` is from it), `Bullet_Fire` with the gun's `playerSpread`
-    /// at `level.time` (no antilag), its impacts naming the gun as their
-    /// shooter (cod4-effects.md 12.4), then `EV_FIRE_WEAPON_MG42` on the
-    /// gun with the gunner's number.
+    /// `Fire_Lead`: the muzzle is the gunner's eye at the gun's `tag_player`, moved along the view
+    /// as far as `tag_flash` is from it. `Bullet_Fire` at `level.time` (no antilag) names the gun
+    /// as the shooter (cod4-effects.md 12.4).
     fn fire_lead(
         &mut self,
         slot: usize,
@@ -579,14 +539,9 @@ impl Cod4Level {
         ev.add(EV_FIRE_WEAPON_MG42 as i32, (slot & 0xff) as i32);
     }
 
-    /// `G_ClientStopUsingTurret` (0x80b7866): the gun is freed, idle and silent; its
-    /// gunner gets the stance he mounted from back (with its
-    /// `EV_STANCE_FORCE_*`), loses the gun's stance bits and the view lock,
-    /// and is teleported a unit over the spot he mounted from, his view at
-    /// the body's angles (`SetClientViewAngle`: (0, the view's yaw, 0) as
-    /// each think leaves them). The release capture: `EV_STANCE_FORCE_STAND`,
-    /// the spot a unit up, `eFlags` 0x206 to 0x4, `viewlocked` 0 and 1023
-    /// (VERIFIED live, cod4-gsc.md 9.2).
+    /// `G_ClientStopUsingTurret` (0x80b7866; cod4-gsc.md 9.2): the gunner gets the stance he
+    /// mounted from back (with its `EV_STANCE_FORCE_*`) and stands a unit over the spot he mounted
+    /// from, his view at the body's angles.
     pub fn stop_using_turret(&mut self, id: EntId) {
         let Some(rec) = self.rt.host.turrets.get_mut(&id) else {
             return;
@@ -633,12 +588,9 @@ impl Cod4Level {
         self.rt.set_client_origin(slot, to);
     }
 
-    /// The guns as 1.7 sends them: `ET_MG42` on the general table, the
-    /// model in `index`, the turret weapon, the barrel's three angles in
-    /// `lerp.u.turret.gunAngles` (`u.anonymous.data[0..3]`), the gunner's
-    /// number in `otherEntityNum`, `apos.trType` 3, the teleport and firing
-    /// bits, and the gun's event ring (the capture's unmanned SAW at its
-    /// rest pitch -51, weapon 8, model 22, VERIFIED live).
+    /// The guns as 1.7 sends them: `ET_MG42` on the general table, the model in `index`, the
+    /// barrel's angles in `lerp.u.turret.gunAngles`, the gunner's number in `otherEntityNum`,
+    /// `apos.trType` 3.
     pub(super) fn turret_entities(&mut self, out: &mut BTreeMap<u32, EntityState>) {
         let ids: Vec<EntId> = self.rt.host.turrets.keys().copied().collect();
         for id in ids {
@@ -708,9 +660,8 @@ impl Cod4Level {
         self.rt.host.turrets.get(&id).and_then(|r| r.owner) == Some(slot)
     }
 
-    /// `Player_SetTurretDropHint`: on a gun with a drop hint the hint is
-    /// its weapon plus 4 with the drop string, and no entity (the capture's
-    /// 12, 1 and 1023, VERIFIED live).
+    /// `Player_SetTurretDropHint`: on a gun with a drop hint its weapon plus 4 with the drop
+    /// string, and no entity.
     pub(super) fn turret_drop_hint(&mut self, slot: usize) {
         let Some(id) = self.manned_gun(slot) else {
             return;
@@ -737,10 +688,7 @@ impl Cod4Level {
 mod tests {
     use super::*;
 
-    /// The capture's crouch SAW at yaw 0 with arcs 45 either side and
-    /// -15..30 of pitch: the view clamp's yaw range 45 at base 360 and its
-    /// pitch range 22.5 at base 7.4999995 (`play-1.7-saw-gunner.txt`, VERIFIED
-    /// live).
+    /// `play-1.7-saw-gunner.txt`: a crouch SAW with arcs 45 either side and -15..30 of pitch.
     #[test]
     fn the_mount_centres_the_view_clamp_on_the_arcs_as_1_7_rounds_it() {
         let yaw = Arc {
@@ -759,8 +707,6 @@ mod tests {
         assert_eq!(yaw.pin(-10.0, 0.0), -10.0);
     }
 
-    /// The fire timer runs down a frame at a time and holds at 0; a held
-    /// trigger then fires every frame, a single-shot gun once a press.
     #[test]
     fn the_gun_fires_when_its_timer_runs_out_and_the_trigger_is_held() {
         let (mut timer, mut latched) = (FRAME_MS + 10, false);
@@ -778,10 +724,7 @@ mod tests {
         assert!(round_due(&mut timer, &mut latched, true, true));
     }
 
-    /// The crouch SAW let go at yaw 3.07 walks home as retail's did under
-    /// gdb (the stores into the gun's `lerp.u.turret` words, 0x80b8ff8,
-    /// 0x80b904e, 0x80b90fe): the yaw's ulp residues shrinking to 0, the
-    /// pitch down 10 a frame to -51, then the roll word's two residues.
+    /// Retail's stores under gdb (0x80b8ff8, 0x80b904e, 0x80b90fe).
     #[test]
     fn the_unmanned_saw_walks_home_to_the_bit_as_1_7_does() {
         let def = crate::game::turret::TurretDef::parse("WEAPONFILE\\weaponClass\\turret").unwrap();

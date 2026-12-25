@@ -1,13 +1,6 @@
-//! Retail's mount of mp_carentan's mg42 (`vcod-cod2`'s
-//! `turret/carentan-mg42.txt`, docs/research/cod2-turrets.md 8) replayed
-//! through `Cod2Level`: the use tap mounts, the view clamps to the arcs,
-//! the barrel follows it, the held trigger and the tap fire a round a
-//! frame with the loop and the stop sound, the use tap lets go, and the
-//! barrel walks home. Each snapshot's cmds run before its frame, as the
-//! snapshot's `commandTime` says retail's did; with a second client
-//! (`<name>-b.txt`, slot 0) both clients' packets run in the order they
-//! were sent and both playerstates are compared. Needs `COD2_DIR`; without
-//! it the test passes.
+//! Retail's mount of mp_carentan's mg42 (`vcod-cod2`'s `turret/carentan-mg42.txt`, cod2-turrets.md
+//! 8) replayed through `Cod2Level`, cmds as the snapshot's `commandTime` says. With a second client
+//! (`<name>-b.txt`, slot 0) both clients' packets run in the order they were sent.
 
 use std::rc::Rc;
 
@@ -298,7 +291,6 @@ fn check_player(
             format!("{:x} vs {:x}", i(ours, "legsAnim"), i(retail, "legsAnim")),
         );
     }
-    // The release's stance event.
     let stance_events = |ps: &PlayerState2| -> Vec<i32> {
         (0..4)
             .map(|k| i(ps, &format!("events[{k}]")))
@@ -547,9 +539,7 @@ fn manned() -> Option<(Cod2Level, EntId, usize, i32)> {
     Some((level, gun, slot, now))
 }
 
-/// A spawn of a gunner still on the gun (a spectator pick, the map's
-/// intermission) lets the gun go first and lands at the spawn's spot, not
-/// back at the mount.
+/// A spectator pick or the map's intermission does it.
 #[test]
 fn a_spawn_off_a_manned_gun_lands_at_the_spawn() {
     use crate::game::host::{SpawnMode, SpawnRequest};
@@ -574,8 +564,6 @@ fn a_spawn_off_a_manned_gun_lands_at_the_spawn() {
     }
 }
 
-/// A manned gun freed by script lets its gunner go: the turret bits, the
-/// busy byte and the view lock clear, and no release stays queued.
 #[test]
 fn a_freed_gun_lets_its_gunner_go() {
     let Some((mut level, gun, slot, now)) = manned() else {

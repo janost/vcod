@@ -14,13 +14,12 @@ use vcod_common::net::protocol::Cod1Wire;
 use super::bodies::{Body, Cod2Corpse};
 
 /// The clone's `clipmask`: CoD2's `ent+0x184`, 1.7's +0x190 (0x80ad1ce).
-/// VERIFIED.
 pub const CLIPMASK: u32 = 0x1_0001;
 /// The clone's box: CoD2's dying player's, its top lowered to 30 by
 /// `player_die`. A 1.7 clone keeps the live box's top (`launch`'s `maxs`).
 pub const MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 pub const MAXS: Vec3 = Vec3::new(15.0, 15.0, 30.0);
-/// `g_clonePlayerMaxVelocity`'s default in both games. VERIFIED.
+/// `g_clonePlayerMaxVelocity`'s default in both games.
 pub const MAX_VELOCITY: f32 = 80.0;
 /// `CONTENTS_NODROP`: a clone that stops with its origin in it is freed.
 pub const CONTENTS_NODROP: u32 = 0x8000_0000;
@@ -49,7 +48,6 @@ pub struct CorpseAnim {
 pub struct Sweep {
     /// How far the box got; 0 where the game's trace reads it stuck.
     pub fraction: f32,
-    /// Where the clone ends up.
     pub end: Vec3,
     pub normal: Vec3,
     /// In solid all along: it rests where it is, its angles as they were.
@@ -109,11 +107,8 @@ pub fn lerp(from: Vec3, to: Vec3, fraction: f32) -> Vec3 {
     (from + (to.as_dvec3() - from) * f64::from(fraction)).as_vec3()
 }
 
-/// `PlayerCmd_ClonePlayer`'s trajectory: `fall` from `origin` at `now_ms`
-/// at the player's velocity, its x and y capped above (not below) at
-/// `max_velocity`, no ground, no death anim yet (CoD2 cod2-combat.md 6.2;
-/// 1.7's stores 0x80ad004..0x80ad082). VERIFIED. `maxs` is the box's top
-/// corner the clone sweeps.
+/// `PlayerCmd_ClonePlayer`'s trajectory (cod2-combat.md 6.2; 1.7 0x80ad004): x and y are capped
+/// above, not below, at `max_velocity`. `maxs` is the box's top corner the clone sweeps.
 pub fn launch(
     body: &mut Body,
     origin: Vec3,
@@ -149,19 +144,9 @@ enum Goal {
     Drag { to: Vec3, pace: Vec3 },
 }
 
-/// One frame of the clone's move at `now_ms`, `root` its death anim's
-/// root motion since the last (`XAnimCalcDelta`).
-///
-/// A falling clone sweeps to its gravity point. Embedded, the game's
-/// [`CorpseWorld::unstick`] may sweep again and stand in for the first.
-/// Stopped on ground (a normal with z above 0) or embedded, it rests there
-/// with the ground's entity, its angles turned onto the surface unless
-/// embedded; stopped on a wall, it is nudged a unit off along the normal
-/// and falls again from there, its `trTime` now. A resting clone moves only when the root moved more than a unit
-/// (`Vec3LengthSq > 1`, 1.7 0x80b9c3c): it sweeps to `pos.trBase` plus that
-/// motion along its forward and left, rests at the end of a clear sweep,
-/// and drops at the motion's pace when nothing is a unit below
-/// (0x80b9b4c). A stop with the origin in `CONTENTS_NODROP` frees it.
+/// One frame of `G_RunCorpseMove`: fall, rest, or drag by the death anim's root motion `root`. A
+/// resting clone moves only when the root moved more than a unit (1.7 0x80b9c3c); a stop with the
+/// origin in `CONTENTS_NODROP` frees it.
 pub fn step(
     world: &impl CorpseWorld,
     body: &mut Body,

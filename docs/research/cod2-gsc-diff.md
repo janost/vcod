@@ -813,6 +813,13 @@ a weapon by name in first-use order, CoD2 having no fixed weapon list
 (`G_FindItem` 0x80df226, `G_GetWeaponIndexForName` 0x8120dd0, VERIFIED);
 its static items, item bits and model indexes are not done.
 
+The empty handlers: `Scr_PrecacheRumble` 0x8114a36, `Scr_PlayRumbleOnPos`
+0x8117906, `Scr_PlayLoopRumbleOnPos` 0x811790c, `Scr_StopAllRumbles`
+0x8117912, `ScrCmd_PlayRumble` 0x8111e90, `ScrCmd_PlayLoopRumble` 0x8111e96,
+`ScrCmd_StopRumble` 0x8111e9c, `GScr_MatchEnd` 0x811792c,
+`GScr_SetPlayerTeamRank` 0x8117932, `GScr_SendXboxLiveRanks` 0x8117938,
+`GScr_EndXboxLiveLobby` 0x811793e. VERIFIED (each address).
+
 ### 5.2 A CoD2 level in vcod-server
 
 `game::cod2::Cod2Level` is the game half of a CoD2 level: it owns the
@@ -853,7 +860,10 @@ The level runs on CoD2's tables where vcod has them:
   (names VERIFIED off the pointer tables at 0x8187cc0 and 0x8187ce0: `subleft`,
   `left`, `center`, `right`, `fullscreen`, `noscale`, `alignto640`,
   `center_safearea`; `subtop`, `top`, `middle`, `bottom`, `fullscreen`,
-  `noscale`, `alignto480`, `center_safearea`) and `foreground`. Radiant
+  `noscale`, `alignto480`, `center_safearea`) and `foreground`. The `font`,
+  `alignx` and `aligny` tables hold 1.1's names: `default`, `bigfixed`,
+  `smallfixed` (0x8187c80); `left`, `center`, `right` (0x8187c8c); `top`,
+  `middle`, `bottom` (0x8187c98). VERIFIED (the pointer tables). Radiant
   keys come from the paks' `radiant/keys.txt` (`fields::parse_radiant_keys`).
 - Spawns (2.4): `trigger_radius` is a box `(-r, -r, 0)..(r, r, height)`
   with `svFlags` 0x21, `trigger_disk` `(-(r + 64), .., -100000)..(r + 64,
@@ -1120,6 +1130,9 @@ rounds:
   double `180 / M_PI` (57.29577951308232, 0x815c0b8) on the stack and
   stores that. `acos` (0x8113f6a..0x8113fc1, 0x815c0c8) is the same, and
   `atan` (0x8113fe4..0x8113ffa, 0x815c0d0) without the range check.
+- VERIFIED (the instructions): `int` stores a float with `fistp`, CoD4's
+  with `cvttss2si` (0x80c1fbb). INFERRED (x86's rule): both give the integer
+  indefinite, 0x80000000, for a value out of range.
 - VERIFIED (the instructions), 0x80a40ea, 0x80ab14c, 0x80ab2fe, 0x80aaebe:
   `distance` stores each difference as a float, sums the squares on the
   stack, stores the sum as a float and returns libm's `sqrt` of it,

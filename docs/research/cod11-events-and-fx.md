@@ -562,7 +562,8 @@ The server half is `playLoopedFx`, `functions[68]` at `game.mp.i386.so`
   `fistp` under control word `| 0xc00`, so truncated to whole ms.
   Nothing checks it.
 - VERIFIED, after `G_Spawn` (0x5b52f): `eType` (`+0x4`) = 10, `svFlags`
-  (`+0xf4`) `|= 8` (`SVF_BROADCAST`, `cod11-sound-system.md` 9), `scale`
+  (`+0xf4`) `|= 8` (0x5b53d; `SVF_BROADCAST`, `cod11-sound-system.md` 9),
+  `scale`
   (`+0xd8`) = the id's low byte, `G_SetOrigin` at the origin, `origin2`
   (`+0x5c..+0x64`) = the forward, `angles2[0]` (`+0x68`) = the cull,
   `angles2[1]` (`+0x6c`) = the delay in ms as a float, `trap_LinkEntity`,

@@ -18,8 +18,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("closeingamemenu", close_in_game_menu),
     ("updatescores", update_scores),
     ("setteamscore", set_team_score),
-    // Nothing a 1.7 server keeps: no log line on 1.7's dedicated build
-    // (INFERRED).
+    // No log line on 1.7's dedicated build (not measured).
     ("logstring", noop),
     ("addtestclient", add_test_client),
     // Rumble: client-side.
@@ -82,12 +81,9 @@ fn enable_weapons(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> R
     Ok(Value::Undefined)
 }
 
-/// `<hudelem> setPulseFX(letterTime, decayStart, decayDuration)`
-/// (`HECmd_SetPulseFX`): the birth on `level.time`, the three
-/// times (each refused below 0), and the owner's next `soundID`, 1..31
-/// round (the walk capture's hint reads 1 after the spawn, VERIFIED live).
-/// An element no client owns takes 0: vcod's choice; what 1.7 reads there
-/// is not yet confirmed (INFERRED).
+/// `<hudelem> setPulseFX(letterTime, decayStart, decayDuration)` (`HECmd_SetPulseFX`): the owner's
+/// next `soundID`, 1..31 round. An element no client owns takes 0, vcod's choice: 1.7's is not
+/// measured.
 fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let [l, s, d] = a else {
@@ -121,11 +117,9 @@ fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret
     Ok(Value::Undefined)
 }
 
-/// `self shellShock(name, duration)` (`GScr_ShellShock`, `cod4_lnxded`
-/// 0x80c4a36): the shared slot scan and duration over configstrings
-/// 1955.. (`super::client::shell_shock`), then on a live player
-/// `PMF_SHELLSHOCKED` (0x10000), which the end frame sets
-/// (docs/research/cod4-combat.md 10.8).
+/// `self shellShock(name, duration)` (`GScr_ShellShock` 0x80c4a36; cod4-combat.md 10.8): the shared
+/// scan over configstrings 1955.., then `PMF_SHELLSHOCKED` on a live player, which the end frame
+/// sets.
 fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     super::client::shell_shock(host, cx, recv, a)?;
     let slot = client_receiver(host, recv)?.index();
@@ -135,11 +129,8 @@ fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret
     Ok(Value::Undefined)
 }
 
-/// `self setNormalHealth(frac)` on a player (`ScrCmd_SetNormalHealth`,
-/// `cod4_lnxded` 0x80c3aa2): `frac` capped at 1, the health
-/// `floor(maxHealth * frac + 0.5)` when that is above 0 (else the console's
-/// "ERROR: Cannot setnormalhealth to 0 or below."), and `J "0"` to the
-/// player. `_healthoverlay.gsc`'s regeneration runs on it.
+/// `self setNormalHealth(frac)` on a player (`ScrCmd_SetNormalHealth` 0x80c3aa2): the health
+/// rounds, a result of 0 changes nothing, and the player is sent `J "0"`.
 fn set_normal_health(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
@@ -182,7 +173,6 @@ pub(super) fn weapon_arg(
     Ok(host.cod4().table.index(cx.resolve(n)))
 }
 
-/// A registered weapon's number, else retail's `unknown weapon` error.
 fn known_weapon(host: &GameHost, cx: &Cx, v: Option<&Value>) -> Result<usize, ErrorKind> {
     weapon_arg(host, cx, v)?.ok_or_else(|| {
         let name = match v {
@@ -207,11 +197,8 @@ pub(super) fn with_loadout<R>(
     r
 }
 
-/// `self giveWeapon(name[, model])`: the weapon and its alt chain on
-/// `gunModel[model]` (the camo, [`w4::WeaponDef4::camo`]), the equipped
-/// offhand when it is the first (`C <index>`, the capture's `C 40`), a `J
-/// "1"` and its start ammo (the capture's 60 + 30 for `m16_gl_mp`, 30 + 15
-/// for `beretta_mp`).
+/// `self giveWeapon(name[, model])`: the weapon and its alt chain on `gunModel[model]` (the camo),
+/// as the equipped offhand when it is the first (`C <index>`), a `J "1"` and the start ammo.
 fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
@@ -317,7 +304,6 @@ fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret 
     Ok(Value::Int(i32::from(held)))
 }
 
-/// A weapon number's name, `"none"` for 0.
 fn weapon_name(host: &GameHost, cx: &mut Cx, w: usize) -> Value {
     let name = host
         .cod4()
@@ -351,8 +337,6 @@ fn get_weapons_list(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -
     Ok(Value::Array(out))
 }
 
-/// `self setWeaponAmmoClip(name, count)`: the clip, clamped to 0 and the
-/// clip size.
 fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let n = int(a.get(1), "setWeaponAmmoClip takes a count")?;
@@ -559,7 +543,6 @@ fn weapon_start_ammo(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> 
     Ok(Value::Int(def_of(host, cx, a, |d| d.start_ammo)?))
 }
 
-/// `weaponInventoryType(name)`: `primary`, `offhand`, `item` or `altmode`.
 fn weapon_inventory_type(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let t = def_of(host, cx, a, |d| d.inventory_type)?;
     let name = ["primary", "offhand", "item", "altmode"]
@@ -574,8 +557,7 @@ fn weapon_alt_weapon_name(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]
     Ok(weapon_name(host, cx, alt))
 }
 
-/// `bg_perkNames`, the perk bits' order: the 20-row pointer table at
-/// cod4_lnxded 0x820de40. VERIFIED. A name past it (`specialty_null`, the
+/// `bg_perkNames` (0x820de40), the perk bits' order. A name past it (`specialty_null`, the
 /// `specialty_weapon_*` class slots) sets no bit.
 pub const PERKS: [&str; 20] = [
     "specialty_gpsjammer",
@@ -650,9 +632,8 @@ fn add_test_client(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `setTeamScore(team, score)`: the score kept and `H <score>` (allies) or
-/// `G <score>` (axis) to everyone; no configstring, unlike CoD1's
-/// INFERRED (the client's `G`/`H` handlers set the team scores).
+/// `setTeamScore(team, score)`: `H <score>` (allies) or `G <score>` (axis) to everyone; no
+/// configstring, unlike CoD1's (not measured).
 fn set_team_score(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::String(team)) = a.first() else {
         return Err(ErrorKind::BadType("setTeamScore takes a team"));
@@ -680,10 +661,8 @@ fn set_team_score(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
     Ok(Value::Undefined)
 }
 
-/// `self setClientDvars(name, value, ...)`: one reliable `v` with every pair
-/// as ` <name> "<value>"`, a `"` in a value turned `'` (the capture's `v
-/// cg_hudGrenadeIconHeight "25" cg_hudGrenadeIconWidth "25" ..`). An odd
-/// count is a script error.
+/// `self setClientDvars(name, value, ...)`: one reliable `v` with every pair as ` <name>
+/// "<value>"`, a `"` in a value turned `'`. An odd count is an error.
 fn set_client_dvars(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     if !a.len().is_multiple_of(2) {
@@ -751,8 +730,6 @@ mod tests {
     use super::super::cod4::tests::cod4_host;
     use super::*;
 
-    /// The perk bits follow `bg_perkNames` case-blind; a name off the
-    /// table sets nothing and reads as unset.
     #[test]
     fn perks_set_their_table_bits() {
         let mut vm = vcod_gsc::Vm::new();
@@ -775,8 +752,6 @@ mod tests {
         });
     }
 
-    /// `setRank`'s rank and prestige stay under 256; a bad prestige leaves
-    /// the rank as it was.
     #[test]
     fn set_rank_keeps_rank_and_prestige_under_256() {
         let mut vm = vcod_gsc::Vm::new();
@@ -795,8 +770,6 @@ mod tests {
         });
     }
 
-    /// `setClientDvars` sends its pairs in one `v`, a `"` in a value as
-    /// `'`; an odd count is an error.
     #[test]
     fn set_client_dvars_pairs_its_arguments() {
         let mut vm = vcod_gsc::Vm::new();
@@ -815,9 +788,6 @@ mod tests {
         });
     }
 
-    /// `setActionSlot`: slots 1 to 4; `weapon` keeps the weapon's number,
-    /// `altMode` and `nightvision` their types, `""` clears; an unknown
-    /// weapon or option is an error.
     #[test]
     fn set_action_slot_takes_its_four_slots_and_options() {
         let mut vm = vcod_gsc::Vm::new();

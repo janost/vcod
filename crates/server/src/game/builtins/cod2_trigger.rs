@@ -1,7 +1,5 @@
-//! CoD2's use-trigger team and claim builtins, which `sd`'s bomb zones
-//! call (cod2-gsc-diff.md 5.3). Each takes a `trigger_use` or
-//! `trigger_use_touch` and writes the two bytes the use list reads
-//! (`game::cod2_use`). Addresses are cod2_lnxded's, VERIFIED.
+//! CoD2's use-trigger team and claim builtins, which `sd`'s bomb zones call (cod2-gsc-diff.md 5.3).
+//! The addresses are cod2_lnxded's.
 
 use super::client::client_receiver;
 use super::entity::entity_receiver;
