@@ -1386,7 +1386,8 @@ impl Renderer {
         camera[16] = gpu_time(frame.time);
         camera[17] = self.identity_light;
         camera[18] = if self.bicubic { 1.0 } else { 0.0 };
-        // `r_specular` 0 drops a CoD4 set's specular (cod2_world.wgsl).
+        // `r_specular` 0 drops a CoD4 set's specular (cod2_world.wgsl,
+        // dynamic_model.wgsl).
         camera[19] = if self.cod4_options.specular { 0.0 } else { 1.0 };
         if let Some(c2) = self.world.as_mut().and_then(|w| w.cod2.as_mut())
             && c2.normal_maps_on != self.cod4_options.normal_maps
@@ -2033,7 +2034,7 @@ impl Renderer {
                         self.identity_light,
                         f32::from(u8::from(cod2)),
                         gpu_time(frame.time),
-                        0.0,
+                        f32::from(u8::from(!self.cod4_options.specular)),
                     ]),
                 );
                 self.queue.write_buffer(

@@ -1358,11 +1358,9 @@ material names a state for. VERIFIED (bytecode):
 - That gate holds `common_mp`'s 192 weapon model materials, through the
   entity pipelines, and its 101 effect element materials, through the
   fx pass, to their state bits and the table: the same but the lit
-  model sets' light (cod4-world.md 10), the zfeather sets' feather, the
-  three (InvDestColor, One) materials the fx pass draws as a plain add
-  (`gfx_fire_ball_atlas_sa`, `gfx_fire_ball_atlas_z60`,
-  `gfx_spotlight_beam`); the distortion elements draw through the scene
-  copy (17). VERIFIED (the gate).
+  model sets' light (cod4-world.md 10) and the zfeather sets' feather; the
+  distortion elements draw through the scene copy (17). VERIFIED (the
+  gate).
 
 ## 14. The depth feather (`zfeather`)
 
@@ -1382,9 +1380,9 @@ material names a state for. VERIFIED (bytecode):
     1300144692 on both shaders), so each material carries its own scale.
 - `r_zFeather` (iw3mp.exe 0x62b970, default 1, cod4-front-end.md 9.2).
   VERIFIED. Off, the technique set is remapped to the name without its
-  `zfeather` token (`Material_GetRemappedFeatures_RunTime`, the feature
-  mask 1), the plain `effect*` set, with neither fade.
-  INFERRED.
+  `zfeather` token, the feature mask 1 (cod4-front-end.md 9.2, Specular
+  Map). VERIFIED (the instructions, 0x6191bc-0x6191c8, and the table at
+  0x6b1698). The plain `effect*` set has neither fade. INFERRED.
 - vcod: `vcod_cod4::materials::compile` gives a `zfeather` set
   `Material::feather` (`featherParms.x`) and `feather_view_depth`; the fx
   pass draws its quads with `FX_VERT_FEATHER_W`, reading the scene's

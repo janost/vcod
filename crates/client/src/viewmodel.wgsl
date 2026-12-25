@@ -25,7 +25,7 @@ struct VmUniform {
     model: mat4x4<f32>,     // motion transform (view space)
     lights: LightSet,       // view space; a CoD2 probe set's world space
     // x identityLight, y 1 on CoD2 (cod2_model.wgsl), z the material
-    // clock in seconds
+    // clock in seconds, w 1 under CoD4's `r_specular` 0
     misc: vec4<f32>,
     // view space to world: a CoD2 probe set reads world directions
     view_to_world: mat4x4<f32>,
@@ -244,8 +244,11 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
         lit = vec4<f32>(c.rgb * u.misc.x, c.a);
     } else if ((stage.flags & F_COD2_PROBE) != 0u) {
         let fr = Cod2Frame(in.n0, in.t2, in.b2);
+        // `r_specular` 0: as dynamic_model.wgsl's vs_main
+        let no_spec = u.lights.ambient.w < -1.5 && u.misc.w != 0.0;
+        let flags = select(stage.flags, stage.flags & ~F_COD2_SPEC, no_spec);
         // the eye: view space's origin in the world
-        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, stage.flags, false, 1.0, u.view_to_world[3].xyz);
+        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, 1.0, u.view_to_world[3].xyz);
     } else {
         var c = stage.tint.rgb;
         if ((stage.flags & F_LIT) != 0u) {

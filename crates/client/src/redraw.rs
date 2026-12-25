@@ -273,6 +273,9 @@ impl App {
         r.set_ssao(self.shell.cvar_f32("vc_ssao"));
         r.set_soft_particles(self.shell.cvar_f32("vc_softParticles"));
         r.set_shadows(self.shell.cvar_f32("vc_shadows") != 0.0);
+        // both maps' casters (0x65ad10), in the dvars' registered ranges
+        let offset_bias = self.shell.cvar_f32("sm_polygonOffsetBias").clamp(0.0, 32.0);
+        let offset_scale = self.shell.cvar_f32("sm_polygonOffsetScale").clamp(0.0, 8.0);
         r.set_sun_shadow(
             self.shell.cvar_f32("sm_enable") != 0.0,
             vcod_cod4::sunshadow::Settings {
@@ -283,6 +286,8 @@ impl App {
                     .cvar("sm_sunShadowCenter")
                     .and_then(vcod_common::bsp::parse_vec3)
                     .map_or(glam::Vec3::ZERO, glam::Vec3::from),
+                offset_bias,
+                offset_scale,
             },
         );
         let on = |n: &str| self.shell.cvar_f32(n) != 0.0;
@@ -298,8 +303,8 @@ impl App {
                 .clamp(0.01, 5.0),
             eye_project_dist: self.shell.cvar_f32("sm_lightScore_eyeProjectDist"),
             spot_project_frac: self.shell.cvar_f32("sm_lightScore_spotProjectFrac"),
-            offset_bias: self.shell.cvar_f32("sm_polygonOffsetBias"),
-            offset_scale: self.shell.cvar_f32("sm_polygonOffsetScale"),
+            offset_bias,
+            offset_scale,
         });
         r.set_cookie_settings(cookie_settings(&self.shell));
         r.set_post(post::PostSettings {
