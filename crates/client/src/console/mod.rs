@@ -14,6 +14,7 @@ use winit::keyboard::KeyCode;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
+use vcod_common::game::Game;
 use vcod_common::pk3::Pk3Fs;
 
 const SCROLLBACK_LINES: usize = 1024;
@@ -37,14 +38,26 @@ pub struct Console {
     lines: VecDeque<String>,
     /// Wrapped rows scrolled back from the newest.
     scroll: usize,
+    /// At most [`FIELD_MAX`] chars, one wire byte each.
     field: String,
-    /// Byte index into `field`, which holds ASCII only.
+    /// In chars of `field`.
     cursor: usize,
     history: Vec<String>,
     /// `history.len()` while editing a fresh line.
     history_pos: usize,
     /// `fontImage_18`, retail's `consoleFont`. `None` draws no text.
     font: Option<Font>,
+    game: Game,
+}
+
+/// Whether a text field takes `c`: what the game's font draws and its server keeps. CoD1's and UO's
+/// wire turns a byte over 0x7f into `.`; CoD2 and CoD4 carry it, as Latin-1.
+pub fn typed(c: char, game: Game) -> bool {
+    match c {
+        ' '..='~' => true,
+        '\u{a0}'..='\u{ff}' => game != Game::Cod1,
+        _ => false,
+    }
 }
 
 impl Console {
@@ -56,12 +69,12 @@ impl Console {
                 None
             }
         };
-        Console::with_font(font)
+        Console::with_font(font, fs.game())
     }
 
     /// A console drawing in `font`: CoD4's is a zone's `consoleFont`
     /// (`cod4_hud::console_font`), its iwds holding no `.dat` font.
-    pub fn with_font(font: Option<Font>) -> Console {
+    pub fn with_font(font: Option<Font>, game: Game) -> Console {
         Console {
             open: false,
             frac: 0.0,
@@ -72,6 +85,7 @@ impl Console {
             history: Vec::new(),
             history_pos: 0,
             font,
+            game,
         }
     }
 
@@ -116,11 +130,9 @@ impl Console {
     /// [`rcon_typed_as_chat`] catches runs nothing and goes back into the
     /// field with its slash.
     pub fn run_line(&mut self, line: &str, in_game: bool) -> Option<String> {
-        if let Some(mut meant) = rcon_typed_as_chat(line, in_game) {
+        if let Some(meant) = rcon_typed_as_chat(line, in_game) {
             log::print("Not sent as chat: put / before a command.");
-            meant.truncate(FIELD_MAX);
-            self.cursor = meant.len();
-            self.field = meant;
+            self.set_field(meant.chars().take(FIELD_MAX).collect());
             return None;
         }
         command_for(line, in_game)
@@ -155,15 +167,15 @@ impl Console {
             KeyCode::Tab => self.complete(complete),
             KeyCode::Backspace if self.cursor > 0 => {
                 self.cursor -= 1;
-                self.field.remove(self.cursor);
+                self.field.remove(self.cursor_byte());
             }
-            KeyCode::Delete if self.cursor < self.field.len() => {
-                self.field.remove(self.cursor);
+            KeyCode::Delete if self.cursor < self.field_chars() => {
+                self.field.remove(self.cursor_byte());
             }
             KeyCode::ArrowLeft => self.cursor = self.cursor.saturating_sub(1),
-            KeyCode::ArrowRight => self.cursor = (self.cursor + 1).min(self.field.len()),
+            KeyCode::ArrowRight => self.cursor = (self.cursor + 1).min(self.field_chars()),
             KeyCode::Home => self.cursor = 0,
-            KeyCode::End => self.cursor = self.field.len(),
+            KeyCode::End => self.cursor = self.field_chars(),
             KeyCode::ArrowUp if self.history_pos > 0 => {
                 self.history_pos -= 1;
                 self.recall();
@@ -176,12 +188,9 @@ impl Console {
             KeyCode::PageDown => self.scroll(false),
             _ => {
                 for c in text.unwrap_or("").chars() {
-                    if (' '..='~').contains(&c)
-                        && c != '`'
-                        && c != '~'
-                        && self.field.len() < FIELD_MAX
+                    if typed(c, self.game) && c != '`' && c != '~' && self.field_chars() < FIELD_MAX
                     {
-                        self.field.insert(self.cursor, c);
+                        self.field.insert(self.cursor_byte(), c);
                         self.cursor += 1;
                     }
                 }
@@ -191,12 +200,24 @@ impl Console {
     }
 
     fn recall(&mut self) {
-        self.field = self
-            .history
-            .get(self.history_pos)
-            .cloned()
-            .unwrap_or_default();
-        self.cursor = self.field.len();
+        let line = self.history.get(self.history_pos).cloned();
+        self.set_field(line.unwrap_or_default());
+    }
+
+    /// The cursor at the end.
+    fn set_field(&mut self, text: String) {
+        self.field = text;
+        self.cursor = self.field_chars();
+    }
+
+    fn field_chars(&self) -> usize {
+        self.field.chars().count()
+    }
+
+    /// The cursor's byte index into `field`.
+    fn cursor_byte(&self) -> usize {
+        let at = self.field.char_indices().nth(self.cursor);
+        at.map_or(self.field.len(), |(i, _)| i)
     }
 
     /// Retail's completion: one match replaces the command word and adds a
@@ -208,25 +229,23 @@ impl Console {
         if word.is_empty() || word.contains(' ') {
             return;
         }
-        // The field is ASCII, its cursor a byte index: a name a server or a
-        // config made with other characters is never completed into it.
+        // A name a server or a config made with other characters may not fit the wire's bytes.
         let matches: Vec<String> = names(word)
             .into_iter()
             .filter(|n| n.bytes().all(|b| (b' '..=b'~').contains(&b)))
             .collect();
         let prefix = if slash { &self.field[..1] } else { "" };
         match matches.as_slice() {
-            [] => return,
-            [one] => self.field = format!("{prefix}{one} "),
+            [] => {}
+            [one] => self.set_field(format!("{prefix}{one} ")),
             many => {
                 log::print(&format!("]{}", self.field));
                 for m in many {
                     log::print(&format!("    {m}"));
                 }
-                self.field = format!("{prefix}{}", common_prefix(many));
+                self.set_field(format!("{prefix}{}", common_prefix(many)));
             }
         }
-        self.cursor = self.field.len();
     }
 
     /// Slides toward its target: half the screen open, gone closed, the
@@ -438,8 +457,8 @@ fn common_prefix(names: &[String]) -> String {
     first[..len].to_string()
 }
 
-/// What an entered line runs (CoDMP.exe 0x40d050): a leading `/` or `\`
-/// marks a command; in game, anything else is chat (`say`); outside one,
+/// What an entered line runs (CoDMP.exe 0x40d050, CoD2MP_s.exe 0x40ac89, iw3mp.exe 0x467485): a
+/// leading `/` or `\` marks a command; in game, anything else is chat (`say`); outside one,
 /// everything is a command. An empty line runs nothing.
 pub fn command_for(line: &str, in_game: bool) -> Option<String> {
     if let Some(cmd) = line.strip_prefix(['/', '\\']) {
@@ -454,18 +473,16 @@ pub fn command_for(line: &str, in_game: bool) -> Option<String> {
     }
 }
 
-/// vcod's own check, not retail's: an in-game line [`command_for`] would
-/// send as chat although it starts with an rcon word, which may carry the
-/// password. Returns the line as the command it was meant to be.
+/// An in-game line [`command_for`] would send as chat although it starts with `rcon` and may carry
+/// the password, as the command it was meant to be. CoD2 (0x40aa40) and CoD4 (0x4674fe) drop it;
+/// CoD1 and UO send it, so there the check is vcod's own.
 pub fn rcon_typed_as_chat(line: &str, in_game: bool) -> Option<String> {
     if !in_game || line.starts_with(['/', '\\']) {
         return None;
     }
     let meant = line.trim_start().trim_start_matches(['/', '\\']);
-    let word = meant.split_whitespace().next()?;
-    ["rcon", "rconPassword", "rcon_password"]
-        .iter()
-        .any(|w| word.eq_ignore_ascii_case(w))
+    let word = meant.as_bytes().get(..4)?;
+    word.eq_ignore_ascii_case(b"rcon")
         .then(|| format!("/{meant}"))
 }
 
@@ -484,6 +501,7 @@ mod tests {
             history: Vec::new(),
             history_pos: 0,
             font: None,
+            game: Game::Cod1,
         }
     }
 
@@ -492,7 +510,6 @@ mod tests {
         c.key(KeyCode::Enter, None, |_| Vec::new())
     }
 
-    /// The field's cursor counts bytes, so it stays ASCII.
     #[test]
     fn tab_completes_no_name_outside_ascii() {
         let mut c = console();
@@ -533,6 +550,19 @@ mod tests {
         c.key(KeyCode::Home, None, |_| Vec::new());
         c.key(KeyCode::Delete, None, |_| Vec::new());
         assert_eq!(c.field, "bc");
+        // A letter of two bytes, behind and under the cursor.
+        for (game, typed, left) in [(Game::Cod1, "bc", "b"), (Game::Cod2, "\u{e9}bc", "\u{e9}b")] {
+            let mut c = console();
+            c.game = game;
+            c.key(KeyCode::KeyA, Some("\u{e9}b\u{e9}c"), |_| Vec::new());
+            c.key(KeyCode::ArrowLeft, None, |_| Vec::new());
+            if game == Game::Cod2 {
+                c.key(KeyCode::Backspace, None, |_| Vec::new());
+            }
+            assert_eq!(c.field, typed, "{game:?}");
+            c.key(KeyCode::Delete, None, |_| Vec::new());
+            assert_eq!(c.field, left, "{game:?}");
+        }
         // The toggle key never types.
         c.key(KeyCode::Backquote, Some("`"), |_| Vec::new());
         assert_eq!(c.field, "bc");
@@ -577,15 +607,17 @@ mod tests {
             ("RCON login x", "/RCON login x"),
             ("rcon_password x", "/rcon_password x"),
             ("  /rcon status", "/rcon status"),
+            ("rconpasword x\u{e9}", "/rconpasword x\u{e9}"),
         ] {
+            c.game = Game::Cod2;
             c.key(KeyCode::KeyA, Some(typed), |_| Vec::new());
             let line = c.key(KeyCode::Enter, None, |_| Vec::new()).unwrap();
             assert_eq!(c.run_line(&line, true), None, "{typed}");
-            assert_eq!((c.field.as_str(), c.cursor), (back, back.len()));
+            assert_eq!((c.field.as_str(), c.cursor), (back, back.chars().count()));
             c.field.clear();
             c.cursor = 0;
         }
-        for chat in ["hello all", "reconnect", "record that", "rcons are fun"] {
+        for chat in ["hello all", "reconnect", "record that", "\u{e9}\u{e9} rcon"] {
             assert_eq!(c.run_line(chat, true), Some(format!("say {chat}")));
         }
         assert_eq!(
@@ -670,7 +702,7 @@ mod tests {
             page: "images/p.iwi".into(),
             pages: vec!["images/p.iwi".into()],
         };
-        let c = Console::with_font(Some(f));
+        let c = Console::with_font(Some(f), Game::Cod4);
         let q = c.recording_line_cod4("RE", 1920.0, 1080.0);
         assert_eq!(q.len(), 2);
         let s = 2.25;

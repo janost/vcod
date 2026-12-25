@@ -6,7 +6,6 @@
 use crate::renderer::gpu_util;
 use std::collections::HashMap;
 use vcod_common::asset_source::AssetSource;
-use wgpu::util::DeviceExt;
 
 use super::cod2::{M_NOFOG, load_cube_faces, make_lit_pipeline, tex_entry, upload_cube};
 use super::{StageVariant, depth_bias, write_level};
@@ -270,11 +269,15 @@ impl WaterBuilder {
         cube: &wgpu::TextureView,
         mips: bool,
     ) -> u32 {
-        let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("cod2 water"),
-            contents: bytemuck::bytes_of(&WaterUniform::new(w, sh.nofog)),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let ubuf = gpu_util::buffer_init(
+            device,
+            queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("cod2 water"),
+                contents: bytemuck::bytes_of(&WaterUniform::new(w, sh.nofog)),
+                usage: wgpu::BufferUsages::UNIFORM,
+            },
+        );
         self.material_bgs
             .push(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(&format!("cod2 water {}", sh.name)),
@@ -393,6 +396,7 @@ mod tests {
     use glam::{Vec3, Vec4};
     use vcod_common::fguard;
     use vcod_common::pk3::Pk3Fs;
+    use wgpu::util::DeviceExt;
 
     const W: usize = 48;
     const H: usize = 32;

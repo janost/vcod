@@ -134,7 +134,7 @@ impl Renderer {
             return false;
         };
         if world.shadow_casters.is_none() {
-            world.shadow_casters = Some(shadow_casters(&self.device, world));
+            world.shadow_casters = Some(shadow_casters(&self.device, &self.queue, world));
         }
         let keep = match std::mem::replace(&mut world.sun_keep, SunKeepState::Done(None)) {
             SunKeepState::Samples(samples, reach) => {
@@ -540,7 +540,11 @@ impl Renderer {
 
 /// `vc_shadows`' casters from the world: the soups and props that draw
 /// opaque, per [`ShadowCast`]; the deformed ones apart.
-pub(super) fn shadow_casters(device: &wgpu::Device, world: &WorldGpu) -> shadows::Casters {
+pub(super) fn shadow_casters(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    world: &WorldGpu,
+) -> shadows::Casters {
     let casts = |r: &IndexRange| world.shadow_cast[r.batch as usize] != ShadowCast::None;
     let range = |r: &IndexRange, bounds| shadows::CasterRange {
         first: r.first,
@@ -579,5 +583,5 @@ pub(super) fn shadow_casters(device: &wgpu::Device, world: &WorldGpu) -> shadows
             }
         }
     }
-    shadows::Casters::build(device, &world.cpu_indices, &flat, &models, &deformed)
+    shadows::Casters::build(device, queue, &world.cpu_indices, &flat, &models, &deformed)
 }

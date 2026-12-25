@@ -86,16 +86,24 @@ pub(super) fn build_sky_box(
         *side_slot = (first, indices.len() as u32);
         verts.extend(side.verts);
     }
-    let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("sky box vertices"),
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("sky box indices"),
-        contents: bytemuck::cast_slice(&indices),
-        usage: wgpu::BufferUsages::INDEX,
-    });
+    let vertex_buf = gpu_util::buffer_init(
+        device,
+        queue,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("sky box vertices"),
+            contents: bytemuck::cast_slice(&verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        },
+    );
+    let index_buf = gpu_util::buffer_init(
+        device,
+        queue,
+        &wgpu::util::BufferInitDescriptor {
+            label: Some("sky box indices"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
+        },
+    );
 
     let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("sky side layout"),

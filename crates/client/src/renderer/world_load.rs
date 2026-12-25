@@ -517,12 +517,27 @@ impl Renderer {
         );
         vertices.extend_from_slice(&props.verts);
 
-        let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("map vertices"),
-            contents: bytemuck::cast_slice(&vertices),
-            // the relit props write theirs
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        });
+        let (bytes, max) = (
+            size_of_val(&vertices[..]) as u64,
+            device.limits().max_buffer_size,
+        );
+        ensure!(
+            bytes <= max,
+            "This map is too big for your graphics card: its geometry takes {} MB, and the card \
+             takes at most {} MB in one piece.",
+            bytes >> 20,
+            max >> 20
+        );
+        let vertex_buf = gpu_util::buffer_init(
+            device,
+            queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("map vertices"),
+                contents: bytemuck::cast_slice(&vertices),
+                // the relit props write theirs
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            },
+        );
         let mut s_axes = dlight::soup_s_axes(&bsp.soups, &bsp.verts, &bsp.indices);
         s_axes.resize(vertices.len(), [0.0; 3]);
         let cod2_tangents = iwds.then(|| {
@@ -530,16 +545,24 @@ impl Renderer {
             t.extend_from_slice(&props.vert_tangent);
             t
         });
-        let s_axis_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("map tangent s axes"),
-            contents: bytemuck::cast_slice(&s_axes),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("map indices"),
-            contents: bytemuck::cast_slice(&indices),
-            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-        });
+        let s_axis_buf = gpu_util::buffer_init(
+            device,
+            queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("map tangent s axes"),
+                contents: bytemuck::cast_slice(&s_axes),
+                usage: wgpu::BufferUsages::VERTEX,
+            },
+        );
+        let index_buf = gpu_util::buffer_init(
+            device,
+            queue,
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("map indices"),
+                contents: bytemuck::cast_slice(&indices),
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            },
+        );
 
         laps.lap("buffers");
         // CoD2's images, decoded on every core before the loops below take
@@ -1387,16 +1410,24 @@ impl Renderer {
             if !sh.stages.is_empty() {
                 let size = sky::box_size(Z_FAR, Z_NEAR);
                 let (verts, idx) = sky::dome_mesh(size, parms.cloud_height);
-                let vertex_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("sky dome vertices"),
-                    contents: bytemuck::cast_slice(&verts),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-                let index_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("sky dome indices"),
-                    contents: bytemuck::cast_slice(&idx),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
+                let vertex_buf = gpu_util::buffer_init(
+                    device,
+                    queue,
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("sky dome vertices"),
+                        contents: bytemuck::cast_slice(&verts),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    },
+                );
+                let index_buf = gpu_util::buffer_init(
+                    device,
+                    queue,
+                    &wgpu::util::BufferInitDescriptor {
+                        label: Some("sky dome indices"),
+                        contents: bytemuck::cast_slice(&idx),
+                        usage: wgpu::BufferUsages::INDEX,
+                    },
+                );
                 let mut dome_stages = Vec::new();
                 for si in 0..sh.stages.len() {
                     if sh.stages[si].bundles.is_empty() {
@@ -1695,14 +1726,16 @@ impl Renderer {
         // a caster reads its material's colour image, under the world
         // draw's rule: the world's own image when the world draws it
         let images = &mut self.tables.images;
-        let sun_casters = self.sun_shadow.casters(device, bsp, &soup_model, |m, p| {
-            let sh = bsp
-                .materials
-                .get(usize::from(m))
-                .and_then(|m| self.shader_lib.get(&m.name));
-            let rule = ImageRule::world_or_bare(&self.textures, sh);
-            bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
-        });
+        let sun_casters = self
+            .sun_shadow
+            .casters(device, queue, bsp, &soup_model, |m, p| {
+                let sh = bsp
+                    .materials
+                    .get(usize::from(m))
+                    .and_then(|m| self.shader_lib.get(&m.name));
+                let rule = ImageRule::world_or_bare(&self.textures, sh);
+                bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
+            });
         bundle_views.fill_from_layers(&self.tables.images, (device, queue));
         let cookie_bounds = soup_ranges
             .iter()
@@ -1828,6 +1861,7 @@ impl Renderer {
             }),
             shadow_casters: None,
         });
+        self.fit_dynamic_shadows();
         self.dynamic.materials.set_shader_list(shader_list);
         // the materials were dropped with the old map
         self.resolve_viewmodel_skins(fs);
@@ -1950,6 +1984,7 @@ impl Renderer {
         self.dynamic.ent_sorted = Default::default();
         self.dynamic.lighting = None;
         self.dynamic.cod2_light = None;
+        self.fit_dynamic_shadows();
         self.dynamic.cod4_light = None;
         self.dynamic.materials.clear();
         self.dynamic.skin_images.clear();

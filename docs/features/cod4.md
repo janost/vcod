@@ -267,7 +267,7 @@ The weapon byte is the client's own pick
   download rate and time left, a server's `print` and the CD key wait
   (18).
 - The drop-down console in `consoleFont`; `say`, `cmd` and unknown
-  commands go to the server.
+  commands go to the server, a line without a slash as chat.
 
 **Sound** ([cod4-sound.md](../research/cod4-sound.md)). Zone and iwd
 sounds through each alias's falloff curve and, on 2D rows, its speaker

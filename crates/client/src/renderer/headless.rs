@@ -23,7 +23,7 @@ pub(crate) fn test_adapter() -> Option<wgpu::Adapter> {
         Err(_) => "no adapter".to_string(),
         Ok(a) => {
             let info = a.get_info();
-            if let Err(e) = super::gpu_caps::check_adapter(&a) {
+            if let Err(e) = super::gpu_caps::check_adapter(&instance, &a) {
                 e
             } else {
                 eprintln!("adapter: {} {:?}", info.name, info.backend);
@@ -44,27 +44,17 @@ fn skip(why: &str) {
     eprintln!("{why}: skipped");
 }
 
-/// The device `desc` asks of `adapter`; one it refuses is a [`skip`].
-fn device_of(
-    adapter: &wgpu::Adapter,
-    desc: &wgpu::DeviceDescriptor,
-) -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(adapter.request_device(desc))
-        .map_err(|e| skip(&format!("the adapter gives no device: {e}")))
+/// [`super::gpu_caps::open_device`]; an adapter that refuses is a [`skip`].
+fn open(adapter: &wgpu::Adapter) -> Option<(wgpu::Device, wgpu::Queue)> {
+    super::gpu_caps::open_device(adapter, "headless device")
+        .map_err(|e| skip(&format!("the adapter gives no device: {e:#}")))
         .ok()
 }
 
-/// A device off [`test_adapter`] with the renderer's required features and
-/// limits.
+/// A device off [`test_adapter`], as the renderer opens it.
 #[cfg(test)]
 pub(crate) fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let adapter = test_adapter()?;
-    let desc = wgpu::DeviceDescriptor {
-        required_features: super::gpu_caps::required_features(),
-        required_limits: super::device_limits(&adapter),
-        ..Default::default()
-    };
-    device_of(&adapter, &desc)
+    open(&test_adapter()?)
 }
 
 impl Renderer {
@@ -75,22 +65,22 @@ impl Renderer {
         fs: &dyn AssetSource,
         hdr: bool,
         samples: u32,
-        (width, height): (u32, u32),
+        size: (u32, u32),
     ) -> Option<(Renderer, Errors)> {
-        let adapter = test_adapter()?;
-        let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
-        let desc = wgpu::DeviceDescriptor {
-            label: Some("pipeline check device"),
-            required_features: super::gpu_caps::required_features()
-                | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
-                | (adapter.features() & crate::frame_prof::extra_features())
-                | (adapter.features() & crate::frame_prof::frag_features())
-                | (adapter.features() & crate::frame_prof::group_features())
-                | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
-            required_limits: super::device_limits(&adapter),
-            ..Default::default()
-        };
-        let (device, queue) = device_of(&adapter, &desc)?;
+        let gpu = open(&test_adapter()?)?;
+        Some(Self::headless_on(gpu, fs, hdr, samples, size))
+    }
+
+    /// [`Self::headless_sized`] on the caller's device.
+    fn headless_on(
+        (device, queue): (wgpu::Device, wgpu::Queue),
+        fs: &dyn AssetSource,
+        hdr: bool,
+        samples: u32,
+        (width, height): (u32, u32),
+    ) -> (Renderer, Errors) {
+        let faults = gpu_fault::GpuFaults::watch(&device);
+        // the caller reads every error off its own list
         let errors = Errors::default();
         let sink = errors.clone();
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
@@ -120,15 +110,15 @@ impl Renderer {
         let r = Renderer::build(
             device,
             queue,
+            faults,
             Target::Offscreen(target),
             config,
-            timestamps,
             fs,
             hdr,
             TextureSettings::default(),
             samples,
         );
-        Some((r, errors))
+        (r, errors)
     }
 
     /// The offscreen target's last frame: `(width, height, BGRA bytes)`.
@@ -172,6 +162,7 @@ impl Renderer {
 
 #[cfg(test)]
 mod tests {
+    use super::gpu_fault::{GpuFault, GpuFaults};
     use super::*;
     use glam::Vec3;
 
@@ -186,6 +177,114 @@ mod tests {
         assert_eq!(r.mark_shaders(), 1);
         r.set_material_lib(vcod_common::material::MaterialLib::default());
         assert_eq!(r.mark_shaders(), 0);
+    }
+
+    fn harbor(fs: &vcod_common::pk3::Pk3Fs) -> MapWorld {
+        vcod_common::mapworld::find(fs, "mp_harbor").unwrap()
+    }
+
+    /// Each game's map load and frame on a device that died under the last map.
+    #[test]
+    fn a_lost_device_is_reported_and_panics_nowhere() {
+        let dies = |fs: &vcod_common::pk3::Pk3Fs, lib: Option<MaterialLib>, bsp: &MapWorld| {
+            let Some((mut r, _)) = Renderer::headless_sized(fs, false, 1, (64, 64)) else {
+                return;
+            };
+            if let Some(lib) = lib {
+                r.set_material_lib(lib);
+            }
+            r.load_world(bsp, fs).unwrap();
+            assert_eq!(r.faults.take(), None);
+            r.device.destroy();
+            r.device.poll(wgpu::PollType::Poll).unwrap();
+            r.set_shadows(true);
+            frame(&mut r);
+            r.load_world(bsp, fs).unwrap();
+            frame(&mut r);
+            assert_eq!(r.faults.take(), Some(GpuFault::Lost(String::new())));
+            assert_eq!(r.faults.take(), None, "reported once");
+        };
+        if let Some(fs) = vcod_common::testing::game_fs() {
+            dies(&fs, None, &harbor(&fs));
+        }
+        if let Some(fs) = vcod_common::testing::cod2_fs() {
+            let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
+            dies(&fs, None, &vcod_cod2::world::from_bytes(&data).unwrap());
+        }
+        if let Some(install) = vcod_cod4::testing::cod4_install() {
+            let fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
+            let ents = crate::cod4_fly::EntityAssets {
+                models: Vec::new(),
+                weapons: Vec::new(),
+            };
+            let map = crate::cod4_fly::load(install.root(), None, "mp_crash", &ents).unwrap();
+            dies(&fs, Some(map.materials), &map.bsp);
+        }
+    }
+
+    #[test]
+    fn a_window_as_wide_as_the_card_takes_draws_and_a_wider_one_is_cut() {
+        let Some(adapter) = test_adapter() else {
+            return;
+        };
+        let max = adapter.limits().max_texture_dimension_2d;
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (max, 64)) else {
+            return;
+        };
+        let depth = r.depth_view.clone();
+        r.resize(max + 1, 64);
+        assert_eq!(r.depth_view, depth, "the same size keeps its targets");
+        frame(&mut r);
+        assert_eq!(r.screen_size(), (max as f32, 64.0));
+        assert_eq!(*errors.lock().unwrap(), Vec::<String>::new());
+    }
+
+    /// The headless list of errors gives way to the window's handler.
+    #[test]
+    fn what_the_card_has_no_room_for_is_an_error_and_no_panic() {
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let Some(adapter) = test_adapter() else {
+            return;
+        };
+        let bsp = harbor(&fs);
+        let max = size_of_val(&bsp.verts[..]) as u64 - 4;
+        let desc = wgpu::DeviceDescriptor {
+            required_features: super::super::gpu_caps::required_features(),
+            required_limits: wgpu::Limits {
+                max_buffer_size: max,
+                ..super::super::gpu_caps::device_limits(&adapter)
+            },
+            ..Default::default()
+        };
+        let gpu = pollster::block_on(adapter.request_device(&desc)).unwrap();
+        let (mut r, _) = Renderer::headless_on(gpu, &fs, false, 1, (64, 64));
+        r.faults = GpuFaults::watch(&r.device);
+        let e = r.load_world(&bsp, &fs).unwrap_err().to_string();
+        assert!(e.starts_with("This map is too big"), "{e}");
+
+        let desc = wgpu::BufferDescriptor {
+            label: Some("too big"),
+            size: max + 4,
+            usage: wgpu::BufferUsages::VERTEX,
+            mapped_at_creation: false,
+        };
+        for _ in 0..2 {
+            let _ = r.device.create_buffer(&desc);
+        }
+        let logged: Vec<String> = r.faults.logged.lock().unwrap().iter().cloned().collect();
+        assert!(
+            logged.len() == 1 && logged[0].contains("too big"),
+            "{logged:?}"
+        );
+        assert_eq!(r.faults.take(), None, "the game goes on");
+
+        r.faults.error(&wgpu::Error::OutOfMemory {
+            source: Box::new(std::fmt::Error),
+        });
+        assert_eq!(r.faults.take(), Some(GpuFault::OutOfMemory));
     }
 
     fn gray_tga(level: u8) -> Vec<u8> {
@@ -204,14 +303,19 @@ mod tests {
         fs
     }
 
-    /// One frame looking down +x from the origin: its middle pixel.
-    fn middle(r: &mut Renderer) -> [u8; 3] {
-        r.set_gamma(1.0, 0);
+    /// One frame looking down +x from the origin.
+    fn frame(r: &mut Renderer) {
         let fov = crate::camera::DEFAULT_FOV_DEG;
         r.render(
             super::super::Frame::new(Vec3::ZERO, (0.0, 0.0), fov, 1.0, 1.0),
             None,
         );
+    }
+
+    /// [`frame`]'s middle pixel.
+    fn middle(r: &mut Renderer) -> [u8; 3] {
+        r.set_gamma(1.0, 0);
+        frame(r);
         let (w, h, px) = r.read_offscreen().unwrap();
         let at = 4 * (h / 2 * w + w / 2) as usize;
         [px[at], px[at + 1], px[at + 2]]

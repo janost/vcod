@@ -1059,6 +1059,12 @@ impl Cod2Session {
         self.predicted.is_some()
     }
 
+    /// The newest snapshot's `pm_flags` and `eFlags`, as `CL_MouseMove` reads them.
+    pub fn view_flags(&self) -> (i32, i32) {
+        let ps = self.view.snap.as_ref().map(|s| &s.ps);
+        ps.map_or((0, 0), |ps| (ps.pm_flags, ps.eflags))
+    }
+
     /// The predicted eye and view angles (degrees, pitch down-positive); `None` while the body is
     /// not predicted.
     pub fn view(&self) -> Option<(Vec3, [f32; 3])> {
@@ -1315,6 +1321,7 @@ impl Cod2Session {
 
     /// Keeps a built cmd for the next packet and the prediction.
     fn keep(&mut self, cmd: UserCmd2) {
+        self.input.keys.mouse_axes = [0; 2];
         self.pending.push(cmd);
         self.sent.push_back(cmd);
         while self.sent.len() > KEPT_CMDS {
@@ -2540,18 +2547,42 @@ mod tests {
         })
     }
 
+    fn snapshot(pm_flags: i32, eflags: i32) -> SnapshotView {
+        SnapshotView {
+            message_num: 1,
+            server_time: Msec::from_raw(1000),
+            snap_flags: 0,
+            ps: PlayerView {
+                pm_flags,
+                eflags,
+                ..PlayerView::new(&vcod_cod2::net::PlayerState2::default(), 0)
+            },
+            entities: Vec::new(),
+            clients: Vec::new(),
+        }
+    }
+
+    fn app_in_match() -> crate::App {
+        let mut s = session(None);
+        s.view.snap = Some(snapshot(0, 0));
+        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod2);
+        let client = crate::cod2_client::Cod2Client::new(Some(Box::new(s).pump()));
+        app.session = crate::session::Session::Cod2(Box::new(client));
+        app.session.finish_pump();
+        app
+    }
+
+    /// Mac 0x1405ce, CoD2MP_s.exe 0x40ac89.
+    #[test]
+    fn a_console_line_without_a_slash_is_chat_in_a_match() {
+        crate::tests::console_lines_are_chat(&mut app_in_match());
+    }
+
     /// `CL_CreateCmd`, Mac 0x189f0e.
     #[test]
     fn the_cmd_carries_the_view_kick() {
         let mut s = session(None);
-        s.view.snap = Some(SnapshotView {
-            message_num: 1,
-            server_time: Msec::from_raw(1000),
-            snap_flags: 0,
-            ps: PlayerView::new(&vcod_cod2::net::PlayerState2::default(), 0),
-            entities: Vec::new(),
-            clients: Vec::new(),
-        });
+        s.view.snap = Some(snapshot(0, 0));
         let still = s.play_cmd(1000, [10.0, 20.0]);
         assert_eq!(
             still.angles,
@@ -2569,6 +2600,86 @@ mod tests {
                 angle_to_short(kick[2]),
             ]
         );
+    }
+
+    /// `CL_AdjustAngles`, `CL_KeyMove`, `CL_MouseMove` and `IN_MLookUp` (Mac 0x1895bc, 0x18996e,
+    /// 0x18908e, 0x18957e), from the bind to the cmd.
+    #[test]
+    fn the_turn_keys_and_the_mouse_steer_the_cmd() {
+        use crate::Mode;
+        let mut app = app_in_match();
+        app.mode = Mode::Cod2(FlyCamera::new(Vec3::ZERO, 0.0));
+        app.grabbed = true;
+        for bind in [
+            "K +left",
+            "L +lookdown",
+            "S +strafe",
+            "M +mlook",
+            "Z +speed",
+        ] {
+            app.shell.execute(&format!("bind {bind}"));
+        }
+        let press = |app: &mut crate::App, key: &str, down: bool| {
+            for e in app.shell.key_event(key, down) {
+                assert!(app.session_effect(&e), "{key}: {e:?}");
+            }
+        };
+        fn sess(app: &mut crate::App) -> &mut Cod2Session {
+            let crate::session::Session::Cod2(c) = &mut app.session else {
+                unreachable!()
+            };
+            c.session.as_deref_mut().unwrap()
+        }
+        // A 200 ms frame's cmd: pitch and yaw in degrees, the moves.
+        let frame = |app: &mut crate::App, mouse: (f32, f32)| {
+            app.mouse.add(mouse.0, mouse.1);
+            app.last_frame = Instant::now() - Duration::from_secs(1);
+            app.mouse_frame();
+            let Mode::Cod2(cam) = &app.mode else {
+                unreachable!()
+            };
+            let view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()];
+            let c = sess(app).play_cmd(1000, view);
+            sess(app).keep(c);
+            let deg = |a: i32| (a as u16 as i16 as f32 * 360.0 / 65536.0).round();
+            let moves = (c.forward_move, c.right_move);
+            ([deg(c.angles[0]), deg(c.angles[1])], moves)
+        };
+        press(&mut app, "K", true);
+        press(&mut app, "L", true);
+        assert_eq!(frame(&mut app, (0.0, 0.0)), ([28.0, 28.0], (0, 0)));
+        press(&mut app, "L", false);
+        press(&mut app, "Z", true);
+        assert_eq!(frame(&mut app, (0.0, 0.0)).0, [28.0, 70.0], "+speed");
+        press(&mut app, "Z", false);
+        press(&mut app, "S", true);
+        let (view, moves) = frame(&mut app, (100.0, 20.0));
+        assert_eq!((view, moves), ([28.0, 70.0], (-25, -2)), "+strafe");
+        press(&mut app, "K", false);
+        let (_, moves) = frame(&mut app, (0.0, 0.0));
+        assert_eq!(moves, (0, 0), "the mouse's counts are one cmd's");
+        press(&mut app, "S", false);
+
+        app.shell.execute("cl_freelook 0");
+        let (view, moves) = frame(&mut app, (0.0, 20.0));
+        assert_eq!((view, moves), ([28.0, 70.0], (-25, 0)), "cl_freelook 0");
+        press(&mut app, "M", true);
+        let (view, moves) = frame(&mut app, (0.0, 100.0));
+        assert_eq!((view, moves), ([39.0, 70.0], (0, 0)), "+mlook");
+        press(&mut app, "M", false);
+        assert_eq!(frame(&mut app, (0.0, 0.0)).0, [0.0, 70.0], "-mlook");
+
+        sess(&mut app).view.snap = Some(snapshot(vcod_cod2::net::flags::PMF_FROZEN, 0));
+        assert_eq!(frame(&mut app, (100.0, 20.0)), ([0.0, 70.0], (0, 0)));
+        press(&mut app, "K", true);
+        let (view, _) = frame(&mut app, (0.0, 0.0));
+        assert_eq!(view, [0.0, 98.0], "a frozen player's keys still turn");
+        press(&mut app, "K", false);
+        for (eflags, yaw, why) in [(0, 87.0, "on foot"), (EF_TURRET_STANCE, 81.0, "mounted")] {
+            sess(&mut app).view.snap = Some(snapshot(0, eflags));
+            app.look_zoom.1 = app.session.cod2().unwrap().mounted();
+            assert_eq!(frame(&mut app, (100.0, 0.0)).0[1], yaw, "{why}");
+        }
     }
 
     #[test]

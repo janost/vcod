@@ -340,7 +340,10 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     `deform_record.wgsl` and `prelude.wgsl` are its WGSL).
   - `gpu_util.rs` the wgpu descriptor builders every pass shares: bind
     group layout entries, the clamp sampler, `Fullscreen` pipelines,
-    one-attachment passes, the world vertex layout.
+    one-attachment passes, the world vertex layout, and `buffer_init`, a
+    map load's buffer upload.
+  - `gpu_fault.rs` what the device reports (lost, out of memory, an error),
+    which the head of the next frame takes (`App::gpu_fault`).
   - `tests.rs` the unit tests; `pipeline_check.rs` and `*_live.rs` the GPU
     gates.
     `frame_rig.rs` the headless frames they and `cod2_profile.rs` (the CoD2
