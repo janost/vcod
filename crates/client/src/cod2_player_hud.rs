@@ -564,6 +564,9 @@ pub struct HudInput<'a> {
     /// `cg_drawGun`: off, the crosshair stays up through the sight
     /// (`CG_DrawCrosshair`).
     pub draw_gun: bool,
+    /// `cg_drawCrosshair`: off, the held weapon's reticle goes; the scope's
+    /// overlay and a mounted gun's reticle stay (`CoD2MP_s.exe` 0x4c9617).
+    pub draw_crosshair: bool,
     /// `cg_hudStanceHintPrints` on: a command's bound keys as the hints
     /// print them, `None` when it has none. `None` while the dvar is 0.
     pub stance_keys: Option<&'a KeyLookup>,
@@ -879,7 +882,7 @@ impl PlayerHud {
         }
         let cx = Ctx::new(fonts, Slot::Default, (w, h), loc, now);
         if ps.pm_type < PM_DEAD {
-            self.crosshair(frame, &cx, input.draw_gun, out);
+            self.crosshair(frame, &cx, input, out);
         }
         let items = self.items.take().unwrap_or_else(|| load_items(fs));
         for item in &items {
@@ -1279,6 +1282,7 @@ impl PlayerHud {
             use_key: "",
             mantle_hint: true,
             draw_gun: true,
+            draw_crosshair: true,
             stance_keys: None,
             hint_fade_ms: 100,
             voice: &VoiceShown::default(),
@@ -1952,7 +1956,7 @@ impl PlayerHud {
     /// unless `cg_drawGun` is off. Off, past the sight's crosshair fraction
     /// a second `reticleCenter` grows at the centre as the first shrinks,
     /// alone at the top of the sight (cod2-hud.md 10).
-    fn crosshair(&self, frame: &Frame, cx: &Ctx, draw_gun: bool, out: &mut Vec<HudQuad>) {
+    fn crosshair(&self, frame: &Frame, cx: &Ctx, input: &HudInput, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         if ps.eflags & EF_TURRET != 0 {
             self.turret_crosshair(frame, cx, out);
@@ -1970,7 +1974,7 @@ impl PlayerHud {
             self.scope_overlay(weap, ps, cx, out);
         }
         let state = ps.raw.i32_at(PS_WEAPONSTATE);
-        if matches!(state, 1 | 2 | 5 | 10 | 11) {
+        if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
         }
         let pos = ps.raw.f32_at(PS_F_WEAPON_POS_FRAC);
@@ -1997,7 +2001,7 @@ impl PlayerHud {
                 y_off = 480.0 / fov_y * f * weap.def.float("adsAimPitch");
             }
         }
-        let Some(parts) = CrosshairParts::of(pos, overlay, draw_gun, scale) else {
+        let Some(parts) = CrosshairParts::of(pos, overlay, input.draw_gun, scale) else {
             return;
         };
         let base = parts.alpha;
@@ -2349,6 +2353,7 @@ mod tests {
             use_key: "F",
             mantle_hint: true,
             draw_gun: true,
+            draw_crosshair: true,
             stance_keys,
             hint_fade_ms: 300,
             voice,
@@ -2497,6 +2502,34 @@ mod tests {
         hud.weapons.list = vec![None, Some(Arc::new(rifle("\\clipOnly\\1")))];
         // " 25", the clip as the reserve
         assert_eq!(shown(&hud, 25, 90, 200).len(), 3, "the reserve alone");
+    }
+
+    /// `cg_drawCrosshair` 0 drops the held weapon's reticle, not the scope's
+    /// overlay (`CoD2MP_s.exe` 0x4c9617).
+    #[test]
+    fn the_crosshair_cvar_drops_the_reticle_alone() {
+        let mut hud = PlayerHud::default();
+        let text = "\\reticleCenter\\dot\\reticleCenterSize\\8\\adsOverlayShader\\scope\
+                    \\adsOverlayWidth\\100\\adsOverlayHeight\\100\\aimDownSight\\1\\adsZoomInFrac\\1\\adsZoomOutFrac\\1";
+        hud.weapons.list = vec![None, Some(Arc::new(rifle(text)))];
+        let mut ps = holding(30, 90);
+        let cs = configstrings(&[]);
+        let voice = VoiceShown::default();
+        let mut shown = |sight: f32, on: bool| -> Vec<String> {
+            set_ps(&mut ps, "fWeaponPosFrac", sight.to_bits());
+            let snap = snap(&ps, 1000, &[0]);
+            let input = HudInput {
+                draw_crosshair: on,
+                ..input(None, &voice)
+            };
+            let quads = draw(1000, |cx, out| {
+                hud.crosshair(&frame(&snap, &cs), cx, &input, out)
+            });
+            quads.into_iter().map(|q| q.texture).collect()
+        };
+        assert_eq!(shown(0.0, true), ["dot"]);
+        assert!(shown(0.0, false).is_empty());
+        assert!(shown(1.0, false).iter().any(|t| t.contains("scope")));
     }
 
     /// A cursor hint in the playerstate is latched with its time and

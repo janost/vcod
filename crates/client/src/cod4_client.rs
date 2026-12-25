@@ -998,8 +998,10 @@ impl Cod4Client {
             .snapshots
             .last()
             .map_or(0, |s| s.server_time.raw());
-        self.hud
-            .update(&mut self.session, &fired, at.max(self.render_time));
+        let at = at.max(self.render_time);
+        let size = cx.r.screen_size();
+        self.hud.read_chat_cvars(cx.shell);
+        self.hud.update(&mut self.session, &fired, at, size);
         // `playLocalSound`'s `s`: the leader dialog, the announcer.
         for (alias, start) in self.hud.take_local_sounds() {
             if start {
