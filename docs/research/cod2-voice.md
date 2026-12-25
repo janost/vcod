@@ -21,8 +21,8 @@ vcod's wire is `vcod_common::net::voice` (CoD2's rate in
   "Windows".
 - The stock iwds' `ui_mp/hud.menu`, `ui_mp/scriptmenus/muteplayer.menu`,
   `ui_mp/options_voice.menu`, `ui/menudefinition.h` and `default_mp.cfg`.
-- Live runs of `crates/cod2/examples/voice_probe.rs` against retail
-  `cod2_lnxded` (section 6).
+- Live runs of `crates/cod2/examples/voice_probe.rs` at commit `e4203eef5`
+  against retail `cod2_lnxded` (section 6).
 
 ## 2. The wire
 
@@ -285,8 +285,7 @@ shows it as its voice column (`joinserver.menu`'s `voiceColumn`).
 
 ## 6. Live
 
-`crates/cod2/examples/voice_probe.rs` against retail `cod2_lnxded` on
-mp_toujane dm, `+set sv_voice 1`, in an `unshare -rn` loopback namespace:
+The probe of section 1 against retail `cod2_lnxded` on mp_toujane dm, `+set sv_voice 1`, in an `unshare -rn` loopback namespace:
 a listener (`ear`, qport 0x1111) joins and spectates, then a talker
 (qport 0x2222) joins. Both sit as spectators (team 3, session 2). Run
 2026-11-12.

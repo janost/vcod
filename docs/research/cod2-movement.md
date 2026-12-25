@@ -727,9 +727,9 @@ legs anim and the anim script event go through `pmove::anim`
 (`cod2-player-anims.md` 9). The anims load once per process
 (`mantle::anims`) into `Rules::mantle_anims`; without them no mantle
 starts. `mantle::weapon_inactive` takes `mantle_enable` as on.
-`examples/mantle_spots.rs` finds capture spots: it sets a body down in
-front of every flagged axial brush face of a map and runs the `mantle`
-script's cmds through the pmove.
+`crates/cod2/examples/mantle_spots.rs` at commit `e4203eef5` finds capture
+spots: it sets a body down in front of every flagged axial brush face of
+a map and runs the `mantle` script's cmds through the pmove.
 
 ## 10. Stance, eye, prone, lean, view
 
@@ -1186,7 +1186,7 @@ none. VERIFIED.
 | `stance_colt` | mp_toujane | `stance` with the colt (1.1) |
 
 The spots were picked by running vcod's pmove from every spawn; the
-mantle ones by `examples/mantle_spots.rs`. The first nine never mantle.
+mantle ones by `mantle_spots.rs` (section 9). The first nine never mantle.
 `mantle` mantles on retail at 6950 (`pm_flags` 4, `eFlags` 0x4000,
 `mantleState.transIndex` 1), and `mantle_turn` and `mantle_crouch` each
 on their jump cmd. VERIFIED.
