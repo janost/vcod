@@ -2834,41 +2834,6 @@ mod tests {
         assert!(f.level.has_reader(0));
     }
 
-    /// A grenade meets a script model's missile clip (0x80), a round flies
-    /// through it: each trace clips the entities under its own mask.
-    #[test]
-    fn an_entity_is_clipped_under_the_traces_mask() {
-        use vcod_gsc::Host;
-        let (mut vm, mut host) = crate::game::testing::fixture();
-        let net = vcod_common::collision::ModelTri {
-            tri: [
-                Vec3::new(10.0, -50.0, 0.0),
-                Vec3::new(10.0, -50.0, 100.0),
-                Vec3::new(10.0, 150.0, 0.0),
-            ],
-            contents: 0x80,
-            surface_flags: 0,
-        };
-        host.xmodel_collision.insert(
-            "xmodel/net".into(),
-            Some((Arc::from(vec![net]), Default::default())),
-        );
-        vm.with_cx(|cx| {
-            let id = host.ents.spawn(cx).unwrap();
-            for (name, v) in [
-                ("classname", Value::String(cx.intern_exact("script_model"))),
-                ("model", Value::String(cx.intern_exact("xmodel/net"))),
-            ] {
-                let field = cx.intern_folded(name);
-                host.set_field(cx, id, field, v).unwrap();
-            }
-            let (a, b) = (Vec3::new(0.0, 0.0, 20.0), Vec3::new(20.0, 0.0, 20.0));
-            let mut hit = |mask| entity_hit(&mut host, cx, a, b, mask, 1.0, None).map(|h| h.2);
-            assert_eq!(hit(MASK_SHOT), None);
-            assert_eq!(hit(MASK_MISSILE), Some(id));
-        });
-    }
-
     #[test]
     fn the_hitloc_table_parses_its_info_string() {
         let t =

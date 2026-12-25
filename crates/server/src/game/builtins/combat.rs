@@ -2113,6 +2113,15 @@ mod tests {
             };
             let k = key(cx, "fraction");
             assert_eq!(cx.get_index(arr, k), Value::Float(1.0));
+
+            let mut met = |mask| {
+                let (from, to) = (Vec3::new(100.0, 0.0, 50.0), Vec3::new(100.0, 200.0, 50.0));
+                crate::game::cod2_combat::entity_hit(&mut host, cx, from, to, mask, 1.0, None)
+                    .map(|h| h.2)
+            };
+            let (solid, missile_clip) = (1, 0x80);
+            assert_eq!(met(solid), Some(id), "under a mask the surface meets");
+            assert_eq!(met(missile_clip), None, "under a mask it does not");
         });
 
         // The weapon traces and the missiles meet the same model, which

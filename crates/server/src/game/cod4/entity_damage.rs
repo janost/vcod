@@ -666,6 +666,35 @@ fn parts_bounds(parts: &[ModelPart]) -> Option<PartsBounds> {
     })
 }
 
+#[cfg(test)]
+impl Cod4Level {
+    /// A `script_model` spawned at `at` as a script does it.
+    pub(crate) fn script_model_for_test(&mut self, at: Vec3, angles: Vec3, model: &str) -> EntId {
+        use crate::game::builtins::entity::{set_model, spawn};
+        self.rt.with_host(|h, cx| {
+            let class = Value::String(cx.intern_exact("script_model"));
+            let args = [class, Value::Vector(at.to_array())];
+            let Ok(Value::Entity(id)) = spawn(h, cx, None, &args) else {
+                panic!("no script model");
+            };
+            let field = cx.intern_folded("angles");
+            h.set_field(cx, id, field, Value::Vector(angles.to_array()))
+                .unwrap();
+            let model = Value::String(cx.intern_exact(model));
+            set_model(h, cx, Some(vcod_gsc::Target::Entity(id)), &[model]).unwrap();
+            id
+        })
+    }
+
+    pub(crate) fn open_to_damage_for_test(&mut self, id: EntId, health: i32) {
+        self.rt.with_host(|h, cx| {
+            h.script_takedamage.insert(id);
+            let field = cx.intern_folded("health");
+            h.set_field(cx, id, field, Value::Int(health)).unwrap();
+        });
+    }
+}
+
 /// mp_crash under the bullet pass probe, its two script models at z 1500
 /// on y 126, and a model-less script model spawned at `at`, open to
 /// damage; for the rounds' and the melee's tests. `None` without

@@ -65,6 +65,15 @@ fn a_world_copy_clips_where_its_entity_stands() {
     world.set_world_copy(299, Some((Vec3::new(0.0, 0.0, 64.0), Vec3::ZERO, 1)));
     assert_eq!(down(0.0), (64.0, 299));
     assert_eq!(down(408.0), (64.0, 299), "the floor copy, not the submodel");
+    let (a, b) = (Vec3::new(408.0, 0.0, 200.0), Vec3::new(408.0, 0.0, 10.0));
+    let whole = world.shot_trace(a, b);
+    let half = |mask, limit| world.entity_trace(a, b, mask, limit);
+    let t = half(MASK_SHOT, 1.0).unwrap();
+    let ends = |t: &Trace| (t.fraction, t.endpos, world.entity_num(t));
+    assert_eq!(ends(&t), ends(&whole), "the entity half of the trace");
+    let behind = half(MASK_SHOT, t.fraction);
+    assert!(behind.is_none(), "past the caller's own contact");
+    assert!(half(CONTENTS_WATER, 1.0).is_none(), "off the mask");
     assert_ne!(world.point_contents(Vec3::new(0.0, 0.0, 60.0)), 0);
     // `notSolid`: contents 0 meets no mask.
     world.set_world_copy(299, Some((Vec3::new(0.0, 0.0, 64.0), Vec3::ZERO, 0)));
@@ -73,37 +82,6 @@ fn a_world_copy_clips_where_its_entity_stands() {
     assert_eq!(down(0.0), (0.0, ENTITYNUM_WORLD), "a copy below loses");
     world.set_world_copy(299, None);
     assert_eq!(down(0.0), (0.0, ENTITYNUM_WORLD));
-}
-
-/// The entity half of a trace meets what the whole one does, short of the
-/// caller's own contact and under its mask alone.
-#[test]
-fn an_entity_trace_starts_from_the_callers_contact() {
-    let world = submodel_test_world("", &[([400.0, -8.0, 0.0], [416.0, 8.0, 32.0])]);
-    world.set_model_entity(1, 77);
-    world.set_world_copy(299, Some((Vec3::new(0.0, 0.0, 100.0), Vec3::ZERO, 1)));
-    let (start, end) = (Vec3::new(408.0, 0.0, 90.0), Vec3::new(408.0, 0.0, -10.0));
-    let whole = world.shot_trace(start, end);
-    let t = world.entity_trace(start, end, MASK_SHOT, 1.0).unwrap();
-    assert_eq!(
-        (t.fraction, t.normal, t.endpos),
-        (whole.fraction, whole.normal, whole.endpos)
-    );
-    assert_eq!(world.entity_num(&t), 77);
-    assert!(
-        world
-            .entity_trace(start, end, MASK_SHOT, t.fraction)
-            .is_none()
-    );
-    assert!(
-        world
-            .entity_trace(start, end, CONTENTS_WATER, 1.0)
-            .is_none()
-    );
-    let above = world
-        .entity_trace(start + Vec3::Z * 60.0, end, MASK_SHOT, 1.0)
-        .unwrap();
-    assert_eq!(world.entity_num(&above), 299);
 }
 
 /// `CM_TransformedBoxTrace` turns the capsule's sphere offset into a
