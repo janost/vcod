@@ -112,7 +112,7 @@
 //! `GAME=cod2` runs CoD2 matches instead (`COD2_DIR=<install>`, maps
 //! `mp_toujane` by default, `GAMETYPE=` any stock one, `dm` by default,
 //! `SET=` cvars before the load): the bots of
-//! `vcod-server --game cod2 --bots N --bots-shoot` (`bots::cod2`), with
+//! `vcod-server --game cod2 --bots N` (`bots::cod2`), with
 //! kills, deaths, suicides, falls with each one's `fall` spot as on CoD1,
 //! hits, rounds fired and the 12 s stalls split as above (held:
 //! `BotBody::holds`' engaged, cover, retreat or objective, frozen by the
@@ -135,7 +135,7 @@
 //! `GAME=cod4` runs CoD4 1.7 matches (`COD4_DIR=<install>`, maps
 //! `mp_crash` by default, `GAMETYPE=` any stock one, `war` by default,
 //! `SET=` cvars before the load): the bots of `vcod-server --game cod4
-//! --bots N --bots-shoot` (`bots::cod4`), with kills, deaths, suicides
+//! --bots N` (`bots::cod4`), with kills, deaths, suicides
 //! (by means of death, `suicide means`), the `MOD_FALLING` ones among them
 //! as falls with each one's `fall` spot as on CoD1, hits, rounds fired,
 //! the 12 s stalls split as CoD2's, ladder ticks, the frag throws and

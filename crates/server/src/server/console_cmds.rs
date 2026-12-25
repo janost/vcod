@@ -52,14 +52,6 @@ impl Server {
         (self.game.fs.as_ref()).is_none_or(|fs| fs.resolve_mp_map(name).is_some())
     }
 
-    /// A command-line `+set` placed after `+map`: `Com_AddStartupCommands`
-    /// queues it behind the map, so it runs as a console `set` once the
-    /// level has loaded, over the script's load-time writes (map-cycle doc
-    /// 4.5).
-    pub fn push_set(&mut self, name: &str, value: &str) {
-        self.push_console(&format!("set {name} \"{value}\""));
-    }
-
     /// `Cbuf_Execute`: every queued line through [`Self::exec_console_line`].
     /// A command pushed by a builtin during the script pass runs here, at the
     /// top of the next tick, which is `EXEC_APPEND`. The frame loop runs it

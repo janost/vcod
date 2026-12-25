@@ -118,7 +118,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 
 | Flag | Does |
 |---|---|
-| `--port <n>` | UDP port, default 28960. Binds every interface, or the address in `--set net_ip=<ip>`. |
+| `--port <n>` | UDP port, default 28960; `--set net_port=<n>` does the same, and two that differ are refused. Binds every interface, or the address in `--set net_ip=<ip>`. |
 | `--hostname <name>` | `sv_hostname`, default `vcod`. |
 | `--max-clients <n>` | `sv_maxclients`, default 8, 1 to 64. Bots count: more `--bots` than slots is refused. |
 | `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). A name the install has no script for ends the start with the list it has. |
@@ -131,8 +131,9 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--vanilla` | See [Install and game](#install-and-game). |
 | `--no-console` | Don't read stdin ([below](#stdin-console)). |
 
-A flag the game does not read is refused at start, as are a bad
-`--set`, more bots than slots and a port in use, all before the level
+A flag the game does not read is refused at start, as are a `--set`
+without a value or whose name is not one word, more bots than slots, a
+port in use and a map the install does not have, all before the level
 loads: `--vanilla` is CoD1 and UO only, `--mod-dir` and
 `--gametype-script` are not read on CoD4, `--script-dir` is CoD4 only,
 `--client-log` is CoD1 and UO only.
