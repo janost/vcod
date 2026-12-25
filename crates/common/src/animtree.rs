@@ -5,6 +5,7 @@
 //! docs/research/player-model-anim-system.md, "Animation indices: the animtree".
 
 use crate::asset_source::AssetSource;
+use crate::text::strip_comments;
 use anyhow::{Result, anyhow, bail};
 use std::collections::{HashMap, HashSet};
 
@@ -40,31 +41,6 @@ enum Tok<'a> {
     Open,
     Close,
     Word(&'a str),
-}
-
-/// Keeps newlines so a line-oriented scan of the result still lines up.
-pub(crate) fn strip_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find("/*") {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 2..];
-        match after.find("*/") {
-            Some(end) => {
-                out.extend(after[..end].chars().filter(|&c| c == '\n'));
-                rest = &after[end + 2..];
-            }
-            None => rest = "",
-        }
-    }
-    out.push_str(rest);
-    out.lines()
-        .map(|l| match l.find("//") {
-            Some(i) => &l[..i],
-            None => l,
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn tokenize(text: &str) -> Vec<Tok<'_>> {
@@ -482,7 +458,7 @@ main
     torso
     {
         pt_a
-        pt_b // trailing comment
+        pt_b // trailing /* comment
     }
     legs
     {

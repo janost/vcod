@@ -998,7 +998,7 @@ a `g_gametype` or `typemap` vote on the running map queues
 `g_gametype <type>; map_restart`, two commands. INFERRED, the buffer walk at
 lnxded 0x805feb6 (beside `Cbuf_ExecuteText` 0x805fe3c) ends a command at a `;`
 outside quotes or a newline. vcod's console drain splits it the same way
-(`console::split_commands`). Run as one line, the restart becomes
+(`text::split_commands`). Run as one line, the restart becomes
 `g_gametype`'s argument and the passed vote changes nothing.
 
 The cgame (`CG_ConfigStringModified`, `CG_Draw2D` Mac 0x1d114a) keeps the four

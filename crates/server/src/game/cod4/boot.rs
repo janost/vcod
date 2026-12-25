@@ -86,7 +86,10 @@ pub(crate) fn booted_for_test() -> Option<crate::game::script::ScriptRuntime> {
     let mut cvars = crate::cvars::Cvars::new();
     let iwds = vcod_common::pk3::Pk3Fs::open_iwd(&install.root().join("main"), None).unwrap();
     let settings = iwds.read("default_mp_gamesettings.cfg").unwrap();
-    cvars.exec_cfg(&String::from_utf8_lossy(&settings));
+    cvars.exec_cfg(
+        vcod_common::game::Game::Cod4,
+        &String::from_utf8_lossy(&settings),
+    );
     Some(load(&zones, &install, "mp_crash", "war", cvars, true, None, 0).unwrap())
 }
 
@@ -105,7 +108,10 @@ fn cod4_boot() {
     // serverinfo reflects (`sv_hostname CoD4Host`).
     let iwds = vcod_common::pk3::Pk3Fs::open_iwd(&install.root().join("main"), None).unwrap();
     let settings = iwds.read("default_mp_gamesettings.cfg").unwrap();
-    cvars.exec_cfg(&String::from_utf8_lossy(&settings));
+    cvars.exec_cfg(
+        vcod_common::game::Game::Cod4,
+        &String::from_utf8_lossy(&settings),
+    );
     for (k, v) in info_pairs(&gs, 0) {
         cvars.set(&k, &v);
     }

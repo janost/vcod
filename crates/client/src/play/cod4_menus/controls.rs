@@ -264,7 +264,7 @@ impl ScriptMenus {
             return true;
         };
         let v = self.dvar(test).unwrap_or_default();
-        let listed = vcod_cod4::hud::tokenize(list)
+        let listed = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, list)
             .iter()
             .any(|t| t != ";" && t.eq_ignore_ascii_case(&v));
         listed == (it.dvar_flags & flag != 0)
