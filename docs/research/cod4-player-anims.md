@@ -223,6 +223,12 @@ not yet confirmed on 1.7.
   ragdoll types 9-11. INFERRED (`CG_CalcEntityLerpPositions`). The
   capture's players send pos `trType` 3 and
   apos 1. VERIFIED.
+- The lerp (`iw3mp.exe` 0x4349a0) runs the trajectory evaluator (0x40bd70)
+  on the older state at the older snapshot's time and on the newer at the
+  newer's, for `pos` and `apos` alike, as CoD1's does (cod11-movers.md 14).
+  VERIFIED. The capture's players carry `trTime`, `trDuration` and `trDelta`
+  0 on each of their 1680 states, so the evaluation gives `trBase`.
+  VERIFIED.
 - The replay gate (`spectator_capture_poses_its_bodies`) poses both
   players of the spectator capture on each of its 2701 frames: every
   body drawn is posed, every anim the bodies name has a clip, the

@@ -4972,11 +4972,12 @@ in its queue when the session ends.
   above, the download byte's set read without addresses).
 - vcod: `Cod2Session::packet_wait` takes 50 ms while `downloads` holds a
   list, a second until `settled` (a gamestate in, no download running or
-  owed, no `loadingnewmap` since), then 0 on the LAN and `PACKET_MS` off
-  it; cmds are made only when settled with the `cp` queued. Test:
+  owed, no `loadingnewmap` since), then 0 on the LAN and
+  `1000 / cl_maxpackets` off it; cmds are made only when settled with the `cp` queued. Test:
   `the_packet_gap_follows_the_connection_state`. VERIFIED (the test).
-  vcod departs: its `PACKET_MS` holds `cl_maxpackets` at 30, a packet
-  with no new cmd still repeats the last one, and while the map loads on
+  `cl_maxpackets` (0x410c50..0x410ca0: 30, 10 to 100) and `cl_packetdup`
+  (0x410c9b..0x410ce2: 1, 0 to 5) are the console's
+  (`Cod2Session::set_packet_rates`). vcod departs: a packet with no new cmd still repeats the last one, and while the map loads on
   `Cod2Session::pump` (the `cp` owed) packets keep the settled pace where
   retail loads inside one frame. INFERRED (the code).
 

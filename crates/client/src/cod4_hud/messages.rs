@@ -1,30 +1,30 @@
-//! The game messages: obituaries and kill lines, the chat ring and its
-//! wrap, the message windows, the centre print, the say line, the vote and
-//! the killcam's text.
+//! The game messages: obituaries and kill lines, the chat, the message
+//! windows, the centre print, the say line, the vote and the killcam's text.
 
 use vcod_cod4::hud::MessageWindow;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
 
 use super::assets::Loaded;
-use super::text::text;
+use super::text::{MESSAGE_SCALE, text, wrap_message};
 use super::text_height;
 use super::{
-    CENTER_MS, CENTER_SCALE, CENTER_Y, CHAT_MS, CHAT_POS, CHAT_SCALE, CHAT_WIDTH, CS_VOTE_NO,
-    CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES, Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS,
-    ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece, VOTE_POSITION, image_of, in_killcam, quad,
+    CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
+    Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
+    VOTE_POSITION, image_of, in_killcam, quad,
 };
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
+use crate::hud::chat::StripStyle;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, client_name, ent_u32};
 
 impl Cod4Hud {
     /// `CG_Obituary`: a kill line in
-    /// game message window 0, `^8` for the drawn player's team and `^9`
-    /// for the other, and a centre print for the drawn player's kill or
-    /// death; nothing in the killcam (`ps.deltaTime` set).
+    /// game message window 0, `^8` for the team of `own`, our client, and
+    /// `^9` for the other, and a centre print for the drawn player's kill
+    /// or death; nothing in the killcam (`ps.deltaTime` set).
     pub(super) fn obituary(&mut self, snap: &Snapshot, e: &EntityState, own: u32, now: i32) {
         let victim = ent_u32(e, "otherEntityNum");
         let attacker = ent_u32(e, "attackerEntityNum");
@@ -51,14 +51,15 @@ impl Cod4Hud {
         let icon = self.kill_icon(parm);
         if !in_killcam {
             let teammate = attacker_c.is_some_and(|a| team(a) != 0 && team(a) == team(v));
-            let tail = if teammate { "\u{14}CGAME_TEAMMATE" } else { "" };
-            let print = if attacker == own && attacker != victim {
-                Some(format!("CGAME_YOUKILLED\u{15}{victim_name}{tail}"))
-            } else if victim == own && attacker_c.is_some() && attacker != victim {
-                let name = attacker_name.as_ref().map_or("", |(n, _)| n.as_str());
-                Some(format!("CGAME_YOUWEREKILLED\u{15}{name}{tail}"))
-            } else {
-                None
+            let drawn = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+            let print = match &attacker_name {
+                Some(_) if attacker == drawn => {
+                    Some(obituary_print("CGAME_YOUKILLED", &victim_name, teammate))
+                }
+                Some((name, _)) if victim == drawn => {
+                    Some(obituary_print("CGAME_YOUWEREKILLED", name, teammate))
+                }
+                _ => None,
             };
             if let Some(p) = print {
                 self.counts.center_prints += 1;
@@ -72,6 +73,25 @@ impl Cod4Hud {
             pieces.push(Piece::Text(format!(" ^{}{victim_name}", colour(team(v)))));
             self.counts.kill_lines += 1;
             push_line(&mut self.windows[0], pieces, now, MSG_LINES[0]);
+        }
+    }
+
+    /// An `iPrintLn` (window 0) or `iPrintLnBold` (1), a [`Line`] for each
+    /// it wraps to: `cg_gameMessageWidth` in font 0 and
+    /// `cg_gameBoldMessageWidth` in font 4 (`iw3mp.exe` 0x43dda0, 0x43de00).
+    pub(super) fn push_message(&mut self, window: usize, t: &str, now: i32, size: (f32, f32)) {
+        let t = self.message(t);
+        let lines = match &self.loaded {
+            Some(Some(l)) => {
+                let (font, width) = [(0, 455.0), (4, 390.0)][window];
+                let sp = ScreenPlacement::cod4(size.0, size.1);
+                wrap_message(l.fonts.pick(font, MESSAGE_SCALE, &sp), &t, width)
+            }
+            _ => t.split('\n').map(str::to_string).collect(),
+        };
+        for l in lines {
+            let to = &mut self.windows[window];
+            push_line(to, vec![Piece::Text(l)], now, MSG_LINES[window]);
         }
     }
 
@@ -117,45 +137,14 @@ impl Cod4Hud {
     }
 }
 
-/// A chat line broken as `CG_AddToTeamChat` breaks it (cod4-hud.md 4):
-/// once a line holds more than [`CHAT_WIDTH`] characters, colour codes
-/// not counted, the next character starts a new line, which takes along
-/// whatever followed the line's last space. A carried tail counts every
-/// character it holds, colour codes too.
-pub(super) fn wrap_chat(text: &str) -> Vec<String> {
-    let mut lines = Vec::new();
-    let mut line = String::new();
-    let mut counted = 0;
-    for (piece, width) in chat_pieces(text) {
-        if counted > CHAT_WIDTH {
-            let tail = line
-                .rfind(' ')
-                .map_or_else(String::new, |sp| line.split_off(sp + 1));
-            counted = tail.chars().count();
-            lines.push(std::mem::replace(&mut line, tail));
-        }
-        line.push_str(piece);
-        counted += width;
+/// The obituary's centre print before localization (`iw3mp.exe` 0x435819):
+/// the other player's name alone, or for a teammate `&&2`, his word, first.
+fn obituary_print(key: &str, name: &str, teammate: bool) -> String {
+    if teammate {
+        format!("{key}\u{15}^1&&2^7 {name}^7\u{14}CGAME_TEAMMATE")
+    } else {
+        format!("{key}\u{15}{name}")
     }
-    if !line.is_empty() {
-        lines.push(line);
-    }
-    lines
-}
-
-/// `text` as colour codes (`^` and a digit, no width) and single
-/// characters (width 1).
-fn chat_pieces(text: &str) -> impl Iterator<Item = (&str, usize)> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        let mut chars = rest.chars();
-        let first = chars.next()?;
-        let code = first == '^' && chars.next().is_some_and(|d| d.is_ascii_digit());
-        let len = if code { 2 } else { first.len_utf8() };
-        let (piece, tail) = rest.split_at(len);
-        rest = tail;
-        Some((piece, usize::from(!code)))
-    })
 }
 
 pub(super) fn push_line(lines: &mut Vec<Line>, pieces: Vec<Piece>, at: i32, keep: usize) {
@@ -165,37 +154,36 @@ pub(super) fn push_line(lines: &mut Vec<Line>, pieces: Vec<Piece>, at: i32, keep
     }
 }
 
+/// The chat's, the say field's and the vote's letters, grid units: smaller
+/// on a window over 768 lines (`iw3mp.exe` 0x42d121, 0x45cb00, 0x42ed76).
+fn font_size(sp: &ScreenPlacement) -> f32 {
+    if sp.real_size[1] > 768.0 { 10.0 } else { 16.0 }
+}
+
 /// `cg_hudSayPosition`'s default (5, 180).
 const SAY_POS: (f32, f32) = (5.0, 180.0);
 
 /// `Con_DrawSay`: `EXE_SAY: ` or `EXE_SAYTEAM: ` and the typed
-/// line with its cursor, white, font 0 at 16 px over a 48 px em (a 768
-/// line screen or less), its top 24 under `cg_hudSayPosition`.
+/// line with its cursor, white, font 0 at [`font_size`], its top 24 under
+/// `cg_hudSayPosition`.
 pub(super) fn draw_say(
     l: &Loaded,
     field: &crate::hud::ChatField,
     sp: &ScreenPlacement,
     out: &mut Vec<HudQuad>,
 ) {
-    const SCALE: f32 = 16.0 / 48.0;
+    let scale = font_size(sp) / 48.0;
     let key = if field.team { "EXE_SAYTEAM" } else { "EXE_SAY" };
     let label = format!("{}: ", l.localized.get(key).unwrap_or(key));
-    let f = l.fonts.pick(0, SCALE, sp);
-    let px = SCALE / f.unit_scale();
-    let th = (48.0 * SCALE).trunc();
+    let f = l.fonts.pick(0, scale, sp);
+    let px = scale / f.unit_scale();
+    let th = text_height(scale);
     let (x, _) = sp.axis(0, SAY_POS.0, 0.0, 1);
     let (y, _) = sp.axis(1, SAY_POS.1 + 24.0, th, 1);
     let k = sp.virtual_to_real[1];
     let w = font::layout(f, &label, x, y, px * k, [1.0; 4], out);
-    font::layout(
-        f,
-        &format!("{}_", field.text),
-        x + w,
-        y,
-        px * k,
-        [1.0; 4],
-        out,
-    );
+    let shown = field.shown(|t| font::measure(f, t, px));
+    font::layout(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
 }
 
 impl Cod4Hud {
@@ -241,7 +229,7 @@ impl Cod4Hud {
                 key("vote no")
             )
         };
-        let size = if sp.real_size[1] > 768.0 { 10.0 } else { 16.0 };
+        let size = font_size(sp);
         let scale = size / 48.0;
         let f = l.fonts.pick(0, scale, sp);
         let px = scale / f.unit_scale();
@@ -408,27 +396,28 @@ impl Cod4Hud {
         }
     }
 
-    /// The chat ring at `cg_hudChatPosition`, oldest on top, each line
-    /// for `cg_chatTime`.
+    /// The chat at `pos`, 1.7's strips and letter sizes (cod4-hud.md 4).
     pub(super) fn draw_chat(
         &self,
         l: &Loaded,
         sp: &ScreenPlacement,
+        pos: [f32; 2],
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
-        let f = l.fonts.pick(0, CHAT_SCALE, sp);
-        let px = CHAT_SCALE / f.unit_scale();
-        let h = text_height(CHAT_SCALE);
-        let live = self.chat.iter().filter(|c| now - c.at < CHAT_MS);
-        for (row, line) in live.enumerate() {
-            let Some(Piece::Text(t)) = line.pieces.first() else {
-                continue;
-            };
-            let (x, _) = sp.axis(0, CHAT_POS.0, 0.0, 1);
-            let (y, _) = sp.axis(1, CHAT_POS.1 + row as f32 * h, h, 1);
-            text(f, t, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
-        }
+        let size = font_size(sp);
+        let f = l.fonts.pick(0, size / 48.0, sp);
+        let bar = image_of(l, "hudcolorbar");
+        let strips = StripStyle {
+            font: f,
+            size,
+            pad: if sp.real_size[0] > 768.0 { 24.0 } else { 36.0 },
+            bar: bar.as_deref(),
+            text: &|s, [x, y], px, rgba, out| {
+                text(f, s, x, y, px, rgba, out);
+            },
+        };
+        self.chat.build_strips(&strips, now, sp, pos, out);
     }
 }
 
@@ -436,7 +425,8 @@ impl Cod4Hud {
 mod tests {
     use super::*;
 
-    use super::super::tests::{replay, wrap_corpus};
+    use super::super::CHAT_POS;
+    use super::super::tests::{replay, replay_on};
 
     /// A vote of this server's (configstring 13's second number is
     /// `sv_serverid`) draws its two lines until its end; one naming
@@ -620,58 +610,87 @@ mod tests {
         assert!(icon[0] < 50_000 && centre[0] < 50_000);
     }
 
+    /// `iw3mp.exe` 0x435819..0x4358bc.
+    #[test]
+    fn the_centre_print_goes_to_the_drawn_player() {
+        use crate::cod4_scoreboard::tests::{client, snapshot};
+        let drawn = vcod_cod4::ps_word!("clientNum");
+        // Client 1 kills client 0; client 2 is ours.
+        let print = |victims_team: u32, by: u32| {
+            let mut snap = snapshot(vec![
+                client(0, victims_team, 0, "Victim"),
+                client(1, 2, 0, "Killer"),
+                client(2, 2, 0, "Me"),
+            ]);
+            snap.ps.words.resize(drawn + 1, 0);
+            snap.ps.words[drawn] = by;
+            let mut e = EntityState::default();
+            e.0[1] = 17;
+            let f = EntityState::table(17).iter();
+            let attacker = f.clone().find(|f| f.name == "attackerEntityNum");
+            e.0[attacker.unwrap().word()] = 1;
+            let mut hud = Cod4Hud::default();
+            hud.obituary(&snap, &e, 2, 0);
+            let line = &hud.windows[0][0].pieces;
+            assert_eq!(line[0], Piece::Text("^8Killer^7 ".into()), "our team");
+            hud.center.map(|(t, _)| t)
+        };
+        assert_eq!(print(1, 1).as_deref(), Some("CGAME_YOUKILLEDVictim"));
+        assert_eq!(print(1, 0).as_deref(), Some("CGAME_YOUWEREKILLEDKiller"));
+        assert_eq!(print(1, 2), None, "neither of them");
+        assert!(print(2, 1).unwrap().ends_with("Victim^7CGAME_TEAMMATE"));
+        let mut loc = vcod_common::localize::Localized::default();
+        loc.insert("CGAME_YOUKILLED", "You killed &&1");
+        loc.insert("CGAME_TEAMMATE", "TEAMMATE");
+        let team_kill = loc.message(&obituary_print("CGAME_YOUKILLED", "Bob", true));
+        assert_eq!(team_kill, "You killed ^1TEAMMATE^7 Bob^7", "a team kill");
+    }
+
     #[test]
     fn spectator_capture_carries_the_walkers_chat_line() {
-        let (hud, _) = replay("play-1.7-spec.txt", |_, _, _| {});
-        assert_eq!(hud.counts.chat_lines, 1, "{:?}", hud.counts);
-        let Some(Piece::Text(t)) = hud.chat[0].pieces.first() else {
-            panic!()
+        // The line on the frame it came, under `cvars`.
+        let shown = |cvars: &str| {
+            let mut shell = Shell::new();
+            shell.execute(cvars);
+            let mut hud = Cod4Hud::default();
+            hud.read_chat_cvars(&shell);
+            let mut line = None;
+            let (hud, _) = replay_on(hud, "play-1.7-spec.txt", false, |hud, _, _| {
+                line = line.take().or_else(|| hud.chat.held().pop());
+            });
+            assert_eq!(hud.counts.kill_lines, 0);
+            line.map(|(_, text, _)| text)
         };
-        assert_eq!(t, "^9walker^7: ^7vcod probe here");
-        assert_eq!(hud.counts.kill_lines, 0);
+        let text = "^9walker^7: ^7vcod probe here";
+        assert_eq!(shown("").as_deref(), Some(text));
+        for off in ["cg_chatHeight 0", "cg_chatTime 0", "cg_teamChatsOnly 1"] {
+            assert_eq!(shown(off), None, "{off}");
+        }
     }
 
-    /// Fails with the whole new text when `actual` moved off the pin.
-    fn pin(tag: &str, actual: &str, expected: &str) {
-        assert!(actual == expected, "{tag} moved:\n{actual}");
-    }
-
+    /// `iw3mp.exe` 0x42d0d0.
     #[test]
-    fn chat_wrap_pins() {
-        let s: String = wrap_corpus()
-            .iter()
-            .map(|t| format!("{t:?} => {:?}\n", wrap_chat(t)))
-            .collect();
-        pin(
-            "chat",
-            &s,
-            r##""" => []
-"short" => ["short"]
-"^" => ["^"]
-"trailing caret^" => ["trailing caret^"]
-"^^1 caret pair ^x not a code" => ["^^1 caret pair ^x not a code"]
-"  leading and trailing spaces  " => ["  leading and trailing spaces  "]
-"^1word word word word word word word word word word word word  tail" => ["^1word word word word word word word word word word ", "word word  tail"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "a"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaa"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaa"]
-"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" => ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ", "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"]
-"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" => ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ", "^3bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bbbbbbbbb"]
-"^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ", "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j "]
-"ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" => ["ccccccccccccccccccccccccccccccccccccccccccccc   ", "ddddddddddddddddddddddddddddddddddddddddddddd"]
-"cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" => ["cccccccccccccccccccccccccccccc ", "dddddddddddddddddddddddddddddddddddddddd"]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " => ["Привет мир, это длинное сообщение Привет мир, это ", "длинное сообщение Привет мир, это длинное сообщение "]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白", "がない"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "eeeeäffffffffff"]
-"^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" => ["^2Shooter^7: ^7gg, nice shot from across the whole map, ", "really nice one"]
-"##,
-        );
+    fn chat_lines_stack_upward_on_their_strips() {
+        if vcod_cod4::testing::cod4_install().is_none() {
+            return;
+        }
+        let mut last = 0;
+        let (mut hud, _) = replay("play-1.7-spec.txt", |_, _, now| last = now);
+        hud.chat = Default::default();
+        hud.chat.push("older", last);
+        hud.chat.push("^1red", last);
+        let l = hud.loaded.as_ref().unwrap().as_ref().unwrap();
+        for (h, size) in [(720.0, 16.0), (960.0, 10.0)] {
+            let sp = ScreenPlacement::new(h * 4.0 / 3.0, h);
+            let mut q = Vec::new();
+            hud.draw_chat(l, &sp, CHAT_POS, last, &mut q);
+            let k = h / 480.0;
+            let strips: Vec<_> = q.iter().filter(|q| q.verts[0][0] == 0.0).collect();
+            let tops: Vec<f32> = strips.iter().map(|q| q.verts[0][1]).collect();
+            assert_eq!(tops, [(204.0 - size) * k, (204.0 - 2.0 * size) * k]);
+            assert_eq!(strips[0].verts[2][1], 204.0 * k);
+            assert_eq!(strips[0].rgba, [0.25, 0.0, 0.0, 0.6]);
+            assert_eq!(strips[1].rgba, [0.25, 0.25, 0.25, 0.6]);
+        }
     }
 }
