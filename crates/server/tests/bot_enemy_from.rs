@@ -166,6 +166,7 @@ fn enemy_from_is_none_in_tdm() {
 #[ignore = "builds a nav graph; needs COD2_DIR"]
 fn enemy_from_follows_the_attackers_on_toujane_sd() {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
+    vcod_server::nav::testing::keep_graphs();
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
@@ -232,6 +233,7 @@ fn enemy_from_follows_the_attackers_on_toujane_sd() {
 fn enemy_from_follows_the_attackers_on_crash_sd() {
     use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
     use vcod_server::engine::GameModule;
+    vcod_server::nav::testing::keep_graphs();
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };

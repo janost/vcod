@@ -52,11 +52,6 @@ pub use crate::game::combat::HITLOC_NAMES;
 /// launcher's pair (`gl_m16_mp`, VERIFIED off `common_mp.ff`).
 pub const WEAPTYPE_PROJECTILE: i32 = 2;
 pub const WEAPCLASS_GRENADE: i32 = 5;
-/// `player_meleeRange`, `..Width`, `..Height`: 1.7's 64, 10, 10
-/// (`tools/re/cod4_dvars.py`, VERIFIED).
-const MELEE_RANGE: f32 = 64.0;
-const MELEE_WIDTH: f32 = 10.0;
-const MELEE_HEIGHT: f32 = 10.0;
 /// Where the melee's rays end, in `player_meleeWidth` right and
 /// `..Height` up: the centre, then the corners, upper right first. 1.7's
 /// rodata at 0x82173e0, read by the rays (0x80a24c0) and the edges
@@ -68,16 +63,20 @@ const MELEE_OFFSETS: [[f32; 2]; 5] = [
     [1.0, -1.0],
     [-1.0, -1.0],
 ];
-/// Where the melee's rays end, by [`MELEE_OFFSETS`]: the eye plus range
-/// along forward, width times x along right and height times y along up,
+/// Where the melee's rays end, by [`MELEE_OFFSETS`] and the reach, `[range,
+/// width, height]`: the eye plus range along forward, width times x along right and height times y along up,
 /// kept on the stack until each component's store (`cod4_lnxded`
 /// 0x80a24a3..0x80a2503).
-fn melee_ends(eye: Vec3, [forward, right, up]: [Vec3; 3]) -> [Vec3; 5] {
+fn melee_ends(
+    eye: Vec3,
+    [forward, right, up]: [Vec3; 3],
+    [range, width, height]: [f32; 3],
+) -> [Vec3; 5] {
     let d = |v: Vec3| v.as_dvec3();
-    let reach = d(forward) * f64::from(MELEE_RANGE) + d(eye);
+    let reach = d(forward) * f64::from(range) + d(eye);
     MELEE_OFFSETS.map(|[x, y]| {
-        let w = f64::from(MELEE_WIDTH) * f64::from(x);
-        let h = f64::from(MELEE_HEIGHT) * f64::from(y);
+        let w = f64::from(width) * f64::from(x);
+        let h = f64::from(height) * f64::from(y);
         (reach + d(right) * w + d(up) * h).as_vec3()
     })
 }
@@ -1117,7 +1116,13 @@ impl Cod4Level {
             .rt
             .with_host(|h, cx| super::entity_damage::bare_script_models(h, cx, MASK_MELEE));
         let corpses = self.shot_corpses();
-        let corners = melee_ends(eye, [forward, right, up]);
+        let cvars = &self.rt.host.cvars;
+        let reach = [
+            cvar_float(cvars, "player_meleeRange", 64.0),
+            cvar_float(cvars, "player_meleeWidth", 10.0),
+            cvar_float(cvars, "player_meleeHeight", 10.0),
+        ];
+        let corners = melee_ends(eye, [forward, right, up], reach);
         let rays = corners.iter().map(|&end| (eye, end, false));
         let edges = [
             (corners[1], corners[2], true),
@@ -2221,7 +2226,7 @@ pub(crate) fn damage_timer(timer: i32, damage: i32, per_point: f32, max_time: f3
 }
 
 /// A float dvar as the host's cvars hold it, `default` while unset.
-fn cvar_float(cvars: &crate::cvars::Cvars, name: &str, default: f32) -> f32 {
+pub(super) fn cvar_float(cvars: &crate::cvars::Cvars, name: &str, default: f32) -> f32 {
     match cvars.get(name) {
         "" => default,
         v => crate::game::builtins::cvar::atof(v),
@@ -2615,19 +2620,16 @@ mod tests {
             let eye = Vec3::new(k * 37.123 - 900.0, 411.7 - k * 11.77, 40.0 + k * 0.913);
             let axis =
                 vcod_common::x87::angle_vectors_libm(Vec3::new(k * 1.7 - 50.0, k * 5.9, 0.0));
-            let ends = melee_ends(eye, axis);
+            let ends = melee_ends(eye, axis, [64.0, 10.0, 10.0]);
             for (end, [x, y]) in ends.iter().zip(MELEE_OFFSETS) {
                 for c in 0..3 {
-                    let kept = f(MELEE_RANGE) * f(axis[0][c])
+                    let kept = f(64.0) * f(axis[0][c])
                         + f(eye[c])
-                        + f(MELEE_WIDTH) * f(x) * f(axis[1][c])
-                        + f(MELEE_HEIGHT) * f(y) * f(axis[2][c]);
+                        + f(10.0) * f(x) * f(axis[1][c])
+                        + f(10.0) * f(y) * f(axis[2][c]);
                     assert_eq!(end[c].to_bits(), kept.to_f32().to_bits(), "{i} {c}");
                 }
-                let floats = eye
-                    + axis[0] * MELEE_RANGE
-                    + axis[1] * (MELEE_WIDTH * x)
-                    + axis[2] * (MELEE_HEIGHT * y);
+                let floats = eye + axis[0] * 64.0 + axis[1] * (10.0 * x) + axis[2] * (10.0 * y);
                 parted |= floats != *end;
             }
         }
