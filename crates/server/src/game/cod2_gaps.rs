@@ -119,6 +119,72 @@ fn a_round_fires_a_damage_trigger() {
     assert_no_script_errors(&mut f);
 }
 
+/// `Player_UpdateLookAtEntity`, lnxded 0x812200a.
+#[test]
+fn a_look_fires_a_trigger_lookat_and_backs_islookingat() {
+    const LOOK: u32 = 0x30_0000;
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    let eye = super::cod2::Cod2Level::view_origin(&f.level.players[0].as_ref().unwrap().ps);
+    let chest = f.level.players[1].as_ref().unwrap().ps.origin + Vec3::Z * 44.0;
+    let (between, behind) = (eye.lerp(chest, 0.5), eye.lerp(chest, 1.3));
+    let zone = f.level.rt.spawn_map_entity_for_test(between.to_array());
+    f.level.rt.with_host(|h, cx| {
+        use crate::game::trigger::{TriggerKind, TriggerShape, link};
+        let shape = TriggerShape::boxed([-8.0; 3], [8.0; 3]);
+        h.triggers.register(zone, TriggerKind::LookAt, shape, 0);
+        link(h, cx, zone, 0);
+    });
+    f.level.rt.install_for_test(
+        "probe_zone() { level.zone = self; level.fires = 0; for(;;) { \
+         self waittill(\"trigger\", who); level.fires++; level.who = who getEntityNumber(); } }\n\
+         probe_look() { level.at_zone = self isLookingAt(level.zone); \
+         level.at_other = self isLookingAt(getEntArray(\"player\", \"classname\")[1]); }",
+    );
+    f.level.rt.start_thread_for_test(zone, "probe_zone");
+    let me = f.level.rt.client_entity(0).unwrap();
+    let look = |f: &mut crate::game::cod2_fight::Fight, case: &str| {
+        // The last look's fire is still queued.
+        f.frame();
+        f.level.rt.set_level_field_for_test("fires", Value::Int(0));
+        f.frames(3);
+        f.level.rt.start_thread_for_test(me, "probe_look");
+        let mut int = |name: &str| match f.level.rt.level_field(name) {
+            Value::Int(n) => n,
+            v => panic!("{case}: {name} is {v:?}"),
+        };
+        let got = [int("fires"), int("at_zone"), int("at_other")];
+        let flags = f.level.players[0].as_ref().unwrap().ps.pm_flags & LOOK;
+        (got.map(|n| n.min(1)), flags)
+    };
+    assert_eq!(look(&mut f, "before him"), ([1, 1, 0], 0x20_0000));
+    assert_eq!(f.level.rt.level_field("who"), Value::Int(0));
+    f.level.readers = 0;
+    assert_eq!(look(&mut f, "a bot's look").0, [1, 1, 0]);
+    f.level.readers = u64::MAX;
+    let yaw = f.aim[0][1];
+    f.aim[0][1] = yaw + 90.0;
+    assert_eq!(look(&mut f, "turned away"), ([0, 0, 0], 0));
+    f.aim[0][1] = yaw;
+    f.level.rt.with_host(|h, cx| {
+        use vcod_gsc::Host;
+        let origin = cx.intern_folded("origin");
+        let at = Value::Vector(behind.to_array());
+        h.set_field(cx, zone, origin, at).unwrap();
+    });
+    assert_eq!(look(&mut f, "behind him"), ([0, 0, 1], 0x20_0000));
+    // Past `g_friendlyfireDist` 256, inside `g_friendlyNameDist` 15000.
+    for slot in 0..2 {
+        f.level.rt.set_client_team_for_test(slot, "allies");
+    }
+    assert_eq!(look(&mut f, "a teammate"), ([0, 0, 1], 0));
+    f.level.rt.host.cvars.set("g_friendlyNameDist", "100");
+    assert_eq!(look(&mut f, "a teammate past the distance"), ([0, 0, 0], 0));
+    assert_no_script_errors(&mut f);
+}
+
 /// A script's `setCvar` changes the movement on the next frame: a jump
 /// goes as high as the clients, which read the mirror, predict.
 #[test]

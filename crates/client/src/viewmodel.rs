@@ -9,12 +9,11 @@ use vcod_common::{model, skeleton, weapon, xanim, xmodel};
 /// A weapon's clips, each bound to the rig's skeleton.
 pub type ViewAnims = HashMap<weapon::WeaponAnim, (Arc<xanim::XAnim>, skeleton::AnimBinding)>;
 
-/// The skeleton and clips are shared with [`RigCache`]'s copy; the pose and
-/// the state machine are this rig's own.
+/// The skeleton and clips are shared with [`RigCache`]'s copy; the pose is
+/// this rig's own.
 pub struct ViewWeapon {
     pub skeleton: Arc<skeleton::Skeleton>,
     pub pose: skeleton::PoseBuffer,
-    pub state: weapon::WeaponState,
     pub def: weapon::WeaponDef,
     /// Missing entries fall back to Idle's clip.
     pub anims: Arc<ViewAnims>,
@@ -90,7 +89,7 @@ struct CachedRig {
 
 impl RigCache {
     /// [`load_with`] through the cache; a hit hands back the
-    /// same models and a fresh rig (pose seeded with idle, state at rest).
+    /// same models and a fresh rig (pose seeded with idle).
     pub fn load(
         &mut self,
         fs: &dyn AssetSource,
@@ -130,8 +129,7 @@ pub fn load_view_weapon(
 }
 
 /// Hands first so the gun draws over them and the shared skeleton takes the
-/// hands' bones as its base. `None` if a model is missing (walk mode then has
-/// no viewmodel); the inner `None` means the models loaded but the anims did not.
+/// hands' bones as its base. `None` if a model is missing; the inner `None` means the models loaded but the anims did not.
 /// `hands_model`, when given, replaces the file's `handModel`: retail draws the hands `ps.viewmodelIndex` names
 /// (docs/research/cod11-gsc-object-model.md, "`setViewmodel` reaches
 /// `ps.viewmodelIndex`"). The `xmodel/` prefix is optional.
@@ -211,13 +209,12 @@ impl ViewWeapon {
         ViewWeapon {
             pose,
             skeleton,
-            state: weapon::WeaponState::new(def.clone()),
             def,
             anims,
         }
     }
 
-    /// The same weapon at rest: shared skeleton and clips, new pose and state.
+    /// The same weapon at rest: shared skeleton and clips, new pose.
     pub fn fresh(&self) -> ViewWeapon {
         ViewWeapon::new(self.skeleton.clone(), self.anims.clone(), self.def.clone())
     }
@@ -228,8 +225,7 @@ impl ViewWeapon {
     /// sight layer is `AdsUp` at `frac` while `raising`, else `AdsDown` at
     /// `1 - frac`, so the hip is `AdsDown`'s last frame, not the bind pose
     /// (docs/research/xanim-v14-format.md, "The sight layer"). A main clip
-    /// of `AdsUp` or `AdsDown` (`--walk`'s sight states) plays idle, as the
-    /// wire's `weapAnim` 0 does. A clip not loaded plays idle. A UO bipod
+    /// of `AdsUp` or `AdsDown` plays idle, as the wire's `weapAnim` 0 does. A clip not loaded plays idle. A UO bipod
     /// weapon has no sight layer: its deploy clips carry the gun to the
     /// sight (UO cgame 0x30042d30, coduo-movement.md 7.1).
     pub fn pose(&mut self, frac: f32, raising: bool, main: weapon::WeaponAnim, main_pos: f32) {
@@ -267,9 +263,8 @@ impl ViewWeapon {
 mod tests {
     use super::*;
 
-    /// Drives the real kar98k through the redraw loop's calls without a window.
-    /// Reaches idle, fire, rechamber, ADS up and ADS fire; not LastShot,
-    /// AdsDown or Reloading.
+    /// The real kar98k's shot and bolt clips each move the gun, from the hip
+    /// and down the sight, and every pose is finite.
     #[test]
     fn real_kar98k_animates_through_a_fire_and_ads_cycle() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -284,42 +279,26 @@ mod tests {
             "the rig only exists when idle loaded"
         );
 
-        // fire every 40th frame so the bolt cycle completes; ADS for the second half
-        let mut poses = Vec::new();
-        for step in 0..240 {
-            let out = w.state.update(
-                1.0 / 60.0,
-                weapon::WeaponInput {
-                    fire: step > 60 && step % 40 == 0,
-                    fire_held: false,
-                    ads: step > 120,
-                    reload: false,
-                },
-            );
-            let (anim, _) = w
-                .anims
-                .get(&out.anim)
-                .or_else(|| w.anims.get(&weapon::WeaponAnim::Idle))
-                .unwrap_or_else(|| panic!("{:?} has no clip and no idle fallback", out.anim));
-            let frame = anim.frame_pos(out.anim_time, out.looping);
-            assert!(
-                frame.is_finite() && frame >= 0.0 && frame <= (anim.frame_count - 1) as f32,
-                "{:?} frame {frame} out of range",
-                out.anim
-            );
-            w.pose(out.ads_frac, step > 120, out.anim, frame);
-            for (i, model) in models.iter().enumerate() {
-                let mats = w.pose.skin_matrices(&w.skeleton, i);
-                assert_eq!(mats.len(), model.bones.len(), "model {i} bone count");
-                assert!(mats.iter().all(|m| m.is_finite()), "model {i} step {step}");
+        use weapon::WeaponAnim::{AdsFire, Fire, Idle, Rechamber};
+        for (which, frac) in [(Idle, 0.0), (Fire, 0.0), (Rechamber, 0.0), (AdsFire, 1.0)] {
+            let clip = w.anims[&which].0.clone();
+            let mut poses = Vec::new();
+            for step in 0..=20 {
+                let frame = clip.frame_pos(clip.duration() * step as f32 / 20.0, false);
+                w.pose(frac, frac > 0.0, which, frame);
+                for (i, model) in models.iter().enumerate() {
+                    let mats = w.pose.skin_matrices(&w.skeleton, i);
+                    assert_eq!(mats.len(), model.bones.len(), "model {i} bone count");
+                    assert!(mats.iter().all(|m| m.is_finite()), "{which:?} step {step}");
+                }
+                poses.push(w.pose.skin_matrices(&w.skeleton, 1));
             }
-            poses.push(w.pose.skin_matrices(&w.skeleton, 1));
+            // a static rig would be a silent failure
+            assert!(
+                which == Idle || poses.iter().any(|p| p != &poses[0]),
+                "{which:?} never moved the gun"
+            );
         }
-        // a static rig would be a silent failure
-        assert!(
-            poses.iter().any(|p| p != &poses[0]),
-            "the gun never moved across 240 frames"
-        );
     }
 
     /// Model-space `tag_flash` (X forward, Y left, Z up) after the sight layer
@@ -411,7 +390,7 @@ mod tests {
     }
 
     /// A second load of the same weapon and hands reuses the parsed models
-    /// and clips but starts its own pose and state; other hands are their
+    /// and clips but starts its own pose; other hands are their
     /// own entry.
     #[test]
     fn rig_cache_shares_the_load_and_hands_out_fresh_rigs() {
@@ -420,26 +399,12 @@ mod tests {
         };
         let mut cache = RigCache::default();
         let (m1, r1) = cache.load(&fs, "kar98k_mp", None).expect("kar98k");
-        let mut r1 = r1.expect("rig");
-        // past the raise, then one shot
-        for step in 0..121 {
-            r1.state.update(
-                1.0 / 60.0,
-                weapon::WeaponInput {
-                    fire: step == 120,
-                    fire_held: step == 120,
-                    ads: false,
-                    reload: false,
-                },
-            );
-        }
-        assert_eq!(r1.state.ammo() + 1, r1.def.clip_size, "the first rig fired");
+        let r1 = r1.expect("rig");
         let (m2, r2) = cache.load(&fs, "kar98k_mp", None).expect("cached kar98k");
         let r2 = r2.expect("rig");
         assert!(Arc::ptr_eq(&m1, &m2), "the models come from the cache");
         assert!(Arc::ptr_eq(&r1.anims, &r2.anims), "the clips are shared");
         assert!(Arc::ptr_eq(&r1.skeleton, &r2.skeleton));
-        assert_eq!(r2.state.ammo(), r2.def.clip_size, "a fresh state");
 
         let (us, _) = cache
             .load(&fs, "kar98k_mp", Some("xmodel/viewmodel_hands_us"))

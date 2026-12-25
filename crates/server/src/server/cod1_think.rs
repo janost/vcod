@@ -620,7 +620,7 @@ impl Cod1Module {
                 rt.set_client_body(slot, sim.and_then(|(s, _)| s.hit_body(slot)));
                 rt.set_client_dobj(slot, sim.and_then(|(s, _)| s.dobj(slot)));
                 if let Some((s, _)) = sim {
-                    rt.set_client_height(slot, s.box_height());
+                    rt.set_client_box_and_eye(slot, s);
                     rt.set_client_link_origin(slot, s.link_origin().into());
                 }
             }

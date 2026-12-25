@@ -1039,7 +1039,7 @@ impl Cod2Level {
         let mantling = p.ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0;
         let (ps, ws) = (&mut p.ps, &mut p.ws);
         let rules = self.rules;
-        vcod_cod2::pmove::weapon::armed_step_with(
+        let touched = vcod_cod2::pmove::weapon::armed_step_with(
             ps,
             ws,
             cmd,
@@ -1093,6 +1093,10 @@ impl Cod2Level {
         self.client_events(slot, &events);
         if playing {
             self.rt.touch_triggers(slot, level_time);
+        }
+        // `ClientImpacts` (0x80f65c0), which `SpectatorThink`'s move skips.
+        if pm != pm_type::SPECTATOR {
+            self.rt.client_impacts(slot, &touched);
         }
         self.update_activate(slot, cmd, &oldcmd);
     }
@@ -1240,7 +1244,7 @@ impl Cod2Level {
                 let pick = |n: usize| rand.rand() as usize % n;
                 // The breath's scale comes out of it at 0.519216, tracked up
                 // from 0 on the empty hands (cod2-protocol.md 15.7).
-                vcod_cod2::pmove::weapon::armed_step_with(
+                let touched = vcod_cod2::pmove::weapon::armed_step_with(
                     &mut p.ps,
                     &mut p.ws,
                     &cmd,
@@ -1250,6 +1254,7 @@ impl Cod2Level {
                     &self.combat.weapons,
                     step_hooks(self.anims.as_deref(), &pick),
                 );
+                self.rt.client_impacts(s.slot, &touched);
             }
             // `ClientSpawn` then runs `ClientEndFrame` (0x80f947b), whose
             // `BG_PlayerAnimation` steps the swings off the spawn's view
@@ -1670,7 +1675,7 @@ impl Cod2Level {
         p.ps.command_time = now - 100;
         let rand = &self.combat.rand;
         let pick = |n: usize| rand.rand() as usize % n;
-        vcod_cod2::pmove::weapon::armed_step_with(
+        let touched = vcod_cod2::pmove::weapon::armed_step_with(
             &mut p.ps,
             &mut p.ws,
             &cmd,
@@ -1680,6 +1685,7 @@ impl Cod2Level {
             &self.combat.weapons,
             step_hooks(self.anims.as_deref(), &pick),
         );
+        self.rt.client_impacts(slot, &touched);
         self.rt.host.cod2_mut().clients[slot].spawn_count += 1;
         self.rt.engine_client_spawn(slot, origin.to_array(), yaw);
     }

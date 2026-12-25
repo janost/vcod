@@ -431,9 +431,21 @@ retail server's console: `bg_prone_yawcap` 85, `bg_prone_softyawedge` 1,
 
     delta = AngleNormalize180(AngleDelta(viewangles[1], ps->proneDirection))
 
-- **Soft edge** (0x33092): with `bg_prone_softyawedge` set, the body only
+- **The cvars' integers.** `bg_prone_yawcap` and `bg_prone_softyawedge` are
+  read at vmCvar `+0xc`, the integer, for the edge, the refusal and the cap;
+  the float at `+0x8` only feeds `g_debugProneCheck`'s arc. VERIFIED (the
+  instructions), 1.1d 0x33083-0x33092, 0x3319d, 0x331c8, 0x33241, 0x33250;
+  1.5b 0x26544-0x2656d, 0x26a48-0x26aad, 0x26b09, 0x26b30; UO 0x2b84f. The
+  cgames register the cap and read its integer too, so they cap where the
+  mirror says. VERIFIED, 1.1 `cgame_mp_x86.dll` table row 0x300751b0, reads
+  0x3000b777-0x3000b96c; 1.5 `cgame_mp_x86.dll` row 0x30077180, reads
+  0x3000c052-0x3000c524; UO `uo_cgame_mp_x86.dll` row 0x30085a20, read
+  0x3000cdce. `bg_prone_softyawedge` is 1.1's alone, in its cgame too (row
+  0x300751c0, read 0x3000b772). VERIFIED.
+- **Soft edge** (0x33092): with `bg_prone_softyawedge` non-zero, the body
   starts to turn once `|delta|` passes `bg_prone_yawcap - 5`, that is 80
-  degrees.
+  degrees. With 0 it turns only while the player moves. VERIFIED (the
+  instructions), 0x33083-0x330bd.
 - **The swing** (0x330dd-0x3311e): the body turns toward the view at
   `pml.frametime * 55.0` per frame (rate at rodata 0x70c88), snapping the rest
   of the way when one frame would cover it. VERIFIED live: `ps.proneDirection`
@@ -445,7 +457,7 @@ retail server's console: `bg_prone_yawcap` 85, `bg_prone_softyawedge` 1,
   `pm_flags` bit 0x8000 instead (0x331c4). So the body only swings where it
   fits, and a blocked swing is announced rather than forced.
 - **The hard cap** (0x331c8-0x33235): whatever the swing did, a `|delta|`
-  past 85 degrees is pushed back into the cone by adding the excess to
+  past the cap is pushed back into the cone by adding the excess to
   `ps->delta_angles[1]`, in ANGLE2SHORT units (rodata 0x70c7c = 182.0444):
 
       ps->delta_angles[1] += ANGLE2SHORT(delta - copysign(yawcap, delta))
@@ -844,8 +856,7 @@ clears the crouch latch 0x2 that 1.1d keeps under prone. `rise_ab`'s 1.5 and UO 
 vcod: `pmove::update_stance` is the arms above and `update_prone_pitch` the
 airborne one; `PmInput::stance_held` is `wbuttons` 0x2; `ClientSim::step`
 raises the spectator's 140. The playing client sets its wanted stance off
-its own client's 140-142 (`play::events::forced_stance`), and the offline
-walk mode sets its kept stance off the same handler.
+its own client's 140-142 (`play::events::forced_stance`).
 
 `cl_stanceTemp`. VERIFIED: CoDMP.exe registers it at 0x4120e6 and the
 cgame's cvar table at file offset 0x74f60, both with default "0" and flags

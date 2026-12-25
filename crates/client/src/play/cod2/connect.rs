@@ -495,26 +495,17 @@ fn ask_keyed_paced<T>(
 mod tests {
     use super::*;
 
-    /// A loopback server answering each `getchallenge` with `reply`: what
-    /// the challenge ask comes back with, with and without a key.
-    fn challenge_with(reply: &'static str, key: Option<CdKey>) -> anyhow::Result<i32> {
+    /// What the challenge ask of a loopback server comes back with, `reply` in
+    /// the socket before the ask so that no thread has to run in time.
+    fn challenge_with(reply: &str, key: Option<CdKey>) -> anyhow::Result<i32> {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = server.local_addr().unwrap();
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 256];
-            server
-                .set_read_timeout(Some(Duration::from_secs(6)))
-                .unwrap();
-            while let Ok((n, from)) = server.recv_from(&mut buf) {
-                if buf[..n].starts_with(b"\xff\xff\xff\xffgetchallenge") {
-                    let _ = server.send_to(&oob::packet(reply), from);
-                }
-            }
-        });
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.connect(addr).unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(5)))
             .unwrap();
+        let me = sock.local_addr().unwrap();
+        server.send_to(&oob::packet(reply), me).unwrap();
         let auth = KeyAuth {
             server: sock.peer_addr().ok(),
             key,
@@ -523,14 +514,12 @@ mod tests {
             Reply::Challenge(c) => Some(*c),
             _ => None,
         };
-        ask_keyed_paced(
-            &sock,
-            &oob::getchallenge(None),
-            Some(&auth),
-            &Cancel::new(None, addr),
-            want,
-            Duration::from_millis(10),
-        )
+        let ask = oob::getchallenge(None);
+        let cancel = Cancel::new(None, addr);
+        let wait = Duration::from_millis(10);
+        let r = ask_keyed_paced(&sock, &ask, Some(&auth), &cancel, want, wait);
+        assert_eq!(packet(&server, "getchallenge"), me);
+        r
     }
 
     #[test]

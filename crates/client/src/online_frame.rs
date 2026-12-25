@@ -150,7 +150,9 @@ impl App {
             allow_download(&self.shell),
             self.fs.vanilla(),
         );
-        *phase = Phase::Loading { loader };
+        *phase = Phase::Loading {
+            loader: Box::new(loader),
+        };
         self.set_title(format!("{} — loading {map}", version_tag()));
         Ok(map)
     }

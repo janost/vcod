@@ -12,7 +12,7 @@
 use glam::{DVec3, Vec3};
 
 use super::kept::{self, Bounded, GROW, Kept, U, dot_k, kf, stk, vk};
-use super::trace::{CLIP_EPS, Cx};
+use super::trace::{CLIP_EPS, Cx, Sweep};
 use super::{ClipTrace, CollBorder, CollPartition, IndexedMesh, TraceFloats};
 use crate::x87::F80;
 
@@ -31,7 +31,47 @@ enum EdgeSweep {
     Beyond(usize),
 }
 
-fn corners(m: &IndexedMesh, i: usize) -> [Vec3; 3] {
+/// What [`Cx::capsule_tri4`] reads of a triangle that no sweep changes: its
+/// winding's cross product stored and that one's z as kept, the unit normal
+/// and the cross product's length as stored.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Face {
+    n: Vec3,
+    nz: f64,
+    normal: Vec3,
+    area2: f32,
+}
+
+impl Face {
+    pub(super) fn of(m: &IndexedMesh, i: usize) -> Face {
+        let [a, b, c] = corners(m, i);
+        let e01 = a - b;
+        let e02k = a.as_dvec3() - c.as_dvec3();
+        let nz = e02k.x * f64::from(e01.y) - e02k.y * f64::from(e01.x);
+        let n = Vec3::new(
+            (f64::from(e01.z) * e02k.y - f64::from(e01.y) * e02k.z) as f32,
+            (e02k.z * f64::from(e01.x) - f64::from(e01.z) * e02k.x) as f32,
+            nz as f32,
+        );
+        let (normal, len) = crate::x87::normalize_to_len(n);
+        Face {
+            n,
+            nz,
+            normal,
+            area2: len as f32,
+        }
+    }
+
+    /// Whether the sweep closes on the face at a sine over 1/4. The kernel
+    /// meets it where the sphere's line pierces it, 0.125 over the sine past
+    /// the contact, which only then stays within [`Sweep::near`]'s slack.
+    fn steep(&self, sw: &Sweep) -> bool {
+        let closing = -f64::from(sw.sweep.dot(self.n));
+        closing * 4.0 > f64::from(self.area2) * f64::from(sw.sweep_len)
+    }
+}
+
+pub(super) fn corners(m: &IndexedMesh, i: usize) -> [Vec3; 3] {
     m.tris[i].map(|v| m.verts[usize::from(v)])
 }
 
@@ -525,7 +565,13 @@ impl Cx<'_> {
     ) {
         let first = part.first_tri as usize;
         let client = self.sw.floats == TraceFloats::Cod4Client;
+        let near = self.sw.capsule_reach();
         for i in first..first + usize::from(part.tri_count) {
+            if near.apart(&self.reach.tris[i])
+                && (self.sw.point || !client && self.reach.faces(m)[i].steep(&self.sw))
+            {
+                continue;
+            }
             match (self.sw.point, client) {
                 (true, false) => self.point_tri4(m, i, tr),
                 (true, true) => self.point_tri_client(m, i, tr),
@@ -539,7 +585,12 @@ impl Cx<'_> {
         }
         let map = self.map;
         let first = part.first_border as usize;
-        for b in &map.borders[first..first + usize::from(part.border_count)] {
+        let near = self.sw.border_reach();
+        for i in first..first + usize::from(part.border_count) {
+            if near.apart(&self.reach.borders[i]) {
+                continue;
+            }
+            let b = &map.borders[i];
             if client {
                 self.capsule_border_client(b, tr);
             } else {
@@ -603,17 +654,12 @@ impl Cx<'_> {
     /// binary's (doc 3).
     fn capsule_tri4(&self, m: &IndexedMesh, i: usize, tr: &mut ClipTrace) {
         let sw = &self.sw;
-        let [a, b, c] = corners(m, i);
-        let [a64, c64] = [a, c].map(Vec3::as_dvec3);
-        let e01 = a - b;
-        let e02k = a64 - c64;
-        let e02 = a - c;
-        let nzk = e02k.x * f64::from(e01.y) - e02k.y * f64::from(e01.x);
-        let n = Vec3::new(
-            (f64::from(e01.z) * e02k.y - f64::from(e01.y) * e02k.z) as f32,
-            (e02k.z * f64::from(e01.x) - f64::from(e01.z) * e02k.x) as f32,
-            nzk as f32,
-        );
+        let &Face {
+            n,
+            nz: nzk,
+            normal,
+            area2,
+        } = &self.reach.faces(m)[i];
         let sweep = sw.sweep.as_dvec3();
         let closing_k =
             (sweep.y * f64::from(n.y) + stored(sweep.x * f64::from(n.x))) + nzk * sweep.z;
@@ -621,8 +667,9 @@ impl Cx<'_> {
             return;
         }
         let closing = stored(closing_k);
-        let (normal, len) = crate::x87::normalize_to_len(n);
-        let area2 = stored(len);
+        let area2 = f64::from(area2);
+        let a = m.verts[usize::from(m.tris[i][0])];
+        let a64 = a.as_dvec3();
         // The lower sphere, or the upper under a face turned down.
         let off = if normal.z >= 0.0 {
             sw.sphere_z
@@ -663,6 +710,8 @@ impl Cx<'_> {
             sweep.z * foot.x - foot.z * sweep.x,
             sweep.x * foot.y - sweep.y * foot.x,
         );
+        let [_, b, c] = corners(m, i);
+        let (e01, e02) = (a - b, a - c);
         let e01k = e01.as_dvec3();
         let s_k = e01k.z * moment.z + stored(e01k.y * moment.y + stored(e01k.x * moment.x));
         let s = stored(s_k);
@@ -1338,7 +1387,10 @@ impl Cx<'_> {
     /// (`cod4_lnxded` 0x811546a, doc 3.1), each node culled by its walk's
     /// `CM_CullBox` (doc 3.3).
     pub(super) fn position_indexed_r(&mut self, m: &IndexedMesh, tree: usize, tr: &mut ClipTrace) {
-        let node = self.map.aabbs[tree];
+        if self.sw.passes(&self.sw.reach, &self.reach.aabbs[tree]) {
+            return;
+        }
+        let node = &self.map.aabbs[tree];
         let culled = if self.sw.floats == TraceFloats::Cod4Server {
             self.cull_box_server(node.origin, node.half_size, true)
         } else {
@@ -1380,7 +1432,7 @@ mod vectors;
 
 #[cfg(test)]
 mod tests {
-    use super::super::trace::Sweep;
+
     use super::super::{CLeaf, CNode, CPlane, ClipMap, CollAabbTree, MASK_PLAYERSOLID};
     use super::*;
 
@@ -1724,13 +1776,10 @@ mod tests {
     #[test]
     fn the_clients_cull_box_stores_its_bounds() {
         let culls = |floats| {
-            let sw = Sweep {
-                mid: v(f32::from_bits(0x3f80_0001), 0.0, 0.0),
-                half_sweep_abs: v(f32::from_bits(0x33c0_0000), 0.0, 0.0),
-                cull_by_axes: true,
-                floats,
-                ..Sweep::default()
-            };
+            let mut sw = Sweep::new(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, 0, floats);
+            sw.mid = v(f32::from_bits(0x3f80_0001), 0.0, 0.0);
+            sw.half_sweep_abs = v(f32::from_bits(0x33c0_0000), 0.0, 0.0);
+            sw.cull_by_axes = true;
             let m = map();
             let mut culled = false;
             m.with_cx(sw, |cx, _| {
