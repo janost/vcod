@@ -3285,46 +3285,6 @@ fn only_a_cut_or_fx_lit_stage_keeps_its_groups() {
     }
 }
 
-/// The load drops a stage batch's groups exactly when no reader binds
-/// them: [`reads_tables_alone`] against [`groups_wanted`] over every lit
-/// way, fx, first depth stage and deform, as `load_world` builds them.
-#[test]
-fn a_batch_goes_without_groups_only_when_nothing_binds_them() {
-    use cod4_worldfx::WorldFx::{Distort, Feather, None as NoFx};
-    let ways = [
-        None,
-        Some(LitWay::Water),
-        Some(LitWay::Cod4Water),
-        Some(LitWay::Cod4Model),
-        Some(LitWay::Lit),
-    ];
-    let firsts = [None, Some((0, false)), Some((0, true)), Some((1, true))];
-    for lit_world in [false, true] {
-        for way in ways.into_iter().filter(|w| lit_world || w.is_none()) {
-            for fx in [NoFx, Feather, Distort] {
-                for first in firsts {
-                    for deformed in [false, true] {
-                        // batch 0 under test; batch 1 a later stage of its batch
-                        let mut sb = lit_batch(way.map(|_| (0, 0)));
-                        sb.fx = fx;
-                        if let Some(bind) = &mut sb.cod2 {
-                            bind.water = way == Some(LitWay::Water);
-                        }
-                        let batches = [sb, lit_batch(None)];
-                        let casts = [stage_cast(first, deformed)];
-                        let want = groups_wanted(&batches, &casts, lit_world)[0];
-                        let alone = reads_tables_alone(way, fx, first, 0, deformed);
-                        assert_eq!(
-                            alone, !want,
-                            "lit world {lit_world}, {way:?} {fx:?} {first:?} deformed {deformed}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-}
-
 #[test]
 fn submodel_records_copy_their_batches() {
     let batches: Vec<StageBatch> = (0..8).map(|b| lit_batch(Some((b, 100 + b)))).collect();

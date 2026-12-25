@@ -1069,8 +1069,7 @@ impl StageBatch {
     }
 
     /// The stage path's groups, which the stage draw, a `cod4_worldfx`
-    /// draw and a `vc_shadows` cut bind; the load checks each batch they
-    /// bind has them (`world_load::groups_wanted`).
+    /// draw and a `vc_shadows` cut bind.
     pub(super) fn groups(&self) -> (&AnimFrames, &AnimFrames) {
         let (mat, stage) = self
             .groups
