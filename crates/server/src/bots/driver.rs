@@ -35,10 +35,9 @@ const COVER_REFRESH_MS: i32 = 250;
 /// Every playing client on a side: slot, team and feet.
 type OnSide = Vec<(usize, i32, [f32; 3])>;
 
-/// What the driver keeps per bot and per level, inside the game that owns
-/// the bots. The fields are grouped by how long they live; the three
-/// resets ([`Self::forget`], [`Self::new_graph`], [`Self::new_level`])
-/// are the only places a game clears them.
+/// What the driver keeps per bot and per level. The fields are grouped by how long they live; the
+/// three resets ([`Self::forget`], [`Self::new_graph`], [`Self::new_level`]) are the only places a
+/// game clears them.
 #[derive(Default)]
 pub(crate) struct BotDriver {
     // For the match: the brains, the build's mode, the counts `bot_match`
@@ -48,9 +47,8 @@ pub(crate) struct BotDriver {
     /// Whether the tick waits for the build of [`Self::nav`] or ticks on
     /// with the bots off the graph until it lands.
     pub(crate) nav_background: bool,
-    /// Edges the followers gave up on ([`Follower::gave_up`]), and those
-    /// of them with another body within [`STALL_NEAR`]: the measure of
-    /// stalls on a body (`bot_match`, `ship_stalls`).
+    /// Edges the followers gave up on ([`Follower::gave_up`]), and those of them with another body
+    /// within [`STALL_NEAR`] (`bot_match`, `ship_stalls`).
     pub(crate) edge_stalls: [u32; 2],
     /// The routes walked ahead that the loop took, and those it walked
     /// again, by what differed first ([`ROUTE_PLANS`]).
@@ -87,15 +85,12 @@ pub(crate) struct BotDriver {
     pub(crate) probes: std::cell::RefCell<Probes>,
 
     // For the level, per bot: [`Self::forget`] drops a bot's entries.
-    /// Per bot, `(sv_time of the last look, the enemy that look found)`.
-    /// A fresh LOS trace per bot per tick was the other half of the 24-bot
-    /// CPU load; a bot does not need a new verdict every 50 ms.
+    /// Per bot, `(sv_time of the last look, the enemy that look found)`: a fresh LOS trace per bot
+    /// every tick is dear.
     pub(crate) enemies: BTreeMap<usize, (i32, Option<EnemyView>)>,
     /// Per bot, the sidestep it is walking to and the sv_time it was picked
-    /// ([`super::BotView::sidestep`]), held until reached, no longer clear
-    /// or too old (`bots::held_sidestep`): picked afresh every tick, the
-    /// nearest spot moved with the body and a moving teammate's line, and
-    /// the bot jittered between spots.
+    /// ([`super::BotView::sidestep`]), held until reached, no longer clear or too old
+    /// (`bots::held_sidestep`): picked afresh every tick, the bot jitters between spots.
     pub(crate) sidesteps: BTreeMap<usize, ([f32; 3], i32)>,
     /// Per fighting bot, `(sv_time of the last look, the cover spot it
     /// found)` ([`super::BotView::cover`]).
@@ -167,7 +162,6 @@ pub(crate) struct BotDriver {
     /// read them, for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) steps_seen: (Vec<Noise>, OnSide),
-    /// The bots playing a taker's part last tick ([`Self::test_takers`]).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) takers_seen: Vec<usize>,
     /// The bots dealt a `ctf` carrier's escort last tick
@@ -184,14 +178,11 @@ impl BotDriver {
         self.posts.bomb_line.map(|(_, p)| p.is_some())
     }
 
-    /// The bots dealt a `ctf` carrier's escort last tick
-    /// (`CtfView::lead`).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn test_escorts(&self) -> Vec<usize> {
         self.escorts_seen.clone()
     }
 
-    /// The bots playing a taker's part last tick (`BotView::take_part`).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn test_takers(&self) -> Vec<usize> {
         self.takers_seen.clone()
@@ -236,10 +227,9 @@ impl BotDriver {
         !self.bots.is_empty()
     }
 
-    /// The bomb plant and defuse sounds the script played since the last
-    /// tick (`ScriptRuntime::take_objective_noises`: each player's spot
-    /// and slot) as noises, for the posts' contact cue and the eyes
-    /// hand-back (`Bot::eyes`), while the server has a bot; none otherwise.
+    /// The bomb plant and defuse sounds the script played since the last tick
+    /// (`ScriptRuntime::take_objective_noises`: spot and slot) as noises, for the posts' contact
+    /// cue and the eyes hand-back (`Bot::eyes`).
     pub(crate) fn objective_noises(&self, plants: Vec<([f32; 3], usize)>) -> Vec<Noise> {
         if self.bots.is_empty() {
             return Vec::new();
@@ -398,10 +388,9 @@ impl BotDriver {
         self.probes = Default::default();
     }
 
-    /// A new level under the bots: everything the level kept starts over
-    /// but the brains, the match's counts and the build's mode; on
-    /// `same_map` the graph and the world built over it stay too. A field
-    /// not named here starts over.
+    /// Everything the level kept starts over but the brains, the match's counts and the build's
+    /// mode; on `same_map` the graph and the world built over it stay too. A field not named here
+    /// starts over.
     pub(crate) fn new_level(&mut self, same_map: bool) {
         let mut old = std::mem::take(self);
         *self = BotDriver {
@@ -567,10 +556,8 @@ pub(crate) fn post_build_times(w: &impl BotWorld) -> Vec<(String, f64, u64, u64,
     super::posts::build_times(g, &clear, &d.posts.anchors)
 }
 
-/// What a game lends the driver for one tick. Each method is a read or a
-/// write the driver makes at one point of the tick, and the driver keeps
-/// that order (docs/dev/traps.md, "Bots"): a call moved across another changes
-/// what the bots draw and see.
+/// What a game lends the driver for one tick, one call per point of it, in the driver's order
+/// (docs/dev/traps.md, "Bots"): a call moved across another changes what the bots draw and see.
 pub(crate) trait BotWorld {
     /// The game's objective state, read once a tick before the views and
     /// dealt over them after ([`Self::frame`], [`Self::deal`]).
@@ -580,16 +567,11 @@ pub(crate) trait BotWorld {
 
     // No defaults: each game states its value.
 
-    /// What a game's route leaves out. Each is a behaviour change to
-    /// turn on (the `bot_match` digests pin it).
-    ///
-    /// The route yields to teammates on and off the ladders, pays to share
-    /// a teammate's path (`team::Mates`) and keeps off
-    /// [`Self::blocked_nodes`].
+    /// The route yields to teammates on and off the ladders, pays to share a teammate's path
+    /// (`team::Mates`) and keeps off [`Self::blocked_nodes`].
     const YIELDS: bool;
-    /// With [`Self::YIELDS`] off, the route still pays to share a
-    /// teammate's path and plans with the bot's own noise and flank on an
-    /// objective level, for a bot with `Bot::tactics` on. Neither yields to anyone.
+    /// With [`Self::YIELDS`] off, the route still pays to share a teammate's path and plans with
+    /// the bot's own noise and flank on an objective level (`Bot::tactics`).
     const SPREADS: bool;
     /// The route plans round any other body standing in a bot's way
     /// once it is held up by it ([`crate::nav::Follower::bodies_in_way`]).
@@ -597,18 +579,15 @@ pub(crate) trait BotWorld {
     /// The route plans round a teammate standing still in the way of a
     /// bot held up beside him ([`mates_in_way`]).
     const PARTS_MATES: bool;
-    /// With [`Self::PARTS_MATES`], a bot held off the ground beside a
-    /// still teammate (hung on his capsule at a step) is held up by him
-    /// as one standing is.
+    /// With [`Self::PARTS_MATES`], a bot held off the ground beside a still teammate (hung on his
+    /// capsule at a step) is held up by him too.
     const PARTS_MATES_ALOFT: bool;
-    /// With [`Self::PARTS_MATES`], a still teammate counts by his distance
-    /// across, within [`MATE_RISE`] up or down, not in three dimensions: a
-    /// guard on a stair's top holds up the bot on the treads under him.
+    /// With [`Self::PARTS_MATES`], a still teammate counts by his distance across, within
+    /// [`MATE_RISE`] up or down: a guard on a stair's top holds up the bot on the treads under him.
     const PARTS_MATES_FLAT: bool;
-    /// With [`Self::PARTS_MATES`], the way round a still teammate keeps
-    /// off every node where a body's box would meet his, not only the
-    /// node nearest him: two guards a node apart left a gap on the grid
-    /// no box fits through.
+    /// With [`Self::PARTS_MATES`], the way round a still teammate keeps off every node where a
+    /// body's box would meet his: two guards a node apart leave a gap on the grid no box fits
+    /// through.
     const PARTS_MATES_BOX: bool;
     /// The route's edge cues that step CoD1's pmove: the lip, the push off
     /// the rungs, the unpin ([`Self::weapon_defs`]).
@@ -810,10 +789,9 @@ pub(crate) trait BotWorld {
     ) -> Option<[f32; 2]> {
         None
     }
-    /// [`BotWorld::lob_probe`] for a frag into a held `bas` room
-    /// ([`Bot::room_frag`]), also tried `toward` the bot's next waypoint and
-    /// let off the walls into the room; the plain probe where no game has
-    /// `bas`.
+    /// [`BotWorld::lob_probe`] for a frag into a held `bas` room ([`Bot::room_frag`]), also tried
+    /// `toward` the bot's next waypoint and let off the walls into the room; the plain probe where
+    /// a game has no `bas`.
     fn room_lob_probe(
         &self,
         slot: usize,
@@ -826,8 +804,7 @@ pub(crate) trait BotWorld {
         self.lob_probe(slot, weapon, target, teams, traces)
     }
 
-    /// Client commands queued for the bots outside the tick; none by
-    /// default (CoD2's and CoD4's admin answers at once).
+    /// Client commands queued for the bots outside the tick; none by default.
     fn take_orders(&mut self) -> Vec<(usize, String)> {
         Vec::new()
     }
@@ -866,10 +843,9 @@ pub(crate) fn team_objective(v: &BotView) -> bool {
     v.sd.is_some() || v.re.is_some() || v.uo.is_some()
 }
 
-/// [`BotView::squad`] over each side's S&D and `re` attackers with team
-/// play and `Bot::squad` on, dead ones counted, so a death keeps the rest
-/// in their parts: [`super::team::squad`] by their
-/// [`super::team::round_rank`]. A `re` carrier stays in the main group.
+/// [`BotView::squad`] over each side's S&D and `re` attackers ([`super::team::squad`] by
+/// [`super::team::round_rank`]), dead ones counted, so a death keeps the rest in their parts. A
+/// `re` carrier stays in the main group.
 fn deal_squads(
     bots: &BTreeMap<usize, Bot>,
     views: &mut [(usize, BotView)],
@@ -1017,15 +993,9 @@ const SHELTER_EVERY: i32 = 5;
 /// Near its objective: within this of the point it centres on.
 pub(crate) const OBJ_NEAR: f32 = 800.0;
 
-/// [`super::BotView::guard_post`] over each side's guards of one
-/// objective ([`super::posts::assign_by`]), with team play and
-/// `Bot::tactics` on, and [`super::BotView::exposure`] for every bot
-/// near its objective. The surveys are made here, once per objective
-/// and graph, before any bot thinks, and the posts' lists one objective a
-/// tick ([`super::posts::Posts::waits`]). With `Bot::far` on, a side's guards
-/// hold outposts on the ways in and its cues pull a share of them back
-/// ([`deal_far`]); `heard` is the tick's, for the cues, and `on_side`
-/// tells who died since.
+/// [`super::BotView::guard_post`] over each side's guards of one objective
+/// ([`super::posts::assign_by`], [`deal_far`]), and [`super::BotView::exposure`] for every bot near
+/// its objective. Posts' lists are made for one objective a tick ([`super::posts::Posts::waits`]).
 fn deal_posts<W: BotWorld>(
     w: &mut W,
     views: &mut [(usize, BotView)],
@@ -1037,9 +1007,8 @@ fn deal_posts<W: BotWorld>(
         return;
     };
     let (now, round) = (w.now(), w.server_id() as u32);
-    // Each living bot on foot with an objective that holds still: the
-    // anchor its posts are dealt round (a guard), else one its exposure is
-    // counted against, whether it plays by posts, and how it holds.
+    // Each living bot on foot with an objective that holds still: the anchor its posts are dealt
+    // round (a guard), else the one its exposure is counted against.
     let wants: Vec<Want> = views
         .iter()
         .filter(|(_, v)| v.playing && !v.dead && v.seat.is_none())
@@ -1143,11 +1112,9 @@ fn retake_sources(enemy_from: Option<[f32; 3]>, sites: &[[f32; 3]], centre: [f32
         .collect()
 }
 
-/// With `Bot::plant_watch` on for an attacking side whose first guard's
-/// view is `v`, what its guards of the objective at `centre` watch from:
-/// round its planter, the retake's sources ([`retake_sources`]), taken in
-/// turn; round its planted bomb, the bomb and the sources. Empty and
-/// `None` otherwise.
+/// What an attacking side's guards of the objective at `centre` watch from (`Bot::plant_watch` of
+/// the first guard, view `v`): round its planter the retake's sources ([`retake_sources`]) in turn;
+/// round its planted bomb, the bomb and the sources.
 fn plant_watch(
     v: Option<&BotView>,
     sites: &[[f32; 3]],
@@ -1296,10 +1263,8 @@ fn deal_posts_in(
             super::GuardHold::FarNear => Some(&posts::CTF_NEAR_BAND),
             _ => None,
         };
-        // A side's guards share the deal: the first one's `Bot::posts`
-        // picks today's posts or the cover ones for all of them, made the
-        // first time a side asks. The side waits, unposted, for a tick its
-        // anchor's builds may take ([`posts::Posts::waits`]).
+        // A side shares the deal: its first guard's `Bot::posts` picks the plain or the cover posts
+        // for all. It waits, unposted, for a tick its anchor's builds may take.
         let cover = want.cover;
         // The circuit (patrol on, outposts dealt) is made over the cover
         // deal's posts round the objective, cover on or off.
@@ -1427,10 +1392,9 @@ fn deal_posts_in(
     kept.alive = on_side.iter().map(|&(s, t, p)| (s, (t, p))).collect();
 }
 
-/// `slot`'s view of its dealt post `p`, kept as `h`, with the side's
-/// `(cover, patrol)` arms ([`Want`]): with cover on, the spot
-/// [`super::posts::peek`] names this tick for `feet`; with patrol on, its
-/// patrol, keyed on `p`'s node whichever spot it stands on.
+/// `slot`'s view of its dealt post `p`, kept as `h`, under the side's `(cover, patrol)` ([`Want`]):
+/// with cover on, the spot [`super::posts::peek`] names this tick; with patrol on, its patrol,
+/// keyed on `p`'s node whichever spot it stands on.
 pub(super) fn guard_post(
     p: &super::posts::Post,
     h: Option<&mut super::posts::Held>,
@@ -1512,11 +1476,9 @@ const NEAR_SALT: u32 = 0x6e65_6172;
 /// bomb-line post ([`deal_far`]): the near guard and a lane guard stay.
 const LINE_GUARDS: usize = 3;
 
-/// Where a side's bots perceive a cue this tick at its objective `centre`: a sighting by any of its bots (the
-/// call-out reaches the side), a shot or blast near it a guard hears
-/// ([`super::loudest`]'s range), a teammate's death near it with a guard
-/// in earshot, an enemy's take of it the side perceives
-/// ([`contact_heard`]). None reads where the enemies stand.
+/// Where a side's bots perceive a cue this tick at its objective `centre`: a sighting by any of its
+/// bots, a shot or blast a guard hears, a teammate's death with a guard in earshot, or an enemy's
+/// take ([`contact_heard`]). Never reads where the enemies stand.
 fn cue_at(
     tick: &Tick,
     views: &[(usize, BotView)],
@@ -1563,11 +1525,9 @@ fn cue_at(
     contact_heard(tick, wants, team, centre, guards, taken)
 }
 
-/// Whether the game shows every player of a side an enemy taking its
-/// objective at `centre`, read off its first guard's view
-/// ([`take_shown`]). A guard with no objective in view shows nothing: far
-/// guards come only from these gametypes, so that is a bug, and the
-/// enemies on the objective stay unread all the same.
+/// Whether the game shows every player of a side an enemy taking its objective at `centre`, read
+/// off its first guard's view ([`take_shown`]). A guard with no objective in view is a bug and
+/// shows nothing.
 fn contact_shown(views: &[(usize, BotView)], guards: &[(usize, Vec3)], centre: [f32; 3]) -> bool {
     let shown = (guards.first())
         .and_then(|(g, _)| views.iter().find(|(s, _)| s == g))
@@ -1579,13 +1539,9 @@ fn contact_shown(views: &[(usize, BotView)], guards: &[(usize, Vec3)], centre: [
     shown.unwrap_or(false)
 }
 
-/// Whether the game shows the player with view `v` an enemy taking the
-/// objective at `centre`: a `dom` flag (the one nearest `centre`) or `hq`
-/// radio his side holds being taken ([`super::DomFlagView::losing`],
-/// [`super::HqRadioView::losing`]). S&D's cue is the plant or defuse
-/// sound; a `ctf` flag or `re` objective is taken at a touch, and the
-/// carry the game shows moves the guards off it. `None` with no objective
-/// in view.
+/// Whether the game shows the player with view `v` an enemy taking the `dom` flag nearest `centre`
+/// or the `hq` radio his side holds. S&D's cue is the plant or defuse sound; a `ctf` flag or `re`
+/// objective is taken at a touch. `None` with no objective in view.
 fn take_shown(v: &BotView, centre: [f32; 3]) -> Option<bool> {
     use super::UoView;
     if v.sd.is_some() || v.re.is_some() {
@@ -1604,10 +1560,8 @@ fn take_shown(v: &BotView, centre: [f32; 3]) -> Option<bool> {
     }
 }
 
-/// The game shows the guard with view `v` that its objective at `centre`
-/// needs watching: a bomb planted anywhere, or a take of it
-/// ([`take_shown`]). Its
-/// way in hands the look back ([`super::GuardPost::approach`]).
+/// The game shows the guard with view `v` that its objective at `centre` needs watching: a bomb
+/// planted anywhere, or a take of it ([`take_shown`]).
 fn objective_shown(v: &BotView, centre: [f32; 3]) -> bool {
     v.sd.as_ref().is_some_and(|s| s.bomb.is_some()) || take_shown(v, centre) == Some(true)
 }
@@ -1634,12 +1588,9 @@ fn guards_hear(
         })
 }
 
-/// The contact cue a side perceives at its objective `centre`, whatever
-/// its `Bot::steps` (the step look) says: an enemy's plant or defuse sound within
-/// [`super::posts::CUE_FIRE`] of it that a guard hears, a take of it its
-/// HUD shows (`taken`, [`contact_shown`]), an enemy's step within
-/// [`super::posts::CUE_CONTACT`] of it that a guard hears. Each guard
-/// hears to a noise's radius scaled by its `skill.hearing`.
+/// The contact cue a side perceives at its objective `centre`, whatever its `Bot::steps`: a plant
+/// or defuse sound within [`super::posts::CUE_FIRE`] or a step within [`super::posts::CUE_CONTACT`]
+/// that a guard hears, or a take its HUD shows (`taken`).
 fn contact_heard(
     tick: &Tick,
     wants: &[Want],
@@ -1661,29 +1612,9 @@ fn contact_heard(
         .map(|n| n.at)
 }
 
-/// One side's far guards of one objective: one
-/// kept near it (from two guards up, by a draw of the round) and those a
-/// cue pulled back take posts round it ([`super::posts::assign_by`]), the
-/// pulled back walking in with care; the rest outposts apart on the ways
-/// in ([`super::posts::OUTER`]), leaving one an enemy saw, shot or nearly
-/// shot them on. A cue pulls back [`super::posts::COLLAPSE_SHARE`] of the
-/// outposted, nearest it first, their starts staggered; a cue again holds
-/// them there. The posts round it and the outposts come as the side is
-/// dealt them: today's or the cover deal's (`posts::cover_inner`,
-/// `cover_outer`).
-/// With `circuit` (`Bot::patrol` on) every deal patrols
-/// ([`super::posts::Rules::patrol`]), and the outposted past one a lane, up
-/// to [`super::posts::SURPLUS_CAP`], walk the circuit it makes
-/// ([`super::posts::deal_circuit`]): those on it already first, then by
-/// slot. It is asked for only when there is such a guard.
-/// With `plant` (an attacking side's planted bomb, `Bot::plant_watch` on)
-/// the outposts go lane by lane in [`super::posts::retake_order`]. With
-/// [`LINE_GUARDS`] guards or more, the next guard by the same draw after
-/// the one kept near holds the [`super::posts::bomb_line`] post instead,
-/// watching the bomb: while it holds the post no cue pulls it back and no
-/// sighting or hit burns it off; with none, or that post burnt or covered
-/// for it, it is dealt as the rest. Fewer guards deal no line post. Under [`super::posts::Rules::ranked`]
-/// the outposted count the line post as held. Returns that guard's slot.
+/// One side's far guards of one objective: one stays near it, those a cue pulled back join him, the
+/// rest hold outposts, the surplus walks the circuit. With `plant` and [`LINE_GUARDS`] of them, one
+/// holds the [`super::posts::bomb_line`] post through any cue or hit; returns his slot.
 #[expect(clippy::too_many_arguments)]
 fn deal_far(
     kept: &mut super::posts::Posts,
@@ -1723,8 +1654,8 @@ fn deal_far(
         let slot = by_draw(near_one).filter(|_| guards.len() >= LINE_GUARDS)?;
         Some((slot, posts::Post { look, ..post }))
     });
-    // The bomb-line guard's one post, dealt again each time its hold ends.
-    // Burnt or covered for it, the guard is dealt as today.
+    // The bomb-line guard's one post, dealt again each time its hold ends. Burnt or covered for it,
+    // the guard is dealt as the rest.
     let mut line_held: Vec<posts::Post> = Vec::new();
     let mut lined = None;
     if let Some((slot, post)) = line {
@@ -1824,10 +1755,8 @@ fn deal_far(
         let surplus: Vec<usize> = by.iter().take(n).map(|x| x.1).collect();
         (circling, outside) = outside.into_iter().partition(|(s, _)| surplus.contains(s));
     }
-    // Seen, shot or missed close on its outpost: off it for another, a
-    // hop away. A near miss is filled only with the duck on (`Bot::duck`),
-    // on foot and free to react (`Bot::duck_free`). The line guard is not
-    // among `outside`: nothing burns it off the line post.
+    // Seen, shot or missed close on its outpost: off it for another, a hop away. The line guard is
+    // not among `outside`: nothing burns it off the line post.
     let okey = posts::outer_key(key);
     for (s, _) in &outside {
         let Some(v) = views.iter().find(|(x, _)| x == s).map(|(_, v)| v) else {
@@ -1885,10 +1814,9 @@ fn deal_far(
 /// ([`super::posts::Posts::circuit`]), for [`deal_far`].
 type MakeCircuit<'a> = &'a dyn Fn(&mut super::posts::Posts) -> Arc<[super::posts::Post]>;
 
-/// A `ctf` side's bots sent after the enemy carrying its flag: while one of them saw him within
-/// [`CARRIER_MS`], the [`HUNTERS`] nearest that sighting, with
-/// `Bot::cues` on, chase it ([`super::CtfView::hunt`]): those not carrying
-/// the other flag, or a side's lone carrier ([`super::CtfView::alone`]).
+/// The [`HUNTERS`] nearest a sighting of the enemy carrying a side's `ctf` flag chase it for
+/// [`CARRIER_MS`] ([`super::CtfView::hunt`]), with `Bot::cues` on: those not carrying the other
+/// flag, or a side's lone carrier ([`super::CtfView::alone`]).
 fn deal_hunt(
     kept: &mut super::posts::Posts,
     views: &mut [(usize, BotView)],
@@ -1957,20 +1885,16 @@ const DANGER_REPLAN: u32 = 40;
 /// its radius and the wall's depth short of it.
 const MANTLE_LANDED: f32 = 24.0;
 
-/// Whether a body at `at` on a mantle edge stands at the probe's landing
-/// `land`: within [`MANTLE_LANDED`] flat, and up within a step of it. A
-/// foot can lie nearer than that flat: on CoD4 mp_carentan's wall at
-/// (1071, 155, 27..68) the landing is 17 flat from the foot, and
-/// a flat test sent the bot at the node over its head, never into the wall.
+/// Whether a body at `at` stands at the mantle's landing `land`: within [`MANTLE_LANDED`] flat, and
+/// up within a step of it. A foot can lie nearer than that flat.
 fn mantle_landed(at: [f32; 3], land: Vec3) -> bool {
     land.truncate().distance(glam::Vec2::new(at[0], at[1])) <= MANTLE_LANDED
         && land.z - at[2] <= vcod_common::pmove::STEPSIZE
 }
 
-/// The bots' pass of the tick: join like a client, then move like one.
-/// Runs before the frame's client moves, so a bot's cmd for this frame is
-/// queued when the sim reads it. Four passes, because the brains need the
-/// whole world to think and their writes land after.
+/// The bots' pass of the tick, before the frame's client moves, so a bot's cmd for this frame is
+/// queued when the sim reads it. Four passes, because the brains need the whole world to think and
+/// their writes land after.
 pub(crate) fn step<W: BotWorld>(w: &mut W) {
     let trials = w.driver().trials;
     super::trial::enter(trials, || pass(w));
@@ -2038,11 +1962,8 @@ fn pass<W: BotWorld>(w: &mut W) {
                 .then(|| (slot, team, body.origin.into()))
         })
         .collect();
-    // The steps of clients still playing, for the bots that hear them
-    // (`BotView::step`) and the posts' contact cue: a body that died or
-    // left the world since is none. The plant and defuse sounds go to that
-    // cue and the eyes hand-back (`Bot::eyes`) alone. The rest, the fights' noises, are all the goals, cues,
-    // answers and near misses read (docs/dev/traps.md, "Bots").
+    // Living clients' steps go to `BotView::step` and the posts' contact cue, plant and defuse
+    // sounds to that cue and `Bot::eyes`: none is a goal (docs/dev/traps.md, "Bots").
     let (steps, noises): (Vec<Noise>, Vec<Noise>) =
         noises.into_iter().partition(|n| n.kind == NoiseKind::Step);
     let (sounds, noises): (Vec<Noise>, Vec<Noise>) = noises
@@ -2088,8 +2009,8 @@ fn pass<W: BotWorld>(w: &mut W) {
     };
     drop(p);
     let round = sid as u32;
-    // Bots with team play off (`Bot::team_play`) rank by slot, keep by
-    // a carrier, cover nobody and plan alone, as before `bots::team`.
+    // Bots with team play off (`Bot::team_play`) rank by slot, keep by a carrier, cover nobody and
+    // plan alone.
     let solo: Vec<usize> = slots
         .iter()
         .copied()
@@ -2154,9 +2075,8 @@ fn pass<W: BotWorld>(w: &mut W) {
     };
     drop(p);
 
-    // Pass 3: the tick's waypoint toward each brain's goal, then its
-    // cmd. A* is capped per tick across all bots; one that misses out
-    // wanders for a tick and asks again, in the order of [`plan_turns`].
+    // Pass 3: the tick's waypoint toward each brain's goal, then its cmd. A bot that misses out on
+    // the tick's A* wanders and asks again, in the order of [`plan_turns`].
     let mut moves: Vec<(usize, W::Cmd, bool)> = Vec::new();
     let mut yells: Vec<(usize, super::yell::Yell)> = Vec::new();
     let mut budget = PLAN_BUDGET;
@@ -2414,9 +2334,8 @@ fn pass<W: BotWorld>(w: &mut W) {
         w.begin(slot);
     }
     drop(p);
-    // Every bot's cmds are one packet, after every real one, in slot
-    // order: `SV_Frame` bumps the DObj stamp once ahead of its bot pass
-    // (movers doc 15), so the moves pose them under one build.
+    // Every bot's cmds are one packet, after every real one, in slot order: `SV_Frame` bumps the
+    // DObj stamp once ahead of its bot pass (movers doc 15).
     let _p = crate::tick_profile::phase("bots/moves");
     moves.sort_by_key(|m| m.0);
     w.bot_packet();
@@ -2439,10 +2358,9 @@ fn pass<W: BotWorld>(w: &mut W) {
 /// before each probe, so the last one may pass it, by one probe.
 const LOB_TICK_TRACES: u32 = 2800;
 
-/// [`BotView::lob`] for the bot in `slot`, when its brain wants one: the
-/// last probe's while it still answers ([`Bot::kept_lob`]), else probed
-/// while the tick's `traces` are under [`LOB_TICK_TRACES`], else none
-/// this tick.
+/// [`BotView::lob`] for the bot in `slot`, when its brain wants one: the last probe's while it
+/// still answers ([`Bot::kept_lob`]), else probed while the tick's `traces` are under
+/// [`LOB_TICK_TRACES`].
 fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32], traces: &mut u32) {
     let now = w.now();
     let Some(b) = w.driver().bots.get(&slot).filter(|b| b.wants_lob(view)) else {
@@ -2470,16 +2388,9 @@ fn lob<W: BotWorld>(w: &mut W, slot: usize, view: &mut BotView, teams: &[i32], t
     }
 }
 
-/// The tick's yells as quick-message `mr`s into `replies`: the brains'
-/// own, and "Enemy down" for each bot whose hit was the last on an enemy
-/// who died since the last tick. A yell [`BotWorld::YELLS`] has no row for
-/// is not sent. Only a playing bot yells. The stock gametypes run the quick
-/// message inline in their `menuresponse` loop, whose `wait 2` drops any
-/// menu answer behind it, even once the bot is dead. So the brain's team and
-/// weapon answers ([`Bot::observe`]), the balancer's move and CoD4's way out
-/// of a crease wait it out ([`super::yell::Gate::holds_menus`]). CoD4's
-/// class answer does not: its `changeTeam` keeps the class, and only a team
-/// answer, which waits, clears it.
+/// Sends the tick's yells as quick-message `mr`s, "Enemy down" among them. A yell holds the
+/// script's menu loop for `wait 2`, dead or alive, and drops any answer behind it: a bot's menu
+/// answers and team moves wait ([`super::yell::Gate::holds_menus`]). CoD4's class answer need not.
 fn yell<W: BotWorld>(
     w: &mut W,
     sid: i32,
@@ -2604,10 +2515,9 @@ pub(crate) struct Follow {
     /// drawn again.
     off: f32,
     redraw: i32,
-    /// The leader's heading, degrees, and his feet where the last stride
-    /// ended: where he went, [`FOLLOW_STRIDE`] at a time and roughly the way
-    /// he faced ([`FOLLOW_ALONG_DEG`]). Off his view alone, the point swung
-    /// round a still leader as he looked about.
+    /// The leader's heading, degrees, and his feet where the last stride ended: where he went,
+    /// [`FOLLOW_STRIDE`] at a time and roughly the way he faced. Off his view alone, the point
+    /// would swing round a still leader as he looks about.
     heading: f32,
     trail: Vec3,
 }
@@ -2633,10 +2543,9 @@ fn deal_follow<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[
     follow_in(follows, yes, bots, calls, &body, views, teams, (now, round));
 }
 
-/// [`deal_follow`] past its reads of the game: `follows` kept and dealt
-/// over `views` for `calls`, `body` each slot's, `now` the game's clock
-/// and `round` its `sv_serverid`. A call from a bot, a dead player, a
-/// spectator or a player on neither side draws none.
+/// [`deal_follow`] past its reads of the game: `follows` kept and dealt over `views` for `calls`,
+/// `body` each slot's, `now` the game's clock and `round` its `sv_serverid`. Only a living player's
+/// call on a side draws any, never a bot's.
 fn follow_in(
     follows: &mut BTreeMap<usize, Follow>,
     yes: &mut Vec<(usize, i32)>,
@@ -2694,8 +2603,8 @@ fn follow_in(
         };
         let feet = lead.origin;
         let living = |v: &BotView| v.playing && !v.dead;
-        // A dead escort gives its place up to a living teammate: kept, it
-        // took the renewal, and in S&D nobody followed for the round.
+        // A dead escort gives its place up to a living teammate: kept, it takes the renewal, and in
+        // S&D nobody follows for the round.
         follows.retain(|s, f| {
             f.leader != caller || view(views, *s).is_some_and(|i| living(&views[i].1))
         });
@@ -2815,10 +2724,9 @@ fn follow_in(
     }
 }
 
-/// Sets [`BotView::enemy_from`] once the roles are dealt (an attacker's
-/// enemy spawns as the defenders), from the spawn means kept per round.
-/// Without typed spawns for the gametype, a `dom` bot gets the nearest flag
-/// its side does not hold.
+/// Sets [`BotView::enemy_from`] once the roles are dealt (an attacker's enemy spawns as the
+/// defenders), from the spawn means kept per round. Without typed spawns a `dom` bot gets the
+/// nearest flag its side does not hold.
 fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
     let (game, gametype) = w.spawn_gametype();
     let round = w.server_id();
@@ -2865,10 +2773,9 @@ fn deal_enemy_from<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams
     }
 }
 
-/// Each side's retake of a planted bomb ([`retake::retake_in`]), with a
-/// bot of [`Bot::retake`] on, over the game's graph, the shot trace and
-/// the bomb guards' survey and outposts, which [`deal_posts`] reuses. The driver is lent
-/// out while they run, as [`write_boards`] lends it.
+/// Each side's retake of a planted bomb ([`retake::retake_in`]), over the graph, the shot trace and
+/// the bomb guards' survey and outposts, which [`deal_posts`] reuses. The driver is lent out while
+/// they run, as [`write_boards`] lends it.
 fn deal_retake<W: BotWorld>(
     w: &mut W,
     views: &mut [(usize, BotView)],
@@ -2913,12 +2820,9 @@ fn deal_hearing(
     }
 }
 
-/// The attackers' push ([`push`]), after the posts dealt the lanes: a
-/// living attacker with `Bot::push` on making for a site holds at its way
-/// in for a teammate's entry ([`BotView::entry_hold`]), and within
-/// [`push::PREAIM_NEAR`] of the site with no enemy in view is dealt the
-/// spots it pre-aims ([`BotView::preaim`]). While no bot pushes nothing
-/// runs and nothing is kept.
+/// The attackers' push ([`push`]), after the posts dealt the lanes: an attacker making for a site
+/// holds at its way in for a teammate's entry ([`BotView::entry_hold`]), and within
+/// [`push::PREAIM_NEAR`] of the site is dealt the spots it pre-aims ([`BotView::preaim`]).
 fn deal_push<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     if !w.driver().bots.values().any(|b| b.push) {
@@ -3059,10 +2963,9 @@ fn retake_over<W: BotWorld>(
     retake::retake_in(kept, &t, bots, &escort, boards, &mut map, views);
 }
 
-/// Test-facing: the retake the axis would fix this tick with retakers
-/// standing at `feet` (slots 0 up, in order) and `bomb` down with `left`
-/// ms on its fuse: its ways, gathers and defuser. The bots' own retakes
-/// stay as they are.
+/// Test-facing: the retake the axis would fix this tick with retakers standing at `feet` (slots 0
+/// up) and `bomb` down with `left` ms on its fuse: its ways, gathers and defuser. The bots' own
+/// retakes stay as they are.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn retake_plan<W: BotWorld>(
     w: &mut W,
@@ -3118,11 +3021,9 @@ const HURT_BACK: f32 = 500.0;
 /// How far a human teammate's "Enemy spotted" looks along his view, units.
 const CALL_REACH: f32 = 1500.0;
 
-/// The sides' boards for the tick ([`boards_in`]), over the game's reads:
-/// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
-/// his "Enemy spotted" casts. With no bot reading a board in the tick's
-/// mode ([`Bot::reads_board_in`]) none is written.
-/// The driver is lent out while they run: none of the three reads it.
+/// The sides' boards for the tick ([`boards_in`]), over the game's reads: a human's body and last
+/// hit, and the shot trace his "Enemy spotted" casts. None is written with no reader
+/// ([`Bot::reads_board_in`]). The driver is lent out while they run.
 fn write_boards<W: BotWorld>(
     w: &mut W,
     views: &[(usize, BotView)],
@@ -3158,9 +3059,8 @@ fn sd_tick(views: &[(usize, BotView)]) -> bool {
     views.iter().any(|(_, v)| v.sd.is_some())
 }
 
-/// [`BotView::contact`] for `slot`'s bot on `team`, its view `view`, at
-/// `now`: the best contact on its side's board ([`Board::best`]) while its
-/// look is on and it plays, unlinked, standing or walking in
+/// [`BotView::contact`] for `slot`'s bot on `team`, its view `view`, at `now`: the best contact on
+/// its side's board ([`Board::best`]) while it plays, unlinked, standing or walking in
 /// ([`Bot::reads_contact`]) with no enemy in sight.
 fn look_contact(
     d: &BotDriver,
@@ -3197,14 +3097,9 @@ struct BoardTick<'a> {
     on_side: &'a [(usize, i32, [f32; 3])],
 }
 
-/// [`write_boards`] past its reads of the game: `d`'s boards (axis,
-/// allies) written from what each side perceived this tick, in slot order,
-/// and cleared when their round is not the tick's. Deaths are read off
-/// `Posts::alive` (last tick's) against `t.on_side`, the quick messages off
-/// `d.calls`. A side with no bot that reads its board in the tick's mode
-/// ([`Bot::reads_board_in`]) keeps it empty.
-/// `body` and `hurt` are a slot's, `ray` the shot trace's end. Nothing
-/// reads where an enemy stands.
+/// [`write_boards`] past its reads of the game: `d`'s boards (axis, allies) written from what each
+/// side perceived this tick, in slot order, cleared when their round is not the tick's. Deaths are
+/// read off `Posts::alive` against `t.on_side`. Nothing reads where an enemy stands.
 fn boards_in(
     d: &mut BotDriver,
     t: &BoardTick,
@@ -3305,19 +3200,17 @@ fn boards_in(
     }
 }
 
-/// Where a fresh hit on a body at `feet` puts its [`ContactKind::Hurt`]:
-/// [`HURT_BACK`] back along its direction. A hit read up to a tick old is
-/// fresh: one landed as the last pass's cmds went out reads a whole tick.
+/// Where a fresh hit on a body at `feet` puts its [`ContactKind::Hurt`]: [`HURT_BACK`] back along
+/// its direction. A hit up to a tick old is fresh: one landed as the last pass's cmds went out
+/// reads a whole tick.
 fn back_along(feet: [f32; 3], hurt: Option<super::Hurt>) -> Option<[f32; 3]> {
     let h = hurt.filter(|h| (0..=crate::server::FRAME_MS).contains(&h.ago_ms))?;
     let dir = Vec3::from(h.dir).try_normalize()?;
     Some((Vec3::from(feet) - dir * HURT_BACK).into())
 }
 
-/// The tick's noises as [`sense`] and [`deal_posts`] read them: the
-/// fights' (gunfire and blasts), the steps of clients still playing, and
-/// the plant and defuse sounds (the posts' contact cue and the eyes
-/// hand-back, `Bot::eyes`, alone).
+/// The tick's noises: the fights' (gunfire and blasts), the steps of clients still playing, and the
+/// plant and defuse sounds (the posts' contact cue and `Bot::eyes` alone).
 #[derive(Clone, Copy, Default)]
 struct Heard<'a> {
     noises: &'a [Noise],
@@ -3325,10 +3218,8 @@ struct Heard<'a> {
     sounds: &'a [Noise],
 }
 
-/// Pass 2 for one bot: its view, with the enemy (cached), the noise it
-/// answers, the step it hears, the heal and the sidestep round a friend in
-/// the line; and the enemy its cover spot is looked for against
-/// ([`look_covers`]).
+/// Pass 2 for one bot: its view, with the enemy (cached), the noise it answers, the step it hears,
+/// the heal and the sidestep; and the enemy its cover spot is looked for against ([`look_covers`]).
 fn sense<W: BotWorld>(
     w: &mut W,
     slot: usize,
@@ -3422,11 +3313,9 @@ fn sense<W: BotWorld>(
     Some((view, enemy))
 }
 
-/// The eye of the enemy shot among `noises` whose line passes nearest
-/// `chest`, within [`super::sight::NEAR_MISS`], with the chest between the
-/// eye and the line's end ([`super::sight::line_pass`]): a shot fired away
-/// from the bot or stopped short of it is none. Arithmetic only, no trace:
-/// a line ends where the world stopped its round.
+/// The eye of the enemy shot among `noises` whose line passes nearest `chest`, within
+/// [`super::sight::NEAR_MISS`], with the chest between the eye and the line's end
+/// ([`super::sight::line_pass`]): one fired away from the bot or stopped short of it is none.
 fn near_miss(noises: &[Noise], slot: usize, teams: &[i32], chest: Vec3) -> Option<[f32; 3]> {
     let mine = teams.get(slot).copied();
     noises
@@ -3454,12 +3343,9 @@ fn look_covers<W: BotWorld>(w: &W, steps: &[CoverStep]) -> Vec<Option<super::cov
     par::map(steps, |s| s.as_ref().err().and_then(|l| l.find(g, world)))
 }
 
-/// Every view's [`BotView::cover`], each against the enemy its bot
-/// fights, `found` the spot each look found: kept as its bot's
-/// ([`BotDriver::covers`]). A bot's look reads its own spot, its body, its
-/// threat and the still world, and writes only its own spot, and no step
-/// between the senses and the routes reads a spot, so taking the looks
-/// after every bot's sense, not each after its own, moves nothing.
+/// Keeps the spot each look `found` as its bot's ([`BotDriver::covers`]) and in its view. Taking
+/// the looks after every bot's sense moves nothing: a look reads its own bot and the still world,
+/// and nothing before the routes reads a spot.
 fn land_covers<W: BotWorld>(
     w: &mut W,
     views: &mut [(usize, BotView)],
@@ -3533,11 +3419,9 @@ fn stand_room<W: BotWorld>(w: &W, feet: [f32; 3]) -> bool {
         .startsolid
 }
 
-/// [`BotView::cover`] for the bot in `slot` fighting `enemy`: the spot it
-/// holds while that still hides and peeks, else the nearest that does
-/// ([`super::cover::find`]), looked at every [`COVER_REFRESH_MS`]: `Ok`
-/// with the spot, or `Err` with the look to take, whose spot
-/// [`BotDriver::covers`] keeps.
+/// [`BotView::cover`] for the bot in `slot` fighting `enemy`, at every [`COVER_REFRESH_MS`]: `Ok`
+/// with the spot it holds while that still hides and peeks, or `Err` with the look to take for the
+/// nearest that does ([`super::cover::find`]).
 fn cover<W: BotWorld>(
     w: &mut W,
     slot: usize,
@@ -3605,7 +3489,6 @@ fn vantage<W: BotWorld>(
     v
 }
 
-/// [`super::hunt::vantage`] from `from` over `spot`.
 fn hunt_vantage(g: &NavGraph, world: &World, from: [f32; 3], spot: [f32; 3]) -> Option<[f32; 3]> {
     let sees = |feet: Vec3| {
         world
@@ -3617,10 +3500,9 @@ fn hunt_vantage(g: &NavGraph, world: &World, from: [f32; 3], spot: [f32; 3]) -> 
     super::hunt::vantage(g, from.into(), spot.into(), &sees).map(Into::into)
 }
 
-/// [`BotView::drop_ahead`] for the body in `slot`: per octant, the drop
-/// [`crate::nav::drop_ahead`] feels standing on the ground off a ladder;
-/// `planned`'s when its plan felt from these feet and every crease it
-/// felt afresh reads as here ([`crate::nav::Creases::merge`]).
+/// [`BotView::drop_ahead`] for the body in `slot`: per octant, the drop [`crate::nav::drop_ahead`]
+/// feels standing on the ground off a ladder; `planned`'s when its plan felt from these feet and
+/// its creases read as here ([`crate::nav::Creases::merge`]).
 fn drop_probe<W: BotWorld>(w: &W, slot: usize, planned: Option<Dropped>) -> [Option<f32>; 8] {
     let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
     let (Some(body), Some(world)) = (standing, w.world()) else {
@@ -3656,10 +3538,9 @@ fn side_probe<W: BotWorld>(w: &W, view: &BotView) -> Option<[f32; 2]> {
     }))
 }
 
-/// [`BotView::narrow`]: a fall that hurts under the feet or beside the
-/// path ([`crate::nav::narrow_footing`]), felt along the path's heading
-/// and up to [`crate::nav::NARROW_AHEAD`] toward the waypoint; along the
-/// view with the waypoint under the feet.
+/// [`BotView::narrow`]: a fall that hurts under the feet or beside the path
+/// ([`crate::nav::narrow_footing`]), here and up to [`crate::nav::NARROW_AHEAD`] toward the
+/// waypoint; along the view with the waypoint under the feet.
 fn footing_probe<W: BotWorld>(w: &W, view: &BotView) -> bool {
     let Some(world) = w.world() else {
         return false;
@@ -3675,10 +3556,9 @@ fn footing_probe<W: BotWorld>(w: &W, view: &BotView) -> bool {
     crate::nav::narrow_footing(&world.collision, feet, dir, ahead, hurts)
 }
 
-/// [`BotView::brink`] for the body in `slot`: per octant, a drop that
-/// hurts ([`crate::nav::drop_ahead`]), felt only standing by a ladder's
-/// head that a walk leaves down onto a ledge ([`NavGraph::by_ladder_ledge`]).
-/// The footwork ran bots off mp_ship's heads at x 3354 into the shaft.
+/// [`BotView::brink`] for the body in `slot`: per octant, a drop that hurts
+/// ([`crate::nav::drop_ahead`]), felt only standing by a ladder's head that a walk leaves down onto
+/// a ledge ([`NavGraph::by_ladder_ledge`]).
 fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
     let standing = w.body(slot).filter(|b| b.on_ground && !b.on_ladder);
     let (Some(body), Some(world), Some(g)) = (standing, w.world(), w.driver().nav.as_ref()) else {
@@ -3692,15 +3572,9 @@ fn brink_probe<W: BotWorld>(w: &W, slot: usize) -> [bool; 8] {
     drops(&world.collision, body.origin, &mut **creases).map(|d| d.is_some_and(|d| d > hurts))
 }
 
-/// The footwork's keys for the body in `slot` turned off a drop
-/// ([`super::fight::turn_off_drop`]), on the ticks they move it on the
-/// ground. Each probe is a [`crate::nav::wall_slide`] trace and a
-/// [`crate::nav::drop_ahead`] along the heading, and another along the
-/// slide off a wall met square. The keys' heading is probed every such
-/// tick, and the velocity's on every tick the body drifts off the keys'
-/// heading ([`super::fight::turn_off_drop`]); the other tries only at a
-/// drop. Any drop it reads, not only one that hurts (docs/dev/traps.md,
-/// "Bots").
+/// Turns the footwork's keys for the body in `slot` off a drop ([`super::fight::turn_off_drop`]):
+/// any drop, not only one that hurts (docs/dev/traps.md, "Bots"). The keys' heading is probed every
+/// tick they move it, the velocity's while the body drifts off it.
 fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
     let Some((yaw, side)) =
         (w.driver().bots.get(&slot)).and_then(|b| Some((b.footwork_yaw()?, b.footwork_strafe())))
@@ -3729,14 +3603,9 @@ fn turn_footwork<W: BotWorld>(w: &mut W, slot: usize, cmd: &mut UserCmd) {
     }
 }
 
-/// The keys of the body in `slot` turned against its pace where its own
-/// momentum takes it at a drop ([`super::fight::brake_at_drop`]), whatever
-/// let them go or turned them: a stop on a node, a turn of the path, a
-/// fight, a frag. Not on its way down a drop, whose pace is the landing's
-/// ([`BotView::down_on`]) or the back down's own creep, nor on a jump, and
-/// off a shelf it means to leave only where the fall hurts: braked there,
-/// bots stood at the heads of mp_ship's hull ladders. A
-/// [`crate::nav::drop_ahead`] on the ticks the body runs on past its keys.
+/// Turns the keys of the body in `slot` against its pace where its momentum takes it at a drop
+/// ([`super::fight::brake_at_drop`]). Not on its way down one ([`BotView::down_on`], a back down)
+/// or on a jump, and off a shelf it means to leave only where the fall hurts.
 fn brake_at_drop<W: BotWorld>(w: &W, slot: usize, view: &BotView, cmd: &mut UserCmd) {
     let down = view.down_on.is_some() || view.back_drop;
     if !W::PMOVE_PROBES || down || view.seat.is_some() || cmd.up > 0 {
@@ -3828,10 +3697,8 @@ fn walls(world: &vcod_common::collision::CollisionWorld, feet: Vec3) -> [bool; 8
     })
 }
 
-/// The drop and wall probes' verdicts by the bit pattern of the feet they
-/// were felt from ([`BotDriver::probes`]). A verdict is a function of the
-/// feet and the still world alone: a crease cell it read was filled by
-/// its first reading, so a probe run again reads the same.
+/// The drop and wall probes' verdicts by the bit pattern of the feet they were felt from
+/// ([`BotDriver::probes`]): a function of the feet and the still world alone.
 #[derive(Default)]
 pub(crate) struct Probes {
     drops: std::collections::HashMap<[u32; 3], [Option<f32>; 8]>,
@@ -3859,22 +3726,14 @@ const MATE_REACH: f32 = 48.0;
 /// How far up or down a still teammate stands and still holds a bot up,
 /// with `BotWorld::PARTS_MATES_FLAT`.
 const MATE_RISE: f32 = 64.0;
-/// Ticks held up before the plan goes round the teammate, and the ticks
-/// it keeps going round where he stood: let go at once, the bot walked
-/// back into him from the node beside him and paced between the two.
+/// Ticks held up before the plan goes round the teammate, and the ticks it keeps going round where
+/// he stood: let go at once, the bot walks back into him and paces.
 const MATE_TICKS: u32 = 20;
 const MATE_HOLD_TICKS: u32 = 200;
 
-/// The graph nodes still teammates (`allies` or `axis`) stand on, once the bot in `slot` has
-/// been held up beside one for [`MATE_TICKS`]: its follower plans round
-/// them, or to a clear node beside a destination one stands on, as round
-/// a parked vehicle ([`crate::nav::Follower::blocked`]), for the next
-/// [`MATE_HOLD_TICKS`]. A guard who
-/// held a door left a queue of teammates behind him, each walking into
-/// his back. Empty otherwise. Still and held up
-/// are read off the bots' windows `rests`, and a player no bot drives off
-/// his velocity: a body pressed into another reads 51 and 6 units/s by
-/// turns where it stands, and the count to the block started over.
+/// The graph nodes still teammates stand on, once the bot in `slot` was held up beside one for
+/// [`MATE_TICKS`]: its plans keep off them for [`MATE_HOLD_TICKS`]. Reads the bots' windows
+/// `rests`, not velocity, which swings on a body pressed into another; a player's off his velocity.
 fn mates_in_way(
     follower: &mut crate::nav::Follower,
     g: &NavGraph,
@@ -3934,8 +3793,7 @@ fn mates_in_way(
             .filter_map(|o| g.nearest(o.to_array()))
             .collect();
         if boxed {
-            // On his own floor only: a node a ledge under him is no way
-            // past him (mp_crash's mantle foot under a guard 57 up).
+            // On his own floor only: a node a ledge under him is no way past him.
             use vcod_common::pmove::{HALF_WIDTH, STEPSIZE};
             nodes.extend(
                 still
@@ -3968,15 +3826,9 @@ const GIVE_WAY_STEP: f32 = 64.0;
 /// The most ticks a give way holds its spot ([`Giving`]).
 const GIVE_WAY_TICKS: u32 = 80;
 
-/// A give way under way: the spot the bot steps to, the teammate it makes
-/// room for, where the bot stood when it began, and the ticks it has left.
-/// It holds until he is [`GIVE_WAY_REACH`] from where the bot stood, for
-/// [`GIVE_WAY_TICKS`], or, two rest windows on, until the bot rests and he
-/// is still held up. Ended by the bot's own first step off its rest, it
-/// walked back to its post: on 1.1's mp_rocket a bot gave way 11 times in
-/// 5 s and moved 7 units. Held to its ticks in
-/// a crowd, a bot stood out three in a row on mp_rocket's upper floor
-///.
+/// A give way under way: ends once he is [`GIVE_WAY_REACH`] from where the bot stood, after
+/// [`GIVE_WAY_TICKS`], or once the bot has rested aside and he is still held up. Latched, or the
+/// bot's own first step off its rest would end it and it would walk back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Giving {
     spot: Vec3,
@@ -3985,14 +3837,9 @@ pub(crate) struct Giving {
     left: u32,
 }
 
-/// Where the bot in `slot`, standing still, steps to make room for a
-/// teammate within [`GIVE_WAY_REACH`] planning round it
-/// ([`mates_in_way`]), or held up and planning round the node under it
-/// ([`crate::nav::Follower::bodies_in_way`]): a node off his way on
-/// ([`give_way_spot`]). Two guards in mp_crash's radio room door held a
-/// third outside it until the round ended: there was no way round them. A guard posted at mp_dawnville's stair foot
-/// pinned a teammate in the nook beside it. The shun's give way
-/// keeps off ladders ([`NavGraph::by_ladder`]).
+/// Where the still bot in `slot` steps for a teammate within [`GIVE_WAY_REACH`] planning round it
+/// ([`mates_in_way`]) or round the node under it ([`crate::nav::Follower::bodies_in_way`]): off his
+/// way on ([`give_way_spot`]). The shun's give way keeps off ladders ([`NavGraph::by_ladder`]).
 fn give_way<W: BotWorld>(w: &W, slot: usize, teams: &[i32]) -> Option<Giving> {
     let d = w.driver();
     give_way_among(
@@ -4006,13 +3853,9 @@ fn give_way<W: BotWorld>(w: &W, slot: usize, teams: &[i32]) -> Option<Giving> {
     )
 }
 
-/// [`give_way`] over the bodies `body` reads, the followers `paths`, the
-/// bodies' windows `rests` (the bot's at rest, the teammate's held up)
-/// and the bots' give ways under way, `giving`. A teammate giving way is
-/// not given way to: two bots each shunning the other's node gave way to
-/// each other on 1.1's mp_rocket and stood out both latches. Nor does a bot give way while a teammate
-/// gives way to it: a crowd on UO mp_carentan gave way along a chain, each
-/// stepping aside for the next, none walking on.
+/// [`give_way`] over the bodies `body` reads, the followers `paths`, the windows `rests` and the
+/// give ways under way, `giving`. A bot gives no way to a teammate giving way, nor while one gives
+/// way to it: it would chain through a crowd, none walking on.
 fn give_way_among(
     body: &dyn Fn(usize) -> Option<Body>,
     g: Option<&NavGraph>,
@@ -4050,9 +3893,8 @@ fn give_way_among(
         .filter_map(|(s, f)| {
             let b = body(*s)?;
             let parts = f.mate_block.0 > 0 && f.mate_block.1.contains(&mine);
-            // Not by a ladder, where the ladder's yields part the two: a
-            // guard on mp_ship's crow's nest plate stepped off it into the
-            // hatch.
+            // Not by a ladder, where the ladder's yields part the two: a step aside there can go
+            // down the hatch.
             let shuns = f.shuns(mine)
                 && rests.get(s).is_some_and(Rest::held)
                 && !g.by_ladder(me.origin)
@@ -4081,12 +3923,9 @@ fn give_way_among(
     })
 }
 
-/// Where a bot at `at` steps to make room for a teammate at `mate` whose
-/// way on runs through `way`: the nearest node a level step or two off
-/// ([`NavGraph::sidestep`]), across the leg of his way nearest the bot and
-/// two half-widths clear of him and of every leg, else [`GIVE_WAY_STEP`]
-/// on from him, away. Stepped straight away, a guard at mp_dawnville's
-/// stair foot walked up the stair, the pinned teammate's way out.
+/// Where a bot at `at` steps to make room for a teammate at `mate` whose way on runs through `way`:
+/// the nearest node a level step or two off ([`NavGraph::sidestep`]) clear of him and of every leg,
+/// else [`GIVE_WAY_STEP`] straight away from him.
 fn give_way_spot(g: &NavGraph, at: Vec3, mate: Vec3, way: &[Vec3]) -> Vec3 {
     use crate::nav::seg_dist_flat;
     use vcod_common::pmove::HALF_WIDTH;
@@ -4113,10 +3952,9 @@ fn give_way_spot(g: &NavGraph, at: Vec3, mate: Vec3, way: &[Vec3]) -> Vec3 {
         .unwrap_or(at + away * GIVE_WAY_STEP)
 }
 
-/// The bodies off the rungs the bot in `slot` gives way to when they meet
-/// it head-on ([`crate::nav::Follower::stand_aside`]), each with the way it
-/// heads: every player not a bot, by its velocity, and every bot in a
-/// lower slot, toward its waypoint. Of two bots one always gives way.
+/// The bodies off the rungs the bot in `slot` gives way to when they meet it head-on
+/// ([`crate::nav::Follower::stand_aside`]), each with the way it heads: every player not a bot, and
+/// every bot in a lower slot, so of two bots one always gives way.
 fn oncoming(
     bots: &BTreeMap<usize, Bot>,
     paths: &BTreeMap<usize, Follower>,
@@ -4216,12 +4054,9 @@ fn roams_by_board(gametype: &str) -> bool {
     matches!(gametype, "tdm" | "war")
 }
 
-/// [`RouteIn::roam_pull`] for the bot in `slot`, its view `view`, at
-/// `now`: its side's [`Board::roam_pulls`] while `Bot::roam_board` is on,
-/// the level roams by the board ([`Shared::board_roams`]), the bot plays
-/// on a side and its follower holds no destination
-/// ([`Follower::picks_roam`]). Else none, and the roam picks as with the
-/// arm off.
+/// [`RouteIn::roam_pull`] for the bot in `slot`: its side's [`Board::roam_pulls`] while the level
+/// roams by the board ([`Shared::board_roams`]) and its follower holds no destination
+/// ([`Follower::picks_roam`]).
 fn roam_pull(d: &BotDriver, slot: usize, view: &BotView, now: i32, cx: &Shared) -> Vec<Pull> {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     if !cx.board_roams
@@ -4252,10 +4087,8 @@ const MATE_PULL_NEAR: f32 = crate::nav::PULL_RANGE;
 /// Teammates at a hot spot that take its pull away.
 const MATE_PULL_CAP: usize = 2;
 
-/// Spreads a roam's `pulls` over the hot spots by where its teammates
-/// stand (`mates`): a spot with one within [`MATE_PULL_NEAR`] pulls half
-/// as hard, one with [`MATE_PULL_CAP`] not at all, so a side does not
-/// gather on one fight.
+/// Spreads a roam's `pulls` over the hot spots by where its teammates stand (`mates`): a spot with
+/// one within [`MATE_PULL_NEAR`] pulls half as hard, one with [`MATE_PULL_CAP`] not at all.
 fn spread_pulls(pulls: &mut Vec<Pull>, mates: &[Vec3]) {
     pulls.retain_mut(|p| {
         let n = (mates.iter())
@@ -4299,10 +4132,9 @@ enum Differs {
 #[cfg(any(test, feature = "testing"))]
 pub const ROUTE_PLANS: [&str; 6] = ["taken", "view", "input", "goal", "oncoming", "budget"];
 
-/// Takes what a walk made ahead `used` of the plan budget it `had` from what
-/// the tick has left. `false`, with nothing taken, where the walk here could
-/// end otherwise: a search goes the same way on any budget that covers what
-/// it used, one that used all it had only on as much.
+/// Takes what a walk made ahead `used` of the plan budget it `had` from what the tick has left.
+/// `false`, nothing taken, where the walk here could end otherwise: one that used all it had stands
+/// only on as much, any other on what covers it.
 fn charge(budget: &mut u32, had: u32, used: u32) -> bool {
     let covered = if used == had {
         *budget == had
@@ -4315,11 +4147,9 @@ fn charge(budget: &mut u32, had: u32, used: u32) -> bool {
     covered
 }
 
-/// Pass 3's walk for one bot on the graph `g` ([`route_core`]), with its
-/// game's reads ([`route_in`]) and what it leaves: the stall tally, the
-/// game's `routed`, the bot's generator and goal, its follower. `planned`
-/// stands in for the walk when it read the same and the budget covers it
-/// ([`charge`]).
+/// Pass 3's walk for one bot on the graph `g` ([`route_core`]), with its game's reads
+/// ([`route_in`]) and what it leaves: the stall tally, `routed`, the bot's generator and goal, its
+/// follower. `planned` stands in for it when it read the same and the budget covers it.
 fn route<W: BotWorld>(
     w: &mut W,
     slot: usize,
@@ -4407,13 +4237,9 @@ fn route<W: BotWorld>(
     w.driver_mut().paths.insert(slot, follower);
 }
 
-/// The follower's waypoint toward `goal` and the edge cues it reads off
-/// the graph, after the yields to teammates on and off the ladders
-/// (`climbers`, `standing`), over what [`route_in`] read: a function of
-/// its arguments alone, so a worker thread walks it as the loop would;
-/// `oncoming` the bodies the bot gives way to, read only when needed.
-/// `Some` when the follower gave up an edge (`gave_up` before), `true`
-/// with another body near ([`BotDriver::edge_stalls`]).
+/// The follower's waypoint toward `goal` and the edge cues, after the yields to teammates on and
+/// off the ladders (`climbers`, `standing`): a function of its arguments alone, so a worker thread
+/// walks it as the loop would. `Some` when an edge was given up, `true` with another body near.
 #[expect(clippy::too_many_arguments)]
 fn route_core<W: BotWorld>(
     input: &RouteIn,
@@ -4471,9 +4297,8 @@ fn route_core<W: BotWorld>(
         ),
         _ => (None, crate::nav::CROWD_COST, 0),
     };
-    // A sighting new since the plan on the carrier's way ahead: plan again,
-    // at most every [`DANGER_REPLAN`] ticks. Every tick a sighting moved and
-    // the plan was dropped, and the carrier stood (UO mp_cassino seed 4).
+    // A sighting new since the plan on the carrier's way ahead: plan again, at most every
+    // [`DANGER_REPLAN`] ticks, or he stands while sightings move.
     follower.danger_wait = follower.danger_wait.saturating_sub(1);
     if carrier
         && follower.danger_wait == 0
@@ -4526,9 +4351,7 @@ fn route_core<W: BotWorld>(
     // The pace the bot runs at: a light weapon's is cut to the graph's on
     // the ground (`Bot::think`).
     follower.move_scale = view.move_scale.min(1.0);
-    // What a fall off a ladder takes from this body now: a hurt bot backed
-    // off mp_ship's 296-unit hold ladder onto a climber's head and died of
-    // it.
+    // What a fall off a ladder takes from this body now: a hurt bot dies off a shorter one.
     follower.fall_kills = input.fall_kills;
     follower.long_mantles = W::LONG_MANTLES;
     follower.foot_slack = W::FOOT_SLACK;
@@ -4778,15 +4601,9 @@ struct PlanCx<'a> {
     budget: AtomicU32,
 }
 
-/// Puts `turns`, by slot, in the order the bots take pass 3 in while plans
-/// are short of budget, which is the order they draw on it: the bot that has gone longest
-/// without the plan it asks for ([`Follower::asked`]), so none starves; the
-/// ones with no search under way, whose plan is mostly a short one; then
-/// the searches under way, the newest first. In slot order the low slots'
-/// plans took the budget every tick, and at 60 bots the last slots of a
-/// large map went up to 12 s without one. With the oldest first throughout,
-/// a bot held up in a door planned again behind everybody's first plan and
-/// stood in it.
+/// The order the bots take pass 3 in, and draw on the budget, while plans are short: the longest
+/// wait first ([`Follower::asked`]), so none starves; then those with no search under way, whose
+/// plan is mostly short; then the searches under way, newest first.
 fn plan_turns<T>(turns: &mut [(usize, T)], paths: &BTreeMap<usize, Follower>) {
     let asked = |slot: &usize| paths.get(slot).map_or(0, |f| f.asked());
     let searching = |slot: &usize| paths.get(slot).is_some_and(|f| f.searching());
@@ -4803,16 +4620,9 @@ fn planning<W: BotWorld>(w: &W, n: usize) -> bool {
     par::threads() > 1 && n > 1 && w.driver().nav.is_some() && w.world().is_some()
 }
 
-/// Pass 3's costly parts for every view on the pass's threads
-/// ([`par::map`]), given in the views' order, with the cover looks `covers`
-/// pass 2 left them ([`land_covers`]); empty with no graph or world.
-/// Each bot's plan runs its loop turn up to its think over the state the
-/// pass starts with, the game's own hooks left out: the retreat's cover,
-/// the vantage, the way given, the goal, the route and the drop and wall
-/// probes. The loop then takes each part whose reads it matches (the
-/// route's [`RouteIn`], view and goal; the probes' feet and creases), so
-/// a bot moves as the loop alone would move it: whatever an earlier bot's
-/// turn or a hook changed fails its part's check.
+/// Pass 3's costly parts for every view on the pass's threads ([`par::map`]): the retreat's cover,
+/// the vantage, the goal, the route and the probes. The loop takes each part whose reads it
+/// matches, so a bot moves as the loop alone would move it (server-tick.md, "The bots' threads").
 fn plan<W: BotWorld>(
     w: &W,
     views: &[(usize, BotView)],
@@ -4998,9 +4808,7 @@ mod tests {
     /// A named change to a scene, for a table of cases.
     type Case<T> = (&'static str, fn(&mut T));
 
-    /// The foot of CoD4 mp_carentan's wall lies 17 flat from the landing
-    /// over it, 43 under: not landed, so the bot runs on into the wall. On
-    /// top it is.
+    /// The foot lies 17 flat from the landing over it, 43 under.
     #[test]
     fn a_foot_under_its_landing_has_not_landed() {
         let land = Vec3::new(1072.0, 162.0, 70.0);
@@ -5009,14 +4817,8 @@ mod tests {
         assert!(!mantle_landed([1040.0, 162.0, 70.0], land));
     }
 
-    /// A still bot on a corridor's node 2 gives way to a teammate held up
-    /// behind it whose plan keeps off that node (CoD1's shun): it steps off his way, to node 5 beside
-    /// it, not on along the corridor. Not while
-    /// it is not at rest, nor to one walking up, nor to an enemy. Held up
-    /// is read off his origin over the window, not his velocity: pressed
-    /// into a bot on mp_cassino his read 12 to 90 by turns, and the give
-    /// way came and went with it. Nor to one giving way himself,
-    /// nor while another teammate gives way to the bot.
+    /// It steps to node 5 beside the corridor. Held up is read off his origin over the window:
+    /// pressed into a bot, his velocity swings.
     #[test]
     fn a_still_bot_gives_way_to_a_teammate_shunning_its_node() {
         let mut nodes: Vec<Vec3> = (0..5)
@@ -5063,9 +4865,8 @@ mod tests {
             on_ladder: false,
             yaw: 0.0,
         };
-        // The guard at rest or just stopped; the teammate's last
-        // `REST_TICKS` origins `pace` apart, up to where he stands, and
-        // the velocity he reads there; and the give way he has under way.
+        // The teammate's last `REST_TICKS` origins `pace` apart, up to where he stands, and the
+        // velocity he reads there; and the give way he has under way.
         let giving_mate = Giving {
             spot: mate - Vec3::Y * 48.0,
             mate: 0,
@@ -5096,11 +4897,9 @@ mod tests {
         assert_eq!(gives(false, 0.0, 0.0, &team), None);
         assert_eq!(gives(true, 5.0, 100.0, &team), None);
         assert_eq!(gives(true, 0.0, 0.0, &[TEAM_AXIS, TEAM_ALLIES]), None);
-        // Nor to one giving way himself: two on mp_rocket gave way to each
-        // other.
+        // Nor to one giving way himself.
         assert_eq!(gives_with(true, 0.0, 0.0, &team, &[(1, giving_mate)]), None);
-        // Nor while a third gives way to the guard: on UO mp_carentan a
-        // crowd gave way along a chain, none walking on.
+        // Nor while a third gives way to the guard: that chains.
         let to_guard = Giving {
             mate: 0,
             ..giving_mate
@@ -5113,10 +4912,8 @@ mod tests {
         );
     }
 
-    /// A teammate shunning the bot's node plans round it, through nodes 6
-    /// and 7; the give way keeps off the way he was held up on, the corridor
-    /// on past the bot, and steps to node 5 beside it. Read off his plan
-    /// round, the spot was node 3, on along that corridor.
+    /// His plan round the bot goes through nodes 6 and 7; read off that, the spot would be node 3,
+    /// on along the corridor.
     #[test]
     fn a_give_way_keeps_off_the_way_the_teammate_was_held_up_on() {
         let mut nodes: Vec<Vec3> = (0..5)
@@ -5180,14 +4977,8 @@ mod tests {
         assert_eq!(k.map(|k| k.spot), Some(Vec3::new(96.0, -40.0, 0.0)));
     }
 
-    /// A give way holds its spot once the bot has stepped off its rest:
-    /// ended by the first step, a bot on 1.1's mp_rocket gave way 11 times
-    /// in 5 s. It ends once the teammate is
-    /// `GIVE_WAY_REACH` from where the bot stood, or after
-    /// `GIVE_WAY_TICKS`, and the bot needs its rest again for the next; or
-    /// once the bot has rested aside and he is held up all the same: on
-    /// mp_rocket's upper floor a bot stood out three latches in a row for
-    /// teammates jostling in a crowd.
+    /// For `GIVE_WAY_TICKS` at most, until he is `GIVE_WAY_REACH` off, or until the bot has rested
+    /// aside and he is held up all the same.
     #[test]
     fn a_give_way_holds_its_spot_off_the_bots_rest() {
         let g = NavGraph::from_parts(vec![Vec3::ZERO], vec![Vec::new()]);
@@ -5261,11 +5052,9 @@ mod tests {
         NavGraph::from_parts(nodes, edges)
     }
 
-    /// Twenty bots on [`folded_row`] walk each plan three ticks and ask for
-    /// the next, `ticks` long, sharing the budget as pass 3 does; `odd` says
-    /// where one more stands on a tick and where it wants to go, `None` when
-    /// it asks for nothing. The longest any of the twenty waited, and the
-    /// longest the odd one did.
+    /// Twenty bots on [`folded_row`] walk each plan three ticks and ask for the next, `ticks` long,
+    /// sharing the budget as pass 3 does; `odd` says where one more stands and wants to go, `None`
+    /// when it asks for nothing. The longest wait of the twenty, and of the odd one.
     fn waits(ticks: u32, odd: impl Fn(&NavGraph, u32) -> Option<(Vec3, Vec3)>) -> (u32, u32) {
         let g = folded_row();
         let n = 20;
@@ -5310,9 +5099,7 @@ mod tests {
         (*most[..n].iter().max().unwrap(), most[n])
     }
 
-    /// Every long plan ends in its turn, and a short one asked for now and
-    /// then is found within three ticks. In slot order the first bots took
-    /// all of the budget for good.
+    /// A short plan asked for now and then is found within three ticks.
     #[test]
     fn every_slot_gets_its_share_of_the_plan_budget() {
         let short = |g: &NavGraph, tick| {
@@ -5323,11 +5110,8 @@ mod tests {
         assert!(long <= 120 && short <= 2, "{long} and {short} ticks");
     }
 
-    /// A bot does not keep the place of the longest wait for good: one off
-    /// the graph, one whose goal moves off before its plan is found, and one
-    /// that asks for the next plan as soon as it has one. It held the place,
-    /// and a search under way waited 1992 of 2000 ticks behind the newer
-    /// ones.
+    /// One off the graph, one whose goal moves off before its plan is found, and one that asks
+    /// again as soon as it has a plan: none keeps the place of the longest wait.
     #[test]
     fn a_bot_that_asks_on_and_on_starves_no_other() {
         let flips = |g: &NavGraph, tick: u32, every: u32, to: [usize; 2]| {
@@ -5358,10 +5142,7 @@ mod tests {
         );
     }
 
-    /// `mates_in_way` reads a bot's still and held up off its window, not
-    /// its velocity: pressed into a teammate a body reads 51 and 6 units/s
-    /// by turns where it stands, and the count to the block started over. Here both read past the speeds while
-    /// standing; a player no bot drives is read off his velocity.
+    /// Both read past the speeds while standing; a player no bot drives is read off his velocity.
     #[test]
     fn mates_in_way_reads_the_bots_windows() {
         let nodes: Vec<Vec3> = (0..4)
@@ -5429,12 +5210,7 @@ mod tests {
         assert!(run(&mut f, &BTreeMap::new()).is_empty());
     }
 
-    /// A body rests once it has stood within `REST_REACH` of one spot for
-    /// `REST_TICKS`, whatever its velocity: pressed into mp_cassino's
-    /// corner by the roof dent it read 51 and 6 units/s by turns, and its
-    /// give way swapped each tick. A walk
-    /// starts the window over. Held up is the same over `HELD_REACH`
-    ///.
+    /// A walk starts the window over. Held up is the same over `HELD_REACH`.
     #[test]
     fn a_body_rests_by_where_it_stands_over_the_window() {
         let mut r = Rest::default();
@@ -5462,9 +5238,8 @@ mod tests {
         assert!(r.held() && !r.still());
     }
 
-    /// Six `re` attackers with `Bot::squad` on get S&D's parts, two
-    /// flankers and a rear guard, and the one carrying stays in the main
-    /// group; defenders get none.
+    /// Two flankers and a rear guard; the carrier stays in the main group, and defenders get no
+    /// part.
     #[test]
     fn re_attackers_get_the_attack_parts_but_the_carrier() {
         use crate::bots::ObjRole;
@@ -5502,8 +5277,6 @@ mod tests {
         assert_eq!(parts(&views, Squad::Flank), [flank[1]]);
     }
 
-    /// A bot gone takes every entry by its slot with it, its cover, hunt
-    /// and post too (QUAL-019).
     #[test]
     fn forget_drops_every_entry_of_the_slot() {
         let mut d = BotDriver::default();
@@ -5517,9 +5290,7 @@ mod tests {
         assert_eq!(d.posts.exposure.keys().collect::<Vec<_>>(), [&4]);
     }
 
-    /// A level on a new map keeps the brains and the match's counts and
-    /// drops the rest, the posts' record of who was alive included; on
-    /// the same map it keeps the graph and its generation (QUAL-019).
+    /// The posts' record of who was alive goes too; the same map's graph keeps its generation.
     #[test]
     fn a_new_level_keeps_the_match_and_on_the_same_map_the_graph() {
         let g = Arc::new(NavGraph::from_parts(vec![Vec3::ZERO], vec![Vec::new()]));
@@ -5562,10 +5333,8 @@ mod tests {
         }
     }
 
-    /// Three objectives' guards on an open grid, two to an objective,
-    /// slots 0-5, with the cover deal on: `objective` is slot / 2, from
-    /// `order`. [`deal_posts_in`] for the tick at `now`; which slots it
-    /// posted.
+    /// Three objectives' guards on an open grid, two to an objective, slots 0-5, with the cover
+    /// deal on: `objective` is slot / 2, from `order`.
     struct Spread {
         g: Arc<crate::nav::NavGraph>,
         anchors: Vec<posts::Anchor>,
@@ -5659,9 +5428,7 @@ mod tests {
         }
     }
 
-    /// The first deal builds one objective's lists a tick, the objective
-    /// of the lowest slot first; the guards of the others go unposted
-    /// until theirs land.
+    /// The guards of the others go unposted until theirs land.
     #[test]
     fn a_first_deal_builds_one_objective_a_tick_in_slot_order() {
         let spread = Spread::new([2, 0, 1]);
@@ -5679,8 +5446,6 @@ mod tests {
         assert_eq!(spread.deal(&mut kept, 150), [0, 1, 2, 3, 4, 5]);
     }
 
-    /// A round restart mid-spread keeps the lists made and builds the
-    /// rest one objective a tick from its first deal, none made twice.
     #[test]
     fn a_restart_mid_spread_builds_the_rest_one_a_tick() {
         let spread = Spread::new([0, 1, 2]);
@@ -5702,11 +5467,8 @@ mod tests {
         assert_eq!(spread.deal(&mut fresh, 50), [0, 1, 2, 3, 4, 5]);
     }
 
-    /// Six far guards on patrol with two lanes: one kept near the
-    /// objective, one a lane on the outposts, the next two on the circuit
-    /// apart, walking it post to post in bearing order, and the last one
-    /// sharing an outpost. With no guard to circle the circuit is never
-    /// made. Off patrol nobody circles.
+    /// One near the objective, one a lane on the outposts, the next two on the circuit apart in
+    /// bearing order, the last sharing an outpost. Off patrol nobody circles.
     #[test]
     fn surplus_guards_circuit_and_the_rest_share() {
         use posts::{NO_LANE, PostClass};
@@ -5842,9 +5604,7 @@ mod tests {
         assert_eq!((on(&kept, ckey).len(), on(&kept, okey).len()), (0, 5));
     }
 
-    /// A new round (a new level on the same map) drops every guard's post,
-    /// patrol hop and circuit place, and the brain's watch with the
-    /// level's rearm; the circuit itself rests on the graph and stays.
+    /// The circuit itself rests on the graph and stays.
     #[test]
     fn a_new_round_drops_patrol_state() {
         let mut d = BotDriver::default();
@@ -5875,9 +5635,8 @@ mod tests {
         assert!(bot.watch.is_none());
     }
 
-    /// With the game's `PARTS_MATES_BOX` the way round a still teammate
-    /// standing between two nodes 32 apart keeps off both, the nodes a
-    /// body's box there would meet his; without it, off the nearest only.
+    /// The teammate stands between two nodes 32 apart; without `PARTS_MATES_BOX` only the nearest
+    /// is kept off.
     #[test]
     fn a_still_teammate_blocks_the_nodes_his_box_meets() {
         let nodes: Vec<Vec3> = (0..5)
@@ -5947,11 +5706,8 @@ mod tests {
         assert_eq!(block(true), [1, 2]);
     }
 
-    /// A walk made ahead on a full plan budget is taken on less wherever the
-    /// walk here ends as it did, and the budget ends spent, not wrapped: a
-    /// run from a frag, whose search opens every node in the frag's reach,
-    /// more than a search's slice here; a plan done in its first slice; one
-    /// that is not. A bot with its path does not read the budget.
+    /// A run from a frag, whose search takes more than a search's slice; a plan done in its first
+    /// slice; one that is not. A bot with its path does not read the budget.
     #[test]
     fn a_walk_made_ahead_stands_on_what_it_used() {
         // A row of nodes 0.3 apart, the frag and the bot well inside it.
@@ -6008,9 +5764,7 @@ mod tests {
         assert!(charge(&mut 700, 700, 700) && !charge(&mut 701, 700, 700));
     }
 
-    /// A bot held up by a still teammate between it and its next node
-    /// plans round him after [`MATE_TICKS`]; one fighting, one with the
-    /// teammate behind it, or one beside an enemy does not.
+    /// One fighting, one with the teammate behind it, or one beside an enemy does not.
     #[test]
     fn a_still_teammate_in_the_way_is_planned_round() {
         let nodes: Vec<Vec3> = (0..4)
@@ -6107,8 +5861,7 @@ mod tests {
         };
         assert!(lifted(&mut f, false).is_empty());
         assert_eq!(&*lifted(&mut f, true), &[1]);
-        // On a stair's top 40 over the bot and 30 across: out of reach in
-        // three dimensions, in it across with the game's
+        // On a stair's top 40 over the bot and 30 across: in reach only with the game's
         // `PARTS_MATES_FLAT`.
         let up = [(1, Vec3::new(40.0, 0.0, 40.0), Vec3::ZERO)];
         let stair = |f: &mut Follower, flat: bool| {
@@ -6135,8 +5888,8 @@ mod tests {
         };
         assert!(stair(&mut f, false).is_empty());
         assert_eq!(&*stair(&mut f, true), &[1]);
-        // One tick short of the wait plans as before; once round, the
-        // way round holds for its ticks after the teammate has gone.
+        // One tick short of the wait plans on; once round, the way round holds for its ticks after
+        // the teammate has gone.
         f.mate_ticks = 0;
         f.mate_block = (0, Arc::default());
         for _ in 1..MATE_TICKS {
@@ -6220,10 +5973,8 @@ mod tests {
         }
     }
 
-    /// Bot 0 (axis) at 500 down +x, beside the line of shots from the
-    /// origin: one within 64 of the chest is a near miss, the nearest of
-    /// several, and the answer is its shooter's eye. In `dm` everyone's
-    /// shot counts.
+    /// The nearest of several within 64 of the chest, answered with its shooter's eye. In `dm`
+    /// everyone's shot counts.
     #[test]
     fn a_shot_passing_close_is_a_near_miss() {
         let teams = [TEAM_AXIS, TEAM_ALLIES, TEAM_ALLIES];
@@ -6253,7 +6004,6 @@ mod tests {
         assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
     }
 
-    /// The round stopped in a wall 300 out, short of the bot at 500.
     #[test]
     fn a_shot_stopped_short_is_not() {
         let teams = [TEAM_AXIS, TEAM_ALLIES];
@@ -6261,9 +6011,6 @@ mod tests {
         assert_eq!(near_miss(&n, 0, &teams, Vec3::new(500.0, 20.0, 40.0)), None);
     }
 
-    /// CoD2's and CoD4's shot (`gunfire`), fired down +x past bot 0's
-    /// chest at 500, is cut where the world stops it: behind a wall at 300
-    /// the bot takes no near miss, in the open it does, from 3000 out too.
     /// A line no chest lies near is never traced.
     #[test]
     fn a_shot_a_wall_stops_is_no_near_miss() {
@@ -6307,7 +6054,6 @@ mod tests {
         assert_eq!(wide[0].line.unwrap().1[0], 8192.0);
     }
 
-    /// Fired down -x, away from the bot standing 20 behind the shooter.
     #[test]
     fn a_shot_fired_away_is_not() {
         let teams = [TEAM_AXIS, TEAM_ALLIES];
@@ -6315,10 +6061,7 @@ mod tests {
         assert_eq!(near_miss(&n, 0, &teams, Vec3::new(20.0, 0.0, 40.0)), None);
     }
 
-    /// A standing bot with the duck on, missed close by a shooter off +y,
-    /// crouches for 0.5 to 1.2 s and its watch takes his bearing; the outpost
-    /// it holds is burnt as a seen guard's is. Unmissed, the outpost is
-    /// kept.
+    /// Unmissed, the outpost is kept.
     #[test]
     fn a_near_miss_ducks_turns_and_burns_the_post() {
         use crate::bots::posts;
@@ -6510,17 +6253,14 @@ mod tests {
         }
     }
 
-    /// An enemy crouched on the site (no steps) and not planting, or
-    /// standing on a flag the HUD does not show being taken, is not
-    /// perceived: no contact, whatever the side's `Bot::steps`.
+    /// Crouched on the site and not planting, or on a flag the HUD does not show being taken.
     #[test]
     fn a_silent_enemy_on_the_objective_raises_no_contact() {
         assert_eq!(Contact::new(sd_site).cue(), None);
         assert_eq!(Contact::new(|v| dom_flag(v, false)).cue(), None);
     }
 
-    /// The plant sound, from the planter on the site, heard by a guard 400
-    /// out (the sound carries 500).
+    /// The sound carries 500.
     #[test]
     fn a_plant_heard_by_a_guard_raises_contact() {
         let mut c = Contact::new(sd_site);
@@ -6528,8 +6268,7 @@ mod tests {
         assert_eq!(c.cue(), Some([20.0, 0.0, 0.0]));
     }
 
-    /// A guard 450 out hears the plant at full hearing; at level 0's
-    /// hearing (0.75, 375 units) it does not, nor does one past 500.
+    /// Level 0 hears at 0.75: 375 units.
     #[test]
     fn a_plant_beyond_hearing_raises_none() {
         let mut c = Contact::new(sd_site);
@@ -6547,9 +6286,7 @@ mod tests {
         assert_eq!(c.cue(), None);
     }
 
-    /// The stock plant's `playsound` once, then a held use over a second:
-    /// one plant noise, taken once, from the planter where he stands; an
-    /// alias that is not a plant or defuse makes none.
+    /// The stock plant's `playsound` once, then a held use over a second.
     #[test]
     fn the_plant_sound_is_emitted_once() {
         const SCRIPT: &str = r#"
@@ -6596,9 +6333,7 @@ mod tests {
         assert!(d.objective_noises(vec![([0.0; 3], 3)]).is_empty());
     }
 
-    /// A human on the other side hears every step: with every enemy bot's
-    /// step look off, an attacker's `enemy_hears` comes on with him, and
-    /// its quiet move runs. An enemy bot hearing steps turns it on too.
+    /// An enemy bot hearing steps turns it on too.
     #[test]
     fn a_human_enemy_turns_the_quiet_move_on() {
         let mut bots = BTreeMap::new();
@@ -6640,8 +6375,6 @@ mod tests {
         assert!(!hears(&bots, &on_side, &mut views), "a teammate");
     }
 
-    /// `test_heard_steps` keeps the steps an enemy bot hearing steps has
-    /// in range, as `heard_step` reads them, and takes them.
     #[test]
     fn heard_steps_are_an_enemy_listeners_in_range() {
         let mut d = BotDriver::default();
@@ -6671,8 +6404,6 @@ mod tests {
         assert!(d.test_heard_steps().is_empty(), "taken");
     }
 
-    /// A plant sound is no goal: not view noise, no team answer, no near
-    /// miss, no gunfire cue.
     #[test]
     fn an_objective_noise_is_no_goal() {
         let n = crate::bots::objective_sound(2, [100.0, 0.0, 0.0]);
@@ -6727,9 +6458,7 @@ mod tests {
         );
     }
 
-    /// UO's `dom`: a flag the side holds that the HUD shows being taken
-    /// (`beingcapped`) is a contact, with nobody heard; one not being
-    /// taken is none.
+    /// The HUD shows it (`beingcapped`), with nobody heard.
     #[test]
     fn a_lone_capper_on_a_uo_dom_flag_raises_contact() {
         let mut c = Contact::new(|v| dom_flag(v, true));
@@ -6739,8 +6468,6 @@ mod tests {
         assert_eq!(c.cue(), None);
     }
 
-    /// An enemy's step on the site a guard hears is a contact; one past
-    /// `CUE_CONTACT` from it, or past the guard's hearing, is none.
     #[test]
     fn an_enemy_running_onto_the_objective_raises_contact() {
         let mut c = Contact::new(sd_site);
@@ -6754,9 +6481,7 @@ mod tests {
         assert_eq!(c.cue(), None, "out of earshot");
     }
 
-    /// An anchor off its flag's stand still reads that flag's take, and a
-    /// guard with no objective in view reads nothing. The second trips a
-    /// debug assertion.
+    /// A guard with no objective in view reads nothing and trips a debug assertion.
     #[test]
     fn a_moved_anchor_reads_its_flags_take() {
         let mut c = Contact::new(|v| dom_flag(v, false));
@@ -6886,10 +6611,7 @@ mod tests {
         }
     }
 
-    /// With `Bot::eyes` on, a guard on a post round the objective watches
-    /// the way in nearest the bearing to where the enemy comes from (or
-    /// the draw's second, within `posts::APPROACH_TIE_DEG` of it), chosen
-    /// once per post taken; with it off it watches the objective.
+    /// Or the draw's second, within `posts::APPROACH_TIE_DEG` of it, chosen once per post taken.
     #[test]
     fn with_eyes_a_guard_watches_the_way_in_nearest_the_enemy() {
         let mut a = Approach::new(&[true, false], crate::bots::GuardHold::Near);
@@ -6917,8 +6639,7 @@ mod tests {
         assert_eq!(a.post(0).approach, on.approach);
     }
 
-    /// A planted bomb, a take the HUD shows and an enemy's plant a guard
-    /// hears hand the look back to the objective: the heard plant for
+    /// A planted bomb, a take the HUD shows and an enemy's plant a guard hears, that one for
     /// `posts::OBJECTIVE_HEARD_MS`; then the way chosen comes back.
     #[test]
     fn the_objective_takes_the_look_back() {
@@ -6952,8 +6673,7 @@ mod tests {
         assert_eq!(a.post(0).approach, way);
     }
 
-    /// An outpost keeps watching its lane under `Bot::eyes`; the guard
-    /// kept near the objective watches a way in.
+    /// The guard kept near the objective watches a way in.
     #[test]
     fn with_eyes_outposts_keep_their_lanes() {
         let mut a = Approach::new(&[true; 3], crate::bots::GuardHold::Far);
@@ -7010,9 +6730,8 @@ mod tests {
         d.perp_dot(t).atan2(d.dot(t)).abs().to_degrees()
     }
 
-    /// Round a planter, the first guard by slot watches the way in nearest
-    /// the defenders' spawn, the second the one nearest the other site,
-    /// eyes off. The planter killed ends the cover: the look is the post's.
+    /// The first guard by slot the way nearest the defenders' spawn, the second the one nearest the
+    /// other site.
     #[test]
     fn the_planters_cover_watches_the_retake_sources_in_turn() {
         let mut a = Approach::new(&[false, false], crate::bots::GuardHold::Near);
@@ -7044,8 +6763,7 @@ mod tests {
         assert_eq!((a.post(0).approach, a.post(1).approach), (None, None));
     }
 
-    /// The bombzones kept from the last tick one stood carry past the
-    /// plant, and a new round forgets them.
+    /// A new round forgets them.
     #[test]
     fn the_sites_are_kept_past_the_plant() {
         let mut views = vec![(0, BotView::default())];
@@ -7066,10 +6784,7 @@ mod tests {
         );
     }
 
-    /// With the bomb down, the guard kept near by the draw stays round it,
-    /// and the next by the draw holds the outpost with a line to it,
-    /// watching its aim point and not patrolling; the other holds an
-    /// outpost.
+    /// The next guard by the near one's draw, watching the bomb's aim point and not patrolling.
     #[test]
     fn a_guard_other_than_the_near_one_holds_the_bomb_line() {
         let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
@@ -7113,9 +6828,7 @@ mod tests {
         assert_eq!(a.post(line).look, BOMB.aim);
     }
 
-    /// One or two guards round the bomb deal no line post, though one was
-    /// found: two keep the near guard round it and the other on a lane, a
-    /// lone one a lane. Three deal it to one.
+    /// Two keep the near guard and one on a lane, a lone one a lane.
     #[test]
     fn the_bomb_line_post_needs_three_guards() {
         for n in 1..=3 {
@@ -7136,8 +6849,6 @@ mod tests {
         }
     }
 
-    /// A cue round the bomb pulls the outposted back, never the bomb-line
-    /// guard: it holds the line post, and the outposted one is pulled.
     #[test]
     fn no_cue_pulls_the_bomb_line_guard_back() {
         let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
@@ -7163,8 +6874,6 @@ mod tests {
         assert_eq!(kept.collapse.len(), 1);
     }
 
-    /// No outpost with a line to the bomb: none is dealt, the near guard
-    /// keeps its post round it and the others their lanes.
     #[test]
     fn no_bomb_line_post_leaves_the_guards_on_lanes() {
         let mut a = Approach::new(&[false; 3], crate::bots::GuardHold::Far);
@@ -7186,10 +6895,7 @@ mod tests {
         assert_eq!(kept.bomb_line, None);
     }
 
-    /// The bomb's watch is the attackers': a defender in a retake (its
-    /// target the gather point, which has no guard ring) reads none, at
-    /// the gather or at the bomb; an attacker's ring stays on the bomb's
-    /// origin.
+    /// A defender in a retake has the gather point as its target, which has no guard ring.
     #[test]
     fn plant_watch_reads_the_attackers_bomb_only() {
         let gather = [-600.0, 0.0, 0.0];
@@ -7215,8 +6921,6 @@ mod tests {
         assert!(plant_watch(Some(&v), &sites, gather).1.is_none());
     }
 
-    /// With `Bot::plant_watch` off, an attacker's guards round a planter
-    /// and round the bomb are dealt as with no S&D state at all.
     #[test]
     fn plant_watch_off_is_todays_deal() {
         for (hold, bomb) in [
@@ -7242,9 +6946,7 @@ mod tests {
         }
     }
 
-    /// The bomb's time left counts down from the tick the driver first sees
-    /// it down, on every S&D view that shows it; a new round or a tick with
-    /// none starts it over, and it never reads below 0.
+    /// On every S&D view that shows it; a new round or a tick with none starts it over.
     #[test]
     fn bomb_left_counts_down_from_the_first_tick_seen() {
         let mut views: Vec<(usize, BotView)> = (0..2).map(|s| (s, BotView::default())).collect();
@@ -7289,9 +6991,8 @@ mod tests {
         assert_eq!(left(&views), [Some(45_000); 2], "planted again");
     }
 
-    /// A "Follow me" scene: the human leader in slot 0 on the allies at
-    /// the origin, facing `yaw` 0 and still, the bots `(slot, feet, team)`,
-    /// each with `Bot::follow` on, and what the deal keeps.
+    /// The human leader in slot 0 on the allies at the origin, facing `yaw` 0 and still, the bots
+    /// `(slot, feet, team)`, each with `Bot::follow` on, and what the deal keeps.
     struct FollowScene {
         bodies: Vec<Option<Body>>,
         teams: Vec<i32>,
@@ -7397,8 +7098,6 @@ mod tests {
         FollowScene::new(&mates)
     }
 
-    /// No escort answers a "Follow me" from a bot, a dead player, a
-    /// spectator or a player on neither side.
     #[test]
     fn a_bot_dead_or_spectator_call_draws_no_escort() {
         use crate::game::script::{TEAM_NONE, TEAM_SPECTATOR};
@@ -7426,7 +7125,6 @@ mod tests {
         assert_eq!(s.escorts(), [(1, 0), (2, 0)], "the same call from a player");
     }
 
-    /// An axis player's call draws none of the allied bots round him.
     #[test]
     fn an_enemy_call_draws_no_escort() {
         let mut s = four_mates();
@@ -7436,9 +7134,7 @@ mod tests {
         assert!(s.views.iter().all(|v| v.1.follow.is_none()));
     }
 
-    /// Of five allied bots the nearest two within `FOLLOW_NEAR` are dealt,
-    /// the lower slot first on a tie; the third and one past the reach are
-    /// not. Only the escorts see a `follow`.
+    /// The lower slot first on a tie; only the escorts see a `follow`.
     #[test]
     fn the_nearest_free_teammates_escort() {
         let mut s = FollowScene::new(&[
@@ -7465,8 +7161,7 @@ mod tests {
         assert!(s.follows.is_empty());
     }
 
-    /// A side of fewer than four living bots sends one escort; a dead bot
-    /// does not count, nor go.
+    /// A dead bot does not count, nor go.
     #[test]
     fn a_small_side_sends_one_escort() {
         let mut s = four_mates();
@@ -7475,8 +7170,7 @@ mod tests {
         assert_eq!(s.escorts(), [(2, 0)]);
     }
 
-    /// A bot held at a plant or defuse, the S&D lead with a bomb down and
-    /// a carrier are never taken, nor one escorting another player.
+    /// The S&D lead with a bomb down counts as the defuser. Nor is one escorting another player.
     #[test]
     fn a_planter_a_defuser_and_a_carrier_are_never_taken() {
         use crate::bots::{BombView, KeyBomb, ObjRole};
@@ -7509,8 +7203,7 @@ mod tests {
         assert_eq!(s.escorts(), [(4, 0), (5, 0), (6, 7)]);
     }
 
-    /// An escort that turns S&D lead with the bomb down, is held by a
-    /// plant or defuse, or takes the carried bomb leaves its leader.
+    /// So does one held by a plant or defuse, or one that takes the carried bomb.
     #[test]
     fn the_escort_ends_when_it_becomes_lead_with_a_bomb_down() {
         use crate::bots::{BombView, KeyBomb, ObjRole};
@@ -7551,10 +7244,7 @@ mod tests {
         }
     }
 
-    /// The point behind a leader running +x is 150 to 350 units back,
-    /// turned 20 degrees to his left for escort 0 and right for escort 1.
-    /// Slowed, he keeps that heading; walked 64 units the way he faces, he
-    /// heads there.
+    /// 150 to 350 units back, turned 20 degrees to his left for escort 0 and right for escort 1.
     #[test]
     fn the_escort_stands_behind_the_leaders_heading() {
         let mut s = four_mates();
@@ -7586,10 +7276,7 @@ mod tests {
         assert!((bearing(rel) - 250.0).abs() < 0.01, "{:?}", a.behind);
     }
 
-    /// A leader facing +x who strafes 80 units left and back, or backs off
-    /// 200 units, keeps his heading: the point stays behind his view.
-    /// Turned by every stride, it swung across him on each peek, and a
-    /// back-off put his escorts in front of him.
+    /// Turned by every stride, the point would swing across him on each peek.
     #[test]
     fn a_strafe_or_a_back_off_keeps_the_heading() {
         let bearing = |p: Vec3| p.y.atan2(p.x).to_degrees().rem_euclid(360.0);
@@ -7622,9 +7309,7 @@ mod tests {
         }
     }
 
-    /// A leader's second "Follow me" after his escort died deals a living
-    /// teammate, who says yes: kept, the dead escort took the renewal and
-    /// nobody followed.
+    /// Kept, the dead escort takes the renewal and nobody follows.
     #[test]
     fn a_call_replaces_a_dead_escort() {
         let mut s = FollowScene::new(&[
@@ -7644,11 +7329,8 @@ mod tests {
         assert!(s.follow(2).is_some());
     }
 
-    /// One of a pair dies (five on the side, four living): a call deals a
-    /// living teammate on the dead one's
-    /// shoulder, on the heading the survivor holds, and the survivor keeps
-    /// its own escort and clock. Until then the survivor watches as a lone
-    /// escort does.
+    /// On the dead one's shoulder; the survivor keeps its own escort and clock, and until then
+    /// watches as a lone one does.
     #[test]
     fn a_call_fills_a_pair_after_one_died() {
         let mates: Vec<_> = (1..=5)
@@ -7674,8 +7356,6 @@ mod tests {
         assert_eq!(s.yes.iter().map(|y| y.0).collect::<Vec<_>>(), [3]);
     }
 
-    /// The heading follows the leader while his escort is dead, so it
-    /// respawns behind where he walks now.
     #[test]
     fn a_dead_escort_keeps_the_leaders_heading() {
         let mut s = FollowScene::new(&[(1, [-200.0, 0.0, 0.0], TEAM_ALLIES)]);
@@ -7690,11 +7370,7 @@ mod tests {
         assert_eq!(s.follows[&1].heading, 90.0);
     }
 
-    /// A leader walks +x and stops, then looks back and forth over his
-    /// shoulder. His escort behind him, walked toward its point at a run's
-    /// pace and held there as the brain holds it, never turns back on its
-    /// own steps. With the point read off his view while he stood, it walked
-    /// up past him each time he looked back, and back again.
+    /// Off his view alone the point swings round him each time he looks back.
     #[test]
     fn an_escort_does_not_pace_while_its_leader_looks_about() {
         let mut s = four_mates();
@@ -7738,9 +7414,7 @@ mod tests {
         }
     }
 
-    /// The escort's own death does not end it: it falls in again once it
-    /// spawns within `FOLLOW_LOST` (`an_enemy_in_sight_outranks_the_escort`
-    /// has the fight before).
+    /// Once it spawns within `FOLLOW_LOST`.
     #[test]
     fn an_escort_falls_in_again_after_its_death() {
         let mut s = four_mates();
@@ -7766,9 +7440,8 @@ mod tests {
         assert!(!s.follows.contains_key(&1));
     }
 
-    /// A pair watches 45 degrees either side of straight back from the
-    /// leader's view; a lone escort draws its watch within that, again
-    /// every 2 to 4 s.
+    /// A pair 45 degrees either side of straight back; a lone escort draws its watch within that,
+    /// again every 2 to 4 s.
     #[test]
     fn the_escort_watches_opposite_the_leaders_view() {
         let mut s = four_mates();
@@ -7796,9 +7469,6 @@ mod tests {
         }
     }
 
-    /// The escort ends on the leader's death, team change, leaving or
-    /// spectating, on his going past `FOLLOW_LOST`, on a round restart and
-    /// when its time runs out.
     #[test]
     fn the_escort_ends_on_death_distance_restart_and_time() {
         use crate::game::script::TEAM_SPECTATOR;
@@ -7840,8 +7510,7 @@ mod tests {
         assert!(s.follows.is_empty());
     }
 
-    /// A new call from the same leader restarts the clock and keeps the
-    /// same escorts, even with a nearer teammate by then.
+    /// Even with a nearer teammate by then.
     #[test]
     fn a_second_call_restarts_the_clock_with_the_same_escorts() {
         let mut s = four_mates();
@@ -7857,9 +7526,7 @@ mod tests {
         assert_eq!(s.yes.len(), 1, "no second yes");
     }
 
-    /// The first escort dealt, and only it, says "Yes sir": at once past
-    /// the gate's quiet, or once its team's quiet ends within 3 s; past 3
-    /// s of its own quiet it gives up.
+    /// At once past the gate's quiet, or once its team's quiet ends within 3 s.
     #[test]
     fn the_first_escort_says_yes_within_3_s() {
         use crate::bots::yell::{COD1, Gate, Yell};
@@ -7897,8 +7564,6 @@ mod tests {
         assert!(yes.is_empty(), "given up");
     }
 
-    /// With `Bot::follow` off a live call deals nothing: the views and so
-    /// the brains' cmds are those of a tick with no call.
     #[test]
     fn follow_off_is_todays_brain() {
         let mut s = four_mates();
@@ -7916,9 +7581,8 @@ mod tests {
         }
     }
 
-    /// A board scene: bots `(slot, feet, team)` that read their side's
-    /// board, and the bodies, hits, noises and calls the game shows. The
-    /// world's one wall stands at x = 1000.
+    /// Bots `(slot, feet, team)` that read their side's board, and the bodies, hits, noises and
+    /// calls the game shows. The world's one wall stands at x = 1000.
     struct BoardScene {
         d: BotDriver,
         teams: Vec<i32>,
@@ -8070,8 +7734,7 @@ mod tests {
         }
     }
 
-    /// A bot's fresh hit lies 500 back along its direction from the feet;
-    /// a hit older than a tick or with no direction writes none.
+    /// One older than a tick or with no direction writes none.
     #[test]
     fn a_hurt_contact_lies_back_along_the_hit() {
         use ContactKind::*;
@@ -8087,8 +7750,6 @@ mod tests {
         assert!(s.board(1).is_empty());
     }
 
-    /// With friendly fire on, a teammate's fresh hit on a bot or a human
-    /// writes no `Hurt`: it would point at a friend. The enemy's does.
     #[test]
     fn a_friendly_hit_writes_no_hurt() {
         let mut s = BoardScene::new(&[(1, [100.0, 0.0, 0.0], TEAM_ALLIES)]);
@@ -8108,8 +7769,6 @@ mod tests {
         assert_eq!(s.board(1), [(ContactKind::Hurt, [0.0, -500.0, 0.0], None)]);
     }
 
-    /// A teammate's shot within a bot's hearing writes nothing; the
-    /// enemy's does, and one beyond every bot's hearing does not.
     #[test]
     fn a_teammates_fire_is_not_an_enemy_contact() {
         let mut s = BoardScene::new(&[
@@ -8127,9 +7786,7 @@ mod tests {
         assert_eq!(s.board(1), [(ContactKind::Heard, [600.0, 0.0, 60.0], None)]);
     }
 
-    /// A teammate who died is a `Death` at his last feet, and the yell
-    /// gate still credits his killer's "Enemy down" after the write, which
-    /// holds the driver and so the gate.
+    /// The write holds the driver, and so the gate that credits his killer's "Enemy down".
     #[test]
     fn a_death_is_read_without_touching_the_yell_gate() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
@@ -8147,9 +7804,8 @@ mod tests {
         assert_eq!(s.d.yells.deaths(playing), [3]);
     }
 
-    /// A human teammate's shot is heard where it struck, his fresh hit lies
-    /// back along it, his death where he fell, and his "Enemy spotted"
-    /// where one level trace along his yaw stops.
+    /// The shot where it struck, the hit back along it, the death where he fell, the call where one
+    /// level trace along his yaw stops.
     #[test]
     fn a_humans_shot_call_hit_and_death_are_written() {
         use ContactKind::*;
@@ -8174,8 +7830,6 @@ mod tests {
         assert_eq!(s.rays.get(), 1, "one trace a call");
     }
 
-    /// "Enemy spotted" from a bot, a dead player, a spectator or the enemy
-    /// writes nothing on the side's board and casts no trace.
     #[test]
     fn a_bot_or_dead_players_spotted_call_writes_nothing() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
@@ -8191,8 +7845,6 @@ mod tests {
         assert_eq!(s.rays.get(), 0);
     }
 
-    /// An enemy playing in `on_side` whom no bot saw, heard or was hit by
-    /// is on no board, and neither is his death.
     #[test]
     fn nothing_reads_true_positions() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
@@ -8203,7 +7855,6 @@ mod tests {
         assert!(s.board(0).is_empty() && s.board(1).is_empty());
     }
 
-    /// A new round or a new level empties both boards.
     #[test]
     fn a_restart_clears_the_boards() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
@@ -8226,8 +7877,6 @@ mod tests {
         assert!(s.board(1).is_empty());
     }
 
-    /// A side none of whose bots reads the board keeps it empty, whatever
-    /// they perceive.
     #[test]
     fn no_reader_on_writes_nothing() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
@@ -8251,8 +7900,6 @@ mod tests {
         );
     }
 
-    /// Outside S&D a side with one bot whose look is on writes what its
-    /// bots see; the other side, with none, writes nothing.
     #[test]
     fn a_look_reader_writes_the_board_outside_sd() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
@@ -8269,8 +7916,7 @@ mod tests {
         assert!(s.board(0).is_empty());
     }
 
-    /// The same tick with the look off, or with only S&D readers (retake,
-    /// push), leaves both boards empty outside S&D.
+    /// S&D readers (retake, push) read nothing outside it.
     #[test]
     fn no_reader_writes_nothing_outside_sd() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
@@ -8314,8 +7960,6 @@ mod tests {
         roam_pull(&s.d, slot, v, s.now + 1500, &cx)
     }
 
-    /// With `roam_board` on a `tdm` roam reads its side's board; off, it
-    /// reads nothing, though the board is written.
     #[test]
     fn roam_off_fills_no_pulls() {
         let mut s = roam_scene();
@@ -8330,9 +7974,7 @@ mod tests {
         assert!(roam_pull_of(&s, 1, true).is_empty());
     }
 
-    /// A hot spot with a teammate standing within `MATE_PULL_NEAR` pulls
-    /// half as hard, one with two not at all; a teammate farther off
-    /// leaves it be.
+    /// Within `MATE_PULL_NEAR`; two take the pull away.
     #[test]
     fn a_hot_spot_teammates_stand_at_pulls_less() {
         let pull = |x: f32| Pull {
@@ -8359,7 +8001,6 @@ mod tests {
         );
     }
 
-    /// A follower holding a destination picks no roam: no pulls.
     #[test]
     fn no_pulls_with_a_dest_held() {
         let mut s = roam_scene();
@@ -8373,9 +8014,8 @@ mod tests {
         assert!(!roam_pull_of(&s, 1, true).is_empty());
     }
 
-    /// Only `tdm` and `war` roam by the board: an objective level (here
-    /// `sd` and `dom`) fills none with `roam_board` on, though its side's
-    /// board is written, nor does a bot on no side (`dm`).
+    /// An objective level's board is written all the same. Nor does a bot on no side (`dm`) read
+    /// one.
     #[test]
     fn no_pulls_outside_tdm() {
         for gt in [
@@ -8391,9 +8031,7 @@ mod tests {
         assert!(roam_pull_of(&s, 1, true).is_empty());
     }
 
-    /// Of five allies on one `Seen` contact 600 away, only the still
-    /// reader gets it: not a roaming walker, a fighter, a linked bot nor
-    /// one with its look off.
+    /// Not a roaming walker, a fighter, a linked bot nor one with its look off.
     #[test]
     fn contact_is_filled_only_for_still_readers() {
         let at = [0.0; 3];
@@ -8415,9 +8053,6 @@ mod tests {
         }
     }
 
-    /// Two still readers on one new `Seen` contact each get it on the
-    /// first tick past their own delay: the same tick only when the two
-    /// delays round to it.
     #[test]
     fn two_readers_turn_on_one_contact_at_their_own_delays() {
         let frame = crate::server::FRAME_MS;
@@ -8454,8 +8089,7 @@ mod tests {
         assert!(differ > 0, "some pair turns on apart");
     }
 
-    /// An enemy a teammate saw by the site is a pusher's first pre-aim
-    /// spot at the chest the board holds, not lifted again.
+    /// The chest height the board holds is not lifted again.
     #[test]
     fn a_seen_contact_is_pre_aimed_at_its_written_height() {
         let chest = [300.0, 0.0, 40.0];
