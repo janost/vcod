@@ -18,7 +18,10 @@
 #                    tmp/cod4-gsc); no `+` in it: the engine splits its
 #                    command line on `+`
 #   PORT             the server's port (default 28975)
-#   DEVELOPER        the `developer` cvar (default 1)
+#   DEVELOPER        the `developer` cvar (default 1). At 1 the server refuses
+#                    every connect (cod4-handshake.md 1, 2.1); below it a
+#                    runtime error is no PROBE_FATAL: the engine logs a stack
+#                    trace and runs on
 #   PRE_MAP_ARGS     extra engine arguments placed before the map, e.g.
 #                    `+set developer 0`; the last `developer` wins
 #   PROBE_UNTIL      ERE: stop once games_mp.log has a matching line (default
@@ -32,7 +35,8 @@
 #                    print after the PROBE lines
 #   CLIENT           a command started in the namespace once the probe is
 #                    done, ahead of RCON (`$PORT` names the server's port),
-#                    and waited for after it: a `cod4_probe` client. Its
+#                    and waited for after it: a `cod4_probe` client by
+#                    absolute path, with DEVELOPER=0. Its
 #                    `server command <n>: <text>` lines, each sequence once,
 #                    print last as `C <n> <text>`
 #

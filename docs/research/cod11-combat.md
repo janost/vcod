@@ -9364,7 +9364,7 @@ does not; nothing is drawn or aimed in those frames.
 #### 15.7.1 Measured: a retail client's cmds around a hip shot
 
 **The capture.** VERIFIED (a live capture), `retail-client-2026-11-24/1-kick`
-(`client.log`, `analysis.txt`; `docs/dev/retail.md`, "Kick"): a retail 1.1
+(`client.log`, `analysis.txt`; `docs/dev/retail.md`, "Retail client captures"): a retail 1.1
 `CoDMP.exe` under Wine fired 12 `m1carbine_mp` hip shots on mp_carentan
 under `probe_rc_kick`, mouse untouched, at uncapped frames: 21503 cmds,
 frame median 1 ms, one cmd a frame. Ten shots had the view still for the
