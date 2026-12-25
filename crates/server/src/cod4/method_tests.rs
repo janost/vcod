@@ -132,14 +132,14 @@ fn rounds(t: &mut Two) -> (i32, i32) {
 
 fn roster(t: &mut Two, name: &str) -> i32 {
     let at = vcod_cod4::net::delta::word_named(&CLIENT_STATE, name);
-    t.level.client_state(0, "target").0[at] as i32
+    t.level.client_state(0).0[at] as i32
 }
 
 fn attached(t: &mut Two) -> i32 {
     (0..6)
         .filter(|&k| {
             let at = vcod_cod4::net::delta::word_at(&CLIENT_STATE, "attachModelIndex", k);
-            t.level.client_state(0, "target").0[at] != 0
+            t.level.client_state(0).0[at] != 0
         })
         .count() as i32
 }

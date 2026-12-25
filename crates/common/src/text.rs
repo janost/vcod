@@ -71,7 +71,8 @@ pub fn split_commands(text: &str) -> Vec<String> {
 pub fn cmd_tokenize(game: Game, s: &str) -> Vec<String> {
     let max = if game == Game::Cod1 { 256 } else { 512 };
     let b = s.as_bytes();
-    // CoD1 and CoD2 compare a signed `char`: a byte past 127 separates.
+    // CoD1 and CoD2 compare a signed `char`: a letter past ASCII, whose byte
+    // is past 127 in every code page, separates.
     let gap = |c: u8| match game {
         Game::Cod1 | Game::Cod2 => c <= b' ' || c > 127,
         Game::Cod4 => c <= b' ' && !(0x14..=0x16).contains(&c),
@@ -255,6 +256,29 @@ pub fn latin1_bytes(s: &str) -> Vec<u8> {
     s.chars().map(|c| u8::try_from(c).unwrap_or(b'.')).collect()
 }
 
+/// The bytes a client sends a reliable command as: [`latin1_bytes`] with
+/// 0x92 as `'`, which is how the server's reader keeps it. Both sides key
+/// the scramble on this copy (cod2-protocol.md 2.4).
+pub fn client_command_bytes(s: &str) -> Vec<u8> {
+    let mut bytes = latin1_bytes(s);
+    for b in bytes.iter_mut().filter(|b| **b == 0x92) {
+        *b = b'\'';
+    }
+    bytes
+}
+
+/// Bytes `start..end` of a retail string, one char here each, clamped to
+/// its length.
+pub fn byte_slice(s: &str, start: usize, end: usize) -> &str {
+    let at = |n: usize| s.char_indices().nth(n).map_or(s.len(), |(i, _)| i);
+    &s[at(start)..at(end.max(start))]
+}
+
+/// Cuts `s` to its first `n` retail bytes ([`byte_slice`]).
+pub fn truncate_bytes(s: &mut String, n: usize) {
+    s.truncate(byte_slice(s, 0, n).len());
+}
+
 /// `Q_CleanStr` (CoD2's `I_CleanStr`): colour codes out (`^` and the
 /// character after it, unless that is another `^`), then anything outside
 /// printable ASCII.
@@ -422,6 +446,13 @@ mod tests {
             (&[Cod4], "x /*/ y", &["x"]),
             (&[Cod1, Cod2], "a\u{e9}b \u{15}c", &["a", "b", "c"]),
             (&[Cod4], "a\u{e9}b \u{15}c", &["a\u{e9}b", "\u{15}c"]),
+            // Letters no Latin-1 byte holds, as a UTF-8 config gives them.
+            (
+                &[Cod1, Cod2],
+                "a\u{436}\u{142}b \"\u{436}\"",
+                &["a", "b", "\u{436}"],
+            ),
+            (&[Cod4], "a\u{436}\u{142}b", &["a\u{436}\u{142}b"]),
         ];
         for (games, line, want) in rows {
             for &game in *games {

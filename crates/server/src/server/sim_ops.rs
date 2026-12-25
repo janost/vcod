@@ -355,10 +355,6 @@ pub(super) fn mirror_roster(clients: &[Option<Client>], rt: &mut script::ScriptR
         h.roster = roster.next().flatten();
         if let Some(c) = clients.get(slot) {
             h.addr = c.as_ref().map(|c| c.link.addr.ip());
-            h.name.clear();
-            if let Some(c) = c {
-                h.name.push_str(&c.name);
-            }
         }
     }
 }

@@ -200,12 +200,7 @@ impl GameHost {
     /// The caller's name as the banner line names it: `Q_CleanStr` of the
     /// session name.
     fn timeout_name(&self, slot: usize) -> String {
-        crate::game::say::clean_name(
-            self.clients
-                .get(slot)
-                .map(|c| &c.name)
-                .map_or("", String::as_str),
-        )
+        crate::game::say::clean_name(self.client_name(slot))
     }
 }
 

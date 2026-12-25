@@ -157,7 +157,7 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
     let s = Cod4Session::connect(
         a.addr,
         Connect {
-            password: &a.password,
+            info: a.info.clone(),
             downloads: Some(crate::play::cod4::Fetch {
                 root: &a.game_dir,
                 allow: a.allow_download,
@@ -171,7 +171,8 @@ fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<C
                 max_packets: a.max_packets,
             }),
             cp: vcod_cod4::net::conn::Cp::Iwds(vcod_common::game_dir::main_dir(&a.game_dir)),
-            ..Connect::new(&a.name, a.join.clone())
+            join: a.join.clone(),
+            ..Connect::default()
         },
     )
     .map_err(|e| crate::play::cod4::localize_refusal(e, &a.game_dir))?;
@@ -258,10 +259,8 @@ pub(crate) const LEAVE_WAIT: Duration = Duration::from_secs(1);
 pub(crate) struct JoinArgs {
     pub addr: SocketAddr,
     pub server: String,
-    pub name: String,
-    /// The userinfo's `password`: the browser's `password` dvar, the
-    /// console's `password` cvar.
-    pub password: String,
+    /// The console's userinfo cvars; `password` may be the browser's.
+    pub info: vcod_common::net::Userinfo,
     pub join: crate::play::cod4_menus::Join,
     pub game_dir: PathBuf,
     /// `cl_allowDownload` and `cl_wwwDownload`.
@@ -657,8 +656,10 @@ mod tests {
             let mut l = Loader::start(JoinArgs {
                 addr,
                 server: addr.to_string(),
-                name: "loader".into(),
-                password: String::new(),
+                info: vcod_common::net::Userinfo {
+                    name: "loader".into(),
+                    ..Default::default()
+                },
                 join: crate::play::cod4_menus::Join::default(),
                 game_dir: game_dir.clone(),
                 allow_download: false,
@@ -784,8 +785,10 @@ mod tests {
         JoinArgs {
             addr,
             server: addr.to_string(),
-            name: "canceller".into(),
-            password: String::new(),
+            info: vcod_common::net::Userinfo {
+                name: "canceller".into(),
+                ..Default::default()
+            },
             join: crate::play::cod4_menus::Join::default(),
             game_dir,
             allow_download: false,

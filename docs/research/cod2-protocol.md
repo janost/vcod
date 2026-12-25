@@ -793,8 +793,9 @@ VERIFIED. That rule (`SV_ClientCommand`, 0x8090bac): on a client in the world
 with `sv_floodProtect` on, a command other than `team `, `score ` and `mr `
 (prefixes, case folded) inside 800 ms of the last non-exempt one skips the
 game, and every non-exempt command pushes the window to now + 800. VERIFIED.
-vcod keeps no control character of a `userinfo` or `connect` (`kept_userinfo`,
-CoD4 too): a newline in a name would start a forged line of games_mp.log.
+vcod keeps no quote and no control character of a `userinfo` or `connect`
+(`kept_userinfo`, every game): a newline in a name would start a forged line of
+games_mp.log. Retail keeps both.
 
 In `ClientCommand` (lnxded 0x8100e62) `say`, `say_team` and `score` come
 first; a client whose `pm_type` (gclient+4) is 5, the intermission, gets
@@ -1056,6 +1057,49 @@ map cycle (cod2-map-cycle.md). On the same recipe the cheat, vote, `where`,
 `MP_DISCONNECTED` goes out before `J`, 15.8), except the
 `Going to CS_ZOMBIE for <name>` line retail's `developer 1` adds to a kick's
 rcon reply. VERIFIED live.
+
+### 3.4.3 A name change
+
+`SV_UpdateUserinfo_f` (lnxded 0x8090a04) copies the argument into the client's
+userinfo and runs `SV_UserinfoChanged` (0x80907cc) and the game's
+`ClientUserinfoChanged` (0x80f8c5e). INFERRED (the names). The game's copy of the
+name:
+
+- A client whose `sess.connected` (gclient+0x26c4) is 2 while the level's name
+  mode (0x864c594) is not 0 gets the userinfo's `name` cleaned into `newnetname`
+  (gclient+0x2708) alone (0x80f8d38..0x80f8d80). Anyone else gets it into
+  `netname` (gclient+0x2784), copied on into `newnetname`
+  (0x80f8d8a..0x80f8e0f). VERIFIED (the instructions). The field names are
+  INFERRED (Q3's).
+- Then `netname` goes into the client state (0x80f8e34..0x80f8e57), so the
+  scoreboard shows what the game holds. VERIFIED (the instructions).
+- `setClientNameMode` stores the mode: 0 for `auto_change` (0x8115ef5), 1 for
+  `manual_change` (0x8115f0e). `updateClientNames` (0x8115f28) raises `Only works
+  in [manual_change] mode` (0x815cd40) in mode 0, then for each client with
+  `sess.connected` 2 and the two names apart copies `newnetname` over `netname`
+  and runs `ClientUserinfoChanged` (0x8115f65..0x8115fdc). VERIFIED (the
+  instructions). Stock `sd` passes `manual_change`, the other gametypes
+  `auto_change`; no stock script calls `updateClientNames`. VERIFIED (the iwds'
+  scripts). So on `sd` a rename shows from the next `ClientConnect` on.
+
+`ClientCleanName` (0x80f8b2c), given 0x20 bytes, keeps 31. VERIFIED (the
+instructions):
+
+- a space while nothing is kept yet is dropped, and so is a fourth space in a
+  row (0x80f8bf1);
+- `^` and the character after it go when `ColorIndex` (0x80b72ec, 7 past the
+  digits) reads 0, which is `^0` alone; any other pair is kept whole, or ends the
+  name when fewer than two bytes are left (0x80f8b9b..0x80f8bb4); a `^` at the
+  end ends it;
+- a name with no character outside the pairs is `UnnamedPlayer` (0x8157e64).
+
+vcod: `game::netname` for all games, the versions' `ClientCleanName` in
+`HostProfile::names`. The one name is `HostClient::name`: the scripts' `.name`,
+the localized lines, chat, votes, the game's log lines and the client states read
+it. The engine's copy (`Conn::name`, `Client::name`) follows the userinfo at once,
+for `status`, `kick <name>`, `getstatus` and the drop line. A rename counts
+against the client's script string budget, past which the game keeps the old name;
+that is vcod's own. `updateClientNames` has no handler.
 
 ### 3.5 `svc_download` (5)
 

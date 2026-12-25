@@ -578,10 +578,10 @@ impl ScriptSource for Cod4Scripts {
             && let Some(rel) = vcod_common::game_dir::confined_rel_path(&path)
             && let Ok(text) = std::fs::read(dir.join(rel))
         {
-            return Some(String::from_utf8_lossy(&text).into_owned());
+            return Some(vcod_common::text::latin1(&text));
         }
         let bytes = self.assets.read(&path)?;
-        Some(String::from_utf8_lossy(&bytes).into_owned())
+        Some(vcod_common::text::latin1(&bytes))
     }
 }
 
@@ -852,11 +852,7 @@ pub fn log_printf(host: &mut crate::game::host::GameHost, text: String) {
 /// A client's `I_CleanStr`'d name and GUID, as `G_Say` and the weapon
 /// pickup's log lines read them (`pers.netname`, `SV_GetGuid`).
 pub fn log_client(host: &crate::game::host::GameHost, slot: usize) -> (String, String) {
-    let name = host
-        .clients
-        .get(slot)
-        .map(|c| &c.name)
-        .map_or("", String::as_str);
+    let name = host.client_name(slot);
     let guid = match &host.ext {
         crate::game::host::HostExt::Cod4(c) => c.clients.get(slot).map(|c| c.guid.clone()),
         _ => None,

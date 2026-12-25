@@ -549,9 +549,7 @@ fn script_say(
     let slot = client_receiver(host, recv)?.index();
     let mut text = format!("\u{14}{}", super::message::construct(host, cx, args));
     // The 0x3ff-byte buffer behind the leading byte.
-    while text.len() > 0x3ff {
-        text.pop();
-    }
+    vcod_common::text::truncate_bytes(&mut text, 0x3ff);
     host.say(cx, slot, None, mode, &text);
     Ok(Value::Undefined)
 }
@@ -1743,11 +1741,7 @@ mod tests {
     fn a_localized_value_carries_its_substitution_arguments() {
         let (mut vm, mut host) = fixture();
         vm.with_cx(|cx| {
-            let e = host.ents.spawn_client(cx, 0, None).unwrap();
-            let name = Value::String(cx.intern_exact("vcod"));
-            if let Some(c) = host.ents.get_mut(e).and_then(|x| x.client.as_mut()) {
-                c[0] = name;
-            }
+            let e = host.connect_client(cx, 0, "vcod").unwrap();
             let cvar = Value::String(cx.intern_exact("cg_objectiveText"));
             let text = Value::Localized(cx.intern_exact("MPSCRIPT_WINS"));
             set_client_cvar(

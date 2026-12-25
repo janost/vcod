@@ -1,5 +1,7 @@
 //! One connected client's server-side state (`client_t`).
 
+use crate::botmgmt::MAX_NAME_BYTES;
+use crate::engine::conn::kept_userinfo;
 use crate::engine::slot::Link;
 use crate::engine::{Lan, link};
 use crate::spectate::ClientSim;
@@ -10,9 +12,6 @@ use vcod_common::net::codec::client_read_string;
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::netchan::{ClientMessage, MAX_RELIABLE_COMMANDS, ServerNetchan};
 use vcod_common::net::snapshot::SentSnapshot as Snapshot;
-
-/// `MAX_NAME_LENGTH`, a byte cap since the value is remote input.
-const MAX_NAME: usize = 32;
 
 /// Retail's `PACKET_BACKUP`; the client's own `SnapshotRing` ring size matches.
 pub const SV_PACKET_BACKUP: usize = crate::engine::slot::PACKET_BACKUP;
@@ -158,11 +157,14 @@ impl Client {
         userinfo: String,
         now: Instant,
     ) -> Self {
-        let name = sanitize_name(
-            vcod_common::net::info_value_for_key(&userinfo, "name").unwrap_or("UnnamedPlayer"),
+        let link = Link::new(
+            addr,
+            ServerNetchan::new(qport, challenge),
+            kept_userinfo(&userinfo),
         );
+        let name = engine_name(link.raw_name());
         Client {
-            link: Link::new(addr, ServerNetchan::new(qport, challenge), userinfo),
+            link,
             pure: Pure::Unchecked,
             download: None,
             www: Default::default(),
@@ -371,6 +373,13 @@ impl Client {
         Some(pkt)
     }
 
+    /// A `userinfo` command's string, kept as the connect's, and the
+    /// engine's copy of the name off it.
+    pub fn set_userinfo(&mut self, sent: &str) {
+        self.link.userinfo = kept_userinfo(sent);
+        self.name = engine_name(self.link.raw_name());
+    }
+
     /// Commits a message that passed every check: the netchan sequence, the
     /// acks and the timeout clock. The address is the caller's call, see
     /// `Server::handle_client_packet`.
@@ -383,20 +392,13 @@ impl Client {
     }
 }
 
-/// Strips the quote that delimits a `statusResponse` player line and any
-/// control char, caps the length, falls back to `UnnamedPlayer`.
-pub fn sanitize_name(raw: &str) -> String {
-    let mut out = String::with_capacity(MAX_NAME);
-    for c in raw.chars().filter(|c| *c != '"' && !c.is_control()) {
-        if out.len() + c.len_utf8() > MAX_NAME {
-            break;
-        }
-        out.push(c);
+/// The engine's copy of a kept userinfo's name (`cl->name`, 0x20 bytes),
+/// `UnnamedPlayer` for none.
+fn engine_name(raw: &str) -> String {
+    if raw.is_empty() {
+        return "UnnamedPlayer".into();
     }
-    if out.is_empty() {
-        out.push_str("UnnamedPlayer");
-    }
-    out
+    raw.chars().take(MAX_NAME_BYTES).collect()
 }
 
 #[cfg(test)]
@@ -587,22 +589,21 @@ mod tests {
         assert_eq!(c.queue_server_command("v c3 2"), Queued::Replaced);
     }
 
+    /// A quote or newline could invent a `statusResponse` player line, an
+    /// ESC would reach the terminal through the log lines.
     #[test]
     fn a_name_cannot_forge_a_status_line_or_an_escape_sequence() {
-        // A quote or newline could invent a `statusResponse` player line.
-        assert_eq!(sanitize_name("ab\"\n0 0 \"admin"), "ab0 0 admin");
-        // ESC would reach the terminal through the log lines.
-        assert_eq!(sanitize_name("\u{1b}[2Jgone"), "[2Jgone");
-        assert_eq!(sanitize_name("\"\""), "UnnamedPlayer");
-        assert_eq!(sanitize_name(""), "UnnamedPlayer");
-    }
-
-    #[test]
-    fn the_cap_is_32_bytes_on_a_char_boundary() {
-        assert_eq!(sanitize_name(&"x".repeat(64)), "x".repeat(32));
-        // 'ä' is two bytes; the twelfth must be dropped whole, not cut in half.
-        let name = sanitize_name(&("ä".repeat(10) + &"x".repeat(11) + "ä"));
-        assert_eq!(name, "ä".repeat(10) + &"x".repeat(11));
-        assert_eq!(name.len(), 31);
+        let mut c = active();
+        let long = "x".repeat(64);
+        for (sent, name) in [
+            ("ab\"\n0 0 \"admin", "ab0 0 admin"),
+            ("\u{1b}[2Jgone", "[2Jgone"),
+            ("\"\"", "UnnamedPlayer"),
+            ("", "UnnamedPlayer"),
+            (long.as_str(), &long[..31]),
+        ] {
+            c.set_userinfo(&format!("\\rate\\5000\\name\\{sent}"));
+            assert_eq!(c.name, name, "{sent:?}");
+        }
     }
 }

@@ -1,34 +1,18 @@
 //! Connectionless packets: getinfo, getstatus, rcon, getchallenge and connect.
 
 use super::*;
-
-/// The line of a connectionless packet as `SV_ConnectionlessPacket`
-/// (cod_lnxded 0x808c63c) reads it: `MSG_ReadStringLine` stops at a NUL, a
-/// newline or 1023 bytes and turns `%` and every byte past 127 into `.`
-/// (docs/research/cod11-server-handshake.md, "The challenge key").
-fn oob_line(raw: &[u8]) -> String {
-    raw.get(4..)
-        .unwrap_or_default()
-        .iter()
-        .take_while(|&&b| b != 0 && b != b'\n')
-        .take(1023)
-        .map(|&b| {
-            if b == b'%' || b > 127 {
-                '.'
-            } else {
-                char::from(b)
-            }
-        })
-        .collect()
-}
+use vcod_common::net::connectionless::string_line;
 
 /// `Cmd_Argv(n)` of a connectionless packet: its line through
 /// `Cmd_TokenizeString`.
 fn oob_argv(raw: &[u8], n: usize) -> String {
-    vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, &oob_line(raw))
-        .into_iter()
-        .nth(n)
-        .unwrap_or_default()
+    vcod_common::text::cmd_tokenize(
+        vcod_common::game::Game::Cod1,
+        &string_line(raw.get(4..).unwrap_or_default()),
+    )
+    .into_iter()
+    .nth(n)
+    .unwrap_or_default()
 }
 
 /// `Info_RemoveKey`: the info string without `key`'s pair.
@@ -373,7 +357,10 @@ impl Server {
     /// rate-limited request gets nothing.
     fn svc_remote_command(&mut self, from: SocketAddr, raw: &[u8], read: Instant, now: Instant) {
         use crate::rcon::Verdict;
-        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, &oob_line(raw));
+        let args = vcod_common::text::cmd_tokenize(
+            vcod_common::game::Game::Cod1,
+            &string_line(raw.get(4..).unwrap_or_default()),
+        );
         let password =
             (self.level_cvar("rconPassword")).unwrap_or_else(|| self.game.rcon_password.clone());
         let verdict = (self.core.rcon).check(&password, &args, from.ip(), read);
@@ -619,7 +606,7 @@ impl Server {
         let mut client = Client::new(from, qport, challenge, userinfo, now);
         client.link.last_packet_ms = self.svs_time_ms();
         log::info!("client {slot} {:?} connected from {from}", client.name);
-        let name = client.name.clone();
+        let name = client.link.raw_name().to_string();
         self.core.clients[slot] = Some(client);
         self.game.udp_slots |= 1 << slot;
         if let Some(rt) = self.game.module.script.as_mut() {
@@ -753,9 +740,10 @@ mod tests {
     /// key"); the info string's own stripping (`;`, `\`) comes after.
     #[test]
     fn oob_argv_reads_the_line_as_retail_does() {
-        let cases: [(&[u8], &str); 12] = [
+        let cases: [(&[u8], &str); 13] = [
             (b"getinfo a\xc3\xa9b", "a..b"),
             (b"getinfo a%b", "a.b"),
+            (b"getinfo a\x92b", "a'b"),
             (b"getinfo a\x7fb", "a\x7fb"),
             (b"getinfo a\x01b", "a"),
             (b"getinfo a\nb", "a"),

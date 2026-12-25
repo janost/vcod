@@ -249,7 +249,7 @@ impl Cod4World {
         (1..)
             .zip(vcod_cod4::shock::CS_NAMES)
             .filter(|&(_, i)| {
-                let name = String::from_utf8_lossy(cs(i));
+                let name = vcod_common::text::latin1(cs(i));
                 !name.is_empty() && self.shock(&name).is_some_and(|p| p.movement)
             })
             .fold(0, |bits, (k, _)| bits | 1u16 << k)

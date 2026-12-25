@@ -113,6 +113,11 @@ pub struct Cod2Client {
     test: bool,
 }
 
+/// `SV_UserinfoChanged` (0x80907cc) copies the name into 0x20 bytes.
+impl crate::engine::slot::ConnExtra for Cod2Client {
+    const NAME_MAX: usize = 31;
+}
+
 /// The pure lists of `SV_SpawnServer` (cod2-protocol.md 11.3).
 #[derive(Default)]
 struct Iwds {
@@ -473,11 +478,6 @@ impl conn::ConnGame for Cod2Game {
     }
     fn modded(e: &Cod2Server) -> bool {
         e.modded()
-    }
-    fn status_name(c: &Client) -> String {
-        vcod_common::net::info_value_for_key(&c.link.userinfo, "name")
-            .unwrap_or("")
-            .to_string()
     }
     const VOICE_QPORT_SIGNED: bool = true;
     fn voicer(e: &Cod2Server, slot: usize) -> Option<crate::voice::Voicer> {
@@ -1191,8 +1191,10 @@ impl Cod2Server {
                 self.drop_client(slot, "EXE_DISCONNECTED");
                 return false;
             }
+            // `SV_UpdateUserinfo_f` (0x8090a04): the engine's copy, then
+            // `ClientUserinfoChanged` (0x80f8c5e) for the game's name.
             "userinfo" => {
-                c.link.userinfo = conn::kept_userinfo(args.get(1).map_or("", String::as_str));
+                c.set_userinfo(args.get(1).map_or("", String::as_str));
                 self.userinfo_changed(slot);
             }
             "vdr" | "download" | "nextdl" | "stopdl" | "donedl" | "retransdl" | "wwwdl" => {
@@ -1254,26 +1256,28 @@ impl Cod2Server {
             "donedl" if conn::gamestate_last(c) => {}
             "donedl" => self.send_gamestate(slot),
             "retransdl" => c.extra.download.retransmit(atoi(arg(1))),
-            "wwwdl" => {
-                let who = vcod_common::net::info_value_for_key(&c.link.userinfo, "name");
-                match c.extra.download.wwwdl(arg(1), who.unwrap_or("")) {
-                    house::Www::None => {}
-                    house::Www::Gamestate if conn::gamestate_last(c) => {}
-                    house::Www::Gamestate => self.send_gamestate(slot),
-                    house::Www::Drop(why) => self.drop_client(slot, why),
-                }
-            }
+            "wwwdl" => match c.extra.download.wwwdl(arg(1), &c.name) {
+                house::Www::None => {}
+                house::Www::Gamestate if conn::gamestate_last(c) => {}
+                house::Www::Gamestate => self.send_gamestate(slot),
+                house::Www::Drop(why) => self.drop_client(slot, why),
+            },
             _ => {}
         }
     }
 
     /// `SV_UserinfoChanged` (0x80907cc): the rate, the snapshot interval,
-    /// `sendVoice` off the rate and `cl_voice`, and the www flag.
+    /// `sendVoice` off the rate and `cl_voice`, the www flag, then the
+    /// game's `ClientUserinfoChanged`.
     fn userinfo_changed(&mut self, slot: usize) {
         let dedicated = self.int("dedicated");
         if let Some(c) = self.core.clients[slot].as_mut() {
             c.rates = link::Rates::of(&c.link.userinfo, c.lan, dedicated);
             c.voice.send = crate::voice::wants(&c.link.userinfo, c.rates.rate);
+            if let Some(level) = self.game.level.as_mut() {
+                level.rt.host.clients[slot].addr = Some(c.link.addr.ip());
+                level.rt.userinfo_changed(slot, c.link.raw_name());
+            }
         }
     }
 
@@ -1470,11 +1474,7 @@ impl Cod2Server {
         c.state = State::Zombie;
         c.extra.download.close();
         let bot = c.bot;
-        let name = vcod_common::net::info_value_for_key(&c.link.userinfo, "name")
-            .unwrap_or("")
-            .chars()
-            .take(31)
-            .collect::<String>();
+        let name = c.name.clone();
         let addr = c.link.addr;
         // The first slot with the client's address (`SV_DropClient`
         // 0x808f02e), skipped for a bot.
@@ -1745,9 +1745,9 @@ impl Cod2Server {
         }
     }
 
-    /// One client state per client with a gamestate: its team, its
-    /// userinfo's name, and with a level the body model and attachments
-    /// the script set.
+    /// One client state per client with a gamestate: its team, and with a
+    /// level the game's name for it, the body model and the attachments the
+    /// script set.
     fn client_states(&mut self) -> Vec<ClientState2> {
         let mut level = self.game.level.as_mut();
         self.core
@@ -1756,11 +1756,9 @@ impl Cod2Server {
             .enumerate()
             .filter_map(|(i, c)| {
                 let c = c.as_ref().filter(|c| c.state != State::Connected)?;
-                let name =
-                    vcod_common::net::info_value_for_key(&c.link.userinfo, "name").unwrap_or("");
                 Some(match level.as_deref_mut() {
-                    Some(level) => level.client_state(i, name),
-                    None => crate::game::cod2_wire::bare_client_state(i, name),
+                    Some(level) => level.client_state(i),
+                    None => crate::game::cod2_wire::bare_client_state(i, &c.name),
                 })
             })
             .collect()
@@ -1771,12 +1769,11 @@ impl Cod2Server {
     /// reconnect's old client freed already).
     fn admit(&mut self, slot: usize, from: SocketAddr, qport: u16, challenge: i32, userinfo: &str) {
         let (origin, angles) = self.game.spot;
+        let c = self.new_client(slot, from, qport, challenge, userinfo);
         if let Some(level) = self.game.level.as_mut() {
-            let name = vcod_common::net::info_value_for_key(userinfo, "name").unwrap_or("");
-            level.rt.host.clients[slot].name = name.to_string();
-            level.connect_at(slot, name, origin, angles);
+            level.connect_at(slot, c.link.raw_name(), origin, angles);
         }
-        self.core.clients[slot] = Some(self.new_client(slot, from, qport, challenge, userinfo));
+        self.core.clients[slot] = Some(c);
     }
 
     /// A client connected in `slot`: a spectator at the intermission spot.

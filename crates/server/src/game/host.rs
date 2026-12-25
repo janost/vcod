@@ -697,6 +697,7 @@ const PLAIN_EXCEPT: &[&str] = &[
     "glowcolor",
     "alpha",
     "glowalpha",
+    "name",
 ];
 
 /// A field name's place in [`PLAIN_EXCEPT`], `None` for a plain one.
@@ -837,9 +838,8 @@ pub struct HostClient {
     /// The slot as `Server` last mirrored it, for the scoreboard and
     /// `player_die`'s follower walk, which run inside the VM.
     pub roster: Option<crate::game::scoreboard::RosterSlot>,
-    /// The userinfo name, mirrored with `roster`: what `G_Say` reads
-    /// (`gclient+0x21b4`), which follows a rename where the entity's `.name`
-    /// does not.
+    /// The game's name for the client (1.1's `gclient+0x21b4`), the one
+    /// home of the entity's `.name` too (`game::netname`).
     pub name: String,
     /// Where the client's commands come from, which each engine writes ahead
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
@@ -968,7 +968,6 @@ impl HostClient {
             // Written ahead of the connect (`Cod2Level::connect_at`,
             // `Cod4Level::connect`, `addTestClient`) and mirrored by `Server`.
             roster: old.roster,
-            name: old.name,
             // Mirrored in from the sim by `Server` every tick
             // (`replay_moves`) or rewritten by the next aim trace.
             prone_cone: old.prone_cone,
@@ -1396,7 +1395,7 @@ impl GameHost {
     }
 
     /// `ClientConnect` up to its callback: the slot's `gclient_t` cleared,
-    /// the entity allocated with any carried `pers`, `.name` filled in. The
+    /// the name taken, the entity allocated with any carried `pers`. The
     /// caller runs `CodeCallback_PlayerConnect` on the entity it returns.
     pub fn connect_client(&mut self, cx: &mut Cx, slot: usize, name: &str) -> Option<EntId> {
         // The slot's `gclient_t` starts clean, so a reconnect into a slot
@@ -1406,6 +1405,7 @@ impl GameHost {
         if let Some(c) = self.clients.get_mut(slot) {
             c.reconnect(g_speed);
         }
+        self.set_client_name(slot, name);
         if let Some(s) = self.dobj_posed.get_mut(slot) {
             s.reset();
         }
@@ -1429,13 +1429,6 @@ impl GameHost {
                 return None;
             }
         };
-        // `.name` is `CLIENT_FIELDS[0]`; retail fills it in
-        // `ClientUserinfoChanged`, before the callback runs.
-        let field = cx.intern_folded("name");
-        let value = Value::String(cx.intern_exact(name));
-        if let Err(e) = vcod_gsc::Host::set_field(self, cx, id, field, value) {
-            log::error!("client {slot}: name not set: {e:?}");
-        }
         Some(id)
     }
 
@@ -3291,6 +3284,9 @@ impl Host for GameHost {
                     return Some(Value::Vector(self.dobj_posed[slot].angles()));
                 }
                 "health" => return Some(Value::Int(self.clients[slot].vitals.health)),
+                "name" => {
+                    return Some(Value::String(cx.intern_exact(&self.clients[slot].name)));
+                }
                 "maxhealth" => {
                     return Some(Value::Int(self.clients[slot].vitals.max_health));
                 }
@@ -3602,7 +3598,7 @@ impl GameHost {
         let client_arm = cx.resolve_folded(field);
         let client_arm = matches!(
             client_arm,
-            "health" | "maxhealth" | "statusicon" | "headicon" | "headiconteam"
+            "health" | "maxhealth" | "statusicon" | "headicon" | "headiconteam" | "name"
         ) || (cod1 && client_arm == "angles");
         let has_client = slot.is_some();
         let reach = match route {
@@ -3633,6 +3629,13 @@ impl GameHost {
                 if let Route::Engine { slot, .. } = fields::route_entity("speed") {
                     e.engine[slot] = Value::Float(speed as f32);
                 }
+                return Ok(());
+            }
+            if cx.resolve_folded(field) == "name" {
+                let (Value::String(a) | Value::Localized(a)) = value else {
+                    return Err(ErrorKind::BadType("wrong type for a client field"));
+                };
+                self.clients[slot].name = cx.resolve(a).to_string();
                 return Ok(());
             }
             let v = &mut self.clients[slot].vitals;
@@ -4095,7 +4098,6 @@ mod tests {
             "ammo": h.clients[s].ammo,
             "vitals": h.clients[s].vitals,
             "roster": h.clients[s].roster,
-            "name": h.clients[s].name,
             "buttons": h.clients[s].buttons,
             "last_cmd": h.clients[s].last_cmd,
             "no_spectate": h.clients[s].no_spectate,
@@ -4161,7 +4163,6 @@ mod tests {
             active: true,
             ..Default::default()
         });
-        host.clients[s].name = "a".into();
         host.clients[s].buttons = 7;
         host.clients[s].last_cmd.server_time = 1234;
         host.clients[s].no_spectate = 0x17;
@@ -4201,7 +4202,6 @@ mod tests {
 
         let kept = [
             "roster",
-            "name",
             "prone_cone",
             "lookat",
             "height",

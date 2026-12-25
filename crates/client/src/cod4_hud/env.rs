@@ -120,10 +120,14 @@ impl Cod4Hud {
 
     /// Configstring `i`: a `d` change, else the gamestate's.
     pub(crate) fn configstring(&self, s: &Cod4Session, i: u16) -> String {
-        String::from_utf8_lossy(self.configstring_bytes(s, i)).into_owned()
+        match self.cs.get(&i) {
+            Some(v) => v.clone(),
+            None => s.gamestate().map_or_else(String::new, |g| g.text(i)),
+        }
     }
 
-    /// [`Self::configstring`] as stored, without a copy.
+    /// [`Self::configstring`] as stored, without a copy: for a compare
+    /// with ASCII, as a changed one's bytes are UTF-8.
     fn configstring_bytes<'a>(&'a self, s: &'a Cod4Session, i: u16) -> &'a [u8] {
         match self.cs.get(&i) {
             Some(v) => v.as_bytes(),

@@ -23,6 +23,7 @@ use vcod_common::net::Msec;
 use vcod_common::net::codec::{FieldCodec, MsgWriter};
 use vcod_common::net::netchan::NetchanParams;
 use vcod_common::net::protocol::{CsLayout, PakRules, SnapshotHead, Transport, WireGame, WireId};
+use vcod_common::text::{latin1, latin1_bytes};
 
 /// From this slot on a string equal to its default but for case is still
 /// its default: `SV_SendClientGameState` (0x816e10a) compares a slot past
@@ -219,7 +220,7 @@ impl WireGame for Cod4Wire {
     /// The text's bytes as they are, no trailing NUL (VERIFIED live).
     fn oob_packet(&self, text: &str) -> Vec<u8> {
         let mut p = vec![0xff; 4];
-        p.extend_from_slice(text.as_bytes());
+        p.extend(latin1_bytes(text));
         p
     }
 
@@ -274,8 +275,9 @@ impl Gamestate {
                 None => !s.is_empty(),
             };
             if keep {
-                gs.configstrings.insert(i, s.as_bytes().to_vec());
-                sent.push((i, s.as_bytes().to_vec()));
+                let bytes = latin1_bytes(s);
+                gs.configstrings.insert(i, bytes.clone());
+                sent.push((i, bytes));
             }
         }
         gs.map_center = map_center(gs.configstring(CS_MAPCENTER));
@@ -290,7 +292,7 @@ impl Gamestate {
 
 /// `CL_ParseMapCenter`'s `"%f %f %f"`, unread axes 0.
 pub fn map_center(s: &[u8]) -> [f32; 3] {
-    let s = String::from_utf8_lossy(s);
+    let s = latin1(s);
     let mut out = [0.0; 3];
     for (o, v) in out.iter_mut().zip(s.split_whitespace()) {
         match v.parse() {
@@ -444,7 +446,7 @@ mod tests {
 
     fn table() -> Vec<String> {
         let mut t = vec![String::new(); MAX_CONFIGSTRINGS as usize];
-        t[0] = "\\protocol\\6".into();
+        t[0] = "\\protocol\\6\\sv_hostname\\h\u{f6}".into();
         t[12] = "10.000000 -20.000000 30.000000".into();
         // Slot 20 holds its default and is left out; 350's empty one goes out.
         t[20] = constant_cs::default_of(20).unwrap().into();
@@ -492,6 +494,10 @@ mod tests {
         let parsed = client.parse(1, &block).unwrap();
         assert!(parsed.exact);
         let back = client.gamestate.as_ref().unwrap();
+        assert!(
+            back.configstring(0).ends_with(b"\\h\xf6"),
+            "a byte a letter"
+        );
         assert_eq!(
             back.configstring(20),
             constant_cs::default_of(20).unwrap().as_bytes()

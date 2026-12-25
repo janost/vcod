@@ -15,7 +15,7 @@ use vcod_common::net::download::{Block, Download, UdpFile, cannot_write, check_a
 use vcod_common::net::http::Fetch;
 use vcod_common::net::info_value_for_key;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
-use vcod_common::text::latin1_bytes;
+use vcod_common::text::{latin1, latin1_bytes};
 
 use super::pure::{iwd_checksum, iwd_crcs, iwds_in};
 use super::reliable::CMD_DOWNLOAD;
@@ -43,10 +43,6 @@ pub enum DownloadMsg {
         size: Option<i32>,
         data: Vec<u8>,
     },
-}
-
-fn latin1(b: &[u8]) -> String {
-    b.iter().map(|&c| c as char).collect()
 }
 
 impl DownloadMsg {

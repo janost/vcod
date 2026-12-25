@@ -862,7 +862,7 @@ pub(super) fn model_cs(gs: &Gamestate, index: u32) -> Option<String> {
     let i = u16::try_from(index)
         .ok()
         .filter(|&i| i > 0 && i < MAX_MODELS)?;
-    let s = String::from_utf8_lossy(gs.configstring(CS_MODELS + i)).into_owned();
+    let s = gs.text(CS_MODELS + i);
     (!s.is_empty()).then_some(s)
 }
 
@@ -1031,7 +1031,7 @@ fn body_view(
             let tag = client_u32(c, &format!("attachTagIndex[{i}]"));
             let tag = u16::try_from(tag)
                 .ok()
-                .map(|t| String::from_utf8_lossy(gs.configstring(CS_TAGS + t)).into_owned())
+                .map(|t| gs.text(CS_TAGS + t))
                 .filter(|t| !t.is_empty());
             Some((model, tag))
         })
