@@ -68,10 +68,8 @@ impl EntityState {
         self.set(p, f, v.to_bits() as i32);
     }
 
-    /// A name's slot in `p`'s table. Tests only: a release build names an
-    /// [`EsField`]. CoD2's table spells 1.1's `_union.scale` plain `scale`
-    /// (the same word, es+216), so a 1.1 name under `_union.` falls back to
-    /// its bare name.
+    /// Tests only: a release build names an [`EsField`]. CoD2 spells 1.1's `_union.scale` plain
+    /// `scale` (es+216 in both), so a name under `_union.` falls back to its bare one.
     #[cfg(any(test, feature = "testing"))]
     pub fn field_index(p: &Cod1Wire, name: &str) -> Option<usize> {
         let at = |n: &str| p.entity_fields.iter().position(|f| f.name == n);
@@ -98,9 +96,8 @@ impl EntityState {
     }
 }
 
-/// The table an entity delta travels in and each entry's slot in
-/// `entity_fields` order: protocol 22 sends a vehicle through its second
-/// table, behind a select bit (docs/research/coduo-diff.md, section 3).
+/// The table an entity travels in and each entry's slot in `entity_fields`: protocol 22 sends a
+/// vehicle through its second one (docs/research/coduo-diff.md, section 3).
 fn entity_table(p: &Cod1Wire, vehicle: bool) -> (&'static [NetField], Option<&'static [u8]>) {
     if vehicle {
         (p.vehicle_fields, Some(p.vehicle_field_slots))
@@ -243,8 +240,8 @@ pub fn read_delta_client(
     }
 }
 
-/// Inverse of [`read_delta_client`]. The caller has written the presence bit
-/// and the 6-bit client number; `None` writes the removed bit.
+/// The caller has written the presence bit and the 6-bit client number; `None` writes the removed
+/// bit.
 pub fn write_delta_client(
     w: &mut MsgWriter,
     p: &Cod1Wire,
@@ -260,10 +257,9 @@ pub fn write_server_command(w: &mut MsgWriter, seq: i32, cmd: &str) {
     w.write_string(cmd);
 }
 
-/// Inverse of [`read_delta_entity`]. The caller has written the entity number;
-/// `None` writes a remove. Slots compare as raw ints, as in the C, so `-0.0`
-/// is a change from `0.0`. A state in another protocol's field table goes out
-/// as unchanged: a bug on the server, and no reason to end the level.
+/// The caller has written the entity number; `None` writes a remove. Slots compare as raw ints, as
+/// in the C, so `-0.0` is a change from `0.0`. A state in another protocol's table (a server bug)
+/// goes out as unchanged.
 pub fn write_delta_entity(
     w: &mut MsgWriter,
     p: &Cod1Wire,
@@ -321,10 +317,8 @@ pub fn write_delta_entity(
 /// Elements in block 4, `ps.objective[16]`.
 pub const MAX_OBJECTIVES: usize = 16;
 
-/// One `objective_t` slot as block 4 carries it (docs/protocol-1.1.md,
-/// "Block 4"): a 3-bit state always present, then the six delta fields in
-/// wire order. `origin` is a float bit pattern, as [`HudElem`] stores its
-/// floats; use [`Objective::origin_f32`] / [`Objective::set_origin`].
+/// One `objective_t` slot (docs/protocol-1.1.md, "Block 4"): a 3-bit state always sent, then the
+/// six delta fields in wire order. `origin` holds f32 bits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Objective {
     pub state: i32,
@@ -441,14 +435,12 @@ impl HudElem {
     }
 }
 
-/// The playerState's five trailing array blocks (docs/protocol-1.1.md, "The
-/// five array blocks"). Each block is gated against the base frame, so all
-/// five are empty once a client is deltaing.
+/// The playerState's trailing array blocks (docs/protocol-1.1.md, "The five array blocks"), each
+/// gated against the base frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PsArrays {
-    /// Block 1, `ps.stats[6]`; index 0 health, 2 max health. The widths are
-    /// per element: `stats[3]` is 6 unsigned bits and `stats[5]` a byte, so a
-    /// retail `-1` in `stats[3]` arrives as 63.
+    /// `ps.stats[6]`: 0 health, 2 max health. The widths are per element: `stats[3]` is 6 unsigned
+    /// bits, so a retail `-1` arrives as 63, and `stats[5]` is a byte.
     pub stats: [i32; ps_arrays::STATS],
     /// Block 2, `ps.ammo[64]`, the reserve, indexed by the weapon def's ammo
     /// index and not by weapon.
@@ -457,9 +449,8 @@ pub struct PsArrays {
     pub ammoclip: [i16; 64],
     /// Block 4, `ps.objective[16]` (docs/protocol-1.1.md, "Block 4").
     pub objectives: [Objective; MAX_OBJECTIVES],
-    /// Block 5's first array (`ps+0x1338`), the elements whose `archived` is
-    /// set. It is the half a following spectator inherits with the
-    /// playerstate it copies, which is what the flag names.
+    /// Block 5's first array (`ps+0x1338`), the elements whose `archived` is set: the half a
+    /// following spectator inherits with the playerstate.
     pub hud_archived: Vec<HudElem>,
     /// Block 5's second array (`ps+0x5A8`), the elements whose `archived` is
     /// clear.
@@ -585,9 +576,8 @@ fn read_delta_field(r: &mut MsgReader, from_val: i32, bits: i32) -> i32 {
 /// `pm_flags`' slot in every protocol's playerState table.
 const PM_FLAGS_INDEX: usize = 12;
 
-/// `MSG_ReadDeltaPlayerstate` (cod_lnxded 0x807e2f0). No per-field zero flag,
-/// unlike the entity delta; the trailing array blocks are consumed only to
-/// stay aligned. docs/protocol-1.1.md, "PlayerState delta".
+/// `MSG_ReadDeltaPlayerstate` (cod_lnxded 0x807e2f0): no per-field zero flag, unlike the entity
+/// delta (docs/protocol-1.1.md, "PlayerState delta").
 pub fn read_delta_playerstate(r: &mut MsgReader, p: &Cod1Wire, from: &PlayerState) -> PlayerState {
     let mut to = PlayerState {
         fields: from.fields.clone(),
@@ -620,10 +610,8 @@ fn read_ps_field(r: &mut MsgReader, p: &Cod1Wire, i: usize, bits: i32, from_val:
     }
 }
 
-/// Mirror of [`read_delta_playerstate`]. The trailing array blocks are gated
-/// against `from` the same way the scalar fields are. Unlike the entity codec
-/// there is no zero-flag bit here, so a `-0.0` float goes out as `+0.0`; the
-/// reader keeps the sign so the field still counts as changed.
+/// The trailing blocks are gated against `from` as the fields are. No zero flag here, so a `-0.0`
+/// goes out as `+0.0`; the reader restores the sign.
 pub fn write_delta_playerstate(
     w: &mut MsgWriter,
     p: &Cod1Wire,
@@ -658,8 +646,7 @@ pub fn write_delta_playerstate(
     write_ps_arrays(w, p, &from.arrays, &to.arrays);
 }
 
-/// Mirror of [`read_ps_arrays`]. Every block carries only what differs from
-/// the base.
+/// Every block carries only what differs from the base.
 fn write_ps_arrays(w: &mut MsgWriter, p: &Cod1Wire, from: &PsArrays, to: &PsArrays) {
     ps_arrays::write_stats(w, &from.stats, &to.stats);
     // Block 2 behind its group gate, block 3 without one.
@@ -700,11 +687,9 @@ const HUD_INDEX_BITS: i32 = ps_arrays::HUD_INDEX_BITS;
 /// objective's six.
 const HUD_ELEM_FIELD_BASE: usize = 6;
 
-/// Widths of the 34-entry field table at cod_lnxded 0x80de384. 0..6 back the
-/// objective block, 6..34 the two HUD-element arrays.
-/// docs/protocol-1.1.md, "The five array blocks". United Offensive's table
-/// (coduo_lnxded 0x080f03c0) is the same with `SCOORD` and `TCOORD`, 32 bits
-/// each, appended; a protocol sends the first `hud.fields` of them.
+/// The 34-entry table at cod_lnxded 0x80de384: 0..6 back the objective block, 6..34 the two HUD
+/// arrays. UO's (coduo_lnxded 0x080f03c0) appends `SCOORD` and `TCOORD`; a protocol sends the first
+/// `hud.fields`.
 #[rustfmt::skip]
 const HUD_FIELD_BITS: [i32; HUD_ELEM_FIELD_BASE + HUD_ELEM_FIELDS] = [
     0, 0, 0, 12, 10, 4,   // origin[0..2], icon, entNum, teamNum
@@ -765,12 +750,9 @@ fn read_ps_arrays(r: &mut MsgReader, p: &Cod1Wire, from: &PsArrays) -> PsArrays 
     out
 }
 
-/// One HUD-element array (cod_lnxded 0x807cf5c): a 5-bit count (6 on
-/// protocol 22), then per element a 5-bit last-changed field index and that
-/// many delta fields.
-/// Elements past the count are cleared rather than kept from the base (the
-/// reader's closing `bzero`, 0x807d0e9), which is how a destroyed element
-/// leaves a client's screen.
+/// One HUD array (cod_lnxded 0x807cf5c): a 5-bit count (6 on protocol 22), then per element its
+/// last changed field and the deltas. Elements past the count are cleared (0x807d0e9): that is how
+/// a destroyed one leaves the screen.
 fn read_hud_array(r: &mut MsgReader, p: &Cod1Wire, from: &[HudElem]) -> Vec<HudElem> {
     let count = (r.read_bits(p.hud.count_bits) as usize).min(p.hud.max_elems);
     let mut out = Vec::with_capacity(count);
@@ -799,10 +781,8 @@ fn read_hud_array(r: &mut MsgReader, p: &Cod1Wire, from: &[HudElem]) -> Vec<HudE
     out
 }
 
-/// Mirror of [`read_hud_array`]. The count is the array's length: the server
-/// side fills it from the top, so a live element is never behind a free one
-/// (`crate::net::msg::HudElem`, and retail's count loop 0x807cd8e, which
-/// stops at the first record with a zero `type`).
+/// The count is the array's length: retail's loop (0x807cd8e) stops at the first record with a zero
+/// `type`, so the server fills it from the top.
 fn write_hud_array(w: &mut MsgWriter, p: &Cod1Wire, from: &[HudElem], to: &[HudElem]) {
     let count = to.len().min(p.hud.max_elems);
     w.write_bits(count as i32, p.hud.count_bits);
@@ -813,11 +793,7 @@ fn write_hud_array(w: &mut MsgWriter, p: &Cod1Wire, from: &[HudElem], to: &[HudE
     }
 }
 
-/// `usercmd_t` (codextended shared.h:811). The writer's compact branch
-/// carries none of `up`, `weapon`, `wbuttons`, `flags` or `angles[2]`; a
-/// change in the first three (or button bits above 0) selects the
-/// full-field branch. Layout:
-/// docs/protocol-1.1.md, "Client to server message body".
+/// `usercmd_t` (docs/protocol-1.1.md, "Client to server message body").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UserCmd {
     pub server_time: i32,
@@ -832,17 +808,13 @@ pub struct UserCmd {
     pub up: i8,
 }
 
-/// Input bits in [`UserCmd::buttons`] and [`UserCmd::wbuttons`]. The two
-/// stances are level states the client holds for as long as it is down, not
-/// key edges, and they are mutually exclusive; `reload` is in `wbuttons`
-/// because it is the one bit there that moves nothing. Bit table and
-/// evidence: docs/protocol-1.1.md, "Usercmd input bits".
+/// Bits of [`UserCmd::buttons`] and [`UserCmd::wbuttons`] (docs/protocol-1.1.md, "Usercmd input
+/// bits"). The two stances are held levels, not edges, and exclusive.
 pub const BUTTON_ATTACK: u8 = 0x01;
 /// Q3's `BUTTON_TALK`: the console, a menu or the chat line is up.
 pub const BUTTON_TALK: u8 = 0x02;
-/// United Offensive's `+sprint` (docs/research/coduo-diff.md, section 6).
-/// 1.1 and 1.5 leave the bit unused. A bot's brain sets it to ask for a
-/// sprint on UO and CoD4.
+/// United Offensive's `+sprint` (docs/research/coduo-diff.md, section 6), unused by 1.1 and 1.5. A
+/// bot sets it to sprint on UO and CoD4.
 pub const BUTTON_SPRINT_V22: u8 = 0x08;
 pub const BUTTON_ADS: u8 = 0x10;
 pub const BUTTON_MELEE: u8 = 0x20;
@@ -850,15 +822,13 @@ pub const BUTTON_USE: u8 = 0x40;
 /// The stance bit below comes from a held `+prone` / `+movedown`, not from
 /// `cl_stance` (CoDMP.exe 0x40ae90).
 pub const WBUTTON_STANCE_HELD: u8 = 0x02;
-/// Held while the playerstate's shellshock runs (cgame syscall 0x57,
-/// `0x3002f805`); the walk's wish speed takes 0.4 for it
-/// (docs/research/cod11-shellshock.md, "Movement").
+/// Held while the playerstate's shellshock runs (cgame syscall 0x57, `0x3002f805`): the wish speed
+/// takes 0.4 for it (docs/research/cod11-shellshock.md, "Movement").
 pub const WBUTTON_SHELLSHOCK: u8 = 0x04;
 pub const WBUTTON_RELOAD: u8 = 0x08;
-/// United Offensive: held while the cgame's flame chunks reach the
-/// player (uo cgame trap 0x58, CoDUOMP.exe 0x40c89b); the server burns
-/// only a client whose cmd carries it (docs/research/coduo-diff.md 19.3,
-/// "The flame report").
+/// UO: held while the cgame's flame chunks reach the player (uo cgame trap 0x58, CoDUOMP.exe
+/// 0x40c89b); the server burns only a client whose cmd carries it
+/// (docs/research/coduo-diff.md 19.3, "The flame report").
 pub const WBUTTON_IN_FLAME_V22: u8 = 0x01;
 pub const WBUTTON_LEAN_LEFT: u8 = 0x10;
 pub const WBUTTON_LEAN_RIGHT: u8 = 0x20;
@@ -907,11 +877,9 @@ fn axis_bucket(v: i8, pos: i32, neg: i32) -> i32 {
     }
 }
 
-/// `MSG_WriteDeltaUsercmdKey`, reconstructed from the reader at cod_lnxded
-/// 0x807b7f8. Always the absolute serverTime and the full branch with every
-/// field announced, so `from` decides nothing; the two comments below say
-/// why. Forward/right can only be +127, -127 or 0; `flags` is never sent.
-/// docs/protocol-1.1.md, "Client to server message body".
+/// `MSG_WriteDeltaUsercmdKey` for the reader at cod_lnxded 0x807b7f8 (docs/protocol-1.1.md, "Client
+/// to server message body"): always the absolute time and the full branch, so `from` decides
+/// nothing. `flags` is never sent.
 pub fn write_delta_usercmd(w: &mut MsgWriter, key: i32, from: &UserCmd, to: &UserCmd) {
     write_delta_usercmd_in(w, &crate::net::protocol::PROTOCOL_V1, key, from, to);
 }
@@ -924,32 +892,21 @@ pub fn write_delta_usercmd_in(
     from: &UserCmd,
     to: &UserCmd,
 ) {
-    // serverTime preamble: 1 = 8-bit delta from the base, 0 = 32-bit absolute.
-    // The server decodes the 8-bit delta against its own base, not `from` (our
-    // last *sent* cmd), and a packet can open with the previous packet's cmds
-    // repeated, whose times run behind `from`. A dropped or reordered packet
-    // would desync the two and the server would reject every later cmd, so
-    // always send the absolute serverTime.
+    // 0 = a 32-bit absolute time. The 8-bit delta is decoded against the server's own base, not our
+    // last sent cmd: after one lost packet every later cmd would be refused.
     let _ = from;
     w.write_bits(0, 1);
     w.write_long(to.server_time);
 
-    // Changed bit (!= key & 1), then the branch bit: always the full branch.
-    // The compact branch leaves the upper button bits, the stance bits,
-    // `up` and `weapon` to the base cmd, and the server's base is not our
-    // last sent cmd: `SV_UserMove` builds it from the client's playerstate
-    // (docs/protocol-1.1.md, "The base cmd is built from the playerstate"),
-    // so a compact cmd after a sight release handed the sight back for as
-    // long as the fraction was non-zero. Every field announced, and the base
-    // decides nothing.
+    // Always the full branch: the compact one leaves `up`, `weapon` and the stance bits to the
+    // server's base (docs/protocol-1.1.md, "The base cmd is built from the playerstate").
     w.write_bits((key & 1) ^ 1, 1);
     w.write_bits((key & 1) ^ 1, 1);
     write_full_usercmd(w, p.usercmd_weapon_bits, key, to.server_time, to);
 }
 
-/// Writer mirror of [`read_full_usercmd`] (cod_lnxded 0x807bba0): every keyed
-/// field announced, in the reader's order, first four under the raw key and
-/// the rest under the serverTime-mixed one.
+/// In the order of cod_lnxded 0x807bba0: the first four fields under the raw key, the rest under
+/// the serverTime-mixed one.
 fn write_full_usercmd(
     w: &mut MsgWriter,
     weapon_bits: i32,
@@ -1008,8 +965,7 @@ fn read_keyed_bits(r: &mut MsgReader, key: i32, from_val: i32, bits: i32) -> i32
     }
 }
 
-/// Inverse of [`write_keyed_angle`]; the short comes off the byte cursor
-/// (0x807bc06).
+/// The short comes off the byte cursor (0x807bc06).
 fn read_keyed_angle(r: &mut MsgReader, key: i32, from_val: i32) -> i32 {
     if r.read_bits(1) == 1 {
         (i32::from(r.read_short()) ^ key) & 0xffff
@@ -1018,19 +974,13 @@ fn read_keyed_angle(r: &mut MsgReader, key: i32, from_val: i32) -> i32 {
     }
 }
 
-/// `MSG_ReadDeltaUsercmdKey` (cod_lnxded 0x807b7f8), both branches. Fields a
-/// branch does not carry keep the base value. The serverTime is mixed into the
-/// key right away in the compact branch (0x807b95d) and only after the
-/// forward/right code in the full one (0x807bde1). Field tables in
-/// docs/protocol-1.1.md, "Client to server message body".
-///
-/// Errs when the message ended inside the cmd, naming the branch; that is the
-/// only visible symptom of a wrong field layout.
+/// `MSG_ReadDeltaUsercmdKey` (cod_lnxded 0x807b7f8). The time mixes into the key right away in the
+/// compact branch (0x807b95d), but after the forward/right code in the full one (0x807bde1). Errs,
+/// naming the branch, when the message ends inside the cmd.
 pub fn read_delta_usercmd(r: &mut MsgReader, key: i32, from: &UserCmd) -> anyhow::Result<UserCmd> {
     read_delta_usercmd_in(r, &crate::net::protocol::PROTOCOL_V1, key, from)
 }
 
-/// [`read_delta_usercmd`] in protocol `p`.
 pub fn read_delta_usercmd_in(
     r: &mut MsgReader,
     p: &Cod1Wire,
@@ -1109,10 +1059,8 @@ mod tests {
     use crate::net::huffman::Huffman;
     use crate::net::protocol::PROTOCOL_V1;
 
-    /// What a sender with full-precision angles writes, read back and
-    /// written again from the decoded base, comes out the same: the case
-    /// where two angles quantize to one short and the change bit is the only
-    /// trace of the change, a vehicle in the second table, and the removal.
+    /// As a sender with full-precision angles writes them: two angles can share a short, and then
+    /// the change bit is the change's only trace.
     #[test]
     fn v22_entity_deltas_reencode_from_their_decoded_base() {
         use crate::net::protocol::PROTOCOL_V22 as P;
@@ -1169,9 +1117,8 @@ mod tests {
         assert!(!r.is_overflowed());
     }
 
-    /// UO's angle field truncates toward zero (coduo_lnxded 0x8080815): a
-    /// climber capped at 350 degrees reaches the client as -1821 shorts,
-    /// -10.003052 (mp_ship-dm-ladder-turn-uo.txt), not -1820.
+    /// A climber capped at 350 degrees reaches the client as -1821 shorts, not -1820 (coduo_lnxded
+    /// 0x8080815, mp_ship-dm-ladder-turn-uo.txt).
     #[test]
     fn v22_angle_field_truncates() {
         for (deg, short) in [
@@ -1241,10 +1188,8 @@ mod tests {
         }
     }
 
-    /// CoDMP.exe 0x444e00: `%` -> `.`, 0x92 -> `'`, other high bytes -> `.`,
-    /// in the big reader too (CoD divergence from Q3, which keeps high bytes
-    /// there). The usercmd delta key hashes these strings, so the mapping is
-    /// wire-compatibility, not cosmetics.
+    /// CoDMP.exe 0x444e00, the big reader too, where Q3 keeps high bytes. The usercmd key hashes
+    /// these strings.
     #[test]
     fn big_string_maps_percent_and_high_bytes_like_retail() {
         let h = Huffman::new();
@@ -1360,8 +1305,6 @@ mod tests {
         );
     }
 
-    /// A whole byte written mid-run lands after the byte those bits fill; this
-    /// is what makes the delta codec's raw `lc` byte legible.
     #[test]
     fn bit_and_byte_cursors_interleave() {
         let h = Huffman::new();
@@ -1481,9 +1424,7 @@ mod tests {
         assert!(!r.is_overflowed());
     }
 
-    /// A state in another protocol's table (1.1's 59 fields on UO's 60, a
-    /// corpse built wrong) reads back as no change, and the message after it
-    /// is still in step.
+    /// 1.1's 59 fields on UO's 60: a corpse built wrong.
     #[test]
     fn an_entity_in_another_field_table_goes_out_unchanged() {
         use crate::net::protocol::PROTOCOL_V22;
@@ -1539,8 +1480,6 @@ mod tests {
         assert!(read_delta_entity(&mut r, p, &null, 9).is_none());
         assert!(!r.is_overflowed());
     }
-
-    // ---- clientState delta ----
 
     #[test]
     fn delta_client_roundtrip() {
@@ -1664,8 +1603,6 @@ mod tests {
         assert!(!r.is_overflowed());
     }
 
-    // ---- playerState delta ----
-
     fn ps_float_integral(w: &mut MsgWriter, v: f32) {
         w.write_bits(1, 1); // changed
         w.write_bits(0, 1); // integral
@@ -1744,8 +1681,6 @@ mod tests {
         assert!(!r.is_overflowed());
     }
 
-    /// Every block populated; the trailing marker survives only if each one
-    /// consumed exactly.
     #[test]
     fn playerstate_arrays_consume_exactly() {
         use crate::net::protocol::PROTOCOL_V1;
@@ -1920,8 +1855,6 @@ mod tests {
         assert_eq!(bits, 8 + 8);
     }
 
-    /// Health, a clip and a reserve set by name go out against a null base and
-    /// come back the same numbers.
     #[test]
     fn array_blocks_round_trip_named_fields() {
         let p = &PROTOCOL_V1;
@@ -1951,10 +1884,7 @@ mod tests {
         );
     }
 
-    /// Block 5 both ways: two elements out against a null base, one of them
-    /// changing against that frame, and then one destroyed, which is the
-    /// count dropping. The committed captures only ever carry the retail
-    /// round clock, so the shrink and the delta have no other cover.
+    /// The committed captures carry only the retail round clock: no shrink, no delta.
     #[test]
     fn hud_elements_round_trip_and_a_destroyed_one_shrinks_the_count() {
         use hud_field as f;
@@ -2019,8 +1949,6 @@ mod tests {
         assert_eq!(w.bits_written(), 8 + 8, "the eight gates and the lc byte");
     }
 
-    /// Block 4 both ways: two slots set against a null base, then the same
-    /// frame against itself, which costs only the block's clear gate.
     #[test]
     fn objective_block_round_trips_against_a_base() {
         let h = Huffman::new();
@@ -2059,9 +1987,7 @@ mod tests {
         );
     }
 
-    /// The changed-mask path: a base that already carries ammo and a clip, and
-    /// a frame where one clip element moves. No committed capture sets a block
-    /// 2 or 3 gate, so this is the only cover it has.
+    /// No committed capture sets a block 2 or 3 gate.
     #[test]
     fn one_changed_clip_element_deltas_against_a_loaded_base() {
         let p = &PROTOCOL_V1;
@@ -2082,9 +2008,8 @@ mod tests {
         let mut w2 = MsgWriter::new(&h);
         write_delta_playerstate(&mut w2, p, &base, &base);
         let quiet = w2.into_ops().len();
-        // The whole cost of the change is the sub-block's 16-bit mask and the
-        // one 16-bit element; every gate bit fits the byte the quiet frame
-        // already spends.
+        // The sub-block's 16-bit mask and the one 16-bit element; every gate bit fits the byte the
+        // quiet frame already spends.
         assert_eq!(ops, quiet + 4);
 
         let mut w = MsgWriter::new(&h);
@@ -2104,10 +2029,7 @@ mod tests {
         );
     }
 
-    /// The serverTime must survive a decode against a base the server never
-    /// received (a dropped usercmd): we send absolute time, so it reconstructs
-    /// correctly regardless of the server's stored base. An 8-bit delta anchored
-    /// to our last sent cmd would reconstruct wrong here and freeze commandTime.
+    /// A dropped usercmd: the server's base is older than our last sent cmd.
     #[test]
     fn server_time_survives_a_gap_in_the_received_chain() {
         let h = Huffman::new();
@@ -2131,9 +2053,8 @@ mod tests {
         assert_eq!(got.forward, 127);
     }
 
-    /// A cmd clock at either end of `int`: the absolute branch round-trips
-    /// byte for byte, and the 8-bit delta wraps past `i32::MAX` as
-    /// `MSG_ReadDeltaUsercmdKey`'s `int` add does (0x807b7f8).
+    /// The 8-bit delta wraps past `i32::MAX` as `MSG_ReadDeltaUsercmdKey`'s `int` add does
+    /// (0x807b7f8).
     #[test]
     fn usercmd_clock_wraps_at_the_ends_of_int() {
         let h = Huffman::new();
@@ -2166,8 +2087,6 @@ mod tests {
         assert_eq!(got.server_time, i32::MIN + 4);
     }
 
-    /// The count byte after a 2-bit clc op lands at the byte cursor, alone and
-    /// behind a reliable `clc_clientCommand`.
     #[test]
     fn move_ops_count_reads_back() {
         let h = Huffman::new();
@@ -2341,9 +2260,6 @@ mod tests {
         assert!(!r.is_overflowed());
     }
 
-    /// The full-field branch is the only one that carries `up`; a nonzero
-    /// upmove must select it on write and survive the keyed decode exactly,
-    /// bit count included.
     #[test]
     fn written_upmove_round_trips_through_the_full_branch() {
         let h = Huffman::new();
@@ -2395,10 +2311,7 @@ mod tests {
         }
     }
 
-    /// Press then release: the release (up back to 0) differs from the
-    /// previous sent cmd in a field the compact branch cannot carry, so the
-    /// writer must take the full branch again. Chained decode must read the
-    /// release as 0, not replay the jump off the receiver's stored cmd.
+    /// A jump released: the compact branch cannot carry `up`, so it would replay the press.
     #[test]
     fn released_upmove_takes_the_full_branch_again_on_the_way_down() {
         let h = Huffman::new();
@@ -2442,11 +2355,7 @@ mod tests {
         assert_eq!(got_b, quiet_b);
     }
 
-    /// The base decides nothing: a cmd that only differs from the base in
-    /// what the compact branch cannot carry still decodes to itself, because
-    /// the writer takes the full branch every time. The server's base is
-    /// built from the playerstate, not from our last sent cmd, so a compact
-    /// cmd after a sight release would have handed the sight back.
+    /// The server's base comes from the playerstate, not from our last sent cmd.
     #[test]
     fn every_cmd_decodes_to_itself_whatever_the_base_says() {
         let h = Huffman::new();

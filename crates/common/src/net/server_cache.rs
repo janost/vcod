@@ -1,11 +1,8 @@
-//! The server cache, where each game keeps the browser's Internet list and
-//! the favourites between runs (`LAN_LoadCachedServers`,
-//! `LAN_SaveServersToCache`; docs/research/cod11-front-end.md 8,
-//! "Favourites", and "The other games' caches"). Two file shapes: 1.1's,
-//! and the one 1.5, UO, CoD2 and 1.7 share with their own entry sizes and
-//! version words. vcod writes the favourites, the Internet list and 1.1's
-//! overflow addresses and leaves every other byte as it found it; a file that is not a cache of
-//! the install's own layout it neither reads nor writes.
+//! The server cache: the browser's Internet list and the favourites between runs
+//! (`LAN_LoadCachedServers`, `LAN_SaveServersToCache`; docs/research/cod11-front-end.md 8,
+//! "Favourites", and "The other games' caches"). Two file shapes: 1.1's, and the one the later
+//! games share with their own entry sizes and version words. Every byte vcod does not write stays
+//! as found; a file of another layout is neither read nor written.
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 
@@ -71,9 +68,8 @@ impl Layout {
         }
     }
 
-    /// The most favourites a file of this layout can hold and still load:
-    /// the later games' loaders refuse a count of `0x80` (`jae`), though
-    /// `LAN_AddServer` adds up to it.
+    /// The later games' loaders refuse a count of `0x80` (`jae`), though `LAN_AddServer` adds up to
+    /// it.
     pub fn max_favorites(self) -> usize {
         match self {
             Layout::Cod11 => MAX_FAVORITES,
@@ -170,9 +166,8 @@ impl Layout {
         }
     }
 
-    /// Whether `file` is 1.1's cache where this layout's belongs: vcod
-    /// wrote 1.1's shape under every game's name before it knew the
-    /// others. 1.5 and CoD2 share the name; UO's is its own.
+    /// vcod once wrote 1.1's shape under every game's name. 1.5 and CoD2 share the name; UO's is
+    /// its own.
     fn migrates(self, file: &[u8]) -> bool {
         matches!(self, Layout::Cod15 | Layout::Cod2) && Layout::Cod11.valid(file)
     }
@@ -211,9 +206,8 @@ const MAX_CLIENTS_11: usize = 0x9c;
 const PING_11: usize = 0xa8;
 const PASSWORD_11: usize = 0xb4;
 
-/// 1.5's and UO's byte fields (CoDMP.exe 1.5 `LAN_GetServerInfo` 0x4196d0,
-/// CoDUOMP.exe 0x41ac2c), then the short ping; their strings sit at
-/// [`Layout::hostname`] and the offsets [`Entry::strings_15`] gives.
+/// 1.5's and UO's byte fields (CoDMP.exe 1.5 `LAN_GetServerInfo` 0x4196d0, CoDUOMP.exe 0x41ac2c),
+/// then the short ping.
 const CLIENTS_15: usize = 0x15;
 const MAX_CLIENTS_15: usize = 0x16;
 const PASSWORD_15: usize = 0x19;
@@ -223,9 +217,8 @@ const PB_15: usize = 0x20;
 const PING_15: usize = 0x26;
 
 impl Entry {
-    /// What `LAN_AddServer` fills in: the 20-byte `netadr_t` (type, IP,
-    /// big-endian port at [`Layout::port_at`]), the name cut to 31 bytes,
-    /// the visible flag.
+    /// What `LAN_AddServer` fills in: the 20-byte `netadr_t` (type, IP, big-endian port at
+    /// [`Layout::port_at`]), the name cut to 31 bytes, the visible flag.
     pub fn new(layout: Layout, addr: SocketAddrV4, name: &str) -> Entry {
         let mut e = Entry {
             layout,
@@ -277,9 +270,8 @@ impl Entry {
         (0x4a + shift, 0x82 + shift)
     }
 
-    /// What an `infoResponse` writes over a cached CoD1 server
-    /// (`CL_SetServerInfo`): the row's fields and the ping. CoD2's and
-    /// 1.7's keep the entry as read or added.
+    /// `CL_SetServerInfo`: what an `infoResponse` writes over a cached server. CoD2's and 1.7's
+    /// keep the entry as read or added.
     pub fn set_info(&mut self, info: &super::master::ServerInfo, ping: i32) {
         match self.layout {
             Layout::Cod11 => {
@@ -459,11 +451,9 @@ fn entries(layout: Layout, file: &[u8], count_at: usize, base: usize, cap: usize
         .collect()
 }
 
-/// `old` with its favourites replaced by `favorites`, at most
-/// [`Layout::max_favorites`]; an empty cache with them when there is no
-/// file (`None`) or `old` is vcod's old 1.1-shaped write in its place, its
-/// favourites read through [`read_favorites`]. `None` back when `old` is
-/// not a cache of `layout`: that file is left alone.
+/// `old` with its favourites replaced; a new cache when there is no file or `old` is vcod's own
+/// 1.1-shaped one (read that first, [`read_favorites`]). `None` back when `old` is not a cache of
+/// `layout`: leave that file alone.
 pub fn write_favorites(layout: Layout, old: Option<&[u8]>, favorites: &[Entry]) -> Option<Vec<u8>> {
     let (at, base) = (layout.favorite_count_at(), layout.favorites_at());
     let out = write_block(
@@ -482,11 +472,8 @@ pub fn write_favorites(layout: Layout, old: Option<&[u8]>, favorites: &[Entry]) 
     out
 }
 
-/// `old` with its Internet list replaced by `servers`, as
-/// [`write_favorites`] writes the favourites: at most 2048 on 1.1, with
-/// `overflow` (up to `0x800`) in its third block, and 19999 on the later
-/// layouts, whose loaders refuse a count of 20000 and which keep no
-/// overflow.
+/// As [`write_favorites`]: at most 2048 servers on 1.1, with `overflow` (up to `0x800`) in its
+/// third block; 19999 on the later layouts, whose loaders refuse a count of 20000.
 pub fn write_internet(
     layout: Layout,
     old: Option<&[u8]>,
@@ -597,8 +584,6 @@ mod tests {
         assert_eq!(Layout::Cod4.file_len(), 3_139_984);
     }
 
-    /// Every layout writes favourites it reads back, keeping the Internet
-    /// list and every other byte.
     #[test]
     fn favourites_round_trip_and_keep_the_rest() {
         for layout in ALL {
@@ -633,9 +618,7 @@ mod tests {
         }
     }
 
-    /// The later games' header: version 1 (1.7's 3), then the counts, then
-    /// the size; a 128th favourite would make the file one they drop, so it
-    /// stays out.
+    /// A 128th favourite would make the file one the later games drop.
     #[test]
     fn the_later_layouts_keep_a_file_their_loader_takes() {
         let a: SocketAddrV4 = "10.0.0.5:1".parse().unwrap();
@@ -661,8 +644,6 @@ mod tests {
         );
     }
 
-    /// A file of another layout is neither read nor written: 1.1's on a
-    /// 1.5 install, UO's for 1.5, a short or foreign one.
     #[test]
     fn another_layouts_file_is_left_alone() {
         for layout in ALL {
@@ -693,8 +674,7 @@ mod tests {
         }
     }
 
-    /// Where an install's executables sit: the dir itself, and, for a
-    /// tree of linked paks (the UO test base), the directory the links
+    /// The dir itself, and for a tree of linked paks (the UO test base) the directory the links
     /// lead back to.
     fn install_roots(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
         let mut roots = vec![dir.to_path_buf()];
@@ -715,8 +695,6 @@ mod tests {
         roots
     }
 
-    /// Each install's own cache file, when it has one of its layout: a copy
-    /// reads, and writing its favourites back gives the same bytes.
     #[test]
     fn the_installs_cache_files_read() {
         let tmp = tempfile::tempdir().unwrap();
@@ -761,8 +739,6 @@ mod tests {
         }
     }
 
-    /// vcod's old 1.1-shaped write under 1.5's or CoD2's name gives its
-    /// favourites to the new file, which then has the game's own shape.
     #[test]
     fn an_old_11_shaped_file_moves_into_the_games_own() {
         let a: SocketAddrV4 = "10.0.0.5:28961".parse().unwrap();
@@ -782,8 +758,6 @@ mod tests {
         assert_eq!(write_favorites(Layout::Uo, Some(&old), &[]), None);
     }
 
-    /// The Internet list writes beside the favourites and reads back; the
-    /// later layouts keep 19999, a count their loaders take.
     #[test]
     fn the_internet_list_round_trips_beside_the_favourites() {
         let a: SocketAddrV4 = "10.0.0.5:28961".parse().unwrap();
@@ -814,9 +788,7 @@ mod tests {
         assert!(read_overflow(Layout::Cod15, &file).is_empty());
     }
 
-    /// 1.1's overflow addresses go into the third block after the 2048
-    /// entries and the favourites, six bytes each in network order, their
-    /// count the third header int, and read back; past `0x800` they stop.
+    /// Six bytes each in network order, their count the third header int.
     #[test]
     fn the_11_overflow_block_round_trips() {
         let addr = |i: u32| SocketAddrV4::new(Ipv4Addr::from(0x0a00_0000 + i), 28960 + i as u16);

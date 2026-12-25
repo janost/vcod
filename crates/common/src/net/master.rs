@@ -10,10 +10,8 @@ use std::time::Instant;
 
 use super::connectionless::info_value_for_key;
 
-/// The master vcod lists on and asks, for every game: cod.pm's, used with
-/// its operator's permission. Retail's own masters (`codmaster`,
-/// `coduomaster`, `cod2master.activision.com`) are documented in the
-/// research docs and never contacted.
+/// The master vcod lists on and asks, for every game: cod.pm's, with its operator's permission.
+/// Retail's own masters are never contacted.
 pub const MASTER_HOST: &str = "master.cod.pm";
 
 /// A master server: its host and the port one game's list lives on.
@@ -42,12 +40,9 @@ pub const COD4_MASTER: Master = Master {
     port: 20810,
 };
 
-/// The query the stock browser's refresh ends up sending: the UI runs
-/// `globalservers 0 <protocol> full empty` (ui_mp_x86.dll 0x4000ebe4; CoD2
-/// `0x76`, cod2-protocol.md "The master") and `CL_GlobalServers_f` sends
-/// `getservers` with the arguments past the master number. vcod asks for
-/// exactly one protocol, the install's; protocol 0 would list every game's
-/// servers and is never sent.
+/// What the stock browser's refresh ends up sending: the UI runs
+/// `globalservers 0 <protocol> full empty` (ui_mp_x86.dll 0x4000ebe4; CoD2 `0x76`, cod2-protocol.md
+/// "The master"). Protocol 0 would list every game's servers and is never sent.
 pub fn getservers(protocol: u32) -> String {
     assert_ne!(protocol, 0, "getservers 0 lists every protocol");
     format!("getservers {protocol} full empty")
@@ -82,9 +77,8 @@ impl RateLimiter {
     }
 }
 
-/// [`RateLimiter::allow`] on the process's one limiter and the monotonic
-/// clock: every master packet the client sends asks this first. A loopback
-/// host always passes: the limit is a courtesy to public masters.
+/// Every master packet the client sends asks this first. A loopback host always passes: the limit
+/// is a courtesy to public masters.
 pub fn master_send_allowed(host: IpAddr) -> bool {
     if host.is_loopback() {
         return true;
@@ -158,11 +152,9 @@ pub fn not_found(s: &str) -> String {
     )
 }
 
-/// `CL_ServersResponsePacket` (CoDMP.exe 0x4107b0) over the bytes after the
-/// command word: every `\` followed by six address bytes and another `\` is
-/// one server, port big-endian. It stops at `\EOT`, at 256 entries, or when
-/// fewer than seven bytes are left; the live master ends its list with
-/// `\EOF`, which the length check catches.
+/// `CL_ServersResponsePacket` (CoDMP.exe 0x4107b0): `\`, six address bytes (port big-endian) and
+/// another `\` are one server. It stops at `\EOT`, at 256 entries, or under seven bytes left, which
+/// catches the live master's `\EOF`.
 pub fn parse_servers_response(body: &[u8]) -> Vec<SocketAddrV4> {
     servers_response(body, &[*b"EOT"])
 }
@@ -304,8 +296,6 @@ mod tests {
         assert!(r.allow(b, 6500));
     }
 
-    /// A loopback host is no public master: the client's packets to one
-    /// always go, so fake masters in tests wait on nothing.
     #[test]
     fn the_client_sends_to_a_loopback_master_unlimited() {
         let local: IpAddr = "127.0.0.1".parse().unwrap();
@@ -334,7 +324,7 @@ mod tests {
         assert_eq!(i.gametype, "tdm");
         assert!(i.password);
         assert!(!i.punkbuster && !i.modded);
-        // The 1.5 server under wine with PunkBuster on, 2026-10-13.
+        // The 1.5 server under wine with PunkBuster on.
         let i = ServerInfo::parse(
             "\\challenge\\x\\protocol\\6\\hostname\\CoDHost\\mapname\\mp_carentan\\sv_maxclients\\20\\gametype\\tdm\\kc\\1\\hw\\2\\pb\\1\\mod\\1",
         );

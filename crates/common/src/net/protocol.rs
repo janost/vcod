@@ -1,11 +1,5 @@
-//! Protocol descriptors: the version-specific wire facts. A connection holds
-//! one and everything that decodes reads it from there. Each game's
-//! descriptor type and tables live in its own module: CoD1's [`Cod1Wire`]
-//! (protocol 1 is patch 1.1, protocol 6 patch 1.5,
-//! docs/research/cod15-protocol-diff.md, protocol 22 United Offensive 1.51,
-//! docs/research/coduo-diff.md) in [`crate::net::cod1`], re-exported here.
-//! What every game's descriptor shares is here: the configstring layout and
-//! the HUD block.
+//! What every game's wire descriptor shares, the configstring layout and the HUD block, and CoD1's
+//! [`Cod1Wire`] re-exported from [`crate::net::cod1`].
 
 pub use super::cod1::{
     CS_ALLIES_SCORE, CS_AXIS_SCORE, CS_CVAR_NAMES_V1, CS_CVAR_VALUES_V1, CS_EFFECTS_V1, CS_FOG_V1,
@@ -30,10 +24,8 @@ pub struct HudWire {
     pub fields: usize,
 }
 
-/// `<near> <far> <density> <r> <g> <b> <fadeTime ms>`. `density > 1`
-/// selects linear farclip fog across near..far; otherwise GL_EXP at that
-/// density (RTCW-MP tr_main.c R_SetFog). Linear fog leaves the sky alone,
-/// exp fog fogs it (`drawsky` in the same function).
+/// `<near> <far> <density> <r> <g> <b> <fadeTime ms>` (RTCW-MP tr_main.c R_SetFog). Linear fog runs
+/// near..far and leaves the sky alone; exp fog fogs it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FogParams {
     pub near: f32,
@@ -41,16 +33,14 @@ pub struct FogParams {
     pub density: f32,
     pub color: [f32; 3],
     pub fade_ms: u32,
-    /// Where exp fog starts: CoD4's `setExpFog` start distance, which
-    /// keeps everything nearer clear (cod4-world.md 11). 0 on CoD1 and
+    /// Where exp fog starts: CoD4's `setExpFog` start distance (cod4-world.md 11), 0 on CoD1 and
     /// CoD2.
     pub start: f32,
 }
 
 impl FogParams {
-    /// RTCW-MP's client adds .1 to this slot before R_SetFog so its >1 test
-    /// fires; CoD's wire carries the un-offset value ("1" in both live
-    /// captures), and `setExpFog` refuses a density outside (0, 1).
+    /// RTCW-MP's client adds .1 before its >1 test; CoD's wire carries a plain 1, and `setExpFog`
+    /// refuses a density outside (0, 1).
     pub fn is_linear(&self) -> bool {
         self.density >= 1.0
     }
@@ -92,10 +82,8 @@ pub const MAX_CLIENTS: usize = 1 << CLIENTNUM_BITS;
 pub const CS_SERVERINFO: usize = 0;
 /// Systeminfo, `Cvar_InfoString_Big(CVAR_SYSTEMINFO)`, `sv_serverid` included.
 pub const CS_SYSTEMINFO: usize = 1;
-/// A configstring block the game module allocates into at runtime, each
-/// mirroring one engine indexer in `game.mp.i386.so`. The bounds are the
-/// ones those indexers walk; the addresses are in
-/// docs/research/clientstate-wire-format.md.
+/// A configstring block the game module allocates into at runtime, with the bounds its indexer in
+/// `game.mp.i386.so` walks (docs/research/clientstate-wire-format.md).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum CsRange {
     StatusIcon,
@@ -136,9 +124,8 @@ impl CsRange {
     }
 }
 
-/// One protocol's configstring layout: the runtime blocks by [`CsRange`]
-/// and the fixed slots that moved with them. Slots 0..21 (serverinfo up to
-/// the level start time) are the same in every protocol.
+/// One protocol's configstring layout. Slots 0..21 (serverinfo up to the level start time) are the
+/// same in every protocol.
 #[derive(Clone, Copy, Debug)]
 pub struct CsLayout {
     /// Inclusive bounds, indexed by `CsRange as usize`.

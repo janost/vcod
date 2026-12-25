@@ -1,9 +1,6 @@
-//! The array blocks that close a playerstate delta, one wire on CoD1 and
-//! CoD2 (docs/protocol-1.1.md, "The five array blocks"; cod2-protocol.md
-//! 5.3): the six stats by width, the ammo and clip arrays in gated
-//! sub-blocks of 16, an objective's state and fields, a HUD element's
-//! last-changed index and fields. Each game keeps its block order, gates
-//! and field tables; these are the blocks' insides.
+//! The array blocks that close a playerstate delta, one wire on CoD1 and CoD2
+//! (docs/protocol-1.1.md, "The five array blocks"; cod2-protocol.md 5.3). Each game keeps its block
+//! order, gates and field tables; these are the blocks' insides.
 
 use super::codec::{FieldCodec, MsgReader, MsgWriter, Word, write_delta_field};
 
@@ -94,9 +91,8 @@ impl Short for i32 {
 /// Elements per gated sub-block of blocks 2 and 3; the mask is one short.
 const SUB_BLOCK: usize = 16;
 
-/// Blocks 2 and 3, `ps.ammo[64]` and `ps.ammoclip[64]` (cod_lnxded
-/// 0x807ea4b, 0x807eb49): four sub-blocks of 16, each a gate, a 16-bit
-/// changed mask and the changed shorts low to high.
+/// `ps.ammo[64]` and `ps.ammoclip[64]` (cod_lnxded 0x807ea4b, 0x807eb49): four sub-blocks of 16,
+/// each a gate, a 16-bit changed mask and the changed shorts low to high.
 pub fn write_short_groups<T: Short>(w: &mut MsgWriter, from: &[T; 64], to: &[T; 64]) {
     for block in to.chunks(SUB_BLOCK).zip(from.chunks(SUB_BLOCK)) {
         let (to, from) = block;
@@ -133,9 +129,8 @@ pub fn read_short_groups<T: Short>(r: &mut MsgReader, out: &mut [T; 64]) {
 /// Block 4's per-objective state, ahead of the fields' gate.
 pub const OBJECTIVE_STATE_BITS: i32 = 3;
 
-/// One objective of block 4 (docs/protocol-1.1.md, "Block 4"): its
-/// state, then a gate, clear when the six fields equal the base's, and
-/// the fields as deltas of `bits`.
+/// One objective of block 4 (docs/protocol-1.1.md, "Block 4"): its state, a gate that is clear when
+/// the six fields equal the base's, then the fields.
 pub fn write_objective<T: Word>(
     w: &mut MsgWriter,
     state: i32,
@@ -177,10 +172,8 @@ pub fn read_objective<T: Word>(
 /// Block 5's per-element last-changed field index.
 pub const HUD_INDEX_BITS: i32 = 5;
 
-/// One HUD element of block 5 (cod_lnxded 0x807ce85): the index of its
-/// last field that differs from the base, 0 when none does, so an
-/// unchanged element still carries one clear bit; then fields `0..=last`
-/// as deltas of `bits(k)`.
+/// One HUD element of block 5 (cod_lnxded 0x807ce85): the index of its last changed field, then
+/// fields `0..=last`. An unchanged element sends index 0 and one clear bit.
 pub fn write_hud_elem<T: Word>(
     w: &mut MsgWriter,
     from: &[T],

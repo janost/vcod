@@ -1,23 +1,11 @@
-//! [`Msec`]: a wire or level clock in milliseconds.
+//! [`Msec`]: a wire or level clock in milliseconds. Arithmetic wraps as retail's `int` does, in
+//! vcod's dev profile too, where a bare `i32` traps. Durations stay `i32`.
 //!
-//! Retail's clocks (`usercmd_t.serverTime`, `snapshot_t.serverTime`,
-//! `level.time`, `svs.time`) are C `int`s on x86, and their sums and
-//! differences wrap. A bare `i32` traps on overflow in vcod's dev profile
-//! and wraps in release; `Msec` wraps in both. Durations and constants stay
-//! plain `i32`.
-//!
-//! Two kinds of compare, picked per site as retail picks them:
-//! - `<`, `>=` (the derived `Ord`): the plain signed `cmp` retail makes on
-//!   two clocks. Not wrap-aware. `SV_UserMove`'s skip of a cmd at or below
-//!   `lastUsercmd.serverTime` (`cod_lnxded` 1.1d `jle` at 0x8087286;
-//!   `cod11-combat.md` 3.6), and the cgame's
-//!   `snap.serverTime <= cg.time < nextSnap.serverTime` walk
-//!   (`CG_ProcessSnapshots`, `cod2-protocol.md` 18.5).
-//! - `-` between two clocks, [`Msec::since`]: the `int` difference, which
-//!   wraps, then compared to a duration or divided. `CG_SetFrameInterpolation`
-//!   (`cod2-protocol.md` 18.5) and `G_Spawn`'s `level.time - freetime > 499`
-//!   (CoD2 0x811e9ad, `cod2-protocol.md` 15.1). Wrap-aware within half the
-//!   clock's range.
+//! `<` and `>=` are the plain signed compare retail makes on two clocks, not wrap-aware
+//! (`SV_UserMove`, `cod_lnxded` 1.1d 0x8087286, `cod11-combat.md` 3.6; `CG_ProcessSnapshots`,
+//! `cod2-protocol.md` 18.5). [`Msec::since`] is the wrapping difference
+//! (`CG_SetFrameInterpolation`, `cod2-protocol.md` 18.5; `G_Spawn`, CoD2 0x811e9ad,
+//! `cod2-protocol.md` 15.1).
 
 use std::ops::{Add, AddAssign, Sub, SubAssign};
 

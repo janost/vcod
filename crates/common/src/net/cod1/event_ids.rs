@@ -83,10 +83,8 @@ pub const EV_OBITUARY: i32 = 201;
 /// sees `EV_FOREIGN | id`, the other protocol's own id below the flag.
 pub const EV_FOREIGN: i32 = 0x1000;
 
-// United Offensive's own events (`uo_cgame_mp_x86.dll` `eventnames[]`;
-// docs/research/coduo-diff.md section 8), and the three whose meaning
-// changed: `EV_BULLET_HIT` picks its effects by the weapon's `ammoType` and
-// `EV_PROJECTILE_EXPLODE(_NOMARKS)` by the explosion type in `es.scale`.
+// United Offensive's own events (`uo_cgame_mp_x86.dll` `eventnames[]`, coduo-diff.md 8), and three
+// whose effects go by the weapon's `ammoType` (the bullet hit) or `es.scale` (the explodes).
 pub const EV_UO_FATIGUE_LAST_SOUND: i32 = EV_FOREIGN | 140;
 pub const EV_UO_FATIGUE_SOUND: i32 = EV_FOREIGN | 141;
 pub const EV_UO_DEPLOY_WEAPON: i32 = EV_FOREIGN | 160;
@@ -104,11 +102,9 @@ pub const EV_UO_REMOVE_WEAPON_ATTACHMENTS: i32 = EV_FOREIGN | 202;
 pub const EV_UO_OVERHEATING: i32 = EV_FOREIGN | 208;
 pub const EV_UO_GRENADE_SUICIDE: i32 = EV_FOREIGN | 210;
 
-/// United Offensive's `EV_*` ids (`uo_cgame_mp_x86.dll` `eventnames[]`, VA
-/// 0x30082428, 211 entries) as vcod's: 0..139 are 1.1's, the rest moved
-/// around eleven new events and two merges (docs/research/coduo-diff.md,
-/// section 8). The new ones, `EV_BULLET_HIT` (178) and the projectile
-/// explodes (185, 186) come out as `EV_FOREIGN | id` (the `EV_UO_*` names).
+/// United Offensive's `EV_*` ids (`uo_cgame_mp_x86.dll` `eventnames[]`, VA 0x30082428) as vcod's
+/// (docs/research/coduo-diff.md, section 8). One without a 1.1 counterpart comes out as
+/// `EV_FOREIGN | id` (the `EV_UO_*` names).
 pub fn event_v22_to_v1(id: i32) -> i32 {
     match id {
         0..=139 => id,
@@ -125,10 +121,8 @@ pub fn event_v22_to_v1(id: i32) -> i32 {
     }
 }
 
-/// The inverse of [`event_v22_to_v1`], for a protocol 22 server: vcod's
-/// (1.1's) id in United Offensive's numbering. 1.1's two bullet hits are
-/// UO's one `EV_BULLET_HIT`, and its grenade, rocket and custom explodes
-/// UO's `EV_PROJECTILE_EXPLODE(_NOMARKS)`; an `EV_FOREIGN` id is UO's own.
+/// The inverse of [`event_v22_to_v1`]. 1.1's two bullet hits share UO's `EV_BULLET_HIT`, its
+/// grenade, rocket and custom explodes UO's `EV_PROJECTILE_EXPLODE(_NOMARKS)`.
 pub fn event_v1_to_v22(id: i32) -> i32 {
     if id & EV_FOREIGN != 0 {
         return id & !EV_FOREIGN;
@@ -192,9 +186,6 @@ mod tests {
         ] {
             assert_eq!(map(uo), v1, "UO event {uo}");
         }
-        // Fatigue, deploy, the gunner's fire, the bullet hit, the spoon,
-        // artillery, the explodes, the attached fx pair, attachments,
-        // overheating, grenade suicide.
         for uo in [
             140, 141, 160, 161, 165, 178, 182, 183, 184, 185, 186, 198, 199, 202, 208, 210,
         ] {

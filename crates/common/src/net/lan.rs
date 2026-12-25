@@ -7,10 +7,8 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::OnceLock;
 
-/// CoDMP.exe 0x464be0 / cod_lnxded 0x80c72f8 against `locals`. Class A
-/// compares the first octet, B two, C three; 172.16/12 and 192.168/16 also
-/// match a local address anywhere in the same block. The client's extra
-/// `127.0.0.1` check is covered by loopback being in every table.
+/// CoDMP.exe 0x464be0, cod_lnxded 0x80c72f8. Class A compares the first octet, B two, C three;
+/// 172.16/12 and 192.168/16 also match a local address anywhere in the same block.
 pub fn is_lan_with(ip: Ipv4Addr, locals: &[Ipv4Addr]) -> bool {
     let a = ip.octets();
     if a == [127, 0, 0, 1] {
@@ -29,11 +27,9 @@ pub fn is_lan_with(ip: Ipv4Addr, locals: &[Ipv4Addr]) -> bool {
     })
 }
 
-/// CoD2's and CoD4's `Sys_IsLANAddress` (cod2_lnxded 0x80d5638,
-/// CoD2MP_s.exe 0x467100, cod4_lnxded 0x81d59c8, `iw3mp.exe` 0x578120 and
-/// 0x578180) against
-/// `locals`: 10/8, 127/8, 169.254/16, 172.16/12 and 192.168/16, or the
-/// first three octets of one of `locals`. IPv6 counts only as loopback.
+/// CoD2's and CoD4's (cod2_lnxded 0x80d5638, CoD2MP_s.exe 0x467100, cod4_lnxded 0x81d59c8,
+/// `iw3mp.exe` 0x578120 and 0x578180): the private blocks, or the first three octets of one of
+/// `locals`. IPv6 counts only as loopback.
 pub fn is_lan_cod2_with(ip: IpAddr, locals: &[Ipv4Addr]) -> bool {
     let IpAddr::V4(v4) = ip else {
         return ip.is_loopback();
@@ -61,10 +57,9 @@ pub fn is_lan(ip: IpAddr) -> bool {
     }
 }
 
-/// The host's IPv4 addresses, read once. Retail's `NET_GetLocalAddress`
-/// resolves its own hostname (at most 16); vcod lists the interfaces
-/// instead, since a Linux hostname often resolves to 127.0.1.1 alone.
-/// Loopback is always in it.
+/// The host's IPv4 addresses, read once, loopback always among them. Retail resolves its own
+/// hostname (`NET_GetLocalAddress`); a Linux one often resolves to 127.0.1.1 alone, so the
+/// interfaces are listed instead.
 pub fn local_addresses() -> &'static [Ipv4Addr] {
     static LOCALS: OnceLock<Vec<Ipv4Addr>> = OnceLock::new();
     LOCALS.get_or_init(|| {

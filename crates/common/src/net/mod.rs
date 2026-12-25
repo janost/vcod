@@ -96,16 +96,14 @@ impl SilentFrames {
 pub trait Transport {
     fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize>;
     fn send(&mut self, data: &[u8]);
-    /// The server's address, where there is one: what decides whether the
-    /// CD key goes to the authorize server ([`cdkey::authorizes`]) and
-    /// whether a download may come from the player's own network.
+    /// `None` where there is none. Decides whether the CD key goes to the authorize server
+    /// ([`cdkey::authorizes`]) and whether a download may come from the player's own network.
     fn server_addr(&self) -> Option<std::net::SocketAddr> {
         None
     }
 }
 
 pub struct UdpTransport {
-    /// `None` for [`UdpTransport::none`].
     sock: Option<UdpSocket>,
     /// `VCOD_NETSIM`'s bad network, when set ([`netsim`]).
     sim: Option<netsim::NetSim>,
@@ -122,10 +120,8 @@ impl UdpTransport {
         Self::from_socket(sock, lan::is_lan)
     }
 
-    /// A transport over a socket already bound (and connected, or it counts
-    /// as on the LAN): what a CoD2 session hands over after its handshake.
-    /// `is_lan` is the game's `Sys_IsLANAddress` (CoDMP.exe 0x464be0,
-    /// CoD2MP_s.exe 0x467100).
+    /// Over a bound socket, connected or it counts as on the LAN. `is_lan` is the game's
+    /// `Sys_IsLANAddress` (CoDMP.exe 0x464be0, CoD2MP_s.exe 0x467100).
     pub fn from_socket(sock: UdpSocket, is_lan: fn(IpAddr) -> bool) -> anyhow::Result<Self> {
         sock.set_nonblocking(true)?;
         let sim = netsim::NetSimConfig::from_env().map(|cfg| {
@@ -236,10 +232,8 @@ pub enum NetEvent {
         team: bool,
     },
     Print(String),
-    /// The session ended. The reason is in `SEH_LocalizeTextMessage` form
-    /// (`Localized::message` turns it into text): a server's
-    /// `EXE_`/`GAME_` key, a `\x14`/`\x15` message, or vcod's own English,
-    /// which passes through.
+    /// The reason, in `SEH_LocalizeTextMessage` form for `Localized::message`: a server's
+    /// `EXE_`/`GAME_` key, a `\x14`/`\x15` message, or vcod's own English, which passes through.
     Dropped(String),
     /// Changed via the `d` serverCommand.
     ConfigstringChanged(usize),
@@ -297,10 +291,8 @@ impl Userinfo {
     }
 }
 
-/// What a client sends until told otherwise, the probes included. The
-/// game client overrides it from its cvars, whose `rate` default is
-/// retail's 5000; a probe keeps 25000 so a retail server never throttles a
-/// capture.
+/// What a client sends until told otherwise. The game client's cvars override it; a probe keeps
+/// 25000 so a retail server never throttles a capture.
 impl Default for Userinfo {
     fn default() -> Self {
         Userinfo {
@@ -313,10 +305,8 @@ impl Default for Userinfo {
     }
 }
 
-/// One client per process, so the process id is a fine qport. A test
-/// harness running two on one process is not, and says so with
-/// `start_with_qport`: a server keys a peer by ip and qport, and two
-/// clients sharing one look to it like a single client reconnecting.
+/// A server keys a peer by ip and qport, so two clients in one process need their own
+/// (`start_with_qport`).
 fn process_qport() -> u16 {
     0x2000 | (std::process::id() as u16 & 0x0fff)
 }
@@ -349,9 +339,9 @@ pub struct NetClient<T: Transport> {
     proto: &'static Cod1Wire,
     /// The handshake already switched protocol once; a second refusal ends it.
     proto_switched: bool,
-    /// The install's protocol ([`NetClient::connect_from`]): a server of
-    /// another game ([`Transport::same_game`](crate::net::wire::Transport::same_game)) ends the handshake instead of
-    /// switching. `None` switches to any.
+    /// The install's protocol ([`NetClient::connect_from`]): a server of another game
+    /// ([`Transport::same_game`](crate::net::wire::Transport::same_game)) ends the handshake.
+    /// `None` switches to any.
     install: Option<&'static Cod1Wire>,
 
     state: NetState,
@@ -381,23 +371,19 @@ pub struct NetClient<T: Transport> {
     server_time: Msec,
     server_time_at: Instant,
 
-    /// The last usercmd put on the wire; the delta base for the next move
-    /// (retail's outCmd chaining). Reset at every gamestate, matching the
-    /// client's own outCmd reset on map entry.
+    /// The last usercmd put on the wire, cleared at every gamestate.
     last_sent_cmd: UserCmd,
 
     // Timers, all measured against the `now` handed to `pump_at`.
     now: Instant,
     tries: u32,
     last_send: Instant,
-    /// Until when the server's flood window, opened by the last command
-    /// not exempt from it, drops another (docs/protocol-1.1.md, "Client
+    /// Until when the server's flood window drops another command (docs/protocol-1.1.md, "Client
     /// commands are flood-protected").
     flood_until: Instant,
     last_snapshot: Instant,
-    /// `clc.lastPacketTime` (CoDMP.exe 0x15ce868): stamped at
-    /// `connectResponse` and by every sequenced packet once connected. `None`
-    /// before the first, which retail's zeroed stamp reads as long ago.
+    /// `clc.lastPacketTime` (CoDMP.exe 0x15ce868): stamped at `connectResponse` and by every
+    /// sequenced packet once connected.
     last_packet: Option<Instant>,
     silent_frames: SilentFrames,
     /// Last OOB `print` during the handshake; the rejection reason if the
@@ -421,9 +407,8 @@ pub struct NetClient<T: Transport> {
     /// A www transfer failed its checksum or was refused: the server
     /// resends the gamestate, which only re-asks for `queued_download`.
     www_retry: bool,
-    /// `clc.badChecksumList`: paks whose redirect brought the wrong
-    /// checksum; a later redirect of one is refused (`CL_ParseDownload`,
-    /// UO CoDUOMP.exe 0x418f90).
+    /// `clc.badChecksumList`: paks whose redirect had the wrong checksum; a second redirect is
+    /// refused (`CL_ParseDownload`, UO CoDUOMP.exe 0x418f90).
     bad_checksums: Vec<String>,
     /// Paks already refused once; a server that redirects one again after
     /// the refusal (UO's never falls back to UDP) is left.
@@ -459,9 +444,8 @@ pub struct SnapshotCapture {
     pub every_message: bool,
 }
 
-/// A download the server redirected to `url`. `disconnected` is
-/// `sv_wwwDlDisconnected`'s mode: the server drops the client, which fetches
-/// on its own and reconnects after.
+/// `disconnected` is `sv_wwwDlDisconnected`'s mode: the server drops the client, which fetches on
+/// its own and reconnects.
 struct WwwDownload {
     url: String,
     fetch: http::Fetch,
@@ -471,9 +455,8 @@ struct WwwDownload {
     want: Option<i32>,
 }
 
-/// The fields after block -1: `MSG_WriteString` URL (`sv_wwwBaseURL/<pak>`),
-/// `MSG_WriteLong` size, `MSG_WriteLong` flags (`SV_WriteDownloadToClient`,
-/// UO coduo_lnxded 0x808c559).
+/// The fields after block -1: the URL (`sv_wwwBaseURL/<pak>`), the size, the flags
+/// (`SV_WriteDownloadToClient`, UO coduo_lnxded 0x808c559).
 #[derive(Debug, PartialEq, Eq)]
 struct WwwRedirect {
     url: String,
@@ -518,9 +501,8 @@ impl<T: Transport> NetClient<T> {
         c
     }
 
-    /// Connects speaking `proto` first. A server of the other version
-    /// refuses the connect naming its own, and the client switches to it and
-    /// starts the handshake over ([`NetClient::protocol`]).
+    /// Connects speaking `proto` first. A server of the other version refuses, naming its own; the
+    /// client switches and starts the handshake over ([`NetClient::protocol`]).
     pub fn start_with_protocol(
         transport: T,
         now: Instant,
@@ -535,9 +517,8 @@ impl<T: Transport> NetClient<T> {
         c
     }
 
-    /// `demo <name>` (CoDMP.exe 0x40eb40): plays `data`, a demo file
-    /// recorded under `proto`, through the parse a connection runs. Nothing
-    /// goes out on `transport`; [`Self::pump_demo`] reads it.
+    /// `demo <name>` (CoDMP.exe 0x40eb40): plays a demo file recorded under `proto` through a
+    /// connection's parse. Nothing goes out on `transport`; [`Self::pump_demo`] reads it.
     pub fn play_demo(transport: T, now: Instant, proto: &'static Cod1Wire, data: Vec<u8>) -> Self {
         let mut c = Self::idle(transport, now, 0, proto);
         c.state = NetState::LoadingGamestate;
@@ -603,11 +584,9 @@ impl<T: Transport> NetClient<T> {
         self.demo.is_some()
     }
 
-    /// `CL_SetCGameTime`'s demo reads (CoDMP.exe 0x404d60): with no
-    /// gamestate yet, up to the first one; then, once the caller's clock
-    /// `until` is given, every message while the newest snapshot is no
-    /// later than it. A gamestate past the first stops the read, as the
-    /// client leaves `CA_ACTIVE` for the load.
+    /// `CL_SetCGameTime`'s demo reads (CoDMP.exe 0x404d60): up to the first gamestate, then every
+    /// message while the newest snapshot is no later than `until`. A later gamestate stops the read
+    /// for the load.
     pub fn pump_demo(&mut self, now: Instant, until: Option<i32>) -> Vec<NetEvent> {
         self.now = now;
         while self.demo.is_some() && self.state != NetState::Disconnected {
@@ -630,10 +609,9 @@ impl<T: Transport> NetClient<T> {
         std::mem::take(&mut self.events)
     }
 
-    /// `CL_SetCGameTime` in `CA_PRIMED` (CoDMP.exe 0x404d60), the map up
-    /// and no snapshot yet: the playback's first such frame reads nothing,
-    /// every later one reads one message. Only `CL_Disconnect`'s clear of
-    /// `clc` resets the skip, so a gamestate inside the demo skips no frame.
+    /// `CL_SetCGameTime` in `CA_PRIMED` (CoDMP.exe 0x404d60), the map up and no snapshot yet: the
+    /// playback's first such frame reads nothing, every later one reads one message. A gamestate
+    /// inside the demo does not reset the skip.
     pub fn pump_demo_primed(&mut self, now: Instant) -> Vec<NetEvent> {
         self.now = now;
         if !self.demo_frame_skipped {
@@ -664,9 +642,9 @@ impl<T: Transport> NetClient<T> {
         }
     }
 
-    /// `record` (`CL_Record_f`, CoDMP.exe 0x40e540): opens the demo on a
-    /// gamestate built from what the client holds now. Refused, with
-    /// retail's text, unless in a level and not recording or playing.
+    /// `record` (`CL_Record_f`, CoDMP.exe 0x40e540): opens the demo on a gamestate of what the
+    /// client holds now. Refused, with retail's text, unless in a level and neither recording nor
+    /// playing.
     pub fn start_recording(
         &mut self,
         out: Box<dyn std::io::Write + Send>,
@@ -785,12 +763,8 @@ impl<T: Transport> NetClient<T> {
         self.netchan.outgoing_sequence.wrapping_sub(1)
     }
 
-    /// Verbatim text of every serverCommand executed since the last call, in
-    /// order. It reads the reliable ring `handle_server_command` already keeps
-    /// verbatim for the scramble key rather than buffering a second copy, so
-    /// commands older than the ring are gone. The first call after a connect or
-    /// a gamestate starts the cursor where the sequence stands and reports
-    /// nothing before it, since those slots hold no text this client parsed.
+    /// The server commands run since the last call, verbatim, off the reliable ring: ones older
+    /// than the ring are gone, and the first call after a gamestate reports none.
     pub fn take_server_commands(&mut self) -> Vec<String> {
         let cap = self.netchan.server_commands.len();
         let from = *self.commands_taken.get_or_insert(self.command_sequence);
@@ -860,22 +834,18 @@ impl<T: Transport> NetClient<T> {
         std::mem::take(&mut self.events)
     }
 
-    /// Send one usercmd; a no-op unless active. Called every frame, which is
-    /// also the keepalive. Returns the cmd as it went on the wire, stamped,
-    /// quantized and rebased on `delta_angles`, so a capture can record what
-    /// the server will replay rather than what the caller asked for.
+    /// A no-op unless active; every frame, as the keepalive. Returns the cmd as it went on the
+    /// wire, stamped, quantized and rebased on `delta_angles`: what the server will replay.
     pub fn send_frame(&mut self, cmd: &UserCmd) -> Option<UserCmd> {
         if self.state != NetState::Active {
             return None;
         }
         let mut to = *cmd;
         to.server_time = self.server_clock_ms();
-        // The compact move encoding carries only -127/0/127 per axis.
+        // The usercmd encoding carries only -127, 0 or 127 per axis.
         to.forward = quantize_move(cmd.forward);
         to.right = quantize_move(cmd.right);
-        // The server builds viewangles as SHORT2ANGLE(cmd.angles + ps.delta_angles).
-        // Subtract delta_angles or the move basis is rotated (strafe reads as
-        // forward/back) and a stale pitch leaks a vertical component.
+        // The server adds `ps.delta_angles` to the cmd's angles, so take them off here.
         if let Some(s) = self.snapshots.newest() {
             for (i, f) in PsField::DELTA_ANGLES.into_iter().enumerate() {
                 let da = s.ps.get(self.proto, f);
@@ -886,13 +856,9 @@ impl<T: Transport> NetClient<T> {
         Some(to)
     }
 
-    /// Send one message whose `clc_move` carries every cmd of `cmds` (more
-    /// than [`MAX_MOVE_CMDS`] keeps the last of them), chained from
-    /// `last_sent_cmd`. Unlike `send_frame`, the caller's cmds go out
-    /// verbatim: no stamping, no quantizing, no `delta_angles` rebase. The
-    /// server adds `delta_angles` itself (docs/protocol-1.1.md, "View
-    /// angles"). A no-op unless active; an empty slice still sends queued
-    /// reliable commands, like `send_frame` would with none pending.
+    /// Sends `cmds` as they are, the last [`MAX_MOVE_CMDS`] of them, in one `clc_move`: no stamp,
+    /// no quantizing, no `delta_angles` rebase (docs/protocol-1.1.md, "View angles"). An empty
+    /// slice still sends queued commands.
     pub fn send_cmds(&mut self, cmds: &[UserCmd]) {
         if self.state != NetState::Active {
             return;
@@ -909,11 +875,8 @@ impl<T: Transport> NetClient<T> {
 
     /// Queue a reliable `clc_clientCommand`, resent until acked.
     pub fn send_reliable(&mut self, cmd: &str) {
-        // A full ring means the server stopped acking; overwriting unacked slots
-        // desyncs the scramble key. The reference client treats it as fatal.
-        // The difference is signed, as Q3's `CL_AddReliableCommand` takes it:
-        // a demo's messages ack the recorder's commands, past a playback's
-        // own sequence of 0, and that is no overflow.
+        // A full ring means the server stopped acking; overwriting a slot would desync the scramble
+        // key. Signed, as in `CL_AddReliableCommand`: a demo acks past our own sequence.
         if self
             .netchan
             .reliable_sequence
@@ -1000,10 +963,8 @@ impl<T: Transport> NetClient<T> {
         self.state = NetState::Disconnected;
     }
 
-    /// A fresh handshake on the same socket and qport, the connection's
-    /// protocol and userinfo kept, with no `disconnect` sent: to the server
-    /// a client that crashed and came back (`SV_DirectConnect`'s
-    /// reconnect arm). The probe's `--probe-edge reconnect` only.
+    /// A fresh handshake on the same socket and qport with no `disconnect` sent: to the server a
+    /// client that crashed and came back (`SV_DirectConnect`'s reconnect arm).
     pub fn reconnect(self, now: Instant) -> Self {
         let (info, listen) = (self.info.clone(), self.listen);
         let mut c = Self::start_with_protocol(self.transport, now, self.qport, self.proto);
@@ -1012,11 +973,8 @@ impl<T: Transport> NetClient<T> {
         c
     }
 
-    // ---- internals ----
-
-    /// `CL_CheckForResend`'s challenge (CoDMP.exe 0x4105b5): the key to
-    /// the authorize server first, unless the server is on the LAN, then
-    /// `getchallenge`, whatever came of the first.
+    /// `CL_CheckForResend`'s challenge (CoDMP.exe 0x4105b5): the key goes to the authorize server
+    /// first, unless the server is on the LAN.
     fn send_getchallenge(&mut self) {
         self.request_authorization();
         self.transport
@@ -1030,8 +988,7 @@ impl<T: Transport> NetClient<T> {
         }
     }
 
-    /// The userinfo cvars. Once connected, a change goes to the server as a
-    /// `userinfo` client command, as retail's `CL_CheckUserinfo` sends it;
+    /// Once connected, a change goes out as a `userinfo` client command (`CL_CheckUserinfo`);
     /// before that it rides the `connect`.
     pub fn set_userinfo(&mut self, info: Userinfo) {
         let info = info.cleaned();
@@ -1053,17 +1010,15 @@ impl<T: Transport> NetClient<T> {
             password,
             www_download,
         } = &self.info;
-        // `password` (CVAR_USERINFO, registered after `cl_anonymous` and
-        // before `cg_predictItems`, CoDMP.exe 0x4123ea) sits between them in
-        // the newest-first cvar walk; an empty value sets no key.
+        // The newest-first cvar walk: `password` is registered after `cl_anonymous` and before
+        // `cg_predictItems` (CoDMP.exe 0x4123ea).
         let password = if password.is_empty() {
             String::new()
         } else {
             format!("\\password\\{password}")
         };
-        // 1.5 registers `cl_guid` and `cl_punkbuster` (CVAR_USERINFO)
-        // between `cl_anonymous` and `password` (CoDMP.exe 1.5 0x413380);
-        // `cl_guid` keeps its default unless PunkBuster sets it.
+        // 1.5 registers `cl_guid` and `cl_punkbuster` between `cl_anonymous` and `password`
+        // (CoDMP.exe 1.5 0x413380); `cl_guid` keeps its default unless PunkBuster sets it.
         let pb = if self.proto.is_v1() {
             ""
         } else {
@@ -1194,9 +1149,8 @@ impl<T: Transport> NetClient<T> {
             self.handle_oob(cmd, rest);
             return;
         }
-        // `CL_PacketEvent`: nothing sequenced is valid before
-        // `connectResponse`. A reconnect from the same socket would otherwise
-        // read the old slot's zombie frames, drop notice included.
+        // `CL_PacketEvent`: nothing sequenced is valid before `connectResponse`. A reconnect from
+        // the same socket would otherwise read the old slot's zombie frames.
         if matches!(
             self.state,
             NetState::Disconnected | NetState::Challenging | NetState::Connecting
@@ -1231,10 +1185,8 @@ impl<T: Transport> NetClient<T> {
                 self.tries = 1;
                 self.last_send = self.now;
             }
-            // The authorize server does not know the key yet (CoDMP.exe
-            // 0x410f00): retail shows `EXE_AWAITINGCDKEYAUTH`, sends the key
-            // again and keeps challenging. Without a key retail never gets
-            // here: it stops at `EXE_ERR_INVALID_CD_KEY` (0x40f286).
+            // The authorize server does not know the key yet (CoDMP.exe 0x410f00): retail sends it
+            // again. Without a key it stops at `EXE_ERR_INVALID_CD_KEY` (0x40f286).
             "needcdkey" if self.state == NetState::Challenging => {
                 if self.cd_key.is_none() {
                     cdkey::warn_no_key();
@@ -1251,9 +1203,8 @@ impl<T: Transport> NetClient<T> {
                 // `Duration` panics on a clock younger than it.
                 self.last_send = self.now.checked_sub(GAMESTATE_POKE).unwrap_or(self.now);
             }
-            // `CL_DisconnectPacket` (CoDMP.exe 0x410620): honoured only
-            // while connecting or connected, and only once the server has
-            // been silent for 3 s, so a forged one cannot cut a live link.
+            // `CL_DisconnectPacket` (CoDMP.exe 0x410620): only once the server has been silent for
+            // 3 s, so a forged one cannot cut a live link.
             "disconnect"
                 if self.state != NetState::Disconnected
                     && self
@@ -1300,9 +1251,8 @@ impl<T: Transport> NetClient<T> {
                 self.tries = 1;
                 self.last_send = self.now;
             }
-            // A rejected connect is `error\n<reason>`; surface the reason instead
-            // of stalling to the connect timeout. CoDMP.exe 0x410e41 localizes
-            // it as a message (`EXE_SERVER_IS_DIFFERENT_VER\x151.1`).
+            // A refused connect; CoDMP.exe 0x410e41 localizes the reason
+            // (`EXE_SERVER_IS_DIFFERENT_VER\x151.1`).
             "error" => {
                 let reason = strip_colors_keep_markers(text::latin1(rest).trim());
                 self.drop(JoinError::Refused(if reason.is_empty() {
@@ -1311,9 +1261,8 @@ impl<T: Transport> NetClient<T> {
                     reason
                 }));
             }
-            // A handshake `print` is usually an MOTD and the connect still
-            // completes. A rejection ("Server is full") arrives the same way but
-            // then stalls, so keep the text for the timeout drop to report.
+            // Usually an MOTD. Kept for the timeout drop to report: a refusal ("Server is full")
+            // comes the same way and then stalls.
             "print" if matches!(self.state, NetState::Challenging | NetState::Connecting) => {
                 let text = strip_colors(text::latin1(rest).trim());
                 if !text.is_empty() {
@@ -1493,9 +1442,8 @@ impl<T: Transport> NetClient<T> {
         }
 
         if self.www.is_some() || self.www_retry {
-            // 1.5b opens the pak before it redirects (cod_lnxded 0x808b95d), so
-            // its next frames stream blocks until `wwwdl ack` lands; after a
-            // failed redirect the transfer starts over at the new request.
+            // 1.5b opens the pak before it redirects (cod_lnxded 0x808b95d), so blocks stream until
+            // `wwwdl ack` lands; after a failed redirect the transfer starts over.
             return Ok(false);
         }
         if self.download.is_none() {
@@ -1546,10 +1494,9 @@ impl<T: Transport> NetClient<T> {
         Ok(true)
     }
 
-    /// Block -1 of `svc_download`, the www redirect: URL, size, flags
-    /// (`CL_ParseDownload`, UO CoDUOMP.exe 0x418f90; 1.5 CoDMP.exe 0x417d80 and
-    /// its helper 0x417b10).
-    /// The server repeats it every frame until `wwwdl ack` lands.
+    /// Block -1 of `svc_download`, the www redirect (`CL_ParseDownload`, UO CoDUOMP.exe 0x418f90;
+    /// 1.5 CoDMP.exe 0x417d80 and 0x417b10). The server repeats it every frame until `wwwdl ack`
+    /// lands.
     fn parse_www_redirect(&mut self, r: &mut MsgReader) -> Result<bool, ()> {
         let WwwRedirect { url, size, flags } = read_www_redirect(r);
         if r.is_overflowed() {
@@ -1634,9 +1581,8 @@ impl<T: Transport> NetClient<T> {
         Ok(true)
     }
 
-    /// `CL_WWWDownload` (UO CoDUOMP.exe 0x413420): the HTTP transfer's
-    /// progress, and on its end the rename and `wwwdl done`, or in the
-    /// disconnected mode a reconnect.
+    /// `CL_WWWDownload` (UO CoDUOMP.exe 0x413420): at the transfer's end the rename and
+    /// `wwwdl done`, or in the disconnected mode a reconnect.
     fn poll_www(&mut self) {
         let Some(w) = self.www.as_mut() else {
             return;
@@ -1674,12 +1620,8 @@ impl<T: Transport> NetClient<T> {
                 self.last_send = self.now;
                 self.events.push(NetEvent::DownloadComplete(remote));
             }
-            // Retail keeps such a pak and finds it wrong only at the next
-            // gamestate (`CL_WWWBadChecksum`, UO CoDUOMP.exe 0x4136e0);
-            // vcod deletes it first and says `chkfail`, which the server
-            // takes as a failure and logs. Either way the name goes on the
-            // bad-checksum list and is asked for again once the server
-            // resends the gamestate (cod15-protocol-diff.md 14).
+            // Retail finds it wrong only at the next gamestate (`CL_WWWBadChecksum`, UO CoDUOMP.exe
+            // 0x4136e0), after which vcod asks again too (cod15-protocol-diff.md 14).
             Err(e) if e.is::<download::WrongChecksum>() => {
                 log::warn!(
                     "file {remote} obtained through download redirect has wrong checksum \
@@ -1758,8 +1700,7 @@ impl<T: Transport> NetClient<T> {
         // wrote; replanting the cursor keeps those out of the drain.
         self.commands_taken = None;
         self.gamestate = Some(gs);
-        // A map change re-sends the gamestate on the live netchan; the cmd
-        // stream starts over, so the delta base does too.
+        // A map change re-sends the gamestate on the live netchan.
         self.last_sent_cmd = NULL_USERCMD;
         self.state = NetState::Active;
         self.last_snapshot = self.now;
@@ -1790,10 +1731,8 @@ impl<T: Transport> NetClient<T> {
 
         let tokens = crate::text::cmd_tokenize(crate::game::Game::Cod1, &cmd);
         match tokens.first().map(String::as_str) {
-            // Drop notice, SV_DropClient cod_lnxded 0x8085cf4. CoDMP.exe
-            // 0x40168b: a bare `w` is `EXE_SERVER_DISCONNECTED`, a reason
-            // (a key such as EXE_TIMEDOUT, or text) fills
-            // `EXE_SERVERDISCONNECTREASON`'s `%s`.
+            // `SV_DropClient` (cod_lnxded 0x8085cf4). CoDMP.exe 0x40168b: a bare `w` is
+            // `EXE_SERVER_DISCONNECTED`, a reason fills `EXE_SERVERDISCONNECTREASON`'s `%s`.
             Some("w") => match tokens.get(1) {
                 Some(reason) => self.drop(JoinError::Refused(format!(
                     "EXE_SERVERDISCONNECTREASON\u{14}{}",
@@ -1840,23 +1779,16 @@ impl<T: Transport> NetClient<T> {
         };
         *slot = text.trim_end_matches('\n').to_string();
         if i == 1 {
-            // map_restart bumps sv_serverid and the server drops
-            // messages carrying the old one (docs/protocol-1.1.md,
+            // The server drops messages that carry the old sv_serverid (docs/protocol-1.1.md,
             // "map_restart and sv_serverid").
             self.server_id = server_id_from_systeminfo(&self.configstrings[1]);
         }
         self.events.push(NetEvent::ConfigstringChanged(i));
     }
 
-    /// Client message: unacked reliables, `cmds` as one `clc_move` (skipped
-    /// when empty), `clc_EOF`. Each cmd is written full-branch, chained from
-    /// the one before it under the same key, the first from `last_sent_cmd`.
-    ///
-    /// Retail fragments a message past `FRAGMENT_SIZE`; vcod does not, so an
-    /// oversized one carries the oldest unacked reliables that fit beside the
-    /// newest cmd, then as many of the newest cmds as still fit. The rest
-    /// wait for the server's ack: resending a prefix keeps the server's
-    /// in-order rule, where skipping ahead past a lost packet would not.
+    /// Unacked commands, `cmds` as one `clc_move`, `clc_EOF`. vcod does not fragment: past one
+    /// packet go the oldest commands that fit beside the newest cmd, then the newest cmds. A
+    /// prefix, because the server runs commands in order.
     fn send_message(&mut self, cmds: &[UserCmd]) {
         // `CL_WritePacket` sends nothing while a demo plays.
         if self.demo.is_some() {
@@ -1894,9 +1826,8 @@ impl<T: Transport> NetClient<T> {
         }
     }
 
-    /// How many of `pending` (oldest first) and of `cmds` (newest last)
-    /// [`Self::send_message`] sends; all of both when they fit. `Err` when
-    /// the oldest reliable, or with none pending one cmd, cannot fit alone.
+    /// How many of `pending` (oldest first) and of `cmds` (newest last) go. `Err` when the oldest
+    /// command, or with none pending one cmd, cannot fit alone.
     fn message_fit(
         &self,
         pending: &[u32],
@@ -1957,12 +1888,8 @@ impl<T: Transport> NetClient<T> {
         }
         if !cmds.is_empty() {
             let key = self.usercmd_key(message_ack, reliable_ack);
-            // clc_moveNoDelta sets our deltaMessage to -1 and the next snapshot
-            // back is a full keyframe; clc_move lets the server delta from the
-            // message we ack. That message has to hold a valid frame: one that
-            // failed to parse or lacked its base would be every later frame's
-            // base. A recording waits on a full frame too (CoDMP.exe
-            // 0x40bc44..0x40bc6f, cod11-demos.md 4).
+            // Asks for a full frame: the acked message held no valid one to delta from, or a
+            // recording waits (CoDMP.exe 0x40bc44..0x40bc6f, cod11-demos.md 4).
             let waiting = self.recording.as_ref().is_some_and(|r| r.waiting);
             let acked_valid = self.snapshots.get(self.netchan.incoming_sequence).is_some();
             let clc = if acked_valid && !waiting {
@@ -2012,12 +1939,11 @@ fn largest_fitting(max: usize, fits: impl Fn(usize) -> bool) -> usize {
     lo
 }
 
-/// Cmds in one `clc_move`, the cap on both ends: `send_cmds` keeps the most
-/// recent this many, and the server's `SV_UserMove` parse refuses a count
+/// Cmds in one `clc_move`, the cap on both ends: the server's `SV_UserMove` parse refuses a count
 /// above it.
 pub const MAX_MOVE_CMDS: usize = 32;
 
-/// The compact usercmd encoding carries only -127, 0 or 127 per axis.
+/// The usercmd encoding carries only -127, 0 or 127 per axis.
 fn quantize_move(v: i8) -> i8 {
     if v as i32 > 63 {
         127
@@ -2220,9 +2146,8 @@ mod tests {
         c.transport.incoming.push_back(server_packet(seq, &gs));
         c.pump_at(t0);
         assert_eq!(c.state(), NetState::Active);
-        // the server switches maps: the same gamestate again, one sequence later.
-        // +256 keeps `challenge ^ sequence` zero in the scramble seed's low byte,
-        // so the decode stays a no-op like the comment on `server_packet` says.
+        // A map switch: the same gamestate, one sequence later. +256 keeps the scramble seed's low
+        // byte zero, so the decode stays a no-op.
         c.transport
             .incoming
             .push_back(server_packet(seq + 256, &gs));
@@ -2233,9 +2158,7 @@ mod tests {
         assert!(c.configstring(0).contains("mapname"));
     }
 
-    /// Retail announces a map change out of band and sends no gamestate with
-    /// it; the probe's capture needs the packet, so it becomes an event
-    /// instead of being dropped on the floor.
+    /// The probe's capture needs it: retail announces a map change out of band.
     #[test]
     fn an_unhandled_oob_packet_becomes_an_event() {
         let t0 = Instant::now();
@@ -2303,8 +2226,6 @@ mod tests {
         }
     }
 
-    /// An all-ones reliableAcknowledge off the wire must not overflow the next
-    /// send.
     #[test]
     fn max_ack_does_not_overflow_send() {
         let gs = crate::testing::fixture("net/gamestate.bin");
@@ -2345,8 +2266,6 @@ mod tests {
         c
     }
 
-    /// An rcon reply reaches a connected client's console as a print; the
-    /// packet `send_oob` puts out goes on the wire untouched.
     #[test]
     fn a_print_while_connected_is_printed() {
         let mut c = active_client();
@@ -2475,8 +2394,6 @@ mod tests {
         assert_eq!(c.state(), NetState::Active);
     }
 
-    /// Past 32767 and 65535 the wire's 16-bit block number starts over; the
-    /// client counts on and acks the full number.
     #[test]
     fn download_blocks_count_on_past_16_bits() {
         for due in [32767u32, 65534, 65535] {
@@ -2803,9 +2720,6 @@ mod tests {
         out
     }
 
-    /// Reliables past one packet go out as the oldest that fit beside the
-    /// newest cmd, resent until acked, then the next: the server sees every
-    /// command, in order, with a move in each packet.
     #[test]
     fn oversized_reliables_go_out_over_several_packets() {
         let mut c = active_client();
@@ -2860,8 +2774,6 @@ mod tests {
         assert_ne!(c.state(), NetState::Disconnected);
     }
 
-    /// A reliable that fills a packet by itself goes out without the move;
-    /// the cmds wait for its ack.
     #[test]
     fn a_reliable_too_big_to_share_a_packet_goes_out_alone() {
         let mut c = active_client();
@@ -2921,10 +2833,6 @@ mod tests {
         Some(out)
     }
 
-    /// Moves chain from the last sent cmd, retail outCmd-style. From a null
-    /// base every cmd looks unchanged to itself and a release (up back to 0)
-    /// encodes compact, which cannot carry `up`; the server then replays the
-    /// jump forever.
     #[test]
     fn sent_moves_chain_from_the_last_sent_cmd() {
         let mut c = active_client();
@@ -3010,8 +2918,6 @@ mod tests {
         );
     }
 
-    /// A 1.5 server refuses a protocol-1 connect naming its version; the
-    /// client starts over on protocol 6 and sends 1.5's userinfo.
     #[test]
     fn connect_refused_for_the_version_retries_as_that_version() {
         let t0 = Instant::now();
@@ -3051,8 +2957,6 @@ mod tests {
         assert_eq!(c.state(), NetState::Disconnected);
     }
 
-    /// A UO install opens on protocol 22 and drops on a 1.1 server's
-    /// refusal instead of switching; a 1.1 install drops on a UO one's.
     #[test]
     fn a_server_of_another_game_ends_the_handshake() {
         let t0 = Instant::now();
@@ -3083,7 +2987,6 @@ mod tests {
         }
     }
 
-    /// 1.1 and 1.5 still cross over from an install's connect.
     #[test]
     fn an_install_switches_between_1_1_and_1_5() {
         let t0 = Instant::now();
@@ -3100,9 +3003,7 @@ mod tests {
         assert_eq!(c.protocol().transport.version, 1);
     }
 
-    /// A PunkBuster server refuses a client without it in one `error`, the
-    /// text pbsv.dll wrote (CoDMP.exe 1.5 under wine, `sv_punkbuster 1`,
-    /// 2026-10-13); vcod drops with it, as it never claims PunkBuster.
+    /// The text pbsv.dll wrote (CoDMP.exe 1.5 under wine, `sv_punkbuster 1`).
     #[test]
     fn a_punkbuster_refusal_drops_with_the_servers_text() {
         let t0 = Instant::now();
@@ -3247,8 +3148,6 @@ mod tests {
         panic!("never dropped");
     }
 
-    /// `connect 127.0.0.1` goes to the default port instead of failing as
-    /// an invalid socket address.
     #[test]
     fn connect_without_a_port_uses_28960() {
         let t = UdpTransport::connect("127.0.0.1").unwrap();
@@ -3257,8 +3156,6 @@ mod tests {
         assert!(UdpTransport::connect("127.0.0.1:x").is_err());
     }
 
-    /// Over real UDP on loopback, a server that checks no key answers the
-    /// same handshake with a key set as without: the key stays home.
     #[test]
     fn a_key_leaves_a_loopback_join_unchanged() {
         let run = |key: Option<cdkey::CdKey>| {
@@ -3417,9 +3314,8 @@ mod tests {
         assert_eq!(c.events, vec![NetEvent::ConfigstringChanged(1)]);
     }
 
-    /// A systeminfo past 1000 bytes (UO's pure one runs to 1350) goes out
-    /// as `x`, `y`, `z` chunks and comes back whole, a space at a chunk's
-    /// edge included.
+    /// A systeminfo past 1000 bytes (UO's pure one runs to 1350), a space at a chunk's edge
+    /// included.
     #[test]
     fn a_chunked_configstring_comes_back_whole() {
         let info = format!("\\sv_paks\\{}\\sv_serverid\\7", "1 23 ".repeat(450));
@@ -3444,10 +3340,8 @@ mod tests {
         assert_eq!(c.events, vec![NetEvent::ConfigstringChanged(1)]);
     }
 
-    /// Retail 1.1d's wire for a 1000..1023-byte systeminfo, captured live:
-    /// `x` with the first 999 bytes and `z` with the rest, bare, spaces kept
-    /// (cod11-server-handshake.md, "Configstring 1, systeminfo"). vcod-server
-    /// sends a 1.1 client past its gamestate a copy under 1000 instead.
+    /// Retail 1.1d's wire, captured live: `x` with the first 999 bytes and `z` with the rest, bare,
+    /// spaces kept (cod11-server-handshake.md, "Configstring 1, systeminfo").
     #[test]
     fn a_1000_to_1023_byte_systeminfo_goes_as_retail_s_x_and_z() {
         let paks: String = "pak0 ".chars().cycle().take(976).collect();
@@ -3495,10 +3389,8 @@ mod tests {
         );
     }
 
-    /// Retail's www redirect messages, decoded: the UO 1.51b server with
-    /// `sv_wwwDlDisconnected` 0 and 1, and the 1.5b server with 0
-    /// (tmp-captured off `--probe-download`, recipe in
-    /// docs/research/cod15-protocol-diff.md, "HTTP downloads").
+    /// The UO 1.51b server with `sv_wwwDlDisconnected` 0 and 1, the 1.5b server with 0
+    /// (docs/research/cod15-protocol-diff.md, "HTTP downloads").
     #[test]
     fn retail_www_redirects_decode() {
         let url = "http://127.0.0.1:31072/main/nsf_mp_j5outpost.pk3";
@@ -3833,10 +3725,8 @@ mod tests {
         out
     }
 
-    /// A played demo's messages ack the recorder's reliable commands, past
-    /// the playback's own sequence of 0: a command queued then (the `cp`
-    /// after the load) is no overflow. A client whose server stops acking
-    /// still drops once the ring is full.
+    /// The `cp` after the load is queued while the recorder's acks run past the playback's own
+    /// sequence of 0. A client whose server stops acking still drops.
     #[test]
     fn a_demo_ack_past_the_sequence_is_no_overflow() {
         let now = Instant::now();
@@ -3861,9 +3751,7 @@ mod tests {
         assert_eq!(c.state(), NetState::Disconnected);
     }
 
-    /// Every protocol's retail capture played as a demo parses to the
-    /// frames the snapshot gates parse it to, frame for frame, and ends
-    /// on the trailer.
+    /// Against the frames the snapshot gates parse the same capture to.
     #[test]
     fn a_demo_of_retail_messages_plays_every_frame() {
         use protocol::{PROTOCOL_V6, PROTOCOL_V22};
@@ -3910,9 +3798,8 @@ mod tests {
         }
     }
 
-    /// A demo file as the retail client writes one (cod11-demos.md 2, 4, 9),
-    /// off `CL_WriteDemoMessage`'s and `CL_StopRecord_f`'s writes and apart
-    /// from [`demo::DemoWriter`].
+    /// A demo file as the retail client writes one (cod11-demos.md 2, 4, 9), apart from
+    /// [`demo::DemoWriter`].
     #[derive(Default)]
     struct RetailDemo(Vec<u8>);
 
@@ -3946,9 +3833,8 @@ mod tests {
         }
     }
 
-    /// A server message's plain op block read without vcod's parser: the
-    /// block, its leading server commands, and the offset of the op after
-    /// them (`svc_serverCommand` is the byte 5, a long, a string).
+    /// Read without vcod's parser: the plain op block, its leading server commands, and the offset
+    /// of the op after them (`svc_serverCommand` is the byte 5, a long, a string).
     fn message_head(h: &Huffman, msg: &[u8]) -> (Vec<u8>, Vec<(i32, String)>, usize) {
         let plain = h.decompress_block(&msg[4..]);
         let mut at = 0;
@@ -3974,15 +3860,8 @@ mod tests {
         (plain.get(at) == Some(&SVC_SNAPSHOT)).then(|| plain[at + 5])
     }
 
-    /// Retail to vcod and back (cod11-demos.md 9.2), on a live capture of
-    /// each retail server (`--save-demo`, retail.md): every message past
-    /// the gamestate, and the demo the probe recorded from the first
-    /// snapshot on. [`RetailDemo`] frames the capture's messages as retail
-    /// does: the opening gamestate at the record point, nothing until a
-    /// snapshot with delta byte 0, then each message under its sequence.
-    /// vcod's recorder fed the same messages writes the same file, and so
-    /// did the probe live; vcod's `demo` plays it frame for frame as the
-    /// capture parsed, to the trailer, sending nothing.
+    /// A live capture of each retail server, framed by [`RetailDemo`] as retail does: vcod's
+    /// recorder and the probe's own demo are the same bytes (cod11-demos.md 9.2).
     #[test]
     fn a_retail_framed_demo_plays_and_vcod_writes_it_alike() {
         use protocol::{PROTOCOL_V6, PROTOCOL_V22};
@@ -4049,9 +3928,8 @@ mod tests {
                                 server_command_sequence: command_sequence,
                             }
                         });
-                        // `CL_Record_f`'s ops are the server's gamestate's past
-                        // its leading commands, the sequence the client's now.
-                        // The block's last symbol may be the padding's.
+                        // `CL_Record_f`'s ops are the server's gamestate's past its leading
+                        // commands. The block's last symbol may be the padding's.
                         let ops = h.decompress_block(&ours[4..]);
                         let n = ops.len() - 1;
                         assert_eq!(ops[0], SVC_GAMESTATE);
@@ -4121,11 +3999,8 @@ mod tests {
         }
     }
 
-    /// The one retail-recorded demo in an install (cod11-demos.md 9.1),
-    /// `main/demos/Timedemo1.dm_2`, recorded by a retail 1.2 client: vcod
-    /// plays every record to a snapshot and to the trailer, its framing
-    /// writes the file back byte for byte, and its opening gamestate built
-    /// from the first record's state is that record. Skips without the file.
+    /// `main/demos/Timedemo1.dm_2`, which a retail 1.2 client recorded (cod11-demos.md 9.1). Skips
+    /// without the file.
     #[test]
     fn a_retail_recorded_demo_plays_and_vcod_writes_its_records_alike() {
         use protocol::PROTOCOL_V6;
@@ -4190,9 +4065,6 @@ mod tests {
         assert!(c.transport.sent.is_empty());
     }
 
-    /// The captured gamestate and the first snapshot messages, each fed
-    /// whole and then mutated through an active client's message parse
-    /// and its server command cursor: nothing panics.
     #[test]
     fn hostile_server_messages_never_panic() {
         use crate::testing::fuzz;
@@ -4223,8 +4095,6 @@ mod tests {
         }
     }
 
-    /// A server command sequence at either end of i32 keeps the cursor
-    /// arithmetic in range.
     #[test]
     fn take_server_commands_at_the_ends_of_the_sequence() {
         for seq in [i32::MIN, i32::MIN + 1, i32::MAX] {
@@ -4237,9 +4107,6 @@ mod tests {
         }
     }
 
-    /// Connectionless replies and netchan packets, mutated, through the
-    /// client's packet path, and client packets through the server's
-    /// netchan; `connect`'s Huffman decode and the master's list too.
     #[test]
     fn hostile_packets_never_panic() {
         use crate::testing::fuzz;

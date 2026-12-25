@@ -1,22 +1,14 @@
-//! Voice chat on the wire, the same in CoD2 1.3 and CoD4 1.7
-//! (docs/research/cod2-voice.md 2, cod4-voice.md 2): both directions ride
-//! out of band, `FF FF FF FF` then a `v` string, never the netchan.
+//! Voice chat on the wire, the same in CoD2 1.3 and CoD4 1.7 (docs/research/cod2-voice.md 2,
+//! cod4-voice.md 2), out of band both ways: `FF FF FF FF`, then
 //!
-//! - client to server: `v\0`, the qport (short), a packet count (byte),
-//!   then per packet its length (byte) and its bytes (`CL_WriteVoicePacket`,
-//!   CoD2 Mac 0x187fac, `iw3mp.exe` 0x476660);
-//! - server to client: `v\0`, a count (byte), then per packet the
-//!   talker's client number (byte), its length (byte) and its bytes
-//!   (`SV_SendClientVoiceData`, `cod2_lnxded` 0x809c0a2, `cod4_lnxded`
-//!   0x817bab2).
-//!
-//! A packet is one Speex narrowband frame of 160 samples, VAD and DTX on,
-//! at `sv_voiceQuality`. The sample rate is each game's
-//! (`vcod_cod2::net::voice`, `vcod_cod4::net::voice`).
+//! - client to server: `v\0`, the qport (short), a packet count (byte), then per packet its length
+//! (byte) and its bytes (`CL_WriteVoicePacket`, CoD2 Mac 0x187fac, `iw3mp.exe` 0x476660);
+//! - server to client: `v\0`, a count (byte), then per packet the talker's client number (byte),
+//! its length (byte) and its bytes (`SV_SendClientVoiceData`, `cod2_lnxded` 0x809c0a2,
+//! `cod4_lnxded` 0x817bab2).
 
-/// `SV_QueueVoicePacket`'s cap a client a frame (`cmp 0x27`, CoD4
-/// 0x817ba3e; CoD2 Mac 0x1bb974) and `CL_VoicePacket`'s refusal past it
-/// (`cmp ebx,0x28`, CoD4 0x4767ed; CoD2 Mac 0x1478f2).
+/// `SV_QueueVoicePacket`'s cap a client a frame (CoD4 0x817ba3e, CoD2 Mac 0x1bb974) and the count
+/// past which `CL_VoicePacket` refuses (CoD4 0x4767ed, CoD2 Mac 0x1478f2).
 pub const MAX_QUEUED: usize = 40;
 /// The largest packet either side takes (`dataSize - 1 < 0x100`).
 pub const MAX_PACKET: usize = 256;
@@ -54,11 +46,8 @@ pub fn client_packet(qport: u16, frames: &[Vec<u8>]) -> Vec<u8> {
     p
 }
 
-/// An out-of-band payload (past `FF FF FF FF`) that is a voice packet: its
-/// body past the first line. `SV_ConnectionlessPacket` and
-/// `CL_ConnectionlessPacket` read that line up to a NUL or newline,
-/// tokenize it and compare the first token with `v` case-insensitively
-/// (CoD2 `cod2_lnxded` 0x809594e, Mac 0x14c4c4).
+/// A voice packet's body, past its first line. Both ends compare that line's first token with `v`,
+/// case-blind (CoD2 `cod2_lnxded` 0x809594e, Mac 0x14c4c4).
 pub fn oob_body(payload: &[u8]) -> Option<&[u8]> {
     let end = payload.iter().position(|&b| b == 0 || b == b'\n')?;
     let first = payload[..end]
@@ -69,10 +58,8 @@ pub fn oob_body(payload: &[u8]) -> Option<&[u8]> {
         .then(|| &payload[end + 1..])
 }
 
-/// A client datagram's body past the `FF FF FF FF` and the `v\0`: the
-/// qport and the frames read before the first bad length, as
-/// `SV_UserVoice` (CoD2 0x809c2ee, CoD4 0x817b95e) stops on one (`Received
-/// invalid voice packet of size %i from %s`).
+/// Past the `v\0`: the qport and the frames before the first bad length, where `SV_UserVoice` (CoD2
+/// 0x809c2ee, CoD4 0x817b95e) stops too.
 pub fn parse_client(body: &[u8]) -> Option<(u16, Vec<Vec<u8>>)> {
     let qport = u16::from_le_bytes(body.get(..2)?.try_into().ok()?);
     let count = *body.get(2)? as usize;
@@ -90,10 +77,9 @@ pub fn parse_client(body: &[u8]) -> Option<(u16, Vec<Vec<u8>>)> {
     Some((qport, out))
 }
 
-/// [`parse_client`] as `SV_PreGameUserVoice` (CoD2 0x809c3c6, CoD4
-/// 0x817bc58) reads a loading client's packet: each length a short of
-/// 1..=256. Both clients write byte lengths, so their frames misread there
-/// (INFERRED off the readers; cod2-voice.md 3).
+/// [`parse_client`] as `SV_PreGameUserVoice` (CoD2 0x809c3c6, CoD4 0x817bc58) reads a loading
+/// client's packet: each length a short of 1..=256. Both clients write byte lengths, so their
+/// frames misread there (cod2-voice.md 3).
 pub fn parse_client_pregame(body: &[u8]) -> Option<(u16, Vec<Vec<u8>>)> {
     let qport = u16::from_le_bytes(body.get(..2)?.try_into().ok()?);
     let count = *body.get(2)? as usize;
@@ -125,11 +111,8 @@ pub fn server_packet(queued: &[(u8, Vec<u8>)]) -> Vec<u8> {
     p
 }
 
-/// A server datagram's body past the `v\0`, as `CL_VoicePacket` (CoD2 Mac
-/// 0x1478f2, `iw3mp.exe` 0x4767b0) reads it: a count past [`MAX_QUEUED`]
-/// is ignored, a bad length or a talker past 63 ends the read (`Invalid
-/// server voice packet of %i bytes`, `Invalid voice packet - talker was
-/// %i`).
+/// Past the `v\0`, as `CL_VoicePacket` (CoD2 Mac 0x1478f2, `iw3mp.exe` 0x4767b0) reads it: a count
+/// past [`MAX_QUEUED`] is ignored, a bad length or a talker past 63 ends the read.
 pub fn parse_server(body: &[u8]) -> Talked {
     let mut out = Vec::new();
     let Some(&count) = body.first() else {

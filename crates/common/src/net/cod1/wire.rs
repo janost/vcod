@@ -9,27 +9,22 @@ use crate::net::msg::MsgWriter;
 use crate::net::protocol::{CsLayout, HudWire};
 use crate::net::wire::{SnapshotHead, Transport, WireGame};
 
-/// `G_CheckForCursorHints`' item values: health's, and an unowned
-/// weapon's base (`base + giTag`); an owned weapon or an ammo row adds
-/// `max_weapons` more (cod11-items.md 2.3, coduo-diff.md 12).
+/// `G_CheckForCursorHints`' item values: health's, and an unowned weapon's base (`base + giTag`).
+/// An owned weapon or an ammo row adds `max_weapons` more (cod11-items.md 2.3, coduo-diff.md 12).
 pub struct CursorHints {
     pub health: i32,
     pub weapon: i32,
 }
 
-/// CoD1's wire descriptor: patch 1.1 (protocol 1), 1.5 (6) and United
-/// Offensive 1.51 (22). A connection holds one; everything that decodes
-/// reads it from there. Its tables carry each protocol's numbering, and the
-/// `*_to_v1` / `*_from_v1` maps rewrite it to and from 1.1's, the one the
-/// rest of vcod reads.
+/// CoD1's wire descriptor, one a connection. Its tables carry each protocol's numbering; the
+/// `*_to_v1` and `*_from_v1` maps rewrite it to and from 1.1's, the one the rest of vcod reads.
 pub struct Cod1Wire {
     /// What every game's wire shares: version, master, codec, netchan, paks.
     pub transport: Transport,
     pub entity_fields: &'static [NetField],
-    /// Protocol 22's second entity table: an entity whose `eType` is
-    /// [`crate::net::flags::ET_VEHICLE_V22`] travels in it, behind a select
-    /// bit after its number (coduo-diff.md, section 3). Empty where the
-    /// protocol has no select bit.
+    /// United Offensive's second entity table: an [`crate::net::flags::ET_VEHICLE_V22`] entity
+    /// travels in it, behind a select bit after its number (coduo-diff.md, section 3). Empty where
+    /// there is no select bit.
     pub vehicle_fields: &'static [NetField],
     /// Each `vehicle_fields` entry's index into `entity_fields`; a decoded
     /// entity keeps `entity_fields` order whichever table carried it.
@@ -51,13 +46,11 @@ pub struct Cod1Wire {
     pub map_restart_command: &'static str,
     /// The same for an entity's or the playerState's `eFlags`.
     pub eflags_to_v1: fn(i32) -> i32,
-    /// A server's inverses of `eflags_to_v1` and `event_to_v1`: vcod's
-    /// (1.1's) value in this protocol's layout. The snapshot writer leaves
-    /// both alone; the server maps what it builds.
+    /// The inverses of `eflags_to_v1` and `event_to_v1`. The snapshot writer calls neither: the
+    /// server maps what it builds.
     pub eflags_from_v1: fn(i32) -> i32,
     pub event_from_v1: fn(i32) -> i32,
-    /// `bg_itemlist`'s weapon rows: a weapon is item 1..=`max_weapons`, its
-    /// configstring 7 index, and the compiled-in ammo and health rows
+    /// `bg_itemlist`'s weapon rows, items 1..=`max_weapons`; the compiled-in ammo and health rows
     /// follow (1.1 64, UO 128; coduo-diff.md 12).
     pub max_weapons: usize,
     pub cursor_hints: CursorHints,
@@ -69,9 +62,8 @@ pub struct Cod1Wire {
     /// `ET_EVENTS`: an `eType` at or above it is a temp event entity
     /// carrying event `eType - et_events`.
     pub et_events: i32,
-    /// Maps one of this protocol's `EV_*` ids to vcod's (1.1's,
-    /// [`crate::net::event_ids`]); an id with no 1.1 counterpart comes back
-    /// as [`crate::net::event_ids::EV_FOREIGN`] `| id`.
+    /// An `EV_*` id as 1.1's; one without a counterpart comes back as
+    /// [`crate::net::event_ids::EV_FOREIGN`] `| id`.
     pub event_to_v1: fn(i32) -> i32,
     /// The same for a means of death (`EV_OBITUARY`'s parm with bit 7 set);
     /// one with no 1.1 counterpart comes back -1.
@@ -79,10 +71,8 @@ pub struct Cod1Wire {
     /// The client game and UI modules whose paks open a pure `cp`
     /// (`CL_SendPureChecksums`, `SV_VerifyPaks_f`).
     pub pure_dlls: [&'static str; 2],
-    /// The client's text renderer takes `^8` and `^9` as colour codes, in
-    /// `g_TeamColor_Allies` and `g_TeamColor_Axis` (CoDMP.exe 1.5
-    /// 0x4ba8e0, CoDUOMP.exe 0x4c02f0); 1.1's prints them
-    /// (cod11-hud-protocol.md 7).
+    /// `^8` and `^9` print in `g_TeamColor_Allies` and `g_TeamColor_Axis` (CoDMP.exe 1.5 0x4ba8e0,
+    /// CoDUOMP.exe 0x4c02f0; cod11-hud-protocol.md 7).
     pub team_colour_codes: bool,
 }
 

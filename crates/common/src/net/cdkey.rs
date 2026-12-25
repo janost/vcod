@@ -1,10 +1,6 @@
-//! CD key authorization, as each retail client does it beside
-//! `getchallenge`: `getKeyAuthorize` to the game's authorize server, fire
-//! and forget, skipped for a LAN server (docs/research/cod11-server-handshake.md,
-//! "CD key authorization").
-//!
-//! The key never reaches a log: [`CdKey`]'s `Debug` hides it, and nothing
-//! here prints the packet.
+//! CD key authorization, as each retail client does it beside `getchallenge`: fire and forget,
+//! skipped for a LAN server (docs/research/cod11-server-handshake.md, "CD key authorization"). The
+//! key never reaches a log: [`CdKey`]'s `Debug` hides it.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -53,9 +49,7 @@ impl std::fmt::Debug for CdKey {
 }
 
 impl CdKey {
-    /// A key as the box prints it: dashes and spaces dropped, upper
-    /// cased, the first 16 characters kept and the rest not sent. `None`
-    /// under 16.
+    /// Dashes and spaces dropped, upper cased, the first 16 characters kept. `None` under 16.
     pub fn parse(text: &str) -> Option<CdKey> {
         let chars: Vec<u8> = text
             .bytes()
@@ -70,10 +64,8 @@ impl CdKey {
         std::str::from_utf8(&self.key).unwrap_or_default()
     }
 
-    /// `CL_BuildMd5StrFromCDKey`: MD5 from Activision's own initial state
-    /// over the key, upper case on CoD2 and lower case on CoD4, in hex.
-    /// The hash the game server reads in `getchallenge 0 "<hash>"` and the
-    /// authorize server in the `PB` field.
+    /// `CL_BuildMd5StrFromCDKey`, in hex: over the upper-case key on CoD2, the lower-case one on
+    /// CoD4. It goes into `getchallenge 0 "<hash>"` and the authorize server's `PB` field.
     pub fn hash(&self, game: KeyGame) -> String {
         let mut k = self.key;
         if game == KeyGame::Cod4 {
@@ -161,10 +153,8 @@ fn write_saved(dir: &Path, game: KeyGame, key: &str, check_text: &str) -> std::i
 /// `cl_cdkey`), with its game and check; [`lookup`] takes it first.
 static SESSION: Mutex<Option<(KeyGame, String, String)>> = Mutex::new(None);
 
-/// `CL_CDKeyValidate`'s check over a key's first 16 bytes (`CoDMP.exe` 1.1
-/// 0x414260, `iw3mp.exe` 0x4712e0): each byte, sign-extended, xors into the
-/// sum, then 8 rounds of `sum ^= 0x14002` when odd and `sum >>= 1`; the
-/// check is the sum as `%04x`. `None` for a key under 16 bytes.
+/// `CL_CDKeyValidate`'s check over a key's first 16 bytes, each sign-extended (`CoDMP.exe` 1.1
+/// 0x414260, `iw3mp.exe` 0x4712e0). `None` under 16 bytes.
 pub fn check(key: &str) -> Option<String> {
     let bytes = key.as_bytes().get(..16)?;
     let mut sum = 0u32;
@@ -180,17 +170,13 @@ pub fn check(key: &str) -> Option<String> {
     Some(format!("{sum:04x}"))
 }
 
-/// `CL_CDKeyValidate`: the 16-character key's check matches `check`,
-/// case folded. The menus join four 4-character fields into the key and
-/// read the fifth as the check.
+/// `CL_CDKeyValidate`, case-blind. The menus read the check from their fifth field.
 pub fn valid(key: &str, check_text: &str) -> bool {
     key.len() == 16 && check(key).is_some_and(|c| c.eq_ignore_ascii_case(check_text))
 }
 
-/// What a CD key menu's `getCDKey` shows: the session's verified key,
-/// else `VCOD_CDKEY`'s or `main/codkey`'s as [`lookup`] reads it, with its
-/// check when the source holds one (the 17th to 20th characters). Empty
-/// strings with no key.
+/// What a CD key menu's `getCDKey` shows: the session's or the stored key and its check (the
+/// source's characters 17 to 20). Empty strings with no key.
 pub fn menu_key(game: KeyGame) -> (String, String) {
     if let Some((g, key, check)) = SESSION.lock().ok().and_then(|s| s.clone())
         && g == game
@@ -219,12 +205,9 @@ pub fn menu_key(game: KeyGame) -> (String, String) {
     }
 }
 
-/// `CL_SetCDKey` after a menu's `verifyCDKey` found the key valid: the
-/// key serves this session's authorizations from now on. 1.1 (`write_file`)
-/// also writes `main/codkey` (`Com_WriteCDKey`, `CoDMP.exe` 0x436bc0); the
-/// other clients keep theirs in the registry, which vcod does not touch:
-/// their key goes to vcod's config directory instead, for the next run.
-/// An error is why it was not saved; the key holds for this run all the same.
+/// `CL_SetCDKey`: the key serves this session's authorizations. 1.1 (`write_file`) also writes
+/// `main/codkey` (`Com_WriteCDKey`, `CoDMP.exe` 0x436bc0); the others' key goes to vcod's config
+/// directory, not the registry. An error says why it was not saved.
 pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) -> Result<(), String> {
     if !valid(key, check_text) {
         return Ok(());
@@ -288,10 +271,8 @@ fn read_codkey(install: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(bytes.get(..16)?).into_owned())
 }
 
-/// The key for `game`: a menu's verified key this session, else
-/// `VCOD_CDKEY`, else on CoD 1 the install's `main/codkey`, else the key a
-/// menu saved in vcod's config directory (the retail clients' registry
-/// slot, which vcod does not read). One under 16 characters is not used.
+/// This session's verified key, else `VCOD_CDKEY`, else CoD 1's `main/codkey`, else the one saved
+/// in vcod's config directory. The retail clients' registry slot is never read.
 pub fn lookup(game: KeyGame) -> Option<CdKey> {
     if let Some((g, key, _)) = SESSION.lock().ok().and_then(|s| s.clone())
         && g == game
@@ -328,9 +309,8 @@ pub fn authorizes(game: KeyGame, server: SocketAddr) -> bool {
     !is_lan_with(game, server.ip(), super::lan::local_addresses())
 }
 
-/// `game`'s client `Sys_IsLANAddress` against `locals`: CoD1's for CoD1
-/// and UO; CoD2's for CoD2 and CoD4, whose challenges ask 0x467100
-/// (CoD2MP_s.exe 0x40e354) and 0x578180 (iw3mp.exe 0x46b214).
+/// `game`'s client `Sys_IsLANAddress`. The CoD2 and CoD4 challenges ask 0x467100 (CoD2MP_s.exe
+/// 0x40e354) and 0x578180 (iw3mp.exe 0x46b214).
 fn is_lan_with(game: KeyGame, ip: IpAddr, locals: &[Ipv4Addr]) -> bool {
     match (game, ip) {
         (KeyGame::Cod2 | KeyGame::Cod4, ip) => super::lan::is_lan_cod2_with(ip, locals),
@@ -339,9 +319,7 @@ fn is_lan_with(game: KeyGame, ip: IpAddr, locals: &[Ipv4Addr]) -> bool {
     }
 }
 
-/// Sends `key`'s `getKeyAuthorize` to `game`'s authorize server, on a
-/// thread so the name lookup never holds up the join. Nothing for a LAN
-/// `server`.
+/// On a thread, so the name lookup never holds up the join. Nothing for a LAN `server`.
 pub fn request_authorization(game: KeyGame, key: &CdKey, server: SocketAddr) {
     if !authorizes(game, server) {
         return;
@@ -364,16 +342,14 @@ pub fn request_authorization(game: KeyGame, key: &CdKey, server: SocketAddr) {
     });
 }
 
-/// The four state words `CL_BuildMd5StrFromCDKey` starts MD5 from in place
-/// of the standard ones (CoD2MP_s.exe 0x40d053, iw3mp.exe 0x469a37): the
-/// hash CoD2 and CoD4 servers and authorize servers expect.
+/// What `CL_BuildMd5StrFromCDKey` starts MD5 from in place of the standard state (CoD2MP_s.exe
+/// 0x40d053, iw3mp.exe 0x469a37).
 const COD_MD5_STATE: [u32; 4] = [0x6f1cd602, 0x226c74be, 0xb31c088d, 0x555a9639];
 
 /// RFC 1321's initial state.
 #[cfg(test)]
 const MD5_STATE: [u32; 4] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
 
-/// MD5 of `data` from `state`.
 fn md5_with_state(data: &[u8], mut state: [u32; 4]) -> [u8; 16] {
     const S: [u32; 64] = [
         7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
@@ -443,7 +419,6 @@ mod tests {
         );
     }
 
-    /// A dummy key, all 'A's.
     const DUMMY: &str = "AAAA-AAAA-AAAA-AAAA";
 
     #[test]
@@ -477,8 +452,6 @@ mod tests {
         assert_eq!(&k.key_authorize(KeyGame::Cod1)[..4], &[0xff; 4]);
     }
 
-    /// Each game's client rule: CoD1's compares a local address's class
-    /// network, CoD2's and CoD4's take the private blocks whole.
     #[test]
     fn lan_servers_are_not_authorized() {
         // A host on 192.168.1.5: its block is the LAN, wherever the test runs.
