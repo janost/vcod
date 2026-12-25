@@ -40,6 +40,7 @@ use vcod_common::tracetape::Tape;
 
 use crate::common::tapes;
 use vcod_common::weapon::WeaponDef;
+use vcod_common::x87::angle_subtract;
 
 static FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/playerstate");
@@ -95,10 +96,10 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
     // (`G_PlayerVehiclePositionAndBlend`), and nothing writes the velocity.
     if a.seat.is_none() && b.seat.is_none() {
         let d = a.origin - b.origin;
-        f("origin.xy", d.truncate().length(), 0.0, 0.05);
-        f("origin.z", d.z, 0.0, 0.05);
+        f("origin.xy", d.truncate().length(), 0.0, 0.0);
+        f("origin.z", d.z, 0.0, 0.0);
         let dv = a.velocity - b.velocity;
-        f("velocity", dv.length(), 0.0, 1.5);
+        f("velocity", dv.length(), 0.0, 0.0);
     }
     f("viewHeightCurrent", a.view_height(), b.view_height(), 0.0);
     f("fJumpPeak", a.jump_origin_z, b.jump_origin_z, 0.01);
@@ -115,7 +116,45 @@ fn compare(pred: &Predicted, truth: &Predicted) -> Vec<Field> {
         0.001,
     );
     f("pm_time", a.knockback_ms, b.knockback_ms, 0.5);
-    f("proneDirection", a.prone_direction, b.prone_direction, 0.01);
+    f("proneDirection", a.prone_direction, b.prone_direction, 1e-6);
+    // At the cap of a UO bipod or seat retail's view lies less than a short under ours.
+    let view_eps = if a.rules == MoveRules::Uo {
+        0.0055
+    } else {
+        1.6e-5
+    };
+    for (name, a, b, eps) in [
+        (
+            "proneDirectionPitch",
+            a.prone_direction_pitch,
+            b.prone_direction_pitch,
+            3.1e-5,
+        ),
+        (
+            "proneTorsoPitch",
+            a.prone_torso_pitch,
+            b.prone_torso_pitch,
+            3.1e-5,
+        ),
+        (
+            "viewangles[0]",
+            a.pitch.to_degrees(),
+            b.pitch.to_degrees(),
+            view_eps,
+        ),
+        (
+            "viewangles[1]",
+            a.yaw.to_degrees(),
+            b.yaw.to_degrees(),
+            view_eps,
+        ),
+    ] {
+        f(name, angle_subtract(a, b), 0.0, eps);
+    }
+    let (ab, bb) = (a.prone_body, b.prone_body);
+    f("fTorsoHeight", ab.torso_height, bb.torso_height, 0.0);
+    f("fTorsoPitch", ab.torso_pitch, bb.torso_pitch, 0.0);
+    f("fWaistPitch", ab.waist_pitch, bb.waist_pitch, 0.0);
     // Only 1.5's rules step the target; 1.1's set it with the flags.
     if a.rules.v15() {
         f("viewHeightTarget", a.view_target, b.view_target, 0.0);
@@ -395,8 +434,8 @@ fn replay_taped(
 /// what the later snapshot `to` shows of its inputs. `vehicle_ab` compares
 /// the server's own writes (coduo-vehicles.md 7, 11.3).
 /// - A seat change (`nextvehslot`): `SetClientViewAngle` (game 0x44301)
-///   writes `delta_angles` as the new seat's view less the last cmd's
-///   angles; the seat's view is the hull's tag, so `to`'s stand in.
+///   writes the new seat's view and `delta_angles` as it less the last
+///   cmd's angles; the seat's view is the hull's tag, so `to`'s stand in.
 /// - A new `damageEvent`: `P_DamageFeedback` (game 0x3f65a) adds its
 ///   `damageCount` to `aimSpreadScale` and raises `EV_PAIN`, whose parm
 ///   (the health left) is `to`'s.
@@ -410,6 +449,7 @@ fn server_writes(
         && a.pos != b.pos
     {
         pred.delta_angles = to.delta_angles;
+        (pred.ps.pitch, pred.ps.yaw) = (to.ps.pitch, to.ps.yaw);
     }
     let event = |w: &msg::PlayerState| w.field_i32(p, "damageEvent");
     if event(from_w) != event(to_w) {
@@ -507,8 +547,35 @@ const CAPTURES: &[Capture] = &[
         protocol: &PROTOCOL_V6,
         rules: MoveRules::V1_5,
     },
+    Capture {
+        file: ROUTE_8MS_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
+    Capture {
+        file: ROUTE_25MS_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
+    Capture {
+        file: PRONE_STREET_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
+    Capture {
+        file: PRONE_MOUND_1_1,
+        protocol: &PROTOCOL_V1,
+        rules: MoveRules::V1_1,
+    },
 ];
 
+/// The `--probe-pvs` route over the map's grades with the sight held.
+const ROUTE_8MS_1_1: &str = "mp_carentan-dm-slope-8ms.txt";
+const ROUTE_25MS_1_1: &str = "mp_carentan-dm-slope-25ms.txt";
+/// `--probe-prone`: crawls, dives and a turn past the yaw cap
+/// (cod11-mantle.md, "What the prone crawl capture measured").
+const PRONE_STREET_1_1: &str = "mp_carentan-dm-slope-8ms-prone-street-1.1.txt";
+const PRONE_MOUND_1_1: &str = "mp_carentan-dm-slope-8ms-prone-mound-1.1.txt";
 const MOVES_1_1: &str = "mp_carentan-dm-slope-8ms-moves-1.1.txt";
 const MOVES_1_5: &str = "mp_carentan-dm-slope-8ms-moves-1.5.txt";
 const TURNS_1_1: &str = "mp_carentan-dm-slope-8ms-turns-1.1.txt";
@@ -558,7 +625,11 @@ const PRONEMOVE_DEPLOY_CROUCH_UO: &str = "mp_carentan-dm-slope-8ms-pronemove-dep
 /// Fields a capture's replay may miss, with how many snapshots and why.
 /// The 1.5 captures replay under 1.5b's stored arithmetic
 /// (cod15-movement.md 7).
-const GAPS: &[(&str, &str, &[i32])] = &[];
+const GAPS: &[(&str, &str, &[i32])] = &[
+    // One short (0.0055 degrees) under retail's.
+    (PRONE_MOUND_1_1, "proneDirectionPitch", &[40999]),
+    (PRONE_MOUND_1_1, "fTorsoPitch", &[86833, 86899]),
+];
 
 fn setup() -> Option<(CollisionWorld, Vec<Option<WeaponDef>>)> {
     let fs = vcod_common::testing::game_fs()?;
