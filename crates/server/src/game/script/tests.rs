@@ -379,8 +379,15 @@ fn a_builtin_another_version_lists_fails_the_load() {
     let Err(err) = load("1") else {
         panic!("getNumVehicles must not compile on 1.1");
     };
+    // On UO's paks a second name follows.
+    let first: Vec<_> = err
+        .to_string()
+        .lines()
+        .take(4)
+        .map(str::to_string)
+        .collect();
     assert_eq!(
-        err.to_string(),
+        first.join("\n"),
         "script compile error\n\
          unknown (builtin) function 'getnumvehicles': \
          (file 'maps\\mp\\gametypes\\uocall.gsc', line 1)\n\
