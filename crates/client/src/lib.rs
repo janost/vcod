@@ -5357,12 +5357,11 @@ mod tests {
         let (mut app, server) = app_in_game();
         app.config = config_file::ConfigFile::new(dir.path().join(CONFIG_FILE));
         app.config.mark();
-        while server.set_nonblocking(true).is_ok() && server.recv(&mut [0; 2048]).is_ok() {}
+        let packets = || std::iter::from_fn(|| server.recv(&mut [0; 2048]).ok()).count();
+        packets();
         app.leave();
         assert!(app.config.path().exists());
         std::fs::remove_file(app.config.path()).unwrap();
-        // Loopback delivers in the send.
-        let packets = || std::iter::from_fn(|| server.recv(&mut [0; 2048]).ok()).count();
         assert_eq!(packets(), 3, "`CL_Disconnect` sends it three times");
         app.config.mark();
         app.leave();
@@ -5381,11 +5380,11 @@ mod tests {
     }
 
     /// [`bare_app`] in a CoD1 game of the server returned, which answered
-    /// the handshake.
+    /// the handshake. macOS delivers on loopback only after the send returns.
     pub(crate) fn app_in_game() -> (App, std::net::UdpSocket) {
         let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         server
-            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .set_read_timeout(Some(std::time::Duration::from_millis(100)))
             .unwrap();
         let addr = server.local_addr().unwrap().to_string();
         let mut net = net::NetClient::connect(&addr).unwrap();
@@ -5394,13 +5393,12 @@ mod tests {
             ("getchallenge", "challengeResponse 7"),
             ("connect", "connectResponse"),
         ] {
-            net.pump();
-            let from = loop {
-                let (n, from) = server.recv_from(&mut buf).expect(ask);
-                if buf[4..n].starts_with(ask.as_bytes()) {
-                    break from;
-                }
-            };
+            let from = (0..50).find_map(|_| {
+                net.pump();
+                let (n, from) = server.recv_from(&mut buf).ok()?;
+                buf[4..n].starts_with(ask.as_bytes()).then_some(from)
+            });
+            let from = from.expect(ask);
             let answer = [b"\xff\xff\xff\xff", answer.as_bytes()].concat();
             server.send_to(&answer, from).unwrap();
         }
