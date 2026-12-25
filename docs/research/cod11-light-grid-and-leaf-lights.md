@@ -107,10 +107,15 @@ INFERRED, from the first block of the entity pass at 0x4dbf50 (strings
 
 - VERIFIED: the leaf loader (0x4db4e1-0x4db548) copies the 36-byte leaf's
   cluster (byte 0) to `leaf+0xc`, its first light index (byte 28) to
-  `leaf+0x14` and its count (byte 32) to `leaf+0x18`. INFERRED: when the
-  count is non-zero and the first lump-19 entry is negative it steps past
-  that entry and sets `leaf+0x10` to 1, and "R_LoadNodesAndLeafs: too many
-  lights in leaf" (0x54d421) fires above 15 lights.
+  `leaf+0x14` and its count (byte 32) to `leaf+0x18`.
+- VERIFIED (the instructions, 0x4db4ff-0x4db53f): when the count is non-zero
+  and the first lump-19 entry is negative it steps past that entry, takes one
+  off the count and sets `leaf+0x10` to 1. A count then above 15 is an error
+  that drops the map, "R_LoadNodesAndLeafs: too many lights in leaf"
+  (0x54d421).
+- VERIFIED, census of 102 maps (1.1's, 1.5's and UO's paks, SP included, and
+  23 third-party ones): the fullest leaf lists 15 lights after that step, and
+  no leaf's run leaves lump 19. vcod reads a leaf's first 15 and keeps the map.
 - INFERRED: `leaf+0x10` means the leaf sees the sky. Only the sky sampling
   (0x4b4ff0) and the sky factor's 0.25 floor (0x4b6210) read it.
 - INFERRED: the point-to-leaf walk is 0x50b390; `dot(p, normal) - dist <=

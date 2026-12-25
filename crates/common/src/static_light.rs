@@ -33,6 +33,8 @@ const LUMA: Vec3 = Vec3::new(0.299, 0.587, 0.114);
 const VIS_MASK: u32 = 0x2001;
 /// Mask bit set when any sky ray of the sample got out.
 const SKY_BIT: u16 = 0x8000;
+/// Retail drops a map whose leaf lists more (0x4db52d).
+const MAX_LEAF_LIGHTS: usize = 15;
 /// Grid cells are 32 x 32 x 64 units from this corner.
 const GRID_ORIGIN: f64 = -131072.0;
 const BUCKETS: usize = 0x2000;
@@ -364,6 +366,7 @@ fn leaf_lights(bsp: &LeafTree, leaf: usize) -> (Vec<usize>, bool) {
         .get(first..first + count)
         .unwrap_or(&[])
         .iter()
+        .take(MAX_LEAF_LIGHTS)
         .map(|&i| i as u16 as usize)
         .collect();
     (ids, sky)
@@ -837,7 +840,7 @@ impl StaticLighting {
             total += w;
             sky += f32::from(slot.sun) * w * sun_scale;
             for (i, weight) in weights.iter_mut().enumerate() {
-                if i < 16 && slot.mask & (1 << i) != 0 {
+                if slot.mask & (1 << i) != 0 {
                     *weight += w;
                 }
             }
@@ -1039,7 +1042,7 @@ fn trace_sample(
         state: 1,
         ..VisSlot::default()
     };
-    for (i, &id) in ids.iter().enumerate().take(15) {
+    for (i, &id) in ids.iter().enumerate() {
         let l = &lights[id];
         let seen = if l.directional {
             let t = world.point_trace(

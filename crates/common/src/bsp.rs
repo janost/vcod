@@ -1590,5 +1590,16 @@ mod tests {
         crate::testing::fuzz("ibsp 59", &good, 1500, |b| {
             let _ = run(b);
         });
+        // The eye's leaf lists 4M lights, in a lump 19 at the file's end.
+        let lights = 4u32 << 20;
+        let mut crafted = good.clone();
+        let leaf = le_u32(&good, 8 + LUMP_LEAFS * 8 + 4) as usize;
+        crafted[leaf + 32..leaf + 36].copy_from_slice(&lights.to_le_bytes());
+        let entry = 8 + LUMP_LIGHT_INDICES * 8;
+        crafted[entry..entry + 8].copy_from_slice(&le(&[2 * lights, good.len() as u32]));
+        crafted.resize(good.len() + 2 * lights as usize, 0);
+        crate::testing::fuzz("ibsp 59, 4M lights in a leaf", &crafted, 8, |b| {
+            let _ = run(b);
+        });
     }
 }
