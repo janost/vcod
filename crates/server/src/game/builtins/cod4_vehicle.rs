@@ -22,27 +22,64 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("spawnhelicopter", spawn_helicopter),
     ("freehelicopter", free_helicopter),
     ("setspeed", set_speed),
-    ("getspeed", get_speed),
-    ("getspeedmph", get_speed_mph),
+    ("getspeed", |h, _, r, _| Ok(Value::Float(heli(h, r)?.speed))),
+    ("getspeedmph", |h, _, r, _| {
+        Ok(Value::Float(heli(h, r)?.speed / MPH))
+    }),
     ("setyawspeed", set_yaw_speed),
     ("setmaxpitchroll", set_max_pitch_roll),
-    ("setturningability", set_turning_ability),
+    ("setturningability", |h, _, r, a| {
+        store(h, r, a, "setTurningAbility takes a number", |h, v| {
+            h.turning_ability = v
+        })
+    }),
     ("sethoverparams", set_hover_params),
-    ("setairresistance", set_air_resistance),
-    ("setneargoalnotifydist", set_near_goal_notify_dist),
+    // The fake drag's full speed, given in mph.
+    ("setairresistance", |h, _, r, a| {
+        store(h, r, a, "setAirResistance takes a speed", |h, v| {
+            h.air_resistance = v * MPH
+        })
+    }),
+    ("setneargoalnotifydist", |h, _, r, a| {
+        store(h, r, a, "setNearGoalNotifyDist takes a distance", |h, v| {
+            h.near_goal_dist = v
+        })
+    }),
     ("setvehgoalpos", set_veh_goal_pos),
-    ("setgoalyaw", set_goal_yaw),
-    ("cleargoalyaw", clear_goal_yaw),
-    ("settargetyaw", set_target_yaw),
-    ("cleartargetyaw", clear_target_yaw),
+    ("setgoalyaw", |h, _, r, a| {
+        store(h, r, a, "setGoalYaw takes a yaw", |h, v| {
+            h.goal_yaw = Some(v)
+        })
+    }),
+    ("cleargoalyaw", |h, _, r, _| {
+        clear(h, r, |h| h.goal_yaw = None)
+    }),
+    ("settargetyaw", |h, _, r, a| {
+        store(h, r, a, "setTargetYaw takes a yaw", |h, v| {
+            h.target_yaw = Some(v)
+        })
+    }),
+    ("cleartargetyaw", |h, _, r, _| {
+        clear(h, r, |h| h.target_yaw = None)
+    }),
     ("setlookatent", set_look_at_ent),
-    ("clearlookatent", clear_look_at_ent),
+    // 0x809c8d2
+    ("clearlookatent", |h, _, r, _| {
+        clear(h, r, |h| h.look_at = None)
+    }),
     ("setvehweapon", set_veh_weapon),
     ("fireweapon", fire_weapon),
     ("setturrettargetvec", set_turret_target_vec),
     ("setturrettargetent", set_turret_target_ent),
-    ("clearturrettarget", clear_turret_target),
-    ("setdamagestage", set_damage_stage),
+    ("clearturrettarget", |h, _, r, _| {
+        clear(h, r, |h| h.target = None)
+    }),
+    // `un1.helicopterStage`, the client's smoke and fire: 3 whole .. 0 wrecked.
+    ("setdamagestage", |h, _, r, a| {
+        store(h, r, a, "setDamageStage takes a stage", |h, v| {
+            h.stage = v as u32 & 7
+        })
+    }),
     ("missile_createattractorent", missile_create_attractor_ent),
     (
         "missile_createattractororigin",
@@ -164,6 +201,29 @@ fn heli(host: &mut GameHost, recv: Option<Target>) -> Result<&mut Heli4, ErrorKi
         .ok_or_else(|| ErrorKind::Custom(format!("entity {} is not a vehicle", id.0)))
 }
 
+/// A method that stores its one number on the helicopter.
+fn store(
+    host: &mut GameHost,
+    recv: Option<Target>,
+    a: &[Value],
+    usage: &'static str,
+    set: fn(&mut Heli4, f32),
+) -> Result<Value, ErrorKind> {
+    let v = float(a.first(), usage)?;
+    set(heli(host, recv)?, v);
+    Ok(Value::Undefined)
+}
+
+/// A method that clears one field of the helicopter.
+fn clear(
+    host: &mut GameHost,
+    recv: Option<Target>,
+    unset: fn(&mut Heli4),
+) -> Result<Value, ErrorKind> {
+    unset(heli(host, recv)?);
+    Ok(Value::Undefined)
+}
+
 /// `freeHelicopter()`: the vehicle state goes; the entity stays.
 fn free_helicopter(
     host: &mut GameHost,
@@ -212,24 +272,6 @@ fn set_speed(
         ));
     }
     Ok(Value::Undefined)
-}
-
-fn get_speed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Float(heli(host, recv)?.speed))
-}
-
-fn get_speed_mph(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Float(heli(host, recv)?.speed / MPH))
 }
 
 /// `setYawSpeed(speed, accel[, decel[, overshoot]])`, degrees a second.
@@ -311,40 +353,6 @@ fn set_hover_params(
     Ok(Value::Undefined)
 }
 
-/// `setAirResistance(mph)`: the fake drag's full speed.
-fn set_air_resistance(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let s = float(a.first(), "setAirResistance takes a speed")? * MPH;
-    heli(host, recv)?.air_resistance = s;
-    Ok(Value::Undefined)
-}
-
-fn set_turning_ability(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let t = float(a.first(), "setTurningAbility takes a number")?;
-    heli(host, recv)?.turning_ability = t;
-    Ok(Value::Undefined)
-}
-
-fn set_near_goal_notify_dist(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let d = float(a.first(), "setNearGoalNotifyDist takes a distance")?;
-    heli(host, recv)?.near_goal_dist = d;
-    Ok(Value::Undefined)
-}
-
 /// `setVehGoalPos(pos[, stop])`: the flight heads there, stopping on it
 /// with a true `stop`; the speeds must be set first.
 fn set_veh_goal_pos(
@@ -372,48 +380,6 @@ fn set_veh_goal_pos(
     Ok(Value::Undefined)
 }
 
-fn set_goal_yaw(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let y = float(a.first(), "setGoalYaw takes a yaw")?;
-    heli(host, recv)?.goal_yaw = Some(y);
-    Ok(Value::Undefined)
-}
-
-fn clear_goal_yaw(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
-    heli(host, recv)?.goal_yaw = None;
-    Ok(Value::Undefined)
-}
-
-fn set_target_yaw(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let y = float(a.first(), "setTargetYaw takes a yaw")?;
-    heli(host, recv)?.target_yaw = Some(y);
-    Ok(Value::Undefined)
-}
-
-fn clear_target_yaw(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
-    heli(host, recv)?.target_yaw = None;
-    Ok(Value::Undefined)
-}
-
 /// `setLookAtEnt(ent)` (0x809c900): the yaw turns toward the entity from
 /// then on; refused on a vehicle with no health.
 fn set_look_at_ent(
@@ -432,17 +398,6 @@ fn set_look_at_ent(
         ));
     }
     h.look_at = Some(t);
-    Ok(Value::Undefined)
-}
-
-/// `clearLookAtEnt()` (0x809c8d2).
-fn clear_look_at_ent(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
-    heli(host, recv)?.look_at = None;
     Ok(Value::Undefined)
 }
 
@@ -547,29 +502,6 @@ fn set_turret_target_ent(
         None => Vec3::ZERO,
     };
     heli(host, recv)?.target = Some(TurretTarget::Ent(t, off));
-    Ok(Value::Undefined)
-}
-
-fn clear_turret_target(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
-    heli(host, recv)?.target = None;
-    Ok(Value::Undefined)
-}
-
-/// `setDamageStage(n)`: `un1.helicopterStage`, the client's smoke and
-/// fire (3 whole .. 0 wrecked).
-fn set_damage_stage(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
-    let s = float(a.first(), "setDamageStage takes a stage")? as u32;
-    heli(host, recv)?.stage = s & 7;
     Ok(Value::Undefined)
 }
 
