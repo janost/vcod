@@ -1104,14 +1104,17 @@ both pmoves.
 - The BSP walk (`CM_TraceThroughTree`, `crates/common/src/clipmap/trace.rs`)
   split a sweep down to every leaf its box crosses, and most leaves hold
   nothing that box meets. Each node carries the box round its
-  leaves' brush boxes and AABB tree roots (`ClipMap::node_reach`, built on
+  leaves' brush boxes and AABB tree roots (`clipmap::Reach`, built on
   the first sweep); a node the sweep's box (grown by the trace's box and a
   unit) misses is passed over. Every test under such a node is a
   brush-box cull, a brush or a `CM_CullBox` that fails on that axis, so
-  the result is the same. The brush test (`CM_TraceThroughBrush`)
-  returns first where both ends of the sweep stand more than a unit
-  outside one axial side, which its axial loop does too. Both are in the
-  shared kernel: CoD2's and CoD4's traces.
+  the result is the same. The brush trees, brushes, AABB nodes, triangles
+  and borders carry boxes of their own, the brushes, triangles and borders
+  held against the capsule cut at the trace's fraction. Two take more
+  care. 1.7 meets a face where the sphere's line pierces it, `0.125 /
+  sin` past the contact, so only a steep sweep passes a triangle by its
+  box. A border is met up to a radius behind the start. All of it is in
+  the shared kernel: CoD2's and CoD4's traces.
 - The drop and wall probes (`bots::driver::drop_probe`, `wall_probe`)
   read only the world and the feet. CoD4's bot world holds still for the
   level (the clip map and the brush entities standing on its first
