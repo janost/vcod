@@ -1,9 +1,7 @@
-//! Serving a pak to a client: `SV_WriteDownloadToClient` (cod_lnxded
-//! 0x8086290) and the `nextdl` / `retransdl` handlers
-//! (docs/research/cod11-server-handshake.md, "Serving a download"), and on
-//! protocols 6 and 22 the www redirect (docs/research/cod15-protocol-diff.md
-//! 14). The window, `nextdl`, `retransdl` and the `wwwdl` ladder are the
-//! engine's (`crate::engine::download`); this is CoD1's first write.
+//! CoD1's first write of a download, `SV_WriteDownloadToClient` (0x8086290;
+//! cod11-server-handshake.md, "Serving a download"), and on protocols 6 and 22
+//! the www redirect (cod15-protocol-diff.md 14). The window and the `nextdl`,
+//! `retransdl` and `wwwdl` handlers are `crate::engine::download`'s.
 
 use vcod_common::net::msg::MsgWriter;
 
@@ -110,17 +108,9 @@ impl ServerDownload {
         }
     }
 
-    /// `SV_WriteDownloadToClient`: opens the file on the first call (`open`
-    /// answers with it or the refusal), then writes up to `budget` blocks
-    /// inside the send window. False when the transfer is over (refused, or
-    /// the file failed a read), so the caller drops it.
-    ///
-    /// With `www` set and a client that sent `cl_wwwDownload 1`, the
-    /// redirect goes out instead, on every message until `wwwdl ack`, and
-    /// nothing after it. A client without `cl_wwwDownload` gets the blocks:
-    /// 1.5b's order, which opens the pak before the www branch (UO's
-    /// stalls; cod15-protocol-diff.md 14). One whose last www transfer
-    /// failed gets the blocks on 1.5b and the redirect again on UO.
+    /// `SV_WriteDownloadToClient`: up to `budget` blocks inside the send window, or with `www` the
+    /// redirect on every message until `wwwdl ack`. After a failed www transfer 1.5b sends the
+    /// blocks, UO the redirect again (cod15-protocol-diff.md 14). False when the transfer is over.
     pub fn write(
         &mut self,
         w: &mut MsgWriter,
@@ -284,9 +274,8 @@ mod tests {
         }
     }
 
-    /// A transfer reads the blocks it sends off the handle: a `download`
-    /// sent again and again costs a block a message, never the whole file,
-    /// and a full window waits without reading.
+    /// A repeated `download` costs a block a message, and a full window waits
+    /// without reading.
     #[test]
     fn a_transfer_reads_only_the_blocks_it_sends() {
         let huff = Huffman::new();
@@ -337,10 +326,8 @@ mod tests {
         }
     }
 
-    /// Retail's redirect messages (cod15-protocol-diff.md 14): the 1.5b and
-    /// UO servers redirecting `main/nsf_mp_j5outpost.pk3` (953499 bytes),
-    /// each fixture the message's reliable acknowledge then its Huffman
-    /// block. Ours writes the same block.
+    /// cod15-protocol-diff.md 14: each fixture is the message's reliable
+    /// acknowledge, then its Huffman block.
     #[test]
     fn the_redirect_is_retails_byte_for_byte() {
         let huff = Huffman::new();
@@ -458,10 +445,8 @@ mod tests {
         assert_eq!(state, WwwState::default());
     }
 
-    /// UO after a failed www transfer, live on coduo_lnxded 1.51b
-    /// (2026-10-20, `crates/server/tests/fixtures/handshake/www-refuse-uo.txt`): the
-    /// re-request's first message carries nothing and the next one
-    /// redirects again; no block goes over UDP.
+    /// The next request's first message carries nothing, the one after
+    /// redirects again (cod15-protocol-diff.md 14).
     #[test]
     fn uo_redirects_again_after_a_failed_www_transfer() {
         let huff = Huffman::new();

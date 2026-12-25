@@ -88,10 +88,9 @@ pub struct Copied {
     pub frame: Option<i32>,
 }
 
-/// `Cmd_FollowCycle_f` (`game.mp.i386.so` 0x4902c): step from the current
-/// target (slot 0 when there is none) in `dir`, wrapping at `max_clients`,
-/// and take the first slot `followable` accepts. The start slot is tried
-/// last, so a lone candidate is found from anywhere.
+/// `Cmd_FollowCycle_f` (0x4902c): from the current target (slot 0 with none) in
+/// `dir`, wrapping at `max_clients`, the first slot `followable` accepts. The
+/// start slot is tried last.
 pub fn cycle(
     current: Option<usize>,
     dir: i32,
@@ -143,9 +142,8 @@ pub fn stop_spot(
 }
 
 /// The playerstate fields `ClientEndFrame`'s playing and dead arm writes
-/// (0x40f45 onward), which a follower numbered below its target copies
-/// before that end frame has run (docs/research/cod11-spectator-follow.md,
-/// section 5).
+/// (0x40f45 onward): a follower numbered below its target copies them before
+/// that end frame has run (cod11-spectator-follow.md 5).
 const END_FRAME_FIELDS: [PsField; 12] = [
     PsField::PmType,
     PsField::Gravity,
@@ -185,8 +183,6 @@ pub fn patch_wire(ps: &mut msg::PlayerState, p: &Cod1Wire, forced: bool, own_efl
 mod tests {
     use super::*;
 
-    /// Every copied field is on every protocol's table, so a follow on 1.5
-    /// or UO drops none of them.
     #[test]
     fn the_end_frame_fields_are_on_every_protocol() {
         for p in vcod_common::net::protocol::Cod1Wire::ALL {
@@ -196,9 +192,8 @@ mod tests {
         }
     }
 
-    /// The retail run in the research doc: spectator in slot 2 of 8, players
-    /// in 0 and 1. Attack from nothing lands on 1, attack again on 0, melee
-    /// back on 1.
+    /// Spectator in slot 2 of 8, players in 0 and 1
+    /// (cod11-spectator-follow.md).
     #[test]
     fn the_cycle_walks_the_slots_the_retail_run_walked() {
         let playing = |s: usize| s < 2;

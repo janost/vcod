@@ -14,15 +14,9 @@ use vcod_gsc::ErrorKind;
 /// `BG_SetupWeaponInfo`'s list, configstring 7, 1-based on the wire.
 pub const WEAPON_LIST: &str = "bar_mp bar_slow_mp bren_mp colt_mp enfield_mp fg42_mp fg42_semi_mp fraggrenade_mp kar98k_mp kar98k_sniper_mp luger_mp m1carbine_mp m1garand_mp mg42_bipod_duck_mp mg42_bipod_prone_mp mg42_bipod_stand_mp mk1britishfrag_mp mosin_nagant_mp mosin_nagant_sniper_mp mp40_mp mp44_mp mp44_semi_mp panzerfaust_mp ppsh_mp ppsh_semi_mp ptrs41_antitank_rifle_mp rgd-33russianfrag_mp springfield_mp sten_mp stielhandgranate_mp thompson_mp thompson_semi_mp";
 
-/// Map-independent configstrings the engine itself sets. These slots are
-/// script output instead, written at load:
-/// 21/22 from `precacheStatusIcon`, 29 from `precacheHeadIcon`,
-/// 140..180 / 204..244 from the cvar mirror, 1180..1187 from
-/// `precacheMenu`, 1245/1246 from `precacheString` and 1501..1505 from
-/// `precacheShader`.
-///
-/// 1212/1213 stay: no stock script precaches them, so they come from the
-/// engine's own `G_GetHintStringIndex` at weapon load.
+/// Map-independent configstrings the engine itself sets. 1212 and 1213 are
+/// among them: no stock script precaches them, `G_GetHintStringIndex` writes
+/// them at weapon load.
 pub const STATIC: &[(usize, &str)] = &[
     (2, "cod"),
     (7, WEAPON_LIST),
@@ -32,10 +26,9 @@ pub const STATIC: &[(usize, &str)] = &[
     (1213, "CGAME_USEPTRS41"),
 ];
 
-/// [`STATIC`] at United Offensive's slots (coduo-diff.md 7): its own weapon
-/// list, the fog, the start time and the winner one slot up, and five hint
-/// strings from 1365. A vehicle's own hint string follows when it spawns
-/// (coduo-vehicles.md 10.2).
+/// [`STATIC`] at UO's slots (coduo-diff.md 7): its own weapon list, the fog,
+/// the start time and the winner one slot up, and five hint strings from 1365.
+/// A vehicle's own follows when it spawns (coduo-vehicles.md 10.2).
 pub const STATIC_V22: &[(usize, &str)] = &[
     (2, "cod"),
     (7, crate::defs::UO.weapons),
@@ -124,11 +117,9 @@ impl PakLists {
     }
 }
 
-/// Whether `FS_ReferencedPakChecksums` / `FS_ReferencedPakNames` list
-/// `pak` (docs/research/cod11-server-handshake.md, "The four cvars"): 1.1
-/// lists every pak, 1.5 a pak a file was read from or one outside `main`,
-/// UO one read from or outside both `main` and `fs_basegame`. Each
-/// directory test is `Q_stricmpn` over the other name's length.
+/// Whether `FS_ReferencedPakChecksums` and `FS_ReferencedPakNames` list `pak`
+/// (cod11-server-handshake.md, "The four cvars"): 1.1 every pak, 1.5 one read from or
+/// outside `main`, UO one read from or outside `main` and `fs_basegame`.
 fn lists_referenced(p: &Cod1Wire, pak: &PakInfo, read: bool, basegame: &str) -> bool {
     let under = |dir: &str| {
         pak.game
@@ -172,22 +163,14 @@ pub fn with_sv_pure(info: &str, pure: bool) -> String {
 const MAX_INFO_CHARS: usize = 1023;
 /// `BIG_INFO_STRING` less the terminator: 1.5's and UO's bound.
 const BIG_INFO_CHARS: usize = 8191;
-/// The longest configstring `SV_SetConfigstring` sends as one `d`. Past it a
-/// mid-level 1.1 systeminfo goes as `x`/`z`, which kills retail's 1.1
-/// client, so vcod trims it here where retail sends it whole: a deviation
-/// (docs/research/cod11-server-handshake.md, "Configstring 1, systeminfo").
+/// The longest configstring sent as one `d`. vcod trims a mid-level 1.1
+/// systeminfo to it: retail sends `x`/`z`, which kills its 1.1 client
+/// (cod11-server-handshake.md, "Configstring 1, systeminfo").
 pub const MID_LEVEL_SYSTEMINFO_CHARS: usize = 999;
 
-/// `Cvar_InfoString_Big(CVAR_SYSTEMINFO)`, capture cs 1. The fall bounds are
-/// the cvars' current values, which a client predicts its landings with;
-/// `cheats` is `sv_cheats`, which `devmap` sets. An empty pak list leaves its
-/// key out, as an empty cvar does.
-///
-/// 1.1 copies it into a `MAX_INFO_STRING` buffer, so with enough paks it
-/// loses `sv_serverid` off the end; 1.5 and UO keep `BIG_INFO_STRING`
-/// (docs/research/cod11-server-handshake.md, "Configstring 1, systeminfo").
-/// Past the bound vcod drops paks off the ends of the lists instead, the
-/// referenced pair first.
+/// `Cvar_InfoString_Big(CVAR_SYSTEMINFO)`, with the fall bounds' current values. 1.1's
+/// buffer cuts `sv_serverid` off the end with enough paks; past the bound vcod drops paks,
+/// the referenced pair first (cod11-server-handshake.md, "Configstring 1, systeminfo").
 pub fn systeminfo(
     server_id: u8,
     fall: FallHeights,
@@ -275,9 +258,8 @@ fn systeminfo_within(
         // Rebuilt whenever an input moves (a restart's server id): say it once.
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| log::warn!("systeminfo over {bound} chars: trimming the pak lists"));
-        // A stock pak is never downloaded, so its referenced entry is the
-        // cheapest to lose; `sv_paks` is what a pure client keeps loaded.
-        // 1.5's rows ride a UO table too; its stock paks are either's.
+        // A stock pak is never downloaded: its referenced entry is the cheapest
+        // to lose. A UO server's stock paks are 1.5's or its own.
         let stock: &[&Cod1Wire] = if v6.is_some() {
             &[
                 &vcod_common::net::protocol::PROTOCOL_V6,
@@ -326,10 +308,9 @@ pub fn static_configstrings(
 
 pub use vcod_common::net::protocol::CsRange;
 
-/// The game's configstring table. Every write goes through [`Self::set`],
-/// `SV_SetConfigstring`'s shape: a write that leaves its slot as it was is
-/// dropped, and one that changes it is logged in order, which is the order
-/// retail queues its `d`s in (a restart's burst, map-cycle doc 4.5).
+/// The game's configstring table. [`Self::set`] is `SV_SetConfigstring`: a
+/// write that changes nothing is dropped, one that does is logged in order, the
+/// order retail queues its `d`s in (map-cycle doc 4.5).
 #[derive(Clone, Debug, Default)]
 pub struct ConfigStrings {
     table: Vec<String>,
@@ -397,14 +378,9 @@ impl std::ops::Deref for ConfigStrings {
     }
 }
 
-/// One next-free cursor per range, named rather than kept in a `CsRange::ALL`-
-/// order array: `next_mut`'s match is exhaustive, so a range added to the enum
-/// without a matching field here is a compile error instead of a silent
-/// misindex into the wrong allocator.
-///
-/// `Default` is hand-written rather than derived: derived, it would give
-/// all-zero cursors and the first allocation would land in configstring 0,
-/// the serverinfo slot.
+/// One next-free cursor per range, named: a range without a field fails
+/// `next_mut`'s match. Not `Default`-derived, or the first allocation would
+/// land in configstring 0, the serverinfo.
 pub struct Allocators {
     layout: &'static CsLayout,
     status_icon: usize,
@@ -447,10 +423,8 @@ pub fn model_index(cs: &[String], layout: &CsLayout, name: &str) -> i32 {
         .map_or(0, |slot| slot as i32 + 1)
 }
 
-/// The index of a model a weapon file names. `GameHost::register_item`
-/// precaches the file's value verbatim, `xmodel/` prefix and all, where
-/// `WeaponDef` strips the prefix, so a lookup by the parsed name has to put
-/// it back.
+/// The index of a model a weapon file names: precached with the `xmodel/`
+/// prefix that `WeaponDef` strips.
 pub fn weapon_model_index(cs: &[String], layout: &CsLayout, name: &str) -> i32 {
     if name.is_empty() {
         return 0;
@@ -483,11 +457,9 @@ impl Allocators {
         self.layout
     }
 
-    /// Allocators that continue a table an earlier level filled: each
-    /// range's next free slot is the one past its last non-empty entry, so a
-    /// name the last level indexed is found where it was and a new one lands
-    /// after everything. This is what a `map_restart` needs, since the
-    /// engine keeps `sv.configstrings` across one (map-cycle doc, 4.6).
+    /// Allocators that continue a table an earlier level filled, each range's
+    /// next free slot past its last non-empty one: a `map_restart` keeps
+    /// `sv.configstrings` (map-cycle doc 4.6).
     pub fn seeded(cs: &[String], layout: &'static CsLayout) -> Self {
         let mut a = Allocators::new(layout);
         for range in CsRange::ALL {
@@ -500,16 +472,9 @@ impl Allocators {
         a
     }
 
-    /// CoD4's `G_FindConfigstringIndex` over a table that starts empty
-    /// (cod4-gsc.md 5): a name is found anywhere in its range; a new one
-    /// whose `constantConfigStrings` slot lies in the range takes that slot,
-    /// any other the first empty slot no constant names (the first empty
-    /// one once those run out). The menus and icons keep their own scan,
-    /// the first empty slot from the block's base. The 1.7 capture's
-    /// shellshocks (`default` and `concussion_grenade_mp` on their
-    /// constants 1968 and 1969, `flashbang` on 1955), its localized strings
-    /// (350 and 351 left empty) and its menus (`scoreboard` on 1977, not
-    /// its constant 1986) are this rule.
+    /// CoD4's `G_FindConfigstringIndex` over a table that starts empty (cod4-gsc.md 5): a new name
+    /// takes its `constantConfigStrings` slot when that lies in the range, else the first empty
+    /// slot no constant names. Menus and icons take the first empty slot from the block's base.
     pub fn with_constants(
         layout: &'static CsLayout,
         constants: &'static [(u16, &'static str)],
@@ -573,12 +538,9 @@ impl Allocators {
         }
     }
 
-    /// Intern-or-append: an existing name returns its slot, a new one takes
-    /// the next free slot, an exhausted range is an error. Every indexer
-    /// behind these ranges matches with `strcasecmp` or `Q_stricmp`
-    /// (`G_ModelIndex` 0x66ed8, `G_FindConfigstringIndex` 0x66e30, the menu
-    /// and icon builtins at 0x5a92c..0x5aae4), so a name in another case is
-    /// the same name.
+    /// An existing name returns its slot, a new one the next free slot, an exhausted range is an
+    /// error. Case-folded, as every indexer behind these ranges is (`G_ModelIndex` 0x66ed8,
+    /// `G_FindConfigstringIndex` 0x66e30, the menu and icon builtins 0x5a92c..0x5aae4).
     pub fn index(
         &mut self,
         cs: &mut ConfigStrings,
@@ -597,10 +559,8 @@ impl Allocators {
             );
             let slot = Self::constant_slot(cs, constants, lo, hi, own_scan, name)
                 .ok_or(ErrorKind::BadType("configstring range exhausted"))?;
-            // From the ambient slot (821) on, names are kept lowercased,
-            // but for the sound aliases: the walk capture's `d 1344
-            // US_1mc_team_deathmtch` keeps the alias's case (VERIFIED live,
-            // cod4-gsc.md 7).
+            // From the ambient slot (821) on names are kept lowercased, but for
+            // the sound aliases (cod4-gsc.md 7).
             if slot >= CASE_INSENSITIVE_FROM && range != CsRange::SoundAlias {
                 cs.set(slot, name.to_ascii_lowercase());
             } else {
@@ -617,14 +577,9 @@ impl Allocators {
         Ok(next)
     }
 
-    /// `G_ModelIndex` (0x66ed8), `G_ShaderIndex` (0x65ee8) and
-    /// `G_LocalizedStringIndex` (0x65e30), with `G_SetModel` and
-    /// `G_EntAttach` inlining the first: a name already in `range`
-    /// (`strcasecmp`) is found at any time, and a new one takes a slot only
-    /// while `level.initializing` (`level+0x1c`). Past it the new name is
-    /// the script error [`not_precached`] spells and nothing is allocated
-    /// (docs/research/cod11-gsc-language.md 9, "Indexing past the first
-    /// wait").
+    /// `G_ModelIndex` (0x66ed8), `G_ShaderIndex` (0x65ee8), `G_LocalizedStringIndex`
+    /// (0x65e30): a name in `range` is found at any time, a new one takes a slot only while
+    /// `level.initializing` (cod11-gsc-language.md 9, "Indexing past the first wait").
     pub fn index_precached(
         &mut self,
         cs: &mut ConfigStrings,
@@ -641,11 +596,9 @@ impl Allocators {
         self.index(cs, range, name)
     }
 
-    /// What `G_LocalizedStringIndex` (0x65e30) answers: the 1-based index
-    /// within the localized range rather than the configstring slot, since
-    /// its scan starts at `i = 1` and it writes `0x4dc + i`. That index is
-    /// what a `hudelem_t`'s `text` and `label` carry, and a client resolves
-    /// it back through configstring `1244 + n`. "" is 0.
+    /// `G_LocalizedStringIndex` (0x65e30): the 1-based index within the localized range,
+    /// not the configstring slot. It is what a `hudelem_t`'s `text` and `label` carry; a
+    /// client reads configstring `1244 + n`. "" is 0.
     pub fn localized_index(
         &mut self,
         cs: &mut ConfigStrings,
@@ -703,9 +656,8 @@ impl Allocators {
     }
 
     /// `playFxOnTag`'s index for `"%02d%s"` of the effect id and the tag,
-    /// 1-based from configstring 844 (game.mp 0x5b386): what
-    /// `EV_PLAY_FX_ON_TAG` carries and cgame reads back at `844 + parm`
-    /// (0x3001db80).
+    /// 1-based from configstring 844 (game.mp 0x5b386): `EV_PLAY_FX_ON_TAG`'s
+    /// parm, read back at `844 + parm` (0x3001db80).
     pub fn fx_tag_index(
         &mut self,
         cs: &mut ConfigStrings,
@@ -734,9 +686,8 @@ pub fn not_precached(range: CsRange, name: &str) -> String {
 }
 
 /// `GScr_GetScriptMenuIndex` (0x5c73c): the offset within `CsRange::Menu` of
-/// the slot holding `name`, scanning the whole range for an exact match.
-/// That offset, not the configstring number, is what `openMenu` puts on the
-/// wire. `None` is retail's `Menu '%s' was not precached` error.
+/// the slot holding exactly `name`, which `openMenu` puts on the wire. `None`
+/// is retail's `Menu '%s' was not precached`.
 pub fn script_menu_index(cs: &[String], layout: &CsLayout, name: &str) -> Option<usize> {
     let (lo, hi) = layout.bounds(CsRange::Menu);
     (lo..=hi).find(|s| cs[*s] == name).map(|s| s - lo)
@@ -764,12 +715,9 @@ pub fn hint_string_index(cs: &[String], layout: &CsLayout, name: &str) -> Option
         .map(|i| i as i32)
 }
 
-/// `G_GetHintStringIndex` (0x5a238) for `setHintString`: the slot already
-/// holding `name`, else the first empty one, claimed. `None` when all 32 are
-/// taken by other strings, retail's "Too many different hintstring values".
-/// The scan order is VERIFIED by the mp_chateau `re` capture, whose two
-/// objectives' strings land in 1214 and 1215 behind the engine's 1212/1213
-/// (docs/research/cod11-gametypes-re-bel.md 4).
+/// `G_GetHintStringIndex` (0x5a238) for `setHintString`: the slot already holding `name`,
+/// else the first empty one, claimed (cod11-gametypes-re-bel.md 4). `None` when all 32 are
+/// taken, retail's "Too many different hintstring values".
 pub fn hint_string_alloc(cs: &mut ConfigStrings, layout: &CsLayout, name: &str) -> Option<i32> {
     for i in 0..MAX_HINT_STRINGS {
         let slot = &cs[layout.hint_strings + i];
@@ -784,10 +732,9 @@ pub fn hint_string_alloc(cs: &mut ConfigStrings, layout: &CsLayout, name: &str) 
     None
 }
 
-/// The inverse: what `Cmd_MenuResponse_f` (0x486d8) reads back out of
-/// configstring `CsRange::Menu.start + index` to name the menu in its
-/// `menuresponse` notify. Empty when nothing precached that slot, which is
-/// the empty string retail passes on too.
+/// What `Cmd_MenuResponse_f` (0x486d8) reads out of configstring
+/// `CsRange::Menu.start + index` to name the menu in its notify; empty for a
+/// slot nothing precached.
 pub fn script_menu_name<'a>(cs: &'a [String], layout: &CsLayout, index: usize) -> &'a str {
     let (lo, hi) = layout.bounds(CsRange::Menu);
     cs.get(lo + index)
@@ -808,10 +755,8 @@ mod tests {
         (a, ConfigStrings::new(vec![String::new(); 2400]))
     }
 
-    /// The slots `with_constants`'s comment gives off the 1.7 capture: a
-    /// shellshock on its constant, one with no constant in its range on
-    /// the first slot no constant names, a menu on its block's first empty
-    /// slot whatever its constant.
+    /// cod4-gsc.md 5, off the 1.7 capture: one with no constant in its range takes the first slot
+    /// no constant names, a menu its block's first empty slot whatever its constant.
     #[test]
     fn cod4_names_take_their_constant_slots() {
         let (mut a, mut cs) = cod4();
@@ -828,8 +773,7 @@ mod tests {
         assert_eq!(at(CsRange::Localized, "PLATFORM_HOLD_TO_DROP"), 351);
     }
 
-    /// New localized strings fill around the constants' slots, 350 and
-    /// 351 left to theirs; from the ambient slot 821 on names keep in
+    /// 350 and 351 are constants' slots; from the ambient slot 821 on names are
     /// lower case, but a sound alias's.
     #[test]
     fn cod4_new_names_skip_the_constant_slots_and_fold_from_821() {
@@ -851,10 +795,8 @@ mod tests {
         assert_eq!(cs[s], "class");
     }
 
-    /// A range whose free slots are all constants' takes them in order, so
-    /// a later name with that constant finds its slot taken and writes over
-    /// it. vcod's reading of the rule (cod4-gsc.md 5); no capture reaches
-    /// a full range.
+    /// vcod's reading of the rule (cod4-gsc.md 5): no capture reaches a full
+    /// range.
     #[test]
     fn cod4_a_constant_slot_another_name_took_is_written_over() {
         let (mut a, mut cs) = cod4();
@@ -878,9 +820,8 @@ mod tests {
         }
     }
 
-    /// Past initializing a name in the range is found in any case and a new
-    /// one is the indexer's error with nothing taken; while initializing
-    /// it is allocated.
+    /// Past it a name is found in any case, and a new one is the indexer's
+    /// error with nothing taken.
     #[test]
     fn index_precached_allocates_only_while_initializing() {
         let mut cs = ConfigStrings::new(vec![String::new(); 2048]);
@@ -904,9 +845,8 @@ mod tests {
         assert_eq!(a.localized_index(&mut cs, "", false), Ok(0));
     }
 
-    /// The pak half of the retail capture under `sv_pure 1` (2026-10-09,
-    /// 1.1d on a stock 1.1 install, docs/research/cod11-server-handshake.md,
-    /// "Pak checksums"), trimmed to three paks.
+    /// Under `sv_pure 1`, trimmed to three paks (cod11-server-handshake.md,
+    /// "Pak checksums").
     #[test]
     fn systeminfo_carries_the_pak_lists_as_retail_does() {
         let paks = [
@@ -927,8 +867,7 @@ mod tests {
         assert!(impure.contains("\\sv_pure\\0\\sv_referencedPakNames\\main/pak6"));
     }
 
-    /// A mod server's systeminfo names its `fs_game`, which a client
-    /// layers over its base directory.
+    /// A client layers `fs_game` over its base directory.
     #[test]
     fn systeminfo_names_the_mod_in_key_order() {
         let paks = PakLists {
@@ -942,10 +881,7 @@ mod tests {
         );
     }
 
-    /// Who is in the referenced pair: 1.1 every pak, 1.5 the paks read
-    /// from and any outside `main`, UO the paks read from and any outside
-    /// both `main` and `fs_basegame` (coduo_lnxded 0x807647e, 1.5b
-    /// 0x8075cf2).
+    /// UO 0x807647e, 1.5b 0x8075cf2.
     #[test]
     fn the_referenced_pair_is_each_versions() {
         use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
@@ -1037,8 +973,6 @@ mod tests {
         assert_eq!(with_sv_pure("\\a\\b", true), "\\a\\b");
     }
 
-    /// Intern-or-append, mirroring `G_ModelIndex` and its siblings: the same
-    /// name twice is one slot, a new name takes the next.
     #[test]
     fn an_allocator_interns_and_appends() {
         let mut cs = ConfigStrings::new(vec![String::new(); 2048]);
@@ -1053,10 +987,8 @@ mod tests {
         );
     }
 
-    /// Ranges do not overlap, each starts where the research doc says, and
-    /// none of them covers a slot the static table already fills: the first
-    /// allocation into such a range would overwrite a configstring the
-    /// client needs, silently.
+    /// An allocation into a range that covers a static slot would overwrite a
+    /// configstring the client needs.
     #[test]
     fn the_ranges_are_the_documented_ones_and_clear_of_the_static_table() {
         assert_eq!(CsRange::Model.bounds(), (269, 523));
@@ -1083,11 +1015,8 @@ mod tests {
         }
     }
 
-    /// Ranges are the ones the indexers in `game.mp.i386.so` walk, not the
-    /// ones the design table guessed: the icon and menu indexers start their
-    /// scan at `i = 0`, the localized-string and shader ones at `i = 1`, and
-    /// applying one convention to all five is how three of them ended up a
-    /// slot too high.
+    /// The icon and menu indexers scan from 0, the localized-string and shader
+    /// ones from 1.
     #[test]
     fn the_ranges_are_the_ones_the_indexers_walk() {
         assert_eq!(CsRange::Tag.bounds(), (109, 139));
@@ -1104,8 +1033,6 @@ mod tests {
         assert_eq!(CsRange::ALL.len(), 11);
     }
 
-    /// Exhausting a range is a hard error, not a wrap or a silent overwrite:
-    /// a map that precaches 256 models is broken and should say so.
     #[test]
     fn an_exhausted_range_is_an_error() {
         let mut cs = ConfigStrings::new(vec![String::new(); 2048]);

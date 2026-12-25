@@ -141,10 +141,9 @@ const MAX_PACKETS_PER_FRAME: usize = 256;
 /// socket's own buffer drops the excess.
 const PACKET_QUEUE: usize = 4 * MAX_PACKETS_PER_FRAME;
 
-/// The longest datagram kept: CoD1's `MAX_MSGLEN` (docs/protocol-1.1.md),
-/// past anything a client sends on any game. vcod's bound; CoD2 1.3's
-/// `Sys_GetPacket` drops only one that fills its 0x20000 buffer
-/// (cod2_lnxded 0x80d5437).
+/// The longest datagram kept: CoD1's `MAX_MSGLEN` (protocol-1.1.md), past
+/// anything a client sends. vcod's bound; CoD2's `Sys_GetPacket` drops only one
+/// that fills its 0x20000 buffer (0x80d5437).
 const MAX_DATAGRAM: usize = 32768;
 
 fn main() -> Result<()> {
@@ -444,10 +443,8 @@ fn tty_console_wanted(args: &Args, game: vcod_common::game::Game) -> bool {
     }
 }
 
-/// The log on stderr, control characters escaped. Under the tty console
-/// it goes through the writer that takes the typed line down around each
-/// record, coloured when stderr is a terminal unless `RUST_LOG_STYLE`
-/// says otherwise.
+/// The log on stderr, control characters escaped. Under the tty console it goes
+/// through the writer that takes the typed line down around each record.
 fn init_log(tty: bool) {
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
     vcod_server::logfmt::escape_controls(&mut b);
@@ -483,11 +480,8 @@ fn stdin_console(tty: bool) -> vcod_server::stdin_console::StdinConsole {
 /// CoD1 (1.1, 1.5, UO): the install's paks, the map and its scripts
 /// loaded, listening.
 fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
-    // `FS_SetRestrictions` (cod_lnxded 0x80713e8, 1.5b 0x8075af8, UO
-    // 0x807625a): a non-zero `fs_restrict` runs the demo's data only. 1.1
-    // and 1.5 search `demomain` for `main`, UO keeps its base, and every pak
-    // must be the demo's, so a full install refuses to start
-    // (docs/research/cod11-server-handshake.md, "fs_restrict").
+    // `FS_SetRestrictions` (0x80713e8, 1.5b 0x8075af8, UO 0x807625a): the demo's data only.
+    // 1.1 and 1.5 search `demomain` for `main`, so a full install refuses to start.
     let restricted = last_set(&args.set, "fs_restrict")
         .is_some_and(|v| vcod_server::game::builtins::cvar::atof(v) != 0.0);
     let base = if restricted && args.mod_dir.eq_ignore_ascii_case("main") {
@@ -573,10 +567,8 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     for (name, value) in seed_cvars(&args) {
         server.set_cvar(&name, &value);
     }
-    // A failed script load is fatal, not a warning. The configstring table is
-    // mostly script output now, so a server that kept serving would hand
-    // clients a gamestate with no team menu, no status icons and no shaders,
-    // which reads as a protocol bug rather than a script failure.
+    // Fatal: a gamestate without the script's configstrings has no team menu
+    // and reads as a protocol bug.
     if let Err(e) = server.load_scripts(fs.clone()) {
         log::error!("loading the map and gametype scripts: {e:#}");
         std::process::exit(1);
@@ -839,12 +831,9 @@ fn bind_ip(net_ip: Option<&str>) -> Result<std::net::Ipv4Addr> {
         .with_context(|| format!("net_ip {v:?} is no IPv4 address or host name"))
 }
 
-/// Starts the reader thread on the bound socket. A thread reads the socket
-/// as packets arrive so each carries its arrival time
-/// (`engine::Arrival`); the loop handles them while it waits for
-/// the next frame, and those that came in during a tick that overran its
-/// slot at the next tick's start. Either way each is answered before the
-/// loop moves on (`handle_queued`).
+/// Starts the reader thread on the bound socket: each packet carries its
+/// arrival time (`engine::Arrival`), and the loop answers it before it moves on
+/// (`handle_queued`).
 fn listen(sock: UdpSocket) -> Result<Net> {
     let (packet_tx, packets) = std::sync::mpsc::sync_channel(PACKET_QUEUE);
     let reader = sock.try_clone().context("cloning the socket")?;
@@ -898,18 +887,12 @@ fn serve<G: GameModule>(
     }
     let mut quit_queued = false;
     vcod_server::engine::contain::enable();
-    // A fixed schedule, not a sleep after each tick: `SV_Frame` runs one
-    // game frame per `sv_fps` slice of wall time and catches up when a
-    // frame overran, so `svs.time` tracks the wall clock. Sleeping the
-    // remainder of each tick lets every overshoot accumulate, which read as
-    // a serverTime 5-10% slow against a probe's wall clock under load. The
-    // frames owed run in one tick with one round of snapshots, as
-    // `SV_Frame`'s loop does (map-cycle doc, 4.7).
+    // A fixed grid, not a sleep after each tick: `svs.time` tracks the wall clock, and the
+    // frames owed run in one tick with one round of snapshots (map-cycle doc 4.7).
     let mut schedule = Schedule::new(Instant::now());
     let mut stats = TickStats::default();
-    // When retail's event loop would be free to handle the next packet: the
-    // end of the last one handled. Its frame runs in well under a
-    // millisecond, so a tick does not hold it; an rcon `map_restart` does.
+    // When retail's event loop would be free for the next packet: the end of the last one
+    // handled. A tick does not hold it, an rcon `map_restart` does.
     let mut free_at = schedule.next;
     let mut send = |to: std::net::SocketAddr, pkt: &[u8]| {
         if let Err(e) = sock.send_to(pkt, to) {
@@ -935,9 +918,8 @@ fn serve<G: GameModule>(
             quit_queued = true;
             server.push_console("quit");
         }
-        // The console first, then the count: what it ran (a `map_restart`)
-        // is owed by this tick's frames, as `Com_Frame` charges the time
-        // `Cbuf_Execute` took to the next `SV_Frame` (0x806d003, 0x806d0e4).
+        // The console first, then the count: this tick's frames owe what it took, as
+        // `Com_Frame` charges `Cbuf_Execute` to the next `SV_Frame` (0x806d003, 0x806d0e4).
         server.exec_console(now);
         // CoD4's `sv_fps`, read every `SV_Frame` (cod4-server-frame.md 8).
         schedule.frame = Duration::from_millis(G::wall_frame_ms(server).max(1) as u64);
@@ -982,12 +964,8 @@ fn serve<G: GameModule>(
         if trace && stats.due() {
             stats.log_and_reset();
         }
-        // Between frames the loop waits on the socket, as `Com_EventLoop`
-        // does in `NET_Sleep`: a packet is handled when it arrives and what
-        // it answers (a `connectResponse`, a gamestate) goes out at once, so
-        // a client's reply to it can land before the next frame. Answered
-        // only at the tick, a joining client's first message was a frame's
-        // bare one rather than its gamestate.
+        // Between frames a packet is answered as it arrives, as in `NET_Sleep`:
+        // a client's reply can land before the next frame.
         while let Some(left) = schedule.next.checked_duration_since(Instant::now()) {
             let Ok(queued) = packets.recv_timeout(left) else {
                 break;
@@ -997,10 +975,9 @@ fn serve<G: GameModule>(
     }
 }
 
-/// The loop's fixed frame grid: slot `n` starts at `start + n * FRAME`
-/// whatever each tick took or each wait overslept, so the snapshot cadence
-/// carries only the wake-up's own lateness and never accumulates it
-/// (protocol-1.1.md, "The server's frame cadence").
+/// The loop's frame grid: slot `n` starts at `start + n * FRAME` whatever each
+/// tick took, so the cadence never accumulates lateness (protocol-1.1.md, "The
+/// server's frame cadence").
 struct Schedule {
     /// When the next frame's slot starts.
     next: Instant,
@@ -1041,10 +1018,8 @@ type Queued = (Instant, std::net::SocketAddr, Vec<u8>);
 type Net = (UdpSocket, std::sync::mpsc::Receiver<Queued>);
 
 /// One queued packet, handled as `Com_EventLoop` handles it: at the moment
-/// retail's loop would be free for it (`free_at`, moved past it), and
-/// answered at once through `send`, as `NET_SendPacket` writes the socket
-/// inside the handler. A reply held for the tick that follows went out a
-/// whole tick late when the last one overran its slot.
+/// retail's loop would be free for it (`free_at`, moved past it), and answered
+/// at once through `send`.
 fn handle_queued<G: GameModule>(
     server: &mut Engine<G>,
     (arrived, from, pkt): Queued,
@@ -1052,9 +1027,8 @@ fn handle_queued<G: GameModule>(
     free_at: &mut Instant,
     send: &mut impl FnMut(std::net::SocketAddr, &[u8]),
 ) {
-    // Retail handles a packet within 5 ms of its arrival unless an earlier
-    // packet still holds the loop; vcod reads them between ticks, so the
-    // handling moment is rebuilt here.
+    // vcod reads packets between ticks, so the moment retail would have handled
+    // it is rebuilt here.
     let read = arrived.max(*free_at);
     let started = Instant::now();
     server.packet_read(from, &pkt, Arrival { now, arrived, read });
@@ -1112,10 +1086,9 @@ fn set_protocol(sets: &[String]) -> Result<Option<&'static Cod1Wire>> {
         })
 }
 
-/// `--trace`'s per-second tick summary, logged once 20 frames have run: the
-/// loop's ticks and the frames they ran (a catch-up tick runs several), the
-/// slowest tick and the worst lag of a tick's start behind its slot on the
-/// fixed schedule.
+/// `--trace`'s tick summary, once 20 frames have run: the ticks and the frames
+/// they ran, the slowest tick and the worst lag of a tick's start behind its
+/// slot.
 #[derive(Default)]
 struct TickStats {
     ticks: u32,
@@ -1168,8 +1141,7 @@ mod tests {
         assert!(!heartbeats(&sets(&["dedicated=yes"])));
     }
 
-    /// `--set sv_maxclients` is `--max-clients`, under the same range and
-    /// ahead of the bots' check.
+    /// In the same range and ahead of the bots' check.
     #[test]
     fn a_set_sv_maxclients_is_the_slot_count() {
         let start = |set: &str, bots: &str| {
@@ -1186,9 +1158,8 @@ mod tests {
         }
     }
 
-    /// `--set fs_game=mods/t` puts the folder's iwds over `main`'s; none,
-    /// an empty one and `main` itself leave `main` alone. The name takes the
-    /// folder's spelling, and one with no folder ends the start.
+    /// An empty one and `main` itself leave `main` alone; one with no folder
+    /// ends the start.
     #[test]
     fn cod2_layers_the_fs_game_folder_over_main() {
         let root = tempfile::tempdir().unwrap();
@@ -1218,8 +1189,7 @@ mod tests {
         assert!(paks(&["fs_game=mods/none"]).is_err());
     }
 
-    /// A ban is there for the next server on the same home path, and one the
-    /// disk does not take holds for the run.
+    /// One the disk does not take holds for the run.
     #[test]
     fn bans_are_kept_in_the_home_path() {
         let root = tempfile::tempdir().unwrap();
@@ -1265,9 +1235,8 @@ mod tests {
         }
     }
 
-    /// A start with no script for its gametype ends with the names the
-    /// install has; `--set g_gametype` wins over `--gametype`, and the
-    /// `--gametype-script` one counts.
+    /// It ends with the names the install has; `--set g_gametype` wins over
+    /// `--gametype`.
     #[test]
     fn a_start_with_no_such_gametype_is_refused() {
         let mut fs = Pk3Fs::empty();
@@ -1291,8 +1260,7 @@ mod tests {
         (m, a)
     }
 
-    /// A flag the game would accept and ignore is refused, by name; a
-    /// default is not a flag given.
+    /// By name; a default is not a flag given.
     #[test]
     fn flags_for_another_game_are_refused() {
         let check_game_flags =
@@ -1355,8 +1323,8 @@ mod tests {
         }
     }
 
-    /// The bound port is `--port` or `--set net_port=`, and what every
-    /// game's `net_port` reads; a `--set` of the game folder holds.
+    /// `--port` and `--set net_port=` are the bound port and what `net_port`
+    /// reads.
     #[test]
     fn the_seeded_cvars_are_what_the_start_uses() {
         let seeds = |argv: &[&str]| {
@@ -1386,8 +1354,7 @@ mod tests {
         assert_eq!(shoot(&peaceful).as_deref(), Some("1"), "the set wins");
     }
 
-    /// What the load wrote over a set given after the map is put back on
-    /// every game; one given before it is not, and the last of two wins.
+    /// One given before the map is not put back, and the last of two wins.
     #[test]
     fn a_set_after_the_map_outranks_the_load() {
         use vcod_server::{cod2, cod4};
@@ -1431,8 +1398,7 @@ mod tests {
         check(&mut four, &args, |s, n, v| s.set_cvar(n, v));
     }
 
-    /// `net_ip` as retail reads it: unset, empty and `localhost` are every
-    /// interface.
+    /// Unset, empty and `localhost` are every interface.
     #[test]
     fn net_ip_picks_the_bound_address() {
         use std::net::Ipv4Addr;
@@ -1446,8 +1412,7 @@ mod tests {
         assert_eq!(last_set(&a.set, "net_ip"), Some("127.0.0.1"));
     }
 
-    /// A catch-up tick counts every frame it ran: ten ticks of two frames
-    /// are the second's summary, as twenty ticks of one are.
+    /// Ten ticks of two frames are a second's summary, as twenty of one are.
     #[test]
     fn tick_stats_count_frames_not_ticks() {
         let mut stats = TickStats::default();
@@ -1462,10 +1427,8 @@ mod tests {
         assert!(!stats.due());
     }
 
-    /// The loop on a simulated clock: each wake overshoots its slot by up
-    /// to 4 ms and each tick takes up to 8 ms. Every snapshot goes out within
-    /// that much of its grid slot and 2000 ticks run exactly 2000 frames, so
-    /// neither the wake nor the tick's length drifts the cadence.
+    /// On a simulated clock: each wake overshoots by up to 4 ms, each tick
+    /// takes up to 8.
     #[test]
     fn the_frame_grid_never_drifts() {
         let start = Instant::now();
@@ -1494,8 +1457,7 @@ mod tests {
         }
     }
 
-    /// A tick that overran its slot is caught up in the next one, back on
-    /// the grid; a stall past the catch-up bound restarts the grid instead.
+    /// A stall past the catch-up bound restarts the grid instead.
     #[test]
     fn an_overrun_is_caught_up_on_the_grid() {
         let start = Instant::now();
@@ -1527,9 +1489,7 @@ mod tests {
         Server::new(cfg, Instant::now())
     }
 
-    /// A packet handled at a tick's start is answered there, not after the
-    /// tick that follows: an rcon or `getinfo` reply goes out with no frame
-    /// between it and its request.
+    /// No frame goes between a reply and its request.
     #[test]
     fn a_queued_packet_is_answered_before_the_tick() {
         let now = Instant::now();

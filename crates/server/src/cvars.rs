@@ -1,12 +1,7 @@
-//! The server's cvar table. `GameHost` owns it while the script runs and
-//! `Server` reads it back every frame, the same shape as the configstring
-//! table: one owner at a time, no half-synced copy.
-//!
-//! Configstrings 140..203 hold the names of the mirrored cvars and
-//! 204..267 their values, paired by offset 64, and the client runs
-//! `Cvar_Set(cs[140 + i], cs[204 + i])` down the block until a value is
-//! empty. The block is sorted by name, not written in call order. The
-//! engine's writer is in `docs/research/cod11-map-cycle.md` 3.2.
+//! The server's cvar table: `GameHost` owns it while the script runs and
+//! `Server` reads it back every frame. Configstrings 140..203 hold the mirrored
+//! cvars' names and 204..267 their values, sorted by name; the client runs
+//! `Cvar_Set` down the block until a value is empty (cod11-map-cycle.md 3.2).
 
 use std::collections::BTreeMap;
 use vcod_common::fguard;
@@ -53,18 +48,9 @@ const ENGINE_MIRRORED: &[(&str, &str)] = &[
     ("g_TeamName_Axis", "GAME_AXIS"),
 ];
 
-/// Rows of the same table that are not mirrored but that something here
-/// reads. `character\_utility::useOptionalModels` gates every character
-/// script's gear model precaches on `g_useGear`, so without it the model
-/// configstring block loses every gear model
-/// (docs/research/cod11-gsc-object-model.md section 18). The two fall damage
-/// bounds are the server's own `PM_CrashLand` input and ride systeminfo
-/// (docs/research/cod11-player-clip.md 8.3). `g_weaponrespawn` is the
-/// seconds a `spawnflags & 8` weapon takes to come back
-/// (docs/research/cod11-items.md section 7).
-///
-/// The middle field is the row's `cvarlist` flag letters. Every other
-/// registered cvar is in [`registry::REGISTRY`].
+/// Registered cvars that are not mirrored but read here (name, `cvarlist` flag letters, default).
+/// Every character script's gear precaches depend on `g_useGear` (cod11-gsc-object-model.md 18);
+/// the fall bounds ride systeminfo (cod11-player-clip.md 8.3).
 const ENGINE_DEFAULTS: &[(&str, &str, &str)] = &[
     ("g_useGear", "AL", "1"),
     ("bg_fallDamageMinHeight", "C", "256"),
@@ -121,10 +107,9 @@ struct Cvar {
     /// capture holds `g_TeamName_Allies`, not `g_teamname_allies`.
     name: String,
     value: String,
-    /// `resetString`: the value the cvar was created with, by a `set` or a
-    /// registration, which a console query prints beside the value. A
-    /// registration of a cvar a `set` created takes over its default, which
-    /// is why retail's `scr_allow_fg42` reads `"0"` with default `"1"`.
+    /// `resetString`, printed beside the value: what a `set` or a registration
+    /// created the cvar with. A registration over a `set`-made cvar takes it
+    /// over.
     default: String,
     /// Created by a `set` and not registered since.
     user_created: bool,
@@ -157,12 +142,9 @@ impl Cvar {
     }
 }
 
-/// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat`
-/// (0x80b408c) or `Dvar_RegisterBool` (0x80b3fd2) gives a dvar: an int's
-/// or a float's min and max (cod2-protocol.md 15.4.1). The dvar holds a
-/// number, so a value it takes reads back rendered: `%i` of its `atoi`,
-/// `%g` of its `atof` as a float, `1` or `0` for a bool (0x80b187c). A dvar
-/// with none is a string one.
+/// The domain CoD2's `Dvar_RegisterInt` (0x80b403a), `Dvar_RegisterFloat` (0x80b408c) or
+/// `Dvar_RegisterBool` (0x80b3fd2) gives a dvar (cod2-protocol.md 15.4.1). A value reads
+/// back rendered: `%i`, `%g`, or `1` and `0` (0x80b187c). A dvar with none is a string one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Domain {
     Int(i32, i32),
@@ -172,10 +154,9 @@ pub enum Domain {
     Color,
 }
 
-/// CoD2's and CoD4's dvar flags the console's set refuses or holds on
-/// (CoD2 0x80b2bfa..0x80b2c8f, cod2-protocol.md 15.4.1.2; CoD4
-/// 0x81a0646..0x81a086b, cod4-handshake.md 14.5), and a registration over a
-/// `set`-made dvar reads (CoD2 0x80b377b..0x80b37a9).
+/// CoD2's and CoD4's dvar flags the console's set refuses or holds on (0x80b2bfa..0x80b2c8f,
+/// cod2-protocol.md 15.4.1.2; CoD4 0x81a0646..0x81a086b, cod4-handshake.md 14.5), and a
+/// registration over a `set`-made dvar reads (0x80b377b..0x80b37a9).
 pub mod dvar_flag {
     pub const WRITE_PROTECTED: u16 = 0x10;
     pub const LATCH: u16 = 0x20;
@@ -202,10 +183,8 @@ pub mod dvar_flag {
 }
 
 /// A colour dvar's value as CoD2 keeps it: four components, a missing or
-/// unreadable one 0, a fifth dropped, each clamped to 0..1 and stored as a
-/// byte, printed back `%g` of the byte over 255. The console's `set`, the
-/// command line's `+set` and a script's `setCvar` all read back this way
-/// (cod2-protocol.md 15.4.1.6).
+/// unreadable one 0, clamped to 0..1, stored as a byte and printed `%g` of the
+/// byte over 255 (cod2-protocol.md 15.4.1.6).
 pub fn quantize_colour(value: &str) -> String {
     let mut parts = value.split_whitespace().map(vcod_common::text::atof);
     (0..4)
@@ -340,10 +319,9 @@ impl Cvars {
         Cvars::for_protocol(1)
     }
 
-    /// The table a server speaking `protocol` starts from: 1.1's, or for 6
-    /// 1.5b's, which mirrors and registers a different set
-    /// ([`registry::REGISTRY_V6`]), or for 22 United Offensive's, 1.5's with
-    /// its own rows on top ([`registry::REGISTRY_V22`]).
+    /// The table a server speaking `protocol` starts from: 1.1's, 1.5b's for 6
+    /// ([`registry::REGISTRY_V6`]), and for 22 1.5's with UO's rows on top
+    /// ([`registry::REGISTRY_V22`]).
     pub fn for_protocol(protocol: u32) -> Cvars {
         let uo = protocol == 22;
         let v6 = protocol == 6 || uo;
@@ -432,11 +410,9 @@ impl Cvars {
         self.var(name).is_some_and(|c| c.user_created)
     }
 
-    /// `Cvar_Set`: registers the cvar if it does not exist, and never
-    /// changes an existing one's flags. A dvar with a domain refuses a value
-    /// off it and keeps its own ([`Cvars::refusal`]), and stores one it
-    /// takes rendered ([`Domain`]). Forced (`Cvar_Set2`'s force, a dvar
-    /// set's source 0), so a latched value waiting is gone.
+    /// `Cvar_Set`: registers a missing cvar and never changes an existing one's flags. A
+    /// dvar with a domain refuses a value off it ([`Cvars::refusal`]) and stores one it
+    /// takes rendered ([`Domain`]). Forced, so a latched value waiting is gone.
     pub fn set(&mut self, name: &str, value: &str) {
         if let Some(msg) = self.refusal(name, value) {
             log::info!("{}", msg.trim_end());
@@ -519,12 +495,9 @@ impl Cvars {
         self.constrain(name, domain, flags);
     }
 
-    /// The domain half of a CoD2 registration, over a cvar that exists. The
-    /// first one takes a value set before it, by the command line, as
-    /// 0x80b3740 does a `set`-made dvar's: the default when `flags` holds
-    /// [`dvar_flag::ROM`], or [`dvar_flag::CHEAT`] with `sv_cheats` 0;
-    /// otherwise clamped into the domain (0x80b20b8, reached from 0x80b3811)
-    /// and rendered (cod2-protocol.md 15.4.1.1). A later one keeps the value.
+    /// The domain half of a CoD2 registration (0x80b3740, cod2-protocol.md 15.4.1.1). The
+    /// first over an existing cvar takes the default with [`dvar_flag::ROM`], or
+    /// [`dvar_flag::CHEAT`] while `sv_cheats` is 0, else clamps the value into the domain.
     pub fn constrain(&mut self, name: &str, domain: Domain, flags: u16) {
         let reset =
             flags & dvar_flag::ROM != 0 || (flags & dvar_flag::CHEAT != 0 && self.cheats_off());
@@ -554,11 +527,9 @@ impl Cvars {
         self.add_flags(name, dvar_flag::to_cvar(flags));
     }
 
-    /// Why the console set (CoD2 0x80b2afa, CoD4's from 0x81a0646) refuses
-    /// `name value`, in its order: a value off the domain
-    /// ([`Cvars::refusal`]), then read only (0x40), write protected (0x10),
-    /// and cheat protected (0x80 while `sv_cheats` is 0). The flag lines name the dvar as registered
-    /// (cod2-protocol.md 15.4.1.2).
+    /// Why the console set (CoD2 0x80b2afa, CoD4 from 0x81a0646) refuses `name value`, in
+    /// its order: off the domain, read only (0x40), write protected (0x10), cheat protected
+    /// (0x80). The flag lines name the dvar as registered (cod2-protocol.md 15.4.1.2).
     pub fn dvar_refusal(&self, name: &str, value: &str) -> Option<String> {
         if let Some(msg) = self.refusal(name, value) {
             return Some(msg);
@@ -613,10 +584,9 @@ impl Cvars {
         Some(out)
     }
 
-    /// `Cvar_Set2` without `force`, as `set` and a bare `<name> <value>`
-    /// reach it: read-only, init and cheat cvars refuse, a latched one
-    /// holds the value for the next load. `cheats` is `sv_cheats`.
-    /// The messages name the cvar as the caller spelled it.
+    /// `Cvar_Set2` without `force`: read-only, init and cheat cvars refuse, a
+    /// latched one holds the value for the next load. The messages name the
+    /// cvar as the caller spelled it.
     pub fn console_set(&mut self, name: &str, value: &str, cheats: bool) -> ConsoleSet {
         let Some(c) = with_ascii_lowercase(name, |n| self.vars.get_mut(n)) else {
             self.set(name, value);
@@ -761,10 +731,9 @@ impl Cvars {
         self.var(name).map(|c| c.flags)
     }
 
-    /// `Cvar_List_f` (cod_lnxded 0x806f530): every cvar whose name matches
-    /// `filter` (`com_filter`), sorted case-folded, each
-    /// as seven flag columns, the name and the quoted value; then the
-    /// count of every cvar, matched or not, twice.
+    /// `Cvar_List_f` (0x806f530): every cvar whose name matches `filter`,
+    /// sorted case-folded, as seven flag columns, the name and the quoted
+    /// value; then the count of every cvar, matched or not, twice.
     pub fn list(&self, filter: Option<&str>) -> String {
         let mut out = String::new();
         for c in self.vars.values() {
@@ -786,11 +755,8 @@ impl Cvars {
         out
     }
 
-    /// `Cvar_Get(name, default)`: takes the default only when the cvar does
-    /// not exist, so a cvar already set on the command line keeps its
-    /// value. This is how a cvar table's row is seeded, and the opposite of
-    /// `set` above: seeding with `set` would silently overwrite whatever
-    /// the operator passed.
+    /// `Cvar_Get(name, default)`: takes the default only when the cvar does not
+    /// exist, so one set on the command line keeps its value.
     pub fn register(&mut self, name: &str, default: &str) {
         let c = self
             .vars
@@ -825,20 +791,9 @@ impl Cvars {
         c.default = value.to_string();
     }
 
-    /// Applies a config file's `set`, `seta`, `sets` and `setu` lines, as
-    /// `Cvar_Set` each (`seta` archives too), and returns how many it
-    /// applied. `bind`, `unbindall` and everything else in the file is
-    /// dropped: nothing else in `default_mp.cfg` reaches a dedicated
-    /// server's cvar table. A line is split as the console splits it
-    /// (`Cmd_TokenizeString`) and a set's value is argv 2 onward joined, as
-    /// the console's `set` takes it (cod11-server-handshake.md, Cvars).
-    ///
-    /// `set` and not `register` is the right primitive here. Nothing the
-    /// stock file names is in the game module's own cvar table, so there is
-    /// no registration to lose, and `set` never flags a cvar into the
-    /// 140/204 mirror: a `scr_*` value from the file reaches the mirror
-    /// only if a script later calls `makeCvarServerInfo` on that name,
-    /// which keeps the existing value.
+    /// Applies a config's `set`, `seta` (archives too), `sets` and `setu` lines
+    /// as `Cvar_Set` each and returns how many; other lines are ignored. Split
+    /// as the console splits them (cod11-server-handshake.md, Cvars).
     pub fn exec_cfg(&mut self, game: Game, text: &str) -> usize {
         self.exec_cfg_lines(game, text, false)
     }
@@ -911,19 +866,16 @@ impl Cvars {
         }
     }
 
-    /// Rebuilds the 140/204 block from the flagged set, sorted by folded
-    /// name: the 1.5b capture puts `ui_allow_thompson` before
-    /// `ui_allowVote`, which byte order would not
-    /// (docs/research/cod15-protocol-diff.md, "Server side").
+    /// Rebuilds the 140/204 block from the flagged set, sorted by folded name
+    /// (cod15-protocol-diff.md, "Server side").
     pub fn write_mirror(&self, cs: &mut [String]) -> Result<(), ErrorKind> {
         // `vars` iterates in folded-name order.
         let flagged: Vec<&Cvar> = self.vars.values().filter(|c| c.mirrored).collect();
         let (first, last) = self.mirror.cvar_names;
         let values = self.mirror.cvar_values;
         if flagged.len() > last + 1 - first {
-            // Checked before the clear loop below: `engine::tick` passes its
-            // live configstring table in, and an overflow here must leave
-            // the previous frame's mirror stale rather than wipe it.
+            // Ahead of the clear loop: an overflow must leave the previous
+            // frame's mirror stale, not wipe it.
             return Err(ErrorKind::BadType("cvar mirror range exhausted"));
         }
         for i in (first..=last).chain(values..=values + last - first) {
@@ -944,11 +896,9 @@ impl Cvars {
             .map(|c| (c.name.as_str(), c.value.as_str()))
     }
 
-    /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe;
-    /// cod2-protocol.md 15.4.1.7): each mirrored cvar in folded-name order
-    /// to the slot holding its name (case folded), else to the first empty
-    /// one, whose name goes first; then its value. The writes in order,
-    /// unchanged ones included. On an empty block this is [`Self::write_mirror`].
+    /// CoD2's mirror write over the block `cs` holds (0x806412c, 0x8092abe; cod2-protocol.md
+    /// 15.4.1.7): each mirrored cvar to the slot holding its name (case folded), else to the first
+    /// empty one, name first, then the value; unchanged writes too.
     pub fn mirror_writes(&self, cs: &[String]) -> Result<Vec<(usize, String)>, ErrorKind> {
         let (first, last) = self.mirror.cvar_names;
         let values = self.mirror.cvar_values;
@@ -985,14 +935,9 @@ pub fn latch(latched: &mut Option<String>, live: &str, name: &str, value: &str) 
     }
 }
 
-/// `Com_Filter` (cod_lnxded 0x8067774), case-insensitive: a prefix match
-/// (the filter's end matches whatever is left of the name), `?` steps one
-/// character, `*` finds the first occurrence of the run up to the next `*`
-/// or `?` (a `[` in that run is literal), `[...]` is a set with `a-z`
-/// ranges, `]]` a literal `]` in one, and `[[` drops the first `[`
-/// (handshake doc, "Console commands over rcon"). A `?` past the name's
-/// end leaves retail reading past its terminator; that position matches
-/// nothing more here.
+/// `Com_Filter` (0x8067774), case-insensitive: a prefix match; `?` one character, `*` the
+/// run up to the next `*` or `?` (a `[` in it literal), `[...]` a set, `]]` a literal `]`
+/// in one, `[[` drops the first `[` (handshake doc, "Console commands over rcon").
 fn com_filter(filter: &str, name: &str) -> bool {
     let (f, n) = (filter.as_bytes(), name.as_bytes());
     // The name's byte at `i`: its terminator at the end, `None` past it.
@@ -1082,10 +1027,8 @@ pub fn set_args(argv: &[String]) -> Option<(&str, String)> {
 mod tests {
     use super::*;
 
-    /// A 1.5 table mirrors what the 1.5b gamestate's 140/204 block carries
-    /// before the scripts add theirs (`gamestate-1.5.bin`, less
-    /// `scr_layoutimage` and the `ui_*` rows the stock scripts make), sorted
-    /// by folded name, which puts `ui_allow_bar` before `ui_allowVote`.
+    /// Before the scripts add theirs: the folded order puts `ui_allow_bar`
+    /// before `ui_allowVote`.
     #[test]
     fn a_15_table_mirrors_15bs_set() {
         let mut cv = Cvars::for_protocol(6);
@@ -1133,12 +1076,8 @@ mod tests {
         assert_eq!(cv.flags("scr_killcam"), Some(flag::parse("SRA")));
     }
 
-    /// `g_useGear` is in the game module's own cvar table with default
-    /// `"1"` and flags 0x21, not the 0x800 the mirrored set carries, so it
-    /// never reaches the 140/204 block, but every character script gates
-    /// its gear model precaches on it through
-    /// `character\_utility::useOptionalModels`, so a missing default costs
-    /// the model configstring block every gear model on the map.
+    /// Without the default `character\_utility::useOptionalModels` drops every
+    /// gear model from the model block.
     #[test]
     fn g_use_gear_defaults_to_one_and_stays_out_of_the_mirror() {
         let cv = Cvars::new();
@@ -1148,23 +1087,9 @@ mod tests {
         assert!(!cs[MIRROR_NAMES].iter().any(|n| n == "g_useGear"));
     }
 
-    /// The 20 stock script cvars beyond the engine's 21: the 18
-    /// `scr_allow_*` names and `scr_motd` that `_teams::initGlobalCvars()`
-    /// passes to `makeCvarServerInfo`, plus `scr_layoutimage`, flagged
-    /// earlier in `Callback_StartGameType`. Names and values are the
-    /// retail capture's 161..180 / 225..244 block
-    /// (crates/server/tests/fixtures/configstrings/mp_pavlov-dm.txt).
-    ///
-    /// `scr_allow_fg42` is `"0"` here (slot 164/228 in that capture) while
-    /// every other `scr_allow_*` is `"1"`. Activision's own
-    /// `_teams::initGlobalCvars()` passes `"1"` as fg42's default too, and
-    /// `makeCvarServerInfo` never overwrites a cvar that already has a
-    /// value, so that call is not what produced the `"0"`. What did is
-    /// `default_mp.cfg`, which the engine execs at startup and whose line
-    /// 95 is `set scr_allow_fg42 0`: the file's only `scr_allow_*` row
-    /// set to `0` (docs/research/cod11-gsc-object-model.md section 18).
-    /// `Server::cvars` runs the file, so this table is a transcription of
-    /// the capture, not a source of values.
+    /// The 20 stock script cvars beyond the engine's 21, off the retail capture's 161..180
+    /// / 225..244 block. `scr_allow_fg42` is `"0"` because `default_mp.cfg` sets it and
+    /// `makeCvarServerInfo` never overwrites a value (cod11-gsc-object-model.md 18).
     const STOCK_SCRIPT_CVARS: &[(&str, &str)] = &[
         ("scr_allow_bar", "1"),
         ("scr_allow_bren", "1"),
@@ -1188,14 +1113,8 @@ mod tests {
         ("scr_motd", ""),
     ];
 
-    /// The mirror is a sorted rebuild of the flagged set, not a call-order
-    /// log. `scr_layoutimage` is flagged in `Callback_StartGameType`,
-    /// before `_teams::initGlobalCvars()` runs its 18 calls, and still
-    /// lands after every `scr_allow_*`; `scr_motd`, one of those 18, lands
-    /// last. Registering the full stock flagged set (the 21 engine cvars
-    /// plus these 20) is what makes the absolute slots match the retail
-    /// capture; a handful of cvars sorts into different slots than the
-    /// stock set does.
+    /// `scr_layoutimage` is flagged first and still lands after every
+    /// `scr_allow_*`.
     #[test]
     fn the_mirror_is_sorted_not_call_ordered() {
         let mut cv = Cvars::new();
@@ -1213,8 +1132,6 @@ mod tests {
         assert_eq!(cs[244], "");
     }
 
-    /// The 21 cvars the engine registers into the mirror before any script
-    /// runs, from the retail capture's 140..160 block.
     #[test]
     fn the_engine_defaults_fill_140_to_160() {
         let cv = Cvars::new();
@@ -1230,11 +1147,8 @@ mod tests {
         assert_eq!(cs[224], "GAME_AXIS");
     }
 
-    /// `exec_cfg` takes the `set` lines and nothing else, dequotes a
-    /// quoted value, stops at a `//` comment, and overwrites a value that
-    /// is already there the way `Cvar_Set` does. The shapes here are all
-    /// from `default_mp.cfg` itself: tab-separated binds, a `set` whose
-    /// value is quoted, and a commented-out line.
+    /// The shapes are `default_mp.cfg`'s own: tab-separated binds, a quoted
+    /// value, a commented-out line.
     #[test]
     fn exec_cfg_applies_set_lines_only() {
         let mut cv = Cvars::new();
@@ -1257,11 +1171,8 @@ mod tests {
         assert_eq!(cv.get("toggle cl_paused"), "");
     }
 
-    /// A level load's cfg under the command line: a registered cvar the
-    /// operator set, to its default value too, keeps it; one only the
-    /// registration or an earlier cfg wrote takes the file's. A line is the
-    /// console's: `seta` sets and archives, argv 2 onward is the value, and
-    /// a `set` with no value is a usage line, not an empty write.
+    /// Set to its default value counts too. A `set` with no value is a usage
+    /// line, not an empty write.
     #[test]
     fn exec_cfg_under_sets_keeps_what_was_set_by_hand() {
         let mut cv = Cvars::new();
@@ -1308,11 +1219,8 @@ mod tests {
         );
     }
 
-    /// A cfg value never reaches the 140/204 mirror by itself: `set` does
-    /// not flag, so a `scr_*` row only appears there once a script's
-    /// `makeCvarServerInfo` flags that name, and then with the cfg's value
-    /// rather than the script's default. That pair is exactly how retail's
-    /// slot 228 reads `0` while `_teams::initGlobalCvars()` passes `"1"`.
+    /// Then with the cfg's value, not the script's default: how retail's slot
+    /// 228 reads `0`.
     #[test]
     fn a_cfg_value_enters_the_mirror_only_when_a_script_flags_it() {
         let mut cv = Cvars::new();
@@ -1333,8 +1241,6 @@ mod tests {
         assert!(!cs[MIRROR_NAMES].iter().any(|n| n == "scr_dm_scorelimit"));
     }
 
-    /// `setCvar` on a mirrored cvar updates the mirrored value; on an
-    /// unflagged one it does not enter the mirror at all.
     #[test]
     fn set_updates_a_mirrored_value_and_does_not_flag_a_new_one() {
         let mut cv = Cvars::new();
@@ -1347,9 +1253,8 @@ mod tests {
         assert_eq!(cv.get("scr_dm_scorelimit"), "50");
     }
 
-    /// CoD2's mirror write: a cvar new to the block takes its first empty
-    /// slot, not its sorted place, name then value; a known one writes its
-    /// value alone, found by its folded name.
+    /// Its first empty slot, not its sorted place; a known one writes its value
+    /// alone.
     #[test]
     fn mirror_writes_append_a_new_cvar_and_keep_the_known_slots() {
         let mut cv = Cvars::new();
@@ -1370,8 +1275,6 @@ mod tests {
         assert_eq!(writes[2].0, 204);
     }
 
-    /// The mirror never reaches a slot the static table owns; 140..267 is
-    /// clear of all six.
     #[test]
     fn the_mirror_is_clear_of_the_static_table() {
         for &(i, _) in crate::configstrings::STATIC {
@@ -1381,10 +1284,8 @@ mod tests {
             );
         }
     }
-    /// `cvarlist g_*` off a retail 1.1d server before any client joined
-    /// (handshake doc, "Console commands over rcon"): flag columns, case-folded order, every
-    /// engine and game module row. That server's archived config had
-    /// `g_logSync 1`; the default is 0.
+    /// `cvarlist g_*` before any client joined (handshake doc, "Console
+    /// commands over rcon"). That server's archived config had `g_logSync 1`.
     #[test]
     fn cvarlist_matches_retail() {
         let mut cv = Cvars::new();
@@ -1448,9 +1349,7 @@ mod tests {
         );
     }
 
-    /// The registry was captured off a server started with its own
-    /// rcon password; a fresh table carries none, as retail's default is
-    /// empty (BUG-104).
+    /// The registry was captured off a server started with its own.
     #[test]
     fn a_fresh_table_has_no_rcon_password() {
         for p in [1, 6, 22] {
@@ -1458,8 +1357,8 @@ mod tests {
         }
     }
 
-    /// `cvarlist <filter>` on a retail 1.1d server's 210 cvars (handshake
-    /// doc, "Console commands over rcon"): the names each filter listed.
+    /// `cvarlist <filter>` over 210 cvars (handshake doc, "Console commands
+    /// over rcon").
     #[test]
     fn com_filter_matches_retail() {
         let cv = Cvars::new();
@@ -1514,8 +1413,7 @@ mod tests {
         }
     }
 
-    /// `Cvar_Set2`'s refusals and its latch, each string as retail printed
-    /// it over rcon.
+    /// `Cvar_Set2`'s refusals and its latch, as printed over rcon.
     #[test]
     fn console_writes_follow_the_flags() {
         let mut cv = Cvars::new();
@@ -1558,9 +1456,8 @@ mod tests {
         assert_eq!((cv.get("g_useGear"), cv.latched("g_useGear")), ("0", None));
     }
 
-    /// A registration takes over the default of a cvar a `set` created:
-    /// retail's `scr_allow_fg42` reads `"0"` from `default_mp.cfg` and
-    /// `default:"1"` from `makeCvarServerInfo`.
+    /// `scr_allow_fg42`: `"0"` from `default_mp.cfg`, `default:"1"` from
+    /// `makeCvarServerInfo`.
     #[test]
     fn a_registration_takes_over_a_set_cvar_s_default() {
         let mut cv = Cvars::new();
@@ -1577,9 +1474,8 @@ mod tests {
         );
     }
 
-    /// CoD2's int dvar (cod2-combat.md 6.3.1.1): a command-line value off
-    /// the domain is clamped at the registration, a later set off it is
-    /// refused with retail's two lines and the value stays.
+    /// cod2-combat.md 6.3.1.1: refused with retail's two lines, the value
+    /// stays.
     #[test]
     fn an_int_dvar_clamps_at_registration_and_refuses_off_its_domain() {
         for (set, reads) in [("0", "1"), ("-1", "1"), ("33", "32"), ("2", "2")] {
@@ -1603,8 +1499,8 @@ mod tests {
         assert_eq!(cv.get("g_maxDroppedWeapons"), "2");
     }
 
-    /// A colour dvar's domain line (0x814f200) and the byte-quantized default
-    /// retail renders for it (cod2-protocol.md 15.4.1.6).
+    /// 0x814f200, with the default rendered off its bytes (cod2-protocol.md
+    /// 15.4.1.6).
     #[test]
     fn a_colour_dvar_queries_with_the_rgba_domain_line() {
         let mut cv = Cvars::new();
@@ -1615,8 +1511,7 @@ mod tests {
         );
     }
 
-    /// A colour dvar stores bytes: rounded, clamped, a missing component 0,
-    /// a fifth dropped (cod2-protocol.md 15.4.1.6).
+    /// cod2-protocol.md 15.4.1.6.
     #[test]
     fn a_colour_dvar_stores_bytes() {
         for (set, read) in [
@@ -1629,10 +1524,7 @@ mod tests {
         }
     }
 
-    /// The domain line's open forms (0x80b245c): a bound at the type's
-    /// extreme drops out of the sentence.
-    /// The domain line's open forms (0x80b245c): a bound at the type's
-    /// extreme drops out of the sentence.
+    /// 0x80b245c: a bound at the type's extreme drops out of the sentence.
     #[test]
     fn a_domain_line_leaves_out_an_open_bound() {
         let lines = [
@@ -1659,10 +1551,8 @@ mod tests {
         );
     }
 
-    /// A registration over a command-line value (cod2-protocol.md
-    /// 15.4.1.1): the first takes the default for a cheat-flagged dvar
-    /// while `sv_cheats` is 0 and clamps a plain one; a later one keeps a
-    /// value set in between.
+    /// cod2-protocol.md 15.4.1.1: `sv_cheats` is 0; a later registration keeps
+    /// a value set in between.
     #[test]
     fn a_cod2_registration_resets_a_cheat_dvar_and_clamps_the_rest() {
         let mut cv = Cvars::new();
@@ -1687,8 +1577,7 @@ mod tests {
         }
     }
 
-    /// The console query's lines (0x8063057): a string dvar's domain is any
-    /// text.
+    /// 0x8063057: a string dvar's domain is any text.
     #[test]
     fn a_cod2_query_prints_the_domain_line() {
         let mut cv = Cvars::new();
@@ -1704,10 +1593,8 @@ mod tests {
         );
     }
 
-    /// CoD2's console set, retail's capture (cod2-protocol.md 15.4.1.2): the
-    /// domain before the flags, the flags' lines under the registered name,
-    /// cheat protection only while `sv_cheats` is 0, and a latch that
-    /// prints every set off the live value.
+    /// cod2-protocol.md 15.4.1.2: the domain comes before the flags, and a
+    /// latch prints every set off the live value.
     #[test]
     fn a_cod2_console_set_refuses_by_flag_and_latches() {
         let mut cv = Cvars::new();

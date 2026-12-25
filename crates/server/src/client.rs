@@ -116,10 +116,9 @@ pub struct Client {
     /// The serverTime of the last usercmd the sim consumed; cmd-to-cmd
     /// deltas drive the pmove dt, retail-style.
     pub last_processed_st: i32,
-    /// Retail's `cl->lastUsercmd.serverTime`: `SV_UserMove` hands the game
-    /// only a cmd past it (`cod_lnxded` 0x8087264, cod11-combat.md 3.6), so a
-    /// redundant copy never reaches `ClientThink`, where one past it but
-    /// not past `commandTime` still rotates `pers.oldcmd`.
+    /// `cl->lastUsercmd.serverTime`: `SV_UserMove` hands the game only a cmd
+    /// past it (0x8087264, cod11-combat.md 3.6). One past it but not past
+    /// `commandTime` still rotates `pers.oldcmd`.
     pub last_usercmd_st: i32,
     /// Usercmds received but not yet replayed, oldest first. Bounded so a
     /// flooded client cannot build unbounded latency.
@@ -189,21 +188,17 @@ impl Client {
         }
     }
 
-    /// Whether the last message sent is the gamestate: a `donedl` that asks
-    /// for another before anything went out between is a flood, each one a
-    /// whole gamestate built and queued (vcod's limit, as CoD2's and
-    /// CoD4's `engine::conn::gamestate_last`; retail sends one a `donedl`).
+    /// Whether the last message sent is the gamestate: another `donedl` then is
+    /// a flood, each one a whole gamestate built (vcod's limit, as
+    /// `engine::conn::gamestate_last`).
     pub fn gamestate_last(&self) -> bool {
         self.gamestate_message_num >= 0
             && self.gamestate_message_num == i64::from(self.link.netchan.outgoing_sequence) - 1
     }
 
-    /// `SV_SpawnServer`'s client pass (docs/research/cod11-map-cycle.md,
-    /// section 3 step 22): back to `CS_CONNECTED` with the level state gone
-    /// and the netchan and both reliable rings kept. `gamestate_message_num`
-    /// goes back to -1 so the next message off this client takes the
-    /// high-nibble branch and pulls the new gamestate; nothing is pushed
-    /// (section 3.1).
+    /// `SV_SpawnServer`'s client pass (cod11-map-cycle.md 3 step 22): back to
+    /// `CS_CONNECTED`, the netchan and both reliable rings kept. With
+    /// `gamestate_message_num` -1 the client's next message pulls the new gamestate (3.1).
     pub fn reset_for_level(&mut self) {
         self.state = ClientState::Connected;
         self.gamestate_message_num = -1;
@@ -216,12 +211,9 @@ impl Client {
         self.last_usercmd_st = 0;
     }
 
-    /// `SV_MapRestart_f`'s client pass (map-cycle doc, section 4 steps 9 to
-    /// 11): the level state goes and the connection state stays, because
-    /// the restart re-enters an `CS_ACTIVE` client itself and leaves a
-    /// `CS_PRIMED` one to its own next message (4.4). The snapshot ring
-    /// clears, which is retail's `deltaMessage = -1`, and `last_cmd` is
-    /// kept: step 11 hands it to `SV_ClientEnterWorld`.
+    /// `SV_MapRestart_f`'s client pass (map-cycle doc 4 steps 9 to 11): the level state
+    /// goes, the connection state stays. The snapshot ring clears, retail's `deltaMessage =
+    /// -1`; `last_cmd` is kept for `SV_ClientEnterWorld`.
     pub fn reset_for_restart(&mut self) {
         self.sim = None;
         self.link.frames = vec![None; SV_PACKET_BACKUP];
@@ -245,16 +237,9 @@ impl Client {
         crate::engine::commands::squash(&mut self.link, &mut self.reliable_kept);
     }
 
-    /// `SV_AddServerCommand` (cod_lnxded 0x808b680) without the overflow's
-    /// drop, which is the caller's. A client neither active nor within 32
-    /// of its acks first loses its unsent [`CmdKind::CanIgnore`] commands
-    /// and takes no new one; then a pending command `cmd` supersedes is
-    /// taken out and `cmd` goes on the end. A bot is never sent anything on
-    /// retail (0x808b68c); here it reads the ring itself, so it gets every
-    /// [`CmdKind::Reliable`] command as is and no ignorable one, which it
-    /// never reads: one frame's prints to 61 or more bots would overflow
-    /// the ring before their acks (protocol-1.1.md, "The server command
-    /// queue").
+    /// `SV_AddServerCommand` (0x808b680) without the overflow's drop, which is the caller's. A bot
+    /// reads the ring itself and gets the [`CmdKind::Reliable`] commands only: one frame's prints
+    /// to 61 bots would overflow it (protocol-1.1.md, "The server command queue").
     pub fn queue_server_command(&mut self, cmd: &str) -> Queued {
         use crate::engine::commands;
         // The ring keys the client's messages, so it holds the client's copy.
@@ -313,10 +298,9 @@ impl Client {
         link::rate(&self.link.userinfo, lan, dedicated)
     }
 
-    /// `cl->snapshotMsec` as `SV_UserinfoChanged` sets it (0x8086cad..0x8086d44):
-    /// 50 when `snaps` is empty or missing, else 1000 over `snaps` clamped
-    /// to 1..30. It floors an off-LAN client's message interval and sizes a
-    /// download message.
+    /// `cl->snapshotMsec` (`SV_UserinfoChanged` 0x8086cad..0x8086d44): 50
+    /// without `snaps`, else 1000 over `snaps` clamped to 1..30. Floors an
+    /// off-LAN client's message interval and sizes a download message.
     pub fn snapshot_msec(&self) -> i32 {
         link::snapshot_msec(&self.link.userinfo)
     }
@@ -333,12 +317,9 @@ impl Client {
         link::send_rate(self.rate(dedicated), max_rate)
     }
 
-    /// `SV_SendMessageToClient`'s `nextSnapshotTime` (0x808f680) after a
-    /// message of `bytes`: the next frame for a LAN client, else the time
-    /// the rate needs to carry it (capped at 1500 bytes, plus 48 of
-    /// headers) and never under the snapshot interval. A client that is
-    /// neither in the world nor downloading, a zombie included, waits a
-    /// second. A LAN client leaves `link.rate_delayed` as it was.
+    /// `SV_SendMessageToClient`'s `nextSnapshotTime` (0x808f680) after a message of `bytes`: the
+    /// next frame on a LAN, else what the rate needs (at most 1500 bytes, plus 48), never under
+    /// the snapshot interval, and a second for a client neither in the world nor downloading.
     pub fn pace(&mut self, sv_time_ms: i32, bytes: usize, rate: i32, snapshot_ms: i32) {
         let lan = Lan::Cod1.is_lan(self.link.addr.ip());
         let idle = (self.state != ClientState::Active || self.zombie) && self.download.is_none();
@@ -412,8 +393,8 @@ mod tests {
         c
     }
 
-    /// `SV_CalcPings` counts only acked slots, divides as an int, caps at
-    /// 999, and reads 999 with nothing acked.
+    /// Only acked slots, divided as an int, at most 999, and 999 with nothing
+    /// acked.
     #[test]
     fn ping_averages_the_acked_slots() {
         let mut c = active();
@@ -432,9 +413,8 @@ mod tests {
         assert_eq!(c.calc_ping(), 999);
     }
 
-    /// `SV_UserinfoChanged`'s rate: 99999 for a LAN client below
-    /// `dedicated 2` (what retail's `status` printed for a loopback probe),
-    /// else clamped, 5000 when empty.
+    /// `SV_UserinfoChanged`: 99999 for a LAN client below `dedicated 2`, else
+    /// clamped, 5000 when empty.
     #[test]
     fn a_message_waits_out_the_rate_off_the_lan() {
         let now = Instant::now();
@@ -507,8 +487,8 @@ mod tests {
             .collect()
     }
 
-    /// The burst `client-probes/probe_squash` queued in one frame on
-    /// retail, in, and the commands its probe received, out.
+    /// `client-probes/probe_squash`: the burst queued in one frame, and what
+    /// its probe received.
     #[test]
     fn one_frame_squashes_as_the_retail_probe_did() {
         let mut c = active();
@@ -551,8 +531,7 @@ mod tests {
         assert_eq!(unsent(&c), ["v sq_a \"4\""]);
     }
 
-    /// Before it is active, and once 32 behind its acks, a client loses
-    /// its unsent prints and takes no new one; its cvars stay queued.
+    /// Not yet active, or 32 behind its acks; its cvars stay queued.
     #[test]
     fn a_client_not_ready_drops_prints_only() {
         let addr = "127.0.0.1:1".parse().unwrap();

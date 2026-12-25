@@ -1,14 +1,9 @@
-//! `ban.txt` and the temporary bans. 1.5b, UO 1.51b and CoD2 1.3 keep
-//! the same file, a `%i %s\r\n` guid and cleaned name a line, read whole
-//! at every check (vcod: when it changed), and the same 16-entry temporary
-//! table `tempBan*` (CoD2's `kick`) fills (cod11-server-handshake.md, "Permanent bans
-//! on 1.5"; cod2-protocol.md 17.7). Addresses are CoD2 1.3's, 1.5b's
-//! beside them. 1.1d keeps no file: its bans go to the authorize server,
-//! and vcod's stand-in for that list is this file too.
-//!
-//! Retail's guid comes from the authorize server's `ipAuthorize accept`,
-//! which vcod never asks: an off-LAN client's IPv4 address stands in for it
-//! ([`guid_of`]), and a LAN client has 0, as on retail.
+//! `ban.txt` (`%i %s\r\n`, guid and cleaned name a line) and the 16 temporary
+//! bans of 1.5b, UO and CoD2 (cod11-server-handshake.md, "Permanent bans on
+//! 1.5"; cod2-protocol.md 17.7). 1.1d's bans go to the authorize server; vcod
+//! keeps them here too. Retail's guid comes from that server, which vcod never
+//! asks: an off-LAN client's IPv4 address stands in for it ([`guid_of`]).
+//! Addresses are CoD2 1.3's, 1.5b's beside them.
 
 use std::collections::HashSet;
 use std::fs::OpenOptions;
@@ -25,9 +20,8 @@ use crate::engine::Lan;
 /// 0x8089096's loop over 0x83e1e0c).
 pub const TEMP_BANS: usize = 16;
 
-/// The guid vcod gives a client from `addr`: 0 on the game's LAN, where
-/// retail never asks the authorize server (CoD2 `SV_GetChallenge`
-/// 0x808d18e, 1.5b 0x80889d0), else the IPv4 address read as a big-endian
+/// The guid vcod gives a client from `addr`: 0 on the game's LAN, as on retail
+/// (CoD2 0x808d18e, 1.5b 0x80889d0), else the IPv4 address as a big-endian
 /// `i32`.
 pub fn guid_of(lan: Lan, addr: SocketAddr) -> i32 {
     match addr.ip() {
@@ -195,10 +189,9 @@ impl BanFile {
         }
     }
 
-    /// `SV_UnbanClient` (0x808d886): each line whose text past the guid and
-    /// the blanks after it is `name`, ignoring case, up to a `\r` or `\n`,
-    /// is cut out. `None` without a file, else the count cut. On an error
-    /// the file is as it was and nobody is unbanned.
+    /// `SV_UnbanClient` (0x808d886): cuts each line whose text past the guid is
+    /// `name`, ignoring case. `None` without a file, else the count cut. On an
+    /// error the file is as it was.
     pub fn unban(&mut self, name: &str) -> std::io::Result<Option<usize>> {
         let want = file_bytes(name);
         let file = match &self.path {
@@ -375,8 +368,7 @@ impl TempBans {
 mod tests {
     use super::*;
 
-    /// An append goes on the end of the file as retail's does: a file
-    /// this process cannot read keeps its lines (BUG-155).
+    /// An append goes on the end, as retail's does.
     #[cfg(unix)]
     #[test]
     fn an_append_keeps_lines_it_could_not_read() {
@@ -413,9 +405,8 @@ mod tests {
         }
     }
 
-    /// The 1.5b walk this one shares (handshake doc, "Permanent bans
-    /// on 1.5"): both dups go, a last line with no line end is missed, blanks
-    /// after the guid are skipped.
+    /// Handshake doc, "Permanent bans on 1.5": both dups go, a last line with
+    /// no line end is missed, blanks after the guid are skipped.
     #[test]
     fn unban_walks_the_lines_as_retail() {
         let mut f = BanFile::default();
@@ -457,8 +448,7 @@ mod tests {
         }
     }
 
-    /// Retail's `ban.txt` round trip: what `append` writes, a fresh
-    /// `BanFile` on the same path reads, `\r\n` lines included.
+    /// `\r\n` lines included.
     #[test]
     fn the_file_round_trips_on_disk() {
         let tmp = tempfile::tempdir().unwrap();
@@ -486,8 +476,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), left, "the other lines");
     }
 
-    /// A list vcod wrote as `<ip> <name>` before the guid file is read on,
-    /// its addresses as guids; comments and guid lines stay as they are.
+    /// `<ip> <name>` lines become guids; comments and guid lines stay.
     #[test]
     fn an_old_address_list_becomes_guid_lines() {
         let tmp = tempfile::tempdir().unwrap();
@@ -514,8 +503,7 @@ mod tests {
         assert!(migrate(&std::fs::read(&path).unwrap()).is_none());
     }
 
-    /// A hand edit counts at the next check; a file whose time and length
-    /// stand is not read again.
+    /// By its time and length.
     #[test]
     fn a_check_reads_the_file_only_after_a_change() {
         let tmp = tempfile::tempdir().unwrap();

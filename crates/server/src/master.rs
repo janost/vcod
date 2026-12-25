@@ -1,13 +1,8 @@
-//! `SV_MasterHeartbeat` (cod_lnxded 0x808ba0c): the `heartbeat COD-1` a
-//! `dedicated 2` server sends the master list, and the `flatline` it sends on
-//! the way down; `SV_MasterGameCompleteStatus` (0x808bbc4), the console's
-//! `gameCompleteStatus`. Numbers and addresses are in
-//! docs/research/cod11-server-handshake.md, "Master heartbeat" and "Console
-//! commands over rcon".
-//!
-//! vcod lists on cod.pm's master ([`vcod_common::net::master::MASTER_HOST`])
-//! instead of retail's, on the protocol's port, and sends each master host
-//! at most one packet a second ([`RateLimiter`]).
+//! `SV_MasterHeartbeat` (0x808ba0c), the `heartbeat COD-1` and `flatline` of a
+//! `dedicated 2` server, and `SV_MasterGameCompleteStatus` (0x808bbc4;
+//! cod11-server-handshake.md, "Master heartbeat"). vcod lists on cod.pm's
+//! master ([`vcod_common::net::master::MASTER_HOST`]) instead of retail's and
+//! sends each host at most one packet a second ([`RateLimiter`]).
 
 use std::net::{SocketAddr, ToSocketAddrs};
 use vcod_common::net::connectionless::build_oob;
@@ -18,12 +13,9 @@ pub const HEARTBEAT_MS: i32 = 180_000;
 /// CoD2's status interval: `SV_MasterHeartbeat` (cod2_lnxded 0x8096ed6)
 /// sends `SVC_Status` to the master each 600000 ms. VERIFIED.
 pub const STATUS_MS: i32 = 600_000;
-/// `sv_master1`'s default until the protocol's ([`Transport::master`],
-/// `Server::set_protocol`); `sv_master2..5` default empty. Retail's is
-/// `codmaster.activision.com` on `PORT_MASTER` 20510 (`push 0x501e` at
-/// 0x808baff).
-///
-/// [`Transport::master`]: vcod_common::net::wire::Transport::master
+/// `sv_master1`'s default until the protocol's (`Transport::master`,
+/// `Server::set_protocol`). Retail's is `codmaster.activision.com` on
+/// `PORT_MASTER` 20510 (0x808baff).
 pub const DEFAULT_MASTER: Master = COD1_MASTER;
 pub const HEARTBEAT_GAME: &str = "COD-1";
 /// CoD2's `SV_MasterHeartbeat("COD-2")` (cod2_lnxded 0x8096ed6).
@@ -149,9 +141,8 @@ impl Masters {
     }
 
     /// CoD2 and CoD4, whose retail servers have no `sv_master` dvars: reads
-    /// `sv_master1..5` through `get` before each beat, an empty
-    /// `sv_master1` standing for `default`. A name that failed to resolve
-    /// comes back from its cvar and is tried again at the next beat.
+    /// `sv_master1..5` through `get` before each beat, an empty `sv_master1`
+    /// standing for `default`.
     pub fn sync_cvars<'a>(&mut self, default: &str, get: impl Fn(&str) -> &'a str) {
         const NAMES: [&str; MAX_MASTERS] = [
             "sv_master1",
@@ -219,12 +210,9 @@ impl Masters {
         out
     }
 
-    /// CoD2's second arm of `SV_MasterHeartbeat` (0x8096ed6): with
-    /// `dedicated` 2, each [`STATUS_MS`] a `statusResponse` to every
-    /// master the heartbeat resolved. Run after [`Self::heartbeat`] in the
-    /// same frame, as retail's order is; where the heartbeat took the
-    /// master's one packet that second, the status waits for the next
-    /// second instead of going out with it (retail sends both at once).
+    /// CoD2's second arm of `SV_MasterHeartbeat` (0x8096ed6): each [`STATUS_MS`] a
+    /// `statusResponse` to every master the heartbeat resolved. Where the heartbeat took
+    /// the master's one packet that second, the status waits for the next.
     pub fn status(&mut self, dedicated: i32, now_ms: i32) -> Vec<SocketAddr> {
         if dedicated != 2 {
             return Vec::new();
@@ -253,10 +241,9 @@ impl Masters {
         out
     }
 
-    /// `SV_MasterGameCompleteStatus` (0x808bbc4): nothing unless
-    /// `dedicated` is 2. Returns what it prints and the masters to send the
-    /// `gameCompleteStatus` packet to: a master the heartbeat resolved first
-    /// has no address in this table, so it is named and sent nothing.
+    /// `SV_MasterGameCompleteStatus` (0x808bbc4): what it prints and the masters to send
+    /// the `gameCompleteStatus` packet to. One the heartbeat resolved first has no address
+    /// in this table: it is named and sent nothing.
     pub fn game_complete_status(
         &mut self,
         dedicated: i32,
@@ -328,9 +315,8 @@ mod tests {
         Some("127.0.0.1:29463".parse().unwrap())
     }
 
-    /// The heartbeat and `gameCompleteStatus` keep separate address tables
-    /// behind one `modified` flag: whichever resolves a master first is the
-    /// only one that can reach it.
+    /// Two address tables behind one `modified` flag: whichever resolves a
+    /// master first is the only one that can reach it.
     #[test]
     fn game_complete_status_reaches_only_masters_it_resolved_itself() {
         let mut m = Masters::default();
@@ -378,8 +364,7 @@ mod tests {
         );
     }
 
-    /// A forced heartbeat inside a second of the last packet to that host
-    /// is dropped, and the timer still runs from it.
+    /// A forced heartbeat is dropped, and the timer still runs from it.
     #[test]
     fn one_packet_a_second_to_a_master() {
         let mut m = Masters::default();

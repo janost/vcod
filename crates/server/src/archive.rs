@@ -17,10 +17,9 @@ pub use crate::engine::archive::MAX_FRAMES;
 /// `sv_fps`, which turns an age into frames.
 const SV_FPS: i32 = 1000 / crate::server::FRAME_MS;
 
-/// One entity of a [`WorldFrame`]: as the cull reads it, in vcod's (1.1's)
-/// numbering, and as the wire sends it, put into the protocol's once per
-/// frame ([`crate::game::wire::entity_to_protocol`]). The two share one
-/// allocation where they agree.
+/// One entity of a [`WorldFrame`]: as the cull reads it, in 1.1's numbering,
+/// and as the wire sends it ([`crate::game::wire::entity_to_protocol`]). The
+/// two share one allocation where they agree.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FrameEntity {
     pub cull: Rc<msg::EntityState>,
@@ -74,11 +73,9 @@ enum Cull {
     Link(crate::world::EntityLink),
 }
 
-/// Where a [`WorldFrame`]'s entities stand in the map, `SV_LinkEntity`'s
-/// clusters: worked out for the first viewer of a snapshot round and read by
-/// the rest. It lives for that round alone and belongs to that one frame, so
-/// no move, free or map change can outdate it; the archive keeps none (1200
-/// frames of them would take tens of MB).
+/// Where a [`WorldFrame`]'s entities stand in the map (`SV_LinkEntity`'s
+/// clusters), worked out for the first viewer of a snapshot round and dropped
+/// with it: 1200 frames of them would take tens of MB.
 pub struct FrameCull {
     /// By [`WorldFrame::culled`]'s order.
     culled: Vec<Cull>,
@@ -113,13 +110,9 @@ impl WorldFrame {
         }
     }
 
-    /// The entity list of a snapshot whose `ps.clientNum` is `client_num` and
-    /// whose eye is `eye`: that client's own entity left out, the
-    /// single-client scopes tested against it, the rest culled from the eye
-    /// unless broadcast; nothing at all from an eye in a solid leaf. `shift`
-    /// is added to every non-zero time a replayed entity carries
-    /// (0x808f130's archive arm). `cull` is this frame's own, `None` until
-    /// the round's first viewer fills it.
+    /// The entity list of a snapshot of `client_num` seen from `eye`: his own entity left out, the
+    /// rest culled unless broadcast; nothing from an eye in a solid leaf. `shift` is added to
+    /// every non-zero time (0x808f130's archive arm). The round's first viewer fills `cull`.
     pub fn entities_for(
         &self,
         cull: &mut Option<FrameCull>,
@@ -143,9 +136,8 @@ impl WorldFrame {
             (Cull::Unsent, _) => false,
         };
         let times = (shift != 0).then(|| entity_time_fields(p));
-        // The shifted times and the fields the protocol renumbers are apart,
-        // so shifting the wire form is shifting before the renumbering. A live
-        // frame shares the frame's state.
+        // Shifting the wire form is shifting before the renumbering: the times
+        // and the renumbered fields are apart.
         let take = |e: &FrameEntity| match &times {
             Some(times) => {
                 let mut e = (*e.wire).clone();
@@ -257,12 +249,9 @@ impl Archive {
         self.ring.frame(index)
     }
 
-    /// `0x808eeb8`: the frame `age_ms` back. An age reaching past the last
-    /// [`MAX_FRAMES`] or before the first frame is trimmed to what is kept,
-    /// and an age that finds no frame at all becomes 0; both are written back
-    /// through `age_ms`, which is the script's `archivetime`. Off, or asked
-    /// for an age below 1, it answers nothing and leaves the age alone.
-    /// `reader` as [`FrameRing::lookup`]'s: the asker is no bot.
+    /// `0x808eeb8`: the frame `age_ms` back, trimmed to what is kept, or to 0 with no frame
+    /// at all, and written back as the script's `archivetime`. Off, or below 1, it answers
+    /// nothing. `reader` as in [`FrameRing::lookup`].
     pub fn lookup(&self, age_ms: &mut i32, reader: bool) -> Option<i32> {
         if !self.on || *age_ms < 1 {
             return None;
@@ -271,9 +260,8 @@ impl Archive {
     }
 
     /// `trap_GetArchivedPlayerState` (0x808ef7c) for `client` at `age_ms`,
-    /// trimming the age as [`Self::lookup`] does. `live` is whether the
-    /// client could be followed live, which is what an age below 1 with no
-    /// frame falls back to.
+    /// trimming the age as [`Self::lookup`] does. `live` is whether he could be
+    /// followed live, the fallback of an age below 1.
     pub fn player_state(
         &self,
         client: usize,
@@ -409,8 +397,7 @@ mod tests {
         assert_eq!(age, 9000);
     }
 
-    /// The stock killcam asks for 9 s on a level younger than that and reads
-    /// back what the archive could serve.
+    /// The stock killcam asks for 9 s.
     #[test]
     fn an_age_before_the_first_frame_is_trimmed_to_the_level_s_length() {
         let a = archive(60);
@@ -520,9 +507,7 @@ mod tests {
         assert!(Rc::ptr_eq(&got[&958], &w.temps[0].1.wire));
     }
 
-    /// The links the first viewer worked out serve the ones after it: each
-    /// reads the list it reads off links of its own, the door off its last
-    /// link's box and the sound blend off its vehicle.
+    /// Each reads the list it would off links of its own.
     #[test]
     fn every_viewer_of_a_round_reads_the_same_links() {
         use vcod_common::net::protocol::PROTOCOL_V22 as UO;

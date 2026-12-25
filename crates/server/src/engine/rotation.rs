@@ -1,15 +1,11 @@
-//! `SV_MapRotate_f`'s walk over `sv_mapRotationCurrent` (cod_lnxded
-//! 0x80840c8, cod2_lnxded 0x808c132; cod11-map-cycle.md 5,
-//! cod2-map-cycle.md 1.3). Both engines run the same loop and print the
-//! same strings; the caller applies the gametype and the ending. UO's
+//! `SV_MapRotate_f`'s walk over `sv_mapRotationCurrent` (cod_lnxded 0x80840c8,
+//! cod2_lnxded 0x808c132; cod11-map-cycle.md 5, cod2-map-cycle.md 1.3), the
+//! same on every game. The caller applies the gametype and the ending. UO's
 //! adds three words (coduo-diff.md 26.2.1).
 
-/// How the walk reads a word off `sv_mapRotationCurrent`: retail's
-/// `NextToken` (cod_lnxded 0x8084014, cod2_lnxded 0x808c0d0), one
-/// `Com_Parse` in its default space-delimited mode with the rest written
-/// back from where the word ended, delimiter and all (cod11-map-cycle.md
-/// 5.1, cod2-map-cycle.md 1.3). The two engines' parsers differ only in a
-/// quoted word's escapes.
+/// How the walk reads a word: `NextToken` (cod_lnxded 0x8084014, cod2_lnxded 0x808c0d0), one
+/// `Com_Parse` with the rest written back from where the word ended, delimiter and all
+/// (cod11-map-cycle.md 5.1). The two engines' parsers differ only in a quoted word's escapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Words {
     /// 1.1d, 1.5b and UO (`Com_ParseExt` cod_lnxded 0x808170c): `\"` in
@@ -54,11 +50,9 @@ impl Words {
         tok
     }
 
-    /// One `Com_Parse`: blanks (any byte up to a space, and bytes from 0x80,
-    /// which the signed `char` compare reads as negative) and `//` and
-    /// `/* */` comments skipped, then a quoted string up to its closing
-    /// quote or a run of non-blanks. The rest starts past a closing quote,
-    /// else at the blank that ended the word.
+    /// One `Com_Parse`: blanks (any byte up to a space, and from 0x80 on, negative as
+    /// signed `char`s) and comments skipped, then a quoted string or a run of non-blanks.
+    /// The rest starts past a closing quote, else at the blank that ended the word.
     fn parse(self, s: &str) -> Option<(String, &str)> {
         let s = s.split('\0').next().unwrap_or("");
         let b = s.as_bytes();
@@ -183,11 +177,9 @@ impl Walk {
     }
 }
 
-/// `SV_MapRotate_f`'s loop: `current` refilled from `rotation` when it is
-/// the empty string, and again when its first word comes back none; `gametype <g>`
-/// sets the gametype and reads on, `map <m>` ends the walk, any other word
-/// is skipped, unless `keywords` knows it. `current` keeps what the walk
-/// left.
+/// `SV_MapRotate_f`'s loop: `current` is refilled from `rotation` when it is
+/// empty or its first word comes back none; `gametype <g>` reads on, `map <m>`
+/// ends the walk, any other word is skipped unless `keywords` knows it.
 pub fn rotate(rotation: &str, current: &mut String, words: Words, keywords: Keywords) -> Walk {
     if current.is_empty() {
         *current = rotation.to_string();
@@ -438,9 +430,8 @@ mod tests {
         (Some(w.to_string()), rest.to_string())
     }
 
-    /// cod11-map-cycle.md 5.1, cod2-map-cycle.md 1.3: the rest starts at the
-    /// blank that ended the word (retail printed `" map mp_brecourt"`), and
-    /// blanks or comments alone read as no word and empty the cursor.
+    /// cod11-map-cycle.md 5.1, cod2-map-cycle.md 1.3. Blanks or comments alone
+    /// read as no word and empty the cursor.
     #[test]
     fn a_word_leaves_its_delimiter_in_the_rest() {
         for w in [Words::Cod1, Words::Cod2] {
@@ -461,7 +452,6 @@ mod tests {
         }
     }
 
-    /// A quoted word runs to its closing quote and the rest starts past it;
     /// `""` is a word. 1.1 unescapes `\"` only, CoD2 `\\` too.
     #[test]
     fn a_quoted_word_ends_past_its_quote() {
@@ -475,10 +465,8 @@ mod tests {
         assert_eq!(next(Words::Cod2, "\"a\\\\b\""), word("a\\b", ""));
     }
 
-    /// Retail's two-map walk (both engines, live): the cursor keeps the
-    /// blank before the next `map`, an empty `""` map name is a map, and a
-    /// cursor of blanks only is not refilled up front but reads no word and
-    /// is refilled then.
+    /// The cursor keeps the blank before the next `map`, `""` is a map name,
+    /// and a cursor of blanks only reads no word and is refilled then.
     #[test]
     fn the_walk_keeps_retail_s_cursor() {
         for w in [Words::Cod1, Words::Cod2] {
@@ -510,8 +498,7 @@ mod tests {
         }
     }
 
-    /// Each ending without a map logs its own line (cod2_lnxded 0x81494e0,
-    /// 0x8149540, 0x81495c0); a map logs none.
+    /// cod2_lnxded 0x81494e0, 0x8149540, 0x81495c0; a map logs none.
     #[test]
     fn the_three_endings() {
         let end = |rot: &str| rotate(rot, &mut String::new(), Words::Cod2, Keywords::Base).end;
@@ -543,8 +530,8 @@ mod tests {
         rotate(rot, cur, Words::Cod1, Keywords::Uo)
     }
 
-    /// coduo-diff.md 26.2.1, the live walk: `exec` takes one word, any
-    /// `exec` queues the map as `noautoexec`, a missing value is a restart.
+    /// coduo-diff.md 26.2.1: any `exec` queues the map as `noautoexec`, and a
+    /// missing value is a restart.
     #[test]
     fn uo_exec_takes_a_word_and_marks_the_map() {
         let mut cur = String::new();
@@ -602,8 +589,7 @@ mod tests {
         );
     }
 
-    /// 1.1d and 1.5b have none of UO's words (1.5b live: each word and
-    /// value an `Unknown keyword`); neither have CoD2 and CoD4.
+    /// Each word and value is an `Unknown keyword`.
     #[test]
     fn base_keywords_skip_uo_s_words() {
         let walk = rotate(
@@ -620,9 +606,8 @@ mod tests {
         assert_eq!(walk.end, End::Map("mp_harbor".into()));
     }
 
-    /// Past a missing map the walk reads on, the skipped entry's gametype
-    /// kept, through the end of the rotation; with none of the maps there
-    /// it ends after one pass.
+    /// The skipped entry's gametype is kept; with none of the maps there the
+    /// walk ends after one pass.
     #[test]
     fn the_walk_goes_past_maps_that_are_missing() {
         let go = |rot: &str, cur: &str| {
@@ -673,8 +658,7 @@ mod tests {
         assert!(check("", Words::Cod1, Keywords::Base, |_| false, |_| false).is_empty());
     }
 
-    /// The choices after failed loads end: three entries of the rotation,
-    /// the last good map once, then none.
+    /// Three entries of the rotation, the last good map once, then none.
     #[test]
     fn failed_loads_end_at_the_last_good_map() {
         let good = || Next::Map {

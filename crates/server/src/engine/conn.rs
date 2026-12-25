@@ -1,12 +1,8 @@
-//! What CoD2's and CoD4's servers do alike between a datagram and the
-//! level, over their [`Conn`] slots: the netchan's packet acceptance, the
-//! command sequence, the reliable ring, the message pacing and its
-//! fragments, the snapshot's delta, the script's commands out to their
-//! clients, the console queue, `getinfo`, `getstatus`, rcon, `connect` up
-//! to `ClientConnect`, the console arms both share and the voice queue.
-//! Both retail engines run these routines line for line alike at
-//! their own addresses (cod2-protocol.md 2, 3.4, 17; cod4-handshake.md 3,
-//! 15); what differs is a [`ConnGame`] hook. CoD1's server keeps its own.
+//! What CoD2's and CoD4's servers do alike between a datagram and the level,
+//! over their [`Conn`] slots (cod2-protocol.md 2, 3.4, 17; cod4-handshake.md 3,
+//! 15): packet acceptance, commands, message pacing and fragments, snapshot
+//! deltas, the connectionless requests up to `ClientConnect`, the console queue
+//! and voice. What differs is a [`ConnGame`] hook. CoD1's server keeps its own.
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -204,16 +200,9 @@ pub fn sender_slot<F, X>(
     slot_of(core, from, u16::from_le_bytes([q[0], q[1]]))
 }
 
-/// `SV_PacketEvent`'s slot by address and qport and `Netchan_Process`,
-/// the acknowledges checked: a negative `messageAcknowledge` is dropped
-/// (cod2-protocol.md 2.2). So is one of a message never sent, which only
-/// a forgery or garbage carries (vcod's, as CoD1's `handle_client_packet`).
-/// A `reliableAcknowledge` a ring behind is retail's clamp: every command
-/// taken as acknowledged, the sequence kept within a window and the
-/// message dropped (`Link::take_ack_clamp`).
-/// Nothing else is committed yet: a message of the running level is read
-/// to its end first ([`commit`]), so a forged one moves neither the
-/// sequence nor the address.
+/// `SV_PacketEvent`'s slot by address and qport, the acknowledges checked (cod2-protocol.md 2.2);
+/// one of a message never sent is dropped too (vcod's). Nothing is committed yet but retail's
+/// clamp: a forged message moves neither the sequence nor the address ([`commit`]).
 pub fn incoming<F, X>(core: &mut EngineCore<Conn<F, X>>, from: SocketAddr, pkt: &[u8]) -> Incoming {
     if pkt.len() < 6 {
         return Incoming::Dropped;
@@ -246,10 +235,8 @@ pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage) {
     c.link.reliable_ack = m.reliable_ack;
 }
 
-/// Whether the last message sent a slot is its gamestate: a `donedl` that
-/// asks for another before any message went out between is a flood, each
-/// one a whole gamestate built (vcod's limit, retail sends one a
-/// `donedl`).
+/// Whether the last message sent a slot is its gamestate: another `donedl` then
+/// is a flood, each one a whole gamestate built (vcod's limit).
 pub fn gamestate_last<F, X>(c: &Conn<F, X>) -> bool {
     c.gamestate_message >= 0
         && i64::from(c.gamestate_message) == i64::from(c.link.netchan.outgoing_sequence) - 1
@@ -289,11 +276,9 @@ pub fn restart_server_id(id: i32) -> i32 {
 /// (cod2-protocol.md 3.3).
 pub const MAX_DELTA_AGE: i32 = PACKET_BACKUP as i32 - 3;
 
-/// `SV_WriteSnapshotToClient` (cod2_lnxded 0x80985c8): `to` deltaed from
-/// the frame the client last acknowledged, while that is past the
-/// gamestate and young enough, else whole; the snapshot flags the
-/// server's count bit, 1 while the rate holds messages back and 2 for a
-/// zombie never sent one active; then `to` filed under its message.
+/// `SV_WriteSnapshotToClient` (cod2_lnxded 0x80985c8): `to` deltaed from the frame last
+/// acknowledged while that is past the gamestate and young enough, else whole. Flags: the
+/// count bit, 1 while the rate holds messages back, 2 for a zombie never sent one active.
 pub fn write_snapshot<W: WireGame, X>(
     wire: &W,
     w: &mut MsgWriter,
@@ -509,12 +494,9 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
-    /// The configstrings the script wrote and the server commands and
-    /// console lines it queued, out to their clients in the order they
-    /// were written, as retail's `SV_SetConfigstring` and
-    /// `SV_GameSendServerCommand` send each at once (cod2-map-cycle.md 3:
-    /// the intermission's `f` lines lead its `d 5` / `d 6`). The dvar
-    /// mirror's changes wait for the next `SV_Frame`'s head.
+    /// The script's configstrings, server commands and console lines out to their clients
+    /// in the order they were written, as retail sends each at once (cod2-map-cycle.md 3).
+    /// The dvar mirror's changes wait for the next `SV_Frame`'s head.
     pub(crate) fn flush_game_commands(&mut self) {
         let Some(rt) = G::script(self) else {
             return;
@@ -536,16 +518,9 @@ impl<G: ConnGame> Engine<G> {
         G::flushed(self);
     }
 
-    /// `SV_SendMessageToClient` (cod2_lnxded 0x809aba2, cod4_lnxded
-    /// 0x8178b3e): the message through the netchan, its first packet now
-    /// and any other one a turn ([`super::send_messages`]), then
-    /// `nextSnapshotTime`: the next frame for a LAN client, else what the
-    /// rate needs and at least the snapshot interval, a second on for one
-    /// neither in the world nor downloading (cod2-protocol.md 17.2,
-    /// cod4-handshake.md 15). CoD4's loopback walker was sent its 359-byte
-    /// spawn frame and the next snapshot 50 ms apart at `sv_maxRate` 5000,
-    /// and the gamestate's fragments 350 ms apart (VERIFIED live,
-    /// cod4-pmove.md 15, cod4-handshake.md 3).
+    /// `SV_SendMessageToClient` (cod2_lnxded 0x809aba2, cod4_lnxded 0x8178b3e): the
+    /// message's first packet now, the rest a turn each ([`super::send_messages`]), then
+    /// `nextSnapshotTime` ([`link::pace`]; cod2-protocol.md 17.2, cod4-handshake.md 15).
     pub(crate) fn transmit(&mut self, slot: usize, ops: Vec<u8>) {
         let svs = self.core.sv_time_ms;
         let max_rate = self.int("sv_maxRate");
@@ -716,10 +691,9 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
-    /// `Cbuf_Execute` over the queued console lines (`quit` from Ctrl-C),
-    /// each split on `;` as `Cbuf_ExecuteText` does (a passed `g_gametype`
-    /// vote queues `g_gametype tdm; map_restart`), their prints logged. A
-    /// line queued meanwhile waits for the next frame.
+    /// `Cbuf_Execute` over the queued console lines, each split on `;` (a
+    /// passed `g_gametype` vote queues `g_gametype tdm; map_restart`), their
+    /// prints logged. A line queued meanwhile waits for the next frame.
     pub(crate) fn run_console(&mut self) {
         self.core.execs = 0;
         let mut lines: VecDeque<String> = std::mem::take(&mut self.core.console)
@@ -763,12 +737,9 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
-    /// A console write of a dvar (CoD2 0x80b2afa, cod2-protocol.md
-    /// 15.4.1.2; CoD4 0x819ff1e, cod4-handshake.md 14.5), unless the live
-    /// table refuses it ([`Cvars::dvar_refusal`]) or the dvar latches, when
-    /// the value waits for the next load. A file root
-    /// ([`crate::cvars::FILE_ROOTS`]) is refused even with no row to carry
-    /// its flag. False when refused.
+    /// A console write of a dvar (CoD2 0x80b2afa, cod2-protocol.md 15.4.1.2; CoD4 0x819ff1e,
+    /// cod4-handshake.md 14.5). False when refused ([`Cvars::dvar_refusal`]), a file root
+    /// ([`crate::cvars::FILE_ROOTS`]) always. A latched value waits for the next load.
     pub(crate) fn console_set(&mut self, name: &str, value: &str, out: &mut Redirect) -> bool {
         if let Some(msg) = G::dvars(self).dvar_refusal(name, value) {
             out.print(&msg);
@@ -788,11 +759,9 @@ impl<G: ConnGame> Engine<G> {
         true
     }
 
-    /// `SV_ChangeMaxClients` at a spawn (CoD2 0x8092eee, cod2-protocol.md
-    /// 15.4.1.3): a latched `sv_maxclients` goes live and its modified byte
-    /// is cleared; one under the highest slot `held`, plus one, is raised to
-    /// that count, which sets the byte again, so no client in reach is cut.
-    /// A new value keeps the first count slots. Returns the slots there are.
+    /// `SV_ChangeMaxClients` at a spawn (CoD2 0x8092eee, cod2-protocol.md 15.4.1.3): a
+    /// latched `sv_maxclients` goes live, raised to the highest slot `held` plus one, so no
+    /// client in reach is cut. Returns the slots there are.
     pub(crate) fn change_max_clients(&mut self, held: impl Fn(&G::Client) -> bool) -> usize {
         let count = (self.core.clients.iter())
             .rposition(|c| c.as_ref().is_some_and(&held))
@@ -892,10 +861,9 @@ impl<G: ConnGame> Engine<G> {
         text
     }
 
-    /// `SVC_RemoteCommand`: `rcon_password`, 1.1's 500 ms window, the
-    /// `Rcon from` or `Bad rcon from` log line with the third token, 1.7's
-    /// refusals, the output back as `print` packets (cod2-protocol.md 1.6,
-    /// cod4-handshake.md 14.2).
+    /// `SVC_RemoteCommand` (cod2-protocol.md 1.6, cod4-handshake.md 14.2):
+    /// `rcon_password`, 1.1's 500 ms window, the log line with the third token,
+    /// 1.7's refusals, the output back as `print` packets.
     pub(crate) fn remote_command(&mut self, from: SocketAddr, args: &[String], now: Instant) {
         let password = G::cvar(self, "rcon_password").to_string();
         let mut out = Redirect::default();
@@ -924,13 +892,9 @@ impl<G: ConnGame> Engine<G> {
         }
     }
 
-    /// `SV_DirectConnect` on a plain-text `connect "<userinfo>"` up to the
-    /// game's `ClientConnect` (cod2-protocol.md 17.1, cod4-handshake.md 3):
-    /// the protocol, the reconnect limit, the challenge, the bans, its ping
-    /// off the LAN, the slot (a new one within vcod's per-address cap,
-    /// [`link::PER_IP_CVAR`]), `g_password`. The same client again takes its old
-    /// slot, freed first when live (cod4-handshake.md 9, "Reconnects"); a
-    /// refused password leaves that slot free.
+    /// `SV_DirectConnect` on a plain-text `connect "<userinfo>"` up to `ClientConnect`
+    /// (cod2-protocol.md 17.1, cod4-handshake.md 3, 9), with vcod's per-address cap. The
+    /// same client again takes its old slot; a refused password leaves it free.
     pub(crate) fn connect_slot(&mut self, from: SocketAddr, userinfo: &str) -> Option<Admit> {
         let svs = self.core.sv_time_ms;
         let key = |k: &str| vcod_common::net::info_value_for_key(userinfo, k).unwrap_or("");
@@ -986,11 +950,8 @@ impl<G: ConnGame> Engine<G> {
             .position(|c| c.as_ref().is_some_and(same))
         {
             Some(slot) => {
-                // vcod's guard, as CoD1's `direct_connect`: retail hands a
-                // live slot to any challenge issued to the ip, so a host
-                // behind the same NAT could take over a player by his
-                // qport. Only the slot's own challenge replaces a client
-                // heard from in the last 3 s.
+                // vcod's guard, as CoD1's `direct_connect`: retail gives a live slot to any
+                // challenge of the ip, a host's behind the same NAT too.
                 if self.core.clients[slot].as_ref().is_some_and(|c| {
                     c.state > State::Zombie
                         && c.link.netchan.challenge != challenge

@@ -1,8 +1,6 @@
-//! The engine state both servers embed: what retail's `svs` and `sv` hold
-//! that no game module reads by its own layout. `Server` (CoD1) and
-//! `Cod2Server` are each an `Engine` with one as its `core`, `C` being the
-//! game's client slot; both drive it through `engine::tick`
-//! (docs/dev/server-tick.md, "One skeleton for every game").
+//! What retail's `svs` and `sv` hold that no game module reads by its own
+//! layout; each `Engine<G>` has one as its `core`, `C` being the game's client
+//! slot.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -18,10 +16,9 @@ pub struct EngineCore<C> {
     pub huff: Huffman,
     /// The datagrams this frame or packet produced, drained by the binary.
     pub outbox: Vec<(SocketAddr, Vec<u8>)>,
-    /// The process's `rand()` stream: the challenges, the checksum feed
-    /// and every draw the game borrows. CoD1's is glibc's, shared with its
-    /// game host (map-cycle doc 4.8.1); CoD2's and CoD4's engines keep
-    /// vcod's xorshift until a level's own stream is up.
+    /// The process's `rand()` stream: the challenges, the checksum feed and every draw the
+    /// game borrows. CoD1's is glibc's, shared with its game host (map-cycle doc 4.8.1);
+    /// CoD2's and CoD4's keep vcod's xorshift until a level's own is up.
     pub rng: LibcRand,
     /// `checksumFeed`, drawn at each spawn and sent in the gamestate.
     pub checksum_feed: i32,
@@ -84,10 +81,8 @@ pub struct Run {
     pub temp_bans: super::bans::TempBans,
 }
 
-/// How many `exec`s and `vstr`s one drain of the console runs, whatever
-/// their nesting: the client's count for one command
-/// (`vcod::console::shell`). Retail has no limit, so a config that execs
-/// itself hangs it.
+/// How many `exec`s and `vstr`s one drain of the console runs, whatever their
+/// nesting. Retail has no limit: a config that execs itself hangs it.
 pub const MAX_EXECS: u32 = 64;
 
 impl<C> EngineCore<C> {
@@ -154,12 +149,9 @@ pub fn rand_from(rng: &mut u64) -> i32 {
     (vcod_common::rng::xorshift(rng) >> 33) as i32
 }
 
-/// A libc `rand()` stream as a handle: [`LibcRand::share`] hands out the
-/// same stream, so the engine and a game host draw in one sequence, as
-/// retail's game module calls its engine's libc. CoD1's is glibc's
-/// (`vcod_common::rng::GlibcRand`); the xorshift variant is vcod's own
-/// stream for the games and tests that keep it, with the draws it always
-/// gave.
+/// A libc `rand()` stream as a handle: [`LibcRand::share`] hands out the same
+/// stream, as retail's game module calls its engine's libc. CoD1's is glibc's
+/// (`vcod_common::rng::GlibcRand`), the xorshift variant vcod's own.
 #[derive(Debug)]
 pub struct LibcRand(Rc<RefCell<Stream>>);
 

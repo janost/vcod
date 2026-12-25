@@ -306,10 +306,9 @@ pub trait GameModule: Sized {
     /// A turn with fragments of a message left: the next one and where it
     /// goes, its pacing set.
     fn next_fragment(e: &mut Engine<Self>, slot: usize) -> Option<(SocketAddr, Vec<u8>)>;
-    /// `SV_SendClientSnapshot`: the client's next message, its first
-    /// packet into the outbox and its pacing set. It serves every state:
-    /// the snapshot and commands for an active client or a zombie, the
-    /// download blocks for any but a zombie.
+    /// `SV_SendClientSnapshot`: the client's next message, its first packet into the outbox
+    /// and its pacing set, for every state: snapshot and commands for an active client or a
+    /// zombie, download blocks for any but a zombie.
     fn send_client_snapshot(e: &mut Engine<Self>, slot: usize, snaps: &mut Self::Snapshots);
     /// After every client's turn.
     fn snapshots_end(_e: &mut Engine<Self>, _snaps: Self::Snapshots) {}
@@ -389,12 +388,9 @@ pub fn answer_status<G: GameModule>(
     }
 }
 
-/// `SV_SendClientMessages`: in slot order, each client whose turn came
-/// gets the next fragment of the message it is being sent, or a new one.
-/// One pass serves every state, zombies and clients not yet in the world
-/// on their own slot's turn (1.1d 0x809045c, CoD2 0x809bcce;
+/// `SV_SendClientMessages`: in slot order, whatever their state, each client whose turn
+/// came gets the next fragment of its message or a new one (1.1d 0x809045c, CoD2 0x809bcce;
 /// cod11-server-handshake.md, "The order of a frame's messages").
-/// Under [`GameModule::FRAGMENTS_FIRST`] the fragments all go first.
 pub fn send_messages<G: GameModule>(e: &mut Engine<G>) {
     let mut snaps = G::snapshots_begin(e);
     let mut marked = Vec::new();
@@ -425,11 +421,9 @@ pub fn send_messages<G: GameModule>(e: &mut Engine<G>) {
 /// (1.1d 0x808ced4, CoD2 0x8096a50, CoD4 1.7 0x81770ec).
 const TIME_WRAP_MS: i32 = 0x7000_0000;
 
-/// `SV_Frame` for `frames` owed game frames (at least
-/// [`GameModule::MIN_FRAMES`]), then one round of timeouts and messages,
-/// or one after each frame under [`GameModule::POST_EACH_FRAME`]
-/// (docs/dev/server-tick.md, "One skeleton for every game"). `now` is the
-/// tick's moment.
+/// `SV_Frame` for `frames` owed game frames (at least [`GameModule::MIN_FRAMES`]), then one
+/// round of timeouts and messages, or one a frame under [`GameModule::POST_EACH_FRAME`]
+/// (docs/dev/server-tick.md, "One skeleton for every game").
 pub fn tick<G: GameModule>(e: &mut Engine<G>, now: Instant, frames: u32) {
     crate::tick_trace::step!("SV_Frame frames {frames} svs {}", G::svs_time_ms(e));
     if !G::frame_head(e, now, frames) {
@@ -657,8 +651,8 @@ mod tests {
         assert_eq!(e.core.sv_time_ms, 100);
     }
 
-    /// A panic in the frame loads the map again through the console; the
-    /// fourth in a minute is fatal (`engine::contain`).
+    /// Through the console; the fourth panic in a minute is fatal
+    /// (`engine::contain`).
     #[test]
     fn a_panicking_frame_loads_the_map_again_until_it_repeats() {
         use crate::engine::contain::{self, inject};

@@ -1,9 +1,7 @@
-//! The voice relay CoD2 1.3 and CoD4 1.7 share (docs/research/cod2-voice.md
-//! 3, cod4-voice.md 3): each client's queue, mute list and `sendVoice`, and
-//! `G_BroadcastVoice`'s test of one listener. Each game's server reads its
-//! wants-voice rule is its own (`cod2::voice`, `cod4::voice`). CoD2 has no
-//! Eavesdrop: its `G_BroadcastVoice` (`cod2_lnxded` 0x80f9976) is CoD4's
-//! without the perk branch, so a CoD2 [`Voicer`] carries no perks.
+//! The voice relay CoD2 1.3 and CoD4 1.7 share (cod2-voice.md 3, cod4-voice.md
+//! 3): each client's queue, mute list and `sendVoice`, and `G_BroadcastVoice`'s
+//! test of one listener. CoD2's (0x80f9976) is CoD4's without the perk branch,
+//! so a CoD2 [`Voicer`] carries no perks.
 
 use std::net::SocketAddr;
 
@@ -233,11 +231,9 @@ fn sessions_mix(r: &Rules, a: i32, b: i32) -> bool {
     a == b || (r.dead_chat && (a == SESSION_DEAD || b == SESSION_DEAD))
 }
 
-/// CoD4's Eavesdrop (`cod4_lnxded` 0x80a72b7..0x80a7379): the talker no
-/// farther than `perk_parabolicRadius` and no more than
-/// `perk_parabolicAngle` off the listener's facing. A talker on the
-/// listener's own spot has no direction (a dot of 0), so only a cone of 90
-/// degrees or wider takes him.
+/// CoD4's Eavesdrop (0x80a72b7..0x80a7379): the talker within `perk_parabolicRadius` and
+/// `perk_parabolicAngle` of the listener's facing. One on the listener's own spot has a dot
+/// of 0: only a cone of 90 degrees or wider takes him.
 fn eavesdrops(r: &Rules, talker: &Voicer, listener: &Voicer) -> bool {
     let to: [f64; 3] = std::array::from_fn(|i| f64::from(talker.origin[i] - listener.origin[i]));
     let dist = to.iter().map(|v| v * v).sum::<f64>().sqrt();
