@@ -45,10 +45,9 @@ jobs:
       - name: Test
         run: cargo test --workspace --lib --bins --tests --locked --no-fail-fast
 
-      # Whether the runner's own adapter takes the renderer's
-      # pipelines. Read which one the log names.
+      # The runner's own adapter (Apple Paravirtual device) takes the renderer's
+      # pipelines.
       - name: Pipelines on Metal
-        continue-on-error: true
         env:
           VCOD_REQUIRE_GPU: 1
           WGPU_BACKEND: metal
