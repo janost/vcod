@@ -2049,8 +2049,8 @@ a gdb that only reads: after `trap_DObjGetMatrixArray` in
 `G_DObjGetLocalTagMatrix` (1.5b `game.mp` 0x6c95b, UO 0x79188: the
 matrix array and the bone) and after the fire's muzzle stores (1.5b
 0x51289, UO 0x5aa90). Kept as `vcod-common`'s
-`tests/fixtures/skel11/mp_carentan-turret-gun-15-gdb.txt` and
-`-uo-gdb.txt`, five distinct aims each, identical on the two servers.
+`tests/fixtures/skel11/mp_carentan-turret-gun-15-gdb.txt`, five distinct
+aims, identical on the two servers.
 
 - VERIFIED, `game.mp.uo.i386.so` `G_DObjGetWorldTagMatrix` (0x791a0):
   `G_DObjGetLocalTagMatrix` (0x79135: `trap_DObjGetBoneIndex`,

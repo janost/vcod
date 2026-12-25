@@ -2275,8 +2275,8 @@ COD_LNXDED_HOME=<absolute, no '+'> PORT=33881 SECS=20 \
 The 2026-10-20 run is
 `crates/server/tests/fixtures/movers/mp_carentan-dm-moverreads.txt`;
 `crates/server/tests/ride_ab.rs` replays it. The same recipe under
-`COD_VERSION=1.5` and `COD_VERSION=uo` wrote `-moverreads-1.5.txt` and
-`-moverreads-uo.txt` (2026-10-20), replayed by the same file.
+`COD_VERSION=1.5` and `COD_VERSION=uo` both wrote `-moverreads-1.5.txt`
+(2026-10-20), replayed by the same file.
 
 ## probe_sinecrush
 
@@ -2362,12 +2362,12 @@ for 3 s, which needs the slab's `"dmg" "1000"` replaced by `"life" "2.5"`
 (same length) in a `zzz_hurtlife.pk3` in the homepath's game dir
 (`uo/` on UO); `hurtlife_bsp` in `crates/server/tests/hurtfall_ab.rs`
 applies the same edit. The 2026-10-21 runs on 1.1d, 1.5b and UO are
-`crates/server/tests/fixtures/triggers/mp_carentan-dm-useby*.txt` and
-`-hurtlife*.txt`; `hurtfall_ab.rs` replays them.
+`crates/server/tests/fixtures/triggers/mp_carentan-dm-useby.txt` and
+`-hurtlife.txt`; `hurtfall_ab.rs` replays them.
 
 Three more runs, each alone: `+set probe_sine 1` uses a script-spawned
 `func_bobbing` and `func_pendulum` twice each and logs their `origin` and
-`angles` every frame (`-usesine*.txt`); `+set probe_spawner 1` uses a
+`angles` every frame (`-usesine.txt`); `+set probe_spawner 1` uses a
 script-spawned `misc_spawner` and the map's, which needs mp_carentan's
 `mp_retrieval_spawn_axis` at (904 2896 100) made a `misc_spawner` of
 `item_health` in a `zzz_spawner.pk3` (`spawner_bsp` in `hurtfall_ab.rs`),

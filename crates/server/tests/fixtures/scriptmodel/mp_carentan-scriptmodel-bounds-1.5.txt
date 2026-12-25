@@ -1,6 +1,6 @@
-# Retail CoD 1.5b dedicated server, 2026-10-20: the PROBE lines of
+# Retail CoD 1.5b and UO 1.51b dedicated servers, the same lines on both, 2026-10-20: the PROBE lines of
 # client-probes/probe_modelbounds on mp_carentan (no client).
-# COD_VERSION=1.5 PORT=34433 PROBE_SECS=10 tools/run_probe.sh client-probes/probe_modelbounds mp_carentan
+# COD_VERSION=<1.5 or uo> PORT=34433 PROBE_SECS=10 tools/run_probe.sh client-probes/probe_modelbounds mp_carentan
 PROBE model xmodel/vehicle_car 170 (844.00, 3480.00, 178.75)
 PROBE btrace xmodel/vehicle_car 0 -95 15 -1 0.579583
 PROBE btrace xmodel/vehicle_car 0 -95 30 -1 0.579583

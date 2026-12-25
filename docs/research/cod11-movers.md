@@ -3669,18 +3669,18 @@ unless its segment ended that frame; the plan's `finish` stops a
 arm through `Trajectory::evaluate_kept` (`evaluate_stored` on 1.5 and UO).
 
 **1.5b and UO.** VERIFIED, two captures off the same probe on mp_carentan,
-2026-10-20: `mp_carentan-dm-moverreads-1.5.txt` (retail 1.5b) and
-`mp_carentan-dm-moverreads-uo.txt` (retail UO 1.51b) are identical line for
-line to each other, and to 1.1d's but for one row: the second arc's z at 2400
-reads -5.72205e-06 where 1.1d's reads -9.53674e-06. Every `.speed` and `.dmg`
-read, the `movegravity` start off `r.currentOrigin`, the gravity stop, the raw
-angles mid-rotate, the normalize and the `rotateto` fold read as on 1.1d.
-INFERRED: the one row is the stored `dt` and stored `base + delta * dt` of
-1.5b's and UO's `BG_EvaluateTrajectory` (1.5b `.so` 0x1b877, UO 0x1fe63,
-`Trajectory::evaluate_stored`), the arc's evaluation feeding `move` in
-`G_MoverTeam`; with 1.1d's `evaluate_kept` ours reads 1.1d's value there.
-`ride_ab.rs`'s `mover_script_reads_match_retail_on_1_5` and `_on_uo` replay
-both, every line exact.
+2026-10-20: retail 1.5b's and UO 1.51b's are identical line for line to each
+other (`mp_carentan-dm-moverreads-1.5.txt` holds both), and to 1.1d's but for
+one row: the second arc's z at 2400 reads -5.72205e-06 where 1.1d's reads
+-9.53674e-06. Every `.speed` and `.dmg` read, the `movegravity` start off
+`r.currentOrigin`, the gravity stop, the raw angles mid-rotate, the normalize
+and the `rotateto` fold read as on 1.1d. INFERRED: the one row is the stored
+`dt` and stored `base + delta * dt` of 1.5b's and UO's `BG_EvaluateTrajectory`
+(1.5b `.so` 0x1b877, UO 0x1fe63, `Trajectory::evaluate_stored`), the arc's
+evaluation feeding `move` in `G_MoverTeam`; with 1.1d's `evaluate_kept` ours
+reads 1.1d's value there. `ride_ab.rs`'s
+`mover_script_reads_match_retail_on_1_5` and `_on_uo` replay both, every line
+exact.
 
 **A script write over a settled plan.** `Scr_SetOrigin` runs `G_SetOrigin`,
 which writes `pos.trBase` and zeroes `trType`, `trTime`, `trDuration` and
@@ -3696,13 +3696,13 @@ the running plan alone there.
 
 Evidence: three captures off one probe on mp_carentan, no client,
 2026-11-14: `crates/server/tests/fixtures/movers/mp_carentan-dm-moverramp.txt`
-(retail 1.1d), `-moverramp-1.5.txt` (1.5b) and `-moverramp-uo.txt` (UO
-1.51b), off `client-probes/probe_moverramp.gsc`. Each row is `.origin` or
-`.angles` every frame, each component's float written out bit for bit.
-`ride_ab.rs`'s `mover_ramps_match_retail` and its `_on_1_5` and `_on_uo`
-twins replay them, every row exact. VERIFIED: the 1.5b and UO captures are
-identical; 1.1d's differs from them only in low bits. Addresses are 1.1d
-`game.mp.i386.so` unless named.
+(retail 1.1d) and `-moverramp-1.5.txt` (1.5b and UO 1.51b), off
+`client-probes/probe_moverramp.gsc`. Each row is `.origin` or `.angles` every
+frame, each component's float written out bit for bit. `ride_ab.rs`'s
+`mover_ramps_match_retail` and its `_on_1_5` and `_on_uo` twins replay them,
+every row exact. VERIFIED: the 1.5b and UO captures are identical; 1.1d's
+differs from them only in low bits. Addresses are 1.1d `game.mp.i386.so`
+unless named.
 
 **The setup.** VERIFIED, `0x5fb38` (the moves' and rotates' setup), off its
 loads and stores: the displacement `d = dest - cur` is stored per component

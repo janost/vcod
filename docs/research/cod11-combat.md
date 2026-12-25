@@ -2380,7 +2380,7 @@ yaw, holds the whole collision mesh, so the reject only saves work there.
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, mp_carentan,
 `client-probes/probe_modelbounds`, fixtures
-`mp_carentan-scriptmodel-bounds{,-1.5,-uo}.txt`, recipe in each header):
+`mp_carentan-scriptmodel-bounds{,-1.5}.txt`, recipe in each header):
 level `bulletTrace`s across a `vehicle_car` 200 above the first tdm spawn
 stop on it at its nose's 94 and not at 95 or past, at yaw 0, 90 and 180;
 at yaw 45 they stop on it out to 98 along its forward (69 on each axis,
@@ -2484,7 +2484,7 @@ past that hit, though its own fraction, backed off 0.125 units, is smaller.
 
 **Measured.** VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, 2026-11-26,
 mp_brecourt, `client-probes/probe_scriptmodel`'s surfs part, fixtures
-`mp_brecourt-scriptmodel-surfs{,-1.5,-uo,-panzeriv-uo}.txt`, recipe in
+`mp_brecourt-scriptmodel-surfs{,-panzeriv-uo}.txt`, recipe in
 each header): a `vehicle_german_kubelwagen` (17 surfaces, each on its own
 bone) and, on UO, an `mp_vehicle_panzeriv` (5) are spawned 300 over a
 spawn point at yaw 0 and then 90, and `bulletTrace`s run along segments
