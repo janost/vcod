@@ -830,8 +830,7 @@ fn clear_perks(
 }
 
 /// `addTestClient()`: `undefined`, retail's answer with no free slot. The
-/// CoD4 engine installs no test client (cod4-server-gaps.md, Ranked 10);
-/// the shared handler is CoD2's and panicked on a CoD4 host (BUG-064).
+/// CoD4 engine installs no test client, and the shared handler is CoD2's.
 fn add_test_client(
     _: &mut GameHost,
     _: &mut Cx,

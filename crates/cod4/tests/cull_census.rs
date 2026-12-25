@@ -5,8 +5,8 @@
 //! world and static model apart, the mean, the median and the heaviest
 //! 5% of the views, and the heaviest views themselves. `CULL_OLD=1`
 //! walks without 1.7's small-portal rule (`r_portalMinClipArea`,
-//! `r_portalMinRecurseDepth`), as vcod did before (cod4-client-perf.md
-//! 35). `CULL_TURN=<degrees>` then turns from each spawn point in steps
+//! `r_portalMinRecurseDepth`), as vcod did before (cod4-world.md
+//! 9.9). `CULL_TURN=<degrees>` then turns from each spawn point in steps
 //! of that, level, and prints the walk's mean time and how many steps
 //! kept the last step's cell set and its soup set.
 

@@ -543,7 +543,6 @@ into a headless renderer (lavapipe env as for `pipeline_check`).
   warnings, panics) and the ranked errors.
 - Run one map a process (`VCOD_SWEEP_MAPS=<map>`, `VCOD_SWEEP_JOBS=1`) under
   `taskset -c 0-7` with `LP_NUM_THREADS=1` (`tools/cod4_sweep.rs` header).
-- Results: `cod4-map-sweep.md`.
 
 ## CoD4 live tests
 
@@ -628,8 +627,7 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   per level (a `soak rss:` line at each load). Under `LD_PRELOAD` jemalloc
   with `MALLOC_CONF=prof:true` it also dumps a heap profile there
   (cod4-client-perf.md 23).
-- About 20 minutes and 3.5 GB a map. Method and results: `cod4-map-sweep.md`,
-  "The soak".
+- About 20 minutes and 3.5 GB a map. What it found: `cod4-map-sweep.md` 5.
 
 ### CoD1 and UO
 
@@ -645,7 +643,7 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   resident set per level.
 - About 6 minutes a 1.1 map and 11 a UO map at `MINUTES=1` (`UO=1 JOBS=2`:
   all nineteen in 105 minutes).
-- Method and results: `cod11-client-soak.md`.
+- The log lines that are no fault of vcod's: `cod11-client-soak.md` 4.
 
 ### CoD2
 
@@ -660,8 +658,8 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
 - Each map load logs a `soak rss:` line (resident set and malloc's live
   bytes). A repeated `VCOD_SWEEP_GAMETYPES` list runs a map round more than
   once.
-- About 10 minutes and 2 GB a map at 2 min limits. Method and results:
-  `cod2-client-perf.md`, "The soak".
+- About 10 minutes and 2 GB a map at 2 min limits. What it found:
+  `cod2-client-perf.md` 5 to 7.
 
 ## Performance
 
@@ -691,7 +689,7 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   spread wider than most changes move them (`cod4-client-perf.md` 53.3,
   54.5). Judge on turn and mg60; the fight follows a random bot. Running
   the kit's container builds on both boxes compares the same binaries.
-- Per-game numbers: `cod4-client-perf.md` (the per-map table),
+- What the measurements decided: `cod4-client-perf.md`,
   `cod2-client-perf.md`, `cod11-client-perf.md`.
 - Shot compare: a draw-path change that should not move a pixel is held
   to the frames the shot tests write. Run them once per build, each
@@ -704,8 +702,7 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   Then `cmp` every `.tga`, `.ppm`, `.png` and `.f32` file against the
   other build's. Two runs of one build write the same bytes
   (`cod4-client-perf.md` 39), so a differing file is the change. Do it on
-  lavapipe and on a real card: the bindless work held 91 of 91 files on
-  each (`cod4-client-perf.md` 54.1).
+  lavapipe and on a real card.
 - `client_tools cod2_load_profile` (`renderer/cod2_profile.rs`, run on
   lavapipe as `pipeline_check` is, in release) loads three CoD2 maps twice
   through the renderer, the prediction's collision and the first draw, and
@@ -1057,4 +1054,4 @@ instead, the prefix playing master's match:
 --nocapture` runs `tests/bench.rs`: CoD2's `getSpawnpoint_DM` loops for
 60 spawns over a table host, best of ten, and the result it must keep. A
 change to the interpreter, the heap or the scheduler reports it before and
-after (cod4-server-frame.md 9.7).
+after in its commit body.
