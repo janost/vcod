@@ -2019,13 +2019,15 @@ mod tests {
                     300..310 => 0.37,
                     _ => 0.0,
                 };
+                let angles = Vec3::new((t * 0.05).sin() * 30.0, t * 1.7 - 180.0, 0.0);
                 let mut ps = ViewPs {
                     pm_type: 0,
                     pos_frac: frac,
                     bob_cycle: (i as u32 * 7) & 0xff,
                     xyspeed: (t * 0.9).min(190.0) * if (200..220).contains(&i) { 0.0 } else { 1.0 },
                     speed: 190.0,
-                    angles: Vec3::new((t * 0.05).sin() * 30.0, t * 1.7 - 180.0, 0.0),
+                    angles,
+                    drawn_angles: angles,
                     ..Default::default()
                 };
                 if (140..170).contains(&i) {
