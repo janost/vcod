@@ -976,20 +976,14 @@ pub(super) fn stage_bind_groups(
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stage draw bind group"),
             layout: stage_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: params_buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(params_size),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(b1_view),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: params_buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(params_size),
+                }),
+                wgpu::BindingResource::TextureView(b1_view),
+            ]),
         })
     };
     let mut resolve = |p: &str| upload_bundle_view(device, queue, fs, bundle_views, p, rule);

@@ -240,24 +240,12 @@ fn create_bind_group(
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("post bind group"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(world),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: params.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::TextureView(glow),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::Sampler(glow_sampler),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(world),
+            params.as_entire_binding(),
+            wgpu::BindingResource::TextureView(glow),
+            wgpu::BindingResource::Sampler(glow_sampler),
+        ]),
     })
 }
 

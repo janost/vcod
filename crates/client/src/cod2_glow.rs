@@ -638,30 +638,16 @@ impl Cod2Glow {
                     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("cod2 glow bind group"),
                         layout: &self.layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(step.src),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::Sampler(&self.sampler),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                    buffer: &self.params,
-                                    offset: 0,
-                                    size: wgpu::BufferSize::new(
-                                        std::mem::size_of::<Params>() as u64
-                                    ),
-                                }),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 3,
-                                resource: wgpu::BindingResource::TextureView(cube),
-                            },
-                        ],
+                        entries: &gpu_util::entries([
+                            wgpu::BindingResource::TextureView(step.src),
+                            wgpu::BindingResource::Sampler(&self.sampler),
+                            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &self.params,
+                                offset: 0,
+                                size: wgpu::BufferSize::new(std::mem::size_of::<Params>() as u64),
+                            }),
+                            wgpu::BindingResource::TextureView(cube),
+                        ]),
                     });
                     self.groups.push((step.src.clone(), cube.clone(), bg));
                     self.groups.len() - 1

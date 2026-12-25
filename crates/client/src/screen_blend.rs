@@ -195,16 +195,10 @@ fn bind(
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("screen blend bind group"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(src),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: params.as_entire_binding(),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(src),
+            params.as_entire_binding(),
+        ]),
     })
 }
 

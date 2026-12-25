@@ -272,24 +272,12 @@ impl Targets {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("sun shafts bind group"),
                 layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: params.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(depth),
-                    },
-                ],
+                entries: &gpu_util::entries([
+                    wgpu::BindingResource::TextureView(view),
+                    wgpu::BindingResource::Sampler(sampler),
+                    params.as_entire_binding(),
+                    wgpu::BindingResource::TextureView(depth),
+                ]),
             })
         };
         let mask = half();

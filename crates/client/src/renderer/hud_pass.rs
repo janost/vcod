@@ -191,16 +191,10 @@ pub(super) fn create_hud_text_pass(
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("hud text"),
         layout: &bg_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(&view),
+            wgpu::BindingResource::Sampler(&sampler),
+        ]),
     });
 
     // Two quads per glyph (shadow + text); quad n spans vertices 4n..4n+4.
@@ -705,20 +699,11 @@ pub(super) fn hud_bind_group(
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("hud texture"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(mode),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(linear),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(view),
+            wgpu::BindingResource::Sampler(mode),
+            wgpu::BindingResource::Sampler(linear),
+        ]),
     })
 }
 

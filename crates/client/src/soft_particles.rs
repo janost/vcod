@@ -195,16 +195,10 @@ fn targets(
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
-            ],
+            entries: &gpu_util::entries([
+                uniform.as_entire_binding(),
+                wgpu::BindingResource::TextureView(view),
+            ]),
         })
     };
     let copy_bg = bg("soft particles copy", copy_layout, depth);

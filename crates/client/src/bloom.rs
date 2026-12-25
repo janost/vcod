@@ -256,20 +256,11 @@ fn create_chain(
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bloom bind group"),
             layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params.as_entire_binding(),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::TextureView(view),
+                wgpu::BindingResource::Sampler(sampler),
+                params.as_entire_binding(),
+            ]),
         })
     };
     let levels: Vec<_> = level_sizes(width, height)

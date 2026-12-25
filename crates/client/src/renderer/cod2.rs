@@ -2179,10 +2179,7 @@ pub(super) fn build_sky_cube(
     let cube_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("cod2 sky cube"),
         layout: &tex_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
+        entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
     });
     let pipeline = make_sky_pipeline(device, target, camera_layout, &tex_layout);
     Some(SkyBox {

@@ -157,22 +157,11 @@ impl CloudPass {
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud outdoor"),
             layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &outdoor_tex.create_view(&Default::default()),
-                    ),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: params_buf.as_entire_binding(),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::TextureView(&outdoor_tex.create_view(&Default::default())),
+                wgpu::BindingResource::Sampler(&sampler),
+                params_buf.as_entire_binding(),
+            ]),
         });
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx_cloud.wgsl"),
@@ -694,10 +683,9 @@ mod tests {
         let tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &texture_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&tex.create_view(&Default::default())),
-            }],
+            entries: &gpu_util::entries([wgpu::BindingResource::TextureView(
+                &tex.create_view(&Default::default()),
+            )]),
         });
 
         let map = outdoor();

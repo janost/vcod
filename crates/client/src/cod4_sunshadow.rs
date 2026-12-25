@@ -674,16 +674,10 @@ impl SunShadowPass {
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(group_label),
                 layout: &part_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: buf.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
+                entries: &gpu_util::entries([
+                    buf.as_entire_binding(),
+                    wgpu::BindingResource::Sampler(&sampler),
+                ]),
             });
             (buf, bg)
         };
@@ -706,10 +700,7 @@ impl SunShadowPass {
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &static_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                }],
+                entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
             });
             (view, bg)
         };
@@ -1750,16 +1741,7 @@ pub(crate) mod tests {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: bone.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: lights.as_entire_binding(),
-                },
-            ],
+            entries: &gpu_util::entries([bone.as_entire_binding(), lights.as_entire_binding()]),
         });
         (layout, group)
     }

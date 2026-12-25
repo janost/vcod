@@ -120,10 +120,7 @@ pub(super) fn build_sky_box(
         side_bgs.push(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(&label),
             layout: &tex_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            }],
+            entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
         }));
     }
 
@@ -224,10 +221,7 @@ pub(super) fn build_sun_sprite(
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("sun sprite bind group"),
         layout: &tex_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
+        entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
     });
 
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {

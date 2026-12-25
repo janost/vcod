@@ -137,6 +137,17 @@ pub(crate) fn storage_ro(
     )
 }
 
+/// The entries of a bind group whose `resources` sit at bindings 0, 1, 2
+/// and on.
+pub(crate) fn entries<const N: usize>(
+    resources: [wgpu::BindingResource<'_>; N],
+) -> [wgpu::BindGroupEntry<'_>; N] {
+    std::array::from_fn(|i| wgpu::BindGroupEntry {
+        binding: i as u32,
+        resource: resources[i].clone(),
+    })
+}
+
 /// What a pass draws into and a later one samples.
 pub(crate) const TARGET: wgpu::TextureUsages =
     wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);

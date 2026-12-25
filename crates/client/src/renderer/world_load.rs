@@ -1290,20 +1290,14 @@ impl Renderer {
             AnimFrames::static_(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("implicit dlight stage bind group"),
                 layout: &self.stage_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                            buffer: &stage_params_buf,
-                            offset: 0,
-                            size: wgpu::BufferSize::new(STAGE_PARAMS_SIZE),
-                        }),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(white_view),
-                    },
-                ],
+                entries: &gpu_util::entries([
+                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &stage_params_buf,
+                        offset: 0,
+                        size: wgpu::BufferSize::new(STAGE_PARAMS_SIZE),
+                    }),
+                    wgpu::BindingResource::TextureView(white_view),
+                ]),
             }));
         let mut dlight_batches: Vec<DlightBatch> = Vec::new();
         let mut dlights_of_batch: Vec<Vec<u32>> = vec![Vec::new(); batch_draws.len()];

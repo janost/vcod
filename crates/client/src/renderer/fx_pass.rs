@@ -816,9 +816,6 @@ pub(super) fn resolve_fx_texture(
     Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(name),
         layout: texture_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&view),
-        }],
+        entries: &gpu_util::entries([wgpu::BindingResource::TextureView(&view)]),
     }))
 }

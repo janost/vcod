@@ -1042,20 +1042,14 @@ impl ShadowPass {
         let slots_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow light slots"),
             layout: &slots_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &slots_buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(64),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&cut_sampler),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &slots_buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(64),
+                }),
+                wgpu::BindingResource::Sampler(&cut_sampler),
+            ]),
         });
 
         let cast = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1550,40 +1544,16 @@ impl ShadowPass {
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow mask"),
             layout: &self.mask_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.mask_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(depth),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&self.views[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&self.compare_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&self.static_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.views[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&self.keep.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&self.keep.sampler),
-                },
-            ],
+            entries: &gpu_util::entries([
+                self.mask_buf.as_entire_binding(),
+                wgpu::BindingResource::TextureView(depth),
+                wgpu::BindingResource::TextureView(&self.views[1]),
+                wgpu::BindingResource::Sampler(&self.compare_sampler),
+                wgpu::BindingResource::Sampler(&self.static_sampler),
+                wgpu::BindingResource::TextureView(&self.views[0]),
+                wgpu::BindingResource::TextureView(&self.keep.view),
+                wgpu::BindingResource::Sampler(&self.keep.sampler),
+            ]),
         });
         let mut pass = gpu_util::color_pass_timed(
             encoder,
@@ -1756,20 +1726,14 @@ mod tests {
         let slots = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &slots_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &slot,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(64),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &slot,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(64),
+                }),
+                wgpu::BindingResource::Sampler(&sampler),
+            ]),
         });
         let target = cut_target(&device, MAP_FORMAT);
         let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));

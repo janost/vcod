@@ -521,10 +521,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buf.as_entire_binding(),
-            }],
+            entries: &gpu_util::entries([buf.as_entire_binding()]),
         });
         let target = gpu_util::plain_texture(
             &device,
@@ -971,10 +968,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
         let light_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: sets.as_entire_binding(),
-            }],
+            entries: &gpu_util::entries([sets.as_entire_binding()]),
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -992,16 +986,10 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
                 let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
                     layout: &pipeline.get_bind_group_layout(1),
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&sampler),
-                        },
-                    ],
+                    entries: &gpu_util::entries([
+                        wgpu::BindingResource::TextureView(&view),
+                        wgpu::BindingResource::Sampler(&sampler),
+                    ]),
                 });
                 let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,

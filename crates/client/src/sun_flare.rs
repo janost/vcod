@@ -635,20 +635,11 @@ pub(crate) fn image_group(
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("sun flare image"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&samplers.clamp),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(&samplers.linear_clamp),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(view),
+            wgpu::BindingResource::Sampler(&samplers.clamp),
+            wgpu::BindingResource::Sampler(&samplers.linear_clamp),
+        ]),
     })
 }
 

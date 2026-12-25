@@ -814,10 +814,9 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
         let g0_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &g0,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Sampler(&sampler),
-            }],
+            entries: &crate::renderer::gpu_util::entries([wgpu::BindingResource::Sampler(
+                &sampler,
+            )]),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,

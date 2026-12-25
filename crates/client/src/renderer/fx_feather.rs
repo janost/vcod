@@ -122,10 +122,9 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     let tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &fx.image_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&white.create_view(&Default::default())),
-        }],
+        entries: &gpu_util::entries([wgpu::BindingResource::TextureView(
+            &white.create_view(&Default::default()),
+        )]),
     });
 
     let mut wall = quad(

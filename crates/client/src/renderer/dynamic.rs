@@ -2165,16 +2165,7 @@ pub(super) fn create_dynamic_pass(
     let bone_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("dynamic bone bind group"),
         layout: &bone_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: bone_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: light_buf.as_entire_binding(),
-            },
-        ],
+        entries: &gpu_util::entries([bone_buf.as_entire_binding(), light_buf.as_entire_binding()]),
     });
 
     let materials = EntityMaterials::new(
@@ -2309,10 +2300,7 @@ pub(super) fn upload_vm_model(
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("viewmodel bone bind group"),
             layout: &vm.bone_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buf.as_entire_binding(),
-            }],
+            entries: &gpu_util::entries([buf.as_entire_binding()]),
         });
         VmBones { buf, bg }
     });

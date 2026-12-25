@@ -231,16 +231,10 @@ fn create_bind_group(
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("gamma bind group"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(scene),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::TextureView(ramp),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(scene),
+            wgpu::BindingResource::TextureView(ramp),
+        ]),
     })
 }
 

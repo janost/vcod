@@ -325,20 +325,11 @@ impl Targets {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("ssao bind group"),
                 layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(depth),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(input),
-                    },
-                ],
+                entries: &gpu_util::entries([
+                    uniform.as_entire_binding(),
+                    wgpu::BindingResource::TextureView(depth),
+                    wgpu::BindingResource::TextureView(input),
+                ]),
             })
         };
         Targets {
