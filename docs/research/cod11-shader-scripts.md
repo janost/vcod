@@ -1920,7 +1920,7 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   there is no far plane (0x4e470f) and the sky comes through the walk
   alone.
 - VERIFIED, census over the stock paks alone
-  (`sun_census.rs`, `stock_mp_suns`): on 1.1 mp_carentan, mp_dawnville
+  (`sun_census.rs`, `stock_mp_suns` and `uo_mp_suns`): on 1.1 mp_carentan, mp_dawnville
   and mp_harbor get the `global_flare` flare and no disc (their files
   set `r_sunsprite_shader "0"`), mp_chateau the `moon_full` disc and
   `moon_flare`; the other eight draw nothing. On UO's 35 MP maps,
@@ -2327,9 +2327,9 @@ out between the sun's NDC reaching the screen edge and 1.6.
 
 ## 9. Verification status
 
-- `stock_shaders_parse_without_warnings` (`shader_corpus.rs`) parses every
-  stock `.shader` and `.stype` of the install `COD_DIR` names (1.1, 1.5, or
-  UO's `uo/` over `main/`) and fails on any warning: 0 on each.
+- `stock_shaders_parse_without_warnings` (`shader_corpus.rs`; UO's `uo/` over
+  `main/`: `uo_shaders_parse_without_warnings`) parses every stock `.shader`
+  and `.stype` of the install and fails on any warning: 0 on each.
 - Corpus tests (`crates/common/tests/shader_corpus.rs`, needs `COD_DIR`):
   >500-block library pin, 250..350 world-reference band, the every-MP-map-has-a-sky
   pin, and every stage image of every authored MP material resolving through

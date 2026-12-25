@@ -1423,7 +1423,7 @@ impl Renderer {
     /// `models` uploaded as [`Self::upload_dynamic_model`] uploads each,
     /// in order, with their skins' entity pipelines built and their images
     /// decoded (and on CoD1 mipped) on every core first: a level's
-    /// prewarm (cod4-client-perf.md 32).
+    /// prewarm (cod4-client-perf.md 34.4).
     pub fn upload_dynamic_models(
         &mut self,
         fs: &Pk3Fs,

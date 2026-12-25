@@ -1393,31 +1393,6 @@ mod tests {
         assert_eq!(bounds[1], (one.0 * half, one.1 * half));
     }
 
-    /// Counts measured from the shipped BSP.
-    #[test]
-    fn parses_real_mp_neuville_props() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        // mp_neuville is a UO map; a stock 1.1 install does not carry it.
-        let Some(data) = fs.read("maps/mp/mp_neuville.bsp") else {
-            return;
-        };
-        let bsp = bsp::parse(&data).unwrap();
-        let p = placements(&bsp.entities);
-        assert_eq!(p.len(), 236);
-
-        let mut counts: HashMap<&str, usize> = HashMap::new();
-        for pl in &p {
-            *counts.entry(pl.model.as_str()).or_default() += 1;
-        }
-        assert_eq!(counts.len(), 52);
-        assert_eq!(counts["brush_hedgrowwall1"], 98);
-        assert_eq!(counts["fullspikeyshrub"], 28);
-        assert_eq!(counts["hedgehog_lp"], 14);
-        assert_eq!(counts["crate_ger_rola"], 8);
-    }
-
     /// Size alone doesn't say: a real skin could be 16x16 too, so the pixels
     /// must match.
     fn is_default_image(img: &crate::assets::Image) -> bool {
@@ -1603,39 +1578,6 @@ mod tests {
     }
 
     #[test]
-    fn builds_mp_neuville_props() {
-        use crate::assets::load_skin_image;
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        // mp_neuville is a UO map; a stock 1.1 install does not carry it.
-        let Some(data) = fs.read("maps/mp/mp_neuville.bsp") else {
-            return;
-        };
-        let bsp = bsp::parse(&data).unwrap();
-        let props = build(&fs, &bsp, &mut StaticLighting::new(&bsp), &|_| {
-            SkinDraw::default()
-        });
-        assert!(props.verts.len() > 10_000, "{}", props.verts.len());
-        assert!(!props.batches.is_empty());
-        let total: u32 = props.batches.iter().map(|b| b.index_count).sum();
-        assert_eq!(total as usize, props.indices.len());
-        assert!(
-            props
-                .indices
-                .iter()
-                .all(|&i| (i as usize) < props.verts.len())
-        );
-        for b in &props.batches {
-            assert!(
-                !is_default_image(&load_skin_image(&fs, &b.skin)),
-                "{} fell back to the default image",
-                b.skin
-            );
-        }
-    }
-
-    #[test]
     fn skin_gen_reads_the_first_stage() {
         let wood =
             "{\n\tsurfaceparm wood\n\t{\n\t\tmap $texturename\n\t\trgbGen lightingDiffuse\n\t}\n}";
@@ -1659,13 +1601,15 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let Some(path) = fs.resolve_map("mp_carentan") else {
-            return;
-        };
-        let bsp = bsp::parse(&fs.read(&path).unwrap()).unwrap();
+        let data = crate::testing::stock_file(&fs, "maps/mp/mp_carentan.bsp");
+        let bsp = bsp::parse(&data).unwrap();
         let props = build(&fs, &bsp, &mut StaticLighting::new(&bsp), &|_| {
             SkinDraw::default()
         });
+        for b in &props.batches {
+            let img = crate::assets::load_skin_image(&fs, &b.skin);
+            assert!(!is_default_image(&img), "{}: the default image", b.skin);
+        }
         let colors: std::collections::HashSet<[u8; 4]> =
             props.verts.iter().map(|v| v.color).collect();
         // one tint per placement would give a few hundred at most

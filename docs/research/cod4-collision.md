@@ -2530,9 +2530,7 @@ down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
   `sab` it printed "WARNING: Spawn point entity 315 is in solid at (1312,
   1524, 44)", on `sd` none. VERIFIED live (`cod4_lnxded` under `unshare
   -rnm`). vcod-server logs the same line for the same entity. VERIFIED
-  (`bot_match` with `RUST_LOG=warn`). The sweep once showed it on the
-  mp_strike `sd` row because it filed a load's lines under the level
-  before (cod4-map-sweep.md). VERIFIED (the sweep's code).
+  (`bot_match` with `RUST_LOG=warn`).
 - 273524 brushes, 271875 tested (a point a hair off the bounds' centre,
   three tries; the untested ones cut off by a side plane or with no
   contents): each reads its own contents through `CM_PointContents` on

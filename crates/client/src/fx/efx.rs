@@ -989,38 +989,37 @@ Tail
     /// `fx::sim` draws no quad for an element without `shaders`, where
     /// retail draws `<default>` at the element's size (grammar doc R4):
     /// the two agree only while every such stock element is zero-sized.
-    #[test]
-    fn every_stock_element_without_shaders_is_zero_sized() {
-        let paks = [
-            vcod_common::testing::game_fs(),
-            vcod_common::testing::uo_fs(),
-        ];
+    fn elements_without_shaders_are_zero_sized(fs: &vcod_common::pk3::Pk3Fs) {
         let mut seen = 0;
-        for fs in paks.iter().flatten() {
-            for name in fs.names_with_suffix(".efx") {
-                let text = String::from_utf8_lossy(&fs.read(&name).unwrap()).into_owned();
-                let eff = parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
-                let drawn = [
-                    Kind::Particle,
-                    Kind::OrientedParticle,
-                    Kind::Cylinder,
-                    Kind::Tail,
-                    Kind::Line,
-                ];
-                for em in eff.emitters.iter().filter(|em| drawn.contains(&em.kind)) {
-                    assert!(em.shaders.iter().all(|s| !s.is_empty()), "{name}");
-                    if !em.shaders.is_empty() {
-                        continue;
-                    }
-                    seen += 1;
-                    let zero =
-                        |c: &Curve| [c.start, c.end].iter().all(|r| r.a == 0.0 && r.b == 0.0);
-                    assert!(zero(&em.size) && zero(&em.length), "{name}: {:?}", em.name);
+        for name in fs.names_with_suffix(".efx") {
+            let text = String::from_utf8_lossy(&fs.read(&name).unwrap()).into_owned();
+            let eff = parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let drawn = [
+                Kind::Particle,
+                Kind::OrientedParticle,
+                Kind::Cylinder,
+                Kind::Tail,
+                Kind::Line,
+            ];
+            for em in eff.emitters.iter().filter(|em| drawn.contains(&em.kind)) {
+                assert!(em.shaders.iter().all(|s| !s.is_empty()), "{name}");
+                if !em.shaders.is_empty() {
+                    continue;
                 }
+                seen += 1;
+                let zero = |c: &Curve| [c.start, c.end].iter().all(|r| r.a == 0.0 && r.b == 0.0);
+                assert!(zero(&em.size) && zero(&em.length), "{name}: {:?}", em.name);
             }
         }
         // 1.1: boom_dirt's `Particle {}` and fx/test/modeltest.efx.
-        assert!(paks[0].is_none() || seen >= 2, "{seen}");
+        assert!(seen >= 2, "{seen}");
+    }
+
+    #[test]
+    fn every_stock_element_without_shaders_is_zero_sized() {
+        if let Some(fs) = vcod_common::testing::game_fs() {
+            elements_without_shaders_are_zero_sized(&fs);
+        }
     }
 
     #[test]
@@ -1028,5 +1027,16 @@ Tail
         vcod_common::testing::fuzz("efx", TRACER.as_bytes(), 3000, |b| {
             let _ = parse(&String::from_utf8_lossy(b));
         });
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn every_uo_element_without_shaders_is_zero_sized() {
+            if let Some(fs) = vcod_common::testing::uo_fs() {
+                elements_without_shaders_are_zero_sized(&fs);
+            }
+        }
     }
 }
