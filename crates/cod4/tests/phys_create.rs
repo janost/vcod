@@ -15,10 +15,7 @@ use vcod_cod4::zone::Zone;
 
 use crate::phys_ab::{New, STARTUP, cases, dynents_of, take, walked};
 
-/// Every `physGeoms` entry of every stock zone, by what 0x5a5710 makes of
-/// it: a brush (its `PhysGeomInfo.type` alongside), or its type; and the
-/// lists by length. No type but 1 and 4 outside a brush, so nothing takes
-/// 0x5a55f0's cylinder on another type.
+/// By what 0x5a5710 makes of each: nothing takes 0x5a55f0's cylinder on a type but 1 and 4.
 #[test]
 fn the_stock_zones_phys_geoms_are_brushes_boxes_and_cylinders() {
     let Some(install) = cod4_install() else {
@@ -192,9 +189,7 @@ fn diffs(c: &New, pw: &PhysWorld, id: BodyId) -> Vec<String> {
     out
 }
 
-/// Each take's bodies built as the client builds them, at the captured
-/// pose: the mass and inverse words, the object's fields and the geoms'
-/// words equal the capture's (cod4-gsc.md 3.6.3).
+/// cod4-gsc.md 3.6.3.
 #[test]
 fn fixture_bodies_build_word_for_word() {
     let Some(install) = cod4_install() else {

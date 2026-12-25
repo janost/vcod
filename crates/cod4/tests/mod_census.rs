@@ -1,9 +1,7 @@
-//! The stock example mod, `Mods/ModWarfare` of a 1.7 install, loaded as
-//! retail loads `fs_game mods/ModWarfare` (`docs/research/cod4-fastfile.md`
-//! 13): `mod.ff` after the common zones, its iwd over `main/`'s. Lists what
-//! the mod overrides (`--nocapture`) and checks each override resolves to
-//! the mod's version. Passes vacuously without `$COD4_DIR` or without the
-//! mod in it.
+//! The stock example mod, `Mods/ModWarfare` of a 1.7 install, loaded as `fs_game mods/ModWarfare`
+//! (`docs/research/cod4-fastfile.md` 13): `mod.ff` after the common zones, its iwd over `main/`'s.
+//! Lists what the mod overrides (`--nocapture`). Vacuous without `$COD4_DIR` or without the mod in
+//! it.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -24,7 +22,7 @@ fn walked(install: &Install, name: &str) -> Arc<Assets> {
     Arc::new(walk(z, Default::default()).unwrap().assets)
 }
 
-/// Every named asset of the types a mod overrides, as `type name`.
+/// Each as `type name`.
 fn names(a: &Assets) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut add = |kind: &str, name: &str| {
@@ -142,8 +140,6 @@ fn modwarfare_overrides_resolve_to_the_mod() {
     assert!(replaced > 0, "the iwd overrides nothing");
 }
 
-/// A zone neither `zone/<language>/` nor `usermaps/` holds is `None`; the
-/// stock zones resolve to `zone/<language>/`.
 #[test]
 fn zones_resolve_stock_first() {
     let Some(install) = cod4_install() else {
@@ -155,9 +151,7 @@ fn zones_resolve_stock_first() {
     assert!(install.zone_file("english", "mod").is_none());
 }
 
-/// The HUD and the script menus under the mod: `mod.ff`'s menus join the
-/// stock ones (`changeclass_mw`, the `ocd_*` popups) and its overriding
-/// materials win, as retail loads `mod` over `ui_mp` and the map.
+/// Retail loads `mod` over `ui_mp` and the map.
 #[test]
 fn modwarfare_menus_reach_the_hud() {
     let Some(install) = cod4_mod_install() else {

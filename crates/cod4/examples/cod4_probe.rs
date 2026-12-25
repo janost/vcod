@@ -1,120 +1,13 @@
-//! CoD4 1.7 in-game probe: joins a retail `cod4_lnxded` the way the 1.7
-//! client does (challenge, connect, the seven stats packets), decodes the
-//! gamestate, then answers it with move messages carrying its `serverId`,
-//! `messageAcknowledge` and reliable ack, and logs every datagram both ways
-//! as raw hex, the line format of `vcod_cod4::net::capture`. The join
-//! and the move messages are `vcod_cod4::net::conn`'s, the client's own.
+//! CoD4 1.7 in-game probe: joins a retail `cod4_lnxded` the way the 1.7 client does
+//! (`vcod_cod4::net::conn`), plays a [`Script`] from its spawn and logs every datagram both ways as
+//! raw hex, the line format of `vcod_cod4::net::capture`. Run it only against a server on loopback
+//! inside `unshare -rnm` (docs/research/cod4-handshake.md 7).
 //!
-//!     cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT OUT.txt [--secs 15] [--auth 127.0.0.2]
-//!         [--team allies|axis|spectator] [--class assault_mp,0] [--script walk|idle|follow|shoot|fly|mantle|frag|flash|melee|lunge|auto|saw|swap|throwback|sway|poses|prone|rocket|sticky|plant|push|sprint|sprintend|nvg]
-//!         [--name NAME] [--qport N] [--iwds MAIN_DIR] [--no-cp] [--goto "X Y Z"] [--scores] [--weapon N] [--pitch P]
-//!         [--download auto|FILE,FILE...] [--dl-dir DIR] [--cmd "SECS TEXT"]...
+//! cargo run -p vcod-cod4 --example cod4_probe -- HOST:PORT OUT.txt [--auth 127.0.0.2]
+//! [--team allies|axis|spectator] [--script walk] [--secs 15], the other options in `main`
 //!
-//! Without `--team` it stays a spectator in the team menu
-//! (docs/research/cod4-netfields.md 6). With it, it
-//! answers the team menu (`mr`) a second after the first snapshot and the
-//! class menu 1.5 s later, and from its spawn plays `--script`: `walk`
-//! walks, strafes, jumps, crouches, goes prone, fires the rifle in taps,
-//! throws a frag, says a line and turns (section 8); `idle` stands; `follow`
-//! (a spectator) taps attack every 3 s; `shoot` aims down its sights at the
-//! nearest other player in its snapshot and taps attack every 250 ms; `fly`
-//! (a spectator) flies its keys from its first snapshot (cod4-pmove.md 13);
-//! `mantle` faces yaw 0, walks into what is ahead and taps jump at 2 s,
-//! turning 120 to the left over the mantle, then faces 180 and does the
-//! same back at 6 s, then leans left at 9 s and right at 10.5 s
-//! (cod4-pmove.md 17; use it with `--goto`); `frag` and `melee` view the
-//! nearest other player as `shoot` does and, from 5 s after the spawn (past
-//! the prematch freeze),
-//! hold the frag key 0.8 s once, or tap the melee key every second
-//! (cod4-combat.md 10); `lunge` views the nearest other player and
-//! presses the melee key once at 5 s, the cmd carrying 1.7's charge pick
-//! (`pmove::charge::client_pick`, cod4-pmove.md 19); `auto` holds attack from 7 to 9 s and from 11 to
-//! 13 s after the spawn, the view where the spawn left it (the fire rate
-//! capture, cod4-combat.md 2.1). `saw` faces `--face YAW` level, taps use
-//! at 2 s, fires 3 to 5 s, swings the view 70 right and 70 left of it 5 to
-//! 8 s, taps use again at 8.5 s and fires 9.5 to 10.5 s (a mounted SAW,
-//! cod4-gsc.md 9.2; use it with `--goto` behind the gun). `swap` shoots
-//! as `shoot` does until a weapon lies in its snapshot (eType 3), then,
-//! while weapon `--weapon N` is in hand, walks at the nearest one looking at it
-//! and holds use while the cursor hint is up, and from the first `a`
-//! server command on sends the weapon it names (the cgame's
-//! `cg_weaponSelect`; the use key's swap, cod4-gsc.md 9.1). `throwback`
-//! views the nearest other player and holds the frag key while its
-//! playerstate's `throwBackGrenadeTimeLeft` is set and no owner is
-//! named, so a live frag under its cursor hint goes back (9.3). `sway`
-//! views the nearest other player as `shoot` does and from 6 s after the
-//! spawn taps attack 250 ms apart while strafing, leaning, swinging the
-//! view and crouching, sighted and from the hip (the shot aim capture,
-//! cod4-combat.md 3.2). `poses` plays one state a life, by the life's
-//! number modulo 7: standing, crouched, prone, firing taps 300 ms apart
-//! from 1 s, a tap at 1 s and the reload key at 2 s, a jump at 2.4 s, a
-//! switch to the Beretta at 2.2 s (the corpse captures, cod4-combat.md 5).
-//! `prone` holds the prone key from 1 s past the spawn (`poses`' prone
-//! life, holding it from the spawn, never lay down). `rocket` selects weapon
-//! `--weapon N` from 1.5 s, taps attack at 4.5 s along `--face` and
-//! `--pitch` (-15 without it), then views the nearest other player from
-//! 9 s and taps again at 10 s (the rocket captures, cod4-combat.md 12).
-//! `sticky` selects `--weapon N` from 1.5 s and presses a detonator
-//! grenade's fire key (0x80000, C4's) at 7 s along `--face` and `--pitch`,
-//! then views the nearest other player from 11 s and presses it again at
-//! 12 s (the sticky captures, cod4-combat.md 10.2.1). `plant` is `sticky`
-//! on the attack key, a claymore's throw.
-//! `push` faces `--face` level, walks forward 3 to 6 s, strafes right 6
-//! to 7 s, backs off 7 to 8.5 s and walks forward again 8.5 to 10 s: into
-//! a player standing ahead (the touch capture, cod4-pmove.md 15.2).
-//! `sprint` runs a circle from 6.5 s, starting along `--face` and turning
-//! 90 degrees a second to the left: the sprint key from 7 s held past its
-//! time limit to 15.6 s, pressed again at 15.8 s (too little left), from
-//! 17.5 s to 19 s with a jump at 18.5 s, the crouch key at 19.5 s, and
-//! from 20.5 s with a second press at 21.3 s; the run stops at 22.5 s (the
-//! sprint capture, cod4-pmove.md 11.1).
-//! `sprintend` runs the same circle with the sprint key held from 7 s to
-//! 15 s, the sight key from 8 to 8.6 s, a jump at 10 s with a melee tap
-//! in the air at 10.25 s and the sprint key let go 10.3 to 10.35 s, a
-//! melee tap on the ground at 12 s, the sprint key let go 12.9 to 13.1 s
-//! under the sight key from 13 to 13.4 s, and a jump at 14 s with a frag
-//! tap in the air at 14.2 s and the key let go 14.3 to 14.35 s; the run
-//! stops at 15.5 s (the sprint ends capture, cod4-pmove.md 11.2).
-//! `nvg` presses the night vision action slot (`+actionslot 1`: 0x40000 in
-//! the one cmd at or past each time) at 2 s (inside `war`'s prematch
-//! freeze), 11 and 12.5 s, taps attack at 14.5 and 15 s with presses at
-//! 14.56 (inside the burst) and 15.3, taps reload at 16 s with a press at
-//! 16.5, and presses again at 18.5 s (cod4-combat.md 10.2.3.1).
-//! `--respawn` restarts the script's clock and `--goto` on every spawn;
-//! `--fire-after SECS` holds attack back until another player has been
-//! within 400 units for SECS; `--aim-z Z` aims Z over the nearest
-//! player's origin in place of its stance's 40, 28 or 6; `--corpse-z Z`
-//! counts corpses (eType 2) among the players viewed, aiming Z over their
-//! origin (the corpse capture, cod4-combat.md 5.3).
-//! `--goto`
-//! sends `setviewpos X Y Z` half a second after the first spawn (the server
-//! must run `devmap` for cheats). `--scores` sends `score` every 2 s from
-//! the spawn, as the cgame's `UpdateScores` does while the scoreboard is
-//! up (cod4-hud.md 7). Each packet carries three usercmds
-//! 16 ms apart, the first on the long branch with every field, the others
-//! the fewest bits off it; every cmd echoes `ps.weapon` and
-//! `ps.offHandIndex`. `--secs` counts from the first snapshot.
-//!
-//! The stats packets carry a fresh profile's block (`net::stats`). The first
-//! reliable command after the gamestate is `cp`, the pure checksums of the
-//! iwds in `--iwds` that the server lists, or the bare key without it; both
-//! pass a pure server's check (cod4-handshake.md 8).
-//! `--no-cp` leaves it out. `--answers "SECS team|class RESPONSE|..."`
-//! answers the team or class menu at each time past the first snapshot in
-//! place of `--team`'s two; answers at one time go in one packet.
-//! `--cmd "SECS TEXT"` (repeatable) sends TEXT as a client command SECS
-//! past the first snapshot (`say`, `kill`, `disconnect`). `--snaps N`
-//! sends a userinfo with `snaps N` on the first snapshot (the connect's
-//! says 20). Every change of `pm_type` is logged.
-//!
-//! `--download` fetches files over `svc_download` on the first gamestate,
-//! sending no usercmds meanwhile, as 1.7's `CL_InitDownloads` does: `auto`
-//! asks for every file `net::download::missing_files` lists (nothing held),
-//! a list asks for those names as given. Each block is answered with
-//! `nextdl`, each finished file logged with its size and CRC-32 (written
-//! under `--dl-dir` when given), a refusal or redirect logged and passed
-//! over; `donedl` follows the last (cod4-handshake.md 11). Run it only against a server on loopback inside
-//! `unshare -rnm` (recipe in cod4-handshake.md, section 7).
+//! Each packet carries three usercmds 16 ms apart, the first on the long branch with every field,
+//! the others the fewest bits off it.
 
 use anyhow::{Context, Result, bail};
 use std::io::Write;
@@ -129,62 +22,70 @@ use vcod_cod4::net::parse::{Gamestate, Op};
 use vcod_cod4::net::pure::block_checksum_key32;
 use vcod_common::net::Userinfo;
 
-/// `CS_SCRIPT_MENUS`: `mr` names a menu by its index past this slot
-/// (INFERRED).
+/// `CS_SCRIPT_MENUS`: `mr` names a menu by its index past this slot (not measured).
 const CS_MENUS: u16 = 1970;
 const PM_NORMAL: u32 = 0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Script {
+    /// Walks, strafes, jumps, crouches, goes prone, fires taps, throws a frag, says a line and
+    /// turns (cod4-netfields.md 8).
     Walk,
     Idle,
+    /// A spectator who taps attack every 3 s.
     Follow,
+    /// Aims down its sights at the nearest other player and taps attack every 250 ms.
     Shoot,
+    /// A spectator flying its keys from its first snapshot (cod4-pmove.md 13).
     Fly,
+    /// Two mantles and the leans (cod4-pmove.md 17); use it with `--goto`.
     Mantle,
+    /// Holds the frag key 0.8 s, 5 s after the spawn, past the prematch freeze (cod4-combat.md 10).
     Frag,
     /// `frag`'s throw on the secondary offhand's key (0x8000).
     Flash,
+    /// Taps the melee key every second (cod4-combat.md 10).
     Melee,
-    /// One melee press at 5 s with 1.7's charge pick
-    /// (`pmove::charge::client_pick`) in the cmd.
+    /// One melee press at 5 s with 1.7's charge pick (`pmove::charge::client_pick`) in the cmd
+    /// (cod4-pmove.md 19).
     Lunge,
+    /// Holds attack twice, the view where the spawn left it: the fire rate (cod4-combat.md 2.1).
     Auto,
-    /// Mans a turret ahead and lets it go (`--face`).
+    /// Mans a turret ahead and lets it go (`--face`, `--goto` behind the gun; cod4-gsc.md 9.2).
     Saw,
-    /// Shoots until a weapon drops, then walks to it and takes it with
-    /// the use key.
+    /// Shoots until a weapon drops, then, while `--weapon` is in hand, walks to it and takes it
+    /// with the use key, and selects the weapon each `a` command names (cod4-gsc.md 9.1).
     Swap,
-    /// Throws back a live frag under its cursor hint.
+    /// Throws back a live frag under its cursor hint (cod4-gsc.md 9.3).
     Throwback,
-    /// `shoot` while strafing, leaning, crouching and swinging the view.
+    /// `shoot` while strafing, leaning, crouching and swinging the view (cod4-combat.md 3.2).
     Sway,
-    /// One state a life (`--respawn`), the shot due 2.5 s past the spawn.
+    /// One state a life (`--respawn`), the shot due 2.5 s past the spawn (cod4-combat.md 5).
     Poses,
-    /// The prone key held from 1 s.
+    /// The prone key held from 1 s: held from the spawn, the body never lies down.
     Prone,
-    /// `--weapon` up, one round along `--face` and `--pitch`, one at the
-    /// nearest player.
+    /// `--weapon` up, one round along `--face` and `--pitch`, one at the nearest player
+    /// (cod4-combat.md 12).
     Rocket,
-    /// `--weapon` up, the detonator key's throw along `--face` and
-    /// `--pitch`, then one at the nearest player.
+    /// `--weapon` up, the detonator key's throw along `--face` and `--pitch`, then one at the
+    /// nearest player (cod4-combat.md 10.2.1).
     Sticky,
     /// `sticky` on the attack key.
     Plant,
-    /// Walks along `--face` into what is ahead, strafes, backs off and
-    /// walks in again.
+    /// Walks along `--face` into what is ahead, strafes, backs off and walks in again
+    /// (cod4-pmove.md 15.2).
     Push,
-    /// Runs a circle, sprinting to the time limit, into the recharge, into
-    /// a jump, a crouch and a second press.
+    /// Runs a circle, sprinting to the time limit, into the recharge, into a jump, a crouch and a
+    /// second press (cod4-pmove.md 11.1).
     Sprint,
-    /// `sprint`'s circle into the sight, the melee and the frag.
+    /// `sprint`'s circle into the sight, the melee and the frag (cod4-pmove.md 11.2).
     SprintEnd,
-    /// Presses night vision at [`NVG_PRESSES`], firing and reloading
-    /// between.
+    /// Presses night vision at [`NVG_PRESSES`], firing and reloading between (cod4-combat.md
+    /// 10.2.3.1).
     Nvg,
 }
 
-/// `nvg`'s night vision presses, seconds past the spawn.
+/// Seconds past the spawn: the first inside `war`'s prematch freeze, the fourth inside a burst.
 const NVG_PRESSES: [f32; 8] = [2.0, 11.0, 12.5, 14.56, 15.3, 16.5, 18.5, 99.0];
 /// The night vision action slot's bit, one cmd long (`cg.extraButtons`).
 const NIGHT_VISION: u32 = 0x4_0000;
@@ -240,9 +141,6 @@ fn script_cmd(
     match script {
         Script::Idle => {}
         Script::Poses => match life % 7 {
-            // Standing, crouched, prone; firing taps 300 ms apart from
-            // 1 s; one tap at 1 s and the reload key at 2 s; a jump at
-            // 2.4 s; the Beretta's switch at 2.2 s.
             1 => c.buttons |= buttons::CROUCH,
             2 => c.buttons |= buttons::PRONE,
             3 if s.is_some_and(|s| s >= 1.0 && (s - 1.0) % 0.3 < 0.05) => {
@@ -326,9 +224,7 @@ fn script_cmd(
             }
         }
         Script::Saw => {
-            // Faces the gun, taps use at 2 s, fires 3..5 s, swings the view
-            // 70 right of the gun and 70 left (past its 45 arcs) 5..8 s,
-            // taps use at 8.5 s to let go, fires its own weapon 9.5..10.5 s.
+            // The view swings 70 right and left of the gun, past its 45 arcs.
             pitch = 0.0;
             yaw = face;
             if let Some(s) = s {
@@ -393,12 +289,7 @@ fn script_cmd(
             }
         }
         Script::Sway => {
-            // From 6 s past the spawn (the prematch freeze over), each
-            // phase taps attack 250 ms apart at the nearest player:
-            // sighted strafing 6..9, sighted leaning left 9..10.5 and
-            // right 10.5..12, the sight down 12..13, from the hip
-            // strafing 13..16, sighted swinging the view 16..18, then
-            // crouched, sighted and strafing 18..21.
+            // From 6 s past the spawn, the prematch freeze over.
             if let (Some(t), Some(s)) = (target, s) {
                 [pitch, yaw] = t;
                 let phase = |a: f32, b: f32| (a..b).contains(&s);
@@ -429,10 +320,7 @@ fn script_cmd(
             }
         }
         Script::Fly => {
-            // A free spectator from its first snapshot (the team menu's
-            // `mr` goes at 1 s): forward, strafe, up and down on the lean
-            // keys, forward pitched down, back-left while turning, the
-            // crouch and prone keys, then forward into whatever is ahead.
+            // The team menu's `mr` goes at 1 s; the lean keys move a spectator up and down.
             if within(3.0, 5.0) || within(9.0, 11.0) || within(15.0, 19.0) {
                 c.forwardmove = 127;
             }
@@ -687,10 +575,8 @@ fn aim_at(
     ])
 }
 
-/// 1.7's charge pick over the snapshot's other players, each box from
-/// its origin to a standing helmet's 70 (`pmove::charge::client_pick`),
-/// the eye at the playerstate's origin and view height, the view the
-/// cmd's (over `delta_angles`), `cg_fov` 65 on 4:3.
+/// 1.7's charge pick (`pmove::charge::client_pick`) over the other players, each box from its
+/// origin to a standing helmet's 70, the view the cmd's (over `delta_angles`), `cg_fov` 65 on 4:3.
 fn charge_at(ps: &PlayerState, ents: &[EntityState], c: &UserCmd) -> (u16, u8) {
     use vcod_cod4::pmove::charge::{AimBody, AimEye, client_pick};
     let v = |n: &str| glam::Vec3::from_array([0, 1, 2].map(|k| ps_f32(ps, &format!("{n}[{k}]"))));
@@ -826,7 +712,10 @@ fn main() -> Result<()> {
             .position(|a| a == k)
             .and_then(|i| args.get(i + 1))
     };
+    // Counted from the first snapshot.
     let secs: u64 = opt("--secs").map_or(Ok(15), |s| s.parse())?;
+    // The team menu's answer goes a second after the first snapshot, the class's 1.5 s later.
+    // Without one the probe stays a spectator in the team menu (cod4-netfields.md 6).
     let team = opt("--team").cloned();
     let class = opt("--class").map_or("assault_mp,0", String::as_str);
     let script = match opt("--script").map(String::as_str) {
@@ -858,15 +747,23 @@ fn main() -> Result<()> {
     };
     let name = opt("--name").map_or("vcodprobe", String::as_str);
     let qport: u16 = opt("--qport").map_or(Ok(0x1234), |s| s.parse())?;
+    // The checksums of the iwds in `--iwds` that the server lists, or the bare key: both pass a
+    // pure server's check (cod4-handshake.md 8).
     let cp = match (args.iter().any(|a| a == "--no-cp"), opt("--iwds")) {
         (true, _) => Cp::None,
         (false, Some(dir)) => Cp::Iwds(dir.into()),
         (false, None) => Cp::Bare,
     };
+    // `setviewpos X Y Z` half a second after the first spawn; the server must run `devmap`.
     let goto = opt("--goto").cloned();
+    // Restarts the script's clock and `--goto` on every spawn.
     let respawn = args.iter().any(|a| a == "--respawn");
+    // Aims this far over the nearest player's origin in place of its stance's 40, 28 or 6.
     let aim_z: Option<f32> = opt("--aim-z").map(|s| s.parse()).transpose()?;
+    // Counts corpses among the players viewed, aiming this far over their origin (cod4-combat.md
+    // 5.3).
     let corpse_z: Option<f32> = opt("--corpse-z").map(|s| s.parse()).transpose()?;
+    // Holds attack back until another player has been within 400 units for this many seconds.
     let fire_after: Option<f32> = opt("--fire-after").map(|s| s.parse()).transpose()?;
     let aim = Aim {
         face: opt("--face").map_or(Ok(0.0), |s| s.parse())?,
@@ -874,8 +771,11 @@ fn main() -> Result<()> {
         pitch: opt("--pitch").map_or(Ok(-15.0), |s| s.parse())?,
         item: None,
     };
+    // Sends `score` every 2 s, as the cgame does while the scoreboard is up (cod4-hud.md 7).
     let scores = args.iter().any(|a| a == "--scores");
+    // "SECS team|class RESPONSE|...", in place of `--team`'s two; those at one time share a packet.
     let answers = opt("--answers").cloned();
+    // A userinfo with this `snaps` on the first snapshot; the connect's says 20.
     let snaps = opt("--snaps").cloned();
     // `--cmd "SECS TEXT"`, any number: TEXT as a client command SECS past
     // the first snapshot.
@@ -887,6 +787,8 @@ fn main() -> Result<()> {
             extra.push((at.parse()?, text.to_string()));
         }
     }
+    // `auto` asks for every file `missing_files` lists, else FILE,FILE...; no usercmds go
+    // meanwhile, as under 1.7's `CL_InitDownloads` (cod4-handshake.md 11).
     let mut download = opt("--download").cloned();
     let mut fetch = Fetch {
         dir: opt("--dl-dir").map(Into::into),
@@ -1051,8 +953,7 @@ fn main() -> Result<()> {
                 cmds.push(c);
             }
         }
-        // The far origin keeps every playerstate's origin, velocity and view
-        // on the wire, which a capture has no other way to read
+        // The far origin keeps every playerstate's origin, velocity and view on the wire
         // (cod4-netfields.md 13).
         conn.send(&cmds, None)?;
         for got in conn.poll(Instant::now() + Duration::from_millis(50))? {

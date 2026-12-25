@@ -1,11 +1,8 @@
 //! Every stock MP map (`zone/english/mp_*.ff`, `_load` aside) through
-//! `vcod_cod4::mapworld::to_mapworld`: the conversion succeeds and every
-//! index the renderer and the cell vis follow stays in range (soups'
-//! vertices and indices, materials, lightmap pages, cell trees, portals,
-//! cull groups, the cell lookup tree, brush models), no surface is reached
-//! twice, and the dpvs walk ([`Map::cell_at`]) and the converted tree
-//! agree on a sample of points. Prints a line per map.
-//! `COD4_MAPS=a,b` keeps only maps whose name holds one of those words.
+//! `vcod_cod4::mapworld::to_mapworld`: every index the renderer and the cell vis follow stays in
+//! range, no surface is reached twice, and the dpvs walk ([`Map::cell_at`]) and the converted tree
+//! agree on a sample of points. Prints a line per map. `COD4_MAPS=a,b` keeps only maps whose name
+//! holds one of those words.
 
 use vcod_cod4::map::Map;
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};

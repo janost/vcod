@@ -1,9 +1,6 @@
-//! A 1.7 install's weapon models (docs/research/cod4-client-view.md 4.2,
-//! 4.5): each view gun's `hideTags` hide the attachments the weapon lacks,
-//! and every material of every weapon's gun, world, hands and knife
-//! models compiles to the state its bits give; a destructible car's
-//! `hidePart`s keep one pair of its four glass layers
-//! (cod4-client-view.md 15). Vacuous without `COD4_DIR`.
+//! A 1.7 install's weapon models (docs/research/cod4-client-view.md 4.2, 4.5): the view guns'
+//! `hideTags`, the state each gun material compiles to, and a destructible car's `hidePart`s (15).
+//! Vacuous without `COD4_DIR`.
 
 use std::collections::BTreeMap;
 use vcod_cod4::anim::{hide_part_bits, model_hiding, model_parts};
@@ -41,9 +38,6 @@ fn kept_materials(a: &Assets, weapon: &str) -> Vec<String> {
     m.lods[0].materials.clone()
 }
 
-/// `mp5_mp` hides the ACOG and the reflex sight its gun model carries,
-/// `mp5_acog_mp` keeps the ACOG, and the plain W1200 hides the reflex
-/// sight its reflex variant keeps (the live playtest's two sights).
 #[test]
 fn hide_tags_hide_the_attachments_a_weapon_lacks() {
     let Some(a) = common_mp() else {
@@ -103,10 +97,7 @@ fn weapon_models(a: &Assets) -> BTreeMap<String, &XModel> {
     out
 }
 
-/// Every material on every weapon model of `common_mp` compiles to the
-/// blend, alpha test, cull and depth write its lit state bits give
-/// (cod4-world.md 8), in a family vcod draws; a reflex sight's dot draws
-/// through its own technique with its `detailScale`.
+/// cod4-world.md 8; a reflex sight's dot draws through its own technique with its `detailScale`.
 #[test]
 fn weapon_model_materials_draw_their_state_bits() {
     let Some(a) = common_mp() else {
@@ -195,14 +186,9 @@ fn factor(f: Factor) -> BlendFactor {
     }
 }
 
-/// The pixel shaders the weapons', effects' and marks' draw techniques
-/// run, by name, and whether each writes its colour times its alpha, read
-/// off its bytecode (`--example techset_shaders common_mp <set>`,
-/// `tools/re/d3d9dis.py`; cod4-effects.md 13): the add shaders' last
-/// colour write multiplies by the alpha they write, the `b0` lit ones'
-/// colour map times vertex colour is scaled by its alpha first, the rest
-/// write their colour as is. `reflexsight.hlsl` is cod4-client-view.md
-/// 4.5's.
+/// Whether each draw technique's pixel shader writes its colour times its alpha, read off its
+/// bytecode (`--example techset_shaders common_mp <set>`, `tools/re/d3d9dis.py`;
+/// cod4-effects.md 13). `reflexsight.hlsl` is cod4-client-view.md 4.5's.
 const PIXEL_SHADERS: &[(&str, bool)] = &[
     ("vertcol_simple.hlsl", false),
     ("vertcol_simple_fog.hlsl", false),
@@ -251,12 +237,7 @@ fn draw_shader(a: &Assets, other: &Assets, id: vcod_cod4::assets::Id<Material>) 
     })
 }
 
-/// Every blended material on a weapon model, an effect element or a mark
-/// of `common_mp`: its set's class premultiplies exactly where its draw
-/// technique's pixel shader does ([`PIXEL_SHADERS`]; a shader not listed
-/// fails). The ACOG reticle's `mc_effect` runs `vertcol_simple_fog.hlsl`
-/// under (One, InvSrcAlpha): not premultiplied, its colour map's texels
-/// are.
+/// A shader that [`PIXEL_SHADERS`] does not list fails.
 #[test]
 fn weapon_and_effect_materials_premultiply_as_their_shaders() {
     use vcod_cod4::assets::fx::FxVisual;
@@ -321,12 +302,8 @@ fn material_id(a: &Assets, name: &str) -> vcod_cod4::assets::Id<Material> {
     vcod_cod4::assets::Id::new(a.materials.iter().position(|m| m.name == name).unwrap())
 }
 
-/// `_destructible.gsc` hides each part's later states' tags at the
-/// setup: the six windows' and four lights' `_d` tags. Their bits are the
-/// walk capture's `partBits` (0x242a, 0x92480000), and under them the
-/// sedan keeps its intact glass, inside and out, and none of the
-/// shattered; a cracked window (its tag hidden, its `_d` shown) the
-/// other way round.
+/// `_destructible.gsc` hides each part's later states' tags at the setup; the bits are the walk
+/// capture's `partBits`.
 #[test]
 fn a_destructible_sedans_parts_keep_one_glass_pair() {
     let Some(install) = cod4_install() else {

@@ -34,8 +34,6 @@ fn messages(name: &str) -> (Vec<(u32, Vec<u8>)>, Vec<(Vec<u8>, i32)>) {
     (server, client)
 }
 
-/// The gamestate and the first snapshots of two fights, each message
-/// mutated over a client that parsed the ones before it.
 #[test]
 fn hostile_server_messages_never_panic() {
     let huff = Huffman::new();
@@ -54,7 +52,6 @@ fn hostile_server_messages_never_panic() {
     }
 }
 
-/// A join's and a fight's client messages, mutated, through `read_ops`.
 #[test]
 fn hostile_client_messages_never_panic() {
     for name in ["handshake-1.7-cmds.txt", "play-1.7-kill-shooter.txt"] {
@@ -67,8 +64,6 @@ fn hostile_client_messages_never_panic() {
     }
 }
 
-/// CoD4x 21's side channel packets, its gamestate and stats messages, and
-/// the first snapshots after the gamestate, each mutated.
 #[test]
 fn hostile_x21_messages_never_panic() {
     let name = "handshake-x21.txt";

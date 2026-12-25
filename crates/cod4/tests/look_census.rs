@@ -1,10 +1,7 @@
-//! The fog and vision sets of every stock 1.7 MP map
-//! (docs/research/cod4-world.md 11): each map's scripts but
-//! mp_cargoship's and mp_killhouse's set an exp fog with a positive halfway distance, and the vision set the game type
-//! names after the prematch (`vision/<map>.vision`), the prematch's
-//! `mpintro` and the `default` a client starts from are in `common_mp`
-//! with every film key (some leave a glow key out). Prints each map's fog and film
-//! (`--nocapture`). Vacuous without `COD4_DIR`.
+//! The fog and vision sets of every stock 1.7 MP map (docs/research/cod4-world.md 11): the exp fog
+//! each map's scripts set, and the vision set the game type names after the prematch
+//! (`vision/<map>.vision`), the prematch's `mpintro` and the client's `default`, all in
+//! `common_mp`. Prints each map's fog and film (`--nocapture`). Vacuous without `COD4_DIR`.
 
 use vcod_cod4::look::{KEYS, map_fog, visions};
 use vcod_cod4::testing::cod4_install;

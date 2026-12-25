@@ -1,11 +1,6 @@
-//! Every stock MP map's light grid (`vcod_cod4::lightgrid`): the rows'
-//! run-length columns add up and cover every entry, and a lookup at each
-//! static model's lighting origin finds grid corners (none falls back to
-//! the missing colour), nor does an entity's lookup for a player standing
-//! on each spawn point (cod4-world.md 3.3); `ProbeFinder` picks every
-//! static model's stored reflection probe at its lighting origin, and a
-//! probe in range for each spawn point (9.7). Prints a line per map.
-//! cod4-world.md 3.1.
+//! Every stock MP map's light grid (`vcod_cod4::lightgrid`, cod4-world.md 3.1): the rows cover
+//! every entry, and a lookup at each static model's lighting origin and for a player on each spawn
+//! point (3.3) finds grid corners and a probe (9.7). Prints a line per map.
 
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::lightgrid::LightGrid;

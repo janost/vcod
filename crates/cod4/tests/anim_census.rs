@@ -1,9 +1,6 @@
-//! A 1.7 install's player clips and models in vcod-common's types
-//! (`vcod_cod4::anim`, docs/research/cod4-player-anims.md): every xanim of
-//! `common_mp` decodes with each data stream read to its last byte, every
-//! xmodel of `mp_crash` composes its local bind into the zone's own
-//! `baseMat`, and the player tree's clips all resolve. Vacuous without
-//! `COD4_DIR`.
+//! A 1.7 install's player clips and models in vcod-common's types (`vcod_cod4::anim`,
+//! docs/research/cod4-player-anims.md): every xanim of `common_mp`, every xmodel of `mp_crash`
+//! against the zone's own `baseMat`, and the player tree's clips. Vacuous without `COD4_DIR`.
 
 use glam::{Quat, Vec3};
 use vcod_cod4::anim::{BodySource, bones, clip, model};
@@ -127,10 +124,8 @@ fn the_kill_captures_death_anim_is_a_standing_death() {
     assert!(legs.contains(&36), "{legs:?}");
 }
 
-/// `player_die`'s death flips the toggle of whatever torso anim the live
-/// body holds: retail's 24 kills in the corpse run (cod4-combat.md
-/// 5, the torso at the call and the corpse's `torsoAnim` after it, one
-/// pair per state) hold for every command the clause offers.
+/// cod4-combat.md 5: the torso at the call and the corpse's `torsoAnim` after it, off retail's 24
+/// kills in the corpse run.
 #[test]
 fn a_death_flips_the_torso_toggle_it_finds() {
     let (Some(map), Some(common)) = (zone("mp_crash"), zone("common_mp")) else {

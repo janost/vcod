@@ -1,36 +1,12 @@
-//! `cod4_moves_ab`: retail 1.7's movement against `vcod_cod4::pmove`. Each
-//! capture's own usercmds (the client's `clc_move` ops) are replayed cmd
-//! for cmd from the snapshot of its last spawn on the capture's map, and
-//! every later snapshot's pmove fields are compared with the wire's words
-//! as the field's width carries them (an angle as its short).
+//! `cod4_moves_ab`: retail 1.7's movement against `vcod_cod4::pmove`
+//! (docs/research/cod4-pmove.md 13): each capture's own cmds replayed from the snapshot of its last
+//! spawn. The free run never looks back at retail; the resynced run restarts every row from
+//! retail's snapshot, keeping only what the wire lacks, and a field it finds wrong must stand in
+//! [`GAPS`]. A capture's header or its section names the recipe.
 //!
-//! Two replays per capture. The free run never looks back at retail: its
-//! first divergence is the report. The resynced run takes each snapshot's
-//! state as the next row's start (keeping only `oldVelocity`, which is not
-//! on the wire), so each row tests one snapshot's worth of cmds; a field it
-//! finds wrong must be named in [`GAPS`]. Needs `COD4_DIR`, save the taped
-//! walk at the end (docs/dev/testing.md, "Trace tapes").
-//!
-//! The kill capture's shooter replays armed: the weapon half runs on the
-//! level's weapon defs and its words ([`COMPARED_WEAPON`], the clip and the
-//! event ring) are compared too, from the first snapshot after its
-//! `setviewpos` (cod4-pmove.md 16).
-//!
-//! What the server writes into the thinker's playerstate outside pmove
-//! the replay writes at the same point: `ClientEvents`' after each cmd
-//! ([`Replay::think`]), `G_TouchTriggers`' at the frame's start
-//! ([`Replay::frame_start`]).
-//!
-//! `MOVES_REPORT=1` prints every mismatching row; `MOVES_TRACE=walk:resync:120`
-//! prints that row's cmds and the state ours reached.
-//! Recipes: `play-1.7-walk.txt` is docs/research/cod4-netfields.md 8,
-//! `play-1.7-kill-shooter.txt` section 10 there, `play-1.7-fly.txt` and
-//! `play-1.7-mantle.txt` (two mantles and the leans, cod4-pmove.md 17)
-//! and `play-1.7-firerate.txt` / `-firerate-rof.txt` (an AK-47 held on
-//! the trigger, cod4-combat.md 2.1), `play-1.7-lunge.txt` (a melee
-//! charge, cod4-pmove.md 19) and `play-1.7-sprint-sprinter.txt` (the
-//! sprints, cod4-pmove.md 11.1) carry their own in their headers. The
-//! mantle clips come out of `common_mp` (`pmove::mantle::install`).
+//! Needs `COD4_DIR`, save the taped walk at the end (docs/dev/testing.md, "Trace tapes").
+//! `MOVES_REPORT=1` prints every wrong row, `MOVES_TRACE=<capture>:<free|resync>:<row>` one row's
+//! cmds and the state ours reached.
 
 use std::collections::BTreeMap;
 
@@ -116,10 +92,9 @@ const CAPTURES: &[(&str, &str, &str, Option<i32>, bool)] = &[
 /// [`COMPARED_ANIM`] words are compared too.
 const ANIMATED: &[&str] = &["mantle", "sprint", "sprintend"];
 
-/// The captures retail ran under an `fs_game` (their probe gsc's mod),
-/// whose weapons are the `weapons/mp/` files `BG_LoadWeaponDef` parses,
-/// not the zones' structs: a swing's `meleeDelay` of 0.13 s reads 130 ms
-/// there where the zone's struct holds 129 (cod4-fastfile.md 13).
+/// The captures retail ran under an `fs_game`, whose weapons are the `weapons/mp/` files
+/// `BG_LoadWeaponDef` parses: a `meleeDelay` of 0.13 s reads 130 ms there where the zone's struct
+/// holds 129 (cod4-fastfile.md 13).
 const FS_GAME: &[&str] = &["autofire", "doubletap", "sprint", "sprintend"];
 
 /// The fire rate captures' first rows: the snapshot after the probe gsc's
@@ -130,20 +105,17 @@ const AUTOFIRE_FROM: i32 = 30350;
 /// `CS_WEAPONS`: the level's weapon names, weapon 1 first.
 const CS_WEAPONS: u16 = 2258;
 
-/// What the resynced replay still gets wrong: (capture, field, rows, why).
-/// The rows are exact: a fix that rights one fails the gate until the
-/// entry shrinks. Each reason names its section of
-/// docs/research/cod4-pmove.md.
+/// What the resynced replay still gets wrong: (capture, field, rows, why). The rows are exact: a
+/// fix that rights one fails the gate until the entry shrinks. Each reason names its section of
+/// cod4-pmove.md.
 const GAPS: &[(&str, &str, usize, &str)] = &[];
 
-/// The dropped weapons a capture's thinker takes, which its own capture
-/// never shows (the item is freed before any snapshot): (file, the
-/// snapshot's serverTime, the weapon, the item's rounds). Taken at the
-/// frame's start ([`Replay::frame_start`], cod4-combat.md 6.2).
+/// The dropped weapons a capture's thinker takes, freed before any snapshot shows them: (file, the
+/// snapshot's serverTime, the weapon, the item's rounds). Taken at the frame's start
+/// ([`Replay::frame_start`], cod4-combat.md 6.2).
 const PICKUPS: &[(&str, i32, u32, i32)] = &[
-    // The lunge's kill drops the target's M16 (27) under the attacker, who
-    // holds one: its clip 30 and stock 60, the spawn rounds of the class
-    // both probes got, which the target never fired.
+    // The lunge's kill drops the target's M16 (27) under the attacker, who holds one: clip 30 and
+    // stock 60, the class's spawn rounds, which the target never fired.
     ("play-1.7-lunge.txt", 52450, 27, 90),
 ];
 
@@ -483,11 +455,9 @@ impl Replay<'_> {
         rows
     }
 
-    /// `delta_angles` as the server holds it. The wire carries a rounded
-    /// short (`-100`), the server a float within half a short's step, which
-    /// turns every view the cmds build: the yaw is the float in that step
-    /// whose free run matches retail longest, the wire's own on a tie
-    /// (docs/research/cod4-pmove.md 13).
+    /// The wire carries `delta_angles` as a rounded short (`-100`), the server a float within half
+    /// a short's step: the yaw is the float in that step whose free run matches retail longest, the
+    /// wire's own on a tie (docs/research/cod4-pmove.md 13).
     fn fit_delta(&self, start: usize) -> [f32; 3] {
         const ROWS: usize = 60;
         let ps = PlayerState::from_wire(&self.cap.snaps[start].1);
@@ -513,10 +483,8 @@ impl Replay<'_> {
         best.1
     }
 
-    /// One cmd, armed when the capture is, and with the anim script when it
-    /// is [`ANIMATED`]: the viewmodel weapon's anim type and class as
-    /// `BG_AnimUpdatePlayerStateConditions` sets them (the offhand while it
-    /// is in hand).
+    /// One cmd, armed when the capture is, with the anim script when it is [`ANIMATED`]: the
+    /// viewmodel weapon's anim type and class (the offhand while it is in hand).
     fn step(&self, ps: &mut PlayerState, c: &Cmd, old: &mut Cmd) {
         let w = self.weapon(ps);
         match (self.defs, self.anims) {
@@ -553,13 +521,9 @@ impl Replay<'_> {
         }
     }
 
-    /// One cmd as `ClientThink_real` runs it: the step, then `ClientEvents`
-    /// on each event it raised (`cod4_lnxded` 0x80a62f4..0x80a6327) where
-    /// the server writes back into the thinker, for the cmd that ends in
-    /// snapshot `k`: `EV_USE_OFFHAND` throws the offhand and
-    /// `G_FireGrenade` zeroes the fuse (cod4-combat.md 10.1.1);
-    /// `EV_FIRE_MELEE` on a swing the capture shows meeting a body rings
-    /// `EV_MELEE_BLOOD` on the attacker (10.4.1).
+    /// One cmd as `ClientThink_real` runs it: the step, then what `ClientEvents` (`cod4_lnxded`
+    /// 0x80a62f4..0x80a6327) writes back into the thinker: a thrown grenade's fuse zeroed
+    /// (cod4-combat.md 10.1.1), `EV_MELEE_BLOOD` on a swing that met a body (10.4.1).
     fn think(&self, ps: &mut PlayerState, c: &Cmd, old: &mut Cmd, k: usize) {
         let from = ps.event_sequence;
         self.step(ps, c, old);
@@ -583,10 +547,8 @@ impl Replay<'_> {
         }
     }
 
-    /// `G_RunFrame`'s start (0x80b624b..0x80b6298), after the frame's cmds
-    /// and before snapshot `k`: `G_TouchTriggers` (0x80a5352) on each
-    /// client, here the [`PICKUPS`] a capture names
-    /// (`pmove::weapon::take_ammo`, cod4-combat.md 6.2).
+    /// `G_RunFrame`'s start (0x80b624b..0x80b6298), before snapshot `k`: `G_TouchTriggers`
+    /// (0x80a5352) on each client, here the [`PICKUPS`] (cod4-combat.md 6.2).
     fn frame_start(&self, ps: &mut PlayerState, k: usize) {
         let (Some(defs), Some((weapon, rounds))) = (self.defs, self.cap.server[k].pickup) else {
             return;
@@ -742,10 +704,8 @@ fn print_outcome(name: &str, out: &Outcome) -> Vec<String> {
     unexplained
 }
 
-/// The level's weapon defs by number (0 the empty hand), each ammo and
-/// clip slot the first earlier weapon's of its name, as the server's
-/// registration gives them (`BG_SetupAmmoIndexes`,
-/// `game::cod4::weapons`).
+/// The level's weapon defs by number (0 the empty hand), each ammo and clip slot the first earlier
+/// weapon's of its name (`BG_SetupAmmoIndexes`).
 fn weapon_defs(
     install: &vcod_cod4::install::Install,
     map: &str,
@@ -897,11 +857,7 @@ fn cod4_moves_ab() {
     );
 }
 
-/// The trigger held through a mantle fires nothing: the mantle capture's
-/// own cmds, armed, with attack added to every cmd from its first mantle
-/// on. While `PMF_MANTLE` is up no round goes (no fire event, the clip
-/// untouched) and the weapon is put away to 0, as `Mantle_IsWeaponInactive`
-/// puts it (cod4-pmove.md 16).
+/// `Mantle_IsWeaponInactive`, cod4-pmove.md 16.
 #[test]
 fn the_trigger_fires_nothing_through_a_mantle() {
     let Some(install) = cod4_install() else {
@@ -977,13 +933,8 @@ fn bursts(shots: &[i32]) -> Vec<usize> {
     out
 }
 
-/// The AK-47 on the trigger, plain and under Double Tap: each burst fires
-/// as many rounds on ours, the capture's cmds replayed free from its armed
-/// snapshot, as on retail, counted off the fire events each snapshot's
-/// ring adds. Retail's clock drops what a step overshoots and Double Tap
-/// rounds each scaled step to the millisecond (cod4-combat.md 2.1), so at
-/// 16 ms cmds the 85 ms round takes six cmds plain and four with the perk:
-/// half as many rounds again, not the multiplier's third.
+/// The clock drops what a step overshoots and Double Tap rounds each scaled step to the ms
+/// (cod4-combat.md 2.1): the 85 ms round takes six 16 ms cmds plain, four with the perk.
 #[test]
 fn cod4_fire_rate_ab() {
     let Some(install) = cod4_install() else {
@@ -1136,10 +1087,7 @@ fn record_cod4_tapes() {
     }
 }
 
-/// The taped captures replayed with no install: every trace pmove asks is
-/// answered off the capture's tape, and both runs must give the outcome the
-/// live gate gave when the tape was recorded, and pass [`GAPS`]. A trace
-/// off the tape stops the replay there.
+/// A trace off the tape stops the replay there.
 #[test]
 fn cod4_taped_moves_replay_without_the_zones() {
     if std::env::var_os("RECORD_TAPES").is_some() {

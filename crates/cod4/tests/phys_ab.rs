@@ -1,11 +1,8 @@
-//! `phys_ab`: retail 1.7's worlds 0 and 1 against `vcod_cod4::ode::phys`
-//! on the takes of `fixtures/phys/` (cod4-gsc.md 3.6.2, 3.6.9): each take's
-//! bodies built from their models (3.6.3) and set to the capture's start
-//! words, the world's seed and clock the capture's, stepped frame by frame
-//! as retail stepped them over the map's clip map, and compared step by
-//! step (3.6.7). A `body` line is dumped before the frame's sweep
-//! (0x5a6930), so each step is read where the port's step returns, and the
-//! sweep then runs as on retail. `COD4_DIR` unset passes vacuously.
+//! `phys_ab`: retail 1.7's worlds 0 and 1 against `vcod_cod4::ode::phys` on the takes of
+//! `fixtures/phys/` (cod4-gsc.md 3.6.2, 3.6.9): each take's bodies start at the capture's words,
+//! step frame by frame over the map's clip map and are compared step by step (3.6.7). A `body` line
+//! is dumped before the frame's sweep (0x5a6930), so each step is read where the port's step
+//! returns. Vacuous without `COD4_DIR`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -278,11 +275,9 @@ pub(crate) fn cases() -> Vec<Case> {
     ]
 }
 
-/// The take's world built: each body through `Phys_ObjCreate` and its
-/// collision off its model, with the capture's mass, friction, bounce and
-/// sound row (3.6.3 matched them word for word), then set to the `new`
-/// line's flags, idle counters, position, rotation, velocities and the
-/// push already in its accumulators; the seed and clock the capture's.
+/// The take's world: each body through `Phys_ObjCreate` and its collision off its model (3.6.3),
+/// then set to the `new` line's words, its accumulated push included; the seed and clock the
+/// capture's.
 fn build(t: &Take, models: &[&vcod_cod4::assets::model::XModel]) -> (PhysWorld, Vec<BodyId>) {
     let world = if t.world == 0 {
         WorldId::Dynent
@@ -476,12 +471,8 @@ fn worst(diffs: &[Diff]) -> Diff {
     )
 }
 
-/// Each take against the port, every step to its last (each body's sleep
-/// or the cut): every body's position and quaternion retail's to the bit
-/// and its flags retail's on every step (so each sleeps on retail's step),
-/// every `msecStep` and every seed after a step retail's, and the impact
-/// sounds retail's in count on every step, under one alias per retail
-/// handle and one handle per alias, each at retail's point.
+/// Every step's bodies, seed, `msecStep` and impact sounds are retail's to the bit
+/// (cod4-gsc.md 3.6.7).
 #[test]
 fn the_phys_takes_against_the_port() {
     let Some(install) = cod4_install() else {
@@ -569,12 +560,8 @@ fn check(f: &str, r: &Run) {
     assert_eq!(r.sound_pos, 0.0, "{f}: sound point");
 }
 
-/// The edges take's two shards each fell flat onto a terrain ridge of
-/// mp_crash, its centre over the ridge's edge, and the sweep that caught
-/// each (a 0.001 box) ended on the client's edge kernel (0x4eff70). Every
-/// one of the take's 119 hits is retail's to the bit; the server's float
-/// model parts on 3, both edges among them, and the server's edge kernel
-/// in the client's trace on the two edges (cod4-collision.md 3).
+/// cod4-collision.md 3: the sweep that caught each body ended on the client's edge kernel
+/// (0x4eff70).
 #[test]
 fn the_edges_takes_sweeps_trace_as_retails() {
     let take = format!("{FIXTURES}/edges-mp_crash-1.7.txt");
@@ -583,11 +570,7 @@ fn the_edges_takes_sweeps_trace_as_retails() {
     }
 }
 
-/// The threshold take's soup can fell straight onto the edge of mp_crash's
-/// doorway threshold at (130, 1984, 236) and its point sweep stopped on
-/// the threshold's top on each of steps 14 to 70 (cod4-gsc.md 3.6.10).
-/// Every one of the take's 172 hits, its 55 among them, is retail's to the
-/// bit; the server's float model parts on 55.
+/// cod4-gsc.md 3.6.10.
 #[test]
 fn the_threshold_takes_sweeps_trace_as_retails() {
     let take = format!("{FIXTURES}/threshold-mp_crash-1.7.txt");
@@ -603,10 +586,8 @@ fn start_words(b: &Body) -> Vec<u32> {
     v
 }
 
-/// A map's zone and clip map with the startup zones, as an effect's take
-/// plays on them: the impact sound aliases by row and each model's preset.
-/// Every zone keeps its bulk data: a `common_mp` effect's velocity graph
-/// is bulk.
+/// A map's zone and clip map with the startup zones, as an effect's take plays on them. Every zone
+/// keeps its bulk data: a `common_mp` effect's velocity graph is bulk.
 struct FxZones {
     map: Assets,
     startup: Vec<Assets>,
@@ -674,7 +655,7 @@ impl FxZones {
         })
     }
 
-    /// Effect `name` of the first zone holding it, and that zone.
+    /// The first zone that holds it.
     fn effect(&self, name: &str) -> (&Assets, &vcod_cod4::assets::fx::Fx) {
         self.zones()
             .into_iter()
@@ -707,17 +688,9 @@ fn new_words(n: &New) -> Vec<u32> {
         .collect()
 }
 
-/// An effect's take spawned through the FX path (cod4-effects.md 9.1.1):
-/// `effect` played at the pose of the map's dynamic entity at `at`, as its
-/// `destroyFx` (0x48deb1..0x48decf), its one-shot physics elements'
-/// instances seeded off the one effect seed (searched over all 479: the
-/// take's seed and start time enter only as their sum), each spawned and
-/// built by `fx_phys` with its visual's own model and preset. A take with
-/// `fxbody` lines gives the effect's frame, seed and start instead, and
-/// each element's seed is checked against them. Every body's position,
-/// quaternion and velocities equal the `new` line's to the bit, each picks
-/// the model `pins` names, and the world they make then passes
-/// [`the_phys_takes_against_the_port`]'s rule to the take's end.
+/// An effect's take spawned through the FX path (cod4-effects.md 9.1.1) as the `destroyFx` of the
+/// dynamic entity at `at` (0x48deb1..0x48decf). Without `fxbody` lines the seed is searched over
+/// all 479: seed and start enter only as their sum.
 fn fx_take(map_name: &str, effect: &str, at: Vec3, file: &str, pins: &[String]) {
     let Some(install) = cod4_install() else {
         return;
@@ -774,9 +747,8 @@ fn fx_take(map_name: &str, effect: &str, at: Vec3, file: &str, pins: &[String]) 
         }
         out
     };
-    // Each seed's farthest spawn from its body's start, the body sitting
-    // at its mass centre a hair off the spawn; a take's own seed is taken
-    // as it stands (the copy paper's centres sit 3.9 units off).
+    // The body sits at its mass centre, a hair off the spawn; a take's own seed is taken as it
+    // stands.
     let off = |k: u16| -> f32 {
         let s = spawns(k);
         if s.len() != captured.len() {
@@ -851,8 +823,7 @@ fn fx_take(map_name: &str, effect: &str, at: Vec3, file: &str, pins: &[String]) 
     check(&format!("{file} (FX path)"), &r);
 }
 
-/// Scenario 4 through the FX path: `props/watermelon`'s element 3, six
-/// instances under run bits 0xc0 off a sphere offset.
+/// Run bits 0xc0 off a sphere offset, six instances.
 #[test]
 fn the_watermelon_spawned_through_the_fx_path() {
     let at = Vec3::new(3672.6, -32.2, 43.5);
@@ -870,9 +841,8 @@ fn the_watermelon_spawned_through_the_fx_path() {
     );
 }
 
-/// Scenario 5 through the FX path: `props/copypaper_box_exp`'s elements 4
-/// and 5, one instance each under run bits 0x40, their origins taken into
-/// and out of the frame of a box turned 32 degrees (0x4a2220, 0x4a2021).
+/// Run bits 0x40: the origins go into and out of the frame of a box turned 32 degrees (0x4a2220,
+/// 0x4a2021).
 #[test]
 fn the_copy_paper_box_spawned_through_the_fx_path() {
     let at = Vec3::new(-201.184, 300.911, 0.0);
@@ -890,16 +860,9 @@ fn the_copy_paper_box_spawned_through_the_fx_path() {
     );
 }
 
-/// A looping effect's take through the FX path (cod4-effects.md 9.1.1.1):
-/// `effect`'s one looping physics element spawned off the take's `fxbody`
-/// frame, seed and start, sequence 0 with the effect (0x4a33b0) and then
-/// each frame's update over its last time to the step's `to` (0x4a30e0),
-/// until the update past `msecLoopingLife`, every body in the effect's own
-/// frame (0x4a1ff0 reads +0x28 and +0x44, not 0x4a2d50's lerp). Each
-/// spawn's element and seed equal its `fxbody` line's, each body comes in
-/// retail's frame with its `new` line's start words to the bit, and the
-/// world then passes [`the_phys_takes_against_the_port`]'s rule to the
-/// take's end.
+/// A looping effect's take (cod4-effects.md 9.1.1.1): sequence 0 with the effect (0x4a33b0), then
+/// each frame's update to the step's `to` (0x4a30e0) up to `msecLoopingLife`, every body in the
+/// effect's own frame (0x4a1ff0 reads +0x28 and +0x44, not 0x4a2d50's lerp). Else as [`fx_take`].
 fn fx_loop_take(map_name: &str, effect: &str, file: &str) {
     let Some(install) = cod4_install() else {
         return;
@@ -1016,9 +979,8 @@ fn fx_loop_take(map_name: &str, effect: &str, file: &str) {
     check(&format!("{file} (FX path)"), &r);
 }
 
-/// A frag on wood: `explosions/grenadeexp_wood`'s element 1, looping every
-/// 5 ms to 30 under run bits 0xc0, a cylinder offset round the effect's
-/// forward and nonzero `spawnAngles` (cod4-effects.md 9.1.1.4).
+/// Run bits 0xc0, a cylinder offset round the effect's forward and nonzero `spawnAngles`
+/// (cod4-effects.md 9.1.1.4).
 #[test]
 fn the_frag_on_wood_spawned_through_the_fx_path() {
     fx_loop_take(
@@ -1060,10 +1022,7 @@ pub(crate) fn dynents_of<'a>(t: &Take, defs: &'a [DynDef]) -> Vec<&'a DynDef> {
         .collect()
 }
 
-/// The mp_shipment frag (`fixtures/phys/`, cod4-gsc.md 3.6.9): eleven
-/// bottles and fruit flung off the floor by one blast, the last asleep on
-/// retail's step 1212 (20.6 s), held to [`check`]'s rule on the steps the
-/// take keeps (every tenth, and each body's first and first asleep).
+/// cod4-gsc.md 3.6.9; the take keeps every tenth step and each body's first and first asleep.
 #[test]
 fn the_shipment_frag_against_the_port() {
     let Some(install) = cod4_install() else {

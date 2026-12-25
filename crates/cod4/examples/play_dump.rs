@@ -1,15 +1,13 @@
-//! Prints a CoD4 capture (`--x21`: a join on CoD4x's protocol 21) as the
-//! client lived it: each client and server command, each configstring the
-//! gamestate carried (with `--cs`), and per snapshot the playerstate fields
-//! that changed (with `--ps`) and the entities that entered or left; with
-//! `--hud` the playerstate's hudelems each time they change.
+//! Prints a CoD4 capture as the client lived it: each command, and per snapshot the entities that
+//! entered or left.
 //!
-//!     play_dump CAPTURE.txt [--x21] [--cs] [--baselines] [--ps] [--hud] [--ent N] [--times]
+//! play_dump CAPTURE.txt [--x21] [--cs] [--baselines] [--ps] [--hud] [--ent N] [--times] [--moves]
 //!
-//! `--ent N` prints entity N's non-zero fields in every snapshot carrying it.
-//! `--times` prints every snapshot's `serverTime` (the `sv_fps` captures,
-//! cod4-server-frame.md 8). `--moves` prints each usercmd's time, angles,
-//! buttons, weapon and the branch it went on.
+//! `--x21` reads a join on CoD4x's protocol 21, `--cs` prints the gamestate's configstrings, `--ps`
+//! the playerstate fields that changed, `--hud` its hudelems when they change, `--ent N` entity N's
+//! non-zero fields in every snapshot, `--times` every snapshot's `serverTime` (the `sv_fps`
+//! captures, cod4-server-frame.md 8), `--moves` each usercmd's time, angles, buttons, weapon and
+//! the branch it went on.
 
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;

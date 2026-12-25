@@ -1,9 +1,7 @@
-//! A 1.7 install's MP effects through `vcod_cod4::fx`
-//! (docs/research/cod4-effects.md): every element of `common_mp`'s and
-//! `mp_crash`'s effects decodes, its samples sit where the counts say,
-//! and each velocity graph's summed displacement is the trapezoid sum of
-//! its velocities, the integral the runtime reads back. Vacuous without
-//! `COD4_DIR`.
+//! A 1.7 install's MP effects through `vcod_cod4::fx` (docs/research/cod4-effects.md): every
+//! element of `common_mp`'s and `mp_crash`'s effects decodes, its samples sit where the counts say,
+//! and each velocity graph's summed displacement is the trapezoid sum of its velocities. Vacuous
+//! without `COD4_DIR`.
 
 use std::collections::BTreeMap;
 use vcod_cod4::assets::Assets;
@@ -125,11 +123,8 @@ fn mp_effects_decode_and_integrate() {
     assert!(types.iter().all(|(_, t)| *t <= 8), "{types:?}");
 }
 
-/// A looping element's `(intervalMsec, count)`: `count` spawns in all,
-/// one an interval, 0x7fffffff for ever. Every effect's
-/// `msecLoopingLife` is its looping elements' longest
-/// `interval * (count - 1)`, or 0x7fffffff when one loops for ever
-/// (cod4-effects.md 5).
+/// cod4-effects.md 5: `msecLoopingLife` is the longest `interval * (count - 1)` of the looping
+/// elements, 0x7fffffff for ever.
 #[test]
 fn looping_counts_are_spawns_in_all() {
     let Some(common) = zone("common_mp") else {
@@ -160,10 +155,7 @@ fn looping_counts_are_spawns_in_all() {
     assert!(finite > 100 && forever > 50, "{finite} {forever}");
 }
 
-/// mp_crash's createfx ambience (cod4-effects.md 11): 36 one-shot effects
-/// settled 15 s before the load, each `fxid` one of the eight
-/// `level._effect` names its `_fx.gsc` loads, each a zone effect that
-/// loops for ever; no sounds.
+/// cod4-effects.md 11.
 #[test]
 fn mp_crash_places_its_createfx_ambience() {
     use vcod_cod4::fx::createfx;

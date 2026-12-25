@@ -1,11 +1,9 @@
-//! Every stock MP map zone (`zone/english/mp_*.ff`, the `_load` zones
-//! aside) built into a [`Map`]: every surface's indices, every cell's
-//! portals and trees and every collision index in range (the build fails
-//! otherwise), every world material's textures naming an image, and every
-//! image the map names decoding from the zone's pixels or the iwds' `.iwi`,
-//! or listed in [`CODE_IMAGES`]. Prints a line per map and the techsets
-//! the classifier leaves in [`Family::Other`]; `--nocapture` shows them.
-//! `COD4_MAPS=a,b` keeps only maps whose name holds one of those words.
+//! Every stock MP map zone (`zone/english/mp_*.ff`, the `_load` zones aside) built into a [`Map`],
+//! which fails on an index out of range; every world material's textures name an image, and every
+//! image decodes or stands in [`CODE_IMAGES`].
+//!
+//! Prints a line per map and the techsets the classifier leaves in [`Family::Other`]; `--nocapture`
+//! shows them. `COD4_MAPS=a,b` keeps only maps whose name holds one of those words.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vcod_cod4::map::Map;

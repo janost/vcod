@@ -67,9 +67,7 @@ fn replay_server() -> SocketAddr {
     addr
 }
 
-/// The authentication library's `cmd 8` ahead of the stats request ends
-/// the join with [`AUTH_REFUSAL`]: no stats go, and `disconnect` goes in
-/// three messages right after the first `cmd 8` came.
+/// `disconnect` goes in three messages right after the first `cmd 8` came.
 #[test]
 fn an_authenticating_server_is_refused_before_the_stats() {
     let addr = replay_server();
