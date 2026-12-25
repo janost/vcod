@@ -1192,7 +1192,6 @@ fn run() -> Result<()> {
         (None, Some(addr)) => {
             let server = addr.clone();
             let addr = std::net::SocketAddr::V4(net::master::resolve(addr)?);
-            let name = shell.cvar("name").unwrap_or("vcod").to_string();
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
             let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
@@ -1200,8 +1199,7 @@ fn run() -> Result<()> {
             cod4_loading = Some(cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
                 server,
-                name,
-                password: shell.cvar("password").unwrap_or("").to_string(),
+                info: shell.userinfo(),
                 join: play::cod4_menus::Join {
                     team: args.team.clone(),
                     class: args.class.clone(),

@@ -23,8 +23,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use vcod_common::net::Userinfo;
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::netchan::{Netchan, NetchanParams, scramble_client_ops};
+use vcod_common::text::{atoi, client_command_bytes, latin1, latin1_bytes};
 
 /// Acknowledged reliable commands kept: `MAX_RELIABLE_COMMANDS`, the ring
 /// the server keys a message off.
@@ -230,10 +232,32 @@ pub enum JoinNote {
 
 /// Told each [`JoinNote`]; shared across a download's reconnects.
 pub type Notes = Arc<dyn Fn(JoinNote) + Send + Sync>;
-/// The server's own test-client userinfo (cod4-handshake.md 3) with
-/// `rate` 25000; `name`, `protocol`, `challenge` and `qport` follow.
-const USERINFO: &str = "\\cg_predictItems\\1\\cl_punkbuster\\0\\cl_anonymous\\0\\color\\4\
-\\head\\default\\model\\multi\\snaps\\20\\rate\\25000";
+
+/// The userinfo dvars' info string: the server's own test client's
+/// (cod4-handshake.md 3) with `info`'s values. An unset one leaves its key
+/// out, as `Info_SetValueForKey` does.
+fn userinfo_string(info: &Userinfo, voice: bool) -> String {
+    let info = info.cleaned();
+    let mut ui = String::from(
+        "\\cg_predictItems\\1\\cl_punkbuster\\0\\cl_anonymous\\0\\color\\4\\head\\default\\model\\multi",
+    );
+    let mut set = |key: &str, v: &str| {
+        if !v.is_empty() {
+            ui.push_str(&format!("\\{key}\\{v}"));
+        }
+    };
+    set("snaps", &info.snaps);
+    set("rate", &info.rate);
+    if atoi(&info.www_download) != 0 {
+        set("cl_wwwDownload", "1");
+    }
+    if voice {
+        set("cl_voice", "1");
+    }
+    set("name", &info.name);
+    set("password", &info.password);
+    ui
+}
 
 /// What the first reliable command after a gamestate is
 /// (cod4-handshake.md 8).
@@ -253,18 +277,15 @@ pub enum Cp {
 pub type Tap = Box<dyn FnMut(&str, SocketAddr, &[u8]) -> Result<()> + Send>;
 
 pub struct Join {
-    pub name: String,
-    /// The userinfo's `password` (`g_password`), left out when empty.
-    pub password: String,
+    /// The userinfo dvars' values. With `cl_wwwDownload` on (flags 3,
+    /// iw3mp.exe 0x46e304) a `sv_wwwDownload` server redirects.
+    pub info: Userinfo,
     pub qport: u16,
     pub cp: Cp,
     /// Sockets standing in for the authorize servers, read alongside the
     /// server's so the tap logs what the server sends them.
     pub auth: Vec<UdpSocket>,
     pub tap: Option<Tap>,
-    /// `cl_wwwDownload`, a userinfo dvar (flags 3, iw3mp.exe 0x46e304):
-    /// on, the userinfo says so and a `sv_wwwDownload` server redirects.
-    pub www: bool,
     /// Set from another thread, every read after it fails with
     /// [`Cancelled`], so a join waiting on a silent server ends at once.
     pub cancel: Option<Arc<AtomicBool>>,
@@ -289,13 +310,14 @@ pub type StatsFor = Box<dyn FnMut(&str) -> Option<Stats> + Send>;
 impl Default for Join {
     fn default() -> Self {
         Join {
-            name: "vcod".into(),
-            password: String::new(),
+            info: Userinfo {
+                www_download: "0".into(),
+                ..Userinfo::default()
+            },
             qport: 0x1234,
             cp: Cp::Bare,
             auth: Vec::new(),
             tap: None,
-            www: false,
             cancel: None,
             notes: None,
             voice: false,
@@ -391,8 +413,10 @@ pub struct Conn {
     /// until [`Conn::take_prints`].
     prints: Vec<String>,
     /// The userinfo dvars as the connect sent them, which a change sends
-    /// again ([`Conn::set_name`]).
+    /// again ([`Conn::set_userinfo`]).
     userinfo: String,
+    /// [`Join::voice`].
+    voice: bool,
     /// CoD4x 21: the side channel, `None` on 1.7.
     side: Option<Link>,
     /// CoD4x 21: when the side channel's stats went, for
@@ -457,6 +481,7 @@ impl Conn {
             voice_in: Vec::new(),
             prints: Vec::new(),
             userinfo: String::new(),
+            voice: opts.voice,
             side: None,
             side_stats: None,
             side_downloads: Vec::new(),
@@ -472,38 +497,25 @@ impl Conn {
             Some(XPROTO) => Dialect::X21,
             Some(x) => return Err(Refused(cod4x_refusal(x)).into()),
         };
-        c.challenge = String::from_utf8_lossy(&chal)
+        c.challenge = latin1(&chal)
             .split_whitespace()
             .nth(1)
             .context("challenge")?
             .parse()?;
-        let www = if opts.www { "\\cl_wwwDownload\\1" } else { "" };
-        let vc = if opts.voice { "\\cl_voice\\1" } else { "" };
-        let mut ui = format!(
-            "{USERINFO}{www}{vc}\\name\\{}\\protocol\\{}\\challenge\\{}\\qport\\{}",
-            opts.name,
+        c.userinfo = userinfo_string(&opts.info, opts.voice);
+        let ask = format!(
+            "connect \"{}\\protocol\\{}\\challenge\\{}\\qport\\{}\"",
+            c.userinfo,
             dialect.wire().transport.version,
             c.challenge,
             c.qport
         );
-        if !opts.password.is_empty() {
-            ui.push_str(&format!("\\password\\{}", opts.password));
-        }
-        c.userinfo = format!("{USERINFO}{www}{vc}\\name\\{}", opts.name);
-        if !opts.password.is_empty() {
-            c.userinfo
-                .push_str(&format!("\\password\\{}", opts.password));
-        }
         let reply = c
-            .oob_reply(
-                format!("connect \"{ui}\"").as_bytes(),
-                b"connectResponse",
-                10,
-            )
+            .oob_reply(&latin1_bytes(&ask), b"connectResponse", 10)
             .map_err(cod4x_mismatch)?
             .context("no connectResponse")?;
         c.note(JoinNote::Connected);
-        let fs_game = String::from_utf8_lossy(&reply[b"connectResponse".len()..]);
+        let fs_game = latin1(&reply[b"connectResponse".len()..]);
         if let Some(stats) = opts.stats_for.and_then(|mut f| f(fs_game.trim())) {
             c.stats = stats;
         }
@@ -543,13 +555,13 @@ impl Conn {
     /// [`KEPT_COMMANDS`] unacknowledged, `CL_AddReliableCommand` drops the
     /// connection with `EXE_ERR_CLIENT_CMD_OVERFLOW` (cod4-handshake.md 4):
     /// nothing queues and the next [`Self::send`] or [`Self::poll`] fails.
-    pub fn command(&mut self, text: impl Into<Vec<u8>>) -> usize {
+    pub fn command(&mut self, text: impl AsRef<str>) -> usize {
         if i64::from(self.reliable_sequence()) - i64::from(self.commands_acked)
             > KEPT_COMMANDS as i64
         {
             self.overflowed = true;
         } else {
-            self.commands.push(text.into());
+            self.commands.push(client_command_bytes(text.as_ref()));
         }
         self.reliable_sequence() as usize
     }
@@ -1048,29 +1060,17 @@ impl Conn {
         self.disconnect.take()
     }
 
-    /// A new `name` (a userinfo dvar): `CL_CheckUserinfo` (`iw3mp.exe`
-    /// 0x46c680) sends `userinfo "<info>"` on the frame a userinfo dvar
-    /// changed, from `CA_CHALLENGING` on. The info is the dvars', without
-    /// the connect's `protocol`, `challenge` and `qport`. Nothing goes
-    /// when the name is the same.
-    pub fn set_name(&mut self, name: &str) {
-        self.set_userinfo("name", name);
-    }
-
-    /// Any userinfo dvar the connect sent (`name`, `snaps`, `rate`), sent
-    /// as [`Conn::set_name`] sends a name.
-    pub fn set_userinfo(&mut self, key: &str, value: &str) {
-        let pairs = vcod_common::net::connectionless::info_pairs(&self.userinfo);
-        if pairs.iter().any(|&(k, v)| k == key && v == value) {
+    /// The userinfo dvars: `CL_CheckUserinfo` (`iw3mp.exe` 0x46c680) sends
+    /// `userinfo "<info>"` on the frame one changed, from `CA_CHALLENGING`
+    /// on. The info is the dvars', without the connect's `protocol`,
+    /// `challenge` and `qport`. Nothing goes when nothing changed.
+    pub fn set_userinfo(&mut self, info: &Userinfo) {
+        let ui = userinfo_string(info, self.voice);
+        if ui == self.userinfo {
             return;
         }
-        let mut ui = String::new();
-        for (k, v) in pairs {
-            let v = if k == key { value } else { v };
-            ui.push_str(&format!("\\{k}\\{v}"));
-        }
+        self.command(format!("userinfo \"{ui}\""));
         self.userinfo = ui;
-        self.command(format!("userinfo \"{}\"", self.userinfo));
     }
 
     /// The server's out-of-band `print` texts since the last call:
@@ -1142,7 +1142,7 @@ impl Conn {
     /// mask still wants; 0 ends the stats). A download in flight ignores
     /// the first two (cod4-netfields.md 14.3).
     fn connectionless(&mut self, text: &[u8]) -> Result<()> {
-        let line = String::from_utf8_lossy(text);
+        let line = latin1(text);
         if let Some(body) = line.strip_prefix("print\n") {
             let body = body.split('\0').next().unwrap_or_default();
             self.prints.push(body.to_string());
@@ -1231,7 +1231,7 @@ impl Conn {
         let Some(gs) = self.client.gamestate.as_ref() else {
             return;
         };
-        let si = String::from_utf8_lossy(gs.configstring(1)).into_owned();
+        let si = gs.text(1);
         let cp = match &self.cp {
             Cp::None => return,
             Cp::Bare => pure::cp_command(&[], gs.checksum_feed),
@@ -1299,9 +1299,7 @@ impl Conn {
                     // `CL_ConnectionlessPacket`'s `print` in any state.
                     if let Some(text) = d.strip_prefix(b"\xff\xff\xff\xffprint\n") {
                         let text = text.split(|&b| b == 0).next().unwrap_or_default();
-                        self.note(JoinNote::Message(
-                            String::from_utf8_lossy(text).into_owned(),
-                        ));
+                        self.note(JoinNote::Message(latin1(text)));
                     }
                     return Ok(Some(d));
                 }
@@ -1344,7 +1342,7 @@ impl Conn {
                     return Ok(text.to_vec());
                 }
                 if let Some(why) = text.strip_prefix(b"error\n") {
-                    let why = String::from_utf8_lossy(why);
+                    let why = latin1(why);
                     return Err(Refused(why.trim_end_matches(['\n', '\0']).to_string()).into());
                 }
                 if text.starts_with(b"needcdkey") {
@@ -1380,7 +1378,7 @@ impl Conn {
                     .strip_prefix(&[0xff; 4])
                     .and_then(|t| t.strip_prefix(b"error\n"))
                 {
-                    let why = String::from_utf8_lossy(why);
+                    let why = latin1(why);
                     return Err(Refused(why.trim_end_matches(['\n', '\0']).to_string()).into());
                 }
             }
@@ -1574,6 +1572,7 @@ mod tests {
             voice_in: Vec::new(),
             prints: Vec::new(),
             userinfo: String::new(),
+            voice: false,
             side: None,
             side_stats: None,
             side_downloads: Vec::new(),
@@ -1662,6 +1661,28 @@ mod tests {
         assert_eq!(got.iter().map(|r| r.sequence).collect::<Vec<_>>(), [1, 3]);
         assert!(matches!(got[0].parsed.ops[..], [Op::Nop]));
         assert_eq!(c.ack, 3);
+    }
+
+    #[test]
+    fn a_userinfo_change_goes_out_once() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let mut c = joined(server.local_addr().unwrap());
+        let mut info = Userinfo {
+            name: "J\u{f6}rg\u{92}s \"a\\b;\"\n".into(),
+            rate: "5000".into(),
+            snaps: "30".into(),
+            password: String::new(),
+            www_download: "0".into(),
+        };
+        c.set_userinfo(&info);
+        c.set_userinfo(&info);
+        let base = b"userinfo \"\\cg_predictItems\\1\\cl_punkbuster\\0\\cl_anonymous\\0\\color\\4\\head\\default\\model\\multi";
+        let want = [&base[..], b"\\snaps\\30\\rate\\5000\\name\\J\xf6rg's ab\""].concat();
+        assert_eq!(c.commands(), [want]);
+        info.rate = "9000".into();
+        info.password = "x".into();
+        c.set_userinfo(&info);
+        assert!(c.commands()[1].ends_with(b"\\rate\\9000\\name\\J\xf6rg's ab\\password\\x\""));
     }
 
     /// A message the parse marks overflowed (an unknown op, a read past

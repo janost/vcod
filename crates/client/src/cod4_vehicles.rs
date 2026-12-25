@@ -842,7 +842,7 @@ mod tests {
             audio.step(&positions, &HashMap::new(), None);
             let snap = c.session.client().snapshots.last().cloned();
             if let (Some(sn), Some(gs)) = (&snap, c.session.gamestate()) {
-                let cs = |n: u16| String::from_utf8_lossy(gs.configstring(n)).into_owned();
+                let cs = |n: u16| gs.text(n);
                 let loops = crate::cod4_audio::loop_sounds(
                     &sn.entities,
                     &cs,

@@ -1455,8 +1455,12 @@ mod tests {
         let s = Cod4Session::connect(
             to,
             Connect {
-                password: "secret",
-                ..Connect::new("joiner", Join::default())
+                info: vcod_common::net::Userinfo {
+                    name: "joiner".into(),
+                    password: "secret".into(),
+                    ..Default::default()
+                },
+                ..Connect::default()
             },
         );
         assert!(s.is_ok(), "{:?}", s.err());

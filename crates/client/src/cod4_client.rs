@@ -1119,7 +1119,7 @@ impl Cod4Client {
         }
         let mut sounds = e.start_ambience(cx.fx, cx.fs, (scene.render_time, now));
         if let Some(snap) = self.session.client().snapshots.last() {
-            let cs = |n: u16| String::from_utf8_lossy(gs.configstring(n)).into_owned();
+            let cs = |n: u16| gs.text(n);
             sounds.extend(e.entity_fx(
                 cx.fx,
                 cx.fs,
@@ -1133,7 +1133,7 @@ impl Cod4Client {
         cx.audio.play_fx(cx.fs, sounds);
         // The entities' and the map's looping sounds.
         if self.sounds.is_some() {
-            let cs = |n: u16| String::from_utf8_lossy(gs.configstring(n)).into_owned();
+            let cs = |n: u16| gs.text(n);
             let ents = self
                 .session
                 .client()
@@ -1446,7 +1446,7 @@ impl Cod4Client {
             return;
         };
         let weapons = weapon_list(gs);
-        let cs = |n: u16| String::from_utf8_lossy(gs.configstring(n)).into_owned();
+        let cs = |n: u16| gs.text(n);
         if let Some(s) = &mut self.sounds {
             if let Some(t) = s.take_table() {
                 cx.audio.set_cod4_aliases(t);

@@ -221,7 +221,7 @@ impl Command {
     /// leading space (1.7's `MP_CONNECTED` lines, cod4-hud.md 2) makes the
     /// quoted message the first token, whose `M` is no command.
     pub fn parse(text: &[u8]) -> Option<Command> {
-        let text = String::from_utf8_lossy(text);
+        let text = vcod_common::text::latin1(text);
         let args = tokenize(&text);
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         Some(match args.first()?.chars().next()? {

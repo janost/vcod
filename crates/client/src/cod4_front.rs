@@ -425,7 +425,11 @@ impl App {
         log::info!("connecting to {addr}");
         vcod_common::laps::begin_load(format!("cod4 connect {addr}"));
         self.connect_addr = Some(addr.clone());
-        let name = self.shell.cvar("name").unwrap_or("vcod").to_string();
+        // The browser's popup fills the `password` a later change sends too.
+        if !password.is_empty() {
+            self.shell.set_for_run("password", &password);
+        }
+        let info = self.shell.userinfo();
         let join = crate::play::cod4_menus::Join {
             team: self.team.clone(),
             class: None,
@@ -440,8 +444,7 @@ impl App {
         self.cod4_loading = Some(Loader::start_named(addr.clone(), dir, move |at| JoinArgs {
             addr: at,
             server: addr,
-            name,
-            password,
+            info,
             join,
             game_dir,
             allow_download,
@@ -1881,8 +1884,11 @@ pub(crate) mod tests {
         let mut loader = Loader::start(JoinArgs {
             addr: std::net::SocketAddr::V4(join.addr),
             server: join.addr.to_string(),
-            name: "frontjoin".into(),
-            password: join.password,
+            info: vcod_common::net::Userinfo {
+                name: "frontjoin".into(),
+                password: join.password,
+                ..Default::default()
+            },
             join: crate::play::cod4_menus::Join::default(),
             game_dir: f.root.clone(),
             allow_download: false,

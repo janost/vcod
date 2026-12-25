@@ -146,24 +146,27 @@ impl ConnectOpts {
     }
 
     /// The userinfo string: CoD2's stock keys (cod2-protocol.md 1.2), the
-    /// values stripped of `\`, `;` and `"`, which an info string cannot
-    /// carry. `connect` adds `protocol`, `challenge` and `qport`.
+    /// values [`vcod_common::net::Userinfo::cleaned`]. `connect` adds
+    /// `protocol`, `challenge` and `qport`.
     pub fn userinfo(&self) -> String {
-        let clean = |v: &str| -> String {
-            v.chars()
-                .filter(|c| !matches!(c, '\\' | ';' | '"'))
-                .collect()
-        };
+        let v = vcod_common::net::Userinfo {
+            name: self.name.clone(),
+            rate: self.rate.clone(),
+            snaps: self.snaps.clone(),
+            password: self.password.clone(),
+            ..Default::default()
+        }
+        .cleaned();
         let mut ui = format!(
             "\\name\\{}\\rate\\{}\\snaps\\{}\\cl_punkbuster\\0\\cl_voice\\{}\\cl_wwwDownload\\{}",
-            clean(&self.name),
-            clean(&self.rate),
-            clean(&self.snaps),
+            v.name,
+            v.rate,
+            v.snaps,
             u8::from(self.voice),
             u8::from(self.www_download)
         );
-        if !self.password.is_empty() {
-            ui.push_str(&format!("\\password\\{}", clean(&self.password)));
+        if !v.password.is_empty() {
+            ui.push_str(&format!("\\password\\{}", v.password));
         }
         ui
     }
