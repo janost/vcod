@@ -204,9 +204,8 @@ impl Ui {
                     menu: self.menus[menu].name.clone(),
                     response: arg(1).to_string(),
                 }),
-                // `openForGameType <fmt>` / `closeForGameType <fmt>`
-                // (0x40010770, 0x400107f0): the menu `fmt` names once its
-                // `%s` holds the item's cvar.
+                // 0x40010770, 0x400107f0: the menu `fmt` names once its `%s`
+                // holds the item's cvar
                 "openforgametype" | "closeforgametype" => {
                     let value = self
                         .script_cvar
@@ -239,12 +238,9 @@ impl Ui {
         self.running -= 1;
     }
 
-    /// CoD2's `openMenuOnDvar`, `openMenuOnDvarNot`, `closeMenuOnDvar` and
-    /// `closeMenuOnDvarNot` `<dvar> <value> <menu>` (`UI_RunMenuScript`,
-    /// Mac 0x1548e8): the menu opens or closes when the dvar's value equals
-    /// `value` case folded, or for the `Not` pair when it does not. A dvar
-    /// that does not exist does nothing (`cannot find dvar`), as does a
-    /// missing argument.
+    /// CoD2's `openMenuOnDvar` and kin, `<dvar> <value> <menu>` (Mac 0x1548e8),
+    /// the value case folded. A dvar that does not exist does nothing, as does
+    /// a missing argument.
     fn menu_on_dvar(
         &mut self,
         parent: usize,
@@ -372,11 +368,8 @@ impl Ui {
                     self.browser.server_sort(c);
                 }
             }
-            // 1.5's opens `joinpb_popmenu` on a `pb` server while
-            // `cl_punkbuster` is 0 (ui_mp_x86.dll 1.5 0x4000b124), whose Yes
-            // turns PunkBuster on. vcod runs no PunkBuster, so it connects
-            // and shows the server's refusal (cod15-protocol-diff.md,
-            // "PunkBuster").
+            // 1.5's opens `joinpb_popmenu` on a `pb` server (0x4000b124). vcod runs no
+            // PunkBuster and shows the refusal (cod15-protocol-diff.md, "PunkBuster").
             "joinserver" => {
                 if let Some(addr) = self.selected {
                     out.push(UiEffect::Command(format!("connect {addr}")));
@@ -429,10 +422,9 @@ impl Ui {
         }
     }
 
-    /// The favourite checks `addFavorite` and `createFavorite` share
-    /// (ui_mp_x86.dll 0x4000a4a0), leaving the outcome in
-    /// `ui_favorite_message`. A host name is looked up first
-    /// ([`Self::poll_favorite`]); retail waits for it.
+    /// The checks `addFavorite` and `createFavorite` share (ui_mp_x86.dll
+    /// 0x4000a4a0), the outcome in `ui_favorite_message`. A host name is looked
+    /// up first ([`Self::poll_favorite`]); retail waits for it.
     pub(super) fn add_favorite(&mut self, name: &str, addr: &str) {
         self.fav_lookup = None;
         if !name.is_empty() && is_host_name(addr) {
@@ -469,10 +461,9 @@ impl Ui {
         }
     }
 
-    /// Whether `script` opens a menu that vcod cannot show, which tells the
-    /// player why. A button whose script would close its own menu first and
-    /// then open such a menu is refused whole but for its sound, so the
-    /// screen does not go blank.
+    /// Whether `script` opens a menu vcod cannot show, which tells the player
+    /// why. Such a script is refused whole but for its sound, as it may close
+    /// its own menu first.
     pub(super) fn refused(&self, script: &[String], out: &mut Vec<UiEffect>) -> bool {
         let cmds = ui_menu::script_commands(script);
         let args = |name: &'static str| {
@@ -500,10 +491,8 @@ impl Ui {
         self.cvar(name, shell)
     }
 
-    /// The cvars a menu reads: `cl_ingame` is whether the menus are up over
-    /// a game, `shortversion` is vcod's, `com_errorMessage` the last error,
-    /// `ui_multiplayer` 1 (this is the MP UI), `ui_mousePitch` on when `m_pitch` is
-    /// negative (as the UI sets it at load), anything this input set, then
+    /// The cvars a menu reads: the UI's own (`ui_mousePitch` on when `m_pitch`
+    /// is negative, as the UI sets it at load), anything this input set, then
     /// the console's.
     pub(crate) fn cvar(&self, name: &str, shell: &Shell) -> Option<String> {
         if let Some(i) = key_field(name) {
@@ -596,8 +585,6 @@ mod tests {
         assert_eq!(ui.menus[ui.open[0]].name, "main");
     }
 
-    /// `callvote.menu`'s map and game type picks go to the console as
-    /// `callvote` lines off the selected row and game type.
     #[test]
     fn the_callvote_menu_scripts_name_the_selection() {
         let Some(mut ui) = ui() else { return };
@@ -616,8 +603,6 @@ mod tests {
         }
     }
 
-    /// The kick pick names the selected snapshot client, cleaned and
-    /// quoted; the list is rebuilt at most every 3 s.
     #[test]
     fn the_kick_pick_names_the_selected_player() {
         let mut ui = Ui::new(&Pk3Fs::empty(), "0");
@@ -641,7 +626,6 @@ mod tests {
         assert!(out.is_empty(), "row 1 is past the rebuilt list");
     }
 
-    /// 1.5's TEMPBAN list votes the same selected row as the kick list.
     #[test]
     fn the_temp_ban_pick_names_the_selected_player() {
         let mut ui = Ui::new(&Pk3Fs::empty(), "0");
@@ -675,8 +659,6 @@ mod tests {
         assert!(ui.player_list_shown(&shell));
     }
 
-    /// A server-sent name holding a quote and `;` stays one forwarded
-    /// `callvote`.
     #[test]
     fn a_kicked_players_name_runs_no_command_of_its_own() {
         let mut ui = Ui::new(&Pk3Fs::empty(), "0");
@@ -722,8 +704,6 @@ mod tests {
         assert_eq!(shell.cvar("ui_favoriteAddress"), Some("c"));
     }
 
-    /// `cdkey_menu`: the upper-case fields take the key's quarters and its
-    /// check, Verify says whether they pass and keeps a valid key.
     #[test]
     fn the_cd_key_menu_verifies_what_is_typed() {
         let Some(mut ui) = ui() else { return };
@@ -779,9 +759,8 @@ mod tests {
         cdkey::forget(cdkey::KeyGame::Uo);
     }
 
-    /// A UI over a list menu `main` and the server's script menu `x`, which
-    /// its `t` opened, each with `onOpen { <script> }`; the console lines
-    /// their scripts ran go through the shell.
+    /// A UI over a list menu `main` and the script menu `x` its `t` opened,
+    /// each with `onOpen { <script> }`.
     fn opened(script: &str) -> (Ui, Shell, Vec<Effect>) {
         let menu = |name: &str| {
             format!(
@@ -812,9 +791,6 @@ mod tests {
             .collect()
     }
 
-    /// A server's menu runs none of the commands that give the player's
-    /// rights away, on a line of their own or behind another, on a click or
-    /// without one; what the stock script menus run still does.
     #[test]
     fn a_servers_menu_runs_no_command_that_needs_the_player() {
         for line in [
@@ -853,8 +829,6 @@ mod tests {
         );
     }
 
-    /// A stock front end menu the player opens off a server's keeps its
-    /// commands on a click, and only `exec` of the short list on its own.
     #[test]
     fn a_front_end_menu_over_a_servers_keeps_the_players_clicks() {
         let (mut ui, mut shell, _) = opened(r#"exec "bind w quit"; exec "exec a.cfg""#);
@@ -875,8 +849,7 @@ mod tests {
         assert_eq!(shell.bind("W"), Some("quit"));
     }
 
-    /// The server's `t` of a name a pak put into the menu lists gives that
-    /// menu no more than a script menu has.
+    /// A pak can put a script menu's name into the menu lists.
     #[test]
     fn a_list_menu_the_server_opens_is_the_servers() {
         let (mut ui, mut shell, _) = opened(r#"exec "bind w quit""#);
@@ -909,8 +882,6 @@ mod tests {
         assert_eq!(shell.cvar("ui_knows"), None);
     }
 
-    /// The CD key a player typed stays out of a server's menu: no script
-    /// reads, writes or tests its fields, and the console never holds them.
     #[test]
     fn a_servers_menu_never_sees_the_cd_key() {
         let script = r#"uiScript getCDKey; setcvar cdkey2 X; exec "setfromcvar name cdkey1";

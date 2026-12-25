@@ -1,7 +1,6 @@
-//! Start New Server (docs/research/cod11-front-end.md, section 18): the map
-//! and game type lists `ui_mp/createserver.menu` shows, and the `vcod-server`
-//! child process its Start button launches in place of retail's in-process
-//! `map` command. vcod has no listen server: Dedicated No runs the same
+//! Start New Server (docs/research/cod11-front-end.md, section 18): the lists
+//! of `ui_mp/createserver.menu`, and the `vcod-server` child its Start button
+//! launches where retail runs `map` in process. Dedicated No runs the same
 //! child and joins it once it answers.
 
 use std::fs::File;
@@ -157,13 +156,9 @@ pub struct StartServer {
     pub cod2: bool,
 }
 
-/// The `vcod-server` command line for `req`, with `value` reading a cvar
-/// (`None` or empty: left at the server's default). `sv_hostname` and
-/// `sv_maxclients` go through their own flags, every other cvar through
-/// `--set`. `fs_game` is the player's mod, which retail's in-process server
-/// shares with the client. Dedicated 0 (No) runs as 1: the child is a
-/// dedicated server either way, and only 2 heartbeats. A `vanilla` client
-/// starts a `--vanilla` server, which runs no mod.
+/// `value` reads a cvar; an empty one stays at the server's default. Dedicated
+/// 0 (No) runs as 1, as the child is a dedicated server either way and only 2
+/// heartbeats. A `vanilla` client's server runs no mod.
 pub fn server_args(
     req: &StartServer,
     port: u16,
@@ -329,10 +324,8 @@ impl Ui {
     }
 
     /// `uiScript voteMap`, `voteTypeMap` and `voteGame` (ui_mp_x86.dll
-    /// 0x4000af4c..0x4000b016): `callvote map <map>`, `callvote typemap
-    /// <gametype> <map>` or `callvote g_gametype <gametype>` off the
-    /// selected map and game type, to the console. Nothing without a map
-    /// selected, where a map is asked for.
+    /// 0x4000af4c) to the console's `callvote`. Nothing without a map selected,
+    /// where one is asked for.
     pub(super) fn vote_script(&self, script: &str, out: &mut Vec<UiEffect>) {
         let map = self.active_maps().get(self.map_row).map(|a| bare(&a.map));
         let gametype = self
@@ -348,9 +341,8 @@ impl Ui {
         out.push(UiEffect::Command(line));
     }
 
-    /// The cvars `createserver_op` (CoD2's `createserver_serversettings`)
-    /// and the `settings_*` menus edit, their `ui_` shadows left out: what
-    /// a listen server would read off the shared console.
+    /// The cvars the server settings menus edit, their `ui_` shadows left out:
+    /// what a listen server would read off the shared console.
     pub(super) fn server_cvars(&self) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         let menus = self.menus.iter().filter(|m| {
@@ -383,10 +375,8 @@ impl Ui {
         }
     }
 
-    /// A key while the cursor is over the map list
-    /// (`Item_ListBox_HandleKey`, 0x40011da0, which needs the cursor
-    /// inside the list): the arrows, Home, End and the page keys move the
-    /// selection. False when the key is not the list's.
+    /// A key while the cursor is over the map list (`Item_ListBox_HandleKey`,
+    /// 0x40011da0). False when it is not the list's.
     pub(super) fn map_list_key(&mut self, code: KeyCode) -> bool {
         let Some((m, i)) = self.hover else {
             return false;
@@ -468,8 +458,8 @@ pub fn join_step(answered: bool, exited: Option<String>, waited: Duration) -> Jo
     }
 }
 
-/// The last error of a `vcod-server` log, on one line: a log record of
-/// level `ERROR`, or `main`'s `Error: ` with its last cause.
+/// The last `ERROR` record of a `vcod-server` log, or `main`'s `Error: ` with
+/// its last cause, on one line.
 fn last_error(log: &str) -> Option<String> {
     let mut found = None;
     let mut causes = false;
@@ -667,9 +657,8 @@ pub fn server_exe() -> Result<PathBuf> {
 mod tests {
     use super::*;
 
-    /// The child of `a_stopped_server_gets_quit_before_a_kill`, which runs
-    /// this test binary in the server's place: it ends on `quit`, or never
-    /// when told `deaf`. Does nothing in a run of the tests.
+    /// The child of `a_stopped_server_gets_quit_before_a_kill`, which runs this
+    /// binary: it ends on `quit`, or never when told `deaf`.
     #[test]
     fn stands_in_for_a_server() {
         let told = |arg: &str| std::env::args().any(|a| a == arg);
@@ -685,7 +674,6 @@ mod tests {
         }
     }
 
-    /// Start with no map in the list says so on the screen.
     #[test]
     fn a_start_with_no_map_is_told() {
         let mut out = Vec::new();
@@ -704,9 +692,6 @@ mod tests {
         assert_eq!(m.front.requests, [Request::Tell(NO_MAP.into())]);
     }
 
-    /// Dropping the process sends `quit` down its stdin and waits for it
-    /// to end, instead of killing it: a child that exits on `quit` is gone
-    /// inside [`QUIT_WAIT`], one that never reads is killed after it.
     #[test]
     fn a_stopped_server_gets_quit_before_a_kill() {
         let dir = tempfile::tempdir().unwrap();
@@ -829,8 +814,6 @@ mod tests {
         ));
     }
 
-    /// The player reads what the log ends on: a level load's `ERROR` line
-    /// or `main`'s error with its cause, not the lines around it.
     #[test]
     fn the_last_error_of_the_log_is_told() {
         let log = "[2026-01-01T00:00:00Z ERROR vcod_server] an old one\n\
@@ -858,7 +841,6 @@ mod tests {
         assert!(args.iter().any(|a| a == "dedicated=1"));
     }
 
-    /// A `--vanilla` client's server is `--vanilla` and runs no mod.
     #[test]
     fn a_vanilla_client_starts_a_vanilla_server() {
         let req = StartServer {

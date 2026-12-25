@@ -179,12 +179,9 @@ impl Repeat {
     }
 }
 
-/// A key over a list with `len` rows (`Item_ListBox_HandleKey`'s vertical
-/// half, 0x40011da0): the arrows step the selection, Home and End jump to
-/// the ends, Page Up and Down move it a page (`h / elementHeight`); the
-/// first row follows so the selection stays in view. The keypad's keys do
-/// the same. An empty list still takes them. `None` when the key is not the
-/// list's.
+/// A key over a list with `len` rows (`Item_ListBox_HandleKey`'s vertical half,
+/// 0x40011da0); the first row follows so the selection stays in view. An empty
+/// list still takes its keys. `None` when the key is not the list's.
 pub(super) fn key(
     item: &UiItem,
     len: usize,
@@ -304,7 +301,6 @@ pub(super) fn paint_rows(
     }
 }
 
-/// The row under `cursor_y` in a list whose first row drawn is `top`.
 pub(super) fn row_at(item: &UiItem, cursor_y: f32, top: usize) -> usize {
     let row = ((cursor_y - item.rect[1] - 1.0) / item.element_height.max(1.0)).floor();
     row.max(0.0) as usize + top

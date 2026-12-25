@@ -52,10 +52,9 @@ impl Ui {
         &self.open[from.unwrap_or(0)..]
     }
 
-    /// `CL_GetMenuBlurRadius` (CoD2 Mac 0x00172970): with the UI's key
-    /// catcher up, the painted menus' `blurWorld`s added in quadrature
-    /// (`Menu_Paint` 0x0017077c), 480-high virtual units; 0 otherwise.
-    /// The caller drops it on a demo (cod2-materials.md 9.12).
+    /// `CL_GetMenuBlurRadius` (CoD2 Mac 0x00172970): the painted menus'
+    /// `blurWorld`s added in quadrature, in 480-high virtual units. The caller
+    /// drops it on a demo (cod2-materials.md 9.12).
     pub fn blur_world(&self) -> f32 {
         if !self.active() {
             return 0.0;
@@ -67,11 +66,9 @@ impl Ui {
             .sqrt()
     }
 
-    /// `_UI_KeyEvent` (0x4000d6f0) for a key, a button or a release: with
-    /// no focused menu (`Menu_GetFocused`, 0x40016970, finds none with
-    /// both flags) it clears the UI's key catcher bit, runs
-    /// `Key_ClearStates` and sets `cl_paused` 0, and the menus stay where
-    /// they are. True when the key went that way.
+    /// `_UI_KeyEvent` (0x4000d6f0) with no focused menu, for a key, a button or
+    /// a release: takes the UI down and leaves the menus where they are. True
+    /// when the key went that way.
     pub(super) fn unfocused_key(&mut self) -> bool {
         if self.active() && self.focused_menu().is_none() {
             self.down = true;
@@ -89,10 +86,9 @@ impl Ui {
         self.open_menu("main", shell, out);
     }
 
-    /// `UI_SetActiveMenu` 1 (ui_mp_x86.dll 0x4000d8a9): the UI's key
-    /// catcher up and `main` opened, then `error_popmenu` while
-    /// `com_errorMessage` holds anything but `;` (0x4000d8ef). Nothing
-    /// closes first.
+    /// `UI_SetActiveMenu` 1 (ui_mp_x86.dll 0x4000d8a9): `main`, then
+    /// `error_popmenu` while `com_errorMessage` holds anything but `;`
+    /// (0x4000d8ef). Nothing closes first.
     pub fn set_active_main(&mut self, shell: &Shell, out: &mut Vec<UiEffect>) {
         self.open_main(shell, out);
         if !self.error.is_empty() && !self.error.eq_ignore_ascii_case(";") {
@@ -137,9 +133,9 @@ impl Ui {
         self.open_menu(ERROR_POPUP, shell, out);
     }
 
-    /// `message` in `error_popmenu` over the menu that is up, or the main
-    /// menu with none, which the popup goes back to. False with no such
-    /// menu loaded, or while it shows another message.
+    /// `message` in `error_popmenu` over the menu that is up, else over the
+    /// main menu. False with no such menu loaded, or while it shows another
+    /// message.
     pub fn tell(&mut self, message: &str, shell: &Shell, out: &mut Vec<UiEffect>) -> bool {
         let Some(popup) = self.find(ERROR_POPUP).filter(|&m| !self.on_stack(m)) else {
             return false;
@@ -176,12 +172,9 @@ impl Ui {
             .collect();
     }
 
-    /// `UI_SetActiveMenu` cases 10 and 11 (0x4000da8b), a `t`: refused
-    /// (false) while a menu that did not come from a script popup has the
-    /// focus; the focused menu itself again changes nothing. Otherwise the
-    /// cursor goes to the centre, or the bottom-right corner for
-    /// `no_mouse`, every menu closes and `name` opens. A refused `t` waits
-    /// in the cgame and is offered again each frame (0x3002dd10).
+    /// `UI_SetActiveMenu` 10 and 11 (0x4000da8b), a `t`: false while a menu that is no
+    /// script popup has the focus; the caller offers it again each frame (0x3002dd10).
+    /// `no_mouse` parks the cursor in the bottom-right corner.
     pub fn open_script_popup(
         &mut self,
         name: &str,
@@ -220,11 +213,9 @@ impl Ui {
         self.open_menu(name, shell, out);
     }
 
-    /// `UI_SetActiveMenu` case 8 (0x4000da11), `mp_QuickMessage`: the
-    /// cursor parks in the bottom-right corner, every menu closes and
-    /// `quickmessage` opens.
-    /// False when no `quickmessage` is loaded (after a `ui_load`): the
-    /// menus still close and nothing opens.
+    /// `UI_SetActiveMenu` 8 (0x4000da11), `mp_QuickMessage`. False when no
+    /// `quickmessage` is loaded (after a `ui_load`): the menus still close and
+    /// nothing opens.
     pub fn open_quick_message(&mut self, shell: &Shell, out: &mut Vec<UiEffect>) -> bool {
         self.active_type = UIMENU_WM_QUICKMESSAGE;
         self.cursor = [639.0, 479.0];
@@ -247,12 +238,9 @@ impl Ui {
         self.key_as(KeyCode::Escape, Trigger::Event, shell).1
     }
 
-    /// `CG_MapRestart`'s menu closes (events doc 9.8): the script popup
-    /// twice as `u` closes it, its `scriptMenuResponse`s dropped as
-    /// `ui_scriptMenuAllowResponse` 0 drops them (ui_mp_x86.dll
-    /// 0x40011110); then each Escape syscall's three down Escs straight to
-    /// the UI, skipped while the active menu type is `UIMENU_MAIN` (1.1,
-    /// UI `vmMain` 8) or a fullscreen menu is up (1.5 and UO, `vmMain` 6).
+    /// `CG_MapRestart`'s closes (events doc 9.8), the popups' responses dropped
+    /// (0x40011110), then three Escapes, skipped under `UIMENU_MAIN` on 1.1 and
+    /// under a fullscreen menu on 1.5 and UO.
     pub fn map_restart(
         &mut self,
         closes: crate::play::join::RestartCloses,
@@ -280,12 +268,9 @@ impl Ui {
         out
     }
 
-    /// CoD2's `K` (`closeInGameMenu`): `CL_CloseInGameMenu` (Mac
-    /// 0x17afbe) runs `UI_CloseFocusedMenu` (0x1518ae) when the menu Esc
-    /// opened is up, which closes every menu unless a fullscreen one is
-    /// shown. The stock gametypes send it ahead of the `t` that answers an
-    /// `ingame` button, which `UI_SetActiveMenu` would refuse while
-    /// `ingame` holds the focus.
+    /// CoD2's `K` (`CL_CloseInGameMenu`, Mac 0x17afbe): closes every menu when the one
+    /// Esc opened is up, unless a fullscreen one is shown. It comes ahead of the `t` that
+    /// answers an `ingame` button, which would be refused otherwise.
     pub fn close_in_game_menu(&mut self, shell: &Shell) -> Vec<UiEffect> {
         let mut out = Vec::new();
         if self.active_type == UIMENU_INGAME && self.focused_menu().is_some() && !self.fullscreen()
@@ -295,10 +280,8 @@ impl Ui {
         out
     }
 
-    /// Whether a key press goes to the menus while `cl_bypassMouseInput`
-    /// lets the rest through (UI `vmMain` 14, 0x4000a170): an edit or a bind
-    /// waiting for its key takes every key, else only the focused menu's
-    /// `execKey`s.
+    /// Whether a key goes to the menus while `cl_bypassMouseInput` lets the
+    /// rest through (UI `vmMain` 14, 0x4000a170).
     pub fn wants_key(&self, code: KeyCode) -> bool {
         if self.editing() || self.waiting_for_key() {
             return true;
@@ -381,9 +364,8 @@ impl Ui {
         self.track_cursor(shell, out);
     }
 
-    /// `Menus_Close` (0x40010600): `onClose` runs while the menu is still
-    /// open (0x400105c0), then the menu leaves the stack (0x400104a0) and,
-    /// when it still has the focus, the new top takes it.
+    /// `Menus_Close` (0x40010600): `onClose` runs while the menu is still open
+    /// (0x400105c0); then the new top takes the focus if the menu had it.
     pub(super) fn close_menu(&mut self, name: &str, shell: &Shell, out: &mut Vec<UiEffect>) {
         if let Some(m) = self.find(name) {
             self.close_at(m, shell, out);
@@ -411,7 +393,6 @@ impl Ui {
         self.options.forget(m);
     }
 
-    /// Whether `m` is on the stack, shown or not.
     fn on_stack(&self, m: usize) -> bool {
         self.open.contains(&m) || self.hidden.iter().any(|&(h, _)| h == m)
     }
@@ -479,8 +460,6 @@ mod tests {
         assert_eq!(names(&ui), ["main"]);
     }
 
-    /// A menu that opens itself four times over, from its script or from an
-    /// item under the cursor, ends after its count of opens.
     #[test]
     fn a_menu_that_opens_itself_over_and_over_ends() {
         let opens = "open a; play x; open a; open b; open b; close b; open a";
@@ -544,8 +523,8 @@ mod tests {
         assert!(ui.active());
     }
 
-    /// The driver info and credits pages open (a mod or the console can
-    /// reach credits; the stock button is commented out).
+    /// A mod or the console can reach credits; the stock button is commented
+    /// out.
     #[test]
     fn the_driver_info_and_credits_pages_open() {
         let Some(mut ui) = ui() else { return };
@@ -671,10 +650,8 @@ mod tests {
         assert_eq!(ui.focused_menu(), Some(main));
     }
 
-    /// `Menus_HandleOOBClick` leaves the closed menu on the stack, hidden:
-    /// a menu opened over it and closed hands the focus to it, so no menu
-    /// has the keys, a `Menus_CloseAll` runs no `onClose` of it, and an
-    /// `open` shows it on top again.
+    /// A menu opened over it and closed hands the focus to it, so no menu has
+    /// the keys.
     #[test]
     fn an_out_of_bounds_closed_menu_stays_on_the_stack_hidden() {
         let Some(mut ui) = ui() else { return };
@@ -734,9 +711,6 @@ mod tests {
         assert_eq!(ui.focused_menu(), Some(mods));
     }
 
-    /// `_UI_KeyEvent` with no focused menu takes the UI down on the next
-    /// key or release and leaves the stack as it was; the next open brings
-    /// the UI back with the old menus still up.
     #[test]
     fn a_key_with_no_focused_menu_takes_the_ui_down() {
         let Some(mut ui) = ui() else { return };
@@ -790,8 +764,6 @@ mod tests {
         assert!(!ui.active());
     }
 
-    /// Menus that open themselves or each other from `onOpen` or
-    /// `mouseEnter` end.
     #[test]
     fn a_menu_opening_itself_ends() {
         let mut ui = ui_with_menu(
@@ -810,8 +782,6 @@ mod tests {
         assert_eq!(ui.focused_menu(), ui.find("c"));
     }
 
-    /// Off the server, a menu reads the console again, not the last
-    /// server's cvars: a drop and the main menu both forget them.
     #[test]
     fn the_server_cvars_go_with_the_game() {
         let mut ui = ui_with_menu(r#"{ menuDef { name "main" rect 0 0 640 480 } }"#);
@@ -836,8 +806,7 @@ mod tests {
         );
     }
 
-    /// `viewmap`'s layout image: the window's shader is the cvar's value,
-    /// inside the border, and nothing else of the item paints.
+    /// `viewmap`'s layout image.
     #[test]
     fn a_cvar_shader_item_paints_its_window_with_the_cvars_shader() {
         let mut ui = ui_with_menu(
@@ -969,7 +938,6 @@ mod tests {
         };
         assert!(drawn("ui_mp/assets/hud@window_background.tga"));
         assert!(drawn("ui_mp/assets/hud@m1carbine.tga"));
-        // The Main Menu tab opens `main` over the game.
         click_item(&mut ui, "weapon_american", "@MPMENU_MAIN_MENU", &shell);
         assert_eq!(top_name(&ui), "main");
         assert_eq!(ui.cvar("cl_ingame", &shell).as_deref(), Some("1"));
@@ -990,10 +958,9 @@ mod tests {
         cs
     }
 
-    /// The motd a player reads is the script menu's `text_motd`: `scr_motd`
-    /// in 1.1's team menu, `ui_motd` (the server's `scr_motd`) in 1.5's
-    /// and UO's `serverinfo_<gametype>`, both off the 140/204 mirror.
-    /// `g_motd`'s configstring (14, UO 15) reaches no menu.
+    /// `scr_motd` in 1.1's team menu, `ui_motd` in 1.5's and UO's
+    /// `serverinfo_<gametype>`, both off the 140/204 mirror. `g_motd`'s
+    /// configstring (14, UO 15) reaches no menu.
     fn shows_the_mirrors_motd(
         fs: &Pk3Fs,
         proto: &vcod_common::net::protocol::Cod1Wire,

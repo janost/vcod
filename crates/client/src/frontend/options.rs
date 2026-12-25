@@ -26,11 +26,9 @@ use super::{Ui, UiEffect};
 use crate::console::shell::{Shell, bare, quotable};
 use crate::hud::HudQuad;
 
-/// The commands a bind item can change; any other shows as unbound. One
-/// table holds the `g_bindings` of the games this front end runs, as no
-/// stock menu names a command only another game's has: 1.1's (`ui_mp_x86.dll` 0x40036130, 50 records), the five
-/// United Offensive adds (`uo_ui_mp_x86.dll` 0x400406b0, 55 records) and the
-/// fifteen of CoD2 1.3 (`CoD2MP_s.exe` 0x5dcd60, 56 records).
+/// The commands a bind item can change; any other shows as unbound. The
+/// `g_bindings` of 1.1 (0x40036130), United Offensive (0x400406b0) and CoD2 1.3
+/// (0x5dcd60) in one table, as no stock menu names only another game's.
 const BIND_COMMANDS: &[&str] = &[
     "+scores",
     "+speed",
@@ -173,10 +171,9 @@ pub(super) struct EditPos {
     pub(super) offset: usize,
 }
 
-/// `Item_TextField_HandleKey`'s 1024-byte buffer (0x40012690): the cvar's
-/// text, NUL-padded, with `len` its length held to `maxChars`. The edits
-/// move characters as its `memmove`s do, so a cursor past the text leaves
-/// a gap that ends it.
+/// `Item_TextField_HandleKey`'s 1024-byte buffer (0x40012690), NUL-padded,
+/// `len` held to `maxChars`. The edits move characters as its `memmove`s do, so
+/// a cursor past the text leaves a gap that ends it.
 struct Field {
     buf: Vec<char>,
     len: usize,
@@ -459,11 +456,9 @@ impl Ui {
         self.set_cvar_in(m, cvar, &value, out);
     }
 
-    /// CoD2's `ITEM_TYPE_DVARENUM` arm of `Item_HandleKey` (Mac 0x16d720):
-    /// the item's dvar to `%i` of the entry after the one it names (the
-    /// one before on a right click), wrapping; an index in range or an
-    /// entry's name in any case names one, anything else the first. An enum
-    /// with no entries sets 0. Nothing moves when the index would not.
+    /// CoD2's `ITEM_TYPE_DVARENUM` (Mac 0x16d720): the dvar to `%i` of the
+    /// entry after the one it names, before on a right click, wrapping. A value
+    /// that names none counts as the first; an enum with no entries sets 0.
     pub(super) fn enum_step(
         &mut self,
         m: usize,
@@ -565,11 +560,9 @@ impl Ui {
         self.options.editing.is_some()
     }
 
-    /// The cursor `Item_TextField_Paint` (0x4001473c..0x400147ac) draws in
-    /// `menu`'s item `i` while an edit runs and the item has the focus: its
-    /// index in the painted text and `_` in overstrike, `|` else. The
-    /// renderer draws it on that character's spot (none past the painted
-    /// text's end) every other 256 ms (CoDMP.exe 0x4d8110..0x4d81a3).
+    /// The cursor `Item_TextField_Paint` (0x4001473c) draws: its index in the
+    /// painted text and `_` in overstrike, `|` else. The renderer shows it
+    /// every other 256 ms (CoDMP.exe 0x4d8110).
     pub(super) fn edit_cursor(&self, m: usize, i: usize) -> Option<(usize, char)> {
         if !self.editing() || self.focus.get(&m) != Some(&i) {
             return None;
@@ -593,13 +586,9 @@ impl Ui {
         self.options.overstrike = true;
     }
 
-    /// A key for the edit field (`Item_TextField_HandleKey`, 0x40012690,
-    /// docs/research/cod11-front-end.md 20.5): typed text writes at the
-    /// cursor, over the next character in overstrike, Backspace and Del
-    /// delete, the arrows, Home and End move the cursor, Insert toggles
-    /// overstrike, Enter and Escape end the edit, and Tab and the arrows up
-    /// and down step the focus, taking the edit along to an edit field. The
-    /// cvar follows every change.
+    /// `Item_TextField_HandleKey` (0x40012690, docs/research/cod11-front-end.md
+    /// 20.5). The cvar follows every change; Tab and the arrows up and down
+    /// take the edit along to an edit field.
     pub fn edit_key(&mut self, code: KeyCode, text: Option<&str>, shell: &Shell) -> Vec<UiEffect> {
         self.options.new_input();
         if self.cod2.is_some() {
@@ -665,12 +654,9 @@ impl Ui {
         out
     }
 
-    /// CoD2's `Item_TextField_HandleKey` (CoD2MP_s.exe 0x53d590,
-    /// cod2-fonts-menus.md 4.2.1): 1.1's keys, but the cursor steps over a
-    /// `^N` colour code whole, every move clamps the paint offset to the
-    /// cursor's window (0x53d550), End keeps it, Backspace and every typed
-    /// character move the cursor that way too, and types 16, 17 and 18 test
-    /// their characters.
+    /// CoD2's `Item_TextField_HandleKey` (CoD2MP_s.exe 0x53d590, cod2-fonts-menus.md
+    /// 4.2.1): the cursor steps over a `^N` code whole and the paint offset keeps to its
+    /// window (0x53d550). The cvar follows every change.
     fn edit_key_cod2(&mut self, code: KeyCode, text: Option<&str>, shell: &Shell) -> Vec<UiEffect> {
         let mut out = Vec::new();
         let Some((m, i)) = self.options.editing else {
@@ -754,9 +740,8 @@ impl Ui {
             return false;
         };
         let item = &self.menus[m].items[i];
-        // Type 16 takes `I_isforfilename`'s characters (0x44a610); a control
-        // character does nothing. A quote would end the `set` line's quoted
-        // value early.
+        // Type 16 takes `I_isforfilename`'s characters (0x44a610). A quote
+        // would end the `set` line's quoted value early.
         if (item.file_name_only && !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
             || c.is_control()
             || c == '"'
@@ -858,9 +843,8 @@ impl Ui {
         if typed == Typed::Written {
             self.set_cvar_in(m, &cvar, &field.text(), out);
         }
-        // `maxCharsGotoNext`: a write that leaves the cursor at `maxChars`
-        // steps on as Tab does, as does a character refused there in
-        // overstrike (0x40012848, 0x40012958).
+        // `maxCharsGotoNext`: a cursor at `maxChars` steps on as Tab does
+        // (0x40012848, 0x40012958).
         let at_max = field.max > 0 && pos.cursor >= field.max;
         if goto_next && (typed == Typed::AtMax || (typed == Typed::Written && at_max)) {
             self.edit_step(true, shell, out);
@@ -918,10 +902,8 @@ impl Ui {
                     }
                 },
             },
-            // `Item_TextField_Paint` (Mac 0x16994a, CoD2MP_s.exe 0x53fbc8):
-            // a decimal field shows its float dvar through
-            // `Com_LocalizedFloatToString` at two places, even while its
-            // edit changes the dvar's own text, from the paint offset.
+            // `Item_TextField_Paint` (Mac 0x16994a, CoD2MP_s.exe 0x53fbc8): a decimal
+            // field shows its float dvar at two places, even during its edit.
             ITEM_TYPE_DECIMALFIELD => {
                 let v = format!("{:.2}", self.cvar_value(m, cvar, shell));
                 self.painted_field(&v, m, i)
@@ -947,10 +929,9 @@ impl Ui {
         })
     }
 
-    /// An edit field's text from its paint offset, at most `maxPaintChars`
-    /// (none with 0). CoD2's renderer counts glyphs only, so its colour
-    /// codes take none of them (`gfx_d3d_mp_x86_s.dll` 0x10032a30,
-    /// 0x10032c86).
+    /// From the paint offset, at most `maxPaintChars`. CoD2's renderer counts
+    /// glyphs only, so colour codes take none of them (`gfx_d3d_mp_x86_s.dll`
+    /// 0x10032a30, 0x10032c86).
     fn painted_field(&self, v: &str, m: usize, i: usize) -> String {
         let from: String = v.chars().skip(self.state[m][i].edit.offset).collect();
         match self.menus[m].items[i].max_paint_chars {
@@ -1121,9 +1102,7 @@ mod tests {
         (p.cursor, p.offset)
     }
 
-    /// `Item_HandleKey` (0x40013a27..0x40013a77): an edit starts at the
-    /// front in overstrike; Insert toggles to insert, which pushes the rest
-    /// right.
+    /// 0x40013a27.
     #[test]
     fn an_edit_starts_at_the_front_in_overstrike_and_insert_toggles_it() {
         let (mut ui, f) = field_ui(4, "");
@@ -1194,9 +1173,8 @@ mod tests {
         assert_eq!(shell.cvar("field"), Some("a6"));
     }
 
-    /// `maxPaintChars` scrolls the painted text with the cursor; End on a
-    /// field without it moves the paint offset past the text, which then
-    /// paints nothing (0x40012a47, `Item_TextField_Paint` 0x400147b4).
+    /// End on a field without `maxPaintChars` moves the offset past the text,
+    /// which then paints nothing (0x40012a47, 0x400147b4).
     #[test]
     fn the_paint_offset_follows_the_cursor() {
         let (mut ui, f) = field_ui(4, "maxPaintChars 3");
@@ -1260,10 +1238,7 @@ mod tests {
         assert_eq!(shell.cvar("field"), Some("72"));
     }
 
-    /// CoD2's edit (CoD2MP_s.exe 0x53d590, cod2-fonts-menus.md 4.2.1):
-    /// 1.1's cursor and overstrike, but a `^N` code passes whole, the paint
-    /// offset stays in the cursor's window of `maxPaintChars` glyphs, and
-    /// End keeps the text painted.
+    /// CoD2MP_s.exe 0x53d590, cod2-fonts-menus.md 4.2.1.
     #[test]
     fn a_cod2_edit_steps_over_colour_codes() {
         let (mut ui, f) = field_ui(4, "maxPaintChars 2");
@@ -1302,9 +1277,7 @@ mod tests {
         assert_eq!(value(&ui, f, &loc, &shell), "abc");
     }
 
-    /// CoD2's decimal field takes digits and `.`, its other characters end
-    /// the edit; its upper-case field (CoD2's 18) types capitals
-    /// (0x53d71a..0x53d775).
+    /// 0x53d71a.
     #[test]
     fn cod2_fields_test_their_characters() {
         let (mut ui, f) = field_ui(ITEM_TYPE_DECIMALFIELD, "");

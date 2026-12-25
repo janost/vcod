@@ -30,12 +30,9 @@ use crate::hud::{HudQuad, font};
 use crate::voice_meter::UI_RECORDLEVEL;
 
 impl Ui {
-    /// `Item_SetTextExtents` (0x40013bb0) and `ToWindowCoords`
-    /// (0x40013b70): the text's left edge at `textalignx` moved left by the
-    /// label's width (right aligned) or half of it (centred), an owner
-    /// draw's value width included, then shifted by the border size when
-    /// the item has a border. The baseline sits `textaligny` down. Returns
-    /// the left edge and the baseline on the 640 grid.
+    /// Left edge and baseline on the 640 grid (`Item_SetTextExtents`
+    /// 0x40013bb0, `ToWindowCoords` 0x40013b70). An owner draw's value width
+    /// counts in the shift.
     fn text_origin(item: &UiItem, label_w: f32, value_w: f32, empty: bool) -> (f32, f32) {
         let b = if item.border != 0 {
             item.border_size
@@ -55,10 +52,9 @@ impl Ui {
         (left, y)
     }
 
-    /// What a text item prints: its `text`, else its cvar's value (a
-    /// multi's cvar picks a choice instead). The script menus' motd is such
-    /// a cvar item: `scr_motd` on 1.1, `ui_motd` on 1.5 and UO, both off
-    /// the 140/204 mirror (cod11-front-end.md, "The message of the day").
+    /// Its `text`, else its cvar's value (a multi's cvar picks a choice). The
+    /// script menus' motd is such a cvar item (cod11-front-end.md, "The message
+    /// of the day").
     pub(super) fn label(&self, m: usize, item: &UiItem, loc: &Localized, shell: &Shell) -> String {
         if !item.text.is_empty() {
             loc.translate(&item.text).into_owned()
@@ -76,21 +72,18 @@ impl Ui {
         }
     }
 
-    /// The text item's `textRect` from its last paint, as
-    /// `Item_CorrectedTextRect` (0x40013630) hands it out: the text's width
-    /// and the font's height, standing on the baseline. `None` before the
-    /// item was painted, when retail's rect is still zero.
+    /// The item's `textRect` from its last paint, standing on the baseline
+    /// (`Item_CorrectedTextRect` 0x40013630). `None` before the item was
+    /// painted.
     pub(super) fn text_rect(&self, menu: usize, item: usize) -> Option<[f32; 4]> {
         let [x, y, w, h] = *self.text_rects.borrow().get(&(menu, item))?;
         Some([x, y - h, w, h])
     }
 
-    /// Whether `at` is on the text of `item` of `menu`.
     pub(super) fn on_text(&self, menu: usize, item: usize, at: [f32; 2]) -> bool {
         self.text_rect(menu, item).is_some_and(|r| contains(r, at))
     }
 
-    /// Every open menu as HUD quads for a `w` x `h` window.
     pub fn build(&self, w: f32, h: f32, loc: &Localized, shell: &Shell) -> Vec<HudQuad> {
         let mut out = Vec::new();
         let p = Painter {
@@ -122,9 +115,8 @@ impl Ui {
                 let rt = self.real_time;
                 let lit = focused.then(|| pulse(menu.focus_color, dim(menu.focus_color), rt));
                 let color = lit.unwrap_or_else(|| text_color(item, rt));
-                // The values blink only on an owner draw (0x4001623f); the
-                // last bind to wait for a key pulses toward dark red
-                // (0x4001527f..0x4001529f, CoD2MP_s.exe 0x540a12).
+                // Only an owner draw's value blinks (0x4001623f); the last bind to wait
+                // for a key pulses toward dark red (0x4001527f, CoD2MP_s.exe 0x540a12).
                 let value_color = match lit {
                     Some(_) if self.options.bind_item == Some((m, i)) => {
                         pulse(menu.focus_color, [0.8, 0.0, 0.0, 0.8], rt)
@@ -302,10 +294,8 @@ impl Ui {
             .map_or_else(blink_clock, |ms| ms.max(0) as u128)
     }
 
-    /// The selected server's `levelshots/<mapname>`, or
-    /// `menu/art/unknownmap` when the map has none, as the server feeder's
-    /// selection registers it (0x4000cd2a) and `UI_DrawNetMapPreview`
-    /// (0x40008b60) falls back. No 1.1 pak holds `menu/art/unknownmap`.
+    /// The selected server's `levelshots/<mapname>`, else `menu/art/unknownmap`
+    /// (0x4000cd2a, `UI_DrawNetMapPreview` 0x40008b60), which no 1.1 pak holds.
     fn map_preview(&self) -> String {
         let map = self
             .selected
@@ -326,10 +316,8 @@ impl Ui {
         }
     }
 
-    /// `UI_SERVERREFRESHDATE`'s line (ui_mp_x86.dll 0x40008fc5): the
-    /// refresh's progress with the source's list length, else
-    /// `EXE_REFRESHTIME` with `ui_lastServerRefresh_<source>`
-    /// (`0x400090fa`..`0x4000913b`), empty for a source not refreshed.
+    /// `UI_SERVERREFRESHDATE`'s line (ui_mp_x86.dll 0x40008fc5): the refresh's
+    /// progress, else its date (0x400090fa), empty for a source not refreshed.
     /// vcod's own: a failed refresh and an empty network say so.
     fn refresh_text(&self, loc: &Localized, shell: &Shell) -> String {
         let (total, _) = self.browser.counts();
@@ -372,10 +360,9 @@ impl Ui {
     }
 }
 
-/// `UI_StartServerRefresh`'s date (ui_mp_x86.dll 0x4000ea90): `%s %i, %i
-/// %i:%02i` over the month's `EXE_MONTH_ABV_*` text, day, year, hour and
-/// minute. Retail's June key is `EXE_MONTH_ABV_JUN`, which `exe.str` lacks
-/// (it has `MONTH_ABV_JUNE`), so June prints the key.
+/// `UI_StartServerRefresh`'s date (ui_mp_x86.dll 0x4000ea90). Retail's June key
+/// is `EXE_MONTH_ABV_JUN`, which `exe.str` lacks (it has `MONTH_ABV_JUNE`), so
+/// June prints the key.
 fn refresh_date(t: jiff::civil::DateTime, loc: &Localized) -> String {
     const MONTHS: [&str; 12] = [
         "@EXE_MONTH_ABV_JANUARY",
@@ -420,12 +407,9 @@ pub struct GpuInfo {
 
 pub static GPU_INFO: std::sync::OnceLock<GpuInfo> = std::sync::OnceLock::new();
 
-/// `UI_DrawGLInfo` (ui_mp_x86.dll 0x400091c0) over `r`, the owner draw's
-/// rect moved by its text offsets: three lines 15 apart cut at 80
-/// characters, then the extensions three to a row 10 apart at thirds of
-/// the width, cut at 36, while a row's baseline stays within 11 of the
-/// bottom; at most 256 (front-end doc 14, "Driver Info"). Each line with
-/// its baseline.
+/// `UI_DrawGLInfo` (ui_mp_x86.dll 0x400091c0) in the rect `r`: three lines, then the
+/// extensions three to a row, while a row stays within 11 of the bottom; at most 256
+/// (front-end doc 14, "Driver Info"). Each line with its baseline.
 fn gl_info_lines(info: &GpuInfo, r: [f32; 4]) -> Vec<(String, f32, f32)> {
     let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
     let [x, y, w, h] = r;
@@ -521,20 +505,17 @@ pub(super) fn truncate_visible(text: &str, n: usize) -> String {
     out
 }
 
-/// The pulse of a focused item's colours (ui_mp_x86.dll 1.1
-/// `Item_TextColor` 0x40013e3b..0x40013ec4, the value paints alike;
-/// cod11-front-end.md 20.12): from `c` toward `low` by `(sin(realTime / 75)
-/// + 1) / 2`, the division an int's, each channel clamped to 0..1
-/// (`LerpColor` 0x4000f160).
+/// The pulse of a focused item's colours (0x40013e3b; cod11-front-end.md
+/// 20.12): from `c` toward `low` by `(sin(realTime / 75) + 1) / 2`, the
+/// division an int's (`LerpColor` 0x4000f160).
 pub(super) fn pulse(c: [f32; 4], low: [f32; 4], real_time: i32) -> [f32; 4] {
     let t = ((f64::from(real_time / 75).sin() + 1.0) * 0.5) as f32;
     std::array::from_fn(|i| fguard::clamp(c[i] + t * (low[i] - c[i]), 0.0, 1.0))
 }
 
-/// `Item_TextColor` (0x40013ed1..0x40013f8f) for an item without the
-/// focus: `ITEM_TEXTSTYLE_BLINK` (1) pulses its `forecolor` in the even
-/// 256 ms steps of `realTime` and holds it in the odd ones; every other
-/// style, `ITEM_TEXTSTYLE_PULSE` (2) included, takes `forecolor`.
+/// `Item_TextColor` (0x40013ed1) without the focus: `ITEM_TEXTSTYLE_BLINK` (1)
+/// pulses in the even 256 ms steps of `realTime`; every other style,
+/// `ITEM_TEXTSTYLE_PULSE` (2) too, takes `forecolor`.
 fn text_color(item: &UiItem, real_time: i32) -> [f32; 4] {
     match item.text_style == 1 && (real_time / 256) & 1 == 0 {
         true => pulse(item.fore, dim(item.fore), real_time),
@@ -556,19 +537,16 @@ fn blink_clock() -> u128 {
         .as_millis()
 }
 
-/// The edit cursor shows in the odd 256 ms steps of [`blink_clock`]
-/// (`sar 8; test 1`, CoDMP.exe 0x4d8142..0x4d8150); CoD2's in the even
-/// ones, off the engine clock with no base taken (`gfx_d3d_mp_x86_s.dll`
-/// 0x10032861..0x10032875), whose phase vcod's first-cursor clock stands in
-/// for.
+/// The edit cursor shows in the odd 256 ms steps of [`blink_clock`] (CoDMP.exe
+/// 0x4d8142), CoD2's in the even ones (`gfx_d3d_mp_x86_s.dll` 0x10032861), off
+/// the engine clock, for whose phase vcod's first-cursor clock stands in.
 fn cursor_blink_on(ms: u128, cod2: bool) -> bool {
     ((ms >> 8) & 1 == 1) != cod2
 }
 
-/// The types `Item_HandleKey` edits (`ui_mp_x86.dll` 1.1 0x400139da,
-/// 0x40013a42: 4, 9 and 15); 15 types upper case (0x400127a5). CoD2's
-/// test (CoD2MP_s.exe 0x53d4d0) adds its decimal field; its 16 and 18
-/// read as vcod's 4 and 15.
+/// The types `Item_HandleKey` edits: 4, 9 and 15, which types upper case
+/// (ui_mp_x86.dll 1.1 0x400139da, 0x400127a5), and CoD2's decimal field
+/// (CoD2MP_s.exe 0x53d4d0); its 16 and 18 read as vcod's 4 and 15.
 pub(crate) fn is_edit_field(kind: i32) -> bool {
     matches!(
         kind,
@@ -579,10 +557,9 @@ pub(crate) fn is_edit_field(kind: i32) -> bool {
     )
 }
 
-/// Whether the item's paint runs `Item_Text_Paint` (0x400144d0), which
-/// sets its text rect: text items and buttons from `Item_Paint`'s switch
-/// (0x40016470), the edit fields' paint (0x40014600) always, the slider's,
-/// yes/no's, multi's, bind's and owner draw's only when the item has text.
+/// Whether the item's paint runs `Item_Text_Paint` (0x400144d0), which sets its
+/// text rect: always for text, buttons and edit fields, the other kinds only
+/// with a text (0x40016470, 0x40014600).
 pub(super) fn paints_text(item: &UiItem) -> bool {
     match item.kind {
         ITEM_TYPE_TEXT
@@ -618,14 +595,9 @@ struct TextWidths {
     height: f32,
 }
 
-/// `Item_SetTextExtents` (0x40013bb0) and `ToWindowCoords` (0x40013b70):
-/// the text rect (left, baseline, width, height). A `kept` rect with a
-/// width stands unless the item is aligned 3 or centred on an owner draw
-/// or a cvar. Widths and the height are ints, as the renderer's text width
-/// truncates (`R_TextWidth` 0x4df310 ends in `_ftol`); the label's width
-/// plus an owner draw's value (centred or right aligned), a centred field's
-/// cvar text, or for alignment 3 the label again, shifts the left edge by
-/// all of it (right) or half, rounded toward zero (centred and 3).
+/// `Item_SetTextExtents` (0x40013bb0): left, baseline, width, height, in ints,
+/// as the renderer's text width truncates. A `kept` rect stands unless the item
+/// is aligned 3 or centred on an owner draw or a cvar.
 fn text_extents(item: &UiItem, kept: Option<[f32; 4]>, widths: TextWidths) -> [f32; 4] {
     let align = item.text_align;
     let remeasure = align == ITEM_ALIGN_CENTER2
@@ -688,13 +660,9 @@ fn menu_window(p: &Painter, menu: &UiMenu, out: &mut Vec<HudQuad>) {
 /// registered from `0x4002f48c` unless `assetGlobalDef` names another).
 const GRADIENT_BAR: &str = "ui/assets/gradientbar2.tga";
 
-/// `Window_Paint`'s border (ui_mp_x86.dll 1.1 0x4000fb64..0x4000fcf2,
-/// cod11-front-end.md 20.10) over the rect's edges `[left, top, right,
-/// bottom]`, `bs` its size and `one` one unit, as edges and a shader: 1
-/// (full) the top and bottom across the width and then the sides down the
-/// whole height, so the corners draw twice; 2 (horizontal) the top and
-/// bottom; 3 (vertical) the sides; 4 the gradient bar `bs` tall across the
-/// top and again from one unit above the bottom, when `gradient` (CoD1).
+/// `Window_Paint`'s border (0x4000fb64, cod11-front-end.md 20.10) over the edges `[left,
+/// top, right, bottom]`, `bs` its size, `one` one unit. Full: the sides run down the
+/// whole height, so the corners draw twice. 4 is the gradient bar.
 fn border_pieces(
     border: i32,
     [l, t, r, b]: [f32; 4],
@@ -751,11 +719,9 @@ impl From<&UiItem> for Size {
     }
 }
 
-/// The font a `textfont` handle draws in at `scale` on a screen `screen_h`
-/// tall (ui_mp_x86.dll 1.1 0x400079e0, CoD2MP_s.exe 0x532410;
-/// cod11-front-end.md 20.9): 2 `bigFont`, 3 `smallFont` and 5 `consoleFont`
-/// at any size, 4 small, normal or bold by drawn size (the hudelems'
-/// `bigfixed` pick), any other the default pick.
+/// The font a `textfont` handle draws in (ui_mp_x86.dll 1.1 0x400079e0,
+/// CoD2MP_s.exe 0x532410; cod11-front-end.md 20.9): 4 goes by drawn size, any
+/// unknown one to the default pick.
 fn ui_font(fonts: &UiFonts, font: i32, scale: f32, screen_h: f32) -> &font::Font {
     match font {
         2 => &fonts.big,
@@ -800,11 +766,9 @@ impl Painter<'_> {
         }
     }
 
-    /// `Window_Paint`: the fill or shader inside the border, then the
-    /// border ([`border_pieces`]) in `bordercolor`. `cvar_shader` is a
-    /// `WINDOW_STYLE_CVAR_SHADER` item's shader; an empty one draws nothing.
-    /// A bordered rect spanning the grid stretches with its border: its
-    /// pieces are cut out of the stretched rect in window px.
+    /// `Window_Paint`: the fill inside the border, then the border. An empty
+    /// `cvar_shader` (`WINDOW_STYLE_CVAR_SHADER`) draws nothing. A bordered
+    /// rect spanning the grid stretches with its border.
     fn window(
         &self,
         item: &UiItem,
@@ -863,14 +827,9 @@ impl Painter<'_> {
         }
     }
 
-    /// `Item_Text_AutoWrapped_Paint` (0x40014000): the lines `text` breaks
-    /// into, each with its left edge and baseline on the 640 grid. A text
-    /// wider than the rect aims at `width / ceil(width / rect.w)` a line, so
-    /// the lines come out even: a line breaks at a space past that aim, at
-    /// the last space once it is past the rect's width, and at `\n`. A
-    /// line aligns on the width measured one character short of its last
-    /// word's end, as retail's lagging measure does, and lines sit the
-    /// text height plus 5 apart; `\r` reads as a space.
+    /// `Item_Text_AutoWrapped_Paint` (0x40014000): lines of even width, 5 past
+    /// the text height apart. A line aligns on the width one character short of
+    /// its last word, as retail measures it; `\r` reads as a space.
     fn wrap_lines(&self, text: &str, item: &UiItem) -> Vec<(String, f32, f32)> {
         let scale = Size::from(item);
         let rect_w = item.rect[2];
@@ -940,10 +899,9 @@ impl Painter<'_> {
         })
     }
 
-    /// The text height on the 640 grid: on CoD1 the DC's `textHeight`,
-    /// syscall 0x44's int ([`font::trap_height`]); on CoD2 the font's
-    /// tallest glyph at `scale`, as far above the baseline as
-    /// [`Self::text`] puts the top.
+    /// On the 640 grid: CoD1's `textHeight`, syscall 0x44's int
+    /// ([`font::trap_height`]); CoD2's tallest glyph, as far above the baseline
+    /// as [`Self::text`] puts the top.
     pub(crate) fn height(&self, size: impl Into<Size>) -> f32 {
         let size = size.into();
         let scale = size.scale;
@@ -953,9 +911,8 @@ impl Painter<'_> {
         })
     }
 
-    /// `text` with its baseline at grid `(x, y)`, in an item's `textstyle`
-    /// (every 1.1 `Item_*_Paint` passes item `+0xe4`, CoD2's `+0x290`
-    /// through `UI_DrawText`).
+    /// The baseline at grid `(x, y)`, in the item's `textstyle` (1.1 `+0xe4`,
+    /// CoD2 `+0x290`).
     pub(crate) fn text(
         &self,
         text: &str,
@@ -1063,8 +1020,6 @@ mod tests {
         assert_eq!(p.font(&item(2)).map(|f| f.size), Some(24));
     }
 
-    /// `Window_Paint` style 3 draws its handle whatever it is: no
-    /// background is the default shader, a named one falls back to it.
     #[test]
     fn a_style_3_window_draws_the_default_shader_for_no_image() {
         let p = Painter {
@@ -1095,8 +1050,6 @@ mod tests {
         );
     }
 
-    /// A bordered full-width window on a wide window stretches with its
-    /// sides at the window's edges and its fill between them.
     #[test]
     fn a_bordered_full_width_window_stretches_whole() {
         let p = Painter {
@@ -1125,10 +1078,7 @@ mod tests {
         assert_eq!(span(&out[4]), (1278.0, 1280.0), "the right side");
     }
 
-    /// `Window_Paint`'s borders: full sides down the whole height over the
-    /// top and bottom, the horizontal and vertical pairs alone, and on CoD1
-    /// the gradient bar `bordersize` tall at the top and one unit above the
-    /// bottom.
+    /// The gradient bar is CoD1's.
     #[test]
     fn borders_follow_window_paint() {
         let r = [10.0, 20.0, 110.0, 70.0];
@@ -1155,8 +1105,7 @@ mod tests {
         assert!(edges(4, false).is_empty() && edges(5, true).is_empty());
     }
 
-    /// A popup's own window (`del_fav_popmenu`'s) paints under its items:
-    /// the fill inside the border, then the border.
+    /// `del_fav_popmenu`.
     #[test]
     fn a_menus_own_window_paints_under_its_items() {
         let mut ui = ui_with_menu(
@@ -1174,8 +1123,6 @@ mod tests {
         assert_eq!(quads[0].verts[2], [449.0, 299.0]);
     }
 
-    /// The pulse runs from the colour to 0.8 of it on `sin(realTime / 75)`,
-    /// steps each 75 ms and clamps each channel.
     #[test]
     fn the_focus_pulse_follows_item_text_color() {
         let c = [1.0, 0.5, 0.0, 1.0];
@@ -1189,7 +1136,6 @@ mod tests {
         assert_eq!(pulse([1.2; 4], [1.2; 4], 0), [1.0; 4]);
     }
 
-    /// A focused slider's bar and thumb pulse with its text.
     #[test]
     fn a_focused_slider_pulses() {
         let mut ui = ui_with_menu(
@@ -1215,8 +1161,6 @@ mod tests {
         assert_eq!(slider, [lit, lit]);
     }
 
-    /// The bind whose wait last started shows its keys in a pulse toward
-    /// dark red while it has the focus, during the wait and after it.
     #[test]
     fn the_last_waiting_bind_pulses_red() {
         let mut ui = ui_with_menu(
@@ -1250,8 +1194,6 @@ mod tests {
         assert_eq!(count(&ui, red), keys);
     }
 
-    /// Style 1 pulses its colour in the even 256 ms steps and holds it in
-    /// the odd ones; style 2 never changes. A value keeps `forecolor`.
     #[test]
     fn text_style_1_blinks_and_2_holds() {
         let fore = [1.0, 0.5, 0.0, 1.0];
@@ -1284,8 +1226,6 @@ mod tests {
         assert!(count(fore) > 0, "the value holds");
     }
 
-    /// Under the digest clock a menu frame draws the same quads whatever
-    /// the wall clock did: the focus pulse and the edit cursor read it.
     #[test]
     fn a_menu_frame_repeats_at_the_same_digest_clock() {
         let mut ui = ui_with_menu(
@@ -1313,9 +1253,7 @@ mod tests {
         assert_eq!(frame(&mut ui, 0, 0).len() + 1, a.len());
     }
 
-    /// `Item_SetTextExtents`: int widths, a centred shift rounded toward
-    /// zero, alignment 3 measured as right aligned and never kept, and a
-    /// centred owner draw measured again with its value's width.
+    /// Alignment 3 is measured as right aligned and never kept.
     #[test]
     fn text_extents_follow_item_set_text_extents() {
         let item = UiItem {
@@ -1368,9 +1306,7 @@ mod tests {
         }));
     }
 
-    /// The UI's `textWidth` and `textHeight` traps return ints: R_TextWidth
-    /// truncates the widest line, R_TextHeight `scale` times the font's
-    /// second header float (CoDMP.exe 0x4df310, 0x4df540).
+    /// CoDMP.exe 0x4df310, 0x4df540.
     #[test]
     fn the_ui_text_traps_return_ints() {
         let Some(ui) = ui() else { return };
@@ -1457,9 +1393,7 @@ mod tests {
         assert_eq!(ui.cursor_item.get(&m), Some(&start));
     }
 
-    /// `Item_SetTextExtents` keeps the first width: a left-aligned text
-    /// item whose text grows keeps its click rect, and a centred cvar item
-    /// measures again.
+    /// `Item_SetTextExtents`.
     #[test]
     fn a_text_rect_keeps_its_first_width_unless_centred_on_a_cvar() {
         let Some(mut ui) = ui() else { return };
@@ -1568,9 +1502,6 @@ mod tests {
         }
     }
 
-    /// On a 16:9 window the menus draw in the centred 4:3 box, the
-    /// backdrop (full grid width) over the whole window, and the cursor
-    /// maps through the box.
     #[test]
     fn a_wide_window_boxes_the_menus_and_stretches_the_backdrop() {
         let Some(mut ui) = ui() else { return };
@@ -1621,9 +1552,7 @@ mod tests {
         assert_eq!(cursor.verts[2], [432.0, 232.0]);
     }
 
-    /// `Menu_PaintAll` (0x40018a00..0x40018a46) paints the stack from its
-    /// topmost fullscreen menu up: a page a script left open under `main`
-    /// draws nothing, a popup over `main` draws.
+    /// `Menu_PaintAll` (0x40018a00).
     #[test]
     fn menus_under_the_topmost_fullscreen_menu_paint_nothing() {
         let mut ui = ui_with_menu(
@@ -1704,9 +1633,6 @@ mod tests {
         assert_eq!(ui.refresh_text(&loc, &shell), REFRESH_FAILED);
     }
 
-    /// A refresh dates its source in `ui_lastServerRefresh_<source>`, a
-    /// console cvar the date line reads back, so a `set` of it shows; a
-    /// source never refreshed prints the label alone.
     #[test]
     fn the_refresh_date_lives_in_a_cvar() {
         let Some(mut ui) = ui() else { return };
@@ -1754,8 +1680,6 @@ mod tests {
         assert_eq!(ui.map_preview(), "menu/art/unknownmap");
     }
 
-    /// The edit cursor blinks on the renderer's 256 ms steps: off first on
-    /// CoD1, on first on CoD2.
     #[test]
     fn the_edit_cursor_shows_every_other_256_ms() {
         let on: Vec<bool> = [0, 255, 256, 511, 512, 768]
