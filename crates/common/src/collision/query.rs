@@ -145,15 +145,15 @@ impl CollisionWorld {
         if let Some(clip) = &self.world_clip {
             out |= clip.point_contents(p);
         }
-        if self.nodes.is_empty() {
+        if self.world_root == u32::MAX {
             return out;
         }
         // The traces' BVH: pmove samples this on every step.
-        out |= self.node_contents(0, p, false);
+        out |= self.node_contents(self.world_root, p, false);
         if self.any_copy.load(Ordering::Acquire) {
             let copies = self.copies.read().unwrap_or_else(|e| e.into_inner());
             for c in copies.iter().filter(|c| c.contents != 0) {
-                out |= self.node_contents(0, c.to_local(p), true);
+                out |= self.node_contents(self.world_root, c.to_local(p), true);
             }
         }
         if !self.any_posed.load(Ordering::Acquire) {
@@ -181,7 +181,7 @@ impl CollisionWorld {
     /// model 0's alone when `world_only`.
     fn node_contents(&self, i: u32, p: Vec3, world_only: bool) -> u32 {
         let node = &self.nodes[i as usize];
-        if i == self.models_root || !(p.cmple(node.hi).all() && p.cmpge(node.lo).all()) {
+        if !node.bounds.holds(p.into()) {
             return 0;
         }
         if node.count == 0 {
@@ -190,10 +190,9 @@ impl CollisionWorld {
         }
         let first = node.first as usize;
         let mut out = 0;
-        for (prim, lo, hi) in &self.prims[first..first + node.count as usize] {
+        for (prim, bounds) in &self.prims[first..first + node.count as usize] {
             if let Prim::Brush(b) = prim
-                && p.cmple(*hi).all()
-                && p.cmpge(*lo).all()
+                && bounds.holds(p.into())
             {
                 let brush = &self.brushes[*b as usize];
                 if self.brush_linked(brush)
@@ -223,17 +222,9 @@ impl CollisionWorld {
         self.trace_world_clip(p, p, mins, maxs, mask, &mut trace);
         self.walk_tree(
             TraceInput {
-                start: p,
-                end: p,
-                mins,
-                maxs,
-                capsule,
-                mask,
-                skip: None,
                 world_only,
                 boxed: true,
-                sphere: capsule.offset,
-                sight: false,
+                ..TraceInput::new(p, p, mins, maxs, capsule, mask)
             },
             &mut trace,
         );
@@ -339,19 +330,7 @@ impl CollisionWorld {
         let mut trace = Trace::clear(end);
         trace.fraction = limit;
         let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
-        let sw = TraceInput {
-            start,
-            end,
-            mins: Vec3::ZERO,
-            maxs: Vec3::ZERO,
-            capsule,
-            mask,
-            skip: None,
-            world_only: false,
-            boxed: false,
-            sphere: capsule.offset,
-            sight: false,
-        };
+        let sw = TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, mask);
         self.walk_tree(sw, &mut trace);
         self.trace_moved(&sw, None, &mut trace);
         (trace.fraction < limit).then(|| {
@@ -370,17 +349,15 @@ impl CollisionWorld {
         self.trace_world_clip(start, end, Vec3::ZERO, Vec3::ZERO, mask, &mut trace);
         self.walk_tree(
             TraceInput {
-                start,
-                end,
-                mins: Vec3::ZERO,
-                maxs: Vec3::ZERO,
-                capsule: Capsule::of(Vec3::ZERO, Vec3::ZERO),
-                mask,
-                skip: None,
                 world_only: true,
-                boxed: false,
-                sphere: Capsule::of(Vec3::ZERO, Vec3::ZERO).offset,
-                sight: false,
+                ..TraceInput::new(
+                    start,
+                    end,
+                    Vec3::ZERO,
+                    Vec3::ZERO,
+                    Capsule::of(Vec3::ZERO, Vec3::ZERO),
+                    mask,
+                )
             },
             &mut trace,
         );
@@ -513,17 +490,9 @@ impl CollisionWorld {
         };
         self.trace_world_clip(start, end, mins, maxs, mask, &mut trace);
         let sw = TraceInput {
-            start,
-            end,
-            mins,
-            maxs,
-            capsule,
-            mask,
             skip: skip_model,
-            world_only: false,
             boxed,
-            sphere: capsule.offset,
-            sight: false,
+            ..TraceInput::new(start, end, mins, maxs, capsule, mask)
         };
         self.walk_tree(sw, &mut trace);
         // Retail's static clip writes its own end point (`cod_lnxded`

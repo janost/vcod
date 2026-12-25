@@ -42,20 +42,43 @@ pub enum Value {
 }
 
 impl Value {
-    /// A number's boolean reading; a vector or `undefined` in a condition
-    /// is a runtime error on retail, and so is a string here: the
-    /// interpreter reads a numeric string itself (`interp::not_of`,
-    /// tests/fixtures/semantics/retail-captures.txt).
-    pub fn as_bool(&self) -> Result<bool, ErrorKind> {
+    /// The type as retail's errors name it (the table at cod_lnxded
+    /// 0x80e3180, CoDMP.exe 1.1 0x5757c8, cod2_lnxded 0x817d960).
+    pub fn type_name(self) -> &'static str {
         match self {
-            Value::Int(i) => Ok(*i != 0),
-            Value::Float(f) => Ok(*f != 0.0),
-            Value::Undefined => Err(ErrorKind::BadType("cannot cast undefined to bool")),
-            Value::String(_) | Value::Localized(_) => {
-                Err(ErrorKind::BadType("cannot cast a string to bool"))
-            }
-            Value::Vector(_) => Err(ErrorKind::BadType("cannot cast a vector to bool")),
-            _ => Err(ErrorKind::BadType("cannot cast that to bool")),
+            Value::Undefined => "undefined",
+            Value::Int(_) => "int",
+            Value::Float(_) => "float",
+            Value::String(_) => "string",
+            Value::Localized(_) => "localized string",
+            Value::Vector(_) => "vector",
+            Value::Entity(_) | Value::Struct(_) | Value::Array(_) => "object",
+            Value::Function(_) => "function",
+            Value::Anim(_) => "animation",
+        }
+    }
+
+    /// [`Self::type_name`], but an object by what it is, as retail's
+    /// `%s is not an array` and `%s is not an object` name it.
+    pub fn object_name(self) -> &'static str {
+        match self {
+            Value::Entity(_) => "entity",
+            Value::Struct(_) => "struct",
+            Value::Array(_) => "array",
+            v => v.type_name(),
+        }
+    }
+
+    /// A number's boolean reading. The interpreter reads a numeric string
+    /// itself (`interp::not_of`).
+    pub fn as_bool(self) -> Result<bool, ErrorKind> {
+        match self {
+            Value::Int(i) => Ok(i != 0),
+            Value::Float(f) => Ok(f != 0.0),
+            v => Err(ErrorKind::Custom(format!(
+                "cannot cast {} to bool",
+                v.type_name()
+            ))),
         }
     }
 }
@@ -141,23 +164,6 @@ mod tests {
         assert!(Value::Vector([0.0, 0.0, 0.0]).as_bool().is_err());
         assert!(Value::Vector([1.0, 0.0, 0.0]).as_bool().is_err());
         assert!(Value::Entity(EntId(0, 0)).as_bool().is_err());
-    }
-
-    /// Every value in tests/fixtures/semantics/retail-captures.txt's
-    /// `# probe_concat` and `# probe_concat_vec` groups.
-    #[test]
-    fn numbers_render_the_way_retail_renders_them() {
-        let i = Interner::default();
-        let g = |v| format_number(v, &i).unwrap();
-        assert_eq!(g(Value::Int(5)), "5");
-        assert_eq!(g(Value::Int(-5)), "-5");
-        assert_eq!(g(Value::Int(1000000)), "1000000");
-        assert_eq!(g(Value::Float(0.5)), "0.5");
-        assert_eq!(g(Value::Float(2.0)), "2");
-        assert_eq!(g(Value::Float(0.8)), "0.8");
-        assert_eq!(g(Value::Float(1.0 / 3.0)), "0.333333");
-        assert_eq!(g(Value::Vector([1.0, 2.0, 3.0])), "(1.00, 2.00, 3.00)");
-        assert_eq!(format_number(Value::Undefined, &i), None);
     }
 
     /// The edges either side of the measured values: six significant

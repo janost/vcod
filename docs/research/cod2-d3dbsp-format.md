@@ -472,7 +472,7 @@ VERIFIED, 0x08052d16: the high-side and low-side passes are separate tests
 (`d <= min`, `max <= d`), so a brush flat on the split (`min == max == d`) is
 written on both sides and the rewrite runs past the leaf's run into the next
 one's; the scorer's `else` counts such a brush on the high side only.
-VERIFIED, `crates/cod2/tests/d3dbsp_maps.rs` running the port
+VERIFIED, a run of the port
 (`vcod_cod2::d3dbsp::partition_brushes`) over every leaf of the 15 maps: no
 leaf's rewrite leaves its run, so each run stays a permutation of its lump-27
 list.
@@ -669,8 +669,8 @@ so only the wrap can change a trace; `vcod_common::clipmap`
 
 VERIFIED, `crates/cod2/tests/collision_maps.rs` against the port: point traces
 from the spawns agree with a clip over every model-0 brush and every triangle
-under a leaf's trees to 1e-4 on all 15 maps (800 segments each). Every stock
-spawn, placed by `GScr_PlaceSpawnPoint`'s three traces, is not `startsolid`
+under a leaf's trees to 1e-4 on all 15 maps (800 segments each). VERIFIED, a
+run of the port (`trace_ab.rs` keeps it): every stock spawn, placed by `GScr_PlaceSpawnPoint`'s three traces, is not `startsolid`
 for the standing player. Before placement 12 of the 930 spawns, on 6 maps,
 start solid where the map puts them: mp_carentan 1 (an `mp_dm_spawn` at (0,
 696, 160) whose box reaches 14 units into a 26-sided `clip_nosight` brush),

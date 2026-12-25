@@ -389,7 +389,7 @@ statement and expression node kinds are read off the mac `EmitStatement`
   newest `waittill` first, where 1.1 resumes them in start order. The
   stock `connecting` waiters show it on retail's first two connects.
   INFERRED: the waiters sit on a list the newest `waittill` heads. vcod:
-  `Vm::set_newest_waiter_first`, on in `VmProfile::COD2`.
+  `VmProfile::newest_waiter_first`, on in `VmProfile::COD2`.
 
 ### 3.2.2 Writing undefined into an array
 
@@ -477,7 +477,7 @@ refusal of both (VERIFIED,
   `spawnstruct()` return its field; with a `wait 0.05` first it read
   undefined. Stock `_fx::soundfx` writes `ent.delay` on such a return
   (`createfx_showOrigin`'s struct); without the return a script error
-  there ends mp_burgundy's level script. vcod: `Vm::set_thread_returns`,
+  there ends mp_burgundy's level script. vcod: `VmProfile::thread_returns`,
   on for CoD2. VERIFIED,
   `compile::tests::cod2_assigns_a_thread_call_s_undefined`: vcod under
   `Dialect::Cod2` parses a receiverless `thread` call as an assignment's
@@ -536,7 +536,7 @@ refusal of both (VERIFIED,
 - VERIFIED live (cod2-protocol.md 16.8): a thread an `endon` ends while
   it sits under a `thread` call whose new thread notifies runs no further
   instruction; stock tdm's killed callback never logs its `K;` line at
-  the score limit. vcod: `Vm::set_kill_mid_step`, on for a CoD2 level;
+  the score limit. vcod: `VmProfile::kill_mid_step`, on for a CoD2 level;
   1.1's VM runs such a thread on (cod11-gsc-language.md section 10).
 - VERIFIED: `#using_animtree("...")` and `#animtree` keep 1.1's spelling (200
   and 62 uses in the stock iwds); `animtrees/%s.atr`, `#using_animtree was

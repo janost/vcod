@@ -5,6 +5,7 @@
 use super::clip::{ModelSurf, clip_surfs};
 use super::walk::TraceInput;
 use super::{CollisionWorld, ModelTri, Prim, Trace};
+use crate::bounds::Bounds;
 use glam::{Mat3, Vec3};
 use std::ops::Range;
 
@@ -159,29 +160,23 @@ impl CollisionWorld {
     }
 
     fn static_node(&self, i: u32, sw: &TraceInput, trace: &mut Trace) {
-        let meets = |lo: Vec3, hi: Vec3, fraction: f32| {
-            let (a, b) = sw.reach(fraction);
-            a.cmple(hi).all() && b.cmpge(lo).all() && !sw.misses(lo, hi)
-        };
+        let meets = |b: &Bounds, fraction: f32| sw.reach(fraction).meets(b) && !sw.misses(b);
         let node = &self.nodes[i as usize];
-        if !meets(node.lo, node.hi, trace.fraction) {
+        if !meets(&node.bounds, trace.fraction) {
             return;
         }
         if node.count > 0 {
             let first = node.first as usize;
-            for &(prim, lo, hi) in &self.prims[first..first + node.count as usize] {
+            for &(prim, ref bounds) in &self.prims[first..first + node.count as usize] {
                 if let Prim::Static(p) = prim
-                    && meets(lo, hi, trace.fraction)
+                    && meets(bounds, trace.fraction)
                 {
                     self.clip_static(p as usize, sw, trace);
                 }
             }
             return;
         }
-        let along = |n: u32| {
-            let node = &self.nodes[n as usize];
-            ((node.lo + node.hi) * 0.5 - sw.start).dot(sw.end - sw.start)
-        };
+        let along = |n: u32| (self.nodes[n as usize].mid - sw.start).dot(sw.end - sw.start);
         let (near, far) = if along(node.first) <= along(node.second) {
             (node.first, node.second)
         } else {

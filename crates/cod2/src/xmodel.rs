@@ -160,21 +160,6 @@ pub struct Surfs {
     pub surfaces: Vec<Surface>,
 }
 
-impl Surfs {
-    /// The highest bone index any surface or vertex names, for checking
-    /// against LOD 0's bone count.
-    pub fn max_bone(&self) -> Option<u16> {
-        self.surfaces
-            .iter()
-            .flat_map(|s| {
-                s.vertices
-                    .iter()
-                    .flat_map(|v| std::iter::once(v.bone).chain(v.extras.iter().map(|e| e.bone)))
-            })
-            .max()
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct Surface {
     /// `XSurface_s.tileMode` (0, 1 or 2 in stock).
@@ -213,15 +198,6 @@ impl Vertex {
         } else {
             self.primary_weight as f32 / 256.0
         }
-    }
-
-    /// `primary_weight * 256 + sum(extras)`; 65536 on every stock vertex
-    /// with extras.
-    pub fn weight_sum_65536(&self) -> u32 {
-        if self.extras.is_empty() {
-            return 65536;
-        }
-        self.primary_weight as u32 * 256 + self.extras.iter().map(|e| e.weight as u32).sum::<u32>()
     }
 }
 
@@ -882,11 +858,9 @@ mod tests {
         assert_eq!(v1.extras[0].bone, 4);
         assert_eq!(v1.extras[0].offset, [0.0, 2.0, 0.0]);
         assert_eq!(v1.extras[0].fraction(), 0.75);
-        assert_eq!(v2.extras.len(), 2);
-        for v in [v0, v1, v2] {
-            assert_eq!(v.weight_sum_65536(), 65536);
-        }
-        assert_eq!(s.max_bone(), Some(4));
+        assert_eq!(v2.primary_weight, 128);
+        let extras: Vec<_> = v2.extras.iter().map(|e| (e.bone, e.weight)).collect();
+        assert_eq!(extras, [(1, 16384), (2, 16384)]);
     }
 
     #[test]
