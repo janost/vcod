@@ -810,6 +810,9 @@ pub struct ClientLife {
     pub ping_until: i32,
     /// `freezeControls` on CoD2 (`gclient+0x27b4`) and CoD4 (+0x3080).
     pub frozen: bool,
+    /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,
+    /// CoD2 +0x282c).
+    pub lookat: Option<EntId>,
 }
 
 /// One client slot's share of the `gclient_t` the script and the engine
@@ -872,9 +875,6 @@ pub struct HostClient {
     /// left them, for the aim trace `Cod1Module::run_frame_cod1` runs after
     /// the script frame.
     pub aim: ([f32; 3], [f32; 2], bool),
-    /// What the last aim trace entered, for `isLookingAt`
-    /// (`docs/research/cod11-gsc-object-model.md`, 23.1).
-    pub lookat: Option<EntId>,
     /// The previous cmd's buttons, for the use key's rising edge
     /// (`ClientThink_real` 0x40106..0x4011d).
     pub old_buttons: u8,
@@ -944,7 +944,6 @@ impl Default for HostClient {
             stance: vcod_common::pmove::Stance::Stand,
             prone_cone: None,
             aim: ([0.0; 3], [0.0; 2], false),
-            lookat: None,
             old_buttons: 0,
             grenade_ms: 0,
             height: vcod_common::pmove::HEIGHT_STAND,
@@ -974,9 +973,8 @@ impl HostClient {
             roster: old.roster,
             name: old.name,
             // Mirrored in from the sim by `Server` every tick
-            // (`replay_moves`) or rewritten by the next aim trace.
+            // (`replay_moves`).
             prone_cone: old.prone_cone,
-            lookat: old.lookat,
             height: old.height,
             eye_offset: old.eye_offset,
             link_origin: old.link_origin,
@@ -4155,7 +4153,6 @@ mod tests {
             "stance": h.clients[s].stance,
             "prone_cone": h.clients[s].prone_cone,
             "aim": h.clients[s].aim,
-            "lookat": h.clients[s].lookat,
             "old_buttons": h.clients[s].old_buttons,
             "grenade_ms": h.clients[s].grenade_ms,
             "height": h.clients[s].height,
@@ -4201,6 +4198,7 @@ mod tests {
             shellshock: [1, 2, 3],
             ping_until: 9,
             frozen: true,
+            lookat: Some(id),
         };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {
@@ -4226,7 +4224,6 @@ mod tests {
             rules: MoveRules::default(),
         });
         host.clients[s].aim = ([1.0, 2.0, 3.0], [4.0, 5.0], true);
-        host.clients[s].lookat = Some(id);
         host.clients[s].old_buttons = 1;
         host.clients[s].grenade_ms = 500;
         host.clients[s].height = 30.0;
@@ -4256,7 +4253,6 @@ mod tests {
             "roster",
             "name",
             "prone_cone",
-            "lookat",
             "height",
             "eye_offset",
             "link_origin",
