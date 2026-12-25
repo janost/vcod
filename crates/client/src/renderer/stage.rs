@@ -976,20 +976,14 @@ pub(super) fn stage_bind_groups(
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stage draw bind group"),
             layout: stage_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: params_buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(params_size),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(b1_view),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: params_buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(params_size),
+                }),
+                wgpu::BindingResource::TextureView(b1_view),
+            ]),
         })
     };
     let mut resolve = |p: &str| upload_bundle_view(device, queue, fs, bundle_views, p, rule);
@@ -1075,8 +1069,7 @@ impl StageBatch {
     }
 
     /// The stage path's groups, which the stage draw, a `cod4_worldfx`
-    /// draw and a `vc_shadows` cut bind; the load checks each batch they
-    /// bind has them (`world_load::groups_wanted`).
+    /// draw and a `vc_shadows` cut bind.
     pub(super) fn groups(&self) -> (&AnimFrames, &AnimFrames) {
         let (mat, stage) = self
             .groups

@@ -122,10 +122,9 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     let tex_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &fx.image_layout,
-        entries: &[wgpu::BindGroupEntry {
-            binding: 0,
-            resource: wgpu::BindingResource::TextureView(&white.create_view(&Default::default())),
-        }],
+        entries: &gpu_util::entries([wgpu::BindingResource::TextureView(
+            &white.create_view(&Default::default()),
+        )]),
     });
 
     let mut wall = quad(
@@ -161,21 +160,13 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     let verts: Vec<FxVert> = [wall, near, sky].concat();
     queue.write_buffer(&fx.vertex_buf, 0, bytemuck::cast_slice(&verts));
 
-    let resolve = device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: N,
-            height: N,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: SCENE_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let resolve = gpu_util::plain_texture(
+        &device,
+        None,
+        (N, N),
+        SCENE_FORMAT,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+    );
     let resolve_view = resolve.create_view(&Default::default());
     let mut enc = device.create_command_encoder(&Default::default());
     let begin = |enc: &mut wgpu::CommandEncoder, first: bool| {

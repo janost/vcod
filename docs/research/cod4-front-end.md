@@ -851,7 +851,7 @@ How 1.7 turns `r_aspectRatio` and the window into the view's fov and the
 - `camera::Cod4Screen::of` picks 1.7's aspect and display pixel aspect
   (fullscreen: `aspect * h / w` off the window, which vcod's borderless
   fullscreen sizes to the desktop); the frame projects every CoD4 view at
-  it (`Renderer::set_view_aspect`) with `CG_UpdateFov`'s Hor+ fov
+  it (`Renderer::view_aspect`) with `CG_UpdateFov`'s Hor+ fov
   whatever `vc_widescreen` says, and `ScreenPlacement::cod4`
   (`hud::cod2elem`) places the HUD, menus, hints and the loading screen
   by `ScrPlace_SetupFloatViewport`'s column, in fullscreen too and under
