@@ -481,7 +481,7 @@ Each bullet VERIFIED (the instructions at the addresses named):
 - After op 3 the server clears the download mark and the name, closes
   the file and drops no one (0x110592..0x1105ba): the client stays
   connected until it leaves. VERIFIED (the instructions).
-- vcod ends the join with the refusal as `conn::Refused`, which the
+- vcod ends the join with the refusal as `JoinError::Refused`, which the
   front end puts in the install's words, and sends `disconnect`; it asks
   for no other file. The server logged one `download disabled` line and
   `Player vcodxr^7, 0 dropped: EXE_DISCONNECTED` at once, 5.3 s after

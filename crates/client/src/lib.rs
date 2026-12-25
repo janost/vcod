@@ -2063,52 +2063,23 @@ fn view_muzzle(cam_pos: Vec3, forward: Vec3, right: Vec3, up: Vec3) -> (Vec3, Ve
     (cam_pos + forward * 20.0 + right * 4.0 - up * 3.0, forward)
 }
 
-/// Leave the live map and enter Loading for the server's new map: drop the
-/// GPU world and per-map state, reset what a gamestate invalidates, and list
-/// the paks the client is missing.
-#[expect(clippy::too_many_arguments)]
-fn start_loading(
+/// The load of `map`: the paks its gamestate references and the client lacks,
+/// and what the player reads when no pak holds the map.
+fn map_loader(
     net: &net::NetClient<net::UdpTransport>,
-    hud: &mut Option<hud::Hud>,
-    audio: &mut audio::AudioSystem,
-    fx: &mut fx::sim::FxSystem,
-    world: &mut Option<World>,
-    r: &mut Renderer,
-    window: Option<&Window>,
-    title: &mut String,
+    map: &str,
     game_dir: &std::path::Path,
     dirs: &[&str],
     allow_download: bool,
     vanilla: bool,
-) -> Result<Phase> {
-    let map = net::info_value_for_key(net.configstring(0), "mapname")
-        .map(str::to_string)
-        .context("the server sent no mapname in its serverinfo")?;
-    r.unload_world();
-    *world = None;
-    if let Some(hud) = hud {
-        hud.on_gamestate();
-    }
-    // The server's team colours reach `^8`/`^9` from the first HUD frame;
-    // until then they draw white, as a fresh 1.5 or UO client's do.
-    hud::font::set_team_colours(net.protocol().team_colour_codes, &|_| None);
-    audio.set_protocol(net.protocol());
-    audio.on_gamestate(&map);
-    fx.restart_cgame();
-    *title = format!("{} — loading {map}", version_tag());
-    fatal::playing(|p| p.title.clone_from(title));
-    if let Some(window) = window {
-        window.set_title(title);
-    }
+) -> loading::MapLoader {
     // A demo sets no pak list (`CL_SystemInfoChanged` returns first while
     // one plays, CoDMP.exe 0x415eb0), so nothing is fetched, and a map
     // missing here fails as `CM_LoadMap` does (0x419c90).
     let systeminfo = net.configstring(1).to_string();
     if net.is_demo() {
-        return Ok(Phase::Loading {
-            loader: loading::MapLoader::without_downloads(map.clone(), couldnt_load(&map))
-                .for_systeminfo(systeminfo),
-        });
+        return loading::MapLoader::without_downloads(map.to_string(), couldnt_load(map))
+            .for_systeminfo(systeminfo);
     }
     // The pak candidates in search order; `MapLoader` caps them.
     let exists = |rel: &std::path::Path| resolve_ci(game_dir, rel).exists();
@@ -2158,12 +2129,11 @@ fn start_loading(
                 format!(" (the server uses {})", missing.join(" "))
             }
         );
-        return Ok(Phase::Loading {
-            loader: loading::MapLoader::without_downloads(map, why).for_systeminfo(systeminfo),
-        });
+        return loading::MapLoader::without_downloads(map.to_string(), why)
+            .for_systeminfo(systeminfo);
     }
     let candidates = if allow_download {
-        net::download::candidates_for_map(&systeminfo, proto, &map, dirs, have, exists)
+        net::download::candidates_for_map(&systeminfo, proto, map, dirs, have, exists)
             .into_iter()
             .map(|(name, rel)| (format!("{name}.pk3"), resolve_ci(game_dir, &rel)))
             .collect()
@@ -2180,9 +2150,7 @@ fn start_loading(
         }
         Vec::new()
     };
-    Ok(Phase::Loading {
-        loader: loading::MapLoader::new(map, candidates).for_systeminfo(systeminfo),
-    })
+    loading::MapLoader::new(map.to_string(), candidates).for_systeminfo(systeminfo)
 }
 
 /// `CM_LoadMap`'s drop for a map no pak holds (CoDMP.exe 0x419c90): the
@@ -2477,72 +2445,6 @@ fn load_map(
         MapSource::Cod1(map.to_string()),
     ));
     Ok(phase)
-}
-
-/// The between-maps frame: the status text over an empty view, with chat
-/// still flowing through the normal HUD build (no snapshot clients).
-#[expect(clippy::too_many_arguments)]
-fn loading_frame(
-    r: &mut Renderer,
-    localized: &vcod_common::localize::Localized,
-    hud: &mut Option<hud::Hud>,
-    now: f64,
-    aspect: f32,
-    cull: renderer::CullMode,
-    configstrings: &[String],
-    text: String,
-    hud_quads: &mut Vec<hud::HudQuad>,
-) -> renderer::Frame {
-    if let Some(hud) = hud {
-        let (screen_w, screen_h) = r.screen_size();
-        let no_clients = BTreeMap::new();
-        let f = hud::HudFrame {
-            now,
-            screen_w,
-            screen_h,
-            configstrings,
-            clients: &no_clients,
-            protocol: &net::protocol::PROTOCOL_V1,
-            server_time: 0,
-            snap_time: 0,
-            ps: None,
-            entities: &BTreeMap::new(),
-            predicted: None,
-            weapons: &[],
-            localized,
-            view_yaw: 0.0,
-            eye: [0.0; 3],
-            fov: camera::DEFAULT_FOV_DEG,
-            entity_origin: &|_| None,
-            turret_weapon: None,
-            vehicle_turret_yaw: None,
-            cvar: &|_| None,
-            bound_key: &|_| None,
-            draw: hud::DrawToggles::default(),
-            weapon_select: 0,
-            own_client: None,
-            server_address: None,
-        };
-        *hud_quads = hud.build(&f);
-    }
-    renderer::Frame {
-        // Nothing is drawn, so any projection works.
-        view_proj: camera::view_proj_from(
-            Vec3::ZERO,
-            0.0,
-            0.0,
-            0.0,
-            camera::DEFAULT_FOV_DEG,
-            aspect,
-        ),
-        eye: Vec3::ZERO,
-        fwd: camera::basis(0.0, 0.0).0,
-        up: Vec3::Z,
-        time: now,
-        fov_x: camera::DEFAULT_FOV_DEG,
-        cull,
-        hud_lines: vec![text],
-    }
 }
 
 /// `size == 0` means no block has named the pak's size yet.
@@ -4520,6 +4422,35 @@ impl App {
         net::download::mod_dir(self.shell.cvar("fs_game").unwrap_or(""), &self.mod_dir)
     }
 
+    /// The search path opened again over `game`, the `fs_game` directory, under
+    /// the pure list `pure`, and all that was read off the old one dropped or
+    /// read again ([`reopen_fs`]). The fake checksum, the menus and the map
+    /// are the caller's.
+    fn reopen_search_path(&mut self, game: Option<String>, pure: Option<Vec<i32>>) -> Result<()> {
+        self.fs_game = game;
+        self.fs_pure = pure;
+        let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
+        reopen_fs(
+            &base,
+            game.as_deref(),
+            self.fs_pure.as_deref(),
+            &mut self.fs,
+            &self.shell,
+            &mut self.localized,
+            &mut self.hud,
+            &mut self.audio,
+            &mut self.fx,
+            &mut self.quick_chat,
+        )?;
+        if let Some(r) = &mut self.renderer {
+            r.reopen(&self.fs);
+        }
+        if let Mode::Online { view, .. } = &mut self.mode {
+            view.reopen();
+        }
+        Ok(())
+    }
+
     /// Reopens the search path over `game` (no pure list) and rebuilds the
     /// front end off it, as retail's `FS_Restart` and UI reload do. Nothing
     /// happens when that is the search path already.
@@ -4531,26 +4462,10 @@ impl App {
         // `vid_restart` restarts on a modified `fs_game`; a disconnect
         // leaving the pure list does not.
         let restart = self.fs_game != game;
-        self.fs_game = game;
-        let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
-        match reopen_fs(
-            &base,
-            game.as_deref(),
-            None,
-            &mut self.fs,
-            &self.shell,
-            &mut self.localized,
-            &mut self.hud,
-            &mut self.audio,
-            &mut self.fx,
-            &mut self.quick_chat,
-        ) {
+        match self.reopen_search_path(game, None) {
             Ok(()) => {
                 if restart {
                     self.fs.restart_fake_checksum();
-                }
-                if let Some(r) = &mut self.renderer {
-                    r.reopen(&self.fs);
                 }
                 // Only a disconnect switches with a game up, and it drops
                 // the game anyway.
@@ -4625,27 +4540,11 @@ impl App {
             return;
         }
         if game != self.fs_game {
-            self.fs_game = game;
-            let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
-            if let Err(e) = reopen_fs(
-                &base,
-                game.as_deref(),
-                self.fs_pure.as_deref(),
-                &mut self.fs,
-                &self.shell,
-                &mut self.localized,
-                &mut self.hud,
-                &mut self.audio,
-                &mut self.fx,
-                &mut self.quick_chat,
-            ) {
-                self.disconnect(Some(format!("cannot reopen {}: {e:#}", base.display())));
+            if let Err(e) = self.reopen_search_path(game, self.fs_pure.clone()) {
+                self.disconnect(Some(unopened(&e)));
                 return;
             }
             self.fs.restart_fake_checksum();
-            if let Some(r) = &mut self.renderer {
-                r.reopen(&self.fs);
-            }
             if let Err(e) = fatal::contained("the map", || self.reload_live_map()) {
                 self.disconnect(Some(format!("{e:#}")));
                 return;
@@ -4746,29 +4645,6 @@ impl App {
         if let Err(e) = cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config) {
             self.disconnect(Some(e));
         }
-    }
-
-    /// A CoD2 session's level change, before the frame: a server drop ends
-    /// the game with its reason (the caller's error popup), and a gamestate for another map loads
-    /// that map with the session on its pump (play::cod2).
-    fn cod2_level(&mut self) -> Result<()> {
-        let Some(map) = self.session.take_level_change()? else {
-            return Ok(());
-        };
-        vcod_common::laps::begin_load(format!("cod2 map change {map}"));
-        self.reopen_cod2_fs()?;
-        let bsp = self.load_cod2_map(&map)?;
-        self.world = Some(World::new(
-            map_base_name(&map),
-            bsp,
-            self.renderer.is_none(),
-            MapSource::Cod2(map.clone()),
-        ));
-        self.fx.clear();
-        self.session.reset_view_fx();
-        self.audio.on_gamestate(&map);
-        self.set_title(format!("{} — {map}", version_tag()));
-        Ok(())
     }
 
     /// A CoD4 session's map change, before the frame: a gamestate naming
@@ -5670,7 +5546,12 @@ mod tests {
             volume: 1.0,
             rate: 0,
         };
-        let audio = audio::AudioSystem::with_aliases(&fs, opts, Default::default());
+        let audio = match game {
+            vcod_common::game::Game::Cod4 => {
+                audio::AudioSystem::with_aliases(&fs, opts, Default::default())
+            }
+            _ => audio::AudioSystem::new(&fs, opts),
+        };
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)
@@ -5886,6 +5767,31 @@ mod tests {
             Some(""),
             "no error for one called off"
         );
+
+        // No pak holds these maps: a load is its error.
+        let loads_once_announced = |app: &mut App, map: &str| {
+            assert!(app.cod2_level().is_ok(), "{map} loads with no frame drawn");
+            let lines = app.session.connect_lines(&app.localized);
+            assert_eq!(lines, [format!("Loading {map}")]);
+            let quads = app.connect_quads((640.0, 480.0));
+            assert_eq!(quads[0].rgba, [0.0, 0.0, 0.0, 1.0], "{map}");
+            app.session.level_drawn();
+            let why = app.cod2_level().expect_err(map).to_string();
+            assert!(why.contains(&format!("maps/mp/{map}.d3dbsp")), "{why}");
+        };
+        let next_map = |app: &mut App, map: &str| {
+            let c = app.session.cod2_mut().unwrap();
+            c.session.as_mut().unwrap().name_map(map);
+        };
+        let joined = play::cod2::Cod2Session::joined_on("mp_x");
+        app.enter_cod2(joined).unwrap();
+        assert!(app.joining() && !app.session.live());
+        loads_once_announced(&mut app, "mp_x");
+        next_map(&mut app, "mp_y");
+        loads_once_announced(&mut app, "mp_y");
+        next_map(&mut app, "mp_y");
+        assert!(app.cod2_level().is_ok());
+        assert!(!app.session.level_pending(), "the same map stays loaded");
     }
 
     /// A setting changed just before a panic is on disk after it, with a game

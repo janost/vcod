@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vcod_cod4::net::capture;
-use vcod_cod4::net::conn::{AUTH_REFUSAL, Conn, Join, Refused};
+use vcod_cod4::net::conn::{AUTH_REFUSAL, Conn, Join};
 use vcod_cod4::net::reliable::{BARE_ACK, Packet};
+use vcod_common::net::JoinError;
 
 static FIXTURE: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/net/auth-x21.txt");
@@ -93,7 +94,7 @@ fn an_authenticating_server_is_refused_before_the_stats() {
             break e;
         }
     };
-    let Some(Refused(why)) = e.downcast_ref() else {
+    let Some(JoinError::Refused(why)) = e.downcast_ref() else {
         panic!("{e:#}");
     };
     assert_eq!(why, AUTH_REFUSAL);

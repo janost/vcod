@@ -4834,7 +4834,7 @@ counted lost, and nothing reset; down for 15 s under `VCOD_COD2_TIMEOUT=8`
 ended `EXE_ERR_SERVER_TIMEOUT` 8 s in. vcod-server gave the same.
 
 vcod: `Cod2Session::interrupted`, drawn by `cod2_hud::connection_interrupted`;
-`timeout_frames`; a packet goes even with no new cmd, its newest cmd again, at
+`SilentFrames`; a packet goes even with no new cmd, its newest cmd again, at
 most at the off-LAN pace. Trap: sending only on a new cmd stops the packets 5
 s into an outage (the held clock), and the server hears nothing after the link
 comes back.
