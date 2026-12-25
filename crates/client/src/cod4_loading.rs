@@ -548,8 +548,11 @@ fn load_zones(
 ) -> Result<(crate::cod4_fly::Cod4Map, crate::cod4_hud::LevelZones)> {
     let (report, cancel) = (p.clone(), cancel.clone());
     crate::cod4_fly::set_load_report(Some(Box::new(move |f| {
-        report.set_loaded(f);
-        !cancel.load(Ordering::Relaxed)
+        let go_on = !cancel.load(Ordering::Relaxed);
+        if go_on {
+            report.set_loaded(f);
+        }
+        go_on
     })));
     let loaded = crate::fatal::contained("the zones", || {
         // The connect screen's levelshot first; the load takes the walk.
