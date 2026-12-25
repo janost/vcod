@@ -121,7 +121,7 @@ in its `KNOBS` table.
 | `VCOD_LIT_SPLIT=0` | `vcod` | CoD2 lit draws not split by light kind (cod2-client-perf.md 8). |
 | `VCOD_SOAK=<path>`, `VCOD_SOAK_SEED=<n>` | `vcod` | The CoD1 soak player and its seed (`play::cod1_soak`, `tools/cod1_soak.sh`). |
 | `VCOD_COD2_RECORD=<dir>/<name>` | `vcod --net-probe --game cod2` | Records the run as `<name>.dm_1` ([usage.md](../usage.md)). |
-| `VCOD_COD2_TIMEOUT=<secs>`, `VCOD_COD2_LOAD_STALL=<ms>` | CoD2 probe | The join's timeout; a stall before the map load (cod2-protocol.md). |
+| `VCOD_COD2_TIMEOUT=<secs>`, `VCOD_COD2_LOAD_STALL=<secs>` | CoD2 probe | The join's timeout; a stall before the map load (cod2-protocol.md). |
 | `VCOD_COD2_TRACE_WEAPON=1` | CoD2 probe | A line per snapshot with the weapon's state, clip and reserve. |
 | `VCOD_PROBE_CMDS="<secs>:<cmd>\|..."` | CoD2 probe | Sends each command that far in and prints the server commands back. |
 | `VCOD_PROBE_KILL=<secs>` | CoD2 probe | Sends `kill` that far in. |
