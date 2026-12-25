@@ -256,9 +256,9 @@ impl Harness {
             if !silent {
                 let pkt = if p.primed {
                     let cmd = p.cl.idle_cmd(self.sv.time_ms() + FRAME_MS);
-                    p.cl.build_packet(&[cmd]).unwrap()
+                    p.cl.build_packets(&[cmd]).unwrap().concat()
                 } else {
-                    p.cl.build_packet(&[]).unwrap()
+                    p.cl.build_packets(&[]).unwrap().concat()
                 };
                 self.sv.handle_packet(p.from, &pkt, self.now);
             }

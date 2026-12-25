@@ -605,7 +605,7 @@ mod tests {
         let mut nc = connected(&mut sv, addr(5), now);
         let stale = vec![vec![1u8; 8], vec![2u8; 8]];
         sv.core.clients[0].as_mut().unwrap().link.unsent = stale.clone().into();
-        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap();
+        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap().concat();
         sv.handle_packet(addr(5), &pkt, now);
         let out: Vec<Vec<u8>> = sv.take_outgoing().into_iter().map(|(_, p)| p).collect();
         assert_eq!(
@@ -788,7 +788,9 @@ mod tests {
         let ack = nc.incoming_sequence as i32;
         sv.handle_packet(
             addr(5),
-            &nc.build_out(0x10, ack, seq, &ack_ops(), &huff).unwrap(),
+            &nc.build_out(0x10, ack, seq, &ack_ops(), &huff)
+                .unwrap()
+                .concat(),
             t1,
         );
         sv.tick(t1);
@@ -824,7 +826,8 @@ mod tests {
         let ops = move_ops(sv.core.checksum_feed, ack, NULL_USERCMD);
         let pkt = nc
             .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
-            .unwrap();
+            .unwrap()
+            .concat();
         sv.handle_packet(wan, &pkt, t);
         assert_eq!(
             sv.core.clients[0].as_ref().unwrap().state,
@@ -961,7 +964,8 @@ mod tests {
             let ops = move_ops(sv.core.checksum_feed, ack, last);
             let pkt = nc
                 .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
-                .unwrap();
+                .unwrap()
+                .concat();
             sv.handle_packet(addr(5), &pkt, t);
         }
         sv.tick(t);
@@ -999,7 +1003,8 @@ mod tests {
             let ops = move_ops(sv.core.checksum_feed, ack, last);
             let pkt = nc
                 .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
-                .unwrap();
+                .unwrap()
+                .concat();
             let arrived = if i % 2 == 0 {
                 ms(clock - 1)
             } else {

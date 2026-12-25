@@ -1656,7 +1656,7 @@ mod tests {
             let ops = move_ops(sv.core.checksum_feed, ack, cmd);
             sv.handle_packet(
                 addr(5),
-                &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap(),
+                &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap().concat(),
                 at,
             );
         };

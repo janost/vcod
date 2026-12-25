@@ -211,6 +211,7 @@ on_every_server! {
     a_challenge_argument_adds_no_keys: challenge_argument;
     rcon_needs_its_password_and_has_a_window: rcon_window;
     a_long_configstring_arrives_whole: long_configstring;
+    a_long_client_message_arrives_whole: long_client_message;
     a_hostile_client_costs_the_server_little_and_the_others_nothing: hostile;
 }
 
@@ -613,6 +614,33 @@ fn long_configstring<P: Bare>() {
     assert_eq!(r.link(from).netchan.incoming_sequence, before + 10);
 }
 
+/// Forty commands no acknowledge has come for, in one message.
+fn long_client_message<P: Bare>() {
+    let mut r = Rig::<P>::new(4, &[]);
+    let from = lan(1, 5000);
+    r.join(from);
+    let ran = r.link(from).last_client_command;
+    let mut x = 1;
+    for _ in 0..39 {
+        let mut letter = || (b'a' + vcod_common::rng::xorshift(&mut x) as u8 % 26) as char;
+        let words: String = (0..56).map(|_| letter()).collect();
+        r.player(from).command(&format!("say {words}"));
+    }
+    r.player(from)
+        .command("userinfo \"\\name\\last\\rate\\25000\"");
+    for (lost, commands) in [(Some(1), 0), (None, 40)] {
+        let (time, now) = (r.sv.core.sv_time_ms, r.now);
+        let pkts = r.player(from).packets(time, now);
+        assert!(pkts.len() > 1, "{} packets", pkts.len());
+        for (_, p) in pkts.iter().enumerate().filter(|(i, _)| Some(*i) != lost) {
+            r.send(from, p);
+        }
+        let ran = r.link(from).last_client_command - ran;
+        assert_eq!(ran, commands, "piece {lost:?} lost");
+        assert_eq!(r.names()[0] == "last", lost.is_none());
+    }
+}
+
 const HONEST: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2)), 5002);
 const HOSTILE: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5001);
 
@@ -621,7 +649,7 @@ type Row<P> = (&'static str, fn(&mut Rig<P>));
 /// What [`HOSTILE`] does. A row asserts the bound on its cost; [`hostile`]
 /// checks the honest player after each. A flood of `score ` is not here: its
 /// scoreboard needs a level (each game's own flood test).
-fn hostile_rows<P: Bare>() -> [Row<P>; 8] {
+fn hostile_rows<P: Bare>() -> [Row<P>; 9] {
     [
         ("connects refused, packets of no client", |r| {
             let refused = P::connect_packet("\\protocol\\99");
@@ -678,6 +706,23 @@ fn hostile_rows<P: Bare>() -> [Row<P>; 8] {
             assert_eq!(names[1], format!("a{}b0 0 [2Jc", P::BYTE_92));
             // The line of his drop is one the others' messages are keyed on.
             r.drop_client(HOSTILE, "EXE_PLAYERKICKED");
+        }),
+        ("pieces of messages that never end", |r| {
+            let seq = r.link(HOSTILE).netchan.incoming_sequence;
+            let own = r.link(HOSTILE).netchan.qport;
+            let params = r.link(HOSTILE).netchan.params;
+            let slots = r.sv.core.clients.iter().flatten().count();
+            r.sv.take_outgoing();
+            for i in 0..5000 {
+                let pieces = params.packets(seq + 1 + i / 20, Some(own), &[0x55; 26_000]);
+                r.send(HOSTILE, &pieces[i as usize % 20]);
+                let from = wan((i % 250) as u8, 5000 + i as u16);
+                r.send(from, &params.packets(1, Some(i as u16), &[0x55; 26_000])[0]);
+            }
+            let drawn = r.sv.take_outgoing().len() as u32;
+            assert!(drawn <= P::STRAY_REPLIES * 250, "{drawn} replies");
+            assert_eq!(r.sv.core.clients.iter().flatten().count(), slots);
+            assert_eq!(r.link(HOSTILE).netchan.incoming_sequence, seq);
         }),
         ("a voice packet of 255 frames", voice_flood),
         ("datagrams that do not parse", garbage),
@@ -810,7 +855,7 @@ fn forged<P: Bare>(r: &mut Rig<P>) {
     let far = 0x7fff_fffe;
     for (what, seq, id, ack, rel) in [
         ("no ops", far, id, ack, rel),
-        ("a fragment", u32::MAX, id, ack, rel),
+        ("a fragment", far | 1 << 31, id, ack, rel),
         ("the level before a restart", far, id ^ 1, ack, rel),
         ("the level before this one", far, id ^ 0x10, 0, rel),
         ("a reliable ack of i32::MIN", far, id, ack, i32::MIN),

@@ -864,7 +864,8 @@ mod tests {
                 ),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             now,
         );
         let s2 = latest_snapshot(&mut sv, &mut nc, &mut ring, later);

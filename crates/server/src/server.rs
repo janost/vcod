@@ -749,7 +749,7 @@ mod tests {
     pub(super) fn active_at(sv: &mut Server, from: SocketAddr, now: Instant) -> Netchan {
         let huff = Huffman::new();
         let mut nc = connected(sv, from, now);
-        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap();
+        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap().concat();
         sv.handle_packet(from, &pkt, now);
         for (_, pkt) in sv.take_outgoing() {
             let _ = nc.process_in(&pkt, &huff).unwrap();
@@ -763,7 +763,9 @@ mod tests {
         let ack = nc.incoming_sequence as i32;
         sv.handle_packet(
             from,
-            &nc.build_out(0x10, ack, 0, &ack_ops(), &huff).unwrap(),
+            &nc.build_out(0x10, ack, 0, &ack_ops(), &huff)
+                .unwrap()
+                .concat(),
             now,
         );
         nc
@@ -779,7 +781,8 @@ mod tests {
         let ops = move_ops(sv.core.checksum_feed, ack, NULL_USERCMD);
         let pkt = nc
             .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
-            .unwrap();
+            .unwrap()
+            .concat();
         sv.handle_packet(addr(5), &pkt, now);
         nc
     }

@@ -380,7 +380,8 @@ mod tests {
                     &ops,
                     &Huffman::new(),
                 )
-                .unwrap();
+                .unwrap()
+                .concat();
             self.sv.handle_packet(addr(5), &pkt, self.now);
             latest_snapshot_as(
                 &mut self.sv,

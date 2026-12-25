@@ -5044,11 +5044,11 @@ mod cod2 {
                 let pkt = if cl.parser.gamestate.is_some() {
                     let base = cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
                     let cmd = cl.idle_cmd(base + super::TICK_MS as i32);
-                    cl.build_packet(&[cmd])
+                    cl.build_packets(&[cmd])
                 } else {
-                    cl.build_packet(&[])
+                    cl.build_packets(&[])
                 };
-                out.extend(pkt.ok());
+                out.extend(pkt.into_iter().flatten());
             }
         }
     }

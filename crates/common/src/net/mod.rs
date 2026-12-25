@@ -1786,9 +1786,7 @@ impl<T: Transport> NetClient<T> {
         self.events.push(NetEvent::ConfigstringChanged(i));
     }
 
-    /// Unacked commands, `cmds` as one `clc_move`, `clc_EOF`. vcod does not fragment: past one
-    /// packet go the oldest commands that fit beside the newest cmd, then the newest cmds. A
-    /// prefix, because the server runs commands in order.
+    /// Unacked commands, `cmds` as one `clc_move`, `clc_EOF`.
     fn send_message(&mut self, cmds: &[UserCmd]) {
         // `CL_WritePacket` sends nothing while a demo plays.
         if self.demo.is_some() {
@@ -1796,74 +1794,22 @@ impl<T: Transport> NetClient<T> {
         }
         let message_ack = self.netchan.incoming_sequence as i32;
         let reliable_ack = self.command_sequence;
-        // `reliable_acknowledge` comes off the wire; an all-ones ack must not
-        // overflow the add.
-        let from = self.netchan.reliable_acknowledge.wrapping_add(1);
-        let pending: Vec<u32> = (from..=self.netchan.reliable_sequence)
-            .filter(|&seq| !self.reliable_at(seq).is_empty())
-            .collect();
-        let (r, c) = match self.message_fit(&pending, cmds, message_ack, reliable_ack) {
-            Ok(rc) => rc,
-            Err(why) => {
-                self.drop(JoinError::Refused(format!("Connection lost: {why}.")));
-                return;
-            }
-        };
-        let m = cmds.len();
-        let cmds = &cmds[m - c..];
-        let ops = self.message_ops(&pending[..r], cmds, message_ack, reliable_ack);
+        let ops = self.message_ops(cmds, message_ack, reliable_ack);
         match self
             .netchan
             .build_out(self.server_id, message_ack, reliable_ack, &ops, &self.huff)
         {
-            Ok(pkt) => {
-                self.transport.send(&pkt);
+            Ok(pkts) => {
+                for pkt in &pkts {
+                    self.transport.send(pkt);
+                }
                 if let Some(to) = cmds.last() {
                     self.last_sent_cmd = *to;
                 }
             }
-            Err(e) => log::warn!("client message not sent: {e:#}"),
+            // `Netchan_Transmit`'s `ERR_DROP` (CoDMP.exe 0x448b70).
+            Err(e) => self.drop(JoinError::Refused(format!("Connection lost: {e:#}."))),
         }
-    }
-
-    /// How many of `pending` (oldest first) and of `cmds` (newest last) go. `Err` when the oldest
-    /// command, or with none pending one cmd, cannot fit alone.
-    fn message_fit(
-        &self,
-        pending: &[u32],
-        cmds: &[UserCmd],
-        message_ack: i32,
-        reliable_ack: i32,
-    ) -> Result<(usize, usize), String> {
-        let (n, m) = (pending.len(), cmds.len());
-        let fits = |r: usize, c: usize| {
-            let ops = self.message_ops(&pending[..r], &cmds[m - c..], message_ack, reliable_ack);
-            netchan::fits(&ops, &self.huff)
-        };
-        if fits(n, m) {
-            return Ok((n, m));
-        }
-        let mut beside = m.min(1);
-        let mut r = largest_fitting(n, |r| fits(r, beside));
-        if r == 0 && n > 0 && beside == 1 {
-            beside = 0;
-            r = largest_fitting(1, |r| fits(r, 0));
-        }
-        if n > 0 && r == 0 {
-            return Err(format!(
-                "reliable command {} does not fit in a packet",
-                pending[0]
-            ));
-        }
-        if !fits(r, beside) {
-            return Err("a usercmd does not fit in a packet".into());
-        }
-        let c = beside + largest_fitting(m - beside, |k| fits(r, beside + k));
-        log::debug!(
-            "client message past {} bytes: {r} of {n} reliables, {c} of {m} cmds",
-            netchan::FRAGMENT_SIZE
-        );
-        Ok((r, c))
     }
 
     /// The reliable command ringed at `seq`.
@@ -1871,17 +1817,16 @@ impl<T: Transport> NetClient<T> {
         &self.netchan.reliable[seq as usize & (self.netchan.reliable.len() - 1)]
     }
 
-    /// The op block of [`Self::send_message`]: the `reliables` by sequence,
-    /// `cmds` as one `clc_move` when there are any, `clc_EOF`.
-    fn message_ops(
-        &self,
-        reliables: &[u32],
-        cmds: &[UserCmd],
-        message_ack: i32,
-        reliable_ack: i32,
-    ) -> Vec<u8> {
+    /// The op block of [`Self::send_message`].
+    fn message_ops(&self, cmds: &[UserCmd], message_ack: i32, reliable_ack: i32) -> Vec<u8> {
         let mut w = MsgWriter::new(&self.huff);
-        for &seq in reliables {
+        // `reliable_acknowledge` comes off the wire; an all-ones ack must not
+        // overflow the add.
+        let from = self.netchan.reliable_acknowledge.wrapping_add(1);
+        for seq in from..=self.netchan.reliable_sequence {
+            if self.reliable_at(seq).is_empty() {
+                continue;
+            }
             w.write_bits(CLC_CLIENT_COMMAND, CLC_BITS);
             w.write_long(seq as i32);
             w.write_string(self.reliable_at(seq));
@@ -1922,21 +1867,6 @@ impl<T: Transport> NetClient<T> {
         let elapsed = self.now.duration_since(self.server_time_at).as_millis() as i32;
         (self.server_time + elapsed).raw()
     }
-}
-
-/// The largest `k` in `0..=max` with `fits(k)`, `fits` growing false with
-/// `k`; 0 when none does.
-fn largest_fitting(max: usize, fits: impl Fn(usize) -> bool) -> usize {
-    let (mut lo, mut hi) = (0, max + 1);
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        if fits(mid) {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
 }
 
 /// Cmds in one `clc_move`, the cap on both ends: the server's `SV_UserMove` parse refuses a count
@@ -2721,22 +2651,15 @@ mod tests {
     }
 
     #[test]
-    fn oversized_reliables_go_out_over_several_packets() {
+    fn a_long_message_goes_out_whole() {
         let mut c = active_client();
         let h = Huffman::new();
-        // ~3 KiB of text Huffman cannot squeeze much.
-        let mut x = 12345u32;
+        // About 3 KB of text Huffman cannot squeeze much.
+        let mut x = 1;
         let queued: Vec<String> = (0..12)
             .map(|i| {
-                let tail: String = (0..250)
-                    .map(|_| {
-                        x = x.wrapping_mul(1_103_515_245).wrapping_add(12345);
-                        match b'!' + (x >> 16) as u8 % 90 {
-                            b'%' => 'x',
-                            b => b as char,
-                        }
-                    })
-                    .collect();
+                let letter = |_| (b'&' + (crate::rng::xorshift(&mut x) % 88) as u8) as char;
+                let tail: String = (0..250).map(letter).collect();
                 format!("say {i} {tail}")
             })
             .collect();
@@ -2744,65 +2667,33 @@ mod tests {
             c.send_reliable(q);
         }
         let first_seq = c.netchan.reliable_acknowledge + 1;
-        let mut got: Vec<(u32, String)> = Vec::new();
-        for frame in 0..12 {
-            let at = c.transport.sent.len();
-            let cmd = UserCmd {
-                server_time: 1000 + 8 * frame,
-                forward: 127,
-                ..Default::default()
-            };
-            let base = c.last_sent_cmd;
-            c.send_cmds(&[cmd]);
-            assert_eq!(c.transport.sent.len(), at + 1, "frame {frame} sent nothing");
-            assert!(c.transport.sent[at].len() < 6 + netchan::FRAGMENT_SIZE);
-            assert_eq!(decoded_move_cmds(&c, &h, at, &base), Some(vec![cmd]));
-            let sent = sent_reliables(&c, &h, at);
-            if sent.is_empty() {
-                break;
-            }
-            // The server runs those past its last; its ack retires them.
-            for (seq, text) in &sent {
-                if got.last().is_none_or(|(s, _)| seq > s) {
-                    got.push((*seq, text.clone()));
-                }
-            }
-            c.netchan.reliable_acknowledge = got.last().unwrap().0;
-        }
-        let want: Vec<(u32, String)> = (first_seq..).zip(queued.iter().cloned()).collect();
-        assert_eq!(got, want);
-        assert_ne!(c.state(), NetState::Disconnected);
-    }
-
-    #[test]
-    fn a_reliable_too_big_to_share_a_packet_goes_out_alone() {
-        let mut c = active_client();
-        let h = Huffman::new();
-        // As long as a string goes, of the ASCII byte with the longest code.
-        let rare = (1u8..128)
-            .max_by_key(|&b| h.compress_block(&[b; 64]).len())
-            .unwrap();
-        let huge = (rare as char).to_string().repeat(1023);
-        c.send_reliable(&huge);
-        let seq = c.netchan.reliable_sequence;
         let base = c.last_sent_cmd;
-        let cmd = |t| UserCmd {
-            server_time: t,
+        let cmd = UserCmd {
+            server_time: 1000,
             forward: 127,
             ..Default::default()
         };
-
         let at = c.transport.sent.len();
-        c.send_cmds(&[cmd(1000)]);
-        assert_eq!(c.transport.sent.len(), at + 1);
-        assert_eq!(sent_reliables(&c, &h, at), vec![(seq, huge)]);
-        assert!(sent_move(&c, &h, at).is_none(), "no room for the move");
+        c.send_cmds(&[cmd]);
+        let pieces = c.transport.sent.split_off(at);
+        assert!(pieces.len() > 1);
+        assert!(pieces.iter().all(|p| p.len() <= netchan::MAX_PACKETLEN));
 
-        c.netchan.reliable_acknowledge = seq;
-        let at = c.transport.sent.len();
-        c.send_cmds(&[cmd(1008)]);
-        assert!(sent_reliables(&c, &h, at).is_empty());
-        assert_eq!(decoded_move_cmds(&c, &h, at, &base), Some(vec![cmd(1008)]));
+        // As the server joins them; the test's readers take one packet.
+        let mut whole = pieces[0][..6].to_vec();
+        whole[3] &= 0x7f;
+        whole.extend(pieces.iter().flat_map(|p| &p[10..]));
+        c.transport.sent.push(whole);
+        let want: Vec<(u32, String)> = (first_seq..).zip(queued).collect();
+        assert_eq!(sent_reliables(&c, &h, at), want);
+        assert_eq!(decoded_move_cmds(&c, &h, at, &base), Some(vec![cmd]));
+
+        // Past what the server joins, `ERR_DROP`.
+        for _ in 0..50 {
+            c.send_reliable(&want[0].1.repeat(4));
+        }
+        c.send_cmds(&[cmd]);
+        assert_eq!(c.state(), NetState::Disconnected);
     }
 
     /// Decode packet `i`'s clc_move's first cmd against `base`.
@@ -4146,8 +4037,13 @@ mod tests {
         c.send_reliable("say hello");
         c.send_frame(&UserCmd::default());
         let moved = c.transport.sent.last().unwrap().clone();
-        let sv = netchan::ServerNetchan::new(c.qport, 100);
+        let mut sv = netchan::ServerNetchan::new(c.qport, 100);
         fuzz("client move", &moved, 2000, |p| {
+            let _ = sv.process_in(p);
+        });
+        let q = c.qport.to_le_bytes();
+        let frag = [&frag[..4], &q, &frag[4..]].concat();
+        fuzz("client fragment", &frag, 2000, |p| {
             let _ = sv.process_in(p);
         });
 
