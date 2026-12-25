@@ -129,6 +129,9 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
 /// another challenge may take it ([`Engine::connect_slot`]).
 const RECONNECT_SILENCE_MS: i32 = 3000;
 
+/// The `sv_maxRate` below which the log names the cap.
+const RATE_CAP_HINT: i32 = 25000;
+
 /// A `connect` [`Engine::connect_slot`] let into a slot, for the game's
 /// `ClientConnect`.
 pub struct Admit {
@@ -574,6 +577,19 @@ impl<G: ConnGame> Engine<G> {
                 link::Pace::At { next, delayed } => {
                     c.link.next_message_ms = next;
                     c.link.rate_delayed = delayed;
+                    // Off a delta: the first whole snapshot is no measure.
+                    if (1..RATE_CAP_HINT).contains(&max_rate)
+                        && delayed
+                        && c.state == State::Active
+                        && c.delta_message > c.gamestate_message
+                        && !std::mem::replace(&mut self.core.rate_cap_told, true)
+                    {
+                        log::info!(
+                            "sv_maxRate {max_rate} limits internet players to about {} snapshots \
+                             a second; --set sv_maxRate={RATE_CAP_HINT} lifts it",
+                            1000 / link::rate_msec(bytes, max_rate).max(1)
+                        );
+                    }
                 }
             }
         }

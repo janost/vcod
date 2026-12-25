@@ -708,6 +708,9 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
   configstrings 0 and 1 name it, as retail does. A client lacking the
   mod's files downloads them.
 - `g_inactivity <secs>` drops a player idle that long.
+- `sv_maxRate` starts at 1.7's own 5000 bytes a second, which leaves
+  internet players 7 to 10 snapshots a second in a full round. `--set
+  sv_maxRate=25000` lifts it. The LAN is not capped.
 - Bots: [bots.md](bots.md#cod4).
 
 ## Debug and developer modes

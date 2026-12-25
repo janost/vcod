@@ -672,6 +672,20 @@ fn cod4_an_idle_off_lan_client_waits_a_second() {
         assert_eq!(c.state, State::Primed, "{ip:?}");
         assert_eq!(c.link.next_message_ms - svs, next, "{ip:?}");
     }
+    // The hint of the cap: once a delta frame in the world is held back.
+    let c = sv.core.clients[2].as_mut().unwrap();
+    (c.state, c.delta_message) = (State::Active, c.gamestate_message + 1);
+    let ops: Vec<u8> = (0..700u32).map(|i| (i * i) as u8).collect();
+    for (rate, bytes, told) in [
+        ("25000", 700, false),
+        ("5000", 50, false),
+        ("5000", 700, true),
+    ] {
+        sv.set_cvar("sv_maxRate", rate);
+        sv.transmit(2, ops[..bytes].to_vec());
+        let got = sv.core.rate_cap_told;
+        assert_eq!(got, told, "{bytes} bytes at sv_maxRate {rate}");
+    }
 }
 
 /// A client in the world more than 28 messages past its last acknowledge,
