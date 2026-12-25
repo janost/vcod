@@ -29,28 +29,42 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getwheelsurface", get_wheel_surface),
     ("getspeedmph", get_speed_mph),
     ("getvehicleowner", get_vehicle_owner),
-    ("startenginesound", start_engine_sound),
-    ("stopenginesound", stop_engine_sound),
+    ("startenginesound", |h, _, r, _| set_engine(h, r, true)),
+    ("stopenginesound", |h, _, r, _| set_engine(h, r, false)),
     ("makevehicleusable", make_vehicle_usable),
     ("makevehicleunusable", make_vehicle_unusable),
-    ("addvehicletocompass", add_vehicle_to_compass),
-    ("removevehiclefromcompass", remove_vehicle_from_compass),
+    ("addvehicletocompass", |h, _, r, _| set_compass(h, r, true)),
+    ("removevehiclefromcompass", |h, _, r, _| {
+        set_compass(h, r, false)
+    }),
     ("setturrettargetvec", set_turret_target_vec),
     ("setturrettargetent", set_turret_target_ent),
     ("clearturrettarget", clear_turret_target),
-    ("fireturret", fire_turret),
-    ("firealtturret", fire_alt_turret),
-    ("firegunner", fire_gunner),
-    ("isturretready", is_turret_ready),
-    ("get_fire_time", get_fire_time),
-    ("getaltheat", get_alt_heat),
-    ("getgunnerheat", get_gunner_heat),
-    ("getaltoverheating", get_alt_overheating),
-    ("getgunneroverheating", get_gunner_overheating),
+    ("fireturret", |h, cx, r, _| fire(h, cx, r, Gun::Main)),
+    ("firealtturret", |h, cx, r, _| fire(h, cx, r, Gun::Alt)),
+    ("firegunner", |h, cx, r, _| fire(h, cx, r, Gun::Gunner)),
+    ("isturretready", |h, _, r, _| {
+        Ok(Value::Int(i32::from(driven_timer(h, r)? < 1)))
+    }),
+    ("get_fire_time", |h, _, r, _| {
+        Ok(Value::Int(driven_timer(h, r)?))
+    }),
+    ("getaltheat", |h, _, r, _| {
+        Ok(Value::Float(guns(h, r)?.heat[0]))
+    }),
+    ("getgunnerheat", |h, _, r, _| {
+        Ok(Value::Float(guns(h, r)?.heat[1]))
+    }),
+    ("getaltoverheating", |h, _, r, _| {
+        Ok(Value::Int(i32::from(guns(h, r)?.overheating[0])))
+    }),
+    ("getgunneroverheating", |h, _, r, _| {
+        Ok(Value::Int(i32::from(guns(h, r)?.overheating[1])))
+    }),
     ("getdismountspot", get_dismount_spot),
     ("spawnduplicate", spawn_duplicate),
-    ("unlinkfromworld", unlink_from_world),
-    ("linkintoworld", link_into_world),
+    ("unlinkfromworld", |h, cx, r, _| set_linked(h, cx, r, false)),
+    ("linkintoworld", |h, cx, r, _| set_linked(h, cx, r, true)),
     ("verifyposition", verify_position),
     ("clearvehicleposition", clear_vehicle_position),
 ];
@@ -234,24 +248,6 @@ fn set_engine(host: &mut GameHost, recv: Option<Target>, on: bool) -> Result<Val
     Ok(Value::Undefined)
 }
 
-fn start_engine_sound(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    set_engine(host, recv, true)
-}
-
-fn stop_engine_sound(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    set_engine(host, recv, false)
-}
-
 /// `makeVehicleUsable()` (0x8ea21): contents and spawnflags gain the use bit.
 fn make_vehicle_usable(
     host: &mut GameHost,
@@ -285,24 +281,6 @@ fn set_compass(host: &mut GameHost, recv: Option<Target>, on: bool) -> Result<Va
     let id = vehicle(host, recv)?;
     host.vehicles.live.get_mut(&id).unwrap().on_compass = on;
     Ok(Value::Undefined)
-}
-
-fn add_vehicle_to_compass(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    set_compass(host, recv, true)
-}
-
-fn remove_vehicle_from_compass(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    set_compass(host, recv, false)
 }
 
 /// The turret methods' shared health check.
@@ -393,33 +371,6 @@ fn fire(
     Ok(Value::Undefined)
 }
 
-fn fire_turret(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    fire(host, cx, recv, Gun::Main)
-}
-
-fn fire_alt_turret(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    fire(host, cx, recv, Gun::Alt)
-}
-
-fn fire_gunner(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    fire(host, cx, recv, Gun::Gunner)
-}
-
 /// `isTurretReady()` (0x901db) and `get_fire_time()` (0x90255): only on a
 /// driven vehicle.
 fn driven_timer(host: &GameHost, recv: Option<Target>) -> Result<i32, ErrorKind> {
@@ -431,63 +382,9 @@ fn driven_timer(host: &GameHost, recv: Option<Target>) -> Result<i32, ErrorKind>
     Ok(v.guns.timers[0])
 }
 
-fn is_turret_ready(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Int(i32::from(driven_timer(host, recv)? < 1)))
-}
-
-fn get_fire_time(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Int(driven_timer(host, recv)?))
-}
-
 fn guns(host: &GameHost, recv: Option<Target>) -> Result<crate::game::vehicle::Guns, ErrorKind> {
     let id = vehicle(host, recv)?;
     Ok(host.vehicles.live[&id].guns)
-}
-
-fn get_alt_heat(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Float(guns(host, recv)?.heat[0]))
-}
-
-fn get_gunner_heat(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Float(guns(host, recv)?.heat[1]))
-}
-
-fn get_alt_overheating(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Int(i32::from(guns(host, recv)?.overheating[0])))
-}
-
-fn get_gunner_overheating(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Int(i32::from(guns(host, recv)?.overheating[1])))
 }
 
 /// `getDismountSpot()` (0x903c6): the dismount search from the vehicle's
@@ -531,25 +428,14 @@ fn spawn_duplicate(
 
 /// `unlinkFromWorld()` (0x69286) and `linkIntoWorld()` (0x692b7):
 /// `trap_UnlinkEntity`, `trap_LinkEntity`.
-fn unlink_from_world(
+fn set_linked(
     host: &mut GameHost,
     cx: &mut Cx,
     recv: Option<Target>,
-    _args: &[Value],
+    on: bool,
 ) -> Result<Value, ErrorKind> {
     let id = entity_receiver(recv)?;
-    crate::game::vehicle::set_linked(host, cx, id, false);
-    Ok(Value::Undefined)
-}
-
-fn link_into_world(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let id = entity_receiver(recv)?;
-    crate::game::vehicle::set_linked(host, cx, id, true);
+    crate::game::vehicle::set_linked(host, cx, id, on);
     Ok(Value::Undefined)
 }
 

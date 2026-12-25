@@ -25,7 +25,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("playlocalannouncersound", play_local_announcer_sound),
     ("rewindfx", rewind_fx),
     ("getstance", get_stance),
-    ("print3d", print_3d),
+    // 0x66eb4: `trap_AddDebugString`, for a local client's renderer; a
+    // dedicated server never draws it.
+    ("print3d", super::args::noop),
     ("dodamage", do_damage),
     ("dodamagemod", do_damage_mod),
     ("spawntriggermount", spawn_trigger_mount),
@@ -525,18 +527,6 @@ pub fn get_stance(
         Stance::Stand => "stand",
     };
     Ok(Value::String(cx.intern_exact(stance)))
-}
-
-/// `print3d(origin, text[, colour[, alpha[, scale]]])` (0x66eb4): a debug
-/// string for a local client's renderer (`trap_AddDebugString`), which a
-/// dedicated server never draws.
-pub fn print_3d(
-    _host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
-    Ok(Value::Undefined)
 }
 
 #[cfg(test)]
