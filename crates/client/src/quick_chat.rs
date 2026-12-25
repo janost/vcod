@@ -73,8 +73,6 @@ impl QuickChat {
 
     /// A new cgame (a disconnect or a gamestate): the queued lines named
     /// the last server's clients, and retail's ring starts empty.
-    // lib.rs's `fresh_cgame` and `disconnect` call it once its split lands.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn clear(&mut self) {
         self.queue.clear();
         self.next_due_s = 0.0;
@@ -191,6 +189,20 @@ impl QuickChat {
         qc.tables = Some(Tables { allies, axis });
         qc
     }
+
+    /// One line waits.
+    #[cfg(test)]
+    pub fn with_a_line() -> QuickChat {
+        let mut qc = QuickChat::new(1);
+        qc.queue.push_back(Queued {
+            client_num: 2,
+            pos: Vec3::ZERO,
+            alias: "snd".into(),
+            head_icon: VOICE_SHADER.into(),
+            text: "praise".into(),
+        });
+        qc
+    }
 }
 
 fn load_tables(fs: &dyn AssetSource) -> Tables {
@@ -274,16 +286,6 @@ mod tests {
         assert!(!qc.on_server_command(&fs(), &["s".to_string(), "5".to_string()], |_| None));
         assert!(qc.on_server_command(&fs(), &cmd("j", 2, "praise"), |_| None));
         assert!(qc.on_server_command(&fs(), &cmd("l", 2, "praise"), |_| None));
-    }
-
-    /// Lines queued on one server do not play on the next (BUG-085).
-    #[test]
-    fn a_clear_drops_the_queued_lines() {
-        let mut qc = QuickChat::with_tables(Some(vc(vec![cat("praise", &["snd"])])), None);
-        assert!(qc.on_server_command(&fs(), &cmd("j", 2, "praise"), |_| Some(0)));
-        assert!(qc.on_server_command(&fs(), &cmd("j", 3, "praise"), |_| Some(0)));
-        qc.clear();
-        assert!(qc.drain(100.0).is_none());
     }
 
     // Every test here injects its tables, so the fs is never read.

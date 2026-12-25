@@ -2773,8 +2773,7 @@ mod tests {
             return;
         };
         let path = install.zone("english", "localized_code_post_gfx_mp");
-        let zone = vcod_cod4::zone::Zone::open_path(&path).unwrap();
-        let assets = vcod_cod4::walk::walk(zone, Default::default())
+        let assets = vcod_cod4::walk::walk_file(&path, Default::default())
             .unwrap()
             .assets;
         // `default_mp.cfg` only execs it.

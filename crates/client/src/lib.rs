@@ -38,7 +38,6 @@ mod cod4_sunshadow;
 mod cod4_vehicles;
 mod cod4_viewmodel;
 mod cod4_waypoints;
-mod cod4_zones;
 mod config_file;
 mod console;
 mod corona;
@@ -2362,6 +2361,7 @@ fn restart_live_cgame(
     hud: Option<&mut hud::Hud>,
     fx: &mut fx::sim::FxSystem,
     flame: &mut fx::flame::FlameSystem,
+    quick_chat: &mut quick_chat::QuickChat,
     fs: &Pk3Fs,
     configstrings: &[String],
 ) -> bool {
@@ -2373,13 +2373,13 @@ fn restart_live_cgame(
     };
     let weapons = live_weapons(fs, configstrings.get(7).map_or("", String::as_str));
     *phase = Phase::Live(Box::new(live.restart_cgame(weapons)));
-    fresh_cgame(view, input, predictor, hud, fx, flame);
+    fresh_cgame(view, input, predictor, hud, fx, flame, quick_chat);
     true
 }
 
 /// What a freshly loaded cgame starts without, past the live phase: the
-/// view, the HUD with its chat ring, the effects, UO's flame pool and the
-/// prediction.
+/// view, the HUD with its chat ring, the effects, UO's flame pool, the
+/// waiting quick chat and the prediction.
 /// `CL_InitCGame` (CoDMP.exe 0x4049c0) runs on a `vid_restart` and on every
 /// gamestate's `CL_DownloadsComplete` (0x40ffb0), which frees the old
 /// cgame first (docs/research/cod11-front-end.md section 17).
@@ -2390,6 +2390,7 @@ fn fresh_cgame(
     hud: Option<&mut hud::Hud>,
     fx: &mut fx::sim::FxSystem,
     flame: &mut fx::flame::FlameSystem,
+    quick_chat: &mut quick_chat::QuickChat,
 ) {
     view.restart_cgame();
     // The fresh cgame's first snapshot runs a load's resets.
@@ -2400,6 +2401,7 @@ fn fresh_cgame(
     }
     fx.restart_cgame();
     *flame = fx::flame::FlameSystem::default();
+    quick_chat.clear();
 }
 
 /// What `CG_Init` (cgame 0x30022f90) does with the gamestate besides the
@@ -2505,7 +2507,6 @@ fn loading_frame(
             ps: None,
             entities: &BTreeMap::new(),
             predicted: None,
-            local_player: false,
             weapons: &[],
             localized,
             view_yaw: 0.0,
@@ -4203,6 +4204,7 @@ impl App {
     /// `Com_Frame`'s wait (CoDMP.exe 0x437f40): a frame starts once the
     /// millisecond clock has moved `frame_min_ms(com_maxfps)` past the last.
     fn pace_frame(&mut self) {
+        let _pace = frame_prof::span(frame_prof::Stage::Pace);
         let min = frame_min_ms(self.shell.cvar_f32("com_maxfps") as i32);
         loop {
             let now_ms = (Instant::now() - self.start).as_millis() as u64;
@@ -4739,6 +4741,7 @@ impl App {
             self.hud.as_mut(),
             &mut self.fx,
             &mut self.flame,
+            &mut self.quick_chat,
             &self.fs,
             net.configstrings(),
         ) {
@@ -4934,6 +4937,7 @@ impl App {
         self.world = None;
         self.fx.clear();
         self.flame = fx::flame::FlameSystem::default();
+        self.quick_chat.clear();
         self.audio.on_gamestate("menu");
         if let Some(hud) = &mut self.hud {
             leave_server_hud(hud);
@@ -5279,6 +5283,9 @@ impl App {
         self.show_told();
         self.sync_menu_mouse();
         self.sync_capture();
+        // Last, so the events that come while it sleeps are read before the
+        // next frame draws.
+        self.pace_frame();
     }
 
     fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
@@ -6305,6 +6312,7 @@ mod tests {
                 Some(hud),
                 &mut fx,
                 &mut fx::flame::FlameSystem::default(),
+                &mut quick_chat::QuickChat::new(1),
                 &fs,
                 &cs,
             )
@@ -6358,6 +6366,7 @@ mod tests {
         };
         flame.step(100.0, 16.0, &[nozzle], Vec3::ZERO, None);
         assert!(!flame.is_empty());
+        let mut quick_chat = quick_chat::QuickChat::with_a_line();
         fresh_cgame(
             &mut play::view::OnlineView::default(),
             &mut play::input::PlayInput::default(),
@@ -6365,8 +6374,10 @@ mod tests {
             Some(&mut hud),
             &mut fx::sim::FxSystem::new(),
             &mut flame,
+            &mut quick_chat,
         );
         assert!(hud.chat.is_empty());
+        assert!(quick_chat.drain(100.0).is_none(), "the last map's line");
         assert!(flame.is_empty(), "the new cgame starts its flame pool over");
     }
 

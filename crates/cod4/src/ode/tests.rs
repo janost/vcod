@@ -165,7 +165,7 @@ fn an_island_past_14_bodies_drops_its_last() {
         .windows(2)
         .map(|w| {
             let j = world.create_joint(Joint::new(Kind::Ball(Ball::default())));
-            world.attach(j, Some(w[0]), Some(w[1]));
+            world.attach(j, w[0], Some(w[1]));
             j
         })
         .collect();
@@ -190,7 +190,7 @@ fn an_island_past_14_bodies_drops_its_last() {
 }
 
 use super::joint::amotor::{AMotor, Rel};
-use super::joint::contact::{APPROX1_1, APPROX1_2, BOUNCE, Contact, SOFT_CFM, SOFT_ERP, Surface};
+use super::joint::contact::{Contact, Surface};
 use super::joint::hinge::Hinge;
 use super::mass::Mass;
 use super::math::{V3, add, mul0_331, sub};
@@ -243,7 +243,7 @@ fn a_pendulum_on_a_hinge_keeps_its_period() {
         i: [[0.01, 0.0, 0.0], [0.0, 0.01, 0.0], [0.0, 0.0, 0.01]],
     });
     let j = world.create_joint(Joint::new(Kind::Hinge(Hinge::new(&world.params))));
-    world.attach(j, Some(b), None);
+    world.attach(j, b, None);
     world.with_joint(j, |j, ends| {
         let Kind::Hinge(h) = &mut j.kind else {
             unreachable!()
@@ -297,7 +297,7 @@ fn capsule_body(world: &mut World, pos: V3) -> BodyId {
     m.adjust(10.0);
     world.body_mut(b).pos = pos;
     world.body_mut(b).set_mass(m);
-    world.body_mut(b).set_finite_rotation(true);
+    world.body_mut(b).set_finite_rotation();
     b
 }
 
@@ -317,7 +317,7 @@ fn ball_joints_hold_a_swinging_chain() {
     let b2 = capsule_body(&mut world, at(15.0));
     let ball = |world: &mut World, a: BodyId, b: Option<BodyId>, p: V3| {
         let j = world.create_joint(Joint::new(Kind::Ball(Ball::default())));
-        world.attach(j, Some(a), b);
+        world.attach(j, a, b);
         world.with_joint(j, |j, ends| {
             let Kind::Ball(ball) = &mut j.kind else {
                 unreachable!()
@@ -349,7 +349,7 @@ fn a_hinge_stops_at_its_stop() {
     let mut world = World::new();
     let b = capsule_body(&mut world, [5.0, 0.0, 0.0]);
     let j = world.create_joint(Joint::new(Kind::Hinge(Hinge::new(&world.params))));
-    world.attach(j, Some(b), None);
+    world.attach(j, b, None);
     world.with_joint(j, |j, ends| {
         let Kind::Hinge(h) = &mut j.kind else {
             unreachable!()
@@ -391,7 +391,7 @@ fn an_euler_motor_holds_its_stops() {
     let top = capsule_body(&mut world, [-5.0, 0.0, 0.0]);
     let low = capsule_body(&mut world, [5.0, 0.0, 0.0]);
     let ball = world.create_joint(Joint::new(Kind::Ball(Ball::default())));
-    world.attach(ball, Some(low), Some(top));
+    world.attach(ball, low, Some(top));
     world.with_joint(ball, |j, ends| {
         let Kind::Ball(b) = &mut j.kind else {
             unreachable!()
@@ -399,7 +399,7 @@ fn an_euler_motor_holds_its_stops() {
         b.set_anchor(ends, [0.0; 3]);
     });
     let m = world.create_joint(Joint::new(Kind::AMotor(AMotor::euler(&world.params))));
-    world.attach(m, Some(low), Some(top));
+    world.attach(m, low, Some(top));
     world.with_joint(m, |j, ends| {
         let Kind::AMotor(a) = &mut j.kind else {
             unreachable!()
@@ -439,7 +439,7 @@ fn an_euler_motor_holds_its_stops() {
 }
 
 /// A ball of radius 5 that cannot turn, sliding at 100 units/s on a floor
-/// contact the way the ragdoll's near callback makes them (mode 0x301c, mu 0.5) under the
+/// contact the way the ragdoll's near callback makes them (mu 0.5) under the
 /// ragdoll world: friction stops it in about `v / (mu g)` = 0.25 s. Under
 /// the surface layer (1) the contact pushes back nothing but its soft CFM's
 /// give, so the ball sinks into it and rests a little past.
@@ -458,12 +458,11 @@ fn a_contact_holds_a_body_up_and_friction_stops_it() {
         i: [[big, 0.0, 0.0], [0.0, big, 0.0], [0.0, 0.0, big]],
     });
     let surface = Surface {
-        mode: APPROX1_1 | APPROX1_2 | SOFT_CFM | SOFT_ERP | BOUNCE,
         mu: 0.5,
+        bounce: 0.0,
         soft_erp: 0.3,
         soft_cfm: 0.001,
         bounce_vel: 0.1,
-        ..Surface::default()
     };
     let mut stopped = None;
     for step in 1..=120 {
@@ -471,8 +470,13 @@ fn a_contact_holds_a_body_up_and_friction_stops_it() {
         let depth = 5.0 - p[2];
         if depth > 0.0 {
             world.create_contact(
-                Contact::new(surface, [p[0], p[1], 0.0], [0.0, 0.0, 1.0], depth),
-                Some(b),
+                Contact {
+                    surface,
+                    pos: [p[0], p[1], 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    depth,
+                },
+                b,
                 None,
             );
         }

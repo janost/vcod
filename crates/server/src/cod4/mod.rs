@@ -64,7 +64,7 @@ const SNAPFLAG_SERVERCOUNT: u8 = 4;
 /// `SV_CheckTimeouts`' stale calls before the drop (0x8175830).
 const TIMEOUT_CALLS: u32 = 5;
 /// A map's zone, parsed and walked.
-type LoadedMap = (vcod_cod4::map::Map, vcod_cod4::walk::Walked);
+type LoadedMap = (vcod_cod4::map::Map, vcod_cod4::walk::WalkedFile);
 /// The zones `com_startup` loads ahead of the map's (`HUD_ZONES` plus
 /// `ui_mp`), in load order.
 pub const COMMON_ZONES: [&str; 5] = [
@@ -739,10 +739,8 @@ impl Cod4Server {
             let mod_zone = install.mod_zone().map(|_| "mod");
             for name in COMMON_ZONES.into_iter().chain(mod_zone) {
                 let path = install.zone_path(lang, name)?;
-                let zone = vcod_cod4::zone::Zone::open_path(&path)
-                    .and_then(|z| vcod_cod4::walk::walk(z, Default::default()))
-                    .with_context(|| path.display().to_string())?;
-                self.game.common.push(Arc::new(zone.assets));
+                let zone = vcod_cod4::walk::walk_file(&path, Default::default())?;
+                self.game.common.push(zone.assets);
             }
         }
         let mut zones = self.game.common.clone();
@@ -751,7 +749,7 @@ impl Cod4Server {
             None => vcod_cod4::map::Map::load(install, lang, &self.game.cfg.map)
                 .with_context(|| format!("loading {}", self.game.cfg.map))?,
         };
-        zones.push(Arc::new(walked.assets));
+        zones.push(walked.assets);
         self.game.zones = zones;
         // The engine's `default_mp.cfg` under the command line's sets, as
         // CoD2's server runs its own (cod2-protocol.md 15.4). Retail execs
@@ -2187,7 +2185,7 @@ mod gametype_tests;
 #[cfg(test)]
 mod hardpoint_ab;
 #[cfg(test)]
-mod hardpoint_tests;
+pub(crate) mod hardpoint_tests;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]

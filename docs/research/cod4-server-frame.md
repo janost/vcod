@@ -578,7 +578,8 @@ minor faults. The phases above, added for it, name the rest. VERIFIED
   a client: its time is `trace/bodies`' `bodies/pose`, every body's
   skeleton built once a frame on the first trace near it
   (`G_DObjCalcPose`, lnxded 0x811e3c0): 95 of the 103 ms, in 80 calls
-  for 60 bodies. VERIFIED (the logs).
+  for 60 bodies. VERIFIED (the logs). A bot nobody follows now poses
+  none there (cod2-combat.md 9.5).
 - Each script trace walked every entity for the `script_model`s
   (`GameHost::placed_script_models`, cod11-combat.md 2.7). That walk is
   now kept until `ObjectTable::edits` moves (a spawn, a free, any

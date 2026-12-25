@@ -4,9 +4,9 @@
 //! The hinge (type 2; `hingeGetInfo1` 0x5b3840, `hingeGetInfo2` 0x5b38e0),
 //! with one limit and motor about its axis (cod4-player-anims.md 10.4).
 
+use super::Info2;
 use super::ball::{set_anchors, set_ball};
 use super::limot::LimitMotor;
-use super::{Info1, Info2};
 use crate::ode::body::Body;
 use crate::ode::math::{Quat, neg};
 use crate::ode::math::{V3, cross, dot, mul0_331, mul1_331, normalize3, plane_space};
@@ -67,7 +67,7 @@ impl Hinge {
         hinge_angle(b, self.axis1, self.qrel)
     }
 
-    pub(crate) fn info1(&mut self, b: [Option<&Body>; 2]) -> Info1 {
+    pub(crate) fn info1(&mut self, b: [Option<&Body>; 2]) -> usize {
         let l = &self.limot;
         let mut m = if 0.0 < l.fmax { 6 } else { 5 };
         if ((l.lostop as f64) >= -PI || (l.histop as f64) <= PI) && l.lostop <= l.histop {
@@ -76,7 +76,7 @@ impl Hinge {
                 m = 6;
             }
         }
-        Info1 { m, nub: 5 }
+        m
     }
 
     pub(crate) fn info2(&self, b: [Option<&Body>; 2], info: &mut Info2) {

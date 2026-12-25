@@ -199,6 +199,7 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
                 own: None,
             },
             movers: SnapshotMovers::from_entities(p, &a.entities),
+            to_ms: b.server_time.raw(),
         };
         // `build_instances`' gun pass at f = 1.
         let mut guns = HashMap::new();
@@ -213,11 +214,7 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
                 aim_tags(&Skeleton::build(&[&m]))
             });
             let (pos, angles) = lerp_pos_angles(num, ent, &from, 1.0, t, p);
-            let barrel = turret::barrel(
-                None,
-                ["angles2[0]", "angles2[1]", "angles2[2]"].map(|n| ent.field_f32(p, n)),
-                1.0,
-            );
+            let barrel = ["angles2[0]", "angles2[1]", "angles2[2]"].map(|n| ent.field_f32(p, n));
             let rotate_inc = weapon_name_for_index(&weapon_names, weapon as i32)
                 .and_then(|name| resolve_weapon_def(&mut weapon_cache, &*fs, name))
                 .map_or(0.0, |d| d.anim_hor_rotate_inc);

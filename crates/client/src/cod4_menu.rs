@@ -20,7 +20,7 @@ use vcod_cod4::scriptmenu::{
     WINDOW_FORECOLORSET, is_text_field,
 };
 
-use crate::cod4_hud::{MenuAssets, quad, text};
+use crate::cod4_hud::{MenuAssets, line_break, quad, text};
 use crate::frontend::item_rules::{SLIDER_H, SLIDER_W, THUMB_H, THUMB_W};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
@@ -204,30 +204,6 @@ fn item(
 /// `autowrapped`'s static flag (`ItemParse_autowrapped`, `iw3mp.exe`
 /// 0x556cc0), which `Item_Text_Paint` tests (0x551fb9); cod4-hud.md 12.4.
 const ITEM_AUTOWRAPPED: u32 = 0x80_0000;
-
-/// Where the line at the head of `s` stops for `width` grid units (after
-/// `R_TextLineWrapPosition`, a name with no address: unverified against
-/// retail): just past a newline; otherwise, once the text through some
-/// character is wider than `width`, before the last whitespace seen by then
-/// (never the first character), so a word wider than the line runs on to the
-/// next break; else the whole of `s`.
-fn line_break(s: &str, width: f32, measure: &impl Fn(&str) -> f32) -> usize {
-    let mut last_gap = None;
-    for (at, ch) in s.char_indices() {
-        let through = at + ch.len_utf8();
-        if ch == '\n' {
-            return through;
-        }
-        if ch.is_ascii_whitespace() && at > 0 {
-            last_gap = Some(at);
-        }
-        match last_gap {
-            Some(gap) if measure(&s[..through]) > width => return gap,
-            _ => {}
-        }
-    }
-    s.len()
-}
 
 /// `s` cut into lines no wider than `width` where a break allows
 /// ([`line_break`]); a line loses its newline and the next starts past
@@ -1260,8 +1236,9 @@ mod tests {
         assert_eq!(over, ["mouse_over"]);
         assert!(click.iter().any(|s| s == "mouse_click"), "{click:?}");
         let path = install.zone("english", "localized_code_post_gfx_mp");
-        let z = vcod_cod4::zone::Zone::open_path(&path).unwrap();
-        let assets = vcod_cod4::walk::walk(z, Default::default()).unwrap().assets;
+        let assets = vcod_cod4::walk::walk_file(&path, Default::default())
+            .unwrap()
+            .assets;
         let mut set = vcod_cod4::sound::SoundSet::default();
         set.add(&assets);
         for alias in ["mouse_over", "mouse_click", "mouse_submenu_over"] {
