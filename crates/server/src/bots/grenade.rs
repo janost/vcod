@@ -113,47 +113,6 @@ pub(crate) enum RetakeHand {
     Back,
 }
 
-/// Why a bot dealt a retake frag did not start its throw on a think, in
-/// the order the throw's own checks run: the `sd retake-why` diagnosis.
-#[cfg(any(test, feature = "testing"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FragBlock {
-    /// The think never reached the throw (a throw under way, a death, a
-    /// seat, the fight).
-    Other,
-    /// The objective's own think took the tick.
-    Objective,
-    /// Off its gather node.
-    Away,
-    /// An enemy in sight, or another throw spot came first.
-    Fight,
-    /// The point under `GRENADE_MIN` or past `GRENADE_RANGE`.
-    Range,
-    /// Cooldown, a switch, a bipod, a ladder, no frag, or not shooting.
-    Busy,
-    /// The body moving or its eye not settled.
-    Rest,
-    /// No clear lob from the room's probe.
-    Lob,
-    /// Nothing held it: the throw starts.
-    Starts,
-}
-
-#[cfg(any(test, feature = "testing"))]
-impl FragBlock {
-    pub(crate) const ALL: [FragBlock; 9] = [
-        FragBlock::Other,
-        FragBlock::Objective,
-        FragBlock::Away,
-        FragBlock::Fight,
-        FragBlock::Range,
-        FragBlock::Busy,
-        FragBlock::Rest,
-        FragBlock::Lob,
-        FragBlock::Starts,
-    ];
-}
-
 pub(super) enum Stage {
     Wander,
     ToGrenade,
@@ -321,47 +280,6 @@ impl Bot {
         let r = view.sd.as_ref().filter(|_| self.retake)?.retake?;
         let at = r.frag?;
         (self.retake_thrown.is_none() && objective::at_gather(view.origin, r.gather)).then_some(at)
-    }
-
-    /// The first of the throw's checks a dealt retake frag fails on `view`
-    /// (`think_wander`'s start), as of the cooldown's step.
-    #[cfg(any(test, feature = "testing"))]
-    pub(super) fn retake_block_of(&self, view: &BotView) -> FragBlock {
-        let Some(at) = self.retake_frag(view) else {
-            return FragBlock::Away;
-        };
-        let d = dist_sq(view.origin, at);
-        if view.enemy.is_some() {
-            return FragBlock::Fight;
-        }
-        if d <= GRENADE_MIN * GRENADE_MIN || d >= GRENADE_RANGE * GRENADE_RANGE {
-            return FragBlock::Range;
-        }
-        if self.throw_spot(view) != Some(at) {
-            return FragBlock::Fight;
-        }
-        if !self.shoot
-            || view.grenade.is_none()
-            || self.grenade_cooldown != 0
-            || self.switch_to.is_some()
-            || view.deployed
-            || view.on_ladder
-        {
-            return FragBlock::Busy;
-        }
-        if view.speed >= super::walk::THROW_SPEED || !view.eye_settled {
-            return FragBlock::Rest;
-        }
-        match view.lob {
-            None => FragBlock::Lob,
-            Some(_) => FragBlock::Starts,
-        }
-    }
-
-    /// What kept the last think from starting a dealt retake frag.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn retake_block(&self) -> FragBlock {
-        self.retake_block
     }
 
     /// This life's retake frag, for the driver's hold of the thrower's go.

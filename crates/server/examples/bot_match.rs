@@ -171,10 +171,9 @@
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
 //! lines `sd plant-guard`, `sd push` and `sd step-looks` (the attacking
-//! key) and `sd retake`, `sd retake-frag`, `sd retake-why`, `sd retake-go`
-//! and `sd planted-alive` (the defending key), and under `SIGHTS` an `sd
-//! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
-//! brain's `why` need `LOCKSTEP` on.
+//! key) and `sd retake` and `sd planted-alive` (the defending key), and
+//! under `SIGHTS` an `sd bomb-line` line ([`SdRoles`], [`SdCounts`]). The
+//! counters that read a brain's `why` need `LOCKSTEP` on.
 //!
 //! The respawn modes print one line a team ([`Respawn`]), keyed as the
 //! `sd` lines on CoD2 and CoD4 and, on CoD1 and UO, by the looker's arm
@@ -1986,20 +1985,6 @@ struct SdCounts {
     gathers: u32,
     gather_deaths: u32,
     frags: u32,
-    /// Retake throwers dealt a frag, those whose throw of it started, and
-    /// those that dropped it away from their gather.
-    dealt: u32,
-    started: u32,
-    dropped: u32,
-    /// Of the frags dealt and never started, how the window ended and what
-    /// held each most (`SdProbe::retake_why`).
-    why: [u32; 16],
-    /// Planted rounds and those won, by what brought the retake's go
-    /// (`SdProbe::retake_go`: `none` 0, `once` 1 with no gather, `all` 2,
-    /// `capped` 3, `late` 4), and the gathers' waits from the first
-    /// arrival to the go, ms summed and counted.
-    go: [[u32; 2]; 5],
-    wait: [u64; 2],
     /// Planted rounds and those won, by the defenders alive at the plant
     /// (5 or more in the last).
     alive: [[u32; 2]; 6],
@@ -2013,56 +1998,12 @@ impl SdCounts {
         )
     }
 
-    fn retake_why_line(&self) -> String {
-        const NAMES: [&str; 16] = [
-            "died",
-            "dropped",
-            "go",
-            "far",
-            "lead",
-            "other",
-            "objective",
-            "away",
-            "fight",
-            "range",
-            "busy",
-            "rest",
-            "lob",
-            "starts",
-            "no-point",
-            "left",
-        ];
-        let mut s = "sd retake-why".to_string();
-        for (n, c) in NAMES.iter().zip(self.why) {
-            s += &format!(" {n} {c}");
-        }
-        s
-    }
-
-    fn retake_go_line(&self) -> String {
-        let mut s = "sd retake-go".to_string();
-        for (n, [p, w]) in ["none", "once", "all", "capped", "late"]
-            .iter()
-            .zip(self.go)
-        {
-            s += &format!(" {n} {p} {w}");
-        }
-        s + &format!(" wait {} of {}", self.wait[0], self.wait[1])
-    }
-
     fn planted_alive_line(&self) -> String {
         let mut s = "sd planted-alive".to_string();
         for (n, [p, w]) in self.alive.iter().enumerate() {
             s += &format!(" {n} {p} {w}");
         }
         s
-    }
-
-    fn retake_frag_line(&self) -> String {
-        format!(
-            "sd retake-frag dealt {} started {} dropped {}",
-            self.dealt, self.started, self.dropped
-        )
     }
 
     fn plant_guard_line(&self) -> String {
@@ -2150,14 +2091,7 @@ struct SdRound {
     sites: Vec<[f32; 3]>,
     line: [u32; 2],
     retake_frags: u32,
-    /// `SdProbe`'s retake frags dealt, started and dropped, and why the
-    /// dealt ones never started.
-    retake_steps: [u32; 3],
-    retake_why: [u32; 16],
-    /// The latched `SdProbe::retake_go` and `retake_wait`, and the
-    /// defenders alive at the plant.
-    retake_go: u8,
-    retake_wait: Option<i32>,
+    /// The defenders alive at the plant.
     def_alive: Option<usize>,
     counts: SdCounts,
     slots: HashMap<usize, SdSlot>,
@@ -2222,15 +2156,6 @@ impl SdRoles {
             r.sites.clone_from(&p.sites);
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
-        let steps = [p.retake_dealt, p.retake_started, p.retake_dropped];
-        for (r, p) in r.retake_steps.iter_mut().zip(steps) {
-            *r = (*r).max(p);
-        }
-        for (r, p) in r.retake_why.iter_mut().zip(p.retake_why) {
-            *r = (*r).max(p);
-        }
-        r.retake_go = r.retake_go.max(p.retake_go);
-        r.retake_wait = p.retake_wait.or(r.retake_wait);
         // Once a planted round: the attackers' deal found no bomb-line post.
         if p.bomb.is_some() && p.bomb_line == Some(false) {
             r.counts.no_bomb_line = 1;
@@ -2387,24 +2312,10 @@ impl SdRoles {
         dc.gathers += r.counts.gathers;
         dc.gather_deaths += r.counts.gather_deaths;
         dc.frags += r.retake_frags;
-        dc.dealt += r.retake_steps[0];
-        dc.started += r.retake_steps[1];
-        dc.dropped += r.retake_steps[2];
-        for (d, r) in dc.why.iter_mut().zip(r.retake_why) {
-            *d += r;
-        }
         if planted {
-            let won = u32::from(r.winner == Some(def));
-            let g = &mut dc.go[usize::from(r.retake_go.min(4))];
-            g[0] += 1;
-            g[1] += won;
-            if let Some(w) = r.retake_wait.filter(|_| r.retake_go > 1) {
-                dc.wait[0] += w.max(0) as u64;
-                dc.wait[1] += 1;
-            }
             let a = &mut dc.alive[r.def_alive.unwrap_or(0).min(5)];
             a[0] += 1;
-            a[1] += won;
+            a[1] += u32::from(r.winner == Some(def));
         }
     }
 
@@ -2448,9 +2359,6 @@ impl SdRoles {
                 d.rounds, d.won, d.defuses, d.defuser_deaths, d.planted_won, d.planted
             ));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_line()));
-            out.push(format!("{map} seed {seed} {k}: {}", c.retake_frag_line()));
-            out.push(format!("{map} seed {seed} {k}: {}", c.retake_why_line()));
-            out.push(format!("{map} seed {seed} {k}: {}", c.retake_go_line()));
             out.push(format!("{map} seed {seed} {k}: {}", c.planted_alive_line()));
         }
         out
@@ -9649,12 +9557,6 @@ mod sd_roles {
             gathers: 5,
             gather_deaths: 2,
             frags: 6,
-            dealt: 8,
-            started: 7,
-            dropped: 1,
-            why: std::array::from_fn(|i| i as u32 + 1),
-            go: [[1, 0], [2, 1], [3, 2], [4, 3], [0, 0]],
-            wait: [5000, 2],
             alive: [[0, 0], [1, 0], [2, 1], [3, 2], [0, 0], [0, 0]],
         };
         assert_eq!(
@@ -9662,24 +9564,11 @@ mod sd_roles {
             "sd retake gathers 5 gather-deaths 2 frags 6"
         );
         assert_eq!(
-            c.retake_frag_line(),
-            "sd retake-frag dealt 8 started 7 dropped 1"
-        );
-        assert_eq!(
             c.plant_guard_line(),
             "sd plant-guard plants 3 no-bomb-line 1"
         );
         assert_eq!(c.push_line(), "sd push lives 12 staged 4");
         assert_eq!(c.step_looks_line(), "sd step-looks near 9 rounds 7");
-        assert_eq!(
-            c.retake_why_line(),
-            "sd retake-why died 1 dropped 2 go 3 far 4 lead 5 other 6 objective 7 \
-             away 8 fight 9 range 10 busy 11 rest 12 lob 13 starts 14 no-point 15 left 16"
-        );
-        assert_eq!(
-            c.retake_go_line(),
-            "sd retake-go none 1 0 once 2 1 all 3 2 capped 4 3 late 0 0 wait 5000 of 2"
-        );
         assert_eq!(
             c.planted_alive_line(),
             "sd planted-alive 0 0 0 1 1 0 2 2 1 3 3 2 4 0 0 5 0 0"

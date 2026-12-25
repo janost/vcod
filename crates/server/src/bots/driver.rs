@@ -203,21 +203,10 @@ impl BotDriver {
         self.retakes.iter().flatten().any(|k| k.went(slot))
     }
 
-    /// Fills `p`'s retake frag counts over both sides' retakes
-    /// (`retake::Retake::frags`).
+    /// The frags both sides' retakes let go (`retake::Retake::frags`).
     #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn test_retake_frags(&self, p: &mut super::SdProbe) {
-        for k in self.retakes.iter().flatten() {
-            let [dealt, started, dropped, out] = k.frags();
-            p.retake_dealt += dealt;
-            p.retake_started += started;
-            p.retake_dropped += dropped;
-            p.retake_frags += out;
-            for (a, b) in p.retake_why.iter_mut().zip(k.frag_whys()) {
-                *a += b;
-            }
-            (p.retake_go, p.retake_wait) = k.go_by();
-        }
+    pub(crate) fn test_retake_frags(&self) -> u32 {
+        (self.retakes.iter().flatten()).map(|k| k.frags()[3]).sum()
     }
 
     /// The last tick's steps (source, where) an enemy bot with [`Bot::steps`] heard, as [`super::heard_step`] reads one.

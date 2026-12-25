@@ -19,24 +19,6 @@ pub struct SdProbe {
     /// Frags the standing retakes let go this round
     /// (`BotDriver::test_retake_frags`); 0 once the bomb is gone.
     pub retake_frags: u32,
-    /// The same retakes' throwers dealt a frag, those whose throw of it
-    /// started, and those that dropped it away from their gather.
-    pub retake_dealt: u32,
-    pub retake_started: u32,
-    pub retake_dropped: u32,
-    /// Of those dealt a frag and never started: died, dropped, the go with
-    /// the point in reach, the go with it out of reach, the latest go
-    /// under 4 s; then what held each most (`FragBlock::ALL` order: other,
-    /// objective, away, fight, range, busy, rest, lob, starts; then no
-    /// point, then off its gather after arriving).
-    pub retake_why: [u32; 16],
-    /// What brought the standing retake's go (`Retake::go_by`: 1 no
-    /// gather, the side going at once, 2 all arrived, 3 the cap, 4 the
-    /// latest go; 0 none yet; `bot_match`'s `once`, `all`, `capped`,
-    /// `late` and `none`), and
-    /// the ms from its first arrival at a gather to the go.
-    pub retake_go: u8,
-    pub retake_wait: Option<i32>,
     /// With a bomb down, whether the attackers' deal round it found a
     /// bomb-line post (`posts::bomb_line`): `None` until that deal runs
     /// (`Bot::plant_watch` off, or no guard dealt yet).

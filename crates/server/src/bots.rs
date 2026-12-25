@@ -60,8 +60,6 @@ mod view;
 mod walk;
 pub(crate) use fight::HURT_MS;
 use fight::{PITCH_MOST, Target};
-#[cfg(any(test, feature = "testing"))]
-pub(crate) use grenade::FragBlock;
 pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
     MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, away, fuse_window, lob_counted, mate_in_blast,
@@ -735,9 +733,6 @@ pub struct Bot {
     /// at, and whether it left the hand.
     retake_thrown: Option<[f32; 3]>,
     retake_out: bool,
-    /// What kept the last think from starting a dealt retake frag.
-    #[cfg(any(test, feature = "testing"))]
-    retake_block: FragBlock,
     /// Lives lost: a `bas` attacker goes for the next of the other side's
     /// bases after each, off the defender that killed it.
     deaths: u32,
@@ -1017,8 +1012,6 @@ impl Bot {
             room_throws: 0,
             retake_thrown: None,
             retake_out: false,
-            #[cfg(any(test, feature = "testing"))]
-            retake_block: FragBlock::Other,
             stage: Stage::Wander,
             switch_idle: 0,
             rifle: 0,
@@ -1934,10 +1927,6 @@ impl Bot {
     }
 
     fn think_body(&mut self, view: &BotView) -> UserCmd {
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.retake_block = FragBlock::Other;
-        }
         self.fire_cooldown = self.fire_cooldown.saturating_sub(1);
         self.sprint_leg = false;
         self.sprint_run = None;

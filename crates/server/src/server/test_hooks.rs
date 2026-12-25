@@ -1224,7 +1224,7 @@ plant(zone, origin)
             (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
         });
         let mut p = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
-        self.game.module.driver.test_retake_frags(&mut p);
+        p.retake_frags = self.game.module.driver.test_retake_frags();
         p.bomb_line = self.game.module.driver.test_bomb_line();
         Some(p)
     }

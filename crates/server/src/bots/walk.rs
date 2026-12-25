@@ -257,10 +257,6 @@ impl Bot {
     }
 
     pub(super) fn think_wander(&mut self, view: &BotView, mut cmd: UserCmd) -> UserCmd {
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.retake_block = FragBlock::Objective;
-        }
         if let Some(cmd) = self.think_objective(view, cmd) {
             // An objective's look ends a side watch.
             self.openings.end();
@@ -275,10 +271,6 @@ impl Bot {
         // eye stopped every lob, and the hold let go into it. The switch
         // itself is the stage machine below.
         self.grenade_cooldown = self.grenade_cooldown.saturating_sub(1);
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.retake_block = self.retake_block_of(view);
-        }
         if self.shoot
             && self.grenade_cooldown == 0
             && self.switch_to.is_none()

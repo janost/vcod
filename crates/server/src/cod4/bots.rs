@@ -95,7 +95,7 @@ impl Cod4Server {
         let level = self.game.level.as_mut()?;
         let bots = self.game.bots.as_mut()?;
         let mut p = bots.test_sd_probe(level)?;
-        bots.driver.test_retake_frags(&mut p);
+        p.retake_frags = bots.driver.test_retake_frags();
         Some(p)
     }
 
