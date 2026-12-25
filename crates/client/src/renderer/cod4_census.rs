@@ -491,12 +491,14 @@ fn fx_retail(m: &MapMaterial) -> Option<Draw> {
 #[test]
 fn cod4_weapon_and_effect_materials_draw_as_retail() {
     use vcod_cod4::assets::fx::FxVisual;
-    use vcod_cod4::walk::{WalkOptions, walk};
+    use vcod_cod4::walk::{WalkOptions, walk_file};
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let z = vcod_cod4::zone::Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-    let a = walk(z, WalkOptions { keep_bulk: false }).unwrap().assets;
+    let z = install.zone("english", "common_mp");
+    let a = walk_file(&z, WalkOptions { keep_bulk: false })
+        .unwrap()
+        .assets;
     let fs = crate::cod4_fly::open_fs(install.root(), None, None).unwrap();
     let mut weapon = std::collections::BTreeSet::new();
     // by index: `Id` has no order

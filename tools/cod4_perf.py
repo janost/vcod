@@ -91,6 +91,10 @@ def load(path, skip_secs):
         t += frames[n][0]
         if t / 1000.0 >= skip_secs:
             keep.append(n)
+    if not keep:
+        why = "the client never joined" if start is None else f"all within the first {skip_secs:g} s"
+        what = "no frame drew a model" if start is None else "no frames left"
+        sys.exit(f"{path}: {what}: {why}")
     return stages, counts, gpu_names, frames, gpu, keep, (frag_names, frags)
 
 

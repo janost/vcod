@@ -12,8 +12,10 @@ is an `engine::EngineCore` (`core`) beside the game. `engine::tick`
 `GameModule` hooks:
 
 1. `frame_head` (CoD1's `Cbuf_Execute`, its `quit` and `killserver` stop).
-   Then, when a frame runs, `HEAD`'s order of the bots, the pings and (CoD2,
-   CoD4) configstrings 0/1, each once.
+   Then, when a frame runs: with `svs.time` past 0x70000000 (21.7 days) the
+   server shuts down, its clock restarts at 0 (`EngineCore::restart_clock`),
+   `map <the running map>` is queued and the tick ends. Else `HEAD`'s order
+   of the bots, the pings and (CoD2, CoD4) configstrings 0/1, each once.
 2. Per owed frame (at least `MIN_FRAMES`: CoD1 1, CoD2 and CoD4 0): the
    clock, the queued cmds under `ThinkTiming::InFrame` (CoD1's
    `replay_moves`; CoD2 and CoD4 think each cmd as its packet arrives,
@@ -143,7 +145,8 @@ off and see a panic unwind as before.
 
 `EngineCore` is the engine state every game drives: transport, slot table,
 configstrings and their sent copy, console queue, challenges, query limiter,
-bans, masters, rcon limiter, the game clock and `rand()`. A slot's netchan, acks, frame and
+bans, masters, rcon limiter, the game clock and `rand()`. A time on that
+clock that outlives a level goes into `EngineCore::run`. A slot's netchan, acks, frame and
 ping rings, pacing, fragments and timeout clock are its `link`
 (`engine::slot::Link`).
 

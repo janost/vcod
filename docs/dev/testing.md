@@ -543,13 +543,15 @@ joins and war pairs on it are `play/cod4/live.rs`).
   at any `--test-threads` holds at most five sessions at up to 0.8 GB each.
   Against three slots, five took 8 to 33% off the client suite's time at
   the same peak: the other test threads wait for one.
-- mp_crash's prediction world and weapon table and each map's HUD zones
-  are read once a run (`play::cod4::live`'s `crash_world` and
-  `crash_weapons`, `Cod4Hud::load`): a test takes those before a load of
-  its own. One whose client loads a whole level itself, 1.2 GB at the peak,
-  holds `harness::level_load`, so they run one at a time. A slot let go
-  trims the heap, or glibc keeps 2 GB of the sessions' freed memory. The
-  whole client suite at 8 test threads peaks at about 5 GB.
+- The stock zones and mp_crash's are walked once a process
+  ([assets.md](assets.md)); mp_crash's prediction world and weapon table
+  and each map's HUD zones are read once a run (`play::cod4::live`'s
+  `crash_world` and `crash_weapons`, `Cod4Hud::load`): a test takes those
+  before a load of its own. One whose client loads a whole level itself,
+  1.2 GB at the peak, holds `harness::level_load`, so they run one at a
+  time. A slot let go trims the heap, or glibc keeps 2 GB of the sessions'
+  freed memory. The whole client suite at 8 test threads peaks at about 5
+  GB.
 - Run the CoD4 client tests once. Two such test binaries side by side under
   one memory cap (a 1.1 and a UO pass of the same suite, both with
   `COD4_DIR` set) swap and crawl for an hour instead of failing. Leave

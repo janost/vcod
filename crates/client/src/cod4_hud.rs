@@ -33,9 +33,9 @@ mod world;
 use assets::Loaded;
 pub(crate) use assets::{LevelZones, MenuAssets};
 pub(crate) use fonts::console_font;
-use messages::{draw_say, push_line, wrap_chat};
+use messages::draw_say;
 use text::draw_interrupted;
-pub(crate) use text::{glow_text, text};
+pub(crate) use text::{glow_text, line_break, text};
 use vcod_common::net::Msec;
 use weapon_info::{DPAD_MENU, LOW_HEALTH_MENU, TALKERS_MENU};
 
@@ -56,16 +56,10 @@ use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired, client_u32};
 
-/// `cg_chatHeight` 8 and `cg_chatTime` 12000 (`iw3mp.exe` 0x43ce07,
-/// 0x43cdd0), drawn at `cg_hudChatPosition` (5, 204).
-const CHAT_LINES: usize = 8;
-const CHAT_MS: i32 = 12_000;
-const CHAT_POS: (f32, f32) = (5.0, 204.0);
-/// `CG_AddToTeamChat` wraps a line past 52 characters.
-const CHAT_WIDTH: usize = 52;
-/// The chat lines' text scale and font height (`cg_chatHeight`'s lines,
-/// cod4-hud.md 4).
-const CHAT_SCALE: f32 = 0.28125;
+/// `cg_hudChatPosition`, and `cg_hudChatIntermissionPosition` while the
+/// score list shows (`iw3mp.exe` 0x42d0ef).
+const CHAT_POS: [f32; 2] = [5.0, 204.0];
+const CHAT_POS_SCORES: [f32; 2] = [5.0, 110.0];
 /// `con_gameMsgWindowNMsgTime` and `LineCount` per window (`iw3mp.exe`
 /// 0x6bdc7c, 0x6bdc8c), fade in 0.25 s (0.75 s for window 2), fade out
 /// 0.5 s (0.01 s for window 1).
@@ -161,7 +155,11 @@ pub(crate) struct Cod4Hud {
     level_gamestates: u32,
     /// The server's `v` dvars.
     dvars: HashMap<String, String>,
-    chat: Vec<Line>,
+    /// `cg_chatHeight` and `cg_chatTime` are its rules
+    /// ([`Self::read_chat_cvars`]).
+    chat: crate::hud::chat::Chat,
+    /// `cg_teamChatsOnly`: public chat is dropped.
+    team_chats_only: bool,
     /// Game message windows 0 (game messages, kill lines) and 1 (bold).
     windows: [Vec<Line>; 2],
     center: Option<(String, i32)>,
@@ -208,6 +206,16 @@ pub(crate) struct Cod4Hud {
 }
 
 impl Cod4Hud {
+    /// The frame's `cg_chatHeight`, `cg_chatTime` and `cg_teamChatsOnly`.
+    pub(crate) fn read_chat_cvars(&mut self, shell: &Shell) {
+        use crate::hud::chat;
+        self.chat.set_rules(chat::Rules {
+            width: chat::WRAP_COD4,
+            ..chat::Rules::read(|c| shell.cvar(c), false)
+        });
+        self.team_chats_only = !chat::takes(false, shell.cvar("cg_teamChatsOnly"));
+    }
+
     /// The `playLocalSound` and `stopLocalSound` aliases the server sent
     /// since the last call, in order; true starts one.
     pub(crate) fn take_local_sounds(&mut self) -> Vec<(String, bool)> {
@@ -230,8 +238,14 @@ impl Cod4Hud {
     }
 
     /// Takes in the session's new server commands and this step's fired
-    /// events at server time `now`.
-    pub(crate) fn update(&mut self, s: &mut Cod4Session, fired: &[Fired], now: i32) {
+    /// events at server time `now`; `size` is the window's.
+    pub(crate) fn update(
+        &mut self,
+        s: &mut Cod4Session,
+        fired: &[Fired],
+        now: i32,
+        size: (f32, f32),
+    ) {
         if let Some(gs) = s.gamestate() {
             self.weapons = crate::play::cod4::weapon_list(gs);
         }
@@ -240,14 +254,7 @@ impl Cod4Hud {
             self.new_level();
         }
         for text in std::mem::take(&mut self.notices) {
-            for l in wrap_chat(&text) {
-                push_line(
-                    &mut self.windows[0],
-                    vec![Piece::Text(l)],
-                    now,
-                    MSG_LINES[0],
-                );
-            }
+            self.push_message(0, &text, now, size);
         }
         for text in s.take_commands() {
             // `CG_MapRestart` of a restart that keeps nothing (iw3mp.exe
@@ -261,36 +268,25 @@ impl Cod4Hud {
                 continue;
             };
             match cmd {
-                Command::Chat(t) => {
-                    let t = self.message(&t).replace('\u{15}', "");
+                Command::Chat { team, text } => {
+                    if self.team_chats_only && !team {
+                        continue;
+                    }
+                    let t = self.message(&text).replace('\u{15}', "");
                     // Mute Players' pick (`play::cod4_menus`).
                     if s.menus.chat_muted(&t, &s.players()) {
                         continue;
                     }
-                    for l in wrap_chat(&t) {
-                        self.counts.chat_lines += 1;
-                        push_line(&mut self.chat, vec![Piece::Text(l)], now, CHAT_LINES);
-                    }
+                    self.counts.chat_lines += 1;
+                    self.chat.push(&t, now);
                 }
                 Command::GameMessage(t) => {
                     self.counts.game_messages += 1;
-                    let t = self.message(&t);
-                    push_line(
-                        &mut self.windows[0],
-                        vec![Piece::Text(t)],
-                        now,
-                        MSG_LINES[0],
-                    );
+                    self.push_message(0, &t, now, size);
                 }
                 Command::BoldMessage(t) => {
                     self.counts.bold_messages += 1;
-                    let t = self.message(&t);
-                    push_line(
-                        &mut self.windows[1],
-                        vec![Piece::Text(t)],
-                        now,
-                        MSG_LINES[1],
-                    );
+                    self.push_message(1, &t, now, size);
                 }
                 Command::Scores(sc) => {
                     self.counts.scores += 1;
@@ -342,6 +338,7 @@ impl Cod4Hud {
             let own = c.gamestate.as_ref().map_or(0, |g| g.client_num as u32);
             self.obituary(snap, e, own, now);
         }
+        self.chat.expire(now);
         self.step_radar(s, fired, now);
         self.update_hints(fired, now);
         self.damage.update(&s.client().snapshots, now, s.view);
@@ -397,7 +394,7 @@ impl Cod4Hud {
             let env = self.env(s, now, shell);
             let board = menus::SCOREBOARD_MENU;
             self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, &mut out);
-            self.draw_chat(l, &sp, now, &mut out);
+            self.draw_chat(l, &sp, CHAT_POS_SCORES, now, &mut out);
             if let Some(field) = &self.chat_field {
                 draw_say(l, field, &sp, &mut out);
             }
@@ -458,7 +455,7 @@ impl Cod4Hud {
         }
         let board = self.scoreboard_fade(snap, now);
         if board.is_none() {
-            self.draw_chat(l, &sp, now, &mut out);
+            self.draw_chat(l, &sp, CHAT_POS, now, &mut out);
         }
         self.draw_center(l, &sp, now, &mut out);
         if let Some(field) = &self.chat_field {
@@ -474,7 +471,12 @@ impl Cod4Hud {
                 self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, &mut out);
             }
             // The chat draws over the board (`chatOverScoreboard`).
-            self.draw_chat(l, &sp, now, &mut out);
+            let at = if self.show_scores {
+                CHAT_POS_SCORES
+            } else {
+                CHAT_POS
+            };
+            self.draw_chat(l, &sp, at, now, &mut out);
         }
         self.draw_vote(l, s, snap, &sp, now, shell, &mut out);
         if s.interrupted() {
@@ -537,6 +539,16 @@ pub(crate) mod tests {
     pub(super) fn replay_in(
         name: &str,
         world: bool,
+        build: impl FnMut(&Cod4Hud, &mut Cod4Session, i32),
+    ) -> (Cod4Hud, Cod4Session) {
+        replay_on(Cod4Hud::default(), name, world, build)
+    }
+
+    /// [`replay_in`] on a HUD that has its cvars.
+    pub(super) fn replay_on(
+        mut hud: Cod4Hud,
+        name: &str,
+        world: bool,
         mut build: impl FnMut(&Cod4Hud, &mut Cod4Session, i32),
     ) -> (Cod4Hud, Cod4Session) {
         let text = std::fs::read_to_string(format!("{FIXTURES}/{name}")).unwrap();
@@ -544,7 +556,6 @@ pub(crate) mod tests {
         if let Some(w) = world.then(crate::play::cod4::live::crash_world).flatten() {
             s.set_world(w);
         }
-        let mut hud = Cod4Hud::default();
         if let Some(install) = vcod_cod4::testing::cod4_install() {
             hud.load(&install.root().join("main"), "mp_crash");
             assert!(matches!(hud.loaded, Some(Some(_))), "the HUD's zones load");
@@ -555,7 +566,7 @@ pub(crate) mod tests {
             s.step(ms).unwrap();
             let fired = s.take_fired();
             let Some(scene) = s.scene() else { continue };
-            hud.update(&mut s, &fired, scene.server_time);
+            hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             build(&hud, &mut s, scene.render_time);
         }
         (hud, s)
@@ -568,10 +579,10 @@ pub(crate) mod tests {
         let (mut hud, mut s) = replay("play-1.7-prematch.txt", |_, _, _| {});
         let own = String::from_utf8_lossy(s.gamestate().unwrap().configstring(11)).into_owned();
         hud.cs.insert(11, "last level".into());
-        hud.update(&mut s, &[], 0);
+        hud.update(&mut s, &[], 0, (1280.0, 960.0));
         assert_eq!(hud.configstring(&s, 11), "last level");
         s.add_gamestate_for_test();
-        hud.update(&mut s, &[], 0);
+        hud.update(&mut s, &[], 0, (1280.0, 960.0));
         assert_eq!(hud.configstring(&s, 11), own);
     }
 

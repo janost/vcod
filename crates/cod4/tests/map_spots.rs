@@ -1,7 +1,6 @@
 //! mp_crash built into a [`Map`], against values read out of its zone
 //! (`docs/research/cod4-world.md` section 7). `--nocapture` prints them.
 
-use std::sync::Arc;
 use vcod_cod4::map::{Map, NO_LIGHTMAP};
 use vcod_cod4::source::{Cod4Source, ImageOrigin};
 use vcod_cod4::techset::{Blend, Family};
@@ -129,7 +128,7 @@ fn mp_crash_spot_values() {
     );
     assert!(g.planes.is_some() && g.planes == cm.planes);
     let mut src = Cod4Source::open(&install).unwrap();
-    src.add_zone(Arc::new(walked.assets));
+    src.add_zone(walked.assets);
     let primary = src.image("*lightmap0_primary").unwrap();
     let secondary = src.image("*lightmap0_secondary").unwrap();
     assert_eq!((primary.width, primary.height), (1024, 2048));

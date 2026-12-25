@@ -7,14 +7,14 @@
 //! cod4-gsc.md 3.6.7), and the ragdolls' self collision hook (0x5bd9c0,
 //! [`selfcol`]).
 
-pub mod boxes;
-pub mod brushgeom;
+pub(crate) mod boxes;
+pub(crate) mod brushgeom;
 pub mod capsule;
 pub mod cull;
 pub mod cylinder;
-pub mod poly;
+pub(crate) mod poly;
 pub mod selfcol;
-pub mod transform;
+pub(crate) mod transform;
 pub mod world;
 
 #[cfg(test)]
@@ -24,7 +24,7 @@ use glam::Vec3;
 use vcod_common::rng::MsvcRand;
 
 use super::geom::Geom;
-use super::joint::contact::{APPROX1_1, APPROX1_2, BOUNCE, Contact, SOFT_CFM, SOFT_ERP, Surface};
+use super::joint::contact::{Contact, Surface};
 use super::math::{M3, V3, cross, dot, normalize3, sub};
 use super::world::{BodyId, World};
 
@@ -51,9 +51,6 @@ pub const MAX_CONTACTS: usize = 0x80;
 /// at 0x5a2a34 and 0x5a2a43): past either the pass prints `Maximum number
 /// of ODE physics contact points exceeded.` and stops.
 pub const MAX_JOINTS: usize = 0x1000;
-/// The contacts' mode, 0x301c (0x5a6040, 0x5a2ba0): bounce, soft ERP and
-/// CFM, the friction pyramid.
-pub const MODE: u32 = BOUNCE | SOFT_ERP | SOFT_CFM | APPROX1_1 | APPROX1_2;
 /// `bounce_vel` on every contact (the float at 0x6b72dc).
 pub const BOUNCE_VEL: f32 = 0.1;
 /// Two contacts face each other under this dot of their normals (the
@@ -104,9 +101,9 @@ pub const RAGDOLL_WORLD: usize = 2;
 
 /// The near callback's surface (0x5a5fbd..0x5a60a4) for a body against
 /// the world: `mu` its friction (plus the world's 0) times
-/// `phys_frictionScale`, `mu2` 0, bounce the lesser of its own and 1
-/// (0x409400), `bounce_vel` 0.1, and the world's contact ERP and CFM.
-pub fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
+/// `phys_frictionScale`, bounce the lesser of its own and 1 (0x409400),
+/// `bounce_vel` 0.1, and the world's contact ERP and CFM.
+pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
     let f = (w(obj.friction) + 0.0) as f32;
     let bounce = if ((1.0 - w(obj.bounce)) as f32) < 0.0 {
         1.0
@@ -119,14 +116,11 @@ pub fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
         (dv.contact_erp, dv.contact_cfm)
     };
     Surface {
-        mode: MODE,
         mu: (w(dv.friction_scale) * w(f)) as f32,
-        mu2: 0.0,
         bounce,
         bounce_vel: BOUNCE_VEL,
         soft_erp,
         soft_cfm,
-        ..Surface::default()
     }
 }
 
@@ -136,7 +130,7 @@ pub fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
 /// point out of the world into the geom. `narrow_max` is
 /// `phys_narrowObjMaxLength`.
 #[allow(clippy::too_many_arguments)]
-pub fn collide_geom(
+pub(crate) fn collide_geom(
     world: &dyn Pieces,
     g: &Geom,
     pos: V3,
@@ -198,7 +192,7 @@ pub fn near_world(
 /// through 0x5a2320's cut ([`cut`], at most 15); then [`contact_pass`].
 /// Returns the list 0x5a5de0 then reads ([`impact`]): the pass's after its
 /// 0x5a25d0, empty when the collide had none.
-pub fn near_contacts(
+pub(crate) fn near_contacts(
     world: &mut World,
     body: BodyId,
     obj: &mut Obj,
@@ -364,7 +358,7 @@ impl Jitter<'_> {
 }
 
 /// 0x5a2320's cut: the contacts it copies out, in its order.
-pub fn cut(c: &[ContactGeom]) -> Vec<ContactGeom> {
+pub(crate) fn cut(c: &[ContactGeom]) -> Vec<ContactGeom> {
     let v: Vec<(Vec3, Vec3, f32)> = c
         .iter()
         .map(|c| (Vec3::from(c.pos), Vec3::from(c.normal), c.depth))
@@ -380,7 +374,7 @@ pub fn cut(c: &[ContactGeom]) -> Vec<ContactGeom> {
 /// least and most along two tangents and the deepest, a contact within
 /// 0.1 of an earlier one passed over (0x5a1e40). Every dot, sum, length
 /// and tangent is stored where the binary stores it (cod4-gsc.md 3.6.4).
-pub fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
+pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
     let n = c.len();
     let mut tags = vec![usize::MAX; n];
     if n == 0 {
@@ -522,7 +516,7 @@ pub fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
 /// is skipped, the rest take the jitter (0x5a2918) and become contact
 /// joints, until the world's 0x1000 joints or the group's 0x1000 contacts
 /// are reached (0x5a2a34, 0x5a2a43).
-pub fn contact_pass(
+pub(crate) fn contact_pass(
     world: &mut World,
     mut c: Vec<ContactGeom>,
     mut bodies: [Option<(BodyId, &mut Obj)>; 2],
@@ -559,8 +553,13 @@ pub fn contact_pass(
             break;
         }
         world.create_contact(
-            Contact::new(surface, g.pos, g.normal, g.depth),
-            ids[0],
+            Contact {
+                surface,
+                pos: g.pos,
+                normal: g.normal,
+                depth: g.depth,
+            },
+            ids[0].expect("a contact's first end is a body"),
             ids[1],
         );
     }

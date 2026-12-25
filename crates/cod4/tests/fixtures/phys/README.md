@@ -18,7 +18,10 @@ Every take ran under `tools/cod4_wine/run.sh` with
 and the driver's defaults (class `specops_mp,0`, `god`, the action at
 frame 700, contacts on steps 1-40), and was cut by
 `python3 -I tools/re/cod4_phys_summary.py DUMP --trim OUT [--steps N]
-[--every K]`.
+[--every K]`. Then the contacts (`collide`, `cut` and `c` lines) went:
+nothing reads them. So did a sleeping body's `body` lines between its
+first and its last, all the same. The files with both are at commit
+3d5a0e8a4, their README has the contact lines' format.
 
 | File | Map | World | `PHYS_*` | Scenario |
 |---|---|---|---|---|
@@ -35,18 +38,18 @@ frame 700, contacts on steps 1-40), and was cut by
 
 The summary of each, as `cod4_phys_summary.py` reads it:
 
-| File | Bodies (creator, mass, geom class) | Steps | `msecStep` | Asleep at step | Raw contacts (steps 1-40) | Impact sounds |
-|---|---|---|---|---|---|---|
-| round | 1 dynent, 20, box (1) | 61 | 17 every step | 61 | 40 calls, 8 each; the pass got 6 | 0 |
-| frag | 8 dynents: two crates 1 (1), a bottle and a can 0.1 (6 over 13), two barrel shards 6 (1), two tyres 18 (6 over 13) | 140 | 17 | 74 to 140 | 320 calls, 642 contacts, at most 14 | 23 |
-| car | 9 launched: four bounds boxes 6 (1), two doors 25 and one part 6 as brushes (12), two tyres 18 (6 over 13) | 132 | 17 | 89 to 132 | 360 calls, 1017 contacts, at most 24 | 37 |
-| watermelon | 6 FX models, 1 each (1) | 170 (cut) | 17 | 95 to 165, one never | 240 calls, 682 contacts, at most 12 | 6 |
-| copypaper | 2 FX models, 1 each (1) | 97 | 17 | 76 and 97 | 80 calls, 186 contacts, at most 8 | 1 |
-| shards | the frag's eight | 110 (cut) | 17 | 78 to 108, the bottle and the can past the cut | the shards' alone, steps 1-200: 168 calls, 911 contacts, at most 12 | 16 |
-| edges | the frag's eight | 100 (cut) | 17 | 74 to 93, the bottle, the can and a crate past the cut | none dumped | 10 |
-| threshold | the frag's eight | 130 (cut) | 17 | 69 to 130, the bottle past the cut | the can's alone, steps 1-200: 71 calls, no contact | 16 |
-| shipment | 11 dynents: five bottles and a can 0.1, five fruit 0.5 (6 over 13) | 1212 | 17 | 103 to 1212 | none dumped | 0 |
-| wood | 30 FX models, 3 each (1) | 151 | 17 | 106 to 151 | none dumped | 79 |
+| File | Bodies (creator, mass, geom class) | Steps | `msecStep` | Asleep at step | Impact sounds |
+|---|---|---|---|---|---|
+| round | 1 dynent, 20, box (1) | 61 | 17 every step | 61 | 0 |
+| frag | 8 dynents: two crates 1 (1), a bottle and a can 0.1 (6 over 13), two barrel shards 6 (1), two tyres 18 (6 over 13) | 140 | 17 | 74 to 140 | 23 |
+| car | 9 launched: four bounds boxes 6 (1), two doors 25 and one part 6 as brushes (12), two tyres 18 (6 over 13) | 132 | 17 | 89 to 132 | 37 |
+| watermelon | 6 FX models, 1 each (1) | 170 (cut) | 17 | 95 to 165, one never | 6 |
+| copypaper | 2 FX models, 1 each (1) | 97 | 17 | 76 and 97 | 1 |
+| shards | the frag's eight | 110 (cut) | 17 | 78 to 108, the bottle and the can past the cut | 16 |
+| edges | the frag's eight | 100 (cut) | 17 | 74 to 93, the bottle, the can and a crate past the cut | 10 |
+| threshold | the frag's eight | 130 (cut) | 17 | 69 to 130, the bottle past the cut | 16 |
+| shipment | 11 dynents: five bottles and a can 0.1, five fruit 0.5 (6 over 13) | 1212 | 17 | 103 to 1212 | 0 |
+| wood | 30 FX models, 3 each (1) | 151 | 17 | 106 to 151 | 79 |
 
 ## Lines
 
@@ -110,14 +113,6 @@ dump first met each body.
   body in the list after the step, as the ragdoll dumps have it (flags
   0x4 disabled, 0x10 auto-disable; +0xd8 the idle time left). A world 0
   body is destroyed the frame after it sleeps and leaves the list.
-- `collide STEP ID1 ID2 CLASS1 CLASS2 N` then `N` lines `c W0..W11`: the
-  near callback's `dCollide` (0x5a5f20, after the call at 0x5a5f96) on
-  step `STEP`: the geoms' bodies (0 none: the world), their classes (15
-  the world geom) and each `dContactGeom` (0x30: pos +0, normal +0x10,
-  depth +0x20, the geoms +0x24 and +0x28, surface flags +0x2c).
-- `cut STEP ID1 ID2 N | surface 11` then `N` `c` lines: the contact pass
-  (0x5a2760) entry: the contacts it gets, after 0x5a2320's cut when the
-  raw count is 5 or more, and the `dSurfaceParameters` it gets.
 - `sound STEP HANDLE px py pz`: the impact sound (0x5a5f0e) with the
   contacts' mean point.
 - `trace 5a6aea N | START | END | A | B | MASK | TRACE` (`PHYS_TRACES=1`):

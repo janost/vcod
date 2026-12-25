@@ -295,7 +295,7 @@ fn a_capsule_dropped_on_a_floor_rests_and_sleeps() {
     m.adjust(3.0);
     world.body_mut(b).pos = [0.0, 0.0, 25.0];
     world.body_mut(b).set_mass(m);
-    world.body_mut(b).set_finite_rotation(true);
+    world.body_mut(b).set_finite_rotation();
     world.body_mut(b).set_rotation(&IDENTITY);
     let mut obj = Obj {
         friction: 0.3,

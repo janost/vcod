@@ -282,32 +282,25 @@ impl World {
         }
     }
 
-    /// `dJointAttach`: a world end goes second (`dJOINT_REVERSE`), and
-    /// each body takes the joint at the head of its list, body 1 first.
-    pub fn attach(&mut self, id: JointId, b1: Option<BodyId>, b2: Option<BodyId>) {
+    /// `dJointAttach`: the world (`b2` None) goes second, and each body
+    /// takes the joint at the head of its list, body 1 first.
+    pub fn attach(&mut self, id: JointId, b1: BodyId, b2: Option<BodyId>) {
         self.detach(id);
-        let (b1, b2, reverse) = match (b1, b2) {
-            (None, b) => (b, None, true),
-            (a, b) => (a, b, false),
-        };
         let j = self.joints[id.0 as usize].as_mut().expect("live joint");
-        j.body = [b1, b2];
-        j.reverse = reverse;
-        if let Some(b) = b1 {
-            self.body_mut(b).nodes.insert(
-                0,
-                Node {
-                    joint: id,
-                    other: b2,
-                },
-            );
-        }
+        j.body = [Some(b1), b2];
+        self.body_mut(b1).nodes.insert(
+            0,
+            Node {
+                joint: id,
+                other: b2,
+            },
+        );
         if let Some(b) = b2 {
             self.body_mut(b).nodes.insert(
                 0,
                 Node {
                     joint: id,
-                    other: b1,
+                    other: Some(b1),
                 },
             );
         }
@@ -318,7 +311,7 @@ impl World {
     pub fn create_contact(
         &mut self,
         c: super::joint::contact::Contact,
-        b1: Option<BodyId>,
+        b1: BodyId,
         b2: Option<BodyId>,
     ) -> JointId {
         let id = self.create_joint(Joint::new(super::joint::Kind::Contact(c)));

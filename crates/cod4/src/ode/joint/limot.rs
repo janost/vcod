@@ -6,7 +6,7 @@
 
 use super::Info2;
 use crate::ode::body::Body;
-use crate::ode::math::{V3, dot};
+use crate::ode::math::V3;
 use crate::ode::quickstep::INFINITY;
 use crate::ode::world::Params;
 
@@ -20,24 +20,9 @@ pub struct LimitMotor {
     pub normal_cfm: f32,
     pub stop_erp: f32,
     pub stop_cfm: f32,
-    pub bounce: f32,
     /// 0 free, 1 at `lostop`, 2 at `histop`.
     pub limit: i32,
     pub limit_err: f32,
-}
-
-/// `dParamLoStop` and kin, the order `limot.set` (0x5b3140) switches on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Param {
-    LoStop,
-    HiStop,
-    Vel,
-    FMax,
-    FudgeFactor,
-    Bounce,
-    Cfm,
-    StopErp,
-    StopCfm,
 }
 
 impl LimitMotor {
@@ -52,33 +37,8 @@ impl LimitMotor {
             normal_cfm: world.cfm,
             stop_erp: world.erp,
             stop_cfm: world.cfm,
-            bounce: 0.0,
             limit: 0,
             limit_err: 0.0,
-        }
-    }
-
-    /// `limot.set` (0x5b3140): IW stores the stops unchecked; `FMax` takes
-    /// only `>= 0`, the fudge only `0..=1`.
-    pub fn set(&mut self, p: Param, v: f32) {
-        match p {
-            Param::LoStop => self.lostop = v,
-            Param::HiStop => self.histop = v,
-            Param::Vel => self.vel = v,
-            Param::FMax => {
-                if v >= 0.0 {
-                    self.fmax = v;
-                }
-            }
-            Param::FudgeFactor => {
-                if (0.0..=1.0).contains(&v) {
-                    self.fudge_factor = v;
-                }
-            }
-            Param::Bounce => self.bounce = v,
-            Param::Cfm => self.normal_cfm = v,
-            Param::StopErp => self.stop_erp = v,
-            Param::StopCfm => self.stop_cfm = v,
         }
     }
 
@@ -154,20 +114,6 @@ impl LimitMotor {
             } else {
                 r.lo = -INFINITY;
                 r.hi = 0.0;
-            }
-            if 0.0 < self.bounce {
-                let b1 = b[0].expect("limot body");
-                let mut v = dot(b1.avel, ax1);
-                if let Some(b2) = b[1] {
-                    v = (v as f64 - dot(b2.avel, ax1) as f64) as f32;
-                }
-                let n = (-(self.bounce as f64) * v as f64) as f32;
-                if self.limit == 1 && v < 0.0 && n > info.c[row] {
-                    info.c[row] = n;
-                }
-                if self.limit == 2 && v > 0.0 && n < info.c[row] {
-                    info.c[row] = n;
-                }
             }
         }
         true

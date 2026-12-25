@@ -62,7 +62,7 @@ pub fn passed(
     probe: Probe,
     ignore: Option<EntId>,
 ) -> bool {
-    let Blockers { clip, statics } = host.cod2().blockers.clone();
+    let Blockers { clip, statics } = &host.cod2().blockers;
     let Some(clip) = clip else {
         return true;
     };
@@ -71,10 +71,15 @@ pub fn passed(
     if probe == Probe::Tenth {
         return world >= 1.0;
     }
-    let statics = statics.map_or(1.0, |w| w.point_trace(a, b, mask, true).fraction);
-    let entity = super::cod2_combat::entity_hit(host, cx, a, b, ignore);
-    world >= 1.0 && statics >= 1.0 && entity.is_none_or(|e| e.0 >= 1.0)
+    let stopped = world < 1.0
+        || (statics.as_ref()).is_some_and(|w| w.point_trace(a, b, mask, true).fraction < 1.0);
+    if stopped {
+        host.touch_shot_models(cx);
+        return false;
+    }
+    super::cod2_combat::entity_hit(host, cx, a, b, mask, 1.0, ignore).is_none()
 }
+
 /// `CanDamage`'s side offset (rodata 0x3264c4, 0x326534: 15 and -15).
 const SIDE: f32 = 15.0;
 
