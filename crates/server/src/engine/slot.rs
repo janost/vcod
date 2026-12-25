@@ -95,6 +95,11 @@ impl<F> Link<F> {
         }
     }
 
+    /// The userinfo's `name` as sent.
+    pub fn raw_name(&self) -> &str {
+        vcod_common::net::info_value_for_key(&self.userinfo, "name").unwrap_or("")
+    }
+
     /// An empty frame ring.
     pub fn no_frames() -> Vec<Option<F>> {
         (0..PACKET_BACKUP).map(|_| None).collect()
@@ -165,10 +170,20 @@ pub enum State {
     Active,
 }
 
+/// A game's own half of a [`Conn`].
+pub trait ConnExtra {
+    /// The most characters `cl->name` holds.
+    const NAME_MAX: usize;
+}
+
 /// A CoD2 or CoD4 client slot: the connection both engines keep alike,
 /// `extra` the game's own half. `F` is the game's sent frame.
 pub struct Conn<F, X> {
+    /// Its userinfo changes through [`Conn::set_userinfo`] only.
     pub link: Link<F>,
+    /// `cl->name`, the engine's copy: `status`, `kick`, `getstatus` and the
+    /// drop line read it. The game holds its own (`game::netname`).
+    pub name: String,
     pub state: State,
     /// The message the gamestate went in; an older acknowledge is ignored.
     pub gamestate_message: i32,
@@ -196,7 +211,14 @@ pub struct Conn<F, X> {
     pub extra: X,
 }
 
-impl<F, X> Conn<F, X> {
+impl<F, X: ConnExtra> Conn<F, X> {
+    /// The userinfo kept ([`super::conn::kept_userinfo`]) and the name off
+    /// it.
+    pub fn set_userinfo(&mut self, sent: &str) {
+        self.link.userinfo = super::conn::kept_userinfo(sent);
+        self.name = self.link.raw_name().chars().take(X::NAME_MAX).collect();
+    }
+
     /// A client `connectResponse` just went to at `svs_ms`: nothing sent
     /// or acknowledged, not pure yet.
     pub fn connected(
@@ -208,6 +230,7 @@ impl<F, X> Conn<F, X> {
         extra: X,
     ) -> Self {
         Conn {
+            name: link.raw_name().chars().take(X::NAME_MAX).collect(),
             link,
             state: State::Connected,
             gamestate_message: -1,

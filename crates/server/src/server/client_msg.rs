@@ -448,16 +448,16 @@ impl Server {
                     d.retransmit(block);
                 }
             }
-            // The entity's `.name` is not updated with it: script sees the
-            // connect-time name and a rename goes stale there, which stage
-            // 6's obituaries and scoreboard are the first to notice.
+            // The engine's copy, then the game's `ClientUserinfoChanged`.
             "userinfo" => {
-                let ui = args.trim().trim_matches('"').to_string();
+                if let Some(rt) = self.game.module.script.as_mut() {
+                    mirror_roster(&self.core.clients, rt);
+                }
                 if let Some(c) = self.core.clients[slot].as_mut() {
-                    if let Some(name) = info_value_for_key(&ui, "name") {
-                        c.name = sanitize_name(name);
+                    c.set_userinfo(args.trim().trim_matches('"'));
+                    if let Some(rt) = self.game.module.script.as_mut() {
+                        rt.userinfo_changed(slot, c.link.raw_name());
                     }
-                    c.link.userinfo = ui;
                 }
             }
             // `Cmd_Say_f` (0x47050): nothing without an argument. 1.5 adds
@@ -1612,6 +1612,22 @@ mod tests {
             let texts: Vec<String> = (0..16).map(|i| format!("{frame}{i:0>999}")).collect();
             answer(&mut sv, &texts);
         }
+        let names: Vec<String> = (0..40).map(|i| format!("{i:n>31}")).collect();
+        for name in &names {
+            let seq = sv.core.clients[0]
+                .as_ref()
+                .unwrap()
+                .link
+                .last_client_command
+                + 1;
+            assert!(sv.client_command(0, seq, format!("userinfo \"\\name\\{name}\"")));
+        }
+        let rt = sv.game.module.script.as_ref().unwrap();
+        assert_ne!(
+            rt.host.client_name(0),
+            names[39],
+            "a rename past the budget"
+        );
         for (from, c, heard) in [(spender, "a", false), (other, "b", true)] {
             let text = c.repeat(1000);
             assert_ne!(answer(&mut sv, std::slice::from_ref(&text)), text);
@@ -1623,6 +1639,58 @@ mod tests {
                 heard,
                 "{from}"
             );
+        }
+    }
+
+    /// cod11-gsc-object-model.md 27: `manual_change` holds the game's name,
+    /// the engine's follows at once.
+    #[test]
+    fn a_rename_reaches_the_script_the_scoreboard_and_the_chat() {
+        use crate::game::builtins::cvar::ClientNameMode;
+        for (mode, held) in [
+            (ClientNameMode::Auto, false),
+            (ClientNameMode::Manual, true),
+        ] {
+            let mut now = Instant::now();
+            let mut sv = Server::new(cfg(), now);
+            install_script(
+                &mut sv,
+                crate::game::script::ScriptRuntime::for_test_at(
+                    crate::game::script::CALLBACK_SETUP,
+                    "main() {}\n\
+                     CodeCallback_PlayerConnect() { \
+                         for (;;) { level.seen = self.name; wait 0.05; } }\n",
+                ),
+            );
+            let mut nc = begun(&mut sv, now);
+            let mut ring = SnapshotRing::default();
+            let mut seen = |sv: &mut Server, nc: &mut Netchan, now: &mut Instant| {
+                let mut name = String::new();
+                for _ in 0..3 {
+                    *now += Duration::from_millis(50);
+                    let snap = latest_snapshot(sv, nc, &mut ring, *now);
+                    name = snap.clients[&0].name(sv.game.proto);
+                }
+                let rt = sv.game.module.script.as_mut().unwrap();
+                (rt.level_field_str("seen"), name)
+            };
+            let was = seen(&mut sv, &mut nc, &mut now);
+            assert_eq!(was, ("vcod".into(), "vcod".into()));
+            sv.game
+                .module
+                .script
+                .as_mut()
+                .unwrap()
+                .host
+                .client_name_mode = mode;
+            let ui = "userinfo \"\\name\\  Bob\u{1}^0by\n1\"";
+            pipelined(&mut sv, &mut nc, &[ui], now);
+            assert_eq!(sv.core.clients[0].as_ref().unwrap().name, "  Bob^0by1");
+            let name = if held { "vcod" } else { "Bobby1" };
+            assert_eq!(seen(&mut sv, &mut nc, &mut now), (name.into(), name.into()));
+            let rt = sv.game.module.script.as_mut().unwrap();
+            let said = rt.say(0, Some(0), SayMode::Tell, "hi");
+            assert!(said[0].1.contains(&format!("[{name}]")), "{said:?}");
         }
     }
 

@@ -5,7 +5,7 @@
 //! tests own a queue. Ported from RTCW-MP sv_main.c / sv_client.c; reply
 //! strings come from docs/research/cod11-server-handshake.md.
 
-use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd, sanitize_name};
+use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd};
 use crate::compass;
 use crate::configstrings;
 use crate::console;

@@ -583,7 +583,7 @@ impl Server {
         let mut client = Client::new(from, qport, challenge, userinfo, now);
         client.link.last_packet_ms = self.svs_time_ms();
         log::info!("client {slot} {:?} connected from {from}", client.name);
-        let name = client.name.clone();
+        let name = client.link.raw_name().to_string();
         self.core.clients[slot] = Some(client);
         self.game.udp_slots |= 1 << slot;
         if let Some(rt) = self.game.module.script.as_mut() {

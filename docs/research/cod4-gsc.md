@@ -4686,8 +4686,8 @@ VERIFIED (both consoles, 8.1's table).
   `cls.state` 4 (`CA_CHALLENGING`) on; when a userinfo dvar changed
   (`dvar_modifiedFlags & 2`, 0xcba73f4) it gathers the userinfo dvars into
   an info string and queues `userinfo "%s"` (0x6d0e28) as a reliable
-  command. VERIFIED. vcod's `Conn::set_name` sends the connect's info with
-  the new `name`, minus `protocol`, `challenge` and `qport`, which are no
+  command. VERIFIED. vcod's `Conn::set_userinfo` sends the connect's info with
+  the new values, minus `protocol`, `challenge` and `qport`, which are no
   dvars. INFERRED (the gather is the dvars').
 - Server: the `userinfo` row of the client command table (0x8225380) is
   `SV_UpdateUserinfo_f` (0x8170536): `I_strncpyz` of the argument into the
@@ -4695,21 +4695,22 @@ VERIFIED (both consoles, 8.1's table).
   (0x8170320), then a tail call of the game's `ClientUserinfoChanged`
   (0x80a8068). VERIFIED.
 - `ClientUserinfoChanged` reads `cg_predictItems`. Unless the client's
-  `sess.connected` (+0x2f8c) is 2 and the level's name mode (0x836f8d8) is
+  `sess.connected` (+0x2f8c) is 2 and the level's name mode (0x836f6d8) is
   set, it cleans the userinfo's `name` into the client state's name
   (+0x3048: leading spaces dropped, at most 15 characters, `UnnamedPlayer`
   when empty) and copies it into `newnetname` (+0x2fd8); with both set it
   cleans the name into `newnetname` alone. VERIFIED (0x80a811e..0x80a8213,
-  0x80a829f..). That `updateClientNames` copies `newnetname` over the name
-  is INFERRED.
+  0x80a829f..). `updateClientNames` (0x80bd356) copies `newnetname` over the
+  name of each client in the game, a script error out of `manual_change`
+  (0x821d8a8). VERIFIED (0x80bd35f..0x80bd40d). The cleaning drops every
+  colour pair (0x80a8284) and a fourth space in a row (0x80a826b..0x80a8279).
+  VERIFIED (the instructions).
 - `setClientNameMode`: stock `war`, `dm`, `dom`, `koth` and `sab` pass
   `auto_change`, `sd` `manual_change`; no `common_mp.ff` script calls
   `updateClientNames`. VERIFIED (the zone's scripts). So on `sd` a rename
   shows from the next map on.
-- vcod: `Cod4Level::userinfo_changed` writes the name the scripts, chat
-  and snapshots' client states read (`HostClient::name`), under
-  `auto_change`, or under `manual_change` for a client not yet in the
-  game, cleaned as above (`cod4::game_name`). The engine's copy (`status`,
+- vcod: `game::netname`, shared by the games (cod2-protocol.md 3.4.3).
+  The engine's copy (`status`,
   the log, the drop print) follows the userinfo at once, as retail's, cut
   to 15 characters: `SV_UserinfoChanged` copies the `name` into 0x10
   bytes at client +0x21290 (0x8170341..0x8170356). VERIFIED (the code).

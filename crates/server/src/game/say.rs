@@ -71,12 +71,7 @@ impl GameHost {
             SayMode::Squad if squad == 0 => SayMode::Team,
             m => m,
         };
-        let name = clean_name(
-            self.clients
-                .get(speaker)
-                .map(|c| &c.name)
-                .map_or("", String::as_str),
-        );
+        let name = clean_name(self.client_name(speaker));
         // CoD4's `G_Say` (0x80ae962) logs a plain or team line before it
         // sends anything (`say;` 0x821957d, `sayteam;` 0x821958e); a tell
         // writes none (VERIFIED live, games_mp.log).

@@ -256,6 +256,13 @@ fn a_cod2_clients_moves_read_after_a_command_with_byte_0x92() {
     run(&mut sv, &mut cl, None, 1);
     assert_eq!(cl.parser.server_command_sequence, 1);
     assert_eq!(last_cmd(&sv) - before, 20 * FRAME_MS);
+    // The other way the client's sent bytes are the key: U+00D2 holds a
+    // 0x92 in UTF-8.
+    cl.add_reliable("userinfo \"\\name\\\u{d2}\u{92}s\\rate\\25000\"");
+    let seen = run(&mut sv, &mut cl, None, 1);
+    assert_eq!(seen.parse_errors, 0, "messages after a name past ASCII");
+    let c = sv.core.clients[0].as_ref().unwrap();
+    assert_eq!(c.name, "\u{d2}'s");
 }
 
 /// A message whose reliableAcknowledge is i32::MIN, or a `clc_move` whose

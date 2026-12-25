@@ -7,6 +7,7 @@
 //! `cod11-chat.md` 1.
 
 use crate::game::host::GameHost;
+use crate::game::slot::ClientSlot;
 use vcod_gsc::{Cx, Value};
 
 /// The separator before an argument the client substitutes into the key it
@@ -46,8 +47,8 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
             }
             other => {
                 let text = match other {
-                    Value::Entity(id) => match client_name(host, cx, id) {
-                        Some(n) => format!("{n}^7"),
+                    Value::Entity(id) => match ClientSlot::of_entity(&host.ents, id) {
+                        Some(s) => format!("{}^7", host.client_name(s.index())),
                         // Retail raises "Entity is not a player" here; a
                         // message is not worth killing the thread over.
                         None => continue,
@@ -81,14 +82,6 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
     out
 }
 
-/// A player entity's `.name`, `CLIENT_FIELDS[0]`.
-fn client_name(host: &GameHost, cx: &Cx, id: vcod_gsc::EntId) -> Option<String> {
-    match host.ents.get(id)?.client.as_ref()?.first()? {
-        Value::String(a) => Some(cx.resolve(*a).to_string()),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,15 +90,7 @@ mod tests {
     /// retail captures were taken under.
     fn host_with_client(vm: &mut vcod_gsc::Vm) -> GameHost {
         let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
-        let ents = &mut host.ents;
-        let id = vm.with_cx(|cx| {
-            let id = ents.spawn_client(cx, 0, None).expect("a client entity");
-            let name = Value::String(cx.intern_exact("vcod"));
-            if let Some(c) = ents.get_mut(id).and_then(|e| e.client.as_mut()) {
-                c[0] = name;
-            }
-            id
-        });
+        let id = vm.with_cx(|cx| host.connect_client(cx, 0, "vcod")).unwrap();
         assert_eq!(id, vcod_gsc::EntId(0, 0));
         host
     }
@@ -149,6 +134,12 @@ mod tests {
         assert_eq!(
             vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::Localized(b)])),
             "GAME_A\u{14}GAME_B\u{15}"
+        );
+        // `isalpha` in the C locale: letters past ASCII are no message.
+        let accents = vm.with_cx(|cx| cx.intern_exact("\u{cf}\u{f0}"));
+        assert_eq!(
+            vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::String(accents)])),
+            "GAME_A\u{15}\u{cf}\u{f0}"
         );
     }
 }

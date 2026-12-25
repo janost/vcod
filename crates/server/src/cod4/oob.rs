@@ -433,10 +433,11 @@ impl Cod4Server {
     /// goes into the slot as the GUID the connect takes. With no authorize
     /// tying the hex to a key, an off-LAN address is banned beside it
     /// ([`address_guid`]).
-    fn get_challenge(&mut self, from: SocketAddr, guid: &str) {
+    fn get_challenge(&mut self, from: SocketAddr, sent: &str) {
         if self.refuse_per_ip(from, true) {
             return;
         }
+        let guid = &crate::engine::challenge::hex_guid(sent);
         let svs = self.core.sv_time_ms;
         // Two draws off the process's `rand()` (0x816f394), the level's
         // stream once one is up (cod4-combat.md 10.9).
@@ -488,7 +489,7 @@ impl Cod4Server {
         let guid = self.core.challenges.guid(a.ci).to_string();
         self.admit(a.slot, from, a.qport, a.challenge, guid.clone(), userinfo);
         self.core.challenges.taken(a.ci);
-        let name = vcod_common::net::info_value_for_key(userinfo, "name").unwrap_or("");
+        let name = self.core.clients[a.slot].as_ref().map_or("", |c| &c.name);
         log::info!(
             "cod4: {from} connected as client {} ({name}, guid {guid:?})",
             a.slot
@@ -587,7 +588,7 @@ impl Cod4Server {
                         State::Zombie => "ZMBI ".to_string(),
                         _ => format!("{:4} ", c.link.ping.min(9999)),
                     };
-                    let name = super::client_name(&c.link.userinfo);
+                    let name = &c.name;
                     let line = format!(
                         "{slot:3} {:5} {ping}{:>32} {name}^7{:pad$}{:7} {:<22}{:5} {:5}\n",
                         score,
@@ -597,7 +598,7 @@ impl Cod4Server {
                         c.link.addr.to_string(),
                         c.link.netchan.qport,
                         c.rates.rate,
-                        pad = 16usize.saturating_sub(name.len()),
+                        pad = 16usize.saturating_sub(name.chars().count()),
                     );
                     out.print(&line);
                 }
@@ -785,7 +786,7 @@ impl Cod4Server {
         };
         let c = self.core.clients[slot].as_ref().unwrap();
         let (name, guid, addr) = (
-            crate::game::say::clean_name(&super::client_name(&c.link.userinfo)),
+            crate::game::say::clean_name(&c.name),
             c.extra.guid.clone(),
             address_guid(c.link.addr),
         );
@@ -828,10 +829,9 @@ impl Cod4Server {
         let found = if by_name {
             (0..self.core.clients.len()).find(|&s| {
                 self.core.clients[s].as_ref().is_some_and(|c| {
-                    let name = super::client_name(&c.link.userinfo);
                     c.state > State::Zombie
-                        && (name.eq_ignore_ascii_case(who)
-                            || crate::game::say::clean_name(&name).eq_ignore_ascii_case(who))
+                        && (c.name.eq_ignore_ascii_case(who)
+                            || crate::game::say::clean_name(&c.name).eq_ignore_ascii_case(who))
                 })
             })
         } else {
@@ -863,7 +863,7 @@ impl Cod4Server {
         };
         let (guid, name, addr) = (
             c.extra.guid.clone(),
-            crate::game::say::clean_name(&super::client_name(&c.link.userinfo)),
+            crate::game::say::clean_name(&c.name),
             address_guid(c.link.addr),
         );
         let keys: Vec<String> = [Some(guid).filter(|g| !g.is_empty()), addr]
@@ -895,10 +895,7 @@ impl Cod4Server {
         if c.state == State::Zombie {
             return;
         }
-        out.print(&format!(
-            "{slot}:{} EXE_PLAYERKICKED\n",
-            super::client_name(&c.link.userinfo)
-        ));
+        out.print(&format!("{slot}:{} EXE_PLAYERKICKED\n", c.name));
         self.drop_client(slot, "EXE_PLAYERKICKED");
     }
 
@@ -1194,7 +1191,7 @@ mod query_tests {
             .into_iter()
             .filter(|(to, _)| *to == from)
             .filter_map(|(_, p)| p.strip_prefix(&[0xff; 4][..]).map(<[u8]>::to_vec))
-            .map(|t| String::from_utf8_lossy(&t).into_owned())
+            .map(|t| vcod_common::text::latin1(&t))
             .collect()
     }
 
@@ -1203,10 +1200,10 @@ mod query_tests {
     #[test]
     fn cod4_getinfo_reads_the_hostname_a_script_set() {
         let mut sv = bare();
-        sv.game.cvars_mut().set("sv_hostname", "voted");
+        sv.game.cvars_mut().set("sv_hostname", "v\u{f6}ted");
         let from = SocketAddr::from(([198, 51, 100, 2], 5000));
         let info = ask(&mut sv, from, "getinfo x", Instant::now()).concat();
-        assert!(info.contains("\\hostname\\voted\\"), "{info}");
+        assert!(info.contains("\\hostname\\v\u{f6}ted\\"), "{info}");
     }
 
     /// `engine::ratelimit`: one address's burst of status queries gets the

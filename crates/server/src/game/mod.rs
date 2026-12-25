@@ -61,6 +61,7 @@ pub mod link;
 pub mod mantle_block;
 pub mod missile;
 pub mod mover;
+pub mod netname;
 pub mod pickup;
 #[cfg(test)]
 pub(crate) mod player_methods;
