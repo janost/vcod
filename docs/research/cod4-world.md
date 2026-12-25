@@ -1807,8 +1807,8 @@ vcod:
   240, yaw 225 and 270): 22 to 24 cells, 554 static models at the 9.10
   picks (80k of the 150k triangles), each under its `cullDist` (1000000
   for these). 1.7's rules draw the same set except the near plane.
-  INFERRED (`cull_census`, vcod's walk against this section's and 9.10's
-  rules).
+  INFERRED (`cull_census`, cod4-client-perf.md 1: vcod's walk against this
+  section's and 9.10's rules).
 - With vis off the renderer draws every static model at LOD 0; with it on,
   at the 9.10 picks. The trees that change between the two modes change
   LOD, not visibility. VERIFIED (renderer `cull`; the same view's walk
