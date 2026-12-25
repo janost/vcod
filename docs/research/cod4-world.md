@@ -1846,7 +1846,8 @@ L8 height map at the frame's time, bound as its normal map. Gates:
   cell entered through a portal culls what lies nearer than the opening.
 - vcod's `walk_queued` keeps the camera's near plane. Moved as 1.7 moves
   it, the drawn triangles across mp_crossfire's 5880 spawn views
-  (`cull_census`) fell 0.5% (34456 to 34299 mean, 110820 to 110451 over
+  (`crates/cod4/tests/cull_census.rs` at commit `e4203eef5`) fell 0.5%
+  (34456 to 34299 mean, 110820 to 110451 over
   the heaviest 5%), and the `vis_rays` ring sweep on mp_overgrown (2748
   eyes) gained 15 missed rays in 2 views: wall and decal surfaces only the
   sky cell (cell 0) lists, below its floor portal at z -64 in cell 1, from
