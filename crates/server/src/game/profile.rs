@@ -30,9 +30,9 @@ pub struct HostProfile {
     /// `G_Spawn` hands a freed slot out again only this long after its free
     /// (CoD2's 500 ms, cod2-protocol.md 15.1); `None` at once.
     pub ent_reuse_after_ms: Option<i32>,
-    /// `delete()` ends in `G_FreeEntity` (CoD4 1.7's `Scr_Delete` 0x80c3cd6, cod4-combat.md 14):
-    /// the number joins `G_Spawn`'s free list and a gun's gunner lets go inside the call. The
-    /// entity still goes 100 ms out, as CoD1's.
+    /// `delete()` ends in `G_FreeEntity` (CoD2's `Scr_Delete` 0x8111ea2, CoD4 1.7's
+    /// 0x80c3cd6): the number joins `G_Spawn`'s free list and a gun's gunner lets go inside the
+    /// call. The entity still goes 100 ms out, as CoD1's (cod4-combat.md 14).
     pub delete_frees_in_call: bool,
     /// `delete()` on a client is a script error (`Cannot delete a client
     /// entity`; CoD2's 0x8111ea2, CoD4 1.7's `Scr_Delete`, cod4-combat.md 14).
@@ -501,7 +501,7 @@ pub static COD2: HostProfile = HostProfile {
     builtins: BuiltinSet::cod2,
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
-    delete_frees_in_call: false,
+    delete_frees_in_call: true,
     delete_refuses_client: true,
     solid_writes_models: true,
     earthquake_refuses_zero: true,

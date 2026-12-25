@@ -2774,7 +2774,9 @@ index mod 8). VERIFIED.
 
 vcod: `ObjectTable::set_reuse_after(500)`, on for a CoD2 level, with the
 allocator's clock moved each frame (`ObjectTable::set_clock`). CoD1 keeps its
-immediate reuse. Both captures' baselines and snapshot entities carry retail's
+immediate reuse. `delete()` stamps and appends the number in the call, as `Scr_Delete`
+(0x8111ea2, its `G_FreeEntity` at 0x8111f0a) does, and the entity goes 100 ms on
+(cod4-combat.md 14). Both captures' baselines and snapshot entities carry retail's
 numbers.
 
 ### 15.2 Events in an entity's ring

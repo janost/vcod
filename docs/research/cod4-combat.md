@@ -2635,9 +2635,9 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   `_gameobjects::main`'s other gametypes' objects (80, 99..365). INFERRED
   (the script order; the numbers below agree).
 - vcod frees the entity 100 ms on, so `death` waiters run on a live `self`
-  (`_hardpoints::delete_on_death` stops a jet's loop that way), but CoD4's
-  `delete()` puts the number on the list's tail and lets a gun's gunner go
-  (`G_FreeTurret` 0x80b8b8c) inside the call
+  (`_hardpoints::delete_on_death` stops a jet's loop that way), but CoD2's
+  and CoD4's `delete()` puts the number on the list's tail and lets a gun's
+  gunner go (`G_FreeTurret` 0x80b8b8c) inside the call
   (`HostProfile::delete_frees_in_call`). Trap: freeing by number at 100 ms
   gives the kill's first temp entities 99..104 where retail's take 315..320.
 - What a script sees of a deleted entity inside the frame is unmeasured on
