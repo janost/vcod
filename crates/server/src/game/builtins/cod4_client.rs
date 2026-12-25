@@ -5,10 +5,10 @@
 
 use super::args::{int, noop};
 use super::cod2::{freeze_controls, is_talking, update_scores};
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
 use super::client::client_receiver;
+use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
 
 pub const NAMES: &[(&str, Builtin)] = &[
@@ -70,23 +70,13 @@ pub const NAMES: &[(&str, Builtin)] = &[
 
 /// `self disableWeapons()` / `enableWeapons()`: `ps.weapFlags` 0x80
 /// (the flag the weapon HUD hides on, cod4-hud.md 9).
-fn disable_weapons(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn disable_weapons(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     host.cod4_mut().clients[slot].weap_flags |= 0x80;
     Ok(Value::Undefined)
 }
 
-fn enable_weapons(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn enable_weapons(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     host.cod4_mut().clients[slot].weap_flags &= !0x80;
     Ok(Value::Undefined)
@@ -98,12 +88,7 @@ fn enable_weapons(
 /// round (the walk capture's hint reads 1 after the spawn, VERIFIED live).
 /// An element no client owns takes 0: vcod's choice; what 1.7 reads there
 /// is not yet confirmed (INFERRED).
-fn set_pulse_fx(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_pulse_fx(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let [l, s, d] = a else {
         return Err(ErrorKind::BadType(
@@ -141,12 +126,7 @@ fn set_pulse_fx(
 /// 1955.. (`super::client::shell_shock`), then on a live player
 /// `PMF_SHELLSHOCKED` (0x10000), which the end frame sets
 /// (docs/research/cod4-combat.md 10.8).
-fn shell_shock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     super::client::shell_shock(host, cx, recv, a)?;
     let slot = client_receiver(host, recv)?.index();
     if host.clients[slot].vitals.health > 0 {
@@ -160,12 +140,7 @@ fn shell_shock(
 /// `floor(maxHealth * frac + 0.5)` when that is above 0 (else the console's
 /// "ERROR: Cannot setnormalhealth to 0 or below."), and `J "0"` to the
 /// player. `_healthoverlay.gsc`'s regeneration runs on it.
-fn set_normal_health(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_normal_health(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let frac = match a.first() {
@@ -185,12 +160,7 @@ fn set_normal_health(
 
 /// `self stopShellShock()` (0x80c49cc): the three fields 0 and
 /// `PMF_SHELLSHOCKED` off.
-fn stop_shell_shock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn stop_shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     super::client::stop_shell_shock(host, cx, recv, a)?;
     let slot = client_receiver(host, recv)?.index();
     host.cod4_mut().clients[slot].shock_pmf = Some(false);
@@ -242,12 +212,7 @@ pub(super) fn with_loadout<R>(
 /// offhand when it is the first (`C <index>`, the capture's `C 40`), a `J
 /// "1"` and its start ammo (the capture's 60 + 30 for `m16_gl_mp`, 30 + 15
 /// for `beretta_mp`).
-fn give_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let Some(weapon) = weapon_arg(host, cx, a.first())? else {
@@ -275,12 +240,7 @@ fn give_weapon(
     Ok(Value::Undefined)
 }
 
-fn take_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn take_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if let Some(weapon) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| l.take(t, weapon));
@@ -289,12 +249,7 @@ fn take_weapon(
 }
 
 /// `self takeAllWeapons()`: every weapon, the current and offhand ones.
-fn take_all_weapons(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn take_all_weapons(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     with_loadout(host, slot, |l, t| {
         let held: Vec<usize> = l.held().collect();
@@ -308,12 +263,7 @@ fn take_all_weapons(
 /// `self setSpawnWeapon(name)`: a held weapon becomes `ps.weapon`, its
 /// `weaponold` bit set, and the client is told `a <index>` (the capture's
 /// `a 27`).
-fn set_spawn_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_spawn_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let Some(weapon) = weapon_arg(host, cx, a.first())? else {
@@ -335,12 +285,7 @@ fn set_spawn_weapon(
 
 /// `self switchToWeapon(name)`: `a <index>` for a held weapon, true; the
 /// client's own switch moves `ps.weapon`.
-fn switch_to_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn switch_to_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let weapon = known_weapon(host, cx, a.first())?;
@@ -353,12 +298,7 @@ fn switch_to_weapon(
 
 /// `self switchToOffhand(name)`: a held offhand becomes the equipped one,
 /// `C <index>`; true when held.
-fn switch_to_offhand(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn switch_to_offhand(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let weapon = known_weapon(host, cx, a.first())?;
@@ -370,12 +310,7 @@ fn switch_to_offhand(
     Ok(Value::Int(i32::from(held)))
 }
 
-fn has_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let held =
         weapon_arg(host, cx, a.first())?.is_some_and(|w| host.cod4().clients[slot].loadout.has(w));
@@ -392,35 +327,20 @@ fn weapon_name(host: &GameHost, cx: &mut Cx, w: usize) -> Value {
     Value::String(cx.intern_exact(&name))
 }
 
-fn get_current_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let w = host.cod4().clients[slot].loadout.weapon;
     Ok(weapon_name(host, cx, w))
 }
 
-fn get_current_offhand(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_current_offhand(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let w = host.cod4().clients[slot].loadout.offhand;
     Ok(weapon_name(host, cx, w))
 }
 
 /// `self getWeaponsList()`: every held weapon's name, lowest number first.
-fn get_weapons_list(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_weapons_list(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let held: Vec<usize> = host.cod4().clients[slot].loadout.held().collect();
     let out = cx.new_array();
@@ -433,12 +353,7 @@ fn get_weapons_list(
 
 /// `self setWeaponAmmoClip(name, count)`: the clip, clamped to 0 and the
 /// clip size.
-fn set_weapon_ammo_clip(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let n = int(a.get(1), "setWeaponAmmoClip takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
@@ -452,12 +367,7 @@ fn set_weapon_ammo_clip(
 
 /// `self setWeaponAmmoStock(name, count)`: the ammo slot (a clip-only
 /// weapon's clip), clamped to 0 and the player's max.
-fn set_weapon_ammo_stock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_weapon_ammo_stock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let n = int(a.get(1), "setWeaponAmmoStock takes a count")?;
     if let Some(w) = weapon_arg(host, cx, a.first())? {
@@ -474,12 +384,7 @@ fn set_weapon_ammo_stock(
     Ok(Value::Undefined)
 }
 
-fn get_weapon_ammo_clip(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_weapon_ammo_clip(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let n = weapon_arg(host, cx, a.first())?.map_or(0, |w| {
         let c4 = host.cod4();
@@ -488,12 +393,7 @@ fn get_weapon_ammo_clip(
     Ok(Value::Int(n))
 }
 
-fn get_weapon_ammo_stock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_weapon_ammo_stock(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let n = weapon_arg(host, cx, a.first())?.map_or(0, |w| {
         let c4 = host.cod4();
@@ -509,12 +409,7 @@ fn get_weapon_ammo_stock(
 }
 
 /// `self giveMaxAmmo(name)`: a held weapon's ammo slot up to the max.
-fn give_max_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
@@ -529,12 +424,7 @@ fn give_max_ammo(
     Ok(Value::Undefined)
 }
 
-fn give_start_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn give_start_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if let Some(w) = weapon_arg(host, cx, a.first())? {
         with_loadout(host, slot, |l, t| {
@@ -549,12 +439,7 @@ fn give_start_ammo(
 /// `self setActionSlot(n, "weapon"|"altMode"|"nightvision"|"", [weapon])`:
 /// `ps.actionSlotType[n - 1]` (the capture's 3 for `nightvision`, 2 for
 /// `altMode`) and a weapon's number in its param.
-fn set_action_slot(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_action_slot(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let n = int(a.first(), "setActionSlot takes a slot")?;
     if !(1..=4).contains(&n) {
@@ -593,12 +478,7 @@ fn set_action_slot(
 
 /// `self setOffhandSecondaryClass("smoke"|"flash")`: `ps.offhandSecondary`
 /// 0 or 1.
-fn set_offhand_secondary_class(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_offhand_secondary_class(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(&Value::String(kind)) = a.first() else {
         return Err(ErrorKind::Custom(
@@ -619,12 +499,7 @@ fn set_offhand_secondary_class(
     Ok(Value::Undefined)
 }
 
-fn get_offhand_secondary_class(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_offhand_secondary_class(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let v = host.cod4().clients[slot].loadout.offhand_secondary;
     let name = if v == 1 { "flash" } else { "smoke" };
@@ -633,12 +508,7 @@ fn get_offhand_secondary_class(
 
 /// `self setMoveSpeedScale(scale)`: `ps.moveSpeedScaleMultiplier` (the
 /// capture's 0.95 for a rifle class).
-fn set_move_speed_scale(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_move_speed_scale(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let v = match a.first() {
         Some(&Value::Int(i)) => i as f32,
@@ -660,23 +530,13 @@ fn def_of<R>(
     Ok(f(&host.cod4().table.defs[w]))
 }
 
-fn is_weapon_clip_only(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_weapon_clip_only(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Int(i32::from(def_of(host, cx, a, |d| d.clip_only)?)))
 }
 
 /// `weaponClass(name)` (0x80bd81a): `"none"` for a name no weapon has,
 /// `"none"` itself included, never an error (cod4-combat.md 10.10).
-fn weapon_class(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn weapon_class(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let name = match weapon_arg(host, cx, a.first())? {
         Some(w) if w != 0 => {
             let c = host.cod4().table.defs[w].weap_class;
@@ -687,40 +547,20 @@ fn weapon_class(
     Ok(Value::String(cx.intern_exact(name)))
 }
 
-fn weapon_clip_size(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn weapon_clip_size(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Int(def_of(host, cx, a, |d| d.clip_size)?))
 }
 
-fn weapon_max_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn weapon_max_ammo(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Int(def_of(host, cx, a, |d| d.max_ammo)?))
 }
 
-fn weapon_start_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn weapon_start_ammo(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Int(def_of(host, cx, a, |d| d.start_ammo)?))
 }
 
 /// `weaponInventoryType(name)`: `primary`, `offhand`, `item` or `altmode`.
-fn weapon_inventory_type(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn weapon_inventory_type(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let t = def_of(host, cx, a, |d| d.inventory_type)?;
     let name = ["primary", "offhand", "item", "altmode"]
         .get(t as usize)
@@ -729,12 +569,7 @@ fn weapon_inventory_type(
     Ok(Value::String(cx.intern_exact(name)))
 }
 
-fn weapon_alt_weapon_name(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn weapon_alt_weapon_name(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let alt = def_of(host, cx, a, |d| d.alt)?;
     Ok(weapon_name(host, cx, alt))
 }
@@ -769,7 +604,7 @@ pub const PERKS: [&str; 20] = [
 fn perk_arg(
     host: &GameHost,
     cx: &Cx,
-    recv: Option<Target>,
+    recv: Recv,
     a: &[Value],
 ) -> Result<(usize, Option<u32>), ErrorKind> {
     let slot = client_receiver(host, recv)?.index();
@@ -785,45 +620,25 @@ fn perk_arg(
 }
 
 /// `self setPerk(name)`: the playerstate's `perks` bit.
-fn set_perk(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_perk(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let (slot, bit) = perk_arg(host, cx, recv, a)?;
     host.cod4_mut().clients[slot].perks |= bit.unwrap_or(0);
     Ok(Value::Undefined)
 }
 
-fn unset_perk(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn unset_perk(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let (slot, bit) = perk_arg(host, cx, recv, a)?;
     host.cod4_mut().clients[slot].perks &= !bit.unwrap_or(0);
     Ok(Value::Undefined)
 }
 
-fn has_perk(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn has_perk(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let (slot, bit) = perk_arg(host, cx, recv, a)?;
     let on = bit.is_some_and(|b| host.cod4().clients[slot].perks & b != 0);
     Ok(Value::Int(i32::from(on)))
 }
 
-fn clear_perks(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn clear_perks(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     host.cod4_mut().clients[slot].perks = 0;
     Ok(Value::Undefined)
@@ -831,24 +646,14 @@ fn clear_perks(
 
 /// `addTestClient()`: `undefined`, retail's answer with no free slot. The
 /// CoD4 engine installs no test client, and the shared handler is CoD2's.
-fn add_test_client(
-    _: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn add_test_client(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
 /// `setTeamScore(team, score)`: the score kept and `H <score>` (allies) or
 /// `G <score>` (axis) to everyone; no configstring, unlike CoD1's
 /// INFERRED (the client's `G`/`H` handlers set the team scores).
-fn set_team_score(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_team_score(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::String(team)) = a.first() else {
         return Err(ErrorKind::BadType("setTeamScore takes a team"));
     };
@@ -879,12 +684,7 @@ fn set_team_score(
 /// as ` <name> "<value>"`, a `"` in a value turned `'` (the capture's `v
 /// cg_hudGrenadeIconHeight "25" cg_hudGrenadeIconWidth "25" ..`). An odd
 /// count is a script error.
-fn set_client_dvars(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_client_dvars(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     if !a.len().is_multiple_of(2) {
         return Err(ErrorKind::Custom(
@@ -908,12 +708,7 @@ fn set_client_dvars(
 
 /// `self setRank(rank[, prestige])`: the client state's `rank` and
 /// `prestige`, each below 256.
-fn set_rank(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_rank(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let int = |v: Option<&Value>| match v {
         Some(&Value::Int(i)) => Ok(i),
@@ -945,12 +740,7 @@ fn set_rank(
 
 /// `self closeInGameMenu()`: the reliable `L` (the capture's `u`, `L` pair
 /// ahead of each menu answer's own commands).
-fn close_in_game_menu(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn close_in_game_menu(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     host.client_commands.push(slot, "L".into());
     Ok(Value::Undefined)

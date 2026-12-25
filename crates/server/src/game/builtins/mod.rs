@@ -5,9 +5,12 @@
 use crate::game::host::GameHost;
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
+pub type Recv = Option<Target>;
+pub type Ret = Result<Value, ErrorKind>;
+
 /// Every builtin's signature: the host, the VM, `self` for a method, the
 /// arguments.
-pub type Builtin = fn(&mut GameHost, &mut Cx, Option<Target>, &[Value]) -> Result<Value, ErrorKind>;
+pub type Builtin = fn(&mut GameHost, &mut Cx, Recv, &[Value]) -> Ret;
 
 pub mod args;
 pub mod attach;

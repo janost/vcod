@@ -6,11 +6,11 @@ use super::args::{float, int, noop, string_or_localized, vector};
 use crate::game::host::{GameHost, WeaponOp};
 use crate::game::slot::ClientSlot;
 use vcod_common::net::msg::EsField;
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
 use super::client::client_receiver;
 use super::precache::{before_any_wait, name_arg};
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     // `assert`, `assertEx`, `assertMsg`, `print` and `line`: `developer` 1
@@ -73,24 +73,14 @@ pub const NAMES: &[(&str, Builtin)] = &[
 ];
 
 /// `isSplitScreen()` (`Scr_IsSplitscreen` 0x8117918): pushes 0, VERIFIED.
-fn is_split_screen(
-    _host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_split_screen(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Int(0))
 }
 
 /// `self isTalking()` (`PlayerCmd_IsTalking`, CoD2 0x80fd15a, CoD4
 /// 0x80a96f8): a voice frame relayed within `g_voiceChatTalkingDuration`
 /// (500 ms) of `level.time`, a negative age not (cod2-voice.md 3).
-pub(super) fn is_talking(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+pub(super) fn is_talking(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let window = crate::game::builtins::cvar::atoi(host.cvars.get("g_voiceChatTalkingDuration"));
     let now = host.level_time_ms;
@@ -103,12 +93,7 @@ pub(super) fn is_talking(
 /// `self freezeControls(bool)` (CoD2 0x80fd204, CoD4 0x80a89c8): the flag
 /// the level turns into its pmove's `PMF_FROZEN`, CoD2 on every cmd, CoD4
 /// in the end frame.
-pub(super) fn freeze_controls(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub(super) fn freeze_controls(host: &mut GameHost, _: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let on = args
         .first()
@@ -118,24 +103,14 @@ pub(super) fn freeze_controls(
     Ok(Value::Undefined)
 }
 
-fn play_sound(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let event = vcod_common::net::event_ids::EV_SOUND_ALIAS;
     super::sound::play_sound_temp(host, cx, recv, args, event)
 }
 
 /// `self shellShock(name, duration)` (0x81162a2): 1.1's, then on a player
 /// with health the `shellshock` anim event (0x81163c5).
-fn shell_shock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     super::client::shell_shock(host, cx, recv, args)?;
     let slot = client_receiver(host, recv)?.index();
     if host.clients[slot].vitals.health > 0 {
@@ -273,12 +248,7 @@ fn g_register_weapon(host: &mut GameHost, keys: &vcod_common::xmodel::WeaponKeys
 /// (0x80df226) tries the static items past the weapons, then a weapon by
 /// name. Of that only the weapon arm is here; no static item, no item
 /// bit and no model index is registered yet.
-fn precache_item(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheItem")?;
     let name = name_arg(cx, args, "precacheItem takes an item name")?;
     if register_weapon(host, &name).is_none() {
@@ -289,12 +259,7 @@ fn precache_item(
 
 /// `precacheTurret(weapon)` (lnxded 0x811141a): before any wait,
 /// `G_GetWeaponIndexForName`. VERIFIED.
-fn precache_turret(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn precache_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheTurret")?;
     let name = name_arg(cx, args, "precacheTurret takes a weapon name")?;
     host.weapon_index(&name);
@@ -304,12 +269,7 @@ fn precache_turret(
 /// `spawnTurret(classname, origin, weapon)` (lnxded 0x811138c): `G_Spawn`,
 /// the classname and origin, `G_SpawnTurret` with no spawn keys, the
 /// entity returned. VERIFIED. Its model comes from a later `setModel`.
-fn spawn_turret(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn spawn_turret(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let classname =
         string_or_localized(cx, args.first(), "spawnTurret takes a classname")?.to_owned();
     let origin = vector(args.get(1), "spawnTurret takes an origin")?.to_array();
@@ -336,9 +296,9 @@ fn spawn_turret(
 pub(crate) fn bullet_trace_passed(
     host: &mut GameHost,
     cx: &mut Cx,
-    _recv: Option<Target>,
+    _recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     const USAGE: &str = "bulletTracePassed takes a start, an end, hitCharacters and ignoreEnt";
     let from = vector(args.first(), USAGE)?.to_array();
     let to = vector(args.get(1), USAGE)?.to_array();
@@ -360,12 +320,7 @@ pub(crate) fn bullet_trace_passed(
 
 /// `self closeInGameMenu()` (`PlayerCmd_CloseInGameMenu` 0x80fbed2): the
 /// reliable `K` (`"%c"` at 0x8157ff6 with 0x4b). VERIFIED.
-fn close_in_game_menu(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn close_in_game_menu(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     host.client_commands.push(slot, "K".to_string());
     Ok(Value::Undefined)
@@ -374,12 +329,7 @@ fn close_in_game_menu(
 /// `self getAmmoCount(weapon)` (`GScr_GetAmmoCount` 0x8111104):
 /// `BG_WeaponAmmo`, the reserve plus the clip, 0 for a name no weapon
 /// file backs. VERIFIED.
-fn get_ammo_count(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_ammo_count(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let name =
         string_or_localized(cx, args.first(), "getAmmoCount takes a weapon name")?.to_owned();
@@ -398,12 +348,7 @@ fn get_ammo_count(
 /// `self getCurrentOffhand()` (`PlayerCmd_getCurrentOffhand` 0x80fa030):
 /// the offhand weapon's name, `"none"` for a client not playing or with no
 /// offhand. VERIFIED.
-fn get_current_offhand(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_current_offhand(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let offhand = host.cod2().clients[slot].offhand as usize;
     let name = if host.playing(cx, slot) && offhand > 0 {
@@ -416,12 +361,7 @@ fn get_current_offhand(
 }
 
 /// `self getCurrentWeapon()`: 1.1's, over CoD2's weapon list.
-fn get_current_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let index = host.clients[slot].weapons.current as usize;
     let name = host
@@ -432,12 +372,7 @@ fn get_current_weapon(
 
 /// `self getPlayerAngles()` (`PlayerCmd_getAngles` 0x80fa9ec):
 /// `ps.viewangles`. VERIFIED.
-fn get_player_angles(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_player_angles(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     Ok(Value::Vector(host.cod2().clients[slot].view_angles))
 }
@@ -446,12 +381,7 @@ fn get_player_angles(
 /// lnxded 0x8114cbe, Mac 0x19947a): CoD2's `G_RadiusDamage` over its
 /// bodies and damageable entities ([`crate::game::cod2_blast::radius_damage`]).
 /// The four arguments are read by index; anything past them is ignored.
-fn radius_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "radiusDamage takes an origin, a range, a max damage and a min damage";
     let origin = vector(args.first(), USAGE)?.to_array();
     let range = float(args.get(1), USAGE)?;
@@ -465,12 +395,7 @@ fn radius_damage(
 /// player's `ent->flags` 0x20000 set or cleared, which `fire_rocket`
 /// copies onto the rocket and which keeps it from wobbling
 /// (cod2-combat.md 2.6). Anything but a player is an error. VERIFIED.
-fn set_stable_missile(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_stable_missile(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)
         .map_err(|_| ErrorKind::Custom("Type should be a player".into()))?
         .index();
@@ -489,12 +414,7 @@ fn set_stable_missile(
 /// integer indefinite (CoD4's `cvttss2si`, 0x80c1fbb, gives the same); a
 /// string through `atoi`, an int as it is; anything else is `cannot cast
 /// %s to int`. VERIFIED, and `probe_math` on CoD2 (cod2-gsc-diff.md 7).
-pub(super) fn cast_int(
-    _host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub(super) fn cast_int(_host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     match args.first() {
         Some(Value::Int(n)) => Ok(Value::Int(*n)),
         Some(Value::Float(f)) if (-2_147_483_648.0..2_147_483_648.0).contains(f) => {
@@ -515,12 +435,7 @@ pub(super) fn cast_int(
 /// f)` and the client is sent `I "0"`, any other entity's is `maxhealth *
 /// f` truncated, or `f` truncated with no maxhealth. A result below 1
 /// prints an error and changes nothing. VERIFIED.
-fn set_normal_health(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_normal_health(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     use vcod_gsc::Host;
     let id = super::entity::entity_receiver(recv)?;
     let f = float(args.first(), "setNormalHealth takes a number")?.min(1.0);
@@ -549,12 +464,7 @@ fn set_normal_health(
 /// (axis, `level+0x200`) where 1.1 wrote configstrings 5 and 6, and raises
 /// the ranks flag (`level+0x210`). VERIFIED, the function and
 /// `GScr_LoadConsts`' `allies` at 0x8853222.
-fn set_team_score(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let team = match args.first() {
         Some(Value::String(s)) => cx.resolve(*s).to_string(),
         _ => String::new(),
@@ -585,12 +495,7 @@ fn set_team_score(
 /// and the argument as a float at `+0x70`, CoD2's `value` word (the
 /// netfield table's offset 112), which the client reads as a sprite of one
 /// size on screen (cod2-hud.md 19). VERIFIED.
-fn set_waypoint(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_waypoint(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let on = int(args.first(), "setWaypoint takes a boolean")?;
     super::hud::with_hud(host, id, |h| {
@@ -606,12 +511,7 @@ pub const HE_TYPE_WAYPOINT: i32 = 13;
 /// `self setWeaponClipAmmo(weapon, n)` (`PlayerCmd_SetWeaponClipAmmo`
 /// 0x80fc91e): the weapon's clip, clamped to `0..=clipSize`; a name no
 /// weapon file backs does nothing. VERIFIED.
-fn set_weapon_clip_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_weapon_clip_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let name =
         string_or_localized(cx, args.first(), "setWeaponClipAmmo takes a weapon name")?.to_owned();
@@ -631,12 +531,7 @@ fn set_weapon_clip_ammo(
 /// `self switchToOffhand(weapon)` (`PlayerCmd_switchToOffhand`
 /// 0x80fa2ac): an unknown name is a parameter error; for a held weapon
 /// the reliable `C <index>` (0x8120e44) and true, else false. VERIFIED.
-fn switch_to_offhand(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn switch_to_offhand(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let name =
@@ -654,12 +549,7 @@ fn switch_to_offhand(
 /// `self updateScores()` (`GScr_UpdateScores`, CoD2 0x81169a2): the two
 /// team scores to this client alone, `H` allies then `G` axis. VERIFIED;
 /// CoD4's capture reads the same `H 0`, `G 0` on the connect.
-pub(super) fn update_scores(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub(super) fn update_scores(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = super::client::client_receiver(host, recv)?;
     let [axis, allies] = host.team_scores;
     host.client_commands.push(slot, format!("H {allies}"));
@@ -691,12 +581,7 @@ fn type_name(v: &Value) -> &'static str {
 /// for a weapon not held before. A new offhand weapon (`offhandClass`
 /// set) takes [`give_offhand`]'s arm. VERIFIED. Not done: the script
 /// error with both slots full (the weapon is given with no slot).
-fn give_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let name = string_or_localized(cx, args.first(), "giveWeapon takes a weapon name")?.to_owned();
@@ -810,12 +695,7 @@ fn first_available_offhand(host: &GameHost, slot: usize, class: i32) -> Option<u
 /// (`game::cod2::Cod2ClientState::death_anims`). The playerstate's half
 /// (knockback, the damage timer, `pm_type`) goes out as a `SimOp` for
 /// `Cod2Level` (`game::cod2_combat`).
-fn finish_player_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     use crate::game::host::SimOp;
     use crate::game::temp_entity::{Scope, TempEntity};
     let slot = client_receiver(host, recv)?.index();
@@ -1074,12 +954,7 @@ fn dead_yaw(host: &GameHost, slot: usize, attacker: Option<usize>) -> i32 {
 /// fresh-corpse bit out, and it falls from the player's origin at its
 /// velocity (x and y capped above at `g_clonePlayerMaxVelocity`) until it
 /// rests ([`crate::game::cod2_corpse`]).
-fn clone_player(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(state) = host.clients[slot].entity_state.clone() else {
         return Ok(Value::Undefined);
@@ -1156,12 +1031,7 @@ fn clone_player(
 /// otherwise), and the parm the weapon's index, or `0x80 |` the means of
 /// death for melee, a headshot, a crush, a fall or a suicide (7, 8, 9, 11,
 /// 12). VERIFIED, the stores.
-fn obituary(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (
         Some(Value::Entity(victim)),
         Some(attacker),
@@ -1209,12 +1079,7 @@ fn obituary(
 /// 1.1's `Drop_Weapon` arithmetic and item (`builtins::client::drop_item`)
 /// on CoD2's weapon rows; the launch is CoD2's (`game::cod2_items`). A
 /// name no weapon or item backs drops nothing.
-fn drop_item(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     super::client::drop_item(host, cx, recv, args)
 }
 
@@ -1223,6 +1088,7 @@ mod tests {
     use super::*;
     use crate::game::commands::one;
     use crate::game::testing::fixture;
+    use vcod_gsc::Target;
 
     /// Past 63 weapons a level's registration is refused before any file
     /// is read, and 63 weapons with distinct ammo and clip names keep every

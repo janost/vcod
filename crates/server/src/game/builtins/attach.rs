@@ -6,9 +6,9 @@
 use crate::configstrings::CsRange;
 use crate::game::builtins::entity::entity_receiver;
 use crate::game::host::GameHost;
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("attach", attach),
@@ -32,12 +32,7 @@ pub const ATTACH_SLOTS: usize = 6;
 /// the root bone from the xmodel (docs/research/player-model-anim-system.md);
 /// the empty tag stands in. docs/research/cod11-gsc-object-model.md,
 /// "attach and detach".
-pub fn attach(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn attach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(Value::String(model)) = args.first() else {
         return Err(ErrorKind::BadType("attach takes a model"));
@@ -122,12 +117,7 @@ fn detach_pair(
 /// `self detach(model[, tag])` (0x59bac): `G_EntDetach`, and when nothing
 /// matched the console lists the attachments and the call is a script
 /// error.
-pub fn detach(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn detach(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(Value::String(model)) = args.first() else {
         return Err(ErrorKind::BadType("detach takes a model"));
@@ -155,12 +145,7 @@ pub fn detach(
 }
 
 /// `self detachAll()`: clears the attachment list.
-pub fn detach_all(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn detach_all(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
@@ -187,12 +172,7 @@ fn attach_index(host: &GameHost, id: vcod_gsc::EntId, args: &[Value]) -> Result<
 }
 
 /// `self getAttachSize()`: how many attachments are on the entity.
-pub fn get_attach_size(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_attach_size(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
@@ -203,12 +183,7 @@ pub fn get_attach_size(
 
 /// `self getAttachModelName(index)`: "bad index" past the end (UO
 /// 0x67e71 checks the slot's model).
-pub fn get_attach_model_name(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_attach_model_name(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let i = attach_index(host, id, args)?;
     let e = host
@@ -219,12 +194,7 @@ pub fn get_attach_model_name(
 }
 
 /// `self getAttachTagName(index)`, the tag half of the same pair.
-pub fn get_attach_tag_name(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_attach_tag_name(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let i = attach_index(host, id, args)?;
     let e = host
@@ -240,9 +210,9 @@ pub fn get_attach_tag_name(
 pub fn get_attach_ignore_collision(
     host: &mut GameHost,
     _cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let id = entity_receiver(recv)?;
     let i = attach_index(host, id, args)?;
     let e = host
@@ -258,6 +228,7 @@ pub fn get_attach_ignore_collision(
 mod tests {
     use super::*;
     use crate::game::testing::fixture;
+    use vcod_gsc::Target;
 
     /// `attach` appends to the entity's attachment list; `getAttachSize`,
     /// `getAttachModelName` and `getAttachTagName` read it back in order,

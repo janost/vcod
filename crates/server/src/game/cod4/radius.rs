@@ -10,6 +10,7 @@ use vcod_gsc::{Cx, EntId, ErrorKind, Host, Target, Value};
 
 use super::clip::{Brush4, Cod4Clip};
 use super::entity_damage::{self, BlastBox};
+use crate::game::builtins::{Recv, Ret};
 use crate::game::host::{GameHost, SimOp};
 
 /// `G_RadiusDamage`'s line mask (0x80b3187).
@@ -413,12 +414,7 @@ pub const BLAST4_TOKEN: u32 = u32::MAX - 2;
 /// (0x80bdb34..0x80bdb82). A client's `CodeCallback_PlayerDamage` runs to
 /// its first `wait` before the next victim is measured ([`step`]); an
 /// entity's notifies wake their waiters once the call returns.
-pub(crate) fn radius_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub(crate) fn radius_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let [Value::Vector(origin), range, max, min, rest @ ..] = args else {
         return Err(ErrorKind::BadType(
             "radiusDamage takes an origin, a range, a max damage and a min damage",

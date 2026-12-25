@@ -17,9 +17,9 @@ use crate::game::entity::{FIRST_HUD_ELEM, HudState};
 use crate::game::host::GameHost;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS, TEAM_SPECTATOR};
 use crate::game::slot::ClientSlot;
-use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("newhudelem", new_hud_elem),
@@ -58,7 +58,7 @@ mod elem_type {
 /// The receiver a hudelem method carries. `HudElem_GetMethod` (0x4be38) is
 /// only consulted for a HUD element, so a gentity receiver here is the type
 /// error retail's own dispatch would raise by never finding the name.
-pub(crate) fn hud_receiver(host: &GameHost, recv: Option<Target>) -> Result<EntId, ErrorKind> {
+pub(crate) fn hud_receiver(host: &GameHost, recv: Recv) -> Result<EntId, ErrorKind> {
     let id = entity_receiver(recv)?;
     if id.0 < FIRST_HUD_ELEM || host.ents.get(id).is_none() {
         return Err(ErrorKind::BadType("needs a HUD element receiver"));
@@ -71,12 +71,7 @@ pub(crate) fn hud_receiver(host: &GameHost, recv: Option<Target>) -> Result<EntI
 /// `ENTITYNUM_NONE`, into the record's owner field at 0x4b249), so every
 /// client is sent it. Faithful, down to failing rather than returning when
 /// the pool is full; `ObjectTable::spawn_hud_elem` carries the defaults.
-pub fn new_hud_elem(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn new_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Entity(host.ents.spawn_hud_elem_for(
         cx,
         host.profile.game == vcod_common::game::Game::Cod4,
@@ -88,12 +83,7 @@ pub fn new_hud_elem(
 /// player's entity number instead of `0x3ff`, so the element is drawn for
 /// that client alone. Retail's `not a client` param error (0x746f1) is the
 /// receiver check here.
-pub fn new_client_hud_elem(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn new_client_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::Entity(id)) = args.first() else {
         return Err(ErrorKind::BadType("newClientHudElem takes a player"));
     };
@@ -115,12 +105,7 @@ pub fn new_client_hud_elem(
 /// the three `.sessionteam` assigns bar `none`
 /// (docs/research/clientstate-wire-format.md, "`team`"), so a `none` client
 /// (which is every player under `dm`) matches no team element.
-pub fn new_team_hud_elem(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(a)) = args.first() else {
         return Err(ErrorKind::BadType("newTeamHudElem takes a team name"));
     };
@@ -143,12 +128,7 @@ pub fn new_team_hud_elem(
 /// method has, clearing the block the other types use. A localized literal
 /// is accepted the way `precacheString` accepts one: `respawn()` passes
 /// `&"MPSCRIPT_PRESS_ACTIVATE_TO_RESPAWN"`.
-pub fn set_text(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_text(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [Value::String(a) | Value::Localized(a)] = args else {
         return Err(ErrorKind::BadType("setText takes one string"));
@@ -167,12 +147,7 @@ pub fn set_text(
 
 /// `<hudelem> setValue(number)` (0x4c684, method 8): type 2 with the float
 /// at +0x64.
-pub fn set_value(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_value(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let v = match args {
         [Value::Int(i)] => *i as f32,
@@ -191,12 +166,7 @@ pub fn set_value(
 /// 3 with the material index `G_ShaderIndex` answers at +0x38 and the size
 /// at +0x30/+0x34. Retail takes one parameter or three (0x4b5c3); with one
 /// the size is 0 (0x4b609).
-pub fn set_shader(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     // UO's (0x52779) takes the texture coordinates too, 1.0 when absent.
     let uo = host.defs.proto.hud.fields > vcod_common::net::msg::hud_field::SCOORD;
@@ -240,12 +210,7 @@ pub fn set_shader(
 /// is retail's `HudElem_Free` rather than `G_FreeEntity`. Retail's free
 /// zeroes the record's type, which is what drops it out of the count the
 /// next snapshot carries; the record going away here is the same fact.
-pub fn destroy(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn destroy(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     host.free_entity(id);
     Ok(Value::Undefined)
@@ -271,12 +236,7 @@ pub(crate) fn with_hud(
 /// 1 ms), rejects anything not greater than zero, and stores the absolute
 /// `level.time + ms` at +0x5c (0x4b9ef) under element type 4. The clock
 /// `startGame` puts on screen is this.
-pub fn set_timer(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_timer(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_timer(host, recv, args, elem_type::TIMER_DOWN, true)
 }
 
@@ -285,46 +245,25 @@ pub fn set_timer(
 /// the stores, so `bel.gsc`'s `setTimerUp(0)` starts a clock at zero where
 /// the other three would raise `time %g should be > 0`
 /// (docs/research/cod11-gametypes-re-bel.md 5).
-pub fn set_timer_up(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_timer_up(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_timer(host, recv, args, elem_type::TIMER_UP, false)
 }
 
 /// `setTenthsTimer` (0x4baf4, method 4): tenths of a second, counting down.
 /// `dm.gsc`'s killcam clock is one.
-pub fn set_tenths_timer(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_tenths_timer(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_timer(host, recv, args, elem_type::TENTHS_DOWN, true)
 }
 
 /// `setTenthsTimerUp` (0x4bc14, method 5).
-pub fn set_tenths_timer_up(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_tenths_timer_up(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_timer(host, recv, args, elem_type::TENTHS_UP, true)
 }
 
 /// What the four timer methods share; the type code differs, which the
 /// client reads as seconds or tenths, up or down, and so does whether a time
 /// not above zero is refused.
-fn set_any_timer(
-    host: &mut GameHost,
-    recv: Option<Target>,
-    args: &[Value],
-    ty: i32,
-    positive: bool,
-) -> Result<Value, ErrorKind> {
+fn set_any_timer(host: &mut GameHost, recv: Recv, args: &[Value], ty: i32, positive: bool) -> Ret {
     let id = hud_receiver(host, recv)?;
     let seconds = match args {
         [Value::Int(i)] => *i as f32,
@@ -352,33 +291,17 @@ fn set_any_timer(
 /// negative size, clears the payload and stores type 8, the absolute end at
 /// +0x5c, the duration at +0x60, the shader and the size. UO's
 /// `_util_mp_gmi::InitClock` and `bas`'s base stopwatches draw one.
-pub fn set_clock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_clock(host, cx, recv, args, elem_type::CLOCK_DOWN)
 }
 
 /// `setClockUp` (1.1 0x4c664, UO 0x52cca, method 7): the same face counting
 /// up, type 9, which alone may start at zero.
-pub fn set_clock_up(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_clock_up(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_clock(host, cx, recv, args, elem_type::CLOCK_UP)
 }
 
-fn set_any_clock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-    ty: i32,
-) -> Result<Value, ErrorKind> {
+fn set_any_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], ty: i32) -> Ret {
     let id = hud_receiver(host, recv)?;
     if args.len() != 3 && args.len() != 5 {
         return Err(ErrorKind::BadType(
@@ -448,12 +371,7 @@ fn tween_ms(v: Value) -> Result<i32, ErrorKind> {
 /// `fromWidth`/`fromHeight`, then writes the new size
 /// (docs/research/cod11-gsc-object-model.md 23.4). It does not tag the
 /// element or touch its shader; a script calls it right after `setShader`.
-pub fn scale_over_time(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn scale_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t, w, h] = args else {
         return Err(ErrorKind::BadType(
@@ -481,12 +399,7 @@ pub fn scale_over_time(
 /// `fadeStartTime`/`fadeTime`, snapshots the live `color` slot into
 /// `fromColor`, and takes no target of its own: the script writes the new
 /// `color` afterwards.
-pub fn fade_over_time(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn fade_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t] = args else {
         return Err(ErrorKind::BadType("fadeOverTime takes a time"));
@@ -504,12 +417,7 @@ pub fn fade_over_time(
 
 /// `<hudelem> moveOverTime(time)` (0x4c7ec, method 11): the same shape as
 /// `fadeOverTime` over `x`/`y` instead of `color`.
-pub fn move_over_time(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn move_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t] = args else {
         return Err(ErrorKind::BadType("moveOverTime takes a time"));
@@ -532,7 +440,7 @@ mod tests {
     use super::*;
     use crate::game::entity::HUD_OWNER_ALL;
     use crate::game::testing::fixture;
-    use vcod_gsc::Host;
+    use vcod_gsc::{Host, Target};
 
     /// A HUD element is numbered in its own range and is not a gentity, so
     /// it must not show up in `getEntArray`'s walk.
@@ -646,7 +554,7 @@ mod tests {
         });
     }
 
-    fn hud_id(t: Option<Target>) -> vcod_gsc::EntId {
+    fn hud_id(t: Recv) -> vcod_gsc::EntId {
         match t {
             Some(Target::Entity(id)) => id,
             _ => unreachable!(),

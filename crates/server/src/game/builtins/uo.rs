@@ -8,7 +8,7 @@ use super::entity::entity_receiver;
 use crate::game::host::{GameHost, SimOp};
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Target, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getfullclipammo", get_full_clip_ammo),
@@ -41,7 +41,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 fn turret_of<'h>(
     host: &'h mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
 ) -> Result<&'h crate::game::turret::TurretRecord, ErrorKind> {
     let id = entity_receiver(recv)?;
     let classname = crate::game::link::classname(host, cx, id);
@@ -54,12 +54,7 @@ fn turret_of<'h>(
 }
 
 /// `getTurretHeat()` (0x69aec): the barrel heat (`rec+0x40`) as a float.
-pub fn get_turret_heat(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_turret_heat(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Float(turret_of(host, cx, recv)?.heat))
 }
 
@@ -68,19 +63,14 @@ pub fn get_turret_heat(
 pub fn get_turret_overheating(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     _args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     Ok(Value::Int(i32::from(turret_of(host, cx, recv)?.overheated)))
 }
 
 /// `getFullClipAmmo(weapon)` (0x6782e): the weapon file's `clipSize`.
-pub fn get_full_clip_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_full_clip_ammo(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("getFullClipAmmo takes a weapon name"));
     };
@@ -97,12 +87,7 @@ pub fn get_full_clip_ammo(
 /// linked by `SP_trigger_mount_no_brush` (0x77754) with contents 0x4000, or
 /// 0x400000 and spawnflag 1 when `crouch` is true. An LMG deploys on it
 /// (docs/research/coduo-movement.md 11).
-pub fn spawn_trigger_mount(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn spawn_trigger_mount(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::Vector(a)), Some(Value::Vector(b)), Some(crouch)) =
         (args.first(), args.get(1), args.get(2))
     else {
@@ -135,12 +120,7 @@ pub fn spawn_trigger_mount(
 /// whose connection state reads 2, anything else 0. vcod's client entity
 /// lives from `ClientConnect`, so a client still loading reads 1 here
 /// (INFERRED: the state at `client+0x4520` is `CON_CONNECTED`).
-pub fn is_valid_player(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_valid_player(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let valid = match args.first() {
         Some(Value::Entity(id)) => host.ents.get(*id).is_some_and(|e| e.client.is_some()),
         _ => false,
@@ -151,12 +131,7 @@ pub fn is_valid_player(
 /// `iPrintLnBold(...)`, the function (0x66e86) to everyone and the player
 /// method (0x489fd) to one: `Scr_MakeGameMessage` with `g`, the bold
 /// centre print, where `iPrintLn` sends `f`.
-pub fn iprint_line_bold(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn iprint_line_bold(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let text = super::message::construct(host, cx, args);
     let cmd = format!("g \"{}\"", text.replace('"', "'"));
     match recv {
@@ -178,7 +153,7 @@ pub fn iprint_line_bold(
 fn slot_weapon(
     host: &GameHost,
     cx: &Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
 ) -> Result<(usize, usize), ErrorKind> {
     let client = client_receiver(host, recv)?.index();
@@ -200,12 +175,7 @@ fn slot_weapon(
 
 /// `self getWeaponSlotAmmo(slot)` (0x4838a): the reserve of the slot's
 /// weapon, or its clip for a clip-only one; 0 for an empty slot.
-pub fn get_weapon_slot_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_weapon_slot_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let (client, weapon) = slot_weapon(host, cx, recv, args)?;
     let Some(def) = host.weapons.get(weapon) else {
         return Ok(Value::Int(0));
@@ -223,9 +193,9 @@ pub fn get_weapon_slot_ammo(
 pub fn get_weapon_slot_clip_ammo(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let (client, weapon) = slot_weapon(host, cx, recv, args)?;
     let Some(def) = host.weapons.get(weapon) else {
         return Ok(Value::Int(0));
@@ -240,9 +210,9 @@ pub fn get_weapon_slot_clip_ammo(
 pub fn attack_button_pressed(
     host: &mut GameHost,
     _cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     _args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let held = host.clients[slot].buttons & vcod_common::net::msg::BUTTON_ATTACK != 0;
     Ok(Value::Int(i32::from(held)))
@@ -253,12 +223,7 @@ pub fn attack_button_pressed(
 /// the frame's end; the stock scripts wait 0.1 s before asking. A rider
 /// put out where he sat reads 1 until his end frame, one a dismount moved
 /// 0 at once (coduo-vehicles.md 11.2).
-pub fn is_in_vehicle(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_in_vehicle(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let seated =
         host.vehicles.seat_of(slot).is_some() || host.vehicles.stale_seated.contains(&slot);
@@ -270,12 +235,7 @@ pub fn is_in_vehicle(
 /// `(force * maxHealth + 50) / 100` and its direction the player's origin
 /// less `origin`, so the end frame turns it into `damageCount` `force`, the
 /// view kick and the pain event, as a bullet's would (`_shellshock_gmi`).
-pub fn view_kick(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn view_kick(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let (Some(force), Some(Value::Vector(from))) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::Custom(
@@ -300,12 +260,7 @@ pub fn view_kick(
 /// (`GameHost::damage_nonclient`); a vehicle's is its record's
 /// (`Vehicle::takedamage`); a client's lives on the sim and is not moved
 /// here.
-pub fn set_take_damage(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_take_damage(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let [v] = args else {
         return Err(ErrorKind::Custom("SetTakeDamage true/false\n".into()));
@@ -328,12 +283,7 @@ pub fn set_take_damage(
 /// `MOD_UNKNOWN`. A vehicle or a player goes through
 /// `vehicle::g_damage`; any other entity takes damage only where
 /// `setTakeDamage` opened it or it is a turret.
-pub fn do_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn do_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if args.len() < 2 {
         return Err(ErrorKind::Custom(
             "DoDamage damageAmount sourceVec [attacker] [inflictor] [mod]\n".into(),
@@ -356,12 +306,7 @@ pub fn do_damage(
 
 /// `self doDamageMod(damage, source, mod)` (0x69042): `doDamage` with no
 /// attacker or inflictor.
-pub fn do_damage_mod(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn do_damage_mod(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let [_, _, Value::String(m), ..] = args else {
         return Err(ErrorKind::Custom(
             "DoDamageMod damageAmount sourceVec mod\n".into(),
@@ -376,12 +321,12 @@ pub fn do_damage_mod(
 fn entity_damage(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
     attacker: Option<EntId>,
     inflictor: Option<EntId>,
     mod_: Option<String>,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let id = entity_receiver(recv)?;
     let damage = match args[0] {
         Value::Int(i) => i,
@@ -427,12 +372,7 @@ fn entity_damage(
 /// (+0x114), then the link (0x6976c), so the walks test the new world box;
 /// a `script_model` stays filed under its model's bounds. An entity with no
 /// link shape keeps none.
-pub fn set_bounds(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_bounds(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let (Some(Value::Vector(mins)), Some(Value::Vector(maxs))) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::BadType("setBounds takes two vectors"));
@@ -449,12 +389,7 @@ pub fn set_bounds(
 /// set and the entity relinked, returning the old contents. vcod relinks
 /// through the link shape, which an entity with none (a model never linked)
 /// lacks; the new contents then stay unread, and the old read 0.
-pub fn set_contents(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_contents(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(Value::Int(contents)) = args.first() else {
         return Err(ErrorKind::BadType("setContents takes an int"));
@@ -475,9 +410,9 @@ pub fn set_contents(
 pub fn play_local_announcer_sound(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let slot = client_receiver(host, recv)?;
     let idx = super::sound::alloc_alias(host, cx, args)? - super::sound::sounds_base(host);
     host.client_commands.push(slot, format!("S {idx}"));
@@ -487,12 +422,7 @@ pub fn play_local_announcer_sound(
 /// `rewindFx(ent, seconds)` (0x6c620): `F <ms>` to the entity's client, the
 /// time an int times 1000; `_killcam_gmi` rewinds the viewer's effects by
 /// its `archiveTime`.
-pub fn rewind_fx(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn rewind_fx(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let [Value::Entity(id), t] = args else {
         return Err(ErrorKind::Custom("USAGE: rewindfx <entity> <time>".into()));
     };
@@ -511,12 +441,7 @@ pub fn rewind_fx(
 /// `"crouch"` under `PMF_DUCKED`, else `"stand"`, off the playerstate's
 /// `pm_flags` (vcod's mirrored stance); a non-player is the error
 /// `GetStance is only defined for players.`
-pub fn get_stance(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_stance(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     use vcod_common::pmove::Stance;
     let slot = client_receiver(host, recv)
         .map_err(|_| ErrorKind::Custom("GetStance is only defined for players.".into()))?

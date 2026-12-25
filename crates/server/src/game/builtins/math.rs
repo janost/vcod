@@ -8,9 +8,9 @@ use super::args::{float, int, vector};
 use crate::game::host::GameHost;
 use glam::Vec3;
 use vcod_common::x87::{self, F80};
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("distance", distance),
@@ -96,12 +96,7 @@ fn root(r: MathRounding, sum: F80) -> f32 {
 /// CoD2 0x80a40ea) as [`differences`], [`sum_squares`] and [`root`] round
 /// it, one store into `Scr_AddFloat`. VERIFIED (the instructions), and
 /// `probe_math` on 1.1d, 1.5b, UO and CoD2.
-pub fn distance(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn distance(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (a, b) = two_vectors(args, "distance takes two vectors")?;
     Ok(Value::Float(vector_distance(
         host.profile.math,
@@ -133,12 +128,7 @@ pub fn stored_gap_length(r: MathRounding, d: Vec3) -> f32 {
 /// 0x3a03e, CoD2 0x80a4116) leaves [`sum_squares`] of the [`differences`]
 /// on the stack and the handler stores it once. VERIFIED (the
 /// instructions), and `probe_math` on 1.1d, 1.5b, UO and CoD2.
-pub fn distance_squared(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn distance_squared(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (a, b) = two_vectors(args, "distanceSquared takes two vectors")?;
     let r = host.profile.math;
     if r == MathRounding::Float {
@@ -152,12 +142,7 @@ pub fn distance_squared(
 /// rounded to a float once (1.1d 0x5e9d4, 1.5b 0x5fcdc, UO 0x6b9cb, CoD2
 /// `Scr_VectorDot` 0x8114240; CoD4 binds it by name). VERIFIED, and
 /// `probe_vectordot` pins the single rounding on 1.1d, 1.5b and UO.
-pub fn vector_dot(
-    _host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn vector_dot(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "vectorDot takes two vectors";
     let (a, b) = (
         vector(args.first(), USAGE)?.to_array(),
@@ -171,12 +156,7 @@ pub fn vector_dot(
 /// to a float once (1.1d 0x5e920, 1.5b 0x5fbfd, UO 0x6b8ec, CoD2 0x811418c;
 /// CoD4 has its own). VERIFIED, `probe_closer` on 1.1d, 1.5b and UO
 /// (cod11-gsc-object-model.md 9.2).
-pub fn length_squared(
-    _host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn length_squared(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let v = vector(args.first(), "lengthSquared takes a vector")?.to_array();
     let sum: f64 = v.iter().map(|&c| f64::from(c) * f64::from(c)).sum();
     Ok(Value::Float(sum as f32))
@@ -199,12 +179,7 @@ pub enum CloserRounding {
 /// `b`'s, rounded as the profile's [`CloserRounding`] says. The products
 /// of two floats are exact in `f64`; the 80-bit stack can differ from it
 /// only by a double rounding (INFERRED).
-pub fn closer(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn closer(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "closer takes three vectors";
     let r = vector(args.first(), USAGE)?.to_array();
     let a = vector(args.get(1), USAGE)?.to_array();
@@ -234,12 +209,7 @@ pub fn closer(
 /// through 0x81187f0): the squares summed on the stack, then [`root`].
 /// VERIFIED (the instructions), and `probe_math` on 1.1d, 1.5b, UO and
 /// CoD2.
-pub fn length(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn length(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::Vector(v)) = args.first() else {
         return Err(ErrorKind::BadType("length takes a vector"));
     };
@@ -257,12 +227,7 @@ pub fn length(
 /// (0x80a4424). A vector whose stored length is 0 comes back as it went in.
 /// VERIFIED (the instructions), and `probe_math` on 1.1d, 1.5b, UO and
 /// CoD2.
-pub fn vector_normalize(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn vector_normalize(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::Vector(v)) = args.first() else {
         return Err(ErrorKind::BadType("vectorNormalize takes a vector"));
     };
@@ -287,12 +252,7 @@ pub fn vector_normalize(
 /// 0x72b08). Each angle is stored as a float before the 360 is added.
 /// Roll is 0. Measured: `client-probes/probe_dmgtouch` on retail UO logs
 /// the aim it builds this way (cod11-combat.md 14.8).
-pub fn vector_to_angles(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn vector_to_angles(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::Vector(v)) = args.first() else {
         return Err(ErrorKind::BadType("vectorToAngles takes a vector"));
     };
@@ -379,9 +339,9 @@ pub fn vectoangles_1_7(v: [f32; 3]) -> [f32; 3] {
 pub fn vector_to_angles_1_7(
     _host: &mut GameHost,
     _cx: &mut Cx,
-    _recv: Option<Target>,
+    _recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let Some(Value::Vector(v)) = args.first() else {
         return Err(ErrorKind::BadType("vectorToAngles takes a vector"));
     };
@@ -427,30 +387,15 @@ fn angle_vectors(host: &GameHost, args: &[Value]) -> Result<[[f32; 3]; 3], Error
     ])
 }
 
-pub fn angles_to_forward(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn angles_to_forward(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     Ok(Value::Vector(angle_vectors(host, args)?[0]))
 }
 
-pub fn angles_to_right(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn angles_to_right(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     Ok(Value::Vector(angle_vectors(host, args)?[1]))
 }
 
-pub fn angles_to_up(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn angles_to_up(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     Ok(Value::Vector(angle_vectors(host, args)?[2]))
 }
 
@@ -459,12 +404,7 @@ pub fn angles_to_up(
 /// `randomInt(n)` (1.1d 0x5e470, 1.5b 0x5f6a8, UO 0x6b397, CoD2 0x8113ca4): `irand(0, n)`
 /// off `holdrand`; `n` under 1 is an error and draws nothing (map-cycle
 /// doc 4.8).
-pub fn random_int(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn random_int(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let n = int(args.first(), "randomInt takes a number")?;
     if n <= 0 {
         return Err(ErrorKind::Custom(
@@ -477,12 +417,7 @@ pub fn random_int(
 /// `randomFloat(f)` (1.1d 0x5e4bc, 1.5b 0x5f715, UO 0x6b404, CoD2
 /// 0x8113cfe): `flrand(0,
 /// f)` off `holdrand`, any `f`.
-pub fn random_float(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn random_float(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let f = float(args.first(), "randomFloat takes a number")?;
     Ok(Value::Float(host.script_flrand(0.0, f)))
 }
@@ -490,12 +425,7 @@ pub fn random_float(
 /// `randomIntRange(lo, hi)` (1.1d 0x5e4f0, 1.5b 0x5f757, UO 0x6b446,
 /// CoD2 0x8113d32):
 /// `irand(lo, hi)` off `holdrand`; `hi` not above `lo` is an error.
-pub fn random_int_range(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn random_int_range(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "randomIntRange takes two numbers";
     let (lo, hi) = (int(args.first(), USAGE)?, int(args.get(1), USAGE)?);
     if hi <= lo {
@@ -510,12 +440,7 @@ pub fn random_int_range(
 /// CoD2 0x8113da0):
 /// `flrand(lo, hi)` off `holdrand`; `hi` not above `lo` is an error, a NaN
 /// bound is not.
-pub fn random_float_range(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn random_float_range(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "randomFloatRange takes two numbers";
     let (lo, hi) = (float(args.first(), USAGE)?, float(args.get(1), USAGE)?);
     if lo >= hi {
@@ -581,12 +506,7 @@ fn unit_arg(args: &[Value], usage: &'static str) -> Result<f32, ErrorKind> {
 /// double on 1.5b and UO, [`cod2_radians`] into libm's on CoD2, the result
 /// stored once. VERIFIED (the instructions), and `probe_math` on 1.1d,
 /// 1.5b, UO and CoD2.
-pub fn sin(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn sin(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let x = float(args.first(), "sin takes a number")?;
     Ok(Value::Float(match host.profile.math {
         MathRounding::Kept => radians(x).fsin().to_f32(),
@@ -599,12 +519,7 @@ pub fn sin(
 /// `cos(degrees)` (1.1d 0x5e618, 1.5b 0x5f8ac, UO 0x6b59b, CoD2
 /// 0x8113e48): [`sin`]'s shape with `fcos` and libm's `cos`. VERIFIED (the
 /// instructions), and `probe_math` on 1.1d, 1.5b, UO and CoD2.
-pub fn cos(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn cos(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let x = float(args.first(), "cos takes a number")?;
     Ok(Value::Float(match host.profile.math {
         MathRounding::Kept => radians(x).fcos().to_f32(),
@@ -620,12 +535,7 @@ pub fn cos(
 /// 0x811861c), sine over cosine; `"divide by 0"` (0x774f4) when the cosine
 /// is 0. VERIFIED (the instructions), and `probe_math` on 1.1d, 1.5b, UO
 /// and CoD2.
-pub fn tan(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn tan(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let x = float(args.first(), "tan takes a number")?;
     let (s, c) = match host.profile.math {
         MathRounding::Float => {
@@ -651,12 +561,7 @@ pub fn tan(
 /// double, the others' libm `asin`, then the float radians through
 /// [`degrees`] ([`cod2_degrees`] on CoD2). VERIFIED (the instructions), and
 /// `probe_math` on 1.1d, 1.5b, UO and CoD2.
-pub fn asin(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn asin(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let x = unit_arg(args, "asin takes a number")? as f64;
     Ok(match host.profile.math {
         MathRounding::Kept => degrees(x.atan2((1.0 - x * x).sqrt()) as f32),
@@ -670,12 +575,7 @@ pub fn asin(
 /// 0x8113f58): [`asin`]'s shape, `fpatan` of `sqrt(1 - x*x)` over `x` on
 /// 1.1d, libm's `acos` on the others. VERIFIED (the instructions), and
 /// `probe_math` on 1.1d, 1.5b, UO and CoD2.
-pub fn acos(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn acos(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let x = unit_arg(args, "acos takes a number")? as f64;
     Ok(match host.profile.math {
         MathRounding::Kept => degrees((1.0 - x * x).sqrt().atan2(x) as f32),
@@ -689,12 +589,7 @@ pub fn acos(
 /// 0x8113fd2): `fpatan` over 1 (1.1d) or libm's `atan` (the others) stored
 /// as a float, then [`degrees`] ([`cod2_degrees`] on CoD2). VERIFIED (the
 /// instructions), and `probe_math` on 1.1d, 1.5b, UO and CoD2.
-pub fn atan(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn atan(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let x = float(args.first(), "atan takes a number")? as f64;
     Ok(match host.profile.math {
         MathRounding::Float => float_degrees(x.atan()),

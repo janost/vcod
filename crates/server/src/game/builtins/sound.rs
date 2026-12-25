@@ -15,9 +15,9 @@ use crate::game::builtins::entity::entity_receiver;
 use crate::game::host::{GameHost, SimOp};
 use crate::game::slot::ClientSlot;
 use crate::game::temp_entity::{Scope, TempEntity};
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("playsound", play_sound),
@@ -61,12 +61,7 @@ use vcod_common::net::event_ids::EV_SOUND_ALIAS;
 /// server (sound doc, section 9): a client's is the sim's playerstate, so it
 /// travels as a `SimOp`, and an entity's is the one `crate::game::wire`
 /// writes into its snapshots. Either way the entity turns `SVF_BROADCAST`.
-pub fn play_sound(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let parm = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
     note_objective(host, cx, id, args);
@@ -101,10 +96,10 @@ pub fn play_sound(
 pub(super) fn play_sound_temp(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
     event: i32,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let id = entity_receiver(recv)?;
     let parm = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
     note_objective(host, cx, id, args);
@@ -223,12 +218,7 @@ const BROADCAST_MS: i32 = 300;
 /// is state, not an event: the client plays `CS_SOUNDS + loopSound` every
 /// frame the entity is on the wire and the engine's looping dedupe collapses
 /// that into one voice (sound doc, section 9).
-pub fn play_loop_sound(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_loop_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let idx = (alloc_alias(host, cx, args)? - sounds_base(host)) as i32;
     let v1 = loops_v1(host);
@@ -245,12 +235,7 @@ pub fn play_loop_sound(
 
 /// `<ent> stopLoopSound()` (`0x5d9d8`): `es.loopSound = 0`. It takes no alias
 /// and allocates no configstring; index 0 is the range's "none" slot.
-pub fn stop_loop_sound(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn stop_loop_sound(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let (v1, now) = (loops_v1(host), host.level_time_ms);
     if let Some(ent) = host.ents.get_mut(id) {
@@ -279,12 +264,7 @@ fn loops_v1(host: &GameHost) -> bool {
 /// `<player> playLocalSound(alias)` (sound doc, section 9): the reliable
 /// command `s <idx>` to that client and nobody else, non-positional. The
 /// receiver must be a player, as retail's own check is.
-pub fn play_local_sound(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_local_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     let idx = alloc_alias(host, cx, args)? - sounds_base(host);
     host.client_commands.push(slot, format!("s {idx}"));
@@ -300,12 +280,7 @@ fn broadcast(host: &mut GameHost, cmd: String) {
 
 /// `musicPlay(alias)` (`0x5eb5c`): `o <alias>`
 /// (docs/research/cod11-sound-system.md, "Per gsc call").
-pub fn music_play(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn music_play(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(alias)) = args.first() else {
         return Err(ErrorKind::BadType("musicPlay needs an alias"));
     };
@@ -316,12 +291,7 @@ pub fn music_play(
 
 /// `musicStop([fadetime])` (`0x5eb8c`): `p <ms>`, the seconds times 1000
 /// plus 0.5, truncated; 0 without an argument.
-pub fn music_stop(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn music_stop(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let ms = match args {
         [] => 0,
         [t] => (double(Some(t), "expected a number")? * 1000.0 + 0.5) as i32,
@@ -337,12 +307,7 @@ pub fn music_stop(
 /// `soundFade(volume [, time])` (`0x5ec40`): `q %f %i\n`, the time in
 /// seconds times 1000, truncated, 0 without one. Extra arguments and a
 /// negative time pass unchecked.
-pub fn sound_fade(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn sound_fade(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let volume = double(
         Some(
             args.first()
@@ -364,7 +329,7 @@ mod tests {
     use crate::game::commands::one;
     use crate::game::testing::fixture;
     use vcod_common::net::protocol::CS_SOUNDS_V1;
-    use vcod_gsc::Host;
+    use vcod_gsc::{Host, Target};
 
     /// `playSound` on a player queues the event for that client's sim: the
     /// playerstate ring is the sim's, so the builtin cannot write it itself.

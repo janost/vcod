@@ -4,7 +4,7 @@
 use crate::game::host::GameHost;
 use vcod_gsc::{Cx, ErrorKind, Target, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("println", print_line),
@@ -15,12 +15,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("clientannouncement", client_announcement),
 ];
 
-pub fn print_line(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn print_line(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let line = render(cx, args);
     log::info!("script: {line}");
     // Retail's log splits a multi-line string into separate log lines; a
@@ -33,12 +28,7 @@ pub fn print_line(
 
 /// `logPrint`: the joined text to `games_mp.log` as given
 /// (`GScr_LogPrint`, CoD1 1.1 game.mp, CoD2 1.3), and to the script log.
-fn log_print(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn log_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     host.log_printf(render(cx, args));
     print_line(host, cx, None, args)
 }
@@ -51,12 +41,7 @@ fn log_print(
 ///
 /// Retail writes no log line here; this one is vcod's, because the probe
 /// reads the server log to see what a run did.
-pub fn iprint_line(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn iprint_line(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let text = super::message::construct(host, cx, args);
     log::info!("script: iprintln {text}");
     let is_player = |a: &&Value| match a {
@@ -100,12 +85,7 @@ fn cod2_print_word(players: usize) -> &'static str {
 /// command `c "<message>" 2`, to every client or to `player` alone. The
 /// message is packed by [`super::message::construct`], the same packer
 /// `iPrintLn` uses (docs/research/cod11-gametypes-re-bel.md, section 3).
-fn announcement(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    to: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn announcement(host: &mut GameHost, cx: &mut Cx, to: Recv, args: &[Value]) -> Ret {
     let text = super::message::construct(host, cx, args);
     log::info!("script: announcement {text}");
     let cmd = format!("c \"{}\" 2", text.replace('"', "'"));
@@ -123,12 +103,7 @@ fn announcement(
     Ok(Value::Undefined)
 }
 
-fn client_announcement(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn client_announcement(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let (who, rest) = args.split_first().ok_or(ErrorKind::BadType(
         "clientAnnouncement needs a player and a message",
     ))?;

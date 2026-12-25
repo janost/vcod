@@ -7,10 +7,10 @@ use super::args::{double, noop, string, vector};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use vcod_gsc::{Cx, ErrorKind, Host, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Host, Value};
 
-use super::Builtin;
 use super::cvar;
+use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
 use vcod_common::net::protocol::CsRange;
@@ -74,12 +74,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// joined up to 1023 bytes and handed to `G_LogPrintf` as they are, so a
 /// line without its `\n` runs into the next (cod4-server-gaps.md,
 /// "games_mp.log"). The test-facing `script_log` keeps its lines too.
-fn log_print(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn log_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let mut text = super::io::render(cx, args);
     vcod_common::text::truncate_bytes(&mut text, 1023);
     super::io::print_line(host, cx, None, args)?;
@@ -89,12 +84,7 @@ fn log_print(
 
 /// `self getGuid()`: the GUID the client's `getchallenge` named, the one
 /// `status` lists (VERIFIED live: the J lines of `games_mp.log` carry it).
-fn get_guid(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_guid(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = super::client::client_receiver(host, recv)?.index();
     if !args.is_empty() {
         return Err(ErrorKind::BadType("USAGE: self getGuid()"));
@@ -109,14 +99,14 @@ fn get_guid(
 }
 
 /// `abs(x)`: a float back.
-fn abs(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<Value, ErrorKind> {
+fn abs(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
         double(a.first(), "abs takes a number")?.abs() as f32
     ))
 }
 
 /// `min(a, b)` and `max(a, b)`: floats back.
-fn min(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<Value, ErrorKind> {
+fn min(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (x, y) = (
         double(a.first(), "min takes numbers")?,
         double(a.get(1), "min takes numbers")?,
@@ -124,7 +114,7 @@ fn min(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<V
     Ok(Value::Float(x.min(y) as f32))
 }
 
-fn max(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<Value, ErrorKind> {
+fn max(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (x, y) = (
         double(a.first(), "max takes numbers")?,
         double(a.get(1), "max takes numbers")?,
@@ -132,24 +122,19 @@ fn max(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<V
     Ok(Value::Float(x.max(y) as f32))
 }
 
-fn floor(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<Value, ErrorKind> {
+fn floor(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
         double(a.first(), "floor takes a number")?.floor() as f32,
     ))
 }
 
-fn ceil(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<Value, ErrorKind> {
+fn ceil(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
         double(a.first(), "ceil takes a number")?.ceil() as f32,
     ))
 }
 
-fn is_string(
-    _: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_string(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Int(
         matches!(a.first(), Some(Value::String(_))) as i32
     ))
@@ -158,12 +143,7 @@ fn is_string(
 /// `randomInt(n)`: `[0, n)` off `GameHost::rng`; `n` under 1 reads 0.
 /// 1.7's own generator is unread, so CoD4 keeps the xorshift draw rather
 /// than CoD1's `holdrand` (math.rs).
-fn random_int(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn random_int(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let n = match a.first() {
         Some(Value::Int(i)) => *i,
         Some(Value::Float(f)) => *f as i32,
@@ -176,23 +156,13 @@ fn random_int(
 }
 
 /// `randomFloat(f)`: `[0, f)` off `GameHost::rng`, as `random_int`.
-fn random_float(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn random_float(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let f = double(a.first(), "randomFloat takes a number")?;
     Ok(Value::Float(host.rand_unit() * f as f32))
 }
 
 /// `randomIntRange(lo, hi)`: lo..hi, hi excluded, off the level's draw.
-fn random_int_range(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn random_int_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (Some(Value::Int(lo)), Some(Value::Int(hi))) = (a.first(), a.get(1)) else {
         return Err(ErrorKind::BadType("randomIntRange takes two ints"));
     };
@@ -201,12 +171,7 @@ fn random_int_range(
 }
 
 /// `randomFloatRange(lo, hi)`.
-fn random_float_range(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn random_float_range(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let lo = double(a.first(), "randomFloatRange takes numbers")?;
     let hi = double(a.get(1), "randomFloatRange takes numbers")?;
     Ok(Value::Float(
@@ -276,23 +241,13 @@ fn lookup(host: &mut GameHost, cx: &Cx, a: &[Value]) -> Result<Option<String>, E
 
 /// `tableLookup(table, searchColumn, value, resultColumn)`: the found row's
 /// cell, `""` when no row matches.
-fn table_lookup(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn table_lookup(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let found = lookup(host, cx, a)?.unwrap_or_default();
     Ok(Value::String(cx.intern_exact(&found)))
 }
 
 /// `tableLookupIString`: the cell as a localized string.
-fn table_lookup_istring(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn table_lookup_istring(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let found = lookup(host, cx, a)?.unwrap_or_default();
     Ok(Value::Localized(cx.intern_exact(&found)))
 }
@@ -305,12 +260,7 @@ fn table_lookup_istring(
 /// script errors, in that order; 3498 and 3499 read 0
 /// (`SV_GetClientStat` 0x816de58; cod4-gsc.md, "The stats, the loadout,
 /// the perks").
-fn get_stat(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_stat(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let Some(&Value::Int(i)) = a.first() else {
         return Err(ErrorKind::BadType("getStat takes an int"));
@@ -346,12 +296,7 @@ fn stat_player(host: &GameHost, id: vcod_gsc::EntId, name: &str) -> Result<Clien
 /// profile takes. The `impure scripts loaded.` refusal ahead of the dvar's
 /// is never met: its flag needs a loose script read with `useFastFile` 0
 /// (cod4-gsc.md 7.3).
-fn set_stat(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_stat(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let to = stat_player(host, id, "setstat")?;
     let slot = to.index();
@@ -403,7 +348,7 @@ fn vision_set(
     a: &[Value],
     slot: usize,
     usage: &'static str,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let Some(&Value::String(name)) = a.first() else {
         return Err(ErrorKind::BadType(usage));
     };
@@ -416,12 +361,7 @@ fn vision_set(
     Ok(Value::Undefined)
 }
 
-fn vision_set_naked(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn vision_set_naked(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     vision_set(
         host,
         cx,
@@ -431,12 +371,7 @@ fn vision_set_naked(
     )
 }
 
-fn vision_set_night(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn vision_set_night(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     vision_set(
         host,
         cx,
@@ -452,12 +387,7 @@ fn vision_set_night(
 /// capture's `500 0.000198042 ...` for mp_crash's `setExpFog(500, 3500,
 /// ...)` is `ln 2 / 3500`. The two distance checks are the binary's
 /// messages (0x821da24, 0x821da58).
-fn set_exp_fog(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     const USAGE: &str =
         "USAGE: setExpFog(<startDist>, <halfwayDist>, <red>, <green>, <blue>, <transition time>)";
     if a.len() != 6 {
@@ -495,12 +425,7 @@ fn set_exp_fog(
 }
 
 /// `isSplitScreen()`: 0 on a dedicated server.
-fn is_split_screen(
-    _: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_split_screen(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Int(0))
 }
 
@@ -508,12 +433,7 @@ fn is_split_screen(
 /// added first: `_globallogic.gsc`'s precache of `game["strings"]` over
 /// them lands in the capture's localized slots in the reverse of the
 /// keys' first assignments (cod4-gsc.md 3).
-fn get_array_keys(
-    _: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_array_keys(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Array(arr)) = a.first() else {
         return Err(ErrorKind::BadType("getArrayKeys takes an array"));
     };
@@ -530,24 +450,14 @@ fn get_array_keys(
 }
 
 /// `toLower(s)`: ASCII lowercase.
-fn to_lower(
-    _: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn to_lower(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let s = string(cx, a.first(), "toLower takes a string")?.to_ascii_lowercase();
     Ok(Value::String(cx.intern_exact(&s)))
 }
 
 /// `strTok(s, delimiters)`: the runs between any of the delimiter
 /// characters, empty runs dropped.
-fn str_tok(
-    _: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn str_tok(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let s = string(cx, a.first(), "strTok takes two strings")?.to_string();
     let d = string(cx, a.get(1), "strTok takes two strings")?.to_string();
     let out = cx.new_array();
@@ -563,24 +473,14 @@ fn str_tok(
 }
 
 /// `isSubStr(s, sub)`.
-fn is_substr(
-    _: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let s = string(cx, a.first(), "isSubStr takes two strings")?;
     let sub = string(cx, a.get(1), "isSubStr takes two strings")?;
     Ok(Value::Int(s.contains(sub) as i32))
 }
 
 /// `getSubStr(s, start[, end])`: bytes `start..end`, clamped to the string.
-fn get_substr(
-    _: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let s = string(cx, a.first(), "getSubStr takes a string")?;
     let idx = |v: Option<&Value>, default: usize| match v {
         None => Ok(default),
@@ -715,12 +615,7 @@ fn pickup_ammo_draws(host: &mut GameHost, index: usize) {
 
 /// `precacheItem(weapon)`: a weapon file the zones carry, registered
 /// ([`register_weapon`]).
-fn precache_item(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn precache_item(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let name = string(cx, a.first(), "precacheItem takes a weapon name")?.to_ascii_lowercase();
     if !host.initializing {
         return Err(ErrorKind::Custom(
@@ -739,13 +634,7 @@ fn precache_item(
 /// the model's `i`th bone: the destructible cars' ten hidden parts read
 /// the walk capture's 0x242a, 0x92480000 that way (VERIFIED live,
 /// `cod4::wire_ab`). A tag the model lacks changes nothing.
-fn part(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-    hide: bool,
-) -> Result<Value, ErrorKind> {
+fn part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value], hide: bool) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let Some(&Value::String(tag)) = a.first() else {
         return Err(ErrorKind::BadType("hidePart takes a tag name"));
@@ -784,32 +673,17 @@ fn part(
     Ok(Value::Undefined)
 }
 
-fn hide_part(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn hide_part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     part(host, cx, recv, a, true)
 }
 
-fn show_part(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn show_part(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     part(host, cx, recv, a, false)
 }
 
 /// `makeDvarServerInfo(name[, default])`: the default is optional on 1.7
 /// (`_globallogic.gsc` calls it with the name alone).
-fn make_dvar_server_info(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn make_dvar_server_info(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let name = string(cx, a.first(), "makeDvarServerInfo takes a dvar name")?.to_string();
     let default = match a.get(1) {
         None => String::new(),
@@ -823,12 +697,7 @@ fn make_dvar_server_info(
 
 /// `setMapCenter(origin)`: configstring 12 at `"%f %f %f"` (the capture's
 /// `429.000000 126.500000 137.000000`).
-fn set_map_center(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_map_center(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let v = vector(a.first(), "setMapCenter takes a vector")?;
     host.configstrings.set(
         crate::game::cod4::CS_MAPCENTER,
@@ -839,12 +708,7 @@ fn set_map_center(
 
 /// `getNorthYaw()`: the worldspawn's `northyaw` as the spawn pass wrote it
 /// to configstring 822, read as a float.
-fn get_north_yaw(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_north_yaw(host: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     let text = host.configstrings[crate::game::cod4::CS_NORTHYAW].as_str();
     Ok(Value::Float(cvar::atof(text)))
 }
@@ -852,12 +716,7 @@ fn get_north_yaw(
 /// `setMiniMap(material, upperLeftX, upperLeftY, lowerRightX, lowerRightY)`:
 /// configstring 823 at `"%s" %f %f %f %f` (0x821c3e6), the material
 /// precached as a server material first.
-fn set_mini_map(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_mini_map(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let name = string(
         cx,
         a.first(),
@@ -880,12 +739,7 @@ fn set_mini_map(
 /// is a script error (0x821d718), a second precache of one name only a
 /// developer print (0x80bc5f2), which every `fast_restart` round hits as
 /// the kept configstrings still hold it (cod4-gsc.md 4).
-fn precache_location_selector(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn precache_location_selector(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let name = string(cx, a.first(), "precacheLocationSelector takes a material")?.to_string();
     let base = crate::game::cod4::CS_LOC_SEL_MTLS;
     let mut free = None;
@@ -910,12 +764,7 @@ fn precache_location_selector(
 /// (the capture's `619800`, a 10 minute limit), written only when `ms`
 /// is more than 500 off the slot's number (0x817c658,
 /// cod4-handshake.md 2.1.3).
-fn set_game_end_time(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_game_end_time(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Int(ms)) = a.first() else {
         return Err(ErrorKind::BadType("setGameEndTime takes an int"));
     };
@@ -937,12 +786,7 @@ fn set_game_end_time(
 /// `placeSpawnPoint`'s shifted Q3 end point lands the walk capture's spawn
 /// 2 bits under retail's 224.25427 (VERIFIED, `cod4::wire_ab`). A level with
 /// no clip map leaves the origin alone.
-fn place_spawn_point(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn place_spawn_point(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let origin_field = cx.intern_folded("origin");
     let Value::Vector(origin) = host.get_field(cx, id, origin_field) else {
@@ -988,9 +832,10 @@ pub fn placed_spawn(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use vcod_gsc::Target;
 
     /// A CoD4 host with no zones, and a player in slot 0.
-    pub(crate) fn cod4_host(cx: &mut Cx) -> (GameHost, Option<Target>) {
+    pub(crate) fn cod4_host(cx: &mut Cx) -> (GameHost, Recv) {
         let mut host = GameHost::new(
             &crate::game::profile::COD4,
             vec![String::new(); crate::game::cod4::MAX_CONFIGSTRINGS],

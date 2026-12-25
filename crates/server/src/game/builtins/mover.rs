@@ -18,9 +18,9 @@ use crate::game::builtins::entity::entity_receiver;
 use crate::game::host::GameHost;
 use crate::game::mover::Ramp;
 use glam::Vec3;
-use vcod_gsc::{Cx, EntId, ErrorKind, Host, Target, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("moveto", move_to),
@@ -48,7 +48,7 @@ const MOVABLE: [&str; 3] = ["script_brushmodel", "script_model", "script_origin"
 fn call(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
     first: usize,
     what: &'static str,
@@ -63,7 +63,7 @@ fn call(
 }
 
 /// The receiver past retail's class gate.
-fn movable(host: &mut GameHost, cx: &mut Cx, recv: Option<Target>) -> Result<EntId, ErrorKind> {
+fn movable(host: &mut GameHost, cx: &mut Cx, recv: Recv) -> Result<EntId, ErrorKind> {
     let id = entity_receiver(recv)?;
     let classname = {
         let atom = cx.intern_folded("classname");
@@ -91,7 +91,7 @@ fn movable(host: &mut GameHost, cx: &mut Cx, recv: Option<Target>) -> Result<Ent
 /// Whether the verb is a no-op: each verb returns right after the class
 /// gate on a team slave (`flags & 4`; 1.1d `ScriptEntCmd_MoveTo` 0x6041c,
 /// 1.5b 0x64746, UO 0x70865), arguments unread (cod11-movers.md 25).
-fn slave(host: &mut GameHost, cx: &mut Cx, recv: Option<Target>) -> Result<bool, ErrorKind> {
+fn slave(host: &mut GameHost, cx: &mut Cx, recv: Recv) -> Result<bool, ErrorKind> {
     let id = movable(host, cx, recv)?;
     Ok(host.ents.get(id).is_some_and(|e| e.team.slave))
 }
@@ -100,7 +100,7 @@ fn slave(host: &mut GameHost, cx: &mut Cx, recv: Option<Target>) -> Result<bool,
 fn ramped(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
     first: usize,
     what: &'static str,
@@ -126,12 +126,7 @@ fn linked(host: &mut GameHost, cx: &mut Cx, id: EntId, origin: Option<Vec3>, ang
 }
 
 /// `self moveTo(destination, time [, accel, decel])`: an absolute point.
-pub fn move_to(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn move_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if slave(host, cx, recv)? {
         return Ok(Value::Undefined);
     }
@@ -152,11 +147,11 @@ pub fn move_to(
 fn move_axis(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
     axis: usize,
     what: &'static str,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     if slave(host, cx, recv)? {
         return Ok(Value::Undefined);
     }
@@ -174,42 +169,22 @@ fn move_axis(
     Ok(Value::Undefined)
 }
 
-pub fn move_x(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn move_x(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     move_axis(host, cx, recv, args, 0, "moveX takes a distance and a time")
 }
 
-pub fn move_y(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn move_y(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     move_axis(host, cx, recv, args, 1, "moveY takes a distance and a time")
 }
 
-pub fn move_z(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn move_z(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     move_axis(host, cx, recv, args, 2, "moveZ takes a distance and a time")
 }
 
 /// `self moveGravity(velocity, time)`: an initial velocity in units per
 /// second on a gravity trajectory. The time is when `movedone` comes, not
 /// when the motion stops (movers doc, section 5).
-pub fn move_gravity(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn move_gravity(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if slave(host, cx, recv)? {
         return Ok(Value::Undefined);
     }
@@ -227,12 +202,7 @@ pub fn move_gravity(
 }
 
 /// `self rotateTo(angles, time [, accel, decel])`: an absolute angle set.
-pub fn rotate_to(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn rotate_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if slave(host, cx, recv)? {
         return Ok(Value::Undefined);
     }
@@ -271,11 +241,11 @@ pub fn rotate_to(
 fn rotate_axis(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
     axis: usize,
     what: &'static str,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     if slave(host, cx, recv)? {
         return Ok(Value::Undefined);
     }
@@ -292,32 +262,17 @@ fn rotate_axis(
     Ok(Value::Undefined)
 }
 
-pub fn rotate_pitch(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn rotate_pitch(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let what = "rotatePitch takes an angle and a time";
     rotate_axis(host, cx, recv, args, 0, what)
 }
 
-pub fn rotate_yaw(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn rotate_yaw(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let what = "rotateYaw takes an angle and a time";
     rotate_axis(host, cx, recv, args, 1, what)
 }
 
-pub fn rotate_roll(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn rotate_roll(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let what = "rotateRoll takes an angle and a time";
     rotate_axis(host, cx, recv, args, 2, what)
 }
@@ -325,12 +280,7 @@ pub fn rotate_roll(
 /// `self rotateVelocity(degreesPerSecond, time, accel, decel)`: the angle
 /// covered is the velocity times the duration, which is where a `(0,180,0)`
 /// over two seconds landing back on zero came from.
-pub fn rotate_velocity(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn rotate_velocity(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if slave(host, cx, recv)? {
         return Ok(Value::Undefined);
     }
@@ -350,6 +300,7 @@ pub fn rotate_velocity(
 mod tests {
     use super::*;
     use crate::game::testing::fixture;
+    use vcod_gsc::Target;
 
     /// A `script_origin` at a known spot, the shape every test here starts
     /// from.

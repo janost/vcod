@@ -23,7 +23,7 @@ use vcod_common::net::msg::EsField;
 use vcod_common::pmove;
 use vcod_gsc::{Cx, ErrorKind, Host, Target, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("setclientcvar", set_client_cvar),
@@ -79,12 +79,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// UDP client's.
 /// On 1.1 the client sends no cmds, so nothing ever thinks for it; CoD2's
 /// thinks on a random cmd each frame (`Cod2Level::test_client_cmd`).
-pub fn add_test_client(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn add_test_client(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     // The fresh `gclient_t` below is CoD2's client state.
     let enters_world = host.profile.test_client_enters_world;
     if enters_world && host.as_cod2().is_none() {
@@ -157,12 +152,7 @@ pub fn add_test_client(
 /// engine took from the client's challenge (cod_lnxded 1.5b 0x808a1d0),
 /// which only the CD key authorize server fills. vcod authorizes nobody,
 /// so it is 0, what the 1.5b server logs for a LAN client ("guid 0").
-pub fn get_guid(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_guid(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     client_receiver(host, recv)?;
     if !args.is_empty() {
         return Err(ErrorKind::BadType("USAGE: self getGuid()"));
@@ -172,12 +162,7 @@ pub fn get_guid(
 
 /// 1.5's `self disableWeapon()` (game.mp 0x408e0): `pm_flags` 0x100000,
 /// which 1.5's pmove holsters on as it does on a ladder.
-pub fn disable_weapon(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn disable_weapon(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     host.client_sim_ops
         .push((slot, SimOp::WeaponDisabled(true)));
@@ -185,12 +170,7 @@ pub fn disable_weapon(
 }
 
 /// 1.5's `self enableWeapon()` (game.mp 0x40983): the bit off again.
-pub fn enable_weapon(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn enable_weapon(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     host.client_sim_ops
         .push((slot, SimOp::WeaponDisabled(false)));
@@ -201,12 +181,7 @@ pub fn enable_weapon(
 /// (allowed) or sets (refused) the team's bit in the client's spectate mask,
 /// `none` 1, `axis` 2, `allies` 4, `freelook` 0x10, the bits
 /// `G_ClientCanSpectateTeam` (0x3a36d) tests by `1 << team`.
-pub fn allow_spectate_team(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn allow_spectate_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let bit = match args.first() {
         Some(Value::String(s)) => match cx.resolve(*s) {
@@ -242,13 +217,7 @@ pub fn allow_spectate_team(
 /// 0x411bb, 0x41295, 0x4136f): with `g_autodemo` (`g_autoscreenshot` for
 /// the last) non-zero, the reliable `C`, `D` or `E` and a 1 back; otherwise
 /// nothing and no return value.
-fn auto_capture(
-    host: &mut GameHost,
-    recv: Option<Target>,
-    args: &[Value],
-    cvar: &str,
-    command: &str,
-) -> Result<Value, ErrorKind> {
+fn auto_capture(host: &mut GameHost, recv: Recv, args: &[Value], cvar: &str, command: &str) -> Ret {
     let slot = client_receiver(host, recv)?;
     if !args.is_empty() {
         return Err(ErrorKind::BadType("takes no arguments"));
@@ -260,30 +229,15 @@ fn auto_capture(
     Ok(Value::Int(1))
 }
 
-pub fn auto_demo_start(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn auto_demo_start(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     auto_capture(host, recv, args, "g_autodemo", "C")
 }
 
-pub fn auto_demo_stop(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn auto_demo_stop(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     auto_capture(host, recv, args, "g_autodemo", "D")
 }
 
-pub fn auto_screenshot(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn auto_screenshot(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     auto_capture(host, recv, args, "g_autoscreenshot", "E")
 }
 
@@ -299,12 +253,7 @@ pub fn auto_screenshot(
 /// the first cmd while this answers 0. The two agree on the cmd the frame ends
 /// on, as retail's do: the notified thread runs at the next script frame, when
 /// `client+0x21e8` holds the frame's last cmd.
-pub fn use_button_pressed(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn use_button_pressed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let held = host.clients[slot].buttons & vcod_common::net::msg::BUTTON_USE != 0;
     Ok(Value::Int(i32::from(held)))
@@ -314,12 +263,7 @@ pub fn use_button_pressed(
 /// unit above the argument, relinked, the teleport bit flipped, velocity kept
 /// (docs/research/cod11-gsc-object-model.md, 23.2). The script's copy moves
 /// now so a read later this frame sees it; the sim's is queued.
-pub fn set_player_origin(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_player_origin(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(&Value::Vector([x, y, z])) = args.first() else {
         return Err(ErrorKind::BadType("setOrigin takes a vector"));
@@ -358,12 +302,7 @@ pub fn set_player_origin(
 /// moves now to what the prone arm leaves (0x4209f), and the DObj stands
 /// in them until the next cmd; the sim's view is queued with the script's,
 /// which the sim holds the same.
-pub fn set_player_angles(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_player_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(&Value::Vector(angles)) = args.first() else {
         return Err(ErrorKind::BadType("setPlayerAngles takes a vector"));
@@ -381,12 +320,7 @@ pub fn set_player_angles(
 /// `self isOnGround()` (`PlayerCmd_isOnGround`, 0x45014): `ps.groundEntityNum
 /// != 0x3ff` (docs/research/cod11-gsc-object-model.md, 23.5). `Server`
 /// mirrors `ps.on_ground` onto the host alongside `HostClient::pm_type`.
-pub fn is_on_ground(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_on_ground(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     Ok(Value::Int(host.clients[slot].on_ground as i32))
 }
@@ -394,12 +328,7 @@ pub fn is_on_ground(
 /// `self isLookingAt(ent)` (0x4576c): whether `ent` is what the last aim
 /// trace entered. No trace or cone of its own
 /// (docs/research/cod11-gsc-object-model.md, 23.1).
-pub fn is_looking_at(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_looking_at(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let looking = match args.first() {
         Some(Value::Entity(id)) => host.clients[slot].life.lookat == Some(*id),
@@ -414,12 +343,7 @@ pub fn is_looking_at(
 ///
 /// A player on a ladder reports `"none"`: the holster writes 0 into
 /// `ps.weapon`, and 0 is what retail reads back here too.
-pub fn get_current_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let index = host.clients[slot].weapons.current as usize;
     let name = crate::items::item_name(host.defs, index).unwrap_or("none");
@@ -438,12 +362,7 @@ pub fn get_current_weapon(
 /// Returns the body's entity (`GScr_AddEntity` at 0x446d1): a `playSound`
 /// on it rides the corpse's own ring, which the queue's state takes at the
 /// snapshot build, and a `delete` takes it off the wire.
-pub fn clone_player(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(mut state) = host.clients[slot].entity_state.clone() else {
         // A client with no sim: connected, never entered the world.
@@ -479,12 +398,7 @@ pub fn clone_player(
 /// dropped or `BG_FindItem` found nothing, which is how `"none"` (what
 /// `getCurrentWeapon` reports for `ps.weapon` 0, and stock `dm.gsc:531`
 /// passes on every death with no guard) and a misspelt name both end.
-pub fn drop_item(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("dropItem takes an item name"));
@@ -519,33 +433,17 @@ pub fn drop_item(
 /// `Scr_ConstructMessageString` behind a `\x14`, so the client localizes it,
 /// and said through `G_Say` as the receiver's own `say`
 /// (docs/research/cod11-chat.md).
-pub fn say_all(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn say_all(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     script_say(host, cx, recv, args, SayMode::All)
 }
 
 /// `self sayTeam(message [, args...])` (0x45920): [`say_all`] as a
 /// `say_team`.
-pub fn say_team(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn say_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     script_say(host, cx, recv, args, SayMode::Team)
 }
 
-fn script_say(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-    mode: SayMode,
-) -> Result<Value, ErrorKind> {
+fn script_say(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], mode: SayMode) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let mut text = format!("\u{14}{}", super::message::construct(host, cx, args));
     // The 0x3ff-byte buffer behind the leading byte.
@@ -558,12 +456,7 @@ fn script_say(
 /// CoD4 0x80a8810): an `eFlags` bit for 3 s, the chat flash a teammate's
 /// compass shows (docs/research/cod11-hud-protocol.md, "Compass
 /// friendlies"). Each level's end frame writes its own bit.
-pub fn ping_player(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn ping_player(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let until = host.level_time_ms + 3000;
     if let Some(c) = host.clients.get_mut(slot) {
@@ -574,12 +467,7 @@ pub fn ping_player(
 
 /// `self allowComplaint(attacker)` (0x43578): opens the receiver's
 /// teamkill complaint about `attacker` ([`GameHost::allow_complaint`]).
-pub fn allow_complaint(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn allow_complaint(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let victim = client_receiver(host, recv)?;
     let attacker = client_receiver(
         host,
@@ -596,12 +484,7 @@ pub fn allow_complaint(
 /// argument: the whole format string at 0x73204 is the one letter. The
 /// client's handler is `0x3002de60`, "close script menus"
 /// (`docs/research/cod11-hud-protocol.md` section 0).
-pub fn close_menu(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn close_menu(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     host.client_commands.push(slot, "u".to_string());
     Ok(Value::Undefined)
@@ -611,12 +494,7 @@ pub fn close_menu(
 /// and a store to `client+0x21e0` that nothing reads, so in 1.1 MP it freezes
 /// nothing, as a live run confirms (docs/research/cod11-mantle.md,
 /// "`pm_flags` 0x4000").
-pub fn freeze_controls(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn freeze_controls(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     client_receiver(host, recv)?;
     let Some(v) = args.first() else {
         return Err(ErrorKind::BadType("freezeControls takes a boolean"));
@@ -636,10 +514,7 @@ fn model_index_base(host: &GameHost) -> usize {
 /// entity with a `gclient_t`, which is retail's own `entity %i is not a
 /// player` check (0x44703, 0x45413). The client's slot is its entity number,
 /// and that is what a reliable command is addressed to.
-pub(crate) fn client_receiver(
-    host: &GameHost,
-    recv: Option<Target>,
-) -> Result<ClientSlot, ErrorKind> {
+pub(crate) fn client_receiver(host: &GameHost, recv: Recv) -> Result<ClientSlot, ErrorKind> {
     ClientSlot::of_entity(&host.ents, entity_receiver(recv)?)
         .ok_or(ErrorKind::BadType("that entity is not a player"))
 }
@@ -651,12 +526,7 @@ pub(crate) fn client_receiver(
 /// localized value takes the `Scr_GetType == 2` branch (0x44750) into
 /// `Scr_ConstructMessageString` (0x44765), which is what packs the
 /// substitution arguments after it (`super::message`).
-pub fn set_client_cvar(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_client_cvar(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     let (Some(Value::String(name)), Some(&value)) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::BadType(
@@ -681,33 +551,17 @@ pub fn set_client_cvar(
 /// `CsRange::Menu`, resolved by name through `GScr_GetScriptMenuIndex`. The
 /// menu name itself never goes on the wire. Returns 1, as retail does for a
 /// connected client (`Scr_AddInt(1)`, 0x45496).
-pub fn open_menu(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn open_menu(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     send_menu(host, cx, recv, args, "")
 }
 
 /// `self openMenuNoMouse(menu)` (0x454b4): `openMenu` with `t %i 1`, which
 /// the cgame opens as `UIMENU_SCRIPT_POPUP_NO_MOUSE` (front-end doc 13).
-pub fn open_menu_no_mouse(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn open_menu_no_mouse(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     send_menu(host, cx, recv, args, " 1")
 }
 
-fn send_menu(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-    tail: &str,
-) -> Result<Value, ErrorKind> {
+fn send_menu(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], tail: &str) -> Ret {
     let slot = client_receiver(host, recv)?;
     let Some(Value::String(menu)) = args.first() else {
         return Err(ErrorKind::BadType("openMenu takes a menu name"));
@@ -782,12 +636,7 @@ fn never_given(host: &GameHost, index: usize) -> bool {
 /// Retail's `Can not give player weapon without having an empty weapon slot`
 /// error is not reproduced: whether re-giving a held weapon counts as an
 /// occupied slot is unmeasured, and a wrong guess kills the spawning thread.
-pub fn give_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let (name, index) = weapon_argument(host, cx, args)?;
     register_given(host, slot, &name, index)?;
@@ -817,12 +666,7 @@ pub fn give_weapon(
 /// numbers are the retail spawn capture's, `clip=3:7,6:3,10:15
 /// ammo=3:56,10:400` for the stock allies loadout
 /// (`crates/server/src/weapons.rs`, `the_first_index_handed_out_is_one`).
-pub fn give_max_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let (_, index) = weapon_argument(host, cx, args)?;
     let weapons = host.weapons.clone();
@@ -864,12 +708,7 @@ pub fn give_max_ammo(
 /// `self setSpawnWeapon(name)` (0x452a4): `ps.weapon = index`, for a weapon
 /// the player already holds, with `ps.weaponstate` (retail's other store)
 /// back to ready. Object model doc, section 20.
-pub fn set_spawn_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_spawn_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let (_, index) = weapon_argument(host, cx, args)?;
     let w = &mut host.clients[slot].weapons;
@@ -885,12 +724,7 @@ pub fn set_spawn_weapon(
 /// selects it and asks for it in its cmds, and 1; for any other, 0 (combat
 /// doc, 9.8). The playerstate is the client's to change; a bot answers the
 /// `a` as a cgame would (`Bot::observe`).
-pub fn switch_to_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn switch_to_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let (_, index) = weapon_argument(host, cx, args)?;
@@ -907,12 +741,7 @@ pub fn switch_to_weapon(
 /// left for the weapon machine to put away. A name with no index is
 /// retail's weapon 0, which holds nothing. 1.5's `_teams::givePistol` calls
 /// it on every spawn.
-pub fn take_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn take_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("takeWeapon takes a weapon name"));
@@ -933,12 +762,7 @@ pub fn take_weapon(
 /// `self takeAllWeapons()` (`PlayerCmd_takeAllWeapons`, player method 2):
 /// the held bits and every slot cleared here, and the ammo and clip arrays
 /// cleared in the sim by the op, since those are the playerstate's alone.
-pub fn take_all_weapons(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn take_all_weapons(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     host.clients[slot].weapons = crate::weapons::PlayerWeapons::default();
     host.weapon_op(slot, WeaponOp::TakeAll);
@@ -949,12 +773,7 @@ pub fn take_all_weapons(
 /// the weapon standing in that slot, `"none"` for an empty one. The inverse
 /// of the `weaponSlot` key a weapon file carries (object model doc, section
 /// 20).
-pub fn get_weapon_slot_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
     let index = host.clients[client].weapons.slots[slot] as usize;
@@ -975,12 +794,7 @@ pub fn get_weapon_slot_weapon(
 /// straight back in: `sd.gsc`'s `spawnPlayer` re-gives the `pers["weapon2"]`
 /// `endRound` stashed, which is `"none"` for a player carrying one primary.
 /// Either way whatever stood in the slot is taken first (0x43f6b).
-pub fn set_weapon_slot_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
     let rest = args.get(1..).unwrap_or_default();
@@ -1072,12 +886,7 @@ fn cod2_add_ammo(
 /// 0 and capped at `BG_GetAmmoTypeMax` (0x44294), or the clip size on the
 /// clip-only arm, so `sd.gsc`'s 999 lands as the file's `maxAmmo`
 /// (object model doc, "The six slot accessors").
-pub fn set_weapon_slot_ammo(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_weapon_slot_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let (client, slot, rounds) = slot_and_rounds(host, cx, recv, args)?;
     let index = host.clients[client].weapons.slots[slot] as usize;
     if let Some(def) = host.weapons.get(index) {
@@ -1100,9 +909,9 @@ pub fn set_weapon_slot_ammo(
 pub fn set_weapon_slot_clip_ammo(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let (client, slot, rounds) = slot_and_rounds(host, cx, recv, args)?;
     let index = host.clients[client].weapons.slots[slot] as usize;
     if let Some(def) = host.weapons.get(index) {
@@ -1121,7 +930,7 @@ fn clamp_rounds(rounds: i32, cap: u32) -> i16 {
 fn slot_and_rounds(
     host: &GameHost,
     cx: &Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
 ) -> Result<(usize, usize, i32), ErrorKind> {
     let client = client_receiver(host, recv)?.index();
@@ -1161,9 +970,9 @@ fn slot_argument(cx: &Cx, args: &[Value]) -> Result<usize, ErrorKind> {
 pub fn position_would_telefrag(
     host: &mut GameHost,
     _cx: &mut Cx,
-    _recv: Option<Target>,
+    _recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let Some(Value::Vector(at)) = args.first() else {
         return Err(ErrorKind::BadType("positionWouldTelefrag takes an origin"));
     };
@@ -1199,12 +1008,7 @@ pub fn position_would_telefrag(
 /// model configstring index through `G_ModelIndex` and is kept on the
 /// `gclient_t`, from where `ClientEndFrame` copies it into
 /// `ps.viewmodelIndex`. Object model doc, section 20.
-pub fn set_view_model(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("setViewmodel takes a model name"));
@@ -1232,12 +1036,7 @@ pub fn set_view_model(
 /// slot, empty ones too, and has no `level.initializing` gate: a name not
 /// there is an error at any time (docs/research/cod11-gsc-language.md 9,
 /// "Indexing past the first wait").
-pub fn shell_shock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let [Value::String(a), duration] = args else {
         return Err(ErrorKind::Custom(
@@ -1275,12 +1074,7 @@ pub fn shell_shock(
 
 /// `self stopShellShock()` (entity method 29, 0x5f468): the three
 /// shellshock fields back to 0.
-pub fn stop_shell_shock(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn stop_shell_shock(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if !args.is_empty() {
         return Err(ErrorKind::Custom(
@@ -1295,12 +1089,7 @@ pub fn stop_shell_shock(
 /// through `G_ModelName`, so what comes out is the configstring's text, not
 /// whatever string was passed in. A client with no viewmodel yet reads as the
 /// empty string; retail's `G_ModelName(0)` is unmeasured.
-pub fn get_view_model(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let name = match host.clients[slot].viewmodel {
         0 => "",
