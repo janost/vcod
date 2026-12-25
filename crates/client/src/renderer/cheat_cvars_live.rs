@@ -16,18 +16,10 @@ fn draw(r: &mut Renderer, eye: Vec3, yaw: f32, time: f64) {
 }
 
 fn draw_culled(r: &mut Renderer, eye: Vec3, yaw: f32, time: f64, cull: CullMode) {
-    let fov = 80.0;
-    let (fwd, _, up) = crate::camera::basis(yaw, 0.0);
     r.render(
         Frame {
-            view_proj: crate::camera::view_proj_from(eye, yaw, 0.0, 0.0, fov, r.aspect()),
-            eye,
-            fwd,
-            up,
-            time,
-            fov_x: fov,
             cull,
-            hud_lines: Vec::new(),
+            ..Frame::new(eye, (yaw, 0.0), 80.0, r.aspect(), time)
         },
         None,
     );

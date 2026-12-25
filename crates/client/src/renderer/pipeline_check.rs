@@ -700,20 +700,8 @@ fn cod1_ship_window_lights_after_its_own_stages() {
 
 /// One level frame from `eye` at `yaw`, nothing but what the caller set.
 fn draw_view(r: &mut Renderer, eye: Vec3, yaw: f32) {
-    let (fwd, _, up) = crate::camera::basis(yaw.to_radians(), 0.0);
-    let fov = 80.0;
-    let view_proj = crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, fov, r.aspect());
     r.render(
-        Frame {
-            view_proj,
-            eye,
-            fwd,
-            up,
-            time: 1.0,
-            fov_x: fov,
-            cull: CullMode::On,
-            hud_lines: Vec::new(),
-        },
+        Frame::new(eye, (yaw.to_radians(), 0.0), 80.0, r.aspect(), 1.0),
         None,
     );
     r.device
@@ -1796,17 +1784,9 @@ fn cod2_menu_draws_single_sampled_without_validation_errors() {
             texture: "white".into(),
         }],
     );
-    let eye = Vec3::ZERO;
-    let (fwd, _, up) = crate::camera::basis(0.0, 0.0);
     let frame = Frame {
-        view_proj: crate::camera::view_proj_from(eye, 0.0, 0.0, 0.0, 80.0, r.aspect()),
-        eye,
-        fwd,
-        up,
-        time: 1.0,
-        fov_x: 80.0,
-        cull: CullMode::On,
         hud_lines: vec!["menu".into()],
+        ..Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 1.0)
     };
     r.render(frame, None);
     r.device

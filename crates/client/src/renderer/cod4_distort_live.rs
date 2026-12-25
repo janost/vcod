@@ -167,7 +167,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
         let aspect = r.aspect();
         let view = c.draw_view(&fs, &mut r, &cam, vm, (80.0, aspect, false));
         // the fx step and draw `main`'s view tail runs
-        let (fwd, right, up) = crate::camera::basis(view.yaw, view.pitch);
+        let (_, right, up) = crate::camera::basis(view.yaw, view.pitch);
         fx.step(dt, time, None);
         fx.spawn_chained(&fs, time);
         let quads = fx.build_quads(cam.pos, right, up, time);
@@ -179,18 +179,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             .any(|q| &*q.shader == "gfx_distortion_heat_far");
         r.set_fx_quads(&fs, quads, time);
         let aspect = r.aspect();
-        let frame = || Frame {
-            view_proj: crate::camera::view_proj_from(
-                cam.pos, view.yaw, view.pitch, 0.0, view.fov, aspect,
-            ),
-            eye: cam.pos,
-            fwd,
-            up,
-            time,
-            fov_x: view.fov,
-            cull: CullMode::On,
-            hud_lines: Vec::new(),
-        };
+        let frame = || Frame::new(cam.pos, (view.yaw, view.pitch), view.fov, aspect, time);
         if !drawn || clk_since(start) < Duration::from_secs(2) {
             continue;
         }

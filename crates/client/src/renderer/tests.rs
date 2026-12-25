@@ -2015,19 +2015,7 @@ fn view_model_only_frame_advances_animated_stages() {
         fov_x: 0.0,
         bone_sets: Vec::new(),
     };
-    let frame = |time: f64| {
-        let (fwd, _, up) = crate::camera::basis(0.0, 0.0);
-        Frame {
-            view_proj: Mat4::IDENTITY,
-            eye: glam::Vec3::ZERO,
-            fwd,
-            up,
-            time,
-            fov_x: 80.0,
-            cull: CullMode::On,
-            hud_lines: Vec::new(),
-        }
-    };
+    let frame = |time: f64| Frame::new(glam::Vec3::ZERO, (0.0, 0.0), 80.0, 1.0, time);
     let mut row_at = |time: f64| {
         r.upload_entities(&frame(time), Some(&vm));
         *r.tables.stages.get(slot)

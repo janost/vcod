@@ -2086,18 +2086,8 @@ mod tests {
         drop(server);
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.set_hud_quads(&fs, paint(&m, &a, SIZE, 0, false).0);
-        let (eye, fwd, up) = (glam::Vec3::ZERO, glam::Vec3::X, glam::Vec3::Z);
         r.render(
-            crate::renderer::Frame {
-                view_proj: crate::camera::view_proj_from(eye, 0.0, 0.0, 0.0, 80.0, r.aspect()),
-                eye,
-                fwd,
-                up,
-                time: 0.0,
-                fov_x: 80.0,
-                cull: crate::renderer::CullMode::On,
-                hud_lines: Vec::new(),
-            },
+            crate::renderer::Frame::new(glam::Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0),
             None,
         );
         let (w, h, bgra) = r.read_offscreen().expect("offscreen target");

@@ -5686,16 +5686,8 @@ mod tests {
         app.renderer = Some(r);
         arm(Site::Draw);
         assert!(contained(&mut app, |app| {
-            let frame = renderer::Frame {
-                view_proj: glam::Mat4::IDENTITY,
-                eye: Vec3::ZERO,
-                fwd: Vec3::X,
-                up: Vec3::Z,
-                time: 0.0,
-                fov_x: camera::DEFAULT_FOV_DEG,
-                cull: renderer::CullMode::On,
-                hud_lines: Vec::new(),
-            };
+            let frame =
+                renderer::Frame::new(Vec3::ZERO, (0.0, 0.0), camera::DEFAULT_FOV_DEG, 1.0, 0.0);
             app.renderer.as_mut().unwrap().render(frame, None);
         }));
         assert!(app.renderer.is_none());

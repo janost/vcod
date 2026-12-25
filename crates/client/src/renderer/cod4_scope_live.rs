@@ -215,26 +215,8 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
         let vm = c.take_view();
         let aspect = r.aspect();
         let view = c.draw_view(&fs, &mut r, &cam, vm, (80.0, aspect, false));
-        let frame = |r: &Renderer| {
-            let (fwd, _, up) = crate::camera::basis(view.yaw, view.pitch);
-            Frame {
-                view_proj: crate::camera::view_proj_from(
-                    cam.pos,
-                    view.yaw,
-                    view.pitch,
-                    0.0,
-                    view.fov,
-                    r.aspect(),
-                ),
-                eye: cam.pos,
-                fwd,
-                up,
-                time,
-                fov_x: view.fov,
-                cull: CullMode::On,
-                hud_lines: Vec::new(),
-            }
-        };
+        let frame =
+            |r: &Renderer| Frame::new(cam.pos, (view.yaw, view.pitch), view.fov, r.aspect(), time);
         if !drawn || clk_since(start) < Duration::from_secs(2) {
             continue;
         }

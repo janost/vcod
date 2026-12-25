@@ -2944,7 +2944,7 @@ mod saw_tests {
         mut watch: GunWatch,
     ) -> (Option<Seen>, Watched) {
         use crate::audio::{AudioOpts, AudioSystem, bank};
-        use crate::renderer::{CullMode, Frame};
+        use crate::renderer::Frame;
         const GUN: u32 = 393;
         const W: u32 = 640;
         const H: u32 = 384;
@@ -3058,26 +3058,9 @@ mod saw_tests {
         run(&mut c, &mut cam, &mut r, &mut fx, &mut frame, 800);
         assert_eq!(ps(&c, "viewlocked_entNum"), GUN, "not on the gun");
         let shot = |r: &mut Renderer, cam: &FlyCamera| {
-            let (fwd, _, up) = crate::camera::basis(cam.yaw, cam.pitch);
-            const FOV: f32 = 55.0;
-            let f = |r: &Renderer| Frame {
-                view_proj: crate::camera::view_proj_from(
-                    cam.pos,
-                    cam.yaw,
-                    cam.pitch,
-                    0.0,
-                    FOV,
-                    r.aspect(),
-                ),
-                eye: cam.pos,
-                fwd,
-                up,
-                time: clk_since(start).as_secs_f64(),
-                fov_x: FOV,
-                cull: CullMode::On,
-                hud_lines: Vec::new(),
-            };
-            r.render(f(r), None);
+            let time = clk_since(start).as_secs_f64();
+            let frame = Frame::new(cam.pos, (cam.yaw, cam.pitch), 55.0, r.aspect(), time);
+            r.render(frame, None);
             r.read_offscreen().unwrap().2
         };
         let save = |px: &[u8], name: &str| {

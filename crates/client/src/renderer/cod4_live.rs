@@ -77,17 +77,7 @@ fn shot(
 ) -> Vec<u8> {
     let fov = 80.0;
     let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
-    let (fwd, _, up) = crate::camera::basis(yaw, pitch);
-    let frame = Frame {
-        view_proj: crate::camera::view_proj_from(eye, yaw, pitch, 0.0, fov, l.r.aspect()),
-        eye,
-        fwd,
-        up,
-        time: f64::from(time),
-        fov_x: fov,
-        cull: CullMode::On,
-        hud_lines: Vec::new(),
-    };
+    let frame = Frame::new(eye, (yaw, pitch), fov, l.r.aspect(), f64::from(time));
     l.r.render(frame, vm.map(|v| VmDraw { fov_x: fov, ..v }));
     let (w, h, bgra) = l.r.read_offscreen().expect("offscreen target");
     let errors = l.errors.lock().unwrap();

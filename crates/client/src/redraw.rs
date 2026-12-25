@@ -614,21 +614,14 @@ impl App {
 /// projection works.
 pub(crate) fn empty_frame(tick: &Tick) -> renderer::Frame {
     renderer::Frame {
-        view_proj: camera::view_proj_from(
+        cull: tick.cull,
+        ..renderer::Frame::new(
             Vec3::ZERO,
-            0.0,
-            0.0,
-            0.0,
+            (0.0, 0.0),
             camera::DEFAULT_FOV_DEG,
             tick.aspect,
-        ),
-        eye: Vec3::ZERO,
-        fwd: camera::basis(0.0, 0.0).0,
-        up: Vec3::Z,
-        time: tick.time,
-        fov_x: camera::DEFAULT_FOV_DEG,
-        cull: tick.cull,
-        hud_lines: Vec::new(),
+            tick.time,
+        )
     }
 }
 

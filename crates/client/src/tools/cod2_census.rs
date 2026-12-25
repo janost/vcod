@@ -30,7 +30,7 @@ use vcod_common::pk3::Pk3Fs;
 
 use crate::camera::FlyCamera;
 use crate::play::cod2::{Cod2Session, ConnectOpts};
-use crate::renderer::{CullMode, Frame, Renderer};
+use crate::renderer::{Frame, Renderer};
 
 const SERVER_THREAD: &str = "census-server";
 const FRAME_SIZE: (u32, u32) = (640, 384);
@@ -456,29 +456,13 @@ fn session(
         if let Some(f) = s.frame() {
             draw.draw(&f, fs, r);
         }
-        let (fwd, right, up) = crate::camera::basis(yaw.to_radians(), 0.0);
+        let (_, right, up) = crate::camera::basis(yaw.to_radians(), 0.0);
         let fov = crate::camera::DEFAULT_FOV_DEG;
         for time in [secs, secs + 0.05].map(f64::from) {
             r.set_fx_quads(fs, fx.build_quads(eye, right, up, time), time);
             r.set_fx_lights(&fx.lights(eye, time));
             r.render(
-                Frame {
-                    view_proj: crate::camera::view_proj_from(
-                        eye,
-                        yaw.to_radians(),
-                        0.0,
-                        0.0,
-                        fov,
-                        r.aspect(),
-                    ),
-                    eye,
-                    fwd,
-                    up,
-                    time,
-                    fov_x: fov,
-                    cull: CullMode::On,
-                    hud_lines: Vec::new(),
-                },
+                Frame::new(eye, (yaw.to_radians(), 0.0), fov, r.aspect(), time),
                 None,
             );
         }
