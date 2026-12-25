@@ -8,12 +8,12 @@
 // Each `PROBE step` line says where the viewer and the tank are; the
 // viewer's `COMPASS` lines are the measurement. Then the tank leaves the
 // compass, comes back, the viewer goes round six spawns again while the
-// tank drives, and changes team. Recipe: `COD_VERSION=uo SECS=90
-// tools/run_probe.sh client-probes/probe_tankcompass mp_cassino +set
+// tank drives, and changes team. Recipe: `COD_VERSION=uo SECS=95
+// tools/run_probe.sh client-probes/probe_tankcompass mp_berlin +set
 // probe_vehicletype panzeriv_mp`, then `vcod --game-dir <UO install>
 // --mod-dir uo --net-probe <addr> --probe-team axis --probe-vehicle driver
-// --probe-secs 80` and, 3 s later, the same with `--probe-compass` in
-// place of `--probe-vehicle driver`.
+// --probe-secs 80` and, 3 s later, the same with `--probe-compass` in place
+// of `--probe-vehicle driver`.
 main()
 {
 	thread place();

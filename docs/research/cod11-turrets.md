@@ -1096,8 +1096,7 @@ The retail capture is two committed files from one run:
 `crates/server/tests/fixtures/turret/mp_carentan-dm-turret.txt` (the
 `--save-turret` gunner's side, "fixture line N" below) and
 `mp_carentan-dm-turret-script.txt` beside it (the server's `PROBE`, `D;` and
-`K;` lines, "script line N"). The recipe is in both headers and in
-`client-probes/README.md`, `probe_turret`. Client 0 is the `--probe-team
+`K;` lines, "script line N"). The recipe is in both headers. Client 0 is the `--probe-team
 axis` target, placed 300 units in front of the gun (script line 31); client
 1 is the gunner, placed 40 units behind it (script line 32). The gun is wire
 entity 298 (fixture line 3, script line 30). The 40-unit spot took the mount

@@ -1,9 +1,16 @@
 //	The teamkill complaint `allowComplaint` opens and `vote` answers, for
 //	docs/research/cod11-votes.md section 3. Two plain `--net-probe` clients,
 //	both axis: slot 0 is the offender, slot 1 the victim, whose window on
-//	slot 0 the script opens every five seconds; see this directory's
-//	README.md, "probe_complaint". `probe_players 3` adds a second victim,
-//	slot 2, whose window opens beside slot 1's.
+//	slot 0 the script opens every five seconds; `probe_players 3` adds a
+//	second victim, slot 2, whose window opens beside slot 1's.
+//
+//	Run: PROBE_SECS=50, mp_carentan. The offender, --probe-name Able
+//	--probe-secs 38; 2 s later the victim, --probe-name Baker --probe-secs 36
+//	with --probe-say "<s>:vote yes" at 2.5, 6, 10, 15, 20 and 26 and
+//	"5.0:vote no". For an offender who leaves with a window open on him: Able
+//	--probe-secs 17, Baker's yes at 10 and 18 only. Under +set probe_players
+//	3 (UO: mp_uo_carentan): Able --probe-secs 10, then a second apart Baker
+//	and Charlie, --probe-secs 25, yes at 13 and no at 15.
 
 main()
 {

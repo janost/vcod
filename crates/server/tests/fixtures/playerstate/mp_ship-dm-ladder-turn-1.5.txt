@@ -1,7 +1,7 @@
 # Retail CoD 1.5b dedicated server: one player on a ladder.
 # map mp_ship, client-probes/probe_ladder under tools/run_probe.sh with +set
 # probe_teleport 1, the client --probe-ladder 90 --save-ladder turn (recipe in
-# crates/gsc/tests/fixtures/semantics/client-probes/README.md, probe_ladder).
+# crates/gsc/tests/fixtures/semantics/client-probes/probe_ladder.gsc).
 # The gsc puts the player at a ladder's foot facing the rungs (mp_ship's hold
 # ladder, or probe_spot's); the script starts 1500 ms after the first snapshot
 # on the rungs. Phases: (name, ms, forward, right, pitch, yaw offset):

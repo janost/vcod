@@ -19,6 +19,9 @@
 //	PROBE phase <time> <name>
 //	PROBE killed <time> <stock|keep>
 //	PROBE done <time>
+//
+//	Run: SECS=55, 6 s later the client the fixture header names, --probe-secs
+//	45 (mp_ship: 25). Append the PROBE lines to its capture.
 
 main()
 {

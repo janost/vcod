@@ -4,6 +4,9 @@
 //	`PROBE quake <time> <scale> <duration> <radius> <origin>`. The client
 //	half is a plain --net-probe, which prints an `EV_EARTHQUAKE` line with
 //	the temp entity's angles2 and time.
+//
+//	Run: PROBE_SECS=35, mp_carentan. 8 s later --probe-team allies
+//	--probe-secs 20.
 
 main()
 {

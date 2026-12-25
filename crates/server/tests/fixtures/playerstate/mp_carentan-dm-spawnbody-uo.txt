@@ -2,7 +2,7 @@
 # (docs/research/cod11-player-clip.md 13), captured 2026-10-20 on mp_carentan,
 # g_gametype probe_spawnbody (dm), stock paks. Clients: 0 the host and 1 the spawner,
 # both `--net-probe --probe-uo-weapon direct --probe-team allies`, the host joined
-# 4 s before the spawner. Recipe in client-probes/README.md, probe_spawnbody.
+# 4 s before the spawner. Recipe in client-probes/probe_spawnbody.gsc.
 PROBE pair 12850 0 1
 PROBE host 15850 0 1132 0 -376 0 -151 -0.641388
 PROBE host 16250 0 1132 0 -376 0 -151 -0.641388

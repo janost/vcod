@@ -1,11 +1,13 @@
-//	Landing stun and fall damage capture's server half. Under probe_teleport 1
-//	it drops every allied player onto the mp_carentan street at (900 1930)
+//	Landing stun and fall damage capture's server half. Under probe_teleport
+//	1 it drops every allied player onto the mp_carentan street at (900 1930)
 //	from each height in turn, 8 s apart, with health reset before each drop,
 //	and logs the health 4 s after. The second 340 drop runs at maxhealth 200,
 //	which shows what the damage is a percentage of; the fatal 520 stays last.
 //	The damage and killed callbacks are wrapped to log the arguments the
-//	engine hands them. Run by tools/run_probe.sh with a --probe-fall
-//	--probe-team allies client.
+//	engine hands them. Run: PROBE_SECS=90, mp_carentan +set probe_teleport 1.
+//	7 s later --probe-team allies --probe-fall --probe-secs 78. The fixtures
+//	are both logs pasted by hand: fall_ab replays the client's CMDS lines, so
+//	keep them.
 
 main()
 {

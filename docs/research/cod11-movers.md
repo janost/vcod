@@ -2482,7 +2482,7 @@ entity loop.
 
 The two classnames section 12 found storing `TR_SINE`. Three retail runs of
 `crates/gsc/tests/fixtures/semantics/client-probes/probe_bobbing.gsc` on
-mp_carentan, 2026-10-11; the probe directory's README has the recipes and
+mp_carentan, 2026-10-11; their headers have the recipes and
 `crates/server/tests/sine_ab.rs` replays all three:
 
 | Fixture (`crates/server/tests/fixtures/movers/`) | Contents |

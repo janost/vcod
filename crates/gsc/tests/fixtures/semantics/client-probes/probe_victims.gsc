@@ -2,7 +2,8 @@
 //	inflictor finishPlayerDamage hands the killed callback; what a spawn does
 //	to health; how far a dead player slides from a blast's knockback; what a
 //	blast does to a turret, and where its notifies fall among the player
-//	callbacks of the same walk. Recipe: README.md.
+//	callbacks of the same walk. Run: probe_bomb's, with PROBE_SECS=75 and
+//	--probe-secs 65. The rows are in cod11-combat.md 4.4, 5.6, 5.7 and 14.6.
 
 main()
 {
