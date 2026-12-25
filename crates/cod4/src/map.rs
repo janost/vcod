@@ -482,7 +482,7 @@ impl Map {
             .context("clip map without map_ents")?;
         let text = &ents.entity_string;
         let text = text.strip_suffix(&[0]).unwrap_or(text);
-        map.entity_string = String::from_utf8_lossy(text).into_owned();
+        map.entity_string = vcod_common::text::latin1(text);
         map.entities = vcod_common::bsp::entity_block_pairs(&map.entity_string);
         Ok(map)
     }
@@ -1090,7 +1090,7 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
         .0
         .iter()
         .map(|m| ClipMaterial {
-            name: String::from_utf8_lossy(m[..64].split(|&b| b == 0).next().unwrap()).into_owned(),
+            name: vcod_common::text::latin1(m[..64].split(|&b| b == 0).next().unwrap()),
             surface_flags: u32_at(m, 64),
             content_flags: u32_at(m, 68),
         })

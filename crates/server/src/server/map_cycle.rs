@@ -1183,7 +1183,7 @@ mod tests {
             sv.handle_packet(addr(7), &oob("getinfo x"), now);
             let (_, _, rest) = reply(&mut sv);
             assert_eq!(
-                info_value_for_key(&String::from_utf8_lossy(&rest), "pswrd"),
+                info_value_for_key(&vcod_common::text::latin1(&rest), "pswrd"),
                 Some("1"),
                 "g_password is live, not latched"
             );
@@ -1234,7 +1234,10 @@ mod tests {
         // differing low one, which is the promotion branch.
         let huff = Huffman::new();
         let ack = nc.incoming_sequence as i32;
-        let pkt = nc.build_out(0x10, ack, 0, &ack_ops(), &huff).unwrap();
+        let pkt = nc
+            .build_out(0x10, ack, 0, &ack_ops(), &huff)
+            .unwrap()
+            .concat();
         sv.handle_packet(addr(5), &pkt, now);
         let c = sv.core.clients[0].as_ref().unwrap();
         assert_eq!(c.state, ClientState::Active);

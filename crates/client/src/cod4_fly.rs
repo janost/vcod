@@ -733,7 +733,7 @@ fn map_ambient(a: &Assets, map: &str) -> Option<String> {
     a.raw_files
         .iter()
         .find(|r| r.name.eq_ignore_ascii_case(&format!("maps/mp/{map}.gsc")))
-        .and_then(|r| crate::play::cod2_sound::script_ambient(&String::from_utf8_lossy(&r.data)))
+        .and_then(|r| crate::play::cod2_sound::script_ambient(&vcod_common::text::latin1(&r.data)))
 }
 
 /// Fly mode starts a minute into the level, so the smoke and dust stand as a joining client sees

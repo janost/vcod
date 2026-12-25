@@ -62,6 +62,12 @@ fn next_stat(mask: u8, sent: &[Option<Instant>; STAT_PACKETS], now: Instant) -> 
     }
     pick
 }
+/// The buffer `CL_WritePacket` builds a message in (`iw3mp.exe` 0x463fc3), and those a retail
+/// server joins its pieces and unpacks it in (cod4-handshake.md 4).
+const MAX_MESSAGE: usize = 0x800;
+/// A packet's u32 sequence and u16 qport, ahead of the message.
+const PACKET_PREFIX: usize = 4 + 2;
+
 /// `PACKET_BACKUP` and `CMD_BACKUP`: the sent packets and the cmds kept.
 const PACKET_BACKUP: usize = 32;
 const CMD_BACKUP: usize = 128;
@@ -698,14 +704,7 @@ impl Conn {
             Some((server_id, feed)) => {
                 let last = self.client.last_server_command().to_vec();
                 let key = clmsg::usercmd_key(feed, self.ack, &last);
-                // The ack is the server's word, any `i32`.
-                let mut ops: Vec<ClOp> = (self.commands_acked.saturating_add(1)
-                    ..=self.reliable_sequence())
-                    .map(|sequence| ClOp::Command {
-                        sequence,
-                        text: self.command_text(sequence).to_vec(),
-                    })
-                    .collect();
+                let mut tail = Vec::new();
                 self.cmd_ring.push(cmds);
                 if let Some(c) = cmds.last() {
                     self.last_cmd = *c;
@@ -727,7 +726,7 @@ impl Conn {
                             .snapshots
                             .last()
                             .is_some_and(|s| s.message_num == self.ack);
-                    ops.push(ClOp::Move {
+                    tail.push(ClOp::Move {
                         delta,
                         cmds: wired,
                         origin: at.map(f32::to_bits),
@@ -737,8 +736,33 @@ impl Conn {
                         self.client.archive.add(a);
                     }
                 }
-                ops.push(ClOp::Eof);
-                let mut comp = clmsg::compress_ops(&self.client.huff, &ops, key, &self.cmd_base);
+                tail.push(ClOp::Eof);
+                // The oldest commands that fit; the rest follow once those are acknowledged.
+                let max = MAX_MESSAGE - (ClientHeader::len(dialect) - PACKET_PREFIX);
+                let mut room = max - clmsg::write_ops(&tail, key, &self.cmd_base).len();
+                // The ack is the server's word, any `i32`.
+                let mut ops: Vec<ClOp> = (self.commands_acked.saturating_add(1)
+                    ..=self.reliable_sequence())
+                    .map_while(|sequence| {
+                        let text = self.command_text(sequence).to_vec();
+                        // Its op's byte, its sequence and its NUL.
+                        room = room.checked_sub(1 + 4 + text.len() + 1)?;
+                        Some(ClOp::Command { sequence, text })
+                    })
+                    .chain(tail)
+                    .collect();
+                let compress =
+                    |ops: &[ClOp]| clmsg::compress_ops(&self.client.huff, ops, key, &self.cmd_base);
+                let mut comp = compress(&ops);
+                // Huffman grows some texts.
+                while comp.len() > max
+                    && let Some(last) = ops
+                        .iter()
+                        .rposition(|op| matches!(op, ClOp::Command { .. }))
+                {
+                    ops.remove(last);
+                    comp = compress(&ops);
+                }
                 head.server_id = server_id;
                 head.reliable_ack = self.client.server_command_sequence;
                 scramble_client_ops(head.seed(self.challenge), &last, &mut comp);
@@ -749,7 +773,11 @@ impl Conn {
         let at = now();
         self.cmd_ring.sent(seq, at);
         self.last_sent = Some(at);
-        self.send_raw(&pkt)
+        let msg = &pkt[PACKET_PREFIX..];
+        for p in self.chan.params.packets(seq, Some(self.qport), msg) {
+            self.send_raw(&p)?;
+        }
+        Ok(())
     }
 
     /// `CL_DownloadsComplete` past `CL_InitCGame` (`iw3mp.exe` 0x46aad8..0x46aaef,
@@ -774,7 +802,15 @@ impl Conn {
         if self.client.gamestate.is_none() && self.client.dialect == Dialect::V17 {
             return Ok(());
         }
+        let sequence = self.reliable_sequence();
+        let unread = (self.commands_acked.saturating_add(1)..=sequence)
+            .map(|s| self.command_text(s).len())
+            .sum::<usize>();
         self.commands.push(client_command_bytes("disconnect"));
+        // Too long a queue would hold it back: alone, the gap before it frees the slot.
+        if unread > MAX_MESSAGE / 2 {
+            self.commands_acked = sequence;
+        }
         for _ in 0..3 {
             self.send(&[], None)?;
         }
@@ -1464,6 +1500,7 @@ pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Pars
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::net::netchan::FRAGMENT_SIZE;
 
     /// Two truncated shorts lose the half.
     #[test]
@@ -1754,23 +1791,29 @@ mod tests {
     /// drops the connection, as `CL_AddReliableCommand` does.
     #[test]
     fn unacknowledged_commands_past_the_ring_overflow() {
-        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let mut c = moving(&server, Dialect::V17);
-        for i in 1..=KEPT_COMMANDS + 1 {
-            assert_eq!(c.command("x"), i);
+        for text in ["x".to_string(), "say ".repeat(15)] {
+            let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+            let mut c = moving(&server, Dialect::V17);
+            for i in 1..=KEPT_COMMANDS + 1 {
+                assert_eq!(c.command(&text), i);
+            }
+            assert!(c.poll_joining(Instant::now()).is_ok() && !c.overflowed());
+            assert_eq!(c.command(&text), KEPT_COMMANDS + 1);
+            assert!(c.overflowed());
+            let e = c.poll_joining(Instant::now()).err().expect("the join ends");
+            assert_eq!(e.downcast_ref(), Some(&JoinError::Overflow));
+            c.disconnect().unwrap();
+            let ops = sent_ops(&server, &c);
+            let last = ops.iter().rev().find_map(|o| match o {
+                ClOp::Command { text, .. } => Some(text.as_slice()),
+                _ => None,
+            });
+            assert_eq!(
+                last,
+                Some(&b"disconnect"[..]),
+                "{text}: the slot is not freed"
+            );
         }
-        assert!(c.poll_joining(Instant::now()).is_ok() && !c.overflowed());
-        assert_eq!(c.command("x"), KEPT_COMMANDS + 1);
-        assert!(c.overflowed());
-        let e = c.poll_joining(Instant::now()).err().expect("the join ends");
-        assert_eq!(e.downcast_ref(), Some(&JoinError::Overflow));
-        c.disconnect().unwrap();
-        let ops = sent_ops(&server, &c);
-        let last = ops.iter().rev().find_map(|o| match o {
-            ClOp::Command { text, .. } => Some(text.as_slice()),
-            _ => None,
-        });
-        assert_eq!(last, Some(&b"disconnect"[..]), "the slot is not freed");
     }
 
     /// A listening TCP socket in the UDP one's place fails each send and receive.
@@ -1806,11 +1849,25 @@ mod tests {
         c
     }
 
-    /// The ops of the packet `c` sent last, read off `server`.
+    /// The ops of the message `c` sent last, read off `server`, its pieces joined.
     fn sent_ops(server: &UdpSocket, c: &Conn) -> Vec<ClOp> {
-        let mut buf = [0u8; 2048];
-        let n = server.recv(&mut buf).unwrap();
-        let (h, block) = ClientHeader::read(&buf[..n], c.client.dialect).unwrap();
+        let mut whole = Vec::new();
+        loop {
+            let mut buf = [0u8; 2048];
+            let n = server.recv(&mut buf).unwrap();
+            // `[seq | bit][qport][u32 start][u16 length]`.
+            let piece = buf[3] & 0x80 != 0;
+            if whole.is_empty() {
+                buf[3] &= 0x7f;
+                whole.extend_from_slice(&buf[..6]);
+            }
+            whole.extend_from_slice(&buf[if piece { 12 } else { 6 }..n]);
+            if !piece || n - 12 < FRAGMENT_SIZE {
+                break;
+            }
+        }
+        assert!(whole.len() - 6 <= 0x800, "{} bytes joined", whole.len() - 6);
+        let (h, block) = ClientHeader::read(&whole, c.client.dialect).unwrap();
         let last = c.client.server_command(h.reliable_ack).to_vec();
         let mut block = block.to_vec();
         scramble_client_ops(h.seed(c.challenge), &last, &mut block);
@@ -1885,6 +1942,51 @@ mod tests {
             let many: Vec<i32> = (0..40).map(|i| 400 + i).collect();
             assert_eq!(move_times(&send(&mut c, &many, 1)), many[8..]);
             assert_eq!(c.last_cmd().server_time, 439);
+        }
+    }
+
+    /// The bound: `iw3mp.exe` 0x463fc3, `cod4_lnxded` 0x8171d29.
+    #[test]
+    fn a_long_message_goes_in_pieces_of_at_most_2048_bytes() {
+        for dialect in [Dialect::V17, Dialect::X21] {
+            let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+            server
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut c = moving(&server, dialect);
+            // Text that Huffman grows.
+            let mut x = 1;
+            let mut noise = || b'a' + (vcod_common::rng::xorshift(&mut x) % 26) as u8;
+            for _ in 0..40 {
+                let text: String = (0..60).map(|_| char::from(noise())).collect();
+                c.command(text);
+            }
+            let mut arrived = Vec::new();
+            for (time, whole) in [(100, false), (200, true)] {
+                let cmd = UserCmd {
+                    server_time: time,
+                    ..UserCmd::default()
+                };
+                c.set_packet_dup(0);
+                c.send(&[cmd], None).unwrap();
+                let mut first = [0u8; 2048];
+                let n = server.peek(&mut first).unwrap();
+                assert_eq!(first[3] & 0x80 == 0, whole, "{dialect:?}: {n} bytes");
+                assert!(n <= 12 + FRAGMENT_SIZE, "{dialect:?}: {n} bytes");
+                let mut ops = sent_ops(&server, &c);
+                let plain = clmsg::write_ops(&ops, 0, &c.cmd_base).len();
+                assert!(plain + 9 <= 0x800, "{dialect:?}: {plain} bytes");
+                let rest = ops.split_off(ops.len() - 2);
+                assert_eq!(move_times(&rest), [time], "the move goes beside them");
+                for op in ops {
+                    let ClOp::Command { sequence, text } = op else {
+                        panic!("{op:?}")
+                    };
+                    arrived.push(text);
+                    c.commands_acked = sequence;
+                }
+            }
+            assert_eq!(arrived, c.commands(), "{dialect:?}: each once, in order");
         }
     }
 

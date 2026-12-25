@@ -83,7 +83,7 @@ fn mp_crash_world_and_collision() {
         0x50 * c.brush_count as usize
     );
     let ents = &a.map_ents[c.map_ents.unwrap().index()];
-    let text = String::from_utf8_lossy(&ents.entity_string);
+    let text = vcod_common::text::latin1(&ents.entity_string);
     let count = text.matches('{').count();
     println!(
         "map_ents {}: {} bytes, {count} entities",

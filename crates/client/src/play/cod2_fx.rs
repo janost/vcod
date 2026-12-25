@@ -190,7 +190,7 @@ impl Asset for ImpactTable {
             files.sort();
             for f in files {
                 if let Some(b) = src.read(f) {
-                    t.read_csv(&String::from_utf8_lossy(&b));
+                    t.read_csv(&vcod_common::text::latin1(&b));
                 }
             }
         }
@@ -768,7 +768,7 @@ mod tests {
                 match (dir, oob::parse_reply(pl)) {
                     (Dir::FromServer, Reply::Challenge(c)) => challenge = Some(c),
                     (Dir::ToServer, _) => {
-                        let text = String::from_utf8_lossy(pl);
+                        let text = vcod_common::text::latin1(pl);
                         if let Some(q) = text.strip_prefix("connect \"").and_then(|ui| {
                             oob::info_value_for_key(ui.trim_end_matches('"'), "qport")
                         }) {

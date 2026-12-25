@@ -794,9 +794,9 @@ mod tests {
         let cs = ConfigStrings::from_gamestate(&gs);
         // kar98k's own file with a notetrack sound, and a note on its fire
         // clip's fourth frame.
-        let text = String::from_utf8_lossy(&fs.read("weapons/mp/kar98k_mp").unwrap())
+        let text = vcod_common::text::latin1(&fs.read("weapons/mp/kar98k_mp").unwrap())
             .replace("\\noteTrackSoundA\\", "\\noteTrackSoundA\\weap_test_note");
-        let types = weapon::player_anim_types(&String::from_utf8_lossy(
+        let types = weapon::player_anim_types(&vcod_common::text::latin1(
             &fs.read("mp/playeranimtypes.txt").unwrap(),
         ));
         let def = weapon::parse("kar98k_mp", text.as_bytes(), &types)

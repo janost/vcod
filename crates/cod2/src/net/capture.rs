@@ -94,7 +94,7 @@ pub fn replay(cap: &Capture) -> anyhow::Result<Replayed> {
             match (dir, oob::parse_reply(pl)) {
                 (Dir::FromServer, Reply::Challenge(c)) => challenge = Some(c),
                 (Dir::ToServer, _) => {
-                    let text = String::from_utf8_lossy(pl);
+                    let text = vcod_common::text::latin1(pl);
                     let qport = text
                         .strip_prefix("connect \"")
                         .and_then(|ui| oob::info_value_for_key(ui.trim_end_matches('"'), "qport"));

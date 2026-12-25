@@ -1708,7 +1708,7 @@ STATE COMBAT
         let text = fs
             .read("mp/playeranim.script")
             .expect("mp/playeranim.script in the paks");
-        let s = AnimScript::parse(&String::from_utf8_lossy(&text)).unwrap();
+        let s = AnimScript::parse(&crate::text::latin1(&text)).unwrap();
         let mut unknown: Vec<String> = s
             .states
             .values()

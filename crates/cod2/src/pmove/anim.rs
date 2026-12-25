@@ -168,7 +168,7 @@ impl AnimTable {
     pub fn load(fs: &dyn AssetSource) -> Result<AnimTable> {
         let anim_types = fs
             .read("mp/playeranimtypes.txt")
-            .map(|t| crate::weapon::player_anim_types(&String::from_utf8_lossy(&t)))
+            .map(|t| crate::weapon::player_anim_types(&vcod_common::text::latin1(&t)))
             .unwrap_or_default();
         Ok(AnimTable {
             anims: PlayerAnims::load(fs)?,

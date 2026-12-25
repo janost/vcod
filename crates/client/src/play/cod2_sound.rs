@@ -1363,7 +1363,7 @@ mod tests {
         let mut named = std::collections::BTreeSet::new();
         let mut script_missing = Vec::new();
         for path in &scripts {
-            let text = String::from_utf8_lossy(&fs.read(path).unwrap()).into_owned();
+            let text = vcod_common::text::latin1(&fs.read(path).unwrap());
             let stem = path.rsplit('/').next().unwrap().trim_end_matches(".gsc");
             let own = maps
                 .iter()

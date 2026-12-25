@@ -217,9 +217,9 @@ impl Client {
             && !self.recording.as_ref().is_some_and(|r| r.waiting)
     }
 
-    /// The next packet: unacknowledged commands, `cmds` as `clc_move` or
+    /// The next message's packets, in send order: unacknowledged commands, `cmds` as `clc_move` or
     /// `clc_moveNoDelta` (none: no move op), then `clc_EOF`.
-    pub fn build_packet(&mut self, cmds: &[UserCmd2]) -> anyhow::Result<Vec<u8>> {
+    pub fn build_packets(&mut self, cmds: &[UserCmd2]) -> anyhow::Result<Vec<Vec<u8>>> {
         let mut w = MsgWriter::new(&self.huff);
         // The ack is the server's word: no more than the ring is resent.
         let first = self
@@ -308,8 +308,8 @@ mod tests {
             if ack < 0 {
                 assert_eq!(cl.reliable_acknowledge, cl.reliable_sequence, "{ack:#x}");
             }
-            let packet = cl.build_packet(&[]).unwrap();
-            assert!(packet.len() < 64, "{ack:#x}: {} bytes", packet.len());
+            let packets = cl.build_packets(&[]).unwrap().concat();
+            assert!(packets.len() < 64, "{ack:#x}: {} bytes", packets.len());
         }
     }
 }

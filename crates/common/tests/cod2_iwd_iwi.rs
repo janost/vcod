@@ -25,7 +25,7 @@ fn cod2_search_path_reads_and_overrides() {
             .ends_with("iw_15.iwd")
     );
     assert_eq!(gsc.len(), 3354);
-    assert!(String::from_utf8_lossy(&gsc).contains("level.radio"));
+    assert!(vcod_common::text::latin1(&gsc).contains("level.radio"));
 
     // In iw_06 and iw_15.
     assert!(

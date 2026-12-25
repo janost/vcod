@@ -627,7 +627,7 @@ mod tests {
 
     pub(super) fn reply_text(sv: &mut Server) -> (String, String) {
         let (_, cmd, rest) = reply(sv);
-        (cmd, String::from_utf8_lossy(&rest).trim().to_string())
+        (cmd, vcod_common::text::latin1(&rest).trim().to_string())
     }
 
     pub(super) fn challenge_for(sv: &mut Server, from: SocketAddr, now: Instant) -> i32 {
@@ -749,7 +749,7 @@ mod tests {
     pub(super) fn active_at(sv: &mut Server, from: SocketAddr, now: Instant) -> Netchan {
         let huff = Huffman::new();
         let mut nc = connected(sv, from, now);
-        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap();
+        let pkt = nc.build_out(0, 0, 0, &ack_ops(), &huff).unwrap().concat();
         sv.handle_packet(from, &pkt, now);
         for (_, pkt) in sv.take_outgoing() {
             let _ = nc.process_in(&pkt, &huff).unwrap();
@@ -763,7 +763,9 @@ mod tests {
         let ack = nc.incoming_sequence as i32;
         sv.handle_packet(
             from,
-            &nc.build_out(0x10, ack, 0, &ack_ops(), &huff).unwrap(),
+            &nc.build_out(0x10, ack, 0, &ack_ops(), &huff)
+                .unwrap()
+                .concat(),
             now,
         );
         nc
@@ -779,7 +781,8 @@ mod tests {
         let ops = move_ops(sv.core.checksum_feed, ack, NULL_USERCMD);
         let pkt = nc
             .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
-            .unwrap();
+            .unwrap()
+            .concat();
         sv.handle_packet(addr(5), &pkt, now);
         nc
     }
@@ -842,7 +845,7 @@ mod tests {
             .into_iter()
             .map(|(to, pkt)| {
                 assert_eq!(to, addr(9));
-                String::from_utf8_lossy(&pkt[4..]).into_owned()
+                vcod_common::text::latin1(&pkt[4..])
             })
             .collect()
     }

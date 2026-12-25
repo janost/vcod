@@ -234,7 +234,7 @@ impl VehicleInfos {
             let Some(bytes) = fs.read(&format!("vehicles/{name}")) else {
                 continue;
             };
-            let text = String::from_utf8_lossy(&bytes);
+            let text = vcod_common::text::latin1(&bytes);
             let Some(body) = text.strip_prefix(HEADER) else {
                 log::warn!("vehicles/{name}: not a VEHICLEFILE");
                 continue;

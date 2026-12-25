@@ -13,9 +13,9 @@ use super::ScriptMenus;
 /// The `ui_mp` menus' `feeder` numbers of `mods_menu`'s and `player_profile`'s list boxes.
 pub const FEEDER_MODS: f32 = 9.0;
 pub const FEEDER_PROFILES: f32 = 24.0;
-/// The bytes of a mod's `description.txt` the list shows (`FS_GetModList`
+/// The characters of a mod's `description.txt` the list shows (`FS_GetModList`
 /// reads 0x30).
-const DESCRIPTION_BYTES: usize = 0x30;
+const DESCRIPTION_CHARS: usize = 0x30;
 /// `UI_CreatePlayerProfile` refuses past 64 profiles, and keeps a new
 /// name's first 31 bytes (cod4-front-end.md 3).
 const MAX_PROFILES: usize = 64;
@@ -102,8 +102,9 @@ pub fn mod_list(root: &Path) -> Vec<(String, String)> {
             let desc = std::fs::read(e.path().join("description.txt"))
                 .ok()
                 .map(|b| {
-                    let b = &b[..b.len().min(DESCRIPTION_BYTES)];
-                    String::from_utf8_lossy(b).trim().to_string()
+                    let text = vcod_common::text::utf8_or_latin1(b);
+                    let text: String = text.chars().take(DESCRIPTION_CHARS).collect();
+                    text.trim().to_string()
                 })
                 .filter(|d| !d.is_empty())
                 .unwrap_or_else(|| name.clone());
@@ -564,12 +565,12 @@ mod tests {
         ] {
             std::fs::create_dir_all(r.join(d)).unwrap();
         }
-        std::fs::write(r.join("Mods/ModWarfare/description.txt"), "x".repeat(0x40)).unwrap();
+        std::fs::write(r.join("Mods/ModWarfare/description.txt"), [0xfc; 0x40]).unwrap();
         std::fs::write(r.join("players/profiles/active.txt"), "BRAVO\n").unwrap();
         assert_eq!(
             mod_list(r),
             [
-                ("ModWarfare".to_string(), "x".repeat(0x30)),
+                ("ModWarfare".to_string(), "\u{fc}".repeat(0x30)),
                 ("plain".to_string(), "plain".to_string())
             ]
         );
@@ -628,22 +629,20 @@ mod tests {
     }
 }
 
-/// As `CL_GetCDKey` copies them: by bytes, so a key with a multi-byte character splits where
-/// retail's does.
+/// As `CL_GetCDKey` copies them: by retail's bytes, one character each.
 fn key_quarters(key: &str) -> Option<[String; 4]> {
-    let b = key.as_bytes();
-    (b.len() == 16).then(|| {
-        std::array::from_fn(|i| String::from_utf8_lossy(&b[i * 4..i * 4 + 4]).into_owned())
-    })
+    let b = vcod_common::text::latin1_bytes(key);
+    (b.len() == 16)
+        .then(|| std::array::from_fn(|i| vcod_common::text::latin1(&b[i * 4..i * 4 + 4])))
 }
 
 #[cfg(test)]
 mod key_tests {
     #[test]
-    fn a_key_with_a_two_byte_character_splits_by_bytes() {
-        let q = super::key_quarters("ABC\u{e9}DEFGHIJKLMN").unwrap();
-        assert_eq!(q[0], "ABC\u{fffd}");
-        assert_eq!(q[3], "KLMN");
+    fn a_key_splits_by_retails_bytes() {
+        let q = super::key_quarters("ABC\u{e9}DEFGHIJKLMNO").unwrap();
+        assert_eq!(q[0], "ABC\u{e9}");
+        assert_eq!(q[3], "LMNO");
         assert_eq!(super::key_quarters("ABCD").map(|_| ()), None);
     }
 }

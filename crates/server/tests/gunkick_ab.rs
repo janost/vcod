@@ -42,7 +42,7 @@ const EDITS: &[(&str, &str)] = &[
 
 /// The stock file with [`EDITS`] applied: `WEAPONFILE\key\value...`.
 fn edited(stock: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(stock);
+    let text = vcod_common::text::latin1(stock);
     let mut parts: Vec<String> = text.split('\\').map(str::to_string).collect();
     let mut i = 1;
     while i + 1 < parts.len() {
@@ -343,7 +343,7 @@ fn a_uo_sighted_burst_climbs_with_the_gun_kick() {
 
 /// `key`'s value in a `WEAPONFILE\key\value...` file.
 fn file_key(stock: &[u8], key: &str) -> f32 {
-    let text = String::from_utf8_lossy(stock);
+    let text = vcod_common::text::latin1(stock);
     let parts: Vec<&str> = text.split('\\').collect();
     parts[1..]
         .chunks(2)

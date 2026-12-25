@@ -21,6 +21,7 @@ use vcod_cod4::net::events::event_name;
 use vcod_cod4::net::parse::{Gamestate, Op};
 use vcod_cod4::net::pure::block_checksum_key32;
 use vcod_common::net::Userinfo;
+use vcod_common::text::latin1;
 
 /// `CS_SCRIPT_MENUS`: `mr` names a menu by its index past this slot (not measured).
 const CS_MENUS: u16 = 1970;
@@ -966,7 +967,7 @@ fn main() -> Result<()> {
                         fetch.awaiting_gamestate = false;
                         if let Some(d) = download.take() {
                             let gs = conn.client.gamestate.as_ref().context("gamestate")?;
-                            let si = String::from_utf8_lossy(gs.configstring(1)).into_owned();
+                            let si = latin1(gs.configstring(1));
                             fetch.queue = match d.as_str() {
                                 "auto" => missing_files(&si, |_| false, |_| None)
                                     .into_iter()
@@ -979,13 +980,13 @@ fn main() -> Result<()> {
                         }
                         if let Some(cp) = conn.commands().iter().position(|c| c.starts_with(b"cp "))
                         {
-                            let text = String::from_utf8_lossy(&conn.commands()[cp]);
+                            let text = latin1(&conn.commands()[cp]);
                             let first = conn.reliable_sequence() as usize - conn.commands().len();
                             eprintln!("command {}: {text}", first + cp + 1);
                         }
                     }
                     Op::ServerCommand { sequence, text } => {
-                        let t = String::from_utf8_lossy(text);
+                        let t = latin1(text);
                         eprintln!("server command {sequence}: {t}");
                         if let Some(w) = t.strip_prefix("a ").and_then(|w| w.trim().parse().ok())
                             && script == Script::Swap

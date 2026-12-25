@@ -1388,8 +1388,7 @@ impl Cod2Session {
             self.pending.clear();
             return Ok(());
         };
-        self.last_packet = clock_now();
-        let new = std::mem::take(&mut self.pending).len();
+        let new = self.pending.len();
         let n =
             packet_cmds(new, &self.dup, self.sent.len()).max(usize::from(!self.sent.is_empty()));
         let cmds: Vec<UserCmd2> = self
@@ -1398,12 +1397,17 @@ impl Cod2Session {
             .skip(self.sent.len() - n)
             .copied()
             .collect();
+        // Before anything is taken: an error loses no cmd.
+        let pkts = self.client.build_packets(&cmds)?;
+        self.pending.clear();
+        self.last_packet = clock_now();
         self.dup.push_back(new);
         while self.dup.len() > self.packet_dup {
             self.dup.pop_front();
         }
-        let pkt = self.client.build_packet(&cmds)?;
-        sock.send(&pkt);
+        for pkt in &pkts {
+            sock.send(pkt);
+        }
         self.meter
             .sent(cmds.last().map(|c| c.server_time), self.last_packet);
         self.stats.packets_sent += 1;
@@ -1807,7 +1811,7 @@ impl Cod2Session {
         };
         self.client.add_disconnect();
         for _ in 0..3 {
-            if let Ok(p) = self.client.build_packet(&[]) {
+            for p in self.client.build_packets(&[]).into_iter().flatten() {
                 sock.send(&p);
             }
         }
@@ -2850,7 +2854,7 @@ mod tests {
         assert_eq!(s.client.reliable_sequence, seq + 2);
         let id = s.server_id();
         let sent: Vec<String> = [seq + 1, seq + 2]
-            .map(|n| String::from_utf8_lossy(s.client.reliable_command(n)).into_owned())
+            .map(|n| vcod_common::text::latin1(s.client.reliable_command(n)))
             .into();
         assert_eq!(
             sent,
@@ -2996,6 +3000,26 @@ mod tests {
         assert_eq!(packet_cmds(3, &dup, 4), 4, "only what is kept");
         dup[0] = 40;
         assert_eq!(packet_cmds(3, &dup, 128), 32);
+    }
+
+    #[test]
+    fn a_message_too_long_to_go_keeps_its_cmds() {
+        let mut s = session(None);
+        // 16 KB and more that no acknowledge has come for.
+        for i in 0..100u32 {
+            let text = |n: u32| char::from(b'!' + (i * 31 + n * n) as u8 % 90);
+            s.send_command(&(0..400).map(text).collect::<String>());
+        }
+        s.keep(s.client.idle_cmd(100));
+        let at = s.last_packet;
+        assert!(s.send_due().is_err());
+        assert_eq!((s.pending.len(), s.last_packet), (1, at));
+        assert!(s.dup.is_empty());
+
+        s.client.reliable_acknowledge = 99;
+        s.send_due().unwrap();
+        assert_eq!((s.pending.len(), s.stats.packets_sent), (0, 1));
+        assert_eq!(s.dup, [1]);
     }
 
     #[test]

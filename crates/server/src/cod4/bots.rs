@@ -1736,7 +1736,7 @@ mod tests {
                 (z.raw_files.iter())
                     .find(|r| r.name.eq_ignore_ascii_case("maps/mp/gametypes/sd.gsc"))
             })
-            .map(|r| String::from_utf8_lossy(&r.data).into_owned())
+            .map(|r| vcod_common::text::latin1(&r.data))
             .expect("the zones' sd.gsc");
         Some((sv, text))
     }

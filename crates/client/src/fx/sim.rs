@@ -4394,7 +4394,7 @@ mod tests {
         let mut alone = FxSystem::new();
         alone.set_view(Vec3::ZERO);
         alone.spawn_effect_for_test(
-            efx::parse(&String::from_utf8_lossy(
+            efx::parse(&vcod_common::text::latin1(
                 &fs.read("fx/explosions/grenade2.efx").unwrap(),
             ))
             .unwrap(),

@@ -709,7 +709,7 @@ mod tests {
             let (mut c, _) = listener.accept().unwrap();
             let mut req = [0u8; 1024];
             let n = c.read(&mut req).unwrap();
-            let line = String::from_utf8_lossy(&req[..n])
+            let line = vcod_common::text::latin1(&req[..n])
                 .lines()
                 .next()
                 .unwrap()

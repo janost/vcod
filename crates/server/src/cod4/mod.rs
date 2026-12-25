@@ -1938,7 +1938,7 @@ fn listed_gametypes(zones: &crate::game::cod4::Cod4Zones) -> Vec<String> {
     let text = zones.source.read(&list).unwrap_or_default();
     vcod_common::text::cmd_tokenize(
         vcod_common::game::Game::Cod4,
-        &String::from_utf8_lossy(&text),
+        &vcod_common::text::latin1(&text),
     )
 }
 

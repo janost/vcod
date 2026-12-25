@@ -439,7 +439,7 @@ fn a_quote_in_a_serverinfo_value_is_stripped_like_retail() {
             sv.handle_packet(at, &vcod_common::net::connectionless::build_oob(ask), now);
             for (_, p) in sv.take_outgoing().into_iter().filter(|(to, _)| *to == at) {
                 let (_, rest) = vcod_common::net::connectionless::parse_oob(&p).unwrap();
-                let text = String::from_utf8_lossy(rest).into_owned();
+                let text = vcod_common::text::latin1(rest);
                 let info = text.lines().next().unwrap_or("").to_string();
                 got.push(info_value_for_key(&info, key).map(str::to_string));
             }

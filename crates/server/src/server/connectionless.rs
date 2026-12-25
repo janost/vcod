@@ -638,6 +638,7 @@ impl Server {
 mod tests {
     use super::*;
     use crate::server::tests::*;
+    use vcod_common::text::latin1;
 
     /// However long the caller took to build the server.
     #[test]
@@ -658,7 +659,7 @@ mod tests {
         let (to, cmd, rest) = reply(&mut sv);
         assert_eq!(to, addr(5));
         assert_eq!(cmd, "infoResponse");
-        let info = String::from_utf8_lossy(&rest);
+        let info = latin1(&rest);
         assert_eq!(info_value_for_key(&info, "challenge"), Some("4242"));
         assert_eq!(info_value_for_key(&info, "mapname"), Some("mp_carentan"));
         assert_eq!(info_value_for_key(&info, "protocol"), Some("1"));
@@ -681,7 +682,7 @@ mod tests {
         sv.set_cvar("fs_game", "mymod");
         sv.handle_packet(addr(5), &oob("getinfo 1"), now);
         let (_, _, rest) = reply(&mut sv);
-        let info = String::from_utf8_lossy(&rest);
+        let info = latin1(&rest);
         assert!(info.ends_with("\\pure\\0\\game\\mymod\\sv_allowAnonymous\\0\\pswrd\\0"));
     }
 
@@ -692,7 +693,7 @@ mod tests {
         sv.handle_packet(addr(5), &oob("getstatus 7"), now);
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(cmd, "statusResponse");
-        let text = String::from_utf8_lossy(&rest);
+        let text = latin1(&rest);
         let (info, players) = text.split_once('\n').unwrap();
         assert_eq!(info_value_for_key(info, "sv_hostname"), Some("vcod test"));
         assert_eq!(info_value_for_key(info, "challenge"), Some("7"));
@@ -739,7 +740,7 @@ mod tests {
                 sv.handle_packet(addr(10 + n as u16), &oob(query), now);
                 let (_, cmd, rest) = reply(&mut sv);
                 assert_eq!(cmd, answer);
-                let text = String::from_utf8_lossy(&rest);
+                let text = latin1(&rest);
                 assert!(
                     !text.contains("challenge"),
                     "{} {text}",
@@ -751,7 +752,7 @@ mod tests {
         sv.handle_packet(addr(5), &oob("getinfo"), now);
         let (_, _, rest) = reply(&mut sv);
         assert_eq!(
-            String::from_utf8_lossy(&rest),
+            latin1(&rest),
             "\\protocol\\1\\hostname\\vcod test\\mapname\\mp_carentan\\clients\\0\\sv_maxclients\\4\\gametype\\dm\\pure\\0\\sv_allowAnonymous\\0\\pswrd\\0"
         );
     }
@@ -779,13 +780,10 @@ mod tests {
         let long = "a".repeat(1000);
         sv.handle_packet(addr(5), &oob(&format!("getinfo {long}")), now);
         let (_, _, rest) = reply(&mut sv);
-        assert_eq!(
-            String::from_utf8_lossy(&rest),
-            format!("\\challenge\\{long}\\protocol\\6")
-        );
+        assert_eq!(latin1(&rest), format!("\\challenge\\{long}\\protocol\\6"));
         sv.handle_packet(addr(6), &oob(&format!("getstatus {long}")), now);
         let (_, _, rest) = reply(&mut sv);
-        let text = String::from_utf8_lossy(&rest);
+        let text = latin1(&rest);
         assert!(!text.contains("challenge"), "{text}");
         assert!(text.ends_with("\\pswrd\\0\\mod\\1\n"), "{text}");
     }
@@ -799,14 +797,14 @@ mod tests {
         sv.set_cvar("fs_restrict", "1");
         sv.handle_packet(addr(5), &oob("getstatus 7"), now);
         let (_, _, rest) = reply(&mut sv);
-        let text = String::from_utf8_lossy(&rest);
+        let text = latin1(&rest);
         assert!(
             text.ends_with("\\challenge\\7\\sv_keywords\\demo \\pswrd\\0\n"),
             "{text}"
         );
         sv.handle_packet(addr(7), &oob("getinfo 7"), now);
         let (_, _, rest) = reply(&mut sv);
-        assert!(!String::from_utf8_lossy(&rest).contains("demo"));
+        assert!(!latin1(&rest).contains("demo"));
     }
 
     /// cod15-protocol-diff.md 1. `kc` is `scr_killcam`'s string.
@@ -819,7 +817,7 @@ mod tests {
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(cmd, "infoResponse");
         assert_eq!(
-            String::from_utf8_lossy(&rest),
+            latin1(&rest),
             "\\challenge\\xyz\\protocol\\6\\hostname\\vcod test\\mapname\\mp_carentan\\sv_maxclients\\4\\gametype\\dm\\kc\\1\\hw\\1\\pb\\0\\mod\\1"
         );
         // A password and a client: `clients` counts the private slots too,
@@ -829,7 +827,7 @@ mod tests {
         sv.core.clients[0] = Some(Client::new(addr(9), 1, 0, "\\name\\x".into(), now));
         sv.handle_packet(addr(5), &oob("getinfo 1"), now);
         let (_, _, rest) = reply(&mut sv);
-        let info = String::from_utf8_lossy(&rest);
+        let info = latin1(&rest);
         assert!(
             info.contains("\\clients\\1\\sv_maxclients\\3\\gametype\\dm\\pswrd\\1\\kc\\1"),
             "{info}"
@@ -844,7 +842,7 @@ mod tests {
         sv.set_cvar("sv_punkbuster", "1");
         sv.handle_packet(addr(5), &oob("getinfo x"), now);
         let (_, _, rest) = reply(&mut sv);
-        assert!(String::from_utf8_lossy(&rest).ends_with("\\pb\\0\\mod\\1"));
+        assert!(latin1(&rest).ends_with("\\pb\\0\\mod\\1"));
     }
 
     /// It ends `challenge`, `pswrd`, `mod`, and the serverinfo names protocol
@@ -856,7 +854,7 @@ mod tests {
         sv.handle_packet(addr(5), &oob("getstatus 7"), now);
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(cmd, "statusResponse");
-        let text = String::from_utf8_lossy(&rest);
+        let text = latin1(&rest);
         let (info, _) = text.split_once('\n').unwrap();
         assert_eq!(info_value_for_key(info, "protocol"), Some("6"));
         assert_eq!(info_value_for_key(info, "shortversion"), Some("1.5"));
@@ -907,13 +905,13 @@ mod tests {
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(cmd, "infoResponse");
         assert_eq!(
-            String::from_utf8_lossy(&rest),
+            latin1(&rest),
             "\\challenge\\xyz\\protocol\\22\\hostname\\vcod test\\mapname\\mp_carentan\\sv_maxclients\\4\\gametype\\dm\\ff\\1\\kc\\1\\jps\\1\\tnk\\1\\hw\\1\\pb\\0\\mod\\1"
         );
         sv.handle_packet(addr(5), &oob("getstatus 7"), now);
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(cmd, "statusResponse");
-        let status = String::from_utf8_lossy(&rest);
+        let status = latin1(&rest);
         // The serverinfo half is the level's cvar table, measured byte for
         // byte against retail in coduo-diff.md 20; the trailer is 1.5's.
         assert!(
@@ -981,7 +979,7 @@ mod tests {
         sv.handle_packet(addr(6), &oob("getchallenge"), now);
         let (_, _, c) = reply(&mut sv);
         assert_ne!(a, c);
-        assert!(String::from_utf8_lossy(&a).trim().parse::<i32>().is_ok());
+        assert!(latin1(&a).trim().parse::<i32>().is_ok());
     }
 
     #[test]
@@ -1171,7 +1169,7 @@ mod tests {
         let pswrd = |sv: &mut Server, query: &str| {
             sv.handle_packet(addr(5), &oob(&format!("{query} x")), now);
             let (_, _, rest) = reply(sv);
-            let text = String::from_utf8_lossy(&rest).to_string();
+            let text = latin1(&rest);
             info_value_for_key(text.lines().next().unwrap_or(""), "pswrd").map(str::to_string)
         };
         for (value, flag) in [("", "0"), ("secret", "1"), ("none", "1")] {
@@ -1209,7 +1207,7 @@ mod tests {
             let text = |to: SocketAddr| -> Vec<String> {
                 out.iter()
                     .filter(|(a, _)| *a == to)
-                    .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+                    .map(|(_, p)| latin1(&p[4..]))
                     .collect()
             };
             (text(addr(9)), text(master))

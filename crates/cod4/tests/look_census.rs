@@ -43,7 +43,7 @@ fn every_stock_map_has_its_fog_and_vision() {
                     .clone()
             }
         };
-        let text = String::from_utf8_lossy(&file.data).to_ascii_lowercase();
+        let text = vcod_common::text::latin1(&file.data).to_ascii_lowercase();
         let missing: Vec<&str> = KEYS
             .into_iter()
             .filter(|k| {

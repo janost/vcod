@@ -427,9 +427,7 @@ impl Cod4Level {
         let source = zones.source.clone();
         let read = move |path: &str| {
             use vcod_common::asset_source::AssetSource;
-            source
-                .read(path)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
+            source.read(path).map(|b| vcod_common::text::latin1(&b))
         };
         let rules = Rules {
             shock_slows: vcod_cod4::shock::movement_bits(&names, &read),

@@ -748,7 +748,7 @@ pub const STEADY_WEAPON: &[(&str, &str)] = &[
 pub fn steady_weapon(fs: &mut vcod_common::pk3::Pk3Fs, weapon: &str) {
     let path = format!("weapons/mp/{weapon}");
     let stock = fs.read(&path).expect("the stock weapon file");
-    let text = String::from_utf8_lossy(&stock);
+    let text = vcod_common::text::latin1(&stock);
     let mut parts: Vec<String> = text.split('\\').map(str::to_string).collect();
     let mut i = 1;
     while i + 1 < parts.len() {

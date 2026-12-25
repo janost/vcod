@@ -5,6 +5,7 @@
 use super::test_harness::test_cfg;
 use super::*;
 use vcod_cod4::net::capture;
+use vcod_common::text::latin1;
 
 /// Replies that differ by nature, each with its reason.
 const GAPS: &[(&str, &str)] = &[(
@@ -40,7 +41,7 @@ fn oob_replies_match_retail_byte_for_byte() {
         match l.dir.as_str() {
             "s2c" => {
                 if let Some(c) = text.strip_prefix(b"challengeResponse ") {
-                    retail_challenge = String::from_utf8_lossy(c).into_owned();
+                    retail_challenge = latin1(c);
                 }
                 theirs.push(l.data.clone());
             }
@@ -48,7 +49,7 @@ fn oob_replies_match_retail_byte_for_byte() {
                 let mut pkt = l.data.clone();
                 // Our challenge in place of retail's.
                 if text.starts_with(b"connect ") {
-                    let s = String::from_utf8_lossy(text).replace(
+                    let s = latin1(text).replace(
                         &format!("\\challenge\\{retail_challenge}"),
                         &format!("\\challenge\\{our_challenge}"),
                     );
@@ -58,7 +59,7 @@ fn oob_replies_match_retail_byte_for_byte() {
                 for (to, p) in server.take_outgoing() {
                     assert_eq!(to, from);
                     if let Some(c) = oob(&p).and_then(|t| t.strip_prefix(b"challengeResponse ")) {
-                        our_challenge = String::from_utf8_lossy(c).into_owned();
+                        our_challenge = latin1(c);
                     }
                     ours.push(p);
                 }
@@ -73,15 +74,11 @@ fn oob_replies_match_retail_byte_for_byte() {
             .iter()
             .find(|(prefix, _)| oob(t).is_some_and(|t| t.starts_with(prefix.as_bytes())));
         if gap.is_some() {
-            let num = |d: &[u8]| String::from_utf8_lossy(&d[4 + 18..]).parse::<i32>().is_ok();
-            assert!(num(o) && num(t), "{:?}", String::from_utf8_lossy(o));
+            let num = |d: &[u8]| latin1(&d[4 + 18..]).parse::<i32>().is_ok();
+            assert!(num(o) && num(t), "{:?}", latin1(o));
             continue;
         }
-        assert_eq!(
-            String::from_utf8_lossy(o),
-            String::from_utf8_lossy(t),
-            "a reply differs from retail's"
-        );
+        assert_eq!(latin1(o), latin1(t), "a reply differs from retail's");
     }
 }
 
@@ -119,7 +116,7 @@ fn engine_configstrings_match_retail() {
     }
     server.refresh_info_configstrings();
     let ours = Gamestate::from_table(0, &server.core.configstrings, &BTreeMap::new(), 0, 0);
-    let text = |gs: &Gamestate, i: u16| String::from_utf8_lossy(gs.configstring(i)).into_owned();
+    let text = |gs: &Gamestate, i: u16| latin1(gs.configstring(i));
     let mut checked = vec![0u16, 2];
     if install.is_some() {
         // Its `exec default_mp_gamesettings.cfg` ran too, the later of

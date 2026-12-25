@@ -353,7 +353,7 @@ mod tests {
                 let text = fs
                     .read(path)
                     .unwrap_or_else(|| panic!("{path} not in the paks"));
-                crate::fx::efx::parse(&String::from_utf8_lossy(&text)).unwrap();
+                crate::fx::efx::parse(&vcod_common::text::latin1(&text)).unwrap();
             }
             let p = &PROTOCOL_V22;
             // mp_cassino's square is cobblestone (rock), mp_peaks' road snow.

@@ -201,7 +201,7 @@ pub(crate) mod tests {
         let mut named = 0;
         for (i, name) in names.iter().enumerate() {
             let text = fs.read(&format!("weapons/mp/{name}")).unwrap();
-            let old = vcod_common::xmodel::parse_weapon(&String::from_utf8_lossy(&text));
+            let old = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&text));
             let def = &w.get(i as i32 + 1).unwrap_or_else(|| panic!("{name}")).def;
             for key in KEYS {
                 let was = old.get(key).map(|v| v.trim()).filter(|v| !v.is_empty());
