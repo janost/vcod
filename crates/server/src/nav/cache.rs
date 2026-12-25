@@ -365,9 +365,10 @@ impl NavJob {
                 (g, "built")
             })
         };
+        let thread = std::thread::Builder::new().name("nav build".into());
         NavJob {
             ready: None,
-            building: Some(std::thread::spawn(build)),
+            building: Some(thread.spawn(build).expect("start the nav build")),
             cancel,
         }
     }

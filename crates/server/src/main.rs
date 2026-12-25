@@ -189,12 +189,18 @@ fn main() -> Result<()> {
     if let Some(line) = mod_folder {
         log::info!("{line}");
     }
+    let main = std::thread::current().id();
     let default_panic = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        // A boundary catches it and the server runs on (`engine::contain`).
-        if vcod_common::contain::catching() {
+        let thread = std::thread::current();
+        let on_main = thread.id() == main;
+        if !ends_console(vcod_common::contain::catching(), on_main, thread.name()) {
             if vcod_common::contain::loud() {
-                log::error!("{info}\n{}", vcod_common::contain::stack());
+                let who = match thread.name() {
+                    _ if on_main => String::new(),
+                    name => format!("{}: ", name.unwrap_or("a helper thread")),
+                };
+                log::error!("{who}{info}\n{}", vcod_common::contain::stack());
             }
             return;
         }
@@ -236,6 +242,13 @@ fn main() -> Result<()> {
     }
     let (mut server, net) = cod1_server(args, sock)?;
     serve(&mut server, net, console, trace, interrupt)
+}
+
+/// Whether a panic takes the console with it: one that unwinds the main thread
+/// ends the process, and the tty console's reader may hold the lock the log
+/// writer takes. A boundary (`engine::contain`) or the thread's owner has the rest.
+fn ends_console(catching: bool, on_main: bool, thread: Option<&str>) -> bool {
+    !catching && (on_main || thread == Some(vcod_server::tty_console::THREAD))
 }
 
 /// Ctrl-C, SIGTERM, the console window's X on Windows: before the frame
@@ -837,7 +850,8 @@ fn bind_ip(net_ip: Option<&str>) -> Result<std::net::Ipv4Addr> {
 fn listen(sock: UdpSocket) -> Result<Net> {
     let (packet_tx, packets) = std::sync::mpsc::sync_channel(PACKET_QUEUE);
     let reader = sock.try_clone().context("cloning the socket")?;
-    std::thread::spawn(move || {
+    let thread = std::thread::Builder::new().name("packet reader".into());
+    let read = move || {
         let mut buf = vec![0u8; MAX_DATAGRAM + 1];
         loop {
             match reader.recv_from(&mut buf) {
@@ -854,7 +868,8 @@ fn listen(sock: UdpSocket) -> Result<Net> {
                 Err(e) => log::debug!("recv: {e}"),
             }
         }
-    });
+    };
+    thread.spawn(read).context("starting the packet reader")?;
     Ok((sock, packets))
 }
 
@@ -1552,6 +1567,20 @@ mod tests {
         assert_eq!(schedule.owed(stalled), 1);
         schedule.ran(1);
         assert_eq!(schedule.next, stalled + FRAME);
+    }
+
+    #[test]
+    fn a_helper_threads_panic_leaves_the_console() {
+        for (catching, on_main, thread, ends) in [
+            (false, true, Some("main"), true),
+            (true, true, Some("main"), false),
+            (false, false, Some("nav build"), false),
+            (false, false, None, false),
+            (false, false, Some(vcod_server::tty_console::THREAD), true),
+        ] {
+            let got = ends_console(catching, on_main, thread);
+            assert_eq!(got, ends, "{thread:?}, caught {catching}");
+        }
     }
 
     /// On a simulated clock, as [`serve`] runs it.

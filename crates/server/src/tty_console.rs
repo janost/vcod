@@ -12,6 +12,9 @@ const LINE_MAX: usize = 255;
 /// `TTY_HISTORY`: `Hist_Add` stops counting at 32.
 const HISTORY: usize = 32;
 
+/// The reader thread's name, which the binary's panic hook asks for.
+pub const THREAD: &str = "tty console";
+
 /// The line being typed and the lines entered before it, newest first.
 #[derive(Default)]
 pub struct Editor {
@@ -237,7 +240,7 @@ pub use term::{LogStderr, is_tty, restore, start};
 /// the log writer that works around the line.
 #[cfg(unix)]
 mod term {
-    use super::{Editor, Step};
+    use super::{Editor, Step, THREAD};
     use crate::stdin_console::Input;
     use std::io::Write;
     use std::sync::mpsc::{Sender, sync_channel};
@@ -286,7 +289,10 @@ mod term {
             return Err(std::io::Error::last_os_error());
         }
         *lock(&LINE) = Some(Editor::default());
-        std::thread::spawn(move || read_keys(&tx));
+        std::thread::Builder::new()
+            .name(THREAD.into())
+            .spawn(move || read_keys(&tx))
+            .expect("start the tty console");
         Ok(())
     }
 
