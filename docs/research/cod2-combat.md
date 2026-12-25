@@ -1600,10 +1600,10 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   behind it for the flags. With nothing stored yet the body met is
   (0x8122299, 0x812233f): a teammate inside `g_friendlyNameDist` (0x87a24bc,
   default 15000), anyone else inside `enemyCrosshairRange`. VERIFIED (the
-  instructions). CoD4 has no `isLookingAt`, and reads its `trigger_lookat`
-  constant nowhere: `cod4_lnxded` 0x836f164 has the store at 0x80a405e as its
-  one reference. VERIFIED. The trace's cost on a full server is in
-  `cod4-server-frame.md` 10.
+  instructions). CoD4 has no `isLookingAt`, and the store at 0x80a405e is
+  the one direct reference to its `trigger_lookat` constant (`cod4_lnxded`
+  0x836f164). VERIFIED. INFERRED: CoD4's never fires. The trace's
+  cost on a full server is in `cod4-server-frame.md` 10.
 - The knockback's `pm_time` (`knockback * 2` in 50..200) and the velocity
   after it match to the bit once the two clients' packets run in send
   order. VERIFIED, the gate. The push runs along the shot's forward (9.6)
