@@ -591,12 +591,24 @@ fn rcon_window<P: Bare>() {
     assert_eq!(r.ask(from, "rcon pw status"), answer(unset));
     r.set(cvar, "pw");
     r.now += Duration::from_millis(500);
-    assert_eq!(r.ask(from, "rcon no status"), answer(wrong));
+    assert_eq!(r.ask(from, "rcon no bogus_cmd"), answer(wrong));
     r.now += Duration::from_millis(499);
     assert_eq!(r.ask(from, "rcon pw status"), "", "inside the window");
     r.now += Duration::from_millis(1);
     let status = r.ask(from, "rcon pw status");
     assert!(status.starts_with("print\nmap: mp_"), "{status:?}");
+    for (line, reply) in [
+        ("bogus_cmd x", "Unknown command \"bogus_cmd\""),
+        ("say", "Usage: say <text>"),
+        ("", ""),
+    ] {
+        r.now += Duration::from_millis(500);
+        assert_eq!(
+            r.ask(from, &format!("rcon pw {line}")),
+            answer(reply).trim_end(),
+            "{line:?}"
+        );
+    }
 }
 
 /// Past 1023 bytes a client's command buffer cuts a `d`, and his messages

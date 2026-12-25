@@ -353,8 +353,7 @@ impl Cod2Server {
             })
     }
 
-    /// The console (`SV_AddOperatorCommands`, Mac 0x172136) and a bare cvar
-    /// name. An unknown command prints nothing back (cod2-protocol.md 1.6).
+    /// The console (`SV_AddOperatorCommands`, Mac 0x172136) and a bare cvar name.
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
@@ -386,7 +385,7 @@ impl Cod2Server {
                     }
                 }
             }
-            "say" => {}
+            "say" => out.print(crate::rcon::SAY_USAGE),
             // `SV_KickUser_f` (0x808c3bc); `kick` and `tempBanUser` are `SV_TempBan_f`
             // (0x808c55e), which bans the guid for `sv_kickBanTime` (cod2-protocol.md 17.7).
             "kick" | "onlykick" | "tempbanuser" => {
@@ -416,30 +415,20 @@ impl Cod2Server {
                     self.kick_and_temp_ban(slot, ban, out);
                 }
             }
-            // `SV_Map_f` (Mac 0x172038): the map's `.d3dbsp` must be on the
-            // search path. The rest is `map_command`'s (`cycle.rs`).
+            "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
             "map" | "devmap" => {
-                let name = arg(1).to_ascii_lowercase();
-                if name.is_empty() {
-                    return;
-                }
-                let path = format!("maps/mp/{name}.d3dbsp");
-                if !self.game.fs.as_ref().is_some_and(|fs| fs.contains(&path)) {
-                    out.print(&format!("Can't find map {path}\n"));
-                    return;
-                }
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
-                let r = self.map_command(&name, devmap);
-                self.game.fatal = self.go_on("cod2", r).or(self.game.fatal.take());
+                let r = self.map_command(arg(1), devmap, out);
+                self.game.fatal = self.go_on("cod2", r, out).or(self.game.fatal.take());
             }
             // `SV_MapRestart_f`, `SV_FastRestart_f` and `SV_MapRotate_f`.
             "map_restart" | "fast_restart" | "map_rotate" => {
                 let r = match cmd.to_ascii_lowercase().as_str() {
-                    "map_restart" => self.map_restart(),
-                    "fast_restart" => self.fast_restart(),
-                    _ => self.map_rotate(),
+                    "map_restart" => self.map_restart(out),
+                    "fast_restart" => self.fast_restart(out),
+                    _ => self.map_rotate(out),
                 };
-                self.game.fatal = self.go_on("cod2", r).or(self.game.fatal.take());
+                self.game.fatal = self.go_on("cod2", r, out).or(self.game.fatal.take());
             }
             // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
             "addbot" => bot_admin::add_bot_command(self, &args[1..], out),
@@ -458,6 +447,8 @@ impl Cod2Server {
             "set" | "seta" | "sets" => {
                 if let Some((name, value)) = crate::cvars::set_args(&args) {
                     self.console_set(name, &value, out);
+                } else {
+                    out.print(&crate::cvars::dvar_set_usage(cmd));
                 }
             }
             name => match self.game.cvars().query(name) {
@@ -465,7 +456,7 @@ impl Cod2Server {
                     self.console_set(name, &args[1..].join(" "), out);
                 }
                 Some(query) => out.print(&query),
-                None => log::info!("cod2: unknown command {line:?}"),
+                None => out.print(&crate::rcon::unknown_command(cmd)),
             },
         }
     }

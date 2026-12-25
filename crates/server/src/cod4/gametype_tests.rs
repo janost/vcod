@@ -414,20 +414,46 @@ fn a_cod4_rotation_goes_past_bad_entries() {
     let mut now = Instant::now();
     let mut p = test_harness::Probe::new("rotation", 0, 28995, 0, &[]);
     p.join(&mut sv, now);
-    for (rotation, gametype) in [
-        ("gametype dm map nosuch map mp_bad map mp_crash", "dm"),
-        ("map nosuch", "dm"),
-        ("map mp_bad", "dm"),
+    for (rotation, gametype, says) in [
+        (
+            "gametype dm map nosuch map mp_bad map mp_crash",
+            "dm",
+            [
+                "no map \"nosuch\" on this server",
+                "map mp_bad failed to load",
+            ],
+        ),
+        (
+            "gametype nosuch map nosuch",
+            "dm",
+            [
+                "names no map this server has",
+                "g_gametype nosuch is not a valid gametype, defaulting to dm\n",
+            ],
+        ),
+        (
+            "map mp_bad",
+            "dm",
+            ["map mp_bad failed to load", "restarting the map"],
+        ),
         (
             "gametype broken map mp_crash gametype war map mp_crash",
             "war",
+            ["", ""],
         ),
-        ("gametype broken map mp_crash", "war"),
+        (
+            "gametype broken map mp_crash",
+            "war",
+            ["map mp_crash failed to load", ""],
+        ),
     ] {
         let id = sv.server_id();
         sv.set_cvar("sv_mapRotation", rotation);
         sv.set_cvar("sv_mapRotationCurrent", "");
-        sv.push_console("map_rotate");
+        let mut out = Default::default();
+        sv.run_line("map_rotate", &mut out);
+        let out = out.finish().concat();
+        assert!(says.iter().all(|s| out.contains(s)), "{rotation}: {out}");
         run(&mut sv, &mut now, 100);
         assert!(sv.fatal().is_none(), "{rotation}");
         assert!(sv.game.level.is_some(), "{rotation}");

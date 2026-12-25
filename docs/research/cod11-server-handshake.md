@@ -585,7 +585,14 @@ per master host a second.
 - The rest goes at the redirect's end, even empty. INFERRED (fits the bare
   `print\n` replies).
 - `Rcon from <addr>:\n<argv 2>` / `Bad rcon from ...` (0x80d5ae3, 0x80d5acd)
-  print before the redirect, so not in the reply. INFERRED.
+  print before the redirect, so not in the reply. INFERRED. vcod logs a command
+  that runs whole, on one line, for the log to say who was kicked and what was
+  set: `Rcon from <addr>: clientkick 3`; a refused one still with its first
+  word. What follows a name that holds `password` reads `***`
+  (`rcon::log_line`, the same on CoD2 and CoD4).
+- vcod answers an unknown command with `Unknown command "<word>"`
+  (`rcon::unknown_command`), where retail's bare `print\n` looks like success.
+  The same on every game, and on the server's own console.
 - `status` (`SV_Status_f` 0x80846b4): `map: <name>`, header, rule, a row per
   slot not `CS_FREE`, an empty line. Row as Q3: `%3i %5i `, `CNCT `/`ZMBI
   `/`%4i ` ping, name padded to 16, `%7i ` ms since last packet, address
@@ -944,7 +951,8 @@ Info commands:
 - `say <text>` (`SV_ConSay_f` 0x8084974): nothing without an argument; else
   `"console: "` (0x80d3f1a) plus the joined arguments to every client past
   `CS_CONNECTED` as `h "\x15%s"` (0x80d3f24, type 0); bare `print\n` reply.
-  VERIFIED (the probe read `h "\x15console: hello there"`).
+  VERIFIED (the probe read `h "\x15console: hello there"`). vcod prints
+  `Usage: say <text>` without an argument, on every game.
 
 Cvars:
 
@@ -1629,7 +1637,8 @@ resolves `COMPUTERNAME` as retail does.
   - vcod makes no authorize detour. An off-LAN IPv4 address as a big-endian
     `i32` stands in for the guid, its list is 1.5's `ban.txt`
     (`engine::bans`), and a LAN client has no guid and is never refused, as on
-    retail.
+    retail. For him both commands print `<name> is on the LAN and has no guid:
+    not banned`, on 1.5 and UO too, where retail is silent.
 
 ### Temporary bans on 1.5 (`tempBanUser` 0x8087f2a, `tempBanClient` 0x8088087)
 

@@ -35,6 +35,15 @@ pub const LOGIN_NOT_LOGGED_IN: &str =
     "You must log in with 'rcon login <password>' before using 'rcon'.\n";
 pub const LOGIN_INVALID: &str = "Invalid password.\n";
 
+/// vcod's usage lines, as [`map_usage`]; retail prints nothing.
+pub const SAY_USAGE: &str = "Usage: say <text>\n";
+pub const TELL_USAGE: &str = "Usage: tell <client number> <text>\n";
+
+/// `map` or `devmap` with no name on CoD2 and CoD4; CoD1 looks for `maps/mp/.bsp`.
+pub fn map_usage(cmd: &str) -> String {
+    format!("Usage: {cmd} <mapname>\n")
+}
+
 /// CoD2's and CoD4's cvar for a `--set` name: vcod's `rconPassword`
 /// (CoD1's, the name docs/usage.md gives every game) is `rcon_password`
 /// there; retail would keep it as a dvar nothing reads.
@@ -155,18 +164,39 @@ impl Rcon {
     }
 }
 
-/// The line every game logs before it answers: `Rcon from %s:\n%s` or
-/// `Bad rcon from %s:\n%s` with the third token (1.1d 0x80d5ae3 and
-/// 0x80d5acd, CoD4 1.7 cod4-handshake.md 14.2); none for a dropped request.
+/// The line every game logs before it answers, none for a dropped request: a command that
+/// runs whole, where retail has its first word; that word for a refused one
+/// (cod11-server-handshake.md, "rcon").
 pub fn log_line(verdict: &Verdict, from: std::net::SocketAddr, args: &[String]) -> Option<String> {
-    let shown = args.get(2).map_or("", String::as_str);
-    match verdict {
-        Verdict::Limited => None,
-        Verdict::Run(_) => Some(format!("Rcon from {from}:\n{shown}")),
-        Verdict::NoPassword | Verdict::BadPassword => {
-            Some(format!("Bad rcon from {from}:\n{shown}"))
-        }
+    let word = args.get(2).map_or("", String::as_str);
+    let (who, shown) = match verdict {
+        Verdict::Limited => return None,
+        Verdict::Run(line) => ("Rcon", line.as_deref().unwrap_or(word)),
+        Verdict::NoPassword | Verdict::BadPassword => ("Bad rcon", word),
+    };
+    let shown = hide_passwords(shown.trim_end());
+    Some(format!("{who} from {from}: {shown}"))
+}
+
+/// `line` with `***` for everything behind the first name that contains `password`. All of
+/// it is the value: a console `set` joins its arguments, and rcon does not split at a `;`.
+fn hide_passwords(line: &str) -> String {
+    const WORD: &str = "password";
+    let Some(at) = line.to_ascii_lowercase().find(WORD) else {
+        return line.to_string();
+    };
+    let tail = &line[at + WORD.len()..];
+    let value = tail.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    if value.is_empty() {
+        return line.to_string();
     }
+    format!("{} ***", &line[..line.len() - value.len()])
+}
+
+/// vcod's reply to a line that is no command and no cvar, where retail is silent. The word
+/// can be a whole quoted line, and the console logs what it prints.
+pub fn unknown_command(word: &str) -> String {
+    format!("Unknown command \"{}\"\n", hide_passwords(word))
 }
 
 /// The command line `SVC_RemoteCommand` rebuilds from argv 2 on: each token
@@ -334,20 +364,72 @@ mod tests {
     }
 
     #[test]
-    fn every_answered_request_logs_its_verdict_and_third_token() {
+    fn an_answered_request_is_logged_whole_with_no_password() {
+        use vcod_common::{game::Game, text::cmd_tokenize};
         let from: std::net::SocketAddr = "198.51.100.2:28960".parse().unwrap();
-        let a = args(&["rcon", "pw", "status"]);
-        assert_eq!(
-            log_line(&Verdict::Run(None), from, &a).as_deref(),
-            Some("Rcon from 198.51.100.2:28960:\nstatus")
-        );
-        for v in [Verdict::BadPassword, Verdict::NoPassword] {
+        let log = |password: &str, line: &str| {
+            let args = cmd_tokenize(Game::Cod1, &format!("rcon {line}"));
+            let verdict = Rcon::default().check(password, &args, A, Instant::now());
+            log_line(&verdict, from, &args)
+        };
+        for (line, shown) in [
+            ("clientkick 3", "clientkick 3"),
+            ("say \"hi there\" all", "say \"hi there\" all"),
+            ("set rconpassword s3cret", "set rconpassword ***"),
+            ("rconPassword s3cret", "rconPassword ***"),
+            ("set g_password s3cret", "set g_password ***"),
+            (
+                "seta sv_privatePassword s3cret",
+                "seta sv_privatePassword ***",
+            ),
+            ("sets G_PASSWORD s3cret", "sets G_PASSWORD ***"),
+            ("set my_password2 s3cret", "set my_password2 ***"),
+            ("set g_password a s3cret", "set g_password ***"),
+            ("set g_password \"a b;s3cret\"", "set g_password ***"),
+            ("set \"g_password\" \"s3cret\"", "set g_password ***"),
+            ("set g_password a;s3cret; status", "set g_password ***"),
+            ("status; g_password s3cret", "status; g_password ***"),
+            (
+                "set nextcmd \"g_password s3cret; map_restart\"",
+                "set nextcmd \"g_password ***",
+            ),
+            ("\"set g_password s3cret\"", "\"set g_password ***"),
+            ("set g_password=s3cret", "set g_password ***"),
+            ("g_password", "g_password"),
+            ("", ""),
+        ] {
             assert_eq!(
-                log_line(&v, from, &a).as_deref(),
-                Some("Bad rcon from 198.51.100.2:28960:\nstatus")
+                log("pw", &format!("pw {line}")),
+                Some(format!("Rcon from {from}: {shown}")),
+                "{line}"
             );
         }
+        let long = format!("pw say {}", "x".repeat(1100));
+        assert_eq!(
+            log("pw", &long),
+            Some(format!("Rcon from {from}: say")),
+            "a line too long to run"
+        );
+        for password in ["pw", ""] {
+            for (line, shown) in [
+                ("guess status now", "status"),
+                ("guess \"set g_password s3cret\"", "set g_password ***"),
+                ("guess", ""),
+            ] {
+                assert_eq!(
+                    log(password, line),
+                    Some(format!("Bad rcon from {from}: {shown}")),
+                    "{line}"
+                );
+            }
+        }
+        let a = args(&["rcon", "pw", "status"]);
         assert_eq!(log_line(&Verdict::Limited, from, &a), None);
+        assert_eq!(
+            unknown_command("set g_password s3cret"),
+            "Unknown command \"set g_password ***\"\n",
+            "a quoted line is one word"
+        );
     }
 
     #[test]

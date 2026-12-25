@@ -66,9 +66,9 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     /// The client's next message now, outside the pacing.
     fn send_now(e: &mut Engine<Self>, slot: usize);
     /// `SV_MapRotate_f`, `SV_MapRestart(1)` and `SV_SpawnServer`.
-    fn map_rotate(e: &mut Engine<Self>) -> anyhow::Result<()>;
-    fn fast_restart(e: &mut Engine<Self>) -> anyhow::Result<()>;
-    fn spawn_server(e: &mut Engine<Self>, map: &str) -> anyhow::Result<()>;
+    fn map_rotate(e: &mut Engine<Self>, out: &mut Redirect) -> anyhow::Result<()>;
+    fn fast_restart(e: &mut Engine<Self>, out: &mut Redirect) -> anyhow::Result<()>;
+    fn spawn_server(e: &mut Engine<Self>, map: &str, out: &mut Redirect) -> anyhow::Result<()>;
 
     /// `PROTOCOL_VERSION`, and the version a refused `connect` names.
     const PROTOCOL: i32;
@@ -628,7 +628,12 @@ impl<G: ConnGame> Engine<G> {
     /// A map cycle command's result: after a failure whatever
     /// [`super::rotation::Loads::failed`] says comes next, until a level is
     /// up. The failure that leaves none comes back.
-    pub(crate) fn go_on(&mut self, what: &str, mut r: anyhow::Result<()>) -> Option<anyhow::Error> {
+    pub(crate) fn go_on(
+        &mut self,
+        what: &str,
+        mut r: anyhow::Result<()>,
+        out: &mut Redirect,
+    ) -> Option<anyhow::Error> {
         use super::rotation::Next;
         loop {
             let rotating = std::mem::take(&mut self.core.loads.rotating);
@@ -640,12 +645,13 @@ impl<G: ConnGame> Engine<G> {
                 return Some(e.context(what.to_string()));
             }
             log::error!("{what}: {e:#}; {next}");
+            out.print(&format!("{e:#}; {next}\n"));
             r = match next {
-                Next::Rotate => G::map_rotate(self),
-                Next::Restart => G::fast_restart(self),
+                Next::Rotate => G::map_rotate(self, out),
+                Next::Restart => G::fast_restart(self, out),
                 Next::Map { map, gametype } => {
                     G::set_dvar(self, "g_gametype", &gametype);
-                    G::spawn_server(self, &map)
+                    G::spawn_server(self, &map, out)
                 }
                 Next::Keep | Next::End => return None,
             };
@@ -860,8 +866,8 @@ impl<G: ConnGame> Engine<G> {
     }
 
     /// `SVC_RemoteCommand` (cod2-protocol.md 1.6, cod4-handshake.md 14.2):
-    /// `rcon_password`, 1.1's 500 ms window, the log line with the third token,
-    /// 1.7's refusals, the output back as `print` packets.
+    /// `rcon_password`, 1.1's 500 ms window, the log line, 1.7's refusals, the
+    /// output back as `print` packets.
     pub(crate) fn remote_command(&mut self, from: SocketAddr, args: &[String], now: Instant) {
         let password = G::cvar(self, "rcon_password").to_string();
         let mut out = Redirect::default();
@@ -1048,12 +1054,12 @@ impl<G: ConnGame> Engine<G> {
                     print_info(out, &c.link.userinfo);
                 }
             }
-            // `SV_ConTell_f`: the chat line to one client in the world;
-            // anything else is silent.
+            // `SV_ConTell_f`: the chat line to one client in the world.
             "tell" => {
                 let to = crate::game::builtins::cvar::atoi(arg(1));
-                if args.len() > 2
-                    && let Ok(slot) = usize::try_from(to)
+                if args.len() < 3 {
+                    out.print(crate::rcon::TELL_USAGE);
+                } else if let Ok(slot) = usize::try_from(to)
                     && self
                         .core
                         .clients

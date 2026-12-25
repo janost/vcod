@@ -257,7 +257,9 @@ From any client's console (`/rcon <command>` after `/rconPassword <pw>`,
 or `/rcon login <pw>` on CoD2 and CoD4) or a retail one. Each address gets
 one request per 500 ms, and one that sends 8 wrong passwords in a burst is
 ignored until its count drains (one per 30 s). Every answered request is
-logged with its sender.
+logged with its sender, a command that ran with its whole line; what
+follows a name that contains `password` is logged as `***`. A command the
+server does not know answers `Unknown command "<word>"`.
 
 | Game | Commands |
 |---|---|
@@ -305,7 +307,8 @@ purpose, so that one bad map does not end a public server:
 - A panic inside a load, over rcon too, does the same. The fourth panic in
   a minute ends the server.
 
-The log says each time what failed and what loads instead. At start, and
+The log says each time what failed and what loads instead, and so does
+rcon's reply to a `map` that failed. At start, and
 whenever `sv_mapRotation` changes, the server also warns about each entry
 it cannot run: `sv_mapRotation entry 26: no map "ship"`. An entry is a
 `map` word with the words before it.

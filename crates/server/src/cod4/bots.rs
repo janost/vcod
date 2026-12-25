@@ -1224,9 +1224,10 @@ mod tests {
                 .all(|&s| clients[s].roster.is_some_and(|r| r.bot))
         };
         assert!(marked(&sv));
-        sv.map_restart(true).unwrap();
+        sv.map_restart(true, &mut Default::default()).unwrap();
         assert!(marked(&sv), "after fast_restart");
-        sv.spawn_server("mp_crash").unwrap();
+        sv.spawn_server("mp_crash", &mut Default::default())
+            .unwrap();
         assert!(marked(&sv), "after the map change");
     }
 

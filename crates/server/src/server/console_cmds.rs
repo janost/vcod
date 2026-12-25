@@ -22,7 +22,11 @@ impl Server {
             self.game.fatal = Some(e.context(what.to_string()));
             return false;
         }
-        log::error!("{what} failed to load: {e:#}; {next}");
+        let text = format!("{what} failed to load: {e:#}; {next}");
+        log::error!("{text}");
+        if let Some(r) = self.game.redirect.as_mut() {
+            r.print(&format!("{text}\n"));
+        }
         let line = match next {
             Next::Keep | Next::End => return true,
             Next::Rotate => "map_rotate".into(),
@@ -71,9 +75,8 @@ impl Server {
         }
     }
 
-    /// Runs one line; an unknown command logs and prints nothing, as on retail. `false`
-    /// when a load left no level, which stops the drain: one that failed after the teardown
-    /// goes on to another map ([`Self::load_failed`]).
+    /// Runs one line. `false` when a load left no level, which stops the drain: one that
+    /// failed after the teardown goes on to another map ([`Self::load_failed`]).
     pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
@@ -144,8 +147,8 @@ impl Server {
                         .cvars
                         .set("sv_mapRotationCurrent", &self.game.rotation.current);
                 }
-                for w in self.game.rotation.warnings.drain(..) {
-                    log::warn!("{w}");
+                for w in std::mem::take(&mut self.game.rotation.warnings) {
+                    self.print(&format!("{w}\n"));
                 }
                 if !token.is_empty() {
                     // Another gametype discards what exitLevel(true) kept: `strcasecmp` against
@@ -208,11 +211,8 @@ impl Server {
                     console::info_print(&info)
                 ));
             }
-            console::Command::Say(text) => {
-                if let Some(text) = text {
-                    self.console_say(&text);
-                }
-            }
+            console::Command::Say(None) => self.print(crate::rcon::SAY_USAGE),
+            console::Command::Say(Some(text)) => self.console_say(&text),
             console::Command::Set { cmd, args: None } => {
                 self.print(&format!("usage: {cmd} <variable> <value>\n"));
             }
@@ -314,11 +314,14 @@ impl Server {
             console::Command::TempBan { .. }
             | console::Command::SetScr { .. }
             | console::Command::Unban(_) => {
-                log::warn!("console: unknown command {line:?}");
+                let word = line.split_whitespace().next().unwrap_or_default();
+                self.print(&crate::rcon::unknown_command(word));
             }
             console::Command::Unknown(argv) => {
-                if !self.cvar_command(&argv) {
-                    log::warn!("console: unknown command {line:?}");
+                if let Some(word) = argv.first()
+                    && !self.cvar_command(&argv)
+                {
+                    self.print(&crate::rcon::unknown_command(word));
                 }
             }
         }
@@ -363,11 +366,11 @@ impl Server {
         for w in std::mem::take(&mut self.game.rotation.uo) {
             match w {
                 UoWord::Exec(file) => {
-                    log::info!("Execing: {file}.");
+                    self.print(&format!("Execing: {file}.\n"));
                     self.exec_console_line(&format!("exec {file}"), now);
                 }
                 UoWord::Set(cvar, v) => {
-                    log::info!("Setting {cvar}: {v}.");
+                    self.print(&format!("Setting {cvar}: {v}.\n"));
                     if let Some(rt) = self.game.module.script.as_mut()
                         && !v.eq_ignore_ascii_case(rt.host.cvars.get(cvar))
                     {
@@ -448,13 +451,17 @@ impl Server {
             String::new()
         };
         let guid = guid_of(crate::engine::Lan::Cod1, c.link.addr);
+        if guid == 0 {
+            self.print(&format!(
+                "{name} is on the LAN and has no guid: not banned\n"
+            ));
+            return;
+        }
         if self.v15() {
             self.ban_slot_v15(slot, guid, &name, now);
             return;
         }
-        // A LAN client's guid is 0, which no check refuses, as the
-        // authorize server is never asked about one.
-        if guid != 0 && !self.core.bans.is_banned(guid) {
+        if !self.core.bans.is_banned(guid) {
             self.core
                 .bans
                 .append(guid, &crate::game::say::clean_name(&name));
@@ -463,10 +470,10 @@ impl Server {
     }
 
     /// 1.5's ban tail (0x8089121): the guid and the cleaned name appended to
-    /// `ban.txt` and the client kicked, with no print; nothing for one without
-    /// a guid (cod11-server-handshake.md, "Permanent bans on 1.5").
+    /// `ban.txt` and the client kicked, with no print
+    /// (cod11-server-handshake.md, "Permanent bans on 1.5").
     fn ban_slot_v15(&mut self, slot: usize, guid: i32, name: &str, now: Instant) {
-        if guid == 0 || self.core.bans.is_banned(guid) {
+        if self.core.bans.is_banned(guid) {
             return;
         }
         self.core
@@ -757,27 +764,27 @@ impl Server {
         let Some(name) = argv.first() else {
             return false;
         };
-        let Some((canon, value, default, waiting)) =
-            self.game.module.script.as_ref().and_then(|rt| {
-                let cv = rt.cvars();
-                let (n, v, d) = cv.lookup(name)?;
-                Some((
-                    n.to_string(),
-                    v.to_string(),
-                    d.to_string(),
-                    cv.latched(name).map(str::to_string),
-                ))
-            })
-        else {
+        let Some((canon, value, default, waiting)) = self.table().and_then(|cv| {
+            let (n, v, d) = cv.lookup(name)?;
+            Some((
+                n.to_string(),
+                v.to_string(),
+                d.to_string(),
+                cv.latched(name).map(str::to_string),
+            ))
+        }) else {
             return false;
         };
         if let Some(v) = argv.get(1) {
             self.console_set(&canon, v);
             return true;
         }
-        let waiting = match self.latched_cvar(&canon) {
-            Some((_, live, pending)) => (pending != live).then_some(pending),
-            None => waiting,
+        let (value, waiting) = match self.latched_cvar(&canon) {
+            Some((_, live, pending)) => {
+                let waiting = (pending != live).then_some(pending);
+                (live, waiting)
+            }
+            None => (value, waiting),
         };
         let mut text = format!("\"{canon}\" is:\"{value}^7\" default:\"{default}^7\"\n");
         if let Some(pending) = waiting {
@@ -1043,13 +1050,13 @@ mod tests {
             return;
         };
         let (out, queue) = rotate_once(&mut sv, "exec rot_a map mp_carentan", now);
-        assert_eq!(out, "print\nexecing rot_a\n");
+        assert_eq!(out, "print\nExecing: rot_a.\nexecing rot_a\n");
         assert_eq!(
             queue,
             ["map mp_carentan noautoexec", "set vc_cfg \"r\u{f6}t_a\"\n"]
         );
         let (out, queue) = rotate_once(&mut sv, "exec nothere map mp_carentan", now);
-        assert_eq!(out, "print\ncouldn't exec nothere\n");
+        assert_eq!(out, "print\nExecing: nothere.\ncouldn't exec nothere\n");
         assert_eq!(queue, ["map mp_carentan noautoexec"]);
         let (_, queue) = rotate_once(&mut sv, "map mp_carentan", now);
         assert_eq!(queue, ["map mp_carentan"]);
@@ -1079,7 +1086,8 @@ mod tests {
             host.save_persist
         };
         persist(&mut sv, Some(true));
-        let (_, queue) = rotate_once(&mut sv, "allow_jeeps 0 map mp_carentan", now);
+        let (out, queue) = rotate_once(&mut sv, "allow_jeeps 0 map mp_carentan", now);
+        assert_eq!(out, "print\nSetting scr_allow_jeeps: 0.\n");
         assert_eq!(queue, ["map mp_carentan"]);
         assert_eq!(sv.level_cvar("scr_allow_jeeps").as_deref(), Some("0"));
         assert!(!persist(&mut sv, None));
@@ -1114,8 +1122,17 @@ mod tests {
             let mut sv = Server::new(cfg(), now);
             sv.set_protocol(proto);
             let (out, queue) = rotate_once(&mut sv, rot, now);
-            assert_eq!(out, "print\n");
+            let skipped: String = ["exec", "rot_a", "allow_jeeps", "0"]
+                .map(|w| format!("Unknown keyword '{w}' in sv_mapRotation.\n"))
+                .concat();
+            assert_eq!(out, format!("print\n{skipped}"));
             assert_eq!(queue, ["map mp_x"]);
+            let (out, queue) = rotate_once(&mut sv, "", now);
+            assert_eq!(
+                out,
+                "print\nNo map specified in sv_mapRotation - forcing map_restart.\n"
+            );
+            assert_eq!(queue, ["map_restart"]);
             assert!(
                 !sv.game
                     .cvar_overrides
@@ -1126,7 +1143,10 @@ mod tests {
         let mut sv = Server::new(cfg(), now);
         sv.set_protocol(&PROTOCOL_V22);
         let (out, queue) = rotate_once(&mut sv, rot, now);
-        assert_eq!(out, "print\ncouldn't exec rot_a\n");
+        assert_eq!(
+            out,
+            "print\nExecing: rot_a.\ncouldn't exec rot_a\nSetting scr_allow_jeeps: 0.\n"
+        );
         assert_eq!(queue, ["map mp_x noautoexec"]);
     }
 
@@ -1379,11 +1399,6 @@ mod tests {
               --- ----- ---- --------------- ------- --------------------- ----- -----\n\n"
             ]
         );
-        // A command nobody registered prints nothing, and so does an empty one.
-        let t = t + Duration::from_millis(500);
-        assert_eq!(rcon(&mut sv, "secret bogus_cmd", t), ["print\n"]);
-        let t = t + Duration::from_millis(500);
-        assert_eq!(rcon(&mut sv, "secret", t), ["print\n"]);
     }
 
     /// A script's `setCvar("rconPassword", x)` is the password from then on.
@@ -1399,11 +1414,14 @@ mod tests {
         let rt = sv.game.module.script.as_mut().unwrap();
         rt.host.cvars.set("rconPassword", "new");
         assert_eq!(
-            rcon(&mut sv, "old status", t),
+            rcon(&mut sv, "old bogus_cmd", t),
             ["print\nBad rconpassword.\n"]
         );
         let t = t + Duration::from_millis(500);
-        assert_eq!(rcon(&mut sv, "new bogus_cmd", t), ["print\n"]);
+        assert_eq!(
+            rcon(&mut sv, "new bogus_cmd", t),
+            ["print\nUnknown command \"bogus_cmd\"\n"]
+        );
     }
 
     /// Two requests 510 ms apart read in one tick are both answered.
@@ -1561,6 +1579,31 @@ mod tests {
         );
         assert_eq!(ask(&mut sv, "set sv_hostname newname"), "print\n");
         assert!(sv.configstring(0).contains("\\sv_hostname\\newname"));
+
+        // With no level up the cvars are the ones the last level left.
+        sv.push_console("killserver");
+        sv.drain_console(t);
+        for (line, want) in [
+            ("sv_hostname x", ""),
+            (
+                "sv_hostname",
+                "\"sv_hostname\" is:\"x^7\" default:\"CoDHost^7\"\n",
+            ),
+            (
+                "g_gametype sd",
+                "g_gametype will be changed upon restarting.\n",
+            ),
+            (
+                "g_gametype",
+                "\"g_gametype\" is:\"sd^7\" default:\"dm^7\"\n",
+            ),
+            ("map_restart", "Server is not running.\n"),
+        ] {
+            sv.game.redirect = Some(crate::rcon::Redirect::default());
+            sv.exec_console_line(line, t);
+            let out = sv.game.redirect.take().unwrap().finish().concat();
+            assert_eq!(out, format!("print\n{want}"), "{line} with no level");
+        }
     }
 
     /// His next message is not due, and the last is too long for one packet.
@@ -1752,21 +1795,30 @@ mod tests {
             ("banClient", "Usage: banClient <client number>\n"),
             ("banClient 3", "Client 3 is not active\n"),
             ("banClient x", "Bad slot number: x\n"),
-            ("banUser VCOD", "vcod was banned from coming back\n"),
-            ("banClient 0", "vcod was banned from coming back\n"),
+            (
+                "banUser VCOD",
+                "vcod is on the LAN and has no guid: not banned\n",
+            ),
+            (
+                "banClient 0",
+                "vcod is on the LAN and has no guid: not banned\n",
+            ),
         ] {
             assert_eq!(ask(&mut sv, line), format!("print\n{want}"), "{line}");
         }
         assert_eq!(sv.client_count(), 1);
         // A LAN client has no guid: nothing is kept and nothing refused.
         assert_eq!(sv.core.bans.unban("vcod").unwrap(), None);
+        let wan = SocketAddr::from(([203, 0, 113, 7], 28960));
+        active_at(&mut sv, wan, t);
+        sv.take_outgoing();
+        assert_eq!(
+            ask(&mut sv, "banClient 1"),
+            "print\nvcod was banned from coming back\n"
+        );
         sv.handle_packet(addr(6), &oob("getchallenge"), at);
         assert_eq!(reply(&mut sv).1, "challengeResponse");
 
-        let wan = SocketAddr::from(([203, 0, 113, 7], 28960));
-        sv.core
-            .bans
-            .append(guid_of(crate::engine::Lan::Cod1, wan), "");
         sv.handle_packet(wan, &oob("getchallenge"), at);
         let (to, cmd, rest) = reply(&mut sv);
         assert_eq!(
@@ -1810,8 +1862,8 @@ mod tests {
         assert_eq!(reply(&mut sv).1, "error");
     }
 
-    /// Handshake doc, "Permanent bans on 1.5": a LAN client has no guid, so
-    /// `banUser` prints nothing and leaves him on.
+    /// Handshake doc, "Permanent bans on 1.5": a LAN client has no guid and
+    /// stays on.
     #[test]
     fn a_15_ban_kicks_off_lan_refuses_and_unbans_by_name() {
         let t = Instant::now();
@@ -1828,7 +1880,10 @@ mod tests {
             rcon(sv, &format!("pw {line}"), at.get()).concat()
         };
         assert_eq!(ask(&mut sv, "unbanUser vcod"), "print\n");
-        assert_eq!(ask(&mut sv, "banClient 0"), "print\n");
+        assert_eq!(
+            ask(&mut sv, "banClient 0"),
+            "print\nvcod is on the LAN and has no guid: not banned\n"
+        );
         assert_eq!(sv.client_count(), 2);
         let guid = guid_of(crate::engine::Lan::Cod1, wan);
         assert!(!sv.core.bans.is_banned(guid));

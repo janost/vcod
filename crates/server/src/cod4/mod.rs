@@ -485,14 +485,18 @@ impl conn::ConnGame for Cod4Game {
     fn send_now(e: &mut Cod4Server, slot: usize) {
         e.send_message(slot, &[], &Default::default());
     }
-    fn map_rotate(e: &mut Cod4Server) -> anyhow::Result<()> {
-        e.map_rotate(&mut Default::default())
+    fn map_rotate(e: &mut Cod4Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
+        e.map_rotate(out)
     }
-    fn fast_restart(e: &mut Cod4Server) -> anyhow::Result<()> {
-        e.map_restart(true)
+    fn fast_restart(e: &mut Cod4Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
+        e.map_restart(true, out)
     }
-    fn spawn_server(e: &mut Cod4Server, map: &str) -> anyhow::Result<()> {
-        e.spawn_server(map)
+    fn spawn_server(
+        e: &mut Cod4Server,
+        map: &str,
+        out: &mut crate::rcon::Redirect,
+    ) -> anyhow::Result<()> {
+        e.spawn_server(map, out)
     }
 
     const PROTOCOL: i32 = oob::PROTOCOL as i32;
@@ -694,7 +698,7 @@ impl Cod4Server {
         self.game.cvars_mut().set("fs_game", &fs_game);
         self.game.install = install.map(|i| i.clone().with_fs_game(Some(&fs_game)));
         self.set_gametype();
-        self.load_level(Default::default(), None)
+        self.load_level(Default::default(), None, &mut Default::default())
     }
 
     /// [`Self::load`]'s spawn over the kept install, the last level's
@@ -703,6 +707,7 @@ impl Cod4Server {
         &mut self,
         carry: crate::game::script::Carry,
         zone: Option<LoadedMap>,
+        out: &mut crate::rcon::Redirect,
     ) -> anyhow::Result<()> {
         use anyhow::Context;
         self.game.killed = false;
@@ -788,7 +793,7 @@ impl Cod4Server {
             gametype
         } else {
             use crate::engine::gametype::{FALLBACK, fall_back};
-            fall_back(&gametype, &listed_gametypes(&zones4));
+            out.print(&fall_back(&gametype, &listed_gametypes(&zones4)));
             self.game.cfg.gametype = FALLBACK.into();
             self.game.cvars.set("g_gametype", FALLBACK);
             FALLBACK.to_string()

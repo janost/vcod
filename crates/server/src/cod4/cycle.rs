@@ -17,12 +17,12 @@ impl Cod4Server {
     /// `SV_SpawnServer` over the running server (cod4-map-cycle.md 1): `loadingnewmap` to
     /// every client past `CS_CONNECTED` (0x81751f0), the load, every client back to it
     /// (0x8174ee7). The zone is read first, so a bad one leaves the level up.
-    pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
+    pub(super) fn spawn_server(&mut self, map: &str, out: &mut Redirect) -> anyhow::Result<()> {
         let zone = (self.game.install.as_ref())
             .map(|install| self.read_map(install, map))
             .transpose()
             .with_context(|| format!("map {map} failed to load"))?;
-        self.spawn_map(map, zone)
+        self.spawn_map(map, zone, out)
     }
 
     /// `map`'s zone, which must hold a map and come with the map's script:
@@ -56,7 +56,12 @@ impl Cod4Server {
     }
 
     /// [`Self::spawn_server`] with the map's zone read.
-    fn spawn_map(&mut self, map: &str, zone: Option<LoadedMap>) -> anyhow::Result<()> {
+    fn spawn_map(
+        &mut self,
+        map: &str,
+        zone: Option<LoadedMap>,
+        out: &mut Redirect,
+    ) -> anyhow::Result<()> {
         let carry = self
             .game
             .level
@@ -96,7 +101,7 @@ impl Cod4Server {
             rand: None,
             ..carry
         };
-        self.load_level(carry, zone)
+        self.load_level(carry, zone, out)
             .with_context(|| format!("map {map} failed to load"))?;
         for slot in 0..self.core.clients.len() {
             // A zombie is no client to carry over (`state < CS_CONNECTED`).
@@ -146,7 +151,7 @@ impl Cod4Server {
     /// `SV_MapRestart(1)` (cod4-map-cycle.md 2): in place once a frame (0x816c3cf, 0x816c3dc), no
     /// gamestate; the writes as `d`, then `B` or `n`, then the new id as `d 1`. A changed gametype
     /// or `sv_maxclients`, or `fast` false, spawns the map again with `savePersist` dropped.
-    pub(super) fn map_restart(&mut self, fast: bool) -> anyhow::Result<()> {
+    pub(super) fn map_restart(&mut self, fast: bool, out: &mut Redirect) -> anyhow::Result<()> {
         self.set_gametype();
         let cvars = self.game.cvars();
         // A round restart (`savePersist`) registers no dvar, so a latched
@@ -160,14 +165,14 @@ impl Cod4Server {
         let (Some(zones), Some(install)) = (self.game.zones4.clone(), self.game.install.clone())
         else {
             let map = self.game.cfg.map.clone();
-            return self.spawn_server(&map);
+            return self.spawn_server(&map, out);
         };
         if !fast || changed || self.game.level.is_none() {
             if let Some(level) = self.game.level.as_mut() {
                 level.rt.host.save_persist = false;
             }
             let map = self.game.cfg.map.clone();
-            return self.spawn_server(&map);
+            return self.spawn_server(&map, out);
         }
         if self.game.start_frame == Some(self.core.sv_time_ms) {
             return Ok(());
@@ -302,8 +307,8 @@ impl Cod4Server {
         let exists = |m: &str| self.map_exists(m);
         let walk = next_map(&rotation, &mut current, Words::Cod2, Keywords::Base, exists);
         self.set_cvar("sv_mapRotationCurrent", &current);
-        for w in &walk.unknown {
-            out.print(&format!("Unknown keyword '{w}' in sv_mapRotation.\n"));
+        for w in walk.skipped() {
+            out.print(&format!("{w}\n"));
         }
         if let Some(g) = &walk.gametype {
             out.print(&format!("Setting g_gametype: {g}.\n"));
@@ -318,13 +323,13 @@ impl Cod4Server {
             End::Map(map) => {
                 out.print(&format!("Setting map: {map}.\n"));
                 self.core.loads.rotating = true;
-                self.spawn_server(&map.to_ascii_lowercase())?;
+                self.spawn_server(&map.to_ascii_lowercase(), out)?;
                 self.set_cvar("sv_cheats", "0");
                 Ok(())
             }
             end => {
                 out.print(&format!("{}\n", end.warning().unwrap_or_default()));
-                self.map_restart(true)
+                self.map_restart(true, out)
             }
         }
     }
@@ -344,9 +349,6 @@ impl Cod4Server {
         devmap: bool,
         out: &mut Redirect,
     ) -> anyhow::Result<()> {
-        if name.is_empty() {
-            return Ok(());
-        }
         let map = name.to_ascii_lowercase();
         let zone = match &self.game.install {
             Some(i) if i.zone_file("english", &map).is_some() => self.read_map(i, &map),
@@ -360,7 +362,7 @@ impl Cod4Server {
                 return Ok(());
             }
         };
-        self.spawn_map(&map, Some(zone))?;
+        self.spawn_map(&map, Some(zone), out)?;
         self.set_cvar("sv_cheats", if devmap { "1" } else { "0" });
         Ok(())
     }

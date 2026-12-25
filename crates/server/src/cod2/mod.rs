@@ -407,14 +407,18 @@ impl conn::ConnGame for Cod2Game {
     fn send_now(e: &mut Cod2Server, slot: usize) {
         e.send_client_message(slot);
     }
-    fn map_rotate(e: &mut Cod2Server) -> anyhow::Result<()> {
-        e.map_rotate()
+    fn map_rotate(e: &mut Cod2Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
+        e.map_rotate(out)
     }
-    fn fast_restart(e: &mut Cod2Server) -> anyhow::Result<()> {
-        e.fast_restart()
+    fn fast_restart(e: &mut Cod2Server, out: &mut crate::rcon::Redirect) -> anyhow::Result<()> {
+        e.fast_restart(out)
     }
-    fn spawn_server(e: &mut Cod2Server, map: &str) -> anyhow::Result<()> {
-        e.spawn_server(map)
+    fn spawn_server(
+        e: &mut Cod2Server,
+        map: &str,
+        out: &mut crate::rcon::Redirect,
+    ) -> anyhow::Result<()> {
+        e.spawn_server(map, out)
     }
     /// `killserver` and `quit` end the redirect with the server.
     fn answers(e: &Cod2Server) -> bool {
@@ -615,7 +619,7 @@ impl Cod2Server {
     /// read. `fs` `None` runs a bare server.
     pub fn load(&mut self, fs: Option<Rc<Pk3Fs>>) -> anyhow::Result<()> {
         self.game.fs = fs.clone();
-        self.set_gametype();
+        self.set_gametype(&mut Default::default());
         self.load_with(fs, crate::game::cod2::Cod2Init::default())
     }
 
