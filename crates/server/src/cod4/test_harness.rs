@@ -62,7 +62,7 @@ pub(super) fn retail(name: &str) -> Vec<Line> {
 
 /// One in-process client: the join `vcod_cod4::net::conn` makes, over the
 /// server's own calls instead of a socket.
-pub(super) struct Probe {
+pub(crate) struct Probe {
     name: &'static str,
     pub(super) addr: SocketAddr,
     pub(super) qport: u16,
@@ -121,7 +121,7 @@ pub(super) struct Probe {
 }
 
 impl Probe {
-    pub(super) fn new(
+    pub(crate) fn new(
         name: &'static str,
         slot: u32,
         port: u16,
@@ -163,7 +163,7 @@ impl Probe {
 
     /// The snapshots its parser holds, a playerstate sent without origin
     /// filled off its own archive.
-    pub(super) fn snapshots(&self) -> &[Snapshot] {
+    pub(crate) fn snapshots(&self) -> &[Snapshot] {
         &self.parser.snapshots
     }
 
@@ -198,7 +198,7 @@ impl Probe {
     }
 
     /// Every server command it has read, in sequence order.
-    pub(super) fn server_commands(&self) -> Vec<String> {
+    pub(crate) fn server_commands(&self) -> Vec<String> {
         self.parser
             .server_commands
             .values()
@@ -253,7 +253,7 @@ impl Probe {
     }
 
     /// Challenge, connect and the seven stats packets, as the 1.7 client.
-    pub(super) fn join(&mut self, sv: &mut Cod4Server, now: Instant) {
+    pub(crate) fn join(&mut self, sv: &mut Cod4Server, now: Instant) {
         let reply = self.oob(
             sv,
             format!("getchallenge 0 \"{}\"", vcod_cod4::net::conn::KEY_HASH).as_bytes(),
@@ -280,7 +280,7 @@ impl Probe {
 
     /// One move message: the unacked commands, and a cmd once the level is
     /// in and its twin's first snapshot is due.
-    pub(super) fn packet(&mut self, svs: i32) -> Vec<u8> {
+    pub(crate) fn packet(&mut self, svs: i32) -> Vec<u8> {
         let mut pkt = self.seq.to_le_bytes().to_vec();
         self.seq += 1;
         pkt.extend_from_slice(&self.qport.to_le_bytes());
@@ -420,7 +420,7 @@ impl Probe {
         true
     }
 
-    pub(super) fn receive(&mut self, svs: i32, d: &[u8]) {
+    pub(crate) fn receive(&mut self, svs: i32, d: &[u8]) {
         self.log("s2c", svs, d);
         if d.len() >= 4 && d[..4] == [0xff; 4] {
             self.stats_due |= d[4..].starts_with(b"requeststats");

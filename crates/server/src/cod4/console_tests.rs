@@ -210,6 +210,8 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
         "error\n\u{15}You are permanently banned from this server",
         "the banned hex on its old challenge"
     );
+    console(&mut sv, "killserver");
+    sv.load(None).unwrap();
     // The refusal answers the `getchallenge` itself (0x816f3f8).
     let challenge = format!("getchallenge 0 \"{}\"", vcod_cod4::net::conn::KEY_HASH);
     let replies = probes[0].oob(&mut sv, challenge.as_bytes(), now);
@@ -220,7 +222,8 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
         .collect();
     assert_eq!(
         oob,
-        ["error\n\u{15}You are permanently banned from this server"]
+        ["error\n\u{15}You are permanently banned from this server"],
+        "after a shutdown"
     );
     assert_eq!(
         console(&mut sv, "unbanUser target"),
@@ -286,6 +289,13 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
     assert_eq!(
         challenge(&mut sv, &mut back, ""),
         "error\n\u{15}You are temporarily banned from this server"
+    );
+    console(&mut sv, "killserver");
+    sv.load(None).unwrap();
+    let text = challenge(&mut sv, &mut back, "");
+    assert!(
+        text.starts_with("challengeResponse"),
+        "after a shutdown: {text}"
     );
 }
 

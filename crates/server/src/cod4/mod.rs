@@ -388,6 +388,7 @@ impl crate::engine::GameModule for Cod4Game {
         e.final_messages(reason);
         e.shutdown_game_log();
         e.heartbeat(true);
+        e.game.temp_bans.clear();
         if let Some(mut old) = e.game.level.take() {
             e.game.cvars = std::mem::take(&mut old.rt.host.cvars);
         }
@@ -2234,7 +2235,7 @@ mod shot_aim_ab;
 #[cfg(test)]
 mod stat_tests;
 #[cfg(test)]
-mod test_harness;
+pub(crate) mod test_harness;
 #[cfg(test)]
 mod tree_restart_tests;
 #[cfg(test)]

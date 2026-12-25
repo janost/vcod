@@ -563,7 +563,7 @@ impl Cod2Server {
         self.kick(slot, out);
         if ban && guid != 0 {
             out.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
-            self.core.temp_bans.add(guid, self.core.sv_time_ms);
+            self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
         }
     }
 

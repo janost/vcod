@@ -484,7 +484,7 @@ impl conn::ConnGame for Cod2Game {
         let secs = crate::game::builtins::cvar::atof(e.game.cvars().get("sv_kickBanTime"));
         let kind = if e.core.bans.is_banned(guid) {
             "permanently"
-        } else if (e.core.temp_bans).banned(guid, e.core.sv_time_ms, secs) {
+        } else if (e.core.run.temp_bans).banned(guid, e.core.sv_time_ms, secs) {
             "temporarily"
         } else {
             return None;
@@ -1975,6 +1975,6 @@ mod dvars_ab;
 #[cfg(test)]
 mod house_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod wire_ab;
