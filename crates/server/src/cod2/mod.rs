@@ -1982,6 +1982,6 @@ mod dvars_ab;
 #[cfg(test)]
 mod house_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod wire_ab;

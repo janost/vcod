@@ -9646,8 +9646,8 @@ mod tests {
         let mut o = super::Onsets::default();
         let edit = |t: usize, a: &mut super::SightBot, b: &mut super::SightBot| {
             // An aim with no target on the other does not count.
-            (a.target, a.aimed) = (Some(1).filter(|_| t >= 66), t >= 62);
-            (b.target, b.aimed) = (Some(0).filter(|_| t >= 62), t >= 70);
+            (a.target, a.aimed) = ((t >= 66).then_some(1), t >= 62);
+            (b.target, b.aimed) = ((t >= 62).then_some(0), t >= 70);
         };
         pair_run(&mut o, 0..90, walking, |t| t >= 60, edit);
         let l = &o.lines["k"];
@@ -10637,7 +10637,7 @@ mod respawn {
             ..Default::default()
         };
         let bots = [bot(1, 0, true, "roam"), bot(2, 1, true, "roam")];
-        let mut run = |h: &mut ObjHeld, owner: i32, n: usize| {
+        let run = |h: &mut ObjHeld, owner: i32, n: usize| {
             for _ in 0..n {
                 h.step(Some(&zone(owner)), None, &bots, [0, 0]);
             }
@@ -10702,7 +10702,7 @@ mod respawn {
             flags: [(None, true), f],
             ..Default::default()
         };
-        let mut run = |h: &mut ObjHeld, f, n: usize| {
+        let run = |h: &mut ObjHeld, f, n: usize| {
             for _ in 0..n {
                 h.step(Some(&allied_flag(f)), None, &[], [0, 0]);
             }

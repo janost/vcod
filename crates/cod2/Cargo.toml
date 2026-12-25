@@ -21,6 +21,10 @@ vcod-common = { path = "../common" }
 vcod-common = { path = "../common", features = ["testing"] }
 tempfile.workspace = true
 
+[[example]]
+name = "spectate"
+test = true
+
 [[test]]
 name = "cod2"
 path = "tests/main.rs"

@@ -135,7 +135,7 @@ fn report(lines: &[Line]) -> usize {
 }
 
 #[test]
-#[ignore = "builds a nav graph per stock map and gametype; run with --ignored and COD_DIR at a 1.1 install"]
+#[ignore = "tool: builds a nav graph per stock map and gametype; run with --ignored and COD_DIR at a 1.1 install"]
 fn post_census() {
     let Some(fs) = vcod_common::testing::stock_maps_fs().map(Rc::new) else {
         eprintln!("COD_DIR unset, or a UO install: skipping");
@@ -152,7 +152,7 @@ fn post_census() {
 }
 
 #[test]
-#[ignore = "builds a nav graph per UO map and gametype; run with --ignored and COD_DIR at a UO install"]
+#[ignore = "tool: builds a nav graph per UO map and gametype; run with --ignored and COD_DIR at a UO install"]
 fn post_census_uo() {
     let Some(fs) = vcod_common::testing::uo_fs().map(Rc::new) else {
         eprintln!("COD_DIR has no uo/: skipping");

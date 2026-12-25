@@ -206,7 +206,7 @@ impl Host for BenchHost {
 }
 
 #[test]
-#[ignore = "a benchmark; run in release with --nocapture"]
+#[ignore = "tool: a benchmark, run in release with --nocapture"]
 fn spawn_wave() {
     let mut vm = Vm::new();
     Loader::with_dialect(Box::new(Source), Dialect::Cod2)

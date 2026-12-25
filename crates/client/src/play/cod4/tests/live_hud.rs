@@ -17,118 +17,118 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, tx| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
-        let mut hud = crate::cod4_hud::Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
-        let shell = crate::console::shell::Shell::new();
-        let size = (1280.0, 960.0);
-        let frame = |hud: &mut crate::cod4_hud::Cod4Hud, s: &mut Cod4Session| {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            let fired = s.take_fired();
-            let now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now, (1280.0, 960.0));
-            clk_sleep(Duration::from_millis(16));
-            now
-        };
-        // Past the stock spawn protection: a grenade within 250 of
-        // the spawn point hurts nobody for 3.5 s from the spawn
-        // (`Callback_PlayerDamage`, `lastSpawnTime + 3500`), and the
-        // spawn's snapshot is no earlier than `lastSpawnTime`.
-        let spawned_at = s.client().snapshots.last()?.server_time;
-        let level = |s: &Cod4Session| {
-            s.client()
-                .snapshots
-                .last()
-                .map_or(0, |x| x.server_time.raw())
-        };
-        let end = since(t0) + Duration::from_millis(3000);
-        while since(t0) < end || level(s) < (spawned_at + 3600).raw() {
-            frame(&mut hud, s);
-        }
-        // The frag 240 units off along the first yaw with open,
-        // level floor that far (the spawn's own surroundings decide no
-        // more whether the blast reaches us), and the view a quarter
-        // turn right of it, so the blast comes from the left.
-        let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
-        let feet = Vec3::new(f("origin[0]"), f("origin[1]"), f("origin[2]"));
-        let clip = &s.world()?.clip;
-        let z = Vec3::ZERO;
-        let side = (0..24).map(|k| k as f32 * 15.0).find(|y| {
-            let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
-            let at = feet + d * 240.0 + Vec3::Z * 8.0;
-            let open = [8.0, 60.0].iter().all(|h| {
-                let from = feet + Vec3::Z * *h;
-                let mut t = clip.trace(from, at, z, z, 0x280_6891);
-                clip.trace_static_models(from, at, 0x280_6891, &mut t);
-                t.fraction == 1.0 && !t.startsolid
-            });
-            let down = clip.trace(at, at - Vec3::Z * 16.0, z, z, 0x280_6891);
-            open && down.fraction < 1.0 && down.normal.z > 0.9
-        })?;
-        let d = Vec3::new(side.to_radians().cos(), side.to_radians().sin(), 0.0);
-        let at = (feet + d * 240.0 + Vec3::Z * 8.0).to_array();
-        s.view = [0.0, side - 90.0];
-        tx.send(Ctl::DropFrag(at, 50)).unwrap();
-        let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
-        let (mut icons, mut gone) = (Vec::new(), false);
-        // A frame with a live slot under the shock's blend, and whether
-        // any such frame drew an icon.
-        let mut shocked = (false, false);
-        // The view's damage kick (cod4-client-view.md 14): its peak
-        // and its last value.
-        let (mut kick_peak, mut kick_last) = ([0.0f32; 3], [0.0f32; 3]);
-        let end = since(t0) + Duration::from_millis(3500);
-        while since(t0) < end {
-            let now = frame(&mut hud, s);
-            let dk = hud.damage_kick();
-            kick_last = dk.view(now - dk.time, 0.0, false);
-            if kick_last[2].abs() > kick_peak[2].abs() {
-                kick_peak = kick_last;
+    let Some((health, alpha, overlay, icons, gone, shocked, kick_peak, kick_last, side)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
+            let install = vcod_cod4::testing::cod4_install().unwrap();
+            let mut hud = crate::cod4_hud::Cod4Hud::default();
+            hud.load(&install.root().join("main"), "mp_crash");
+            let shell = crate::console::shell::Shell::new();
+            let size = (1280.0, 960.0);
+            let frame = |hud: &mut crate::cod4_hud::Cod4Hud, s: &mut Cod4Session| {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                let fired = s.take_fired();
+                let now = s.scene().map_or(0, |x| x.render_time);
+                hud.update(s, &fired, now, (1280.0, 960.0));
+                clk_sleep(Duration::from_millis(16));
+                now
+            };
+            // Past the stock spawn protection: a grenade within 250 of
+            // the spawn point hurts nobody for 3.5 s from the spawn
+            // (`Callback_PlayerDamage`, `lastSpawnTime + 3500`), and the
+            // spawn's snapshot is no earlier than `lastSpawnTime`.
+            let spawned_at = s.client().snapshots.last().unwrap().server_time;
+            let level = |s: &Cod4Session| {
+                s.client()
+                    .snapshots
+                    .last()
+                    .map_or(0, |x| x.server_time.raw())
+            };
+            let end = since(t0) + Duration::from_millis(3000);
+            while since(t0) < end || level(s) < (spawned_at + 3600).raw() {
+                frame(&mut hud, s);
             }
-            let Some(scene) = s.scene() else { continue };
-            health = health.min(s.client().snapshots.last().unwrap().ps.stats[0]);
-            let a = hud.low_health_alpha(now);
-            if a > alpha {
-                alpha = a;
-                // A quad over the whole window at the overlay's alpha.
-                overlay = hud.build(s, size, now, None, &shell).iter().any(|q| {
-                    q.rgba[3] == a
-                        && q.verts[0][0] <= 0.0
-                        && q.verts[2][0] >= size.0
-                        && q.verts[2][1] >= size.1
+            // The frag 240 units off along the first yaw with open,
+            // level floor that far (the spawn's own surroundings decide no
+            // more whether the blast reaches us), and the view a quarter
+            // turn right of it, so the blast comes from the left.
+            let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
+            let feet = Vec3::new(f("origin[0]"), f("origin[1]"), f("origin[2]"));
+            let clip = &s.world().unwrap().clip;
+            let z = Vec3::ZERO;
+            let side = (0..24).map(|k| k as f32 * 15.0).find(|y| {
+                let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
+                let at = feet + d * 240.0 + Vec3::Z * 8.0;
+                let open = [8.0, 60.0].iter().all(|h| {
+                    let from = feet + Vec3::Z * *h;
+                    let mut t = clip.trace(from, at, z, z, 0x280_6891);
+                    clip.trace_static_models(from, at, 0x280_6891, &mut t);
+                    t.fraction == 1.0 && !t.startsolid
                 });
-            }
-            let q = hud.damage_icons(s, &scene.view, size, now, scene.angles.y);
-            let (p, start, ms) = crate::play::cod4_shock::of_session(s);
-            let flashed = crate::play::cod4_shock::flashbanged(p.as_ref(), start, ms, now);
-            let live = hud
-                .damage_slots()
-                .iter()
-                .any(|i| i.ms != 0 && now - i.start > 0 && now - i.start < i.ms);
-            if flashed && live {
-                shocked.0 = true;
-                shocked.1 |= !q.is_empty();
-            }
-            if !q.is_empty() && icons.is_empty() {
-                icons = hud
+                let down = clip.trace(at, at - Vec3::Z * 16.0, z, z, 0x280_6891);
+                open && down.fraction < 1.0 && down.normal.z > 0.9
+            });
+            let side = side.expect("no open 240 units round the spawn");
+            let d = Vec3::new(side.to_radians().cos(), side.to_radians().sin(), 0.0);
+            let at = (feet + d * 240.0 + Vec3::Z * 8.0).to_array();
+            s.view = [0.0, side - 90.0];
+            tx.send(Ctl::DropFrag(at, 50)).unwrap();
+            let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
+            let (mut icons, mut gone) = (Vec::new(), false);
+            // A frame with a live slot under the shock's blend, and whether
+            // any such frame drew an icon.
+            let mut shocked = (false, false);
+            // The view's damage kick (cod4-client-view.md 14): its peak
+            // and its last value.
+            let (mut kick_peak, mut kick_last) = ([0.0f32; 3], [0.0f32; 3]);
+            let end = since(t0) + Duration::from_millis(3500);
+            while since(t0) < end {
+                let now = frame(&mut hud, s);
+                let dk = hud.damage_kick();
+                kick_last = dk.view(now - dk.time, 0.0, false);
+                if kick_last[2].abs() > kick_peak[2].abs() {
+                    kick_peak = kick_last;
+                }
+                let Some(scene) = s.scene() else { continue };
+                health = health.min(s.client().snapshots.last().unwrap().ps.stats[0]);
+                let a = hud.low_health_alpha(now);
+                if a > alpha {
+                    alpha = a;
+                    // A quad over the whole window at the overlay's alpha.
+                    overlay = hud.build(s, size, now, None, &shell).iter().any(|q| {
+                        q.rgba[3] == a
+                            && q.verts[0][0] <= 0.0
+                            && q.verts[2][0] >= size.0
+                            && q.verts[2][1] >= size.1
+                    });
+                }
+                let q = hud.damage_icons(s, &scene.view, size, now, scene.angles.y);
+                let (p, start, ms) = crate::play::cod4_shock::of_session(s);
+                let flashed = crate::play::cod4_shock::flashbanged(p.as_ref(), start, ms, now);
+                let live = hud
                     .damage_slots()
                     .iter()
-                    .filter(|i| i.ms != 0)
-                    .map(|i| (i.yaw, q.len(), q[0].verts))
-                    .collect();
+                    .any(|i| i.ms != 0 && now - i.start > 0 && now - i.start < i.ms);
+                if flashed && live {
+                    shocked.0 = true;
+                    shocked.1 |= !q.is_empty();
+                }
+                if !q.is_empty() && icons.is_empty() {
+                    icons = hud
+                        .damage_slots()
+                        .iter()
+                        .filter(|i| i.ms != 0)
+                        .map(|i| (i.yaw, q.len(), q[0].verts))
+                        .collect();
+                }
+                gone = !icons.is_empty() && q.is_empty();
             }
-            gone = !icons.is_empty() && q.is_empty();
-        }
-        Some((
-            health, alpha, overlay, icons, gone, shocked, kick_peak, kick_last, side,
-        ))
-    }) else {
+            (
+                health, alpha, overlay, icons, gone, shocked, kick_peak, kick_last, side,
+            )
+        })
+    else {
         return;
     };
-    let (health, alpha, overlay, icons, gone, shocked, kick_peak, kick_last, side) =
-        r.expect("never spawned");
     assert_eq!(
         shocked,
         (true, false),
@@ -178,72 +178,74 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
-        let mut hud = crate::cod4_hud::Cod4Hud::default();
-        hud.load(&install.root().join("main"), "mp_crash");
-        let shell = crate::console::shell::Shell::new();
-        let size = (1280.0, 960.0);
-        // The glowing text's colour and when its first letter is out
-        // (`fx_birth_time` plus a letter's time): the newest snapshot
-        // runs ahead of the drawn time, so the elem may be seen a
-        // frame or more before its typewriter shows a letter.
-        let (mut glow, mut quads) = (None::<([u8; 4], i32)>, Vec::new());
-        let end = since(t0) + Duration::from_millis(6000);
-        while since(t0) < end && quads.is_empty() {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            let fired = s.take_fired();
-            let now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now, (1280.0, 960.0));
-            if let Some((_, shown)) = glow
-                && now >= shown
-            {
-                quads = hud.build(s, size, now, None, &shell);
+    let Some((glow, quads, at0, at90)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
+            let install = vcod_cod4::testing::cod4_install().unwrap();
+            let mut hud = crate::cod4_hud::Cod4Hud::default();
+            hud.load(&install.root().join("main"), "mp_crash");
+            let shell = crate::console::shell::Shell::new();
+            let size = (1280.0, 960.0);
+            // The glowing text's colour and when its first letter is out
+            // (`fx_birth_time` plus a letter's time): the newest snapshot
+            // runs ahead of the drawn time, so the elem may be seen a
+            // frame or more before its typewriter shows a letter.
+            let (mut glow, mut quads) = (None::<([u8; 4], i32)>, Vec::new());
+            let end = since(t0) + Duration::from_millis(6000);
+            while since(t0) < end && quads.is_empty() {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                let fired = s.take_fired();
+                let now = s.scene().map_or(0, |x| x.render_time);
+                hud.update(s, &fired, now, (1280.0, 960.0));
+                if let Some((_, shown)) = glow
+                    && now >= shown
+                {
+                    quads = hud.build(s, size, now, None, &shell);
+                }
+                clk_sleep(Duration::from_millis(16));
+                let snap = s.client().snapshots.last().unwrap();
+                glow = glow.or_else(|| {
+                    vcod_cod4::hud::hud_elems(&snap.ps)
+                        .iter()
+                        .find(|e| e.glow_color[3] != 0 && e.kind == vcod_cod4::hud::kind::TEXT)
+                        .map(|e| (e.glow_color, e.fx_birth_time + e.fx_letter_time))
+                });
             }
-            clk_sleep(Duration::from_millis(16));
-            let snap = s.client().snapshots.last().unwrap();
-            glow = glow.or_else(|| {
-                vcod_cod4::hud::hud_elems(&snap.ps)
-                    .iter()
-                    .find(|e| e.glow_color[3] != 0 && e.kind == vcod_cod4::hud::kind::TEXT)
-                    .map(|e| (e.glow_color, e.fx_birth_time + e.fx_letter_time))
+            let glow = glow.map(|g| g.0);
+            // The compass shows once the spawn's splash has gone.
+            let eye = glam::Vec3::ZERO;
+            let mut now = 0;
+            let end = since(t0) + Duration::from_millis(30000);
+            while since(t0) < end {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                let fired = s.take_fired();
+                now = s.scene().map_or(0, |x| x.render_time);
+                hud.update(s, &fired, now, (1280.0, 960.0));
+                clk_sleep(Duration::from_millis(16));
+                let q = hud.build(s, size, now, Some((eye, 0.0)), &shell);
+                if q.iter().any(|q| q.texture.contains("tickertape")) {
+                    break;
+                }
+            }
+            let tape = |yaw: f32| {
+                hud.build(s, size, now, Some((eye, yaw)), &shell)
+                    .into_iter()
+                    .filter(|q| {
+                        q.texture.contains("tickertape") && !q.texture.contains("background")
+                    })
+                    .map(|q| q.uvs[0][0])
+                    .collect::<Vec<_>>()
+            };
+            let north = s.gamestate().map_or(0.0, |g| {
+                String::from_utf8_lossy(g.configstring(vcod_cod4::hud::CS_NORTH_YAW))
+                    .trim()
+                    .parse::<f32>()
+                    .unwrap_or(0.0)
             });
-        }
-        let glow = glow.map(|g| g.0);
-        // The compass shows once the spawn's splash has gone.
-        let eye = glam::Vec3::ZERO;
-        let mut now = 0;
-        let end = since(t0) + Duration::from_millis(30000);
-        while since(t0) < end {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            let fired = s.take_fired();
-            now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now, (1280.0, 960.0));
-            clk_sleep(Duration::from_millis(16));
-            let q = hud.build(s, size, now, Some((eye, 0.0)), &shell);
-            if q.iter().any(|q| q.texture.contains("tickertape")) {
-                break;
-            }
-        }
-        let tape = |yaw: f32| {
-            hud.build(s, size, now, Some((eye, yaw)), &shell)
-                .into_iter()
-                .filter(|q| q.texture.contains("tickertape") && !q.texture.contains("background"))
-                .map(|q| q.uvs[0][0])
-                .collect::<Vec<_>>()
-        };
-        let north = s.gamestate().map_or(0.0, |g| {
-            String::from_utf8_lossy(g.configstring(vcod_cod4::hud::CS_NORTH_YAW))
-                .trim()
-                .parse::<f32>()
-                .unwrap_or(0.0)
-        });
-        Some((glow, quads, tape(north - 180.0), tape(north - 135.0)))
-    }) else {
+            (glow, quads, tape(north - 180.0), tape(north - 135.0))
+        })
+    else {
         return;
     };
-    let (glow, quads, at0, at90) = r.expect("never spawned");
     let glow = glow
         .expect("no glowing hudelem")
         .map(|c| f32::from(c) / 255.0);

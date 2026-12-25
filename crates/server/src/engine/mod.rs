@@ -9,6 +9,8 @@ pub mod archive;
 pub mod bans;
 pub mod bots;
 pub mod challenge;
+#[cfg(test)]
+mod clock_tests;
 pub mod commands;
 pub mod conn;
 pub mod contain;
