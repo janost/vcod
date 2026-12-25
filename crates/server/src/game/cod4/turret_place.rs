@@ -18,13 +18,9 @@ fn f(x: f32) -> F80 {
 /// `M_PI / 180`, the double 1.7's angle helpers multiply by (0x820a288).
 const RAD_PER_DEG: f64 = std::f64::consts::PI / 180.0;
 
-/// `tag_weapon` in the gun's model space as `G_DObjGetLocalTagMatrix`
-/// (0x80ca7dc) has 1.7's DObj build it: the zone skeleton's base locals,
-/// `turret_controller` (0x80b742c) setting `tag_aim` and
-/// `tag_aim_animated` to the barrel's pitch and yaw and `tag_flash` to the
-/// roll word as its pitch (`DObjSetControlTagAngles` 0x81b01e8), composed
-/// in the controlled arm. `angles2` is the barrel as the frame before left
-/// it. `None` without one of the four tags.
+/// `tag_weapon` in the gun's model space (`G_DObjGetLocalTagMatrix` 0x80ca7dc): the base locals
+/// with `turret_controller` (0x80b742c) setting `tag_aim`, `tag_aim_animated` and `tag_flash`.
+/// `angles2` is the barrel as the frame before left it. `None` without one of the four tags.
 pub(super) fn tag_weapon(skel: &SkelModel, names: &[String], angles2: [f32; 3]) -> Option<AnimMat> {
     let bone = |n: &str| names.iter().position(|b| b.eq_ignore_ascii_case(n));
     let aim = [angles2[0], angles2[1], 0.0];
@@ -60,10 +56,8 @@ pub(super) fn tag_weapon(skel: &SkelModel, names: &[String], angles2: [f32; 3]) 
         .copied()
 }
 
-/// The yaw of a bone matrix's first axis (0x80b7cda..0x80b7d96, then
-/// `vectoyaw`'s twin 0x8191bce): `y y` and `z w` stored, the rest kept; 0
-/// when the axis has no flat part, else `atan2` in doubles times the float
-/// 180 over the double pi, stored.
+/// The yaw of a bone matrix's first axis (0x80b7cda): `y y` and `z w` stored, the rest kept; 0 when
+/// the axis has no flat part.
 fn tag_yaw(m: &AnimMat) -> f32 {
     let [x, y, z, w] = m.quat.map(f);
     let s = f(m.trans_weight);
@@ -148,12 +142,9 @@ fn blend(a: Vec3, b: Vec3, frac: f32) -> Vec3 {
 /// engine index and weight with its columns' `(index, weight)`.
 type Weights = Vec<(usize, f32, Vec<(usize, f32)>)>;
 
-/// The row search (0x80b7f9f..0x80b88d4): the rows from the engine's last
-/// on, the first whose blended root height reaches `target` weighted
-/// against the row before by the height's fraction, `(target - below)`
-/// stored over the kept span; the last row alone when none reaches, the
-/// first alone when it does. Each row's columns take `1 - frac` and
-/// `frac`, a zero `frac` leaving the second unweighted.
+/// The row search (0x80b7f9f): the first row whose blended root height reaches `target`, weighted
+/// against the row before by the height's fraction. The last row alone when none reaches, the first
+/// alone when it does.
 fn search(rows: &[Vec<Vec3>], yaw: f32, inc: f32, target: f32) -> Option<Weights> {
     let pick = |row: &[Vec3]| -> Option<(usize, f32, Vec3)> {
         let (i, frac) = column(row.len(), yaw, inc);
@@ -210,12 +201,9 @@ enum Node {
     Inner(Vec<(f32, Node)>),
 }
 
-/// The delta walk (0x81b72d8) with `cl` (clear the output first) and `ch`
-/// (a child call: hand the parent a sum scaled to `w`). A leaf adds `w t`
-/// kept to each stored word; a node with one weighted child passes it its
-/// own `w`; a node with more walks them into the output (or a scratch one
-/// under `!cl`), then the top call divides by the sum, a child call
-/// scales to `w / sum` and, under `!cl`, adds that into the output.
+/// The delta walk (0x81b72d8) with `cl` (clear the output first) and `ch` (a child call: hand the
+/// parent a sum scaled to `w`). A node with one weighted child passes it its own `w`; the top call
+/// divides by the sum.
 fn walk(node: &Node, w: f32, out: &mut Acc, cl: bool, ch: bool) {
     match node {
         Node::Leaf(t) => {

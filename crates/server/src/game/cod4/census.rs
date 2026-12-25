@@ -1,8 +1,5 @@
-//! The builtin census: every `.gsc` the stock 1.7 zones carry (the base
-//! zones' gametypes and common scripts, each stock map's own) compiles
-//! against `cod4_lnxded`'s tables, and every builtin it calls has a
-//! handler on vcod-server or a row in [`LEFT_OUT`] saying why not. Needs
-//! `COD4_DIR`; without it the test passes.
+//! The builtin census: every builtin the stock 1.7 zones' scripts call has a handler on vcod-server
+//! or a row in [`LEFT_OUT`].
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -10,10 +7,8 @@ use std::sync::Arc;
 use super::*;
 use crate::game::builtins::set::BuiltinSet;
 
-/// Names the stock scripts call that vcod-server leaves without a handler,
-/// each with why. A reached one fails its thread with `MissingBuiltin`.
-/// Empty since the hardpoint vehicles and the physics calls landed
-/// (cod4-gsc.md 3.2).
+/// Names the stock scripts call that have no handler, each with why. A reached one fails its thread
+/// with `MissingBuiltin`.
 const LEFT_OUT: &[(&str, &str)] = &[];
 
 fn walk_zone(install: &vcod_cod4::install::Install, name: &str) -> Arc<vcod_cod4::assets::Assets> {

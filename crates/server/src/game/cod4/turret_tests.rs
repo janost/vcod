@@ -27,7 +27,6 @@ struct Run {
 }
 
 impl Run {
-    /// mp_backlot `war`.
     fn backlot(bots: usize) -> Option<Run> {
         Run::start("mp_backlot", "war", bots)
     }
@@ -181,11 +180,8 @@ impl Run {
     }
 }
 
-/// Behind the gun the hint is the gun; a use press with the view 70 past
-/// the yaw arc and 40 above the pitch arc mans it with the barrel on the
-/// arcs' edges and the drop hint up; a death lets the gun go on the death
-/// frame (`turret_think_client`, 0x80b7a40) and the respawn stays at its
-/// spawn point.
+/// The view is 70 past the yaw arc and 40 above the pitch arc. `turret_think_client` tests
+/// `sessionState` (0x80b7a40).
 #[test]
 fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
     let Some(mut run) = Run::backlot(1) else {
@@ -267,9 +263,7 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
     );
 }
 
-/// A live gunner respawned on the gun (the stock `spawnPlayer`) lets go
-/// before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf): the gun is free
-/// and he stands at his spawn point, not over the mount spot.
+/// Retail lets go before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf).
 #[test]
 fn a_gunner_respawned_on_the_gun_stays_at_his_spawn() {
     let Some(mut run) = Run::backlot(1) else {
@@ -299,8 +293,6 @@ fn a_gunner_respawned_on_the_gun_stays_at_his_spawn() {
     assert!(ps.origin.distance(spot) > 100.0, "{:?}", ps.origin);
 }
 
-/// The hint's pick between a gun and a dropped weapon by the use list's
-/// order, and a gunner's drop hint over a weapon at his feet.
 #[test]
 fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     let Some(mut run) = Run::backlot(2) else {
@@ -360,8 +352,7 @@ fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     assert_eq!(mounted, (12, 1, 1023));
 }
 
-/// A `trigger_use_touch` (an `sd` bomb zone on mp_crash) against a dropped
-/// weapon at the feet: each team's player stands in the zone over the drop.
+/// An `sd` bomb zone on mp_crash.
 #[test]
 fn a_bomb_zone_and_a_drop_under_one_player() {
     let Some(mut run) = Run::start("mp_crash", "sd", 3) else {
@@ -430,9 +421,7 @@ fn a_bomb_zone_and_a_drop_under_one_player() {
     assert_eq!(seen, [(2, (2, 0, zone)), (1, (w + 4, u32::MAX, drop))]);
 }
 
-/// Under `sv_clientSideBullets` 0 a mounted gun's world impacts name the
-/// gun as their shooter, not its gunner: the retail SAW capture's 75
-/// read `otherEntityNum` 393 (cod4-effects.md 12.4).
+/// The retail SAW capture's impacts read `otherEntityNum` 393, the gun (cod4-effects.md 12.4).
 #[test]
 fn a_mounted_guns_rounds_name_it_and_hit_a_helicopter() {
     let Some(mut run) = Run::backlot(1) else {
@@ -503,7 +492,7 @@ fn helicopter(level: &mut Cod4Level, owner: usize, at: Vec3, angles: Vec3) -> En
     id
 }
 
-/// The helicopter's round goes into `Bullet_Fire` (0x809dd74).
+/// 0x809dd74.
 #[test]
 fn a_car_stands_in_the_helicopters_line() {
     let Some(mut run) = Run::backlot(2) else {
@@ -552,12 +541,8 @@ fn a_car_stands_in_the_helicopters_line() {
     assert!(behind.0 < open.0, "a player behind the car: {hurt:?}");
 }
 
-/// Two manned frames of a gdb log of `G_PlayerTurretPositionAndBlend` on
-/// retail (cod4-gsc.md 9.2.2): the barrel the frame before left, the
-/// gunner's origin going in, the placed origin before the trace down.
-/// vcod's float placement put the first an ulp off in x (`tag_weapon`'s
-/// quat) and the second in y (the rows' blend).
-/// The client's placement vectors (9.2.3) run on the same rows.
+/// Two manned frames of a gdb log of `G_PlayerTurretPositionAndBlend` on retail (cod4-gsc.md
+/// 9.2.2).
 #[test]
 fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
     use super::turret_place as tp;
@@ -578,7 +563,7 @@ fn the_gunner_is_placed_to_the_bit_as_1_7_places_him() {
     let anims = set.anims.clone();
     let rows = tp::turret_rows(&anims, |n| set.clip(&*src, n), LEGS).unwrap();
     let v = |b: [u32; 3]| Vec3::from_array(b.map(f32::from_bits));
-    // The client's vectors (cod4-gsc.md 9.2.3) run on these rows.
+    // cod4-gsc.md 9.2.3.
     let vectors = include_str!("../../../../cod4/tests/fixtures/gunner_place/client-vectors.txt");
     let full = vcod_cod4::gunner_place::turret_rows(&anims, |n| set.clip(&*src, n), LEGS).unwrap();
     let leaves: Vec<String> = full

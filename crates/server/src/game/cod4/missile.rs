@@ -1,26 +1,7 @@
-//! CoD4 1.7's grenades on a [`Cod4Level`] (docs/research/cod4-combat.md
-//! 10): `G_UseOffHand`'s throw and the grenade launcher's shot
-//! (`Weapon_Throw_Grenade`, `Weapon_GrenadeLauncher_Fire`, `G_FireGrenade`),
-//! `G_RunMissile`'s gravity arc through the clip map and the bodies' hit
-//! boxes, `MissileImpact` and `BounceMissile`'s bounce and rest by the
-//! weapon's surface factors, a sticky grenade's snap and stick (10.2.1),
-//! the fuse's `G_ExplodeMissile` (its event
-//! entity, `G_RadiusDamage` with its five line-of-sight traces) and an
-//! impact grenade's burst. `cod4::wire_ab`'s frag
-//! rows compare the walk capture's throw.
-//!
-//! The flashbang's burst notifies `flashbang` on each player it reaches
-//! (`G_FlashbangBlast`).
-//!
-//! The rockets, a player's and a helicopter's (`G_FireRocket`), fly the
-//! same move and impact through the missile trajectory step's acceleration,
-//! curvature and guidance, and an unguided one wobbles and bends to the
-//! attractors (docs/research/cod4-gsc.md 3.2, "Missiles under 1.7").
-//!
-//! The live grenade's pickup and throw back are `use_key`'s (cod4-gsc.md
-//! 9.3). Left out: water (`missileWaterMaxDepth`, the splash), glass,
-//! Javelin's climb, the actors' grenade danger, and the notify a stuck
-//! grenade sends each client near it.
+//! CoD4 1.7's grenades and rockets on a [`Cod4Level`] (cod4-combat.md 10; the rockets' steering
+//! cod4-gsc.md 3.2, "Missiles under 1.7"). A live grenade's pickup and throw back are `use_key`'s
+//! (cod4-gsc.md 9.3). Left out: water (`missileWaterMaxDepth`, the splash), glass, Javelin's climb,
+//! the actors' grenade danger, and the notify a stuck grenade sends each client near it.
 
 use crate::game::combat::Parties;
 use glam::Vec3;
@@ -56,7 +37,6 @@ pub(crate) const MASK_GRENADE: u32 = 0x280_6891;
 const MASK_FLASH_LOS: u32 = 0x801;
 /// The explode's ground trace's mask.
 const MASK_EXPLODE_DOWN: u32 = 0x811;
-/// A missile meeting the sky bit (0x4) is freed without a burst.
 use vcod_common::clipmap::SURF_SKY;
 /// The `nextthink` `G_ExplodeMissile` gives a smoke grenade still in the
 /// air: 50 itself, not `level.time + 50`, so it runs again next frame
@@ -83,7 +63,6 @@ pub mod ev {
 const PROJEXP_FLASHBANG: i32 = 2;
 const PROJEXP_DUD: i32 = 4;
 const PROJEXP_SMOKE: i32 = 5;
-/// `OFFHAND_CLASS_SMOKE_GRENADE`.
 const OFFHAND_SMOKE: i32 = 2;
 
 /// `trajectory_t`.
@@ -178,7 +157,6 @@ pub struct Missile4 {
     pub owner: Option<usize>,
     pub pos: Traj,
     pub apos: Traj,
-    /// `r.currentOrigin`, `r.currentAngles`.
     pub origin: Vec3,
     pub angles: Vec3,
     pub launch_time: i32,
@@ -227,13 +205,9 @@ pub const FL_STEADY: u32 = 0x2_0000;
 /// `TR_INTERPOLATE`: a wobbling, curving or guided rocket's trajectories,
 /// which the missile trajectory step steps itself.
 pub const TR_INTERPOLATE: u32 = 1;
-/// `MAX_MISSILE_ATTRACTORS`.
 pub const MAX_ATTRACTORS: usize = 32;
 
-/// What fires a rocket ([`Cod4Level::g_fire_rocket`]): the parent's slot
-/// and vehicle, whether a client fired it, the team it carries, where it
-/// starts and along what, the gun's velocity, and a guided rocket's target
-/// and offset.
+/// What fires a rocket ([`Cod4Level::g_fire_rocket`]).
 pub struct RocketShot {
     pub owner: Option<usize>,
     pub launcher: Option<EntId>,
@@ -323,7 +297,6 @@ impl Missile4 {
         self.origin = o;
     }
 
-    /// `G_SetAngle`.
     fn set_angle(&mut self, a: Vec3) {
         self.apos = Traj {
             tr_type: TR_STATIONARY,
@@ -352,7 +325,6 @@ pub struct Burst4 {
     pub smoke_until: Option<i32>,
 }
 
-/// 1.7's `vectoangles` ([`crate::game::builtins::math::vectoangles_1_7`]).
 fn vectoangles(v: Vec3) -> Vec3 {
     Vec3::from(crate::game::builtins::math::vectoangles_1_7(v.to_array()))
 }
@@ -452,10 +424,9 @@ impl Cod4Level {
         self.rt.host.cod4_mut().missiles.push(m);
     }
 
-    /// `Weapon_RocketLauncher_Fire` (0x80a2d80) for a player: the aim
-    /// spread's disc 16 ahead of the eye (two `G_random`s), the rocket
-    /// fired from the eye with no gun velocity and no target (0x80a31b0),
-    /// the firer pushed back 64 along the view.
+    /// `Weapon_RocketLauncher_Fire` (0x80a2d80): the aim spread's disc 16 ahead of the eye (two
+    /// `G_random`s), the rocket from the eye with no gun velocity and no target (0x80a31b0), the
+    /// firer pushed back 64 along the view.
     pub(super) fn fire_rocket(&mut self, slot: usize, weapon: u32, d: &WeaponDef, spread: f32) {
         let Some(ps) = self.pm_state(slot) else {
             return;
@@ -524,9 +495,8 @@ impl Cod4Level {
         });
         let accelerates = d.time_to_accelerate > 0.0;
         let guided = d.guided_missile_type != 0;
-        // An accelerating rocket leaves from rest (0x8096f07). The gun's
-        // velocity is added either way, each component made whole
-        // (0x8096f69).
+        // An accelerating rocket leaves from rest. The gun's velocity is added either way, each
+        // component made whole (0x8096f69).
         let own = if accelerates { Vec3::ZERO } else { dir * speed };
         // A rocket the game steps itself (accelerating, curving, or guided,
         // 0x80970af) flies `TR_INTERPOLATE`; the rest fly straight.
@@ -588,12 +558,9 @@ impl Cod4Level {
         Some(missiles.len() - 1)
     }
 
-    /// The grenade [`Self::fire_grenade`] stores: the `grenade` entity on
-    /// the arc (speed truncated whole, hidden by its untruncated length),
-    /// tumbling when `spin` asks and the weapon spins, its fuse (a cooked
-    /// or thrown back grenade's `grenadeTimeLeft`, else `fuse`) and,
-    /// unless it arms by distance,
-    /// `grenade_fire` on the thrower.
+    /// The grenade [`Self::fire_grenade`] stores: its speed truncated whole, hidden by its
+    /// untruncated length; its fuse the cooked or thrown back `grenadeTimeLeft`, else `fuse`; and,
+    /// unless it arms by distance, `grenade_fire` on the thrower.
     fn new_grenade(
         &mut self,
         slot: usize,
@@ -664,9 +631,8 @@ impl Cod4Level {
         });
     }
 
-    /// `G_MissileTrace`: a point through the clip map and the brush
-    /// entities under `mask`, then (with `CONTENTS_BODY` in it) every other
-    /// playing body's hit boxes before the world; a start in solid reads
+    /// `G_MissileTrace`: a point through the clip map and the brush entities under `mask`, then,
+    /// with `CONTENTS_BODY` in it, every other playing body's hit boxes. A start in solid reads
     /// fraction 0 back along the move.
     pub(super) fn missile_trace(
         &mut self,
@@ -818,12 +784,9 @@ impl Cod4Level {
         self.rt.host.cod4().missiles.iter().position(|m| m.id == id)
     }
 
-    /// `G_RunMissile`'s trace of missile `m` (0x80b4020, each call
-    /// 0x809740c..0x80984eb): [`Self::missile_trace`] under its clip mask
-    /// passing its `r.ownerNum`, then the other grenades by their
-    /// projectile model's collision (`entity_damage::grenade_boxes`), all
-    /// but those its owner threw (the record's owned-by test,
-    /// cod4-collision.md 3.4.1.4).
+    /// `G_RunMissile`'s trace of missile `m` (0x80b4020): [`Self::missile_trace`] passing its
+    /// `r.ownerNum`, then the other grenades by their model's collision, all but those its owner
+    /// threw (cod4-collision.md 3.4.1.4).
     fn run_trace(&mut self, m: &Missile4, start: Vec3, end: Vec3) -> Hit {
         let mut hit = self.missile_trace(start, end, m.owner, MASK_GRENADE);
         let pass = crate::game::builtins::cod4_trace::owner_num(&self.rt.host, m.id.0);
@@ -851,12 +814,9 @@ impl Cod4Level {
         hit
     }
 
-    /// `G_RunMissile` (0x809727e), one frame of a missile (cod4-combat.md
-    /// 10.2): a grenade resting on anything but the world drops once
-    /// nothing holds it; the step to this frame's point is traced, a
-    /// bouncing grenade that sticks is set off the face it met (10.2.1)
-    /// and any other near a floor onto it, and the step ends in the air,
-    /// on a no-impact surface (freed) or in `MissileImpact`.
+    /// `G_RunMissile` (0x809727e; cod4-combat.md 10.2), one frame of a missile. A grenade resting
+    /// on anything but the world drops once nothing holds it. A bouncing grenade that sticks is set
+    /// off the face it met (10.2.1), any other near a floor onto it.
     fn run_missile(&mut self, id: EntId) {
         let now = self.level_time();
         let Some(mut m) = self.missile_copy(id) else {
@@ -919,7 +879,6 @@ impl Cod4Level {
         }
     }
 
-    /// A copy of missile `id` as the list holds it.
     fn missile_copy(&self, id: EntId) -> Option<Missile4> {
         let i = self.missile_index(id)?;
         Some(self.rt.host.cod4().missiles[i].clone())
@@ -990,11 +949,9 @@ impl Cod4Level {
         }
     }
 
-    /// The missile trajectory step (0x8095928, cod4-gsc.md 3.2): where a rocket is
-    /// this frame. Past its launch and off `TR_LINEAR` it moves itself a
-    /// frame at a time: speeding up along its facing, curving, steering
-    /// once it may, `trBase` stepped along `trDelta`. Anything else
-    /// evaluates its trajectory.
+    /// The missile trajectory step (0x8095928; cod4-gsc.md 3.2): past its launch and off
+    /// `TR_LINEAR` a rocket moves itself a frame at a time, speeding up, curving and steering.
+    /// Anything else evaluates its trajectory.
     fn missile_trajectory(&mut self, m: &mut Missile4, d: &WeaponDef, now: i32) -> Vec3 {
         if now <= m.launch_time || m.pos.tr_type == TR_LINEAR {
             return m.pos.at(now);
@@ -1037,10 +994,8 @@ impl Cod4Level {
         m.pos.base
     }
 
-    /// Where a guided rocket's target stands (`r.currentOrigin`): a
-    /// helicopter's body, else the entity's origin; `None` once freed,
-    /// which leaves the rocket unguided (`G_FreeEntity` clears the handle,
-    /// 0x80cc1d7).
+    /// A guided rocket's target (`r.currentOrigin`); `None` once freed, which leaves the rocket
+    /// unguided (`G_FreeEntity` clears the handle, 0x80cc1d7).
     fn missile_target_origin(&mut self, id: EntId) -> Option<Vec3> {
         if let Some(h) = self.rt.host.cod4().helis.iter().find(|h| h.id == id) {
             return Some(h.origin);
@@ -1055,13 +1010,9 @@ impl Cod4Level {
         })
     }
 
-    /// `G_RunMissile`'s wobble (0x8097a05, cod4-gsc.md 3.2) for an unguided
-    /// projectile whose move met nothing. Each time its wait runs out the
-    /// angles draw new rates and the wait restarts at
-    /// `destabilizationRateTime`; from the first draw on, every frame turns
-    /// the angles a frame of the rates and sends the rocket along them at
-    /// its speed, then lets the attractors bend it. Before the first draw
-    /// nothing runs, the attractors included (0x809872f).
+    /// `G_RunMissile`'s wobble (0x8097a05; cod4-gsc.md 3.2) for an unguided projectile whose move
+    /// met nothing: new rates each time its wait runs out, turned every frame from the first draw
+    /// on. Before that draw nothing runs, the attractors included (0x809872f).
     fn wobble_and_attract(&mut self, m: &mut Missile4, d: &WeaponDef, now: i32) {
         if (m.wait as i32).wrapping_add(m.pos.time) < now {
             let first = m.flags & FL_WOBBLING == 0;
@@ -1133,10 +1084,8 @@ impl Cod4Level {
         at
     }
 
-    /// The missile back in the list, its script entity's `origin` on
-    /// `r.currentOrigin` (what a callback reads off an inflictor:
-    /// `_weapons.gsc`'s `onWeaponDamage` scales the concussion by it),
-    /// then linked ([`Self::link_grenade`]).
+    /// The missile back in the list, then linked. Its script entity's `origin` is
+    /// `r.currentOrigin`, which a callback reads off an inflictor.
     fn store_missile(&mut self, m: Missile4) {
         let id = m.id;
         self.keep_missile(m);
@@ -1181,15 +1130,9 @@ impl Cod4Level {
         self.rt.host.cod4_mut().free_next.push(id);
     }
 
-    /// `MissileImpact` (0x8094e2e, called at 0x80977e7; cod4-combat.md
-    /// 10.2). An unarmed bouncing grenade off anything that takes no
-    /// damage bounces, and a dud that comes to rest goes as
-    /// `EV_CHANGE_TO_DUD`. A player or another entity that takes damage
-    /// is hit for the weapon's `damage` (a grenade only above
-    /// `g_minGrenadeDamageSpeed`), then an unarmed missile bounces off a
-    /// player as off flesh, off anything else as off it. Anything else
-    /// bursts where it struck. An impact grenade short of its
-    /// `projectileActivateDist` is a dud for good.
+    /// `MissileImpact` (0x8094e2e; cod4-combat.md 10.2). A grenade hurts what it hits only above
+    /// `g_minGrenadeDamageSpeed`; an unarmed missile bounces off a player as off flesh. An impact
+    /// grenade short of its `projectileActivateDist` is a dud for good.
     fn missile_impact(&mut self, id: EntId, tr: &Hit, dir: Vec3, endpos: Vec3, d: &WeaponDef) {
         let Some(mut m) = self.missile_copy(id) else {
             return;
@@ -1201,8 +1144,7 @@ impl Cod4Level {
         m.surf_type = surface_type(tr.surface_flags);
         let player = (tr.entity < 64).then_some(tr.entity as usize);
         let victim = player.filter(|&slot| self.rt.client_vitals(slot).takedamage);
-        // Any other entity open to damage (a C4 `_weapons.gsc` opened) takes
-        // the weapon's `damage` too (0x80950f2..0x80953c5), then the
+        // Any other entity open to damage takes the weapon's `damage` too (0x80950f2), then the
         // missile goes on as off anything else.
         if player.is_none()
             && let Some(ent) = self.takedamage_entity(tr.entity)
@@ -1292,10 +1234,8 @@ impl Cod4Level {
         d.weap_type != WEAPTYPE_GRENADE || least() < v.length()
     }
 
-    /// [`Self::impact_damage`] on an entity open to damage that is not a
-    /// client: the weapon's `damage` as long as a grenade is fast enough,
-    /// at the missile's point, naming the struck part; the attacker is the
-    /// thrower, if any (`G_Damage` at 0x80953c5).
+    /// [`Self::impact_damage`] on an entity open to damage that is not a client, naming the struck
+    /// part (`G_Damage` at 0x80953c5).
     fn impact_damage_entity(
         &mut self,
         m: Missile4,
@@ -1324,11 +1264,9 @@ impl Cod4Level {
         self.missile_copy(id)
     }
 
-    /// An impact's burst: a struck helicopter takes the weapon's
-    /// `damage` first; the burst's event rides the missile, which stops
-    /// at `endpos`, hides and is freed 300 ms on, `death` notified; an
-    /// armed one's splash (players, helicopters, other entities) follows,
-    /// then `projectile_impact` on its thrower and a flashbang's blast.
+    /// An impact's burst: a struck helicopter takes the weapon's `damage` first. The event rides
+    /// the missile, which stops at `endpos`, hides and is freed 300 ms on; an armed one's splash
+    /// follows, then `projectile_impact` on its thrower.
     fn impact_burst(
         &mut self,
         mut m: Missile4,
@@ -1402,23 +1340,17 @@ impl Cod4Level {
         }
     }
 
-    /// `BounceMissile` with its event: `EV_GRENADE_BOUNCE` and the
-    /// struck surface's type when the bounce is loud and the move did not
-    /// start in solid.
+    /// `BounceMissile` with its event, `EV_GRENADE_BOUNCE`, when the bounce is loud and the move
+    /// did not start in solid.
     fn bounce_off(&mut self, m: &mut Missile4, tr: &Hit, d: &WeaponDef) {
         if self.bounce_missile(m, tr, d) && !tr.startsolid {
             m.add_event(ev::GRENADE_BOUNCE, surface_type(tr.surface_flags));
         }
     }
 
-    /// `BounceMissile` (0x80946ba, cod4-combat.md 10.2): the velocity at
-    /// the moment of contact mirrored in the surface; a bouncing grenade's
-    /// scaled by its surface type's bounce factors and laid to rest where
-    /// it holds: a sticky one on any face (`stickiness` 1) or a floor (2
-    /// and 3), any other on a floor once under 20 units a second
-    /// (10.2.1). Anything still moving is pushed a tenth off the surface
-    /// (never up), its arc and tumble restarted there. True when the move
-    /// changed by over 100, or at rest.
+    /// `BounceMissile` (0x80946ba; cod4-combat.md 10.2, 10.2.1): the velocity at the contact,
+    /// mirrored, a bouncing grenade's scaled by the surface. Anything still moving is pushed a
+    /// tenth off the surface, never up. True when the move changed by over 100, or at rest.
     fn bounce_missile(&mut self, m: &mut Missile4, tr: &Hit, d: &WeaponDef) -> bool {
         let now = self.level_time();
         let at = contact_time(self.previous_time(), now, tr.fraction);
@@ -1487,15 +1419,9 @@ impl Cod4Level {
         (m.pos.delta - before).length() > 100.0
     }
 
-    /// `G_ExplodeMissile`, a grenade's fuse running out (cod4-combat.md
-    /// 10.3). A smoke grenade still in the air puts it off a frame at a
-    /// time and is dropped unburst once a minute old. Anything else
-    /// stops on its arc's point made whole, `explode` goes to its script
-    /// entity with that point, the burst's event entity goes up there, the
-    /// splash runs from it when
-    /// the weapon has inner damage and a thrower (players, helicopters,
-    /// script entities, `MOD_GRENADE_SPLASH`, inside the cone the grenade
-    /// faces), a flashbang blinds, and the grenade is freed.
+    /// `G_ExplodeMissile` (cod4-combat.md 10.3), a grenade's fuse running out. A smoke grenade in
+    /// the air puts it off a frame at a time and goes unburst once a minute old. The splash needs
+    /// inner damage and a thrower.
     pub(super) fn explode_missile(&mut self, id: EntId) {
         let now = self.level_time();
         let Some(mut m) = self.missile_copy(id) else {
@@ -1533,11 +1459,9 @@ impl Cod4Level {
         self.free_missile(id);
     }
 
-    /// A fuse's burst: an `ET_GENERAL` event entity on the grenade's
-    /// point made whole (`G_TempEntity`'s `SnapVector`, 10.3), carrying the
-    /// weapon, the event its `projExplosion` raises at a fuse and what a
-    /// 16-unit trace down meets: the surface's normal (straight up with
-    /// `projExplosionNormalUp`) and type. A smoke cloud stays 61 s.
+    /// A fuse's burst: an event entity on the grenade's point made whole (`G_TempEntity`'s
+    /// `SnapVector`, 10.3), with the normal (straight up with `projExplosionNormalUp`) and type of
+    /// the surface a 16-unit trace down meets.
     fn raise_burst(&mut self, at: Vec3, weapon: u32, d: &WeaponDef, now: i32) {
         let floor = self.missile_trace(at, at - Vec3::Z * 16.0, None, MASK_EXPLODE_DOWN);
         let normal = if d.proj_explosion_normal_up {
@@ -1563,13 +1487,9 @@ impl Cod4Level {
         });
     }
 
-    /// `G_FlashbangBlast` (10.8): every player open to damage within
-    /// `explosionRadius` of `at` whom one `CanDamage` line under 0x801
-    /// reaches, no cone, is notified `flashbang` with how far in from that
-    /// radius he stands (1 inside `explosionRadiusMin`), how squarely his
-    /// view faces the burst (`(dot + 1) / 2` from the eye), the thrower and
-    /// the thrower's team; `_flashgrenades.gsc`'s `monitorFlash` makes a
-    /// shellshock of it. Slot order here, where retail walks its area list.
+    /// `G_FlashbangBlast` (10.8): each player within `explosionRadius` whom one `CanDamage` line
+    /// under 0x801 reaches is notified `flashbang` with how near and how squarely he faces it, the
+    /// thrower and his team. Slot order here; retail walks its area list.
     fn flashbang_blast(&mut self, at: Vec3, d: &WeaponDef, owner: Option<usize>, team: &str) {
         let full = (d.explosion_radius_min as f32).max(1.0);
         let reach = (d.explosion_radius as f32).max(full);
@@ -1617,11 +1537,8 @@ impl Cod4Level {
         }
     }
 
-    /// `G_RadiusDamage` (0x80b2f8c, 10.3): the burst `blast` of weapon `d`
-    /// thrown by `attacker` walks [`radius::victims`] but `ignore` (the
-    /// entity it struck, or the bursting grenade): each client, helicopter
-    /// and entity open to damage it reaches takes its share, radius flags
-    /// (5), pushed from the blast toward it.
+    /// `G_RadiusDamage` (0x80b2f8c, 10.3) of weapon `d` thrown by `attacker` over
+    /// [`radius::victims`] but `ignore`, the entity it struck or the bursting grenade.
     pub(super) fn radius_damage(
         &mut self,
         blast: &Blast4,
@@ -1699,10 +1616,7 @@ impl Cod4Level {
             .with_host(|h, cx| radius::body_share(h, cx, brushes, ps, now, blast, mask, pass))
     }
 
-    /// The missiles and the bursts as 1.7 sends them: a grenade's `ET_MISSILE`
-    /// (4) with its arcs, launch time, ground, surface type, flags, weapon,
-    /// its pickup item and the event ring; a burst's `ET_GENERAL` (0) with
-    /// its one event.
+    /// The missiles (`ET_MISSILE`) and the bursts (`ET_GENERAL`, one event) as 1.7 sends them.
     pub(super) fn missile_entities(&self) -> Vec<EntityState> {
         let c4 = self.rt.host.cod4();
         let mut out = Vec::new();
@@ -1757,13 +1671,9 @@ impl Cod4Level {
 }
 
 impl Cod4Level {
-    /// Test-facing: `slot` throws a grenade named `weapon` that lies at
-    /// `at` on the world and bursts at once (`G_ExplodeMissile`), as a
-    /// thrown one would at its fuse. False with no such weapon. The burst
-    /// beats the throw's `grenade_fire` to the script, so a claymore or C4
-    /// bursts with no `owner` and a kill by one aborts in `ch_kills`;
-    /// those go through [`Self::rest_grenade_for_test`] and
-    /// [`Self::explode_for_test`] a frame apart.
+    /// `slot` throws a grenade named `weapon` that lies at `at` and bursts at once. The burst beats
+    /// the throw's `grenade_fire` to the script, so a claymore or C4 has no `owner`: those go
+    /// through [`Self::rest_grenade_for_test`] and [`Self::explode_for_test`] a frame apart.
     #[cfg(any(test, feature = "testing"))]
     pub fn burst_for_test(&mut self, slot: usize, weapon: &str, at: Vec3) -> bool {
         let Some(w) = self.combat.defs.iter().position(|d| d.name == weapon) else {
@@ -1832,12 +1742,9 @@ impl Cod4Level {
             .is_some()
     }
 
-    /// Test-facing: a grenade named `weapon` of `slot`'s at rest on the
-    /// world at `at` with `fuse_ms` left, as a thrown one lies once it
-    /// settles; its entity, `None` with no such weapon. Its
-    /// `grenade_fire` reaches the script with the frame's notifies, so a
-    /// claymore or C4 bursting a frame later carries the `owner`
-    /// `_weapons.gsc` gives it.
+    /// A grenade named `weapon` of `slot`'s at rest at `at` with `fuse_ms` left. Its `grenade_fire`
+    /// reaches the script with the frame's notifies, so a claymore or C4 bursting a frame later has
+    /// its `owner`.
     #[cfg(any(test, feature = "testing"))]
     pub fn rest_grenade_for_test(
         &mut self,
@@ -1860,11 +1767,9 @@ impl Cod4Level {
     }
 }
 
-/// What a link of grenade `id` at `origin` hands the tree, `None` for a
-/// rocket or no missile: contents 0x2100, 0x200000 more for `offhandClass` 1
-/// (0x809429e, 0x8094445), its 1.5 (1) box grown a unit, filed under its
-/// projectile model's DObj radius (`svFlags` 4, 0x8094374). A rocket writes
-/// no contents and stays out (cod4-collision.md 3.4.1.5.1).
+/// What a link of grenade `id` at `origin` hands the tree: contents 0x2100, 0x200000 more for
+/// `offhandClass` 1 (0x809429e), filed under its model's DObj radius (0x8094374). `None` for a
+/// rocket, which writes no contents (cod4-collision.md 3.4.1.5.1).
 pub(crate) fn grenade_link(
     host: &crate::game::host::GameHost,
     cx: &vcod_gsc::Cx,
@@ -1888,7 +1793,6 @@ pub(crate) fn grenade_link(
     Some(crate::area::Link::boxed(origin, [-half; 3], [half; 3], contents).filed_about(origin, r))
 }
 
-/// A frame in seconds, the float 0.05 widened.
 const FRAME_S: f64 = 0.05f32 as f64;
 
 /// Degrees to radians as the float the game multiplies by.
@@ -1903,10 +1807,8 @@ const HELLFIRE_UP_ACCEL: f64 = 1000.0;
 /// a few bits over.
 const TWO_OVER_PI: f32 = f32::from_bits(0x3f22_f98c);
 
-/// Each component truncated through `cvttss2si` and `fildl` (the grenade's
-/// 0x8092fb5..0x8092fdd, the rocket's 0x8096f69..0x8096f91, `G_TempEntity`'s
-/// 0x80cbdea..0x80cbe05): a negative fraction goes to +0, where
-/// `f32::trunc` keeps -0.
+/// Each component truncated through `cvttss2si` and `fildl` (0x8092fb5, 0x8096f69, 0x80cbdea): a
+/// negative fraction goes to +0, where `f32::trunc` keeps -0.
 fn whole(v: Vec3) -> Vec3 {
     v.to_array().map(|c| c as i32 as f32).into()
 }
@@ -1944,11 +1846,9 @@ impl Lob {
     }
 }
 
-/// A grenade's velocity out of the hand (`Weapon_Throw_Grenade`,
-/// 0x80a2210..0x80a2294, doc 10.2.2): `projectileSpeed` along the view,
-/// `projectileSpeedUp` straight up and `level_push` along the view's flat
-/// heading, that heading scaled by one Newton step of the bit-trick
-/// inverse square root, each product kept on the stack.
+/// A grenade's velocity out of the hand (`Weapon_Throw_Grenade` 0x80a2210; 10.2.2): the flat
+/// heading is scaled by one Newton step of the bit-trick inverse square root, each product kept on
+/// the x87 stack.
 fn toss_velocity(view: Vec3, d: &WeaponDef, level_push: i32) -> Vec3 {
     let speed = f64::from(d.projectile_speed);
     let [fx, fy, fz] = view.to_array().map(f64::from);
@@ -1972,11 +1872,9 @@ fn toss_velocity(view: Vec3, d: &WeaponDef, level_push: i32) -> Vec3 {
     v
 }
 
-/// The thrower's velocity along the toss added to the grenade's move, as
-/// the hand's throw (0x80a22e5..0x80a235d) and the launcher's
-/// (0x80a2fa8..0x80a301d) both do on the x87 stack: the toss's length,
-/// its reciprocal, the direction and the dot kept; x takes the kept
-/// direction, y and z the direction's stored floats.
+/// The thrower's velocity along the toss, added on the x87 stack by the hand's throw (0x80a22e5)
+/// and the launcher's (0x80a2fa8): x takes the kept direction, y and z the direction's stored
+/// floats.
 fn thrower_push(delta: Vec3, toss: Vec3, velocity: Vec3) -> Vec3 {
     let f = F80::from_f32;
     let [tx, ty, tz] = toss.to_array().map(f);
@@ -1996,10 +1894,8 @@ fn thrower_push(delta: Vec3, toss: Vec3, velocity: Vec3) -> Vec3 {
     )
 }
 
-/// `G_InitGrenadeMovement`'s tumble (0x8093012, doc 10.2): the pitch
-/// tipped back 120 and wrapped, a pitch rate and a roll rate, each a
-/// `G_flrand` turned by a coin's `2 G_irand(0, 2) - 1`. The time is the
-/// caller's.
+/// `G_InitGrenadeMovement`'s tumble (0x8093012; 10.2): the pitch tipped back 120 and wrapped, a
+/// pitch rate and a roll rate, each a `G_flrand` turned by a coin. The time is the caller's.
 fn draw_spin(rand: &mut GlibcRand, facing: Vec3) -> Traj {
     let mut rate = |lo: f32, hi: f32| {
         let size = g_flrand(rand, lo, hi);
@@ -2035,10 +1931,8 @@ fn spread_disc(rand: &mut GlibcRand, radius: f32) -> (f32, f32) {
     (share * cos * radius, share * sin * radius)
 }
 
-/// A curving rocket's bend (0x8096fe7): a direction across its facing and
-/// a size up to `curvature`, off two `G_random`s. Both draws are stored,
-/// the angle's radians kept until stored, and each axis's sideways term
-/// stored before the upward one joins it.
+/// A curving rocket's bend (0x8096fe7) off two `G_random`s. Each axis's sideways term is stored
+/// before the upward one joins it.
 fn draw_curvature(rand: &mut GlibcRand, facing: Vec3, curvature: f32) -> Vec3 {
     let [_, right, up] = vcod_common::x87::angle_vectors_libm(facing);
     let turn = g_random(rand) as f32;
@@ -2097,11 +1991,9 @@ fn pull(a: &Attractor, off: Vec3, heading: Vec3, speed: f64) -> Option<[f64; 3]>
     Some(way.to_array().map(|t| f64::from(t) * push))
 }
 
-/// Which way a pull goes off the rocket's line, given `side`, the part of
-/// the offset across it, and how far off the line it counts the point.
-/// A repulsor on the line, or one whose side points up, pushes straight
-/// down; the one above counts as on the line (0x8097ce4 zeroes the
-/// length). An attractor on the line has no side to pull to.
+/// Which way a pull goes off the rocket's line, and how far off it counts the point. A repulsor on
+/// the line, or one whose `side` points up, pushes straight down and counts as on the line
+/// (0x8097ce4). An attractor on it has no side to pull to.
 fn across_line(attract: bool, side: Vec3) -> Option<(Vec3, f32)> {
     let len = side.length();
     if len < 1e-5 {
@@ -2160,10 +2052,9 @@ impl Bearing {
         (a * a + l * l) / (l + l)
     }
 
-    /// A frame of the sideways push, x and y: toward the turn through a
-    /// target ahead unless that is tighter than the rocket can turn; a
-    /// full turn to the side of one behind unless its turn is within 60 of
-    /// the tightest. The x term is stored once ahead, twice behind.
+    /// A frame of the sideways push, x and y: toward the turn through a target ahead unless that is
+    /// tighter than the rocket can turn, a full turn to the side of one behind. The x term is
+    /// stored once ahead, twice behind.
     fn side_push(&self, speed: f64, max_accel: f64) -> (f64, f64) {
         let radius = self.turn_radius();
         let tightest = speed * speed / max_accel;
@@ -2289,11 +2180,9 @@ fn snap_ends(stop: Vec3) -> (Vec3, Vec3) {
     )
 }
 
-/// A floor snap from `stop` whose trace met the floor at `fraction`: the
-/// sweep's point rounded once (0x809816c..0x809819c), `r.currentOrigin`
-/// the point with its stored z plus 1.5 (0x80981cf..0x80981e9), and
-/// `trBase` z the point's unrounded z plus 1.5, less the stop's z, plus
-/// `base_z`, kept until its store (0x809819c..0x80981b1).
+/// A floor snap from `stop` whose trace met the floor at `fraction`: the point rounded once
+/// (0x809816c), `r.currentOrigin` 1.5 over it (0x80981cf) and `trBase` z kept on the x87 stack
+/// until its store (0x809819c).
 fn snapped(stop: Vec3, fraction: f32, base_z: f32) -> (Vec3, Vec3, f32) {
     let (top, bottom) = snap_ends(stop);
     let on = vcod_common::x87::lerp_stored(top, bottom, fraction);
@@ -2324,11 +2213,8 @@ fn sticky_ends(stop: Vec3, n: Vec3) -> (Vec3, Vec3) {
     (along(SNAP_UP), along(-SNAP_DOWN))
 }
 
-/// A sticky snap whose trace (`ends`) met the face at `fraction`: the
-/// sweep's point kept and stored, `trBase` moved by the kept point less
-/// the trace's end and `r.currentOrigin` the stored point plus the same,
-/// each component kept until its store (0x8098021..0x80980a1). Returns the
-/// stored point, the origin and `trBase`.
+/// A sticky snap whose trace (`ends`) met the face at `fraction`: the stored point,
+/// `r.currentOrigin` and `trBase`, each component kept until its store (0x8098021).
 fn stuck((out, back): (Vec3, Vec3), fraction: f32, base: Vec3) -> (Vec3, Vec3, Vec3) {
     let f = F80::from_f32;
     let mut parts = [[0.0f32; 3]; 3];
@@ -2344,12 +2230,9 @@ fn stuck((out, back): (Vec3, Vec3), fraction: f32, base: Vec3) -> (Vec3, Vec3, V
     (on, origin, base)
 }
 
-/// The angles `BounceMissile` sticks a grenade at (0x80949fe..0x8094ac9;
-/// 0x8094c8c..0x8094d3a with `keep_yaw`, `stickiness` 3): off the tumble
-/// at the contact, `tumble`, the pitch and yaw of its forward laid in the
-/// face of normal `n` (0x8194824), or the yaw kept and the pitch laid on
-/// the face; then the roll that turns its up into the face's,
-/// `atan2(right . n, up . n)` in degrees.
+/// The angles `BounceMissile` sticks a grenade at (0x80949fe; 0x8094c8c with `keep_yaw`,
+/// `stickiness` 3): the tumble's forward laid in the face of normal `n`, or the yaw kept and the
+/// pitch laid on it; then the roll that turns its up into the face's.
 fn stuck_angles(tumble: Vec3, n: Vec3, keep_yaw: bool) -> Vec3 {
     use vcod_common::x87::angle_vectors_libm;
     let f = F80::from_f32;
@@ -2388,7 +2271,6 @@ const SURF_FLESH: u32 = 7 << 20;
 /// The travel a dud is left with, so it never arms.
 const SPENT: f32 = -1.0e10;
 
-/// A surface's type, `surfaceFlags` bits 20..24.
 fn surface_type(flags: u32) -> u32 {
     (flags >> 20) & 0x1f
 }
@@ -2493,7 +2375,6 @@ fn impact_event(kind: i32, marks: bool) -> Option<u32> {
 const HIDDEN: u32 = 0x20;
 /// The `eFlags` a smoke cloud's burst adds (10.3).
 const SMOKE_CLOUD: u32 = 0x9_0000;
-/// How long a smoke cloud's burst stays.
 const SMOKE_CLOUD_MS: i32 = 61_000;
 /// How long a smoke grenade may stay in the air past its fuse.
 const SMOKE_AIR_LIMIT_MS: i32 = 60_000;
@@ -2513,10 +2394,9 @@ fn mirror(v: Vec3, n: Vec3) -> (Vec3, f32) {
     (mad(v, -2.0 * along, n), along as f32)
 }
 
-/// The scale a bouncing grenade's mirrored move takes: `parallelBounce`
-/// and `perpendicularBounce` for the surface type, mixed by the strike's
-/// cosine; `None` for a still move or one leaving the surface. The
-/// length, the cosine and the scale stay on the stack (10.2).
+/// The scale of a bouncing grenade's mirrored move: `parallelBounce` and `perpendicularBounce` for
+/// the surface type, mixed by the strike's cosine (10.2). `None` for a still move or one leaving
+/// the surface.
 fn bounce_factor(d: &WeaponDef, surf: u32, v: Vec3, dot: f32) -> Option<f64> {
     let speed = v.as_dvec3().length();
     let factor = |table: &[f32]| f64::from(table.get(surf as usize).copied().unwrap_or(0.0));
@@ -2547,14 +2427,9 @@ enum Landing {
     Bounce,
 }
 
-/// `MissileLandAngles` (0x80930d4; its rules in cod11-combat.md 12.7,
-/// with 1.5's draw; called at 0x8094862 for a bounce, 0x8094c6e for the
-/// rest): the tumble evaluated at the contact. Off a wall (normal z at
-/// most 0.1) a bounce adds `(rand() & 0x7f) - 63` to the pitch rate. On
-/// anything flatter a bounce scales the rate by `G_random() * 0.3 +
-/// 0.85`, reversing it within 80 of the surface's pitch; the pitch lies
-/// on the surface (upside down past 90) at rest or within 45, keeps past
-/// 80 and eases a quarter of the way between.
+/// `MissileLandAngles` (0x80930d4; combat doc 12.7, with 1.5's draw): a bounce turns the pitch rate
+/// by `(rand() & 0x7f) - 63` off a wall, else scales it by `G_random() * 0.3 + 0.85`, reversed
+/// within 80 of the surface's pitch.
 fn tumble_on_contact(
     apos: &mut Traj,
     at: i32,
@@ -2605,8 +2480,6 @@ pub(super) fn normalize180(a: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// A launch's `trDelta` goes out +0 for a component in (-1, 0), as the
-    /// integer round trip leaves it.
     #[test]
     fn a_launch_delta_is_made_whole_through_an_integer() {
         let d = whole(Vec3::new(-0.7, -1.5, 939.9));
@@ -2616,9 +2489,7 @@ mod tests {
         );
     }
 
-    /// The floor snap's point, origin and `trBase` z as the 64-bit stack
-    /// forms them (0x809816c..0x80981e9): every input of the grid lands on
-    /// `F80`'s answer, and the float form parts on some.
+    /// 0x809816c..0x80981e9, against `F80`; the float form parts on some inputs.
     #[test]
     fn the_floor_snap_rounds_as_1_7_does() {
         use vcod_common::x87::F80;
@@ -2656,8 +2527,8 @@ mod tests {
 
     #[test]
     fn the_launch_hides_by_the_speed() {
-        // The walk capture's frag: 940 out of the hand, launchTime 29 past
-        // its trTime (VERIFIED live, cod4-combat.md 10.2).
+        // The walk capture's frag (cod4-combat.md 10.2): 940 out of the hand, launchTime 29 past
+        // its trTime.
         assert_eq!(no_draw_ms(Vec3::new(-664.0, -664.0, 120.0).length()), 29);
         assert_eq!(no_draw_ms(2400.0), 20);
         assert_eq!(no_draw_ms(0.0), 50);
@@ -2670,8 +2541,7 @@ mod tests {
         m
     }
 
-    /// The steering's two guidance kinds, pinned to the bit: a Sidewinder
-    /// ahead and behind its target, a Hellfire climbing and past its climb.
+    /// A Sidewinder ahead of and behind its target, a Hellfire climbing and past its climb.
     #[test]
     fn the_steering_pushes_toward_the_target() {
         let def = |guidance| WeaponDef {
@@ -2777,9 +2647,7 @@ mod tests {
         assert_eq!(cos(100.0).to_bits(), 3_190_935_763);
     }
 
-    /// A repulsor above the line pushes as one on it: its offset off the
-    /// line counts as 0 (0x8097ce4), so the full falloff, along straight
-    /// down. One below pushes along its side by the angle's share.
+    /// 0x8097ce4.
     #[test]
     fn a_repulsor_above_counts_as_on_the_line() {
         let repulsor = Attractor {
@@ -2804,9 +2672,7 @@ mod tests {
         GlibcRand::new(1)
     }
 
-    /// `G_flrand` scales by the negative float at 0x8214ac4, so a draw
-    /// lands at or under `min`; `G_irand(0, 2)`'s wrapped product makes it
-    /// 0 for these draws, as for any but 2^30 (10.2).
+    /// `G_flrand` scales by the negative float at 0x8214ac4 (10.2).
     #[test]
     fn the_cod4_draws_fall_as_the_disassembly_reads() {
         let mut r = seed_1();
@@ -2816,9 +2682,7 @@ mod tests {
         assert_eq!(g_irand(&mut r, 0, 2), 0);
     }
 
-    /// The tumble's two rates off the coin that comes up -1: both turn
-    /// backwards, the pitch tipped back 120 and wrapped (10.2; the walk
-    /// capture's -296.36 and -102.30 are in these ranges).
+    /// 10.2; the walk capture's -296.36 and -102.30 are in these ranges.
     #[test]
     fn the_grenade_spin_draws_its_rates_turned_by_the_coin() {
         let t = draw_spin(&mut seed_1(), Vec3::new(10.0, 20.0, 0.0));
@@ -2835,8 +2699,6 @@ mod tests {
         assert_eq!(grenade_deadline(1000, Some(90_000)), 61_000);
     }
 
-    /// `BounceMissile`'s `hitTime`: the frame's ms times the fraction,
-    /// stored as a float and truncated.
     #[test]
     fn the_contact_time_truncates_inside_the_frame() {
         assert_eq!(contact_time(66_500, 66_550, 0.5), 66_525);
@@ -2844,9 +2706,7 @@ mod tests {
         assert_eq!(contact_time(66_500, 66_550, 1.0), 66_550);
     }
 
-    /// The dot's first two products stored as floats and the third kept:
-    /// the sum all in doubles lands the mirror's z a unit in the fifth
-    /// place off (-193.14177 against -193.14175).
+    /// A sum all in doubles gives -193.14177.
     #[test]
     fn the_mirror_stores_the_dot_as_the_disassembly_does() {
         let v = Vec3::new(-366.84952, 61.920914, -182.06276);
@@ -2856,8 +2716,6 @@ mod tests {
         assert_eq!(dot, 6.924375);
     }
 
-    /// `(perp - par) cos + par` on the surface type's two factors; a move
-    /// away from the surface or a still one takes none.
     #[test]
     fn the_bounce_mixes_its_two_factors_by_the_strike() {
         let mut d = WeaponDef::default();
@@ -2877,7 +2735,6 @@ mod tests {
         assert_eq!(bounce_factor(&d, 40, v, -4.0), Some(0.0));
     }
 
-    /// A tenth of the normal off the surface, its upward part dropped.
     #[test]
     fn the_push_off_drops_the_normal_s_upward_tenth() {
         let at = Vec3::new(10.0, 20.0, 30.0);
@@ -2886,8 +2743,7 @@ mod tests {
         assert_eq!(p, Vec3::new(10.06, 20.0, 29.92));
     }
 
-    /// Off a wall a bounce turns the pitch rate by `(rand() & 0x7f) - 63`:
-    /// 1804289383's low seven bits less 63 is 40. A rest draws nothing.
+    /// 1804289383's low seven bits less 63 is 40.
     #[test]
     fn a_wall_bounce_turns_the_pitch_rate_by_a_seven_bit_draw() {
         let spin = Traj {

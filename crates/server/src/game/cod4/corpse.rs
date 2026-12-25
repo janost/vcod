@@ -32,10 +32,9 @@ const UNSTICK_RAISE: f32 = 32.0;
 /// `CONTENTS_PLAYERCLIP`, which the second sweep leaves out (0x80b9e55).
 const CONTENTS_PLAYERCLIP: u32 = 0x1_0000;
 
-/// [`crate::game::corpse::launch`] at 1.7's defaults: `TR_GRAVITY`, the
-/// cap `g_clonePlayerMaxVelocity`'s 80 (`tools/re/cod4_dvars.py`). `height`
-/// is the live body's `r.maxs[2]`: the killed callback clones it before
-/// `player_die` lowers it to 30 (0x80b1c75, 0x80b1da0; cod4-combat.md 5.2).
+/// [`crate::game::corpse::launch`] at 1.7's defaults, the cap `g_clonePlayerMaxVelocity`'s 80.
+/// `height` is the live body's `r.maxs[2]`: the killed callback clones it before `player_die`
+/// lowers it to 30 (0x80b1c75; cod4-combat.md 5.2).
 pub fn launch(
     body: &mut Body,
     origin: Vec3,
@@ -85,10 +84,8 @@ impl CorpseWorld for ClipMap {
         tr.fraction >= 1.0 && !tr.startsolid
     }
 
-    /// A fall embedded all along sweeps again from 32 over `at` to the
-    /// gravity point, playerclip left out, and lerps from that start back
-    /// toward `at` by its fraction; still embedded, it stays at `at`
-    /// (0x80b9e1b..0x80b9efe).
+    /// A fall embedded all along sweeps again from 32 over `at`, playerclip left out, and lerps
+    /// from there back toward `at` by its fraction (0x80b9e1b); still embedded, it stays at `at`.
     fn unstick(&self, at: Vec3, to: Vec3, maxs: Vec3) -> Option<Sweep> {
         let from = Vec3::new(
             at.x,
@@ -113,12 +110,8 @@ impl CorpseWorld for ClipMap {
         self.point_contents(at) & CONTENTS_NODROP != 0
     }
 
-    /// 1.7's drag (0x80b9c96..0x80b9d9c): `AngleVectors` (0x818ea3a), the
-    /// forward and the left (the right negated) each normalized on the
-    /// stack, the forward stored, the left's y and z stored and its x kept;
-    /// each axis `base + forward * x + left * y` on the stack, stored once.
-    /// The pace (0x80b9bc0..0x80b9c15) stores `forward * x`, then adds the
-    /// stored left's `left * y` (cod4-collision.md 3.4.1.8.2.2).
+    /// 1.7's drag (0x80b9c96; cod4-collision.md 3.4.1.8.2.2): the forward is stored, the left's x
+    /// stays on the x87 stack; each axis is `base + forward * x + left * y`, stored once.
     fn drag(&self, base: Vec3, angles: Vec3, root: Vec3) -> (Vec3, Vec3) {
         let [forward, right, _] = vcod_common::x87::angle_vectors_libm(angles);
         let forward = unit(forward).map(F80::to_f32);
@@ -154,12 +147,9 @@ fn unit(v: Vec3) -> [F80; 3] {
 }
 
 impl super::level::Cod4Level {
-    /// Every corpse's `G_RunCorpse` on the level's clock, in the entity
-    /// pass: its death anim's node time stepped by `G_XAnimUpdate`
-    /// (`0.001 * level.frametime` at rate 1), the move with that step's
-    /// root motion, then `G_RunCorpseAnimate`, which starts a legs anim
-    /// the corpse's tree does not play yet at 0 and steps the anims the
-    /// rounds' traces pose ([`Self::animate_corpse`]).
+    /// Every corpse's `G_RunCorpse` on the level's clock, in the entity pass: the death anim's
+    /// step, the move with that step's root motion, then `G_RunCorpseAnimate`
+    /// ([`Self::animate_corpse`]).
     pub(super) fn run_corpses(&mut self) {
         let now = self.level_time();
         let p = &super::COD4_HOST_PROTO;
@@ -276,9 +266,6 @@ mod tests {
     use crate::game::corpse::field_vec as get_vec;
     use vcod_common::net::msg::EntityState;
 
-    /// The body queue's slot a ninth death reuses starts a fresh clone:
-    /// falling from the new origin at the capped velocity, no ground, no
-    /// death anim yet, whatever the old corpse was doing.
     #[test]
     fn a_reused_body_slot_launches_a_fresh_corpse() {
         let p = &super::super::COD4_HOST_PROTO;

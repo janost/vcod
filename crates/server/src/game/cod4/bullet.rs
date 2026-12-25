@@ -24,12 +24,10 @@ pub type PenTable = [[f32; 29]; 4];
 pub const PERK_BULLET_PENETRATION: u32 = 0x20;
 /// `iDFlags` 8, `level.iDFLAGS_PENETRATION`: a hit past a first surface.
 pub const DFLAG_PENETRATION: i32 = 8;
-/// The hit's surface flags for a body (flesh, 7).
 use vcod_common::clipmap::CONTENTS_BODY;
 const SURF_FLESH: u32 = 0x70_0000;
 /// `SURF_NOPENETRATE`: such a surface stops a round.
 const SURF_NOPENETRATE: u32 = 0x100;
-/// A round into the sky raises no impact.
 use vcod_common::clipmap::SURF_SKY;
 /// `bullet_penetrationMinFxDist`'s default.
 const PENETRATION_MIN_FX_DIST: f32 = 30.0;
@@ -199,11 +197,9 @@ impl Cod4Level {
         }
     }
 
-    /// `Bullet_Trace`: the clip map and the static models under the shot
-    /// mask, then every playing body's hit boxes but the passed one's
-    /// before the world, the corpses, script models (a model-less one a
-    /// point), grenades, brush entities and helicopters; a body reads flesh. `last` fills a surface of
-    /// type 0. `ease` steps the bodies' controls (the round's first leg).
+    /// `Bullet_Trace`: the clip map and the static models under the shot mask, then the bodies' hit
+    /// boxes and everything else a round meets. A body reads flesh. `last` fills a surface of type
+    /// 0. `ease` steps the bodies' controls (the round's first leg).
     fn bullet_trace(
         &mut self,
         bp: &Params,
@@ -240,10 +236,8 @@ impl Cod4Level {
             ..Default::default()
         };
         let mut found = fraction < 1.0 || t.startsolid;
-        // The pass entity's owner: its record puts that entity out and
-        // whatever shares it (a struck grenade's thrower and his other
-        // grenades); 0x80b3fb2 clears the owned-by test, so a shooter's
-        // rounds meet his own grenades (cod4-collision.md 3.4.1.4).
+        // The pass entity's record puts out what shares its owner; 0x80b3fb2 clears the owned-by
+        // test, so a shooter's rounds meet his own grenades (cod4-collision.md 3.4.1.4).
         let pass_owner = bp
             .ignore
             .and_then(|n| crate::game::builtins::cod4_trace::owner_num(&self.rt.host, n));
@@ -305,10 +299,8 @@ impl Cod4Level {
                 found = true;
             }
         }
-        // The script models, open to damage or not, by their models'
-        // collision surfaces (`DObjGeomTraceline` on the bind pose), and
-        // the brush entities (`CM_TransformedBoxTrace`), each with its
-        // surface flags (cod4-combat.md 13.1).
+        // The script models, open to damage or not, by their collision surfaces on the bind pose,
+        // and the brush entities (cod4-combat.md 13.1).
         for b in &targets.boxes {
             if Some(b.id.0) == bp.ignore {
                 continue;
@@ -346,9 +338,7 @@ impl Cod4Level {
                 found = true;
             }
         }
-        // The grenades, by their projectile model's collision as the
-        // script trace meets them (`entity_damage::grenade_boxes`); a C4
-        // `_weapons.gsc` opened to damage takes the round.
+        // By their projectile model's collision (`entity_damage::grenade_boxes`).
         for (b, owner, _) in &targets.grenades {
             if Some(b.id.0) == bp.ignore || owner.is_some_and(|o| Some(o) == pass_owner) {
                 continue;
@@ -506,12 +496,9 @@ impl Cod4Level {
         true
     }
 
-    /// `EV_BULLET_HIT` at `h` under `sv_clientSideBullets` 0 (0x808a05c):
-    /// for a leg that stopped short, not on the sky and not on a client,
-    /// its position truncated, `dir`'s byte as the parm, `flags` in
-    /// `un1`, the surface's type, the shooter and his weapon
-    /// (cod4-effects.md 12.4). Under 1 nothing: the clients draw their own.
-    /// `shooter` is the round's entity: the client's, or a turret's.
+    /// `EV_BULLET_HIT` at `h` (0x808a05c; cod4-effects.md 12.4), under `sv_clientSideBullets` 0
+    /// only: else the clients draw their own. Not on the sky or a client. `shooter` is the round's
+    /// entity: the client's, or a turret's.
     fn impact_event(&mut self, shooter: u32, d: &WeaponDef, h: &Hit, dir: Vec3, flags: i32) {
         let client_side =
             crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("sv_clientSideBullets")) != 0;
@@ -578,12 +565,9 @@ impl Cod4Level {
         }
     }
 
-    /// `Bullet_FireExtended` (penetration off, or a weapon of no
-    /// `penetrateType`): each leg damages what it meets; glass lets the
-    /// round on past it, and a rifle round goes on through an enemy at
-    /// half strength (a teammate stops it without friendly fire). The
-    /// shooter's own body passes the round untouched. Anything else ends
-    /// it (cod4-combat.md 3.1, 13.2).
+    /// `Bullet_FireExtended` (cod4-combat.md 3.1, 13.2), for penetration off or a weapon of no
+    /// `penetrateType`: glass lets the round on, and a rifle round goes on through an enemy at half
+    /// strength; anything else ends it.
     fn fire_extended(
         &mut self,
         d: &WeaponDef,
@@ -633,14 +617,9 @@ impl Cod4Level {
                 .is_some_and(|s| self.rt.with_host(|h, cx| h.same_team(cx, s, body)))
     }
 
-    /// `Bullet_FirePenetrate`: the round damages its first contact, then
-    /// goes through up to five more surfaces. Each one costs the round its
-    /// thickness over the lesser of the entry's and the exit's depths
-    /// (`pen_depth`); a surface of no depth, a glancing hit or a spent
-    /// round ends it, and whatever it reaches past a surface takes
-    /// `iDFLAGS_PENETRATION` (cod4-combat.md 3.1). An entity the round
-    /// struck is passed by the next leg and by the trace back, so a body
-    /// or a script model costs only its surface's depth check (13.1).
+    /// `Bullet_FirePenetrate` (cod4-combat.md 3.1, 13.1): the first contact, then up to five more
+    /// surfaces, each costing its thickness over the lesser `pen_depth` of entry and exit. An
+    /// entity the round struck is passed by the next leg and the trace back.
     fn fire_penetrate(
         &mut self,
         d: &WeaponDef,
@@ -667,13 +646,9 @@ impl Cod4Level {
                 targets = Targets::of(self, MASK_SHOT);
             }
             let beyond = self.bullet_trace(bp, d, entry.depth_surface, origins, &targets, false);
-            // Where the leg ended: the next contact, or the round's end.
             let next_pos = beyond.as_ref().map_or(bp.end, |n| n.pos);
-            // Through the wall when no exit is found, else only if the
-            // round is left with something and the wall was not all solid.
-            // Each impact past the first needs `near` between it and the
-            // last one played: the next contact from the exit (0x808ac86),
-            // or with no exit from the entry (0x808adb4).
+            // Through the wall when no exit is found. Each impact past the first needs `near`
+            // between it and the last one played (0x808ac86, 0x808adb4).
             let (reaches_beyond, spaced) =
                 match self.find_exit(bp, d, entered_at, beyond.as_ref(), origins, &targets) {
                     None => (true, entered_at.distance_squared(next_pos) > near),
@@ -687,9 +662,8 @@ impl Cod4Level {
                             return;
                         }
                         let spaced = exit.hit.pos.distance_squared(next_pos) > near;
-                        // The exit's impact, `un1` 4, along the round's own
-                        // direction (`ebp-0x2c`, 0x808a7b0, 0x808ad29),
-                        // unless the round goes on into the sky (0x808acba).
+                        // The exit's impact, `un1` 4, along the round's own direction, unless the
+                        // round goes on into the sky (0x808acba).
                         let into_sky = beyond
                             .as_ref()
                             .is_some_and(|n| n.surface_flags & SURF_SKY != 0);
@@ -709,10 +683,9 @@ impl Cod4Level {
         }
     }
 
-    /// The far side of the surface the round entered at `entered_at`: a
-    /// trace back toward the entry, from just short of the next contact
-    /// (`beyond`) or from the round's end, stopping 0.01 short of the
-    /// entry. `None` when the trace back meets nothing.
+    /// The far side of the surface entered at `entered_at`: a trace back from just short of the
+    /// next contact, or from the round's end, to 0.01 short of the entry. `None` when it meets
+    /// nothing.
     fn find_exit(
         &mut self,
         bp: &Params,
@@ -751,10 +724,8 @@ impl Cod4Level {
     }
 }
 
-/// A penetrated surface's far side ([`Cod4Level::find_exit`]): how thick
-/// it was along the round (at least 1), the exit's depth surface, and
-/// whether the trace back ran all in solid (the round does not reach what
-/// lies past it).
+/// A penetrated surface's far side ([`Cod4Level::find_exit`]): its thickness along the round, at
+/// least 1, the exit's depth surface, and whether the trace back ran all in solid.
 struct Exit {
     thickness: f32,
     surface: usize,
@@ -783,10 +754,8 @@ impl Cod4Level {
         self.bullet_fire_round(by, &d, start, end, now, &HashMap::new());
     }
 
-    /// One `Bullet_Trace` leg of `weapon` from `start` to `end` that passes
-    /// entity `ignore`, with the bodies where they stand: the fraction and
-    /// the number of what it met (`None` the world), `None` for no
-    /// contact; for tests. `first` is the round's first leg.
+    /// One `Bullet_Trace` leg of `weapon` that passes entity `ignore`: the fraction and the number
+    /// of what it met, `None` for no contact. `first` is the round's first leg.
     pub fn round_leg_for_test(
         &mut self,
         weapon: &str,
@@ -835,10 +804,8 @@ impl Cod4Level {
     }
 }
 
-/// `Bullet_Endpos`'s direction (`cod4_lnxded` 0x808a654..0x808a6c1): the
-/// end less the start, each stored, scaled by one over the length the
-/// x87 stack keeps unstored; a zero length leaves it. 1.7 takes the x
-/// difference off the end it still holds unstored, which `end` no longer
+/// `Bullet_Endpos`'s direction (0x808a654), scaled by one over the length the x87 stack keeps
+/// unstored. 1.7 takes the x difference off the end it still holds unstored, which `end` no longer
 /// carries.
 fn round_dir(start: Vec3, end: Vec3) -> Vec3 {
     let d = (end.as_dvec3() - start.as_dvec3()).as_vec3();
@@ -857,11 +824,9 @@ fn advance(bp: &mut Params, h: &Hit, dist: f32) -> bool {
     goes_on
 }
 
-/// Where a leg along `dir` starts after a contact at `at` whose face
-/// points along `normal`: off an entity (`struck` names one) at the
-/// contact itself, off the world `dist` along `dir` stretched by the
-/// cosine to the face. Under [`GRAZE_COS`] the stretch is capped and the
-/// round ends (cod4-combat.md 13.1).
+/// Where a leg along `dir` starts after a contact at `at`: off an entity at the contact itself, off
+/// the world `dist` along `dir` stretched by the cosine to the face. Under [`GRAZE_COS`] the
+/// stretch is capped and the round ends (cod4-combat.md 13.1).
 fn start_past(at: Vec3, normal: Vec3, struck: Option<u32>, dir: Vec3, dist: f32) -> (Vec3, bool) {
     if struck.is_some() || dist <= 0.0 {
         return (at, true);
@@ -914,10 +879,7 @@ mod tests {
         assert_eq!(bp.ignore, None);
     }
 
-    /// A round meets a model-less script model as `SV_PointTraceToEntity`'s
-    /// box arm does (0x817dd6a): a point at its origin, met on a line
-    /// through it, backed off 0.125, and passed 0.5 aside
-    /// (cod4-collision.md 3.4.1.6).
+    /// `SV_PointTraceToEntity`'s box arm (0x817dd6a; cod4-collision.md 3.4.1.6).
     #[test]
     fn a_round_meets_a_bare_script_model_only_through_its_origin() {
         // Open air over the map's middle, clear of the probe's models.

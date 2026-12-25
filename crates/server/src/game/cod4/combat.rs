@@ -1,17 +1,7 @@
-//! CoD4 1.7's shots, damage and deaths on a [`Cod4Level`]
-//! (docs/research/cod4-combat.md): `ClientEvents`' fire arm
-//! (`FireWeapon` at the client's lag time under `g_antilag`), `Bullet_Fire`'s
-//! spread and trace through the clip map and the players' posed hit boxes
-//! (`XBoneInfo` bounds by `partClassification`, posed off the player
-//! animtree through `vcod_cod2::player`'s body), `G_DamageClient`'s weapon
-//! location multipliers into `CodeCallback_PlayerDamage`, and the
-//! playerstate half of `finishPlayerDamage` and `player_die`
-//! ([`Damage4`], queued by `builtins::cod4_combat` and applied when the
-//! callback returns), `P_DamageFeedback` at the end frame, and the weapons
-//! `dropItem` puts in the world
-//! ([`Item4`]).
-//!
-//! `cod4_combat_ab` compares the result with the kill capture.
+//! CoD4 1.7's shots, damage and deaths on a [`Cod4Level`] (cod4-combat.md): `ClientEvents`' fire
+//! arm, the spread and trace against the posed hit boxes, the location multipliers into
+//! `CodeCallback_PlayerDamage`, the playerstate half of `finishPlayerDamage` and `player_die`
+//! ([`Damage4`]), the feedback, and the weapons `dropItem` puts in the world ([`Item4`]).
 
 use crate::game::combat::Parties;
 use std::collections::{HashMap, VecDeque};
@@ -32,11 +22,8 @@ use vcod_gsc::{EntId, Value};
 use super::level::{Cod4Level, PsExt, ps};
 use crate::follow::SessionState;
 
-/// `bulletPriorityMap` and `riflePriorityMap`, one byte per hit
-/// location: 1.7's `.data` at 0x826ce60 and 0x826ce73, picked by
-/// `rifleBullet` in `Bullet_Trace` (0x8089f3f, 0x8089f4c); the melee
-/// traces pass the first (0x80a240f, 0x80a2598). VERIFIED (the bytes and
-/// the loads).
+/// `bulletPriorityMap` and `riflePriorityMap` (0x826ce60, 0x826ce73), one byte per hit location,
+/// picked by `rifleBullet` in `Bullet_Trace` (0x8089f3f); the melee traces pass the first.
 pub const BULLET_PRIORITY: PriorityMap = [1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 0];
 pub const RIFLE_PRIORITY: PriorityMap = [1, 9, 9, 9, 8, 7, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 3, 3, 0];
 
@@ -48,14 +35,11 @@ pub const HIT_BROAD_MAXS: Vec3 = Vec3::new(64.0, 64.0, 72.0);
 
 pub use crate::game::combat::HITLOC_NAMES;
 
-/// `weapType` 2 (a projectile) and `weapClass` 5 (a grenade): the grenade
-/// launcher's pair (`gl_m16_mp`, VERIFIED off `common_mp.ff`).
+/// `weapType` 2 and `weapClass` 5: the grenade launcher's pair.
 pub const WEAPTYPE_PROJECTILE: i32 = 2;
 pub const WEAPCLASS_GRENADE: i32 = 5;
-/// Where the melee's rays end, in `player_meleeWidth` right and
-/// `..Height` up: the centre, then the corners, upper right first. 1.7's
-/// rodata at 0x82173e0, read by the rays (0x80a24c0) and the edges
-/// (0x80a26ab). VERIFIED (the floats and the loads).
+/// Where the melee's rays end, in `player_meleeWidth` right and `..Height` up: the centre, then the
+/// corners, upper right first (0x82173e0).
 const MELEE_OFFSETS: [[f32; 2]; 5] = [
     [0.0, 0.0],
     [1.0, 1.0],
@@ -63,10 +47,8 @@ const MELEE_OFFSETS: [[f32; 2]; 5] = [
     [1.0, -1.0],
     [-1.0, -1.0],
 ];
-/// Where the melee's rays end, by [`MELEE_OFFSETS`] and the reach, `[range,
-/// width, height]`: the eye plus range along forward, width times x along right and height times y along up,
-/// kept on the stack until each component's store (`cod4_lnxded`
-/// 0x80a24a3..0x80a2503).
+/// The ends of the melee's rays by [`MELEE_OFFSETS`] and the reach, `[range, width, height]`, kept
+/// on the x87 stack until each component's store (0x80a24a3).
 fn melee_ends(
     eye: Vec3,
     [forward, right, up]: [Vec3; 3],
@@ -100,8 +82,7 @@ pub(super) const BULLET_RANGE: f32 = vcod_cod4::bullet::BULLET_RANGE;
 /// the 400 ms a rewind reaches ([`Cod4Level::rewound`]).
 const ANTILAG_HISTORY_MS: i32 = 1000;
 
-/// The temp entity events this module raises, 1.7's numbers (VERIFIED off
-/// the name table, cod4-netfields.md 9).
+/// The temp entity events this module raises, 1.7's numbers (cod4-netfields.md 9).
 pub mod ev {
     pub const BULLET_HIT: i32 = 41;
     pub const BULLET_HIT_CLIENT_SMALL: i32 = 42;
@@ -131,10 +112,8 @@ pub struct Damage4 {
     pub dead_yaw: Option<i32>,
 }
 
-/// A live grenade `player_die` drops (the death grenade drop, `cod4_lnxded`
-/// 0x80b1af7 and 0x80b1e17): the held one with its time left, or
-/// Martyrdom's `perk_grenadeDeath` on its fuse, from 40 over the body at
-/// a `G_crandom` velocity times 160, spinning. The level fires it
+/// A live grenade `player_die` drops (0x80b1af7, 0x80b1e17): the held one with its time left, or
+/// Martyrdom's `perk_grenadeDeath` on its fuse. The level fires it
 /// ([`Cod4Level::apply_damage_ops`]).
 #[derive(Clone, Copy, Debug)]
 pub struct DeathGrenade4 {
@@ -171,7 +150,6 @@ pub struct Item4 {
     /// `pos.trBase` and `trDelta`.
     pub base: Vec3,
     pub delta: Vec3,
-    /// `r.currentOrigin`.
     pub origin: Vec3,
     /// `apos.trBase`, `r.currentAngles`.
     pub angles: Vec3,
@@ -195,7 +173,6 @@ pub struct AltAmmo {
 }
 
 impl Item4 {
-    /// At rest where it fell (`TR_STATIONARY`).
     pub fn resting(&self) -> bool {
         self.tr_type == super::missile::TR_STATIONARY
     }
@@ -392,7 +369,6 @@ pub struct Pose4 {
     pub sampled: Vec<Option<vcod_cod4::skel::AnimMat>>,
 }
 
-/// `b`'s pose at `now` ([`Pose4`]).
 fn pose4(
     b: &PlayerBody,
     rig: &PlayerRig,
@@ -422,11 +398,8 @@ fn sample4(
     vcod_cod4::xanimcalc::player_locals(src, &rig.skeleton, &models, &channels, Cod4Arith::Server)
 }
 
-/// A posed body's bones as 1.7's `DObjCalcSkel` composes the locals the
-/// pose left (`vcod_cod4::skel::calc_posed`, cod4-gsc.md 3.2, "The
-/// skeleton"): each bone's place and turn in the body's frame. Its matrices
-/// place the dying body's `tag_weapon_right` word for word where the
-/// quaternions' composition (`PoseBuffer::bone_worlds`) landed a few
+/// A posed body's bones as 1.7's `DObjCalcSkel` composes them (`vcod_cod4::skel::calc_posed`;
+/// cod4-gsc.md 3.2, "The skeleton"), in the body's frame. The quaternions' composition lands a few
 /// millionths off (cod4-combat.md 6.1).
 pub(crate) fn skel_worlds(
     skel: &vcod_common::skeleton::Skeleton,
@@ -555,10 +528,9 @@ pub struct Combat4 {
     /// controller only when the frame's skeleton is not yet built
     /// (0x80ca75b, 0x80ca9c7), so once a frame however many traces meet it.
     eased: Vec<Option<i32>>,
-    /// Each body's view angles and `leanf` as the last `ClientEndFrame`
-    /// copied them into its `clientInfo_t` (`cod4_lnxded` 0x80a6ed0..
-    /// 0x80a6f00), which the controllers read (0x804cfcb, 0x804d031)
-    /// rather than the playerstate a cmd since moved (cod4-combat.md 3.3).
+    /// Each body's view angles and `leanf` as the last `ClientEndFrame` copied them into its
+    /// `clientInfo_t` (0x80a6ed0): the controllers read these, not the playerstate a cmd since
+    /// moved (cod4-combat.md 3.3).
     end_frame: Vec<Option<([f32; 3], f32)>>,
     /// The level's weapon defs by number, as pmove reads them.
     pub defs: Vec<WeaponDef>,
@@ -595,13 +567,9 @@ pub struct Combat4 {
     pub(super) penetration: Option<Option<Rc<super::bullet::PenTable>>>,
 }
 
-/// A corpse's own anims (`corpseInfo`): the client's body as
-/// `clonePlayer`'s copy took it (0x80ad0c0..0x80ad0f6, 0x4cc bytes of
-/// its `clientInfo_t`), which `G_RunCorpseAnimate` steps each frame
-/// (0x80ba1c3, 0x80ba1e5), and the client's character for its models;
-/// `born_ms` tells a reused body queue slot's new corpse from the old.
-/// Its handler row names no controller (`.data` 0x826d104), so its
-/// skeleton is the anims alone (cod4-combat.md 5.3).
+/// A corpse's own anims (`corpseInfo`; cod4-combat.md 5.3): the client's body as `clonePlayer`
+/// copied it (0x80ad0c0). `born_ms` tells a reused slot's new corpse from the old. No controller
+/// turns its skeleton.
 #[derive(Clone)]
 struct CorpseBody4 {
     born_ms: i32,
@@ -646,7 +614,6 @@ impl Combat4 {
         }
     }
 
-    /// The player anims once loaded (`anims`).
     pub fn anim_set(&self) -> Option<&PlayerAnimSet> {
         self.anims.as_ref()?.as_deref()
     }
@@ -692,7 +659,6 @@ pub fn view_origin(ps: &vcod_cod4::pmove::PlayerState, time: i32) -> Vec3 {
 /// names.
 type MeleeContact = (Contact, Vec3, Option<(u32, [std::rc::Rc<str>; 3])>);
 
-/// A trace's contact.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Contact {
     pub(super) fraction: f32,
@@ -754,10 +720,8 @@ impl Cod4Level {
         let t = if antilag { cmd_time } else { self.level_time() };
         for (e, parm) in events {
             if matches!(e, wev::FIRE_WEAPON | wev::FIRE_WEAPON_LASTSHOT) {
-                // `BG_WeaponFireRecoil` (0x80609fc) off the fire event's
-                // callback (0x80a47b4): the view's two kicks (the client's
-                // own, only drawn) and the gun's two into the spring the
-                // next cmd's aim block reads.
+                // `BG_WeaponFireRecoil` (0x80609fc): the view's two kicks are the client's own; the
+                // gun's two go into the spring the next cmd's aim block reads.
                 let Some(p) = self.players[slot].as_ref() else {
                     return;
                 };
@@ -790,12 +754,9 @@ impl Cod4Level {
         }
     }
 
-    /// `ClientEvents`' landing arm (`cod4_lnxded` 0x80a5841..0x80a58d9,
-    /// cod4-combat.md 16): `G_Damage` on the body with no inflictor,
-    /// attacker, direction or point, `MOD_FALLING`, by [`fall_damage`].
-    /// `G_DamageClient` (0x80b14f8) turns the weapon -1 with neither
-    /// party into weapon 0, whose `mp_lochit_dmgtable` multiplier at hit
-    /// location 0 is 1.
+    /// `ClientEvents`' landing arm (0x80a5841; cod4-combat.md 16): `G_Damage` with no inflictor,
+    /// attacker, direction or point, `MOD_FALLING`. `G_DamageClient` (0x80b14f8) then takes weapon
+    /// 0, whose multiplier at hit location 0 is 1.
     fn fall_damage(&mut self, slot: usize, parm: u32) {
         let Some(p) = self.players[slot].as_ref() else {
             return;
@@ -815,19 +776,16 @@ impl Cod4Level {
         self.apply_damage_ops();
     }
 
-    /// `FireWeapon` for a bullet weapon: the spread between the
-    /// weapon's two ends by the end frame's aim spread, then `Bullet_Fire`:
-    /// the bodies rewound to `game_time`, one round (a spread weapon its
-    /// `shotCount`) from the eye along the view, its end off the disc
+    /// `FireWeapon` for a bullet weapon, then `Bullet_Fire`: the bodies rewound to `game_time`, one
+    /// round (a spread weapon its `shotCount`) from the eye, its end off the disc
     /// `Bullet_RandomDir` draws from `game_time`.
     fn fire_weapon(&mut self, slot: usize, game_time: i32) {
         let Some(p) = self.players[slot].as_ref() else {
             return;
         };
         let ps = vcod_cod4::pmove::PlayerState::from_wire(&p.ps);
-        // `FireWeapon` (0x80a3030) notifies `weapon_fired` first, every
-        // weapon type, unless the body is on a turret (`eFlags` 0x300 and
-        // the entity's byte at +0x16c, 0x80a3045..0x80a3074).
+        // `FireWeapon` (0x80a3030) notifies `weapon_fired` first, for every weapon type, unless the
+        // body is on a turret.
         if ps.e_flags & 0x300 == 0 {
             self.notify_player(slot, "weapon_fired");
         }
@@ -905,10 +863,9 @@ impl Cod4Level {
         self.rt.host.cod4_mut().callback = Default::default();
     }
 
-    /// `G_DamageClient`: a playing victim that takes damage, the
-    /// weapon's location multiplier (not on a melee), at least 1, into
-    /// `CodeCallback_PlayerDamage`, then the playerstate half the script's
-    /// `finishPlayerDamage` queued.
+    /// `G_DamageClient`: the weapon's location multiplier (not on a melee), at least 1, into
+    /// `CodeCallback_PlayerDamage`, then the playerstate half the script's `finishPlayerDamage`
+    /// queued.
     pub(super) fn damage_from(
         &mut self,
         Parties { victim, attacker }: Parties,
@@ -928,10 +885,8 @@ impl Cod4Level {
         {
             return;
         }
-        // `G_GetWeaponHitLocationMultiplier`: a bullet weapon's
-        // own table; anything else (a grenade, a turret) reads
-        // `info/mp_lochit_dmgtable`, 1 everywhere but the gun's 0 (VERIFIED,
-        // the `common_mp` rawfile).
+        // Anything but a bullet weapon (a grenade, a turret) reads `info/mp_lochit_dmgtable`: 1
+        // everywhere but the gun's 0.
         let damage = if mod_ == "MOD_MELEE" {
             damage
         } else {
@@ -963,15 +918,9 @@ impl Cod4Level {
         self.apply_damage_ops();
     }
 
-    /// `FireWeaponMelee` on `EV_FIRE_MELEE` (cod4-combat.md 10.4): nothing
-    /// on a turret. The swing's contact ([`Self::melee_contact`]) on a
-    /// body bleeds the attacker (`EV_MELEE_BLOOD`), raises `EV_MELEE_HIT`
-    /// and deals `meleeDamage` plus `G_rand() % 5` as `MOD_MELEE` along
-    /// the view at the shot's time; on anything else `EV_MELEE_MISS`, its
-    /// `otherEntityNum` the entity met, which takes the same damage when
-    /// it is open to it (a C4, a destructible car, 0x80a28b4..0x80a2956;
-    /// cod4-collision.md 3.4.1.5, 3.4.1.5.2). The event's parm is the knife
-    /// bit.
+    /// `FireWeaponMelee` on `EV_FIRE_MELEE` (cod4-combat.md 10.4), nothing on a turret. A miss
+    /// names the entity met in `otherEntityNum`, which takes the same damage when it is open to it
+    /// (0x80a28b4; cod4-collision.md 3.4.1.5.2). The event's parm is the knife bit.
     pub(super) fn fire_melee(&mut self, slot: usize, game_time: i32) {
         let Some(ps) = self.pm_state(slot) else {
             return;
@@ -1058,21 +1007,9 @@ impl Cod4Level {
         self.rt.host.cod4_mut().callback = Default::default();
     }
 
-    /// `Melee_Trace` from `eye` along `view` (forward, right, up), past
-    /// `slot`'s own body, the others where `bodies` puts them: the five
-    /// rays out to the [`MELEE_OFFSETS`] points at `player_meleeRange`,
-    /// then the two edges joining the upper and the lower pair of corners,
-    /// which must not start in solid. The first that ends on something
-    /// other than a [`SURF_MELEE_PASS`] surface wins: its contact, the
-    /// point it was met at, `from + (to - from) fraction` rounded once
-    /// (0x80a243e..0x80a2471, 0x80a25c7..0x80a25fa), and the entity met,
-    /// if any, with the notify's model, tag and part names.
-    /// `G_LocationalTrace` (0x80b4020) under the melee's mask meets the
-    /// script models (contents 0x2080) and the grenades (0x2100) by their
-    /// models' collision, all but the grenades `slot` threw (the pass
-    /// record's owned-by test), a model-less script model as a point
-    /// (3.4.1.6), the brush entities (cod4-collision.md 3.4.1.5) and a
-    /// fresh corpse as a round meets it (3.4.1.8).
+    /// `Melee_Trace` from `eye` along `view` (forward, right, up): five rays, then the two edges
+    /// joining the upper and the lower corners. The first that ends off a [`SURF_MELEE_PASS`]
+    /// surface wins (0x80a243e). How it meets each entity: cod4-collision.md 3.4.1.5 to 3.4.1.8.
     fn melee_contact(
         &mut self,
         slot: usize,
@@ -1238,9 +1175,8 @@ impl Cod4Level {
             return;
         };
         let origin = ps.origin;
-        // A throw back held too long kills as its thrower's `MOD_GRENADE`
-        // (3), else as `MOD_SUICIDE` (12): `cod4_lnxded` 0x80a593c tests
-        // `throwBackGrenadeOwner` against 1023, VERIFIED.
+        // A throw back held too long kills as its thrower's `MOD_GRENADE` (3), else as
+        // `MOD_SUICIDE` (12) (0x80a593c).
         let owner = ps.throw_back_grenade_owner;
         let (attacker, mod_) = match usize::try_from(owner) {
             Ok(o)
@@ -1620,10 +1556,8 @@ impl Cod4Level {
             let (Some(src), Some(Some(set))) = (&self.combat.src, &self.combat.anims) else {
                 continue;
             };
-            // The next frame's reads find each goal weight a step on
-            // from where this end frame set it, the node times where they
-            // stand (cod4-player-anims.md 3); a cmd's trace before that
-            // frame reads the weights unstepped (`body_trace_eased`).
+            // The next frame's reads find each goal weight a step on, the node times where they
+            // stand (cod4-player-anims.md 3); a cmd's trace before it does not.
             let body = &self.combat.bodies[slot];
             let controls = *body.controls();
             let mut next = body.clone();
@@ -1720,14 +1654,9 @@ impl Cod4Level {
         self.combat.history.truncate(keep);
     }
 
-    /// The playerstate half of each `finishPlayerDamage` the script ran
-    /// ([`Damage4`], cod4-combat.md 4), in order: the push
-    /// ([`knock_back`]), the blood and its direction for the end frame's
-    /// feedback, `damageTimer` (and `damageDuration`) by the
-    /// `player_dmgtimer_*` dvars ([`damage_timer`]), the script's health
-    /// into the stats, and on a kill `player_die`'s dead `pm_type` (8 for a
-    /// linked body), death anim, empty hands and health 0. Then the live
-    /// grenades `player_die` dropped.
+    /// The playerstate half of each `finishPlayerDamage` the script ran (cod4-combat.md 4), in
+    /// order; on a kill `player_die`'s dead `pm_type` (8 for a linked body), death anim, empty
+    /// hands and health 0. Then the live grenades `player_die` dropped.
     pub(super) fn apply_damage_ops(&mut self) {
         let ops = std::mem::take(&mut self.rt.host.cod4_mut().damage_ops);
         let g_knockback = g_knockback(&self.rt.host.cvars);
@@ -1779,14 +1708,9 @@ impl Cod4Level {
         }
     }
 
-    /// `P_DamageFeedback` (0x80a5156) at `slot`'s end frame, for a body not
-    /// dead (cod4-combat.md 4): `damageCount` clears once the last kick is
-    /// 500 ms old; blood since the last frame becomes a count, its share
-    /// of max health in per cent (at most 127), which widens the aim
-    /// spread, steps `damageEvent`, names where it came from in 256ths of
-    /// a turn (255 both ways from nowhere) and starts the damage kick the
-    /// next cmds' aim blocks ease in (3.2). Then `currentAimSpreadScale`
-    /// for the next frame's shots.
+    /// `P_DamageFeedback` (0x80a5156; cod4-combat.md 4) at `slot`'s end frame, for a body not dead:
+    /// blood since the last frame becomes `damageCount`, a share of max health in per cent, at most
+    /// 127. Then `currentAimSpreadScale` for the next frame's shots.
     pub(super) fn damage_feedback(&mut self, slot: usize) {
         let now = self.level_time();
         let max_health = self.rt.client_vitals(slot).max_health;
@@ -1828,10 +1752,8 @@ impl Cod4Level {
         self.combat.aim_spread[slot] = f32::from_bits(ps.word(ps!("aimSpreadScale"))) / 255.0;
     }
 
-    /// The weapons `dropItem` launched, each through `G_RunItem`
-    /// (`game::cod4::item`): the world and the brush entities clip it, a
-    /// client's entity counts as moving ground, and one freed at its rest
-    /// goes.
+    /// The weapons `dropItem` launched, each through `G_RunItem` (`game::cod4::item`). A client's
+    /// entity counts as moving ground.
     pub(super) fn run_items(&mut self) {
         let now = self.level_time();
         let clip = self.clip.clone();
@@ -1864,19 +1786,9 @@ impl Cod4Level {
         }
     }
 
-    /// `G_TouchTriggers`' items for `slot` (`cod4_lnxded` 0x80a5352,
-    /// cod4-combat.md 6.2.1): a playing client at `pm_type` 1 or under
-    /// touches every item, falling or at rest, that
-    /// [`super::item::player_touches`] meets: `"touch"` on the item with the
-    /// client, then on the client with the item, then `Touch_Item`. With
-    /// health, an item `BG_CanItemBeGrabbed` leaves it (not its dropper's)
-    /// gives its rounds to a weapon on the same ammo slot
-    /// ([`vcod_cod4::pmove::weapon::add_reserve`]), its second slot to its alt
-    /// the same way, and on any taken the item
-    /// is notified `"trigger"` with the client and no drop. A held weapon's
-    /// item gives stock and clip and goes; another's gives its stock and
-    /// stays with the rest. Picking up a weapon not held is the use key's
-    /// swap (cod4-gsc.md 9.1.2).
+    /// `G_TouchTriggers`' items for `slot` (0x80a5352; cod4-combat.md 6.2.1), at `pm_type` 1 or
+    /// under: `"touch"` both ways, then `Touch_Item`. Any rounds taken notify the item `"trigger"`
+    /// with no drop. Picking up a weapon not held is the use key's swap (cod4-gsc.md 9.1.2).
     pub(super) fn touch_items(&mut self, slot: usize) {
         /// `pm_flags` bit `BG_CanItemBeGrabbed` refuses on (0x8053051).
         const PMF_NO_GRAB: u32 = 0x10_0000;
@@ -1973,10 +1885,8 @@ impl Cod4Level {
         c4.free_next.extend(taken);
     }
 
-    /// Each live item as 1.7 sends it: `ET_ITEM` (3), `index` its weapon
-    /// plus 128 times its camo (`cod4_lnxded` 0x80916e3..0x80916ee),
-    /// `clientNum` its dropper, its `pos`, angles and ground (the wire
-    /// rounds `trBase`).
+    /// Each live item as 1.7 sends it: `index` is its weapon plus 128 times its camo (0x80916e3),
+    /// `clientNum` its dropper. The wire rounds `trBase`.
     pub(crate) fn item_entities(&self) -> Vec<EntityState> {
         let host = &self.rt.host;
         host.cod4()
@@ -2045,10 +1955,8 @@ impl Cod4Level {
                     set("lerp.u.anonymous.data[1]", q.radius.to_bits());
                     set("lerp.u.anonymous.data[2]", q.duration_ms as u32);
                 }
-                // `EV_PHYS_EXPLOSION_SPHERE` (57) and `_CYLINDER` (58): `physicsExplosion*`'s inner radius and magnitude;
-                // `EV_PHYS_JITTER` (60): `physicsJitter`'s inner radius and
-                // pushes (`builtins::cod4_vehicle`); else `playFx`'s angles
-                // (`builtins::cod4_script::play_fx`).
+                // `physicsExplosion*`'s inner radius and magnitude, `physicsJitter`'s inner radius
+                // and pushes (event 60), else `playFx`'s angles.
                 if (event == 57 || event == 58)
                     && let Some([inner, magnitude, _]) = te.origin2
                 {
@@ -2098,37 +2006,31 @@ impl Cod4Level {
             .collect()
     }
 
-    /// [`Combat4::hits`].
     pub fn combat_hits(&self) -> Vec<(usize, usize, u8)> {
         self.combat.hits.since(0).copied().collect()
     }
 
-    /// [`Combat4::splashes`].
     pub fn combat_splashes(&self) -> Vec<(usize, i32)> {
         self.combat.splashes.since(0).copied().collect()
     }
 
-    /// [`Combat4::shots`].
     pub fn combat_shots(&self) -> Vec<(usize, i32, Vec3, Vec3, Vec3)> {
         self.combat.shots.since(0).copied().collect()
     }
 
-    /// `slot`'s playerstate as a pmove one.
     pub fn pm_state(&self, slot: usize) -> Option<vcod_cod4::pmove::PlayerState> {
         Some(vcod_cod4::pmove::PlayerState::from_wire(
             &self.players.get(slot)?.as_ref()?.ps,
         ))
     }
 
-    /// The wire playerstate.
     pub fn wire_state(&self, slot: usize) -> Option<&PlayerState> {
         self.players.get(slot)?.as_ref().map(|p| &p.ps)
     }
 
-    /// The unit direction of the blow behind `slot`'s last `damageEvent`
-    /// step, from the attacker toward the body, or `None` for one with
-    /// none. Not from `damagePitch`/`damageYaw`: a real direction can
-    /// truncate to their 255 none (cod4-combat.md 4).
+    /// The unit direction of the blow behind `slot`'s last `damageEvent` step, from the attacker
+    /// toward the body. Not from `damagePitch`/`damageYaw`: a real direction can truncate to their
+    /// 255 none (cod4-combat.md 4).
     pub fn hit_dir(&self, slot: usize) -> Option<Vec3> {
         Vec3::from(self.combat.hit_dir.get(slot).copied()??).try_normalize()
     }
@@ -2141,11 +2043,9 @@ const DEFAULT_KNOCKBACK: f32 = 1000.0;
 const PLAYER_MASS: f32 = 250.0;
 const MAX_KNOCKBACK: i32 = 60;
 const KNOCKBACK_TIME_MS: (i32, i32) = (50, 200);
-/// `finishPlayerDamage`'s `flinchYawAnim` (`cod4_lnxded` 0x80ac7b5..0x80ac85a,
-/// 0x80acdbd..0x80ace25): the blow's `vectoyaw` less the view yaw's whole
-/// degrees (the view put in 0..360 first), put in 0..360: 0 from 315 or
-/// under 45, 2 to 135, 1 to 225, 3 to 315 (rodata 0x8218dc0..0x8218dc8,
-/// 0x820dec0); 0 for a blow with no direction (0x80acad4).
+/// `finishPlayerDamage`'s `flinchYawAnim` (0x80ac7b5, 0x80acdbd): the blow's `vectoyaw` less the
+/// view yaw's whole degrees, put in 0..360, picks 0 from 315 or under 45, 2 to 135, 1 to 225, 3 to
+/// 315. No direction is 0.
 fn flinch_yaw(dir: Option<[f32; 3]>, view_yaw: f32) -> u32 {
     let Some(dir) = dir else {
         return 0;
@@ -2168,10 +2068,9 @@ fn flinch_yaw(dir: Option<[f32; 3]>, view_yaw: f32) -> u32 {
     }
 }
 
-/// `finishPlayerDamage`'s `damageTimer` (0x80ac787..0x80ac888): the
-/// damage times `player_dmgtimer_timePerPoint`, a float product stored and
-/// truncated, added on; a sum past `player_dmgtimer_maxTime` (compared as
-/// floats) becomes that maximum truncated (cod4-combat.md 4).
+/// `finishPlayerDamage`'s `damageTimer` (0x80ac787; cod4-combat.md 4): the product is stored as a
+/// float and truncated, and a sum past the maximum, compared as floats, becomes the maximum
+/// truncated.
 pub(crate) fn damage_timer(timer: i32, damage: i32, per_point: f32, max_time: f32) -> i32 {
     let timer = timer.wrapping_add((damage as f32 * per_point) as i32);
     if f64::from(timer) > f64::from(max_time) {
@@ -2193,12 +2092,9 @@ pub(super) fn cvar_float(cvars: &crate::cvars::Cvars, name: &str, default: f32) 
 const MAX_DAMAGE_COUNT: i32 = 127;
 const DAMAGE_COUNT_MS: i32 = 500;
 
-/// The push a hit of `damage` from along `dir` gives a body with these
-/// `pm_flags` and `eFlags`, added to `velocity`: a share of the damage by
-/// stance (0.3 standing, 0.15 crouched, 0.02 prone), truncated and capped,
-/// as speed scaled by `g_knockback` over the body's mass, each component
-/// summed on the x87 stack and stored once; none on a turret
-/// (`cod4_lnxded` 0x80aca21..0x80aca9b). The push, or `None` for none.
+/// The push a hit of `damage` along `dir` adds to `velocity` (0x80aca21; cod4-combat.md 4): a share
+/// by stance, truncated and capped, scaled by `g_knockback` over the body's mass, each component
+/// stored once. `None` on a turret.
 pub(crate) fn knockback(
     velocity: &mut [f32; 3],
     pm_flags: u32,
@@ -2224,7 +2120,6 @@ pub(crate) fn knockback(
     Some(push)
 }
 
-/// `g_knockback` as the host's cvars hold it.
 pub(crate) fn g_knockback(cvars: &crate::cvars::Cvars) -> f32 {
     match cvars.get("g_knockback") {
         "" => DEFAULT_KNOCKBACK,
@@ -2261,12 +2156,9 @@ fn knock_back(ps: &mut vcod_cod4::pmove::PlayerState, damage: i32, dir: Vec3, g_
 const LANDING_PAIN_FIRST: u32 = vcod_cod4::pmove::ev::LANDING_PAIN_FIRST;
 const LANDING_PAIN_LAST: u32 = LANDING_PAIN_FIRST + 28;
 
-/// A painful landing's damage off its event parm, the percent
-/// `PM_CrashLand` stored, and the body's `stats[2]`, its max health
-/// (0x80a5859..0x80a58ae, 0x80a5b22): past 99 the float 1.1 times it, else
-/// the float 0.01 times the parm times it, both products on the x87 stack
-/// stored to a float and truncated; `None` when the share is 0, which
-/// deals nothing. Both products are exact in `f64`.
+/// A painful landing's damage off its event parm, the percent `PM_CrashLand` stored, and the body's
+/// max health (0x80a5859; cod4-combat.md 16). `None` when the share is 0. Both x87 products are
+/// exact in `f64`.
 pub(crate) fn fall_damage(parm: i32, max_health: i32) -> Option<i32> {
     let share = if parm > 99 {
         f64::from(f32::from_bits(0x3f8c_cccd))
@@ -2289,7 +2181,6 @@ fn damage_direction(from: Option<[f32; 3]>) -> [u32; 2] {
 
 #[cfg(test)]
 impl Cod4Level {
-    /// `slot`'s melee swing at the level's time; for tests.
     #[cfg(any(test, feature = "testing"))]
     pub fn fire_melee_for_test(&mut self, slot: usize) {
         let now = self.level_time();
@@ -2311,13 +2202,11 @@ impl Cod4Level {
         self.client_events(slot, seq as i32, now);
     }
 
-    /// Applies the queued [`Damage4`]s now; for tests.
     #[cfg(any(test, feature = "testing"))]
     pub fn apply_damage_ops_for_test(&mut self) {
         self.apply_damage_ops();
     }
 
-    /// `slot`'s end-frame damage feedback now; for tests.
     #[cfg(any(test, feature = "testing"))]
     pub fn damage_feedback_for_test(&mut self, slot: usize) {
         self.damage_feedback(slot);
@@ -2340,10 +2229,9 @@ pub(super) fn bullet_damage(d: &WeaponDef, dist: f32) -> i32 {
 }
 
 impl Cod4Level {
-    /// Corpse `number`'s anims, born at `born_ms` off client `slot`: the
-    /// client's body and character as they stand when it is first asked
-    /// for, which is the death's frame (nothing steps a dead client's
-    /// body); a corpse a reused slot replaced starts again.
+    /// Corpse `number`'s anims off client `slot`'s body as it stands when first asked for: the
+    /// death's frame, since nothing steps a dead client's body. A corpse in a reused slot starts
+    /// again.
     fn corpse_body(&mut self, number: u32, born_ms: i32, slot: usize) -> Option<&mut CorpseBody4> {
         let fresh = self
             .combat
@@ -2351,17 +2239,14 @@ impl Cod4Level {
             .get(&number)
             .is_none_or(|c| c.born_ms != born_ms);
         if fresh {
-            // `G_RunCorpseAnimate` builds the DObj with no attachment
-            // left out of the traces (`BG_UpdatePlayerDObj`'s mask 0,
-            // 0x80ba1a8): the head the live body's `attach` keeps out
-            // takes rounds on the corpse.
+            // `BG_UpdatePlayerDObj`'s mask 0 (0x80ba1a8): the head the live body's `attach` keeps
+            // out of the traces takes rounds on the corpse.
             let character = Character {
                 ignore_collision: 0,
                 ..self.rt.client_character(slot)?
             };
-            // The clone's tree has no DObj until its first anim update, so
-            // the step of that frame passes it by: its live clips hold a
-            // frame (cod4-collision.md 3.4.1.8.2).
+            // The clone has no DObj until its first anim update, so its live clips hold a frame
+            // (cod4-collision.md 3.4.1.8.2).
             let mut body = self.combat.bodies.get(slot)?.clone();
             body.pause(self.frame_time());
             self.combat.corpses.insert(
@@ -2439,13 +2324,9 @@ impl Cod4Level {
         self.combat.bodies[slot].leaves(set, &*src, &f, now, true)
     }
 
-    /// `G_LocationalTrace`'s test of corpse `c`, nearer than `limit`.
-    /// Until its first anim update builds its DObj (`BG_UpdatePlayerDObj`,
-    /// 0x80ba1c3) `SV_ClipMoveToEntity` finds none (0x817dea3) and sweeps
-    /// its box's temp capsule (`CM_TempBoxModel`, 0x817e0dc), which reads
-    /// a start inside as a contact at 0; from then on its hit boxes posed by
-    /// its anims alone, placed at `r.currentOrigin` and its angles (the
-    /// `svFlags` 2 arm, 0x817e169). The struck face's normal is the world's.
+    /// `G_LocationalTrace`'s test of corpse `c`, nearer than `limit` (cod4-collision.md 3.4.1.8).
+    /// Until its first anim update builds its DObj the trace sweeps its box's capsule (0x817dea3),
+    /// which reads a start inside as a contact at 0; from then on its posed hit boxes.
     pub(super) fn corpse_trace(
         &mut self,
         c: &super::corpse::ShotCorpse,
@@ -2543,9 +2424,7 @@ pub(super) const CONTENTS_CORPSE_FRESH: u32 = 0x400_4000;
 mod tests {
     use super::*;
 
-    /// The knife meets a model-less script model as `SV_PointTraceToEntity`'s
-    /// box arm does (0x817dd6a): a point at its origin, met by the middle ray
-    /// through it and by none 0.5 aside (cod4-collision.md 3.4.1.6).
+    /// `SV_PointTraceToEntity`'s box arm (0x817dd6a; cod4-collision.md 3.4.1.6).
     #[test]
     fn a_knife_meets_a_bare_script_model_only_through_its_origin() {
         // Open air over the map's middle, clear of the probe's models.
@@ -2563,9 +2442,7 @@ mod tests {
         }
     }
 
-    /// The melee's ends as the 64-bit stack forms them (0x80a24a3..0x80a2503):
-    /// every input of the grid lands on `F80`'s answer, and the float form
-    /// parts on some.
+    /// 0x80a24a3..0x80a2503, against `F80`; the float form parts on some inputs.
     #[test]
     fn the_melee_ends_round_once() {
         use vcod_common::x87::F80;
@@ -2592,9 +2469,7 @@ mod tests {
         assert!(parted);
     }
 
-    /// cod4-combat.md 16: 1.1 of max health past 99, else the parm's
-    /// share rounded once, as a float, so 25 of 100 deals 25 (1.1d's
-    /// unrounded product deals 24); 0 deals nothing.
+    /// cod4-combat.md 16; 1.1d's unrounded product deals 24 for 25 of 100.
     #[test]
     fn fall_damage_is_1_7s_share_of_max_health() {
         for (parm, max, damage) in [
@@ -2610,9 +2485,7 @@ mod tests {
         }
     }
 
-    /// `flinchYawAnim` off the blow's yaw less the view's whole degrees:
-    /// 0 from 315 or under 45, 2 to 135, 1 to 225, 3 to 315, and 0 with
-    /// no direction (cod4-combat.md 4).
+    /// cod4-combat.md 4.
     #[test]
     fn the_flinch_takes_its_bucket_off_the_whole_degrees() {
         let east = Some([1.0, 0.0, 0.0]);
@@ -2630,8 +2503,6 @@ mod tests {
         assert_eq!(flinch_yaw(Some([0.0, 1.0, 0.0]), 0.0), 2);
     }
 
-    /// The damage times the ms a point, truncated, added on; past the cap
-    /// the cap itself, truncated.
     #[test]
     fn the_damage_timer_adds_and_caps_as_floats() {
         assert_eq!(damage_timer(0, 10, 50.0, 1000.0), 500);
@@ -2641,9 +2512,6 @@ mod tests {
         assert_eq!(damage_timer(900, 0, 50.0, 999.9), 900);
     }
 
-    /// The push's share by stance, truncated and capped at 60, as speed
-    /// `g_knockback` over the 250 of mass; none on a turret or for a push
-    /// that truncates to 0.
     #[test]
     fn the_knockback_takes_its_share_by_stance() {
         use vcod_cod4::pmove::{ef, pmf};
@@ -2663,8 +2531,6 @@ mod tests {
         assert_eq!(push(0, ef::TURRET & 0x100, 100), (None, [0.0, 0.0, 10.0]));
     }
 
-    /// `damagePitch` and `damageYaw` in 256ths of a turn, 255 both for a
-    /// blow from nowhere.
     #[test]
     fn the_damage_direction_packs_256ths_of_a_turn() {
         assert_eq!(damage_direction(None), [255, 255]);
@@ -2674,8 +2540,6 @@ mod tests {
         assert_eq!(damage_direction(Some([0.0, 0.0, 1.0])), [192, 0]);
     }
 
-    /// A level-long log keeps its newest entries and its count, so a reader
-    /// past the dropped ones still gets exactly what is new.
     #[test]
     fn a_tail_keeps_the_newest_and_counts_them_all() {
         let mut t = Tail::default();

@@ -1,23 +1,11 @@
-//! CoD4 1.7's weapon numbers as the server keeps them: each registered
-//! weapon's def fields the loadout reads, read out of the zone's 0x878-byte
-//! `WeaponDef`, and a client's weapons, ammo and clips as the playerstate
-//! carries them (docs/research/cod4-gsc.md 7).
-//!
-//! Every offset below is its field's row in `cod4_lnxded`'s
-//! `weaponDefFields` table (0x826a160, 502 rows of name, offset and type;
-//! `tools/re/cod4_weapon_fields.py` prints it): `weaponClass` +304,
-//! `inventoryType` +316, `offhandClass` +324, `startAmmo` +800, `ammoName`
-//! +804, `clipName` +812, `maxAmmo` +820, `clipSize` +824,
-//! `sharedAmmoCapName` +832, `sharedAmmoCap` +840, `moveSpeedScale` +1048,
-//! `adsOverlayShader` +1072, `clipOnly` +1280, `killIcon` +1304,
-//! `altWeapon` +1340, `dropAmmoMin` +1348, `dropAmmoMax` +1352. VERIFIED
-//! (the table). The walk capture's ammo and clips read right through them
-//! (`cod4::wire_ab`), VERIFIED live.
+//! CoD4 1.7's weapon numbers as the server keeps them: the def fields the loadout reads, and a
+//! client's weapons, ammo and clips as the playerstate carries them (cod4-gsc.md 7). The offsets
+//! into the zone's `WeaponDef` are `cod4_lnxded`'s `weaponDefFields` table (0x826a160), which
+//! `tools/re/cod4_weapon_fields.py` prints.
 
 use vcod_cod4::assets::weapon::Weapon;
 
-/// The `weaponClass` names in enum order, what `weaponClass()` returns:
-/// `cod4_lnxded`'s ten-pointer table at 0x826b900. VERIFIED (the table).
+/// What `weaponClass()` returns, in enum order (0x826b900).
 pub const WEAP_CLASSES: [&str; 10] = [
     "rifle",
     "mg",
@@ -136,11 +124,9 @@ pub fn gun_bits(set: impl Iterator<Item = bool>) -> u16 {
         .fold(0, |bits, (k, on)| bits | u16::from(on) << k)
 }
 
-/// The level's weapons by number, 0 the empty hand's, and the ammo and clip
-/// names that took each slot (`BG_SetupAmmoIndexes`: a weapon
-/// takes the slot of the first earlier weapon with its name, slot 0 weapon
-/// 0's; the walk capture's `beretta_mp`, weapon 11, reads clip 11 and ammo
-/// 9, VERIFIED live, cod4-hud.md 9).
+/// The level's weapons by number, 0 the empty hand's, and the ammo and clip names that took each
+/// slot (`BG_SetupAmmoIndexes`; cod4-hud.md 9): a weapon takes the slot of the first earlier weapon
+/// with its name.
 #[derive(Clone, Default)]
 pub struct Cod4Weapons {
     pub defs: Vec<WeaponDef4>,
@@ -150,7 +136,6 @@ pub struct Cod4Weapons {
 
 impl Cod4Weapons {
     pub fn new() -> Cod4Weapons {
-        // Weapon 0's empty names hold slot 0.
         Cod4Weapons {
             defs: vec![WeaponDef4::default()],
             ammo_names: vec![String::new()],
@@ -158,7 +143,6 @@ impl Cod4Weapons {
         }
     }
 
-    /// The next weapon number for `def`, its slots assigned.
     pub fn register(&mut self, mut def: WeaponDef4) -> usize {
         let slot = |names: &mut Vec<String>, n: &str| match names.iter().position(|x| x == n) {
             Some(i) => i,
@@ -196,8 +180,7 @@ impl Cod4Weapons {
     }
 }
 
-/// `ACTIONSLOTTYPE_*`: the walk capture's spawn reads 3 on slot 1
-/// (`nightvision`) and 2 on slot 3 (`altMode`). VERIFIED live.
+/// `ACTIONSLOTTYPE_*`.
 pub const ACTIONSLOT_NOTHING: u8 = 0;
 pub const ACTIONSLOT_WEAPON: u8 = 1;
 pub const ACTIONSLOT_ALTWEAPON: u8 = 2;
@@ -286,10 +269,8 @@ impl Loadout {
             .map(move |i| &t.defs[i])
     }
 
-    /// `BG_GetAmmoPlayerMax`, the most reserve `w` may carry: its shared
-    /// cap where its file names one, its clip for a clip-only weapon, and
-    /// otherwise what every held weapon on its ammo slot allows (each one's
-    /// shared cap or `maxAmmo`) added up. 0 for no weapon.
+    /// `BG_GetAmmoPlayerMax`, the most reserve `w` may carry: its shared cap, its clip for a
+    /// clip-only weapon, else what every held weapon on its ammo slot allows, added up.
     pub fn ammo_max(&self, t: &Cod4Weapons, w: usize) -> i32 {
         let Some(d) = t.get(w) else { return 0 };
         let own = d.shared_ammo_cap.or(d.clip_only.then_some(d.clip_size));
@@ -308,13 +289,9 @@ impl Loadout {
         self.ammoclip[d.clip_slot] += moved;
     }
 
-    /// `G_GivePlayerWeapon`. `None` when refused: no such weapon, one
-    /// already held, a turret's or a non-player one. Otherwise the weapon
-    /// is held and not "old", its `weaponmodels` slot `model` (`cod4_lnxded`
-    /// 0x80a3317); an item stops there, an offhand becomes the equipped one
-    /// when none is (then `Some(Some(w))`: the `C <index>` the client is
-    /// told), and anything else brings the alts it chains to that are not
-    /// held yet, each on `model` too (0x80a33b3).
+    /// `G_GivePlayerWeapon` with `weaponmodels` slot `model` (0x80a3317). `None` when refused;
+    /// `Some(Some(w))` for an offhand that becomes the equipped one, the `C <index>` the client is
+    /// told. The alts come along, but an item's.
     pub fn give(&mut self, t: &Cod4Weapons, w: usize, model: u8) -> Option<Option<usize>> {
         let d = t.get(w)?;
         let refused = matches!(d.weap_class, WEAPCLASS_TURRET | WEAPCLASS_NON_PLAYER);
@@ -342,12 +319,9 @@ impl Loadout {
         Some(None)
     }
 
-    /// `G_InitializeAmmo` for `w` and each held alt it chains to: a weapon
-    /// is topped up to its `startAmmo`, counting as already there what its
-    /// ammo slot holds less what the other held weapons on that slot are
-    /// still owed of their own start (start less clip). The top-up fills
-    /// the clip unless the client `had` the weapon; with nothing owed a
-    /// weapon new to him still gets its clip filled.
+    /// `G_InitializeAmmo` for `w` and each held alt: a top-up to `startAmmo`, where the ammo slot's
+    /// rounds count less what the other held weapons on it are still owed. It fills the clip unless
+    /// the client `had` the weapon.
     pub fn initialize_ammo(&mut self, t: &Cod4Weapons, w: usize, had: bool) {
         let chain: Vec<usize> = std::iter::once(w)
             .chain(alts(t, w).take_while(|&a| self.has(a)))
@@ -367,10 +341,8 @@ impl Loadout {
         }
     }
 
-    /// `Add_Ammo`'s count into the reserve: `count` added to `w`'s ammo
-    /// slot, the clip filled from it when asked (always for a clip-only
-    /// weapon, whose reserve is then emptied), the reserve held to
-    /// [`Self::ammo_max`] and the clip to its size.
+    /// `Add_Ammo`: `count` into the reserve, the clip filled from it when asked, and always for a
+    /// clip-only weapon, whose reserve is then emptied.
     pub fn add_ammo(&mut self, t: &Cod4Weapons, w: usize, count: i32, fill: bool) {
         let Some(d) = t.get(w) else { return };
         self.ammo[d.ammo_slot] += count;
@@ -389,10 +361,9 @@ impl Loadout {
         *clip = (*clip).min(d.clip_size);
     }
 
-    /// What `w`'s ammo slot may keep without `w` (0x805f538 with `w`
-    /// left out): its shared cap, a clip-only weapon's clip size, else the
-    /// other held users' `maxAmmo` summed (the first shared cap met ends
-    /// it), 0 for none.
+    /// What `w`'s ammo slot may keep without `w` (0x805f538): its shared cap, a clip-only weapon's
+    /// clip size, else the other held users' `maxAmmo` summed, where the first shared cap met ends
+    /// the sum.
     pub fn kept_without(&self, t: &Cod4Weapons, w: usize) -> i32 {
         let Some(d) = t.get(w) else { return 0 };
         match (d.shared_ammo_cap, d.clip_only) {
@@ -414,12 +385,9 @@ impl Loadout {
         }
     }
 
-    /// `BG_TakePlayerWeapon(ps, w, 1)` (`cod4_lnxded` 0x806206c), as
-    /// `takeWeapon`, `takeAllWeapons` and `Drop_Weapon` call it: nothing
-    /// unless `w` is held; else its bit, its clip, its reserve down to
-    /// [`Self::kept_without`] (none for 0, 0x8062145..0x8062246), then each
-    /// held alt down the chain with its ammo and clip (0x806224b), and the
-    /// current weapon when it was `w`. The offhand goes with it here too.
+    /// `BG_TakePlayerWeapon(ps, w, 1)` (0x806206c): `w` with its clip and the reserve above
+    /// [`Self::kept_without`], then each held alt down the chain with its ammo. The offhand goes
+    /// with it here too.
     pub fn take(&mut self, t: &Cod4Weapons, w: usize) {
         if !self.has(w) {
             return;
@@ -540,8 +508,7 @@ mod tests {
         assert_eq!(l.held().collect::<Vec<_>>(), [1, 2, 4, 5, 9]);
     }
 
-    /// `giveWeapon(name, model)`'s slot lands in `weaponmodels` for the
-    /// weapon and the alts it brings, 0 where `gunModel[model]` is empty.
+    /// 0 where `gunModel[model]` is empty.
     #[test]
     fn give_puts_the_camo_on_the_weapon_and_its_alts() {
         let t = table();

@@ -15,11 +15,9 @@ use super::level::Cod4Level;
 use crate::game::combat::segment_meets_box;
 use crate::game::host::GameHost;
 
-/// One model of an entity's DObj as a round meets it: its collision
-/// surfaces (model space), its bone names and the `partBits` `hidePart`
-/// left (a hidden bone's surfaces never clip), and where its model space
-/// sits in the entity's: the base model's at the origin, an `attach`ed
-/// one's at the base model's tag it hangs on.
+/// One model of an entity's DObj as a round meets it: its collision surfaces, its bone names, the
+/// `partBits` `hidePart` left, and where its model space sits in the entity's, an `attach`ed one's
+/// at the base model's tag.
 #[derive(Clone, Debug)]
 pub(crate) struct ModelPart {
     pub surfs: Rc<Vec<XModelCollSurf>>,
@@ -96,10 +94,9 @@ impl DamageBox {
         Vec3::new(dot(self.axis[0]), dot(self.axis[1]), dot(self.axis[2]))
     }
 
-    /// Where `start` to `end` first crosses one of the models' collision
-    /// triangles under `mask` before `limit` (`DObjGeomTraceline` on the
-    /// bind pose, every model of the DObj, an attachment's whatever its
-    /// `ignoreCollision`: a hidden bone's surfaces skipped).
+    /// Where `start` to `end` first crosses a collision triangle under `mask` before `limit`
+    /// (`DObjGeomTraceline` on the bind pose). An attachment counts whatever its `ignoreCollision`;
+    /// a hidden bone's surfaces are skipped.
     pub(crate) fn trace_surfs(
         &self,
         start: Vec3,
@@ -174,7 +171,6 @@ impl Cod4Level {
         self.shot_boxes()
     }
 
-    /// [`shot_boxes`] on this level.
     pub(super) fn shot_boxes(&mut self) -> Vec<DamageBox> {
         self.rt.with_host(shot_boxes)
     }
@@ -199,11 +195,9 @@ pub(crate) fn entity_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<D
     boxes_of(host, cx, ids.into_iter().collect())
 }
 
-/// Every linked script model whose contents (0x2080, `SP_script_model`
-/// 0x809b964; `notSolid` 0) meet `mask`, open to damage or not, as a
-/// locational trace meets it: `SV_PointTraceToEntity` traces a DObj entity
-/// flagged 4 (0x809b95d) by its models' collision (0x817de77..0x817dea9),
-/// in entity order.
+/// Every linked script model whose contents (0x2080, 0 after `notSolid`) meet `mask`, open to
+/// damage or not: `SV_PointTraceToEntity` traces an entity flagged 4 by its models' collision
+/// (0x817de77), in entity order.
 pub(crate) fn script_model_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<DamageBox> {
     let ids = script_models(host, mask);
     boxes_of(host, cx, ids)
@@ -219,10 +213,8 @@ pub(crate) struct BarePoint {
 }
 
 impl BarePoint {
-    /// `SV_PointTraceToEntity`'s box arm (0x817dd6a) on the point:
-    /// `CM_TransformedBoxTrace` at its origin into `CM_Trace`'s temp box
-    /// capsule of no size, met only on a line through it
-    /// (cod4-collision.md 3.4.1.6). The contact, if nearer than `limit`.
+    /// `SV_PointTraceToEntity`'s box arm (0x817dd6a) on the point: a box of no size, met only on a
+    /// line through it (cod4-collision.md 3.4.1.6). The contact, if nearer than `limit`.
     pub fn trace(
         &self,
         start: Vec3,
@@ -271,12 +263,9 @@ pub(crate) fn bare_script_models(host: &mut GameHost, cx: &mut Cx, mask: u32) ->
     out
 }
 
-/// Every grenade whose contents meet `mask` and whose projectile model has
-/// collision, as a locational trace meets it, with its `r.ownerNum` (the
-/// thrower) and contents: `G_InitGrenadeEntity` gives it contents 0x2100, 0x202100 for
-/// an `offhandClass` 1 weapon (0x809429e, 0x8094445), and `svFlags` 4
-/// (0x8094374), so the trace takes the DObj arm (cod4-collision.md
-/// 3.4.1.3). A rocket's contents are 0, and a burst's carrier is left out.
+/// Every grenade whose contents meet `mask`, with its `r.ownerNum` and contents: 0x2100, 0x202100
+/// for an `offhandClass` 1 weapon (0x809429e; cod4-collision.md 3.4.1.3). A rocket's contents are
+/// 0, and a burst's carrier is left out.
 pub(crate) fn grenade_boxes(host: &mut GameHost, mask: u32) -> Vec<(DamageBox, Option<u32>, u32)> {
     let c4 = host.cod4();
     let mut found = Vec::new();
@@ -500,11 +489,9 @@ impl Cod4Level {
     }
 }
 
-/// `G_Damage`'s entity arm (`cod4_lnxded` 0x80b18be..0x80b1a66): at least 1
-/// off `health` (ent+0x1a0), then `damage` with (damage, attacker,
-/// direction, point, means of death, model, tag, part, damage flags),
-/// `names` the last three; once health is gone it is held at -999 at worst
-/// and `death` follows with the attacker. The notifies, in order.
+/// `G_Damage`'s entity arm (0x80b18be): at least 1 off `health` (ent+0x1a0), then the notifies, in
+/// order; `names` are the last three of `damage`'s arguments. Once gone, `health` is held at -999
+/// at worst.
 pub(crate) fn entity_damage(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -547,14 +534,9 @@ pub(crate) fn entity_damage(
     out
 }
 
-/// The box `CanDamage` aims at on an entity open to damage that is not a
-/// client (0x80b2659): a script model with a model its collision's bounds
-/// at its origin, unturned (`DObjPhysicsGetBounds`, 0x80b2e58); anything
-/// else `r.absmin` and `r.absmax`, `SV_LinkEntity`'s `origin + mins - 1`
-/// and `origin + maxs + 1` (0x817e60e..0x817e6ca): a grenade's `mins` and
-/// `maxs` are 1.5 each way, 1 for an `offhandClass` 1 weapon
-/// (0x80942b1..0x8094443), a script model's without a model 0
-/// (cod4-collision.md 3.4.1.5).
+/// The box `CanDamage` aims at on an entity that is not a client (0x80b2659; cod4-collision.md
+/// 3.4.1.5): a script model's collision bounds, unturned (`DObjPhysicsGetBounds`); anything else
+/// `r.absmin` and `r.absmax`, a unit over its `mins` and `maxs`.
 pub(crate) fn blast_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
     let grenade = host
         .cod4()
@@ -626,7 +608,6 @@ fn linked_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
 pub(crate) type BoxBounds =
     std::collections::HashMap<(String, Vec<(Rc<str>, Rc<str>)>), Option<PartsBounds>>;
 
-/// The bounds of an entity's models in its space.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct PartsBounds {
     /// What a blast reads: the base model's surfaces, else the attachments'.
@@ -635,7 +616,6 @@ pub(crate) struct PartsBounds {
     all: (Vec3, Vec3),
 }
 
-/// `parts`' bounds, each part placed. `None` for no surface.
 fn parts_bounds(parts: &[ModelPart]) -> Option<PartsBounds> {
     let over = |parts: &mut dyn Iterator<Item = &ModelPart>| {
         let mut out: Option<(Vec3, Vec3)> = None;
@@ -693,10 +673,8 @@ impl Cod4Level {
     }
 }
 
-/// mp_crash under the bullet pass probe, its two script models at z 1500
-/// on y 126, and a model-less script model spawned at `at`, open to
-/// damage; for the rounds' and the melee's tests. `None` without
-/// `COD4_DIR`.
+/// mp_crash under the bullet pass probe, and a model-less script model spawned at `at`, open to
+/// damage. `None` without `COD4_DIR`.
 #[cfg(test)]
 pub(crate) fn bare_point_level_for_test(at: Vec3) -> Option<(Cod4Level, EntId)> {
     static PROBE: vcod_common::manifest::ManifestPath =
@@ -718,8 +696,6 @@ pub(crate) fn bare_point_level_for_test(at: Vec3) -> Option<(Cod4Level, EntId)> 
 mod tests {
     use super::*;
 
-    /// A line that starts inside a model's bounds meets the surfaces before
-    /// it, as a round from a truck's bed does, and none behind it.
     #[test]
     fn a_line_from_inside_the_bounds_meets_the_surface_ahead() {
         // One wall across +X at 90, facing back at the start.

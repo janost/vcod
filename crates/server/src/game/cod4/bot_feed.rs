@@ -92,12 +92,8 @@ pub struct Zone {
     /// Both teams stand in it (`numTouching`), so `updateUseRate` holds
     /// its capture: a player in it sees his bar stop.
     pub contested: bool,
-    /// `claimTeam`, the team whose use of it runs (0 none):
-    /// `_gameobjects.gsc` `proxTriggerThink` sets it as it calls
-    /// `onBeginUse` (1036-1044), `useObjectProxThink` clears it with
-    /// `onEndUse` (966-990). Claimed by the side not holding it, `dom.gsc`
-    /// (455-476) and `koth.gsc` (422-436) flash both teams' waypoints
-    /// for its whole use, one taker or many.
+    /// `claimTeam`, the team whose use of it runs (0 none), set by `_gameobjects.gsc` as it calls
+    /// `onBeginUse` and cleared with `onEndUse`.
     pub claim: i32,
 }
 
@@ -122,7 +118,6 @@ fn other(team: i32) -> i32 {
     }
 }
 
-/// One frame's reads of the script's structs and entities.
 struct Reader<'a, 'b> {
     host: &'a mut GameHost,
     cx: &'a mut Cx<'b>,
@@ -176,10 +171,9 @@ impl Reader<'_, '_> {
         }
     }
 
-    /// A game object's trigger bounds, where its trigger stands now, and
-    /// whether it is up (not sent down by `updateTrigger`). A round trigger
-    /// keeps the square inside its circle, so a body standing in the box
-    /// stands in the trigger.
+    /// A game object's trigger bounds where its trigger stands now, and whether it is up. A round
+    /// trigger keeps the square inside its circle, so a body standing in the box stands in the
+    /// trigger.
     fn trigger(&mut self, object: Value) -> Option<(Bounds, bool)> {
         let Value::Entity(id) = self.field(object, "trigger") else {
             return None;
@@ -196,7 +190,6 @@ impl Reader<'_, '_> {
         Some(((lo, hi), hi[2] > GONE_Z))
     }
 
-    /// The client whose entity `v` is.
     fn slot(&self, v: Value, clients: &[(usize, EntId)]) -> Option<usize> {
         let Value::Entity(e) = v else { return None };
         clients.iter().find(|c| c.1 == e).map(|c| c.0)
@@ -291,10 +284,8 @@ impl Reader<'_, '_> {
         g
     }
 
-    /// `sab.gsc`: `level.bombZones[team]` is `team`'s own, planted at by
-    /// the other; `level.sabBomb` is neutral until a side takes it; once
-    /// `level.bombPlanted` by `level.bombPlantedBy` the defuse is held in
-    /// the same zone, the bomb lying where it went down.
+    /// `sab.gsc`: `level.bombZones[team]` is `team`'s own, planted at by the other; `level.sabBomb`
+    /// is neutral until a side takes it, and lies where it went down once planted.
     fn sab(&mut self, clients: &[(usize, EntId)]) -> BombGame {
         let mut g = BombGame {
             plant_ms: self.ms("plantTime"),
@@ -415,8 +406,6 @@ mod tests {
     use super::*;
     use crate::game::script::ScriptRuntime;
 
-    /// A zone's `claimTeam` is the side whose use of it runs: the take
-    /// the bots read as losing it.
     #[test]
     fn a_zone_reads_its_claim_team() {
         let mut rt = ScriptRuntime::for_test(

@@ -35,13 +35,9 @@ fn share(x: f32, accel: f32) -> f64 {
     d(c) / d(accel)
 }
 
-/// One angle toward `target` the short way (the yaw at 0x809e8ff..
-/// 0x809ef32, pitch and roll at 0x809f38a..0x809f4e9 and 0x809f50c..
-/// 0x809f6ae): its rate climbs at `up` toward `top` until the stopping arc
-/// less `overshoot` covers what is left, then falls at `down`; a rate
-/// turning away climbs back. Once both the rate and the gap fit inside a
-/// think it lands on `target`. The rate is stored; the angle takes the
-/// stack's rate and is normalised before its store.
+/// One angle toward `target` the short way (0x809e8ff, 0x809f38a, 0x809f50c): the rate climbs at
+/// `up` toward `top` until the stopping arc less the overshoot covers what is left, then falls at
+/// `down`. The rate is stored; the angle takes the x87 stack's.
 fn steer4(angle: &mut f32, rate: &mut f32, target: f64, top: f32, rates: (f64, f64), os: f32) {
     let (up, down) = rates;
     let left = norm_e(target - d(*angle));
@@ -76,10 +72,8 @@ fn steer4(angle: &mut f32, rate: &mut f32, target: f64, top: f32, rates: (f64, f
 }
 
 impl Heli4 {
-    /// One call of `VEH_UpdateMoveToGoal` toward `aim` (the goal, or the
-    /// goal plus the wander while hovering), `look` the look-at entity's
-    /// `r.currentOrigin`. Returns the notifies in their order: `goal_yaw`,
-    /// `near_goal`, `goal`.
+    /// One `VEH_UpdateMoveToGoal` toward `aim` (the goal, or the goal plus the wander while
+    /// hovering). Returns the notifies in their order: `goal_yaw`, `near_goal`, `goal`.
     pub(super) fn move_to_goal(&mut self, aim: Vec3, look: Option<Vec3>) -> Vec<&'static str> {
         let mut notes = Vec::new();
         let hovering = self.hovering;
@@ -252,9 +246,8 @@ impl Heli4 {
             self.smoothed_change =
                 Vec3::new((sx * k) as f32, (d(s.y) * k) as f32, (k * d(s.z)) as f32);
         }
-        // The move: the frame's head at the old velocity once the brake
-        // started in it, the rest at the mean (0x809e6bd..0x809e74f,
-        // 0x809ee2a..0x809ee6c; the head's x stays on the stack).
+        // The frame's head at the old velocity once the brake started in it, the rest at the mean
+        // (0x809e6bd, 0x809ee2a).
         let (mut ox, mut oy, mut oz) = (d(self.origin.x), self.origin.y, self.origin.z);
         if dt < DT {
             let h = d(DT) - d(dt);
@@ -271,10 +264,9 @@ impl Heli4 {
         dir
     }
 
-    /// Outside the hover, the horizontal change (0x809ecc1..0x809eddc,
-    /// 0x809fb07..0x809fb8f): a stop goal sheds the speed it needs to
-    /// arrive at rest; else a turn whose radius `rate` cannot hold at this
-    /// speed brakes by the turning ability (fully toward a stop).
+    /// Outside the hover, the horizontal change (0x809ecc1, 0x809fb07): a stop goal sheds the speed
+    /// it needs to arrive at rest; else a turn whose radius `rate` cannot hold at this speed
+    /// brakes.
     fn ease_flat4(
         &self,
         c: (f32, f32),
@@ -353,12 +345,9 @@ impl Heli4 {
         Some(if -most - needed >= 0.0 { -most } else { c })
     }
 
-    /// The yaw (0x809e751..0x809ef8a): toward the look-at entity's origin
-    /// from the moved place (each difference stored, then `vectoyaw`,
-    /// 0x809f19a..0x809f1f2); else the goal yaw once a stop or the hover
-    /// is close enough to swing into it, else the target yaw, else
-    /// (hovering) hold, else along `dir`; a fifth of the rates once the
-    /// rate swung past the goal yaw, until the wanted yaw moves.
+    /// The yaw (0x809e751): toward the look-at entity; else the goal yaw once a stop or the hover
+    /// is close enough to swing into it; else the target yaw; else, hovering, hold; else along
+    /// `dir`. A fifth of the rates once it swung past the goal yaw.
     fn turn4(
         &mut self,
         dir: Vec3,
@@ -434,12 +423,8 @@ impl Heli4 {
         }
     }
 
-    /// Pitch and roll (0x809ef90..0x809f6ae): toward `maxPitch` and
-    /// `maxRoll` times the smoothed change plus the fake drag, along and
-    /// across the new heading, times `f + (1 - f) 0.1` (`f` the change's
-    /// share of the file's `accel`), eased while braking; at the rate
-    /// `45 g + (1 - g)` and 0.4 of it back (`g` the set accel's share, or
-    /// the hover's once a hovering body sat level).
+    /// Pitch and roll (0x809ef90): toward `maxPitch` and `maxRoll` times the smoothed change plus
+    /// the fake drag, along and across the new heading, eased while braking.
     fn tilt4(&mut self, hovering: bool) {
         let sc = self.smoothed_change;
         let vel = self.vel;
@@ -638,10 +623,8 @@ mod tests {
         (runs, thinks, off)
     }
 
-    /// Every think of retail's runs under gdb at 0x809e38a and its two
-    /// returns to the vehicle think: the idle and the flight captures'
-    /// gsc (`think-gdb.txt`), and the yaw probe's goal yaws and look-at
-    /// (`yaw-gdb.txt`).
+    /// Every think of retail's under gdb at 0x809e38a and its two returns: the idle and the flight
+    /// captures (`think-gdb.txt`) and the yaw probe (`yaw-gdb.txt`).
     #[test]
     #[cfg_attr(
         not(all(target_os = "linux", target_env = "gnu")),

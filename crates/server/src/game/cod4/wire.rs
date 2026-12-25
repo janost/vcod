@@ -99,10 +99,8 @@ fn host_words() -> &'static HostWords {
     })
 }
 
-/// A host `trType` (CoD2's numbering) as 1.7 numbers it: CoD4 has no
-/// `TR_GRAVITY_PAUSED`, so accelerate and decelerate are 6 and 7, not
-/// CoD2's 7 and 8. VERIFIED (`play-1.7-hardpoint.txt`: a `moveTo` with
-/// both eases sends 6, then 3, then 7; cod4-gsc.md 3.2).
+/// A host `trType` (CoD2's numbering) as 1.7 numbers it: CoD4 has no `TR_GRAVITY_PAUSED`, so
+/// accelerate and decelerate are 6 and 7, not 7 and 8 (cod4-gsc.md 3.2).
 fn tr_type4(t: i32) -> i32 {
     use vcod_cod2::trajectory::{TR_ACCELERATE, TR_DECELERATE};
     match t {
@@ -181,11 +179,8 @@ macro_rules! hf {
     };
 }
 
-/// `HudElem_UpdateClient`: the element pool walked from slot 0,
-/// a team element kept for `team` (the client's `sess.cs.team`), an owned
-/// one for its owner, each into the archival or the current array by its
-/// `archived` flag, 31 a side (cod4-hud.md 5). INFERRED, the walk and the
-/// filter; the records are `hudelem_s` as the 1.7 table lays them out.
+/// `HudElem_UpdateClient` (cod4-hud.md 5): the pool walked from slot 0, each element `team` or the
+/// client may see into the archival or the current array, 31 a side.
 pub fn hud_elems(
     host: &crate::game::host::GameHost,
     slot: usize,
@@ -219,11 +214,9 @@ fn elem_type(t: i32) -> u32 {
     }) as u32
 }
 
-/// One element as its `hudelem_s` words. `targetEntNum` reads
-/// `ENTITYNUM_NONE` on every element of the captures (VERIFIED live) until
-/// `setTargetEnt`;
-/// `fromAlignOrg` and `fromAlignScreen` are 0 until `moveOverTime`, which
-/// vcod snapshots as the current alignment (INFERRED).
+/// One element as its `hudelem_s` words. `targetEntNum` reads `ENTITYNUM_NONE` until
+/// `setTargetEnt`; `fromAlignOrg` and `fromAlignScreen` are 0 until `moveOverTime`, which vcod
+/// snapshots as the current alignment (not measured).
 fn hud_elem(e: &crate::game::entity::GEntity, s: &crate::game::entity::HudState) -> HudElem {
     let mut h = HudElem::default();
     let f = |v: f32| v.to_bits();
@@ -270,8 +263,7 @@ fn hud_elem(e: &crate::game::entity::GEntity, s: &crate::game::entity::HudState)
     h.0[hw!("fxDecayStartTime")] = s.pulse[2] as u32;
     h.0[hw!("fxDecayDuration")] = s.pulse[3] as u32;
     h.0[hw!("soundID")] = s.sound_id as u32;
-    // `foreground` 1, `hidewhendead` 2, `hidewheninmenu` 4 of `flags`
-    // (the capture's perk icons read 1, the team splash 4, VERIFIED live).
+    // `flags`: `foreground` 1, `hidewhendead` 2, `hidewheninmenu` 4.
     let flags = u32::from(hud_i32(e, hf!("foreground")) != 0)
         | u32::from(hud_i32(e, hf!("hidewhendead")) != 0) << 1
         | u32::from(hud_i32(e, hf!("hidewheninmenu")) != 0) << 2;
