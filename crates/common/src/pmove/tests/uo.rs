@@ -2,9 +2,8 @@
 
 use super::*;
 
-/// UO's sprint (docs/research/coduo-movement.md, 2-4): 1.6 times the
-/// run, a full bar spent in 3 s with the wind under half, nothing back
-/// for a second after, then the whole bar in 7 s and the wind gone.
+/// docs/research/coduo-movement.md, 2-4: a full bar lasts 3 s, a second passes before the refill,
+/// which takes 7 s.
 #[test]
 fn a_uo_sprint_runs_fast_and_tires() {
     let w = flat();
@@ -65,9 +64,7 @@ fn a_uo_sprint_runs_fast_and_tires() {
     assert!(fresh.sprinting && fresh.fatigue == 1.0);
 }
 
-/// Every patch drops the moves of a sighted prone body before the
-/// move (1.1 0x33f48 on `pm_flags` 0x21, 1.5 0x281ae on the effective
-/// stance); a crouched or unsighted one keeps them.
+/// 1.1 0x33f48 (`pm_flags` 0x21), 1.5 0x281ae (the effective stance).
 #[test]
 fn a_sighted_prone_body_holds_still_on_every_patch() {
     let moving = PmInput {
@@ -92,9 +89,7 @@ fn a_sighted_prone_body_holds_still_on_every_patch() {
     }
 }
 
-/// The sight off the ground (cod15-movement.md 5): 1.5 and UO raise it
-/// on a body falling within a unit of the floor, `PM_GroundTraceMissed`'s
-/// `almostGroundPlane`; 1.1 and a body higher up wait for the landing.
+/// `PM_GroundTraceMissed`'s `almostGroundPlane` (cod15-movement.md 5); 1.1 waits for the landing.
 #[test]
 fn a_15_sight_starts_a_unit_over_the_floor() {
     let w = flat();
@@ -133,10 +128,8 @@ fn a_15_sight_starts_a_unit_over_the_floor() {
     assert!(!first_cmd(MoveRules::V1_1, 0.63));
 }
 
-/// UO's bipod from prone (coduo-movement.md 7): the sight goes down in
-/// `adsTransInTime`, the body takes no move and its view no more than
-/// 55 degrees off `proneDirection`, and letting go breaks it down in
-/// `adsTransOutTime` at the walk.
+/// coduo-movement.md 7: down in `adsTransInTime`, the view within 55 degrees of `proneDirection`,
+/// up in `adsTransOutTime` at the walk.
 #[test]
 fn a_uo_bipod_deploys_prone_and_holds_the_view() {
     let w = flat();

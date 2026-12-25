@@ -1,15 +1,10 @@
-//! Where a shot goes: `ClientThink_real`'s aim block, run once per usercmd
-//! ahead of `Pmove`. The sight's idle sway, the turn lag, the gun's tilt
-//! under movement, the walk bob and the damage kick are computed here from
-//! the playerstate and the cmd clock, and a shot down a sight leaves along
-//! the swayed direction rather than the raw view
-//! (docs/research/cod11-combat.md, section 15). The client draws its view
-//! off the same functions, so the reticle and the bullet agree.
+//! Where a shot goes: `ClientThink_real`'s aim block, run once per usercmd ahead of `Pmove`
+//! (docs/research/cod11-combat.md, section 15, which gives each constant's place). A shot down a
+//! sight leaves along the swayed direction, not the raw view. The client draws its view off the
+//! same functions, so the reticle and the bullet agree.
 //!
-//! Every constant is retail's `.rodata`, cited by file offset in the doc.
-//! Sines of `level.time` are taken in f64 the way the x87 takes them in
-//! extended precision: at a few million milliseconds an f32 argument has
-//! lost the fractional part that decides the phase.
+//! Sines of `level.time` are taken in f64, as on the x87: an f32 argument of a few million ms has
+//! lost the fraction that decides the phase.
 
 use super::{PlayerState, Stance};
 use crate::fguard::{clamp, near};
@@ -18,10 +13,9 @@ use crate::weapon::{AimDef, WeaponDef};
 use crate::x87;
 use glam::Vec3;
 
-/// `client+0x2278..0x22a8`: what the block keeps between cmds. The gun-kick
-/// spring at `+0x22ac` is [`GunKick`], kept by the caller and handed in
-/// through [`AimInput::gun_kick`]: the client steps the cgame's copy, and a
-/// 1.5 or UO server its own (1.1's never kicks it; cod15-movement.md 6).
+/// `client+0x2278..0x22a8`: what the block keeps between cmds. The gun-kick spring at `+0x22ac` is
+/// the caller's ([`AimInput::gun_kick`]): the client steps the cgame's, a 1.5 or UO server its own,
+/// 1.1's never kicks it (cod15-movement.md 6).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AimState {
     /// `ps.viewangles` the sway last saw (`+0x2278`).
@@ -38,9 +32,8 @@ pub struct AimState {
 }
 
 impl AimState {
-    /// The turn sway's position lag, the cgame's `0x302095f0`: `[1]` is
-    /// the yaw turn by `swayHorizScale`, `[2]` the pitch turn by
-    /// `swayVertScale`.
+    /// The turn sway's position lag, the cgame's `0x302095f0`: `[1]` the yaw turn by
+    /// `swayHorizScale`, `[2]` the pitch turn by `swayVertScale`.
     pub fn sway_offset(&self) -> [f32; 3] {
         self.sway_offset
     }
@@ -72,15 +65,13 @@ pub struct AimInput<'a> {
     /// The gun-kick spring's pitch and yaw ([`GunKick::angles`]), added to
     /// the gun of an `aimDownSight` weapon. Zero on a 1.1 server.
     pub gun_kick: [f32; 2],
-    /// Multiplies the turn sway's four targets: 1 on a server, the client's
-    /// `swayShellShockScale` eased in through a shellshock (cgame
-    /// `0x300361f0`, combat doc 15.3).
+    /// Scales the turn sway's targets: 1 on a server, the client's `swayShellShockScale` eased in
+    /// through a shellshock (cgame `0x300361f0`, combat doc 15.3).
     pub sway_scale: f32,
 }
 
-/// The gun-kick spring (game `0x39e14`, cgame `0x30012a60`; combat doc
-/// 15.7): a shot adds to the speeds, and each axis springs back to centre.
-/// Pitch and yaw in degrees, speeds in degrees a second.
+/// The gun-kick spring (game `0x39e14`, cgame `0x30012a60`; combat doc 15.7). Pitch and yaw in
+/// degrees, speeds in degrees a second.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GunKick {
     pub angles: [f32; 2],
@@ -94,9 +85,8 @@ impl GunKick {
         self.speed[1] += yaw;
     }
 
-    /// Steps the spring `secs` in 5 ms substeps, the four keys blended hip
-    /// to sight by `frac` and `gunMaxPitch`/`gunMaxYaw` as the clamps. A
-    /// weapon without `aimDownSight` is never stepped.
+    /// Steps the spring in 5 ms substeps, its four keys blended hip to sight by `frac`. A weapon
+    /// without `aimDownSight` is never stepped.
     pub fn step(&mut self, def: &WeaponDef, frac: f32, secs: f32) {
         if !def.aim_down_sight {
             return;
@@ -178,11 +168,8 @@ fn spring_axis(
 
 const PI64: f64 = std::f64::consts::PI;
 
-// `AngleNormalize360` (`0x3eb30`) and `AngleNormalize180` (`0x3eb70`) take
-// a float and keep the product into the truncating `fistp` (fldcw 0xc00). A
-// lag the sway eases toward zero reaches it only because of the
-// truncation: rounded to nearest, it stalls a few 65536ths out once a step
-// is under half of one (combat doc 15.4). `AngleSubtract` is 0x3e968.
+// `AngleNormalize360` (`0x3eb30`), `AngleNormalize180` (`0x3eb70`), `AngleSubtract` (0x3e968). They
+// truncate: rounded to nearest, an easing lag stalls short of zero (combat doc 15.4).
 pub use crate::x87::{
     angle_normalize180_short as angle_normalize_180,
     angle_normalize360_short as angle_normalize_360, angle_subtract,
@@ -200,14 +187,9 @@ pub fn unget_lean_fraction(f: f32) -> f32 {
     1.0 - (1.0 - f).sqrt()
 }
 
-/// `AddLeanToPosition` (`0x6ba9c`): `pos` moved `lean_fraction(leanf) * 20`
-/// along the right vector of `(0, yaw, lean_fraction(leanf) * 16)` degrees,
-/// `yaw` the sim's radians of `ps.viewangles[YAW]`. The roll only tips the
-/// offset down; nothing rolls the view (docs/research/cod11-mantle.md,
-/// "Lean"). `arith` names the build: 1.1d keeps the fraction and the
-/// distance on the stack, 1.5b and UO store both, and the Windows cgames
-/// store both and turn through their own `AngleVectors`
-/// (docs/research/cod11-movers.md 22.2.1.1).
+/// `AddLeanToPosition` (`0x6ba9c`; docs/research/cod11-mantle.md, "Lean"), `yaw` in radians. The
+/// roll only tips the offset down. 1.1d keeps the fraction and the distance on the stack; the
+/// Windows cgames turn through their own `AngleVectors` (cod11-movers.md 22.2.1.1).
 pub fn add_lean(pos: Vec3, yaw: f32, leanf: f32, arith: Arith) -> Vec3 {
     if leanf == 0.0 {
         return pos;
@@ -243,15 +225,14 @@ pub fn lean_offset(yaw: f32, leanf: f32) -> Vec3 {
     add_lean(Vec3::ZERO, yaw, leanf, Arith::Kept)
 }
 
-/// `AddLeanToPosition`'s roll and distance scales at every caller
-/// (`G_AddLean` rodata 0x73130/0x7312c, `PM_UpdateLean` 0x70c68/0x70c64, the
-/// cgame's view at 0x30032dc9, the server's snapshot origin at 0x808f2a9).
+/// `AddLeanToPosition`'s scales at every caller (`G_AddLean` rodata 0x73130/0x7312c,
+/// `PM_UpdateLean` 0x70c68/0x70c64, the cgame's view at 0x30032dc9, the server's snapshot origin at
+/// 0x808f2a9).
 const LEAN_ROLL_SCALE: f32 = 16.0;
 const LEAN_DIST_SCALE: f32 = 20.0;
 
-/// The lerp step the sway takes: `k` of the distance, when the distance is
-/// over 0.001 and the step does not overshoot; the target outright
-/// otherwise.
+/// `k` of the distance when that is over 0.001 and the step does not overshoot, else the target
+/// outright.
 fn approach(cur: f32, target: f32, k: f32) -> f32 {
     let delta = target - cur;
     let step = k * delta;
@@ -288,10 +269,8 @@ fn speed(ps: &PlayerState) -> f32 {
     }
 }
 
-/// The retail `viewHeightTarget` compare the bob multipliers switch on:
-/// the target is the stance's own height. Under 1.5's rules that is the
-/// stepped eye target (1.5 cgame 0x30013520, game 0x40a54), not the stance
-/// the flags ask for.
+/// Reads `viewHeightTarget`: under 1.5's rules the stepped eye target (1.5 cgame 0x30013520, game
+/// 0x40a54), not the stance the flags ask for.
 fn bob_stance_mult(ps: &PlayerState) -> f32 {
     let b = &ps.bob;
     let stance = match ps.rules {
@@ -305,12 +284,9 @@ fn bob_stance_mult(ps: &PlayerState) -> f32 {
     }
 }
 
-/// The walk bob on the eye, `CG_OffsetFirstPersonView`'s (cgame 1.1
-/// 0x30032ae0, 1.5 0x30034180): up by `BG_GetVerticalBobFactor` (cgame 1.1
-/// 0x30032a10, 1.5 0x30012f00, game 1.5 0x30a54) and along the view's
-/// right by `BG_GetHorizontalBobFactor` (0x30032a90, 0x30012f80, 0x30b37),
-/// each amplitude the speed times the stance's `cg_bobAmplitude*` capped at
-/// `cg_bobMax`. `view` is the drawn view after the kick, wire degrees.
+/// The walk bob on the eye (`CG_OffsetFirstPersonView`, cgame 1.1 0x30032ae0, 1.5 0x30034180):
+/// `BG_GetVerticalBobFactor` (0x30032a10, 0x30012f00) up, `BG_GetHorizontalBobFactor` (0x30032a90,
+/// 0x30012f80) along the right of `view`, the drawn view after the kick in wire degrees.
 pub fn eye_bob(ps: &PlayerState, view: [f32; 3]) -> Vec3 {
     let cycle = bob_cycle(ps, false);
     let amp = (speed(ps) * bob_stance_mult(ps)).min(ps.bob.max);
@@ -321,12 +297,9 @@ pub fn eye_bob(ps: &PlayerState, view: [f32; 3]) -> Vec3 {
     Vec3::new(right.x * side, right.y * side, right.z * side + up)
 }
 
-/// The walk bob 1.5's and UO's `CalcMuzzlePoint` (1.5 game 0x7e91f, UO
-/// 0x7b8ea) add to a shot's or a throw's start: [`eye_bob`]'s two factors
-/// at the game module's precision (`BG_GetBobCycle` 1.5 0x40a05 rounds the
-/// cycle to a float), the side one along the right of `ps.viewangles`
-/// (combat doc 2.1.1). Returns `at` with the
-/// bob added, up first, in retail's order.
+/// The walk bob 1.5's and UO's `CalcMuzzlePoint` (1.5 game 0x7e91f, UO 0x7b8ea) add to a shot's
+/// start: [`eye_bob`]'s factors at the game module's precision (1.5 0x40a05 rounds the cycle to a
+/// float), the side one off `ps.viewangles` (combat doc 2.1.1). Up first, in retail's order.
 pub fn add_muzzle_bob(ps: &PlayerState, at: Vec3) -> Vec3 {
     let f = std::f32::consts::PI * (f32::from(ps.bob_cycle) / 255.0);
     let cycle = ((2.0 * PI64) as f32 as f64 + f as f64 + f as f64) as f32;
@@ -344,11 +317,9 @@ pub fn add_muzzle_bob(ps: &PlayerState, at: Vec3) -> Vec3 {
     at + right * side
 }
 
-/// `BG_CalculateWeaponPosition_Sway` (`0x3a548`): the gun lags a turn. The
-/// per-axis view delta since the last cmd, clamped to `swayMaxAngle`, is the
-/// target the offset and the angle lag ease toward at `swayLerpSpeed` per
-/// second. A scoped weapon (`adsOverlayReticle`) leaves the state alone,
-/// the last view included, for as long as the sight is up at all.
+/// `BG_CalculateWeaponPosition_Sway` (`0x3a548`): the gun lags a turn. A scoped weapon
+/// (`adsOverlayReticle`) leaves the state alone, the last view included, while the sight is up at
+/// all.
 fn sway(
     ps: &PlayerState,
     aim: &AimDef,
@@ -404,12 +375,9 @@ fn sway(
     st.last_view = view;
 }
 
-/// `0x39604`: the tilt the gun takes with speed, `standRotP/Y/R` and its
-/// stance twins scaled by how far past the stance's minimum speed the
-/// player runs, eased at `posRotRate` (`posProneRotRate` with the eye at the
-/// prone height) with a floor of 0.1 a second, and faded out over the first
-/// half of the sight's rise. A UO sprint takes `sprintRot*` from no
-/// minimum speed in place of the stance's (uo cgame 0x30014ea0).
+/// `0x39604`: the tilt the gun takes past the stance's minimum speed, eased at 0.1 a second or more
+/// and faded out over the first half of the sight's rise. A UO sprint takes `sprintRot*` from no
+/// minimum speed (uo cgame 0x30014ea0).
 fn movement_rot(
     ps: &PlayerState,
     aim: &AimDef,
@@ -487,15 +455,9 @@ pub struct GunMove {
 }
 
 impl GunMove {
-    /// Steps the eased position by `msec` and returns what it adds to the
-    /// gun in the view's (forward, left, up) frame, the file's `R` axis on
-    /// the left. The target is the stance's `*Move` scaled by how far past
-    /// its `*MoveMinSpeed` the player runs (none while reloading), plus
-    /// `duckedOfs`/`proneOfs` at those heights; it eases at `posMoveRate`
-    /// (`posProneMoveRate` with the eye at the prone height) with a floor
-    /// of 0.1 a second, and fades out over the first half of the sight. A
-    /// UO sprint takes `sprintMove*` past `sprintMoveMinSpeed` in place of
-    /// the stance's (uo cgame 0x30044ce0).
+    /// What the eased position adds to the gun in the view's (forward, left, up) frame, the file's
+    /// `R` axis on the left; the stance's `*Move` pauses for a reload. Eased and faded as
+    /// [`movement_rot`]. A UO sprint takes `sprintMove*` (uo cgame 0x30044ce0).
     pub fn step(&mut self, ps: &PlayerState, aim: &AimDef, msec: i32) -> [f32; 3] {
         let spd = speed(ps);
         let min_speed = if ps.sprinting {
@@ -546,11 +508,9 @@ impl GunMove {
     }
 }
 
-/// `0x3990c`: the breathing. Three sines of `level.time` at 0.5, 0.7 and
-/// 1 mrad/ms on roll, yaw and pitch, scaled by `hipIdleAmount` (80 when the
-/// file spells none) blended to `adsIdleAmount` by the sight fraction, and
-/// by a stance factor eased at 0.5 a second toward `idleCrouchFactor` or
-/// `idleProneFactor`.
+/// `0x3990c`: the breathing, sines of `level.time` at 0.5, 0.7 and 1 mrad/ms on roll, yaw and
+/// pitch, times `hipIdleAmount` (80 when the file has none) blended to `adsIdleAmount`, and a
+/// stance factor eased at 0.5 a second.
 fn idle(
     ps: &PlayerState,
     aim: &AimDef,
@@ -589,9 +549,8 @@ fn bob_cycle(ps: &PlayerState, quarter: bool) -> f64 {
     base + 2.0 * turn + 2.0 * PI64 * if quarter { 2.0 } else { 1.0 }
 }
 
-/// `0x39a5c`: the walk bob on the gun, a pair of sines of the bob cycle
-/// with an amplitude of the speed times 0.16 times the stance multiplier,
-/// capped at 10, faded toward `adsBobFactor` by the sight fraction.
+/// `0x39a5c`: the walk bob on the gun, an amplitude of the speed times 0.16 times the stance
+/// multiplier, capped at 10, faded toward `adsBobFactor`.
 fn walk_bob(ps: &PlayerState, def: &WeaponDef, spd: f32, out: &mut [f32; 3]) {
     let cycle = bob_cycle(ps, true);
     let sp = spd * 0.16;
@@ -625,9 +584,8 @@ fn kick_envelope(dt_ms: i32, rise: f32, fall: f32) -> Option<f32> {
     }
 }
 
-/// `0x39ce8`: the damage kick on the gun, over 100 ms up and 400 down at
-/// the hip and half again as long down the sight, and damped by the sight
-/// on a scope.
+/// `0x39ce8`: the damage kick on the gun, 100 ms up and 400 down at the hip, half again as long
+/// down the sight, damped by the sight on a scope.
 fn gun_damage_kick(
     ps: &PlayerState,
     aim: &AimDef,
@@ -685,12 +643,9 @@ fn weapon_angles(
     out
 }
 
-/// `BG_CalculateViewAngles` (`0x3a930`): the damage kick on the view
-/// (`0x3a2d4`), 100 ms up and 400 down, halved down the sight except on a
-/// scope, and the sight's own walk bob (`0x3a3c4`) by `adsViewBobMult`.
-/// The cgame adds the same two to the drawn view (`0x30012cb0` and
-/// `0x30012dc0`, combat doc 15.5). Degrees, wire convention; `def` is
-/// `ps.weapon`'s file, `None` reading as one with neither key set.
+/// `BG_CalculateViewAngles` (`0x3a930`): the damage kick (`0x3a2d4`), halved down the sight except
+/// on a scope, and the sight's walk bob (`0x3a3c4`). The cgame adds the same two (`0x30012cb0`,
+/// `0x30012dc0`, combat doc 15.5). Wire degrees; `def` is `ps.weapon`'s file.
 pub fn view_angles(
     ps: &PlayerState,
     def: Option<&WeaponDef>,
@@ -756,10 +711,9 @@ fn forward_to_angles(f: [f32; 3]) -> [f32; 2] {
     [pitch, yaw]
 }
 
-/// The turn sway alone, stepped `msec` with its four targets times `scale`,
-/// returning [`AimState::sway_offset`]. United Offensive's cgame runs it on
-/// a UO gunner's eye off a `thompson_MP` copy of the playerstate at scale 2
-/// (0x30015ca0 from 0x30040810, docs/research/coduo-vehicles.md 5).
+/// The turn sway alone, its four targets times `scale`. UO's cgame runs it on a gunner's eye off a
+/// `thompson_MP` copy of the playerstate at scale 2 (0x30015ca0 from 0x30040810,
+/// docs/research/coduo-vehicles.md 5).
 pub fn step_turn_sway(
     ps: &PlayerState,
     def: &WeaponDef,
@@ -772,10 +726,8 @@ pub fn step_turn_sway(
     st.sway_offset
 }
 
-/// The turn sway stepped, then `BG_CalculateWeaponAngles`: the gun's
-/// angles off the view, wire convention. The client centres its scope
-/// overlay on them. `None`, with the state untouched, for a weapon index
-/// with no file behind it.
+/// The turn sway stepped, then `BG_CalculateWeaponAngles`: the gun's angles off the view, wire
+/// convention. `None`, with the state untouched, without a weapon file.
 pub fn gun_angles(ps: &PlayerState, st: &mut AimState, input: &AimInput) -> Option<[f32; 3]> {
     let def = input.def?;
     sway(
@@ -790,13 +742,9 @@ pub fn gun_angles(ps: &PlayerState, st: &mut AimState, input: &AimInput) -> Opti
     Some(weapon_angles(ps, def, st, input, speed(ps)))
 }
 
-/// The block (`ClientThink_real` `0x40169`-`0x40456`). Returns the pitch
-/// and yaw `FireWeapon` and `FireWeaponMelee` read off `client+0x220c` and
-/// `+0x2210`: the view plus its kick, and down the sight of an
-/// `aimDownSight` weapon that rotated by the gun's own angles, degrees in
-/// the wire convention. A weapon index with no file behind it runs on
-/// weapon 0's def, which is all zeros but its name: the block still runs
-/// and the sway still records the view it saw (combat doc 15.3).
+/// The block (`ClientThink_real` `0x40169`-`0x40456`): the pitch and yaw `FireWeapon` and
+/// `FireWeaponMelee` read off `client+0x220c` and `+0x2210`, wire degrees. Without a weapon file it
+/// runs on weapon 0's def, all zeros, and the sway still records the view (combat doc 15.3).
 pub fn aim_angles(ps: &PlayerState, st: &mut AimState, input: &AimInput) -> [f32; 2] {
     static NONE: std::sync::LazyLock<WeaponDef> = std::sync::LazyLock::new(WeaponDef::default);
     let def = input.def.unwrap_or(&NONE);
@@ -897,14 +845,8 @@ mod tests {
         }
     }
 
-    /// The idle sway alone, standing still down a settled scope, against
-    /// the three sines read out of `0x3990c`: at `level.time` 100000 the
-    /// arguments are 50, 70 and 100 rad, `adsIdleAmount` 45 with the
-    /// stance factor at 1, so the gun reads
-    /// `pitch 0.01 * sin(100) * 45`, `yaw 0.01 * sin(70) * 45`, plus
-    /// `adsAimPitch` 0.6 on the pitch. Composed onto a level view at yaw 0
-    /// the small-angle result is that pitch and that yaw, with pitch
-    /// wrapped into 0..360 by `AxisToAngles`.
+    /// The three sines of `0x3990c` at `level.time` 100000: 50, 70 and 100 rad, with kar98k's
+    /// `adsIdleAmount` 45 and `adsAimPitch` 0.6.
     #[test]
     fn a_settled_scope_aims_along_the_idle_sine() {
         let def = sniper();
@@ -932,9 +874,6 @@ mod tests {
         );
     }
 
-    /// The kar98k's position under movement: at a run the gun eases
-    /// toward `standMove` (0, 0.6, -1) at `posMoveRate` 4 a second, sits
-    /// at `duckedOfs` crouched still, and the raised sight takes it away.
     #[test]
     fn the_gun_moves_with_speed_and_stance() {
         let mut m = WeaponKeys::default();
@@ -978,9 +917,6 @@ mod tests {
         assert_eq!(g.step(&ps, &aim, 50), [-2.0, 1.0, -0.2], "crouched still");
     }
 
-    /// The run's fraction is over the wire's `ps.speed`, not 190: under a
-    /// `g_speed` of 250 a 190 run settles at (190 - 80) / (250 - 80) of
-    /// the stance's pose.
     #[test]
     fn the_gun_move_scales_against_the_server_s_speed() {
         let mut m = WeaponKeys::default();
@@ -1008,9 +944,6 @@ mod tests {
         );
     }
 
-    /// UO's sprint pose: the stock files' `sprintMove*` past
-    /// `sprintMoveMinSpeed`, eased in at `posMoveRate`, and the stance's
-    /// pose again once the sprint ends.
     #[test]
     fn a_uo_sprint_swings_the_gun_to_its_sprint_pose() {
         let mut m = WeaponKeys::default();
@@ -1049,8 +982,6 @@ mod tests {
         assert_eq!(g.step(&ps, &aim, 50), [0.0, 0.5, -1.2], "back at a run");
     }
 
-    /// Off the sight the gun's angles never enter the aim: a hip shot goes
-    /// where the view points however the gun sways.
     #[test]
     fn a_hip_shot_aims_the_raw_view() {
         let def = sniper();
@@ -1060,11 +991,8 @@ mod tests {
         assert_eq!(aim, [-10.0, 45.0]);
     }
 
-    /// The turn sway: a 10 degree yaw step with `swayLerpSpeed` 6 over a
-    /// 50 ms cmd moves the lag 0.3 of the way to `10 * swayYawScale`, which
-    /// `AngleNormalize180`'s 65536ths then truncate to 54/182.04; and a
-    /// scope with the sight up leaves the state untouched, the last view
-    /// included.
+    /// A 10 degree yaw step with `swayLerpSpeed` 6 over 50 ms: 0.3 of the way to
+    /// `10 * swayYawScale`, truncated to 54/182.04.
     #[test]
     fn the_turn_sway_lags_the_view_and_a_scope_freezes_it() {
         let def = sniper();
@@ -1084,9 +1012,6 @@ mod tests {
         assert_eq!(st, before);
     }
 
-    /// The composition is a rotation in the view's own frame: a gun pitched
-    /// 1 degree down on a view yawed 90 degrees aims 1 degree down at yaw 90,
-    /// not at a yaw the world's pitch axis would give.
     #[test]
     fn the_gun_angles_compose_in_the_views_frame() {
         let a = angles_to_axis([1.0, 0.0, 0.0]);
@@ -1100,10 +1025,7 @@ mod tests {
         assert!((yaw - 90.0).abs() < 1e-3, "{yaw}");
     }
 
-    /// A weapon the table has no file for runs on weapon 0's zeroed def:
-    /// it aims the raw view and the sway records that view, so the next
-    /// weapon's first cmd turns off it. Off a spawn's 180 onto 0 the turn
-    /// reads -180, not +180 (combat doc 15.3.1).
+    /// Off a spawn's 180 onto 0 the turn reads -180, not +180 (combat doc 15.3.1).
     #[test]
     fn no_file_aims_the_raw_view_and_records_it() {
         let ps = still(0.0);
@@ -1125,8 +1047,6 @@ mod tests {
         assert!(st.sway_angles[1] < 0.0, "{:?}", st.sway_angles);
     }
 
-    /// The view kick eases up over 100 ms and down over 400, in full at the
-    /// hip, halved down an iron sight and three quarters down a scope.
     #[test]
     fn the_view_kick_envelope_and_sight_factors() {
         let kick = DamageKick {
@@ -1152,9 +1072,8 @@ mod tests {
         assert_eq!(view_angles(&hip, None, &never, 50), [0.0; 3]);
     }
 
-    /// A weapon file's crossed sway and kick maxima, a NaN or out-of-range
-    /// sight fraction and a view of 1e30 or infinity step the sway and the
-    /// spring without a panic or a hang (SEC-048, SEC-062).
+    /// Crossed sway and kick maxima, a NaN or out-of-range sight fraction, a view of 1e30 or
+    /// infinity.
     #[test]
     fn hostile_keys_and_fractions_step_the_gun() {
         let mut m = WeaponKeys::default();

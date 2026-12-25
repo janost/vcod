@@ -33,9 +33,8 @@ pub struct Predicted {
     pub respawned: bool,
 }
 
-/// Whether a `pm_type` is one the client predicts: all of them, as
-/// retail's `CG_PredictPlayerState` (cgame 0x300294f0) does
-/// (docs/research/cod11-player-clip.md 1.1).
+/// All of them, as in `CG_PredictPlayerState` (cgame 0x300294f0;
+/// docs/research/cod11-player-clip.md 1.1).
 pub fn predictable(pm_type: i32) -> bool {
     matches!(
         pm_type,
@@ -49,10 +48,8 @@ pub fn on_foot(pm_type: i32) -> bool {
     matches!(pm_type, PM_NORMAL | PM_NORMAL_LINKED)
 }
 
-/// The inverse of `ClientSim::to_wire`. `last_cmd` is the client's own cmd
-/// whose `server_time` equals `commandTime`, which is the only source for the
-/// few sim fields the wire does not carry; `None` leaves them at their spawn
-/// values.
+/// `ClientSim::to_wire` undone. `last_cmd` is the client's own cmd of `commandTime`, the only
+/// source for the few sim fields the wire lacks; `None` leaves them at their spawn values.
 pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>) -> Predicted {
     let int = |name: PsField| w.get(p, name);
     // A NaN or infinite float is no retail state: 0, as the guards in
@@ -137,9 +134,8 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     ps.knockback_flags = pm_flags & (super::PMF_TIME_KNOCKBACK | super::PMF_TIME_DAMAGE);
     ps.jump_penalty = ps.rules.v15() && pm_flags & PMF_JUMP_PENALTY != 0;
     ps.weapon_disabled = pm_flags & crate::net::flags::PMF_WEAPON_DISABLED != 0;
-    // 1.5 takes the penalty's flag off in the air and leaves its timer
-    // running, and a running timer still keeps the slide's clips off the
-    // velocity (cod15-movement.md 2).
+    // 1.5 drops the penalty's flag in the air and leaves its timer running, which still keeps the
+    // slide's clips off the velocity (cod15-movement.md 2).
     ps.knockback_ms = if ps.knockback_flags != 0 || ps.rules.v15() {
         int(PsField::PmTime) as f32
     } else {
@@ -224,9 +220,7 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     }
 }
 
-/// One usercmd, the way the server's `replay_moves` runs it: a cmd already
-/// run is skipped, and the rest goes through [`cmd::chop`] and
-/// [`cmd::player_step`], the server's own step.
+/// One usercmd as the server's `replay_moves` runs it; a cmd already run is skipped.
 pub fn run_cmd(
     pred: &mut Predicted,
     cmd: &UserCmd,
@@ -237,9 +231,8 @@ pub fn run_cmd(
         return;
     }
     if pred.pm_type == PM_INTERMISSION {
-        // `PmoveSingle`'s dispatch sends 5 past every move (1.1 0x34456) and
-        // `PM_UpdateViewAngles` returns on it (0x32d91): the cmd moves
-        // nothing.
+        // `PmoveSingle` sends 5 past every move (1.1 0x34456) and `PM_UpdateViewAngles` returns on
+        // it (0x32d91).
     } else if matches!(pred.pm_type, PM_DEAD | PM_DEAD_LINKED) {
         pred.ps.linked = pred.pm_type == PM_DEAD_LINKED;
         cmd::chop(pred.command_time, cmd, |step, dt| {
@@ -351,8 +344,8 @@ mod tests {
         w
     }
 
-    /// `pm_time` only means the knockback timer while `pm_flags` 0x100 is
-    /// set (plan-phase read 3); the byte itself carries other timers too.
+    /// `pm_time` is the knockback timer only while `pm_flags` 0x100 is set; the byte carries other
+    /// timers too.
     #[test]
     fn from_wire_reads_the_knockback_timer() {
         let p = &PROTOCOL_V1;
@@ -381,10 +374,8 @@ mod tests {
         }
     }
 
-    /// The ring the predictor carries is in 1.1's numbering, as the events
-    /// it pushes are: a UO snapshot's `EV_FIRE_WEAPON` (161 on that wire)
-    /// rebuilds as 159, so the client's dedup sees the shot it already
-    /// played and does not play it again.
+    /// A UO snapshot's `EV_FIRE_WEAPON` is 161 on the wire and 159 here; the client's dedup would
+    /// else play the shot twice.
     #[test]
     fn from_wire_reads_the_event_ring_in_1_1_numbering() {
         use crate::net::event_ids::{EV_FIRE_WEAPON, EV_RELOAD, event_v1_to_v22};
@@ -432,7 +423,6 @@ mod tests {
         assert_eq!(pred.ps.speed, 250.0);
     }
 
-    /// The cmd at `commandTime` seeds the latches the wire lacks.
     #[test]
     fn the_cmd_at_command_time_seeds_what_the_wire_lacks() {
         let w = standing(5000);
@@ -481,10 +471,8 @@ mod tests {
         assert!((h - 250.0).abs() < 1.0, "{h}");
     }
 
-    /// A jump takes off and falls at the wire's `ps.gravity`, a retail
-    /// `g_gravity` 400 server's included: the takeoff speed is
-    /// `sqrt(2 * 39 * g)`, so the peak stays 39 and the flight lasts
-    /// `sqrt 2` times as long.
+    /// The takeoff speed is `sqrt(2 * 39 * g)`, so the peak stays 39 and the flight lasts `sqrt 2`
+    /// times as long.
     #[test]
     fn the_jump_predicts_at_the_wire_s_gravity() {
         let world = test_world(&[]);
@@ -586,8 +574,6 @@ mod tests {
         lerp_continues(&[0], msg::WBUTTON_CROUCH, 136);
     }
 
-    /// Prone to standing crosses the crouch height, where the eye alone
-    /// cannot tell it from crouch to standing.
     #[test]
     fn a_rebuild_mid_stand_up_from_prone_keeps_the_eye_lerp() {
         lerp_continues(&[msg::WBUTTON_PRONE], 0, 96);
@@ -599,7 +585,6 @@ mod tests {
         lerp_continues(&[msg::WBUTTON_CROUCH], msg::WBUTTON_PRONE, 304);
     }
 
-    /// Turning a prone view past the cone pushes `delta_angles`.
     #[test]
     fn a_prone_turn_past_the_cone_moves_delta_angles() {
         let world = test_world(&[]);
@@ -627,8 +612,6 @@ mod tests {
         assert_eq!(pred.delta_angles[1] & !0xffff, 0);
     }
 
-    /// The grenade's fire event goes into the ring with parm 0, where the
-    /// step's own event carries the fuse.
     #[test]
     fn events_fill_the_ring_and_the_fuse_stays_off_it() {
         let world = test_world(&[]);
@@ -670,9 +653,7 @@ mod tests {
         assert_eq!(pred.ps.ammoclip[1], 2);
     }
 
-    /// Wire clocks at the edges of an i32 wrap as retail's do: a stance
-    /// leg begun at -1 under a commandTime of i32::MAX, and a fatigue
-    /// stamp near i32::MAX, predict without an overflow panic (BUG-100).
+    /// A stance leg begun at -1 under a commandTime of i32::MAX, and a fatigue stamp near it.
     #[test]
     fn extreme_wire_clocks_predict_without_an_overflow() {
         use crate::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
@@ -711,9 +692,7 @@ mod tests {
         }
     }
 
-    /// Raw float fields a server should never send (NaN, infinities,
-    /// 1e30) on a prone player, under each CoD1 wire: every cmd returns
-    /// (SEC-062).
+    /// NaN, infinities and 1e30 in the raw float fields of a prone player.
     #[test]
     fn hostile_playerstate_floats_predict_without_spinning() {
         use crate::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};

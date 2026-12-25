@@ -35,9 +35,8 @@ pub const PRONE_PITCH_DEG_PER_SEC: f32 = 70.0;
 pub const PRONE_BODY_LENGTH: f32 = 54.0;
 const PRONE_BODY_HALF_BOX: f32 = 6.0;
 
-/// `fTorsoHeight`, `fTorsoPitch`, `fWaistPitch`: the chest's height off the
-/// origin and the pitches of the torso and the legs along the ground, in
-/// degrees, wire convention.
+/// The chest's height off the origin and the pitches of the torso and the legs along the ground:
+/// `fTorsoHeight`, `fTorsoPitch`, `fWaistPitch`, degrees, wire convention.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ProneBody {
     pub torso_height: f32,
@@ -45,13 +44,9 @@ pub struct ProneBody {
     pub waist_pitch: f32,
 }
 
-/// What [`check_prone`] is asked: `entry` is `PM_CheckDuck`'s first-frame
-/// call, which also needs room for the prone box where the player stands;
-/// `ground` asks for the ground samples, which every caller passes as
-/// "on the ground" but `PM_VerifyPronePosition`, which always does.
-/// `length` is 1.5's body length argument, the sweep's reach plus the half
-/// box: 60 everywhere but the prone view's swing (1.1's fixed sweep of
-/// [`PRONE_BODY_LENGTH`] is the same 60).
+/// `entry` is `PM_CheckDuck`'s first-frame call, which also needs room for the prone box. `ground`
+/// asks for the ground samples: "on the ground", or always from `PM_VerifyPronePosition`. `length`
+/// is 1.5's argument, the sweep's reach plus the half box; 1.1's is fixed at 60.
 #[derive(Clone, Copy)]
 pub struct ProneQuery {
     pub origin: Vec3,
@@ -79,15 +74,9 @@ impl ProneQuery {
 /// [`ProneQuery::length`] for every caller but the 1.5 swing.
 pub const PRONE_CHECK_LENGTH: f32 = PRONE_BODY_LENGTH + PRONE_BODY_HALF_BOX;
 
-/// `BG_CheckProneValid` (`game.mp.i386.so` 0x2d428, 1.5 0x1cf58;
-/// docs/research/cod11-mantle.md, "The ground samples", and
-/// cod15-movement.md 4): whether a body may lie at `origin` facing
-/// `yaw_deg`, and how it bends over the ground there. `None` is a refusal.
-/// Without `ground` a fit writes a flat body: 1.1 stops after the sweep, 1.5
-/// runs the ground samples anyway and falls back to the flat body when one
-/// misses. 1.5 also refuses a sample landing on a plane steeper than
-/// [`MIN_WALK_NORMAL`], ground or not, and retries a blocked leg sweep 18
-/// higher. UO's traces meet water too (coduo-movement.md 17.1).
+/// `BG_CheckProneValid` (0x2d428, 1.5 0x1cf58; cod11-mantle.md, "The ground samples",
+/// cod15-movement.md 4), `None` a refusal. Without `ground` a fit is a flat body; 1.5 still samples
+/// and refuses a plane steeper than [`MIN_WALK_NORMAL`]. UO meets water (coduo-movement.md 17.1).
 pub fn check_prone(world: &MoveWorld, q: ProneQuery) -> Option<ProneBody> {
     let uo = q.rules == MoveRules::Uo;
     // UO 0x2171b: 0x810031 for every pmove caller, 1.5b's mask plus water.
@@ -155,9 +144,8 @@ pub fn check_prone(world: &MoveWorld, q: ProneQuery) -> Option<ProneBody> {
     if !q.ground && !v15 {
         return Some(ProneBody::default());
     }
-    // A sample that misses refuses on the ground and lays the body flat off
-    // it (1.5 0x2e655); a steep one refuses outright (0x1d842, 0x1dd86,
-    // 0x1def4).
+    // A sample that misses refuses on the ground and lays the body flat off it (1.5 0x2e655); a
+    // steep one refuses outright (0x1d842, 0x1dd86, 0x1def4).
     let missed = || (!q.ground).then(ProneBody::default);
     let steep = |t: &crate::collision::Trace| v15 && t.normal.z < MIN_WALK_NORMAL;
     // The hips, 24 behind the origin, dropped onto the ground.
@@ -249,10 +237,9 @@ pub fn check_prone(world: &MoveWorld, q: ProneQuery) -> Option<ProneBody> {
     })
 }
 
-/// The frame a player goes prone, the tail of `PM_CheckDuck`'s prone arm
-/// (0x31ca9-0x31f50): a press on a player moving forward or back throws it
-/// into the air, the body takes the view's yaw, and both prone pitches start
-/// from the ground under it (docs/research/cod11-mantle.md, "Prone").
+/// The tail of `PM_CheckDuck`'s prone arm (0x31ca9-0x31f50): a press on a player moving forward or
+/// back throws it into the air, and the body takes the view's yaw (docs/research/cod11-mantle.md,
+/// "Prone").
 pub(super) fn enter_prone(ps: &mut PlayerState, input: &PmInput, world: &MoveWorld) {
     // Retail tests the ADS flag here too, but a move clears it first, so a
     // forward or back cmd always dives. 1.5 has no dive.
@@ -330,12 +317,8 @@ pub fn pitch_for_yaw_on_normal(yaw_deg: f32, normal: Vec3) -> f32 {
     if pitch < 0.0 { pitch + 360.0 } else { pitch }
 }
 
-/// The prone half of `PM_UpdateViewAngles` (0x32d7c): the body swinging to
-/// follow the view, the view capped to the yaw cone around the body and
-/// pitched no further than the cap off `proneTorsoPitch`. Retail enforces
-/// both caps by pushing `delta_angles`, so the corrections are reported here
-/// and the caller applies them to whatever owns the view
-/// (docs/research/cod11-mantle.md, "Prone").
+/// The prone half of `PM_UpdateViewAngles` (0x32d7c; docs/research/cod11-mantle.md, "Prone").
+/// Retail holds both caps by a push on `delta_angles`: reported here, applied by the caller.
 pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &MoveWorld, dt: f32) {
     let prone = ps.stance == Stance::Prone;
     if !prone && !ps.deployed() {
@@ -393,10 +376,8 @@ pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &M
             ps.prone_blocked = true;
         }
     }
-    // The cap measures the excess before the swing and places the view
-    // after it (0x331c8-0x33235).
-    // The view lands on the cap through `AngleNormalize360` (0x33266): on
-    // the shorts grid, in 0..360.
+    // The cap measures the excess before the swing and places the view after it (0x331c8-0x33235),
+    // through `AngleNormalize360` (0x33266).
     if delta.abs() > cap {
         ps.view_yaw_correction = delta - cap.copysign(delta);
         let yaw = angle_normalize360_short(ps.prone_direction - cap.copysign(delta));
@@ -406,10 +387,8 @@ pub(super) fn update_prone_view(ps: &mut PlayerState, input: &PmInput, world: &M
     cap_prone_pitch(ps, world);
 }
 
-/// The prone pitch cap (1.1 0x33295.., 1.5 0x26ba0..): the view pitch no
-/// further than [`PRONE_PITCHCAP`] off `proneTorsoPitch`, measured through
-/// `AngleDelta` on both. 1.1 places the view through the short-truncating
-/// `AngleNormalize180` (0x33346), 1.5 and UO through
+/// The view pitch within [`PRONE_PITCHCAP`] of `proneTorsoPitch` (1.1 0x33295, 1.5 0x26ba0). 1.1
+/// places it through the short-truncating `AngleNormalize180` (0x33346), 1.5 and UO through
 /// `AngleNormalize180Accurate` (cod11-mantle.md, "AngleDelta").
 pub(super) fn cap_prone_pitch(ps: &mut PlayerState, world: &MoveWorld) {
     let view_pitch = view_deg(-ps.pitch);
@@ -431,21 +410,16 @@ pub(super) fn cap_prone_pitch(ps: &mut PlayerState, world: &MoveWorld) {
     }
 }
 
-/// The prone arm of `SetClientViewAngle` (1.1 0x41e30, 1.5 0x3bf08, UO
-/// 0x44301): a prone player not on a turret or in a seat has the angles
-/// he is given held 45 degrees either side of the body's yaw and from 45
-/// down to 15 up off `proneTorsoPitch`, each measured through
-/// `AngleDelta` and placed through the short-truncating
-/// `AngleNormalize360` / `AngleNormalize180` on all three. Wire degrees,
-/// pitch positive down (cod11-mantle.md, "AngleDelta").
+/// The prone arm of `SetClientViewAngle` (1.1 0x41e30, 1.5 0x3bf08, UO 0x44301): the given angles
+/// held 45 degrees either side of the body's yaw and from 45 down to 15 up off `proneTorsoPitch`.
+/// Wire degrees, pitch positive down (cod11-mantle.md, "AngleDelta").
 pub fn prone_view_angle(ps: &PlayerState, angles: [f32; 3]) -> [f32; 3] {
     ProneCone::of(ps).map_or(angles, |cone| cone.hold(angles))
 }
 
-/// What [`prone_view_angle`] reads off a playerstate: the body's yaw and
-/// torso pitch of a prone player not on a turret or in a seat. The server
-/// mirrors it to the script host, whose `setPlayerAngles` writes the held
-/// angles to the entity's `angles` (1.1 0x4209f).
+/// The body's yaw and torso pitch of a prone player not on a turret or in a seat. The server
+/// mirrors it to the script host, whose `setPlayerAngles` writes the held angles to the entity's
+/// `angles` (1.1 0x4209f).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProneCone {
     pub direction: f32,
@@ -480,16 +454,9 @@ impl ProneCone {
     }
 }
 
-/// 1.5's prone yaw (`PM_UpdateViewAngles` 0x26118, cod15-movement.md 4).
-/// The body swings toward the view as in 1.1, but a swing that does not fit
-/// walks back toward the old heading a degree at a time until one does, and
-/// each try is the fit at a direction and length between the body's and the
-/// view's (`swing_fits`, 0x25ff5) plus a 45-unit fit of both the view and
-/// the new heading. Then a body still off the view must fit a 45-unit body
-/// along its own heading; while it does not, the view turns a degree at a
-/// time toward the body. The cap is measured after that and places the view
-/// off the new heading. Any refusal sets 0x8000, and a refused turn of at
-/// most a degree eases the view 98% of the way back to where it was.
+/// 1.5's prone yaw (`PM_UpdateViewAngles` 0x26118, cod15-movement.md 4): the swing (`swing_fits`,
+/// 0x25ff5) walks back a degree at a time until it fits, then the view turns toward the body until
+/// that fits, then the cap. Any refusal sets 0x8000; one of at most a degree eases back 98%.
 fn update_prone_view_v15(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -499,9 +466,8 @@ fn update_prone_view_v15(
     swing: bool,
     pull: bool,
 ) {
-    // `AngleDelta` folds through the shorts (`AngleNormalize180` 0x36a8f),
-    // the float difference times the float 182.04445 left unrounded on the
-    // x87 stack before the truncation (`AngleNormalize360` 0x36a4e-0x36a6b).
+    // The float difference times 182.04445 stays on the x87 stack before the truncation
+    // (`AngleNormalize180` 0x36a8f, `AngleNormalize360` 0x36a4e-0x36a6b).
     let delta = crate::x87::angle_delta_short;
     let here = ProneQuery::of(ps, 0.0);
     let query = |yaw_deg: f32, length: f32| ProneQuery {
@@ -526,9 +492,7 @@ fn update_prone_view_v15(
         fit.is_some()
     };
     let old_view = ps.prev_yaw.to_degrees();
-    // The view starts on the shorts grid (`SHORT2ANGLE` of the cmd plus
-    // `delta_angles`); taking it back off the radians would miss a fold by
-    // an ulp.
+    // The cmd's view is on the shorts grid; read off the radians it would miss a fold by an ulp.
     let new_view = {
         let step = 360.0 / 65536.0;
         f32::from((ps.yaw.to_degrees() / step).round() as i32 as i16) * step
@@ -630,11 +594,9 @@ fn update_prone_view_v15(
     }
 }
 
-/// `PM_UpdatePronePitch` (0x3338c): both prone pitches ease toward the
-/// ground's pitch under the body and under the view, or toward level with no
-/// ground plane under the player. Airborne it checks the fit and flattens the
-/// body, or refuses it (0x33434-0x33461): `pm_flags` 0x8000 and a forced
-/// crouch for the client, while the body stays prone.
+/// `PM_UpdatePronePitch` (0x3338c): both prone pitches ease toward the ground's under the body, or
+/// level with no ground plane. Airborne, a body that does not fit (0x33434-0x33461) sets `pm_flags`
+/// 0x8000 and forces the client to a crouch, while it stays prone.
 pub(super) fn update_prone_pitch(
     ps: &mut PlayerState,
     world: &MoveWorld,
@@ -654,11 +616,8 @@ pub(super) fn update_prone_pitch(
         }
     }
     let rules = ps.rules;
-    // Both eases measure through the short-truncating `AngleDelta` (1.1
-    // 0x334e3, 1.5 0x26fc8), so a pitch stops up to a short short of its
-    // target. 1.1 stores through `AngleNormalize180` (0x33577), whole
-    // shorts; 1.5 and UO through `AngleNormalize180Accurate` (0x2709a)
-    // (cod11-mantle.md, "The prone pitches").
+    // A pitch stops up to a short from its target (1.1 0x334e3, 1.5 0x26fc8). 1.1 stores whole
+    // shorts (0x33577), the others do not (0x2709a; cod11-mantle.md, "The prone pitches").
     let ease = |cur: f32, target: f32| {
         let d = angle_delta(target, cur, delta_stored(rules, world));
         if d == 0.0 {

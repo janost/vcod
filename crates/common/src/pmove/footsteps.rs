@@ -10,14 +10,12 @@ use super::uo::SCALE_SPRINT;
 use super::{HALF_WIDTH, SCALE_BACK, SCALE_STRAFE, SCALE_WALK};
 use crate::collision::MASK_PLAYERSOLID;
 use crate::movetrace::MoveWorld;
-/// Wire `EV_*` group bases; the sound surface index is added to the base.
 use crate::net::event_ids::{
     EV_FOOTSTEP_PRONE_BASE, EV_FOOTSTEP_RUN_BASE, EV_FOOTSTEP_WALK_BASE, EV_JUMP_BASE,
 };
 use glam::Vec3;
 
-// Footstep cadence, decoded from PM_ShouldMakeFootsteps @0x322c8 and
-// PM_FootstepEvent @0x31fe4 (game.mp.i386.so); facts live in
+// `PM_ShouldMakeFootsteps` (0x322c8) and `PM_FootstepEvent` (0x31fe4, game.mp.i386.so);
 // docs/research/cod11-sound-system.md, "Footstep and landing cadence".
 /// Ladder climb steps stay quiet this long after a jump
 /// (`cmd.serverTime - ps->jumpTime <= 0x12b`, @0x323b9-0x323c8).
@@ -38,9 +36,8 @@ const LADDER_STEP_K_RUN: f32 = 0.45;
 const LADDER_STEP_PROBE: f32 = 31.0;
 pub(super) const DEFAULT_MATERIAL: i32 = 13;
 
-/// The bob cycle's ticks per millisecond at full speed for each gait
-/// (`PM_Footsteps` 0x322c8, rodata 0x70c28-0x70c44; 1.5 0x75a2c-0x75a48).
-/// `backpedal` is `pm_flags` 0x40; only the standing gaits read it.
+/// The bob cycle's ticks per ms at full speed (`PM_Footsteps` 0x322c8, rodata 0x70c28-0x70c44; 1.5
+/// 0x75a2c-0x75a48). `backpedal` is `pm_flags` 0x40; only the standing gaits read it.
 fn step_rate(stance: Stance, walking: bool, backpedal: bool) -> f32 {
     match stance {
         Stance::Stand => match (walking, backpedal) {
@@ -56,11 +53,9 @@ fn step_rate(stance: Stance, walking: bool, backpedal: bool) -> f32 {
     }
 }
 
-/// `PM_Footsteps`' full speed for the cmd (0x323f0-0x3268b): `ps.speed`
-/// through the keys' back and strafe blend (rodata 0x70c20 0.75, 0x70c24
-/// 0.5), the walk or run scale and [`stance_speed_scale`]. No weapon or wade
-/// factor, unlike the wish speed, so the cycle's rate is the gait's rate times
-/// how much of this speed the body has.
+/// `PM_Footsteps`' full speed for the cmd (0x323f0-0x3268b): `ps.speed` through the keys' back and
+/// strafe blend (rodata 0x70c20 0.75, 0x70c24 0.5), the gait's scale and [`stance_speed_scale`]. No
+/// weapon or wade factor, unlike the wish speed.
 fn footstep_speed(ps: &PlayerState, input: &PmInput, walking: bool) -> f64 {
     let (f, r) = (
         (input.forward * 127.0).round(),
@@ -93,10 +88,8 @@ fn footstep_speed(ps: &PlayerState, input: &PmInput, walking: bool) -> f64 {
     w * f64::from(stance_speed_scale(ps))
 }
 
-/// Advance the bob cycle; one step event fires per crossing of a multiple of
-/// 128, which is `(old + 64) ^ (new + 64)` going negative on the byte ring.
-/// Retail truncates the sum toward zero (`fistp` under control word 0xc00,
-/// 0x32806-0x32819, 1.5 0x25678-0x2568a).
+/// One step event fires per crossing of a multiple of 128, which is `(old + 64) ^ (new + 64)` going
+/// negative on the byte ring. Truncated toward zero (0x32806-0x32819, 1.5 0x25678-0x2568a).
 fn tick_bob_cycle(old: u8, msec: f32, rate: f32) -> u8 {
     ((f64::from(msec) * f64::from(rate) + f64::from(old)) as i32 & 0xff) as u8
 }
@@ -105,13 +98,9 @@ fn crossed_step_boundary(old: u8, new: u8) -> bool {
     (old.wrapping_add(64) ^ new.wrapping_add(64)) & 0x80 != 0
 }
 
-/// Retail footstep cadence (`PM_Footsteps` 0x322c8, 1.5 0x24ae8). The bob
-/// cycle ticks by `msec * rate * speed / full speed`
-/// ([`footstep_speed`]); a step event fires on each 128-tick crossing while
-/// move keys are held and the gait is audible. The ladder branch runs ahead
-/// of the speed gates (0x323a2 precedes the fcom at 0x3249f). The walk is
-/// `pm_flags` 0x80, the ADS walk, and under 1.5 a lean too (0x24bf7); UO's
-/// ground cadence leaves the lean out (`game.mp.uo` 0x297e4).
+/// `PM_Footsteps` (0x322c8, 1.5 0x24ae8): ticks by `msec * rate * speed / full speed`. The ladder
+/// branch runs ahead of the speed gates (0x323a2). The walk is `pm_flags` 0x80, the ADS walk, and
+/// under 1.5 a lean too (0x24bf7), but not in UO's ground cadence (`game.mp.uo` 0x297e4).
 pub(super) fn footsteps(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -152,9 +141,8 @@ pub(super) fn footsteps(
         }
         return;
     }
-    // UO's ground cadence walks on the ADS walk alone: a lean ticks at the
-    // run's rate there (`game.mp.uo` 0x297e4), though its ladder cadence and
-    // `PM_FootstepEvent` (0x2937c) still walk on one (coduo-movement.md 16).
+    // UO's ground cadence takes a lean at the run's rate (`game.mp.uo` 0x297e4), though its ladder
+    // cadence and `PM_FootstepEvent` (0x2937c) walk on one (coduo-movement.md 16).
     let gait = if ps.rules == MoveRules::Uo {
         ps.walking || input.walk_slow
     } else {

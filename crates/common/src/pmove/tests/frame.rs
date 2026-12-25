@@ -3,9 +3,6 @@
 use super::*;
 use crate::net::msg::UserCmd;
 
-/// `PM_DropTimers` and `PM_UpdateLean` run in every arm of `PmoveSingle`:
-/// the timer falls by the step and is zeroed once the step reaches it, and
-/// a lean eases back.
 #[test]
 fn every_arm_drops_the_timer_and_eases_a_lean_back() {
     let w = flat();
@@ -35,9 +32,6 @@ fn every_arm_drops_the_timer_and_eases_a_lean_back() {
     }
 }
 
-/// A body that got into a vehicle crouched, leaning and inside a jump
-/// penalty stands up, leans back and runs the penalty out in the seat,
-/// whether or not the keys are still down.
 #[test]
 fn a_vehicle_seat_stands_the_body_up_and_drops_its_lean() {
     let w = flat();
@@ -97,10 +91,7 @@ fn a_dead_body_drops_the_held_jump_with_the_key() {
     }
 }
 
-/// A gunner's turn opens the cone once, by the angle since the last cmd:
-/// the mounted arm keeps its cmd as every arm does, so the cone shuts again
-/// while he holds still. He counts as airborne, so the decay has to beat
-/// the airborne add.
+/// He counts as airborne, so the decay has to beat the airborne add.
 #[test]
 fn a_mounted_gunners_cone_shuts_after_a_turn() {
     let w = flat();
@@ -133,9 +124,7 @@ fn a_mounted_gunners_cone_shuts_after_a_turn() {
     assert_eq!(ps.aim_spread_scale, 0.0);
 }
 
-/// `PmoveSingle` clears `pm_flags` 0x8000 at its top whatever the
-/// pm_type (0x33e5a): a dead, a dead linked and a spectator move each
-/// end with the refused prone press gone (BUG-132).
+/// 0x33e5a, ahead of the `pm_type` dispatch.
 #[test]
 fn every_move_arm_clears_the_prone_blocked_flag() {
     let w = flat();
@@ -154,9 +143,7 @@ fn every_move_arm_clears_the_prone_blocked_flag() {
     }
 }
 
-/// A death takes the sight down: `PmoveSingle`'s dead arm calls
-/// `PM_ClearAimDownSightFlag` and nothing else about the weapon runs, so
-/// the fraction stays where the death froze it
+/// `PM_ClearAimDownSightFlag`: the fraction stays where the death froze it
 /// (docs/research/cod11-combat.md, 1.13).
 #[test]
 fn a_death_clears_the_ads_flag() {
@@ -170,11 +157,8 @@ fn a_death_clears_the_ads_flag() {
     assert_eq!(ps.weapon_pos_frac, 1.0);
 }
 
-/// `PM_DeadMove` takes 20 off a grounded corpse's speed every frame on
-/// top of the friction, so the same knockback slides it a fraction of
-/// what it slides a live player: the retail probe measured 25 units
-/// against 60 for a flat 200 (docs/research/cod11-combat.md 5.7). The
-/// drop is per frame, so halving the frame length shortens the slide.
+/// The retail probe measured 25 units against a live player's 60 for a flat 200
+/// (docs/research/cod11-combat.md 5.7).
 #[test]
 fn a_corpse_sheds_twenty_units_a_frame_on_the_ground() {
     let w = flat();
@@ -199,9 +183,7 @@ fn a_corpse_sheds_twenty_units_a_frame_on_the_ground() {
     assert!(fine < coarse - 5.0, "{fine} against {coarse}");
 }
 
-/// The mounted arm (0x34274) never reaches the move dispatch or
-/// `PM_Weapon`, so a mounted player's origin holds and no fire event
-/// comes out of pmove (docs/research/cod11-turrets.md, section 5).
+/// 0x34274 (docs/research/cod11-turrets.md, section 5).
 #[test]
 fn a_mounted_player_does_not_move_or_fire() {
     let world = flat();
@@ -224,9 +206,7 @@ fn a_mounted_player_does_not_move_or_fire() {
     );
 }
 
-/// The stance step (0x316f4) puts the player at the gun's stance
-/// whatever the cmd asks, and `PM_UpdateLean` forces the lean input to 0
-/// (docs/research/cod11-turrets.md, section 5).
+/// 0x316f4 (docs/research/cod11-turrets.md, section 5).
 #[test]
 fn a_mounted_player_takes_the_gun_stance_whatever_the_cmd_asks() {
     let world = flat();
@@ -260,9 +240,8 @@ fn a_mounted_player_takes_no_step_and_leaves_the_ladder() {
     assert!(events.is_empty(), "{events:?}");
 }
 
-/// The mounted arm runs no ground trace (turrets doc 5), so a gunner who
-/// mounted off a steep face keeps no plane: it does not read as sliding,
-/// and 1.5's near flag does not pass the sight.
+/// The mounted arm runs no ground trace (turrets doc 5): off a steep face the gunner does not read
+/// as sliding.
 #[test]
 fn a_mounted_player_keeps_no_ground_plane() {
     let world = flat();
@@ -310,13 +289,8 @@ fn a_frame_that_moved_under_half_its_velocity_takes_the_move_as_velocity() {
     assert!(ps.velocity.abs_diff_eq(Vec3::new(125.0, 0.0, 0.0), 1e-3));
 }
 
-/// A fall from rest moves exactly half its end velocity, and 1.1d's
-/// stack keeps the tie or takes the move by the origin's last bits:
-/// `probe_spawnview`'s 66 + 34 ms spawn thinks on mp_carentan
-/// (cod11-gametypes-re-bel.md 8.5) fell 3.0888 from these heights and
-/// 4.0068 from the rest, and 1.5b's stored floats took it only at -2
-/// and ended the fall from 4 at -0.00680161 (cod15-movement.md 7); the
-/// Windows clients fall as 1.1d on every patch (8).
+/// `probe_spawnview`'s 66 + 34 ms spawn thinks on retail (cod11-gametypes-re-bel.md 8.5;
+/// cod15-movement.md 7 and 8): 3.0888 from these heights, 4.0068 from the rest.
 #[test]
 fn a_fall_from_rest_ties_the_tail_by_the_start_height() {
     let world = crate::collision::synthetic_world(
@@ -341,9 +315,7 @@ fn a_fall_from_rest_ties_the_tail_by_the_start_height() {
         end_as(z, rules, linux)
     };
     let fall = |z: f32, rules: MoveRules| ((z - end(z, rules)) * 10000.0).round() / 10000.0;
-    // The Windows client stores only y and z of the tail and keeps the
-    // trace's end: on every patch it falls as 1.1d does
-    // (cod15-movement.md 8).
+    // Every Windows client falls as 1.1d does (cod15-movement.md 8).
     for rules in [MoveRules::V1_1, MoveRules::V1_5, MoveRules::Uo] {
         let msvc = |z: f32| {
             let e = end_as(z, rules, crate::patch::Arith::Msvc);

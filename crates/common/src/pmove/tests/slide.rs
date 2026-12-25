@@ -2,10 +2,7 @@
 
 use super::*;
 
-/// The step tail: the vertical jump the step added rides `EV_STEP_VIEW`
-/// with a +128 bias, and the frame's velocity is scaled by how much of
-/// the step height it used (docs/research/cod11-mantle.md, "The step
-/// event and the velocity scale").
+/// docs/research/cod11-mantle.md, "The step event and the velocity scale".
 #[test]
 fn a_step_announces_itself_and_costs_speed() {
     let w = test_world(&[(Vec3::new(50.0, -200.0, 0.0), Vec3::new(1024.0, 200.0, 6.0))]);
@@ -66,9 +63,7 @@ fn an_airborne_step_announces_nothing() {
     assert!(events.is_empty(), "{events:?}");
 }
 
-/// In the air only a jump steps, and never past its origin
-/// (`PM_StepSlideMove` 0x35057-0x35112, 0x35450; docs/research/cod11-mantle.md,
-/// "The jump's step").
+/// 0x35057-0x35112, 0x35450; docs/research/cod11-mantle.md, "The jump's step".
 #[test]
 fn an_airborne_step_needs_a_jump_and_stops_at_its_origin() {
     // A ledge 14 high 20 units ahead of an airborne player at 10.
@@ -155,10 +150,8 @@ fn prone_steps_lower_than_standing() {
     );
 }
 
-/// `PM_SlideMove`'s same-plane test is `> 0.999` (1.1d rodata 0x70d7c,
-/// 1.5b 0x75b80, UO 0x9ba40): a 5 degree ramp met from the flat floor
-/// (0.9962 against the ground plane) is a new plane and clips the
-/// velocity up the ramp, where a 0.99 test nudged the body off it.
+/// `> 0.999` (1.1d rodata 0x70d7c, 1.5b 0x75b80, UO 0x9ba40): a 5 degree ramp is 0.9962 against the
+/// floor.
 #[test]
 fn a_shallow_ramp_met_from_the_floor_is_a_new_plane() {
     let w = crate::collision::ramp_test_world(5.0, 0.0, 300.0);

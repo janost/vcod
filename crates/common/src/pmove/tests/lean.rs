@@ -31,7 +31,6 @@ fn lean_ramps_up_clamps_and_returns() {
     assert_eq!(ps.lean, 0.0);
 }
 
-/// Off the ground the lean keys do nothing and a lean eases back.
 #[test]
 fn an_airborne_player_does_not_lean() {
     let w = flat();
@@ -84,8 +83,7 @@ fn prone_caps_lean_at_a_quarter() {
     assert_eq!(ps.lean, 0.25);
 }
 
-/// A full right lean at yaw 0 moves the eye `20 * right(0, 0, 16)`:
-/// 19.2 to -Y and 5.5 down (`AddLeanToPosition`).
+/// `20 * right(0, 0, 16)`: 19.2 to -Y and 5.5 down.
 #[test]
 fn view_reflects_stance_and_lean() {
     let w = flat();
@@ -107,5 +105,3 @@ fn view_reflects_stance_and_lean() {
         "{d}"
     );
 }
-
-// --- water ---

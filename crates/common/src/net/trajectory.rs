@@ -158,8 +158,8 @@ impl Trajectory {
     }
 
     /// 1.1d's server (`.so` 0x2c600): every product and sum on the x87 stack, each component
-    /// rounded once into its store. A stop's `dt` is no less than 0 (0x2c673), an arc's `z` term is
-    /// `400 * dt * dt` (0x2c6c0). Other types are [`Trajectory::evaluate_f32`]'s.
+    /// rounded once into its store. A stop's `dt` is no less than 0 (0x2c673..0x2c69e), an arc's
+    /// `z` term is `400 * dt * dt` (0x2c6c0). Other types are [`Trajectory::evaluate_f32`]'s.
     pub fn evaluate_kept(&self, at_ms: i32) -> Vec3 {
         let dt = |t: i32| secs_kept(t.wrapping_sub(self.tr_time));
         match self.tr_type {

@@ -2,10 +2,8 @@
 
 use super::*;
 
-/// `probe_blastloop`'s slot 3 on retail (mantle doc, "A start inside a
-/// solid"): set down nine units inside a clip brush it stays exactly
-/// where it was put, a second and more of cmds with no input later. A
-/// box one unit deep is nudged out by `PM_CorrectAllSolid` instead.
+/// `probe_blastloop`'s slot 3 on retail, nine units inside a clip brush (mantle doc, "A start
+/// inside a solid"). A box one unit deep is nudged out by `PM_CorrectAllSolid` instead.
 #[test]
 fn a_player_set_down_inside_a_brush_stays_there() {
     let w = test_world(&[(Vec3::new(-64.0, -64.0, -16.0), Vec3::new(64.0, 64.0, 9.125))]);
@@ -23,9 +21,8 @@ fn a_player_set_down_inside_a_brush_stays_there() {
     assert!(shallow.on_ground);
 }
 
-/// A pool: dry ground west, deep water (surface z=36) over a floor at
-/// -74, a chest-deep shelf (top 0) and an ankle-deep shelf (top 30), an
-/// exit wall at x=200 rising to 15, and landing ground east of it.
+/// Dry ground west, deep water (surface z=36) over a floor at -74, a chest-deep shelf (top 0), an
+/// ankle-deep one (top 30), an exit wall at x=200 rising to 15, and landing ground east of it.
 fn pool_world() -> CollisionWorld {
     crate::collision::synthetic_world(
         &[
@@ -44,9 +41,6 @@ fn pool_world() -> CollisionWorld {
     )
 }
 
-/// `groundEntityNum` is the ground trace's entity: a player on a
-/// submodel carries the entity the server named for it, one on model 0
-/// the world's number, and one in the air none.
 #[test]
 fn the_ground_entity_is_the_ground_traces_entity() {
     let w = crate::collision::submodel_test_world(
@@ -67,9 +61,7 @@ fn the_ground_entity_is_the_ground_traces_entity() {
 
 #[test]
 fn ankle_deep_water_wades_at_retails_scale() {
-    // retail has no wading wish clamp: nothing references
-    // pm_waterSwimScale/pm_waterWadeScale and the walk mover (0x2F03C)
-    // never reads water level - only the water-friction term slows you
+    // The walk mover (0x2F03C) never reads the water level: only the water friction slows a wader.
     let w = pool_world();
     let w = MoveWorld::bare(&w);
     let run = PmInput {
@@ -91,10 +83,7 @@ fn ankle_deep_water_wades_at_retails_scale() {
     );
 }
 
-/// A slope is not a launch ramp. Retail's `PM_StepSlideMove` (0x34fbc)
-/// takes its down pass on every grounded frame and pushes half a step
-/// size past the step it took, so a walker is pulled back onto the ground
-/// at a crest instead of floating off it.
+/// `PM_StepSlideMove` (0x34fbc) takes its down pass on every grounded frame.
 #[test]
 fn walking_a_slope_never_leaves_the_ground() {
     // 5 degrees over 300 units, then level ground at the top: the crest
@@ -127,8 +116,6 @@ fn walking_a_slope_never_leaves_the_ground() {
     );
 }
 
-/// Standing on a slope holds its height: the ground trace, the friction
-/// and the gravity must settle rather than trade the player up and down.
 #[test]
 fn standing_on_a_slope_holds_its_height() {
     let w = crate::collision::ramp_test_world(5.0, 0.0, 300.0);
@@ -189,5 +176,3 @@ fn deep_water_has_no_swim() {
     assert!(ps.on_ground, "on the pool floor at {}", ps.origin);
     assert_eq!(ps.water_level, 3);
 }
-
-// --- ladders ---

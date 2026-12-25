@@ -1,9 +1,7 @@
-//! The snapshot's brush models as client prediction meets them: retail's
-//! `CG_BuildSolidList` and the brush model arm of `CG_ClipMoveToEntities`,
-//! which clip each one where its trajectory has it at the snapshot's time,
-//! and `CG_AdjustPositionForMover`, which carries the predicted origin with
-//! the ground entity from there to the drawn time
-//! (docs/research/cod11-movers.md, section 14).
+//! The snapshot's brush models in client prediction (docs/research/cod11-movers.md, section 14):
+//! `CG_BuildSolidList` and the brush model arm of `CG_ClipMoveToEntities`, which clip each one
+//! where its trajectory has it at the snapshot's time, and `CG_AdjustPositionForMover`, which
+//! carries the origin from there to the drawn time.
 
 use crate::collision::CollisionWorld;
 use crate::net::msg::{EntityState, EsField};
@@ -11,7 +9,6 @@ use crate::net::protocol::Cod1Wire;
 use crate::net::trajectory::Trajectory;
 use glam::Vec3;
 
-/// `solid` of an entity the server linked as a brush model.
 use crate::net::flags::SOLID_BMODEL;
 /// The `eFlags` bit that keeps a brush model out of the solid list
 /// (cgame 0x30028d9b); `SP_trigger_*` set it.
@@ -26,11 +23,9 @@ const CARRIERS: std::ops::RangeInclusive<i32> = 1..=0x3fd;
 /// One snapshot's brush models and the movers a player can stand on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SnapshotMovers {
-    /// `(entity, inline model, pos, apos, own copy)` of each brush model
-    /// clipped. Index 0 is the world's model: `CM_InlineModel(0)` clips the
-    /// whole world where the entity stands (movers doc 20). A UO vehicle
-    /// clips its own copy of its collmap, which every vehicle of its model
-    /// shares (coduo-vehicles.md 10.3).
+    /// `(entity, inline model, pos, apos, own copy)`. Index 0 is the world's model, clipped whole
+    /// where the entity stands (movers doc 20). A UO vehicle clips its own copy of the collmap its
+    /// model's vehicles share (coduo-vehicles.md 10.3).
     clipped: Vec<(u32, usize, Trajectory, Trajectory, bool)>,
     /// `(entity, pos, apos)` of each `eType` 5 or 8 entity, what the carry
     /// reads.
@@ -69,12 +64,9 @@ impl SnapshotMovers {
         out
     }
 
-    /// Puts every clipped brush model where its trajectory has it at `t`,
-    /// named by its entity, and takes every other submodel and world copy
-    /// out of the clip: the client's world trace holds model 0 alone and
-    /// meets a brush model only through the snapshot's entity. The brush
-    /// model arm of `CG_ClipMoveToEntities` tests no contents, so a copy
-    /// clips under every mask.
+    /// Puts every clipped brush model where its trajectory has it at `t` and unlinks every other
+    /// submodel: the client's world trace holds model 0 alone. `CG_ClipMoveToEntities` tests no
+    /// contents, so a copy clips under every mask.
     pub fn place(&self, world: &CollisionWorld, t: i32) {
         for model in 1..world.model_count() {
             world.set_model_linked(model, false);
@@ -99,8 +91,7 @@ impl SnapshotMovers {
         }
     }
 
-    /// `origin` moved by what the `ground` entity's `pos` trajectory does
-    /// between `from` and `to`. The carry never turns the origin about a
+    /// `origin` moved by the `ground` entity's travel between `from` and `to`, never turned about a
     /// rotating mover (movers doc 14).
     pub fn carry(&self, origin: Vec3, ground: i32, from: i32, to: i32) -> Vec3 {
         match self.carrier(ground) {
@@ -204,9 +195,7 @@ mod tests {
         );
     }
 
-    /// UO vehicles sharing a collmap each clip their own copy where they
-    /// stand and name themselves on a hit (coduo-vehicles.md 10.3); with
-    /// one posed model the second tank took the first one's brushes away.
+    /// coduo-vehicles.md 10.3.
     #[test]
     fn uo_vehicles_clip_their_own_copies_of_one_collmap() {
         use crate::collision::{Pusher, submodel_test_world};
@@ -247,9 +236,6 @@ mod tests {
         assert_eq!(down(200.0, Some(187)).0, 0.0, "its own copy passed");
     }
 
-    /// A brush model whose index is 0 clips as a copy of the world where
-    /// its trajectory has it at the prediction time, under any mask and
-    /// named by its entity, and the next placement without it takes it out.
     #[test]
     fn index_zero_places_a_world_copy() {
         use crate::collision::submodel_test_world;
@@ -284,8 +270,6 @@ mod tests {
         assert_eq!(down(), (0.0, ENTITYNUM_WORLD));
     }
 
-    /// The carry is the ground mover's travel between the two times, and
-    /// nothing for the world, an unknown entity or a stationary one.
     #[test]
     fn the_carry_follows_the_ground_movers_trajectory() {
         let still = Trajectory {

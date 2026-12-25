@@ -44,9 +44,8 @@ fn running_steps_fire_on_the_retail_cadence() {
         steps.iter().all(|&e| e == EV_FOOTSTEP_RUN_BASE + 6),
         "{steps:?}"
     );
-    // Retail truncates the cycle per frame (fistp under control word
-    // 0xc00 @0x32819), so at fixed 8 ms frames the 2.68-tick advance
-    // drops to 2 and the period stretches to 512 ms: 5 or 6 in 3 s.
+    // The cycle truncates per frame (0x32819): at 8 ms frames the 2.68 ticks drop to 2 and the
+    // period stretches to 512 ms.
     assert!(
         steps.len() >= 5 && steps.len() <= 6,
         "{} events",
@@ -147,9 +146,7 @@ fn water_steps_use_the_fixed_water_ids() {
     assert!(ids.iter().all(|&e| e == EV_FOOTSTEP_RUN_WATER), "{ids:?}");
 }
 
-/// 1.1 runs `PM_Weapon` ahead of `PM_Footsteps` (0x34331, 0x34336), 1.5
-/// and UO behind it: a step that both fires and steps rings the shot
-/// first on 1.1 only.
+/// 1.1 runs `PM_Weapon` ahead of `PM_Footsteps` (0x34331, 0x34336).
 #[test]
 fn the_shot_and_the_footstep_ring_in_each_versions_order() {
     let def = WeaponDef {
@@ -281,10 +278,8 @@ fn ladder_steps_stay_quiet_after_a_push_off() {
     assert!(!events.is_empty(), "climbing must step once quiet");
 }
 
-/// `PM_StepSlideMove`'s last block (0x3579c-0x3585c): a grounded step of
-/// more than 3 units pushes the bob cycle on by 7 + 1.25 * min(step / 2,
-/// 4), and a step across a quarter of the cycle lands a footstep. A
-/// crouched body is not audible and keeps its cycle.
+/// `PM_StepSlideMove`'s last block (0x3579c-0x3585c): 7 + 1.25 * min(step / 2, 4) for a step over 3
+/// units.
 #[test]
 fn a_step_up_pushes_the_bob_cycle() {
     let mat = 5;
@@ -343,9 +338,7 @@ fn a_1_5_lean_run_steps_like_a_walk() {
     assert!(ids[1].len() > ids[0].len(), "{ids:?}");
 }
 
-/// The cycle ticks by the share of full speed the body has, truncated:
-/// a start from rest moves it nothing on the first cmd. Under 10 u/s a
-/// creep keeps the phase and a stop (under 1) zeroes it (0x324af).
+/// Under 10 u/s a creep keeps the phase, under 1 it is zeroed (0x324af).
 #[test]
 fn the_bob_cycle_runs_on_the_share_of_full_speed() {
     let w = dirt_flat();
@@ -370,9 +363,7 @@ fn the_bob_cycle_runs_on_the_share_of_full_speed() {
     assert_eq!(ps.bob_cycle, 0);
 }
 
-/// A leaning body's bob ticks at the walk's rate on 1.5 and the run's on
-/// UO (`game.mp.uo` 0x297e4): the same strafe at the same speed advances
-/// UO's cycle by less (moveshot_ab.rs, the lean-strafe rounds).
+/// `game.mp.uo` 0x297e4; moveshot_ab.rs, the lean-strafe rounds.
 #[test]
 fn a_uo_lean_bobs_at_the_run_s_rate() {
     let w = dirt_flat();

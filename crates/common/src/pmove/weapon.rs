@@ -1,18 +1,9 @@
-//! The weapon half of pmove: retail's `PM_Weapon`
-//! (`game.mp.i386.so` 0x390e0, `cgame_mp_x86.dll` 0x30011ab0), read out in
-//! docs/research/cod11-combat.md section 1. Section numbers below are that
-//! document's; the behaviour the two combat captures measured is in
-//! docs/research/player-model-anim-system.md, "The weapon channel".
+//! The weapon half of pmove: `PM_Weapon` (`game.mp.i386.so` 0x390e0, `cgame_mp_x86.dll`
+//! 0x30011ab0), read out in docs/research/cod11-combat.md section 1. Section numbers below are that
+//! document's.
 //!
-//! Not modelled: retail's `BG_TakePlayerWeapon` on a spent `clipOnly`
-//! weapon (the host owns the held bits, so pmove cannot clear one). The
-//! three stops of 1.12 run outside this module: the mounted gun in
-//! `pmove`'s mounted arm, the dead and respawned cases in
-//! `pmove::cmd::dead_step`.
-//!
-//! `cmd.weapon` is read as retail reads it: a 0 under a held weapon is a
-//! request to holster (1.8), so every caller sends the weapon it holds or
-//! selects, never a neutral 0.
+//! The host owns the held bits, so a spent `clipOnly` weapon is not taken away here. `cmd.weapon` 0
+//! under a held weapon asks to holster (1.8): every caller sends the weapon it holds or selects.
 
 use super::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use crate::fguard;
@@ -80,9 +71,8 @@ pub const NUM_AMMO: usize = 64;
 /// `ps.weaponslots`, eight bytes across two 32-bit netfields.
 pub const NUM_SLOTS: usize = 8;
 
-/// `giveWeapon`: hold the weapon and put it in its file's `weaponSlot`. A
-/// weapon whose file names no slot is still held; only the slot byte goes
-/// unset. Shared with `vcod_server::weapons::PlayerWeapons`.
+/// `giveWeapon`: hold the weapon and put it in its file's `weaponSlot`; one that names no slot is
+/// still held.
 pub fn give_slot(held: &mut u64, slots: &mut [u8; NUM_SLOTS], index: u8, slot: usize) {
     if (index as u32) < u64::BITS {
         *held |= 1u64 << index;
@@ -123,17 +113,14 @@ pub(super) fn weapon_def(weapons: &[Option<WeaponDef>], index: u8) -> Option<&We
     weapons.get(index as usize).and_then(Option::as_ref)
 }
 
-/// Every write flips the toggle, `WEAP_IDLE` included, so a repeated shot
-/// restarts its clip and a clear is visible as a change (section 1.2; the
-/// sustained fire of player-model-anim-system.md ends at 253 and the channel
-/// then reads 512).
+/// Every write flips the toggle, `WEAP_IDLE` included, so a repeated shot restarts its clip
+/// (section 1.2).
 fn set_anim(ps: &mut PlayerState, index: i32) {
     ps.weap_anim = index | ((ps.weap_anim ^ ANIM_TOGGLEBIT) & ANIM_TOGGLEBIT);
 }
 
-/// The index-preserving setter (section 1.2): it writes nothing when the index
-/// is already the one asked for, which is how a state holds its anim across
-/// frames without restarting the clip.
+/// Writes nothing when the index is already the one asked for (section 1.2): a state holds its anim
+/// without restarting the clip.
 fn hold_anim(ps: &mut PlayerState, index: i32) {
     if ps.weap_anim & !ANIM_TOGGLEBIT != index {
         set_anim(ps, index);
@@ -154,9 +141,8 @@ fn clear_rechamber(ps: &mut PlayerState) {
     }
 }
 
-/// `pm_flags` 0x20, the gated ADS flag. The usercmd's sight bit reaches
-/// nothing else: the fraction's ramp and the animscript's `ads` condition
-/// both read this instead (combat doc, 1.13).
+/// `pm_flags` 0x20, the gated ADS flag: the fraction's ramp and the animscript's `ads` read it, not
+/// the cmd's sight bit (combat doc, 1.13).
 pub const PMF_ADS: i32 = 0x20;
 /// `pm_flags` 0x80, the ADS walk slow-down, which rides on 0x20.
 pub const PMF_ADS_WALK: i32 = 0x80;
@@ -176,11 +162,8 @@ fn trans_ms(seconds: f32, fallback: f32) -> f32 {
     if ms > 0.0 { ms } else { fallback }
 }
 
-/// `PM_UpdateAimDownSightFlag` (`game.mp.i386.so` 0x37230), combat doc 1.13.
-/// Every clause is a way to lose the sight: no `aimDownSight` on the weapon,
-/// a weapon being raised, holstered or swung, and being off the ground. The
-/// dead clear is `pmove::dead_move`'s, since no pmove step runs for a dead
-/// player at all.
+/// `PM_UpdateAimDownSightFlag` (`game.mp.i386.so` 0x37230), combat doc 1.13: every clause is a way
+/// to lose the sight. A dead player's is cleared in `pmove::dead_move`.
 pub fn update_ads_flag(ps: &mut PlayerState, input: &PmInput, def: Option<&WeaponDef>) {
     let keep = input.ads
         && def.is_some_and(|d| d.aim_down_sight)
@@ -201,11 +184,9 @@ pub fn update_ads_flag(ps: &mut PlayerState, input: &PmInput, def: Option<&Weapo
     }
 }
 
-/// The `pm_flags` bits the ADS path owns. 0x80 is
-/// `PM_UpdatePlayerWalkingFlag`'s (`0x33694`): it rides on 0x20 but drops for
-/// a prone player and for the whole of a reload, while 0x20 stays on.
-/// `pm_flags` 0x400, which the prone arm ORs in beside 0x20, is unnamed and
-/// unmodelled (combat doc, section 10).
+/// The `pm_flags` bits of the sight. 0x80 (`PM_UpdatePlayerWalkingFlag`, `0x33694`) rides on 0x20
+/// but drops for a prone player and for a reload. 0x400, which the prone arm sets beside 0x20, is
+/// not modelled (combat doc, section 10).
 pub fn ads_pm_flags(ps: &PlayerState) -> i32 {
     if !ps.ads_active {
         return 0;
@@ -215,16 +196,9 @@ pub fn ads_pm_flags(ps: &PlayerState) -> i32 {
     PMF_ADS | if walking { PMF_ADS_WALK } else { 0 }
 }
 
-/// The ADS fraction, `ps.fWeaponPosFrac`: `PM_UpdateAimDownSightLerp`
-/// (`game.mp.i386.so` 0x372fc, `cgame_mp_x86.dll` 0x3000fc80), the first
-/// thing `PM_Weapon` does (combat doc, 1.13). A linear ramp by
-/// `msec / adsTransInTime` toward the sight while `pm_flags` 0x20 is held and
-/// by `msec / adsTransOutTime` back to the hip when it is not, pinned at 0
-/// for all of a reload but its last `adsReloadTransTime`.
-///
-/// The client predicts the same function off each snapshot's playerstate, so
-/// a fraction that is merely plausible here is re-based into its prediction
-/// twenty times a second and reads as the weapon twitching.
+/// `PM_UpdateAimDownSightLerp` (`game.mp.i386.so` 0x372fc, `cgame_mp_x86.dll` 0x3000fc80; combat
+/// doc, 1.13): up over `adsTransInTime`, down over `adsTransOutTime`, held at 0 for a reload but
+/// its last `adsReloadTransTime`. The client's prediction starts from it.
 fn advance_ads(ps: &mut PlayerState, def: &WeaponDef, dt_ms: i32) {
     if !def.aim_down_sight {
         ps.weapon_pos_frac = 0.0;
@@ -242,10 +216,7 @@ fn advance_ads(ps: &mut PlayerState, def: &WeaponDef, dt_ms: i32) {
     } else {
         ps.weaponstate == WEAPON_RELOADING && !tail
     };
-    // An `adsFire` weapon aims itself: the shot in flight forces the sight up
-    // whatever the button says.
-    // 1.5 lowers the sight through a rechamber the weapon file forbids it
-    // in (0x2d2f2).
+    // 1.5: `rechamberWhileAds 0` lowers the sight (0x2d2f2).
     let rechambering =
         ps.rules.v15() && def.rechamber_drops_ads && ps.weaponstate == WEAPON_RECHAMBERING;
     // UO keeps a deployed LMG's sight up through its reload (0x3349e).
@@ -255,10 +226,9 @@ fn advance_ads(ps: &mut PlayerState, def: &WeaponDef, dt_ms: i32) {
     ads_ramp(ps, def, want, dt_ms);
 }
 
-/// UO's `PM_UpdateAimDownSightLerp` (game 0x3349e, cgame 0x30011f50) in
-/// a seat that fires no weapon of its own: the button alone wants the
-/// sight, and the driver's seat snaps to it where the others ramp at the
-/// held weapon's rates (coduo-vehicles.md 3).
+/// UO's `PM_UpdateAimDownSightLerp` (game 0x3349e, cgame 0x30011f50) in a seat that fires no weapon
+/// of its own: the button alone wants the sight, and the driver's snaps to it where the others ramp
+/// (coduo-vehicles.md 3).
 pub fn seat_ads_lerp(
     ps: &mut PlayerState,
     seat: super::VehicleSeat,
@@ -288,24 +258,15 @@ fn ads_ramp(ps: &mut PlayerState, def: &WeaponDef, want: bool, dt_ms: i32) {
     ps.weapon_pos_frac = fguard::clamp(ps.weapon_pos_frac + step, 0.0, 1.0);
 }
 
-/// `PM_AdjustAimSpreadScale` (`game.mp.i386.so` 0x385e8, dll 0x30011050),
-/// combat doc 2.1: the hip cone opens while the player moves, turns or falls
-/// and decays at the weapon's own rate whatever else happens. Both halves
-/// carry the same `* 255.0`, so a standing frame of the carbine's decay is 51
-/// of the field's 0..255 range rather than 0.2.
-///
-/// `def` is `None` for a weapon index with no file, which reads the same as
-/// `hipSpreadDecayRate 0`: a flat -255 a frame, so the cone shuts within one.
+/// `PM_AdjustAimSpreadScale` (`game.mp.i386.so` 0x385e8, dll 0x30011050), combat doc 2.1. `None`, a
+/// weapon without a file, empties the cone in a frame, as `hipSpreadDecayRate 0` does.
 pub fn adjust_aim_spread_scale(
     ps: &mut PlayerState,
     input: &PmInput,
     def: Option<&WeaponDef>,
     dt: f32,
 ) {
-    // A swing holds the cone wide open: every sample of `weaponstate` 10 and
-    // 11 in the capture's `melee_tap` reads 255.00 and the decay starts only
-    // once the swing is over. `PM_Weapon`'s store (0x39254,
-    // `open_cone_on_prone_move`) puts it back every frame of the swing.
+    // A swing holds the cone wide open (`PM_Weapon`'s store, 0x39254).
     if matches!(ps.weaponstate, WEAPON_MELEE_WINDUP | WEAPON_MELEE_RELAX) {
         ps.aim_spread_scale = 255.0;
         return;
@@ -313,11 +274,8 @@ pub fn adjust_aim_spread_scale(
     let (add, decay) = match def {
         Some(def) if def.hip_spread_decay_rate != 0.0 => {
             let mut decay = def.hip_spread_decay_rate;
-            // The three stance arms are exclusive and airborne wins; a link
-            // is not airborne (0x38622). The stance is the `eFlags` one
-            // (1.1d ps+0x80 at 0x38632, UO ps+0x84 at 0x35e56), so on 1.5 and UO a
-            // body standing up from prone decays at the crouch rate until
-            // its eye has risen.
+            // Airborne wins over the stance; a link is not airborne (0x38622). The stance is the
+            // `eFlags` one (1.1d 0x38632, UO 0x35e56): on 1.5 and UO it follows the eye.
             let airborne = !ps.on_ground && !ps.linked;
             let stance = ps.eflags_stance();
             if airborne {
@@ -334,10 +292,8 @@ pub fn adjust_aim_spread_scale(
                 if def.hip_spread_turn_add != 0.0 {
                     for axis in 0..2 {
                         let d = angle_delta_deg(input.angles[axis], ps.last_cmd_angles[axis]);
-                        // Retail divides this term by the frame time and
-                        // multiplies the whole add by it again, so turning
-                        // opens the cone by the angle alone at any frame
-                        // rate; written as the product the two reduce to.
+                        // Not scaled by the frame time: retail divides by it and multiplies again,
+                        // so a turn opens the cone by its angle alone.
                         turn += d.abs() * 0.01 * def.hip_spread_turn_add;
                     }
                 }
@@ -365,9 +321,8 @@ fn angle_delta_deg(a: i32, b: i32) -> f32 {
     (d + 180.0).rem_euclid(360.0) - 180.0
 }
 
-/// What `BG_GetMinSpreadForWeapon` reads off a playerstate: the stance flags
-/// and the eye's leg, the leg timed against the caller's clock. The default
-/// is a settled stand.
+/// What `BG_GetMinSpreadForWeapon` reads off a playerstate; the leg is timed against the caller's
+/// clock. The default is a settled stand.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SpreadStance {
     /// `pm_flags` 0x1 and 0x2.
@@ -400,9 +355,8 @@ impl SpreadStance {
     }
 }
 
-/// `BG_GetMinSpreadForWeapon` (`game.mp.i386.so` 0x37114, dll 0x3000fa50),
-/// combat doc 2.1: the hip cone's minimum, blended linearly in time between
-/// the two ends of a running leg of the eye, not along its curve.
+/// `BG_GetMinSpreadForWeapon` (`game.mp.i386.so` 0x37114, dll 0x3000fa50), combat doc 2.1: blended
+/// linearly in time between the two ends of the eye's leg, not along its curve.
 pub fn hip_spread_min(def: &WeaponDef, s: &SpreadStance) -> f32 {
     let (stand, ducked, prone) = (
         def.hip_spread_stand_min,
@@ -437,11 +391,8 @@ pub fn pm_weapon(
     dt_ms: i32,
     events: &mut Vec<PmEvent>,
 ) {
-    // Both `weapAnim` setters write nothing on a cmd whose weapon byte is 0
-    // (1.1 dll 0x3000ffe0 and 0x30010010, 1.5b 0x2d9b8 and 0x2da19, UO
-    // 0x33f9c and 0x34024; combat doc 1.2): a raise of empty hands keeps
-    // `WEAP_RAISE` past its finish. UO's writes a `gas` weapon's index
-    // bare, the toggle cleared.
+    // Neither setter writes on a cmd whose weapon byte is 0 (1.1 dll 0x3000ffe0, 0x30010010, 1.5b
+    // 0x2d9b8, 0x2da19, UO 0x33f9c, 0x34024; 1.2). UO writes a `gas` index without the toggle.
     let anim = ps.weap_anim;
     let gas = ps.rules == MoveRules::Uo
         && weapon_def(weapons, ps.weapon).is_some_and(|d| d.weapon_type == WEAPON_TYPE_GAS);
@@ -460,11 +411,8 @@ fn pm_weapon_step(
     dt_ms: i32,
     events: &mut Vec<PmEvent>,
 ) {
-    // `PM_UpdateAimDownSightLerp` opens the machine, ahead of the grenade
-    // and the timers (1.1 0x39143, 1.5 0x30467, UO `PM_Weapon`'s first
-    // call), so it reads the timers and the state the frame starts with. The
-    // fraction rides on the held weapon's own transition times, so it stands
-    // still while the weapon has no def to read them from.
+    // `PM_UpdateAimDownSightLerp` runs ahead of the grenade and the timers (1.1 0x39143, 1.5
+    // 0x30467), so it reads those the frame starts with.
     if let Some(def) = weapon_def(weapons, ps.weapon) {
         advance_ads(ps, def, dt_ms);
         if cook(ps, input, def, dt_ms, events) {
@@ -478,24 +426,15 @@ fn pm_weapon_step(
         deploy_driver(ps, def, events);
     }
 
-    // "finish a raise": the state ends when `raiseTime` does. A held trigger
-    // keeps it going, the semi-automatic latch pinning `weaponTime` at 1
-    // (section 1.4): the capture's `cancel` step raises the carbine under a
-    // held bit and reads `weaponstate` 1 for 2.7 s, where `to_frag` leaves it
-    // after `raiseTime`.
+    // The raise ends when `raiseTime` does; a held trigger keeps it going, since the semi-automatic
+    // latch pins `weaponTime` at 1 (section 1.4).
     if ps.weaponstate == WEAPON_RAISING && ps.weapon_time_ms == 0 {
         ps.weaponstate = WEAPON_READY;
         set_anim(ps, WEAP_IDLE);
     }
     let Some(def) = weapon_def(weapons, ps.weapon) else {
-        // Any index the table cannot resolve, which with the stock table is
-        // only weapon 0: nothing to read a melee, a reload or a shot from.
-        // The switch path still runs, which is what lets a player whose last
-        // grenade `BG_TakePlayerWeapon` took ask for another weapon and get
-        // it (section 1.8, and 1.12 for the three stops that really do end
-        // `PM_Weapon`). Weapon 0 takes `putaway`'s short branch, so the
-        // pickup lands on this frame; a held index with no def would take the
-        // ordinary path and write `WEAP_DROP` with a drop time of 0.
+        // No def, in practice weapon 0. The switch path still runs (1.8, 1.12), so a player whose
+        // last grenade is gone can ask for another, and the pickup lands on this frame.
         if begin_change(ps, input, weapons, events)
             && ps.weaponstate == WEAPON_DROPPING
             && ps.weapon_time_ms == 0
@@ -511,10 +450,8 @@ fn pm_weapon_step(
         return;
     }
     if begin_change(ps, input, weapons, events) {
-        // The pickup half runs later in the same `PM_Weapon` (section 1.8), so
-        // a putaway that left no drop time (the cancelled pullback, a weapon
-        // gone from under the player) raises on this frame and never shows
-        // `weaponstate` 2.
+        // The pickup half runs later in the same `PM_Weapon` (section 1.8): a putaway without a
+        // drop time raises on this frame and never shows `weaponstate` 2.
         if ps.weaponstate == WEAPON_DROPPING && ps.weapon_time_ms == 0 {
             pickup(ps, input, weapons, events);
         }
@@ -541,10 +478,8 @@ fn pm_weapon_step(
         }
         return;
     }
-    // Retail's gate (0x3925a): a running `weaponTime` or `weaponDelay` ends
-    // the frame unless the delay ran out on it. The swing's and the bolt's
-    // delay edges are spent above, so the one that gets past here is a shot
-    // waiting out its delay (section 1.5).
+    // 0x3925a: a running `weaponTime` or `weaponDelay` ends the frame, unless a shot's delay ran
+    // out on it (section 1.5).
     let shot_due = delay_expired && ps.weaponstate == WEAPON_FIRING;
     if ps.weapon_time_ms != 0 && !shot_due {
         return;
@@ -555,9 +490,8 @@ fn pm_weapon_step(
     if ps.weapon_delay_ms != 0 && !delay_expired {
         return;
     }
-    // The melee finish's second arm (0x38f15): the swing relaxes into the
-    // idle pose on the first frame both timers are out, and that frame
-    // fires nothing (section 1.10).
+    // The melee finish's second arm (0x38f15): the frame both timers are out goes to idle and fires
+    // nothing (section 1.10).
     if ps.weaponstate == WEAPON_MELEE_RELAX {
         hold_anim(ps, WEAP_IDLE);
         ps.weaponstate = WEAPON_READY;
@@ -585,14 +519,9 @@ fn pm_weapon_step(
     fire(ps, def, events);
 }
 
-/// UO's grenade cook, `PM_Weapon` (0x3726c) ahead of its timers, for a
-/// `cookOffHold` grenade: an edge of the sight button on a pulled grenade
-/// whose fuse is still whole spoons it (10 ms off, `EV_GRENADE_SPOON`),
-/// and from then the fuse runs by the frame. Under 51 ms the grenade goes
-/// by itself with 50 left: the throw's event, `EV_GRENADE_SUICIDE` for one
-/// with `explosionInnerDamage` (the server kills the thrower), a round
-/// off the clip and 1600 ms of `weaponTime`. Returns whether that ended
-/// the frame (coduo-movement.md, 12).
+/// UO's grenade cook (0x3726c, coduo-movement.md, 12): a sight press spoons a pulled `cookOffHold`
+/// grenade, then the fuse runs by the frame. Under 51 ms it goes by itself with 50 left, as a
+/// suicide with `explosionInnerDamage`. Returns whether that ended the frame.
 fn cook(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -664,21 +593,15 @@ fn uo_may_fire(ps: &PlayerState, def: &WeaponDef) -> bool {
 /// 0x9d4e8).
 const LMG_SETTLED: f32 = 0.99;
 
-/// UO's deploy driver (0x35b66), for `lmg` and `spotter` weapons, after
-/// the sight's lerp: a sight flag on a weapon short of the sight starts the
-/// deploy, its loss off the hip starts the breakdown, each `adsTransInTime`
-/// or `adsTransOutTime` long. A raise, a drop, a swing and (sighted) a
-/// reload leave it alone.
+/// UO's deploy driver (0x35b66) for `lmg` and `spotter` weapons, after the sight's lerp: the sight
+/// flag starts the deploy, its loss the breakdown, `adsTransInTime` and `adsTransOutTime` long. A
+/// raise, a drop, a swing and (sighted) a reload leave it alone.
 fn deploy_driver(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
     if ps.rules != MoveRules::Uo || !def.deploys() {
         return;
     }
-    // State 13's arm (0x35bed) raises `LMG_BREAKDOWN` again, forced and as
-    // a continue, on the move whose `PM_CheckDuck` took the eye into or out
-    // of prone (`pmove_t` +0x100, `PlayerState::prone_flip`): the same
-    // clause's anim is left alone, the other stance's clause restarts the
-    // torso on its own timer (player-model-anim-system.md, "The takeoff
-    // and the landing").
+    // State 13's arm (0x35bed) raises `LMG_BREAKDOWN` again when the eye goes into or out of prone
+    // (`pmove_t` +0x100): the other stance's clause restarts the torso.
     if ps.weaponstate == WEAPON_BREAKDOWN && ps.prone_flip {
         ps.breakdown_continue = true;
     }
@@ -700,9 +623,7 @@ fn deploy_driver(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent
     }
 }
 
-/// UO's `PM_InteruptWeaponWithSprintMove` (0x33a44), on the cmd after a
-/// sprinting one: a deploy or a breakdown is dropped with its timers and
-/// the gun comes up.
+/// UO's `PM_InteruptWeaponWithSprintMove` (0x33a44), on the cmd after a sprinting one.
 pub fn interrupt_with_sprint(ps: &mut PlayerState) {
     if matches!(ps.weaponstate, WEAPON_DEPLOY | WEAPON_BREAKDOWN) {
         ps.weapon_time_ms = 0;
@@ -714,12 +635,9 @@ pub fn interrupt_with_sprint(ps: &mut PlayerState) {
     }
 }
 
-/// `PmoveSingle`'s prone move key, the first thing a cmd runs (1.1d
-/// 0x33e75, 1.5b 0x27fde, UO 0x2d67b; cod11-combat.md 1.13): on a prone
-/// body (`pm_flags` 1) whose forward or right move grew in magnitude since
-/// the last cmd, `PM_InteruptWeaponWithProneMove` (1.1d 0x37488, 1.5b
-/// 0x2d4bc, UO 0x338b0) drops a busy state, and the sight goes with it
-/// unless the state is one the press leaves alone.
+/// `PmoveSingle`'s first act (1.1d 0x33e75, 1.5b 0x27fde, UO 0x2d67b; 1.13): on a prone body whose
+/// forward or right move grew since the last cmd, `PM_InteruptWeaponWithProneMove` (1.1d 0x37488,
+/// 1.5b 0x2d4bc, UO 0x338b0) drops a busy state and the sight.
 pub fn prone_move_key(
     ps: &mut PlayerState,
     cmd: &crate::net::msg::UserCmd,
@@ -738,12 +656,9 @@ pub fn prone_move_key(
     }
 }
 
-/// `PM_InteruptWeaponWithProneMove`: whether the sight drops. A shot and a
-/// swing's relax keep both; the reloads, a raise, a drop and (on UO) a
-/// rechamber keep the state; anything else (1.1's and 1.5's rechamber, a
-/// swing's windup, UO's deploy and breakdown) goes back to ready with its
-/// timers cleared and the idle anim, and the next `PM_Weapon` starts over
-/// from there. UO keeps a sighted LMG first of all.
+/// `PM_InteruptWeaponWithProneMove`: whether the sight drops. A shot and a swing's relax keep both;
+/// the reloads, a raise, a drop and (on UO) a rechamber keep the state; anything else goes back to
+/// ready. UO keeps a sighted LMG first of all.
 fn interrupt_with_prone_move(
     ps: &mut PlayerState,
     def: Option<&WeaponDef>,
@@ -771,11 +686,8 @@ fn interrupt_with_prone_move(
     }
 }
 
-/// `PM_Weapon` 0x39228-0x39254 (1.5 0x30643): unless the rechamber check
-/// stopped it, a body with `pm_flags` 0x1 and a move key, or a swing
-/// (states 10 and 11), holds the hip cone at 255. Retail's helpers before it
-/// all run, so every early return of [`pm_weapon`] but the rechamber's calls
-/// this.
+/// 0x39228-0x39254 (1.5 0x30643): a prone body with a move key, or a swing, holds the hip cone
+/// at 255. Every early return of [`pm_weapon`] but the rechamber's calls this.
 fn open_cone_on_prone_move(ps: &mut PlayerState, input: &PmInput) {
     let moving = input.forward != 0.0 || input.right != 0.0;
     // UO holds it open on a sprint with a move key too.
@@ -811,18 +723,8 @@ fn advance_timers(
             && ps.ammoclip[def.clip_index] != 0
     });
     ps.weapon_time_ms = i32::from(latched);
-    // The anim leaves the shot on this frame even when the state does not.
-    // A rechamber ending writes no anim at all: pavlov's capture drops from
-    // `weaponstate` 4 to 0 with `weapAnim` still reading the rechamber index,
-    // and its sustained fire never shows the idle index between two shots.
-    //
-    // An unlatched shot leaves state 3 standing: the trigger-release check
-    // ends it later in the frame, after the rechamber check has passed, so a
-    // bolt-action rechambers on the next cmd (UO's jeep passenger capture,
-    // coduo-vehicles.md 7; the timer is 0x387c0 on 1.1, 0x2f5ce on 1.5 and
-    // 0x360fa on UO, all three alike). A latched trigger ends states 3, 4, 10
-    // and 11 here with the idle pose, so a held bolt-action rechambers on
-    // this very cmd (section 1.4).
+    // A latched shot, rechamber or swing is ready again here (0x387c0, 1.5 0x2f5ce, UO 0x360fa;
+    // 1.4). An unlatched shot keeps state 3 until the trigger-release check.
     if latched
         && matches!(
             ps.weaponstate,
@@ -833,9 +735,7 @@ fn advance_timers(
         ps.weaponstate = WEAPON_READY;
         return delay_expired;
     }
-    // Unlatched, the timer only zeroes `weaponTime` (0x388d0): a rechamber
-    // (4) ends in the trigger-release check or the next shot, and a swing's
-    // relax (11) in the melee finish, both later in `PM_Weapon`.
+    // Unlatched, the timer only zeroes `weaponTime` (0x388d0): the state ends later in `PM_Weapon`.
     delay_expired
 }
 
@@ -906,21 +806,15 @@ fn melee_finish(
     ps.weaponstate = WEAPON_MELEE_RELAX;
 }
 
-/// The weapon-change check of section 1.8. A jump and a stance change do
-/// nothing here: the captures that read `weaponstate` 2 at both were taken
-/// with `cmd.weapon` 0, which this check reads as a request to holster.
+/// The weapon-change check of section 1.8. A jump and a stance change do nothing here.
 fn begin_change(
     ps: &mut PlayerState,
     input: &PmInput,
     weapons: &[Option<WeaponDef>],
     events: &mut Vec<PmEvent>,
 ) -> bool {
-    // Only a running `weaponTime` guards the check: then a reload or a
-    // rechamber may be cut short, and a shot, a swing or a running
-    // `weaponDelay` may not (dll 0x300112e0, UO 0x362ea). A pullback holds
-    // `weaponTime` at 0, so a switch interrupts it whatever `weaponDelay`
-    // reads (the capture's `cancel` step, section 1.14), and so does the
-    // cmd a released shot's time runs out on, while its state 3 still stands.
+    // A running `weaponTime` guards a shot, a swing and a running `weaponDelay`, not a reload or a
+    // rechamber (dll 0x300112e0, UO 0x362ea). A pullback holds it at 0 (1.14).
     if ps.weapon_time_ms != 0
         && !matches!(ps.weaponstate, WEAPON_RECHAMBERING..=WEAPON_RELOAD_END)
         && (matches!(
@@ -930,17 +824,14 @@ fn begin_change(
     {
         return false;
     }
-    // The ladder forces weapon 0 (section 1.8's `pm_flags & 0x10`; 1.12 reads
-    // that bit as the ladder), and with empty hands it ends the check before
-    // the cmd byte is read (section 9.7).
+    // The ladder forces weapon 0 (section 1.8), and with empty hands ends the check before the cmd
+    // byte is read (section 9.7).
     if hands_forced_empty(ps) {
         if ps.weapon == 0 {
             return false;
         }
-        // Off the ladder or after `enableWeapon` only the cmd byte brings a
-        // weapon back, so a cmd that echoes the holstered 0 stays
-        // empty-handed (retail UO, `gametypes/mp_foy-basend-*-uo.txt`:
-        // weapon 0 from the plant on; 1.1 ladder, section 9.7).
+        // Afterwards only the cmd byte brings a weapon back: a cmd that echoes the holstered 0
+        // stays empty-handed (section 9.7).
         return putaway(ps, weapons, 0, events);
     }
     if ps.weapon != 0 && !holds(ps, ps.weapon) {
@@ -954,16 +845,13 @@ fn begin_change(
     false
 }
 
-/// The ladder, or 1.5's `disableWeapon`: 1.5's pmove tests `pm_flags`
-/// 0x100000 beside the ladder's 0x10 at each site (game.mp 0x2e43d,
-/// 0x2f7be) and holsters the same way.
+/// The ladder, or 1.5's `disableWeapon`, `pm_flags` 0x100000, tested beside the ladder's 0x10 at
+/// each site (game.mp 0x2e43d, 0x2f7be).
 fn hands_forced_empty(ps: &PlayerState) -> bool {
     ps.on_ladder || ps.weapon_disabled
 }
 
-/// Whether `to` is `from`'s `altWeapon`, the select-fire mode on the same gun
-/// (def `+0x2fc`): the switch between the two is the alt arm of the putaway
-/// and the pickup.
+/// Whether `to` is `from`'s `altWeapon` (def `+0x2fc`), the select-fire mode on the same gun.
 fn is_alt_of(weapons: &[Option<WeaponDef>], from: u8, to: u8) -> bool {
     to != 0 && weapon_def(weapons, from).is_some_and(|d| d.alt_index == usize::from(to))
 }
@@ -987,10 +875,8 @@ fn putaway(
     }
     ps.weapon_delay_ms = 0;
     ps.weaponstate = WEAPON_DROPPING;
-    // The short branch of section 1.8: a weapon that is gone from under the
-    // player, and a grenade still on its pin, go without a drop time, an anim
-    // or an event. Retail also ORs `pm_flags` 0x400 in for a prone player;
-    // nothing reads that bit.
+    // The short branch of section 1.8: a weapon gone from under the player and a grenade on its pin
+    // go without a drop time, an anim or an event.
     if ps.weapon == 0 || !holds(ps, ps.weapon) || ps.grenade_time_left_ms > 0 {
         ps.weapon_time_ms = 0;
         if ps.grenade_time_left_ms > 0 {
@@ -1015,9 +901,7 @@ fn putaway(
         set_anim(ps, WEAP_ALTSWITCHFROM);
         push(events, EV_WEAPON_ALT);
     } else if !def.is_some_and(|d| d.clip_only && ps.ammoclip[d.clip_index] == 0) {
-        // The capture's `to_frag` reads `weapAnim` 521 through the whole
-        // putaway, `WEAP_DROP` with the toggle flipped. A spent `clipOnly`
-        // weapon goes down with neither the anim nor the event.
+        // A spent `clipOnly` weapon goes down with neither the anim nor the event.
         set_anim(ps, WEAP_DROP);
         push(events, EV_PUTAWAY_WEAPON);
     }
@@ -1028,10 +912,9 @@ fn putaway(
     true
 }
 
-/// The tail of the putaway's alt arm (`.so` 0x37c94..0x37d7a): the slot the
-/// held weapon, or a mode along its `altWeapon` chain, stands in takes the
-/// mode switched to, so `weaponslots` names the mode in hand. Slot types 1
-/// and 2 (`primary`, `primaryb`) share the two primary slots.
+/// The tail of the putaway's alt arm (`.so` 0x37c94..0x37d7a): the slot that holds the weapon, or a
+/// mode along its `altWeapon` chain, takes the mode switched to. Slot types 1 and 2 (`primary`,
+/// `primaryb`) share the two primary slots.
 fn alt_slot_swap(ps: &mut PlayerState, weapons: &[Option<WeaponDef>], target: u8) {
     let slot_type = |w: u8| weapon_def(weapons, w).map_or(0, WeaponDef::slot_type);
     let from = ps.weapon;
@@ -1060,10 +943,8 @@ fn alt_slot_swap(ps: &mut PlayerState, weapons: &[Option<WeaponDef>], target: u8
     }
 }
 
-/// The pickup half of section 1.8 (`.so` 0x37d84): the weapon raised is
-/// the cmd's byte, forced to 0 on the ladder (retail's `pm_flags & 0x10`;
-/// 1.5's `disableWeapon` too, 0x2e4bc), when not held or past the table. A
-/// putaway whose cmds go back to the old byte raises the old weapon.
+/// The pickup half of section 1.8 (`.so` 0x37d84): raises the cmd's byte, 0 on the ladder (1.5's
+/// `disableWeapon` too, 0x2e4bc), when not held or past the table, whatever the putaway was for.
 fn pickup(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -1078,9 +959,7 @@ fn pickup(
         } else {
             target
         };
-    // The arms are exclusive and each writes `weapAnim` once: the same
-    // weapon back in hand goes idle, a different one raises. The capture's
-    // `to_frag` counts the toggle flips that prove it (section 1.14).
+    // One `weapAnim` write an arm (section 1.14).
     if ps.weapon == old {
         ps.weaponstate = WEAPON_READY;
         set_anim(ps, WEAP_IDLE);
@@ -1181,9 +1060,8 @@ fn begin_reload(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>
 
 /// One reload of the clip, or one segment of a segmented reload.
 fn begin_reload_proper(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) -> bool {
-    // Only a bullet weapon (`weaponType` 0) reloads from empty: a rocket's
-    // dry reload takes `reloadTime` (combat doc 1.7; 1.1 cgame 0x30010330,
-    // 1.5b and UO alike).
+    // Only a bullet weapon (`weaponType` 0) reloads from empty: a rocket's dry reload takes
+    // `reloadTime` (combat doc 1.7; 1.1 cgame 0x30010330).
     let empty = ps.ammoclip[def.clip_index] == 0 && def.is_bullet();
     let (anim, time, event) = if empty {
         (
@@ -1206,10 +1084,9 @@ fn begin_reload_proper(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<P
     true
 }
 
-/// A reload's `weaponDelay` (section 1.3): the smaller of the add time and the
-/// state's own time, or 1 while a bolt-action still holds its spent case, so
-/// the brass leaves before the rounds land. An add time of 0 would never fire
-/// the edge that loads the clip at all, so it lands at the end of the state.
+/// A reload's `weaponDelay` (section 1.3), or 1 while a bolt-action still holds its spent case, so
+/// the brass leaves before the rounds land. An add time of 0 would never load the clip, so it lands
+/// at the end of the state.
 fn reload_delay(ps: &PlayerState, def: &WeaponDef, add_ms: i32) -> i32 {
     if def.bolt_action && rechamber_pending(ps) {
         let bolt = ms(def.rechamber_bolt_time);
@@ -1321,10 +1198,9 @@ fn reload_delay_edge(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmE
     ps.ammo[ai] -= take;
 }
 
-/// The rechamber check of section 1.9, which runs off the weapon's bit in
-/// `ps.weaponrechamber`. True, ending `PM_Weapon` ahead of the prone cone,
-/// only on the bolt's delay edge with the rechamber still running, as
-/// `.so` 0x375d0 returns.
+/// Section 1.9, off the weapon's bit in `ps.weaponrechamber`. True only on the bolt's delay edge
+/// with the rechamber still running, which ends `PM_Weapon` ahead of the prone cone (`.so`
+/// 0x375d0).
 fn rechamber_check(
     ps: &mut PlayerState,
     def: &WeaponDef,
@@ -1388,11 +1264,8 @@ fn pullback(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
     ps.weaponstate = WEAPON_FIRING;
 }
 
-/// Sections 1.11 and 1.14, the frames an armed grenade owns. Nothing counts
-/// the fuse down: the throw is the trigger coming up once `holdFireTime` has
-/// run out, and while the bit is held the capture reads `weaponDelay` pinned
-/// at 1, the same shape the semi-automatic latch gives `weaponTime`
-/// (section 1.4). Returns whether the frame is spent.
+/// The frames an armed grenade owns (1.11, 1.14); true when the frame is spent. The throw is the
+/// trigger coming up once `holdFireTime` has run out; a held one pins `weaponDelay` at 1.
 fn grenade_hold(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -1427,18 +1300,15 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
             pullback(ps, def, events);
             return;
         }
-        // A dry pull arms the same hold without the pin (`.so` 0x38a5c ..
-        // 0x38aeb, then state 3 at 0x38ba1) and goes on to the dry arm
-        // below (section 1.11).
+        // A dry pull arms the same hold without the pin (`.so` 0x38a5c..0x38aeb, state 3 at
+        // 0x38ba1; section 1.11).
         ps.weapon_delay_ms = ms(def.hold_fire_time);
         ps.weapon_time_ms = 0;
         ps.weaponstate = WEAPON_FIRING;
     }
     let (ci, ai) = (def.clip_index, def.ammo_index);
-    // `.so` 0x38a44 arms the shot's timers and state ahead of the ammo check
-    // (step 1), so a dry trigger holds `weaponstate` 3 for `fireTime` plus
-    // step 2's 500 ms. A grenade keeps `weaponDelay` at the 0 the release
-    // left it, which is what the capture's three throw frames read.
+    // Ahead of the ammo check (`.so` 0x38a44, step 1), so a dry trigger holds state 3 for
+    // `fireTime` plus step 2's 500 ms. A grenade keeps `weaponDelay` 0.
     if !grenade {
         ps.weapon_delay_ms = ms(def.fire_delay);
         ps.weapon_time_ms = ms(def.fire_time);
@@ -1468,9 +1338,8 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
         }
         return;
     }
-    // Step 3: a delay the arm left stops the shot. It fires on the frame the
-    // delay runs out, through `pm_weapon`'s expired-delay path, which arms
-    // again: by then the sight is up and an `adsFire` delay comes out 0.
+    // Step 3: a delay stops the shot, which fires through `pm_weapon`'s expired-delay path on the
+    // frame it runs out.
     if ps.weapon_delay_ms != 0 {
         return;
     }
@@ -1505,10 +1374,8 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
         },
         parm,
     });
-    // Section 1.5 step 9: a `clipOnly` weapon with nothing left tells the
-    // client so. Retail also takes the weapon away here, which pmove cannot:
-    // the host owns `ps.weapons`. UO keeps a spent spotter (game.mp.uo
-    // 0x35ce8 skips `weaponClass` 8; coduo-diff.md 21).
+    // Step 9: retail also takes the weapon away here; the host does that. UO keeps a spent spotter
+    // (game.mp.uo 0x35ce8 skips `weaponClass` 8; coduo-diff.md 21).
     if def.clip_only && last && ps.ammo[ai] == 0 && def.weapon_class != "spotter" {
         push(events, EV_NOAMMO);
     }
@@ -1559,9 +1426,7 @@ mod tests {
         (ps, vec![None, Some(d.clone())])
     }
 
-    /// One frame in the order `pmove` runs these in: the spread, then the ADS
-    /// flag, then the machine, then the cmd is remembered as the next frame's
-    /// `oldcmd`.
+    /// One frame in `pmove`'s order; the cmd becomes the next frame's `oldcmd`.
     fn step(
         ps: &mut PlayerState,
         weapons: &[Option<WeaponDef>],
@@ -1625,9 +1490,6 @@ mod tests {
         step(ps, weapons, &input, frames)
     }
 
-    /// The wire carries 64 clip slots: a table naming more clips drops the
-    /// weapons past them, so holding the last one cannot index past
-    /// `ammoclip`.
     #[test]
     fn a_weapon_past_the_clip_slots_is_dropped_not_indexed() {
         let mut w: Vec<Option<WeaponDef>> = std::iter::once(None)
@@ -1671,9 +1533,6 @@ mod tests {
         d
     }
 
-    /// 1.11: the pullback arms the fuse for `fuseTime` and holds the pin for
-    /// `holdFireTime`; the release after that throws, taking one from the clip
-    /// and carrying what is left of the fuse as the event's parm.
     #[test]
     fn a_grenade_pulls_back_and_throws_on_release() {
         let (mut ps, w) = armed(&frag());
@@ -1718,9 +1577,7 @@ mod tests {
         assert_eq!(ps.ammoclip[1], 2);
     }
 
-    /// A grenade released with its delay counted down to 1 throws on the next
-    /// cmd, which takes it to 0: the both capture's 1 ms cmd at 29600 (combat
-    /// doc 1.14, "The throw's cmd").
+    /// Combat doc 1.14, "The throw's cmd".
     #[test]
     fn a_released_grenade_throws_once_its_delay_reads_0() {
         let (mut ps, w) = armed(&frag());
@@ -1749,9 +1606,7 @@ mod tests {
         );
     }
 
-    /// The `pin_out` step of `mp_carentan-tdm-grenade.txt`: retail 1.1 MP
-    /// never counts `grenadeTimeLeft` down, so a held trigger cooks forever
-    /// and the grenade leaves only on the release.
+    /// The `pin_out` step of `mp_carentan-tdm-grenade.txt`.
     #[test]
     fn a_held_grenade_does_not_throw_itself() {
         let (mut ps, w) = armed(&frag());
@@ -1767,10 +1622,8 @@ mod tests {
         assert_eq!(ps.ammoclip[1], 3);
     }
 
-    /// UO's setter writes a `gas` weapon's index without the toggle
-    /// (game.mp.uo 0x33fcd..0x33ff2): the `uo-flame` capture's flamethrower
-    /// reads `weapAnim` 2 firing and 0 between bursts, never 0x200. 1.1's
-    /// rules flip the toggle on the same weapon.
+    /// game.mp.uo 0x33fcd..0x33ff2; the `uo-flame` capture reads `weapAnim` 2 firing and 0 between
+    /// bursts.
     #[test]
     fn a_uo_gas_weapon_fires_without_the_toggle() {
         let mut d = carbine();
@@ -1798,10 +1651,7 @@ mod tests {
         }
     }
 
-    /// UO's cook (coduo-movement.md 12, the `uofoot` captures): the sight
-    /// pressed on a pulled frag spoons it once, the fuse then runs by the
-    /// frame, and under 51 ms the frag goes by itself with 50 left and the
-    /// suicide event. Without the press the fuse holds as on 1.1.
+    /// coduo-movement.md 12, the `uofoot` captures. Without the press the fuse holds as on 1.1.
     #[test]
     fn a_uo_frag_cooks_once_spooned_and_goes_by_itself() {
         let mut d = frag();
@@ -1846,10 +1696,8 @@ mod tests {
         assert_eq!(ps.ammoclip[1], 2);
     }
 
-    /// An empty clip has no pin to pull, but the pull still arms the hold
-    /// (`.so` 0x38a44): `weaponDelay` `holdFireTime`, state 3, then the dry
-    /// arm's idle and 500 ms (0x38bbc), with no `EV_NOAMMO` for a grenade
-    /// and no fuse. With rounds in reserve the same pull begins a reload.
+    /// `.so` 0x38a44, then the dry arm (0x38bbc) with no `EV_NOAMMO` and no fuse. With rounds in
+    /// reserve the pull begins a reload.
     #[test]
     fn a_dry_grenade_pull_holds_the_firing_state() {
         let (mut ps, w) = armed(&frag());
@@ -1877,10 +1725,7 @@ mod tests {
         assert_eq!(ps.grenade_time_left_ms, 0);
     }
 
-    /// The `cancel` step of `mp_carentan-tdm-grenade.txt`: a weapon change
-    /// during a pullback drops the grenade with no putaway at all (no
-    /// `EV_PUTAWAY_WEAPON`, no drop time, no round spent), and the raise
-    /// lands on the same frame.
+    /// The `cancel` step of `mp_carentan-tdm-grenade.txt`.
     #[test]
     fn a_weapon_change_cancels_a_cooking_grenade() {
         let (mut ps, mut w) = armed(&frag());
@@ -1910,13 +1755,8 @@ mod tests {
         assert_eq!(ps.ammoclip[1], 3);
     }
 
-    /// The last frag leaves the player holding nothing, and the machine has
-    /// to keep answering the usercmd's weapon byte from there. Retail's
-    /// `BG_TakePlayerWeapon` clears the held bit on the last round of a
-    /// `clipOnly` weapon (section 1.5, step 9), the change check then begins
-    /// a change to 0 because the player no longer owns `ps.weapon`
-    /// (section 1.8), and the next weapon the client asks for still has to
-    /// arrive: only the three stops of 1.12 end `PM_Weapon` outright.
+    /// `BG_TakePlayerWeapon` clears the held bit (step 9), the change check begins a change to 0
+    /// (section 1.8), and the next weapon asked for still has to arrive (1.12).
     #[test]
     fn a_player_who_lost_its_last_grenade_can_switch_back() {
         let (mut ps, mut w) = armed(&frag());
@@ -1957,18 +1797,16 @@ mod tests {
             weapon: 1,
             ..Default::default()
         };
-        // The change to 0 raises empty hands, and the event with it: the
-        // retail grenade capture's `throw_down` moves `eventSequence` by one
-        // 155 on the frame `weapon` reads 0.
+        // The change to 0 raises empty hands with one event, as the retail grenade capture's
+        // `throw_down` reads.
         let mut ev = Vec::new();
         while ps.weapon != 0 {
             ev.extend(step(&mut ps, &w, &asks_for_the_frag, 1));
         }
         assert_eq!(ev, vec![EV_RAISE_WEAPON]);
         step(&mut ps, &w, &asks_for_the_frag, 40);
-        // It stays there while the client keeps asking for a weapon it does
-        // not own: the retail grenade capture's `idle_after` reads `weapon` 0
-        // under exactly that input.
+        // It stays there while the client asks for a weapon it does not own (the capture's
+        // `idle_after`).
         assert_eq!(ps.weapon, 0);
         assert_eq!(ps.weaponstate, WEAPON_READY);
 
@@ -1977,10 +1815,8 @@ mod tests {
             ..Default::default()
         };
         let ev = step(&mut ps, &w, &asks_for_the_carbine, 1);
-        // Weapon 0 has no drop time, so the raise lands on the same frame,
-        // and a raise out of empty hands raises no event: both retail swaps
-        // of the pickup capture read `weapon` 0 to the new one with
-        // `eventSequence` unmoved.
+        // Weapon 0 has no drop time, so the raise lands on the same frame, without an event (the
+        // retail pickup capture).
         assert!(ev.is_empty(), "{ev:?}");
         assert_eq!(ps.weapon, 2);
         assert_eq!(ps.weaponstate, WEAPON_RAISING);
@@ -2001,11 +1837,8 @@ mod tests {
         );
     }
 
-    /// The ladder forces weapon 0 in the pickup half too (1.8, dll
-    /// 0x300107c0: the new weapon is `cmd.weapon` forced to 0 when
-    /// `pm_flags & 0x10` is set). Without it a climber with nothing in hand
-    /// raises whatever its cmd byte names and the next frame's ladder clause
-    /// holsters it again, once per `raiseTime` for the whole climb.
+    /// 1.8, dll 0x300107c0. Else the pickup would raise the cmd's weapon and the ladder holster it
+    /// again, once per `raiseTime`.
     #[test]
     fn a_climber_with_nothing_in_hand_raises_nothing() {
         let (mut ps, w) = armed(&carbine());
@@ -2018,17 +1851,14 @@ mod tests {
         let anim = ps.weap_anim;
         for _ in 0..40 {
             assert_eq!(step(&mut ps, &w, &asks, 1), Vec::<i32>::new());
-            // No change starts at all (`begin_change`'s ladder arm returns
-            // on weapon 0), so the idle toggle never flips: the retail
-            // ladder capture holds `weapAnim` 0x200 for the whole climb.
+            // No change starts, so the idle toggle never flips: the retail ladder capture holds
+            // `weapAnim` 0x200.
             assert_eq!(ps.weap_anim, anim);
         }
         assert_eq!(ps.weapon, 0);
         assert_eq!(ps.weaponstate, WEAPON_READY);
     }
 
-    /// 1.10: the melee bit swings once per press (the swipe, the hit event
-    /// when `meleeDelay` runs out, and idle when `meleeTime` does).
     #[test]
     fn the_melee_bit_swings_once_per_press() {
         let (mut ps, w) = armed(&with_melee(carbine()));
@@ -2054,7 +1884,6 @@ mod tests {
         assert_eq!(ps.ammoclip[1], 15);
     }
 
-    /// A weapon with no `meleeDamage` ignores the bit.
     #[test]
     fn a_weapon_without_melee_damage_ignores_the_bit() {
         let (mut ps, w) = armed(&carbine());
@@ -2112,8 +1941,7 @@ mod tests {
         assert_eq!(ps.weaponstate, WEAPON_READY);
     }
 
-    /// A mosin shot is 159, then 162 with `weaponstate` 4 for `rechamberTime`,
-    /// then 163 when the bolt closes (pavlov's three events per shot).
+    /// Pavlov's three events per shot: 159, 162, 163.
     #[test]
     fn a_bolt_action_rechambers_after_every_shot() {
         let (mut ps, w) = armed(&mosin());
@@ -2144,10 +1972,8 @@ mod tests {
         assert_eq!(ps.ammo[1], 15);
     }
 
-    /// A rocket launcher's dry clip reloads as a partial one, over
-    /// `reloadTime` with 151: the empty branch wants `weaponType` 0, and UO's
-    /// `bazooka_mp` sets no `reloadEmptyTime`, which read as a 0 ms reload
-    /// that never loaded (section 1.7).
+    /// The empty branch wants `weaponType` 0 (section 1.7); UO's `bazooka_mp` sets no
+    /// `reloadEmptyTime`.
     #[test]
     fn a_dry_rocket_launcher_reloads_over_reload_time() {
         let mut d = def(0.63, 0.0, 6.0, 0.4, 1, false);
@@ -2203,9 +2029,7 @@ mod tests {
         assert_eq!(step(&mut ps, &w, &input, 1), vec![EV_RELOAD_FROM_EMPTY]);
     }
 
-    /// No reserve: the tap clicks (149) and holds `weaponstate` 3 for
-    /// `fireTime` plus half a second, the idle anim left unwritten (section
-    /// 1.5; retail's `EV_NOAMMO` snapshot reads 3, 618, 0 a frame in).
+    /// Section 1.5: 149, state 3 for `fireTime` plus 500 ms, the idle anim not written.
     #[test]
     fn an_empty_weapon_with_no_reserve_clicks() {
         let (mut ps, w) = armed(&carbine());
@@ -2223,9 +2047,7 @@ mod tests {
         assert_eq!(run(&mut ps, &w, true, 1), vec![EV_NOAMMO]);
     }
 
-    /// The arm stores `fireDelay` before step 3 tests it, and arms again on
-    /// the frame it runs out, so a gun with one never fires (section 1.5).
-    /// Only grenades, which skip the arm, carry one in the stock files.
+    /// Section 1.5. Only grenades, which skip the arm, carry a delay in the stock files.
     #[test]
     fn a_fire_delay_rearms_on_every_pull_and_never_fires() {
         let mut d = def(0.0, 0.0, 2.0, 0.5, 15, false);
@@ -2237,10 +2059,7 @@ mod tests {
         assert_eq!(ps.weaponstate, WEAPON_FIRING);
     }
 
-    /// An `adsFire` weapon pulled from the hip arms `weaponDelay` for the
-    /// rest of the sight's raise and fires nothing; the delay forces the
-    /// sight up, and the shot goes on the frame it runs out, trigger held or
-    /// not (section 1.5, step 1 and 3; 0x3925a's gate).
+    /// Section 1.5, steps 1 and 3 (0x3925a): the delay is the rest of the sight's raise.
     #[test]
     fn an_ads_fire_shot_waits_for_the_sight() {
         let mut d = carbine_ads();
@@ -2267,9 +2086,7 @@ mod tests {
         assert_eq!(step(&mut ps, &w, &pull, 1), vec![EV_FIRE_WEAPON]);
     }
 
-    /// Unlatched, the timer leaves a swing's relax standing; the melee
-    /// finish ends it on the next pass and that frame fires nothing, so a
-    /// held trigger on an automatic shoots a frame later (0x388d0, 0x38f15).
+    /// The relax ends in the melee finish, which fires nothing (0x388d0, 0x38f15).
     #[test]
     fn a_held_trigger_fires_the_frame_after_the_relax_ends() {
         let mut d = with_melee(carbine());
@@ -2290,9 +2107,7 @@ mod tests {
         assert_eq!(run(&mut ps, &w, true, 1), vec![EV_FIRE_WEAPON]);
     }
 
-    /// The ramp rate is the file's: 300 ms up and 400 ms down on the carbine,
-    /// at `pml.msec / adsTransInTime` a frame, clamped at both ends rather
-    /// than overshooting (combat doc, 1.13).
+    /// The carbine's 300 ms up and 400 ms down (combat doc, 1.13).
     #[test]
     fn the_ads_fraction_ramps_at_the_weapon_files_rate() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2340,8 +2155,6 @@ mod tests {
         assert_eq!(ps.weapon_pos_frac, 0.0, "500 ms down");
     }
 
-    /// A weapon with `aimDownSight 0` (the grenades and the mounted MGs)
-    /// holds the fraction at 0 whatever the button does.
     #[test]
     fn a_weapon_with_no_sight_never_leaves_the_hip() {
         let mut d = carbine_ads();
@@ -2352,10 +2165,7 @@ mod tests {
         assert!(!ps.ads_active, "and the flag never takes either");
     }
 
-    /// The sight stays down for all of a reload but its last
-    /// `adsReloadTransTime`: 600 ms of the carbine's 2650, so the fraction
-    /// leaves 0 only once `weaponTime` is inside that window. The lerp runs
-    /// ahead of the timers, so it reads the time the frame starts with.
+    /// 600 ms of the carbine's 2650. The lerp runs ahead of the timers.
     #[test]
     fn the_reload_pins_the_sight_down_until_its_last_ads_reload_trans_time() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2382,8 +2192,6 @@ mod tests {
         assert!(ps.weapon_pos_frac > 0.0);
     }
 
-    /// Off the ground the flag drops, so the fraction ramps back down for the
-    /// whole jump and starts again on landing.
     #[test]
     fn an_airborne_player_loses_the_sight() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2403,7 +2211,6 @@ mod tests {
         assert!(ps.weapon_pos_frac > 0.875);
     }
 
-    /// A raise, a holster and a melee each drop the flag while they last.
     #[test]
     fn a_busy_weapon_refuses_the_sight() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2421,10 +2228,7 @@ mod tests {
         }
     }
 
-    /// The prone arm holds the flag where it is rather than setting it, for
-    /// as long as the sight was held on the previous cmd too and the body is
-    /// crawling. So a flag something else cleared does not come back until
-    /// the crawl stops.
+    /// The prone arm holds the flag where it is instead of setting it.
     #[test]
     fn a_crawling_prone_player_does_not_take_the_flag_back() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2449,8 +2253,6 @@ mod tests {
         assert!(ps.ads_active);
     }
 
-    /// `pm_flags` 0x80 rides on 0x20 but drops for a prone player and for the
-    /// whole of a reload, which 0x20 sits through.
     #[test]
     fn the_ads_walk_bit_drops_where_retails_does() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2465,9 +2267,7 @@ mod tests {
         assert_eq!(ads_pm_flags(&ps), 0);
     }
 
-    /// A held movement axis opens the cone faster than the carbine decays it
-    /// (8 against 4), so it saturates and stays there; standing still it
-    /// empties at `hipSpreadDecayRate * frametime * 255`, 51 a frame.
+    /// 8 a second against the carbine's 4; standing still, 51 of 255 a frame.
     #[test]
     fn the_move_term_saturates_the_spread_and_standing_still_empties_it() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2495,9 +2295,7 @@ mod tests {
         assert_eq!(ps.aim_spread_scale, 0.0);
     }
 
-    /// The stance multipliers scale the decay: the carbine's prone 1.1
-    /// against its ducked 1.0. Airborne halves it and adds 2.56 on top, which
-    /// is the only way the counter climbs with no input at all.
+    /// The carbine's prone 1.1 against its ducked 1.0. Airborne halves the decay and adds 2.56.
     #[test]
     fn the_stance_and_airborne_terms_scale_the_decay() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2525,10 +2323,7 @@ mod tests {
         );
     }
 
-    /// The turn term is the usercmd angle delta, frame-rate independent. It
-    /// is the one term the two fixture weapons cannot show: both spell
-    /// `hipSpreadTurnAdd 0`, and the BAR is the only stock MP file that does
-    /// not.
+    /// The BAR is the only stock MP file with a `hipSpreadTurnAdd`.
     #[test]
     fn the_turn_term_reads_the_usercmd_angle_delta() {
         let mut d = carbine_ads();
@@ -2556,8 +2351,6 @@ mod tests {
         );
     }
 
-    /// A settled sight takes none of the additions and all of the decay, so
-    /// walking with the sight up still closes the cone.
     #[test]
     fn a_settled_sight_skips_the_additions_but_not_the_decay() {
         let (mut ps, w) = armed(&carbine_ads());
@@ -2578,9 +2371,7 @@ mod tests {
         );
     }
 
-    /// A weapon with no decay rate at all (and a weapon index with no file
-    /// behind it) empties the counter in one frame, which is what retail's
-    /// `decay = 1.0` with no frame-time scaling does.
+    /// Retail's `decay = 1.0`, not scaled by the frame time.
     #[test]
     fn a_weapon_with_no_decay_rate_slams_the_spread_shut() {
         let mut d = carbine_ads();
@@ -2627,11 +2418,7 @@ mod tests {
         assert_eq!(ps.weap_anim & !ANIM_TOGGLEBIT, WEAP_ADS_ATTACK);
     }
 
-    /// Both `weapAnim` setters refuse a cmd whose weapon byte is 0 (section
-    /// 1.2): retail's grenade capture's last throw raises empty hands and
-    /// `throw_down` and `idle_after` read `WEAP_RAISE` from then on, where
-    /// the probe sent 0 for the weapon it no longer held. The raise still
-    /// finishes.
+    /// Section 1.2: the retail grenade capture reads `WEAP_RAISE` from its last throw on.
     #[test]
     fn a_cmd_weapon_byte_of_zero_writes_no_weapon_anim() {
         for (byte, anim) in [(0, WEAP_RAISE | ANIM_TOGGLEBIT), (1, WEAP_IDLE)] {
@@ -2649,11 +2436,6 @@ mod tests {
         }
     }
 
-    /// Every `weapAnim` write flips the toggle, `WEAP_IDLE` included, so each
-    /// transition is a different word from the one before it. At 50 ms frames
-    /// the shot's anim is always cleared before the next tap can fire, so
-    /// there is no pair of consecutive shot writes here to compare; the
-    /// capture's sustained fire, which has them, sees the same flip.
     #[test]
     fn every_weapon_anim_write_changes_the_word() {
         let (mut ps, w) = armed(&carbine());
@@ -2666,9 +2448,7 @@ mod tests {
         assert_eq!(ps.weap_anim, WEAP_ATTACK | ANIM_TOGGLEBIT);
     }
 
-    /// A ladder forces weapon 0 through the putaway, and the client's byte,
-    /// still the weapon it climbed with, raises it at the top (sections 1.8,
-    /// 9.7).
+    /// Sections 1.8, 9.7.
     #[test]
     fn the_ladder_holsters_the_weapon_and_gives_it_back() {
         let (mut ps, w) = armed(&carbine());
@@ -2689,9 +2469,7 @@ mod tests {
         assert_eq!(ps.weaponstate, WEAPON_RAISING);
     }
 
-    /// Off the ladder a byte of 0 raises nothing: retail's pickup half reads
-    /// only the cmd (section 9.7), so the old play client's echoed 0 kept a
-    /// climber empty-handed on a retail server.
+    /// Retail's pickup half reads only the cmd (section 9.7).
     #[test]
     fn a_climber_whose_byte_reads_zero_stays_empty_handed() {
         let (mut ps, w) = armed(&carbine());
@@ -2703,10 +2481,7 @@ mod tests {
         assert_eq!((ps.weapon, ps.weaponstate), (0, WEAPON_READY));
     }
 
-    /// A cmd byte of 0 under a held weapon is a switch to empty hands, as
-    /// retail's change check reads it (section 1.8: a change to `cmd.weapon`
-    /// when it is 0 or held): the putaway, then weapon 0 raised with the
-    /// event keyed off the weapon that went down.
+    /// Section 1.8: a change to `cmd.weapon` when it is 0 or held.
     #[test]
     fn a_cmd_weapon_byte_of_zero_holsters_the_held_weapon() {
         let (mut ps, w) = armed(&carbine());
@@ -2726,9 +2501,7 @@ mod tests {
         assert_eq!((ps.weapon, ps.weaponstate), (1, WEAPON_RAISING));
     }
 
-    /// 1.5's `disableWeapon` holsters as the ladder does, and after
-    /// `enableWeapon` the weapon comes back only through the cmd's byte: a
-    /// cmd that echoes the holstered 0 stays empty-handed, as retail UO's did
+    /// A cmd that echoes the holstered 0 stays empty-handed, as retail UO's did
     /// (`gametypes/mp_foy-basend-*-uo.txt`).
     #[test]
     fn a_disabled_weapon_goes_down_like_the_ladders() {
@@ -2753,7 +2526,6 @@ mod tests {
         assert_eq!(ps.weaponstate, WEAPON_RAISING);
     }
 
-    /// A weapon index the table has no def for must not freeze the timers.
     #[test]
     fn the_timers_run_for_a_weapon_with_no_def() {
         let (mut ps, w) = armed(&carbine());
@@ -2793,9 +2565,7 @@ mod tests {
         assert_eq!(ps.weap_anim & !ANIM_TOGGLEBIT, WEAP_IDLE);
     }
 
-    /// The pickup reads the cmd's byte, not the putaway's target (section
-    /// 1.8, `.so` 0x37d84): a byte gone back to the held weapon mid-drop
-    /// brings that weapon back to idle, with no raise.
+    /// Section 1.8, `.so` 0x37d84.
     #[test]
     fn the_pickup_raises_what_the_cmd_names_at_the_drop_end() {
         let (mut ps, mut w) = armed(&carbine());
@@ -2856,9 +2626,7 @@ mod tests {
         (ps, w)
     }
 
-    /// The held mode in no slot and a chain that never leads back to it:
-    /// a loop skipping it (`A B B` in configstring 7) or a one-way link.
-    /// The swap gives up and leaves the slots alone.
+    /// A loop that skips it (`A B B` in configstring 7), or a one-way link.
     #[test]
     fn an_alt_swap_ends_on_a_chain_that_skips_the_held_weapon() {
         let (mut ps, mut w) = select_fire();
@@ -2880,11 +2648,7 @@ mod tests {
         assert_eq!(ps.weapon_slots, [0; NUM_SLOTS]);
     }
 
-    /// The switch to a weapon's `altWeapon` is the alt arm on both halves:
-    /// `EV_WEAPON_ALT` and `WEAP_ALTSWITCHFROM` for `altDropTime`, then the
-    /// mode up on `altRaiseTime` with `WEAP_ALTSWITCHTO`, no raise event,
-    /// the cone opened only to 128, and the primary slot naming the mode
-    /// now in hand (`.so` 0x37a9c, 0x37d84).
+    /// `.so` 0x37a9c, 0x37d84: the cone opens only to 128.
     #[test]
     fn an_alt_switch_takes_the_alt_arm_and_moves_the_slot() {
         let (mut ps, w) = select_fire();
@@ -2935,10 +2699,7 @@ mod tests {
         assert_eq!(ps.weap_anim, anim);
     }
 
-    /// A weapon taken from under the player goes down at once; UO's
-    /// putaway says so with `EV_REMOVE_WEAPON_ATTACHMENTS`, its parm the
-    /// weapon gone (the satchel capture's 202 parm 48), and 1.1's raises
-    /// nothing.
+    /// The satchel capture's 202, parm 48.
     #[test]
     fn a_weapon_gone_from_under_the_player_goes_down_with_202_on_uo() {
         for rules in [MoveRules::V1_1, MoveRules::Uo] {
@@ -3007,9 +2768,7 @@ mod tests {
         assert_eq!(ps.ammo[1], 27);
     }
 
-    /// The start segment's own add can fill the clip, and then no loop
-    /// segment runs: the retail `kar98k_sniper_mp` capture reads
-    /// `weaponstate` 7 then 9, never 5, after a one-round reload
+    /// The retail `kar98k_sniper_mp` capture reads `weaponstate` 7 then 9, never 5
     /// (cod11-combat.md, 9.2).
     #[test]
     fn a_start_segment_that_fills_the_clip_skips_the_loop() {
@@ -3044,7 +2803,6 @@ mod tests {
         assert_eq!(ps.ammoclip[1], 5);
     }
 
-    /// The attack bit cuts a segmented reload short at the end of its segment.
     #[test]
     fn the_attack_bit_interrupts_a_segmented_reload() {
         let mut d = def(0.33, 0.95, 0.6, 0.35, 5, false);
@@ -3077,9 +2835,7 @@ mod tests {
         assert_eq!(slot_words(&ps), [3 << 8, 9 << 8]);
     }
 
-    /// The legs up blend toward the crouch and standing minimums, a dive's
-    /// legs run on their shorter lengths, and an eye already at the leg's
-    /// end reads the stance flags (combat doc 2.1).
+    /// Combat doc 2.1; a dive's legs are shorter.
     #[test]
     fn the_hip_spread_minimum_blends_every_leg_of_the_eye() {
         let def = WeaponDef {
@@ -3132,8 +2888,6 @@ mod tests {
         assert_eq!(min(idle), 1.0);
     }
 
-    /// `rechamberWhileAds 0` lowers the sight through a rechamber, under
-    /// 1.5's rules only.
     #[test]
     fn a_1_5_rechamber_lowers_a_sight_the_file_forbids() {
         let def = WeaponDef {
@@ -3175,9 +2929,7 @@ mod tests {
         assert!(ps.aim_spread_scale < 255.0);
     }
 
-    /// `.so` 0x375d0 returns 0 when a rechamber starts and while it runs,
-    /// so the prone cone still opens on every frame of the bolt but the one
-    /// whose delay edge ejects the case.
+    /// `.so` 0x375d0 returns 0 when a rechamber starts and while it runs.
     #[test]
     fn a_crawl_holds_the_cone_open_through_a_rechamber() {
         let (mut ps, w) = armed(&WeaponDef {

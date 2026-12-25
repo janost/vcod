@@ -81,9 +81,8 @@ impl VehicleSeat {
         self.kind == 1 && self.pos == 3
     }
 
-    /// `pm` +0x48: the view's arcs around the vehicle, pitch and yaw
-    /// degrees, set for the four-wheel's seat 3 only (`ClientThink_real`,
-    /// cgame `CG_PredictPlayerState` 0x30035800).
+    /// `pm` +0x48: the view's arcs around the vehicle, pitch and yaw degrees, set for the
+    /// four-wheel's seat 3 only (`ClientThink_real`, cgame `CG_PredictPlayerState` 0x30035800).
     pub fn arcs(&self) -> [f32; 3] {
         if self.own_weapon() {
             [60.0, 70.0, 0.0]
@@ -101,9 +100,8 @@ pub struct PlayerState {
     pub pitch: f32,
     pub stance: Stance,
     pub on_ground: bool,
-    /// The entity the last ground trace stood on, retail's `groundEntityNum`
-    /// while `on_ground`: the world, or a submodel entity's number. Read it
-    /// through [`PlayerState::ground_entity_num`].
+    /// The entity the last ground trace stood on, the world's or a submodel entity's number. Read
+    /// it through [`PlayerState::ground_entity_num`].
     pub ground_entity: u32,
     pub ground_normal: Vec3,
     /// Retail's `leanf` (`ps+0x40`), -1 full left to 1 full right.
@@ -111,25 +109,19 @@ pub struct PlayerState {
     /// World yaw of the prone body in degrees, retail's `ps.proneDirection`.
     /// Meaningless unless the stance is prone.
     pub prone_direction: f32,
-    /// Degrees the view must move this frame to stay inside the prone cone.
-    /// Retail applies it to `delta_angles`; the caller owns that, so pmove
-    /// reports it rather than writing it.
+    /// Degrees to push onto `delta_angles[1]` this frame; the caller applies it.
     pub view_yaw_correction: f32,
     /// The same for the prone pitch clamp, on `delta_angles[0]`, in the
     /// wire's pitch convention (positive down).
     pub view_pitch_correction: f32,
-    /// 1.5's prone view pushes on `delta_angles[1]` this frame, already in
-    /// ANGLE2SHORT units (each push truncated on its own, as retail adds
-    /// them), or `None` when the 1.5 view moved nothing. Under 1.5 it stands
-    /// in for `view_yaw_correction`.
+    /// 1.5's and UO's yaw push in ANGLE2SHORT units, each push truncated on its own; stands in for
+    /// `view_yaw_correction`. `None` when the view did not move.
     pub view_yaw_shorts: Option<i32>,
-    /// The view a prone cap placed this frame, wire degrees (pitch, yaw), as
-    /// retail stores it in `viewangles`: what the cmd's view reads instead
-    /// of the radians, which do not round-trip.
+    /// The view a prone cap placed this frame, wire degrees (pitch, yaw): the cmd's view reads it
+    /// instead of the radians, which do not round-trip.
     pub view_capped: [Option<f32>; 2],
-    /// The view yaw before this cmd's angles, retail's `viewangles[1]` at
-    /// the top of `PM_UpdateViewAngles`: what 1.5's refused prone turn eases
-    /// back toward. [`cmd::apply_view`](super::cmd::apply_view) keeps it.
+    /// The view yaw before this cmd's angles, radians, toward which 1.5 eases a refused prone turn
+    /// back. [`cmd::apply_view`](super::cmd::apply_view) keeps it.
     pub prev_yaw: f32,
     /// `ps.proneDirectionPitch`: the ground's pitch along the body, eased
     /// toward it while prone. Degrees, wire convention.
@@ -137,76 +129,59 @@ pub struct PlayerState {
     /// `ps.proneTorsoPitch`: the ground's pitch along the view, eased the
     /// same way; the prone pitch clamp is centred on it.
     pub prone_torso_pitch: f32,
-    /// `fTorsoHeight`, `fTorsoPitch` and `fWaistPitch` (`ps+0x3c4..0x3cc`):
-    /// how the prone body bends over the ground, which `BG_CheckProneValid`
-    /// writes off its ground samples ([`check_prone`](super::check_prone)).
+    /// How the prone body bends over the ground (`ps+0x3c4..0x3cc`), off
+    /// [`check_prone`](super::check_prone)'s ground samples.
     pub prone_body: ProneBody,
-    /// Retail's `pm_flags` 0x4: the prone press landed on a player moving
-    /// forward or back, which throws it into the air (the dive). Held while
-    /// the prone key is, and it shortens the eye's drop to 200 ms.
+    /// `pm_flags` 0x4: the prone press threw a moving player into the air. Held while the prone key
+    /// is; it shortens the eye's drop to 200 ms.
     pub prone_dive: bool,
-    /// Retail's `pm_flags` 0x8000: this cmd's prone press, or the body's
-    /// swing past the yaw cap, did not fit. Cleared at the top of every
-    /// move (`PmoveSingle` 0x33e5a); the client prints "Prone Blocked".
+    /// `pm_flags` 0x8000: this cmd's prone press, or the body's swing past the yaw cap, did not fit
+    /// ("Prone Blocked"). Cleared at the top of every move (`PmoveSingle` 0x33e5a).
     pub prone_blocked: bool,
-    /// The plane the last ground trace hit, walkable or not, and not while
-    /// the velocity carries the player off it: retail's `pml.groundPlane`
-    /// and its normal. The prone pitch and [`PlayerState::sliding`] read it.
+    /// `pml.groundPlane` and its normal: the plane the last ground trace hit, walkable or not,
+    /// `None` while the velocity carries the player off it.
     pub(super) ground_plane: Option<Vec3>,
-    /// 1.5's and UO's `pml.almostGroundPlane` (`pml+0x34`): the last ground
-    /// trace's plane, or, off the ground, a floor within a unit below. The
-    /// sight flag reads it (docs/research/cod15-movement.md 5, "The sight
-    /// off the ground"); 1.1 has no such field and reads `ground_plane`.
+    /// 1.5's and UO's `pml.almostGroundPlane` (`pml+0x34`): the ground trace's plane, or a floor
+    /// within a unit below. The sight flag reads it (docs/research/cod15-movement.md 5, "The sight
+    /// off the ground").
     pub(super) near_ground: bool,
     /// 0 dry, 1 feet, 2 waist, 3 eyes under (RTCW waterlevel).
     pub water_level: u32,
     /// `pm_time`: what is left of the knockback timer, 0 when free.
     pub knockback_ms: f32,
-    /// The `pm_flags` bits riding `knockback_ms`, cleared with it.
-    /// [`PMF_TIME_KNOCKBACK`](super::PMF_TIME_KNOCKBACK), `StuckInClient`'s push
-    /// (`crates/server/src/game/stuck.rs`) and a damaging landing's stun
-    /// (`crash_land`), quarters `walk_move`'s accel and
-    /// softens ground friction to 0.3 of its control term
-    /// (`docs/research/cod11-player-clip.md`); [`PMF_TIME_DAMAGE`](super::PMF_TIME_DAMAGE) is a hit's.
+    /// The `pm_flags` bits cleared with `knockback_ms`:
+    /// [`PMF_TIME_KNOCKBACK`](super::PMF_TIME_KNOCKBACK), a push out of a body or a landing's stun,
+    /// and [`PMF_TIME_DAMAGE`](super::PMF_TIME_DAMAGE), a hit's.
     pub knockback_flags: i32,
     /// Touching a climbable surface (trace hit with SURF_LADDER) this frame.
     pub on_ladder: bool,
-    /// 1.5's `disableWeapon`, `pm_flags` 0x100000 there: the weapon goes
-    /// down and stays down as on a ladder (docs/research/cod15-protocol-diff.md,
-    /// "Server side").
+    /// 1.5's `disableWeapon`, `pm_flags` 0x100000: the weapon stays down as on a ladder
+    /// (docs/research/cod15-protocol-diff.md, "Server side").
     pub weapon_disabled: bool,
-    /// `ps.speed`, the wish speed every mover and `PM_Footsteps` scale from
-    /// and the gun's tilt and position scale against: a playing body's is
-    /// `g_speed` (1.1) or the client's `maxspeed` (1.5, UO), stored by
-    /// `ClientEndFrame`; a spectator's is 400, or 0 under 1.5's refused free
-    /// flight (`SpectatorThink`, 1.5 game.mp 0x389eb). The predictor reads
-    /// it off the wire (cod15-movement.md, "ps.speed").
+    /// `ps.speed`, the wish speed every mover scales from (cod15-movement.md, "ps.speed"):
+    /// `g_speed` (1.1) or the client's `maxspeed` (1.5, UO); a spectator's is 400, or 0 under 1.5's
+    /// refused free flight (`SpectatorThink`, 1.5 game.mp 0x389eb).
     pub speed: f32,
-    /// `ps.gravity`, which the fall, the jump, the dive, the ladder's decay
-    /// and the slick slide read: `(int)g_gravity` stored by `ClientEndFrame`
-    /// (cod15-movement.md, "ps.gravity").
+    /// `ps.gravity`, `(int)g_gravity` (cod15-movement.md, "ps.gravity").
     pub gravity: f32,
     /// Plane normal of that surface; persists while off the wall so the
     /// airborne probe can stick with the ladder we left.
     pub ladder_normal: Vec3,
-    /// ms elapsed since the last jump, ground or ladder; INFINITY when never.
-    /// Retail stamps cmd.serverTime into ps.jumpTime after either (@0x2f279,
-    /// @0x33964) and compares deltas (@0x2ebb3, @0x33822).
+    /// ms since the last jump, ground or ladder; INFINITY when never. Retail stamps `ps.jumpTime`
+    /// (0x2f279, 0x33964) and compares deltas (0x2ebb3, 0x33822).
     pub since_jump_ms: f32,
     /// A held jump key blocks another jump until released (pm_flags bit 0x8:
     /// set @0x2ec36, cleared @0x34135 when upmove <= 9).
     pub jump_latched: bool,
-    /// Retail's `fJumpOriginZ` (ps+0x68, wire `fJumpPeak`): the takeoff height
-    /// plus [`JUMP_HEIGHT`](super::JUMP_HEIGHT) from a jump until the ground trace next hits, 0
-    /// otherwise. Only an airborne step reads it.
+    /// `fJumpOriginZ` (ps+0x68, wire `fJumpPeak`): the takeoff height plus
+    /// [`JUMP_HEIGHT`](super::JUMP_HEIGHT) from a jump until the ground trace next hits, 0
+    /// otherwise.
     pub jump_origin_z: f32,
     /// Footstep phase counter, retail `ps->bobCycle` (ps+0x8). Steps fire on
     /// 128-tick crossings.
     pub bob_cycle: u8,
-    /// Retail `ps.movementDir` (ps+0x7c in `PLAYER_FIELDS`): the yaw the legs
-    /// are moving along, relative to the view, in whole degrees. The player
-    /// entity carries it as `angles2[1]`, which is how another client turns
-    /// a strafing player's legs while the torso keeps facing the view.
+    /// `ps.movementDir` (ps+0x7c), the legs' yaw relative to the view, whole degrees; the player
+    /// entity carries it as `angles2[1]`.
     pub movement_dir: i32,
     /// Lump-0 `surface_flags` of the ground we stand on; 0 while airborne.
     pub ground_surface_flags: u32,
@@ -219,43 +194,29 @@ pub struct PlayerState {
     /// Milliseconds into the eye's current leg, retail's `cmd.serverTime -
     /// viewHeightLerpTime`; `None` while no leg runs (`viewHeightLerpTime` 0).
     pub(super) view_lerp_ms: Option<i32>,
-    /// 1.1's prone box at the crouch's 50 (`PM_CheckDuck` 0x31c1d-0x31c9b):
-    /// set by each cmd's stance pass while the eye is off the prone height
-    /// and its leg at most half run (docs/research/cod11-mantle.md, "The
-    /// prone box while the eye goes down").
+    /// 1.1's prone box still at the crouch's 50, while the eye's leg down is at most half run
+    /// (`PM_CheckDuck` 0x31c1d-0x31c9b; docs/research/cod11-mantle.md, "The prone box while the eye
+    /// goes down").
     pub(super) prone_box_crouch: bool,
-    /// Retail's `pm_flags` 0x2: set on entering a crouch, cleared on standing,
-    /// and left alone by prone, so a prone entered from a crouch carries it
-    /// and one entered from standing does not (both measured,
-    /// `crates/server/tests/playerstate_motion_ab.rs`).
+    /// `pm_flags` 0x2: set on entering a crouch, cleared on standing, left alone by prone.
     pub ducked: bool,
-    /// Eye height the last stance change aimed at, and whether it went down.
-    /// Both are wire state: retail carries them in `viewHeightLerpTarget` and
-    /// `viewHeightLerpDown`, and leaves the target at 0 until the first
-    /// stance change (measured, cod11-mantle.md "The eye through a stance
-    /// change", `playerstate_motion_ab`).
+    /// The wire's `viewHeightLerpTarget` and `viewHeightLerpDown`; the target is 0 until the first
+    /// stance change (cod11-mantle.md "The eye through a stance change").
     pub view_lerp_target: f32,
     pub view_lerp_down: bool,
-    /// Retail's `pm_flags` 0x40, the backpedal latch: a backwards cmd sets it,
-    /// a forwards one or a pure strafe clears it, and no input at all leaves it
-    /// alone. The animation selection reads this bit and never the usercmd
-    /// (`game.mp.i386.so` 0x326f1/0x32739/0x32768), so it is the only thing
-    /// that puts a player in the `runbk` family.
+    /// `pm_flags` 0x40, the backpedal latch: a backward cmd sets it, a forward one or a pure strafe
+    /// clears it, no input leaves it. The animation reads this bit, never the usercmd
+    /// (`game.mp.i386.so` 0x326f1/0x32739/0x32768).
     pub backwards_run: bool,
-    /// Whether this move took a jump impulse, ground or ladder push-off.
-    /// Cleared at the top of every move. Leaving the ground is not the same
-    /// thing: a player who runs off a ledge or mounts a ladder is airborne
-    /// without having jumped, and the animation machine has to tell those
-    /// apart (docs/research/player-model-anim-system.md).
+    /// This move took a jump impulse, ground or ladder push-off; running off a ledge is none
+    /// (docs/research/player-model-anim-system.md).
     pub jumped: bool,
-    /// Whether this move landed fast enough for the land anim: `PM_CrashLand`
-    /// raises it only below [`LAND_ANIM_SPEED`](super::LAND_ANIM_SPEED) (docs/research/cod11-sound-system.md,
-    /// "Landing"). Cleared at the top of every move, like `jumped`.
+    /// This move landed fast enough for the land anim, under
+    /// [`LAND_ANIM_SPEED`](super::LAND_ANIM_SPEED) (docs/research/cod11-sound-system.md,
+    /// "Landing").
     pub land_anim: bool,
-    /// The horizontal speed the last `PM_Footsteps` read, ahead of the
-    /// move clamp and the velocity snap (`PmoveSingle` calls it at 1.1d
-    /// 0x34336 and 1.5b 0x28889, `trap_SnapVector` after): the movetype selects by it, not
-    /// by the snapped velocity (player-model-anim-system.md, "How retail
+    /// The horizontal speed the last `PM_Footsteps` read, ahead of the move clamp and the snap: the
+    /// movetype goes by it, not by the snapped velocity (player-model-anim-system.md, "How retail
     /// picks the movetype").
     pub footsteps_xyspeed: f32,
     /// The `jump`/`jumpbk` anim event this move raised, if any. Cleared at
@@ -264,13 +225,11 @@ pub struct PlayerState {
     /// UO: this move's `PM_Weapon` raised `LMG_BREAKDOWN` again as a
     /// continue (`weapon::deploy_driver`). Cleared at the top of every move.
     pub breakdown_continue: bool,
-    /// 1.5 and UO: this move's `PM_CheckDuck` moved the eye's target into
-    /// prone or out of it (`pmove_t` +0xe8 on 1.5b, +0x100 on UO;
-    /// `step_view_target`). Cleared at the top of every move.
+    /// 1.5 and UO: this move's `PM_CheckDuck` moved the eye's target into or out of prone
+    /// (`pmove_t` +0xe8 on 1.5b, +0x100 on UO).
     pub prone_flip: bool,
-    /// The same flip cleared the torso: `BG_PlayAnim(ps, 0, torso, 0, 0,
-    /// 1, 1)` (1.5b 0x2401b, 0x240e6; UO 0x28bfa, 0x28cf7), which UO skips
-    /// in a deploy or a breakdown.
+    /// The same flip cleared the torso: `BG_PlayAnim(ps, 0, torso, 0, 0, 1, 1)` (1.5b 0x2401b,
+    /// 0x240e6; UO 0x28bfa, 0x28cf7). UO skips it in a deploy or a breakdown.
     pub prone_flip_clears_torso: bool,
     /// `ps.weapon`, a 1-based index into configstring 7; 0 is no weapon.
     pub weapon: u8,
@@ -295,50 +254,40 @@ pub struct PlayerState {
     /// `ps.weaponrechamber`, bit N set while weapon N holds a spent case
     /// (combat doc, section 1.9).
     pub weapon_rechamber: u64,
-    /// `ps.fWeaponPosFrac`, 0 at the hip and 1 at the sight. A netfield the
-    /// client predicts from, so a constant here restarts its ADS lerp every
-    /// snapshot (`pmove::weapon::advance_ads`).
+    /// `ps.fWeaponPosFrac`, 0 at the hip and 1 at the sight. The client predicts from it: a
+    /// constant here restarts its ADS lerp every snapshot.
     pub weapon_pos_frac: f32,
-    /// Retail's `pm_flags` 0x20, the ADS flag: the gated form of the usercmd
-    /// sight bit, and the only thing the fraction's ramp reads
-    /// (`pmove::weapon::update_ads_flag`).
+    /// `pm_flags` 0x20, the ADS flag: the sight bit past its gates, and all the fraction's ramp
+    /// reads.
     pub ads_active: bool,
     /// `ps.aimSpreadScale`, 0..255: how far the hip cone has opened
     /// (`pmove::weapon::adjust_aim_spread_scale`).
     pub aim_spread_scale: f32,
-    /// `ps.grenadeTimeLeft`: the fuse a pulled grenade carries, in ms, and 0
-    /// whenever none is armed. Retail 1.1 MP never counts it down; it holds
+    /// `ps.grenadeTimeLeft`, ms, 0 when none is armed. 1.1 never counts it down: it holds
     /// `fuseTime` from the pullback to the throw (combat doc, section 1.11).
     pub grenade_time_left_ms: i32,
     /// `pm_flags` 0x1000: the melee bit was down last frame. The only edge
     /// latch in the weapon machine (combat doc, section 1.10).
     pub melee_latched: bool,
-    /// The previous cmd's view angles in ANGLE2SHORT units, pitch and yaw.
-    /// Retail's `pm->oldcmd.angles`, which the spread's turn term subtracts
-    /// this cmd's from.
+    /// `pm->oldcmd.angles`, pitch and yaw in ANGLE2SHORT units, for the spread's turn term.
     pub last_cmd_angles: [i32; 2],
     /// The previous cmd's sight bit, retail's `pm->oldcmd.buttons & 0x10`.
     /// Only the prone arm of the ADS flag reads it.
     pub last_cmd_ads: bool,
-    /// The previous cmd's `forwardmove` and `rightmove`, retail's
-    /// `pm->oldcmd`, which the prone move key test reads
+    /// `pm->oldcmd`'s `forwardmove` and `rightmove`, for the prone move key test
     /// ([`weapon::prone_move_key`]).
     pub last_cmd_moves: [i8; 2],
-    /// Retail's `pm_flags` 0x80, the ADS walk: the sight held on a player
-    /// who has the ADS flag, is not prone and is not reloading
-    /// (`PM_UpdatePlayerWalkingFlag`, 0x33694). It is what puts
-    /// `walkSpeedScale` on the wish speed.
+    /// `pm_flags` 0x80, the ADS walk, which puts `walkSpeedScale` on the wish speed
+    /// (`PM_UpdatePlayerWalkingFlag`, 0x33694).
     pub walking: bool,
     /// `ps.pm_type` 1, the link `linkTo` makes: [`pmove`](super::pmove) runs retail's
     /// linked arm, which moves nothing. The caller owns the link and sets it.
     pub linked: bool,
-    /// `eFlags & 0xC000`, the mounted-gun bits: `Some(stance)` while riding a
-    /// turret, the gun's own stance. `None` off a gun. The caller owns the
-    /// mount and sets it (docs/research/cod11-turrets.md, section 5).
+    /// `eFlags & 0xC000`: the mounted gun's own stance, `None` off a gun. The caller sets it
+    /// (docs/research/cod11-turrets.md, section 5).
     pub mounted: Option<Stance>,
-    /// United Offensive's vehicle seat (`eFlags` 0x100000), `None` on foot.
-    /// The caller owns it and the vehicle's angles in it
-    /// (docs/research/coduo-vehicles.md, 3).
+    /// United Offensive's vehicle seat (`eFlags` 0x100000), `None` on foot. The caller sets it and
+    /// the vehicle's angles in it (docs/research/coduo-vehicles.md, 3).
     pub seat: Option<VehicleSeat>,
     /// The two fall damage cvars. Not playerstate on retail but systeminfo
     /// cvars both ends read; the caller copies them in.
@@ -348,31 +297,25 @@ pub struct PlayerState {
     pub bob: BobCvars,
     /// The movement cvars; the caller copies them in.
     pub bg: BgCvars,
-    /// The cmd running is a spectator's: [`spectator_move`](super::spectator_move) sets it for its
-    /// slide and clears it after, so the hull and the step gate below read
-    /// retail's `pm_type` 4 arms.
+    /// Set by [`spectator_move`](super::spectator_move) for its slide alone: the hull and the step
+    /// gate then take retail's `pm_type` 4 arms.
     pub spectator: bool,
-    /// The cmd running is a corpse's: [`dead_move`](super::dead_move) sets
-    /// it for its move and clears it after. `PM_CheckDuck`'s dead arm sizes
-    /// the box's height off `ps.maxs`, the standing 70, whatever the stance
-    /// (1.1d 0x317f6, 1.5b 0x2352c, UO 0x2807e; coduo-vehicles.md 11.6.1).
+    /// Set by [`dead_move`](super::dead_move) for its move alone: `PM_CheckDuck`'s dead arm keeps
+    /// the box at the standing 70, whatever the stance (1.1d 0x317f6, 1.5b 0x2352c, UO 0x2807e;
+    /// coduo-vehicles.md 11.6.1).
     pub corpse: bool,
-    /// Which patch's movement this player runs: the server's protocol for
-    /// its players, the connection's for the predictor
+    /// Which patch's movement runs, by the server's or the connection's protocol
     /// ([`MoveRules::for_protocol`]).
     pub rules: MoveRules,
-    /// 1.5's `pm_flags` 0x2000, the jump penalty, timed by `pm_time`
-    /// (docs/research/cod15-movement.md, "The jump penalty"). Never set
-    /// under 1.1's rules.
+    /// 1.5's `pm_flags` 0x2000, timed by `pm_time` (docs/research/cod15-movement.md, "The jump
+    /// penalty").
     pub jump_penalty: bool,
-    /// `viewHeightTarget` under 1.5's rules: the eye height the body has
-    /// stepped to, one stance at a time and only while no leg of the eye
-    /// runs. 1.5's effective stance, box and `eFlags` follow it
-    /// (docs/research/cod15-movement.md, "Stance"). Unread under 1.1's.
+    /// 1.5's `viewHeightTarget`: the eye height the body has stepped to, one stance at a time.
+    /// 1.5's effective stance, box and `eFlags` follow it (docs/research/cod15-movement.md,
+    /// "Stance").
     pub view_target: f32,
-    /// United Offensive's `pm_flags` 0x10000: this cmd sprints
-    /// (`PM_UpdatePlayerSprintingFlag`, coduo-movement.md 2). Never set
-    /// under the other rules.
+    /// UO's `pm_flags` 0x10000: this cmd sprints (`PM_UpdatePlayerSprintingFlag`,
+    /// coduo-movement.md 2).
     pub sprinting: bool,
     /// UO's `pm_flags` 0x20000, winded: set under half fatigue, cleared
     /// only once the bar is full again.
@@ -384,20 +327,17 @@ pub struct PlayerState {
     /// UO's `ps.iFatigueSoundTime`: the serverTime of the last winded
     /// breath `fatigue_sound` raised, 0 once rested.
     pub fatigue_sound_time: i32,
-    /// UO's `serverCursorHint` 7, a mount ahead the server found (an
-    /// `hmgstanding`/`hmgcrouching` brush or a `trigger_mount`), with the
-    /// stance `serverCursorHintVal` names: the bipod deploys there even
-    /// where the client's own probe sees nothing (coduo-movement.md, 11).
+    /// UO's `serverCursorHint` 7, a mount ahead the server found, with the stance
+    /// `serverCursorHintVal` names: the bipod deploys there even where the client's own probe sees
+    /// nothing (coduo-movement.md, 11).
     pub mount_hint: Option<Stance>,
-    /// The held weapon is `weaponClass lmg`, read at the top of each step
-    /// under UO's rules: with the sight flag it is the bipod deploy
+    /// UO: the held weapon is `weaponClass lmg`; with the sight flag it is the bipod deploy
     /// ([`PlayerState::deployed`]).
     pub lmg: bool,
 }
 
-/// The movement a patch runs. 1.1 is the reference; 1.5 differs where
-/// docs/research/cod15-movement.md says, United Offensive is 1.5's plus
-/// what docs/research/coduo-movement.md says (sprint, fatigue, the bipod).
+/// The movement a patch runs: 1.5 differs from 1.1 where docs/research/cod15-movement.md says,
+/// United Offensive is 1.5's plus docs/research/coduo-movement.md.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MoveRules {
     #[default]
@@ -422,12 +362,9 @@ impl MoveRules {
     }
 }
 
-/// `cg_bobAmplitudeStanding`, `cg_bobAmplitudeDucked`, `cg_bobAmplitudeProne`
-/// and `cg_bobMax`: the cgame's own cvars on 1.1 (cgame table 0x30074d70,
-/// flag 0x200), which vcod does not register, and on 1.5 also the game
-/// module's (game table `.data` 0x83990, flag 0x800), so a 1.5 server's
-/// values reach its clients through the 140/204 mirror (cgame 1.5 table
-/// 0x30077220, flag 0xa00; cod15-movement.md 6).
+/// `cg_bobAmplitude*` and `cg_bobMax`: on 1.1 the cgame's own cvars (cgame table 0x30074d70, flag
+/// 0x200), which vcod does not register; on 1.5 also the game module's (`.data` 0x83990, flag
+/// 0x800), mirrored through 140/204 (cgame 1.5 table 0x30077220, flag 0xa00; cod15-movement.md 6).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BobCvars {
     pub standing: f32,
@@ -465,10 +402,9 @@ impl BobCvars {
     }
 }
 
-/// The game module's movement cvars pmove reads, each as its
-/// `vmCvar.integer`. The server reads its own; the cgame's come over the
-/// 140/204 mirror (cod11-mantle.md, "The ladder yaw cap", "The body swing
-/// and the yaw cap"; coduo-movement.md 1, 7).
+/// The movement cvars pmove reads, each as its `vmCvar.integer`: the server's own, the cgame's over
+/// the 140/204 mirror (cod11-mantle.md, "The ladder yaw cap", "The body swing and the yaw cap";
+/// coduo-movement.md 1, 7).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BgCvars {
     /// `bg_ladder_yawcap`; 0 lifts the cap.
@@ -670,10 +606,8 @@ impl PlayerState {
         self.ground_plane = normal;
     }
 
-    /// What `PM_UpdateAimDownSightFlag` takes for ground: 1.1's
-    /// `pml.groundPlane` (0x37230, a steep face too), 1.5's and UO's
-    /// `pml.almostGroundPlane` (1.5 0x2cf6c, UO 0x32c0b). A ground trace
-    /// sets both whenever it sets `on_ground`.
+    /// What `PM_UpdateAimDownSightFlag` takes for ground: 1.1's `pml.groundPlane` (0x37230), a
+    /// steep face too, 1.5's and UO's `pml.almostGroundPlane` (1.5 0x2cf6c, UO 0x32c0b).
     pub fn sight_ground(&self) -> bool {
         self.on_ground
             || if self.rules.v15() {
@@ -690,12 +624,8 @@ impl PlayerState {
         Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0)
     }
 
-    /// The height of the box `ClientThink_real` leaves in `r.maxs` after
-    /// this state's move: the stance box's, or for a spectator the standing
-    /// one `ClientSpawn` wrote, which `SpectatorThink` never copies over
-    /// (docs/research/cod11-gsc-object-model.md 22.3). `spectator` reads
-    /// true only inside [`spectator_move`](super::spectator_move)'s slide, so the callers, all
-    /// outside it, never take that arm.
+    /// The height of the box in `r.maxs` after the move: the stance's, or a spectator's standing
+    /// one from `ClientSpawn` (docs/research/cod11-gsc-object-model.md 22.3).
     pub fn box_height(&self) -> f32 {
         if self.spectator {
             return HEIGHT_STAND;
@@ -718,9 +648,8 @@ impl PlayerState {
             // `PM_CheckDuck` sizes the box off the stepped target (1.5
             // 0x24155..0x241ce).
             MoveRules::V1_5 => self.effective_stance(),
-            // UO's (0x28d66..0x28ef0) takes the flags' box where they stand
-            // higher than the target, so a rise the stance traces let
-            // through grows the box at once (coduo-movement.md 18).
+            // UO (0x28d66..0x28ef0) takes the flags' box where they stand higher than the target,
+            // so an allowed rise grows the box at once (coduo-movement.md 18).
             MoveRules::Uo => {
                 let risen = self.stance != Stance::Prone && !self.ducked;
                 match self.effective_stance() {
@@ -770,11 +699,9 @@ impl PlayerState {
         }
     }
 
-    /// `PM_GetEffectiveStance` (0x34554): the stance the eye is in or
-    /// easing towards, so a body still rising out of prone counts as prone.
-    /// 1.1 inlines it in the walk's scale and accel and the jump's gate
-    /// (0x2e7a1, 0x2f436, 0x2ebc8): standing up out of prone keeps prone's
-    /// accel and cannot jump until the eye reaches the crouch height.
+    /// `PM_GetEffectiveStance` (0x34554): the stance the eye is in or easing to. 1.1 inlines it
+    /// (0x2e7a1, 0x2f436, 0x2ebc8): standing up out of prone keeps prone's accel and cannot jump
+    /// until the eye reaches the crouch height.
     pub fn effective_stance(&self) -> Stance {
         if self.rules.v15() {
             // 1.5 0x1e9a5: the target alone.
@@ -802,11 +729,9 @@ impl PlayerState {
         }
     }
 
-    /// `BG_PlayerStateToEntityState`'s prone body (0x2cdd3..0x2cec4): the
-    /// playerstate's, folded through `AngleNormalize180` and scaled by how far
-    /// the eye's leg into or out of prone has run, for a body whose effective
-    /// stance is prone (`PM_GetEffectiveStance` 0x34554), and flat otherwise.
-    /// `lerp_time` is the wire's `viewHeightLerpTime`.
+    /// `BG_PlayerStateToEntityState`'s prone body (0x2cdd3..0x2cec4): scaled by how far the eye's
+    /// leg into or out of prone has run, flat for a body not effectively prone. `lerp_time` is the
+    /// wire's `viewHeightLerpTime`.
     pub fn entity_prone_body(&self, lerp_time: i32, command_time: i32) -> ProneBody {
         let lerping = lerp_time != 0;
         if self.eye_stance(lerping) != Stance::Prone {
@@ -831,9 +756,8 @@ impl PlayerState {
         }
     }
 
-    /// The eye, `AddLeanToPosition` applied as `G_AddLean` does on the
-    /// rules' Linux server, and the view angles. A lean moves the eye and
-    /// never rolls the view.
+    /// The eye, with `G_AddLean` as the rules' Linux server rounds it, and the view angles. A lean
+    /// moves the eye and never rolls the view.
     pub fn view(&self) -> ViewParams {
         let arith = if self.rules.v15() {
             crate::patch::Arith::Stored
@@ -882,9 +806,8 @@ pub struct PmInput {
     pub use_button: bool,
     /// The usercmd's weapon byte; 0 means the cmd asks for no change.
     pub weapon: u8,
-    /// The cmd's view angles in ANGLE2SHORT units, pitch and yaw. Only the
-    /// spread's turn term reads them, and it reads the raw cmd rather than
-    /// `ps.viewangles` (combat doc, 2.1).
+    /// ANGLE2SHORT units, pitch and yaw, for the spread's turn term, which reads the raw cmd and
+    /// not `ps.viewangles` (combat doc, 2.1).
     pub angles: [i32; 2],
     /// United Offensive's sprint button, `buttons` 0x8.
     pub sprint: bool,

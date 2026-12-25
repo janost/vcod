@@ -27,16 +27,14 @@ use glam::Vec3;
 const MOVEMENT_DIR_CAP: i32 = 90;
 pub(super) const LADDER_MOVEMENT_DIR_CAP: i32 = 75;
 
-/// `PM_Friction`: ground friction only while walking in water level <= 1,
-/// plus a water term that already applies while wading. Unlike RTCW's it has
-/// no ladder term (game.mp.i386.so 0x2e460, cgame 0x30007430).
+/// `PM_Friction` (game.mp.i386.so 0x2e460, cgame 0x30007430): ground friction only at water level
+/// <= 1, plus a water term that already applies while wading. No ladder term, unlike RTCW's.
 pub(super) fn friction(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
     if world.world.arith() == crate::patch::Arith::Msvc {
         return friction_msvc(ps, dt);
     }
-    // `PM_Friction` (0x2e460) on the x87: the speed is stored as a float,
-    // the drop and the scale stay on the stack, and each component is
-    // rounded once.
+    // The speed is stored as a float, the drop and the scale stay on the x87 stack, and each
+    // component is rounded once (0x2e460).
     let v = ps.velocity.as_dvec3();
     let vz = if ps.on_ground { 0.0 } else { v.z };
     let speed = ((v.x * v.x + v.y * v.y) + vz * vz).sqrt() as f32;
@@ -76,14 +74,9 @@ pub(super) fn friction(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
     ps.velocity = x87::scale(ps.velocity, scale);
 }
 
-/// The Windows cgames' `PM_Friction` (cgame_mp_x86.dll 1.1 0x30007430,
-/// 1.5 0x30007b40, UO 0x30008470; cod15-movement.md 8): the speed sums
-/// `(vz^2 + vy^2) + vx^2` and is kept on 1.1's 53-bit stack, stored on
-/// 1.5's and UO's; the control, the drop, the new speed and its ratio stay
-/// on the stack, and each component is rounded once. The ground term is
-/// `(frametime * 5.5) * control`, UO's `(control * frametime) * 5.5`, and
-/// 1.5's jump penalty scale `pm_time * (1.5 / 1700) + 1` with the constant
-/// folded into one float.
+/// The Windows cgames' `PM_Friction` (1.1 0x30007430, 1.5 0x30007b40, UO 0x30008470;
+/// cod15-movement.md 8): the speed sums z, y, x, kept at 53 bits on 1.1 and stored on 1.5 and UO;
+/// the rest stays on the stack, each component rounded once.
 fn friction_msvc(ps: &mut PlayerState, dt: f32) {
     let v = ps.velocity.as_dvec3();
     let vz = if ps.on_ground { 0.0 } else { v.z };
@@ -130,10 +123,8 @@ fn friction_msvc(ps: &mut PlayerState, dt: f32) {
     ps.velocity = x87::scale(ps.velocity, scale);
 }
 
-/// 1.5b's `PM_Friction` past the stop (0x1ebba-0x1ed59), which UO shares:
-/// the control, the drop, the new speed and its ratio to the speed are each
-/// stored, and each component is the float times the stored ratio. A
-/// `spectator`'s `pm_type` 4 term comes last.
+/// 1.5b's and UO's `PM_Friction` past the stop (0x1ebba-0x1ed59): the control, the drop, the new
+/// speed and its ratio are each stored. A `spectator`'s `pm_type` 4 term comes last.
 pub(super) fn friction_stored(ps: &mut PlayerState, speed: f32, dt: f32, spectator: bool) {
     let r = |x: f64| f64::from(x as f32);
     let s = f64::from(speed);
@@ -176,30 +167,14 @@ pub(super) enum WishArith {
     /// 1.5b's and UO's Linux builds (0x1f08b): the max, the length, the
     /// base scale and each factor's product stored.
     Stored,
-    /// The Windows cgames (1.1 0x300076e0, 1.5 0x30007e40, UO 0x30008770):
-    /// the strafe product and the walk, run or sprint product stored, the
-    /// rest kept at 53 bits.
+    /// The Windows cgames (1.1 0x300076e0, 1.5 0x30007e40, UO 0x30008770): the strafe product and
+    /// the gait's product stored, the rest at 53 bits.
     Msvc,
 }
 
-/// The walk mover's wish direction and speed, retail's `PM_CmdScale`
-/// (game.mp.i386.so 0x2e690, called from `PM_WalkMove` at 0x2f2bf): Q3's
-/// `speed * max / (127 * total)` over the cmd bytes, with a backpedal read
-/// through `backSpeedScale` and a strafe through `strafeSpeedScale` before
-/// the max is taken, then `walkSpeedScale` on the ADS walk and otherwise
-/// `runSpeedScale` with `leanSpeedScale` on a lean, the stance scale
-/// ([`stance_speed_scale`]), the wade scale and the weapon's `moveSpeedScale`. The cmd magnitude then
-/// multiplies back in, so a lone full key wishes `ps.speed` and a diagonal
-/// wishes no more (docs/research/cod11-mantle.md, "The wish speed").
-///
-/// `walk_slow` is the client's own fly-mode key and takes the walk scale.
-/// Last comes the shellshock's [`SCALE_SHELLSHOCK`] on `wbuttons` 0x4
-/// (0x2e959), inside the same unrounded product.
-///
-/// The direction is `PM_WalkMove`'s (0x2f2c7-0x2f433): `pml.forward` and
-/// `pml.right` flattened, clipped onto the ground plane and normalized, then
-/// combined by the cmd bytes and normalized again; the speed is that
-/// length times the stored scale, left unrounded.
+/// The walk's wish: `PM_CmdScale` (game.mp.i386.so 0x2e690) with the direction of `PM_WalkMove`
+/// (0x2f2c7-0x2f433; docs/research/cod11-mantle.md, "The wish speed"), the shellshock's
+/// [`SCALE_SHELLSHOCK`] (0x2e959) inside the same product. The speed is left unrounded.
 pub(super) fn wish(
     ps: &PlayerState,
     input: &PmInput,
@@ -285,10 +260,8 @@ pub(super) fn wish(
     };
     let (forward, right) = view_vectors(ps, turn);
     let v15 = ps.rules.v15();
-    // 1.5b's walk (0x2008c-0x203f5) clips and normalizes through its
-    // stored `PM_ClipVelocity` and `VectorNormalize`; the Windows cgames'
-    // `VectorNormalize` stores alike (1.1 0x30039cc0), and their inline
-    // clip takes the reciprocal overclip (cod15-movement.md 8).
+    // 1.5b's walk (0x2008c-0x203f5) and the Windows cgames store `VectorNormalize` (1.1
+    // 0x30039cc0); the latter's inline clip takes the reciprocal overclip (cod15-movement.md 8).
     let norm = |v: Vec3| {
         if v15 || msvc {
             x87::normalize_stored(v)
@@ -315,11 +288,9 @@ pub(super) fn wish(
     (norm(wishvel), f64::from(len) * f64::from(scale))
 }
 
-/// `PmoveSingle`'s `AngleVectors` of `ps.viewangles` (game.mp 0x34120,
-/// 1.5 0x284ec, UO 0x2dbdd; the Windows cgames' at 1.1 0x3000c718), forward
-/// and right. No roll. The sim's radians are the Linux builds' own; a
-/// Windows cgame turns the degrees by its float constant instead
-/// ([`x87::radians_msvc`]).
+/// `PmoveSingle`'s `AngleVectors` of `ps.viewangles` (game.mp 0x34120, 1.5 0x284ec, UO 0x2dbdd, the
+/// 1.1 cgame 0x3000c718), forward and right. A Windows cgame turns the degrees by its own float
+/// constant ([`x87::radians_msvc`]).
 pub(super) fn view_vectors(ps: &PlayerState, arith: crate::patch::Arith) -> (Vec3, Vec3) {
     // The sim's pitch is positive up; the view's is positive down.
     let [f, r, _] = if arith == crate::patch::Arith::Msvc {
@@ -345,10 +316,9 @@ pub(super) fn yaw_forward(ps: &PlayerState, arith: crate::patch::Arith) -> Vec3 
     }
 }
 
-/// The air mover's wish, retail's Q3-shaped scale (0x2e5bc, called from
-/// `PM_AirMove` at 0x2f083): the magnitude rule over forward, right and up,
-/// and the walk/run pick, with no stance, lean, weapon or wade factor. The
-/// cmd's `upmove` dilutes the horizontal wish the way Q3's does.
+/// The air mover's wish (0x2e5bc, called at 0x2f083): the scale over forward, right and up and the
+/// walk or run pick, with no stance, lean, weapon or wade factor. `upmove` dilutes the horizontal
+/// wish, as in Q3.
 fn wish_air(ps: &PlayerState, input: &PmInput, stored: bool) -> (Vec3, f32, f32) {
     let (f, r, u) = (input.forward * 127.0, input.right * 127.0, input.up * 127.0);
     if f.abs().max(r.abs()).max(u.abs()) <= 0.0 {
@@ -361,11 +331,8 @@ fn wish_air(ps: &PlayerState, input: &PmInput, stored: bool) -> (Vec3, f32, f32)
     (wishvel.normalize_or_zero(), wishvel.length(), scale)
 }
 
-/// 1.1d's `PM_AirMove` wish (0x2f036..0x2f11a): `PM_CmdScale` stored as a
-/// float (0x2f088), the view's forward and right with `z` zeroed and
-/// `VectorNormalize`d (0x2f0a7, 0x2f0b9), each wish component
-/// `forward * fmove + right * smove` rounded once (0x2f0f2), then
-/// normalized with its float length.
+/// 1.1d's `PM_AirMove` wish (0x2f036..0x2f11a): `PM_CmdScale` and the flattened view vectors
+/// stored, each wish component rounded once, then normalized with its float length.
 fn wish_air_x87(ps: &PlayerState, input: &PmInput) -> (Vec3, f32, f32) {
     let (fm, sm) = (input.forward * 127.0, input.right * 127.0);
     let scale = cmd_scale_x87(ps, input) as f32;
@@ -378,9 +345,7 @@ fn wish_air_x87(ps: &PlayerState, input: &PmInput) -> (Vec3, f32, f32) {
     (x87::normalize_in_place(wishvel), len, scale)
 }
 
-/// 1.1d's `ProjectPointOnPlane` (game.mp 0x3f01c): `1 / |n|^2`, the dot and
-/// the scaled normal all on the stack, each component of `p - d * n'`
-/// rounded once.
+/// 1.1d's `ProjectPointOnPlane` (game.mp 0x3f01c), on the stack but for each component's one store.
 pub(super) fn project_point_on_plane_x87(p: Vec3, n: Vec3) -> Vec3 {
     let (p, n) = (p.as_dvec3(), n.as_dvec3());
     let inv = 1.0 / ((n.x * n.x + n.y * n.y) + n.z * n.z);
@@ -388,15 +353,9 @@ pub(super) fn project_point_on_plane_x87(p: Vec3, n: Vec3) -> Vec3 {
     (p - (n * inv) * d).as_vec3()
 }
 
-/// Retail's Q3-shaped `PM_CmdScale` (0x2e5bc), shared by the air and ladder
-/// moves: `speed * max / (127 * total)` over forward, right and up, then
-/// the walk or run scale. It reads the cmd's own `upmove` (0x2e5e9), not
-/// the stance bits: a prone body whose client sends `up` 0 falls off a
-/// ledge on the undiluted wish (cod11-mantle.md, "The wish speed").
-///
-/// `stored` is 1.5b's and UO's (1.5b 0x1eec9, UO 0x23905): the length stored, then
-/// `(speed * max) / (length * 127)` on the stack and stored once, and each
-/// factor after it stored (cod15-movement.md 7).
+/// `PM_CmdScale` (0x2e5bc) of the air and ladder moves. It reads the cmd's own `upmove` (0x2e5e9),
+/// not the stance bits (cod11-mantle.md, "The wish speed"). `stored` is 1.5b's and UO's (1.5b
+/// 0x1eec9, UO 0x23905): the length, the quotient and each later product stored.
 pub(super) fn cmd_scale(ps: &PlayerState, input: &PmInput, stored: bool) -> f32 {
     let (f, r, u) = (input.forward * 127.0, input.right * 127.0, input.up * 127.0);
     let max = f.abs().max(r.abs()).max(u.abs());
@@ -419,10 +378,8 @@ pub(super) fn cmd_scale(ps: &PlayerState, input: &PmInput, stored: bool) -> f32 
     scale
 }
 
-/// 1.1d's `PM_CmdScale` (0x2e5bc) as `PM_LadderMove` receives it: the
-/// length stored as a float, then `speed * max / (127 * length)` and the
-/// walk scale left on the x87 stack, unrounded, as the function returns
-/// it (cod11-mantle.md, "Ladders").
+/// 1.1d's `PM_CmdScale` (0x2e5bc) as `PM_LadderMove` receives it: only the length stored, the rest
+/// unrounded on the x87 stack (cod11-mantle.md, "Ladders").
 pub(super) fn cmd_scale_x87(ps: &PlayerState, input: &PmInput) -> f64 {
     let (f, r, u) = (input.forward * 127.0, input.right * 127.0, input.up * 127.0);
     let max = f.abs().max(r.abs()).max(u.abs());
@@ -438,12 +395,9 @@ pub(super) fn cmd_scale_x87(ps: &PlayerState, input: &PmInput) -> f64 {
     }
 }
 
-/// 1.5b's `PM_Accelerate` (0x1ed62), which its walk, air and ladder moves
-/// all call: the speed along the wish and what it still lacks stored as
-/// floats, the rate floored at `pm_stopspeed` (100) and stored once, capped
-/// at the lack, and each component rounded once. The ground term's
-/// `1 / ps.friction` is 1: only `ClientSpawn` writes the field, 1.0
-/// (cod15-movement.md 8.2, "The walk's cmd scale").
+/// 1.5b's `PM_Accelerate` (0x1ed62), for its walk, air and ladder moves: the speed along the wish,
+/// the lack and the rate stored, each component rounded once. The ground term's `1 / ps.friction`
+/// is always 1 (cod15-movement.md 8.2, "The walk's cmd scale").
 pub(super) fn accelerate_stored(
     ps: &mut PlayerState,
     wishdir: Vec3,
@@ -461,12 +415,9 @@ pub(super) fn accelerate_stored(
     ps.velocity = (wishdir.as_dvec3() * f64::from(speed) + ps.velocity.as_dvec3()).as_vec3();
 }
 
-/// 1.1d's air accelerate, inline in `PM_AirMove` (0x2f14b-0x2f1cd): Q3's
-/// with the walk's floor, the rate `max(wishspeed, 100)` (rodata 0x708ec)
-/// times the frame time (`pm_airaccelerate` 1 folded away), capped at the
-/// lack; the wish speed, the dot and the rate stay on the x87 stack and
-/// each component is rounded once (cod11-mantle.md, "The walk's accel
-/// floor").
+/// 1.1d's air accelerate, inline in `PM_AirMove` (0x2f14b-0x2f1cd): the rate is
+/// `max(wishspeed, 100)` (rodata 0x708ec) times the frame time, all on the x87 stack, each
+/// component rounded once (cod11-mantle.md, "The walk's accel floor").
 fn air_accelerate(ps: &mut PlayerState, wishdir: Vec3, wishspeed: f64, dt: f32) {
     let add = wishspeed - x87::dot(ps.velocity, wishdir);
     if add <= 0.0 {
@@ -486,15 +437,12 @@ pub(super) fn clamp_movement_dir(deg: i32, cap: i32) -> i32 {
     }
 }
 
-/// `PM_SetMovementDir` @0x2e970, which retail runs at the tail of both
-/// `PM_WalkMove` and `PM_AirMove`. The angle comes off the frame's
-/// displacement rather than off the velocity, so a player scraping along a
-/// wall turns its legs with the slide. Every intermediate is truncated to a
-/// whole degree, as retail's `(int)` casts are.
+/// `PM_SetMovementDir` (0x2e970), at the tail of the walk and the air move: off the frame's
+/// displacement, not the velocity, so the legs turn with a slide along a wall. Every step truncates
+/// to a whole degree.
 fn set_movement_dir(ps: &mut PlayerState, input: &PmInput, dt: f32) {
-    // Prone lays the legs along the body instead (@0x2e98d). Retail skips
-    // this branch while the view is locked to another entity, eFlags
-    // 0xc000; `ps.mounted` carries that state here.
+    // Prone lays the legs along the body (0x2e98d), but not while the view is locked to another
+    // entity (eFlags 0xc000).
     if ps.stance == Stance::Prone && ps.mounted.is_none() {
         // `AngleDelta` folds through the shorts, so the cap's 85 reads 84.
         ps.movement_dir = clamp_movement_dir(
@@ -503,9 +451,8 @@ fn set_movement_dir(ps: &mut PlayerState, input: &PmInput, dt: f32) {
         );
         return;
     }
-    // Retail has a ladder branch here too (@0x2e9f6), for the frames its
-    // pm_flags ladder bit outlives its ladder mover; ours cannot, since
-    // `on_ladder` is set by the same test that picks `ladder_move`.
+    // Retail's ladder branch here (0x2e9f6) is unreachable: the test that sets `on_ladder` picks
+    // `ladder_move` too.
     let moved = ps.origin - ps.move_start;
     // Airborne, no move key, or barely moved: the legs face the view. The
     // threshold is 5 units per second of frametime (@0x2ea4b-@0x2eaa7).
@@ -513,10 +460,8 @@ fn set_movement_dir(ps: &mut PlayerState, input: &PmInput, dt: f32) {
         ps.movement_dir = 0;
         return;
     }
-    // `vectoangles` (0x3de94) puts the yaw in 0..360, and `AngleDelta`
-    // (0x3ec9c) and `AngleNormalize180` (0x3eb70) fold through whole 16-bit
-    // shorts, so a back key on a body still sliding forward reads +180, not
-    // -180 (cod11-movers.md 15.7).
+    // `vectoangles` (0x3de94) gives 0..360 and `AngleDelta` (0x3ec9c) folds through shorts, so a
+    // back key on a body sliding forward reads +180, not -180 (cod11-movers.md 15.7).
     let yaw = {
         let y = (moved.y as f64).atan2(moved.x as f64).to_degrees() as f32;
         if y < 0.0 { y + 360.0 } else { y }
@@ -528,11 +473,8 @@ fn set_movement_dir(ps: &mut PlayerState, input: &PmInput, dt: f32) {
     ps.movement_dir = clamp_movement_dir(deg, MOVEMENT_DIR_CAP);
 }
 
-/// Q3 `bg_pmove.c` `PM_ClipVelocity` (game.mp 0x3460c): the dot, the
-/// overclip's product or quotient and each component's difference stay on
-/// the x87 stack, and only the stored component is rounded. 1.5b's
-/// (0x1e8e5), which UO shares, stores the dot, the backoff and each
-/// component's change (`stored`).
+/// `PM_ClipVelocity` (game.mp 0x3460c): on the x87 stack, each component rounded once into its
+/// store. `stored` is 1.5b's and UO's (0x1e8e5): the dot, the backoff and each change stored too.
 pub(super) fn clip_velocity(vel: Vec3, normal: Vec3, stored: bool) -> Vec3 {
     let (v, n) = (vel.as_dvec3(), normal.as_dvec3());
     if stored {
@@ -555,12 +497,9 @@ pub(super) fn clip_velocity(vel: Vec3, normal: Vec3, stored: bool) -> Vec3 {
     (v - n * backoff).as_vec3()
 }
 
-/// The Windows cgames' `PM_ClipVelocity` as `PM_WalkMove` and `PM_AirMove`
-/// inline it (1.1 `cgame_mp_x86.dll` 0x30008397, 0x30008016; 1.5
-/// 0x30008bb3; UO 0x30009595): the dot summed `(z + y) + x` and kept, a
-/// positive one times the float `1 / 1.001` (1.1 rodata 0x30069750,
-/// 0x3f7fbe87) instead of divided by 1.001, each component rounded once
-/// (cod15-movement.md 8).
+/// The Windows cgames' inlined `PM_ClipVelocity` (1.1 0x30008397, 0x30008016; 1.5 0x30008bb3; UO
+/// 0x30009595): the dot sums z, y, x, and a positive one is times the float `1 / 1.001` (1.1 rodata
+/// 0x30069750) where the server divides (cod15-movement.md 8).
 pub(super) fn clip_velocity_msvc(vel: Vec3, normal: Vec3) -> Vec3 {
     let (v, n) = (vel.as_dvec3(), normal.as_dvec3());
     let dot = (v.z * n.z + v.y * n.y) + v.x * n.x;
@@ -572,13 +511,9 @@ pub(super) fn clip_velocity_msvc(vel: Vec3, normal: Vec3) -> Vec3 {
     (v - n * backoff).as_vec3()
 }
 
-/// The Windows cgames' `PM_Accelerate` (1.1 `cgame_mp_x86.dll` 0x30007560,
-/// 1.5 0x30007cb0, UO 0x300085d0), which every move calls with a stored
-/// wish speed and accel: the speed along the wish summed `(z + y) + x` and
-/// kept, the lack `wishspeed - dot` stored, the rate `(max(wishspeed, 100)
-/// * frametime) * accel` kept and capped at the stored lack, each component
-/// rounded once. Its `1 / ps.friction` with a ground entity is 1, as in
-/// [`accelerate_stored`] (cod15-movement.md 8).
+/// The Windows cgames' `PM_Accelerate` (1.1 0x30007560, 1.5 0x30007cb0, UO 0x300085d0;
+/// cod15-movement.md 8): the dot sums z, y, x and is kept, the lack is stored, the rate is kept,
+/// each component rounded once.
 pub(super) fn accelerate_msvc(
     ps: &mut PlayerState,
     wishdir: Vec3,
@@ -627,13 +562,8 @@ pub(super) fn walk_move(
     if ps.knockback_flags & PMF_TIME_KNOCKBACK != 0 {
         accel *= f64::from(KNOCKBACK_ACCEL_SCALE);
     }
-    // Q3's `PM_Accelerate` inline, with the rate floored: a prone or
-    // sighted wish of under 100 still gains 100's worth per frame, capped
-    // at the wish (docs/research/cod11-mantle.md, "The walk's accel floor").
-    // All of it on the x87 stack, the velocity rounded once per component
-    // (0x2f4e4-0x2f57c). 1.5b stores the wish speed (0x203f5) and calls its
-    // `PM_Accelerate`, and so do the Windows cgames (1.1 0x30008253,
-    // 0x3000830f) with their own.
+    // A wish of under 100 still gains 100's worth a frame (0x2f4e4-0x2f57c, 1.5b 0x203f5, 1.1 cgame
+    // 0x30008253; docs/research/cod11-mantle.md, "The walk's accel floor").
     if msvc {
         accelerate_msvc(ps, dir, wishspeed as f32, accel as f32, dt);
     } else if ps.rules.v15() {
@@ -651,9 +581,8 @@ pub(super) fn walk_move(
     if sliding {
         ps.velocity.z = (f64::from(ps.velocity.z) - f64::from(ps.gravity) * f64::from(dt)) as f32;
     }
-    // The clip onto the ground keeps the speed whenever it leaves the
-    // velocity pointing the same way (0x2f5b8-0x2f6b3), so a landing that
-    // still carries its fall turns it into ground speed.
+    // The clip onto the ground keeps the speed while the velocity points the same way
+    // (0x2f5b8-0x2f6b3), so a landing turns its fall into ground speed.
     let before = ps.velocity;
     // The 1.5 cgame sums the speed `(z + y) + x` (0x30008b5c-0x30008b70).
     let sq = if msvc && ps.rules == MoveRules::V1_5 {
@@ -676,9 +605,8 @@ pub(super) fn walk_move(
         };
         ps.velocity = x87::scale(dir, f64::from(speed));
     }
-    // Standing still skips the move but not the legs: retail jumps straight
-    // to PM_SetMovementDir (@0x2f6db), which is what keeps a prone player's
-    // legs following its body while it turns on the spot.
+    // Standing still skips the move, not `PM_SetMovementDir` (0x2f6db): a prone player's legs
+    // follow its body on the spot.
     if ps.velocity.x != 0.0 || ps.velocity.y != 0.0 {
         step_slide_move(ps, world, dt, false, mask, events);
     }

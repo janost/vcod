@@ -69,10 +69,8 @@ pub const SPECTATOR_MAXS: Vec3 = Vec3::new(8.0, 8.0, 16.0);
 pub const SCALE_WALK: f32 = 0.4;
 pub const SCALE_CROUCH: f32 = 0.65;
 pub const SCALE_PRONE: f32 = 0.15;
-/// Retail's `ps.backSpeedScale`, `strafeSpeedScale` and `leanSpeedScale`
-/// as the wire carries them (`crates/server/tests/fixtures/playerstate/
-/// mp_carentan-dm.txt`); the walk mover's cmd scale reads all three
-/// (game.mp.i386.so 0x2e690, cod11-mantle.md "The wish speed").
+/// `ps.backSpeedScale`, `strafeSpeedScale` and `leanSpeedScale` as the wire carries them, all read
+/// by the walk mover's cmd scale (game.mp.i386.so 0x2e690, cod11-mantle.md "The wish speed").
 pub const SCALE_BACK: f32 = 0.7;
 pub const SCALE_STRAFE: f32 = 0.8;
 pub const SCALE_LEAN: f32 = 0.4;
@@ -105,13 +103,11 @@ const STEP_REVERT_EPS: f32 = 0.001;
 /// Step height while prone (PM_StepSlideMove @0x35045 tests pm_flags bit 0x1).
 pub const STEPSIZE_PRONE: f32 = 10.0;
 pub const OVERCLIP: f32 = 1.001;
-/// `pm_flags` bit 0x100, the timer `StuckInClient`'s push and the landing
-/// stun start (`docs/research/cod11-player-clip.md` 7 and 8,
-/// `PM_DropTimers` 0x32a44).
+/// The timer `StuckInClient`'s push and the landing stun start
+/// (`docs/research/cod11-player-clip.md` 7 and 8, `PM_DropTimers` 0x32a44).
 pub const PMF_TIME_KNOCKBACK: i32 = 0x100;
-/// `pm_flags` bit 0x200, the timer a damage knockback starts
-/// (`docs/research/cod11-combat.md` 4.5): no ground friction, a walk accel of
-/// 1 and gravity on the ground while it runs.
+/// The timer a damage knockback starts (`docs/research/cod11-combat.md` 4.5): no ground friction, a
+/// walk accel of 1 and gravity on the ground while it runs.
 pub const PMF_TIME_DAMAGE: i32 = 0x200;
 /// `PM_Friction`'s ground control multiplier while the knockback timer runs
 /// (0x2e51c).
@@ -137,9 +133,8 @@ pub const VIEW_DEAD: f32 = 8.0;
 /// The dead eye drops 9 units per 50 ms snapshot, 60 to 8 over six frames in
 /// the same capture; a rate, not one of the stance lerp times.
 pub const DEAD_VIEW_LERP_SPEED: f32 = 180.0;
-/// The `Pmove` chop, not a discard: retail runs a move longer than this as
-/// several `PmoveSingle` steps of at most this length (`game.mp.i386.so`
-/// 0x344d3). `docs/protocol-1.1.md`, "How long a cmd is simulated for".
+/// `Pmove` runs a longer move as several `PmoveSingle` steps of at most this length
+/// (`game.mp.i386.so` 0x344d3; `docs/protocol-1.1.md`, "How long a cmd is simulated for").
 pub const MAX_FRAME_MS: f32 = 66.0;
 
 /// `EV_LANDING_PAIN_*`, one per surface material up to 138; the server's

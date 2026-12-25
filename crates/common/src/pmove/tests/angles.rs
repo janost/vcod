@@ -2,11 +2,8 @@
 
 use super::*;
 
-/// The 1.1 cgame passes `AngleNormalize180` the difference as a float
-/// argument (cgame_mp_x86.dll 0x30007925-0x3000792b); 1.1d's
-/// `AngleDelta` keeps it on the x87 stack (0x3ec9c). Here the kept
-/// difference truncates to 1295 shorts and the float one rounds up to
-/// 1296, so the Windows predictor reads a short more than the server.
+/// The 1.1 cgame passes the difference as a float argument (cgame_mp_x86.dll
+/// 0x30007925-0x3000792b), 1.1d keeps it on the x87 stack (0x3ec9c): 1296 shorts against 1295.
 #[test]
 fn the_windows_1_1_predictor_stores_the_angle_delta() {
     let w = flat();

@@ -2,11 +2,8 @@
 
 use super::*;
 
-/// Standing to prone is two legs of the eye, 150 ms down to the crouch
-/// height and 400 ms on along a curve that dips to 15 at half way, and the
-/// walk scale is prone's through the first and blends from crouch's
-/// through the second (docs/research/cod11-mantle.md, "The eye through a
-/// stance change"; the street capture's sideways press is the evidence).
+/// docs/research/cod11-mantle.md, "The eye through a stance change": 150 ms to the crouch height,
+/// then 400 ms on a curve that dips to 15 at half way.
 #[test]
 fn a_prone_press_walks_the_eye_through_the_crouch_height() {
     let w = flat();
@@ -89,9 +86,7 @@ fn stance_events(ps: &mut PlayerState, input: &PmInput, w: &MoveWorld, n: usize)
     out
 }
 
-/// `PM_CheckDuck` 0x3196b-0x31996: every refused prone cmd tells the
-/// client to stand, or to crouch when it came from a crouch, unless the
-/// stance rides a held key (`wbuttons` 0x2).
+/// `PM_CheckDuck` 0x3196b-0x31996; not when the stance rides a held key (`wbuttons` 0x2).
 #[test]
 fn a_refused_prone_forces_the_stance_it_came_from() {
     let w = crate::collision::test_world(&[(
@@ -126,10 +121,8 @@ fn a_refused_prone_forces_the_stance_it_came_from() {
     assert_eq!(ps.stance, Stance::Crouch);
 }
 
-/// `PM_CheckDuck`'s rising arms (0x319a4-0x31b78): a prone player let go
-/// under a crouch-high ceiling crouches; with no room for that either it
-/// stays prone and is told so (142); a crouch under a ceiling it cannot
-/// stand in stays and is told so (141).
+/// `PM_CheckDuck`'s rising arms (0x319a4-0x31b78): prone to a crouch, prone with no room for one
+/// either (142), and a crouch (141).
 #[test]
 fn a_rise_without_headroom_stays_down_and_says_so() {
     let w = crate::collision::test_world(&[
@@ -184,9 +177,7 @@ fn a_rise_without_headroom_stays_down_and_says_so() {
     assert_eq!(ps.stance, Stance::Crouch);
 }
 
-/// `PM_UpdatePronePitch`'s airborne arm (0x33434-0x33461): a prone body
-/// in the air that no longer fits raises `pm_flags` 0x8000 and event
-/// 141, and stays prone.
+/// 0x33434-0x33461: `pm_flags` 0x8000 and event 141.
 #[test]
 fn an_airborne_prone_body_that_does_not_fit_forces_a_crouch() {
     let w = crate::collision::test_world(&[(
@@ -235,8 +226,6 @@ fn a_climber_s_stance_keys_force_a_stand() {
     assert_eq!(ps.stance, Stance::Stand);
 }
 
-/// A prone press on a player moving forward throws it into the air at the
-/// standing dive's speed, and holds `pm_flags` 0x4 while the key is down.
 #[test]
 fn a_prone_press_while_running_dives() {
     let w = flat();
@@ -316,10 +305,6 @@ fn prone_is_slowest() {
     assert!(h == 29.0, "prone speed {h}");
 }
 
-/// 1.5 has no prone dive, and its eye target steps one stance a leg:
-/// stand to prone is a 200 ms leg to the crouch height, the target's
-/// step to prone on the next cmd, which arms the jump penalty, and a
-/// 400 ms leg on. The box and the effective stance follow the target.
 #[test]
 fn a_1_5_prone_press_steps_the_eye_and_never_dives() {
     let w = flat();
@@ -351,14 +336,8 @@ fn a_1_5_prone_press_steps_the_eye_and_never_dives() {
     assert_eq!(ps.effective_stance(), Stance::Prone);
 }
 
-/// UO's `PM_CheckDuck` (0x28d66..0x28ef0) sizes the box off the flags
-/// where they stand higher than the eye's target: a crouch let go
-/// inside the 200 ms leg down stands the box at once, where 1.5's waits
-/// for the target. So a UO body that crouch-walks under a 60-unit
-/// ceiling after the release is stopped at its edge, and a 1.5 one
-/// walks under it and stands up into it, held there all solid
-/// (coduo-movement.md 18; mp_cassino held bots so until they typed
-/// `kill`).
+/// 0x28d66..0x28ef0 (coduo-movement.md 18): let go inside the 200 ms leg down, UO's box stands at
+/// once and stops at a 60-unit ceiling, 1.5's walks under it and rises into it.
 #[test]
 fn a_uo_rise_sizes_the_box_off_the_flags() {
     let w = test_world(&[(Vec3::new(0.0, -64.0, 60.0), Vec3::new(256.0, 64.0, 80.0))]);

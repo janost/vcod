@@ -595,8 +595,8 @@ impl Vm {
 
     /// One server frame's threads (docs/research/cod11-gsc-language.md, "The script clock"): the
     /// clock walks to `level_ms`, each thread due before it running on its own due time. When
-    /// `level.time` wraps, the clock jumps and a thread due in the gap waits hours, as on retail.
-    /// Returns this pass's errors.
+    /// `level.time` wraps, a thread due in the gap waits hours, as on retail. Returns this pass's
+    /// errors.
     pub fn run_frame(&mut self, host: &mut dyn Host, level_ms: i32) -> &[ScriptError] {
         let before = self.aborts.len();
         self.step_runnable(host, Some(level_ms & CLOCK_MASK));

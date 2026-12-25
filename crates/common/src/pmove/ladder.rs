@@ -26,9 +26,8 @@ use glam::Vec3;
 /// away from the rungs (cod11-mantle.md, "The ladder yaw cap").
 pub const LADDER_YAWCAP: f32 = 100.0;
 
-// Ladders: retail CoD 1.1 `PM_CheckLadderMove` (game.mp.i386.so 0x336e8) and
-// `PM_LadderMove` (0x33944), rodata 0x70ca8-0x70cdc
-// (docs/research/cod11-mantle.md, "Ladders").
+// `PM_CheckLadderMove` (game.mp.i386.so 0x336e8) and `PM_LadderMove` (0x33944), rodata
+// 0x70ca8-0x70cdc (docs/research/cod11-mantle.md, "Ladders").
 /// Forward-trace reach while walking / airborne (0x70ca8, 0x70cac).
 pub const LADDER_TRACE_DIST_WALK: f32 = 8.0;
 pub const LADDER_TRACE_DIST_AIR: f32 = 30.0;
@@ -41,9 +40,8 @@ pub const LADDER_UPSCALE_BIAS: f32 = 0.25;
 pub const LADDER_UPSCALE_GAIN: f32 = 2.5;
 pub const LADDER_CLIMB_SCALE: f32 = 0.5;
 pub const LADDER_STRAFE_SCALE: f32 = 0.2;
-/// The inline accelerate's rate is `9 * frametime * max(wishspeed, 100)`
-/// (0x70cc8, 0x70ccc), the walk's floor (cod11-mantle.md, "The walk's accel
-/// floor"), not a cap on the wish.
+/// The accelerate's rate is `9 * frametime * max(wishspeed, 100)` (0x70cc8, 0x70ccc): a floor, not
+/// a cap on the wish (cod11-mantle.md, "The walk's accel floor").
 pub const LADDER_ACCEL_FLOOR: f32 = 100.0;
 pub const LADDER_ACCELERATE: f32 = 9.0;
 /// The only ladder friction: on the sideways velocity, with no strafe key
@@ -57,13 +55,9 @@ pub const LADDER_REGRAB_LOCK_MS: f32 = 300.0;
 /// (pm_ladderPushOff, rodata 0x708d8).
 pub const LADDER_PUSHOFF_SPEED: f32 = 128.0;
 
-/// The ladder arm of `PM_UpdateViewAngles` (1.1 0x32e7d-0x32f75, 1.5
-/// 0x26270-0x263ca, UO 0x2b535-0x2b6a5): on last frame's ladder flag and
-/// off the ground and under a non-zero `bg_ladder_yawcap`, a view more
-/// than the cap off the rungs' facing, `AngleDelta(vectoyaw(vLadderVec) + 180, yaw)`, is pushed back
-/// onto the cap through `delta_angles` and placed at `facing -/+ cap`,
-/// through `AngleNormalize360` on 1.1 and `AngleNormalize360Accurate` on
-/// 1.5 and UO (cod11-mantle.md, "The ladder yaw cap").
+/// The ladder arm of `PM_UpdateViewAngles` (1.1 0x32e7d, 1.5 0x26270, UO 0x2b535): holds a
+/// climber's view within `bg_ladder_yawcap` of the rungs, by a push on `delta_angles`, on last
+/// frame's ladder flag and off the ground (cod11-mantle.md, "The ladder yaw cap").
 pub(super) fn cap_ladder_yaw(ps: &mut PlayerState, world: &MoveWorld) {
     if !ps.on_ladder || ps.on_ground || ps.bg.ladder_yawcap == 0 {
         return;
@@ -95,11 +89,8 @@ pub(super) fn cap_ladder_yaw(ps: &mut PlayerState, world: &MoveWorld) {
     ps.yaw = view_rad(yaw);
 }
 
-/// The ladder's facing, `vectoyaw(vLadderVec) + 180`, as the float
-/// `PM_LadderMove` hands `AngleDelta`. `vectoyaw` (1.1 0x3dccc, 1.5
-/// 0x338ab) rounds the double atan2's degrees to a float and adds 360 to a
-/// negative one; 1.1 adds the 180 on the x87 stack, 1.5 and UO to a stored
-/// float.
+/// `vectoyaw(vLadderVec) + 180` as the float `PM_LadderMove` hands `AngleDelta`: 1.1 adds the 180
+/// on the x87 stack (`vectoyaw` 0x3dccc), 1.5 (0x338ab) and UO to a stored float.
 fn ladder_facing(v: Vec3, rules: MoveRules) -> f32 {
     let yaw = vectoyaw(v);
     if rules.v15() {
@@ -118,10 +109,9 @@ pub(super) fn forward3(ps: &PlayerState) -> Vec3 {
     )
 }
 
-/// Whether `PM_CheckLadderMove` returns at its `pm_time` test, keeping last
-/// frame's ladder flag: on 1.1 any running timer (0x336f6), on 1.5 and UO
-/// only a knockback's or a stun's, not the jump penalty's (1.5
-/// 0x2734f-0x27369, UO `FUN_0003c9a6`'s opening test).
+/// `PM_CheckLadderMove`'s `pm_time` test, which keeps last frame's ladder flag: any running timer
+/// on 1.1 (0x336f6), only a knockback's or a stun's on 1.5 (0x2734f-0x27369) and UO
+/// (`FUN_0003c9a6`).
 pub(super) fn ladder_check_skipped(ps: &PlayerState) -> bool {
     match ps.rules {
         MoveRules::V1_1 => ps.knockback_ms > 0.0,
@@ -132,12 +122,9 @@ pub(super) fn ladder_check_skipped(ps: &PlayerState) -> bool {
     }
 }
 
-/// Retail `PM_CheckLadderMove` (game.mp.i386.so 0x336e8): a box trace
-/// 30 units along the flat view (8 while walking, which also needs the
-/// forward key), or along `-vLadderVec` while already on a ladder in the air;
-/// the box is the body shrunk 6 per horizontal side from 8 above the feet to
-/// its top. A prone body never takes a ladder. Sets `ps.on_ladder` and
-/// `ps.ladder_normal` and returns the normal.
+/// `PM_CheckLadderMove` (0x336e8): traces 30 units along the flat view (8 while walking, with the
+/// forward key), or along `-vLadderVec` once on a ladder in the air. The box is the body less 6 a
+/// horizontal side and the lowest 8. A prone body never takes a ladder.
 pub(super) fn check_ladder_move(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -186,9 +173,8 @@ pub(super) fn check_ladder_move(
         t.fraction < 1.0 && t.surface_flags & crate::collision::SURF_LADDER != 0
     };
     let mut ladder = is_ladder(&t) && (!walking || input.forward > 0.0);
-    // 1.5 stores the view trace's normal (0x27699), then confirms a new
-    // grab along it (0x27652, 0x277a9): a refused grab keeps the normal,
-    // which goes on the wire as `vLadderVec` (cod15-movement.md 2).
+    // 1.5 stores the normal (0x27699) before it confirms the grab (0x27652, 0x277a9), so a refused
+    // one goes on the wire as `vLadderVec` too (cod15-movement.md 2).
     if ladder && ps.rules.v15() && !was_on_ladder {
         ps.ladder_normal = t.normal;
         let back = pm_trace(
@@ -209,14 +195,9 @@ pub(super) fn check_ladder_move(
     ladder.then_some(t.normal)
 }
 
-/// Retail `PM_LadderMove` (game.mp.i386.so 0x33944): the push-off, then a
-/// wish of `forwardmove * 0.5 * upscale` up, where the view's pitch sets
-/// `upscale = clamp((forward.z + 0.25) * 2.5, -1, 1)`, plus `rightmove * 0.2`
-/// along the flat right laid on the ladder's plane, both times the cmd
-/// scale; an inline accelerate with no friction; a vertical stop without the
-/// forward key; a 16/s bleed of the sideways velocity without the strafe
-/// key; and in the air, the press into the wall
-/// (docs/research/cod11-mantle.md, "Ladders").
+/// `PM_LadderMove` (0x33944; docs/research/cod11-mantle.md, "Ladders"): the push-off, a wish of
+/// half `forwardmove` up by the view's pitch and a fifth of `rightmove` along the plane, an
+/// accelerate without friction, a 16/s sideways bleed, and in the air the press into the wall.
 pub(super) fn ladder_move(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -235,10 +216,8 @@ pub(super) fn ladder_move(
     }
     let input = &cmd;
     let v15 = ps.rules.v15();
-    // Each value below rounds where the binaries store it: 1.1d keeps every
-    // expression on the x87 stack, the scale included (0x33970-0x33d64);
-    // 1.5b (0x27846) and UO (0x2cebc) store every variable
-    // (cod11-mantle.md, "Ladders", "The ladder move's arithmetic").
+    // 1.1d keeps every expression on the x87 stack (0x33970-0x33d64); 1.5b (0x27846) and UO
+    // (0x2cebc) store every variable (cod11-mantle.md, "Ladders", "The ladder move's arithmetic").
     let r32 = |x: f64| x as f32;
     let (forward, right) = view_vectors(ps, world.world.arith());
     let upscale = fguard::clamp(
@@ -302,11 +281,8 @@ pub(super) fn ladder_move(
     } else {
         let wishspeed = f64::from(r32(x87::dot(wishvel, wishvel).sqrt()));
         let wishdir = x87::normalize(wishvel);
-        // The accelerate is inline (0x33acb-0x33b8b): the walk's floored
-        // rate, capped at what the wish still lacks. Its division by
-        // `ps.friction` with a ground entity (0x33b4c) divides by 1.0:
-        // `ClientSpawn` is the field's only writer on all three patches
-        // (cod11-mantle.md, "Ladders").
+        // Inline (0x33acb-0x33b8b), capped at what the wish still lacks. Its division by
+        // `ps.friction` (0x33b4c) is always by 1.0 (cod11-mantle.md, "Ladders").
         let add = wishspeed - x87::dot(ps.velocity, wishdir);
         if add > 0.0 {
             let rate = f64::from(LADDER_ACCELERATE)
@@ -328,9 +304,8 @@ pub(super) fn ladder_move(
         }
     }
     if r == 0.0 {
-        // No strafe key: the velocity along the flat right loses 16/s of
-        // itself, at least a unit a frame, and all of it once that is more
-        // than it has (0x33c0a-0x33ce4).
+        // No strafe key: the sideways velocity loses 16/s of itself, at least a unit a frame, down
+        // to 0 (0x33c0a-0x33ce4).
         let flat = Vec3::new(right.x, right.y, 0.0);
         let side = if v15 {
             x87::normalize_stored(flat)
@@ -356,10 +331,8 @@ pub(super) fn ladder_move(
             }
         }
     }
-    // airborne wall glue (@0x33cf1, gated on pml.walking == 0): strip
-    // velocity along the ladder normal and press back into the wall - 500
-    // while the wish climbs, else 250 (@0x70cd4/0x70cd8). This is retail's
-    // sticky grip, not a dismount hop; leaving happens via the push-off above.
+    // In the air (0x33cf1): the velocity along the normal goes, then a press into the wall of 500
+    // while the wish climbs, else 250 (0x70cd4/0x70cd8).
     if !ps.on_ground {
         let (nx, ny) = (f64::from(normal.x), f64::from(normal.y));
         let d = nx * f64::from(ps.velocity.x) + ny * f64::from(ps.velocity.y);
@@ -372,9 +345,8 @@ pub(super) fn ladder_move(
     }
     // no gravity while going up a ladder
     step_slide_move(ps, world, dt, false, MASK_PLAYERSOLID, Some(events));
-    // PM_LadderMove @0x33d71: the legs face into the wall, and the cap here
-    // is 75 degrees, not the 90 the ground path uses. `AngleDelta` (0x33daa)
-    // truncates to a short before the `(int)` takes the degree.
+    // 0x33d71: the legs face into the wall, capped at 75 degrees where the ground takes 90.
+    // `AngleDelta` (0x33daa) truncates to a short before the `(int)`.
     ps.movement_dir = clamp_movement_dir(
         angle_delta(
             ladder_facing(normal, ps.rules),

@@ -12,12 +12,9 @@ use crate::movetrace::{MASK_SPECTATOR, MoveWorld};
 use crate::x87;
 use glam::Vec3;
 
-/// A CoD 1.1 spectator, `PM_FlyMove` (0x2ee6c): friction always, then the
-/// fly accelerate, then `PM_StepSlideMove` without gravity in the
-/// spectator's own hull under [`MASK_SPECTATOR`] (docs/protocol-1.1.md,
-/// "Spectator"). The axes are the usercmd's, -127..127, and `wbuttons` its
-/// button byte, whose lean bits fly a spectator down and up. With no world
-/// it integrates straight off the velocity: a host with no map loaded.
+/// `PM_FlyMove` (0x2ee6c) in the spectator's own hull under [`MASK_SPECTATOR`], without gravity
+/// (docs/protocol-1.1.md, "Spectator"). The axes are the usercmd's, -127..127; `wbuttons`' lean
+/// bits fly down and up. With no world it integrates straight off the velocity.
 pub fn spectator_move(
     ps: &mut PlayerState,
     world: Option<&MoveWorld>,
@@ -36,9 +33,8 @@ pub fn spectator_move(
         fly_accelerate_stored(ps, forward, right, up, wbuttons, dt, arith);
         return spectator_slide(ps, world, dt);
     }
-    // `PM_Friction` (0x2e460): a spectator is never walking, so only its
-    // `pm_type` 4 arm (0x2e56d) drops speed, by the speed itself times 5
-    // (0x70874), with no stop-speed floor.
+    // `PM_Friction`'s `pm_type` 4 arm (0x2e56d): the speed drops by itself times 5 (0x70874), with
+    // no stop-speed floor.
     let speed = x87::dot(ps.velocity, ps.velocity).sqrt() as f32;
     if speed < 1.0 {
         ps.velocity.x = 0.0;
@@ -67,14 +63,9 @@ fn spectator_slide(ps: &mut PlayerState, world: Option<&MoveWorld>, dt: f32) -> 
     events
 }
 
-/// `PM_FlyMove`'s wish and accelerate (0x2ee8b..0x2f026). The wish runs
-/// along the full view, pitch included (`PmoveSingle`'s `AngleVectors` of
-/// `ps.viewangles` at 0x34120), plus `upmove` straight up, scaled by
-/// `PM_CmdScale` (0x2e5bc), so a partial key flies slower. Lean right then
-/// takes 512 off the wish's z and lean left adds 256, outside the scale
-/// (0x2ef19..0x2ef4a). No wish leaves the velocity alone, signed zeros
-/// included. The accelerate is 8 (0x708e4) times a wish speed of at least
-/// 100 (0x708e8).
+/// The wish and accelerate (0x2ee8b..0x2f026): along the full view, pitch included, plus `upmove`
+/// straight up, times `PM_CmdScale` (0x2e5bc). Lean right takes 512 off the wish's z, lean left
+/// adds 256, outside the scale (0x2ef19). No wish leaves the velocity alone, signed zeros included.
 fn fly_accelerate(
     ps: &mut PlayerState,
     f: f32,
@@ -121,11 +112,8 @@ fn fly_accelerate(
     ps.velocity = (ps.velocity.as_dvec3() + wishdir.as_dvec3() * accel).as_vec3();
 }
 
-/// 1.5b's and UO's `PM_Friction` for a spectator (1.5 0x1eab3, UO
-/// 0x234ef): the speed sums `(vz^2 + vy^2) + vx^2` and is stored, under one
-/// unit x, y and z stop, and otherwise the `pm_type` 4 term `speed *
-/// pm_spectatorfriction (5) * frametime` joins the stored drop of
-/// [`friction_stored`].
+/// 1.5b's and UO's (1.5 0x1eab3, UO 0x234ef): the speed sums z, y, x and is stored, under one unit
+/// all three stop, and `speed * 5 * frametime` joins the stored drop of [`friction_stored`].
 fn spectator_friction_stored(ps: &mut PlayerState, dt: f32) {
     let v = ps.velocity.as_dvec3();
     let speed = ((v.z * v.z + v.y * v.y) + v.x * v.x).sqrt() as f32;
@@ -136,14 +124,9 @@ fn spectator_friction_stored(ps: &mut PlayerState, dt: f32) {
     friction_stored(ps, speed, dt, true);
 }
 
-/// 1.5b's and UO's `PM_FlyMove` past the friction (1.5 0x1fcf9, UO
-/// 0x24838): `PM_CmdScale` (UO 0x23905) stored, the wish
-/// `right * scale * pml.right + forward * scale * pml.forward` plus `up *
-/// scale` on z, each component stored; the lean's 512 down and 256 up only
-/// while `ps.speed` is not 0 (UO 0x2492e, `ps+0x48`); then the stored
-/// `VectorNormalize` and `PM_Accelerate` (UO 0x2379e) at
-/// `pm_flyaccelerate` 8. The run scale `PM_CmdScale` multiplies in is 1 on
-/// a spectator.
+/// 1.5b's and UO's `PM_FlyMove` past the friction (1.5 0x1fcf9, UO 0x24838): `PM_CmdScale` (UO
+/// 0x23905), each wish component and `VectorNormalize` stored, `PM_Accelerate` (UO 0x2379e) at 8.
+/// The lean acts only while `ps.speed` is not 0 (UO 0x2492e).
 fn fly_accelerate_stored(
     ps: &mut PlayerState,
     f: f32,

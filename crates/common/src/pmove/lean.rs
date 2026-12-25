@@ -10,19 +10,16 @@ use crate::collision::MASK_PLAYERSOLID;
 use crate::movetrace::MoveWorld;
 use glam::Vec3;
 
-/// `PM_UpdateLean`'s ramp times for a full lean, out and back (rodata
-/// 0x70c60, 0x70c5c), and the lean the crouched and prone stances top out at,
-/// which also scales both ramps (0x70c58, 0x70c54).
+/// `PM_UpdateLean`'s times for a full lean, out and back (rodata 0x70c60, 0x70c5c), and the
+/// crouched and prone limits, which also scale both (0x70c58, 0x70c54).
 pub const LEAN_TIME_TO_MS: f32 = 350.0;
 pub const LEAN_TIME_FROM_MS: f32 = 280.0;
 const LEAN_SCALE_CROUCH: f32 = 0.5;
 const LEAN_SCALE_PRONE: f32 = 0.25;
 
-/// `PM_UpdateLean` (0x32ac8), the last step of `PM_UpdateViewAngles` (0x33377), so it
-/// reads the stance, ground and eye the previous move left
-/// (docs/research/cod11-mantle.md, "Lean"). `alive` is `pm_type < 6`:
-/// a dead body's lean only eases back. A linked player leans off the ground
-/// and skips the wall clamp (0x32c63).
+/// `PM_UpdateLean` (0x32ac8), the last step of `PM_UpdateViewAngles` (0x33377), so it reads the
+/// stance, ground and eye the previous move left (docs/research/cod11-mantle.md, "Lean"). `alive`
+/// is `pm_type < 6`. A linked player leans off the ground and skips the wall clamp (0x32c63).
 pub(super) fn update_lean(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -95,9 +92,7 @@ pub(super) fn update_lean(
     }
 }
 
-/// The lean's limit and ramp scale off the stance `PM_UpdateLean` reads from
-/// `pm_flags` and the eye's lerp: prone, or easing up out of it, 0.25;
-/// crouched, or easing down into it, 0.5; standing 1.
+/// Prone, or easing up out of it, 0.25; crouched, or easing down into it, 0.5; standing 1.
 fn lean_scale(ps: &PlayerState) -> f32 {
     match ps.effective_stance() {
         Stance::Prone => LEAN_SCALE_PRONE,

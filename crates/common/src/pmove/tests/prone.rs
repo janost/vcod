@@ -69,9 +69,8 @@ fn the_prone_pitches_ease_in_whole_shorts_on_1_1() {
     assert!((eased(MoveRules::V1_5) - (-47.642_21 + 0.56)).abs() < 1e-5);
 }
 
-/// Every build's ease measures through the short-truncating
-/// `AngleDelta` (1.1 0x334e3, 1.5 0x26fc8): a pitch under a short off
-/// its target reads a difference of 0 and stays where it is.
+/// A pitch under a short off its target reads a difference of 0 (`AngleDelta`, 1.1 0x334e3, 1.5
+/// 0x26fc8).
 #[test]
 fn a_prone_pitch_a_fraction_of_a_short_off_level_stays() {
     let w = crate::collision::test_world(&[]);
@@ -88,9 +87,7 @@ fn a_prone_pitch_a_fraction_of_a_short_off_level_stays() {
     }
 }
 
-/// The pitch cap measures through `AngleDelta` on every build (1.1
-/// 0x33295, 1.5 0x26ba0..): a torso pitch 45.003 degrees off the view
-/// reads 45 and holds nothing.
+/// 45.003 degrees off the view reads 45 through `AngleDelta` (1.1 0x33295, 1.5 0x26ba0).
 #[test]
 fn the_prone_pitch_cap_measures_in_whole_shorts() {
     let w = flat();
@@ -108,10 +105,8 @@ fn the_prone_pitch_cap_measures_in_whole_shorts() {
     }
 }
 
-/// 1.1's caps place the view through the short-truncating
-/// `AngleNormalize360` (0x33266) and `AngleNormalize180` (0x33346):
-/// the yaw on the grid in 0..360, the pitch on the grid. 1.5 places the
-/// pitch through `AngleNormalize180Accurate`, off the grid.
+/// The yaw through `AngleNormalize360` (0x33266), the pitch through `AngleNormalize180` (0x33346);
+/// 1.5's pitch through `AngleNormalize180Accurate`, off the grid.
 #[test]
 fn a_capped_prone_view_lands_on_the_shorts_grid_on_1_1() {
     let w = flat();
@@ -146,9 +141,7 @@ fn a_capped_prone_view_lands_on_the_shorts_grid_on_1_1() {
     assert_eq!(ps.view_capped[0], Some(-4.1f32 + 45.0));
 }
 
-/// `SetClientViewAngle`'s prone arm (1.1 0x41e30, 1.5 0x3bf08): the
-/// yaw held 45 either side of the body, the pitch from 45 down to 15 up
-/// off the torso, both placed on the shorts grid.
+/// `SetClientViewAngle` (1.1 0x41e30, 1.5 0x3bf08).
 #[test]
 fn a_prone_player_given_a_view_is_held_in_the_cone() {
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
@@ -166,9 +159,7 @@ fn a_prone_player_given_a_view_is_held_in_the_cone() {
     assert_eq!(held[0], angle_normalize180_short(-4.0f32 - 45.0));
 }
 
-/// `BG_CheckProneValid`'s ground samples: a chest on a 4-unit slab and
-/// hips and feet on the floor behind it pitch the torso up by
-/// atan(4 / 24) and leave the legs flat.
+/// The chest on a 4-unit slab, hips and feet on the floor: the torso pitches up by atan(4 / 24).
 #[test]
 fn a_prone_body_bends_over_a_step_under_the_chest() {
     let w = crate::collision::test_world(&[
@@ -197,8 +188,6 @@ fn a_prone_body_bends_over_a_step_under_the_chest() {
     assert_eq!(flat, Some(ProneBody::default()));
 }
 
-/// The entity's copy is whole once the eye has settled, follows the eye's
-/// leg into prone, and is flat for a standing body.
 #[test]
 fn the_entity_scales_the_prone_body_by_the_eye_leg() {
     let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
@@ -222,9 +211,7 @@ fn the_entity_scales_the_prone_body_by_the_eye_leg() {
     assert!((half.torso_pitch - 22.5).abs() < 0.1, "{half:?}");
 }
 
-/// Past the soft edge the body turns toward the view at 55 deg/s, and the
-/// view is held inside `bg_prone_yawcap` of the body by a correction the
-/// caller applies to `delta_angles`.
+/// The swing runs at 55 deg/s past the soft edge.
 #[test]
 fn a_prone_view_swings_the_body_and_is_capped() {
     let w = flat();
@@ -361,8 +348,6 @@ fn a_crawl_swings_the_body_inside_the_soft_edge() {
     );
 }
 
-/// The prone view pitches at most 45 degrees off the ground's pitch along
-/// it, level ground here, and the excess goes to `delta_angles[0]`.
 #[test]
 fn a_prone_view_pitch_is_capped_off_the_ground() {
     let w = flat();
@@ -400,9 +385,8 @@ fn prone_on(w: &MoveWorld, origin: Vec3, ground: bool, rules: MoveRules) -> Opti
     )
 }
 
-/// UO's `BG_CheckProneValid` lets the legs bend up 45 degrees past the
-/// hips (0x9a9e8), where 1.1 and 1.5 allow 50 (coduo-movement.md 17):
-/// the feet on a 30-unit step behind bend them about 48.
+/// 0x9a9e8, where 1.1 and 1.5 allow 50 (coduo-movement.md 17): the feet on a 30-unit step bend them
+/// about 48.
 #[test]
 fn a_uo_body_refuses_legs_bent_up_past_45_degrees() {
     let step = |height: f32| {
@@ -429,9 +413,7 @@ fn a_uo_body_refuses_legs_bent_up_past_45_degrees() {
     assert!(prone_on(&MoveWorld::bare(&low), o, true, MoveRules::Uo).is_some());
 }
 
-/// UO's chest sample landing more than 24 under the origin plus 6 misses
-/// (game.mp.uo 0x22841..0x22866): a lie-down 26 over the floor refuses,
-/// an airborne check lays the body flat, and 1.5 fits it.
+/// More than 24 under the origin plus 6 (game.mp.uo 0x22841..0x22866). 1.5 fits the same body.
 #[test]
 fn a_uo_chest_sample_far_under_the_origin_misses() {
     let floor = test_world(&[(
@@ -477,9 +459,7 @@ fn a_1_5_airborne_body_still_samples_the_ground() {
     assert!(body.torso_pitch.abs() > 10.0, "{body:?}");
 }
 
-/// 1.5's prone view (0x26118): turned toward a wall the legs cannot
-/// sweep, the body refuses the swing, the refusal sets 0x8000, and the
-/// view is pulled back toward the body further than 1.1's cap leaves it.
+/// 0x26118: the refusal sets 0x8000 and pulls the view back further than 1.1's cap leaves it.
 #[test]
 fn a_1_5_prone_turn_into_a_wall_pulls_the_view_back() {
     let w = test_world(&[(
@@ -530,10 +510,7 @@ fn pool_world(lo: [f32; 2], hi: [f32; 2]) -> crate::collision::CollisionWorld {
     )
 }
 
-/// UO's prone traces meet water (mask 0x810031), and a feet or chest
-/// sample that lands on it misses (game.mp.uo 0x22615..0x22631,
-/// 0x227a4..0x227c0): refused on the ground, a flat body off it. 1.5's
-/// mask has no water bit, so it lies down in the same pools.
+/// Mask 0x810031 (game.mp.uo 0x22615..0x22631, 0x227a4..0x227c0); 1.5's has no water bit.
 #[test]
 fn a_uo_chest_or_feet_sample_on_water_misses() {
     for (pool_lo, pool_hi) in [
@@ -553,9 +530,8 @@ fn a_uo_chest_or_feet_sample_on_water_misses() {
     assert!(prone_on(&MoveWorld::bare(&dry), Vec3::ZERO, true, MoveRules::Uo).is_some());
 }
 
-/// UO's lie-down refuses a prone box that starts in water (0x217f1..0x2180b,
-/// the entry trace's contents and `startsolid`); the same pool off the
-/// samples' path lets the move's own check through.
+/// The entry trace's contents and `startsolid` (0x217f1..0x2180b); off the samples' path the move's
+/// own check lets the pool through.
 #[test]
 fn a_uo_lie_down_refuses_a_body_starting_in_water() {
     let pool = pool_world([8.0, -4.0], [14.0, 4.0]);
@@ -573,10 +549,8 @@ fn a_uo_lie_down_refuses_a_body_starting_in_water() {
     assert!(check_prone(&w, query(true, MoveRules::V1_5)).is_some());
 }
 
-/// A prone turn is checked by the body's own rules, as the move behind it
-/// is (UO's `PM_UpdateViewAngles` passes the pmove callers' 0 at 0x2000cdbb
-/// and 0x2000cedf): turned until its feet would lie in the pool, UO's body
-/// stops short of it and still crawls. 1.5's lies down across the water.
+/// UO's `PM_UpdateViewAngles` passes the pmove callers' 0 (0x2000cdbb, 0x2000cedf), so its turn
+/// meets water as its move does.
 #[test]
 fn a_prone_turn_stops_where_the_crawl_would_refuse_the_body() {
     let pool = pool_world([-40.0, -80.0], [40.0, -35.0]);

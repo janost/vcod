@@ -22,15 +22,13 @@ use crate::movetrace::{MASK_DEADSOLID, MoveWorld};
 use crate::weapon::WeaponDef;
 use glam::Vec3;
 
-/// `pml.msec` back out of a step's frametime ([`cmd::frametime`]), which is
-/// not a whole number of milliseconds times 0.001 for most lengths.
+/// `pml.msec` back out of a step's frametime ([`super::cmd::frametime`]), which carries the float
+/// 0.001's error.
 pub(super) fn msec(dt: f32) -> f32 {
     (dt * 1000.0).round()
 }
 
-/// `PM_DropTimers` (0x32a44) runs from `PmoveSingle` for every `pm_type`, so
-/// every arm below calls this once a move to keep a pushed player's penalty
-/// ticking down even while linked, mounted or dead.
+/// `PM_DropTimers` (0x32a44), which `PmoveSingle` runs for every `pm_type`.
 fn drop_knockback(ps: &mut PlayerState, dt: f32) {
     if ps.knockback_ms > 0.0 {
         let ms = msec(dt);
@@ -61,9 +59,8 @@ pub(super) fn begin_move(ps: &mut PlayerState) {
     ps.prone_flip_clears_torso = false;
 }
 
-/// What `PmoveSingle` does ahead of the dispatch for every `pm_type`: the
-/// outputs cleared, the held-jump latch dropped with the key (0x34135), the
-/// backpedal latch, and the cone.
+/// What `PmoveSingle` does ahead of the dispatch for every `pm_type`; the held-jump latch goes with
+/// the key (0x34135).
 pub(super) fn head(ps: &mut PlayerState, input: &PmInput, weapons: &[Option<WeaponDef>], dt: f32) {
     begin_move(ps);
     ps.since_jump_ms += msec(dt);
@@ -77,15 +74,13 @@ pub(super) fn head(ps: &mut PlayerState, input: &PmInput, weapons: &[Option<Weap
     } else if input.forward > 0.0 || input.right != 0.0 {
         ps.backwards_run = false;
     }
-    // `PM_AdjustAimSpreadScale` runs ahead of the view-angle update and of
-    // every flag this frame writes, so it reads the previous frame's ground
-    // state and ADS fraction (combat doc, 2.1).
+    // Ahead of the view-angle update and of every flag this frame writes: it reads the previous
+    // frame's ground state and ADS fraction (combat doc, 2.1).
     weapon::adjust_aim_spread_scale(ps, input, weapon::weapon_def(weapons, ps.weapon), dt);
 }
 
-/// `dt` in seconds, clamped to `MAX_FRAME_MS`. The caller keeps the cmd for
-/// the next move ([`super::cmd::keep_cmd`]). Returns the frame's events
-/// (movement, stance and weapon) in wire `EV_*` numbering.
+/// `dt` in seconds, clamped to `MAX_FRAME_MS`; the caller keeps the cmd ([`super::cmd::keep_cmd`]).
+/// Returns the frame's events in wire `EV_*` numbering.
 pub fn pmove(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -106,10 +101,8 @@ pub fn pmove(
     // top of PmoveSingle
     ps.move_start = ps.origin;
     let start_vz = ps.velocity.z;
-    // 0x34274: a mounted player's pmove updates the sight flag, the walking
-    // flag and the stance to the gun's, and returns before the move/ground/
-    // weapon dispatch below ever runs; the turret moves the body
-    // (docs/research/cod11-turrets.md, section 5).
+    // 0x34274: a mounted player's move takes the gun's stance and returns ahead of the ground, move
+    // and weapon dispatch (docs/research/cod11-turrets.md, section 5).
     if let Some(seat) = ps.seat {
         seat_move(ps, input, seat, world, dt, weapons, &mut events);
         return events;
@@ -127,10 +120,8 @@ pub fn pmove(
         ps.stance = gun;
         ps.ducked = gun == Stance::Crouch;
         if ps.rules.v15() {
-            // 1.5's mounted arm runs the whole `PM_CheckDuck` (0x332c4): the
-            // eye's target steps to the gun's stance and the eye eases
-            // there, so `eFlags` reads the gun's stance from the mount on
-            // (docs/research/cod11-turrets.md 14.8).
+            // 1.5's mounted arm runs the whole `PM_CheckDuck` (0x332c4), so the eye eases to the
+            // gun's stance (docs/research/cod11-turrets.md 14.8).
             step_view_target(ps);
             view_height_adjust_v15(ps, (dt * 1000.0).round() as i32);
         }
@@ -143,9 +134,8 @@ pub fn pmove(
         linked_move(ps, input, world, dt, weapons, &mut events);
         return events;
     }
-    // `PM_UpdateViewAngles` runs ahead of the stance (`PmoveSingle` 0x340fc),
-    // so the prone clamps read last frame's stance and pitches, and the
-    // ladder cap last frame's ladder flag and ground.
+    // `PM_UpdateViewAngles` runs ahead of the stance (`PmoveSingle` 0x340fc): the caps read last
+    // frame's stance, pitches, ladder flag and ground.
     cap_ladder_yaw(ps, world);
     update_prone_view(ps, input, world, dt);
     update_lean(ps, input, true, world, dt);
@@ -157,9 +147,8 @@ pub fn pmove(
     if let Some(t) = &mut ps.takeoff {
         t.before_timers = true;
     }
-    // Retail updates the ADS flag once per `pm_type` arm, after the ground
-    // trace and before the arm's move (`PM_UpdateAimDownSightFlag`, combat
-    // doc 1.13), so it reads the ground state the move starts from.
+    // Once per `pm_type` arm, after the ground trace and before the move
+    // (`PM_UpdateAimDownSightFlag`, combat doc 1.13).
     ads_flag(ps, input, weapon_def, world, &mut events);
     // `PM_UpdatePlayerWalkingFlag` follows it in the same arm (0x342d8), so
     // the walk reads the ADS flag this frame just set.
@@ -214,8 +203,7 @@ pub fn pmove(
     }
     set_water_level(ps, world);
 
-    // PM_Footsteps @0x322c8 runs once per move, after the final ground trace:
-    // after `PM_Weapon` on 1.1 (0x34331, 0x34336), before it on 1.5
+    // `PM_Footsteps` (0x322c8) runs after `PM_Weapon` on 1.1 (0x34331, 0x34336), before it on 1.5
     // (0x28889, 0x2888e) and UO (0x2e04e, 0x2e053).
     let dt_ms = (dt * 1000.0).round() as i32;
     if ps.rules == MoveRules::V1_1 {
@@ -230,10 +218,8 @@ pub fn pmove(
     events
 }
 
-/// `PmoveSingle`'s arm for `pm_type` 1 (0x34220): no ground trace, no move,
-/// no footsteps and no velocity snap, so a linked player's origin and velocity
-/// stay where the link froze them. What runs is the view (prone cap, lean),
-/// the sight flags, the stance and its eye lerp, the timers and the weapon
+/// `PmoveSingle`'s arm for `pm_type` 1 (0x34220): no ground trace, no move, no footsteps, no
+/// velocity snap, so origin and velocity stay where the link froze them
 /// (docs/research/cod11-gsc-object-model.md, 23.2).
 fn linked_move(
     ps: &mut PlayerState,
@@ -266,11 +252,9 @@ fn linked_move(
     weapon::pm_weapon(ps, input, weapons, (dt * 1000.0).round() as i32, events);
 }
 
-/// UO's arm for a vehicle seat, `PmoveSingle`'s `eFlags & 0x106000` branch
-/// (game 0x2de0a; coduo-vehicles.md 3): nothing moves, the vehicle carries
-/// the body, which stands up and eases a lean back whatever the keys. The
-/// sight is the button alone, and only a four-wheel's seat 3 runs
-/// `PM_Weapon`; every other seat steps the sight's fraction.
+/// UO's arm for a vehicle seat, `PmoveSingle`'s `eFlags & 0x106000` branch (game 0x2de0a;
+/// coduo-vehicles.md 3): the body stands up and eases a lean back whatever the keys. The sight is
+/// the button alone, and only a four-wheel's seat 3 runs `PM_Weapon`.
 fn seat_move(
     ps: &mut PlayerState,
     input: &PmInput,
@@ -304,10 +288,8 @@ fn seat_move(
     }
 }
 
-/// `PmoveSingle`'s early zeroing of the cmd's forward and right moves under
-/// the sight flag: on a prone body (1.1 0x33f48 tests `pm_flags` 0x21, 1.5
-/// 0x281ae the effective stance) and, on UO, on a deployed bipod
-/// (coduo-movement.md, 1 and 13).
+/// Zeroes the cmd's moves under the sight flag on a prone body (1.1 0x33f48 tests `pm_flags` 0x21,
+/// 1.5 0x281ae the effective stance) and, on UO, on a deployed bipod (coduo-movement.md, 1 and 13).
 pub(super) fn hold_still_sighted(ps: &PlayerState, input: &PmInput) -> PmInput {
     let prone = match ps.rules {
         MoveRules::V1_1 => ps.stance == Stance::Prone,
@@ -333,18 +315,13 @@ fn walking_flag(ps: &PlayerState, input: &PmInput) -> bool {
         )
 }
 
-/// The default arm's tail ahead of the snap (0x34398-0x3443d): a frame that
-/// moved the player less than half what its velocity says takes the move
-/// itself, over the frame time, as the velocity. Both sides stay on the x87
-/// stack: a fall from rest moves exactly half its end velocity, and which
-/// way that tie goes rides the last bits of the origin (cod11-mantle.md,
-/// "The tail of the default arm").
+/// The tail ahead of the snap (0x34398-0x3443d): a move shorter than half its velocity becomes the
+/// velocity. Kept on the x87 stack: a fall from rest is an exact tie, decided by the origin's last
+/// bits (cod11-mantle.md, "The tail of the default arm").
 pub(super) fn clamp_velocity_to_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
     if world.world.arith() == crate::patch::Arith::Msvc {
-        // Every Windows cgame (cgame_mp_x86.dll 1.1 0x3000c90d, 1.5
-        // 0x3000d6c4, UO 0x3000e64f) keeps x, the rate and the squared
-        // speed on its 53-bit stack and stores y and z; UO sums the speed
-        // from x, 1.1 and 1.5 from z (cod15-movement.md 8).
+        // The Windows cgames (1.1 0x3000c90d, 1.5 0x3000d6c4, UO 0x3000e64f) store y and z only,
+        // and UO sums the speed from x, the others from z (cod15-movement.md 8).
         let ft = f64::from(dt);
         let gap = |a: f32, b: f32| f64::from(a) - f64::from(b);
         let dx = gap(ps.origin.x, ps.move_start.x);
@@ -364,9 +341,8 @@ pub(super) fn clamp_velocity_to_move(ps: &mut PlayerState, world: &MoveWorld, dt
         return;
     }
     if ps.rules.v15() {
-        // 1.5b's tail (0x288ad-0x289e3) stores the displacement, the rate
-        // and the squared speed as floats; only the sums, the divide and
-        // `1 / frametime` stay on the stack (cod15-movement.md 7).
+        // 1.5b's tail (0x288ad-0x289e3) stores the displacement, the rate and the squared speed;
+        // the rest stays on the stack (cod15-movement.md 7).
         let moved = (ps.origin - ps.move_start).as_dvec3();
         let ft = f64::from(dt);
         let ratio =
@@ -394,9 +370,8 @@ pub(super) fn clamp_velocity_to_move(ps: &mut PlayerState, world: &MoveWorld, dt
     }
 }
 
-/// `trap_SnapVector(ps.velocity)`, the last call of `PmoveSingle`'s default
-/// arm: each component rounded to the nearest integer, ties to even, and
-/// stored back as a float (docs/research/cod11-mantle.md, "Frame flow").
+/// `trap_SnapVector(ps.velocity)`, ties to even, the last call of `PmoveSingle`'s default arm
+/// (docs/research/cod11-mantle.md, "Frame flow").
 pub(super) fn snap_velocity(ps: &mut PlayerState) {
     // Through `i32` so a component rounding to zero stores +0.0, as the
     // engine's `fistp`/`fild` pair does; `round_ties_even` alone keeps -0.0.
@@ -408,34 +383,24 @@ pub(super) fn snap_velocity(ps: &mut PlayerState) {
     );
 }
 
-/// A dead player's frame: no input, no stance or weapon step, a lean that
-/// only eases back (`PM_UpdateViewAngles`' dead arm, 0x32deb), and the
-/// eye easing to `VIEW_DEAD` at the retail capture's rate
-/// (`DEAD_VIEW_LERP_SPEED`). `PmoveSingle` zeroes a dead cmd's moves
-/// (0x3416a) and runs the default arm, whose ladder check drops a corpse off
-/// the ground before every move, so a corpse falls on every frame and the
-/// closing ground trace lands it again (docs/research/cod11-player-clip.md
-/// 8.11). The landing runs `PM_CrashLand`, which takes no damage at
-/// `pm_type > 5`; its events are the return.
+/// A dead player's frame: no input (0x3416a), the lean and the eye ease back (0x32deb). The ladder
+/// check lifts a corpse off the ground before every move and the closing trace lands it again
+/// (docs/research/cod11-player-clip.md 8.11); a landing takes no damage.
 pub fn dead_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) -> Vec<PmEvent> {
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
     let idle = PmInput::default();
     let mut events = Vec::new();
     ps.move_start = ps.origin;
     let start_vz = ps.velocity.z;
-    // `PM_ClearAimDownSightFlag` (`game.mp.i386.so` 0x3abd4), which
-    // `PmoveSingle` calls in the dead arm. The fraction is left where the
-    // death froze it: the weapon step that would ramp it down does not run
-    // for a dead player (combat doc, 1.12 and 1.13).
+    // `PM_ClearAimDownSightFlag` (`game.mp.i386.so` 0x3abd4). The fraction stays where the death
+    // froze it: no weapon step ramps it down (combat doc, 1.12 and 1.13).
     ps.ads_active = false;
     update_lean(ps, &idle, false, world, dt);
     ps.corpse = true;
     ground_trace(ps, world, MASK_DEADSOLID, &idle);
     dead_friction(ps);
-    // `PM_CheckLadderMove` past its `pm_time` return: a dead player loses the
-    // ladder flag, the ground entity, `pml.groundPlane` and `pml.walking`
-    // (0x33782-0x337a5). A 1.5 or UO corpse killed inside a jump penalty
-    // still drops.
+    // `PM_CheckLadderMove` past its `pm_time` return, for a dead player (0x33782-0x337a5). A 1.5 or
+    // UO corpse killed inside a jump penalty still drops.
     if !ladder_check_skipped(ps) {
         ps.on_ladder = false;
         leave_ground(ps);
@@ -474,12 +439,9 @@ fn dead_eye(ps: &mut PlayerState, dt: f32) {
     ps.view_height_cur += fguard::clamp(gap, -step, step);
 }
 
-/// A linked corpse, `pm_type` 7: `PmoveSingle`'s table sends it to the arm
-/// a linked live player takes (1.1 0x34220, 1.5 0x286f1, UO 0x2de0a), not
-/// to the dead move. No ground trace and no move: `groundEntityNum` 1023,
-/// the velocity left as it was and not snapped. What runs is the dead
-/// lean, `PM_CheckDuck`'s dead eye and the timers; the weapon drop is
-/// `cmd::dead_step`'s (cod11-player-clip.md 1.1).
+/// `pm_type` 7, the arm a linked live player takes (1.1 0x34220, 1.5 0x286f1, UO 0x2de0a): no
+/// ground trace, no move, `groundEntityNum` 1023, the velocity neither changed nor snapped.
+/// `cmd::dead_step` drops the weapon (cod11-player-clip.md 1.1).
 pub fn dead_linked_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
     ps.move_start = ps.origin;
@@ -495,11 +457,9 @@ pub fn dead_linked_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
 /// friction, `.rodata 0x7090c`.
 const DEAD_SPEED_DROP: f32 = 20.0;
 
-/// `PM_DeadMove` (0x2f700), which `PmoveSingle` calls for `pm_type` 6 only
-/// (0x342e9): on walkable ground the speed, z included, drops by 20 every
-/// frame and the velocity stops once that reaches 0. The drop is per frame,
-/// not scaled by its length, so a corpse's slide depends on its client's cmd
-/// rate (docs/research/cod11-combat.md 5.7).
+/// `PM_DeadMove` (0x2f700, for `pm_type` 6 only): on walkable ground the speed, z included, drops
+/// by 20 a frame whatever its length, so a corpse's slide depends on its client's cmd rate
+/// (docs/research/cod11-combat.md 5.7).
 fn dead_friction(ps: &mut PlayerState) {
     if !ps.on_ground {
         return;
