@@ -665,7 +665,7 @@ mod tests {
             sv.game.bots.as_ref().unwrap().shoots()
         };
         sv.set_cvar("vc_bot_shoot", "0");
-        sv.set_cvar("vc_bot_names", "0");
+        sv.set_cvar("vc_bot_names", "0.0");
         assert_eq!(sv.add_bots(3), [0, 1, 2]);
         assert!(!pass(&mut sv), "vc_bot_shoot 0 before the bots");
         run(&mut sv, "vc_bot_shoot 1");

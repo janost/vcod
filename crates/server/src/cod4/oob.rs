@@ -844,7 +844,7 @@ impl Cod4Server {
     /// `SV_IsTempBannedGuid`: a GUID a ban named within
     /// `sv_kickBanTime` seconds; vcod's address guid the same.
     pub(super) fn temp_banned(&self, guid: &str, addr: Option<&str>) -> bool {
-        let secs = crate::game::builtins::cvar::atof(self.game.cvars().get("sv_kickBanTime"));
+        let secs = self.game.cvars().float("sv_kickBanTime");
         let now = self.core.sv_time_ms;
         self.game.temp_bans.iter().any(|(g, a, t)| {
             let named = (!guid.is_empty() && g == guid) || (addr.is_some() && a.as_deref() == addr);

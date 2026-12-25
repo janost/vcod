@@ -50,7 +50,7 @@ pub fn get_cvar_int(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value
         return Err(ErrorKind::BadType("getCvarInt takes a cvar name"));
     };
     let text = cx.resolve(*name).to_string();
-    Ok(Value::Int(atoi(host.cvars.get(&text))))
+    Ok(Value::Int(host.cvars.int(&text)))
 }
 
 /// `getCvarFloat(name)`: `atof` on the cvar's string value.
@@ -59,7 +59,7 @@ pub fn get_cvar_float(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
         return Err(ErrorKind::BadType("getCvarFloat takes a cvar name"));
     };
     let text = cx.resolve(*name).to_string();
-    Ok(Value::Float(atof(host.cvars.get(&text))))
+    Ok(Value::Float(host.cvars.float(&text)))
 }
 
 /// `setCvar(name, value)`: numbers print as `%g`, a localized key as `KEY\x15`. From 1.5 a true

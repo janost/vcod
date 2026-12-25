@@ -42,10 +42,6 @@ impl MatchTimeout {
     }
 }
 
-fn int(host: &GameHost, name: &str) -> i32 {
-    crate::game::builtins::cvar::atoi(host.cvars.get(name))
-}
-
 /// `sessionTeam` as the game module numbers it.
 fn team_number(team: Option<&str>) -> i32 {
     match team {
@@ -87,7 +83,7 @@ impl GameHost {
         now_ms: i32,
     ) -> Vec<(Option<usize>, String)> {
         let reply = |m: &str| vec![(Some(slot), format!("e \"{m}\""))];
-        if int(self, "g_timeoutsAllowed") < 1 || int(self, "g_timeoutLength") < 1 {
+        if self.cvars.int("g_timeoutsAllowed") < 1 || self.cvars.int("g_timeoutLength") < 1 {
             return reply("PATCH_1_5_TIMEOUT_NOTENABLED");
         }
         let Some(team) = self.timeout_side(cx, slot) else {
@@ -101,7 +97,7 @@ impl GameHost {
             1 => (1, "GAME_AXIS"),
             _ => return reply("PATCH_1_5_TIMEOUT_INVALIDGAMETYPE"),
         };
-        if int(self, "g_timeoutsAllowed") <= self.timeout.called[side] {
+        if self.cvars.int("g_timeoutsAllowed") <= self.timeout.called[side] {
             return vec![(
                 Some(slot),
                 format!("e \"PATCH_1_5_TIMEOUT_MAXCALLED\u{14}{name}\""),
@@ -115,7 +111,7 @@ impl GameHost {
         }
         self.timeout.called[side] += 1;
         self.timeout.team = team;
-        self.timeout.length_ms = self.timeout.bank[side].min(int(self, "g_timeoutLength"));
+        self.timeout.length_ms = self.timeout.bank[side].min(self.cvars.int("g_timeoutLength"));
         self.timeout.started_ms = now_ms;
         self.cvars.set("timescale", "0");
         let length = self.timeout.length_ms.to_string();
@@ -138,7 +134,7 @@ impl GameHost {
         now_ms: i32,
     ) -> Vec<(Option<usize>, String)> {
         let reply = |m: &str| vec![(Some(slot), format!("e \"{m}\""))];
-        if int(self, "g_timeoutsAllowed") < 1 {
+        if self.cvars.int("g_timeoutsAllowed") < 1 {
             return reply("PATCH_1_5_TIMEOUT_NOTENABLED");
         }
         if self.timeout.length_ms == 0 {
@@ -152,7 +148,7 @@ impl GameHost {
         }
         self.timeout.bank[0] -= now_ms.wrapping_sub(self.timeout.started_ms);
         self.timeout.length_ms = 0;
-        let recovery = int(self, "g_timeoutRecovery");
+        let recovery = self.cvars.int("g_timeoutRecovery");
         self.timeout.recovery_until_ms = now_ms.wrapping_add(recovery);
         self.set_timeout_configstrings(
             &recovery.to_string(),
@@ -181,7 +177,7 @@ impl GameHost {
         let side = if t.team == 2 { 0 } else { 1 };
         t.bank[side] -= t.length_ms;
         t.length_ms = 0;
-        let recovery = int(self, "g_timeoutRecovery");
+        let recovery = self.cvars.int("g_timeoutRecovery");
         self.timeout.recovery_until_ms = now_ms.wrapping_add(recovery);
         self.set_timeout_configstrings(
             &recovery.to_string(),

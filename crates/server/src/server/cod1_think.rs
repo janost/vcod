@@ -36,13 +36,18 @@ struct Think {
     /// the candidate's team.
     teams_now: Vec<i32>,
     use_held: Vec<bool>,
+    /// The slots [`crate::game::inactivity`] drops, once the replay is over.
+    inactive: Vec<usize>,
 }
 
 impl Cod1Module {
-    /// `SV_ExecuteClientMessage` for every packet since the last tick, in arrival order: a
-    /// packet's `kill`, then per cmd `ClientThink_real`: the move, its shots, traced and
-    /// delivered at once, the touch pass (combat doc 16). Returns what each slot replayed.
-    pub(super) fn client_think_cod1(&mut self, eng: &mut Lend<'_>) -> Vec<MoveSummary> {
+    /// `SV_ExecuteClientMessage` for every packet since the last tick, in arrival order: a packet's
+    /// `kill`, then per cmd `ClientThink_real`, its shots delivered at once and its touch pass
+    /// (combat doc 16). Returns what each slot replayed and the slots `g_inactivity` drops.
+    pub(super) fn client_think_cod1(
+        &mut self,
+        eng: &mut Lend<'_>,
+    ) -> (Vec<MoveSummary>, Vec<usize>) {
         let mut tick = self.think_tables(eng);
         let mut stamp_packet: Option<u64> = None;
         while let Some((packet, is_cmd, slot)) = self.next_item(eng) {
@@ -69,7 +74,7 @@ impl Cod1Module {
             self.close_round(eng, slot, round);
         }
         self.mirror_tick_end(eng);
-        tick.moved
+        (tick.moved, tick.inactive)
     }
 
     /// The tick's tables, read off the clients and the host as the last end
@@ -130,6 +135,7 @@ impl Cod1Module {
             spectating,
             teams_now,
             use_held,
+            inactive: Vec::new(),
         }
     }
 
@@ -194,6 +200,14 @@ impl Cod1Module {
         let Some((cmd, dt_ms)) = take_cmd(eng, tick, slot, packet) else {
             return;
         };
+        if self.inactive(eng, slot, &cmd) {
+            // A zombie's later packets run nothing.
+            let c = eng.clients[slot].as_mut().unwrap();
+            c.pending.clear();
+            c.commands_at.clear();
+            tick.inactive.push(slot);
+            return;
+        }
         let (held, frozen) = begin_cmd(eng, tick, slot, &cmd);
         // The cmd's `Pmove`: its mask and its touch list span its steps.
         let pm = vcod_common::movetrace::Pm::default();
@@ -269,6 +283,14 @@ impl Cod1Module {
         self.resnap_origin(eng, &t);
         self.touch_pass(eng, tick.now_ms, &t);
         self.land_cmd_ops(eng, tick, slot);
+    }
+
+    /// Whether `slot`'s cmd finds him idle past `g_inactivity`; never a bot.
+    fn inactive(&mut self, eng: &Lend<'_>, slot: usize, cmd: &UserCmd) -> bool {
+        let active = [cmd.forward, cmd.right, cmd.up] != [0; 3]
+            || cmd.buttons & vcod_common::net::msg::BUTTON_ATTACK != 0;
+        eng.clients[slot].as_ref().is_some_and(|c| !c.is_bot)
+            && (self.script.as_mut()).is_some_and(|rt| rt.inactivity_timer(slot, active))
     }
 
     /// The aim block and, on UO, the vehicle overlap test, for a cmd whose
@@ -1067,11 +1089,11 @@ impl Cod1Module {
         let uo_round = match self.script.as_ref() {
             Some(rt) if eng.proto.is_uo() => {
                 let heavy = matches!(def.ammo_type.as_str(), "lmg" | "hmg" | "umg");
-                let chance = crate::game::builtins::cvar::atof(rt.cvars().get(if heavy {
+                let chance = rt.cvars().float(if heavy {
                     "g_tracerChanceLMG"
                 } else {
                     "g_tracerChance"
-                }));
+                });
                 Some(crate::game::combat::UoRound {
                     weapon: i32::from(weapon),
                     tracer_chance: chance,

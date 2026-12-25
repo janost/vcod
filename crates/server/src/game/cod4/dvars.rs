@@ -396,7 +396,7 @@ pub(crate) const DVARS: &[(&str, &str, Domain, u16)] = &[
 /// a cheat protected dvar back to its default while `sv_cheats` is 0
 /// (0x81a129b..0x81a12ae, 0x81a14a3; cod4-handshake.md 14.5).
 pub fn register(cvars: &mut Cvars) {
-    let cheats = vcod_common::text::atoi(cvars.get("sv_cheats")) != 0;
+    let cheats = cvars.on("sv_cheats");
     for &(name, default, domain, flags) in DVARS {
         cvars.register_domain(name, default, domain, flags);
         if flags & dvar_flag::CHEAT != 0 && !cheats && cvars.get(name) != default {

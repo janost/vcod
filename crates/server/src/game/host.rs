@@ -686,6 +686,9 @@ pub struct ClientLife {
     /// What the last look met, for `isLookingAt` (1.1 `client+0x2260`,
     /// CoD2 +0x282c).
     pub lookat: Option<EntId>,
+    /// `g_inactivity`'s, and UO's `g_inactivityspectator`'s.
+    pub idle: crate::game::inactivity::Timer,
+    pub watched: crate::game::inactivity::Timer,
 }
 
 /// One client slot's share of the `gclient_t`: what the builtins write and what `Server` mirrors
@@ -1178,7 +1181,7 @@ impl GameHost {
     pub fn connect_client(&mut self, cx: &mut Cx, slot: usize, name: &str) -> Option<EntId> {
         // A reconnect must not inherit the previous occupant's weapons, health or spectate mask in
         // the frames before its first `spawn`.
-        let g_speed = crate::game::builtins::cvar::atoi(self.cvars.get("g_speed"));
+        let g_speed = self.cvars.int("g_speed");
         if let Some(c) = self.clients.get_mut(slot) {
             c.reconnect(g_speed);
         }
@@ -2053,7 +2056,7 @@ impl GameHost {
         if self.profile.speed_off_maxspeed {
             self.clients.get(slot).map(|c| c.max_speed).unwrap_or(0)
         } else {
-            crate::game::builtins::cvar::atof(self.cvars.get("g_speed")) as i32
+            self.cvars.float("g_speed") as i32
         }
     }
 
@@ -2061,7 +2064,7 @@ impl GameHost {
     /// `(int)g_gravity.value`, truncated, on all three servers (1.1d
     /// game.mp 0x410aa-0x410cc, cod15-movement.md "ps.gravity").
     pub fn client_gravity(&self) -> i32 {
-        crate::game::builtins::cvar::atof(self.cvars.get("g_gravity")) as i32
+        self.cvars.float("g_gravity") as i32
     }
 
     /// The movement cvars every body's pmove reads, its `vmCvar.integer`s
@@ -3819,6 +3822,7 @@ mod tests {
             ping_until: 9,
             frozen: true,
             lookat: Some(id),
+            ..ClientLife::default()
         };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {

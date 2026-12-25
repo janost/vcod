@@ -7,7 +7,6 @@ use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
 
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::text::atoi;
 
 use super::{Cod2Server, State};
 use crate::game::cod2::{Cod2Init, Cod2Level};
@@ -212,7 +211,7 @@ impl Cod2Server {
     pub(super) fn follow_maxclients(&mut self) {
         let len = self.core.clients.len();
         let array = len + self.game.past_maxclients.len();
-        let n = atoi(self.game.cvars().get("sv_maxclients"));
+        let n = self.game.cvars().int("sv_maxclients");
         let n = (n.max(1) as usize).min(array);
         if n < len {
             self.forget_brains_from(n);

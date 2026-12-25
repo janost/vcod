@@ -1424,8 +1424,8 @@ impl Cod2Level {
             tr.hit_location,
             time_offset,
         );
-        let ff = self.rt.host.cvars.get("scr_friendlyfire");
-        let friendly = !matches!(ff, "" | "0") || !self.same_team(victim, attacker);
+        let friendly =
+            self.rt.host.cvars.on("scr_friendlyfire") || !self.same_team(victim, attacker);
         if dflags & DFLAG_PENETRATION != 0 && friendly {
             self.bullet_extended(
                 attacker,
@@ -1496,7 +1496,7 @@ impl Cod2Level {
         let dist2 = d.dot(d);
         let within = |r: f32| dist2 < r * r;
         let (looks, flag) = if self.same_team(slot, other) {
-            let dist = |name| crate::game::builtins::cvar::atof(self.rt.host.cvars.get(name));
+            let dist = |name| self.rt.host.cvars.float(name);
             let flag = within(dist("g_friendlyfireDist")).then_some(FRIENDLY);
             (within(dist("g_friendlyNameDist")), flag)
         } else {

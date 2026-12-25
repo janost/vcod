@@ -993,7 +993,7 @@ pub fn spawn_sine(
     // The pendulum's period, off `r.mins[2]` (0x5703c..0x570a3).
     let pendulum_period = {
         let length = mins[2].abs().max(8.0);
-        let gravity = atof(host.cvars.get("g_gravity"));
+        let gravity = host.cvars.float("g_gravity");
         let root = (f64::from(gravity) / (f64::from(length) * 3.0)).sqrt() as f32;
         let freq = (f64::from(root) * 0.159_154_943_091_895_35) as f32;
         (1000.0 / f64::from(freq)) as i32

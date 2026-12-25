@@ -834,7 +834,7 @@ pub const SV_FPS_DOMAIN: std::ops::RangeInclusive<i32> = 10..=1000;
 /// `sv_fps` as the server reads it: a value out of the domain, which the
 /// console refuses, reads as the default.
 pub fn sv_fps(cvars: &crate::cvars::Cvars) -> i32 {
-    let fps = crate::game::builtins::cvar::atoi(cvars.get("sv_fps"));
+    let fps = cvars.int("sv_fps");
     if SV_FPS_DOMAIN.contains(&fps) {
         fps
     } else {

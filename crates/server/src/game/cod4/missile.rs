@@ -1222,8 +1222,7 @@ impl Cod4Level {
     /// Whether a missile of `d` moving at `v` hurts what it strikes: a
     /// grenade only above `g_minGrenadeDamageSpeed` (400).
     fn fast_enough(&self, d: &WeaponDef, v: Vec3) -> bool {
-        let least =
-            || super::combat::cvar_float(&self.rt.host.cvars, "g_minGrenadeDamageSpeed", 400.0);
+        let least = || self.rt.host.cvars.float("g_minGrenadeDamageSpeed");
         d.weap_type != WEAPTYPE_GRENADE || least() < v.length()
     }
 

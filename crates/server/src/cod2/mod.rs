@@ -452,7 +452,7 @@ impl conn::ConnGame for Cod2Game {
     /// stand-in guid ([`crate::engine::bans::guid_of`]).
     fn ban_on(e: &mut Cod2Server, from: SocketAddr, _: &str) -> Option<(&'static str, String)> {
         let guid = crate::engine::bans::guid_of(crate::engine::Lan::Cod2, from);
-        let secs = crate::game::builtins::cvar::atof(e.game.cvars().get("sv_kickBanTime"));
+        let secs = e.game.cvars().float("sv_kickBanTime");
         let kind = if e.core.bans.is_banned(guid) {
             "permanently"
         } else if (e.core.run.temp_bans).banned(guid, e.core.sv_time_ms, secs) {
@@ -908,7 +908,7 @@ impl Cod2Server {
     /// `SV_MasterHeartbeat(text)` at `dedicated 2`; the flatline ignores
     /// the timer.
     fn heartbeat(&mut self, flatline: bool) {
-        let dedicated = self.game.cvars().get("dedicated").parse().unwrap_or(0);
+        let dedicated = self.int("dedicated");
         let cvars = self.game.cvars();
         self.core
             .masters
@@ -1364,7 +1364,14 @@ impl Cod2Server {
                 continue;
             }
             match self.game.level.as_mut() {
-                Some(level) => level.client_think(slot, &cmd),
+                Some(level) => {
+                    let active =
+                        cmd.forward_move != 0 || cmd.right_move != 0 || cmd.buttons & 0x401 != 0;
+                    if level.rt.inactivity_timer(slot, active) {
+                        return self.drop_client(slot, crate::game::inactivity::DROPPED);
+                    }
+                    level.client_think(slot, &cmd);
+                }
                 // A bare server: the cmds advance the clock and nothing else.
                 None => c.extra.ps.command_time = c.extra.ps.command_time.max(cmd.server_time),
             }

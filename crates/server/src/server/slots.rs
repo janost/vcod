@@ -297,7 +297,7 @@ impl Server {
     {
         let allow = self
             .level_cvar("sv_allowDownload")
-            .is_none_or(|v| v.trim().parse::<i32>().unwrap_or(0) != 0);
+            .is_none_or(|v| vcod_common::text::atoi(&v) != 0);
         let pure = self.game.paks.pure;
         let fs = self.game.fs.clone();
         // No stock-pak refusal: retail's `FS_idPak` test gets the name with its
@@ -558,6 +558,25 @@ impl Server {
 mod tests {
     use super::*;
     use crate::server::tests::*;
+
+    #[test]
+    fn a_levels_sv_allowdownload_reads_as_a_number() {
+        use crate::download::Refusal;
+        let mut sv = Server::new(cfg(), Instant::now());
+        install_script(
+            &mut sv,
+            crate::game::script::ScriptRuntime::for_test("main() {}"),
+        );
+        for (value, refusal) in [
+            ("1.0", Refusal::NotFound),
+            ("0", Refusal::Disabled { pure: false }),
+        ] {
+            let cvars = &mut sv.game.module.script.as_mut().unwrap().host.cvars;
+            cvars.set("sv_allowDownload", value);
+            let got = sv.download_opener()("main/none").err();
+            assert_eq!(got, Some(refusal), "`sv_allowDownload {value}`");
+        }
+    }
 
     /// The `w` squashes the unsent prints (`client-probes/probe_reconnect`).
     #[test]

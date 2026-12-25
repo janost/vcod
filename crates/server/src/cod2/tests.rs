@@ -540,11 +540,16 @@ fn cod2_console_replies_read_as_retail() {
         ("set fs_homepath /", "fs_homepath is write protected.\n"),
         ("set FS_BASEPATH /", "fs_basepath is write protected.\n"),
         ("seta fs_game ../x", "fs_game is write protected.\n"),
+        (
+            "set sv_fps 30",
+            "sv_fps has no effect: the server always runs 20 frames a second\n",
+        ),
     ] {
         assert_eq!(exec(&mut sv, line), format!("print\n{reply}"), "{line}");
     }
     assert_eq!(sv.cvar("fs_homepath"), "");
     assert_eq!(sv.cvar("fs_game"), "");
+    assert_eq!(sv.cvar("sv_fps"), "20");
     connect(&mut sv, now);
     // `lastmsg` on the server's clock, however little wall time passed.
     sv.core.clients[0].as_mut().unwrap().link.last_packet_ms = sv.core.sv_time_ms - 4321;

@@ -115,7 +115,7 @@ impl Server {
         let Some(rt) = self.game.module.script.as_mut() else {
             return FRAME_MS;
         };
-        let mut scale = crate::game::builtins::cvar::atof(rt.cvars().get("timescale"));
+        let mut scale = rt.cvars().float("timescale");
         if scale < 0.0 {
             rt.host.cvars.set("timescale", "0");
             scale = 0.0;
@@ -271,7 +271,11 @@ impl Server {
     pub(super) fn replay_moves(&mut self) -> Vec<MoveSummary> {
         let svs = self.svs_time_ms();
         let (game, mut eng) = self.split(svs);
-        game.client_think_cod1(&mut eng)
+        let (moved, inactive) = game.client_think_cod1(&mut eng);
+        for slot in inactive {
+            self.drop_client(slot, crate::game::inactivity::DROPPED);
+        }
+        moved
     }
 }
 

@@ -22,12 +22,9 @@ const WALK_CONTENTS: i32 = 0x40_0000;
 /// `wait` becomes `wait - 100`.
 pub fn spec_of(block: &[(String, String)], uo: bool) -> DamageSpec {
     use vcod_common::bsp::{field_value, spawn_string};
-    let float = |k: &str, d: f32| {
-        spawn_string(block, k)
-            .and_then(|v| vcod_common::text::float_prefix(v.trim()))
-            .unwrap_or(d)
-    };
-    let int = |v: Option<&str>| v.and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(0);
+    use vcod_common::text::{atof, atoi};
+    let float = |k: &str, d: f32| spawn_string(block, k).map_or(d, |v| atof(v) as f32);
+    let int = |v: Option<&str>| v.map_or(0, atoi);
     let wait = float("wait", 0.5);
     let mut random = float("random", 0.0);
     if wait <= random && wait >= 0.0 {
@@ -352,6 +349,22 @@ mod tests {
             assert!(responds(belltower, m, true), "mod {m}");
         }
         assert!(responds(0x1ff, -1, true) && responds(0x1ff, -1, false));
+    }
+
+    #[test]
+    fn the_keys_read_as_c_numbers() {
+        let block = [
+            ("wait", "2.5 s"),
+            ("random", "x"),
+            ("accumulate", "1.0"),
+            ("threshold", "40.5"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()));
+        let s = spec_of(&block, false);
+        assert_eq!(
+            (s.wait, s.random, s.accumulate, s.threshold),
+            (2.5, 0.0, 1, 40)
+        );
     }
 
     fn place(host: &mut GameHost, cx: &mut Cx, spec: DamageSpec) -> EntId {

@@ -1903,7 +1903,7 @@ fn friendly_fire(level: &Cod4Level) -> bool {
     let cvars = level.rt.cvars();
     ["scr_team_fftype", "scr_friendlyfire"]
         .iter()
-        .any(|n| crate::game::builtins::cvar::atoi(cvars.get(n)) != 0)
+        .any(|n| cvars.on(n))
 }
 
 /// A missile at a read: its entity, thrower, weapon and origin.

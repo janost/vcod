@@ -579,7 +579,7 @@ impl Cod4Server {
         // 1.7's flags, not CoD1's, decide what the console refuses.
         {
             use crate::cvars::flag;
-            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT);
+            cvars.clear_flags(flag::ROM | flag::INIT | flag::LATCH | flag::CHEAT | flag::FIXED);
         }
         cvars.remirror(&PROTOCOL_17.cs, oob::MIRRORED);
         // 1.7's archived dvars, not the CoD1 table's (`writeconfig`).
@@ -1410,9 +1410,7 @@ impl Cod4Server {
                     self.send_server_command(slot, &reply);
                 }
             }
-            "setviewpos"
-                if crate::game::builtins::cvar::atoi(level.rt.host.cvars.get("sv_cheats")) != 0 =>
-            {
+            "setviewpos" if level.rt.host.cvars.on("sv_cheats") => {
                 let n = |i: usize| {
                     args.get(i)
                         .map_or(0.0, |a| crate::game::builtins::cvar::atof(a))
@@ -1502,16 +1500,9 @@ impl Cod4Server {
             c.last_cmd_time = cmd.server_time;
             c.extra.command_time = cmd.server_time;
             if let Some(level) = self.game.level.as_mut() {
-                use crate::game::cod4::level::Inactivity;
-                match level.inactivity_timer(slot, cmd) {
-                    Inactivity::Drop => return self.drop_client(slot, "GAME_DROPPEDFORINACTIVITY"),
-                    // `SV_GameSendServerCommand(.., "%c \"GAME_INACTIVEDROPWARNING\"", 'c')`
-                    // (0x80a4e10), VERIFIED live.
-                    Inactivity::Warn => level
-                        .rt
-                        .host
-                        .command_to(slot, "c \"GAME_INACTIVEDROPWARNING\"".to_string()),
-                    Inactivity::Keep => {}
+                let active = cmd.forwardmove != 0 || cmd.rightmove != 0 || cmd.buttons & 0x401 != 0;
+                if level.rt.inactivity_timer(slot, active) {
+                    return self.drop_client(slot, crate::game::inactivity::DROPPED);
                 }
                 level.client_think(slot, cmd);
             }

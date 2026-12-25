@@ -124,6 +124,8 @@ pub struct HostProfile {
     /// `G_RunFrame` ends in `CheckMatchTimeout` (cod15-protocol-diff.md
     /// 12). Only CoD1's frame reads it.
     pub match_timeout: bool,
+    /// `g_inactivityspectator` drops an idle spectator (UO's).
+    pub spectator_inactivity: bool,
     /// `setCvar`'s optional third argument marks the cvar serverinfo
     /// (1.5b game.mp 0x5c508..0x5c557, UO 0x67404..0x67449; CoD2 1.3
     /// 0x8110f8a..0x811100a; CoD4 1.7's `setDvar` 0x80c08b6..0x80c08f7).
@@ -442,6 +444,7 @@ const fn cod1(
         threads_on_last_dobjs: !v1,
         stored_movers: !v1,
         match_timeout: !v1,
+        spectator_inactivity: uo,
         setcvar_serverinfo: !v1,
         vehicles: uo,
         readonly_vehicletype: uo,
@@ -553,6 +556,7 @@ pub static COD2: HostProfile = HostProfile {
     threads_on_last_dobjs: false,
     stored_movers: false,
     match_timeout: false,
+    spectator_inactivity: false,
     setcvar_serverinfo: true,
     vehicles: false,
     readonly_vehicletype: false,
@@ -660,6 +664,7 @@ pub static COD4: HostProfile = HostProfile {
     threads_on_last_dobjs: true,
     stored_movers: true,
     match_timeout: false,
+    spectator_inactivity: false,
     setcvar_serverinfo: true,
     vehicles: false,
     readonly_vehicletype: false,

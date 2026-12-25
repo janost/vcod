@@ -442,7 +442,7 @@ pub fn spawn(
     // (game.mp.uo 0x9dec6): the first `strcmp` copy over the field pass's.
     let delay = match vcod_common::bsp::spawn_string(&spawn_vars, "delay") {
         Some(v) => crate::game::builtins::cvar::atof(v),
-        None => crate::game::builtins::cvar::atof(host.cvars.get("g_vehicleBurnTime")),
+        None => host.cvars.float("g_vehicleBurnTime"),
     };
     set_field(host, cx, id, "delay", Value::Float(delay));
     let vehicletype = field_string(host, cx, id, "vehicletype");

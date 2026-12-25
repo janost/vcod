@@ -320,6 +320,9 @@ pub const MIRRORED_V22: &[(&str, &str)] = &[
 /// systeminfo).
 pub const SYSTEMINFO_V22: &[&str] = &["sv_allowDownload", "sv_night", "sv_obituary"];
 
+/// The rows whose set the console refuses ([`super::flag::FIXED`]).
+pub const FIXED: &[&str] = &["sv_fps"];
+
 /// vcod's own rows, on every protocol and game: the bot management cvars
 /// (`crate::botmgmt::cvar`, docs/usage.md "Bots") and the per-address slot
 /// cap (`crate::engine::link::PER_IP_CVAR`). Retail registers none.

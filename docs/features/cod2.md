@@ -311,6 +311,7 @@ over ([usage.md](../usage.md)).
   player's playerstate).
 - `callvote` and `vote`, `g_oldVoting`'s engine vote or the script's.
   Bots never vote.
+- `g_inactivity` warns and drops idle players.
 - Under `sv_cheats`: `god`, `demigod`, `notarget`, `noclip`, `ufo`,
   `give`, `take`, `setviewpos`, `entitycount`, and `printentities`, which
   retail runs for anybody.
@@ -360,6 +361,8 @@ Ranked by how much a player notices, worst first.
    `winvoice_mic_mute` (the mixer's playback mute for the microphone,
    which vcod never plays back) does nothing
    ([cod2-voice.md](../research/cod2-voice.md) 4, 7).
+4. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
+   second.
 
 Pending human checks: the in-game script menus have not been checked on
 a GPU, and sound and voice chat have not been compared by ear.
