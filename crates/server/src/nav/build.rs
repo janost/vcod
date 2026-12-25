@@ -1896,8 +1896,8 @@ pub(super) mod tests {
     /// install's pass ran the same map (`stock_maps_fs`).
     pub(in crate::nav) fn map_world(map: &str) -> Option<crate::world::World> {
         let fs = vcod_common::testing::stock_maps_fs()?;
-        let entry = fs.resolve_map(map)?;
-        let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
+        let data = vcod_common::testing::stock_file(&fs, &format!("maps/mp/{map}.bsp"));
+        let bsp = vcod_common::bsp::parse(&data).unwrap();
         Some(crate::world::World::from_bsp(&bsp, Some(&fs)))
     }
 

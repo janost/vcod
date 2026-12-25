@@ -36,6 +36,10 @@ libc.workspace = true
 vcod-server = { path = ".", features = ["testing"] }
 tempfile.workspace = true
 
+[[example]]
+name = "bot_match"
+test = true
+
 [[test]]
 name = "server"
 path = "tests/main.rs"

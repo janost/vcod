@@ -360,19 +360,23 @@ fn replay_with(
     let first = lines.iter().find_map(|l| match l {
         Line::Snap(s) => Some(s.t),
         _ => None,
-    })?;
+    });
+    let first = first.expect("the capture has no snapshot line");
     // The probe's capture opens 900 ms after the seat (every capture so
     // far: its first message is the 64th), the probe holding the view it
     // boarded with, which its first cmd still carries.
     let first_cmd = lines.iter().find_map(|l| match l {
         Line::Cmd(c) => Some(*c),
         _ => None,
-    })?;
+    });
+    let first_cmd = first_cmd.expect("the capture has no cmd line");
     let first_da = lines.iter().find_map(|l| match l {
         Line::Snap(s) => Some(s.delta_angles()),
         _ => None,
-    })?;
-    let seated_at = cl.snapshots().newest()?.server_time.raw();
+    });
+    let first_da = first_da.expect("the capture has no snapshot line");
+    let newest = |cl: &NetClient<_>| cl.snapshots().newest().expect("a snapshot").server_time;
+    let seated_at = newest(&cl).raw();
     let mut ours_first = seated_at;
     while ours_first < seated_at + CAPTURE_LAG_MS {
         now += frame;
@@ -381,7 +385,7 @@ fn replay_with(
         last_sent = cmd.server_time;
         cl.send_cmds(&[cmd]);
         step(&mut sv, &q, &mut cl, now);
-        ours_first = cl.snapshots().newest()?.server_time.raw();
+        ours_first = newest(&cl).raw();
     }
     let offset = ours_first - first;
     // One rebase a seat: retail's `delta_angles` onto ours at the capture's

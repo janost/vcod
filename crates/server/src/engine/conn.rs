@@ -94,10 +94,6 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn systeminfo(e: &Engine<Self>) -> String {
         e.core.configstrings[1].clone()
     }
-    /// `getinfo`'s `sv_maxclients`.
-    fn shown_slots(e: &Engine<Self>) -> usize {
-        e.core.clients.len()
-    }
     /// The score of `getstatus`' line for `slot`.
     fn status_score(_e: &mut Engine<Self>, _slot: usize) -> i32 {
         0
@@ -108,10 +104,16 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn answers(_e: &Engine<Self>) -> bool {
         true
     }
-    /// Where a new client's slot search starts (`sv_privateClients`).
-    fn first_slot(_e: &Engine<Self>, _password: &str) -> usize {
-        0
-    }
+    /// CoD2 reads a voice packet's qport as a signed short, so a client on
+    /// 0x8000 or more is never heard (cod2-voice.md 3).
+    const VOICE_QPORT_SIGNED: bool = false;
+    /// `slot` as a voice listener where he stands in the level, the rest of
+    /// the row the caller's; `None` when he is not in it.
+    fn voicer(e: &Engine<Self>, slot: usize) -> Option<crate::voice::Voicer>;
+    /// The ban on `from` or `guid`, the hex CoD4's challenge kept:
+    /// `permanently` or `temporarily`, and the GUID as the log names it.
+    fn ban_on(e: &mut Engine<Self>, from: SocketAddr, guid: &str)
+    -> Option<(&'static str, String)>;
     /// `ClientConnect`'s `g_password` refusal.
     fn password_refused(e: &Engine<Self>, password: &str) -> bool;
     /// `SV_FreeClient`'s game half: `ClientDisconnect` for `slot`.
@@ -126,6 +128,9 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
 /// How long a live slot must have been silent before a connect with
 /// another challenge may take it ([`Engine::connect_slot`]).
 const RECONNECT_SILENCE_MS: i32 = 3000;
+
+/// The `sv_maxRate` below which the log names the cap.
+const RATE_CAP_HINT: i32 = 25000;
 
 /// A `connect` [`Engine::connect_slot`] let into a slot, for the game's
 /// `ClientConnect`.
@@ -341,6 +346,12 @@ impl<G: ConnGame> Engine<G> {
         crate::game::builtins::cvar::atoi(G::cvar(self, name))
     }
 
+    /// The slots past `sv_privateClients`.
+    pub(crate) fn public_slots(&self) -> std::ops::Range<usize> {
+        let n = self.core.clients.len();
+        (self.int("sv_privateClients").max(0) as usize).min(n)..n
+    }
+
     /// Whether `from`'s address holds its share of slots
     /// ([`link::per_ip_full`]); bots hold none. A refused address is told
     /// so.
@@ -356,6 +367,22 @@ impl<G: ConnGame> Engine<G> {
         }
         log::debug!("{from}: refused, its address holds its share of slots");
         self.send_oob(from, link::PER_IP_REFUSAL);
+        true
+    }
+
+    /// The refusal of a banned client (CoD2 0x808da2a, CoD4 0x816f3f8): the
+    /// line, the answer, the open challenge cleared. vcod's asks at the
+    /// connect too: a challenge outlives the ban, and no authorize stands in front.
+    pub(crate) fn refuse_banned(&mut self, from: SocketAddr, guid: &str) -> bool {
+        let Some((kind, guid)) = G::ban_on(self, from, guid) else {
+            return false;
+        };
+        log::info!("rejected connection from {kind} banned GUID {guid}");
+        self.core.challenges.forget(from);
+        self.send_oob(
+            from,
+            &format!("error\n\u{15}You are {kind} banned from this server"),
+        );
         true
     }
 
@@ -550,6 +577,19 @@ impl<G: ConnGame> Engine<G> {
                 link::Pace::At { next, delayed } => {
                     c.link.next_message_ms = next;
                     c.link.rate_delayed = delayed;
+                    // Off a delta: the first whole snapshot is no measure.
+                    if (1..RATE_CAP_HINT).contains(&max_rate)
+                        && delayed
+                        && c.state == State::Active
+                        && c.delta_message > c.gamestate_message
+                        && !std::mem::replace(&mut self.core.rate_cap_told, true)
+                    {
+                        log::info!(
+                            "sv_maxRate {max_rate} limits internet players to about {} snapshots \
+                             a second; --set sv_maxRate={RATE_CAP_HINT} lifts it",
+                            1000 / link::rate_msec(bytes, max_rate).max(1)
+                        );
+                    }
                 }
             }
         }
@@ -596,7 +636,8 @@ impl<G: ConnGame> Engine<G> {
     }
 
     /// The clients' half of `SV_Shutdown`: everyone dropped with `reason`,
-    /// his last message in the outbox to its last fragment, every slot free.
+    /// his last message in the outbox to its last fragment, every slot and
+    /// challenge free.
     pub(crate) fn final_messages(&mut self, reason: &str) {
         for slot in 0..self.core.clients.len() {
             G::drop_client(self, slot, reason);
@@ -610,6 +651,7 @@ impl<G: ConnGame> Engine<G> {
                 self.core.outbox.extend(rest);
             }
         }
+        self.core.challenges.clear();
     }
 
     /// A map cycle command's result: after a failure whatever
@@ -787,7 +829,10 @@ impl<G: ConnGame> Engine<G> {
         if clients > 0 {
             i.set("clients", clients);
         }
-        let shown = G::shown_slots(self);
+        // A private slot shows while it is in use (cod2-protocol.md 17.1).
+        let public = self.public_slots();
+        let private = self.core.clients[..public.start].iter().flatten();
+        let shown = public.len() + private.filter(|c| c.state >= State::Connected).count();
         if shown > 0 {
             i.set("sv_maxclients", shown);
         }
@@ -884,8 +929,8 @@ impl<G: ConnGame> Engine<G> {
 
     /// `SV_DirectConnect` on a plain-text `connect "<userinfo>"` up to the
     /// game's `ClientConnect` (cod2-protocol.md 17.1, cod4-handshake.md 3):
-    /// the protocol, the reconnect limit, the challenge and its ping off
-    /// the LAN, the slot (a new one within vcod's per-address cap,
+    /// the protocol, the reconnect limit, the challenge, the bans, its ping
+    /// off the LAN, the slot (a new one within vcod's per-address cap,
     /// [`link::PER_IP_CVAR`]), `g_password`. The same client again takes its old
     /// slot, freed first when live (cod4-handshake.md 9, "Reconnects"); a
     /// refused password leaves that slot free.
@@ -920,6 +965,11 @@ impl<G: ConnGame> Engine<G> {
             self.send_oob(from, "error\nEXE_BAD_CHALLENGE");
             return None;
         };
+        let guid = self.core.challenges.guid(ci).to_string();
+        if self.refuse_banned(from, &guid) {
+            self.core.challenges.clear_slot(ci);
+            return None;
+        }
         log::debug!("Client {ci} connecting with {ping} challenge ping from {from}");
         if !link::Lan::Cod2.is_lan(from.ip()) {
             let (min, max) = (self.int("sv_minPing"), self.int("sv_maxPing"));
@@ -966,7 +1016,12 @@ impl<G: ConnGame> Engine<G> {
                 if self.refuse_per_ip(from, false) {
                     return None;
                 }
-                let start = G::first_slot(self, key("password")).min(self.core.clients.len());
+                // `strcmp`, so an empty one matches an empty one.
+                let start = if key("password") == G::cvar(self, "sv_privatePassword") {
+                    0
+                } else {
+                    self.public_slots().start
+                };
                 let Some(slot) =
                     (start..self.core.clients.len()).find(|&i| self.core.clients[i].is_none())
                 else {
@@ -987,6 +1042,25 @@ impl<G: ConnGame> Engine<G> {
             challenge,
             ci,
         })
+    }
+
+    /// `SV_GetPlayerByNum` (CoD2 Mac 0x1714f6, CoD4 0x816cefc): digits only,
+    /// below `sv_maxclients`, a slot in use, a zombie's too.
+    pub(crate) fn player_by_num(&self, arg: &str, out: &mut Redirect) -> Option<usize> {
+        if !arg.bytes().all(|b| b.is_ascii_digit()) {
+            out.print(&format!("Bad slot number: {arg}\n"));
+            return None;
+        }
+        let n = crate::game::builtins::cvar::atoi(arg);
+        if n < 0 || n as usize >= self.core.clients.len() {
+            out.print(&format!("Bad client slot: {n}\n"));
+            return None;
+        }
+        if self.core.clients[n as usize].is_none() {
+            out.print(&format!("Client {n} is not active\n"));
+            return None;
+        }
+        Some(n as usize)
     }
 
     /// The console commands both engines run alike: `serverinfo` and
@@ -1052,13 +1126,8 @@ impl<G: ConnGame> Engine<G> {
             "unbanuser" => {
                 if args.len() != 2 {
                     out.print("Usage: unban <client name>\n");
-                } else {
-                    let name = crate::game::say::clean_name(arg(1));
-                    match self.core.bans.unban(&name) {
-                        None => {}
-                        Some(0) => out.print(&format!("no banned user has name {name}\n")),
-                        Some(n) => out.print(&format!("unbanned {n} user(s) named {name}\n")),
-                    }
+                } else if let Some(reply) = self.core.bans.unban_command(arg(1)) {
+                    out.print(&reply);
                 }
             }
             _ => return false,

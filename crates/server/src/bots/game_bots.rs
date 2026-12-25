@@ -32,8 +32,8 @@ pub struct GameBots<G> {
     /// The management's state (`crate::server::bot_admin`), shared with
     /// CoD1's.
     pub admin: Ledger,
-    /// The `vc_bot_shoot` and `vc_bot_skill` values last applied.
-    pub applied: Option<(bool, f32)>,
+    /// `vc_bot_skill` as last applied.
+    pub(crate) skill: f32,
     /// What the game keeps beside.
     pub own: G,
 }
@@ -47,7 +47,7 @@ impl<G: OwnBots> GameBots<G> {
             },
             shoot,
             admin: Default::default(),
-            applied: None,
+            skill: f32::from(super::DEFAULT_LEVEL),
             own: G::new(),
         }
     }
@@ -87,14 +87,7 @@ impl<G: OwnBots> GameBots<G> {
 }
 
 impl<G> GameBots<G> {
-    /// Whether new bots fight, and `vc_bot_shoot`'s change for every bot.
-    pub fn set_shoot(&mut self, shoot: bool) {
-        self.shoot = shoot;
-        for b in self.driver.bots.values_mut() {
-            b.set_shoot(shoot);
-        }
-    }
-
+    /// `vc_bot_shoot` as last applied.
     pub fn shoots(&self) -> bool {
         self.shoot
     }
@@ -154,32 +147,25 @@ impl<G> GameBots<G> {
         self.driver.nav.as_ref()
     }
 
-    /// `vc_bot_retreat` and `vc_bot_follow` every pass; `vc_bot_shoot` and
-    /// `vc_bot_skill` once they move from the values first seen, so
-    /// `--bots-peaceful` and the cvar's default stand until then. A pinned
-    /// level stays.
+    /// The cvars, on every bot; a pinned level stays.
     pub(crate) fn apply_settings(&mut self, s: Settings) {
         for bot in self.driver.bots.values_mut() {
             bot.allow_retreat(s.retreat);
             bot.follow_cvar(s.follow);
         }
-        match self.applied {
-            None => self.applied = Some((s.shoot, s.skill)),
-            Some((shoot, skill)) => {
-                if shoot != s.shoot {
-                    self.set_shoot(s.shoot);
+        if s.shoot != self.shoot {
+            self.shoot = s.shoot;
+            for bot in self.driver.bots.values_mut() {
+                bot.set_shoot(s.shoot);
+            }
+        }
+        if s.skill != self.skill {
+            self.skill = s.skill;
+            for (slot, bot) in self.driver.bots.iter_mut() {
+                if !self.admin.skills.contains_key(slot) {
+                    bot.skill =
+                        crate::bots::Skill::at(s.skill, crate::bots::dither_seed(*slot, &bot.name));
                 }
-                if skill != s.skill {
-                    for (slot, bot) in self.driver.bots.iter_mut() {
-                        if !self.admin.skills.contains_key(slot) {
-                            bot.skill = crate::bots::Skill::at(
-                                s.skill,
-                                crate::bots::dither_seed(*slot, &bot.name),
-                            );
-                        }
-                    }
-                }
-                self.applied = Some((s.shoot, s.skill));
             }
         }
     }

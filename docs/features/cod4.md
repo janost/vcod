@@ -479,10 +479,11 @@ stale player in the scripts.
 14, [cod4-server-gaps.md](../research/cod4-server-gaps.md)):
 
 - `score` gets retail's `b` board ([cod4-hud.md](../research/cod4-hud.md) 7).
+- `sv_privateClients` slots for those who send `sv_privatePassword`.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `clientkick`, `kick` (bans for `sv_kickBanTime`; `kick all`),
   `onlykick`, `tempBanClient`, `tempBanUser`, `banUser`, `banClient`,
-  `unbanUser` (`ban.txt`, `--ban-file`), `heartbeat`, `killserver`, the
+  `unbanUser` (`ban.txt`), `heartbeat`, `killserver`, the
   dvar commands (`set`, `seta`, `setu`, `toggle`, `togglep`, `reset`,
   `setfromdvar`, `dvar_bool`/`int`/`float`, `setdvartotime`),
   `writeconfig`, `vstr`, `exec` (a zone's rawfile, then iwds and files
@@ -550,9 +551,7 @@ Most need `COD4_DIR` and pass vacuously without it.
 
 ## Missing compared to retail
 
-Ranked by how much a player notices. The research-side lists are
-[cod4-gaps.md](../research/cod4-gaps.md) (client) and
-[cod4-server-gaps.md](../research/cod4-server-gaps.md) (server).
+Ranked by how much a player notices.
 
 1. **CoD4x servers.** Most public CoD4 servers run CoD4x, which parks a
    1.7 client and hands it to CoD4x's own update backend. vcod joins a

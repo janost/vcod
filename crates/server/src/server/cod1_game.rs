@@ -37,10 +37,6 @@ pub struct Cod1Game {
     /// without. `Rc` so `GameHost.world` can point at the same map for
     /// `bulletTrace`, which needs real geometry to trace against.
     pub(super) world: Option<Rc<World>>,
-    /// How far 1.5's `svs.time` runs ahead of the game clock: the frames
-    /// a `timescale` under 1 held the game still (cod15-protocol-diff.md,
-    /// section 12). Always 0 on 1.1.
-    pub(super) paused_ms: i32,
     /// Gamestate entity baselines a delta frame may omit an unchanged entity
     /// against: every linked script entity's, plus the test entities'
     /// (`Server::rebuild_baselines`).
@@ -333,6 +329,13 @@ impl crate::engine::GameModule for Cod1Game {
     type Client = Client;
     type Wire = Cod1Wire;
     type Snapshots = Cod1Snapshots;
+
+    const THINK: crate::engine::ThinkTiming = crate::engine::ThinkTiming::InFrame;
+    const HEAD: crate::engine::HeadOrder = crate::engine::HeadOrder::BotsPings;
+    const POST_EACH_FRAME: bool = false;
+    const MIN_FRAMES: u32 = 1;
+    const ARCHIVE_AFTER_MESSAGES: bool = false;
+    const FRAGMENTS_FIRST: bool = false;
 
     fn wire(e: &Server) -> &'static Cod1Wire {
         e.game.proto

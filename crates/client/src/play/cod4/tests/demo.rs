@@ -28,7 +28,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     sv.set_cvar("scr_game_playerwaittime", "1");
     sv.set_cvar("scr_game_matchstarttime", "1");
     sv.load(Some(&install)).unwrap();
-    sv.add_bots(4, true);
+    sv.add_bots(4);
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
     let addr = sock.local_addr().unwrap();

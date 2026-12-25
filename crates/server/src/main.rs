@@ -8,11 +8,13 @@ use clap::parser::ValueSource;
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser};
 use std::collections::BTreeSet;
 use std::net::UdpSocket;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use vcod_common::game::Game;
 use vcod_common::game_dir::no_such_map;
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::pk3::Pk3Fs;
+use vcod_server::engine::bans::BanFile;
 use vcod_server::engine::{Arrival, Engine, GameModule};
 use vcod_server::{Server, ServerConfig};
 
@@ -68,11 +70,11 @@ struct Args {
     /// what the scripts wrote, as retail runs `+map x +set ...`.
     #[arg(long = "set", value_name = "NAME=VALUE")]
     set: Vec<String>,
-    /// File that keeps `banUser`/`banClient` bans across runs: retail's
-    /// `ban.txt`, a guid and the banned name a line, the guid an off-LAN
-    /// client's IPv4 address as an integer (CoD4: the client's GUID). A list in vcod's older
-    /// `<ip> <name>` lines is rewritten on load. Without it a ban lasts
-    /// until the process exits.
+    /// File that keeps `banUser`/`banClient` bans: retail's `ban.txt`, a
+    /// guid and the banned name a line, the guid an off-LAN client's IPv4
+    /// address as an integer (CoD4: the client's GUID). A list in vcod's
+    /// older `<ip> <name>` lines is rewritten on load. Default: `ban.txt`
+    /// beside `games_mp.log`.
     #[arg(long)]
     ban_file: Option<std::path::PathBuf>,
     /// Where the bots' navigation graphs are kept between runs, keyed by
@@ -314,13 +316,17 @@ fn sets_after_map(matches: &ArgMatches, sets: &[String]) -> Vec<(String, String)
 }
 
 /// What the command line sets before the first load, in order: `--set`
-/// outranks the game folder, the bound port outranks `--set`.
+/// outranks the game folder and `--bots-peaceful`, the bound port outranks
+/// `--set`.
 fn seed_cvars(args: &Args) -> Vec<(String, String)> {
     let base = args.game_dir.display().to_string();
     let mut seeds = vec![
         ("fs_basepath".to_string(), base.clone()),
         ("fs_homepath".to_string(), base),
     ];
+    if args.bots_peaceful {
+        seeds.push(("vc_bot_shoot".to_string(), "0".to_string()));
+    }
     let sets = args.set.iter().filter_map(|p| p.split_once('='));
     seeds.extend(sets.map(|(n, v)| (n.to_string(), v.to_string())));
     seeds.push(("net_port".to_string(), args.port.to_string()));
@@ -539,6 +545,7 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     if let Some(w) = vcod_common::net::protocol::patch_warning_of(fs.paks()) {
         log::warn!("{w}");
     }
+    let bans = open_bans(&args, base);
     let mut server = Server::with_seed(
         ServerConfig {
             map: args.map.clone(),
@@ -547,7 +554,7 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
             gametype,
             test_entities: args.test_entities,
             bots: args.bots,
-            bots_shoot: !args.bots_peaceful,
+            bots_shoot: true,
             trace: args.trace,
         },
         Instant::now(),
@@ -562,9 +569,7 @@ fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     if let Some((stem, text)) = &overlay {
         server.overlay_script(&format!("maps/mp/gametypes/{stem}"), text);
     }
-    if let Some(path) = &args.ban_file {
-        server.set_bans(vcod_server::engine::bans::BanFile::open(path.clone()));
-    }
+    server.core.bans = bans;
     for (name, value) in seed_cvars(&args) {
         server.set_cvar(&name, &value);
     }
@@ -613,6 +618,22 @@ fn net_now(sock: &UdpSocket) -> Result<vcod_server::cod2::NetNow> {
     })
 }
 
+/// `--ban-file`, else `ban.txt` where retail keeps it: in the `fs_game`
+/// folder, else `base`, of the home path.
+fn open_bans(args: &Args, base: &str) -> BanFile {
+    let set = |name| last_set(&args.set, name);
+    let home = set("fs_homepath").map_or(args.game_dir.as_path(), Path::new);
+    let game = set("fs_game").filter(|g| !g.is_empty()).unwrap_or(base);
+    let kept = || vcod_server::engine::gamelog::home_file(home, game, "ban.txt");
+    match args.ban_file.clone().or_else(kept) {
+        Some(path) => BanFile::open(path),
+        None => {
+            log::warn!("bans: no folder {game}/ under the home path, bans last for this run");
+            BanFile::default()
+        }
+    }
+}
+
 /// CoD2's search path: `--mod-dir`'s iwds, and over them those of the
 /// `fs_game` folder, as retail's `+set fs_game` layers it.
 fn cod2_search_path(args: &Args) -> Result<Pk3Fs> {
@@ -647,15 +668,13 @@ fn cod2_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod2::Cod2Se
         Instant::now(),
     );
     server.exec_default_cfg(&*fs);
-    if let Some(path) = &args.ban_file {
-        server.set_ban_file(path.clone());
-    }
+    server.core.bans = open_bans(&args, &args.mod_dir);
     for (name, value) in seed_cvars(&args) {
         server.set_cvar(&name, &value);
     }
     server.load(Some(fs)).context("loading the level")?;
     if args.bots > 0 {
-        server.add_bots(args.bots, !args.bots_peaceful);
+        server.add_bots(args.bots);
     }
     server.set_net_now(net_now(&sock)?);
     if let Some(w) = vcod_common::game_dir::patch_warning(&args.game_dir, Game::Cod2) {
@@ -687,9 +706,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
     for (name, value) in seed_cvars(&args) {
         server.set_cvar(&name, &value);
     }
-    if let Some(path) = &args.ban_file {
-        server.set_ban_file(path.clone());
-    }
+    server.core.bans = open_bans(&args, "main");
     if let Some(dir) = &args.script_dir {
         server.set_script_overrides(dir.clone());
     }
@@ -700,7 +717,7 @@ fn cod4_server(args: Args, sock: UdpSocket) -> Result<(vcod_server::cod4::Cod4Se
         return Err(no_such_gametype(gametype, &have));
     }
     if args.bots > 0 {
-        server.add_bots(args.bots, !args.bots_peaceful);
+        server.add_bots(args.bots);
     }
     server.set_net_now(net_now(&sock)?);
     let net = finish(&mut server, &args, "CoD4 1.7 ", sock)?;
@@ -1139,6 +1156,7 @@ impl TickStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
     use std::net::SocketAddr;
 
     #[test]
@@ -1199,6 +1217,53 @@ mod tests {
         }
         assert!(paks(&["fs_game=../t"]).is_err());
         assert!(paks(&["fs_game=mods/none"]).is_err());
+    }
+
+    /// A ban is there for the next server on the same home path, and one the
+    /// disk does not take holds for the run.
+    #[test]
+    fn bans_are_kept_in_the_home_path() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |name: &str| root.path().join(name).to_str().unwrap().to_string();
+        std::fs::write(at("full"), "").unwrap();
+        let home = format!("fs_homepath={}", at("home"));
+        let full = format!("fs_homepath={}", at("full"));
+        let named = at("named.txt");
+        let wan = SocketAddr::from(([203, 0, 113, 7], 28960));
+        for (argv, base, file) in [
+            (vec![], "main", Some("main/ban.txt")),
+            (vec![], "uo", Some("uo/ban.txt")),
+            (
+                vec!["--set", "fs_game=mods/t"],
+                "main",
+                Some("mods/t/ban.txt"),
+            ),
+            (
+                vec!["--set", home.as_str()],
+                "main",
+                Some("home/main/ban.txt"),
+            ),
+            (
+                vec!["--ban-file", named.as_str()],
+                "main",
+                Some("named.txt"),
+            ),
+            (vec!["--set", full.as_str()], "main", None),
+        ] {
+            let game_dir = at("");
+            let args = [vec!["x", "--game-dir", &game_dir], argv].concat();
+            let args = parse(&args).1;
+            let mut bans = open_bans(&args, base);
+            bans.append(-889163513, "Cheat");
+            assert!(bans.is_banned(-889163513), "{file:?}");
+            let Some(file) = file else { continue };
+            assert!(root.path().join(file).is_file(), "{file}");
+            let mut next = bare_server();
+            next.core.bans = open_bans(&args, base);
+            next.handle_packet(wan, b"\xff\xff\xff\xffgetchallenge", Instant::now());
+            let (_, reply) = next.take_outgoing().remove(0);
+            assert!(reply.ends_with(b"EXE_ERR_BAD_CDKEY"), "{file}: {reply:?}");
+        }
     }
 
     /// A start with no script for its gametype ends with the names the
@@ -1298,14 +1363,10 @@ mod tests {
         let seeds = |argv: &[&str]| {
             let (m, mut a) = parse(argv);
             set_port(&mut a, from_command_line(&m, "port"))?;
-            let seeds = seed_cvars(&a);
-            let last = |name: &str| {
-                let hit = seeds.iter().rev().find(|(n, _)| n == name);
-                hit.map_or("", |(_, v)| v).to_string()
-            };
-            Ok::<_, anyhow::Error>((a.port, last("net_port"), last("fs_basepath")))
+            let last: BTreeMap<_, _> = seed_cvars(&a).into_iter().collect();
+            Ok::<_, anyhow::Error>((a.port, last))
         };
-        let port = |argv: &[&str]| seeds(argv).map(|(bound, cvar, _)| (bound, cvar));
+        let port = |argv: &[&str]| seeds(argv).map(|(bound, c)| (bound, c["net_port"].clone()));
         assert_eq!(port(&["x"]).unwrap(), (28960, "28960".into()));
         assert_eq!(port(&["x", "--port", "5"]).unwrap(), (5, "5".into()));
         let set = ["x", "--set", "Net_Port=28970"];
@@ -1317,8 +1378,13 @@ mod tests {
             assert!(port(&["x", "--set", bad]).is_err(), "{bad}");
         }
         let dirs = ["x", "--game-dir", "/a", "--set", "fs_basepath=/b"];
-        assert_eq!(seeds(&dirs[..3]).unwrap().2, "/a");
-        assert_eq!(seeds(&dirs).unwrap().2, "/b");
+        assert_eq!(seeds(&dirs[..3]).unwrap().1["fs_basepath"], "/a");
+        assert_eq!(seeds(&dirs).unwrap().1["fs_basepath"], "/b");
+        let peaceful = ["x", "--bots-peaceful", "--set", "vc_bot_shoot=1"];
+        let shoot = |argv| seeds(argv).unwrap().1.remove("vc_bot_shoot");
+        assert_eq!(shoot(&peaceful[..1]), None, "fighting bots");
+        assert_eq!(shoot(&peaceful[..2]).as_deref(), Some("0"), "peaceful bots");
+        assert_eq!(shoot(&peaceful).as_deref(), Some("1"), "the set wins");
     }
 
     /// What the load wrote over a set given after the map is put back on
@@ -1326,7 +1392,7 @@ mod tests {
     #[test]
     fn a_set_after_the_map_outranks_the_load() {
         use vcod_server::{cod2, cod4};
-        let argv = "--set a=1 mp_x --set b=1 --set B=2 --set rconPassword=p";
+        let argv = "--bots-peaceful --set vc_bot_shoot=1 --set a=1 mp_x --set b=1 --set B=2 --set rconPassword=p";
         let (m, mut args) = parse(&argv.split(' ').collect::<Vec<_>>());
         args.after_map = sets_after_map(&m, &args.set);
         fn check<G: GameModule>(
@@ -1334,6 +1400,9 @@ mod tests {
             args: &Args,
             set: fn(&mut Engine<G>, &str, &str),
         ) {
+            for (name, value) in seed_cvars(args) {
+                set(server, &name, &value);
+            }
             for name in ["a", "b"] {
                 set(server, name, "load");
             }
@@ -1342,6 +1411,7 @@ mod tests {
             server.exec_console(Instant::now());
             let read = |n| G::cvars(server).unwrap().get(n).to_string();
             assert_eq!([read("a"), read("b")], ["load", "2"]);
+            assert_eq!(read("vc_bot_shoot"), "1", "over --bots-peaceful");
         }
         let cfg2 = cod2::Cod2Config {
             map: "mp_x".into(),
@@ -1444,25 +1514,27 @@ mod tests {
         assert_eq!(schedule.next, stalled + FRAME);
     }
 
+    fn bare_server() -> Server {
+        let cfg = ServerConfig {
+            map: "mp_carentan".into(),
+            hostname: "vcod test".into(),
+            max_clients: 4,
+            gametype: "dm".into(),
+            test_entities: 0,
+            trace: false,
+            bots: 0,
+            bots_shoot: false,
+        };
+        Server::new(cfg, Instant::now())
+    }
+
     /// A packet handled at a tick's start is answered there, not after the
     /// tick that follows: an rcon or `getinfo` reply goes out with no frame
     /// between it and its request.
     #[test]
     fn a_queued_packet_is_answered_before_the_tick() {
         let now = Instant::now();
-        let mut server = Server::new(
-            ServerConfig {
-                map: "mp_carentan".into(),
-                hostname: "vcod test".into(),
-                max_clients: 4,
-                gametype: "dm".into(),
-                test_entities: 0,
-                trace: false,
-                bots: 0,
-                bots_shoot: false,
-            },
-            now,
-        );
+        let mut server = bare_server();
         let from = SocketAddr::from(([127, 0, 0, 1], 5));
         let mut pkt = vec![0xff; 4];
         pkt.extend_from_slice(b"getinfo 4242");

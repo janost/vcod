@@ -2528,9 +2528,11 @@ otherwise.
   `CS_ZOMBIE` and not loopback gets `e "<reason>"` and a reliable
   `w "<reason>"` and a snapshot, twice; the masters' flatline, the game's
   shutdown, every client dropped, `svs` cleared, so `svs.time` restarts at 0)
-  then `Com_Restart`. VERIFIED, the calls. Not done in vcod: no whole-engine
-  restart for `Com_Restart` and the `svs` clear, and none of the seven
-  counters. Its `time_ms` is an `i32` that wraps at 24.8 days.
+  then `Com_Restart`. VERIFIED, the calls. The clear is 0x1d10c bytes from
+  0x8423080 (0x809438b), so the challenges and the temporary bans (0x844010c)
+  go too. VERIFIED (disassembly). vcod runs the clock's test alone
+  (`engine::tick`): the shutdown, its clock and the times kept on it cleared,
+  the map. It has none of the seven counters.
 - vcod's `engine::tick` over `Cod2Game` runs retail's order and keeps the
   killcam archive (between owed frames and after the snapshots) and vcod's own
   bots, which retail has not. Read off `VCOD_TICK_TRACE` on `bot_match`:
@@ -4715,10 +4717,10 @@ vcod (`engine::bans`, shared with 1.5 and UO, whose `ban.txt` is this one;
 server, so an off-LAN client's guid is its IPv4 address read as a big-endian
 `i32` (`engine::bans::guid_of`) and a LAN client's is 0, as on retail;
 `status`, the prints and `ban.txt` carry that number. The two checks run at
-`getchallenge`, which vcod answers at once, with retail's prints and refusals.
-`ban.txt` is the `--ban-file` path, read and written at every use as retail
-does; without the flag the file lives for the run (retail's is
-`<fs_homepath>/main/ban.txt`). The script's `getGuid` stays 0. Gates:
+`getchallenge`, which vcod answers at once, and again at the `connect`, with
+retail's prints and refusals.
+`ban.txt` is retail's `<fs_homepath>/main/ban.txt` unless `--ban-file` names
+another, written at every ban and read again when its time or length changed. The script's `getGuid` stays 0. Gates:
 `house_tests::ban_txt_refuses_a_banned_guid_until_unbanned`,
 `kick_bans_a_guid_for_sv_kick_ban_time`, and `engine/bans.rs`'s unit tests.
 

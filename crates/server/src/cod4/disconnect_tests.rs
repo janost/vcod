@@ -38,7 +38,7 @@ fn run(
     }
     sv.load(Some(&install)).unwrap();
     if bots > 0 {
-        sv.add_bots(bots, true);
+        sv.add_bots(bots);
     }
     let mut now = Instant::now();
     while sv.core.sv_time_ms < run_ms {

@@ -55,8 +55,10 @@ if [[ ${SOAK_INNER:-} == map ]]; then
 	spid=$!
 	for _ in $(seq 1200); do
 		ss -uln 2> /dev/null | grep -q ':28960 ' && break
+		kill -0 "$spid" 2> /dev/null || break
 		sleep 0.5
 	done
+	kill -0 "$spid" 2> /dev/null || { echo "soak: $map: the server died, see $out/server.log" >&2; rm -rf "$sb"; exit 1; }
 	(
 		export XDG_RUNTIME_DIR=$SOAK_RUNTIME
 		unset DISPLAY WAYLAND_DISPLAY
@@ -93,6 +95,9 @@ if [[ ${SOAK_INNER:-} == map ]]; then
 	kill -INT "$spid" 2> /dev/null
 	wait "$spid" 2> /dev/null
 	rm -rf "$sb"
+	n=$(grep -c ' level ' "$out/soak.txt" 2> /dev/null)
+	[[ ${n:-0} -gt ${#g[@]} ]] ||
+		{ echo "soak: $map: ${n:-0} of $((${#g[@]} + 1)) levels, see $out/client.log" >&2; exit 1; }
 	exit 0
 fi
 
@@ -142,8 +147,9 @@ run_map() {
 }
 jobs=${JOBS:-1}
 running=0
+rm -f "$out/failed"
 for m in "${maps[@]}"; do
-	run_map "$m" &
+	run_map "$m" || echo "$m" >> "$out/failed" &
 	running=$((running + 1))
 	if [[ $running -ge $jobs ]]; then
 		wait -n
@@ -151,3 +157,5 @@ for m in "${maps[@]}"; do
 	fi
 done
 wait
+[[ ${#maps[@]} -gt 0 ]] || { echo "soak: no stock maps in the install" >&2; exit 1; }
+[[ ! -s $out/failed ]] || { echo "soak: failed: $(paste -sd' ' "$out/failed")" >&2; exit 1; }

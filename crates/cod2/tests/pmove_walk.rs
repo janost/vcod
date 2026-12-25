@@ -127,7 +127,7 @@ fn a_body_walks_mp_toujane_from_every_spawn() {
 /// one packet's worth. Prints the slowest packet. A measurement, not a
 /// gate: `--ignored --nocapture`.
 #[test]
-#[ignore = "a measurement"]
+#[ignore = "tool: a measurement"]
 fn a_prone_view_flick_costs() {
     let Some(fs) = testing::cod2_fs() else {
         return;

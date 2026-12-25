@@ -74,6 +74,12 @@ impl RateLimiter {
             }
         }
     }
+
+    /// The caller's clock starts again at 0: each host's last packet counts
+    /// as sent then.
+    pub fn restart_clock(&mut self) {
+        self.last.values_mut().for_each(|t| *t = 0);
+    }
 }
 
 /// [`RateLimiter::allow`] on the process's one limiter and the monotonic

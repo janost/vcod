@@ -40,11 +40,6 @@ const NO_EFFECT: &[(&[Game], &[&str], &str)] = &[
         "a player can connect again after 3 seconds",
     ),
     (
-        &[Cod4],
-        &["sv_privatePassword"],
-        "players take the private slots without a password; `g_password` closes the whole server",
-    ),
-    (
         ALL,
         &["g_banIPs"],
         "ban a player with `banUser` or `banClient`",
@@ -239,6 +234,9 @@ mod tests {
         "hurtgentrees",
     ];
 
+    /// Named beside the shared bot cvars, read by CoD1's server alone.
+    const COD1_BOTS: &str = "vc_bot_vehicles";
+
     /// The games whose server runs the code of `path`, under the crate's
     /// `src/`.
     fn games_of(path: &str) -> &'static [Game] {
@@ -335,6 +333,9 @@ mod tests {
     fn a_cvar_is_read_or_says_that_it_does_nothing() {
         let named = named_in_source();
         let read = |game, name: &str| {
+            if name == COD1_BOTS {
+                return game == Cod1;
+            }
             READ_ELSEWHERE.contains(&name)
                 || (named.get(&name.to_ascii_lowercase())).is_some_and(|g| g.contains(&game))
         };

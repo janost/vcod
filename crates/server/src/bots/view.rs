@@ -13,6 +13,28 @@ pub enum Breath {
     Ready(bool),
 }
 
+/// A weapon as its game's table has it, times in ms.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct GunFacts {
+    pub fire_ms: i32,
+    /// `rechamberTime`, a bolt gun's wait past `fireTime`.
+    pub rechamber_ms: i32,
+    /// The brain takes it for a bolt rifle.
+    pub bolt: bool,
+    /// Fires on while the trigger is held.
+    pub automatic: bool,
+    pub has_ads: bool,
+    /// Its sights are a scope.
+    pub scope: bool,
+    pub clip_size: i32,
+    pub segmented_reload: bool,
+    pub reload_start_ms: i32,
+    pub reload_ms: i32,
+    pub reload_empty_ms: i32,
+    pub drop_ms: i32,
+    pub raise_ms: i32,
+}
+
 /// What the brain needs to know about its own body this tick. The server
 /// fills it from the sim, the weapon table and the script's team table.
 /// Compared whole by the pass's plans on worker threads (`driver::par`).
@@ -47,7 +69,8 @@ pub struct BotView {
     pub weapons_held: u64,
     /// The held weapon's loaded magazine; -1 when the weapon file is unknown.
     pub clip: i16,
-    /// The held weapon's `fireTime`, in ms; 0 when unknown.
+    /// Ms from one shot of the held weapon to the next ([`GunFacts`]); 0
+    /// when unknown.
     pub fire_time_ms: i32,
     /// `ps.weaponTime`: the machine is busy and a tap would be latched away.
     pub busy_ms: i32,
@@ -423,6 +446,34 @@ pub struct BotView {
     /// The part the takers' deal gave the bot on its side's objective
     /// (`driver::takers`), with its mode's arm on; `None` plays as before.
     pub take_part: Option<TakePart>,
+}
+
+impl BotView {
+    /// What the view says of the gun in hand, with the rounds in its clip,
+    /// and of the draw of the `pistol` carried.
+    pub(crate) fn read_gun(&mut self, held: Option<(GunFacts, i16)>, pistol: Option<GunFacts>) {
+        let (g, clip) = held.unwrap_or((GunFacts::default(), -1));
+        self.clip = clip;
+        self.fire_time_ms = if g.bolt {
+            g.fire_ms + g.rechamber_ms
+        } else {
+            g.fire_ms
+        };
+        self.automatic = g.automatic;
+        self.has_ads = g.has_ads;
+        self.sniper = g.scope;
+        self.survive.clip_size = g.clip_size.min(i32::from(i16::MAX)) as i16;
+        // A segmented reload's first round lands after its start segment
+        // and one loop segment.
+        self.reload_ms = if g.segmented_reload {
+            g.reload_start_ms + g.reload_ms
+        } else if g.reload_empty_ms > 0 {
+            g.reload_empty_ms
+        } else {
+            g.reload_ms
+        };
+        self.draw_ms = pistol.map_or(0, |p| g.drop_ms + p.raise_ms);
+    }
 }
 
 /// A bot's part in its side's take of an objective ([`BotView::take_part`]).
@@ -1006,5 +1057,28 @@ impl BotBody {
             || self.seat.is_some()
             || self.crew_wait
             || self.on_objective
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bolt_rifles_cycle_counts_the_rechamber() {
+        let kar = GunFacts {
+            fire_ms: 330,
+            rechamber_ms: 1000,
+            bolt: true,
+            ..Default::default()
+        };
+        let garand = GunFacts { bolt: false, ..kar };
+        let cycle = |gun: GunFacts| {
+            let mut v = BotView::default();
+            v.read_gun(Some((gun, 5)), None);
+            v.fire_time_ms
+        };
+        assert_eq!(cycle(kar), 1330, "a bolt rifle");
+        assert_eq!(cycle(garand), 330, "a semi-automatic");
     }
 }
