@@ -12,7 +12,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some((health, alpha, overlay, icons, gone, shocked, kick_peak, kick_last, side)) =
+    let Some((health, alpha, overlay, icons, gone, shocked, kick_peak, kick_last, side, lags)) =
         live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = crate::cod4_hud::Cod4Hud::default();
@@ -62,6 +62,17 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             let d = Vec3::new(side.to_radians().cos(), side.to_radians().sin(), 0.0);
             let at = (feet + d * 240.0 + Vec3::Z * 8.0).to_array();
             s.view = [0.0, side - 90.0];
+            // A steady turn, so only the shock changes the gun's lag. Half a second eases in little
+            // of the file's scale: ten times that.
+            for d in &mut s.level_defs.as_mut().unwrap().1 {
+                d.aim.sway_shellshock_scale *= 10.0;
+            }
+            let turn = [0.0, 4.0 * 360.0 / 65536.0];
+            for _ in 0..60 {
+                s.turn(turn);
+                frame(&mut hud, s);
+            }
+            let (mut lag_shocked, mut lag_calm) = (0.0f32, 0.0f32);
             tx.send(Ctl::DropFrag(at, 50)).unwrap();
             let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
             let (mut icons, mut gone) = (Vec::new(), false);
@@ -73,6 +84,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             let (mut kick_peak, mut kick_last) = ([0.0f32; 3], [0.0f32; 3]);
             let end = since(t0) + Duration::from_millis(3500);
             while since(t0) < end {
+                s.turn(turn);
                 let now = frame(&mut hud, s);
                 s.damage_kick = hud.damage_kick();
                 let Some(scene) = s.scene() else { continue };
@@ -99,6 +111,11 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                     .damage_slots()
                     .iter()
                     .any(|i| i.ms != 0 && now - i.start > 0 && now - i.start < i.ms);
+                let lag = match flashed {
+                    true => &mut lag_shocked,
+                    false => &mut lag_calm,
+                };
+                *lag = lag.max(scene.view.gun_lag[1].abs());
                 if flashed && live {
                     shocked.0 = true;
                     shocked.1 |= !q.is_empty();
@@ -115,12 +132,25 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                 gone = !icons.is_empty() && q.is_empty();
             }
             (
-                health, alpha, overlay, icons, gone, shocked, kick_peak, kick_last, side,
+                health,
+                alpha,
+                overlay,
+                icons,
+                gone,
+                shocked,
+                kick_peak,
+                kick_last,
+                side,
+                (lag_shocked, lag_calm),
             )
         })
     else {
         return;
     };
+    assert!(
+        lags.1 > 0.0 && lags.0 > lags.1 * 1.3,
+        "the shock did not widen the gun's lag: {lags:?} (shocked, calm)"
+    );
     assert_eq!(
         shocked,
         (true, false, false),

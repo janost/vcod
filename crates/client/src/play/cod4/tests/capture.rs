@@ -16,37 +16,42 @@ fn cod4_out_of_ammo_picks_as_cg_out_of_ammo_change() {
         alt_weapon,
         ..WeaponDef::default()
     };
-    // 1 the rifle, 2 its launcher, 3 a pistol.
+    // 1 the rifle, 2 its launcher, 3 a pistol, 4 a C4.
     let defs = vec![
         WeaponDef::default(),
         def(1, 1, 0, 2),
         def(2, 2, INVENTORY_ALT_MODE, 1),
         def(3, 3, 0, 0),
+        def(4, 4, 2, 0),
     ];
     let mut d = Dry {
         pm_type: 0,
         weapon: 2,
-        held: [0b1110, 0, 0, 0],
         ammo: [0; 128],
         ammoclip: [0; 128],
     };
     d.ammoclip[1] = 30;
     d.ammoclip[3] = 12;
-    assert_eq!(out_of_ammo_pick(&defs, &d, 2, &[1, 3]), Some(1));
+    assert_eq!(out_of_ammo_pick(&defs, &d, 2, 1, &[1, 3]), Some(1));
     d.weapon = 3;
     d.ammoclip[3] = 0;
-    assert_eq!(out_of_ammo_pick(&defs, &d, 3, &[1, 3]), Some(1), "wraps");
+    assert_eq!(out_of_ammo_pick(&defs, &d, 3, 1, &[1, 3]), Some(1), "wraps");
     d.ammoclip[1] = 0;
     assert_eq!(
-        out_of_ammo_pick(&defs, &d, 3, &[1, 3]),
+        out_of_ammo_pick(&defs, &d, 3, 1, &[1, 3]),
         None,
         "nothing has rounds"
     );
+    d.weapon = 4;
+    assert_eq!(
+        out_of_ammo_pick(&defs, &d, 4, 1, &[1, 3]),
+        Some(1),
+        "a spent C4 takes the last primary, empty or not"
+    );
     d.weapon = 2;
-    d.held = [0b0100, 0, 0, 0];
-    assert_eq!(out_of_ammo_pick(&defs, &d, 2, &[]), Some(0));
+    assert_eq!(out_of_ammo_pick(&defs, &d, 2, 1, &[]), Some(0));
     d.pm_type = pm::pm_type::DEAD;
-    assert_eq!(out_of_ammo_pick(&defs, &d, 2, &[]), None);
+    assert_eq!(out_of_ammo_pick(&defs, &d, 2, 1, &[]), None);
 }
 
 #[derive(Default, Debug)]
