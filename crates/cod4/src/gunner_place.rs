@@ -46,9 +46,8 @@ pub fn turret_rows(
                     let anim = clip(&tree.nodes[leaf].name)?;
                     let at = anim.frame_pos(0.0, anim.looping);
                     let (t, q) = anim.root.as_ref().map_or((None, None), |r| r.sample(at));
-                    // The loader keeps the root's key normalized; the
-                    // shorts come back off it to the nearest. No key reads
-                    // (0, 32767) (0x58a313).
+                    // The loader keeps the root's key normalized; the shorts come back off it to
+                    // the nearest. No key reads (0, 32767) (0x58a313).
                     let rot = q.map_or([0.0, 32767.0], |q| {
                         [q.z, q.w].map(|c| (c * 32767.0).round())
                     });
@@ -98,11 +97,9 @@ impl ClientPlaced {
     }
 }
 
-/// `CG_PlayerTurretPositionAndBlend`'s origin, yaw and weights: `tag_weapon`'s
-/// world origin and first axis (`CG_DObjGetWorldTagMatrix` 0x434070), the
-/// gun's pose origin and angles, the gunner's pose origin, the group's
-/// rows ([`turret_rows`]) and the gun's `animHorRotateInc`. `None` without
-/// rows or columns.
+/// `CG_PlayerTurretPositionAndBlend`'s origin, yaw and weights off `tag_weapon`'s world origin and
+/// first axis (`CG_DObjGetWorldTagMatrix` 0x434070); `inc` is the gun's `animHorRotateInc`. `None`
+/// without rows or columns.
 pub fn place_client(
     tag_origin: Vec3,
     tag_axis0: [f32; 2],
@@ -183,10 +180,9 @@ fn vectoyaw(v: [f32; 2]) -> f32 {
     s(d(a) * 180.0 / k(PI))
 }
 
-/// The body's angles off its yaw (0x445286..0x44529a, cod4-gsc.md
-/// 9.2.3.1): 0x561b00's flat axis, the radians stored and `fsincos`, then
-/// 0x561b50's angles of it. Pitch and roll come back +0; the yaw is
-/// `vectoyaw` of the first axis, plus 360 when negative, stored.
+/// The body's angles off its yaw (0x445286..0x44529a, cod4-gsc.md 9.2.3.1): 0x561b00's flat axis,
+/// the radians stored and `fsincos`, then 0x561b50's angles of it. Pitch and roll come back +0; the
+/// yaw is `vectoyaw` of the first axis, 360 added when negative, stored.
 pub fn body_angles(yaw: f32) -> [f32; 3] {
     let (sn, cs) = sincos(s(d(yaw) * k(DEG2RAD)));
     let y = vectoyaw([cs, sn]);
@@ -265,12 +261,9 @@ fn column(n: usize, yaw: f32, inc: f32) -> (usize, f32) {
     (i, s(d(x) - i as f64))
 }
 
-/// The weights the search sets (0x444ee1..0x445207): the rows from the
-/// engine's last on, the first whose blended root height reaches `target`
-/// weighted against the row before by `(target - below) / (z - below)`
-/// kept and stored, the last row alone when none reaches, the first alone
-/// when it does. Each row's columns take `1 - frac` and `frac`, a zero
-/// `frac` leaving the second unset.
+/// The rows from the engine's last on (0x444ee1..0x445207), the first whose blended root height
+/// reaches `target` weighted against the row before, else the last alone. Columns take `1 - frac`
+/// and `frac`, a zero `frac` leaving the second unset.
 fn search(rows: &[Vec<TurretLeaf>], yaw: f32, inc: f32, target: f32) -> Weights {
     let cols = |i: usize, frac: f32| {
         let mut c = vec![(i, s(1.0 - d(frac)))];
@@ -347,14 +340,9 @@ fn rot_scale(rot: [f32; 2], w: f32) -> Option<f32> {
     Some(s(d(y1) * d(w)))
 }
 
-/// The walk (0x5835c0) with `cl` (clear the output first) and `ch` (a
-/// child call). A leaf (0x581720) adds its words times `w / 32767` and its
-/// translation times `w`, that product stored; a node with one weighted
-/// child hands it its own `w`; a node with more walks them into the output
-/// (or a scratch one under `!cl`), then the top call scales the
-/// translation by the stored `1 / sum`, and a child call normalizes the
-/// words to `w`, scales the translation by the stored `w / sum` and, under
-/// `!cl`, adds both into the output.
+/// The walk (0x5835c0): `cl` clears the output first, `ch` marks a child call, which scales its sum
+/// to `w`, the top one to 1. A leaf (0x581720) adds its words times `w / 32767` and its translation
+/// times `w`, stored; a node's only weighted child gets the node's `w`.
 fn walk(node: &Node, w: f32, out: &mut Acc, cl: bool, ch: bool) {
     match node {
         Node::Leaf(leaf) => {
@@ -455,10 +443,8 @@ fn abs_delta(rows: &[Vec<TurretLeaf>], weights: &Weights) -> ([f32; 2], Vec3) {
     (rot, Vec3::from_array(out.t))
 }
 
-/// A mounted gun's skeleton as `iw3mp.exe` builds it for its `tag_weapon`
-/// (cod4-gsc.md 9.2.3.3): each bone's parent (-1 for a root), its
-/// translation off the parent, the local `DObjCalcAnim` gives a bone no
-/// anim reaches, and the bones of the tags the turret arm controls.
+/// A mounted gun's skeleton as `iw3mp.exe` builds it for its `tag_weapon` (cod4-gsc.md 9.2.3.3). A
+/// parent of -1 is a root; the locals are the ones `DObjCalcAnim` gives a bone no anim reaches.
 #[derive(Clone, Debug)]
 pub struct GunSkel {
     names: Vec<String>,
@@ -520,12 +506,9 @@ pub struct GunTree {
 }
 
 impl GunTree {
-    /// One client frame of `frame_ms`: 0x451cd0 steps the tree by the
-    /// frame's ms times the double 0.001 (0x70af98), stored ([`FlatTree::update`],
-    /// `clocks` the idle and fire clips'), then 0x432be0 sends the fire node,
-    /// while the gun fires and our view does not man it, else the idle node,
-    /// toward weight 1 over 0.1 s at rate 1 ([`FlatTree::set_complete_goal_weight`]).
-    /// A new tree steps nothing.
+    /// One client frame: 0x451cd0 steps the tree by the ms times the double 0.001 (0x70af98),
+    /// stored, then 0x432be0 sends the fire node (while the gun fires and our view does not man it)
+    /// or the idle node toward weight 1 over 0.1 s. A new tree steps nothing.
     pub fn frame(&mut self, frame_ms: i32, fire: bool, clocks: [Clock; 2]) {
         let dt = (f64::from(frame_ms) * f64::from(0.001f32)) as f32;
         self.tree.update(dt, |n| clocks[usize::from(n == GUN_FIRE)]);
@@ -557,18 +540,9 @@ impl GunTree {
     }
 }
 
-/// `tag_weapon`'s world origin and axis as `CG_DObjGetWorldTagMatrix`
-/// (0x434070) leaves them for a gun at `origin` and `angles` with its
-/// `barrel` (pitch, yaw, roll, [`lerp_angle`]'s), the frame's view origin
-/// `view` (0x797648). The skeleton is built about the view (0x4352e0): the
-/// turret arm (0x446810) sets `tag_aim` and `tag_aim_animated` to the
-/// barrel's pitch and yaw and `tag_flash` to its roll and yaw; each root
-/// takes the gun's angles through `AnglesToAxis` and `AxisToQuat`
-/// (0x562980) and `origin - view`, stored (0x4468b0); `DObjCalcSkel`
-/// composes it in the client's arithmetic, a bone neither set takes
-/// `sampled`'s local where it holds one ([`GunTree::sampled`]; empty for
-/// no tree), else its no-tree local. The tag's translation plus `view` is
-/// stored.
+/// `tag_weapon`'s world origin and axis (`CG_DObjGetWorldTagMatrix` 0x434070, cod4-gsc.md 9.2.3.3),
+/// the skeleton built about the frame's view origin `view` (0x797648, 0x4352e0). `barrel` is
+/// (pitch, yaw, roll); `sampled` holds the tree's locals ([`GunTree::sampled`]), empty for no tree.
 pub fn tag_weapon_world(
     g: &GunSkel,
     origin: Vec3,
@@ -653,9 +627,8 @@ fn tag_axis(m: &AnimMat) -> [[f32; 3]; 3] {
     ]
 }
 
-/// `AxisToQuat` (0x562980): the first of four candidates, each word stored,
-/// whose squared length (stored) is at least 1, else the last; scaled by
-/// `1 / sqrt` of that length, the root and the quotient stored, each word
+/// `AxisToQuat` (0x562980): the first of four candidates whose stored squared length is at least 1,
+/// else the last; scaled by `1 / sqrt` of that length. The root, the quotient and each word are
 /// stored.
 fn axis_to_quat(m: [[f32; 3]; 3]) -> [f32; 4] {
     let [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = m.map(|r| r.map(d));
@@ -694,10 +667,8 @@ mod tests {
     use super::*;
 
     /// `iw3mp.exe`'s placement run in x87emu on the SAW's rows
-    /// (`tools/re/cod4_gunner_place_client.py`): the two frames the
-    /// server's gdb log pins, the barrel at either arc, the rows' three
-    /// branches, a column rest under the weight floor and a turned gun; and
-    /// the body yaw's round trip alone on 27 yaws.
+    /// (`tools/re/cod4_gunner_place_client.py`): the two frames the server's gdb log pins, each
+    /// branch, and the body yaw's round trip alone on 27 yaws.
     const VECTORS: &str = include_str!("../tests/fixtures/gunner_place/client-vectors.txt");
 
     fn f(h: &str) -> f32 {
@@ -783,10 +754,8 @@ mod tests {
         assert_eq!((cases, turns), (8, 27));
     }
 
-    /// `iw3mp.exe`'s `tag_weapon` build on weapon_saw_mg_setup run in
-    /// x87emu (`tools/re/cod4_gun_tag_client.py`): the barrel level, at an
-    /// arc, aimed and rolled, the gun turned and tilted, the view far off and
-    /// at the gun, `AxisToQuat`'s four branches; and the barrel's lerp.
+    /// `iw3mp.exe`'s `tag_weapon` build on weapon_saw_mg_setup run in x87emu
+    /// (`tools/re/cod4_gun_tag_client.py`), and the barrel's lerp.
     const GUN_TAG: &str = include_str!("../tests/fixtures/gunner_place/gun-tag-vectors.txt");
 
     #[test]
@@ -913,13 +882,8 @@ mod tests {
         Parts::of(&a, &x).unwrap()
     }
 
-    /// The gun's tree as `iw3mp.exe` steps it (0x583bf0, 0x5847f0) and the
-    /// tag over it (0x434070, DObjCalcAnim walking it), run in x87emu
-    /// (`tools/re/cod4_gun_tag_client.py`) over saw_gunner_firing_mg: every
-    /// node's time, goal time, goal and weight after each frame of a burst
-    /// and an uneven run, and the tag while the fire blends in, plays alone
-    /// and blends out, both with the clip as the zone names it and renamed
-    /// so that its keyed parts move `tag_weapon` and `tag_dummy`.
+    /// The tree as `iw3mp.exe` steps it (0x583bf0, 0x5847f0) and the tag over it (0x434070), run in
+    /// x87emu (`tools/re/cod4_gun_tag_client.py`).
     #[test]
     fn a_firing_guns_tree_and_tag_run_to_the_bit_as_iw3mp_runs_them() {
         let lines: Vec<Vec<&str>> = GUN_TAG

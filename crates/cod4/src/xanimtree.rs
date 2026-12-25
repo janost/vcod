@@ -1,12 +1,8 @@
-//! A cgame anim tree's clock and weights as `iw3mp.exe` steps them, for a
-//! tree of one root over leaves (`XAnimBlend`, 0x5810c0, flags 0), the
-//! shape the view weapon's is (cod4-player-anims.md 12): each live leaf's
-//! `XAnimState` (info +0x18..+0x34), `XAnimSetGoalWeight` (0x584fd0,
-//! 0x584a80), the restart (0x5827d0), the set time (0x584e90), the
-//! finished test (0x583b20) and the frame's step (0x583bf0: the weights
-//! 0x582860, then the times 0x582560 and 0x5822c0). The x87 runs at double
-//! precision: an `f64` between the binary's stores. [`FlatTree::tree`]
-//! hands the walk ([`crate::xanimcalc`]) its leaves.
+//! A cgame anim tree's clock and weights as `iw3mp.exe` steps them, for a tree of one root over
+//! leaves (`XAnimBlend`, 0x5810c0, flags 0), the view weapon's shape (cod4-player-anims.md 12):
+//! `XAnimState` (info +0x18..+0x34), the set time (0x584e90), the finished test (0x583b20) and the
+//! frame's step (0x583bf0: the weights 0x582860, then the times 0x582560 and 0x5822c0). An `f64`
+//! holds an x87 value between the binary's stores.
 
 use crate::skel::{d, f};
 use crate::xanimcalc::{Parts, Tree};
@@ -43,8 +39,7 @@ pub struct LeafState {
     pub rate: f32,
 }
 
-/// One info under the root: its node and state. A restart with a blend
-/// leaves the old info fading out beside a fresh one (`ghost`), which the
+/// A restart with a blend leaves the old info fading out beside a fresh one (`ghost`), which the
 /// lookup (0x583a20) no longer finds.
 #[derive(Clone, Debug, PartialEq)]
 struct Info {
@@ -87,10 +82,9 @@ impl FlatTree {
         self.find(node).map(|i| &self.infos[i].state)
     }
 
-    /// `XAnimSetGoalWeight` (0x584fd0): node `node` toward `weight` over
-    /// `goal_time` seconds at `rate`, `restart` taking it back to its start
-    /// first. A goal under 0.001 is 0; a node with no info and a goal of 0
-    /// stays without one.
+    /// `XAnimSetGoalWeight` (0x584fd0): `goal_time` in seconds, `restart` takes the node back to
+    /// its start first. A goal under 0.001 is 0; a node with no info and a goal of 0 stays without
+    /// one.
     pub fn set_goal_weight(
         &mut self,
         node: usize,
@@ -120,12 +114,9 @@ impl FlatTree {
         goal(&mut self.infos[i].state, weight, goal_time, rate);
     }
 
-    /// `XAnimSetCompleteGoalWeight` (0x5847f0) on a child of the root, no
-    /// restart: 0x5848e0 floors the goal as [`Self::set_goal_weight`] does
-    /// but gives a node with no info one even for a goal of 0, sends the
-    /// other children toward 0 ([`Self::clear_siblings`]), then sets the
-    /// node's goal (0x584a80). Its walk up the ancestors stops at the root
-    /// (anim 0, the test at 0x584868).
+    /// `XAnimSetCompleteGoalWeight` (0x5847f0) on a child of the root, no restart: 0x5848e0 floors
+    /// the goal but gives a node an info even for a goal of 0, sends the other children toward 0,
+    /// then sets the node's goal (0x584a80). The walk up stops at the root (anim 0, 0x584868).
     pub fn set_complete_goal_weight(
         &mut self,
         node: usize,
@@ -150,11 +141,9 @@ impl FlatTree {
         goal(&mut self.infos[i].state, weight, goal_time, rate);
     }
 
-    /// 0x5845a0: the blend's seconds `s * goal_time`, stored, `s` the
-    /// largest of `|weight - w|` (stored) for info `i` and each other
-    /// child's weight; each other child's goal goes to 0 over those seconds,
-    /// or over its own seconds when its goal was 0 already and they are
-    /// fewer, and its weight to 0 at once when the seconds are 0.
+    /// 0x5845a0: the others go to 0 over `s * goal_time` seconds, stored, `s` the largest of
+    /// `|weight - w|` for `i` and each other child's weight; over a child's own seconds when its
+    /// goal was 0 already and they are fewer; at once when the seconds are 0.
     fn clear_siblings(&mut self, i: usize, weight: f32, goal_time: f32) {
         let mut s = 0.0f32;
         for (k, info) in self.infos.iter().enumerate() {
@@ -183,10 +172,9 @@ impl FlatTree {
         }
     }
 
-    /// The restart (0x5827d0): a node at its start, or one that looped this
-    /// frame, stays; one with no blend or no weight goes back to 0 (0x582690);
-    /// else the old info fades out over `goal_time` (0x584470) beside a
-    /// fresh one, whose index comes back.
+    /// The restart (0x5827d0): a node at its start, or one that looped this frame, stays; one with
+    /// no blend or no weight goes back to 0 (0x582690); else the old info fades out (0x584470)
+    /// beside a fresh one, whose index comes back.
     fn restart(&mut self, i: usize, goal_time: f32) -> usize {
         let s = self.infos[i].state;
         if (s.time == 0.0 && s.cycle == 0) || s.cycle != s.old_cycle {
@@ -366,9 +354,6 @@ mod tests {
         looped: false,
     };
 
-    /// A goal over 0.1 s eases the weight in a tenth a 10 ms frame from
-    /// 0.001 of it, the time stepping at the rate; the other node's goal 0
-    /// with no time drops it at once, and it goes.
     #[test]
     fn a_goal_eases_and_a_dropped_node_goes() {
         let mut t = FlatTree::default();
@@ -392,8 +377,6 @@ mod tests {
         assert_eq!(t.state(2).unwrap().weight, 1.0);
     }
 
-    /// A zone's infinite, NaN or huge frequency steps a looping leaf at
-    /// once (SEC-030).
     #[test]
     fn a_hostile_frequency_steps_at_once() {
         for frequency in [f32::INFINITY, f32::NAN, 1e12, 1.05e9, -1e12] {
@@ -413,8 +396,6 @@ mod tests {
         }
     }
 
-    /// A clip that does not loop holds short of 1 for a frame, then reads
-    /// finished at 1; a looping one reads finished on the frame it wraps.
     #[test]
     fn a_clip_finishes_at_its_end_or_its_wrap() {
         let mut t = FlatTree::default();
@@ -434,8 +415,6 @@ mod tests {
         assert_eq!(t.state(1).unwrap().cycle, 1);
     }
 
-    /// A restart under a blend leaves the old info fading out under the
-    /// root beside a fresh one at time 0.
     #[test]
     fn a_blended_restart_fades_the_old_out() {
         let mut t = FlatTree::default();

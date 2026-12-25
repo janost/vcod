@@ -174,11 +174,8 @@ pub fn classify(name: &str) -> TechClass {
                 }
             };
         }
-        // `mc_effect_[zfeather_][falloff_][add][_nofog][_eyeoffset]`: an
-        // unlit set with its vertex shader's extras; only the add sets'
-        // pixel shaders premultiply (`vertcol_simple_add*`,
-        // `zfeather_add*`), the rest (`vertcol_simple_fog`, `zfeather*`)
-        // write their colour as is (cod4-effects.md 13).
+        // `mc_effect_[zfeather_][falloff_][add][_nofog][_eyeoffset]`: only the add sets' pixel shaders premultiply (`vertcol_simple_add*`, `zfeather_add*`;
+        // cod4-effects.md 13).
         Some("effect") => {
             let rest: Vec<&str> = tokens.collect();
             let add = rest.contains(&"add");

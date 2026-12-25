@@ -235,8 +235,6 @@ pub(crate) mod tests {
         assert!(decode_load_def(&d, &data, 1, 0).is_err());
     }
 
-    /// A cube must be square: its level count and the renderer's cube
-    /// both read one side.
     #[test]
     fn a_cube_that_is_not_square_is_refused() {
         let cube = |w: u16, h: u16| {

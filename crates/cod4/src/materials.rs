@@ -1,12 +1,8 @@
-//! A map's materials as the renderer's [`Material`]s, the way the CoD2 port
-//! first drew its own: one stage, the colour map (times the lightmap on a
-//! lit world set), under the state the lit technique's `GfxStateBits`
-//! give ([`crate::state`]). A lit world set that replaces, alpha tests or
-//! blends also carries [`PhongLit`], so the CoD2 lit pipeline draws it
-//! over the pages [`crate::mapworld`] builds, with its normal, specular and
-//! detail maps; a lit model set (`mc_l_*`, `mc_ambient_t0c0`) the same
-//! off the model lighting volume. `docs/research/cod4-world.md` sections
-//! 3.2 and 9.
+//! A map's materials as the renderer's [`Material`]s: one stage, the colour map (times the lightmap
+//! on a lit world set), under the lit technique's `GfxStateBits` ([`crate::state`]). Lit sets also
+//! carry [`PhongLit`], so the lit pipeline draws them with their normal, specular and detail maps,
+//! a model set (`mc_l_*`, `mc_ambient_t0c0`) off the model lighting volume.
+//! `docs/research/cod4-world.md` 3.2 and 9.
 
 use crate::map::{Map, MapMaterial, sampler_hash};
 use crate::state::{AlphaTest, Cull as GfxCull, DepthTest, Factor, GfxState};
@@ -38,11 +34,9 @@ fn factor(f: Factor) -> BlendFactor {
     }
 }
 
-/// The stage's blend: none for (One, Zero). A set whose pixel shader
-/// premultiplies its colour by its alpha (`TechClass::premultiplied`)
-/// draws a source factor of One as SrcAlpha, the colour vcod's stage
-/// writes not being premultiplied: the `b0` sets' (One, InvSrcAlpha) and
-/// the add sets' (One, One) (cod4-world.md 8.1).
+/// `None` for (One, Zero). Where the pixel shader premultiplies its colour by its alpha
+/// (`TechClass::premultiplied`) a source factor of One draws as SrcAlpha, as vcod's stage does not
+/// premultiply (cod4-world.md 8.1).
 fn blend_of(st: &GfxState, premultiplied: bool) -> Option<(BlendFactor, BlendFactor)> {
     let (s, d, _) = st.blend?;
     match (s, d) {
@@ -102,10 +96,8 @@ pub fn compile(m: &MapMaterial) -> Material {
     let mut out = Material {
         surface: SurfaceBits {
             sky: family == Family::Sky,
-            // A world distortion set (`wc/office_brickglass`) refracts
-            // the frame's copy as the effects' own sets do: the client's
-            // `cod4_worldfx` draws it from `Material::distortion`
-            // (cod4-world.md 9.5, cod4-effects.md 17).
+            // A world distortion set (`wc/office_brickglass`) is drawn by the client's
+            // `cod4_worldfx` off `Material::distortion` (cod4-world.md 9.5).
             nodraw: family == Family::Invisible || st.is_none(),
             trans: false,
             water: family == Family::Water,
@@ -209,16 +201,13 @@ pub fn compile(m: &MapMaterial) -> Material {
         if c.eye_offset {
             out.eye_offset = constant(m, "eyeOffsetParms").map(|p| p[0]);
         }
-        // `zfeather.hlsl` fades by `featherParms.x` times the view depth
-        // and its gap to the scene's (cod4-effects.md 14)
-        // `distortion_zfeather.hlsl` takes no fade: its `floatZ` keeps a
-        // nearer surface out of the bend
+        // `distortion_zfeather.hlsl` takes no fade: its `floatZ` keeps a nearer surface out of the
+        // bend (cod4-effects.md 14).
         if family == Family::Distortion {
             out.distortion =
                 Some(constant(m, "distortionScale").map_or([0.0; 2], |p| [p[0], p[1]]));
-            // sortKey 0, first of the emissive pass, which retail draws
-            // after the lit pass and the scene copy: in vcod's one list,
-            // first past the decals (cod4-effects.md 17)
+            // sortKey 0 leads the emissive pass, which follows the lit pass and the scene copy: in
+            // vcod's one list, first past the decals (cod4-effects.md 17).
             out.sort = SORT_DECAL + 0.001;
         } else if c.zfeather {
             out.feather = Some(constant(m, "featherParms").map_or(0.0, |p| p[0]));
@@ -280,10 +269,8 @@ pub fn compile(m: &MapMaterial) -> Material {
     out
 }
 
-/// What a lit set's name says its shaders read past the colour map: the
-/// last part's two-letter codes, `n0` a normal map, `s0` a specular map
-/// (and the reflection probe), `d0` a detail map (`wc_l_sm_r0c0n0s0`;
-/// cod4-world.md 4).
+/// The codes in a lit set's last name part: `n0` a normal map, `s0` a specular map (and the
+/// reflection probe), `d0` a detail map (`wc_l_sm_r0c0n0s0`; cod4-world.md 4).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LitInputs {
     pub normal: bool,
@@ -377,8 +364,6 @@ mod tests {
         }
     }
 
-    /// The last part of a lit set's name: `r0c0d0n0s0` reads every map,
-    /// `t0c0` none past the colour, and the `_sm`/`_hsm` parts are not it.
     #[test]
     fn lit_inputs_read_the_name_codes() {
         let all = lit_inputs("wc_l_sm_r0c0d0n0s0");
@@ -419,8 +404,6 @@ mod tests {
         assert_eq!(s.technique, Technique::Sky);
     }
 
-    /// `mc/mtl_weapon_reflex_red_dot` (common_mp): (One, InvSrcAlpha)
-    /// drawn as an alpha blend, its `detailScale` carried for the dot.
     #[test]
     fn a_reflex_sight_carries_its_detail_scale() {
         let mut m = material("mc_reflexsight", [0x1928_8962, 0xC]);

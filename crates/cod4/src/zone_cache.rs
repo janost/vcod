@@ -48,10 +48,8 @@ impl ZoneCache {
         }
     }
 
-    /// The zone file at `path` as `walk` walks it, with or without its
-    /// bulk arrays (`keep_bulk`, as `walk` passes it); the cached walk
-    /// while the file's length and modification time hold. A file that
-    /// cannot be read is walked and not kept.
+    /// The cached walk holds while the file's length and modification time do. A file that cannot
+    /// be read is walked and not kept.
     pub fn walked(
         &self,
         path: &Path,
@@ -88,10 +86,6 @@ impl ZoneCache {
 mod tests {
     use super::*;
 
-    /// A zone file is walked once while it stands: again when its length
-    /// or its modification time changed, apart with and without its bulk
-    /// arrays, after [`ZoneCache::keep`] dropped it, and each time with
-    /// the cache off.
     #[test]
     fn a_zone_is_walked_once_until_it_changes_or_is_dropped() {
         let dir = tempfile::tempdir().unwrap();

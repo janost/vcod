@@ -14,7 +14,7 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};
 use vcod_common::xanim::{self as cxanim, Track};
 
-/// Script string `i` of the zone, `""` where it is null or out of range.
+/// `""` where it is null or out of range.
 pub fn script_string(a: &Assets, i: u16) -> &str {
     a.script_strings
         .get(usize::from(i))
@@ -110,9 +110,8 @@ fn packed_vertex(b: &[u8]) -> Vertex {
     let uv = crate::map::unpack_tex_coords(u32::from_le_bytes([b[20], b[21], b[22], b[23]]));
     let normal = crate::map::unpack_unit_vec([b[24], b[25], b[26], b[27]]);
     let tangent = crate::map::unpack_unit_vec([b[28], b[29], b[30], b[31]]);
-    // `binormalSign` rides the position's w: the binormal is
-    // `sign * (normal x tangent)`, as the reflex sight's vertex shader
-    // rebuilds it (cod4-client-view.md 4.5).
+    // `binormalSign` rides the position's w: the binormal is `sign * (normal x tangent)`
+    // (cod4-client-view.md 4.5).
     let binormal = (Vec3::from(normal).cross(Vec3::from(tangent)) * f32_at(b, 12)).to_array();
     Vertex {
         pos,
@@ -196,10 +195,9 @@ fn skin(s: &crate::assets::model::XSurface, verts: &mut [Vertex], bones: usize) 
     Ok(())
 }
 
-/// [`bones`] with each one's bind its `baseMat`: the vertices sit at the
-/// `baseMat` pose, so it is the skin's bind. A view hands model ships its
-/// local bind zeroed (its anims key every bone's whole translation), which
-/// the composition cannot rebuild.
+/// [`bones`] with each one's bind its `baseMat`, the pose the vertices sit at. A view hands model
+/// ships its local bind zeroed, since its anims key every bone's whole translation, and the
+/// composition cannot rebuild it.
 fn bound_bones(a: &Assets, x: &XModel) -> Result<Vec<Bone>> {
     let mut bones = bones(a, x)?;
     for (i, b) in bones.iter_mut().enumerate() {
@@ -228,10 +226,8 @@ pub fn skeleton_model(a: &Assets, x: &XModel) -> Result<Model> {
     })
 }
 
-/// `x`'s first LOD skinned to its bones (each one's bind its `baseMat`),
-/// the vertices in model space at the bind pose as the zone stores them; each surface's material named
-/// by `material` (a surface whose material or geometry the walk did not
-/// keep is left out). `None` for a model with no surface kept.
+/// `x`'s first LOD skinned to its bones, the vertices in model space at the bind pose; each
+/// surface's material named by `material`. `None` when no surface was kept.
 pub fn model(
     a: &Assets,
     x: &XModel,
@@ -240,10 +236,9 @@ pub fn model(
     model_hiding(a, x, [0; 4], material)
 }
 
-/// The `hidePartBits` of `x`'s bones named in `tags` (bone `b` is word
-/// `b >> 5`, bit `0x80000000 >> (b & 31)`), as `CG_RegisterWeapon` sets a
-/// view weapon's off its `hideTags` (cod4-client-view.md 4.2). A name
-/// the model lacks hides nothing.
+/// The `hidePartBits` of `x`'s bones named in `tags` (bone `b` is word `b >> 5`, bit
+/// `0x80000000 >> (b & 31)`), as `CG_RegisterWeapon` sets a view weapon's
+/// (cod4-client-view.md 4.2). A name the model lacks hides nothing.
 pub fn hide_part_bits(a: &Assets, x: &XModel, tags: &[String]) -> [u32; 4] {
     let mut bits = [0u32; 4];
     for (b, &n) in x.bone_names.iter().enumerate().take(128) {
@@ -400,11 +395,9 @@ impl<'a> Streams<'a> {
         }
     }
 
-    /// One track's key frames: its table size off `dataShort`, then
-    /// `size + 1` frame indices: bytes off `dataByte` under 256 frames; at
-    /// or past it shorts off `dataShort`, or, from 64 keys up, a coarse
-    /// table there (one entry per 256 keys, plus one) and the keys in
-    /// `indices`.
+    /// One track's key frames: `size` off `dataShort`, then `size + 1` frame indices: bytes off
+    /// `dataByte` under 256 frames; past it shorts off `dataShort`, or, from 64 keys up, a coarse
+    /// table there (one entry per 256 keys, plus one) and the keys in `indices`.
     pub(crate) fn keys(&mut self) -> Result<Vec<u16>> {
         let size = usize::from(self.short.u16()?);
         if !self.wide {
@@ -446,11 +439,9 @@ impl<'a> Streams<'a> {
     }
 }
 
-/// `x`'s tracks, one per bone it names: rotation keys as the local
-/// quaternion (`noQuat` bones the identity, half quats about z), and
-/// translation keys as the offset from the bind's local position
-/// (`noTrans` bones none), off [`Parts::of`]'s one decode; the root motion
-/// as the nameless root track.
+/// `x`'s tracks, one per bone it names: rotation keys as the local quaternion (half quats about z),
+/// translation keys as the offset from the bind's local position; the root motion as the nameless
+/// root track.
 pub fn clip(a: &Assets, x: &XAnim) -> Result<cxanim::XAnim> {
     Ok(clip_of(a, x, &Parts::of(a, x)?))
 }
@@ -536,13 +527,9 @@ pub const ANIMSCRIPT: &str = "mp/playeranim.script";
 /// 0x432ae0; the name at 0x6c8308).
 pub const ENTITY_CLIPS: [&str; 1] = ["bh_rotors"];
 
-/// What the shared player code reads through an [`AssetSource`]: the
-/// animtree and the anim script as files, every clip the tree names
-/// decoded with the cgame's [`ENTITY_CLIPS`], and the models a session's
-/// bodies are built of (skinned by
-/// [`model`]). A 1.7 zone keeps clips and models in pools by name, not as
-/// `xanim/` and `xmodel/` files, so these come back through
-/// [`AssetSource::decoded_anim`] and [`AssetSource::decoded_model`].
+/// The animtree, the anim script, every clip the tree names with the cgame's [`ENTITY_CLIPS`], and
+/// the models of a session's bodies. A 1.7 zone keeps clips and models by name, not as files, so
+/// these come back through [`AssetSource::decoded_anim`] and [`AssetSource::decoded_model`].
 pub struct BodySource {
     raw: std::collections::HashMap<String, Vec<u8>>,
     clips: std::collections::HashMap<String, cxanim::XAnim>,
@@ -556,10 +543,8 @@ pub struct BodySource {
 }
 
 impl BodySource {
-    /// The tree and script out of the first of `zones` holding each, and
-    /// every clip the tree names, and [`ENTITY_CLIPS`], out of the first
-    /// zone holding it whole;
-    /// `models` as the session built them.
+    /// The tree and script out of the first of `zones` holding each, every clip out of the first
+    /// zone holding it whole; `models` as the session built them.
     pub fn from_zones(
         zones: &[&Assets],
         models: std::collections::HashMap<String, Model>,
@@ -659,7 +644,6 @@ impl BodySource {
         bones.iter().find(|(n, _)| n == bone).map(|(_, m)| *m)
     }
 
-    /// Every bone of model `model` by name with [`Self::base_local`]'s local.
     pub fn base_locals(&self, model: &str) -> Option<&[(String, crate::skel::AnimMat)]> {
         vcod_common::text::with_ascii_lowercase(model, |m| self.bases.get(m).map(Vec::as_slice))
     }
@@ -761,9 +745,7 @@ mod tests {
         }
     }
 
-    /// Under 256 frames the keys are bytes; past it shorts, and from 64
-    /// keys a coarse table (one entry per 256 keys, plus one) in
-    /// `dataShort` with the keys in `indices`.
+    /// The coarse table has one entry per 256 keys, plus one.
     #[test]
     fn a_tracks_keys_come_off_the_stream_its_size_picks() {
         let short = le(&[2]);
@@ -803,11 +785,8 @@ mod tests {
         vec![packed_vertex(&[0; 0x20]); n]
     }
 
-    /// A deformed surface's blend data: one-bone vertices first, then
-    /// two-bone ones whose second bone takes `w / 65536` and the first the
-    /// rest. A rigid surface's runs bind consecutive vertices. A bone past
-    /// the skeleton, an offset off a matrix and data short of the vertices
-    /// are refused.
+    /// One-bone vertices first, then two-bone ones whose second bone takes `w / 65536` and the
+    /// first the rest.
     #[test]
     fn skin_reads_the_blend_layout_and_the_rigid_runs() {
         let s = surface(true, &[64, 0, 128, 16384], [1, 1, 0, 0], vec![]);

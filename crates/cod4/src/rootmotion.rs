@@ -1,11 +1,7 @@
-//! An xanim's root motion between two node times, what `G_RunCorpseMove`
-//! (cod4_lnxded 0x80b97e0) moves a corpse by: `XAnimCalcDelta`'s
-//! translation (0x81b7cc4), the root's offset at the new time less the old
-//! one, turned back by the root's yaw at the new time, all on the x87
-//! stack at its 64 bits ([`F80`]) until the one store
-//! (docs/research/cod4-collision.md 3.4.1.8.2.2). The mantle's clips
-//! sample through the same tracks ([`RootClip::abs_delta`],
-//! cod4-pmove.md 17.6).
+//! An xanim's root motion between two node times, what `G_RunCorpseMove` (cod4_lnxded 0x80b97e0)
+//! moves a corpse by: `XAnimCalcDelta`'s translation (0x81b7cc4), all on the x87 stack at its 64
+//! bits ([`F80`]) until the one store (docs/research/cod4-collision.md 3.4.1.8.2.2). The mantle's
+//! clips sample through the same tracks (cod4-pmove.md 17.6).
 
 use glam::Vec3;
 use vcod_common::x87::F80;
@@ -101,10 +97,9 @@ impl RootClip {
         }
     }
 
-    /// The key pair around fraction `t` of a track keyed on `frames`, and
-    /// the fraction between them: the position `t * numframes` kept, or
-    /// stored for a wide clip, its whole part `(int)` of the stored float
-    /// (0x81b0bf3..0x81b0d33, 0x81b02b6).
+    /// The key at or before fraction `t` and the fraction past it: `t * numframes` is kept, or
+    /// stored for a wide clip, its whole part `(int)` of the stored float (0x81b0bf3..0x81b0d33,
+    /// 0x81b02b6).
     fn keys(&self, frames: &[u16], t: f32) -> (usize, F80) {
         let pos = f(t) * i(i32::from(self.numframes));
         let pos = if self.wide { f(pos.to_f32()) } else { pos };
@@ -147,10 +142,9 @@ impl RootClip {
         }
     }
 
-    /// The offset: each quantized axis' difference `b - a` stored, `a +
-    /// (b - a) frac` stored, then `mins + size * q` kept until the store
-    /// (0x81b0d15..0x81b0f19); the last key scaled the same at the end
-    /// (0x81b0a43..0x81b0ae2); a one-key track its `frame0` (0x81b09b1).
+    /// `b - a` stored, `a + (b - a) frac` stored, then `mins + size * q` kept until the store
+    /// (0x81b0d15..0x81b0f19); the last key scaled the same (0x81b0a43..0x81b0ae2); a one-key track
+    /// its `frame0` (0x81b09b1).
     fn offset(&self, t: f32) -> Vec3 {
         if self.quant.is_empty() {
             return self.frame0;
@@ -171,22 +165,15 @@ impl RootClip {
         }))
     }
 
-    /// `XAnimGetAbsDelta`'s translation (0x81b5e50) of a delta clip, the
-    /// leaf alone at node time `t`: the stored offset summed into a cleared
-    /// output and stored, which turns -0 into +0 (0x81b5ee6..0x81b5f0c).
-    /// The mantle's (cod4-pmove.md 17.6).
+    /// `XAnimGetAbsDelta`'s translation (0x81b5e50): the stored offset summed into a cleared
+    /// output, which turns -0 into +0 (0x81b5ee6..0x81b5f0c).
     pub fn abs_delta(&self, t: f32) -> Vec3 {
         self.offset(t) + Vec3::ZERO
     }
 
-    /// The root's move from node time `old` to `new`, in the clip's frame
-    /// at `new` (x forward, y left): `XAnimCalcDelta`'s leaf (0x81b58ce)
-    /// at weight 1, which a corpse's tree gives its death anim, the one
-    /// child with a goal weight (0x81b739f, 0x81b7676). The offsets'
-    /// difference stays on the stack; a looping clip that wrapped adds the
-    /// last key less the first, quantized, times `size` (0x81b5a29..
-    /// 0x81b5b38); the yaw at `new` turns it back with `s = 2 / |q|^2`
-    /// (0x81b59b3..0x81b59fc), and each axis is stored once.
+    /// The root's move in the clip's frame at `new` (x forward, y left): `XAnimCalcDelta`'s leaf
+    /// (0x81b58ce) at weight 1 (0x81b739f, 0x81b7676). A wrapped clip adds its last key less its
+    /// first (0x81b5a29..0x81b5b38); the yaw at `new` turns it back (0x81b59b3..0x81b59fc).
     pub fn delta(&self, old: f32, new: f32) -> Vec3 {
         let (_, a) = self.sample(old);
         let ([z, w], b) = self.sample(new);
@@ -263,8 +250,6 @@ mod tests {
         RootClip::of(&x).unwrap()
     }
 
-    /// Root keys come off the zone unchecked: a non-last key of 65535
-    /// lerps without an overflow (BUG-130).
     #[test]
     fn a_root_key_of_65535_does_not_overflow() {
         let c = clip(
@@ -274,8 +259,6 @@ mod tests {
         assert!(c.delta(0.0, 0.5).is_finite());
     }
 
-    /// The root's move over a grid of time pairs, wraps included, under
-    /// no turn, one key and a turning track, bit for bit.
     #[test]
     fn pins_the_root_delta() {
         let clips = [

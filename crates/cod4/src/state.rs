@@ -169,8 +169,6 @@ pub fn draw_state(entries: &[u8], bits: &[[u32; 2]]) -> Option<GfxState> {
 mod tests {
     use super::*;
 
-    /// The stock world sets' state words (mp_crash): opaque, alpha tested,
-    /// blended, multiplied decal, additive.
     #[test]
     fn decodes_the_stock_world_states() {
         let r0 = GfxState::decode([0x1812_8812, 0xD]);

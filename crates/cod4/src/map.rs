@@ -98,7 +98,7 @@ pub struct MapMaterial {
     pub caster_state: Option<GfxState>,
     /// `MaterialConstantDef`s: the name's [`sampler_hash`] and the literal.
     pub constants: Vec<(u32, [f32; 4])>,
-    /// A water map texture's spectrum (`water_t`), when one is kept.
+    /// `None` where the walk kept none.
     pub water: Option<WaterSpectrum>,
     /// What 1.7's material order reads ([`crate::drawsurf`]); a stub
     /// technique set's keys come from [`Map::resolve_material_orders`].
@@ -297,10 +297,9 @@ pub struct ProbeFinder {
 }
 
 impl ProbeFinder {
-    /// `R_CalcReflectionProbeIndex` (1.7 0x6077c0, cod4-world.md 9.7):
-    /// the probe nearest `p` among its cell's, the first on a tie
-    /// (0x607490); outside every cell the nearest of all but probe 0
-    /// (0x607710); 0 when none is nearer than `f32::MAX`.
+    /// `R_CalcReflectionProbeIndex` (1.7 0x6077c0, cod4-world.md 9.7): the probe nearest `p` among
+    /// its cell's, the first on a tie (0x607490); outside every cell the nearest of all but probe 0
+    /// (0x607710).
     pub fn at(&self, p: [f32; 3]) -> u8 {
         let dist = |i: u8| {
             self.origins.get(usize::from(i)).map_or(f32::MAX, |o| {
@@ -326,10 +325,9 @@ impl ProbeFinder {
     }
 }
 
-/// A packed texture coordinate pair, `u` in the high half and `v` in the
-/// low, each a 16-bit float (sign, 5-bit exponent, 10-bit mantissa).
-/// iw3mp.exe 0x5648e0 rebases the exponent by 112 into an f32's and has
-/// no zero, denormal or infinity case but a half that is all zero bits.
+/// A packed texture coordinate pair, `u` in the high half and `v` in the low, each a 16-bit float.
+/// iw3mp.exe 0x5648e0 rebases the exponent by 112 and has no zero, denormal or infinity case but a
+/// half that is all zero bits.
 pub fn unpack_tex_coords(packed: u32) -> [f32; 2] {
     fn widen(half: u32) -> f32 {
         if half == 0 {
@@ -404,7 +402,7 @@ pub struct Map {
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<String>; 2]>,
     pub reflection_probes: Vec<Option<String>>,
-    /// Each probe's origin, as [`Map::reflection_probes`].
+    /// Probe for probe with [`Map::reflection_probes`].
     pub reflection_probe_origins: Vec<[f32; 3]>,
     pub sky_image: Option<String>,
     pub outdoor_image: Option<String>,
@@ -533,11 +531,9 @@ impl Map {
         self.primary_lights.get(self.sun_light_index as usize)
     }
 
-    /// `R_CellForPoint`: the cell `p` is in, walking `dpvsPlanes.nodes`
-    /// from the first. An entry below `cells + 1` is a leaf naming cell
-    /// `entry - 1` (0 for none); any other tests plane `entry - (cells +
-    /// 1)` and steps 2 entries on in front of it, `node[1]` entries on
-    /// behind it or on it.
+    /// `R_CellForPoint` over `dpvsPlanes.nodes`: an entry below `cells + 1` is a leaf naming cell
+    /// `entry - 1` (0 for none); any other tests plane `entry - (cells + 1)` and steps 2 entries on
+    /// in front of it, `node[1]` entries on behind it or on it.
     pub fn cell_at(&self, p: [f32; 3]) -> Option<usize> {
         cell_for_point(self.cells.len(), &self.dpvs_nodes, &self.dpvs_planes, p)
     }
@@ -593,7 +589,6 @@ fn bulk<'a, B: std::ops::Deref<Target = [u8]>>(b: &'a Option<B>, what: &str) -> 
         .with_context(|| format!("{what} not kept (walk without keep_bulk)"))
 }
 
-/// One zone material as the map keeps it.
 pub fn map_material(
     a: &Assets,
     id: crate::assets::Id<crate::assets::material::Material>,
@@ -1342,7 +1337,6 @@ mod tests {
         })
     }
 
-    /// Every byte pair through the unit vector unpack, bit for bit.
     #[test]
     fn pins_the_unit_vector_unpack() {
         let bits = (0..=255u8).flat_map(|c| {
@@ -1351,7 +1345,6 @@ mod tests {
         assert_eq!(fnv(bits), PIN_UNIT);
     }
 
-    /// Every half through the texture coordinate unpack, both words.
     #[test]
     fn pins_the_tex_coord_unpack() {
         assert_eq!(unpack_tex_coords(0x3c00_0000), [1.0, 0.0]);
@@ -1360,8 +1353,6 @@ mod tests {
             .flat_map(|h| unpack_tex_coords(h << 16 | (h ^ 0x8001)).map(f32::to_bits));
         assert_eq!(fnv(bits), PIN_TEX);
     }
-    /// A cell tree listed by two parents would make the client's preorder
-    /// copy it once per path.
     #[test]
     fn check_cells_refuses_a_tree_with_two_parents() {
         let tree = |child_count, children_offset| crate::assets::world::GfxAabbTree {

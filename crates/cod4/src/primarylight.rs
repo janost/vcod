@@ -1,9 +1,7 @@
-//! The non-sun primary light a dynamic model is lit by, as 1.7's
-//! `R_GetNonSunPrimaryLightForBox` (0x5fc5c0) picks it for the box the
-//! model's scene entity spans (`docs/research/cod4-world.md` 3.5): the
-//! first spot or omni light past the sun whose sphere (or a spot's cone)
-//! reaches the box and whose region, when it has hulls, has a hull the box
-//! is not outside of.
+//! The non-sun primary light a dynamic model is lit by, `R_GetNonSunPrimaryLightForBox` (0x5fc5c0,
+//! `docs/research/cod4-world.md` 3.5): the first spot or omni light past the sun whose sphere (or
+//! cone) reaches the entity's box and whose region, when it has hulls, has one the box is not
+//! outside of.
 
 use crate::assets::world::LightRegionHull;
 use crate::map::{Map, PrimaryLight};
@@ -11,7 +9,6 @@ use crate::map::{Map, PrimaryLight};
 /// `GFX_LIGHT_TYPE_SPOT`; 3 is an omni light, 1 the sun.
 pub const SPOT: u8 = 2;
 
-/// A map's primary lights and their regions.
 #[derive(Clone, Debug, Default)]
 pub struct PrimaryLights {
     pub lights: Vec<PrimaryLight>,
@@ -93,12 +90,9 @@ struct Cone {
 }
 
 impl Cone {
-    /// Whether the box `mid` +- `half` lies wholly outside (iw3mp.exe
-    /// 0x562fd0, cod4-world.md 3.5). It does when it misses the sphere;
-    /// when even its corner farthest down the beam is not past the apex;
-    /// or, with that corner outside the cone, when the plane through the
-    /// apex that touches the cone on the corner's side has the whole box
-    /// in front of it.
+    /// Whether the box `mid` +- `half` lies wholly outside (iw3mp.exe 0x562fd0, cod4-world.md 3.5):
+    /// it misses the sphere, its corner farthest down the beam is not past the apex, or the plane
+    /// that touches the cone on that corner's side has the whole box in front of it.
     fn misses(&self, mid: [f32; 3], half: [f32; 3]) -> bool {
         if cull_box_from_sphere(self.apex, self.radius, mid, half) {
             return true;
@@ -180,8 +174,6 @@ mod tests {
         }
     }
 
-    /// The first light past the sun that reaches the box, its region's
-    /// hulls bounding it.
     #[test]
     fn the_first_reaching_light_past_the_sun_wins() {
         let lights = PrimaryLights {
@@ -209,8 +201,7 @@ mod tests {
         assert_eq!(boxed.for_box([10.0, 0.0, 0.0], [45.0, 1.0, 1.0]), 3);
     }
 
-    /// A spot pointing down -z (its `dir` +z, back at the light) reaches
-    /// a box under it, not one above it or far off its axis.
+    /// `dir` points back at the light.
     #[test]
     fn a_spot_reaches_what_its_cone_covers() {
         let spot = PrimaryLight {
@@ -238,7 +229,6 @@ mod tests {
         })
     }
 
-    /// A grid of boxes against spots of four cones, bit for bit.
     #[test]
     fn pins_the_cone_cull() {
         let mut out = Vec::new();
