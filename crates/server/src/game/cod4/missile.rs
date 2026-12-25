@@ -1194,15 +1194,15 @@ impl Cod4Level {
     ) -> Option<Missile4> {
         let v = m.pos.delta_at(self.level_time());
         let fast = self.fast_enough(d, v);
-        let Some(owner) = m.owner.filter(|_| d.damage != 0 && fast) else {
+        if d.damage == 0 || !fast {
             return Some(m);
-        };
+        }
         let location = if mod_ == "MOD_IMPACT" {
             tr.hit_location
         } else {
             0
         };
-        let (id, at) = (m.id, m.origin);
+        let (id, at, owner) = (m.id, m.origin, m.owner);
         self.through_callbacks(m, |lvl| {
             lvl.damage_from(
                 victim,
@@ -1558,7 +1558,7 @@ impl Cod4Level {
                     let (inflictor, at) = (blast.inflictor, blast.origin);
                     self.damage_from(
                         slot,
-                        attacker,
+                        Some(attacker),
                         inflictor,
                         d,
                         damage,

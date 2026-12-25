@@ -559,7 +559,7 @@ fn playing(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
 /// A client's playerstate as the script sees it: the level's after his
 /// last cmd, at the origin a `setOrigin` this frame moved him to.
 pub(crate) fn script_state(host: &GameHost, slot: usize) -> Option<PlayerState> {
-    let mut ps = host.cod4().states.get(slot)?.clone()?;
+    let mut ps = host.cod4().clients.get(slot)?.state.clone()?;
     let moved = host
         .client_sim_ops
         .iter()

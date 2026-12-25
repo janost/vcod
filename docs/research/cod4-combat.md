@@ -401,7 +401,8 @@ constants; the algebra between them is INFERRED.
     `ps.viewangles`;
   - `BG_CalculateWeaponPosition_Sway` (0x8060f20) on +0x3118 (last view),
     +0x3124 (offset), +0x3130 (angles) at scale 1.0 (0x3f800000 pushed at
-    0x80a5f49: 1.7 has no shellshock sway scale);
+    0x80a5f49: the server has no shellshock sway scale, the client one,
+    cod4-client-view.md 4.3);
   - `BG_CalculateWeaponAngles` (0x80659d0) on a copy of +0x313c..+0x3164,
     written back after;
   - with `ps.weapon` `aimDownSight` (`WeaponDef` +0x4ec, test at
@@ -427,7 +428,8 @@ constants; the algebra between them is INFERRED.
     (+0x48c..+0x498), stance factor (+0x49c, +0x4a0) eased 0.5/s; sines
     of the clock at 0.0005, 0.0007, 0.001 times a hundredth); walk bob (a
     quarter turn on, 0.16 of the speed, capped at 10, `adsBobFactor`
-    +0x448 up the sight); damage kick; on an `aimDownSight` weapon the gun
+    +0x448 up the sight; its roll kept only when negative, VERIFIED
+    0x8065fbd..0x8065fcb); damage kick; on an `aimDownSight` weapon the gun
     spring (0.005 s slices, `gunMaxPitch`/`Yaw` +0x4a4, springs +0x6f0,
     +0x738); less the sway's angles.
   - Sway: the turn since the last cmd per 60th of a second, clamped to
@@ -1991,6 +1993,15 @@ playerstate fresh, `weapFlags` 0, and `stop_following` clears the bit;
 `a_spawn_keeps_only_the_eflags_bits_and_the_spawn_count` holds the
 spawn's. VERIFIED (ours).
 
+`ps.oldVelocity`, `useHoldEntity`, the damage feedback's sums, the aim
+block and `buttonsSinceLastFrame` lie inside the memset too, so no life
+inherits them. `client->buttons` (+0x3088) is then set from the session's
+last cmd (0x80a7e2a). `ClientConnect` (0x80a83d4) memsets the whole client
+(0x80a8453) and his `clientInfo_t` but its anim tree (0x4cc bytes,
+0x80a8473..0x80a849d); a spawn leaves the `clientInfo_t` alone. VERIFIED
+(the instructions). vcod: `Player4::respawned`,
+`Cod4ClientState::spawned`, `combat::Life4` and `combat::Body4State`.
+
 ### 10.3 The burst
 
 At its fuse `G_ExplodeMissile` moves the grenade to its point with each
@@ -2066,6 +2077,35 @@ for no location, so its splash did 1 point. VERIFIED live.
 Elsewhere: the live grenade's pickup and throw back (cod4-gsc.md 9.3),
 damage to entities other than players (13), rockets (12), the flashbang
 and concussion (10.8). Not run: water and glass.
+
+#### 10.3.1 A missile whose thrower left
+
+- `ClientDisconnect` (`cod4_lnxded` 0x80a7eda) frees the client's entity
+  through `G_FreeEntity` (0x80a7fcc). That calls 0x808af06 (0x80cc1d7),
+  which walks the entity's list of `EntHandle`s and stores 0 in each. A
+  missile's `r.ownerNum` (+0x154) and `parent` (+0x198) are such handles,
+  so both are gone before the slot's next client connects; a freed
+  helicopter's rockets lose theirs the same way. VERIFIED (the
+  instructions). A dropped item's `s.clientNum` is a plain number and nothing in `G_FreeEntity` or `ClientDisconnect`
+  touches it: the item stays closed to that number for the rest of its
+  second. INFERRED (no such store).
+- A fuse's burst: `G_ExplodeMissile` hands `G_RadiusDamage` NULL for a
+  missile with no `parent` (0x8093c96..0x8093cea, the call at 0x8093cf7), and
+  `G_RadiusDamage` (0x80b2f8c) returns 0 at once on a NULL attacker
+  (0x80b2f9b..0x80b2fa0). The splash hurts nobody. VERIFIED (the
+  instructions).
+- An impact's burst: `MissileImpact` skips `G_RadiusDamage` and
+  `projectile_impact` with no `parent` (0x809568f..0x80956a0). VERIFIED (the
+  instructions).
+- A direct hit still counts: `MissileImpact` calls `G_Damage` with NULL
+  for an unset `r.ownerNum` (0x809532e..0x80953c5). On a client
+  `Scr_PlayerDamage` (0x80c27d6) pushes `eAttacker` undefined (0x80c2920);
+  on anything else `G_Damage` puts `g_entities[1022]`, the world, in its
+  place (0x80b1738..0x80b1754). VERIFIED (the instructions).
+- The flash still blinds, its thrower undefined (0x8093d15..0x8093d51,
+  0x80b36ac). VERIFIED (the instructions).
+- vcod: `Cod4HostState::free_owner_refs`. VERIFIED (ours,
+  `a_new_client_inherits_nothing_of_the_slots_last_one`).
 
 ### 10.4 The melee
 

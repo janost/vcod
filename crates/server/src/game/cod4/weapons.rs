@@ -187,7 +187,7 @@ pub const ACTIONSLOT_ALTWEAPON: u8 = 2;
 pub const ACTIONSLOT_NIGHTVISION: u8 = 3;
 
 /// One client's weapons as its playerstate carries them.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Loadout {
     /// `ps.weapons` and `ps.weaponold`, one bit a weapon number.
     pub weapons: [u32; 4],

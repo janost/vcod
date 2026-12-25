@@ -141,7 +141,7 @@ mod tests {
             return;
         };
         let font = console_font(&install.root().join("main")).expect("consoleFont");
-        let mut c = crate::console::Console::with_font(Some(font));
+        let mut c = crate::console::Console::with_font(Some(font), vcod_common::game::Game::Cod4);
         let glyphs = |c: &crate::console::Console| {
             c.build(640.0, 480.0, 512)
                 .iter()

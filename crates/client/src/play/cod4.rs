@@ -272,7 +272,7 @@ pub struct Cod4Session {
     /// The recoil and the landing dip, and how many of [`Self::fired`] they have taken.
     pub kick: cod4_kick::Cod4Kick,
     /// The last hit's kick, which the drawn view eases in.
-    pub(crate) damage_kick: cod4_kick::DamageKick,
+    pub(crate) damage_kick: vcod_cod4::pmove::aim::DamageKick,
     /// The last [`Self::scene`]'s playerstate.
     pub(crate) drawn_view: Option<crate::cod4_viewmodel::ViewPs>,
     kick_seen: usize,
@@ -299,7 +299,7 @@ struct Dry {
     pm_type: i32,
     weapon: u32,
     held: [u32; 4],
-    ammo: [i32; 64],
+    ammo: [i32; 128],
     ammoclip: [i32; 128],
 }
 

@@ -84,16 +84,16 @@ Give vcod the key one of three ways:
   spaces and case don't matter; anything past the 16th is ignored), for
   whichever game the install is.
 - CoD 1.1 and 1.5 only: the retail file `main/codkey`, which the 1.1
-  installer writes. 1.5, UO, CoD2 and CoD4 keep the key in the Windows
-  registry, which vcod does not read; use the variable or the menu there.
+  installer writes. A key saved from the menu beats it. 1.5, UO, CoD2 and
+  CoD4 keep the key in the Windows registry, which vcod does not read; use
+  the variable or the menu there.
 - The game's own CD key menu: Verify checks the key against the check
   characters as retail does, and a valid key serves at once, ahead of the
-  other two.
-  On CoD 1.1 Verify also writes `main/codkey`, as retail does. The other
-  games' menus write where retail writes the registry; vcod saves the key
-  in its own config directory instead (`$XDG_CONFIG_HOME/vcod/cdkeys`,
-  else `~/.config/vcod/cdkeys`, else `%APPDATA%\vcod\cdkeys`) and reads it
-  back on the next run, after `VCOD_CDKEY` and `main/codkey`.
+  other two. vcod saves it in its own config directory
+  (`$XDG_CONFIG_HOME/vcod/cdkeys`, else `~/.config/vcod/cdkeys`, else
+  `%APPDATA%\vcod\cdkeys`), not in the registry, and reads it back on the
+  next run, after `VCOD_CDKEY` and ahead of `main/codkey`. On CoD 1.1
+  Verify also writes `main/codkey`, as retail does.
 
 With a key set, before each challenge to a server off the LAN, vcod sends
 what the retail client sends to the game's authorize host:
@@ -448,8 +448,11 @@ The keys go through the binds, as in a game, once the mouse is captured.
 `` ` `` or `~` toggles it; while it's down the game gets no keys. Up /
 Down walk history, Tab completes, Page Up / Page Down scroll. In game, a
 line without a leading `/` or `\` is chat, as in retail; vcod holds back
-one that starts with `rcon`, `rconPassword` or `rcon_password`. `;`
-separates commands.
+one that starts with `rcon`. `;` separates commands.
+
+The console, the chat field and CoD4's menu fields take the letters of
+western European layouts on CoD2 and CoD4 and ASCII on CoD1 and UO;
+Cyrillic letters cannot be typed on any game.
 
 | Command | Does |
 |---|---|

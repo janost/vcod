@@ -12,7 +12,7 @@ use vcod_cod4::pmove::{self, ef, pmf};
 use vcod_gsc::{EntId, Value};
 
 use super::level::{Cod4Level, PsExt, ps, ring_words, write_ring};
-use crate::game::turret::{TurretRecord, TurretStance};
+use crate::game::turret::{TurretOp, TurretRecord, TurretStance};
 use vcod_common::pmove::Stance;
 use vcod_common::x87::F80;
 
@@ -357,18 +357,25 @@ impl Cod4Level {
         self.rt.host.manned_gun(slot)
     }
 
-    /// Guns whose gunner left the server are let go. A death lets go in
-    /// the gunner's own end frame and a spawn before it places him
-    /// (cod4-gsc.md 9.2), so a gunner still here is never moved from here.
-    pub(super) fn release_stale_turrets(&mut self) {
-        let stale: Vec<EntId> = (self.rt.host.turrets.iter())
-            .filter_map(|(id, r)| {
-                let gone = self.players.get(r.owner?).is_none_or(Option::is_none);
-                gone.then_some(*id)
-            })
-            .collect();
-        for id in stale {
-            self.stop_using_turret(id);
+    /// The gunners of the guns the script freed (`G_FreeTurret` 0x80b8b8c, in the call on retail)
+    /// let go, ahead of the frame's `setOrigin`s and spawns. One who left with the gun has no
+    /// `eFlags` 0x300, nor has the slot's next client.
+    pub(super) fn apply_turret_releases(&mut self) {
+        for op in std::mem::take(&mut self.rt.host.turret_ops) {
+            let TurretOp::Release {
+                slot,
+                origin,
+                stance,
+            } = op
+            else {
+                continue;
+            };
+            let on_gun = self.players[slot]
+                .as_ref()
+                .is_some_and(|p| p.ps.word(ps!("eFlags")) & ef::TURRET != 0);
+            if on_gun {
+                self.dismount(slot, origin, stance);
+            }
         }
     }
 
@@ -399,7 +406,7 @@ impl Cod4Level {
         if let Some(last) = last {
             self.place_gunner(slot, id, gun, last);
         }
-        let attack = self.rt.host.cod4().buttons[slot] & 1 != 0;
+        let attack = self.rt.host.cod4().clients[slot].buttons & 1 != 0;
         let (Some(p), Some(rec)) = (
             self.players[slot].as_mut(),
             self.rt.host.turrets.get_mut(&id),
@@ -539,9 +546,8 @@ impl Cod4Level {
         ev.add(EV_FIRE_WEAPON_MG42 as i32, (slot & 0xff) as i32);
     }
 
-    /// `G_ClientStopUsingTurret` (0x80b7866; cod4-gsc.md 9.2): the gunner gets the stance he
-    /// mounted from back (with its `EV_STANCE_FORCE_*`) and stands a unit over the spot he mounted
-    /// from, his view at the body's angles.
+    /// `G_ClientStopUsingTurret` (0x80b7866; cod4-gsc.md 9.2): the gun's half, then
+    /// [`Self::dismount`].
     pub fn stop_using_turret(&mut self, id: EntId) {
         let Some(rec) = self.rt.host.turrets.get_mut(&id) else {
             return;
@@ -557,6 +563,12 @@ impl Cod4Level {
         if let Some(ent) = self.rt.host.ents.get_mut(id) {
             ent.loop_sound = 0;
         }
+        self.dismount(slot, spot, stance);
+    }
+
+    /// The gunner's half: he gets the stance he mounted from back (with its `EV_STANCE_FORCE_*`)
+    /// and stands a unit over the `spot` he mounted from, his view at the body's angles.
+    fn dismount(&mut self, slot: usize, spot: [f32; 3], stance: Option<Stance>) {
         let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
             return;
         };

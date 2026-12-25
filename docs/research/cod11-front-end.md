@@ -2088,6 +2088,12 @@ spectator for 10-25 s each.
 - Two of the 13 put `fs_game` in the systeminfo and name their paks
   `<fs_game>/<pak>`. The second ships a replacement front end
   (`ui_mp/main.menu`, `joinserver.menu` and twelve more). VERIFIED.
+- A nested `fs_game` goes out as it was set: retail 1.1d, 1.5b and UO
+  1.51b with `+set fs_game mods/x` and `mods/x/nest_a.pk3` send `fs_game`
+  `mods/x` and list the pak as `mods/x/nest_a`; `mods/x/` gives
+  `mods/x//nest_a`. All three serve `download mods/x/nest_a.pk3`. VERIFIED
+  (live, loopback). 1.1d leaves a pak named `zz_*` out of its search path.
+  VERIFIED (live).
 - All 13 systeminfos carry `cl_allowDownload`: 0 on six (three servers of
   one host, the first `fs_game` server, an iw1x jump server, a pure
   LAN-party server), 1 on the rest. A server with 0 answered vcod's
@@ -2171,9 +2177,10 @@ spectator for 10-25 s each.
 - The search path follows `fs_game`, registered `""` and write-protected
   (`CVAR_INIT`) as on retail. At the gamestate the forced value layers
   `<game_dir>/<fs_game>` over the base directory (`Pk3Fs::open_layered`),
-  before the download check. Downloads land in either directory and never
-  overwrite a file. A disconnect leaves the cvar, so the server's mod
-  stays, as on retail; only the pure list is dropped.
+  before the download check. A value is one folder or more (`mods/x`), each
+  part a plain name; any other loads no mod. Downloads land in either
+  directory and never overwrite a file. A disconnect leaves the cvar, so
+  the server's mod stays, as on retail; only the pure list is dropped.
 - Paks match by checksum, with retail's `<name>.%08x.pk3` name when a
   same-named pak is in the way, and a pure server's `sv_paks` limits the
   search path (`cod11-server-handshake.md`, "Pak checksums and pure

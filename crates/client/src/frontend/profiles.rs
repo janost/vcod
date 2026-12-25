@@ -38,7 +38,7 @@ pub fn list_profiles(dir: &Path) -> Vec<String> {
     };
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| e.path().is_dir())
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     names.sort();
@@ -395,5 +395,15 @@ mod tests {
         assert_eq!(loads(&out), 1);
         ui.profile_script("deletePlayerProfile", &shell, &mut out);
         assert!(!players.join("Tester").exists());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&victim, players.join("Linked")).unwrap();
+            assert_eq!(list_profiles(&players), ["Linked"], "a symlinked profile");
+            ui.profile_script("addPlayerProfiles", &shell, &mut out);
+            ui.set_cvar("ui_playerProfileSelected", "Linked", &mut out);
+            ui.profile_script("deletePlayerProfile", &shell, &mut out);
+            assert!(list_profiles(&players).is_empty());
+            assert!(victim.join("keep").is_file(), "only the link goes");
+        }
     }
 }

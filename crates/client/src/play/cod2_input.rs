@@ -233,7 +233,7 @@ impl Cod2Input {
 
     /// `forwardmove` and `rightmove`: 127 a held key, opposite keys cancel.
     pub fn moves(&self) -> (i8, i8) {
-        let [f, r] = self.keys.move_axes();
+        let [f, r] = self.keys.move_axes(self.keys.held(Action::Strafe));
         (f, r)
     }
 }

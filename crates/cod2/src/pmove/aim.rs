@@ -215,7 +215,7 @@ fn lean_fraction(f: f32) -> f64 {
 
 /// `DiffTrack` (0x80a3cea): `cur` toward `target` by `rate * dt` of the
 /// gap, the target outright inside 0.001 or past it.
-pub(super) fn diff_track(target: f32, cur: f32, rate: f32, dt: f32) -> f32 {
+pub fn diff_track(target: f32, cur: f32, rate: f32, dt: f32) -> f32 {
     let gap = target - cur;
     let step = (d(rate) * d(gap) * d(dt)) as f32;
     if d(gap.abs()) > d(0.001f32) {
@@ -252,10 +252,79 @@ fn stance(ps: &PlayerState) -> usize {
     }
 }
 
+/// The stance's row of `to` by the speed past the stance's `min`, none while reloading.
+pub fn stance_target(inp: &AimInput, to: &[[f32; 3]; 3], min: &[f32; 3], xyspeed: f32) -> [f32; 3] {
+    let st = stance(inp.ps);
+    let min = min[st];
+    if xyspeed > min && inp.ws.state != super::weapon::state::RELOADING {
+        let f = ((d(xyspeed) - d(min)) / (d(inp.ps.speed as f32) - d(min))) as f32;
+        let f = if 0.0 - f >= 0.0 { 0.0 } else { f };
+        let f = if f - 1.0 >= 0.0 { 1.0 } else { f };
+        to[st].map(|r| (d(f) * d(r)) as f32)
+    } else {
+        [0.0; 3]
+    }
+}
+
+/// `cur` toward `t` by `rate * dt` of the gap, at least 0.1 a second, never past it.
+pub fn ease(cur: f32, t: f32, rate: f32, dt: f32) -> f32 {
+    if cur == t {
+        return cur;
+    }
+    let mut step = ((d(t) - d(cur)) * d(dt) * d(rate)) as f32;
+    if cur < t {
+        let floor = d(0.1f32) * d(dt);
+        if d(step) < floor {
+            step = floor as f32;
+        }
+        let v = cur + step;
+        if t < v { t } else { v }
+    } else {
+        let ceil = d(-0.1f32) * d(dt);
+        if ceil < d(step) {
+            step = ceil as f32;
+        }
+        let v = cur + step;
+        if v < t { t } else { v }
+    }
+}
+
+/// The idle drift's amount and speed.
+fn idle_amount(k: &AimKeys, pos: f32) -> (f32, f32) {
+    if k.ads {
+        (
+            ((d(k.ads_idle_amount) - d(k.hip_idle_amount)) * d(pos) + d(k.hip_idle_amount)) as f32,
+            ((d(k.ads_idle_speed) - d(k.hip_idle_speed)) * d(pos) + d(k.hip_idle_speed)) as f32,
+        )
+    } else if k.hip_idle_amount != 0.0 {
+        (k.hip_idle_amount, k.hip_idle_speed)
+    } else {
+        (80.0, 1.0)
+    }
+}
+
+/// The idle drift's stance factor, eased at 0.5 a second.
+fn ease_idle_factor(cur: f32, ps: &PlayerState, k: &AimKeys, dt: f32) -> f32 {
+    let target = match stance(ps) {
+        2 => k.idle_prone,
+        1 => k.idle_crouch,
+        _ => 1.0,
+    };
+    if target == cur {
+        cur
+    } else if cur < target {
+        let v = (d(cur) + d(0.5f32) * d(dt)) as f32;
+        if target < v { target } else { v }
+    } else {
+        let v = (d(cur) - d(0.5f32) * d(dt)) as f32;
+        if v < target { target } else { v }
+    }
+}
+
 impl AimState {
-    /// `BG_CalculateViewAngles` (0x80f24c8): the damage kick, the idle drift
-    /// and walk bob of an overlay's sight, the sighted view bob.
-    fn view_offsets(&self, inp: &AimInput, xyspeed: f32) -> [f32; 3] {
+    /// `BG_CalculateViewAngles` (0x80f24c8): the damage kick, the sighted view bob, and with
+    /// `scope` the idle drift and walk bob of an overlay's sight.
+    pub fn view_offsets(&mut self, inp: &AimInput, xyspeed: f32, scope: bool) -> [f32; 3] {
         let mut out = [0.0f32; 3];
         let ps = inp.ps;
         let k = inp.view_keys();
@@ -281,8 +350,10 @@ impl AimState {
                 }
             }
         }
-        // 0x80f1ede and 0x80f21ba, the overlay's idle drift and walk bob, are left out: no overlay
-        // sight's shot takes the weapon's angles. 0x80f237e: the sighted view bob.
+        if scope && k.overlay {
+            self.scope_sway(inp, k, xyspeed, &mut out);
+        }
+        // 0x80f237e: the sighted view bob.
         if ps.e_flags & ef::TURRET == 0 && pos != 0.0 && k.ads_view_bob_mult != 0.0 {
             let cycle = bob_cycle(ps);
             let v = vertical_bob(ps, inp.bob, cycle, xyspeed, 45.0);
@@ -295,10 +366,40 @@ impl AimState {
         out
     }
 
-    /// `BG_CalculateWeaponPosition_Sway` (0x80f2524) at scale 1: the view's
-    /// turn since the last cmd, per 60th of a second and clamped, is what
-    /// the offset and the angles ease toward. A sighted overlay freezes it.
-    fn sway(&mut self, inp: &AimInput) {
+    /// 0x80f1ede and 0x80f21ba: the overlay's idle drift, by the held breath, and its walk bob. The
+    /// stance factor eases on a copy.
+    fn scope_sway(&mut self, inp: &AimInput, k: &AimKeys, xyspeed: f32, out: &mut [f32; 3]) {
+        let pos = inp.pos();
+        let dt = (d(inp.msec as f32) * d(0.001f32)) as f32;
+        let (amount, speed) = idle_amount(k, pos);
+        let factor = if pos != 0.0 {
+            ease_idle_factor(self.idle_factor, inp.ps, k, dt)
+        } else {
+            self.idle_factor
+        };
+        let breath = inp.ws.hold_breath_scale;
+        let amount = (d(amount) * d(factor)) as f32;
+        let amount = (d(amount) * d(pos)) as f32;
+        let amount = (d(amount) * d(breath)) as f32;
+        self.idle_time = self
+            .idle_time
+            .wrapping_add((d(breath) * d(dt) * 1000.0 * d(speed)) as i32);
+        let t = f64::from(self.idle_time);
+        let wave = |rate: f32| (t * d(rate)).sin() as f32;
+        out[1] = (d(out[1]) + d(amount) * d(wave(0.0007)) * d(0.01f32)) as f32;
+        out[0] = (d(out[0]) + d(amount) * d(wave(0.001)) * d(0.01f32)) as f32;
+        for (o, b) in out
+            .iter_mut()
+            .zip(bob_angles(inp.ps, inp.bob, k, pos, xyspeed))
+        {
+            *o += (d(b) * d(pos)) as f32;
+        }
+    }
+
+    /// `BG_CalculateWeaponPosition_Sway` (0x80f2524): the view's turn since the last cmd, per 60th
+    /// of a second and clamped, times `scale`, is what the offset and the angles ease toward. A
+    /// sighted overlay freezes it.
+    pub fn sway(&mut self, inp: &AimInput, scale: f32) {
         if inp.msec == 0 {
             return;
         }
@@ -329,19 +430,20 @@ impl AimState {
         };
         let dp = clamp(delta[0]);
         let dy = clamp(delta[1]);
-        let horiz = (d(dy) * d(horiz_s)) as f32;
-        let vert = (d(dp) * d(vert_s)) as f32;
+        let horiz = (d(dy) * d(horiz_s) * d(scale)) as f32;
+        let vert = (d(dp) * d(vert_s) * d(scale)) as f32;
         self.sway_offset[1] = diff_track(horiz, self.sway_offset[1], rate, dt);
         self.sway_offset[2] = diff_track(vert, self.sway_offset[2], rate, dt);
-        let p = (d(dp) * d(pitch_s)) as f32;
-        let y = (d(dy) * d(yaw_s)) as f32;
+        let p = (d(dp) * d(pitch_s) * d(scale)) as f32;
+        let y = (d(dy) * d(yaw_s) * d(scale)) as f32;
         self.sway_angles[0] = diff_track_angle(p, self.sway_angles[0], rate, dt);
         self.sway_angles[1] = diff_track_angle(y, self.sway_angles[1], rate, dt);
         self.sway_view = view;
     }
 
-    /// `BG_CalculateWeaponAngles` (0x80f1c60).
-    fn weapon_angles(&mut self, inp: &AimInput, xyspeed: f32) -> [f32; 3] {
+    /// `BG_CalculateWeaponAngles` (0x80f1c60), an `aimDownSight` weapon turned by `spring`, the gun
+    /// spring's angles.
+    pub fn weapon_angles(&mut self, inp: &AimInput, xyspeed: f32, spring: [f32; 3]) -> [f32; 3] {
         let ps = inp.ps;
         let k = inp.view_keys();
         let pos = inp.pos();
@@ -360,10 +462,9 @@ impl AimState {
         walk_bob(ps, inp.bob, k, pos, xyspeed, &mut out);
         self.damage_kick(inp, k, &mut out);
         if k.ads {
-            self.spring_step(k, pos, dt);
-            out[0] = (d(out[0]) + d(self.spring[0])) as f32;
-            out[1] = (d(out[1]) + d(self.spring[1])) as f32;
-            out[2] = (d(out[2]) + d(self.spring[2])) as f32;
+            for (o, s) in out.iter_mut().zip(spring) {
+                *o += s;
+            }
         }
         out[0] = angle_subtract(out[0], self.sway_angles[0]);
         out[1] = angle_subtract(out[1], self.sway_angles[1]);
@@ -376,15 +477,7 @@ impl AimState {
     fn tilt(&mut self, inp: &AimInput, k: &AimKeys, xyspeed: f32, dt: f32, out: &mut [f32; 3]) {
         let ps = inp.ps;
         let pos = inp.pos();
-        let st = stance(ps);
-        let min = k.rot_min[st];
-        let mut target = [0.0f32; 3];
-        if xyspeed > min && inp.ws.state != super::weapon::state::RELOADING {
-            let f = ((d(xyspeed) - d(min)) / (d(ps.speed as f32) - d(min))) as f32;
-            let f = if 0.0 - f >= 0.0 { 0.0 } else { f };
-            let f = if f - 1.0 >= 0.0 { 1.0 } else { f };
-            target = k.rots[st].map(|r| (d(f) * d(r)) as f32);
-        }
+        let mut target = stance_target(inp, &k.rots, &k.rot_min, xyspeed);
         if pos != 0.0 {
             let m = 1.0 - pos;
             target = target.map(|t| (d(m) * d(t)) as f32);
@@ -394,27 +487,8 @@ impl AimState {
         } else {
             k.pos_rot_rate
         };
-        for (rot, &t) in self.move_rot.iter_mut().zip(&target) {
-            let cur = *rot;
-            if cur == t {
-                continue;
-            }
-            let mut step = ((d(t) - d(cur)) * d(dt) * d(rate)) as f32;
-            if cur < t {
-                let floor = d(0.1f32) * d(dt);
-                if d(step) < floor {
-                    step = floor as f32;
-                }
-                let v = cur + step;
-                *rot = if t < v { t } else { v };
-            } else {
-                let ceil = d(-0.1f32) * d(dt);
-                if ceil < d(step) {
-                    step = ceil as f32;
-                }
-                let v = cur + step;
-                *rot = if v < t { t } else { v };
-            }
+        for (rot, t) in self.move_rot.iter_mut().zip(target) {
+            *rot = ease(*rot, t, rate, dt);
         }
         if pos != 0.0 {
             if pos < 0.5 {
@@ -435,32 +509,9 @@ impl AimState {
     /// mrad a ms.
     fn idle(&mut self, inp: &AimInput, k: &AimKeys, dt: f32, out: &mut [f32; 3]) {
         let pos = inp.pos();
-        let (mut amount, speed) = if !k.ads {
-            if k.hip_idle_amount != 0.0 {
-                (k.hip_idle_amount, k.hip_idle_speed)
-            } else {
-                (80.0, 1.0)
-            }
-        } else {
-            (
-                ((d(k.ads_idle_amount) - d(k.hip_idle_amount)) * d(pos) + d(k.hip_idle_amount))
-                    as f32,
-                ((d(k.ads_idle_speed) - d(k.hip_idle_speed)) * d(pos) + d(k.hip_idle_speed)) as f32,
-            )
-        };
-        let target = match stance(inp.ps) {
-            2 => k.idle_prone,
-            1 => k.idle_crouch,
-            _ => 1.0,
-        };
-        if (!k.overlay || pos == 0.0) && target != self.idle_factor {
-            if self.idle_factor < target {
-                let v = (d(self.idle_factor) + d(0.5f32) * d(dt)) as f32;
-                self.idle_factor = if target < v { target } else { v };
-            } else {
-                let v = (d(self.idle_factor) - d(0.5f32) * d(dt)) as f32;
-                self.idle_factor = if v < target { target } else { v };
-            }
+        let (mut amount, speed) = idle_amount(k, pos);
+        if !k.overlay || pos == 0.0 {
+            self.idle_factor = ease_idle_factor(self.idle_factor, inp.ps, k, dt);
         }
         amount = (d(amount) * d(self.idle_factor)) as f32;
         if k.overlay {
@@ -596,11 +647,16 @@ impl AimState {
     /// a sighted aim-down-sight gun without an overlay. Steps the state.
     pub fn fire_angles(&mut self, inp: &AimInput) -> [f32; 2] {
         let xyspeed = get_speed(inp.ps, inp.level_time);
-        let off = self.view_offsets(inp, xyspeed);
+        let off = self.view_offsets(inp, xyspeed, false);
         let view = inp.ps.view_angles;
         let sum = [view[0] + off[0], view[1] + off[1], view[2] + off[2]];
-        self.sway(inp);
-        let w = self.weapon_angles(inp, xyspeed);
+        self.sway(inp, 1.0);
+        let k = inp.view_keys();
+        if k.ads {
+            let dt = (d(inp.msec as f32) * d(0.001f32)) as f32;
+            self.spring_step(k, inp.pos(), dt);
+        }
+        let w = self.weapon_angles(inp, xyspeed, self.spring);
         let held = inp.keys(inp.ws.weapon);
         if held.ads && inp.pos() != 0.0 && !held.overlay {
             let a = angles_to_axis(w);
@@ -658,10 +714,9 @@ fn spring_axis(angle: &mut f32, speed: &mut f32, dt: f32, max: f32, k: [f32; 4])
     false
 }
 
-/// 0x80f14aa: the walk bob on the gun, a quarter turn and `2 pi` past the cycle, at 0.16 of the
-/// speed; its roll a 0.4712 turn back at 1.5 times that and never up; toward `adsBobFactor` by the
-/// sight, gone down an overlay's.
-fn walk_bob(ps: &PlayerState, bob: &Bob, k: &AimKeys, pos: f32, xyspeed: f32, out: &mut [f32; 3]) {
+/// The walk bob's angles, a quarter turn and `2 pi` past the cycle, at 0.16 of the speed; the roll
+/// a 0.4712 turn back at 1.5 times that and never up; toward `adsBobFactor` by the sight.
+fn bob_angles(ps: &PlayerState, bob: &Bob, k: &AimKeys, pos: f32, xyspeed: f32) -> [f32; 3] {
     let t = turn(ps);
     let c = (t + t + std::f64::consts::TAU) as f32;
     let mut c = (d(c) + std::f64::consts::FRAC_PI_4 + std::f64::consts::TAU) as f32;
@@ -678,6 +733,12 @@ fn walk_bob(ps: &PlayerState, bob: &Bob, k: &AimKeys, pos: f32, xyspeed: f32, ou
         y = (d(y) * d(m)) as f32;
         r = (d(r) * d(m)) as f32;
     }
+    [p, y, r]
+}
+
+/// 0x80f14aa: the walk bob on the gun, gone down an overlay's sight.
+fn walk_bob(ps: &PlayerState, bob: &Bob, k: &AimKeys, pos: f32, xyspeed: f32, out: &mut [f32; 3]) {
+    let [mut p, mut y, mut r] = bob_angles(ps, bob, k, pos, xyspeed);
     if k.overlay {
         let m = (1.0 - d(pos)) as f32;
         p = (d(m) * d(p)) as f32;

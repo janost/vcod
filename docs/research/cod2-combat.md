@@ -2220,9 +2220,10 @@ cause is where the shots' packets fell among the target's cmds, which the
 log does not keep (9.3, "The knocked body"); no single shift of one
 client's packets put them right. INFERRED. Open:
 
-- the overlay's idle drift and walk bob on the view (no stock shot reads
-  them: an overlay's sight skips the multiply, and its view's offsets are
-  the client's);
+- the overlay's idle drift and walk bob on the view: retail's scoped shot
+  leaves along them (the offsets go to +0x27d8 whether or not the multiply
+  runs, 0x80f24c8), vcod's server does not add them
+  (`AimState::view_offsets`' `scope`) and its client does;
 - the shellshock scale on the sway;
 - the loose file's draw and the test clients' (0x809676c), which vcod does
   not make, and the sites above no capture has met.

@@ -23,8 +23,9 @@ rects placed by their screen alignment
   columns, maps by their arena long name, sorted by column as retail
   sorts them. It joins the server picked.
 - Start New Server runs `vcod-server --game cod2` beside `vcod`.
-- The options screens set binds, mouse, graphics (the monitor's video
-  modes and refresh rates) and `snd_volume`.
+- The options screens set binds (the turn keys, `+mlook` and `+strafe`
+  included), mouse, free look, graphics (the monitor's video modes and
+  refresh rates) and `snd_volume`.
 - Player profiles are created, picked and deleted as retail's
   (`players/<name>/`, `active.txt`), each with its own `vcod_mp.cfg`.
 

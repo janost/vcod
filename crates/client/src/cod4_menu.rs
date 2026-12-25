@@ -1476,12 +1476,12 @@ mod tests {
         // The field holds 15 characters, full with the default name.
         let mut out = Vec::new();
         m.key(MenuKey::Char(127), &gs, &mut out);
-        m.type_text("X");
+        m.type_text("\u{44f}\u{e9}");
         m.key(MenuKey::Enter, &gs, &mut out);
         m.key(MenuKey::Escape, &gs, &mut out);
         let c = m.take_console();
         assert!(
-            c.contains(&"set name \"Unknown SoldieX\"".to_string()),
+            c.contains(&"set name \"Unknown Soldie\u{e9}\"".to_string()),
             "the name goes to `name` as the page closes"
         );
     }

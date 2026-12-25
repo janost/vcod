@@ -39,16 +39,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("radiusdamage", crate::game::cod4::radius::radius_damage),
 ];
 
-/// `self getPlayerAngles()`: the view as the last cmd left it.
+/// `self getPlayerAngles()`: the view as the last cmd or spawn left it.
 fn get_player_angles(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    Ok(Value::Vector(
-        host.cod4()
-            .view_angles
-            .get(slot)
-            .copied()
-            .unwrap_or([0.0; 3]),
-    ))
+    Ok(Value::Vector(host.cod4().clients[slot].view_angles))
 }
 
 /// 1.7's ragdoll `trType`s: `TR_RAGDOLL` 9, `TR_RAGDOLL_GRAVITY` 10,
@@ -276,21 +270,15 @@ fn push_mirrors(host: &mut GameHost, slot: usize, hit: &Hit) {
     }
     let g = g_knockback(&host.cvars);
     let c4 = host.cod4_mut();
-    let pm_flags = c4.pm_flags[slot];
-    let Some(body) = c4.corpse_source[slot].as_mut() else {
+    let client = &mut c4.clients[slot];
+    let pm_flags = client.pm_flags;
+    let Some(body) = client.corpse_source.as_mut() else {
         return;
     };
     let dir = hit.dir.unwrap_or_default();
     let e_flags = body.e_flags;
     knockback(&mut body.velocity, pm_flags, e_flags, hit.damage, dir, g);
-    knockback(
-        &mut c4.velocity[slot],
-        pm_flags,
-        e_flags,
-        hit.damage,
-        dir,
-        g,
-    );
+    knockback(&mut client.velocity, pm_flags, e_flags, hit.damage, dir, g);
 }
 
 /// A bullet's two flesh events (0x80acb07, 0x80acca4; cod4-effects.md): `EV_BULLET_HIT` for
@@ -405,14 +393,14 @@ fn dead_yaw(
 /// off the level's stream, set on the corpse to come (cod4-combat.md 5,
 /// 10.9).
 fn draw_death_anim(host: &mut GameHost, slot: usize) -> Option<EventAnim> {
-    let n = host.cod4().death_anims[slot].len();
+    let n = host.cod4().clients[slot].death_anims.len();
     if n == 0 {
         return None;
     }
     let k = host.cod4_mut().rand() as usize % n;
-    let c4 = host.cod4_mut();
-    let anim = c4.death_anims[slot][k];
-    if let Some(corpse) = c4.corpse_source[slot].as_mut() {
+    let client = &mut host.cod4_mut().clients[slot];
+    let anim = client.death_anims[k];
+    if let Some(corpse) = client.corpse_source.as_mut() {
         corpse.legs_anim = anim.legs_anim;
         corpse.torso_anim = anim.torso_anim;
     }
@@ -614,7 +602,7 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
         Some(Value::Float(d)) => *d as i32,
         _ => 0,
     };
-    let Some(c) = host.cod4().corpse_source.get(slot).copied().flatten() else {
+    let Some(c) = host.cod4().clients[slot].corpse_source else {
         return Ok(Value::Undefined);
     };
     let mut e = vcod_common::net::msg::EntityState::null(p);
@@ -655,7 +643,7 @@ pub(crate) fn current_place(host: &GameHost, slot: usize, c: &CorpseSource) -> (
 }
 
 /// What `clonePlayer` reads of a client: its body as the death left it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CorpseSource {
     /// `r.currentOrigin`, the origin the last cmd left.
     pub origin: [f32; 3],
@@ -708,7 +696,7 @@ pub(crate) fn launch_weapon(
     taking: Option<EntId>,
 ) -> Result<Option<EntId>, ErrorKind> {
     use crate::game::cod4::item::{ITEM_MAXS, ITEM_MINS, MASK_ITEM};
-    let Some(c) = host.cod4().corpse_source.get(slot).copied().flatten() else {
+    let Some(c) = host.cod4().clients[slot].corpse_source else {
         return Ok(None);
     };
     let id = host
@@ -960,7 +948,7 @@ fn any_ammo_for_weapon_modes(host: &mut GameHost, cx: &mut Cx, recv: Recv, args:
 /// `self isOnLadder()` (0x80c5040): `pm_flags`' ladder bit as the last cmd left it.
 fn is_on_ladder(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let pm = host.cod4().pm_flags.get(slot).copied().unwrap_or(0);
+    let pm = host.cod4().clients[slot].pm_flags;
     Ok(Value::Int(i32::from(
         pm & vcod_cod4::pmove::pmf::LADDER != 0,
     )))
@@ -970,7 +958,7 @@ fn is_on_ladder(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret
 /// left it.
 fn is_mantling(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let pm = host.cod4().pm_flags.get(slot).copied().unwrap_or(0);
+    let pm = host.cod4().clients[slot].pm_flags;
     Ok(Value::Int(i32::from(
         pm & vcod_cod4::pmove::pmf::MANTLE != 0,
     )))
@@ -981,7 +969,7 @@ fn is_mantling(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret 
 fn get_stance(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     use vcod_cod4::pmove::pmf;
     let slot = client_receiver(host, recv)?.index();
-    let pm = host.cod4().pm_flags.get(slot).copied().unwrap_or(0);
+    let pm = host.cod4().clients[slot].pm_flags;
     let stance = if pm & pmf::PRONE != 0 {
         "prone"
     } else if pm & pmf::DUCKED != 0 {
@@ -1004,10 +992,10 @@ mod tests {
         vm.with_cx(|cx| {
             host.connect_client(cx, 0, "a").unwrap();
             let me = Some(Target::Entity(host.ents.handle(0).unwrap()));
-            host.cod4_mut().pm_flags = vec![vcod_cod4::pmove::pmf::MANTLE; 1];
+            host.cod4_mut().clients[0].pm_flags = vcod_cod4::pmove::pmf::MANTLE;
             assert_eq!(is_mantling(&mut host, cx, me, &[]), Ok(Value::Int(1)));
             assert_eq!(is_on_ladder(&mut host, cx, me, &[]), Ok(Value::Int(0)));
-            host.cod4_mut().pm_flags[0] = vcod_cod4::pmove::pmf::LADDER;
+            host.cod4_mut().clients[0].pm_flags = vcod_cod4::pmove::pmf::LADDER;
             assert_eq!(is_mantling(&mut host, cx, me, &[]), Ok(Value::Int(0)));
             assert_eq!(is_on_ladder(&mut host, cx, me, &[]), Ok(Value::Int(1)));
         });

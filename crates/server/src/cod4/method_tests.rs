@@ -148,7 +148,7 @@ fn attached(t: &mut Two) -> i32 {
 fn fell(t: &mut Two) -> i32 {
     let p = &crate::game::cod4::COD4_HOST_PROTO;
     let host = &t.level.rt.host;
-    let deaths = &host.cod4().death_anims[0];
+    let deaths = &host.cod4().clients[0].death_anims;
     let legs: Vec<u32> = (host.bodies.entities())
         .map(|(_, e)| e.field_i32(p, "legsAnim") as u32 & 0x1ff)
         .collect();
