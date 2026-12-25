@@ -75,6 +75,13 @@ debug = "line-tables-only"
 # edit rebuilds no slower.
 opt-level = 1
 
+# The crates that hold those three. Overflow checks and debug assertions stay on.
+[profile.dev.package.vcod-common]
+opt-level = 3
+
+[profile.dev.package.vcod-gsc]
+opt-level = 3
+
 [profile.dev.package."*"]
 opt-level = 3
 # Third-party crates carry no debug info: a backtrace names their functions
