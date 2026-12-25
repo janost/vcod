@@ -518,40 +518,15 @@ pub struct Combat4 {
     pub src: Option<Arc<BodySource>>,
     anims: Option<Option<Arc<PlayerAnimSet>>>,
     rigs: HashMap<Character, Option<Arc<PlayerRig>>>,
-    bodies: Vec<PlayerBody>,
+    /// By slot.
+    pub(super) bodies: Vec<Body4State>,
     /// Each body queue corpse's anims by entity number ([`CorpseBody4`]).
     corpses: HashMap<u32, CorpseBody4>,
-    /// Each body's last pose and what it read ([`Cod4Level::posed`]): the
-    /// rounds of one frame meet a body many times at one pose.
-    poses: Vec<Option<(PoseKey, Rc<Pose4>)>>,
-    /// The level time each body's controls last eased: 1.7 runs the
-    /// controller only when the frame's skeleton is not yet built
-    /// (0x80ca75b, 0x80ca9c7), so once a frame however many traces meet it.
-    eased: Vec<Option<i32>>,
-    /// Each body's view angles and `leanf` as the last `ClientEndFrame` copied them into its
-    /// `clientInfo_t` (0x80a6ed0): the controllers read these, not the playerstate a cmd since
-    /// moved (cod4-combat.md 3.3).
-    end_frame: Vec<Option<([f32; 3], f32)>>,
     /// The level's weapon defs by number, as pmove reads them.
     pub defs: Vec<WeaponDef>,
     /// Each frame's live origins (`SV_GetClientPositionAtTime`'s archive),
     /// newest first.
     history: VecDeque<(i32, Vec<Option<Vec3>>)>,
-    /// `client->damage_blood` and `damage_from`, by slot, until the end
-    /// frame's feedback takes them.
-    blood: Vec<(i32, Option<[f32; 3]>)>,
-    /// The direction of the blow behind each slot's last `damageEvent`
-    /// step, for the bots: a real one can pack as the bytes' 255 none
-    /// (cod4-combat.md 4).
-    hit_dir: Vec<Option<[f32; 3]>>,
-    /// `client->currentAimSpreadScale`: the end frame's spread over 255.
-    aim_spread: Vec<f32>,
-    /// The aim block's state by slot (`vcod_cod4::pmove::aim`), zeroed at
-    /// each spawn.
-    pub(super) aim: Vec<vcod_cod4::pmove::aim::AimState>,
-    /// The gun pitch and yaw by slot: what the last cmd's aim block left,
-    /// the angles a round leaves along (cod4-combat.md 3.2).
-    pub(super) gun_angles: Vec<[f32; 2]>,
     /// The bullet and melee hits scored, `(attacker, victim, hit
     /// location)`: the bots' hit feed and the tests.
     pub hits: Tail<(usize, usize, u8)>,
@@ -565,6 +540,53 @@ pub struct Combat4 {
     /// `info/bullet_penetration_mp`, read at the level's first shot
     /// (`None` inside when the zones carry none).
     pub(super) penetration: Option<Option<Rc<super::bullet::PenTable>>>,
+}
+
+/// One client's body, made anew at his connect: `ClientConnect` clears his `clientInfo_t` too
+/// (0x80a8492), a spawn only his [`Life4`].
+pub(super) struct Body4State {
+    body: PlayerBody,
+    /// The last pose and what it read ([`Cod4Level::posed`]): the rounds of
+    /// one frame meet a body many times at one pose.
+    pose: Option<(PoseKey, Rc<Pose4>)>,
+    /// The level time the controls last eased: 1.7 runs the controller only
+    /// when the frame's skeleton is not yet built (0x80ca75b, 0x80ca9c7), so
+    /// once a frame however many traces meet it.
+    eased: Option<i32>,
+    /// The view angles and `leanf` as the last `ClientEndFrame` copied them into the
+    /// `clientInfo_t` (0x80a6ed0): the controllers read these, not the playerstate a cmd since
+    /// moved (cod4-combat.md 3.3).
+    end_frame: Option<([f32; 3], f32)>,
+    pub(super) life: Life4,
+}
+
+impl Default for Body4State {
+    fn default() -> Self {
+        Body4State {
+            body: cod4_body(),
+            pose: None,
+            eased: None,
+            end_frame: None,
+            life: Life4::default(),
+        }
+    }
+}
+
+/// What `ClientSpawn`'s memset of the client (0x80a7cc9) clears of the shots' state.
+#[derive(Default)]
+pub(super) struct Life4 {
+    /// `client->damage_blood` and `damage_from`, until the end frame's
+    /// feedback takes them.
+    blood: (i32, Option<[f32; 3]>),
+    /// The direction of the blow behind the last `damageEvent` step, for the
+    /// bots: a real one can pack as the bytes' 255 none (cod4-combat.md 4).
+    hit_dir: Option<[f32; 3]>,
+    /// `client->currentAimSpreadScale`: the end frame's spread over 255.
+    aim_spread: f32,
+    pub(super) aim: vcod_cod4::pmove::aim::AimState,
+    /// The gun pitch and yaw the last cmd's aim block left, the angles a
+    /// round leaves along (cod4-combat.md 3.2).
+    pub(super) gun_angles: [f32; 2],
 }
 
 /// A corpse's own anims (`corpseInfo`; cod4-combat.md 5.3): the client's body as `clonePlayer`
@@ -590,26 +612,10 @@ fn cod4_body() -> PlayerBody {
 }
 
 impl Combat4 {
-    /// `ClientSpawn`'s memset of the whole client (`cod4_lnxded` 0x80a7cc9,
-    /// 0x3184 bytes) drops the blood and the blow not yet fed back, so a
-    /// killing blow steps no `damageEvent` on the next life.
-    pub(super) fn clear_blood(&mut self, slot: usize) {
-        self.blood[slot] = (0, None);
-        self.hit_dir[slot] = None;
-    }
-
     pub fn new(src: Option<Arc<BodySource>>, slots: usize) -> Combat4 {
         Combat4 {
             src,
-            bodies: vec![cod4_body(); slots],
-            eased: vec![None; slots],
-            poses: (0..slots).map(|_| None).collect(),
-            end_frame: vec![None; slots],
-            blood: vec![(0, None); slots],
-            hit_dir: vec![None; slots],
-            aim_spread: vec![0.0; slots],
-            aim: vec![Default::default(); slots],
-            gun_angles: vec![[0.0; 2]; slots],
+            bodies: (0..slots).map(|_| Default::default()).collect(),
             ..Default::default()
         }
     }
@@ -733,9 +739,12 @@ impl Cod4Level {
                     .map(|d| d.aim.clone())
                     .unwrap_or_default();
                 let c4 = self.rt.host.cod4_mut();
-                self.combat.aim[slot].fire_recoil(&ps, &keys, || {
-                    f64::from(c4.rand()) * f64::from(f32::from_bits(0x3000_0000))
-                });
+                self.combat.bodies[slot]
+                    .life
+                    .aim
+                    .fire_recoil(&ps, &keys, || {
+                        f64::from(c4.rand()) * f64::from(f32::from_bits(0x3000_0000))
+                    });
             }
             match e {
                 wev::FIRE_WEAPON | wev::FIRE_WEAPON_LASTSHOT => self.fire_weapon(slot, t),
@@ -804,7 +813,7 @@ impl Cod4Level {
             (WEAPTYPE_PROJECTILE, _) => {}
             _ => return,
         }
-        let scale = self.combat.aim_spread[slot];
+        let scale = self.combat.bodies[slot].life.aim_spread;
         let spread = spread_amount(
             &d,
             spread_for_weapon(&ps, &d),
@@ -833,7 +842,7 @@ impl Cod4Level {
     /// gun pitch and yaw the last cmd's aim block left, over the view's roll
     /// (cod4-combat.md 3.2).
     pub(super) fn muzzle_axis(&self, slot: usize, ps: &vcod_cod4::pmove::PlayerState) -> [Vec3; 3] {
-        let [pitch, yaw] = self.combat.gun_angles[slot];
+        let [pitch, yaw] = self.combat.bodies[slot].life.gun_angles;
         vcod_common::x87::angle_vectors_libm(Vec3::new(pitch, yaw, ps.view_angles[2]))
     }
 
@@ -862,18 +871,27 @@ impl Cod4Level {
         let offset = self.level_time() - game_time;
         self.rt.host.cod4_mut().callback.time_offset = offset;
         self.damage_from(
-            victim, attacker, None, d, damage, dflags, mod_, dir, point, hitloc,
+            victim,
+            Some(attacker),
+            None,
+            d,
+            damage,
+            dflags,
+            mod_,
+            dir,
+            point,
+            hitloc,
         );
         self.rt.host.cod4_mut().callback = Default::default();
     }
 
     /// `G_DamageClient`: the weapon's location multiplier (not on a melee), at least 1, into
     /// `CodeCallback_PlayerDamage`, then the playerstate half the script's `finishPlayerDamage`
-    /// queued.
+    /// queued. `None` goes to the script undefined (0x80c2920).
     pub(super) fn damage_from(
         &mut self,
         victim: usize,
-        attacker: Attacker,
+        attacker: Option<Attacker>,
         inflictor: Option<EntId>,
         d: &WeaponDef,
         damage: i32,
@@ -909,7 +927,7 @@ impl Cod4Level {
         };
         let hit = crate::game::combat::Hit {
             victim,
-            attacker: Some(attacker),
+            attacker,
             inflictor,
             damage,
             dflags,
@@ -997,7 +1015,7 @@ impl Cod4Level {
         self.rt.host.cod4_mut().callback.time_offset = self.level_time() - game_time;
         self.damage_from(
             victim,
-            Attacker::Client(slot),
+            Some(Attacker::Client(slot)),
             None,
             &d,
             damage,
@@ -1192,7 +1210,7 @@ impl Cod4Level {
         };
         self.damage_from(
             slot,
-            Attacker::Client(attacker),
+            Some(Attacker::Client(attacker)),
             None,
             &d,
             health.max(1) + 100_000,
@@ -1397,8 +1415,8 @@ impl Cod4Level {
         let Some(f) = self.body_frame(slot, origin) else {
             return;
         };
-        self.combat.end_frame[slot] = Some((f.angles, f.lean));
-        self.combat.poses[slot] = None;
+        self.combat.bodies[slot].end_frame = Some((f.angles, f.lean));
+        self.combat.bodies[slot].pose = None;
         let Combat4 { anims, bodies, .. } = &mut self.combat;
         let Some(Some(set)) = anims.as_ref() else {
             return;
@@ -1409,8 +1427,9 @@ impl Cod4Level {
         };
         // The updater reads the `MOVETYPE` the frame's cmds wrote
         // (cod4-player-anims.md 8.1).
-        bodies[slot].script_movetype(&set.anims, &f);
-        bodies[slot].animate(
+        let body = &mut bodies[slot].body;
+        body.script_movetype(&set.anims, &f);
+        body.animate(
             &set.anims,
             &f,
             at,
@@ -1494,34 +1513,28 @@ impl Cod4Level {
         let now = self.level_time();
         let src = self.combat.src.clone()?;
         let dt = self.frame_time();
-        let Combat4 {
-            anims,
-            bodies,
-            eased,
-            end_frame,
-            poses,
-            ..
-        } = &mut self.combat;
+        let Combat4 { anims, bodies, .. } = &mut self.combat;
         let set = anims.as_ref()?.as_deref()?;
         let b = &mut bodies[slot];
-        let built = ease && eased[slot] != Some(now);
+        let built = ease && b.eased != Some(now);
         if built {
-            eased[slot] = Some(now);
-            b.ease_controls(&set.anims, &controller_frame(&f, end_frame[slot]), dt);
+            b.eased = Some(now);
+            let frame = controller_frame(&f, b.end_frame);
+            b.body.ease_controls(&set.anims, &frame, dt);
         }
-        let key = PoseKey::new(now, &rig, &f, b.controls());
-        let pose = match &poses[slot] {
+        let key = PoseKey::new(now, &rig, &f, b.body.controls());
+        let pose = match &b.pose {
             Some((k, p)) if *k == key => p.clone(),
             _ => {
-                let p = Rc::new(pose4(b, &rig, set, &src, &f, now));
-                poses[slot] = Some((key, p.clone()));
+                let p = Rc::new(pose4(&b.body, &rig, set, &src, &f, now));
+                b.pose = Some((key, p.clone()));
                 p
             }
         };
         Some(Posed4 {
             rig,
             pose,
-            controls: *b.controls(),
+            controls: *b.body.controls(),
             yaw: f.angles[1],
             built,
         })
@@ -1559,16 +1572,14 @@ impl Cod4Level {
             };
             // The next frame's reads find each goal weight a step on, the node times where they
             // stand (cod4-player-anims.md 3); a cmd's trace before it does not.
-            let body = &self.combat.bodies[slot];
+            let Body4State {
+                body, end_frame, ..
+            } = &self.combat.bodies[slot];
             let controls = *body.controls();
             let mut next = body.clone();
             next.set_weight_lead(dt);
             // The pose reads the controls unstepped, a tag read the eased.
-            next.ease_controls(
-                &set.anims,
-                &controller_frame(&f, self.combat.end_frame[slot]),
-                dt,
-            );
+            next.ease_controls(&set.anims, &controller_frame(&f, *end_frame), dt);
             let eased_controls = *next.controls();
             next.set_controls(controls);
             out.push(PosedBody4 {
@@ -1603,9 +1614,10 @@ impl Cod4Level {
     fn take_script_poses(&mut self) {
         let poses = std::mem::take(&mut self.rt.host.cod4_mut().script_poses);
         for (slot, at, controls) in poses {
-            if self.combat.eased[slot] != Some(at) {
-                self.combat.eased[slot] = Some(at);
-                self.combat.bodies[slot].set_controls(controls);
+            let b = &mut self.combat.bodies[slot];
+            if b.eased != Some(at) {
+                b.eased = Some(at);
+                b.body.set_controls(controls);
             }
         }
     }
@@ -1672,7 +1684,7 @@ impl Cod4Level {
                 let dir = op.dir.map_or(Vec3::ZERO, Vec3::from);
                 knock_back(&mut ps, op.damage, dir, g_knockback);
             }
-            let blood = &mut self.combat.blood[op.slot];
+            let blood = &mut self.combat.bodies[op.slot].life.blood;
             *blood = (blood.0 + op.damage, op.dir);
             let flinch = flinch_yaw(op.dir, ps.view_angles[1]);
             ps.damage_timer = damage_timer(ps.damage_timer, op.damage, per_point, max_time);
@@ -1714,8 +1726,8 @@ impl Cod4Level {
     pub(super) fn damage_feedback(&mut self, slot: usize) {
         let now = self.level_time();
         let max_health = self.rt.client_vitals(slot).max_health;
-        let kick_age = now - self.combat.aim[slot].kick.time;
-        let (blood, from) = self.combat.blood[slot];
+        let kick_age = now - self.combat.bodies[slot].life.aim.kick.time;
+        let (blood, from) = self.combat.bodies[slot].life.blood;
         let Some(p) = self.players[slot].as_mut() else {
             return;
         };
@@ -1737,19 +1749,21 @@ impl Cod4Level {
                     f64::from(f32::from_bits(ps.word(ps!("aimSpreadScale")))) + f64::from(count);
                 ps.setf(ps!("aimSpreadScale"), widened.min(255.0) as f32);
                 let view = std::array::from_fn(|k| f32::from_bits(ps.word(ps!(3 "viewangles")[k])));
-                self.combat.blood[slot] = (0, None);
-                self.combat.hit_dir[slot] = from;
-                self.combat.aim[slot].kick = vcod_cod4::pmove::aim::DamageKick::feedback(
-                    count,
-                    from.map(Vec3::from),
-                    view,
-                    now,
-                );
+                self.combat.bodies[slot].life.blood = (0, None);
+                self.combat.bodies[slot].life.hit_dir = from;
+                self.combat.bodies[slot].life.aim.kick =
+                    vcod_cod4::pmove::aim::DamageKick::feedback(
+                        count,
+                        from.map(Vec3::from),
+                        view,
+                        now,
+                    );
             }
             None if kick_age > DAMAGE_COUNT_MS => ps.set(ps!("damageCount"), 0),
             None => {}
         }
-        self.combat.aim_spread[slot] = f32::from_bits(ps.word(ps!("aimSpreadScale"))) / 255.0;
+        self.combat.bodies[slot].life.aim_spread =
+            f32::from_bits(ps.word(ps!("aimSpreadScale"))) / 255.0;
     }
 
     /// The weapons `dropItem` launched, each through `G_RunItem` (`game::cod4::item`). A client's
@@ -2032,7 +2046,7 @@ impl Cod4Level {
     /// toward the body. Not from `damagePitch`/`damageYaw`: a real direction can truncate to their
     /// 255 none (cod4-combat.md 4).
     pub fn hit_dir(&self, slot: usize) -> Option<Vec3> {
-        Vec3::from(self.combat.hit_dir.get(slot).copied()??).try_normalize()
+        Vec3::from(self.combat.bodies.get(slot)?.life.hit_dir?).try_normalize()
     }
 }
 
@@ -2247,7 +2261,7 @@ impl Cod4Level {
             };
             // The clone has no DObj until its first anim update, so its live clips hold a frame
             // (cod4-collision.md 3.4.1.8.2).
-            let mut body = self.combat.bodies.get(slot)?.clone();
+            let mut body = self.combat.bodies.get(slot)?.body.clone();
             body.pause(self.frame_time());
             self.combat.corpses.insert(
                 number,
@@ -2321,7 +2335,9 @@ impl Cod4Level {
         let now = self.level_time();
         let src = self.combat.src.clone()?;
         let set = self.combat.anim_set()?;
-        self.combat.bodies[slot].leaves(set, &*src, &f, now, true)
+        self.combat.bodies[slot]
+            .body
+            .leaves(set, &*src, &f, now, true)
     }
 
     /// `G_LocationalTrace`'s test of corpse `c`, nearer than `limit` (cod4-collision.md 3.4.1.8).

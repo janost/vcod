@@ -320,7 +320,7 @@ fn get_eye(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
 /// `player getVelocity()`: `ps.velocity` after its last cmd.
 fn get_velocity(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    Ok(Value::Vector(host.cod4().velocity[slot]))
+    Ok(Value::Vector(host.cod4().clients[slot].velocity))
 }
 
 /// `player getAmmoCount(weapon)`: `BG_WeaponAmmo`, the clip and the
@@ -725,7 +725,7 @@ pub(crate) fn posed_body_tag(
     }
     let mat = crate::game::cod4::combat::skel_mats(&p.rig.skeleton, p.pose(), Some(&p.controls))[i];
     let (body_origin, body_yaw) = (p.origin, p.yaw);
-    let (origin, yaw) = match host.cod4().corpse_source.get(slot).copied().flatten() {
+    let (origin, yaw) = match host.cod4().clients[slot].corpse_source {
         Some(c) => super::cod4_combat::current_place(host, slot, &c),
         None => (body_origin, body_yaw),
     };
@@ -895,9 +895,9 @@ fn set_depth_of_field(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) 
 /// `(buttons | buttonsSinceLastFrame) & bit` of the client's cmds.
 fn button(host: &GameHost, recv: Recv, bit: u32) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let c = &host.cod4();
+    let c = &host.cod4().clients[slot];
     Ok(Value::Int(i32::from(
-        (c.buttons[slot] | c.buttons_since[slot]) & bit != 0,
+        (c.buttons | c.buttons_since) & bit != 0,
     )))
 }
 

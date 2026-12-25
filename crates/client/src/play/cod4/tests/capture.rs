@@ -27,7 +27,7 @@ fn cod4_out_of_ammo_picks_as_cg_out_of_ammo_change() {
         pm_type: 0,
         weapon: 2,
         held: [0b1110, 0, 0, 0],
-        ammo: [0; 64],
+        ammo: [0; 128],
         ammoclip: [0; 128],
     };
     d.ammoclip[1] = 30;

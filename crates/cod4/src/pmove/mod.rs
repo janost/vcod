@@ -308,7 +308,7 @@ pub struct PlayerState {
     pub weapons: [u32; 4],
     pub weaponold: [u32; 4],
     pub weaponrechamber: [u32; 4],
-    pub ammo: [i32; 64],
+    pub ammo: [i32; 128],
     pub ammoclip: [i32; 128],
     pub mantle: mantle::MantleState,
     /// The lunge (`PMF_MELEE_CHARGE`): its yaw in degrees, its distance
@@ -395,7 +395,7 @@ impl Default for PlayerState {
             weapons: [0; 4],
             weaponold: [0; 4],
             weaponrechamber: [0; 4],
-            ammo: [0; 64],
+            ammo: [0; 128],
             ammoclip: [0; 128],
             mantle: mantle::MantleState::default(),
             melee_charge_yaw: 0.0,

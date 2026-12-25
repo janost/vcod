@@ -1307,7 +1307,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 }
                 // The standing death clause's one anim of the take's
                 // duration is the one retail's clone played.
-                let choices = &mut level.rt.host.cod4_mut().death_anims[0];
+                let choices = &mut level.rt.host.cod4_mut().clients[0].death_anims;
                 let drawn: Vec<_> = choices
                     .iter()
                     .filter(|c| c.duration == take.duration)
