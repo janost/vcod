@@ -734,8 +734,8 @@ pub(crate) fn bullet_hit(
     bullet_entities(host, cx, (start, end), hit_characters, ignore, world)
 }
 
-/// Whether [`bullet_hit`]'s segment meets nothing, the bodies left out. A segment the world stops skips the entity pass,
-/// but not the pass's model lookups: their loads and touches count
+/// Whether [`bullet_hit`]'s segment meets nothing, the bodies left out. A segment the world stops
+/// skips the entity pass, but not the pass's model lookups: their loads and touches count
 /// ([`GameHost::touch_shot_models`]).
 pub(crate) fn bullet_passed(
     host: &mut GameHost,
