@@ -24,8 +24,8 @@ pub struct Cod2ClientState {
     /// `ps.offHandIndex` (ps+0xd0): the offhand weapon the client's cmds
     /// select, `getCurrentOffhand`'s answer.
     pub offhand: u8,
-    /// `ps.viewangles` after the client's last think, `getPlayerAngles`'
-    /// answer (`PlayerCmd_getAngles` 0x80fa9ec reads ps+0xe8).
+    /// `ps.viewangles`, `getPlayerAngles`' answer (`PlayerCmd_getAngles`
+    /// 0x80fa9ec reads ps+0xe8).
     pub view_angles: [f32; 3],
     /// `gclient+0x289c`, the time the client last saw the world at, which
     /// `SV_ClientThink` (0x8090dac) moves to each cmd's `serverTime`

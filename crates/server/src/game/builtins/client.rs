@@ -4,7 +4,7 @@
 
 use crate::configstrings::{CsRange, script_menu_index};
 use crate::game::builtins::entity::entity_receiver;
-use crate::game::host::{GameHost, SimOp, WeaponOp};
+use crate::game::host::{GameHost, HostExt, SimOp, WeaponOp};
 use crate::game::say::SayMode;
 use crate::game::slot::ClientSlot;
 use crate::game::vote::ComplaintParties;
@@ -272,6 +272,11 @@ pub fn set_player_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[V
         .map_or(angles, |cone| cone.hold(angles));
     let field = cx.intern_folded("angles");
     host.set_field(cx, entity_receiver(recv)?, field, Value::Vector(held))?;
+    match &mut host.ext {
+        HostExt::Cod1 => {}
+        HostExt::Cod2(c) => c.clients[slot].view_angles = held,
+        HostExt::Cod4(c) => c.clients[slot].view_angles = held,
+    }
     host.client_sim_ops
         .push((slot, SimOp::SetViewAngles { angles }));
     Ok(Value::Undefined)

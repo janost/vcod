@@ -193,8 +193,8 @@ const ROWS: &[Row<Two>] = rows! {
     gettagorigin: "level.r = distance(self getTagOrigin(\"j_head\"), self getEye()) < 20;"
         => answer, Is(1);
     gettagangles: "level.r = isDefined(self getTagAngles(\"j_head\"));" => answer, Is(1);
-    getplayerangles: "a = self getPlayerAngles(); level.r = int(a[1]);"
-        => |t| i32::from(answer(t) == t.level.pm_state(0).unwrap().view_angles[1] as i32), Is(1);
+    getplayerangles: "self setPlayerAngles((0, 100, 0)); a = self getPlayerAngles(); \
+         level.r = int(a[1] + 0.5);" => answer, Is(100);
     getvelocity: "level.r = length(self getVelocity()) < 1;" => answer, Is(1);
     isonground: "level.r = self isOnGround();" => answer, Is(1);
     getstance: "level.r = self getStance() == \"stand\";" => answer, Is(1);
@@ -306,6 +306,9 @@ const ROWS: &[Row<Two>] = rows! {
     freezecontrols: "self freezeControls(true); self pingPlayer(); \
          self shellShock(\"flashbang\", 5);" => held_down, Moves;
     spawn: "self disableWeapons(); self spawn(self.origin, self.angles);" => held_down, Is(0);
+    // All nineteen slots taken, of which the wire has room for six.
+    attach: "for (i = self getAttachSize(); i < 19; i++) self attach(level.head, \"tag_\" + i);"
+        => attached, Is(6);
     detachall: "self detachAll();" => attached, Is(0);
 };
 
@@ -313,9 +316,6 @@ const ROWS: &[Row<Two>] = rows! {
 fn every_method_the_stock_scripts_call_reaches_the_player() {
     let Some(vm) = crate::game::cod4::census::base_scripts() else {
         return;
-    // All nineteen slots taken, of which the wire has room for six.
-    attach: "for (i = self getAttachSize(); i < 19; i++) self attach(level.head, \"tag_\" + i);"
-        => attached, Is(6);
     };
     let calls = crate::game::builtins::set::BuiltinSet::cod4().method_calls(&vm);
     assert_covered(&calls, ROWS, LEFT_OUT);

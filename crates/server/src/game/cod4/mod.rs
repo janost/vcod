@@ -910,7 +910,7 @@ pub struct Cod4ClientState {
     pub death_anims: Vec<vcod_cod4::pmove::anim::EventAnim>,
     /// `pm_flags` after the last cmd (`isOnLadder`).
     pub pm_flags: u32,
-    /// The view after the last cmd or spawn (`getPlayerAngles`).
+    /// `ps.viewangles` (`getPlayerAngles`).
     pub view_angles: [f32; 3],
     /// `ps.velocity` after the last cmd (`getVelocity`).
     pub velocity: [f32; 3],

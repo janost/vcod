@@ -128,7 +128,8 @@ const ROWS: &[Row<Fight>] = rows! {
     getorigin: "level.r = distance(self getOrigin(), self.origin) < 1;" => answer, Is(1);
     setplayerangles: "self setPlayerAngles((10, 70, 0));" => |f| ps(f, "viewangles[1]"), Moves;
     isonground: "level.r = self isOnGround();" => answer, Is(1);
-    getplayerangles: "a = self getPlayerAngles(); level.r = int(a[1] + 0.5);" => answer, Is(70);
+    getplayerangles: "self setPlayerAngles((10, 30, 0)); a = self getPlayerAngles(); \
+         level.r = int(a[1] + 0.5);" => answer, Is(30);
     attackbuttonpressed [1]: "level.r = self attackButtonPressed();" => answer, Is(1);
     usebuttonpressed [8]: "level.r = self useButtonPressed();" => answer, Is(1);
     // The commands.
@@ -189,8 +190,8 @@ const ROWS: &[Row<Fight>] = rows! {
     giveweapon: "self giveWeapon(\"mp40_mp\");" => guns, By(1);
     setspawnweapon: "self setSpawnWeapon(\"mp40_mp\");" => |f| ps(f, "weapon"), Moves;
     dropitem: "self dropItem(\"mp40_mp\");" => guns, By(-1);
-    // Last, what ends the life.
     viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
+    // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
         => |f| stat(f, 0), By(-20);
@@ -205,10 +206,9 @@ const ROWS: &[Row<Fight>] = rows! {
     freezecontrols: "self freezeControls(true); self pingPlayer(); \
          self shellShock(\"default\", 5);" => held_down, Moves;
     spawn: "self disableWeapon(); self spawn(self.origin, self.angles);" => held_down, Is(0);
-    detachall: "self detachAll();" => attached, Is(0);
-};
     // All seven slots taken, of which the wire has room for six.
     attach: "for (i = self getAttachSize(); i < 7; i++) self attach(level.head, \"tag_\" + i);"
+        => attached, Is(6);
     detachall: "self detachAll();" => attached, Is(0);
 };
 
@@ -216,7 +216,6 @@ const ROWS: &[Row<Fight>] = rows! {
 fn kicked(f: &mut Fight) -> i32 {
     (ps(f, "damageCount") * 1000 + ps(f, "damageYaw")) * 1000 + stat(f, 0)
 }
-        => attached, Is(6);
 
 fn frozen(f: &mut Fight) -> i32 {
     ps(f, "pm_flags") & pmf::FROZEN as i32
