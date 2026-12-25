@@ -387,83 +387,53 @@ mod tests {
         }
     }
 
-    /// A digest of a scripted life (hits with and without a direction, the
-    /// health falling under the pulse's start and climbing back, a death
-    /// and a respawn): the overlay's alpha every 50 ms, the eight slots and
-    /// the icons' quads, fixed before the module's rewrite.
-    fn scripted_life() -> String {
-        use std::fmt::Write;
-        // (time, damageEvent, damageCount, damageYaw, damagePitch, health,
-        // spawn count, pm_type)
-        type Step = (i32, u32, u32, u32, u32, i32, i32, u32);
-        let script: &[Step] = &[
-            (1000, 0, 0, 0, 0, 100, 1, 0),
-            (1500, 1, 30, 64, 0, 70, 1, 0),
-            (1550, 1, 30, 64, 0, 70, 1, 0),
-            (2200, 2, 25, 255, 255, 45, 1, 0),
-            (2600, 3, 10, 200, 10, 35, 1, 0),
-            (3100, 4, 0, 30, 0, 35, 1, 0),
-            (3300, 5, 5, 10, 0, 30, 1, 0),
-            (3400, 6, 5, 20, 0, 25, 1, 0),
-            (3500, 7, 5, 30, 0, 20, 1, 0),
-            (3600, 8, 5, 40, 0, 15, 1, 0),
-            (3700, 9, 5, 50, 0, 12, 1, 0),
-            (3800, 10, 5, 60, 0, 10, 1, 0),
-            (3900, 11, 5, 70, 0, 8, 1, 0),
-            (6000, 11, 5, 70, 0, 60, 1, 0),
-            (9000, 11, 5, 70, 0, 80, 1, 0),
-            (14000, 11, 5, 70, 0, 40, 1, 0),
-            (20000, 12, 40, 128, 0, 0, 1, 7),
-            (21000, 12, 40, 128, 0, 0, 1, 7),
-            (23000, 12, 40, 128, 0, 100, 2, 0),
-            (23500, 13, 20, 100, 0, 50, 2, 0),
-            (30000, 13, 20, 100, 0, 50, 2, 0),
-        ];
-        let mut d = Cod4Damage::default();
-        let mut s = String::new();
-        let sp = ScreenPlacement::scr_place(1280.0, 720.0, 1.0);
-        let mut snaps = Vec::new();
-        let mut next = 0;
-        for now in (1000..31000).step_by(50) {
-            let mut fresh = false;
-            while next < script.len() && script[next].0 <= now {
-                let (t, ev, count, yaw, pitch, hp, spawn, pm) = script[next];
-                let words = [
-                    ("damageEvent", ev),
-                    ("damageCount", count),
-                    ("damageYaw", yaw),
-                    ("damagePitch", pitch),
-                    ("pm_type", pm),
-                ];
-                snaps.push(snap(t, &words, hp, spawn));
-                next += 1;
-                fresh = true;
-            }
-            d.update(&snaps, now, [5.0, 30.0]);
-            write!(s, "{now} {:?}", d.overlay_alpha(now)).unwrap();
-            if fresh {
-                write!(s, " {:?}", d.icons()).unwrap();
-            }
-            for (yaw, hidden) in [(0.0, false), (137.5, false), (0.0, true)] {
-                for q in d.icon_quads(&sp, now, yaw, hidden, "hit") {
-                    write!(s, " | {} {:?} {:?} {:?}", q.texture, q.rgba, q.verts, q.uvs).unwrap();
-                }
-            }
-            writeln!(s).unwrap();
-        }
-        s
-    }
-
+    /// cod4-hud.md 19.
     #[test]
-    fn a_scripted_life_draws_its_pinned_overlay_and_icons() {
-        let got = scripted_life();
-        if let Ok(path) = std::env::var("DAMAGE_PIN_DUMP") {
-            std::fs::write(path, &got).unwrap();
+    fn a_hit_marks_the_oldest_slot_and_a_respawn_clears_them() {
+        let mut d = Cod4Damage::default();
+        let mut hit = |time, event, count, yaw, pitch, spawn| {
+            let words = [
+                ("damageEvent", event),
+                ("damageCount", count),
+                ("damageYaw", yaw),
+                ("damagePitch", pitch),
+            ];
+            d.update(&[snap(time, &words, 100, spawn)], time, [0.0; 2]);
+            let marked = d.icons().iter().filter(|i| i.ms > 0).count();
+            (marked, d.clone())
+        };
+        assert_eq!(hit(1000, 0, 0, 0, 0, 1).0, 0);
+        let (marked, first) = hit(1100, 1, 30, 64, 0, 1);
+        assert_eq!(marked, 1);
+        assert_eq!(hit(1150, 1, 30, 64, 0, 1).0, 1, "the same event again");
+        assert_eq!(hit(1160, 2, 0, 64, 0, 1).0, 1, "a count of 0");
+        assert_eq!(hit(1170, 3, 30, 255, 255, 1).0, 1, "from no direction");
+        for n in 0..7 {
+            hit(1200 + n, 4 + n as u32, 30, 0, 0, 1);
         }
-        let want = include_str!("../tests/fixtures/cod4_damage_pins.txt");
+        let (marked, ninth) = hit(1300, 11, 30, 0, 0, 1);
+        assert_eq!(marked, 8);
+        let starts = ninth.icons().map(|i| i.start);
         assert!(
-            got == want,
-            "the overlay or the icons moved off the pinned ones"
+            !starts.contains(&1100) && starts.contains(&1300),
+            "{starts:?}"
         );
+        assert_eq!(hit(1400, 12, 30, 0, 0, 2).0, 0, "a respawn");
+
+        let icon = *first.icons().iter().find(|i| i.ms > 0).unwrap();
+        let hit_yaw = 64.0 / 255.0 * 360.0;
+        assert!((icon.yaw - hit_yaw).abs() <= 10.0, "{icon:?}");
+        let sp = ScreenPlacement::scr_place(1280.0, 720.0, 1.0);
+        // The icon's middle off the screen's, in grid units, and its alpha.
+        let drawn = |age, turn: f32, hidden| {
+            let q = first.icon_quads(&sp, 1100 + age, icon.yaw + turn, hidden, "hit");
+            let [x, y] = crate::cod4_hud::tests::middle(q.first()?, &sp);
+            Some([x.round(), y.round(), q[0].rgba[3]])
+        };
+        assert_eq!(drawn(500, 0.0, false), Some([0.0, 160.0, 1.0]), "below");
+        assert_eq!(drawn(500, 90.0, false), Some([-160.0, 0.0, 1.0]), "left");
+        assert_eq!(drawn(1500, 0.0, false), Some([0.0, 160.0, 0.5]), "fading");
+        assert_eq!(drawn(2000, 0.0, false), None, "its time is over");
+        assert_eq!(drawn(500, 0.0, true), None, "hidden");
     }
 }

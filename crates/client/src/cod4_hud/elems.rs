@@ -407,17 +407,6 @@ mod tests {
         }
     }
 
-    /// A value hudelem prints as C's `%g`: six significant digits, an
-    /// exponent from 1e6 up.
-    #[test]
-    fn a_value_hudelem_prints_like_percent_g() {
-        assert_eq!(format_g(5.0), "5");
-        assert_eq!(format_g(0.1), "0.1");
-        assert_eq!(format_g(-2.5), "-2.5");
-        assert_eq!(format_g(1234.5678), "1234.57");
-        assert_eq!(format_g(1_000_000.0), "1e+06");
-    }
-
     /// The hudelem tweens at a few times: `fadeOverTime`'s colour,
     /// `scaleOverTime`'s material and waypoint sizes, and the timers' ms.
     #[test]

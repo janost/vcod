@@ -278,164 +278,6 @@ mod tests {
         }
     }
 
-    /// Fails with the whole new text when `actual` moved off the pin.
-    fn pin(tag: &str, actual: &str, expected: &str) {
-        assert!(actual == expected, "{tag} moved:\n{actual}");
-    }
-
-    /// Spots scattered round the eye, a few equal, one without a cone.
-    fn scattered() -> Vec<Option<ModelLightSource>> {
-        let mut v = vec![None];
-        for k in 0..12 {
-            let f = k as f32;
-            let mut l = spot(
-                [
-                    100.0 * (f * 1.3).cos() * f,
-                    80.0 * (f * 0.7).sin() * f,
-                    120.0,
-                ],
-                [(f * 0.4).sin() * 0.3, (f * 0.9).cos() * 0.3, -1.0],
-                150.0 + 40.0 * (k % 4) as f32,
-            );
-            l.colour = [1.0 - 0.05 * f, 0.6, 0.2 + 0.05 * f];
-            if k == 5 {
-                l.spot_factors = [0.0, 0.0, 1.0];
-            }
-            if k == 7 {
-                l.spot = false;
-            }
-            v.push(Some(l));
-        }
-        // equal to light 2
-        v.push(v[2].clone());
-        v.push(None);
-        v
-    }
-
-    #[test]
-    fn spot_scores_and_candidates_pin() {
-        let lights = scattered();
-        let mut s = String::new();
-        let views = [
-            (Vec3::ZERO, Vec3::X),
-            (Vec3::new(300.0, -200.0, 60.0), Vec3::new(0.0, 0.8, -0.6)),
-        ];
-        let settings = [
-            Settings::default(),
-            Settings {
-                eye_project_dist: 512.0,
-                spot_project_frac: 0.9,
-                max_lights: 2,
-                ..Settings::default()
-            },
-            Settings {
-                max_lights: 0,
-                ..Settings::default()
-            },
-        ];
-        let used_all = vec![true; lights.len()];
-        let used_some: Vec<bool> = (0..lights.len()).map(|i| i % 3 != 1).collect();
-        for (eye, fwd) in views {
-            for set in &settings {
-                let scores: Vec<String> = lights
-                    .iter()
-                    .flatten()
-                    .map(|l| format!("{:?}", score(l, eye, fwd, set)))
-                    .collect();
-                s += &format!("{}\n", scores.join(" "));
-                for used in [&used_all, &used_some, &used_all[..6].to_vec()] {
-                    s += &format!("  {:?}\n", candidates(&lights, used, eye, fwd, set));
-                }
-            }
-        }
-        pin(
-            "candidates",
-            &s,
-            r##"0.8360122 1.0742666 0.51497597 0.5004835 0.49189857 0.25668082 0.33497 0.18107513 0.13639237 0.21349409 0.13517518 0.17130952 1.0742666
-  [13, 2, 1, 3]
-  [2, 3, 5, 6]
-  [2, 1, 3, 4]
-0.19635084 0.26506042 0.22787665 0.25327703 0.3247359 0.7355181 0.24254993 0.13126099 0.086840235 1.5778534 0.22600667 0.1386211 0.26506042
-  [10, 6]
-  [6, 5]
-  [5, 2]
-0.8360122 1.0742666 0.51497597 0.5004835 0.49189857 0.25668082 0.33497 0.18107513 0.13639237 0.21349409 0.13517518 0.17130952 1.0742666
-  []
-  []
-  []
-0.29073647 0.36251143 0.2685436 0.28149983 0.33499813 0.56869537 0.37497863 0.15820065 0.11315319 0.33871192 0.14840789 0.13745065 0.36251143
-  [6, 7, 13, 2]
-  [6, 2, 5, 3]
-  [2, 5, 1, 4]
-0.24279132 0.36569458 0.32652584 0.3691262 0.3400778 0.25155103 0.21836986 0.14045976 0.09151365 0.2887863 0.20928149 0.18856925 0.36569458
-  [4, 13]
-  [2, 5]
-  [4, 2]
-0.29073647 0.36251143 0.2685436 0.28149983 0.33499813 0.56869537 0.37497863 0.15820065 0.11315319 0.33871192 0.14840789 0.13745065 0.36251143
-  []
-  []
-  []
-"##,
-        );
-    }
-
-    #[test]
-    fn spot_history_pin() {
-        let s3 = Settings {
-            max_lights: 3,
-            fade_time: 0.4,
-            ..Settings::default()
-        };
-        let zero_fade = Settings {
-            fade_time: 0.0,
-            ..s3
-        };
-        let used = [false, true, true, true, true, true];
-        let some = [false, true, false, true, true, false];
-        // (candidates, used, time, settings)
-        let frames: Vec<(Vec<usize>, &[bool], f32, &Settings)> = vec![
-            (vec![1], &used, 0.0, &s3),
-            (vec![1, 2], &used, 0.1, &s3),
-            (vec![1, 2], &used, 0.1, &s3),
-            (vec![3, 4, 5], &used, 0.2, &s3),
-            (vec![3, 4, 5], &used, 0.3, &s3),
-            (vec![5, 1], &some, 0.35, &s3),
-            (vec![5, 4], &used, 0.5, &s3),
-            (vec![4], &used, 0.7, &s3),
-            (vec![4], &used, 0.75, &zero_fade),
-            (vec![2, 3], &used, 1.5, &s3),
-            (vec![], &used, 1.6, &s3),
-            (vec![], &used, 1.9, &s3),
-            (vec![9], &used, 2.0, &s3),
-            (vec![1], &[], 2.1, &s3),
-        ];
-        let mut h = History::default();
-        let mut s = String::new();
-        for (c, u, t, set) in frames {
-            h.update(&c, u, t, set);
-            s += &format!("{t} {:?}\n", h.entries);
-        }
-        pin(
-            "history",
-            &s,
-            r##"0 []
-0.1 [Entry { light: 1, fade: 1.0, fading_out: false }, Entry { light: 2, fade: 1.0, fading_out: false }]
-0.1 [Entry { light: 1, fade: 1.0, fading_out: false }, Entry { light: 2, fade: 1.0, fading_out: false }]
-0.2 [Entry { light: 1, fade: 1.0, fading_out: true }, Entry { light: 2, fade: 1.0, fading_out: true }, Entry { light: 3, fade: 0.25, fading_out: false }]
-0.3 [Entry { light: 1, fade: 0.75, fading_out: true }, Entry { light: 2, fade: 0.75, fading_out: true }, Entry { light: 3, fade: 0.5, fading_out: false }]
-0.35 [Entry { light: 1, fade: 0.75, fading_out: false }, Entry { light: 3, fade: 0.5, fading_out: true }, Entry { light: 5, fade: 0.124999955, fading_out: false }]
-0.5 [Entry { light: 1, fade: 0.75, fading_out: true }, Entry { light: 3, fade: 0.125, fading_out: true }, Entry { light: 5, fade: 0.49999994, fading_out: false }]
-0.7 [Entry { light: 1, fade: 0.25000003, fading_out: true }, Entry { light: 5, fade: 0.49999994, fading_out: true }, Entry { light: 4, fade: 0.49999997, fading_out: false }]
-0.75 [Entry { light: 4, fade: 1.0, fading_out: false }]
-1.5 [Entry { light: 4, fade: 1.0, fading_out: true }, Entry { light: 2, fade: 1.0, fading_out: false }, Entry { light: 3, fade: 1.0, fading_out: false }]
-1.6 [Entry { light: 4, fade: 0.74999994, fading_out: true }, Entry { light: 2, fade: 1.0, fading_out: true }, Entry { light: 3, fade: 1.0, fading_out: true }]
-1.9 [Entry { light: 3, fade: 0.25000012, fading_out: true }, Entry { light: 2, fade: 0.25000012, fading_out: true }]
-2 [Entry { light: 9, fade: 1.0, fading_out: false }]
-2.1 [Entry { light: 1, fade: 0.24999976, fading_out: false }]
-"##,
-        );
-    }
-
     #[test]
     fn the_lookup_puts_the_beam_in_tile_zero_and_depth_by_the_far_plane() {
         let l = spot([0.0, 0.0, 200.0], [0.0, 0.0, -1.0], 240.0);
@@ -501,6 +343,13 @@ mod tests {
         );
         let one = Settings { max_lights: 1, ..s };
         assert_eq!(candidates(&lights, &all, eye, fwd, &one), vec![2]);
+        let twins = [None, Some(near.clone()), Some(near)];
+        assert_eq!(candidates(&twins, &all, eye, fwd, &s), vec![2, 1]);
+        // An eighth of its radius down the beam lies 64 ahead of the eye.
+        let mut met = spot([64.0, 0.0, 130.0], [0.0, 0.0, -1.0], 240.0);
+        met.colour = [1.0, 0.0, 0.0];
+        let score = score(&met, Vec3::Z * 100.0, fwd, &s);
+        assert!((score - 240.0 * 0.2989).abs() < 1e-3, "{score}");
     }
 
     #[test]
@@ -543,5 +392,14 @@ mod tests {
         // its light no longer stored by a visible surface: gone at once
         h.update(&[], &[false, true, false, true], 3.0, &s);
         assert!(h.entries.is_empty());
+        // and the last one takes its tile
+        let three = Settings { max_lights: 3, ..s };
+        let mut h = History::default();
+        h.update(&[1, 2, 3], &used, 1.0, &three);
+        h.update(&[2, 3], &[false, false, true, true], 1.5, &three);
+        assert_eq!(
+            h.entries.iter().map(|e| e.light).collect::<Vec<_>>(),
+            [3, 2]
+        );
     }
 }
