@@ -1991,6 +1991,15 @@ playerstate fresh, `weapFlags` 0, and `stop_following` clears the bit;
 `a_spawn_keeps_only_the_eflags_bits_and_the_spawn_count` holds the
 spawn's. VERIFIED (ours).
 
+`ps.oldVelocity`, `useHoldEntity`, the damage feedback's sums, the aim
+block and `buttonsSinceLastFrame` lie inside the memset too, so no life
+inherits them. `client->buttons` (+0x3088) is then set from the session's
+last cmd (0x80a7e2a). `ClientConnect` (0x80a83d4) memsets the whole client
+(0x80a8453) and his `clientInfo_t` but its anim tree (0x4cc bytes,
+0x80a8473..0x80a849d); a spawn leaves the `clientInfo_t` alone. VERIFIED
+(the instructions). vcod: `Player4::respawned`,
+`Cod4ClientState::spawned`, `combat::Life4` and `combat::Body4State`.
+
 ### 10.3 The burst
 
 At its fuse `G_ExplodeMissile` moves the grenade to its point with each

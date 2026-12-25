@@ -226,6 +226,40 @@ pub struct Player4 {
     pub inactivity_warned: bool,
 }
 
+impl Player4 {
+    fn new(ps: PlayerState) -> Player4 {
+        Player4 {
+            ps,
+            cmd: UserCmd::default(),
+            oldcmd: Cmd::default(),
+            old_velocity: [0.0; 2],
+            spectator_client: -1,
+            killcam_at: None,
+            anim_conditions: (0, 0),
+            use_hold: None,
+            linked: false,
+            body_events: BodyEvents::default(),
+            turret_active: 0,
+            trigger_down: false,
+            turret_entity: None,
+            inactivity_time: 0,
+            inactivity_warned: false,
+        }
+    }
+
+    /// `ClientSpawn`'s memset (0x80a7cc9; cod4-combat.md 10.2.3.2) under the new life's `ps`: the
+    /// session's cmds stay, and what the `clientInfo_t` and the body entity hold.
+    fn respawned(&mut self, ps: PlayerState) {
+        *self = Player4 {
+            cmd: self.cmd,
+            oldcmd: self.oldcmd,
+            anim_conditions: self.anim_conditions,
+            body_events: self.body_events,
+            ..Player4::new(ps)
+        };
+    }
+}
+
 /// [`Cod4Level::inactivity_timer`]'s verdict on one cmd.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Inactivity {
@@ -534,6 +568,7 @@ impl Cod4Level {
         let c4 = self.rt.host.cod4_mut();
         c4.clients[slot] = Default::default();
         c4.stats[slot] = Stats::fresh();
+        self.combat.bodies[slot] = Default::default();
         self.rt.push_client_event(ClientEvent::Connect {
             slot,
             name: name.to_string(),
@@ -550,23 +585,7 @@ impl Cod4Level {
         ps.set(ps!("viewlocked_entNum"), ENTITYNUM_NONE);
         ps.set_pm_type(pm_type::SPECTATOR);
         place(&mut ps, spot.0, spot.1, None);
-        self.players[slot] = Some(Player4 {
-            ps,
-            cmd: UserCmd::default(),
-            oldcmd: Cmd::default(),
-            old_velocity: [0.0; 2],
-            spectator_client: -1,
-            killcam_at: None,
-            anim_conditions: (0, 0),
-            use_hold: None,
-            linked: false,
-            body_events: BodyEvents::default(),
-            turret_active: 0,
-            trigger_down: false,
-            turret_entity: None,
-            inactivity_time: 0,
-            inactivity_warned: false,
-        });
+        self.players[slot] = Some(Player4::new(ps));
         self.archive[slot] = None;
     }
 
@@ -723,7 +742,7 @@ impl Cod4Level {
         }
         self.rt.host.clients[slot].buttons = buttons;
         let pressed = cmd.buttons;
-        let old = self.rt.host.cod4().buttons[slot];
+        let old = self.rt.host.cod4().clients[slot].buttons;
         let mut cmd = Cmd::from(cmd);
         cmd.buttons = self.latch_buttons(slot, cmd.buttons, selected);
         if let Some((seq, time, touched)) = self.think(slot, cmd) {
@@ -737,10 +756,9 @@ impl Cod4Level {
     /// next client, else a fresh sight press to the one before.
     fn spectator_buttons(&mut self, slot: usize, cmd: &UserCmd) {
         let buttons = cmd.buttons;
-        let c4 = self.rt.host.cod4_mut();
-        let old = c4.buttons[slot];
-        c4.buttons[slot] = buttons;
-        c4.buttons_since[slot] |= buttons & !old;
+        let c = &mut self.rt.host.cod4_mut().clients[slot];
+        let old = std::mem::replace(&mut c.buttons, buttons);
+        c.buttons_since |= buttons & !old;
         let forced = self
             .rt
             .client_session(slot)
@@ -846,10 +864,10 @@ impl Cod4Level {
         const CONFIRM: u32 = 0x1_0000;
         const CANCEL: u32 = 0x2_0000;
         const KEPT: u32 = 0x1300;
-        let c4 = self.rt.host.cod4_mut();
-        let before = std::mem::replace(&mut c4.buttons[slot], buttons);
-        c4.buttons_since[slot] |= buttons & !before;
-        let gathered = c4.buttons_since[slot];
+        let c = &mut self.rt.host.cod4_mut().clients[slot];
+        let before = std::mem::replace(&mut c.buttons, buttons);
+        c.buttons_since |= buttons & !before;
+        let gathered = c.buttons_since;
         if !self.selecting_location(slot) {
             return buttons;
         }
@@ -861,9 +879,9 @@ impl Cod4Level {
         } else if gathered & CANCEL != 0 {
             self.rt.notify_client_value(slot, "cancel_location", None);
         }
-        let c4 = self.rt.host.cod4_mut();
-        c4.buttons[slot] &= KEPT;
-        c4.buttons_since[slot] &= KEPT;
+        let c = &mut self.rt.host.cod4_mut().clients[slot];
+        c.buttons &= KEPT;
+        c.buttons_since &= KEPT;
         buttons & KEPT
     }
 
@@ -963,8 +981,8 @@ impl Cod4Level {
                     .unwrap_or_default()
             };
             let (view_keys, held_keys) = (keys(pmove::aim::view_weapon(&ps)), keys(ps.weapon));
-            self.combat.gun_angles[slot] =
-                self.combat.aim[slot].fire_angles(&ps, &view_keys, &held_keys, level_time, msec);
+            let life = &mut self.combat.bodies[slot].life;
+            life.gun_angles = (life.aim).fire_angles(&ps, &view_keys, &held_keys, level_time, msec);
             // `BG_AnimUpdatePlayerStateConditions`: the viewmodel weapon's
             // anim type and class (the offhand while it is in hand).
             let vm = if ps.weap_flags & pmove::weapon::wf::USING_OFFHAND != 0 {
@@ -1004,7 +1022,7 @@ impl Cod4Level {
             self.spawn_mantle_block(slot, end, box_before, duration);
         }
         // `clonePlayer` reads the body as this cmd left it (0x80acfeb).
-        if let Some(c) = self.rt.host.cod4_mut().corpse_source[slot].as_mut() {
+        if let Some(c) = self.rt.host.cod4_mut().clients[slot].corpse_source.as_mut() {
             c.origin = ps.origin.to_array();
             c.yaw = ps.view_angles[1];
             c.velocity = ps.velocity.to_array();
@@ -1042,27 +1060,27 @@ impl Cod4Level {
         let Some(ps) = self.pm_state(slot) else {
             return;
         };
-        let l = &mut self.rt.host.cod4_mut().clients[slot].loadout;
+        let c = &mut self.rt.host.cod4_mut().clients[slot];
+        let l = &mut c.loadout;
         l.weapon = ps.weapon as usize;
         l.offhand = ps.off_hand_index as usize;
         l.weapons = ps.weapons;
         l.weaponold = ps.weaponold;
         l.ammo[..ps.ammo.len()].copy_from_slice(&ps.ammo);
         l.ammoclip.copy_from_slice(&ps.ammoclip);
-        self.rt.host.cod4_mut().pm_flags[slot] = ps.pm_flags;
-        self.rt.host.cod4_mut().view_angles[slot] = ps.view_angles;
-        self.rt.host.cod4_mut().velocity[slot] = ps.velocity.to_array();
-        self.rt.host.cod4_mut().states[slot] = Some(ps.clone());
+        c.pm_flags = ps.pm_flags;
+        c.view_angles = ps.view_angles;
+        c.velocity = ps.velocity.to_array();
         // `PWF_USING_OFFHAND` (2): the held grenade is the offhand.
-        self.rt.host.cod4_mut().clients[slot].held_grenade =
-            (ps.grenade_time_left != 0).then(|| {
-                let w = if ps.weap_flags & 2 != 0 {
-                    ps.off_hand_index
-                } else {
-                    ps.weapon
-                };
-                (w, ps.grenade_time_left)
-            });
+        c.held_grenade = (ps.grenade_time_left != 0).then(|| {
+            let w = if ps.weap_flags & 2 != 0 {
+                ps.off_hand_index
+            } else {
+                ps.weapon
+            };
+            (w, ps.grenade_time_left)
+        });
+        c.state = Some(ps);
         self.client_events(slot, old_seq, cmd_time);
         self.rt.host.client_impacts(slot, touched);
     }
@@ -1138,10 +1156,8 @@ impl Cod4Level {
     fn publish_states(&mut self) {
         let states: Vec<_> = (0..self.players.len()).map(|s| self.pm_state(s)).collect();
         let c4 = self.rt.host.cod4_mut();
-        for (slot, ps) in states.into_iter().enumerate() {
-            if let Some(cell) = c4.states.get_mut(slot) {
-                *cell = ps;
-            }
+        for (c, ps) in c4.clients.iter_mut().zip(states) {
+            c.state = ps;
         }
     }
 
@@ -1371,15 +1387,11 @@ impl Cod4Level {
         place(&mut ps, origin, angles, Some(&p.cmd));
         ps.set(ps!("gravity"), gravity as u32);
         ps.set(ps!("commandTime"), now.wrapping_sub(100) as u32);
-        p.ps = ps;
-        p.linked = false;
-        p.spectator_client = -1;
+        p.respawned(ps);
         p.inactivity_time = now.wrapping_add(idle_secs.wrapping_mul(1000));
         let mut think = Cmd::from(&p.cmd);
         think.server_time = now;
-        self.combat.aim[slot] = Default::default();
-        self.combat.gun_angles[slot] = [0.0; 2];
-        self.combat.clear_blood(slot);
+        self.combat.bodies[slot].life = Default::default();
         // The spawn's own `ClientEndFrame` (0x80a7e66) swings the body's angles at `legsAnim` 0;
         // the level's end frame swings them again (cod4-player-anims.md 8).
         if mode == SpawnMode::Player {
@@ -1474,12 +1486,12 @@ impl Cod4Level {
     fn script_ps_writes(&mut self, slot: usize) {
         let team = self.rt.client_team(slot);
         let c4 = self.rt.host.cod4_mut();
-        c4.buttons_since[slot] = 0;
         let radar = usize::try_from(team)
             .ok()
             .and_then(|t| c4.team_radar.get(t).copied())
             .unwrap_or(false);
         let c = &mut c4.clients[slot];
+        c.buttons_since = 0;
         let (dof, loc) = (c.dof.take(), c.location_selection.take());
         let Some(p) = self.players[slot].as_mut() else {
             return;
@@ -1590,7 +1602,7 @@ impl Cod4Level {
             self.animate_body(slot);
         }
         if state == SessionState::Playing {
-            self.rt.host.cod4_mut().corpse_source[slot] = Some(source);
+            self.rt.host.cod4_mut().clients[slot].corpse_source = Some(source);
             self.update_cursor_hints(slot);
             if shock_pmf == Some(true) {
                 self.shellshock_anim(slot);
@@ -1652,7 +1664,7 @@ impl Cod4Level {
             };
             pmove::anim::event_choices(&ps, buttons, &input, "death")
         });
-        self.rt.host.cod4_mut().death_anims[slot] = choices;
+        self.rt.host.cod4_mut().clients[slot].death_anims = choices;
     }
 
     /// `SpectatorClientEndFrame` (0x80a49f0; cod4-gsc.md 7, cod4-pmove.md 15.2) past the killcam:
@@ -1932,12 +1944,12 @@ impl Cod4Level {
         let host = &mut self.rt.host;
         host.die(slot);
         host.clients[slot].vitals.health = 0;
-        let choices = host.cod4().death_anims[slot].clone();
+        let choices = host.cod4().clients[slot].death_anims.clone();
         let death = (!choices.is_empty()).then(|| {
             let k = host.cod4_mut().rand() as usize % choices.len();
             choices[k]
         });
-        if let (Some(d), Some(c)) = (death, host.cod4_mut().corpse_source[slot].as_mut()) {
+        if let (Some(d), Some(c)) = (death, host.cod4_mut().clients[slot].corpse_source.as_mut()) {
             c.legs_anim = d.legs_anim;
             c.torso_anim = d.torso_anim;
         }

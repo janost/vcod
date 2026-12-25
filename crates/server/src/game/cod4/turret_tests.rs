@@ -263,25 +263,35 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
     );
 }
 
-/// Retail lets go before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf).
+/// Retail lets go before `ClientSpawn` places him (0x80a7b8c..0x80a7ecf) and clears the client
+/// (0x80a7cc9).
 #[test]
-fn a_gunner_respawned_on_the_gun_stays_at_his_spawn() {
+fn a_gunner_respawned_on_the_gun_stays_at_his_spawn_with_a_clean_life() {
     let Some(mut run) = Run::backlot(1) else {
         return;
     };
     let slot = run.slots[0];
-    run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
-    run.tick();
-    run.tick();
-    for _ in 0..10 {
-        run.think(slot, [0.0, 0.0], 0x8);
+    let mount = |run: &mut Run| {
+        run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
         run.tick();
-        if run.level().manned_gun(slot).is_some() {
-            break;
+        run.tick();
+        for press in 0..10 {
+            run.think(slot, [0.0, 0.0], [0x8, 0][press % 2]);
+            run.tick();
+            if run.level().manned_gun(slot).is_some() {
+                break;
+            }
         }
-    }
-    assert!(run.level().manned_gun(slot).is_some());
-    run.level()
+        assert!(run.level().manned_gun(slot).is_some());
+    };
+    mount(&mut run);
+    let gun = run.gun();
+    let level = run.level();
+    let p = level.players[slot].as_mut().unwrap();
+    (p.old_velocity, p.use_hold) = ([190.0, 0.0], Some((gun, 0)));
+    level.rt.host.cod4_mut().clients[slot].velocity = [190.0, 0.0, 0.0];
+    level.combat.bodies[slot].life.gun_angles = [9.0, 9.0];
+    level
         .start_player_script(slot, "maps/mp/gametypes/_globallogic", "spawnplayer", &[])
         .unwrap();
     run.tick();
@@ -291,6 +301,13 @@ fn a_gunner_respawned_on_the_gun_stays_at_his_spawn() {
     assert_eq!(ps.e_flags & vcod_cod4::pmove::ef::TURRET, 0);
     let spot = Vec3::new(-770.0, 68.0, 259.125);
     assert!(ps.origin.distance(spot) > 100.0, "{:?}", ps.origin);
+    let p = level.players[slot].as_ref().unwrap();
+    assert_eq!(p.old_velocity, [0.0; 2], "the last life's oldVelocity");
+    assert_eq!(p.use_hold, None, "the last life's use target");
+    let mirrored = level.rt.host.cod4().clients[slot].velocity;
+    assert_eq!(mirrored, [0.0; 3], "the last life's getVelocity");
+    let kept = level.combat.bodies[slot].life.gun_angles;
+    assert_ne!(kept, [9.0; 2], "the last life's gun angles");
 }
 
 #[test]

@@ -616,9 +616,6 @@ pub struct Cod4HostState {
     /// Entities freed once the next frame's engine notifies have reached
     /// them (a burst grenade's `explode` and `death`).
     pub free_next: Vec<vcod_gsc::EntId>,
-    /// Each slot's body as its last end frame left it, what `clonePlayer`
-    /// and `dropItem` read.
-    pub corpse_source: Vec<Option<crate::game::builtins::cod4_combat::CorpseSource>>,
     /// The clients a bullet's antilag moved (`G_AntiLagRewindClientPos`
     /// at 0x808a71c) at their rewound `r.currentOrigin`, until its restore
     /// (0x808a99a): what a `dropItem` inside the round's damage reads.
@@ -627,16 +624,6 @@ pub struct Cod4HostState {
     /// controls): 1.7 eases the controls once in a frame, at the first pose, whoever asks
     /// (cod4-combat.md 3.3).
     pub script_poses: Vec<(usize, i32, vcod_common::playerpose::Controllers)>,
-    /// Each slot's `death` event commands as its last end frame would play
-    /// them; `player_die` draws one (`vcod_cod4::pmove::anim::event_choices`).
-    pub death_anims: Vec<Vec<vcod_cod4::pmove::anim::EventAnim>>,
-    /// Each slot's `pm_flags` after its last cmd (`isOnLadder`).
-    pub pm_flags: Vec<u32>,
-    /// Each slot's view after its last cmd (`getPlayerAngles`).
-    pub view_angles: Vec<[f32; 3]>,
-    /// Each slot's playerstate after its last cmd, what a script's
-    /// `radiusDamage` measures him by (`radius::step`).
-    pub states: Vec<Option<vcod_cod4::pmove::PlayerState>>,
     /// The script's `radiusDamage` walks, innermost last
     /// (`radius::ScriptBlast4`).
     pub script_blasts: Vec<radius::ScriptBlast4>,
@@ -659,12 +646,6 @@ pub struct Cod4HostState {
     pub model_tags: HashMap<String, Rc<ModelTags>>,
     pub model_rigs: HashMap<String, Rc<ModelRig>>,
     pub model_coll: HashMap<String, Rc<Vec<vcod_cod4::assets::model::XModelCollSurf>>>,
-    /// Each slot's `ps.velocity` after its last cmd (`getVelocity`).
-    pub velocity: Vec<[f32; 3]>,
-    /// Each slot's last cmd's buttons and the ones pressed since the last
-    /// end frame (`client->buttons`, `buttonsSinceLastFrame`).
-    pub buttons: Vec<u32>,
-    pub buttons_since: Vec<u32>,
     /// `level.teamHasRadar` by team (none, axis, allies).
     pub team_radar: [bool; 3],
     /// `detonate`'s grenades, each with its new parent (`Some(None)` the
@@ -872,8 +853,8 @@ impl Cod4HostState {
     }
 }
 
-/// One client's fields beside the shared tables.
-#[derive(Clone, Debug, Default)]
+/// One client's fields beside the shared tables, made anew at his connect.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cod4ClientState {
     pub rank: u8,
     pub prestige: u8,
@@ -912,6 +893,25 @@ pub struct Cod4ClientState {
     /// The GUID the client's `getchallenge` named (`getGuid`, the log's
     /// lines); empty for a bot.
     pub guid: String,
+    /// The body as the last end frame left it, what `clonePlayer` and
+    /// `dropItem` read.
+    pub corpse_source: Option<crate::game::builtins::cod4_combat::CorpseSource>,
+    /// The `death` event commands as the last end frame would play them;
+    /// `player_die` draws one (`vcod_cod4::pmove::anim::event_choices`).
+    pub death_anims: Vec<vcod_cod4::pmove::anim::EventAnim>,
+    /// `pm_flags` after the last cmd (`isOnLadder`).
+    pub pm_flags: u32,
+    /// The view after the last cmd or spawn (`getPlayerAngles`).
+    pub view_angles: [f32; 3],
+    /// `ps.velocity` after the last cmd (`getVelocity`).
+    pub velocity: [f32; 3],
+    /// The playerstate after the last cmd, what a script's `radiusDamage`
+    /// measures the client by (`radius::step`).
+    pub state: Option<vcod_cod4::pmove::PlayerState>,
+    /// The last cmd's buttons and the ones pressed since the last end frame
+    /// (`client->buttons`, `buttonsSinceLastFrame`).
+    pub buttons: u32,
+    pub buttons_since: u32,
 }
 
 /// `gclient_s` +0x3174..0x3176: whether `G_ClientDoPerFrameNotifies` last
@@ -925,20 +925,22 @@ pub struct FrameEdges {
 }
 
 impl Cod4ClientState {
-    /// `ClientSpawn`'s memset of the client (0x80a7cc9, 0x3184 bytes): the
-    /// weapons, perks, weapon flags and the per-frame notifies' state go;
-    /// the session's rank stays.
-    pub fn spawned(&mut self) {
-        self.last_weapon = 0;
-        self.edges = FrameEdges::default();
-        self.loadout = weapons::Loadout::default();
-        self.perks = 0;
-        self.weap_flags = 0;
-        self.hud_sound_id = 0;
-        self.shock_pmf = None;
-        self.last_stand = false;
-        self.last_stand_time = 0;
-        self.held_grenade = None;
+    /// `ClientSpawn`'s memset of the client (0x80a7cc9; cod4-combat.md 10.2.3.2), the view then at
+    /// the spot's `angles`. The end frame rewrites the body's three mirrors.
+    pub fn spawned(&mut self, angles: [f32; 3]) {
+        let old = std::mem::take(self);
+        *self = Cod4ClientState {
+            view_angles: angles,
+            rank: old.rank,
+            prestige: old.prestige,
+            guid: old.guid,
+            last_voice_time: old.last_voice_time,
+            buttons: old.buttons,
+            corpse_source: old.corpse_source,
+            death_anims: old.death_anims,
+            state: old.state,
+            ..Default::default()
+        };
     }
 }
 
@@ -964,13 +966,8 @@ impl Default for Cod4HostState {
             missiles: Vec::new(),
             bursts: Vec::new(),
             free_next: Vec::new(),
-            corpse_source: vec![None; MAX_CLIENTS],
             antilag: HashMap::new(),
             script_poses: Vec::new(),
-            death_anims: vec![Vec::new(); MAX_CLIENTS],
-            pm_flags: vec![0; MAX_CLIENTS],
-            view_angles: vec![[0.0; 3]; MAX_CLIENTS],
-            states: vec![None; MAX_CLIENTS],
             script_blasts: Vec::new(),
             clip: None,
             rand: vcod_common::rng::GlibcRand::new(GAME_SEED),
@@ -981,9 +978,6 @@ impl Default for Cod4HostState {
             model_tags: HashMap::new(),
             model_rigs: HashMap::new(),
             model_coll: HashMap::new(),
-            velocity: vec![[0.0; 3]; MAX_CLIENTS],
-            buttons: vec![0; MAX_CLIENTS],
-            buttons_since: vec![0; MAX_CLIENTS],
             team_radar: [false; 3],
             detonations: Vec::new(),
             planes: HashMap::new(),

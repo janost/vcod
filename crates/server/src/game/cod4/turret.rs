@@ -399,7 +399,7 @@ impl Cod4Level {
         if let Some(last) = last {
             self.place_gunner(slot, id, gun, last);
         }
-        let attack = self.rt.host.cod4().buttons[slot] & 1 != 0;
+        let attack = self.rt.host.cod4().clients[slot].buttons & 1 != 0;
         let (Some(p), Some(rec)) = (
             self.players[slot].as_mut(),
             self.rt.host.turrets.get_mut(&id),
