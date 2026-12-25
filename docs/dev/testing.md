@@ -624,7 +624,7 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
   resident set per level.
 - About 6 minutes a 1.1 map and 11 a UO map at `MINUTES=1` (`UO=1 JOBS=2`:
   all nineteen in 105 minutes).
-- Method and results: `cod11-client-soak.md`.
+- The log lines that are no fault of vcod's: `cod11-client-soak.md` 4.
 
 ### CoD2
 

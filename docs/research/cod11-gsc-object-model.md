@@ -3196,8 +3196,7 @@ the frame's snapshots. Trap: indexing them in the snapshot build, after the
 frame's writes went out, sends the first snapshot naming a new tag a message
 ahead of its string; UO's ctf flag icon (`TAG_HELMETSIDE`), whose root bone
 has no name, was then grafted as a new root for a frame
-(`cod11-client-soak.md`, the UO sweep;
-`two_clients::an_attachments_tag_reaches_the_client_before_its_snapshot`).
+(`two_clients::an_attachments_tag_reaches_the_client_before_its_snapshot`).
 `crates/server/tests/semantics_ents.rs` `probe_attach_matches_retail` replays
 the six probes.
 

@@ -130,7 +130,7 @@ CoD2 and CoD4 formats sit under their games above.
 
 | Doc | Covers |
 |---|---|
-| [cod11-client-perf.md](cod11-client-perf.md) | CoD1 and UO frame time: profile stages, cuts, what is left |
-| [cod11-client-soak.md](cod11-client-soak.md) | The CoD1 and UO client soak over every map and gametype |
+| [cod11-client-perf.md](cod11-client-perf.md) | CoD1 and UO frame time: retail's passes, samples and gamma (4), `GL_Cull` and one-sided props (5), prop LOD, cull and order (6) |
+| [cod11-client-soak.md](cod11-client-soak.md) | The CoD1 and UO client soak: what a level registers before its first frame (3), the log lines that are no fault of vcod's (4) |
 | [cod2-client-perf.md](cod2-client-perf.md) | CoD2 frame time and the CoD2 soak; retail's compiled lit and cookie shaders (8), per-vertex fog and the cell walk (9), probe weight cubes and the shadow read (10), cookie receivers (11), the depth prepass (12) |
 | [cod4-client-perf.md](cod4-client-perf.md) | CoD4 frame time: 1.7's prepass and `floatZ` (19, 35), `r_pretess` (22), its passes (24), compiled shaders (26-28), loading (34), ragdoll steps (36.5); what vcod's renderer does because of a measurement |
