@@ -447,12 +447,9 @@ Each bullet VERIFIED (the instructions at the addresses named):
 - The next op 0 gets op 1 and no redirect, the failure mark being set
   (0x110476), and clears it (0x1104d3), so the file after it is
   redirected again. VERIFIED (the instructions).
-- vcod: a file fetched over HTTP on a connected join that fails
-  `Current::check` (the announced size, the listed size or iwd checksum,
-  the record's CRC-32) gets op 7, its spool is removed and it goes back
-  on the queue for the gamestate. 1.7's client has no such ask, and a
-  1.7 join still ends on it. A disconnected fetch (7.2.8) has no server
-  to tell and ends the join as before.
+- vcod asks with op 7 only on a connected CoD4x join. 1.7's client has no such
+  ask, so a 1.7 join ends on a bad file, and a disconnected fetch (7.2.8) has
+  no server to tell.
 - Live, `cap-dl4`'s third client `vcodxc`, whose HTTP root held the iwd
   with one byte flipped, each row VERIFIED live:
 
@@ -735,13 +732,10 @@ ports. Each bullet VERIFIED (the instructions at the addresses named):
 - In `cap-two` every message to the first client from message 135 on
   carries that entry, 327 of them, after its server commands and ahead of
   `svc_snapshot`. VERIFIED live (`a.log`; the 13 of `two-x21-first.txt`).
-- vcod's client keeps the newest `configDataSequence` it read, the
-  gamestate's or an `svc 11`'s (`parse::Client::config_data_ack`), and its
-  header sends that. The server then stops repeating the entry: in
-  `cap-join1` the first client got the second's entry 2 in one message
-  and in none after its header carried 2. VERIFIED live
-  (`cod4x_live_join_spawns_and_leaves`). The second client's leave sent
-  the first no entry. VERIFIED live.
+- Once a header carries the newest `configDataSequence`, the server stops
+  repeating the entry: in `cap-join1` the first client got the second's entry
+  2 in one message and in none after its header carried 2. The second client's
+  leave sent the first no entry. VERIFIED live.
 
 ## 12. Configstrings
 
@@ -927,14 +921,6 @@ Questions for the owner:
   (the 9- or 16-byte head, section 8) and `capture::Session` (the side
   channel through `net::reliable`, section 7). `Client::new` and
   `Session::new` stay 1.7, whose bytes are unchanged.
-- Gate: `handshake-x21.txt` (`cap-noauth1`, 11.2 s from the challenge)
-  and `two-x21-first.txt` (`cap-two`'s first client, 7.3 s) walk in the 21
-  dialect: every side channel packet and message (stats request, mode 2
-  stats, gamestate), every server message (224 and 209) to its last byte
-  and every client message with its header re-encode byte for byte.
-  VERIFIED live (`net_decode::x21_join_decodes_and_reencodes`,
-  `x21_client_config_rides_the_snapshots`). The 1.7 fixtures walk as
-  before, their client headers now re-encoded too. VERIFIED live.
 - The stats cipher is not in the codec: `reliable::StatsMsg` carries the
   mode 2 block as bytes. `handshake-x21.txt`'s client stats are a fresh
   profile (`net::stats::Stats::fresh`) under the challenge in its
@@ -1018,13 +1004,6 @@ result VERIFIED live:
   `cap-vcod-probe`): joined, answered the team and class menus, spawned,
   279 snapshots in 15 s at 20 a second, no warning in the log.
 
-Left for later stages: the browser and the authenticating server's
-refusal (stage 3: a server sending `cmd 8` is not told apart yet, the
-join waits for a gamestate that never comes and ends on the session's
-30 s `no gamestate`; done in 18.4), downloads over `cmd 5` (stage 4, done in 18.5), a demo recorded
-on a CoD4x server (the writer is 1.7's), `Client::client_configs` in the
-scoreboard, and a map change on a CoD4x server, which no run made.
-
 ### 18.4 Stage 3: the refusal and the browser
 
 - The refusal. `Conn::poll` ends a protocol 21 join at the first side
@@ -1057,17 +1036,12 @@ scoreboard, and a map change on a CoD4x server, which no run made.
   eax,0x5`). VERIFIED (the instructions at 0x11e2a7..0x11e300 and
   0x11f720..0x11f8de). A joining client keeps sending, so none of them
   ends its wait. INFERRED.
-- The gate for it, `cod4x_live_withheld_gamestate_times_out` (capture
-  `cap-withheld1`), runs the release with `sv_noauth 1` behind a relay
-  that drops every server side channel fragment past the stats
-  request's. The session's join ended 15.07 s after it began with
-  `NO_GAMESTATE`; the relay dropped 292 fragments, the server's laps over
-  the 44, about 20 a second; the server logged the client connecting and
-  `dropped: EXE_DISCONNECTED`. VERIFIED live. The stage 2 gate passed on
-  the same build. VERIFIED live. That drop came only at the server's own
-  exit, after its `Received signal: Terminated`, in `cap-withheld1` and
-  `cap-withheld2`: the `disconnect` sent after the wait freed no slot,
-  and the gate checks the connect alone since. VERIFIED live. That the
+- With every server side channel fragment past the stats request's dropped by
+  a relay (`cap-withheld1`, the release with `sv_noauth 1`), the server lapped
+  over the 44 fragments, about 20 a second, and logged the client connecting.
+  It logged `dropped: EXE_DISCONNECTED` only at its own exit, after its
+  `Received signal: Terminated`, in `cap-withheld1` and `cap-withheld2`: the
+  `disconnect` sent after the wait freed no slot. VERIFIED live. That the
   server drops the commands of a client that has not acknowledged the
   gamestate it sent is INFERRED (the Q3 lineage's serverId test).
 - An authenticating server whose library sent nothing before the stats
@@ -1081,12 +1055,6 @@ scoreboard, and a map change on a CoD4x server, which no run made.
   `ki` on a CoD4x row (14), so the killcam filter (`ui_browserKillcam`)
   holds it as a 1.7 row. Nothing in the list says whether a row joins:
   no answer shows authentication (2, 14); the join's refusal does.
-- The gate for it, `cod4_browser_lists_and_marks_cod4x_servers`: a fake
-  master lists a stock row (`kc\1`) and a CoD4x one with 21.3's
-  `infoResponse` keys in their order and `ki\1`. Both show, `[CoD4x] x
-  host` is drawn, the CoD4x row's killcam is 1, the killcam filter at 1
-  keeps both and at 0 drops both, and `ui_browserShowCoD4x 0` drops the
-  CoD4x row in Internet and in Local. VERIFIED (the test).
 
 ### 18.5 Stage 4: downloads
 
@@ -1097,26 +1065,19 @@ scoreboard, and a map change on a CoD4x server, which no run made.
   stock `main` iwd, nothing outside the install, the size, the listed
   iwd checksum and, new here, the record's CRC-32 checked before the
   rename.
-- The gate, `cod4x_live_download_fetches_the_mods_files`
-  (`tools/cod4x_capture.sh` on the release with `sv_noauth 1`, `fs_game
-  mods/vcodx`, `sv_wwwDownload 1` and a loopback HTTP server on the mod's
-  homepath; capture `cap-dl2`), each result VERIFIED live:
-  - The mod: a generated iwd of two files (30263 bytes) and a copy of the
-    stock `code_post_gfx_mp.ff` as `mod.ff` (89196), written under the
-    server's homepath before its boot (7.2.4).
-  - Client one, `cl_wwwDownload` on: both files redirected
-    (`Redirecting client 'vcodxh' to http://127.0.0.1:28991/...`),
-    fetched over HTTP, op 5 for each, op 1, the gamestate; in the world
-    10.0 s after `connect`.
-  - Client two, `cl_wwwDownload` off, while the first stays in (7.2.4):
-    each file redirected, op 4 (`reported that the http download of '...'
-    failed, falling back to a server download`), the gamestate, then the
-    file in blocks over the side channel (7.2.3); in the world 27.2 s
-    after `connect`.
-  - Both clients' files landed byte for byte the server's, both spawned
-    with `m16_gl_mp`, the HTTP server saw only the first client's two
-    GETs, and the server logged both leaving with `EXE_DISCONNECTED` and
-    no `illegal download request`, `Unexpected www` or kick.
+- What the release did with a mod (`cap-dl2`: `sv_noauth 1`, `fs_game
+  mods/vcodx`, `sv_wwwDownload 1`, a loopback HTTP server on the mod's
+  homepath; a generated iwd of 30263 bytes and an 89196-byte `mod.ff`, written
+  there before its boot, 7.2.4), each result VERIFIED live:
+  - A client with `cl_wwwDownload` on: both files redirected (`Redirecting
+    client 'vcodxh' to http://127.0.0.1:28991/...`), fetched over HTTP, op 5
+    for each, op 1, the gamestate.
+  - A second with it off, while the first stays in (7.2.4): each file
+    redirected, op 4 (`reported that the http download of '...' failed,
+    falling back to a server download`), the gamestate, then the file in
+    blocks over the side channel (7.2.3).
+  - It logged both leaving with `EXE_DISCONNECTED` and no `illegal download
+    request`, `Unexpected www` or kick.
 - With 1.7's send gate of `cod4-netfields.md` 14.1 and 14.3 on the
   netchan (7.2.5) the gate passed again (capture `cap-dl3`): in the world
   7.7 s and 26.7 s after `connect`. VERIFIED live.

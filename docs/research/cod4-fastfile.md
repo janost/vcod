@@ -299,28 +299,19 @@ INFERRED (matched by callees and immediates).
   any nonzero token as inline; a slot it also tests for -1 resolves the
   rest as offsets. INFERRED (`if (ptr)` against its
   The pointer type test branches).
-- vcod resolves an offset token against: the asset recorded at each slot
-  an asset handle landed in (the list's header slots, alias slots, every
-  handle field); the struct address of each asset; shared sub-structs by
-  address (techniques, shaders, vertex declarations, texture tables,
-  water, sound files, speaker maps, rigid vertex lists, the sun light,
-  material constant tables and state bits, dynamic entities' model
-  pieces);
-  and the start and length of every struct and array loaded. Across all
-  85 zones every offset token lands on one of these. VERIFIED (the census
-  asserts none is left, a loaded sound's sample slot counting its own).
-  A physics brush's plane array arrives by offset in every zone with
-  physics models (2 to 34 a zone); the walk pools them as `brush planes`,
-  so one that starts inside another brush's array resolves. VERIFIED (the
-  census, 2026-11-19). On mp_crash, walked with its bulk data kept,
-  9579 tokens name data inside another struct's array (a leaf brush
-  node's list inside the clipmap's leaf brushes, a cell tree's static
-  model list inside an earlier one). VERIFIED. The walk keeps such shared
-  data by kind and address (`W::pool`) and copies the named run into the
-  struct that points at it; a portal's cell offset becomes an index into
-  the cell array, and the clip map's arrays that stored pointers name
-  keep their addresses (`ClipAddrs`) so `vcod_cod4::map` can turn those
-  pointers into indices (`cod4-world.md`).
+- An offset token names the asset recorded at a slot an asset handle landed in
+  (the list's header slots, alias slots, every handle field), an asset's
+  struct address, a shared sub-struct (techniques, shaders, vertex
+  declarations, texture tables, water, sound files, speaker maps, rigid vertex
+  lists, the sun light, material constant tables and state bits, dynamic
+  entities' model pieces), or a place inside a loaded array. Across all 85
+  zones every one lands on one of these. VERIFIED (the census asserts none is
+  left, a loaded sound's sample slot counting its own). A physics brush's
+  plane array arrives by offset in every zone with physics models (2 to 34 a
+  zone), and may start inside another brush's array. VERIFIED (the census,
+  2026-11-19). On mp_crash 9579 tokens name data inside another struct's array
+  (a leaf brush node's list inside the clipmap's leaf brushes, a cell tree's
+  static model list inside an earlier one). VERIFIED.
 - The clip map's `planes` slot is an offset token into the gfx world's
   `dpvsPlanes.planes`, which loads first. VERIFIED (mp_crash).
 
@@ -526,14 +517,10 @@ VERIFIED:
   sharing 181 techniques, 181 passes carrying vertex shader bytecode, 124
   images. One material, `,$levelbriefing`, has a null techset slot.
 
-vcod holds a walk to the same bounds before it allocates anything: a
-`blockSize` over 0x0FFFFFFF (an offset token's 28 bits), an `XFile.size`
-or a `blockSize` sum over 1 GiB (stock tops out at 181 MB and 101 MB,
-VERIFIED: the 72 client zones' headers),
-any data past its block's `blockSize`, a string running past it and
-inflated bytes past `size` are refused, and runtime arrays take block 1
-space without an allocation (`walk::W::advance`, `zone::ZoneStream`).
-The 85 stock zones pass unchanged.
+vcod refuses a zone past these bounds before it allocates anything: a
+`blockSize` over 0x0FFFFFFF (an offset token's 28 bits), an `XFile.size` or a
+`blockSize` sum over 1 GiB (stock tops out at 181 MB and 101 MB, VERIFIED: the
+72 client zones' headers), and any data past its block's `blockSize`.
 
 ## 12. Not walked or not decoded yet
 
