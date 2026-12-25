@@ -58,6 +58,8 @@ pub enum Effect {
     /// which every game's `default_mp.cfg` binds Esc to: what Esc does in a
     /// game.
     ToggleMenu,
+    /// `centerview` (CoDMP.exe 0x40ab60): level the view.
+    CenterView,
     /// `toggle_overlay`, vcod's own: the debug overlay.
     ToggleOverlay,
     /// `cycle_cull`, vcod's own: the next `CullMode`.
@@ -281,6 +283,7 @@ const COMMANDS: &[&str] = &[
     "-usereload",
     "bind",
     "bindlist",
+    "centerview",
     "cg_shellshock",
     "chatmodepublic",
     "chatmodeteam",
@@ -1690,7 +1693,7 @@ impl Shell {
             Some(
                 "gocrouch" | "goprone" | "togglecrouch" | "toggleprone" | "lowerstance"
                 | "raisestance" | "weaponslot" | "weapnext" | "weapprev" | "weapalt" | "weapon"
-                | "toggleads" | "leaveads",
+                | "toggleads" | "leaveads" | "centerview",
             ) => true,
             _ => false,
         }
@@ -1748,6 +1751,7 @@ impl Shell {
             "weapalt" => out.push(Effect::Impulse(Action::AltWeapon)),
             "toggleads" => out.push(Effect::Impulse(Action::ToggleAds)),
             "leaveads" => out.push(Effect::Impulse(Action::LeaveAds)),
+            "centerview" => out.push(Effect::CenterView),
             "weapon" => out.push(Effect::Weapon(arg(1).unwrap_or("").to_string())),
             // Retail stamps the weapon name before it looks the slot up and
             // prints nothing for a bad one (0x30038342).

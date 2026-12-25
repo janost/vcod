@@ -3425,6 +3425,22 @@ impl App {
         }
     }
 
+    /// `IN_CenterView` (CoDMP.exe 0x40ab60, Mac 0x1875f0, iw3mp.exe
+    /// 0x462d10): the view's pitch goes to 0.
+    fn center_view(&mut self) {
+        match &mut self.mode {
+            Mode::Online { input, net, .. } => {
+                let delta = net
+                    .snapshots()
+                    .newest()
+                    .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
+                input.center_view(delta);
+            }
+            Mode::Cod2(cam) => cam.pitch = 0.0,
+            Mode::Idle | Mode::Fly(_) | Mode::Walk { .. } => {}
+        }
+    }
+
     /// Carries out what the console's commands asked for.
     fn apply(&mut self, event_loop: &ActiveEventLoop, effects: Vec<console::shell::Effect>) {
         use console::shell::Effect;
@@ -3522,17 +3538,14 @@ impl App {
                 }
                 Effect::Button(action, down) => {
                     let freelook = self.shell.cvar_f32("cl_freelook") as i32 != 0;
-                    if let Mode::Online { input, net, .. } = &mut self.mode {
+                    if let Mode::Online { input, .. } = &mut self.mode {
                         input.key(action, down);
                         if action == play::input::Action::MLook && !down && !freelook {
-                            let delta = net
-                                .snapshots()
-                                .newest()
-                                .map_or(0, |s| s.ps.get(net.protocol(), PsField::DeltaAngles0));
-                            input.center_view(delta);
+                            self.center_view();
                         }
                     }
                 }
+                Effect::CenterView => self.center_view(),
                 Effect::Impulse(action) => {
                     if let Mode::Online { input, net, .. } = &mut self.mode {
                         // A held board takes both first (cgame 0x30038040).
@@ -5641,6 +5654,36 @@ mod tests {
         let mut app = bare_app(vcod_common::game::Game::Cod1);
         app.mode = online_mode(net, None, None);
         (app, server)
+    }
+
+    #[test]
+    fn centerview_levels_every_games_view() {
+        let (mut app, _server) = app_in_game();
+        let press = |app: &mut App| {
+            app.shell.execute("bind K centerview");
+            let effects = app.shell.key_event("K", true);
+            assert_eq!(effects, [console::shell::Effect::CenterView]);
+            app.center_view();
+        };
+        let pitch = |app: &mut App| match &mut app.mode {
+            Mode::Online { input, .. } => input.build(100, &Default::default()).angles[0],
+            _ => unreachable!(),
+        };
+        if let Mode::Online { input, .. } = &mut app.mode {
+            input.mouse([20.0, 0.0]);
+        }
+        assert_ne!(pitch(&mut app), 0);
+        press(&mut app);
+        assert_eq!(pitch(&mut app), 0, "CoD1 and UO");
+
+        let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
+        (cam.pitch, cam.yaw) = (0.3, 1.0);
+        app.mode = Mode::Cod2(cam);
+        press(&mut app);
+        let Mode::Cod2(cam) = &app.mode else {
+            unreachable!()
+        };
+        assert_eq!((cam.pitch, cam.yaw), (0.0, 1.0), "CoD2 and CoD4");
     }
 
     /// Turns the boundary on for one test's thread.
