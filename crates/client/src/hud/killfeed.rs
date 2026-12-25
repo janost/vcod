@@ -180,8 +180,6 @@ mod tests {
         assert_eq!(icon(25, true), "killIconDied");
     }
 
-    /// Every icon the switch names has art: a shader script's image or a
-    /// file of its own.
     fn mod_icons_resolve(fs: &vcod_common::pk3::Pk3Fs, uo: bool) {
         let shaders = vcod_common::shader::ShaderLib::load(fs);
         for m in 0..32 {
@@ -198,6 +196,8 @@ mod tests {
         }
     }
 
+    /// Every icon the switch names has art: a shader script's image or a
+    /// file of its own.
     #[test]
     fn every_mod_icon_resolves_to_an_image() {
         if let Some(fs) = vcod_common::testing::game_fs_11() {
