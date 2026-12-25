@@ -563,6 +563,8 @@ Ranked by how much a player notices.
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
    dedicated server runs none either).
 
+- The moving texture of the single-player `scroll` sets (tank treads) on a
+  custom map: vcod lights them and the texture stands still.
 - Script functions a mod may call and vcod lacks: `allclientsprint`,
   `allowads`, `allowjump`, `allowsprint`, `ambientstop`, `ban`,
   `clientprint`, `closefile`, `createprintchannel`,
