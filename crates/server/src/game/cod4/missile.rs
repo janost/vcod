@@ -843,7 +843,7 @@ impl Cod4Level {
                     entity: b.id.0,
                     startsolid: false,
                     hit_location: 0,
-                    part: h.part,
+                    part: h.part.to_string(),
                 };
             }
         }

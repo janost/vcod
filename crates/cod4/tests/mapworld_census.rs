@@ -7,7 +7,6 @@
 //! agree on a sample of points. Prints a line per map.
 //! `COD4_MAPS=a,b` keeps only maps whose name holds one of those words.
 
-use std::sync::Arc;
 use vcod_cod4::map::Map;
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
@@ -128,7 +127,7 @@ fn every_stock_map_converts_with_its_indices_in_range() {
     let mut src = Cod4Source::open(&install).unwrap();
     for name in &maps {
         let (map, walked) = Map::load(&install, "english", name).unwrap();
-        src.add_zone(Arc::new(walked.assets));
+        src.add_zone(walked.assets);
         let lightmaps: Vec<LightmapImages> = map
             .lightmaps
             .iter()

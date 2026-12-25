@@ -2299,9 +2299,9 @@ mod tests {
             check("cod2", &facts, &rows);
         }
         if let Some(install) = vcod_cod4::testing::cod4_install() {
-            use vcod_cod4::walk::{WalkOptions, walk};
-            let z = vcod_cod4::zone::Zone::open_path(&install.zone("english", "common_mp"));
-            let assets = walk(z.unwrap(), WalkOptions { keep_bulk: true })
+            use vcod_cod4::walk::{WalkOptions, walk_file};
+            let zone = install.zone("english", "common_mp");
+            let assets = walk_file(&zone, WalkOptions { keep_bulk: true })
                 .unwrap()
                 .assets;
             let facts = |name: &str| {

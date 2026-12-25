@@ -547,7 +547,7 @@ pub(crate) fn live_war_pair_with<T: Send + 'static>(
                 clk_sleep(Duration::from_millis(16));
                 continue;
             };
-            hud.update(&mut s, &fired, scene.server_time);
+            hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             let quads = hud.build(
                 &s,
                 (1280.0, 960.0),
