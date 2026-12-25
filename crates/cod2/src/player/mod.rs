@@ -678,7 +678,6 @@ impl PlayerBody {
 
     /// [`Self::pose_in`]; a `drawn` pose skips the engine records
     /// (`playerpose::pose_player_drawn`), which only a trace reads.
-    #[expect(clippy::too_many_arguments)]
     fn pose_with(
         &self,
         rig: &PlayerRig,

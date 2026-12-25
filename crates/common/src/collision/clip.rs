@@ -62,7 +62,6 @@ impl Capsule {
 /// `start` to `end`. Its six sides are axial, which take a capsule as its
 /// box, so the sweep is the box's. A contact it makes names `entity`
 /// ([`CollisionWorld::entity_num`](super::CollisionWorld::entity_num)) and its `hit` is `Prim::Clip(contents)`.
-#[expect(clippy::too_many_arguments)]
 pub fn clip_entity_box(
     trace: &mut Trace,
     start: Vec3,
@@ -292,7 +291,6 @@ pub(super) fn clip_brush_capsule(
 /// `offsets[signbits]`) and stored. Its side walk is [`BrushSides::clip`],
 /// the capsule arm's: a leave fraction takes no `SURFACE_CLIP_EPSILON`
 /// (coduo-vehicles.md 17.5).
-#[expect(clippy::too_many_arguments)]
 pub(super) fn clip_brush_box(
     trace: &mut Trace,
     start: Vec3,
@@ -709,7 +707,6 @@ pub(super) fn patch_meets(
 /// 0x80556e9). A hit replaces the trace's only when it is strictly closer,
 /// retail's `enterFrac < tw->trace.fraction`. `arith` (and `uo`,
 /// [`WorldPatch::clip`]) picks the build of the patch and of its trace.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn clip_patch(
     trace: &mut Trace,
     start: Vec3,

@@ -279,7 +279,6 @@ pub mod cod1 {
 
     /// A box trace's answer, taped. `live` traces the real world, and
     /// `entity_num` names what a live trace stopped on.
-    #[expect(clippy::too_many_arguments)]
     pub fn trace(
         tape: &Tape,
         start: Vec3,

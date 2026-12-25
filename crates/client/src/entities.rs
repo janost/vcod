@@ -328,7 +328,6 @@ impl AssemblyCache {
     /// The cached assembly for `key`, or `None` while parts are outstanding.
     /// A part already in `parts` is adopted for free; a new one costs one unit
     /// of `budget`, and a spent budget ends the call.
-    #[expect(clippy::too_many_arguments)] // one call site, all context params
     pub fn resolve(
         &mut self,
         key: &[String],
@@ -1689,7 +1688,6 @@ fn trace_down(world: MoveWorld, gunner: u32, mut at: Vec3, gun_z: f32) -> Vec3 {
 /// `weapon_flash` also gets `b.ps.weapon` unconditionally: that player's body
 /// is the skipped entity, and playerState-ring fire events
 /// (`entity_num == u32::MAX`) need its exact `worldFlashEffect`.
-#[expect(clippy::too_many_arguments)]
 pub fn build_instances(
     scene: &mut EntityScene,
     (a, b, f): (SnapView, SnapView, f32),
@@ -2578,7 +2576,6 @@ fn draw_player(
 }
 
 /// The player's anim clocks, controllers and the pose they blend.
-#[expect(clippy::too_many_arguments)]
 fn step_player_pose(
     fr: &Frame,
     anims: &PlayerAnims,

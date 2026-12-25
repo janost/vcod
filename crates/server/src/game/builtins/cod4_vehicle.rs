@@ -11,8 +11,8 @@ use crate::game::slot::ClientSlot;
 use glam::Vec3;
 use vcod_gsc::{Cx, ErrorKind, Host, Target, Value};
 
-use super::Builtin;
 use super::entity::entity_receiver;
+use super::{Builtin, Recv, Ret};
 use crate::game::cod4::vehicle::{Heli4, MPH, TurretTarget, VehInfo, VehShot};
 use crate::game::host::GameHost;
 use crate::game::temp_entity::{Scope, TempEntity};
@@ -132,12 +132,7 @@ fn owner(host: &mut GameHost, cx: &mut Cx, v: Option<&Value>) -> Result<(usize, 
 /// `spawnPlane(owner, classname, origin[, spawnflags])`: the classname's
 /// spawn (a `script_model`), then `ET_PLANE` and the owner's team and
 /// slot in `teamAndOwnerIndex`.
-fn spawn_plane(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn spawn_plane(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (slot, team) = owner(host, cx, a.first())?;
     let rest: Vec<Value> = a.iter().skip(1).copied().collect();
     let v = super::entity::spawn(host, cx, None, &rest)?;
@@ -150,12 +145,7 @@ fn spawn_plane(
 /// `spawnHelicopter(owner, origin, angles, vehicleInfo, model)`: a
 /// `script_vehicle` with the model, `ET_HELICOPTER`, its turret read off
 /// the `vehicles/<info>` file.
-fn spawn_helicopter(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn spawn_helicopter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let (slot, team) = owner(host, cx, a.first())?;
     let origin = vector(a.get(1), "spawnHelicopter takes an origin")?;
     let angles = vector(a.get(2), "spawnHelicopter takes angles")?;
@@ -192,7 +182,7 @@ fn spawn_helicopter(
 }
 
 /// The receiver's helicopter, for a method to change.
-fn heli(host: &mut GameHost, recv: Option<Target>) -> Result<&mut Heli4, ErrorKind> {
+fn heli(host: &mut GameHost, recv: Recv) -> Result<&mut Heli4, ErrorKind> {
     let id = entity_receiver(recv)?;
     host.cod4_mut()
         .helis
@@ -204,33 +194,24 @@ fn heli(host: &mut GameHost, recv: Option<Target>) -> Result<&mut Heli4, ErrorKi
 /// A method that stores its one number on the helicopter.
 fn store(
     host: &mut GameHost,
-    recv: Option<Target>,
+    recv: Recv,
     a: &[Value],
     usage: &'static str,
     set: fn(&mut Heli4, f32),
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let v = float(a.first(), usage)?;
     set(heli(host, recv)?, v);
     Ok(Value::Undefined)
 }
 
 /// A method that clears one field of the helicopter.
-fn clear(
-    host: &mut GameHost,
-    recv: Option<Target>,
-    unset: fn(&mut Heli4),
-) -> Result<Value, ErrorKind> {
+fn clear(host: &mut GameHost, recv: Recv, unset: fn(&mut Heli4)) -> Ret {
     unset(heli(host, recv)?);
     Ok(Value::Undefined)
 }
 
 /// `freeHelicopter()`: the vehicle state goes; the entity stays.
-fn free_helicopter(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn free_helicopter(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     host.cod4_mut().helis.retain(|h| h.id != id);
     Ok(Value::Undefined)
@@ -239,12 +220,7 @@ fn free_helicopter(
 /// `setSpeed(mph[, accel[, decel]])`: units a second (17.6 a mph); the
 /// deceleration half the acceleration unless given; a helicopter speeding
 /// up caps its acceleration at its speed.
-fn set_speed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_speed(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let h = heli(host, recv)?;
     let speed = float(a.first(), "setSpeed takes a speed")? * MPH;
     if speed < 0.0 {
@@ -275,12 +251,7 @@ fn set_speed(
 }
 
 /// `setYawSpeed(speed, accel[, decel[, overshoot]])`, degrees a second.
-fn set_yaw_speed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_yaw_speed(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let speed = float(a.first(), "setYawSpeed takes a speed")?;
     let accel = float(a.get(1), "setYawSpeed takes an acceleration")?;
     let decel = match a.get(2) {
@@ -311,12 +282,7 @@ fn set_yaw_speed(
     Ok(Value::Undefined)
 }
 
-fn set_max_pitch_roll(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_max_pitch_roll(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let p = float(a.first(), "setMaxPitchRoll takes a pitch")?;
     let r = float(a.get(1), "setMaxPitchRoll takes a roll")?;
     let h = heli(host, recv)?;
@@ -327,12 +293,7 @@ fn set_max_pitch_roll(
 
 /// `setHoverParams(radius[, speed[, accel]])`: the radius in units, the
 /// speed and rate as given (not mph).
-fn set_hover_params(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_hover_params(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let r = float(a.first(), "setHoverParams takes a radius")?;
     let speed = a
         .get(1)
@@ -355,12 +316,7 @@ fn set_hover_params(
 
 /// `setVehGoalPos(pos[, stop])`: the flight heads there, stopping on it
 /// with a true `stop`; the speeds must be set first.
-fn set_veh_goal_pos(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_veh_goal_pos(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let goal = vector(a.first(), "setVehGoalPos takes a position")?;
     let stop = match a.get(1) {
         Some(v) => v.as_bool()?,
@@ -382,12 +338,7 @@ fn set_veh_goal_pos(
 
 /// `setLookAtEnt(ent)` (0x809c900): the yaw turns toward the entity from
 /// then on; refused on a vehicle with no health.
-fn set_look_at_ent(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_look_at_ent(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Entity(t)) = a.first() else {
         return Err(ErrorKind::Custom("Invalid entity".into()));
     };
@@ -411,12 +362,7 @@ fn weapon_index(host: &GameHost, name: &str) -> u32 {
 }
 
 /// `setVehWeapon(name)`: `s.weapon`.
-fn set_veh_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_veh_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let name = string(cx, a.first(), "setVehWeapon takes a weapon")?.to_owned();
     let w = weapon_index(host, &name);
     heli(host, recv)?.weapon = w;
@@ -426,12 +372,7 @@ fn set_veh_weapon(
 /// `fireWeapon([tag[, target[, offset]]])`: one round of `s.weapon` from
 /// the tag, which the level's next vehicle pass flies; a projectile
 /// weapon hands back its missile entity at once.
-fn fire_weapon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn fire_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let weapon = heli(host, recv)?.weapon;
     if weapon == 0 {
@@ -477,23 +418,13 @@ fn fire_weapon(
     Ok(missile.map_or(Value::Undefined, Value::Entity))
 }
 
-fn set_turret_target_vec(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_turret_target_vec(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let p = vector(a.first(), "setTurretTargetVec takes a position")?;
     heli(host, recv)?.target = Some(TurretTarget::Pos(p));
     Ok(Value::Undefined)
 }
 
-fn set_turret_target_ent(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_turret_target_ent(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Entity(t)) = a.first() else {
         return Err(ErrorKind::BadType("setTurretTargetEnt takes an entity"));
     };
@@ -510,12 +441,7 @@ fn set_turret_target_ent(
 /// of the 32 slots takes the entity (or the point), the strength and the
 /// reach, and its number comes back. `G_RunMissile` bends an unguided
 /// rocket by every slot in use (`Cod4Level::attract`).
-fn create_attractor(
-    host: &mut GameHost,
-    a: &[Value],
-    attract: bool,
-    on_entity: bool,
-) -> Result<Value, ErrorKind> {
+fn create_attractor(host: &mut GameHost, a: &[Value], attract: bool, on_entity: bool) -> Ret {
     // `G_FreeEntity` clears the slots naming the entity it frees
     // (0x8093402); vcod clears them when a slot is next looked for.
     for slot in 0..crate::game::cod4::missile::MAX_ATTRACTORS {
@@ -557,49 +483,24 @@ fn create_attractor(
     Ok(Value::Int(slot as i32))
 }
 
-fn missile_create_attractor_ent(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn missile_create_attractor_ent(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     create_attractor(host, a, true, true)
 }
 
-fn missile_create_attractor_origin(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn missile_create_attractor_origin(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     create_attractor(host, a, true, false)
 }
 
-fn missile_create_repulsor_ent(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn missile_create_repulsor_ent(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     create_attractor(host, a, false, true)
 }
 
-fn missile_create_repulsor_origin(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn missile_create_repulsor_origin(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     create_attractor(host, a, false, false)
 }
 
 /// `missile_deleteAttractor(n)` (0x80933b0): slot `n` free again.
-fn missile_delete_attractor(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn missile_delete_attractor(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let n = match a.first() {
         Some(&Value::Int(n)) => n,
         _ => return Err(ErrorKind::BadType("not an int")),
@@ -614,12 +515,7 @@ fn missile_delete_attractor(
 
 /// `rocket missile_setTarget([ent[, offset]])` (0x80c5f34): the rocket's
 /// guidance steers at the entity plus the offset (none without one).
-fn missile_set_target(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn missile_set_target(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let cn = cx.intern_folded("classname");
     let rocket =
@@ -650,12 +546,7 @@ fn missile_set_target(
 /// their deltas; the client's physics flies it. Only script models,
 /// brush models, origins and lights take it. The part stops clipping and
 /// taking damage (`r.contents` and `takedamage` 0, 0x809afb4).
-fn physics_launch(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn physics_launch(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let cn = cx.intern_folded("classname");
     let class = match host.get_field(cx, id, cn) {
@@ -698,12 +589,7 @@ fn physics_launch(
 /// the inner radius and the magnitude in `lerp.u` words 0 and 1
 /// (0x80bd00e). They ride `origin2` here, which
 /// `Cod4Level::temp_entities4` writes to those words for this event.
-fn physics_explosion_sphere(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn physics_explosion_sphere(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     physics_explosion(host, cx, a, EV_PHYS_EXPLOSION_SPHERE)
 }
 
@@ -711,12 +597,7 @@ fn physics_explosion_sphere(
 /// and checks on an `EV_PHYS_EXPLOSION_CYLINDER`
 /// (`Scr_PhysicsExplosionCylinder`), which the client measures
 /// and pushes level (cod4-player-anims.md 10.1).
-fn physics_explosion_cylinder(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn physics_explosion_cylinder(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     physics_explosion(host, cx, a, EV_PHYS_EXPLOSION_CYLINDER)
 }
 
@@ -728,12 +609,7 @@ fn physics_explosion_cylinder(
 /// minimum at most the maximum, or the script errors (0x80bce45,
 /// 0x80bceff, 0x80bcef1, 0x80bcedf). Each client lifts its own props
 /// with it (cod4-world.md 13.8).
-fn physics_jitter(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn physics_jitter(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if a.len() != 5 {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
@@ -776,12 +652,7 @@ fn physics_jitter(
     Ok(Value::Undefined)
 }
 
-fn physics_explosion(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    a: &[Value],
-    event: i32,
-) -> Result<Value, ErrorKind> {
+fn physics_explosion(host: &mut GameHost, cx: &mut Cx, a: &[Value], event: i32) -> Ret {
     if a.len() != 4 {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
@@ -829,7 +700,7 @@ mod tests {
     }
 
     /// A helicopter on a fresh entity, its receiver.
-    fn heli_on(host: &mut GameHost, cx: &mut Cx) -> Option<Target> {
+    fn heli_on(host: &mut GameHost, cx: &mut Cx) -> Recv {
         let id = host.ents.spawn(cx).unwrap();
         host.cod4_mut()
             .helis

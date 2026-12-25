@@ -295,7 +295,6 @@ fn placed_at(origin: Vec3, yaw: f32) -> glam::Mat4 {
 /// `start..end` against the hit boxes of `skel` under `pose` and
 /// `controls`, placed by `placed`, nearer than `limit`: the hit, its
 /// struck face's normal in the model's frame.
-#[allow(clippy::too_many_arguments)]
 fn trace_pose(
     skel: &vcod_common::skeleton::Skeleton,
     pose: &Pose4,
@@ -881,7 +880,6 @@ impl Cod4Level {
     }
 
     /// A bullet's `G_DamageClient` at the shot's time.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn damage_client(
         &mut self,
         who: Parties,
@@ -911,7 +909,6 @@ impl Cod4Level {
     /// weapon's location multiplier (not on a melee), at least 1, into
     /// `CodeCallback_PlayerDamage`, then the playerstate half the script's
     /// `finishPlayerDamage` queued.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn damage_from(
         &mut self,
         Parties { victim, attacker }: Parties,

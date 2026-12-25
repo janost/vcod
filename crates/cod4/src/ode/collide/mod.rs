@@ -129,7 +129,6 @@ pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
 /// arm for the geom's class (cod4-gsc.md 3.6.1), every normal turned to
 /// point out of the world into the geom. `narrow_max` is
 /// `phys_narrowObjMaxLength`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn collide_geom(
     world: &dyn Pieces,
     g: &Geom,

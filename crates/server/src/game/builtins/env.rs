@@ -1,8 +1,8 @@
 //! Builtins that write map-wide engine state: fog and the ambient track.
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("setcullfog", set_cull_fog),
@@ -16,12 +16,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// what `setCullFog` means. Retail writes `1` there on both captured maps
 /// (docs/research/cod11-server-handshake.md, "Map-dependent"); the field's
 /// meaning is in docs/protocol-1.1.md, "Constants worth having".
-fn set_cull_fog(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_cull_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     if args.len() != 6 {
         return Err(ErrorKind::BadType("setCullFog takes six arguments"));
     }
@@ -34,12 +29,7 @@ fn set_cull_fog(
 /// the density below 1 is what selects exponential fog. Retail refuses a
 /// density outside (0, 1), a colour outside [0, 1] and a negative time
 /// (docs/research/cod11-gametypes-re-bel.md, section 2).
-fn set_exp_fog(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     if args.len() != 5 {
         return Err(ErrorKind::BadType("setExpFog takes five arguments"));
     }
@@ -62,12 +52,7 @@ fn floats(args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
 /// with the transition time in milliseconds, through `G_setfog` (0x48fa4),
 /// which is `trap_SetConfigstring(12, ...)` (UO's 13, `CsLayout::fog`). Both
 /// builtins reject a colour outside [0, 1] and a negative time.
-fn write_fog(
-    host: &mut GameHost,
-    cx: &Cx,
-    head: [f32; 6],
-    seconds: f32,
-) -> Result<Value, ErrorKind> {
+fn write_fog(host: &mut GameHost, cx: &Cx, head: [f32; 6], seconds: f32) -> Ret {
     if head[3..].iter().any(|c| !(0.0..=1.0).contains(c)) {
         return Err(ErrorKind::BadType(
             "red/green/blue color components must be in the range [0, 1]",
@@ -91,12 +76,7 @@ fn write_fog(
 /// times 1000 plus 0.5, truncated (docs/research/cod11-sound-system.md, "Per
 /// gsc call"). A restart re-sends slot 3 because `t` moves with the level
 /// clock (map-cycle doc 4.5).
-fn ambient_play(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let slot = host.profile.spawn.ambient_slot;
     debug_assert!(
         host.configstrings.len() > slot,

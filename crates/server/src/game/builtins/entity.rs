@@ -22,7 +22,7 @@ use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
 /// (docs/research/cod11-combat.md 14.7.2).
 const DELETE_DEFER_MS: i32 = 100;
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getent", get_ent),
@@ -66,7 +66,7 @@ fn values_match(cx: &Cx, a: Value, b: Value) -> bool {
 /// error, the same shape a field access on a non-entity would raise. Shared
 /// with the other families whose builtins are entity methods, so there is
 /// one definition of what a valid receiver is.
-pub(crate) fn entity_receiver(recv: Option<Target>) -> Result<EntId, ErrorKind> {
+pub(crate) fn entity_receiver(recv: Recv) -> Result<EntId, ErrorKind> {
     match recv {
         Some(Target::Entity(id)) => Ok(id),
         _ => Err(ErrorKind::BadType("needs an entity receiver")),
@@ -78,12 +78,7 @@ pub(crate) fn entity_receiver(recv: Option<Target>) -> Result<EntId, ErrorKind> 
 /// and stored as a hint-string configstring slot. A plain `""` clears it
 /// (retail's 0xff). Only a `trigger_use` takes one
 /// (docs/research/cod11-gametypes-re-bel.md 4).
-fn set_hint_string(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     if host.triggers.get(id).map(|t| t.kind) != Some(crate::game::trigger::TriggerKind::Use) {
         return Err(ErrorKind::BadType(
@@ -120,12 +115,7 @@ fn set_hint_string(
 /// mover's `Use_BinaryMover` runs it to the world origin and back, and a
 /// map `misc_spawner`'s `misc_spawner_use` drops its item 100 ms on
 /// (cod11-combat.md 5.9.3).
-fn use_by(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn use_by(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(&Value::Entity(user)) = args.first() else {
         return Err(ErrorKind::BadType("not an entity"));
@@ -167,12 +157,7 @@ fn use_by(
 /// use, no filter. `Scr_GetEntArray` branches on the parameter count at
 /// 0x61989 and runs the same slot walk with the field compare dropped;
 /// `_gameobjects::main` is the caller in the stock corpus.
-pub fn get_ent_array(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_ent_array(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     if args.is_empty() {
         let ids: Vec<EntId> = host.ents.iter_inuse().map(|(id, _)| id).collect();
         let arr = cx.new_array();
@@ -234,12 +219,7 @@ pub fn get_ent_array(
 /// what every `isDefined(getEnt(...))` in the corpus tests. `Scr_GetEnt` is
 /// its own function on retail and takes no unfiltered form, so the argument
 /// check is here rather than shared with `get_ent_array`.
-pub fn get_ent(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_ent(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if args.len() != 2 {
         return Err(ErrorKind::BadType("getEnt takes a value and a key"));
     }
@@ -260,12 +240,7 @@ pub fn get_ent(
 /// tells them apart. `Op::CallBuiltin` only supplies a receiver for an actual
 /// method call, so a free `spawn(...)` inside a client's own thread still
 /// lands on the free form. Object model doc, section 20.
-pub fn spawn(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn spawn(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     match recv {
         Some(Target::Entity(id)) => client_spawn(host, cx, id, args),
         _ => spawn_entity(host, cx, args),
@@ -282,12 +257,7 @@ pub fn spawn(
 /// not read out of `ClientSpawn`; the doc section says why it has to happen.
 /// The sim itself lives in `Server`, out of a builtin's reach, so the move
 /// leaves as a queued `SpawnRequest`.
-fn client_spawn(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    id: EntId,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> Ret {
     let slot = ClientSlot::of_entity(&host.ents, id)
         .ok_or(ErrorKind::BadType("that entity is not a player"))?
         .index();
@@ -493,7 +463,7 @@ fn spawn_think(
 /// `spawn(classname, origin [, spawnflags])` (0x5d268): a live entity with
 /// the fields set, numbered after everything already in the table. An item
 /// classname makes an item (`dm.gsc`'s `dropHealth` spawns `item_health`).
-fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Result<Value, ErrorKind> {
+fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     let num = super::args::as_float;
     // CoD4's `spawn("trigger_radius", origin, flags, radius, height)`: the
     // stock claymore and C4 detection triggers (`_weapons.gsc`,
@@ -567,12 +537,7 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Result<Valu
 }
 
 /// `spawnStruct()`: a bare struct, unrelated to the entity table.
-pub fn spawn_struct(
-    _host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn spawn_struct(_host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Struct(cx.new_struct()))
 }
 
@@ -588,12 +553,7 @@ pub fn spawn_struct(
 /// entity first (cod11-gsc-object-model.md 14), which ends a stock
 /// `point endon("death")` on a deleted `bas` spawn point. CoD4's number
 /// joins the free list in the call (`HostProfile::delete_queues_number`).
-pub fn delete(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let client = host.ents.get(id).is_some_and(|e| e.client.is_some());
     if client && host.profile.delete_refuses_client {
@@ -626,7 +586,7 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
         .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
 }
 
-fn set_hidden(host: &mut GameHost, recv: Option<Target>, hidden: bool) -> Result<Value, ErrorKind> {
+fn set_hidden(host: &mut GameHost, recv: Recv, hidden: bool) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
@@ -663,7 +623,7 @@ fn link_submodel(host: &mut GameHost, id: EntId, linked: bool) {
 /// (docs/research/cod11-mantle.md, "A submodel's brushes are its entity's").
 /// `_load.gsc` `notsolid()`s every `exploder` brush model at map load, which
 /// is the only place three stock maps lose that collision.
-fn set_solid(host: &mut GameHost, recv: Option<Target>, solid: bool) -> Result<Value, ErrorKind> {
+fn set_solid(host: &mut GameHost, recv: Recv, solid: bool) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
         .ents
@@ -698,39 +658,19 @@ fn set_solid(host: &mut GameHost, recv: Option<Target>, solid: bool) -> Result<V
 /// `hide()`/`show()` and `solid()`/`notSolid()` flip real flags on the
 /// entity, not script-struct keys: `_load.gsc` hides every exploder model
 /// at load, and a hidden entity goes out with `EF_NODRAW`.
-pub fn hide(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn hide(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     set_hidden(host, recv, true)
 }
 
-pub fn show(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn show(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     set_hidden(host, recv, false)
 }
 
-pub fn solid(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn solid(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     set_solid(host, recv, true)
 }
 
-pub fn not_solid(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn not_solid(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     set_solid(host, recv, false)
 }
 
@@ -741,12 +681,7 @@ pub fn not_solid(
 /// model's bounds from here (combat doc 14.7). 1.7's (0x80c3c6c) links
 /// nothing: the entity keeps its place until its next link
 /// (cod4-collision.md 3.4.1.5.1).
-pub fn set_model(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("setModel takes a model name"));
@@ -784,12 +719,7 @@ pub fn set_model(
 
 /// `getOrigin()`, the receiver's origin slot, read the way a `.origin`
 /// script access is.
-pub fn get_origin(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_origin(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let origin = cx.intern_folded("origin");
     Ok(host.get_field(cx, id, origin))
@@ -798,12 +728,7 @@ pub fn get_origin(
 /// `getEntityNumber()`. A HUD element is not a gentity, it has its own field
 /// table, so asking for its entity number is a type error
 /// (docs/research/cod11-gsc-object-model.md section 3).
-pub fn get_entity_number(
-    _host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_entity_number(_host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     if id.0 >= FIRST_HUD_ELEM {
         return Err(ErrorKind::BadType(
@@ -825,12 +750,7 @@ pub fn get_entity_number(
 ///
 /// The one thing not carried is the `gentity_t+0x7c` word retail keeps off
 /// the second trace: ours carries no entity identity.
-pub fn place_spawnpoint(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn place_spawnpoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let origin_field = cx.intern_folded("origin");
     let Value::Vector(origin) = host.get_field(cx, id, origin_field) else {
@@ -891,12 +811,7 @@ const DROP_DISTANCE: f32 = 262144.0;
 /// `isPlayer(ent)`: whether `ent` is a live client's entity, retail's
 /// `ent->client` read; a handle to a client who left is the VM's dead
 /// entity type there and reads 0.
-pub fn is_player(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_player(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     // A non-entity answers false rather than refusing: retail's `isPlayer`
     // (0x5efd4) opens with `Scr_GetType(0)` and jumps straight to
     // `Scr_AddInt(0)` for anything but type 7, so `isPlayer(undefined)` is 0.
@@ -914,12 +829,7 @@ pub fn is_player(
 /// otherwise `health > 0` (docs/research/cod11-gsc-object-model.md, 23.5). A
 /// client's health lives on the host's vitals array, not the generic field
 /// table; any other entity reads its `health` field as an int.
-pub fn is_alive(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_alive(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::Entity(id)) = args.first() else {
         return Ok(Value::Int(0));
     };
@@ -938,12 +848,7 @@ pub fn is_alive(
 /// `isDefined(x)`: false for a missing argument, `undefined` itself, and a
 /// handle whose slot is free or reused, as on retail: a handle carries its
 /// slot's generation (`ObjectTable`; gsc-language doc, section 9).
-pub fn is_defined(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_defined(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let defined = match args.first() {
         None | Some(Value::Undefined) => false,
         Some(Value::Entity(id)) => host.ents.get(*id).is_some(),
@@ -954,12 +859,7 @@ pub fn is_defined(
 
 /// `isTouching(other)`: a box (a client's capsule) against a trigger's
 /// brushes, else a box overlap (`trigger::entity_contact`).
-pub fn is_touching(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn is_touching(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let a = entity_receiver(recv)?;
     let Some(Value::Entity(b)) = args.first() else {
         return Err(ErrorKind::BadType("isTouching takes an entity"));
@@ -980,12 +880,7 @@ pub fn is_touching(
 /// Anything else goes through `crate::game::link`, gated on the receiver's
 /// link bit (`link::has_link_bit`, 23.2). A turret's record reads the gun's
 /// own pose, so the barrel and its gunner follow the link.
-pub fn link_to(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let child = entity_receiver(recv)?;
     let Some(&Value::Entity(parent)) = args.first() else {
         return Err(ErrorKind::BadType("linkTo needs an entity to link to"));
@@ -1024,7 +919,7 @@ fn link_client(
     slot: ClientSlot,
     child: EntId,
     parent: EntId,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let origin = cx.intern_folded("origin");
     let at = |host: &mut GameHost, cx: &mut Cx, id| host.vec_field_at(cx, id, origin).to_array();
     let child = at(host, cx, child);
@@ -1044,12 +939,7 @@ fn link_client(
 /// `self unlink()` (0x5d594), `G_EntUnlink`: the entity stays where the link
 /// last put it. A no-op on an unlinked entity: `G_EntUnlink` does nothing
 /// without a link record.
-pub fn unlink(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn unlink(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     if let Some(slot) = ClientSlot::of_entity(&host.ents, id) {
         host.client_link_ops.push((slot.index(), LinkOp::Unlink));
@@ -1060,12 +950,7 @@ pub fn unlink(
 }
 
 /// `self enableLinkTo()` (0x5d5d0, `crate::game::link::enable`).
-pub fn enable_link_to(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn enable_link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     super::super::link::enable(host, cx, id)
         .map(|()| Value::Undefined)
@@ -1079,26 +964,22 @@ pub fn enable_link_to(
 pub fn enable_grenade_touch_damage(
     host: &mut GameHost,
     _cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     _args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     set_grenade_touch(host, recv, true)
 }
 
 pub fn disable_grenade_touch_damage(
     host: &mut GameHost,
     _cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     _args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     set_grenade_touch(host, recv, false)
 }
 
-fn set_grenade_touch(
-    host: &mut GameHost,
-    recv: Option<Target>,
-    on: bool,
-) -> Result<Value, ErrorKind> {
+fn set_grenade_touch(host: &mut GameHost, recv: Recv, on: bool) -> Ret {
     let id = entity_receiver(recv)?;
     match host.triggers.get_mut(id).and_then(|t| t.spec.as_mut()) {
         Some(spec) => {

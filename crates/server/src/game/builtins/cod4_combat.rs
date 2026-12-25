@@ -12,9 +12,9 @@ use vcod_cod4::pmove::anim::EventAnim;
 use vcod_common::net::msg::EsField;
 use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
-use super::Builtin;
 use super::client::client_receiver;
 use super::cod4_client::{weapon_arg, with_loadout};
+use super::{Builtin, Recv, Ret};
 use crate::game::cod4::combat::{AltAmmo, Damage4, HITLOC_NAMES, Item4, ev};
 use crate::game::host::GameHost;
 use crate::game::temp_entity::{Scope, TempEntity};
@@ -40,12 +40,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 ];
 
 /// `self getPlayerAngles()`: the view as the last cmd left it.
-fn get_player_angles(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_player_angles(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     Ok(Value::Vector(
         host.cod4()
@@ -67,12 +62,7 @@ const TR_RAGDOLL_INTERPOLATE: i32 = 11;
 /// `TR_INTERPOLATE` to 11, `TR_GRAVITY` to 10, anything else to 9. The
 /// client runs the ragdoll once it sees one (cod4-combat.md 5.1). Only a
 /// corpse carries a body here; on any other entity it does nothing.
-fn start_ragdoll(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn start_ragdoll(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let p = &crate::game::cod4::COD4_HOST_PROTO;
     if let Some(b) = host.bodies.body_mut(id.0) {
@@ -90,12 +80,7 @@ fn start_ragdoll(
 
 /// `ent isRagdoll()` (0x80c4eb4, VERIFIED): whether `pos.trType` is one of
 /// the three ragdoll types.
-fn is_ragdoll(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_ragdoll(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::entity::entity_receiver(recv)?;
     let p = &crate::game::cod4::COD4_HOST_PROTO;
     let tr = host
@@ -244,12 +229,7 @@ impl Hit {
 /// `damage` is notified with the damage and the attacker, and then the
 /// victim lives, goes down (Last Stand) or dies. The knockback, the blood
 /// and the dead playerstate go to the level as a [`Damage4`].
-fn finish_player_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if args.len() < 9 {
         return Err(ErrorKind::BadType("finishPlayerDamage takes ten arguments"));
@@ -368,7 +348,7 @@ fn flesh_events(host: &mut GameHost, cx: &mut Cx, slot: usize, hit: &Hit, killed
 /// `CodeCallback_PlayerLastStand` (pushed at 0x80c293a) runs with the
 /// killed callback's arguments and a `deathAnimDuration` of 0. The end
 /// frame puts the client in `PM_LASTSTAND`.
-fn go_down(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Option<Target>, hit: &Hit) {
+fn go_down(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Recv, hit: &Hit) {
     let until = host.level_time_ms + 500;
     let c4 = host.cod4_mut();
     c4.clients[slot].last_stand = true;
@@ -386,7 +366,7 @@ fn go_down(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Option<Target>, 
 /// `player_die` for a killing hit: the death grenades, the death anim,
 /// health 0, `death` with the attacker, then `CodeCallback_PlayerKilled`
 /// with the time offset and the anim's duration (cod4-combat.md 4).
-fn kill(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Option<Target>, hit: &Hit) {
+fn kill(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Recv, hit: &Hit) {
     death_grenades(host, cx, slot, recv, &hit.means_name);
     let death = draw_death_anim(host, slot);
     let mut op = hit.op(slot, true, death);
@@ -462,12 +442,7 @@ fn draw_death_anim(host: &mut GameHost, slot: usize) -> Option<EventAnim> {
 /// and `MOD_SUICIDE`, the death anim drawn as any death's, so the corpse
 /// the killed callback clones falls (the stock team and spectator switches
 /// kill a live player this way, cod4-combat.md 5).
-fn suicide(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     if host
         .clients
@@ -546,7 +521,7 @@ pub(crate) fn death_grenades(
     host: &mut GameHost,
     cx: &mut Cx,
     slot: usize,
-    recv: Option<Target>,
+    recv: Recv,
     mod_name: &str,
 ) {
     let origin = match recv {
@@ -613,12 +588,7 @@ pub(crate) fn death_grenades(
 /// otherwise), the parm the weapon's number, or `0x80 |` the means of
 /// death for a melee, headshot, crush, fall, suicide or `MOD_IMPACT`
 /// (7, 8, 9, 11, 12, 15). The kill capture's parm 27 is the M16's number.
-fn obituary(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::Entity(victim)), Some(attacker), Some(Value::String(weapon)), Some(means)) =
         (args.first(), args.get(1), args.get(2), args.get(3))
     else {
@@ -665,12 +635,7 @@ fn obituary(
 /// stands: its `eFlags` with `EF_DEAD`, its anims, the view's yaw, the
 /// client number, the death anim `player_die` drew, falling in the live
 /// body's box (`game::cod4::corpse`, cod4-combat.md 5, 5.2).
-fn clone_player(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let p = &crate::game::cod4::COD4_HOST_PROTO;
     // The clone's think, `BodyEnd`, takes the fresh bit out
@@ -745,12 +710,7 @@ pub struct CorpseSource {
 /// the hand's tag (`tag_weapon_right` when the script names none), and
 /// leaves the client's weapons (`BG_TakePlayerWeapon`); see
 /// [`launch_weapon`].
-fn drop_item(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(weapon) = weapon_arg(host, cx, args.first())? else {
         return Ok(Value::Undefined);
@@ -993,12 +953,7 @@ fn hold_dropped(host: &mut GameHost, cx: &mut Cx, id: EntId, taking: Option<EntI
 /// 0x80c4c96): the counts ammo slot `alt` (0 or 1) hands its taker, the
 /// clip held to the slot weapon's `clipSize` (+0x338); a slot with no
 /// weapon is left alone.
-fn item_weapon_set_ammo(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn item_weapon_set_ammo(host: &mut GameHost, _: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let Some(Target::Entity(id)) = recv else {
         return Ok(Value::Undefined);
     };
@@ -1037,12 +992,7 @@ fn item_weapon_set_ammo(
 
 /// `self anyAmmoForWeaponModes(name)`: rounds in the clip or the reserve
 /// of the weapon or its alt.
-fn any_ammo_for_weapon_modes(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn any_ammo_for_weapon_modes(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(weapon) = weapon_arg(host, cx, args.first())? else {
         return Ok(Value::Int(0));
@@ -1065,12 +1015,7 @@ fn any_ammo_for_weapon_modes(
 }
 
 /// `self isOnLadder()` (0x80c5040): `pm_flags`' ladder bit as the last cmd left it.
-fn is_on_ladder(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_on_ladder(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let pm = host.cod4().pm_flags.get(slot).copied().unwrap_or(0);
     Ok(Value::Int(i32::from(
@@ -1080,12 +1025,7 @@ fn is_on_ladder(
 
 /// `self isMantling()` (0x80c4fc8): `pm_flags`' mantle bit as the last cmd
 /// left it.
-fn is_mantling(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn is_mantling(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let pm = host.cod4().pm_flags.get(slot).copied().unwrap_or(0);
     Ok(Value::Int(i32::from(
@@ -1095,12 +1035,7 @@ fn is_mantling(
 
 /// `self getStance()` (0x80c42d2): `"prone"` under `pm_flags` 0x1, else
 /// `"crouch"` under 0x2, else `"stand"`, as the last cmd left them.
-fn get_stance(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_stance(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     use vcod_cod4::pmove::pmf;
     let slot = client_receiver(host, recv)?.index();
     let pm = host.cod4().pm_flags.get(slot).copied().unwrap_or(0);

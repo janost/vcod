@@ -10,9 +10,9 @@
 
 use glam::Vec3;
 use vcod_cod4::pmove::{CONTENTS_BODY, PmWorld, Tr};
-use vcod_gsc::{ArrayKey, Cx, ErrorKind, Target, Value};
+use vcod_gsc::{ArrayKey, Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 use crate::game::cod4::clip::Cod4Clip;
 use crate::game::combat::Pass;
 use crate::game::host::GameHost;
@@ -353,12 +353,7 @@ fn clear(t: &Tr) -> Value {
 /// order. A hit (fraction under 1, 0x80c6743) gives the struck plane and
 /// its surface's name off `surfaceFlags` bits 20..24 (0x80c6806); a miss
 /// gives [`miss_normal`] and `none`.
-fn bullet_trace(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let q = Query::read(a, MASK_BULLET)?;
     let t = q.locational(host, cx);
     let hit_entity = (t.entity_num < WORLD)
@@ -398,12 +393,7 @@ fn miss_normal(start: Vec3, end: Vec3) -> Vec3 {
 
 /// `bulletTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80bee92):
 /// the bullet trace met nothing.
-fn bullet_trace_passed(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn bullet_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(clear(
         &Query::read(a, MASK_BULLET)?.locational_passed(host, cx),
     ))
@@ -412,12 +402,7 @@ fn bullet_trace_passed(
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (0x80c0198):
 /// `G_SightTrace` under the sight mask met nothing; a body is its capsule
 /// through the sight kernel ([`sight_body`]).
-fn sight_trace_passed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let q = Query::read(a, MASK_SIGHT)?;
     let t = trace4_with(
         host,

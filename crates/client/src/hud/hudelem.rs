@@ -303,7 +303,6 @@ pub fn text(
 
 /// Draws `elems` in retail's order: sorted by `sort`, stably, so pass the
 /// archived array first and the current one after it.
-#[expect(clippy::too_many_arguments)]
 pub fn build(
     elems: &[HudElem],
     configstrings: &[String],
@@ -346,7 +345,6 @@ fn draw_order(elems: &[HudElem]) -> Vec<&HudElem> {
     order
 }
 
-#[expect(clippy::too_many_arguments)]
 fn draw(
     e: &HudElem,
     cs: &[String],

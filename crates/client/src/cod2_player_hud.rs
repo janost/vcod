@@ -749,7 +749,6 @@ impl<'a> Ctx<'a> {
     /// `UI_DrawText`: `s` with its baseline at grid `(x, y)` under `align`
     /// in `style` (an owner draw's is its item's `textstyle`, which
     /// `Item_OwnerDraw_Paint` hands on, CoD2MP_s.exe 0x5417d4).
-    #[expect(clippy::too_many_arguments)]
     fn text(
         &self,
         s: &str,
@@ -814,7 +813,6 @@ impl PlayerHud {
     }
 
     /// The HUD for `frame` on a `w` x `h` window at cgame time `now`.
-    #[expect(clippy::too_many_arguments)]
     pub fn build(
         &mut self,
         frame: &Frame,

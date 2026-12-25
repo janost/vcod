@@ -354,7 +354,6 @@ impl ScriptRuntime {
     /// `Attack::Throw`: the grenade a release put in the air. `now_ms` is
     /// the `level.time` the throw ran at, which is a frame behind the one
     /// this is called on (`crate::game::missile::Missiles::fire_grenade`).
-    #[expect(clippy::too_many_arguments)]
     pub fn fire_grenade(
         &mut self,
         owner: usize,

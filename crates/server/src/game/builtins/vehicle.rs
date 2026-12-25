@@ -12,7 +12,7 @@ use crate::game::host::GameHost;
 use crate::game::vehicle::{Gun, Jolt, TurretTarget};
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Target, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("attachpath", attach_path),
@@ -70,7 +70,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 ];
 
 /// `fn_7c280`: the receiver must be a `script_vehicle` with a record.
-fn vehicle(host: &GameHost, recv: Option<Target>) -> Result<EntId, ErrorKind> {
+fn vehicle(host: &GameHost, recv: Recv) -> Result<EntId, ErrorKind> {
     let id = entity_receiver(recv)?;
     if host.vehicles.live.contains_key(&id) {
         Ok(id)
@@ -81,12 +81,7 @@ fn vehicle(host: &GameHost, recv: Option<Target>) -> Result<EntId, ErrorKind> {
 
 /// `precacheVehicle(type)` (0x8b51c): `RegisterItem` on the three guns,
 /// only while the level initializes.
-fn precache_vehicle(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn precache_vehicle(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     if !host.initializing {
         return Err(ErrorKind::Custom(
             "precacheVehicle must be called before any wait statements in the level script".into(),
@@ -114,22 +109,12 @@ fn precache_vehicle(
 }
 
 /// `getNumVehicles()`: the live vehicles.
-fn get_num_vehicles(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_num_vehicles(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Int(host.vehicles.live.len() as i32))
 }
 
 /// `joltBody(point, force [, speedFrac, decel])` (0x8e5dc).
-fn jolt_body(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn jolt_body(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     let (Some(Value::Vector(from)), Some(force)) = (args.first(), args.get(1).and_then(as_float))
     else {
@@ -171,12 +156,7 @@ const WHEELS: [&str; 6] = [
 /// suspension trace stored (`rec+0x158`), `"none"` for 0. A dedicated
 /// server's `trap_SurfaceTypeToName` answers `"default"` for any other
 /// (coduo-vehicles.md 17).
-fn get_wheel_surface(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_wheel_surface(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     // `Scr_GetConstString(0)` reads the name ahead of the kind test; a
     // number reads as its text and names no wheel.
@@ -212,12 +192,7 @@ fn get_wheel_surface(
 }
 
 /// `getSpeedMPH()` (0x8e97f): `speed` over 17.6.
-fn get_speed_mph(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_speed_mph(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     let speed = cx.intern_folded("speed");
     let s = match host.get_field(cx, id, speed) {
@@ -229,12 +204,7 @@ fn get_speed_mph(
 }
 
 /// `getVehicleOwner()` (0x8e9cb): the driver, or nothing.
-fn get_vehicle_owner(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_vehicle_owner(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     let driver = host.vehicles.live[&id].seats[1];
     Ok(driver
@@ -242,19 +212,14 @@ fn get_vehicle_owner(
         .map_or(Value::Undefined, Value::Entity))
 }
 
-fn set_engine(host: &mut GameHost, recv: Option<Target>, on: bool) -> Result<Value, ErrorKind> {
+fn set_engine(host: &mut GameHost, recv: Recv, on: bool) -> Ret {
     let id = vehicle(host, recv)?;
     host.vehicles.live.get_mut(&id).unwrap().engine_on = on;
     Ok(Value::Undefined)
 }
 
 /// `makeVehicleUsable()` (0x8ea21): contents and spawnflags gain the use bit.
-fn make_vehicle_usable(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn make_vehicle_usable(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     let v = host.vehicles.live.get_mut(&id).unwrap();
     v.contents |= crate::game::vehicle::CONTENTS_USABLE;
@@ -262,12 +227,7 @@ fn make_vehicle_usable(
 }
 
 /// `makeVehicleUnusable()` (0x8ea63): refused while driven.
-fn make_vehicle_unusable(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn make_vehicle_unusable(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     let v = host.vehicles.live.get_mut(&id).unwrap();
     if v.seats[1].is_some() {
@@ -277,18 +237,14 @@ fn make_vehicle_unusable(
     Ok(Value::Undefined)
 }
 
-fn set_compass(host: &mut GameHost, recv: Option<Target>, on: bool) -> Result<Value, ErrorKind> {
+fn set_compass(host: &mut GameHost, recv: Recv, on: bool) -> Ret {
     let id = vehicle(host, recv)?;
     host.vehicles.live.get_mut(&id).unwrap().on_compass = on;
     Ok(Value::Undefined)
 }
 
 /// The turret methods' shared health check.
-fn living_vehicle(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-) -> Result<EntId, ErrorKind> {
+fn living_vehicle(host: &mut GameHost, cx: &mut Cx, recv: Recv) -> Result<EntId, ErrorKind> {
     let id = vehicle(host, recv)?;
     if health_of(host, cx, id) <= 0 {
         return Err(ErrorKind::Custom(
@@ -307,12 +263,7 @@ pub(crate) fn health_of(host: &mut GameHost, cx: &mut Cx, id: EntId) -> i32 {
     }
 }
 
-fn set_turret_target_vec(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_turret_target_vec(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = living_vehicle(host, cx, recv)?;
     let Some(Value::Vector(p)) = args.first() else {
         return Err(ErrorKind::BadType("setTurretTargetVec takes a vector"));
@@ -321,12 +272,7 @@ fn set_turret_target_vec(
     Ok(Value::Undefined)
 }
 
-fn set_turret_target_ent(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_turret_target_ent(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = living_vehicle(host, cx, recv)?;
     let Some(Value::Entity(e)) = args.first() else {
         return Err(ErrorKind::BadType("setTurretTargetEnt takes an entity"));
@@ -339,12 +285,7 @@ fn set_turret_target_ent(
     Ok(Value::Undefined)
 }
 
-fn clear_turret_target(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn clear_turret_target(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     host.vehicles.live.get_mut(&id).unwrap().target = None;
     Ok(Value::Undefined)
@@ -354,12 +295,7 @@ fn clear_turret_target(
 /// `CMD_VEH_FireAltTurret` 0x8f57e, `G_VEH_FireGunner` 0x8fc7a): a shell
 /// gun spawns its shell inside the call; a bullet gun queues the shot for
 /// the server, which traces it against the bodies.
-fn fire(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    gun: Gun,
-) -> Result<Value, ErrorKind> {
+fn fire(host: &mut GameHost, cx: &mut Cx, recv: Recv, gun: Gun) -> Ret {
     let id = living_vehicle(host, cx, recv)?;
     if crate::game::vehicle::fire::fires_shell(host, id, gun) {
         if let Some(shot) = crate::game::vehicle::fire::prepare(host, cx, id, gun) {
@@ -373,7 +309,7 @@ fn fire(
 
 /// `isTurretReady()` (0x901db) and `get_fire_time()` (0x90255): only on a
 /// driven vehicle.
-fn driven_timer(host: &GameHost, recv: Option<Target>) -> Result<i32, ErrorKind> {
+fn driven_timer(host: &GameHost, recv: Recv) -> Result<i32, ErrorKind> {
     let id = vehicle(host, recv)?;
     let v = &host.vehicles.live[&id];
     if !v.driven {
@@ -382,19 +318,14 @@ fn driven_timer(host: &GameHost, recv: Option<Target>) -> Result<i32, ErrorKind>
     Ok(v.guns.timers[0])
 }
 
-fn guns(host: &GameHost, recv: Option<Target>) -> Result<crate::game::vehicle::Guns, ErrorKind> {
+fn guns(host: &GameHost, recv: Recv) -> Result<crate::game::vehicle::Guns, ErrorKind> {
     let id = vehicle(host, recv)?;
     Ok(host.vehicles.live[&id].guns)
 }
 
 /// `getDismountSpot()` (0x903c6): the dismount search from the vehicle's
 /// own origin; the origin when it finds nothing.
-fn get_dismount_spot(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_dismount_spot(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     let origin = host.vec_field(cx, id, "origin").to_array();
     let spot = crate::game::vehicle::dismount_spot(
@@ -410,12 +341,7 @@ fn get_dismount_spot(
 
 /// `spawnDuplicate()` (0x6e2c4): the spawn re-run on the backed-up spawn
 /// vars, a fresh entity, its collmap paired at once.
-fn spawn_duplicate(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn spawn_duplicate(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(vars) = host.vehicles.live.get(&id).map(|v| v.spawn_vars.clone()) else {
         return Err(ErrorKind::Custom(
@@ -428,12 +354,7 @@ fn spawn_duplicate(
 
 /// `unlinkFromWorld()` (0x69286) and `linkIntoWorld()` (0x692b7):
 /// `trap_UnlinkEntity`, `trap_LinkEntity`.
-fn set_linked(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    on: bool,
-) -> Result<Value, ErrorKind> {
+fn set_linked(host: &mut GameHost, cx: &mut Cx, recv: Recv, on: bool) -> Ret {
     let id = entity_receiver(recv)?;
     crate::game::vehicle::set_linked(host, cx, id, on);
     Ok(Value::Undefined)
@@ -441,12 +362,7 @@ fn set_linked(
 
 /// `verifyPosition([reset])` (0x692e8) on a vehicle; the reset and any other
 /// entity's trace are not ported (coduo-vehicles.md 16).
-fn verify_position(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn verify_position(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let clear = crate::game::vehicle::position_clear(host, cx, id);
     Ok(Value::Int(i32::from(clear)))
@@ -456,12 +372,7 @@ fn verify_position(
 /// (mask 0x4000100: corpses and dropped items) is deleted as `delete()`
 /// does it: notified `death` with itself, unlinked and freed 100 ms on (a
 /// dead player's corpse link is only notified).
-fn clear_vehicle_position(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn clear_vehicle_position(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     for e in crate::game::vehicle::clutter_in_box(host, cx, id) {
         crate::game::builtins::entity::delete(host, cx, Some(Target::Entity(e)), &[])?;
@@ -499,23 +410,13 @@ fn mph_arg(args: &[Value], i: usize) -> Result<f32, ErrorKind> {
 }
 
 /// `attachPath(node)` (0x8dfe9): the node is read ahead of the use test.
-fn attach_path(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn attach_path(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     vehicle(host, recv)?;
     Err(vehicle_node(args, 0))
 }
 
 /// `startPath()` (0x8e21c): no node was ever attached.
-fn start_path(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn start_path(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
     Err(ErrorKind::Custom(
@@ -524,23 +425,13 @@ fn start_path(
 }
 
 /// `setSwitchNode(from, to)` (0x8e299): both nodes ahead of the use test.
-fn set_switch_node(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_switch_node(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     vehicle(host, recv)?;
     Err(vehicle_node(args, 0))
 }
 
 /// `setWaitNode(node)` (0x8e328): the use test, then the node.
-fn set_wait_node(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_wait_node(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
     Err(vehicle_node(args, 0))
@@ -548,12 +439,7 @@ fn set_wait_node(
 
 /// `setWaitSpeed(mph)` (0x8e394): stores `rec+0x23c`, which only the path
 /// think (0x88561) reads.
-fn set_wait_speed(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_wait_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
     if mph_arg(args, 0)? < 0.0 {
@@ -566,12 +452,7 @@ fn set_wait_speed(
 
 /// `setSpeed(mph, accel)` (0x8e435): stores `rec+0x274..0x27c` for the
 /// path think alone, both read ahead of either test.
-fn set_speed(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
     let (speed, accel) = (mph_arg(args, 0)?, mph_arg(args, 1)?);
@@ -589,12 +470,7 @@ fn set_speed(
 }
 
 /// `resumeSpeed(accel)` (0x8e52e): as `setSpeed`'s second half.
-fn resume_speed(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn resume_speed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     path_usable(host, id)?;
     if mph_arg(args, 0)? < 0.0 {
@@ -608,12 +484,7 @@ fn resume_speed(
 /// `freeVehicle()` (0x8e72f): `G_FreeVehicle`, then the entity stays as
 /// `eType` 13 `script_vehicle_corpse`, notified `death` and handed a new
 /// script object (coduo-vehicles.md 17).
-fn free_vehicle(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+fn free_vehicle(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     crate::game::vehicle::free_to_corpse(host, cx, id);
     Ok(Value::Undefined)
@@ -636,14 +507,14 @@ mod tests {
     }
 
     /// A live vehicle record on a fresh entity, its receiver.
-    fn vehicle_on(host: &mut GameHost, cx: &mut Cx) -> Option<Target> {
+    fn vehicle_on(host: &mut GameHost, cx: &mut Cx) -> Recv {
         let id = host.ents.spawn(cx).unwrap();
         host.vehicles.slots[0] = Some(id);
         host.vehicles.live.insert(id, Vehicle::for_test(0));
         Some(Target::Entity(id))
     }
 
-    fn message(r: Result<Value, ErrorKind>) -> String {
+    fn message(r: Ret) -> String {
         match r {
             Err(ErrorKind::Custom(m)) => m,
             Err(ErrorKind::BadType(m)) => format!("type: {m}"),

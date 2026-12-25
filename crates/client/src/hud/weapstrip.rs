@@ -177,7 +177,6 @@ impl WeaponStrip {
     /// The selected slot of a select-fire gun: the mode in hand on top, the
     /// other modes under it, the two sliding past each other for 150 ms
     /// after a mode switch. Returns the strip's new left edge.
-    #[expect(clippy::too_many_arguments)]
     fn alt_modes(
         &mut self,
         s: &StripView,

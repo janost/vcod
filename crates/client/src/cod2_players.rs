@@ -391,7 +391,6 @@ pub(crate) fn rig_for(
 /// (`frametime_ms` after the last frame): the time it went undrawn paused
 /// out of its clips first, then advanced on the clock and the newest
 /// snapshot's `snapshot_ms`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn step_body(
     body: &mut PlayerBody,
     seen_ms: &mut i32,

@@ -3,8 +3,9 @@
 //! truncates a float and which refuses one stays with the caller.
 
 use glam::Vec3;
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
+use super::{Recv, Ret};
 use crate::game::host::GameHost;
 
 /// `Scr_GetFloat`'s rule: an int reads as its value.
@@ -81,12 +82,7 @@ pub fn string_or_localized<'a>(
 }
 
 /// A builtin with nothing for the server to do; each table row says why.
-pub fn noop(
-    _: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn noop(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 

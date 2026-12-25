@@ -12,7 +12,7 @@ use glam::Vec3;
 use vcod_common::net::protocol::ENTITYNUM_WORLD;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("bullettrace", bullet_trace),
@@ -45,12 +45,7 @@ use vcod_common::net::event_ids::EV_OBITUARY;
 /// A bullet weapon's hit raises its two flesh impacts here and nowhere else,
 /// so a hit the script refuses (friendly fire off) shows none. The 250 clamp
 /// and `pm_time` of 4.5's knockback are the sim's.
-pub fn finish_player_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let [
         inflictor,
@@ -279,12 +274,7 @@ fn drop_cooking_grenade(host: &mut GameHost, cx: &mut Cx, slot: usize) {
 /// sections 1 and 2 read it off the builtin. UO's (0x6a819) does nothing
 /// under `sv_obituary 0` (its `g_obituary` vmCvar, INFERRED from the cvar
 /// table's strings).
-pub fn obituary(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     if host.profile.combat.obituary_cvar && super::cvar::atoi(host.cvars.get("sv_obituary")) == 0 {
         return Ok(Value::Undefined);
     }
@@ -425,12 +415,7 @@ pub fn suicide_effects(host: &mut GameHost, cx: &mut Cx, slot: usize) -> Option<
 /// health comes off the vitals directly and the death callback is spawned
 /// with `MOD_SUICIDE`, the same shape `finish_player_damage` uses for a
 /// killing hit, follower walk included.
-pub fn suicide(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(args) = suicide_effects(host, cx, slot) else {
         return Ok(Value::Undefined);
@@ -446,7 +431,7 @@ pub fn suicide(
 /// `self waittill("death")` (UO's rank icon, `_rank_gmi::RankHudDestroy`)
 /// wakes on. Queued, so it lands once the calling thread's step returns,
 /// after the killed callback's first run where retail raises it before.
-fn notify_death(cx: &mut Cx, victim: Option<Target>, attacker: Value) {
+fn notify_death(cx: &mut Cx, victim: Recv, attacker: Value) {
     if let Some(victim) = victim {
         let death = cx.intern_folded("death");
         cx.notify(victim, death, vec![attacker]);
@@ -472,12 +457,7 @@ fn notify_death(cx: &mut Cx, victim: Option<Target>, attacker: Value) {
 ///
 /// The position each victim is measured at is its `origin` field, the copy
 /// `Server` mirrors from the sim every frame, with its box and eye.
-pub fn radius_damage(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     // Retail reads its four arguments by index (`Scr_GetVector(0)` and
     // `Scr_GetFloat(1)` to `(3)`), so anything past them is ignored rather
     // than refused.
@@ -739,9 +719,9 @@ fn blast_entity(host: &mut GameHost, cx: &mut Cx, id: EntId) {
 pub fn set_player_ignore_radius_damage(
     host: &mut GameHost,
     _cx: &mut Cx,
-    _recv: Option<Target>,
+    _recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let Some(v) = args.first() else {
         return Err(ErrorKind::BadType(
             "setPlayerIgnoreRadiusDamage takes a boolean",
@@ -763,12 +743,7 @@ pub fn set_player_ignore_radius_damage(
 /// exactly, not folded, matching how any other string index does.
 ///
 /// The five keys and what each arm writes: docs/research/cod11-combat.md 2.7.
-pub fn bullet_trace(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (
         Some(Value::Vector(from)),
         Some(Value::Vector(to)),

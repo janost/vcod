@@ -8,12 +8,12 @@
 use super::args::{float, string, vector};
 use glam::{Mat3, Vec3};
 use vcod_common::fguard;
-use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
+use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Value};
 
-use super::Builtin;
 use super::client::client_receiver;
 use super::entity::entity_receiver;
 use super::sound::sound_temp;
+use super::{Builtin, Recv, Ret};
 use crate::game::cod4::Fx4;
 use crate::game::cod4::entity_damage::{BlastBox, blast_box};
 use crate::game::cod4::radius::{self, Blast4};
@@ -125,28 +125,23 @@ use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
 /// 0x80bb088, `fprintln` 0x80bb022, `devAddPitch` 0x8099f60, `devAddYaw`
 /// 0x8099f66, `devAddRoll` 0x8099f6c), and `setPrintChannel`, a developer
 /// row that does nothing at `developer 0`.
-fn empty(_: &mut GameHost, _: &mut Cx, _: Option<Target>, _: &[Value]) -> Result<Value, ErrorKind> {
+fn empty(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
 /// `getAssignedTeam` (0x80bb48e) and `buttonPressed` (0x80a9838) add 0,
 /// VERIFIED.
-fn zero(_: &mut GameHost, _: &mut Cx, _: Option<Target>, _: &[Value]) -> Result<Value, ErrorKind> {
+fn zero(_: &mut GameHost, _: &mut Cx, _: Recv, _: &[Value]) -> Ret {
     Ok(Value::Int(0))
 }
 
-fn sqrt(_: &mut GameHost, _: &mut Cx, _: Option<Target>, a: &[Value]) -> Result<Value, ErrorKind> {
+fn sqrt(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
         float(a.first(), "sqrt takes a number")?.sqrt(),
     ))
 }
 
-fn length_squared(
-    _: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn length_squared(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
         vector(a.first(), "lengthSquared takes a vector")?.length_squared(),
     ))
@@ -183,12 +178,7 @@ fn mul(a: [Vec3; 3], b: [Vec3; 3]) -> [Vec3; 3] {
 }
 
 /// `combineAngles(a, b)`: `AxisToAngles(axis(b) * axis(a))`.
-fn combine_angles(
-    _: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn combine_angles(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     const USAGE: &str = "combineAngles takes two vectors";
     let (x, y) = (vector(a.first(), USAGE)?, vector(a.get(1), USAGE)?);
     Ok(Value::Vector(
@@ -198,12 +188,7 @@ fn combine_angles(
 
 /// `pointOnSegmentNearestToPoint(a, b, p)`: the nearest point, clamped to
 /// the ends; a zero-length segment is an error.
-fn point_on_segment(
-    _: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn point_on_segment(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     const USAGE: &str = "pointOnSegmentNearestToPoint takes three vectors";
     let (s, e, p) = (
         vector(a.first(), USAGE)?,
@@ -243,12 +228,7 @@ fn weapon_file(
 
 /// `getWeaponModel(weapon[, index])`: `worldModel[index]` (index 0 when
 /// that one is empty or out of range), `""` for an unknown weapon.
-fn get_weapon_model(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_weapon_model(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(file) = weapon_file(host, cx, a.first())? else {
         return Ok(Value::String(cx.intern_exact("")));
     };
@@ -263,12 +243,7 @@ fn get_weapon_model(
 
 /// `weaponFireTime(weapon)`: `fireTime` in seconds, 0 for an unknown
 /// weapon.
-fn weapon_fire_time(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn weapon_fire_time(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let t = weapon_file(host, cx, a.first())?
         .and_then(|f| f.pm.as_ref().map(|d| d.fire_time))
         .unwrap_or(0);
@@ -293,22 +268,12 @@ fn clip_of(
 }
 
 /// `getAnimLength(anim)`: `XAnimGetLength`, `1 / frequency` seconds.
-fn get_anim_length(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_anim_length(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(clip_of(host, cx, a.first())?.length))
 }
 
 /// `animHasNotetrack(anim, name)`.
-fn anim_has_notetrack(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn anim_has_notetrack(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let clip = clip_of(host, cx, a.first())?;
     let note = string(cx, a.get(1), "animHasNotetrack takes a notetrack")?.to_owned();
     Ok(Value::Int(i32::from(
@@ -320,12 +285,7 @@ fn anim_has_notetrack(
 
 /// `getNotetrackTimes(anim, name)`: each of the note's times as a fraction
 /// of the clip, in the clip's order.
-fn get_notetrack_times(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_notetrack_times(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let clip = clip_of(host, cx, a.first())?;
     let note = string(cx, a.get(1), "getNotetrackTimes takes a notetrack")?.to_owned();
     let arr = cx.new_array();
@@ -342,12 +302,7 @@ fn get_notetrack_times(
 
 /// `corpse getCorpseAnim()`: the body's `legsAnim` (toggle bit off) as the
 /// player animtree names it; anything but a player corpse is an error.
-fn get_corpse_anim(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_corpse_anim(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(&legs) = host.cod4().corpse_anims.get(&id.0) else {
         return Err(ErrorKind::Custom("Only valid on player corpses".into()));
@@ -369,36 +324,21 @@ fn place(host: &mut GameHost, cx: &mut Cx, id: vcod_gsc::EntId) -> (Vec3, Vec3) 
 
 /// `ent getEye()` (0x80c2eea): `r.currentOrigin` 40 up (0x820ded4),
 /// whatever the entity and its stance.
-fn get_eye(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_eye(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let (o, _) = place(host, cx, id);
     Ok(Value::Vector((o + Vec3::Z * 40.0).to_array()))
 }
 
 /// `player getVelocity()`: `ps.velocity` after its last cmd.
-fn get_velocity(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_velocity(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     Ok(Value::Vector(host.cod4().velocity[slot]))
 }
 
 /// `player getAmmoCount(weapon)`: `BG_WeaponAmmo`, the clip and the
 /// reserve (a clip-only weapon its clip); 0 for a weapon it does not have.
-fn get_ammo_count(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_ammo_count(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(w) = super::cod4_client::weapon_arg(host, cx, a.first())? else {
         return Ok(Value::Int(0));
@@ -419,12 +359,7 @@ fn get_ammo_count(
 
 /// `kick(entnum)`: `tempBanClient <n>` on the console (`GScr_KickPlayer`'s
 /// `Cbuf_AddText`), which the server runs after the frame.
-fn kick(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn kick(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if let Some(&Value::Int(n)) = a.first() {
         host.console.push(format!("tempBanClient {n}"));
     }
@@ -446,31 +381,21 @@ fn radar_team(cx: &Cx, v: Option<&Value>) -> Result<usize, ErrorKind> {
 
 /// `setTeamRadar(team, on)`: `level.teamHasRadar`, which each end frame
 /// writes to the team's `ps.radarEnabled`.
-fn set_team_radar(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_team_radar(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let t = radar_team(cx, a.first())?;
     let on = a.get(1).map(|v| v.as_bool()).transpose()?.unwrap_or(false);
     host.cod4_mut().team_radar[t] = on;
     Ok(Value::Undefined)
 }
 
-fn get_team_radar(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_team_radar(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let t = radar_team(cx, a.first())?;
     Ok(Value::Int(i32::from(host.cod4().team_radar[t])))
 }
 
 /// A trace from `a[0]` to `a[1]` through the level's world
 /// (`cod4_trace::trace4`), the end itself without a clip map.
-fn traced(host: &GameHost, a: &[Value], mins: Vec3, maxs: Vec3) -> Result<Value, ErrorKind> {
+fn traced(host: &GameHost, a: &[Value], mins: Vec3, maxs: Vec3) -> Ret {
     const USAGE: &str = "takes a start and an end";
     let (s, e) = (vector(a.first(), USAGE)?, vector(a.get(1), USAGE)?);
     let f = super::cod4_trace::trace4(host, s, e, mins, maxs, 1023, MASK_PHYSICS)
@@ -483,35 +408,19 @@ fn traced(host: &GameHost, a: &[Value], mins: Vec3, maxs: Vec3) -> Result<Value,
 
 /// `physicsTrace(start, end)`: a point trace under 0x820011, the point it
 /// stops at.
-fn physics_trace(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn physics_trace(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     traced(host, a, Vec3::ZERO, Vec3::ZERO)
 }
 
 /// `playerPhysicsTrace(start, end)`: the same with the player's box.
-fn player_physics_trace(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn player_physics_trace(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     traced(host, a, PLAYER_MINS, PLAYER_MAXS)
 }
 
 /// `damageConeTrace` and `sightConeTrace` (0x80c5c80): `CanDamage`'s share
 /// of the receiver in clear sight of `origin`, the entity given after it
 /// passed.
-fn cone_trace(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-    mask: u32,
-) -> Result<Value, ErrorKind> {
+fn cone_trace(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value], mask: u32) -> Ret {
     let id = entity_receiver(recv)?;
     let origin = vector(a.first(), "takes an origin")?;
     let Some(&Value::Entity(inflictor)) = a.get(1) else {
@@ -543,33 +452,18 @@ fn cone_trace(
     Ok(Value::Float(share))
 }
 
-fn damage_cone_trace(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn damage_cone_trace(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     cone_trace(host, cx, recv, a, MASK_DAMAGE_CONE)
 }
 
-fn sight_cone_trace(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn sight_cone_trace(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     cone_trace(host, cx, recv, a, MASK_SIGHT_CONE)
 }
 
 /// `grenade detonate([attacker])`: the missile explodes on the level's
 /// next missile pass (`G_ExplodeMissile`), its parent the attacker when
 /// one is given (the world for `undefined`).
-fn detonate(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn detonate(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     if !host.cod4().missiles.iter().any(|m| m.id == id) {
         return Err(ErrorKind::Custom("entity is not a grenade".into()));
@@ -594,12 +488,7 @@ fn alias_parm(host: &mut GameHost, cx: &mut Cx, a: &[Value]) -> Result<i32, Erro
 /// `ent playSoundToTeam(alias, team[, ignore])`: an `EV_SOUND_ALIAS` temp
 /// entity at the entity, broadcast, its `r.clientMask` open to the team's
 /// clients but `ignore`.
-fn play_sound_to_team(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn play_sound_to_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let team = match string(cx, a.get(1), "playSoundToTeam takes a team")? {
         t @ ("allies" | "axis") => t.to_string(),
@@ -645,23 +534,13 @@ fn play_sound_to_team(
 /// entity, broadcast (the script sound start, INFERRED).
 /// The shared handler raised CoD1's event number in the entity's ring,
 /// which no CoD4 client names.
-fn play_sound(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn play_sound(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     super::sound::play_sound_temp(host, cx, recv, a, EV_SOUND_ALIAS)
 }
 
 /// `ent playSoundAsMaster(alias)`: an `EV_SOUND_ALIAS_AS_MASTER` temp
 /// entity at the entity, broadcast.
-fn play_sound_as_master(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn play_sound_as_master(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let parm = alias_parm(host, cx, a)?;
     let (origin, _) = place(host, cx, id);
@@ -705,12 +584,7 @@ fn fx_angles(forward: Option<Vec3>, up: Option<Vec3>, fx: i32) -> Result<[f32; 3
 }
 
 /// A `G_Spawn`ed effect entity, broadcast, at `origin`.
-fn spawn_fx_entity(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    origin: Vec3,
-    fx: Fx4,
-) -> Result<Value, ErrorKind> {
+fn spawn_fx_entity(host: &mut GameHost, cx: &mut Cx, origin: Vec3, fx: Fx4) -> Ret {
     let id = host.ents.spawn(cx)?;
     let classname = cx.intern_folded("classname");
     let noclass = Value::String(cx.intern_exact("noclass"));
@@ -726,12 +600,7 @@ fn spawn_fx_entity(
 /// its `apos.trBase` (here its `origin2`, which `cod4::combat`'s
 /// `temp_entities4` moves there) (`Scr_PlayFX`, INFERRED). The
 /// shared handler raised CoD1's event number, which no CoD4 client names.
-fn play_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn play_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(2..=4).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
@@ -758,12 +627,7 @@ fn play_fx(
 
 /// `spawnFx(fx, origin[, forward[, up]])`: an `ET_FX` entity whose effect
 /// waits for `triggerFx`.
-fn spawn_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn spawn_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(2..=4).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
@@ -792,12 +656,7 @@ fn spawn_fx(
 
 /// `triggerFx(fx[, time])`: the effect starts at `time` seconds of level
 /// time (`time2`), now without one.
-fn trigger_fx(
-    host: &mut GameHost,
-    _: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn trigger_fx(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let Some(&Value::Entity(id)) = a.first() else {
         return Err(ErrorKind::BadType("triggerFx takes an entity"));
     };
@@ -819,12 +678,7 @@ fn trigger_fx(
 /// `playLoopedFx(fx, repeat, origin[, cull[, forward[, up]]])`: an
 /// `ET_LOOP_FX` entity, its period in ms and cull distance in
 /// `lerp.u.loopFx`.
-fn play_looped_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     if !(3..=6).contains(&a.len()) {
         return Err(ErrorKind::Custom("Incorrect number of parameters".into()));
     }
@@ -942,7 +796,7 @@ fn world_tag(mat: &vcod_cod4::skel::AnimMat, origin: Vec3, yaw: f32) -> (Vec3, [
 fn tag(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     a: &[Value],
 ) -> Result<(Vec3, [Vec3; 3]), ErrorKind> {
     let id = entity_receiver(recv)?;
@@ -999,22 +853,12 @@ fn tag(
 }
 
 /// `ent getTagOrigin(tag)`.
-fn get_tag_origin(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_tag_origin(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     Ok(Value::Vector(tag(host, cx, recv, a)?.0.to_array()))
 }
 
 /// `ent getTagAngles(tag)`.
-fn get_tag_angles(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn get_tag_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     Ok(Value::Vector(
         axis_to_angles(tag(host, cx, recv, a)?.1).to_array(),
     ))
@@ -1029,12 +873,7 @@ const EV_PLAY_FX_ON_TAG: i32 = 56;
 /// tags from 1698, and `EV_PLAY_FX_ON_TAG` with that index on the entity
 /// (`Scr_PlayFXOnTag`). A player's event is left out: the level
 /// keeps its own playerstate ring.
-fn play_fx_on_tag(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = a else {
         return Err(ErrorKind::BadType(
             "USAGE: playFxOnTag <effect id from loadFx> <entity> <tag name>",
@@ -1084,12 +923,7 @@ fn play_fx_on_tag(
 /// `player setDepthOfField(nearStart, nearEnd, farStart, farEnd,
 /// nearBlur, farBlur)`: the playerstate's six `dof*` fields at the end
 /// frame.
-fn set_depth_of_field(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_depth_of_field(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let mut v = [0.0f32; 6];
     for (i, x) in v.iter_mut().enumerate() {
@@ -1100,7 +934,7 @@ fn set_depth_of_field(
 }
 
 /// `(buttons | buttonsSinceLastFrame) & bit` of the client's cmds.
-fn button(host: &GameHost, recv: Option<Target>, bit: u32) -> Result<Value, ErrorKind> {
+fn button(host: &GameHost, recv: Recv, bit: u32) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let c = &host.cod4();
     Ok(Value::Int(i32::from(
@@ -1113,57 +947,32 @@ fn button(host: &GameHost, recv: Option<Target>, bit: u32) -> Result<Value, Erro
 /// `adsButtonPressed` (0x80a9a14) 0x800. A killcam's follower's cmds
 /// count too (its `SpectatorThink` stores them): the stock
 /// `_killcam::waitSkipKillcamButton` polls the use key (cod4-combat.md 7).
-fn use_button_pressed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn use_button_pressed(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     button(host, recv, 0x28)
 }
 
-fn attack_button_pressed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn attack_button_pressed(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     button(host, recv, 0x1)
 }
 
-fn ads_button_pressed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn ads_button_pressed(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     button(host, recv, 0x800)
 }
 
-fn frag_button_pressed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn frag_button_pressed(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     button(host, recv, 0x4000)
 }
 
-fn melee_button_pressed(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn melee_button_pressed(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     button(host, recv, 0x4)
 }
 
 fn secondary_offhand_button_pressed(
     host: &mut GameHost,
     _: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     _: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     button(host, recv, 0x8000)
 }
 
@@ -1171,12 +980,7 @@ fn secondary_offhand_button_pressed(
 /// `ps.locationSelectionInfo` the material's place among the three
 /// selector slots (1-based) and the radius over the minimap's height in
 /// six bits (0.15 without one).
-fn begin_location_selection(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn begin_location_selection(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let name = string(cx, a.first(), "beginLocationSelection takes a material")?.to_owned();
     let base = crate::game::cod4::CS_LOC_SEL_MTLS;
@@ -1202,12 +1006,7 @@ fn begin_location_selection(
     Ok(Value::Undefined)
 }
 
-fn end_location_selection(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn end_location_selection(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     host.cod4_mut().clients[slot].location_selection = Some(0);
     Ok(Value::Undefined)
@@ -1215,12 +1014,7 @@ fn end_location_selection(
 
 /// `player updateDMScores()`: `I <client> <score>` for the player, then
 /// for the best other client by the scoreboard's order, ignorable.
-fn update_dm_scores(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn update_dm_scores(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
     let score_of = |host: &mut GameHost, cx: &mut Cx, s: usize| {
@@ -1254,12 +1048,7 @@ fn update_dm_scores(
 
 /// `hud setWaypoint(constantSize[, offscreenMaterial])`: type 13, the flag
 /// in `value`, the material's index in `offscreenMaterialIdx` (0 without).
-fn set_waypoint(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_waypoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let on = float(a.first(), "setWaypoint takes a boolean")? as i32;
     let material = match a.get(1) {
@@ -1280,12 +1069,7 @@ fn set_waypoint(
 }
 
 /// `hud setTargetEnt(ent)`: `targetEntNum`.
-fn set_target_ent(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_target_ent(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let Some(&Value::Entity(t)) = a.first() else {
         return Err(ErrorKind::BadType("setTargetEnt takes an entity"));
@@ -1294,12 +1078,7 @@ fn set_target_ent(
     Ok(Value::Undefined)
 }
 
-fn clear_target_ent(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn clear_target_ent(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     super::hud::with_hud(host, id, |h| {
         h.target_ent = crate::game::entity::HUD_OWNER_ALL;
@@ -1309,12 +1088,7 @@ fn clear_target_ent(
 
 /// `hud setPlayerNameString(player)`: the type settings cleared, type
 /// `HE_TYPE_PLAYERNAME`, the client's number in `value`.
-fn set_player_name_string(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    a: &[Value],
-) -> Result<Value, ErrorKind> {
+fn set_player_name_string(host: &mut GameHost, _: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let Some(&Value::Entity(p)) = a.first() else {
         return Ok(Value::Undefined);
@@ -1332,12 +1106,7 @@ fn set_player_name_string(
 
 /// `hud clearAllTextAfterHudElem()`: every localized string past the
 /// element's text emptied.
-fn clear_all_text_after(
-    host: &mut GameHost,
-    _: &mut Cx,
-    recv: Option<Target>,
-    _: &[Value],
-) -> Result<Value, ErrorKind> {
+fn clear_all_text_after(host: &mut GameHost, _: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
     let id = super::hud::hud_receiver(host, recv)?;
     let text = host.ents.get(id).and_then(|e| e.hud).map_or(0, |h| h.text);
     if text == 0 {
@@ -1359,6 +1128,7 @@ fn clear_all_text_after(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_gsc::Target;
 
     fn close(a: Vec3, b: Vec3) -> bool {
         (a - b).abs().max_element() < 1e-3

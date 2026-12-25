@@ -299,7 +299,6 @@ impl LightFlareGpu {
     /// Before the scene pass: collects finished probes, steps the flares
     /// and writes this frame's quads. `lights` is the frame's dlight queue,
     /// empty below `r_flares` 2.
-    #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
         device: &wgpu::Device,

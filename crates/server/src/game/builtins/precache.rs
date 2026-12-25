@@ -15,9 +15,9 @@
 
 use crate::configstrings::CsRange;
 use crate::game::host::GameHost;
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     // 0x5ecb8, into `G_ModelIndex` (0x66ed8).
@@ -115,7 +115,7 @@ fn gated_precache(
     args: &[Value],
     range: CsRange,
     usage: &'static str,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let (builtin, _) = usage.split_once(' ').expect("the name, then what it takes");
     before_any_wait(host, builtin)?;
     let text = name_arg(cx, args, usage)?;
@@ -128,12 +128,7 @@ fn gated_precache(
 
 /// `precacheShader(name)` (0x5eda8), into `G_ShaderIndex` (0x65ee8). An
 /// empty name is a parameter error.
-pub fn precache_shader(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn precache_shader(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheShader")?;
     let text = name_arg(cx, args, "precacheShader takes a shader name")?;
     if text.is_empty() {
@@ -156,7 +151,7 @@ fn ungated_precache(
     usage: &'static str,
     what: &str,
     too_many: &str,
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let text = name_arg(cx, args, usage)?;
     let (lo, hi) = host.allocators.layout().bounds(range);
     let taken = host.configstrings[lo..=hi]
@@ -177,12 +172,7 @@ fn ungated_precache(
 /// `precacheItem(name)` (0x5ed28), the script's way into `RegisterItem`
 /// (`GameHost::register_item`). `BG_FindItem` is a `strcmp`; a miss is a
 /// script error.
-pub fn precache_item(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn precache_item(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     before_any_wait(host, "precacheItem")?;
     let name = name_arg(cx, args, "precacheItem takes an item name")?;
     if !crate::items::is_item(host.defs, &name) {

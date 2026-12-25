@@ -1,5 +1,5 @@
-# A function may take up to 8 arguments before clippy asks for a struct.
-too-many-arguments-threshold = 8
+# A function may take up to 12 arguments before clippy asks for a struct.
+too-many-arguments-threshold = 12
 
 disallowed-methods = [
   { path = "f32::clamp", reason = "panics when the bounds cross or are NaN: vcod_common::fguard::clamp" },

@@ -470,7 +470,6 @@ struct LiveCx<'a> {
 
 impl LiveCx<'_> {
     /// Poses the drawn pair's entities and puts the camera on it.
-    #[expect(clippy::too_many_arguments)]
     fn pose(
         &mut self,
         prof: &mut frame_prof::Span,

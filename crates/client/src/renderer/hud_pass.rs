@@ -684,7 +684,6 @@ pub(super) fn hud_bind_group(
 /// with `picmip` levels dropped, `gamma` baked as retail's upload bakes it
 /// and stored as `store` says. Unresolvable names warn once; the caller
 /// caches the `None`.
-#[expect(clippy::too_many_arguments)]
 pub(super) fn resolve_hud_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

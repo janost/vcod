@@ -95,7 +95,6 @@ pub fn calc<C: Calc>(
 /// `node` at weight `w`; `clear` zeroes the bones first, `nested` marks a
 /// child of a fold, whose own fold normalizes its quats rather than
 /// dividing by its weight.
-#[allow(clippy::too_many_arguments)]
 fn walk<C: Calc>(
     c: C,
     node: &Tree<C::Clip>,

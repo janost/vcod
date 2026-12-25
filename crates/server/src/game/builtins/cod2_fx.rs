@@ -9,11 +9,11 @@ use crate::game::temp_entity::{Scope, TempEntity};
 use glam::Vec3;
 use vcod_common::net::event_ids::EV_PLAY_FX;
 use vcod_common::net::events::dir_to_byte;
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
 use super::fx::{LoopedFx, spawn_looped_fx};
 use super::math::vectoangles;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[("playfx", play_fx), ("playloopedfx", play_looped_fx)];
 
@@ -32,12 +32,7 @@ fn unit(v: Vec3) -> Option<Vec3> {
 /// (0x3f7fbe77) and refused when within 0.001 (0x3a83126f) of parallel.
 /// VERIFIED. The event goes out in vcod's 1.1 numbering and the angles in
 /// the temp entity's `origin2` ([`TempEntity::origin2`]).
-pub fn play_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "Incorrect number of parameters";
     if !(2..=4).contains(&args.len()) {
         return Err(ErrorKind::BadType(USAGE));
@@ -135,12 +130,7 @@ fn axis_to_angles(axis: [Vec3; 3]) -> [f32; 3] {
 /// `floor(delay * 1000 + 0.5)` ms (0x81185e6, the 1000.0 at 0x815c9e0 and
 /// the 0.5 at 0x815e188), which must come to at least 1. A zero forward
 /// or up is an error. VERIFIED.
-pub fn play_looped_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: playLoopedFx <effect id from loadFx> <repeat delay> <vector position of effect> <optional cull distance (0 = never cull)> <optional forward vector> <optional up vector>";
     if !(3..=6).contains(&args.len()) {
         return Err(ErrorKind::BadType(USAGE));

@@ -5,9 +5,9 @@
 
 use crate::game::host::GameHost;
 use vcod_common::net::protocol::{CS_ALLIES_SCORE, CS_AXIS_SCORE};
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getteamscore", get_team_score),
@@ -30,24 +30,14 @@ fn team(cx: &Cx, v: Option<&Value>) -> Result<(usize, usize), ErrorKind> {
     }
 }
 
-pub fn get_team_score(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (i, _) = team(cx, args.first())?;
     Ok(Value::Int(host.team_scores[i]))
 }
 
 /// The level word, the configstring, and the ranks flag the intermission
 /// scoreboard drain reads.
-pub fn set_team_score(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_team_score(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (i, cs) = team(cx, args.first())?;
     // `Scr_GetInt` truncates a float rather than refusing it.
     let n = match args.get(1) {

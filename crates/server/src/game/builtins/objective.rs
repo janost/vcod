@@ -9,9 +9,9 @@
 use crate::game::host::{ENTITYNUM_NONE, GameHost, empty_objective};
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 use vcod_common::net::msg::MAX_OBJECTIVES;
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("objective_add", objective_add),
@@ -78,12 +78,7 @@ fn icon_arg(host: &mut GameHost, cx: &Cx, v: Option<&Value>) -> Result<i32, Erro
 /// to 0 on every path. Clearing the origin and the icon when the call omits
 /// them diverges from retail, which leaves whatever the slot held; no stock
 /// script re-adds a slot without both.
-pub fn objective_add(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_add(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     if args.len() < 2 {
         return Err(ErrorKind::BadType(
             "objective_add takes an index and a state",
@@ -107,12 +102,7 @@ pub fn objective_add(
 /// client keeps its own copy, so what it is sent afterwards is state 0 over
 /// the icon and origin an earlier frame copied there
 /// ([`GameHost::objectives_for`]).
-pub fn objective_delete(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_delete(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     host.objectives[i] = empty_objective();
     Ok(Value::Undefined)
@@ -120,12 +110,7 @@ pub fn objective_delete(
 
 /// `objective_state(index, state)` (0x5a4f4): the new state, and a detach
 /// when it is `empty` or `invisible`.
-pub fn objective_state(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_state(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     let state = state_arg(host, cx, args.get(1))?;
     host.objectives[i].state = state;
@@ -136,12 +121,7 @@ pub fn objective_state(
 }
 
 /// `objective_icon(index, name)` (0x5a5d8).
-pub fn objective_icon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_icon(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     host.objectives[i].icon = icon_arg(host, cx, args.get(1))?;
     Ok(Value::Undefined)
@@ -152,12 +132,7 @@ pub fn objective_icon(
 /// that was following an entity stays where it is put. `re.gsc`'s
 /// `retrieval_think` relies on it to pin a dropped objective's compass
 /// marker (docs/research/cod11-gametypes-re-bel.md, 7.4).
-pub fn objective_position(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_position(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     let o = origin_arg(args.get(1))?;
     host.objectives[i].ent_num = ENTITYNUM_NONE;
@@ -167,12 +142,7 @@ pub fn objective_position(
 
 /// `objective_onentity(index, entity)` (0x5e230): the record follows an
 /// entity instead of a fixed origin.
-pub fn objective_onentity(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_onentity(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     let Some(Value::Entity(id)) = args.get(1) else {
         return Err(ErrorKind::BadType("objective_onentity takes an entity"));
@@ -187,12 +157,7 @@ pub fn objective_onentity(
 /// `objective_current(...)` (0x5a6ac), variadic: every index named goes to
 /// state 4, and every other record already reading 4 drops to 1, the
 /// "active" state no name reaches.
-pub fn objective_current(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_current(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let mut named = [false; MAX_OBJECTIVES];
     for a in args {
         named[index_arg(Some(a))?] = true;
@@ -209,12 +174,7 @@ pub fn objective_current(
 
 /// `objective_team(index, team)` (0x5e2c8). A record whose team is set
 /// reaches only that team's clients ([`GameHost::objectives_for`]).
-pub fn objective_team(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn objective_team(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     let Some(Value::String(a)) = args.get(1) else {
         return Err(ErrorKind::BadType("objective_team takes a team name"));

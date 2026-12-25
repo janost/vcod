@@ -5,9 +5,9 @@
 
 use crate::cvars::Domain;
 use crate::game::host::{GameHost, LevelLatch};
-use vcod_gsc::{Cx, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("getcvar", get_cvar),
@@ -33,12 +33,7 @@ pub fn atof(s: &str) -> f32 {
 
 /// `getCvar(name)`: an empty string for a name that is not set, which is
 /// what retail's `Cvar_VariableString` returns for an unregistered cvar.
-pub fn get_cvar(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("getCvar takes a cvar name"));
     };
@@ -50,12 +45,7 @@ pub fn get_cvar(
 
 /// `getCvarInt(name)`: `atoi` on the cvar's string value, 0 for an unset
 /// name (`probe_cvar`'s `cvar_int_of_empty`).
-pub fn get_cvar_int(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_cvar_int(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("getCvarInt takes a cvar name"));
     };
@@ -64,12 +54,7 @@ pub fn get_cvar_int(
 }
 
 /// `getCvarFloat(name)`: `atof` on the cvar's string value.
-pub fn get_cvar_float(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_cvar_float(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("getCvarFloat takes a cvar name"));
     };
@@ -91,12 +76,7 @@ pub fn get_cvar_float(
 /// ([`crate::cvars::flag::SCRIPT_SERVERINFO`]; CoD2's load clears only
 /// some, cod2-protocol.md 15.4.1.5; CoD4's `setDvar`, cod4-handshake.md
 /// 2.1).
-pub fn set_cvar(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::String(name)), Some(&value)) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::BadType("setCvar takes a name and a value"));
     };
@@ -321,12 +301,7 @@ pub(crate) const COD4_COLOR_DVARS: &[&str] = &[
 /// mirror, registering it with `default` only when it does not already
 /// exist, which is what lets a command-line override survive
 /// `_teams::initGlobalCvars`.
-pub fn make_cvar_server_info(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn make_cvar_server_info(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::String(name)), Some(&default)) = (args.first(), args.get(1)) else {
         return Err(ErrorKind::BadType(
             "makeCvarServerInfo takes a name and a default value",
@@ -343,35 +318,20 @@ pub fn make_cvar_server_info(
 /// `getTime()`: `level.time` in milliseconds (0x5d088), not the script
 /// clock a `wait` counts from (docs/research/cod11-gsc-language.md, "The
 /// script clock").
-pub fn get_time(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn get_time(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Int(host.level_time_ms))
 }
 
 /// `resetTimeout()`: unmeasured no-op. No probe exercises it and nothing in
 /// the corpus depends on a timeout it would reset.
-pub fn reset_timeout(
-    _host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    _args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn reset_timeout(_host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
 /// `setarchive(on)` (`game.mp.i386.so` 0x5f704): the flag goes to the
 /// engine (syscall 0x45), which keeps a frame archive for the killcam while
 /// it is set (docs/research/cod11-spectator-follow.md, section 12).
-pub fn set_archive(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_archive(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     host.archive_on = match args.first() {
         Some(Value::Int(n)) => *n != 0,
         Some(Value::Float(f)) => *f != 0.0,
@@ -400,12 +360,7 @@ pub enum ClientNameMode {
 /// mode")` on anything else.
 ///
 /// `ClientUserinfoChanged` (0x421eb, [`crate::game::netname`]) reads it.
-pub fn set_client_name_mode(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn set_client_name_mode(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(mode)) = args.first() else {
         return Err(ErrorKind::BadType("setClientNameMode takes a mode string"));
     };
@@ -424,12 +379,7 @@ pub fn set_client_name_mode(
 /// one-shot latch, then `ExitLevel` itself: the queued `map_rotate`, both
 /// team scores and every connected client's score back to 0, and the log
 /// line. Nothing else: no intermission state, no camera and no timer.
-pub fn exit_level(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn exit_level(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     latch(host, LevelLatch::ExitLevel, args)?;
     host.console.push("map_rotate".to_string());
     host.team_scores = [0, 0];
@@ -442,12 +392,7 @@ pub fn exit_level(
 
 /// `map_restart([savePersist])` (map-cycle doc, section 1): the same latch
 /// and the same optional argument, queueing the other console command.
-pub fn map_restart(
-    host: &mut GameHost,
-    _cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn map_restart(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     latch(host, LevelLatch::MapRestart, args)?;
     // CoD2's `GScr_MapRestart` (0x8116a3c) runs `fast_restart`, its
     // in-place restart; `map_restart` there is a full load

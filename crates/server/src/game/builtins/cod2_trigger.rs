@@ -3,12 +3,12 @@
 //! `trigger_use_touch` and writes the two bytes the use list reads
 //! (`game::cod2_use`). Addresses are cod2_lnxded's, VERIFIED.
 
-use super::Builtin;
 use super::client::client_receiver;
 use super::entity::entity_receiver;
+use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
 use crate::game::trigger::{Trigger, TriggerKind};
-use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("setteamfortrigger", set_team_for_trigger),
@@ -41,9 +41,9 @@ fn entity_arg(args: &[Value]) -> Result<EntId, ErrorKind> {
 pub(super) fn set_team_for_trigger(
     host: &mut GameHost,
     cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let id = entity_receiver(recv)?;
     let team = match args.first() {
         Some(Value::String(s)) => match cx.resolve(*s) {
@@ -68,9 +68,9 @@ pub(super) fn set_team_for_trigger(
 pub(super) fn client_claim_trigger(
     host: &mut GameHost,
     _cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let slot = client_receiver(host, recv)
         .map_err(|_| ErrorKind::BadType("clientclaimtrigger: claimer must be a client."))?
         .index();
@@ -86,9 +86,9 @@ pub(super) fn client_claim_trigger(
 pub(super) fn client_release_trigger(
     host: &mut GameHost,
     _cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let slot = client_receiver(host, recv)
         .map_err(|_| ErrorKind::BadType("clientreleasetrigger: releaser must be a client."))?
         .index();
@@ -104,9 +104,9 @@ pub(super) fn client_release_trigger(
 pub(super) fn release_claimed_trigger(
     host: &mut GameHost,
     _cx: &mut Cx,
-    recv: Option<Target>,
+    recv: Recv,
     _args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let id = entity_receiver(recv)?;
     use_trigger(host, id)?.claimer = None;
     Ok(Value::Undefined)

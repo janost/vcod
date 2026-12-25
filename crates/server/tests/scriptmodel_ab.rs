@@ -454,7 +454,6 @@ fn thrower_line_time<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<i64
 /// it without), and the target's first playing snapshot time. `part` is
 /// `probe_part`'s value, then any more of the probe's cvars as `name value`
 /// words.
-#[expect(clippy::too_many_arguments)]
 fn ours_pair_run(
     fs: Rc<vcod_common::pk3::Pk3Fs>,
     map: &str,

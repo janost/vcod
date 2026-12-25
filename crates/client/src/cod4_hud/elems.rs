@@ -18,7 +18,6 @@ impl Cod4Hud {
     /// of that pass by `sort`, text through the
     /// label and the text or value, materials by their configstring's
     /// image. Waypoints (in the world) are left out.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn draw_elems(
         &self,
         l: &Loaded,
@@ -285,7 +284,6 @@ fn pulse(e: &HudElem, text: &[char], now: i32, alpha: f32) -> Vec<Option<Letter>
 
 /// Lays out `text` at `at` by [`pulse`], a scrambled letter centred on the
 /// place of the one it stands for, `cells` the decode material's image.
-#[expect(clippy::too_many_arguments)]
 fn pulse_text(
     f: &font::Font,
     e: &HudElem,

@@ -1268,7 +1268,6 @@ impl Cod2Level {
     /// gunner's is the weapon in his hands (cod2-turrets.md 11). `owner`
     /// is the entity a world impact names (`otherEntityNum`): the shooter,
     /// or a gunner's turret.
-    #[expect(clippy::too_many_arguments)]
     pub(crate) fn bullet_fire(
         &mut self,
         slot: usize,
@@ -1674,7 +1673,6 @@ impl Cod2Level {
     /// `loc*` multiplier for a bullet weapon, else the level's hit-location
     /// table, truncated; a result above 0 goes to the damage callback with
     /// `timeOffset`.
-    #[expect(clippy::too_many_arguments)]
     pub fn g_damage(
         &mut self,
         Parties { victim, attacker }: Parties,
@@ -2463,7 +2461,6 @@ impl Cod2Level {
     /// point, raised 24. Under `setPlayerIgnoreRadiusDamage` no client is
     /// touched. A thrower who left takes no walk at all. `ignore` is
     /// passed over.
-    #[expect(clippy::too_many_arguments)]
     pub fn radius_damage(
         &mut self,
         at: Vec3,

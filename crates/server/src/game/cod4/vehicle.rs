@@ -479,7 +479,6 @@ pub(crate) fn heli_trace(
 /// the notifies, in order. No hit location multiplier applies to an
 /// entity. `Helicopter_Pain`'s jolt scales by the file's `maxBodyPitch` and
 /// `maxBodyRoll`, 0 on `cobra_mp`, so it moves nothing and is left out.
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn heli_damage(
     host: &mut crate::game::host::GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -1185,7 +1184,6 @@ impl Cod4Level {
 
     /// [`heli_damage`] with `attacker`'s client as the attacker and `d`
     /// the weapon, its notifies raised with the frame's.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn damage_heli(
         &mut self,
         id: EntId,

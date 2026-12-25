@@ -477,7 +477,6 @@ impl Cod4Level {
 
     /// [`entity_damage`] with `attacker`'s client as the attacker, its
     /// notifies raised with the frame's.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn damage_entity(
         &mut self,
         id: EntId,
@@ -506,7 +505,6 @@ impl Cod4Level {
 /// direction, point, means of death, model, tag, part, damage flags),
 /// `names` the last three; once health is gone it is held at -999 at worst
 /// and `death` follows with the attacker. The notifies, in order.
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn entity_damage(
     host: &mut GameHost,
     cx: &mut Cx,

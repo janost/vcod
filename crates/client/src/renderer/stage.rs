@@ -817,7 +817,6 @@ pub(crate) fn par_build_on<T: Send>(
 /// A pipeline over shader.wgsl's world vertex layout into the scene target
 /// (its format and sample count): the world, layer, overlay and stage
 /// pipelines, and the marks'.
-#[expect(clippy::too_many_arguments)]
 pub(crate) fn scene_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,

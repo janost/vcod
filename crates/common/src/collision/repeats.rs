@@ -21,7 +21,6 @@ thread_local! {
 
 impl CollisionWorld {
     /// The kept answer for these inputs, or `trace`'s.
-    #[expect(clippy::too_many_arguments)]
     pub(super) fn repeated(
         &self,
         start: Vec3,

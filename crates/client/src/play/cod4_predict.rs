@@ -503,7 +503,6 @@ impl Solids<'_> {
 
     /// `CG_ClipMoveToEntities` on world trace `t`: each solid but `pass`
     /// that cuts it shorter, none once it starts solid.
-    #[allow(clippy::too_many_arguments)]
     fn fold(
         &self,
         mut t: Tr,
@@ -743,7 +742,6 @@ impl Cod4Predictor {
     /// over and drops any correction in flight (`CG_TransitionPlayerState`).
     /// `defs`, the level's weapon defs, runs the weapon half
     /// (not for a spectator, as the server's think leaves it out).
-    #[expect(clippy::too_many_arguments)]
     pub fn predict(
         &mut self,
         snap: &delta::PlayerState,

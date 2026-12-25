@@ -371,7 +371,6 @@ impl Cod4Level {
 
     /// [`Self::load`] with what the last level handed on
     /// ([`super::load_with`], [`Self::take_carry`]).
-    #[expect(clippy::too_many_arguments)]
     pub fn load_with(
         zones: &Cod4Zones,
         install: &Install,

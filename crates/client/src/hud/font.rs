@@ -539,7 +539,6 @@ fn snap_px(v: f32) -> f32 {
 /// to a virtual unit: each glyph's shadow quad, if the style has one, then
 /// the glyph's. Returns the advance in window px. Every CoD1 HUD and menu
 /// string goes through here or [`layout_fixed_styled`].
-#[expect(clippy::too_many_arguments)]
 pub fn layout_styled(
     font: &Font,
     text: &str,
@@ -557,7 +556,6 @@ pub fn layout_styled(
 }
 
 /// [`layout_styled`] on a fixed pitch, as [`layout_cells`].
-#[expect(clippy::too_many_arguments)]
 pub fn layout_fixed_styled(
     font: &Font,
     text: &str,
@@ -637,7 +635,6 @@ pub fn layout_cells(
 
 /// The layouts' one loop: per char, the shadow `(offset px, alpha)` if any,
 /// then the glyph; on `cell`'s fixed pitch when given.
-#[expect(clippy::too_many_arguments)]
 fn lay(
     font: &Font,
     text: &str,

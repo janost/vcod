@@ -7,13 +7,13 @@
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
 use crate::game::temp_entity::{Quake, Scope, TempEntity};
-use vcod_gsc::{Cx, ErrorKind, Host, Target, Value};
+use vcod_gsc::{Cx, ErrorKind, Host, Value};
 
 pub use vcod_common::net::event_ids::EV_PLAY_FX;
 pub use vcod_common::net::event_ids::EV_PLAY_FX_DIR;
 pub use vcod_common::net::event_ids::EV_PLAY_FX_ON_TAG;
 
-use super::Builtin;
+use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("loadfx", load_fx),
@@ -29,12 +29,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// stores and `playFX` takes back. A new effect past the script's first
 /// wait is retail's script error (`G_EffectIndex` 0x65fa4 under a clear
 /// `level.initializing`); one already loaded, in any case, is found.
-pub fn load_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn load_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(path)) = args.first() else {
         return Err(ErrorKind::BadType("loadFX takes an effect path"));
     };
@@ -52,12 +47,7 @@ pub fn load_fx(
 /// its `DirToByte` in `scale` (`docs/research/cod11-events-and-fx.md`,
 /// section 2). The effect's own `Sound` block is what the client plays,
 /// so without this event a scripted explosion is silent as well as unseen.
-pub fn play_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::Int(id)), Some(Value::Vector(origin)), 2..=3) =
         (args.first(), args.get(1), args.len())
     else {
@@ -104,12 +94,7 @@ pub fn play_fx(
 /// duration in ms (`duration * 1000 + 0.5`, truncated) and the radius,
 /// which the client shakes its view by (`play::quake`). Nothing is
 /// checked; the client drops a scale that is not positive.
-pub fn earthquake(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let num = |i: usize| {
         super::args::float(
             args.get(i),
@@ -152,9 +137,9 @@ pub fn earthquake(
 pub fn grenade_explosion_effect(
     host: &mut GameHost,
     cx: &mut Cx,
-    _recv: Option<Target>,
+    _recv: Recv,
     args: &[Value],
-) -> Result<Value, ErrorKind> {
+) -> Ret {
     let Some(Value::Vector(origin)) = args.first() else {
         return Err(ErrorKind::BadType("grenadeExplosionEffect takes an origin"));
     };
@@ -196,12 +181,7 @@ pub fn grenade_explosion_effect(
 /// and the tag no `"`. `"%02d%s"` of the id and the tag goes into the
 /// configstrings from 844 and `G_AddEvent` puts `EV_PLAY_FX_ON_TAG` with
 /// that index on the entity (0x5b3b0), its playerstate's ring for a client.
-pub fn play_fx_on_tag(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = args else {
         return Err(ErrorKind::BadType(
             "USAGE: playFxOnTag <effect id from loadFx> <entity> <tag name>",
@@ -264,12 +244,7 @@ pub struct LoopedFx {
 /// handed back. The delay goes to ms as `delay * 1000 + 0.5` truncated
 /// (the 1000.0 and 0.5 at rodata 0x77cc4/0x77cc8). A zero forward is an
 /// error; nothing checks the delay.
-pub fn play_looped_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
+pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: playLoopedFx <effect id from loadFx> <repeat delay> <vector position of effect> <optional cull distance (0 = never cull)> <optional forward vector>";
     let float = |v: Option<&Value>| super::args::float(v, USAGE);
     let (3..=5, Some(Value::Int(fx)), Some(Value::Vector(origin))) =
@@ -312,12 +287,7 @@ pub fn play_looped_fx(
 /// The `ET_FX` entity both games' `playLoopedFx` spawn: `G_Spawn`,
 /// broadcast, `G_SetOrigin` at `origin`, `fx` for the wire, linked, and
 /// handed back.
-pub fn spawn_looped_fx(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    origin: [f32; 3],
-    fx: LoopedFx,
-) -> Result<Value, ErrorKind> {
+pub fn spawn_looped_fx(host: &mut GameHost, cx: &mut Cx, origin: [f32; 3], fx: LoopedFx) -> Ret {
     let id = host.ents.spawn(cx)?;
     let classname = cx.intern_folded("classname");
     let noclass = Value::String(cx.intern_exact("noclass"));
