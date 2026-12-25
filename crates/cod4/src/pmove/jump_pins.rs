@@ -1,12 +1,7 @@
-//! Pins on the jump, the step and the landing where no retail capture
-//! reaches: a jump on a slope, steps at and past the step height, a jump
-//! onto a ledge near its height, the landing's stun tiers and the jump
-//! slowdown's two penalties, the ladder (cod4-pmove.md 7, no capture
-//! climbs one yet) and the mantle on stand-in clips (17). Each runs cmds in
-//! a world of convex brushes and folds every cmd's moved fields into one
-//! digest; `cod4_moves_ab` holds the covered arms to retail. The digests
-//! follow `PM_SlideMove`'s stored time left (`cod4_lnxded` 0x805e6e9,
-//! cod4-pmove.md 5), which no capture tells from a kept one.
+//! Pins on the jump, the step, the landing, the ladder (cod4-pmove.md 7) and the mantle (17) where
+//! no retail capture reaches. Each runs cmds in a world of convex brushes and folds every cmd's
+//! moved fields into one digest: the model's own values, not retail's. The digests follow
+//! `PM_SlideMove`'s stored time left (`cod4_lnxded` 0x805e6e9, cod4-pmove.md 5).
 
 use glam::Vec3;
 
@@ -402,9 +397,8 @@ fn landings_stun_by_fall_height() {
 fn the_jump_slowdown_takes_its_two_penalties() {
     let mut d = Digest::default();
     let mut landed = Vec::new();
-    // On the flat (1800 ms at 0.65), onto a ledge 18 up or more (1200 ms
-    // at 0.5), with the slowdown off, and a second jump inside the first's
-    // penalty.
+    // The flat (1800 ms at 0.65), a ledge 18 up or more (1200 ms at 0.5), the slowdown off, and a
+    // second jump inside the first's penalty.
     for (top, enable) in [
         (0.0f32, true),
         (17.0, true),
@@ -605,10 +599,6 @@ fn ladder_world() -> World {
     ])
 }
 
-/// `PM_CheckLadderMove`, `PM_LadderMove`, the push-off and the yaw cap on a
-/// ladder brush: the grab walking into it, the climb, the strafe, the
-/// view held to `bg_ladder_yawcap` off the facing, a jump off and a climb
-/// out over the top.
 #[test]
 fn a_ladder_grabs_climbs_strafes_caps_the_yaw_and_lets_go() {
     let world = ladder_world();
@@ -802,10 +792,6 @@ fn mantle_world(top: f32, deep: f32, surface: u32) -> World {
     ])
 }
 
-/// `Mantle_Check`, `Mantle_CheckLedge`, `Mantle_Move` and `Mantle_CapView`
-/// on a wall with stand-in clips: the hint without the jump key, a mantle
-/// onto a ledge 40 up on the row of the nearest rise, the view held to the
-/// cap while it runs, and its end on the ledge, standing.
 #[test]
 fn a_mantle_onto_a_ledge_climbs_on_its_clip_and_caps_the_view() {
     let world = mantle_world(40.0, 64.0, SURF_MANTLE_ON);
@@ -887,9 +873,7 @@ fn a_mantle_onto_a_ledge_climbs_on_its_clip_and_caps_the_view() {
     d.0.check("mantle_on", 0xf2af_41b5_c081_ce4e);
 }
 
-/// A `MANTLE_OVER` wall thin enough to drop behind takes the over clip and
-/// ends 31 past the ledge and 18 down; a wall too high for the 60 ledge
-/// gives no hint.
+/// It ends 31 past the ledge and 18 down.
 #[test]
 fn a_mantle_over_a_thin_wall_drops_behind_it() {
     let rules = mantling();

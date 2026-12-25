@@ -1,15 +1,10 @@
-//! The legs and torso anims 1.7's pmove writes into the playerstate:
-//! `PM_Footsteps`' and `Mantle_Move`'s `BG_AnimScriptAnimation` calls, the
-//! jump, land, fire, reload, raise, drop and melee `BG_AnimScriptEvent`s,
-//! and `BG_PlayAnim`'s channel rule (docs/research/cod4-player-anims.md 7).
-//! The script is 1.7's `mp/playeranim.script` (a `common_mp` rawfile)
-//! through vcod-common's parser; the movetypes, the condition tables and
-//! the calls are INFERRED.
+//! The legs and torso anims 1.7's pmove writes into the playerstate: the `BG_AnimScriptAnimation`
+//! calls of `PM_Footsteps` and `Mantle_Move`, the `BG_AnimScriptEvent`s and `BG_PlayAnim`'s channel
+//! rule (docs/research/cod4-player-anims.md 7).
 //!
-//! Only a [`super::Pmove`] handed an [`AnimInput`] selects anims (the
-//! server's); without one the timers still run down and the anims hold
-//! what the snapshot said. Not here: the turn anims (`player_turnAnims` 0)
-//! and the stance changes' events.
+//! Only a [`super::Pmove`] handed an [`AnimInput`] selects anims (the server's); without one the
+//! timers still run down. Not here: the turn anims (`player_turnAnims` 0) and the stance changes'
+//! events.
 
 use vcod_common::animscript::{AnimRef, AnimScript, Clause, CondKind, Condition};
 use vcod_common::animtree::PlayerAnims;
@@ -19,9 +14,8 @@ use super::{PlayerState, Pmove, ef, pm_type, pmf};
 /// `legsAnim`/`torsoAnim`'s restart toggle.
 pub const ANIM_TOGGLEBIT: u32 = 0x200;
 
-/// `animMoveTypesStr`, lowercased as the script spells its
-/// blocks; 1.7's script names each of these it uses (VERIFIED, the
-/// `common_mp` rawfile). 1.7 adds `sprint` at 20 over CoD2's list.
+/// `animMoveTypesStr`, lowercased as `mp/playeranim.script` spells its blocks. 1.7 adds `sprint` at
+/// 20 over CoD2's list.
 pub const MOVETYPES: [&str; 43] = [
     "** unused **",
     "idle",
@@ -136,17 +130,14 @@ pub const PLAYER_ANIM_TYPES: [&str; 15] = [
 /// `animStrafeStateStr`.
 const STRAFING: [&str; 3] = ["not", "left", "right"];
 
-/// `player_dmgtimer_stumbleTime`, `..flinchTime` (500, 500),
-/// `player_strafeAnimCosAngle` (0.5): 1.7's registered defaults
-/// (`tools/re/cod4_dvars.py`, VERIFIED).
+/// 1.7's registered defaults: `player_dmgtimer_stumbleTime`, `..flinchTime`,
+/// `player_strafeAnimCosAngle`.
 const STUMBLE_TIME: i32 = 500;
 const FLINCH_TIME: i32 = 500;
 const STRAFE_ANIM_COS: f32 = 0.5;
 
-/// What one cmd's anim calls read beside the playerstate: the player
-/// animtree with the script, and the viewmodel weapon's `playerAnimType`
-/// (`WeaponDef`+296) and `weapClass` (+304), which
-/// `BG_AnimUpdatePlayerStateConditions` sets before each step.
+/// What a cmd's anim calls read beside the playerstate: the animtree with its script, and the
+/// viewmodel weapon's `playerAnimType` (`WeaponDef`+296) and `weapClass` (+304).
 #[derive(Clone, Copy)]
 pub struct AnimInput<'a> {
     pub anims: &'a PlayerAnims,
@@ -248,9 +239,8 @@ fn commands(clause: &Clause) -> usize {
     clause.legs.len().max(clause.torso.len())
 }
 
-/// One channel of `BG_PlayAnim`: a channel whose timer reads 50 or more
-/// keeps its anim unless forced; a continuing call leaves the same anim
-/// playing; anything else flips the toggle. True when the anim was set.
+/// One channel of `BG_PlayAnim`: a timer of 50 or more keeps the anim unless forced; a continuing
+/// call leaves the same anim playing; anything else flips the toggle. True when the anim was set.
 fn play(
     anim: &mut u32,
     timer: &mut i32,
@@ -273,10 +263,8 @@ fn play(
     true
 }
 
-/// `BG_ExecuteCommand` for the clause's `n`-th command: a `both` line puts
-/// its anim on the legs and 0 on the torso; the duration is the line's,
-/// else the clip's floored at 500, plus 50. The duration when the legs
-/// took an anim, else -1.
+/// `BG_ExecuteCommand` for the clause's `n`-th command: a `both` line sets the torso to 0. The
+/// duration is the line's, else the clip's floored at 500, plus 50; -1 when the legs took no anim.
 fn execute(
     ps: &mut PlayerState,
     anims: &PlayerAnims,
@@ -334,10 +322,9 @@ fn execute(
     if played { duration } else { -1 }
 }
 
-/// `BG_AnimScriptAnimation(ps, COMBAT, movetype, force)` (0x80502ea): the
-/// movetype's first matching clause, its command picked by `clientNum`,
-/// continuing, no timer; `MOVETYPE` takes the movetype once a clause with
-/// a command matched. True when one did.
+/// `BG_AnimScriptAnimation(ps, COMBAT, movetype, force)` (0x80502ea): the first matching clause,
+/// its command picked by `clientNum`, continuing, no timer. True when a clause with a command
+/// matched.
 fn animation(pm: &mut Pmove, input: &AnimInput, movetype: u8, force: bool) -> bool {
     if pm.ps.pm_type >= pm_type::DEAD {
         return false;
@@ -371,9 +358,8 @@ pub(crate) fn mantle(pm: &mut Pmove, movetype: u8) {
     }
 }
 
-/// A pmove event: [`script_event`] on the cmd's buttons, its command
-/// `rand() % n` (`BG_AnimScriptEvent`, 0x8050280: one draw whenever a
-/// clause with commands matched), the first without [`Pmove::rand`].
+/// [`script_event`] on the cmd's buttons, its command `rand() % n` (`BG_AnimScriptEvent`,
+/// 0x8050280: one draw whenever a clause with commands matched), the first without [`Pmove::rand`].
 pub(crate) fn event(pm: &mut Pmove, event: Event, cont: bool, force: bool) {
     if let Some(input) = pm.anim {
         let rand = &mut pm.rand;
@@ -388,11 +374,9 @@ pub(crate) fn event(pm: &mut Pmove, event: Event, cont: bool, force: bool) {
     }
 }
 
-/// `BG_AnimScriptEvent(ps, event, isContinue, force)` for the event block
-/// named `event`: the first matching clause's command `pick(n)` sets its
-/// anims and their timers. Only `death` runs for a dead body. The
-/// duration set, `None` when no clause with a command matched or the legs
-/// kept theirs.
+/// `BG_AnimScriptEvent(ps, event, isContinue, force)`: the first matching clause's command
+/// `pick(n)`. Only `death` runs for a dead body. The duration set, `None` when no clause with a
+/// command matched or the legs kept theirs.
 pub fn script_event(
     ps: &mut PlayerState,
     buttons: u32,
@@ -415,10 +399,8 @@ pub fn script_event(
     (d >= 0).then_some(d)
 }
 
-/// An anim record's `movetype` (`animation_s` +0x58, a u64 of 1.7's
-/// 0x68-byte records): bit `m` for every state's movetype block `m`
-/// ([`MOVETYPES`]) with a legs or both line naming the anim
-/// (`BG_ParseCommands`); torso lines and events add nothing.
+/// An anim record's `movetype` (`animation_s` +0x58): bit `m` for every movetype block `m`
+/// ([`MOVETYPES`]) with a legs or both line naming the anim (`BG_ParseCommands`).
 pub fn movetype_mask(script: &AnimScript, name: &str) -> u64 {
     script
         .state_blocks()
@@ -436,10 +418,9 @@ pub fn movetype_mask(script: &AnimScript, name: &str) -> u64 {
         .fold(0, |m, i| m | 1 << i)
 }
 
-/// What 1.7's cgame reads off another player's legs anim
-/// (cod4-effects.md 12.2): prone, `movetype & 0x308` (`iw3mp.exe`
-/// 0x4561e7); crouched, `& 0xc4` or the high word's `& 0x300` (0x4059e7);
-/// sighted, `& 0x3f0`, any walk (0x456237).
+/// What 1.7's cgame reads off another player's legs anim (cod4-effects.md 12.2): prone,
+/// `movetype & 0x308` (`iw3mp.exe` 0x4561e7); crouched, `& 0xc4` or the high word's `& 0x300`
+/// (0x4059e7); sighted, `& 0x3f0` (0x456237).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct LegsPose {
     pub prone: bool,
@@ -467,9 +448,7 @@ pub struct EventAnim {
     pub duration: i32,
 }
 
-/// Every command [`script_event`] could pick for `event` (forced, not
-/// continuing), each as it would leave `ps`: what a later draw picks among
-/// (the death's `rand() % n` at `player_die`).
+/// Every command [`script_event`] could pick for `event`, forced, each as it would leave `ps`.
 pub fn event_choices(
     ps: &PlayerState,
     buttons: u32,
@@ -517,10 +496,9 @@ pub(crate) enum Gait {
     Climbing,
 }
 
-/// The legs' clip for a held key, `cod4_lnxded` 0x820e0e0 (int32s, read
-/// at 0x80561ab and 0x805a6d6 with index `(row * 2 + walking) * 2 +
-/// stumbling`): per row the run, the stumbling run, the walk and the
-/// stumbling walk. VERIFIED (the rodata).
+/// The legs' clip for a held key (`cod4_lnxded` 0x820e0e0, int32s read at 0x80561ab and 0x805a6d6
+/// with `(row * 2 + walking) * 2 + stumbling`): per row the run, the stumbling run, the walk and
+/// the stumbling walk.
 const MOVE_ANIMS: [[u8; 4]; 6] = {
     use movetype::*;
     [
@@ -543,18 +521,15 @@ const MOVE_ANIMS: [[u8; 4]; 6] = {
     ]
 };
 
-/// Inside `window` ms of the last hit: `damageTimer` past `damageDuration`
-/// less the window, floored at 0 (the flinch's and the stumble's test,
-/// 0x8056181..0x805619b).
+/// The flinch's and the stumble's test (0x8056181..0x805619b): inside `window` ms of the last hit.
 fn hurt(ps: &PlayerState, window: i32) -> bool {
     let since = (ps.damage_duration - window).max(0);
     ps.damage_timer > since
 }
 
-/// `PM_Footsteps`' legs pick (docs/research/cod4-player-anims.md 7): the
-/// gait's movetypes in order of preference, the first whose script block
-/// has a matching clause playing, continued, its command by `clientNum`.
-/// A held key sets `STRAFING` first, which the clauses test.
+/// `PM_Footsteps`' legs pick (docs/research/cod4-player-anims.md 7): the first of the gait's
+/// movetypes whose block has a matching clause. A held key sets `STRAFING` first, which the clauses
+/// test.
 pub(crate) fn legs(pm: &mut Pmove, gait: Gait) {
     let Some(input) = pm.anim else { return };
     let ps = &mut *pm.ps;
@@ -635,9 +610,8 @@ pub(crate) fn legs(pm: &mut Pmove, gait: Gait) {
     }
 }
 
-/// `STRAFING` off the keys: not (0) unless the key's direction is within
-/// `player_strafeAnimCosAngle` of the side, then left (1, no right key or
-/// a left one) or right (2).
+/// `STRAFING` off the keys: 0 unless the direction is within `player_strafeAnimCosAngle` of the
+/// side, then left (1, no right key or a left one) or right (2).
 fn strafing(forward: i8, right: i8) -> u8 {
     let (fm, rm) = (f32::from(forward), f32::from(right));
     let len = (rm * rm + fm * fm).sqrt();
@@ -713,9 +687,7 @@ mod tests {
         ps
     }
 
-    /// The legs half of `PM_Footsteps` over a grid of stances, eye
-    /// targets, speeds, keys, walk/sprint/back flags and hurts, pinned by
-    /// an FNV-1a digest of the anim fields each call leaves.
+    /// An FNV-1a digest of the anim fields each call leaves.
     #[test]
     fn footsteps_legs_picks_hold() {
         use super::super::*;
@@ -816,9 +788,7 @@ mod tests {
         assert!(lists(&["pistol".to_string()], "pistol"));
     }
 
-    /// The legs anim's movetype bits and what 1.7's cgame reads off them:
-    /// a walk reads sighted, a crouched walk crouched and sighted, a
-    /// crouched run neither (0x4059e7 leaves `runcr` out).
+    /// 0x4059e7 leaves `runcr` out.
     #[test]
     fn the_legs_movetypes_read_as_one_seven_reads_them() {
         let s = AnimScript::parse(

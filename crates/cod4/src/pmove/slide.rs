@@ -38,13 +38,9 @@ pub fn clip_velocity(v: Vec3, normal: Vec3) -> Vec3 {
     fpu::ma_kept(v, back, normal)
 }
 
-/// `PM_ProjectVelocity` (0x8056242): the velocity turned onto the plane
-/// without changing its length. The flat part stays and z becomes the
-/// plane's at that flat move; the length's ratio, old over new, then
-/// scales all three. A plane within 0.001 of vertical (0x8209640) or a
-/// flat-still velocity passes through, and so does a projection that
-/// would lengthen a falling or level velocity going up the plane. The new
-/// z and the ratio stay on the x87 stack; each output is stored once.
+/// `PM_ProjectVelocity` (0x8056242): onto the plane at the same length. A plane within 0.001 of
+/// vertical (0x8209640) passes through, and so does a projection that would lengthen a falling or
+/// level velocity uphill. The new z and the ratio stay on the x87 stack.
 pub(crate) fn project_velocity(v: Vec3, normal: Vec3) -> Vec3 {
     let (x, y, z) = (d(v.x), d(v.y), d(v.z));
     let flat_sq = x * x + y * y;
@@ -64,10 +60,8 @@ pub(crate) fn project_velocity(v: Vec3, normal: Vec3) -> Vec3 {
     }
 }
 
-/// `PM_PermuteRestrictiveClipPlanes`: the planes' indices in ascending
-/// order of `velocity . plane` (each dot stored), an insertion sort that
-/// puts a tie ahead of the earlier plane; returns the order and the
-/// smallest dot.
+/// `PM_PermuteRestrictiveClipPlanes`: ascending order of `velocity . plane` (each dot stored), a
+/// tie ahead of the earlier plane; returns the order and the smallest dot.
 pub(crate) fn permute_planes(v: Vec3, planes: &[Vec3]) -> ([usize; MAX_CLIP_PLANES + 1], f32) {
     let mut dots = [0f32; MAX_CLIP_PLANES + 1];
     let mut order = [0usize; MAX_CLIP_PLANES + 1];
@@ -145,10 +139,8 @@ pub(crate) fn slide_move(pm: &mut Pmove, pml: &mut Pml, gravity: bool) -> bool {
                     if fpu::dot(clip, first) >= 0.0 {
                         continue;
                     }
-                    // The crease of the two planes, inlined at 0x805e758..0x805e81a:
-                    // the cross product, its length, the direction and both
-                    // dots stay on the stack; only the clipped components
-                    // are stored, the third-plane test reading them unrounded.
+                    // Inlined at 0x805e758..0x805e81a: all but the clipped components stays on the
+                    // stack, and the third-plane test reads those unrounded.
                     let dir = crease(first, pj);
                     let along = |v: Vec3| dir * dir.dot(v.as_dvec3());
                     let kept = along(pm.ps.velocity);
@@ -186,10 +178,9 @@ fn crease(a: Vec3, b: Vec3) -> glam::DVec3 {
     c * inv
 }
 
-/// `Jump_GetStepHeight` (0x805072a): how far a jumping body that met
-/// something may step from `from_z`, its slide's start. None once it is at
-/// or over its jump's top (`jumpOriginZ + jump_height`, kept); else
-/// `jump_stepSize`, or the room left to the top when that is less.
+/// `Jump_GetStepHeight` (0x805072a): how far a jumping body may step from `from_z`, its slide's
+/// start: `jump_stepSize`, or the room left to its jump's top (kept) when that is less. `None` at
+/// or over the top.
 fn jump_step(ps: &super::PlayerState, from_z: f32, rules: &super::Rules) -> Option<f32> {
     let top = d(ps.jump_origin_z) + d(rules.jump_height);
     let from = d(from_z);
@@ -247,29 +238,9 @@ impl Spot {
     }
 }
 
-/// `PM_StepSlideMove` (0x805e930): the slide, then the same move tried
-/// again from up to a step higher and set back down, kept only when it
-/// went further along the entry velocity (cod4-pmove.md 5).
-///
-/// - Grounded means on a ground plane and not on a ladder. A climber's
-///   jump is cleared, and so is a jump whose penalty runs once airborne.
-/// - In the air the step is tried only by a jump that bumped below its top
-///   ([`jump_step`]; under a unit of room nothing more happens) or by a
-///   climber rising; otherwise the slide stands.
-/// - The lift is tried when the slide bumped or the ground is steeper than
-///   0.9 (0x820df28): a trace up the step plus a unit, the lift what it
-///   cleared less that unit, kept on the stack; under a unit there is none.
-/// - The down pass drops the lift, and 9 more on the ground (0x820dee4),
-///   in one store. It keeps the plain slide on a client or on a face
-///   neither walkable nor steeper than 0.3 (0x8209684); on a miss the
-///   lift alone comes off; on a hit the body lands there with its
-///   velocity projected onto the face.
-/// - A step that gained no more than 0.001 over the slide along the entry
-///   velocity, or a jump's step over its top, falls back to the slide;
-///   grounded, that slide is then snapped up to 9 down and clipped. The
-///   progress test's float model is cod4-pmove.md 1.
-/// - A jump's step clamps its rise; a grounded live body that may lie
-///   where it ended gets the eye's step ([`step_view`]).
+/// `PM_StepSlideMove` (0x805e930, cod4-pmove.md 5): the step is kept only when it went more than
+/// 0.001 further along the entry velocity than the slide. In the air only a jump below its top
+/// ([`jump_step`]) or a rising climber steps. A client keeps the plain slide.
 pub(crate) fn step_slide_move(pm: &mut Pmove, pml: &mut Pml, gravity: bool) {
     let jumping_flag = |ps: &super::PlayerState| ps.pm_flags & pmf::JUMPING != 0;
     let grounded = pm.ps.pm_flags & pmf::LADDER == 0 && pml.ground_plane;
@@ -331,9 +302,8 @@ pub(crate) fn step_slide_move(pm: &mut Pmove, pml: &mut Pml, gravity: bool) {
     }
 }
 
-/// The step's lift: up from the slide's start by at most `reach`, then the
-/// slide again from there with the start's velocity. Returns the lift, 0
-/// when it is under a unit (the body is then left where the slide put it).
+/// At most `reach`, then the slide again from up there with the start's velocity. Returns the lift,
+/// 0 when it is under a unit (the body then stays where the slide put it).
 fn lift_and_slide(pm: &mut Pmove, pml: &mut Pml, gravity: bool, start: Spot, reach: f32) -> f64 {
     let span = d(reach) + 1.0;
     let o = start.origin;
@@ -370,9 +340,8 @@ fn set_down(pm: &mut Pmove, slid: Spot, lift: f64, grounded: bool) -> bool {
     true
 }
 
-/// Whether the plain slide to `slid` went, within 0.001, as far along the
-/// entry velocity as the move from `start` to `now`. The step's dot stays
-/// on the stack; the slide's deltas and products are stored
+/// Whether the plain slide to `slid` went, within 0.001, as far along the entry velocity. The
+/// step's dot stays on the stack; the slide's deltas and products are stored
 /// (0x805eb63..0x805ebe5).
 fn slide_did_as_well(now: Vec3, start: Spot, slid: Vec3) -> bool {
     let v = start.velocity;
@@ -423,16 +392,9 @@ fn verify_prone(pm: &mut Pmove, start_o: Vec3, start_v: Vec3) -> bool {
     ok
 }
 
-/// The step's tail (0x805ec20..0x805edc3). The eye's rise over the
-/// slide (kept) counts past half a unit and rounded to the nearest whole
-/// one as `floor(rise + 0.5)`; nothing happens when that is 0. Then the
-/// eye's step goes to [`Pmove::view_steps`] (1.7 sends no view event, the
-/// client reads `pmove_t.viewChange`), the velocity keeps
-/// `0.2 + 0.8 * (1 - |climb| / reach)` of itself (0x820e254, 0x8209694;
-/// the factor kept, the climb from the start stored), `xyspeed` is
-/// measured again, and a whole rise past 3 on the ground plays a footstep
-/// with the bob pushed 7 + 1.25 per two units, at most four
-/// (0x820e25c, 0x820e258).
+/// The step's tail (0x805ec20..0x805edc3, cod4-pmove.md 5): the velocity keeps
+/// `0.2 + 0.8 * (1 - |climb| / reach)` of itself (0x820e254, 0x8209694), the climb stored, the
+/// eye's rise kept; a rise past 3 on the ground pushes the bob (0x820e25c, 0x820e258).
 fn step_view(pm: &mut Pmove, pml: &Pml, slid_z: f32, start_z: f32, reach: f32) {
     let rise = d(pm.ps.origin.z) - d(slid_z);
     if (rise.abs() as f32) <= 0.5 {

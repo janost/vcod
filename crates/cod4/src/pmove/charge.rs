@@ -35,11 +35,9 @@ pub(crate) fn clear(ps: &mut PlayerState) {
     ps.melee_charge_time = 0;
 }
 
-/// The lunge's step, run in `PmoveSingle` after `Mantle_ClearHint`
-/// (0x805bf55; cod4-pmove.md 19). It lives only on a normal player off a
-/// turret (`eFlags` 0x300), not mantling and not on a ladder; anywhere
-/// else it is cleared. Its first step throws the body (see [`launch`]);
-/// every step spends its msec, and the lunge ends at 0.
+/// The lunge's step, after `Mantle_ClearHint` (0x805bf55; cod4-pmove.md 19). It lives only on a
+/// normal player off a turret, not mantling and not on a ladder. The first step throws the body
+/// ([`launch`]); the lunge ends when its msec are spent.
 pub(crate) fn update(pm: &mut Pmove, pml: &Pml) {
     let ps = &mut *pm.ps;
     let live = ps.pm_flags & pmf::MELEE_CHARGE != 0
@@ -59,11 +57,9 @@ pub(crate) fn update(pm: &mut Pmove, pml: &Pml) {
     }
 }
 
-/// The lunge's throw: the flat velocity along the charge yaw at the speed
-/// `player_meleeChargeFriction` stops in the charge distance, `sqrt(2 *
-/// dist * friction)` (the x87 root unrounded, 0x805d471), and the ms it
-/// takes to stop, `(int)(float)(v / friction * 1000)` (0x805c2ef..0x805c354,
-/// 0x805d442..0x805d4bd).
+/// The speed `player_meleeChargeFriction` stops in the charge distance, `sqrt(2 * dist * friction)`
+/// (the x87 root unrounded, 0x805d471), and the ms that takes, `(int)(float)(v / friction * 1000)`
+/// (0x805c2ef..0x805c354, 0x805d442..0x805d4bd).
 fn launch(ps: &mut PlayerState, friction: f32) -> i32 {
     let friction = f64::from(friction);
     let speed = (f64::from(ps.melee_charge_dist) * friction * 2.0).sqrt();
@@ -80,18 +76,16 @@ fn yaw_vectors_2d(yaw: f32) -> [f32; 2] {
     [r.cos(), r.sin()]
 }
 
-/// `aim_automelee_range` (128), `aim_automelee_region_width` (320) and
-/// `..height` (240) out of 640x480, `player_meleeRange` (64) and
-/// `aim_target_sentient_radius` (10): 1.7's defaults (`iw3mp.exe`
-/// 0x401c63, 0x401b9f, 0x401c01, 0x40b801, 0x4033b3).
+/// `aim_automelee_range`, `aim_automelee_region_width` and `..height` out of 640x480,
+/// `player_meleeRange` and `aim_target_sentient_radius`: 1.7's defaults (`iw3mp.exe` 0x401c63,
+/// 0x401b9f, 0x401c01, 0x40b801, 0x4033b3).
 pub const AUTOMELEE_RANGE: f32 = 128.0;
 pub const AUTOMELEE_REGION: [f32; 2] = [320.0 / 640.0, 240.0 / 480.0];
 pub const MELEE_RANGE: f32 = 64.0;
 pub const SENTIENT_RADIUS: f32 = 10.0;
 
-/// The eye the pick projects through: `refdef`'s origin and angles, the
-/// tangents of the half fov and the region's scale for a zoomed fov
-/// (`fovScaleInv`, 1 at `cg_fov`).
+/// The eye the pick projects through: `refdef`'s origin and angles, the tangents of the half fov,
+/// and `fovScaleInv` (1 at `cg_fov`).
 #[derive(Clone, Copy, Debug)]
 pub struct AimEye {
     pub origin: Vec3,
@@ -100,10 +94,8 @@ pub struct AimEye {
     pub fov_scale_inv: f32,
 }
 
-/// One body the pick may lunge at, already through the target lists'
-/// filters (an enemy, or anyone without teams, whose `j_head` the eye
-/// sees): its origin and yaw, `j_spine4` (the aim point) and `j_helmet`'s
-/// height over the origin (the box's top).
+/// One body the pick may lunge at, past the target lists' filters: its origin and yaw, `j_spine4`
+/// (the aim point) and `j_helmet`'s height over the origin (the box's top).
 #[derive(Clone, Copy, Debug)]
 pub struct AimBody {
     pub origin: Vec3,
@@ -112,13 +104,9 @@ pub struct AimBody {
     pub top: f32,
 }
 
-/// The client's melee charge pick (`iw3mp.exe` 0x402b60, docs/research/
-/// cod4-pmove.md 19): with the melee key held off prone, the body whose
-/// projected box is nearest the crosshair (the nearer one on a tie) among
-/// those within `aim_automelee_range` of `own` (the predicted origin) whose
-/// box meets the middle region. At or past `player_meleeRange` the cmd
-/// carries the flat yaw from the eye to its aim point and the distance,
-/// truncated; `(0, 0)` otherwise.
+/// The client's melee charge pick (`iw3mp.exe` 0x402b60, docs/research/cod4-pmove.md 19): the body
+/// whose box is nearest the crosshair, the nearer one on a tie. Past `player_meleeRange` the cmd
+/// carries the flat yaw to its aim point and the distance, truncated; else `(0, 0)`.
 pub fn client_pick(
     buttons: u32,
     pm_flags: u32,
@@ -169,10 +157,8 @@ struct ScreenRect {
 }
 
 impl ScreenRect {
-    /// The body's box (the sentient radius about its origin, from the
-    /// origin to `top`, turned by its yaw) through an infinite perspective
-    /// with a near plane of 1. Corners behind the eye drop out; `None`
-    /// when what is left has no area or depth, or misses the screen.
+    /// The body's box through an infinite perspective with a near plane of 1. Corners behind the
+    /// eye drop out; `None` when what is left has no area or depth, or misses the screen.
     fn of_body(eye: &AimEye, view: &[Vec3; 3], body: &AimBody) -> Option<ScreenRect> {
         let [forward, right, up] = *view;
         let (sin, cos) = body.yaw.to_radians().sin_cos();
@@ -277,8 +263,7 @@ mod tests {
         assert_eq!(prone, (0.0, 0));
     }
 
-    /// The pick over a grid of views, zooms, body spots, yaws and heights,
-    /// one body and pairs, pinned by an FNV-1a digest of `(yaw bits, dist)`.
+    /// An FNV-1a digest of `(yaw bits, dist)`.
     #[test]
     fn the_pick_holds_over_a_grid() {
         let mut p = crate::pmove::pin::Pin::bytes();

@@ -1,15 +1,10 @@
-//! 1.7's mantle: `Mantle_Check` (0x8051f7a), `Mantle_CheckLedge`
-//! (0x8051768), `Mantle_Move` (0x80514f2), `Mantle_GetAnimDelta`
-//! (0x80513a6) and `Mantle_CapView` (0x8050dc6) of `cod4_lnxded`, with the
-//! root motion of the `mp_mantle_*` clips they step the body along
-//! (docs/research/cod4-pmove.md 17). CoD2's (`vcod_cod2::pmove::mantle`)
-//! with a fixed 15-unit box, the trace's `walkable` for the ledge, `eFlags`
-//! 0x8000 and `mantleState.flags` 0x10.
+//! 1.7's mantle (docs/research/cod4-pmove.md 17): `Mantle_Check` (0x8051f7a), `Mantle_CheckLedge`
+//! (0x8051768), `Mantle_Move` (0x80514f2), `Mantle_GetAnimDelta` (0x80513a6) and `Mantle_CapView`
+//! (0x8050dc6) of `cod4_lnxded`, stepped along the root motion of the `mp_mantle_*` clips.
 //!
-//! The clips are the engine's `PLAYER_MANTLE` set (`Mantle_CreateAnims`
-//! 0x8050fa4) out of the level's zones, read again for each level
-//! ([`install`]); [`Rules::mantle_anims`](super::Rules) carries them, and
-//! without them no mantle starts.
+//! The clips are the engine's `PLAYER_MANTLE` set (`Mantle_CreateAnims` 0x8050fa4), read again for
+//! each level ([`install`]) and carried by [`Rules::mantle_anims`](super::Rules); without them no
+//! mantle starts.
 
 use std::sync::Mutex;
 
@@ -28,17 +23,15 @@ pub use vcod_common::clipmap::{CONTENTS_MANTLE, SURF_MANTLE_ON, SURF_MANTLE_OVER
 /// `eFlags` 0x8000: mantling.
 pub const EF_MANTLE: u32 = 0x8000;
 
-/// `mantleState.flags` (ps 0x5ec), `playerState_s.mantleState` (ps 0x5e0),
-/// `s_mantleAnimNames` (strings 0x820a4ef..) and `s_mantleTrans` (rodata
-/// 0x820aa20), as CoD2's.
+/// As CoD2's: `mantleState.flags` (ps 0x5ec), `mantleState` (ps 0x5e0), `s_mantleAnimNames`
+/// (strings 0x820a4ef) and `s_mantleTrans` (rodata 0x820aa20).
 pub use vcod_common::mantle::{ANIM_NAMES, MantleState, TRANSITIONS};
 use vcod_common::mantle::{
     CROUCH_TOP, DEG_TO_RAD, LEDGE_FLOOR, LEDGE_HEIGHTS, LEDGE_REACH, MIN_NORMAL_LEN, OVER_LOW,
     OVER_REACH, RAD_TO_DEG, row, sub,
 };
-// The shared scalars' addresses: `LEDGE_FLOOR` rodata 0x820a314,
-// `MIN_NORMAL_LEN` 0x820aa04, `RAD_TO_DEG` 0x820aa08, `DEG_TO_RAD` 0x820a288,
-// `OVER_REACH` 0x820a9fc, `LEDGE_REACH` 0x820967c.
+// Rodata: `LEDGE_FLOOR` 0x820a314, `MIN_NORMAL_LEN` 0x820aa04, `RAD_TO_DEG` 0x820aa08, `DEG_TO_RAD`
+// 0x820a288, `OVER_REACH` 0x820a9fc, `LEDGE_REACH` 0x820967c.
 
 /// `mantleState.flags`: CoD2's four bits and CoD4's `ENDED`.
 pub mod flag {
@@ -57,9 +50,8 @@ pub struct Clip {
     /// `XAnimGetLengthMsec` (0x81b726c): `numframes / framerate * 1000`
     /// kept, stored, truncated.
     length_ms: i32,
-    /// The root's tracks, sampled by `XAnim_CalcDeltaForTime` as the
-    /// corpse's are; `None` for a clip that is not a delta clip or has no
-    /// root, whose `XAnimGetAbsDelta` is zero (0x81b5e74).
+    /// Sampled by `XAnim_CalcDeltaForTime`; `None` for a clip that is no delta clip or has no root,
+    /// whose `XAnimGetAbsDelta` is zero (0x81b5e74).
     root: Option<RootClip>,
 }
 
@@ -108,9 +100,8 @@ fn from_zones(zones: &[&Assets]) -> Result<MantleAnims, String> {
     Ok(MantleAnims { clips })
 }
 
-/// Stand-in clips for the pak-free tests: each a straight two-key line to
-/// the end the engine's load check wants (16 along and the row's rise up, or
-/// 31 along and 18 down), `up_ms` and `over_ms` long.
+/// Straight two-key lines to the end the engine's load check wants: 16 along and the row's rise up,
+/// or 31 along and 18 down.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) fn synthetic(up_ms: i32, over_ms: i32) -> MantleAnims {
     let line = |length_ms: i32, end: Vec3| {
@@ -144,10 +135,8 @@ pub(crate) fn synthetic(up_ms: i32, over_ms: i32) -> MantleAnims {
 static ANIMS: Mutex<(Vec<&'static MantleAnims>, Option<&'static MantleAnims>)> =
     Mutex::new((Vec::new(), None));
 
-/// Reads the mantle clips off `zones`, as `G_InitGame` runs
-/// `Mantle_CreateAnims` for each level (`cod4_lnxded` 0x80b5834,
-/// cod4-pmove.md 17): a mod's zone that replaces them wins on its level.
-/// An equal set read before is shared, so each distinct one is kept once.
+/// As `G_InitGame` runs `Mantle_CreateAnims` for each level (`cod4_lnxded` 0x80b5834,
+/// cod4-pmove.md 17): a mod's zone wins on its level. An equal set read before is shared.
 pub fn install(zones: &[&Assets]) -> Option<&'static MantleAnims> {
     let kept = read(zones)?;
     ANIMS.lock().unwrap_or_else(|p| p.into_inner()).1 = Some(kept);
@@ -213,9 +202,8 @@ struct Results {
     flags: u32,
 }
 
-/// `Mantle_Check` (0x8051f7a): clears [`flag::ENDED`] and the hint; refused
-/// dead, mantling, crouched or prone (`eFlags` 0xc); else a `MANTLE_ON` or
-/// `MANTLE_OVER` wall ahead and a ledge on it 60, 40 or 20 up.
+/// `Mantle_Check` (0x8051f7a); refused dead, mantling, crouched or prone (`eFlags` 0xc). Tries a
+/// ledge 60, 40, then 20 up.
 pub(crate) fn check(pm: &mut Pmove, pml: &Pml) {
     pm.ps.mantle.flags &= !flag::ENDED;
     let Some(anims) = enabled(pm) else {
@@ -249,11 +237,8 @@ pub(crate) fn check(pm: &mut Pmove, pml: &Pml) {
     }
 }
 
-/// The surface probe (inlined in `Mantle_Check`): a thin box
-/// (`mantle_check_radius`, 0..70 tall) swept flat along the view from
-/// inside the body to `mantle_check_range` past it, under
-/// `CONTENTS_MANTLE`. Returns the surface flags and the wall's inward
-/// normal, flat.
+/// The surface probe inlined in `Mantle_Check`, under `CONTENTS_MANTLE`: from inside the body to
+/// `mantle_check_range` past it. Returns the surface flags and the wall's inward normal, flat.
 fn find_surface(pm: &mut Pmove, forward: Vec3) -> Option<(u32, Vec3)> {
     let r = pm.rules.mantle_check_radius;
     let mins = Vec3::new(-r, -r, 0.0);
@@ -300,10 +285,9 @@ fn find_surface(pm: &mut Pmove, forward: Vec3) -> Option<(u32, Vec3)> {
 /// The crouched-height box all the ledge traces sweep: 15 wide, 0..30.
 const LEDGE_MINS: Vec3 = Vec3::new(-RADIUS, -RADIUS, 0.0);
 
-/// `Mantle_CheckLedge` (0x8051768) at `height` over the start: the box
-/// pushed 16 into the wall clear, a walkable floor under it within 18 of
-/// the feet, and room to crouch there. Sets the hint; with the jump key
-/// held, starts the mantle.
+/// `Mantle_CheckLedge` (0x8051768) at `height` over the start: the box 16 into the wall is clear, a
+/// walkable floor is within 18 of the feet, and there is room to crouch. Sets the hint; with the
+/// jump key held, starts the mantle.
 fn check_ledge(pm: &mut Pmove, anims: &MantleAnims, res: &mut Results, height: f32) -> bool {
     let mut maxs = Vec3::new(RADIUS, RADIUS, RADIUS + RADIUS);
     let mask = pm.tracemask;
@@ -352,9 +336,8 @@ fn check_ledge(pm: &mut Pmove, anims: &MantleAnims, res: &mut Results, height: f
     true
 }
 
-/// `Mantle_CalcEndPos` (inlined): over a `MANTLE_OVER` wall the body ends
-/// 31 past the ledge and up to 18 down where a crouched box clears both
-/// sweeps; anywhere else, or where it does not clear, on the ledge.
+/// `Mantle_CalcEndPos` (inlined): over a `MANTLE_OVER` wall 31 past the ledge and up to 18 down
+/// where a crouched box clears both sweeps, else on the ledge.
 fn end_pos(pm: &mut Pmove, res: &mut Results) {
     res.end = res.ledge;
     if res.flags & flag::OVER == 0 {
@@ -396,9 +379,7 @@ fn nearest_row(start_z: f32, ledge_z: f32) -> i32 {
     best as i32
 }
 
-/// `Mantle_Start` (inlined): the body set back from the end by the clips'
-/// whole offset, `pm_flags` 4, `eFlags` 0x8000, and `pmove_t`'s
-/// `mantleStarted`, end and duration.
+/// `Mantle_Start` (inlined): the body is set back from the end by the clips' whole offset.
 fn start_mantle(pm: &mut Pmove, anims: &MantleAnims, res: &Results) {
     let ps = &mut *pm.ps;
     ps.mantle = MantleState {
@@ -415,13 +396,8 @@ fn start_mantle(pm: &mut Pmove, anims: &MantleAnims, res: &Results) {
     pm.mantle_started = Some((res.end, up + over));
 }
 
-/// `Mantle_Move` (0x80514f2): the timer steps by the frame, the body by the
-/// clips' offset over it (stored, the sum taking the kept difference), the
-/// velocity is the stored offset over the frame; the legs play the clip's
-/// movetype, the over clip's once the timer is past the up clip. At the end
-/// `pm_flags` 4 goes, over a wall the jump event plays, and where the body
-/// can stand `EV_STANCE_FORCE_STAND` and `eFlags` 0x8000 with it, and
-/// [`flag::ENDED`] is set (docs/research/cod4-pmove.md 17.5).
+/// `Mantle_Move` (0x80514f2, docs/research/cod4-pmove.md 17.5): the body moves by the clips'
+/// offset, stored, the sum taking the kept difference; the velocity is that offset over the frame.
 pub(crate) fn mantle_move(pm: &mut Pmove, pml: &Pml) {
     let Some(anims) = enabled(pm) else {
         return;
@@ -465,9 +441,8 @@ pub(crate) fn mantle_move(pm: &mut Pmove, pml: &Pml) {
 /// The most turns of the cap [`cap_view`] takes off the delta.
 const CAP_VIEW_STEPS: u32 = 1 << 16;
 
-/// `Mantle_CapView` (0x8050dc6): a view more than `mantle_view_yawcap` off
-/// the mantle's yaw is set back to the cap; the difference, wrapped into the
-/// cap and kept, goes into `delta_angles[1]`.
+/// `Mantle_CapView` (0x8050dc6): the overshoot past `mantle_view_yawcap`, kept, goes into
+/// `delta_angles[1]`.
 pub(crate) fn cap_view(pm: &mut Pmove) {
     if !pm.rules.mantle_enable {
         return;
@@ -516,9 +491,7 @@ mod tests {
         assert_eq!(c.abs_delta(1.0), Vec3::new(10.0, 0.0, 8.0));
     }
 
-    /// Each level's zones give their own clips, and the stock set read
-    /// again is the kept one (BUG-147). `read`, not `install`: the default
-    /// rules the other tests run take the installed set.
+    /// `read`, not `install`: the default rules the other tests run take the installed set.
     #[test]
     fn each_install_reads_its_own_zones_clips() {
         let zone = |frames: u16, framerate: f32| Assets {
@@ -564,9 +537,8 @@ mod tests {
         assert_eq!(nearest_row(0.0, 0.0), 6);
     }
 
-    /// `Mantle_CreateAnims`' load check (0x8050fa4): every up clip ends
-    /// (16, 0, its row's rise) along, every over clip (31, 0, -18), within a
-    /// unit. Needs `COD4_DIR`.
+    /// 0x8050fa4: every up clip ends (16, 0, its row's rise) along, every over clip (31, 0, -18),
+    /// within a unit.
     #[test]
     fn the_stock_clips_pass_the_engines_load_check() {
         let Some(install) = crate::testing::cod4_install() else {

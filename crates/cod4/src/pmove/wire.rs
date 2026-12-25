@@ -205,9 +205,8 @@ impl PlayerState {
         w
     }
 
-    /// Writes every field pmove owns from `self` into `w`, leaving the rest
-    /// alone: the fields the game owns (`tests::not_written`), the HUD,
-    /// objectives and stats.
+    /// Every field pmove owns; the others stay (`tests::not_written`), the HUD, objectives and
+    /// stats too.
     pub fn write_wire(&self, w: &mut delta::PlayerState) {
         set(w, ix!("commandTime"), self.command_time as u32);
         set(w, ix!("pm_type"), self.pm_type as u32);
@@ -343,11 +342,9 @@ pub fn body_height(pm_flags: u32) -> f32 {
     }
 }
 
-/// The entity's `fTorsoPitch` and `fWaistPitch`: 0 unless the eye's target
-/// is prone (`PM_GetEffectiveStance` 1, `cod4_lnxded` 0x8055ffe), else the
-/// playerstate's wrapped to -180..180 (`(x - floor(x + 0.5)) * 360` of the
-/// turns, the floor stored as a float) times the eye lerp's fraction toward
-/// prone (`1 - f` on a lerp up). 0x8052cc1..0x8052d5f.
+/// `fTorsoPitch` and `fWaistPitch` (0x8052cc1..0x8052d5f): 0 unless the eye's target is prone
+/// (`PM_GetEffectiveStance` 1, 0x8055ffe), else wrapped to -180..180 (the floor stored as a float)
+/// times the lerp's fraction toward prone.
 fn prone_pitches(ps: &delta::PlayerState) -> (f32, f32) {
     if int(ps, ix!("viewHeightTarget")) != 11 {
         return (0.0, 0.0);
@@ -373,17 +370,9 @@ fn prone_pitches(ps: &delta::PlayerState) -> (f32, f32) {
     (wrap(ix!("fTorsoPitch")), wrap(ix!("fWaistPitch")))
 }
 
-/// `BG_PlayerStateToEntityState` (1.7's `cod4_lnxded` 0x8052940, inlined):
-/// the snapped origin and view angles (the capture's teammate at z 236 off
-/// its playerstate's 236.125), the lean, a prone body's torso and waist
-/// pitches, the weapon and its camo, the stance flags, the ground, and
-/// the box packed as `SV_LinkEntity` does (`x | (1 - mins.z) << 8 |
-/// (maxs.z + 32) << 16`: 0x66010f for the 30 x 70 body, VERIFIED live);
-/// `pos` reads `trType` 3 and `apos` 1 on the capture's still teammate
-/// (VERIFIED live). The angles' and pitches' sources are
-/// cod4-player-anims.md 8. The server sends it for every other client;
-/// the client builds its own body from it (`cg.predictedPlayerEntity`,
-/// cod4-client-view.md 16).
+/// `BG_PlayerStateToEntityState` (`cod4_lnxded` 0x8052940, inlined; cod4-player-anims.md 8), the
+/// box packed as `SV_LinkEntity` does: `x | (1 - mins.z) << 8 | (maxs.z + 32) << 16`. The client
+/// builds its own body from it (cod4-client-view.md 16).
 pub fn player_entity(slot: usize, ps: &delta::PlayerState) -> delta::EntityState {
     let mut e = delta::EntityState::default();
     e.0[0] = slot as u32;
@@ -409,8 +398,7 @@ pub fn player_entity(slot: usize, ps: &delta::PlayerState) -> delta::EntityState
     );
     put(ex!("lerp.pos.trType"), 3);
     put(ex!("lerp.apos.trType"), 1);
-    // 0x20000 for a dead body (`pm_type` past 6), 0x40000 for one down
-    // its sights (`PMF_SIGHT` 0x10), each cleared otherwise
+    // 0x20000 for a dead body, 0x40000 for one down its sights, each cleared otherwise
     // (0x8052a54..0x8052a82, 0x8052ca2, 0x8052cb1).
     let own = word(ps, ix!("eFlags"));
     let mut e_flags = own & !0x6_0000;
@@ -465,9 +453,7 @@ mod tests {
         ps.cursor_hint_ent_index = 0;
     }
 
-    /// Every field `from_wire` reads comes back through `write_wire` but
-    /// the ones [`not_written`] lists: a field added to one side alone
-    /// fails here.
+    /// A field added to one side alone fails here.
     #[test]
     fn write_wire_writes_back_what_from_wire_reads() {
         let mut w = delta::PlayerState::default();
@@ -497,11 +483,8 @@ mod tests {
         f32::from_bits(e.0[f.word()])
     }
 
-    /// Others see a body's aim and lean: `apos` is the view `(int)`, which
-    /// the -100 field sends a half short up (the kill capture's aiming
-    /// shooter reads pitch 1.99951 and yaw -68.99414, cod4-player-anims.md
-    /// 8), `leanf` rides along, and the torso and waist pitches only
-    /// prone, eased by the eye's lerp.
+    /// `apos` is the view `(int)`, which the -100 field sends a half short up: the kill capture's
+    /// aiming shooter reads pitch 1.99951 and yaw -68.99414 (cod4-player-anims.md 8).
     #[test]
     fn a_body_carries_its_aim_its_lean_and_its_prone_pitches() {
         let f = |v: f32| v.to_bits();
@@ -533,9 +516,8 @@ mod tests {
         assert_eq!(ent_f32(&e, "fTorsoPitch"), 5.0);
     }
 
-    /// A view just under 0 snaps to +0, which the -100 field sends as a
-    /// clear zero bit; -0 would go out as the smallest float (the swap and
-    /// SAW captures' bodies, cod4-gsc.md 9.1.1).
+    /// The -100 field sends +0 as a clear zero bit; -0 would go out as the smallest float
+    /// (cod4-gsc.md 9.1.1).
     #[test]
     fn a_view_just_under_zero_snaps_to_plus_zero() {
         let mut ps = delta::PlayerState::default();
@@ -547,9 +529,7 @@ mod tests {
         assert_eq!(ent_f32(&e.sent(), "lerp.apos.trBase[0]").to_bits(), 0);
     }
 
-    /// Others see the held weapon's camo: `weaponModel` is
-    /// `weaponmodels[weapon]` (cod4-client-view.md 4.7), and it rides the
-    /// wire's 4 bits.
+    /// `weaponModel` is `weaponmodels[weapon]` (cod4-client-view.md 4.7), 4 bits on the wire.
     #[test]
     fn a_body_carries_its_weapons_camo() {
         let mut ps = delta::PlayerState::default();

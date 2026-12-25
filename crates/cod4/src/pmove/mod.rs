@@ -1,22 +1,12 @@
-//! CoD4 1.7's player movement: `Pmove` and `PmoveSingle` (docs/research/
-//! cod4-pmove.md), seeded from CoD2's (`vcod_cod2::pmove`), whose descendant
-//! it is, with its own 1.7 playerstate. The two share the collision kernels
-//! (`vcod_common::clipmap`), the x87 leaf helpers (`vcod_common::x87`) and
-//! what `vcod_common::pmshared` holds: `pml_t`, the touch list and the
-//! playerstate fields both name alike. Everything else stays forked.
+//! CoD4 1.7's player movement: `Pmove` and `PmoveSingle` (docs/research/cod4-pmove.md), a
+//! descendant of CoD2's (`vcod_cod2::pmove`) with its own playerstate.
 //!
-//! What differs from CoD2 and why each piece reads as it does is in the
-//! doc; `cod4_moves_ab` replays retail captures through [`player_step`].
-//! `cod4_lnxded` keeps float locals on the x87 stack and rounds only what it
-//! stores (cod4-pmove.md 1): the functions the A/B pinned compute that way
-//! (`f64` locals, `as f32` at a store), the rest still in CoD2's
-//! stored model ([`fpu`]).
+//! `cod4_lnxded` keeps float locals on the x87 stack and rounds only what it stores
+//! (cod4-pmove.md 1): the functions the A/B pinned compute that way (`f64` locals, `as f32` at a
+//! store), the rest still in CoD2's stored model ([`fpu`]).
 //!
-//! The weapon half ([`weapon`]: the aim spread, the sight, `PM_Weapon`)
-//! runs when the caller hands the level's weapon defs in ([`Pmove::defs`]);
-//! without them only the breath runs. The mantle ([`mantle`]) runs when
-//! [`Rules::mantle_anims`] holds the clips. The anim script calls are
-//! [`anim`], the melee charge's lunge [`charge`] (cod4-pmove.md 3).
+//! The weapon half ([`weapon`]) runs when the caller hands the level's weapon defs in
+//! ([`Pmove::defs`]), the mantle ([`mantle`]) when [`Rules::mantle_anims`] holds the clips.
 
 pub mod aim;
 pub mod anim;
@@ -68,9 +58,8 @@ pub mod pm_type {
     pub const DEAD_LINKED: i32 = 8;
 }
 
-/// `pm_flags` (cod4-pmove.md 2), renumbered from CoD2's. The 1.7 binary
-/// is stripped: the names are vcod's (CoD2's where the flag is CoD2's), and
-/// each cites a `cod4_lnxded` instruction that sets or tests it.
+/// `pm_flags` (cod4-pmove.md 2), renumbered from CoD2's. The names are vcod's: the 1.7 binary is
+/// stripped.
 pub mod pmf {
     /// Set off the stance (`PM_CheckDuck`), tested at 0x805bd9d.
     pub const PRONE: u32 = 0x1;
@@ -153,9 +142,8 @@ pub mod ef {
     pub const TALK: u32 = 0x20_0000;
 }
 
-/// The events pmove raises, 1.7's numbers (`net::events`). A footstep, the
-/// jump and a soft landing carry the surface in the parm; a hard landing
-/// and a painful one add it to the event.
+/// 1.7's numbers (`net::events`). A footstep, the jump and a soft landing carry the surface in the
+/// parm; a hard and a painful landing add it to the event.
 pub mod ev {
     pub const FOLIAGE_SOUND: u32 = 1;
     pub const STANCE_FORCE_STAND: u32 = 6;
@@ -224,7 +212,6 @@ impl WeaponMove {
 /// `WeaponDef.moveSpeedScale`: six floats ahead of `adsOverlayShader` (1072).
 pub const WEAPONDEF_MOVE_SPEED_SCALE: usize = 1048;
 
-/// `SprintState`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SprintState {
     pub button_up_required: bool,
@@ -234,9 +221,8 @@ pub struct SprintState {
     pub start_max_length: i32,
 }
 
-/// The part of 1.7's `playerState_s` pmove reads and writes, under the
-/// retail names. Angles are degrees, wire convention (pitch positive
-/// down); 1.7 keeps `delta_angles` as floats, CoD2 as shorts.
+/// Angles are degrees, wire convention (pitch positive down); 1.7 keeps `delta_angles` as floats,
+/// CoD2 as shorts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerState {
     pub command_time: i32,
@@ -285,9 +271,8 @@ pub struct PlayerState {
     pub foliage_sound_time: i32,
     pub legs_timer: i32,
     pub torso_timer: i32,
-    /// `legsAnim`, `torsoAnim` (the animtree index, 0x200 the toggle) and
-    /// `flinchYawAnim`; the script's `MOVETYPE` and `STRAFING` conditions,
-    /// which the wire does not carry ([`anim`]).
+    /// `legsAnim`, `torsoAnim` (the animtree index, 0x200 the toggle) and `flinchYawAnim`; the
+    /// script's `MOVETYPE` and `STRAFING` conditions are not on the wire ([`anim`]).
     pub legs_anim: u32,
     pub torso_anim: u32,
     pub flinch_yaw_anim: u32,
@@ -315,9 +300,7 @@ pub struct PlayerState {
     pub grenade_time_left: i32,
     pub other_flags: u32,
     pub off_hand_index: u32,
-    /// `offhandSecondary` (0 smoke, 1 flash), `throwBackGrenadeOwner`,
-    /// `throwBackGrenadeTimeLeft` and `cursorHintEntIndex`: what the
-    /// offhand reads.
+    /// 0 smoke, 1 flash; the throw-back fields and `cursorHintEntIndex` are what the offhand reads.
     pub offhand_secondary: u32,
     pub throw_back_grenade_owner: i32,
     pub throw_back_grenade_time_left: i32,
@@ -423,7 +406,6 @@ impl Default for PlayerState {
 }
 
 impl PlayerState {
-    /// A living player standing at `origin`, its clock at `time`.
     pub fn spawn(origin: Vec3, yaw: f32, time: i32) -> PlayerState {
         let mut ps = PlayerState {
             command_time: time,
@@ -559,10 +541,8 @@ impl Default for Tr {
 }
 
 impl Tr {
-    /// Folds one entity's trace over the same sweep into the running one,
-    /// as the entity pass's cumulative trace keeps it: a nearer contact
-    /// replaces it, and a start in solid is kept from either side
-    /// (cod4-pmove.md 15).
+    /// As the entity pass's cumulative trace keeps it: a nearer contact replaces the running one,
+    /// and a start in solid is kept from either side (cod4-pmove.md 15).
     pub fn fold(&mut self, c: Tr) {
         if c.fraction < self.fraction {
             let startsolid = self.startsolid || c.startsolid;
@@ -574,9 +554,8 @@ impl Tr {
     }
 }
 
-/// What pmove traces through: the handler's capsule trace. [`ClipMap`]
-/// alone is the world without entities; the server wraps it with the
-/// bodies and brush entities.
+/// [`ClipMap`] alone is the world without entities; the server wraps it with the bodies and brush
+/// entities.
 pub trait PmWorld {
     /// A capsule (or point) sweep from `start` to `end` under `mask`,
     /// passing entity `pass`.
@@ -619,12 +598,9 @@ pub fn world_tr(t: &ClipTrace) -> Tr {
 }
 
 impl Tr {
-    /// Folds in a client's body (`body.entity` below [`MAX_CLIENTS`]):
-    /// `CM_TempBoxModel`'s model 0xfff takes `CM_Trace`'s capsule arm
-    /// (`cod4_lnxded` 0x811d29c, iw3mp.exe 0x4f5080), so a body met at an
-    /// angle stops on its round side (cod4-pmove.md 15,
-    /// cod4-client-view.md 5.1). The server and the predictor both clip
-    /// through it.
+    /// A client's body (below [`MAX_CLIENTS`]): `CM_TempBoxModel`'s model 0xfff takes `CM_Trace`'s
+    /// capsule arm (`cod4_lnxded` 0x811d29c, iw3mp.exe 0x4f5080), so a body stops on its round side
+    /// (cod4-pmove.md 15, cod4-client-view.md 5.1).
     pub fn fold_capsule(
         &mut self,
         start: Vec3,
@@ -727,9 +703,7 @@ impl From<&crate::net::clmsg::UserCmd> for Cmd {
     }
 }
 
-/// `pmove_t`: one cmd's move over `world`. `oldcmd` is the cmd before;
-/// `tracemask` loses the bodies once a trace starts in one; `weapon` is the
-/// held weapon's scales.
+/// `pmove_t`. `oldcmd` is the cmd before; `tracemask` loses the bodies once a trace starts in one.
 pub struct Pmove<'a> {
     pub ps: &'a mut PlayerState,
     pub cmd: Cmd,
@@ -748,9 +722,8 @@ pub struct Pmove<'a> {
     pub touch: TouchList,
     /// The horizontal speed `PM_Footsteps` measured.
     pub xyspeed: f32,
-    /// Each step `PM_StepSlideMove` took, as `(commandTime, dz)`: what it
-    /// adds to `pmove_t.viewChange`, which the cgame's camera smooths
-    /// (cod4-pmove.md 5).
+    /// Each step `PM_StepSlideMove` took, as `(commandTime, dz)`: `pmove_t.viewChange`, which the
+    /// cgame's camera smooths (cod4-pmove.md 5).
     pub view_steps: Vec<(i32, f32)>,
     /// `mantleStarted` with `mantleEndPos` and `mantleDuration`: a mantle
     /// this cmd started and has not finished, for the server's blockage.
@@ -830,9 +803,8 @@ impl<'a> Pmove<'a> {
     }
 }
 
-/// `Pmove`: a cmd behind the clock does nothing, one more than 1000 ms
-/// ahead pulls `commandTime` up to 1000 short, and the rest runs in steps
-/// of at most 66 ms, `oldcmd` taking the cmd after each.
+/// `Pmove`: one more than 1000 ms ahead pulls `commandTime` up to 1000 short, and the rest runs in
+/// steps of at most 66 ms, `oldcmd` taking the cmd after each.
 pub fn pmove(pm: &mut Pmove) {
     let final_time = pm.cmd.server_time;
     if final_time < pm.ps.command_time {
@@ -850,9 +822,8 @@ pub fn pmove(pm: &mut Pmove) {
     }
 }
 
-/// One cmd for a player, as `ClientThink_real` runs it: [`pmove`] on a
-/// fresh `pmove_t` whose `oldcmd` is the previous cmd as the client sent
-/// it. Returns the touch list.
+/// [`pmove`] on a fresh `pmove_t`, as `ClientThink_real` runs it; `oldcmd` is the previous cmd as
+/// the client sent it. Returns the touch list.
 pub fn player_step(
     ps: &mut PlayerState,
     cmd: &Cmd,
@@ -894,9 +865,8 @@ pub fn player_step_armed(
     player_step_animated(ps, cmd, oldcmd, world, rules, weapon, defs, None, None).0
 }
 
-/// [`player_step_armed`] with the anim script picking the legs and torso
-/// anims (the server's step), each event's command drawn off `rand`.
-/// Returns the touch list and [`Pmove::mantle_started`].
+/// [`player_step_armed`] with the anim script picking the anims, each event's command drawn off
+/// `rand`. Returns the touch list and [`Pmove::mantle_started`].
 pub fn player_step_animated<'a>(
     ps: &'a mut PlayerState,
     cmd: &Cmd,
@@ -1034,10 +1004,8 @@ fn filter_cmd(pm: &mut Pmove) {
     }
 }
 
-/// `PMF_PRONE_STILL` lives only while prone (cleared at 0x805bda7), and
-/// goes once a move key is pushed further than last cmd, taking the sight
-/// with it, or once the weapon is idle and unsighted (weapon states up to
-/// 4 and 7; the weapon tests are taken to interrupt).
+/// `PMF_PRONE_STILL` lives only while prone (0x805bda7). It goes, with the sight, once a move key
+/// is pushed further than last cmd, or alone once the weapon is idle and unsighted.
 fn update_prone_still(pm: &mut Pmove) {
     let pushed = |now: i8, before: i8| before.unsigned_abs() < now.unsigned_abs();
     let ps = &mut *pm.ps;
@@ -1057,9 +1025,7 @@ fn update_prone_still(pm: &mut Pmove) {
     }
 }
 
-/// `EF_FIRING` (cleared at 0x805bde0): the attack key on a playing,
-/// unrespawned body in a ready (0) or firing (5) weapon state with a round
-/// to fire, taken to have one without the weapon defs.
+/// `EF_FIRING` (cleared at 0x805bde0). Without the weapon defs a round to fire is assumed.
 fn firing(pm: &Pmove) -> bool {
     let ps = &*pm.ps;
     pm.cmd.buttons & button::ATTACK != 0
@@ -1080,9 +1046,7 @@ fn hold_in_place(pm: &mut Pmove, pml: &mut Pml) {
     pml.almost_ground_plane = false;
 }
 
-/// `PmoveSingle` (0x805bd14): one chopped step of the cmd. The cmd's keys
-/// are filtered and the frame's flags settled first, then the arm for the
-/// `pm_type` runs its calls.
+/// `PmoveSingle` (0x805bd14): one chopped step of the cmd.
 pub(crate) fn pmove_single(pm: &mut Pmove) {
     filter_cmd(pm);
     pm.ps.pm_flags &= !pmf::PRONE_REFUSED;
@@ -1239,9 +1203,7 @@ fn walking_flag(pm: &mut Pmove) {
     }
 }
 
-/// `PM_DropTimers`: `pm_time` runs out, and with it the land, knockback
-/// and jump timers' flags (the jump's state cleared); the legs and torso
-/// timers run down to 0.
+/// `PM_DropTimers`: `pm_time` takes the land, knockback and jump timers' flags with it.
 fn drop_timers(ps: &mut PlayerState, pml: &Pml) {
     if ps.pm_time != 0 {
         if pml.msec < ps.pm_time {
@@ -1281,9 +1243,8 @@ const SPRINT_BREAKERS: u32 = SPRINT_BLOCKERS | button::CROUCH | button::PRONE;
 const SPRINT_REFUSERS: u32 = pmf::MANTLE | pmf::LADDER | pmf::SIGHT | pmf::SHELLSHOCKED;
 const SPRINT_ENDERS: u32 = pmf::LADDER | pmf::SIGHT | pmf::SHELLSHOCKED;
 
-/// `BG_GetMaxSprintTime` (0x80526a4): `player_sprintTime` in ms, stored,
-/// times the weapon's `sprintDurationScale` and under the perk
-/// `perk_sprintMultiplier`, truncated and capped.
+/// `BG_GetMaxSprintTime` (0x80526a4): `player_sprintTime` in ms, stored, times the weapon's scale
+/// and `perk_sprintMultiplier`, truncated and capped.
 fn max_sprint_time(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove) -> i32 {
     let base = (f64::from(rules.sprint_time) * 1000.0) as f32;
     let mut ms = f64::from(base) * f64::from(weapon.sprint_duration_scale);
@@ -1298,10 +1259,8 @@ fn recharge_pause_ms(rules: &Rules) -> f64 {
     f64::from(rules.sprint_recharge_pause) * 1000.0
 }
 
-/// `PM_GetSprintLeft`: the ms of sprint the body holds at `now`, between 0
-/// and the longest. A sprint running drains its allowance; once it ends,
-/// what it left recharges a ms per ms, less the recharge pause (stored and
-/// truncated, 0x80573cb) after one that ran out.
+/// `PM_GetSprintLeft`, ms: after a sprint, what it left recharges a ms per ms, less the recharge
+/// pause (stored and truncated, 0x80573cb) after one that ran out.
 fn sprint_left(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove, now: i32) -> i32 {
     let longest = max_sprint_time(ps, rules, weapon);
     let s = ps.sprint;
@@ -1321,9 +1280,8 @@ fn sprint_left(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove, now: i32) -
     left.max(0).min(longest)
 }
 
-/// `PM_EndSprint` (inlined at 0x80570d7): a running sprint stops at the
-/// cmd's time with no pause owed, and a held key has to come up before the
-/// next.
+/// `PM_EndSprint` (inlined at 0x80570d7): no pause is owed, and a held key has to come up before
+/// the next.
 fn end_sprint(pm: &mut Pmove) {
     if pm.ps.pm_flags & pmf::SPRINTING == 0 {
         return;
@@ -1365,9 +1323,8 @@ fn update_sprint(pm: &mut Pmove) {
     }
 }
 
-/// A running sprint ends when its allowance is spent (and owes the pause,
-/// 0x8057276), when the body or the keys break it (weapon states 25 and 26
-/// as well as the busy hands), or on a fresh press of the key.
+/// A sprint that spent its allowance owes the pause (0x8057276). Weapon states 25 and 26 end it as
+/// busy hands do.
 fn keep_sprint(pm: &mut Pmove) {
     let ps = &*pm.ps;
     let now = pm.cmd.server_time;
@@ -1389,9 +1346,7 @@ fn keep_sprint(pm: &mut Pmove) {
     }
 }
 
-/// The key starts a sprint once any pause has run, when nothing refuses it,
-/// the body could stand (a jump's landed hands aside, a busy weapon
-/// refuses), and more than `player_sprintMinTime` is left.
+/// Needs room to stand and more than `player_sprintMinTime`.
 fn start_sprint(pm: &mut Pmove) {
     let ps = &*pm.ps;
     let now = pm.cmd.server_time;
@@ -1411,9 +1366,7 @@ fn start_sprint(pm: &mut Pmove) {
     }
 }
 
-/// What [`start_sprint`] asks of the playerstate alone: any pause run, no
-/// flag that refuses a sprint, the key's latch down, and no busy hands (a
-/// jump's landed hands aside).
+/// What [`start_sprint`] asks of the playerstate alone; a jump's landed hands are not busy ones.
 fn sprint_unrefused(ps: &PlayerState, rules: &Rules, now: i32) -> bool {
     let rested =
         !ps.sprint.delay || recharge_pause_ms(rules) <= f64::from(now - ps.sprint.last_end);
@@ -1429,10 +1382,8 @@ fn sprint_enough(left: i32, rules: &Rules) -> bool {
     f64::from(left) > f64::from(rules.sprint_min_time) * 1000.0
 }
 
-/// Whether the sprint key on a cmd at `now`, the forward key past
-/// `player_sprintForwardMinimum` and no other key, would start a sprint
-/// off `ps` ([`start_sprint`] and [`update_sprint`]'s rules), the room to
-/// stand aside: no lean, nothing that refuses it, and the meter.
+/// Whether the sprint key alone with the forward key would start a sprint off `ps` at `now`, by
+/// [`start_sprint`]'s and [`update_sprint`]'s rules but for the room to stand.
 pub fn sprint_ready(ps: &PlayerState, rules: &Rules, weapon: &WeaponMove, now: i32) -> bool {
     ps.pm_type <= pm_type::NORMAL_LINKED
         && max_sprint_time(ps, rules, weapon) > 0
@@ -1454,10 +1405,8 @@ const FOLIAGE_BOX_SCALE: f32 = 0.75;
 const FOLIAGE_BOX_HEIGHT: f32 = f32::from_bits(0x3f66_6666);
 use vcod_common::clipmap::CONTENTS_FOLIAGE;
 
-/// `PM_FoliageSounds` (inlined at 0x805d05e): a body moving at 40 or more
-/// raises `EV_FOLIAGE_SOUND` each time its interval (1.5 s slow, down to
-/// 0.5 s at 180) has passed while its probe box starts in foliage; a
-/// slower body clears the timer once it is half a second old.
+/// `PM_FoliageSounds` (inlined at 0x805d05e): from speed 40 up, an interval of 1.5 s down to 0.5 s
+/// at 180; a slower body clears the timer once it is half a second old.
 fn foliage_sound(pm: &mut Pmove) {
     let now = pm.cmd.server_time;
     let last = pm.ps.foliage_sound_time;
@@ -1491,10 +1440,9 @@ fn foliage_sound(pm: &mut Pmove) {
 /// replaces the velocity (0x820966c).
 const STALL_RATIO: f64 = 0.25;
 
-/// The moving arm's end (0x805d091): a velocity far above what the frame
-/// moved (blocked) becomes the displacement over the frame, `oldVelocity`
-/// eases toward it by the frame's share of a second, and the velocity is
-/// snapped to whole units (`rint`).
+/// The moving arm's end (0x805d091): a blocked move's velocity becomes the displacement over the
+/// frame, `oldVelocity` eases toward it by the frame's share of a second, and the velocity is
+/// snapped (`rint`).
 fn settle_velocity(ps: &mut PlayerState, pml: &Pml) {
     // The displacement and both squares stay unrounded on the x87 stack.
     let ft = f64::from(pml.frametime);

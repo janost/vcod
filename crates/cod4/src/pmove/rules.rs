@@ -4,9 +4,8 @@
 use super::mantle;
 use vcod_common::fguard;
 
-/// The movement dvars pmove reads, at 1.7's registered defaults
-/// (cod4-pmove.md 12). A server mirrors them to every client, whose
-/// prediction runs with them: [`Rules::set`] takes one by name.
+/// The movement dvars pmove reads, at 1.7's registered defaults (cod4-pmove.md 12). A server
+/// mirrors them to every client's prediction.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rules {
     pub friction: f32,
@@ -58,9 +57,9 @@ pub struct Rules {
     /// The mantle clips; without them no mantle starts. The default takes
     /// what [`mantle::install`] kept.
     pub mantle_anims: Option<&'static mantle::MantleAnims>,
-    /// The shellshock slots (`ps.shellshockIndex`, bit `index`) whose
-    /// record sets `bg_shock_movement` (`crate::shock::movement_bits`):
-    /// under `PMF_SHELLSHOCKED` they walk at 0.4 of the speed.
+    /// The shellshock slots (`ps.shellshockIndex`, bit `index`) whose record sets
+    /// `bg_shock_movement` (`crate::shock::movement_bits`): under `PMF_SHELLSHOCKED` they walk at
+    /// 0.4.
     pub shock_slows: u16,
     /// `player_meleeChargeFriction` (1200): the lunge's friction, which
     /// also sets its speed and length (cod4-pmove.md 17).
@@ -273,9 +272,8 @@ impl Rules {
         DVARS.iter().map(|&(n, _)| n)
     }
 
-    /// Sets the field dvar `name` (any case) stands for, held to the dvar's
-    /// domain; a value that is not finite changes nothing. `false` for a
-    /// name pmove does not read.
+    /// `name` in any case, `value` held to the dvar's domain; one that is not finite changes
+    /// nothing. `false` for a name pmove does not read.
     pub fn set(&mut self, name: &str, value: f32) -> bool {
         let Some((_, set)) = DVARS.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) else {
             return false;

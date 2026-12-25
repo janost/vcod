@@ -1,9 +1,6 @@
-//! Pins on the walk's scales, the fly, the movement direction and the
-//! footstep cycle where no retail capture reaches: a damage slowdown, a
-//! back strafe, the prone blend, the sighted walk, the inertia clamp, a
-//! flying spectator and the ladder's bob. Each runs cmds on a flat
-//! floor and folds every cmd's moved fields into one digest; `cod4_moves_ab`
-//! holds the covered arms to retail.
+//! Pins on the walk's scales, the fly, the movement direction and the footstep cycle where no
+//! retail capture reaches. Each runs cmds on a flat floor and folds every cmd's moved fields into
+//! one digest: the model's own values, not retail's.
 
 use glam::Vec3;
 

@@ -11,11 +11,8 @@ use super::{
     VIEW_PRONE, VIEW_STAND, button, ef, ev, pm_type, pmf,
 };
 
-/// How far behind the origin a prone body's feet lie: 50 for the stance
-/// test, the prone pitch's and the step's (immediate 0x42480000 at
-/// 0x8058f56, 0x80566ea), 45 for the swing's fits (0x42340000 at
-/// 0x8057a54); a turning body blends the two (rodata 0x820dec0, 0x8209670
-/// at 0x8057982) by its turn over 240 (0x820debc).
+/// How far behind the origin a prone body's feet lie: 50 for the stance test, the pitch and the
+/// step, 45 for the swing; a turning body blends the two by its turn over 240 (cod4-pmove.md 8).
 pub(crate) const PRONE_FEET_DIST: f32 = 50.0;
 const PRONE_SWING_FEET_DIST: f32 = 45.0;
 const PRONE_TURN_DIVISOR: f32 = 240.0;
@@ -54,17 +51,10 @@ const LEAN_FROM_MS: f64 = 280.0;
 const LEAN_PRONE: f32 = 0.25;
 const LEAN_FULL: f32 = 0.5;
 
-/// `BG_CheckProneValid`'s trace mask for a player: the selector argument
-/// at 0x8054fd0 picks 0x810011 for 0, 0x820011 otherwise, and every pmove
-/// caller passes 0.
+/// `BG_CheckProneValid`'s mask for a player: the selector argument at 0x8054fd0 picks 0x820011 for
+/// anything but 0, which every pmove caller passes.
 const PRONE_MASK: u32 = 0x810011;
-/// The fit's numbers (rodata): the probe box's half size and the probes'
-/// drop under the body's height (0x820aacc), the middle's distance out
-/// (0x820a314), the retry's lift over a sill (0x820aad0), the sill's slope
-/// (0x82096a4), the middle's drop per unit of width (0x820a31c), the legs'
-/// least reach past the width (0x820964c), the middle's give against the
-/// legs (0x820aad4), the bend's range (0x820aad8, 0x820aadc), the sight
-/// lines' lift (0x820aae0) and the room test's lift (0x820aac8).
+/// The fit's numbers, in the order and at the addresses of cod4-pmove.md 8.
 const PROBE: f32 = 6.0;
 const MID_OUT: f32 = 18.0;
 const SILL_LIFT: f32 = 22.0;
@@ -76,11 +66,9 @@ const BEND: std::ops::RangeInclusive<f64> = -50.0..=70.0;
 const SIGHT_LIFT: f32 = 5.0;
 const ROOM_LIFT: f32 = 10.0;
 
-/// The eye's curves (`.data` 0x826b000 down to the crouch, 0x826b0e0 up to
-/// the stand, 0x826af60 down to prone, 0x826b080 up from it):
-/// `{percent, height, posadj}` rows ending at percent -1; every posadj is
-/// 0, so the body push off a changing posadj never runs and is not
-/// modelled.
+/// The eye's curves (`.data` 0x826b000 down to the crouch, 0x826b0e0 up to the stand, 0x826af60
+/// down to prone, 0x826b080 up from it): `{percent, height, posadj}` rows; every posadj is 0, so
+/// the body push off a changing one is not modelled.
 const CURVE_STAND_CROUCH: &[(i32, f32)] = &[
     (0, 60.0),
     (1, 59.5),
@@ -123,9 +111,7 @@ const CURVE_PRONE_CROUCH: &[(i32, f32)] = &[
     (100, 40.0),
 ];
 
-/// `PM_GetViewHeightLerpTime` (inlined at 0x8058263 and 0x805838c): 400
-/// into prone and up out of it to the crouch, 200 down to the crouch and
-/// up to standing.
+/// `PM_GetViewHeightLerpTime` (inlined at 0x8058263 and 0x805838c), ms.
 pub fn lerp_duration(target: i32, down: bool) -> i32 {
     match target {
         VIEW_PRONE => 400,
@@ -174,10 +160,9 @@ fn next_stage(stage: i32, down: bool) -> i32 {
     }
 }
 
-/// `PM_ViewHeightAdjust` (0x805817e): the eye eases to its stance target
-/// along the curves one stance at a time; a target the other way turns the
-/// running leg round at the height it reached. A target off the curves
-/// (dead, last stand) is met at 180 a second.
+/// `PM_ViewHeightAdjust` (0x805817e): one stance at a time along the curves; a target the other way
+/// turns the running leg round at its height. A target off the curves (dead, last stand) is met at
+/// 180 a second.
 fn view_height_adjust(ps: &mut PlayerState, time: i32, frametime: f32) {
     let target = ps.view_height_target;
     let goal = target as f32;
@@ -227,9 +212,8 @@ fn view_height_adjust(ps: &mut PlayerState, time: i32, frametime: f32) {
     }
 }
 
-/// A new leg toward the target from the height the eye rests at
-/// (0x8058443..0x8058508): prone goes down by the crouch from above 40,
-/// standing up by it from below 40, the crouch whichever way it lies.
+/// A new leg from the height the eye rests at (0x8058443..0x8058508): prone goes down by the crouch
+/// from above 40, standing up by it from below 40.
 fn start_leg(ps: &mut PlayerState, time: i32) {
     let now = ps.view_height_current;
     let (down, stage) = match ps.view_height_target {
@@ -244,9 +228,9 @@ fn start_leg(ps: &mut PlayerState, time: i32) {
     ps.view_height_lerp_target = stage;
 }
 
-/// The running leg turned round with `done` percent of the new leg behind
-/// it (0x8058340..0x80583c5): the new leg's start is put back by that
-/// share of its length, stored as a float and truncated (`cvttss2si`).
+/// The running leg turned round with `done` percent of the new leg behind it
+/// (0x8058340..0x80583c5): the share of its length is stored as a float and truncated
+/// (`cvttss2si`).
 fn turn_leg(ps: &mut PlayerState, time: i32, done: i32) {
     let down = !ps.view_height_lerp_down;
     let stage = next_stage(ps.view_height_lerp_target, down);
@@ -262,8 +246,7 @@ fn turn_leg(ps: &mut PlayerState, time: i32, done: i32) {
     ps.view_height_lerp_time = time - behind as i32;
 }
 
-/// What [`check_prone`] is asked: `BG_CheckProneValid`'s arguments, in the
-/// order its wrapper at 0x8055ad8 forwards them, less the entity, the trace
+/// `BG_CheckProneValid`'s arguments in its wrapper's order (0x8055ad8), less the entity, the trace
 /// handler and the two pitch pointers, which `outputs` stands for.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ProneCheck {
@@ -294,9 +277,8 @@ struct Lie {
     clear: bool,
 }
 
-/// `BG_CheckProneValid` (0x8054fa2): whether a body may lie at `origin`
-/// facing `yaw` with its feet `feet_dist` behind; the pitches go out with a
-/// lie, even one the bend or a sight line spoils.
+/// `BG_CheckProneValid` (0x8054fa2, cod4-pmove.md 8); the pitches go out with a lie, even one the
+/// bend or a sight line spoils.
 pub(crate) fn check_prone(pm: &mut Pmove, q: ProneCheck) -> bool {
     let lie = body_lie(pm, &q);
     if let (Ok(lie), true) = (&lie, q.outputs) {
@@ -354,9 +336,8 @@ impl Probes<'_, '_> {
         line.fraction >= 1.0
     }
 
-    /// A straight drop from `top` (kept, stored for the trace) by `depth`
-    /// onto walkable ground: a miss fails only a body on the ground, a
-    /// steep contact any. The contact keeps the top's x and y.
+    /// A straight drop from `top` (kept, stored for the trace) by `depth`: a miss fails only a body
+    /// on the ground, a steep contact any. The contact keeps the top's x and y.
     fn floor_under(&self, top: [f64; 3], depth: f64) -> Result<Contact, Misfit> {
         let from = Vec3::new(top[0] as f32, top[1] as f32, top[2] as f32);
         let to = from.with_z((top[2] - depth) as f32);
@@ -383,9 +364,8 @@ fn part_way(a: Vec3, b: Vec3, f: f32) -> [f64; 3] {
     std::array::from_fn(|i| d(a[i]) + (d(b[i]) - d(a[i])) * f)
 }
 
-/// The legs' run behind the hip: its two ends and the fraction it got, and
-/// for legs stopped short the length they lie over, stored across the
-/// middle's trace (0x80551d9..0x80551e7).
+/// The legs' run behind the hip: its two ends and the fraction it got, and for legs stopped short
+/// the length they lie over, stored across the middle's trace (0x80551d9..0x80551e7).
 struct Legs {
     hip: Vec3,
     heel: Vec3,
@@ -393,9 +373,7 @@ struct Legs {
     short: Option<f32>,
 }
 
-/// `BG_CheckProneValid`'s layout (cod4-pmove.md 8): the legs' run, the
-/// middle dropped 18 back, a short run's legs bent, the feet dropped, then
-/// the pitches and the lines along the body.
+/// `BG_CheckProneValid`'s layout (cod4-pmove.md 8), in its order.
 fn body_lie(pm: &Pmove, q: &ProneCheck) -> Result<Lie, Misfit> {
     if !q.already_prone && !room_to_lie(pm, q) {
         return Err(Misfit::Never);
@@ -443,11 +421,9 @@ fn body_lie(pm: &Pmove, q: &ProneCheck) -> Result<Lie, Misfit> {
     Ok(lie_along(&probes, o, mid, ground))
 }
 
-/// The run from the hip, `rise` over the origin, to the heel `reach`
-/// behind (0x8055022..0x80550f0). One stopped short fails off the ground
-/// and under `width + 2`; under the sill `0.7 rise + 18` (stored,
-/// 0x8055395) it runs once more to a heel 22 higher (0x8055a29), whose
-/// line becomes `back`.
+/// The run from the hip, `rise` over the origin, to the heel `reach` behind (0x8055022..0x80550f0).
+/// One stopped short fails off the ground and under `width + 2`; under the sill `0.7 rise + 18`
+/// (stored, 0x8055395) it runs once more to a heel 22 higher (0x8055a29).
 fn legs_run(
     probes: &Probes,
     q: &ProneCheck,
@@ -499,11 +475,9 @@ fn legs_run(
     Ok(legs(heel, second.fraction, Some(got)))
 }
 
-/// Legs stopped short lie bent (0x80558aa..0x8055a1b): from the middle's
-/// top along the line from the middle to where the run stopped, out to
-/// half way between that line's end and the full reach behind the origin.
-/// A wall on the way is climbed once by 18; a second fails a body on the
-/// ground.
+/// Legs stopped short lie bent (0x80558aa..0x8055a1b), out to half way between the stopped line's
+/// end and the full reach behind the origin. One wall on the way is climbed by 18; a second fails a
+/// body on the ground.
 fn bent_feet(
     probes: &Probes,
     o: Vec3,
@@ -550,9 +524,8 @@ fn bent_feet(
     Err(Misfit::OnGround)
 }
 
-/// The pitches off the origin to the middle and the middle to the feet,
-/// each stored (0x80555b1, 0x8055641), the bend between them in -50..70,
-/// and both lines along the body open.
+/// Off the origin to the middle and the middle to the feet, each stored (0x80555b1, 0x8055641), the
+/// bend in -50..70, and both lines along the body open.
 fn lie_along(probes: &Probes, o: Vec3, mid: Vec3, ground: Vec3) -> Lie {
     let pitch =
         |from: Vec3, to: Vec3| fpu::angle_normalize180_kept(d(fpu::vectopitch(from - to))) as f32;
@@ -586,9 +559,8 @@ fn swing_fits(pm: &mut Pmove, yaw: f32) -> bool {
     )
 }
 
-/// `BG_CheckProneTurned`, inlined at 0x8057944 and 0x8057c28: a body turned
-/// to `yaw` is tested at a heading and a feet distance part way back
-/// toward the view, by the turn's share of 240 degrees.
+/// `BG_CheckProneTurned`, inlined at 0x8057944 and 0x8057c28: tested at a heading and a feet
+/// distance part way back toward the view, by the turn's share of 240 degrees.
 fn turned_fits(pm: &mut Pmove, yaw: f32) -> bool {
     let turn = fpu::angle_delta(yaw, pm.ps.view_angles[1]);
     let share = d(turn.abs()) / d(PRONE_TURN_DIVISOR);
@@ -614,9 +586,8 @@ fn turned_fits(pm: &mut Pmove, yaw: f32) -> bool {
     )
 }
 
-/// `PM_UpdateViewAngles`: the cmd's angles over the float `delta_angles`,
-/// the pitch held at `player_view_pitch_up` / `_down`, then the gunner's,
-/// the ladder's or a prone body's caps, then the lean.
+/// `PM_UpdateViewAngles`: the clamp, then the gunner's, the ladder's or a prone body's caps, then
+/// the lean.
 pub(crate) fn update_view_angles(pm: &mut Pmove, msec: f32) {
     let ps = &mut *pm.ps;
     if ps.pm_type == pm_type::INTERMISSION {
@@ -650,9 +621,8 @@ pub(crate) fn update_view_angles(pm: &mut Pmove, msec: f32) {
 }
 
 /// The clamp of `PM_UpdateViewAngles` (0x805742e..0x805768b): each angle
-/// `delta + short * 360 / 65536`
-/// wrapped to -180..180, the pitch held in `-up..down` with the excess put
-/// back into `delta_angles[0]`.
+/// `delta + short * 360 / 65536` wrapped to -180..180, the pitch held in `-up..down` with the
+/// excess put back into `delta_angles[0]`.
 fn clamp_angles(pm: &mut Pmove) {
     let up = d(pm.rules.view_pitch_up);
     let down = d(pm.rules.view_pitch_down);
@@ -696,11 +666,9 @@ fn arc_edge(centre: f32, limit: f32, excess: f64) -> f32 {
     }
 }
 
-/// The gunner's arm of `PM_UpdateViewAngles` (0x8057691..0x8057796),
-/// pitch then yaw: an arc under 180 holds the view to
-/// `viewAngleClampBase ± viewAngleClampRange`, the overshoot pushed into
-/// `delta_angles`. The yaw's offset is the base's from last cmd's view plus
-/// the turn since, so it reads past the wrap.
+/// The gunner's arm (0x8057691..0x8057796), pitch then yaw: an arc under 180 holds the view to
+/// `viewAngleClampBase ± viewAngleClampRange`. The yaw is measured from last cmd's view plus the
+/// turn since, so it reads past the wrap.
 fn gunner_arcs(ps: &mut PlayerState, old_yaw: f32) {
     for axis in 0..2 {
         let (base, range) = (
@@ -726,11 +694,9 @@ fn gunner_arcs(ps: &mut PlayerState, old_yaw: f32) {
     }
 }
 
-/// The prone arm of `PM_UpdateViewAngles` (0x8057858..0x8057e2a): the
-/// body swings after the view, the view is dragged back to a body that
-/// cannot swing, the yaw is capped `bg_prone_yawcap` off the body and the
-/// pitch 45 off the torso's. A refusal sets `PMF_PRONE_REFUSED` and eases back
-/// a turn of a degree or less.
+/// The prone arm of `PM_UpdateViewAngles` (0x8057858..0x8057e2a): the body swings after the view,
+/// the view is dragged back to a body that cannot swing, the yaw is capped `bg_prone_yawcap` off
+/// the body and the pitch 45 off the torso's.
 fn prone_caps(pm: &mut Pmove, msec: f32, old_yaw: f32) {
     let new_yaw = pm.ps.view_angles[1];
     let swing_refused = swing_body(pm, msec);
@@ -752,12 +718,9 @@ fn prone_caps(pm: &mut Pmove, msec: f32, old_yaw: f32) {
     }
 }
 
-/// The body's swing toward the view (0x8057858..0x8057ad2), when the view
-/// is near the cap's edge or the body crawls: 55 degrees a second, or onto
-/// the view when that is nearer. A heading that does not fit is walked back
-/// toward the body a degree at a time; the swing is then taken only if the
-/// body also fits at the view and at the heading. Returns whether it was
-/// refused.
+/// The body's swing (0x8057858..0x8057ad2): 55 degrees a second near the cap's edge or while
+/// crawling. A heading that does not fit walks back a degree at a time; the body must also fit at
+/// the view and at the heading. Returns whether it was refused.
 fn swing_body(pm: &mut Pmove, msec: f32) -> bool {
     let view = pm.ps.view_angles[1];
     let body = pm.ps.prone_direction;
@@ -804,11 +767,9 @@ fn swing_body(pm: &mut Pmove, msec: f32) -> bool {
 /// Past every drag [`drag_view`] makes: half a turn at a degree a step.
 const DRAG_VIEW_STEPS: u32 = 361;
 
-/// The view dragged onto a body that cannot swing to it (0x8057ad8..
-/// 0x8057d07): a degree a step, the last step what is left, until the
-/// body fits both swung and turned at its heading; a heading the swing
-/// refuses follows the view's turn. Returns the view's last offset from
-/// the body and whether the view was moved.
+/// The view dragged onto a body that cannot swing to it (0x8057ad8..0x8057d07), a degree a step
+/// until the body fits both swung and turned. Returns the view's last offset from the body and
+/// whether the view was moved.
 fn drag_view(pm: &mut Pmove) -> (f32, bool) {
     let mut off = fpu::angle_delta(pm.ps.prone_direction, pm.ps.view_angles[1]);
     if off == 0.0 {
@@ -842,9 +803,8 @@ fn drag_view(pm: &mut Pmove) -> (f32, bool) {
     (off, dragged)
 }
 
-/// A refused prone turn (0x8057f88): `PMF_PRONE_REFUSED`, and a view still
-/// within a degree of last cmd's, turned the way the cmd turned it, eases
-/// 98% of the way back.
+/// A refused prone turn (0x8057f88): a view still within a degree of last cmd's eases 98% of the
+/// way back.
 fn ease_refused(ps: &mut PlayerState, old_yaw: f32, new_yaw: f32) {
     ps.pm_flags |= pmf::PRONE_REFUSED;
     let back = fpu::angle_delta(old_yaw, ps.view_angles[1]);
@@ -861,10 +821,8 @@ fn ease_refused(ps: &mut PlayerState, old_yaw: f32, new_yaw: f32) {
     ps.delta_angles[1] = (d(ease as f32) + d(ps.delta_angles[1])) as f32;
 }
 
-/// `PM_UpdateLean` (0x80567f4): the keys count on the ground or linked and
-/// not on a turret, the lean steps out over 350 ms and back over 280 to
-/// 0.5 (0.25 at the prone target), and a ±8 box from the eye to a full
-/// lean holds it to what a wall leaves.
+/// `PM_UpdateLean` (0x80567f4, cod4-pmove.md 18): out over 350 ms and back over 280, to 0.5, or
+/// 0.25 at the prone target; a ±8 box from the eye to a full lean holds it to what a wall leaves.
 fn update_lean(pm: &mut Pmove, msec: f32) {
     let ps = &mut *pm.ps;
     let keys = pm.cmd.buttons;
@@ -921,10 +879,8 @@ fn update_lean(pm: &mut Pmove, msec: f32) {
     }
 }
 
-/// `PM_CheckDuck`'s prone test (0x8058f20, also built alone at 0x8056a7e):
-/// a body already prone may stay; one on the ground may lie down where it
-/// fits at the view's yaw. 1.7 also refuses a weapon whose def has +0x54c
-/// set (0x80609de), which the model does not read.
+/// `PM_CheckDuck`'s prone test (0x8058f20, also built alone at 0x8056a7e). 1.7 also refuses a
+/// weapon whose def has +0x54c set (0x80609de), which the model does not read.
 fn may_lie_down(pm: &mut Pmove) -> bool {
     if pm.ps.pm_flags & pmf::PRONE != 0 {
         return true;
@@ -948,7 +904,6 @@ fn may_lie_down(pm: &mut Pmove) -> bool {
     )
 }
 
-/// The `pm_flags` stance bits of `stance`.
 fn stance_flags(stance: Stance) -> u32 {
     match stance {
         Stance::Prone => pmf::PRONE,
@@ -961,9 +916,8 @@ fn set_stance(ps: &mut PlayerState, stance: Stance) {
     ps.pm_flags = (ps.pm_flags & !(pmf::PRONE | pmf::DUCKED)) | stance_flags(stance);
 }
 
-/// `PM_CheckDuck` (0x80588c6): the stance keys against the room each
-/// stance needs, the eye's target, its lerp, then the box, `eFlags` and
-/// `pm_flags` off the stance the eye reached.
+/// `PM_CheckDuck` (0x80588c6): the keys against the room, the eye's target and its lerp, then the
+/// box, `eFlags` and `pm_flags` off the stance the eye reached.
 pub(crate) fn check_duck(pm: &mut Pmove, pml: &mut Pml) {
     let mask = pm.tracemask & !super::CONTENTS_BODY;
     if pm.ps.pm_type == pm_type::SPECTATOR {
@@ -986,8 +940,7 @@ pub(crate) fn check_duck(pm: &mut Pmove, pml: &mut Pml) {
         view_height_adjust(pm.ps, pm.cmd.server_time, pml.frametime);
         return;
     }
-    // A sprint stands the body up on every cmd (0x805894c, 0x8058dc4). 1.7
-    // does the same, `eFlags` left alone, for `pm_flags` 0x100000
+    // A sprint stands the body up on every cmd (0x805894c, 0x8058dc4). So does `pm_flags` 0x100000
     // (0x805893e), which the model never sets.
     if pm.ps.pm_flags & pmf::SPRINTING != 0 {
         let ps = &mut *pm.ps;
@@ -1018,15 +971,9 @@ pub(crate) fn check_duck(pm: &mut Pmove, pml: &mut Pml) {
     }
 }
 
-/// The stance the keys and the room leave in `pm_flags`
-/// (0x8058952..0x80592e3). A gunner takes the turret's stance; a frozen or
-/// respawned body keeps its own; last stand crouches. Otherwise the prone
-/// key lies down where it may, the crouch key crouches (rising out of
-/// prone where a crouched box fits), and no key rises as far as the room
-/// lets. A refusal raises a forced-stance event unless the cmd holds the
-/// stance key still. 1.7 also plays the stance's anim script event on each
-/// change and keeps the stance for a weapon in state 5 whose def has
-/// +0x5b8 set (0x805907e); the model does neither.
+/// `PM_CheckDuck`'s stance keys (0x8058952..0x80592e3, cod4-pmove.md 8). Two things of 1.7's the
+/// model leaves out: the anim script event on each change, and a weapon in state 5 whose def has
+/// +0x5b8 set, which keeps the stance (0x805907e).
 fn stance_keys(pm: &mut Pmove, mask: u32) {
     let ps = &mut *pm.ps;
     match ps.e_flags & ef::TURRET {
@@ -1093,10 +1040,9 @@ fn stance_keys(pm: &mut Pmove, mask: u32) {
     }
 }
 
-/// The eye's next target while no leg runs (0x8058982..0x8058a04,
-/// 0x8058e3a..0x8058f1b): one stance at a time, last stand at 22. Going
-/// prone or leaving it marks the cmd's `proneChange`; going prone also
-/// starts `Jump_ActivateSlowdown` (0x80507a8) when no timer runs.
+/// The eye's next target while no leg runs (0x8058982..0x8058a04, 0x8058e3a..0x8058f1b): one stance
+/// at a time, last stand at 22. Going prone also starts `Jump_ActivateSlowdown` (0x80507a8) when no
+/// timer runs.
 fn pick_eye_target(pm: &mut Pmove) {
     let ps = &mut *pm.ps;
     let now = ps.view_height_target;
@@ -1120,10 +1066,8 @@ fn pick_eye_target(pm: &mut Pmove) {
     ps.view_height_target = next;
 }
 
-/// The first frame prone: a move key leaves the sight; the body settles up
-/// 10 and back down; the heading takes the view's yaw, the ground's pitch
-/// along it the plane under, and the torso that pitch held within 45 of the
-/// view.
+/// The first frame prone: the body settles up 10 and back down, the heading takes the view's yaw,
+/// and the torso's pitch is held within 45 of the view.
 fn enter_prone(pm: &mut Pmove, mask: u32) {
     if pm.cmd.forward_move != 0 || pm.cmd.right_move != 0 {
         pm.ps.pm_flags &= !(pmf::PRONE_STILL | pmf::SIGHT);
@@ -1157,11 +1101,9 @@ fn enter_prone(pm: &mut Pmove, mask: u32) {
 /// The prone pitches' rate in degrees a second.
 const PRONE_PITCH_DEG_PER_SEC: f64 = 70.0;
 
-/// `PM_UpdatePronePitch`, every prone frame: off the ground the body must
-/// still fit (else `EV_STANCE_FORCE_CROUCH` and `PMF_PRONE_REFUSED`), on an
-/// unwalkable plane it is forced to crouch; then the body's and the
-/// torso's pitch ease at 70 a second toward the ground's pitch along the
-/// body's heading and the view's yaw (0 with no ground plane).
+/// `PM_UpdatePronePitch`, every prone frame: off the ground the body must still fit, an unwalkable
+/// plane forces a crouch; then both pitches ease at 70 a second toward the ground's (0 with no
+/// ground plane).
 pub(crate) fn update_prone_pitch(pm: &mut Pmove, pml: &Pml) {
     if pm.ps.pm_flags & pmf::PRONE == 0 {
         return;
