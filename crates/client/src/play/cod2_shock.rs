@@ -277,7 +277,7 @@ impl HoldBreath {
             self.in_ms = 0;
             self.lerp = 0.0;
         } else {
-            self.lerp = crate::play::cod2_gun::diff_track(
+            self.lerp = vcod_cod2::pmove::aim::diff_track(
                 1.0,
                 self.lerp,
                 BREATH_SND_LERP,

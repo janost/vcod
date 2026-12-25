@@ -15,16 +15,17 @@ use vcod_common::pk3::Pk3Fs;
 
 use crate::cod2_viewmodel::view_weapon_index;
 use crate::play::cod2_events::Event2;
-use crate::play::cod2_gun::{GunInput, GunKeys, GunPose, GunPs, GunState};
+use crate::play::cod2_gun::{GunKeys, GunPose, GunState};
+use crate::play::cod2_input::spawn_key;
 use crate::play::cod2_shock;
 use crate::play::quake::{Quake, Quakes};
 use crate::play::shock::{ShellShock, ShockFrame, kicked_angles};
-use vcod_common::pmove::aim::lean_fraction;
 
-use vcod_cod2::net::flags::{EF_CROUCHING as EF_CROUCH, EF_PRONE, EF_TURRET_STANCE as EF_TURRET};
-use vcod_cod2::pmove::Bob;
+use vcod_cod2::net::flags::EF_TURRET_STANCE as EF_TURRET;
+use vcod_cod2::pmove::aim::{self, AimInput};
 use vcod_cod2::pmove::pm_type::{INTERMISSION as PM_INTERMISSION, SPECTATOR as PM_SPECTATOR};
-use vcod_cod2::pmove::weapon::binocular_weapon;
+use vcod_cod2::pmove::weapon::{WeaponState, binocular_weapon};
+use vcod_cod2::pmove::{Bob, PlayerState};
 
 /// What the view reads of the weapon `BG_GetViewmodelWeaponIndex` names.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -33,39 +34,19 @@ pub struct SightDef {
     pub ads: bool,
     /// The reticle draws and the gun hides (`CG_GetWeapReticleZoom`).
     pub overlay: bool,
-    /// `adsOverlayReticle` (0x278) not `none`: a scope's view terms.
-    pub reticle: bool,
     pub zoom_fov: f32,
     pub zoom_in_frac: f32,
     pub zoom_out_frac: f32,
-    pub ads_idle_amount: f32,
-    pub hip_idle_amount: f32,
-    pub ads_idle_speed: f32,
-    pub hip_idle_speed: f32,
-    pub idle_crouch: f32,
-    pub idle_prone: f32,
-    pub ads_bob_factor: f32,
-    pub ads_view_bob_mult: f32,
 }
 
 impl SightDef {
     pub fn of(d: &WeaponDef) -> SightDef {
-        let reticle = d.int("adsOverlayReticle") != 0;
         SightDef {
             ads: d.flag("aimDownSight"),
-            overlay: !d.str("adsOverlayShader").is_empty() || reticle,
-            reticle,
+            overlay: !d.str("adsOverlayShader").is_empty() || d.int("adsOverlayReticle") != 0,
             zoom_fov: d.float("adsZoomFov"),
             zoom_in_frac: d.float("adsZoomInFrac"),
             zoom_out_frac: d.float("adsZoomOutFrac"),
-            ads_idle_amount: d.float("adsIdleAmount"),
-            hip_idle_amount: d.float("hipIdleAmount"),
-            ads_idle_speed: d.float("adsIdleSpeed"),
-            hip_idle_speed: d.float("hipIdleSpeed"),
-            idle_crouch: d.float("idleCrouchFactor"),
-            idle_prone: d.float("idleProneFactor"),
-            ads_bob_factor: d.float("adsBobFactor"),
-            ads_view_bob_mult: d.float("adsViewBobMult"),
         }
     }
 
@@ -305,149 +286,6 @@ impl Step {
     }
 }
 
-/// The playerstate fields `BG_CalculateViewAngles` reads.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ViewPs {
-    pub pos_frac: f32,
-    pub eflags: i32,
-    pub view_height_target: i32,
-    /// `bobCycle`'s low byte.
-    pub bob_cycle: u8,
-    pub hold_breath_scale: f32,
-    /// `BG_GetSpeed`: the flat speed.
-    pub xyspeed: f32,
-    pub bob: Bob,
-}
-
-/// `cg + 0x284a4` (the stance factor, which only the gun's pose eases for keeps) and `cg + 0x2beec`
-/// (the idle clock, which the view and the gun both run).
-#[derive(Clone, Copy, Debug)]
-pub struct IdleState {
-    pub factor: f32,
-    pub time: i32,
-}
-
-impl Default for IdleState {
-    fn default() -> Self {
-        IdleState {
-            factor: 1.0,
-            time: 0,
-        }
-    }
-}
-
-fn bob_amplitude(ps: &ViewPs) -> f32 {
-    ps.bob.amplitude(ps.view_height_target)
-}
-
-/// `BG_CalculateViewAngles` (Mac 0x8033a): pitch, yaw, roll degrees at `now` (cg.time), `msec` the
-/// frame. The idle sway and the bob on a scope, the sight's own bob only off a turret.
-pub fn view_angles(
-    ps: &ViewPs,
-    def: Option<&SightDef>,
-    kick: &DamageKick,
-    idle: &mut IdleState,
-    now: i32,
-    msec: i32,
-) -> [f32; 3] {
-    let mut out = [0.0f32; 3];
-    let d = def.copied().unwrap_or_default();
-    let pos = ps.pos_frac;
-    if kick.time != 0 {
-        let mut f = pos * -0.5 + 1.0;
-        if pos != 0.0 && d.reticle {
-            f *= pos * 0.5 + 1.0;
-        }
-        let dt = (now - kick.time) as f32;
-        let g = if dt < 100.0 {
-            Some(lean_fraction(dt / 100.0))
-        } else {
-            let r = (dt - 100.0) / -400.0 + 1.0;
-            (r > 0.0).then(|| 1.0 - lean_fraction(1.0 - r))
-        };
-        if let Some(g) = g {
-            out[0] += g * f * kick.pitch;
-            out[2] += g * f * kick.roll;
-        }
-    }
-    let frametime = msec as f32 * 0.001;
-    if d.reticle {
-        let (speed, amount) = if !d.ads {
-            if d.hip_idle_amount != 0.0 {
-                (d.hip_idle_speed, d.hip_idle_amount)
-            } else {
-                (1.0, 80.0)
-            }
-        } else {
-            (
-                (d.ads_idle_speed - d.hip_idle_speed) * pos + d.hip_idle_speed,
-                (d.ads_idle_amount - d.hip_idle_amount) * pos + d.hip_idle_amount,
-            )
-        };
-        let target = if ps.eflags & EF_PRONE != 0 {
-            d.idle_prone
-        } else if ps.eflags & EF_CROUCH != 0 {
-            d.idle_crouch
-        } else {
-            1.0
-        };
-        // Eased on a copy: the gun's pose keeps the factor (`cg + 0x284a4`).
-        let mut factor = idle.factor;
-        if pos != 0.0 && target != factor {
-            factor = if target <= factor {
-                target.max(factor - 0.5 * frametime)
-            } else {
-                target.min(factor + 0.5 * frametime)
-            };
-        }
-        let k = amount * factor * pos * ps.hold_breath_scale;
-        idle.time = idle
-            .time
-            .wrapping_add((speed * ps.hold_breath_scale * frametime * 1000.0) as i32);
-        let t = idle.time as f32;
-        out[1] += (t * 0.0007).sin() * k * 0.01;
-        out[0] += k * (t * 0.001).sin() * 0.01;
-
-        // The scope's bob: a quarter turn ahead of the eye's.
-        let turn = f64::from(f32::from(ps.bob_cycle) / 255.0) * std::f64::consts::PI;
-        let c = ((turn + turn + std::f64::consts::TAU) as f32) as f64;
-        let c = (c + std::f64::consts::FRAC_PI_4 + std::f64::consts::TAU) as f32;
-        let base = 0.16 * ps.xyspeed;
-        let amp = bob_amplitude(ps);
-        let pitch_amp = (base * amp).min(10.0);
-        let mut bp = -(((c + c).sin()
-            + ((f64::from(c * 4.0) + std::f64::consts::FRAC_PI_2).sin() as f32) * 0.2)
-            * 0.75
-            * pitch_amp);
-        let mut by = -(pitch_amp * c.sin());
-        let roll_amp = (base * 1.5 * amp).min(10.0);
-        let r = ((f64::from(c) - 0.471_238_916_763_820_4) as f32).sin() * roll_amp;
-        let mut br = if r <= 0.0 { r } else { 0.0 };
-        if pos != 0.0 {
-            let m = 1.0 - (1.0 - d.ads_bob_factor) * pos;
-            bp *= m;
-            by *= m;
-            br *= m;
-        }
-        out[0] += bp * pos;
-        out[1] += by * pos;
-        out[2] += pos * br;
-    }
-    if ps.eflags & EF_TURRET == 0 && pos != 0.0 && d.ads_view_bob_mult != 0.0 {
-        let turn = f64::from(f32::from(ps.bob_cycle) / 255.0) * std::f64::consts::PI;
-        let c = (turn + turn + std::f64::consts::TAU) as f32;
-        let a = (ps.xyspeed * bob_amplitude(ps)).min(45.0);
-        let k = pos * d.ads_view_bob_mult;
-        out[0] -= a
-            * ((c + c).sin()
-                + ((f64::from(c * 4.0) + std::f64::consts::FRAC_PI_2).sin() as f32) * 0.2)
-            * 0.75
-            * k;
-        out[1] -= a * c.sin() * k;
-    }
-    out
-}
-
 /// `CG_EntityEvent` (Mac 0x1e4650); an `EV_EARTHQUAKE`'s `angles2[0]` is the scale and `angles2[1]`
 /// the radius, as `GScr_Earthquake` (lnxded 0x81161ba) writes them.
 pub fn quake_of(ev: &Event2) -> Option<Quake> {
@@ -484,8 +322,9 @@ pub struct ViewFx {
     quakes: Quakes,
     shock: ShellShock,
     latch: SightLatch,
-    idle: IdleState,
     gun: GunState,
+    /// The life `gun` sways in (`spawn_key`).
+    spawn: Option<(i32, i32)>,
     breath: cod2_shock::HoldBreath,
     /// A console `cg_shellshock`'s arguments, run on the next frame's
     /// clock.
@@ -498,8 +337,8 @@ impl Default for ViewFx {
             quakes: Quakes::default(),
             shock: cod2_shock::state(),
             latch: SightLatch::default(),
-            idle: IdleState::default(),
             gun: GunState::default(),
+            spawn: None,
             breath: cod2_shock::HoldBreath::default(),
             shock_command: None,
         }
@@ -513,7 +352,6 @@ impl ViewFx {
         self.quakes.reset();
         self.shock = self.shock.restart_cgame();
         self.latch = SightLatch::default();
-        self.idle = IdleState::default();
         self.gun = GunState::default();
         self.breath.reset();
     }
@@ -559,18 +397,31 @@ impl ViewFx {
         let def = defs.map(|(d, _)| d);
         let ps = &f.snap.ps;
         let pos = crate::cod2_viewmodel::pos_frac(f, predicted);
+        let mut pm = PlayerState::from_wire(&ps.raw);
+        pm.view_angles = angles;
+        let mut ws = WeaponState::from_wire(&ps.raw);
+        ws.pos_frac = pos;
+        let inp = AimInput {
+            ps: &pm,
+            ws: &ws,
+            defs: weapons.params(),
+            level_time: now,
+            msec,
+            bob: &bob,
+        };
+        let spawn = spawn_key(&ps.raw);
+        if self.spawn.replace(spawn) != Some(spawn) {
+            self.gun.respawn();
+        }
+        self.gun.aim.kick_time = kick.time;
+        self.gun.aim.kick_pitch = kick.pitch;
+        self.gun.aim.kick_roll = kick.roll;
         let mut out = angles;
         if first_person && ps.eflags & EF_TURRET == 0 && ps.pm_type < PM_INTERMISSION {
-            let vps = ViewPs {
-                pos_frac: pos,
-                eflags: ps.eflags,
-                view_height_target: ps.raw.i32_at(ps!("viewHeightTarget")),
-                bob_cycle: ps.raw.i32_at(ps!("bobCycle")) as u8,
-                hold_breath_scale: ps.raw.f32_at(ps!("holdBreathScale")),
-                xyspeed: Vec3::from(ps.velocity).truncate().length(),
-                bob,
-            };
-            let a = view_angles(&vps, def.as_ref(), kick, &mut self.idle, now, msec);
+            let a = self
+                .gun
+                .aim
+                .view_offsets(&inp, aim::get_speed(&pm, now), true);
             for (o, d) in out.iter_mut().zip(a) {
                 *o += d;
             }
@@ -614,27 +465,8 @@ impl ViewFx {
             Some((_, keys))
                 if first_person && ps.eflags & EF_TURRET == 0 && ps.pm_type < PM_SPECTATOR =>
             {
-                let gps = GunPs {
-                    view: angles,
-                    pos_frac: pos,
-                    leanf: raw.f32_at(ps!("leanf")),
-                    eflags: ps.eflags,
-                    weaponstate: raw.i32_at(ps!("weaponstate")),
-                    view_height_target: raw.i32_at(ps!("viewHeightTarget")),
-                    view_height_current: raw.f32_at(ps!("viewHeightCurrent")),
-                    speed: raw.i32_at(ps!("speed")) as f32,
-                    xyspeed: Vec3::from(ps.velocity).truncate().length(),
-                    bob_cycle: raw.i32_at(ps!("bobCycle")) as u8,
-                    bob,
-                };
-                let input = GunInput {
-                    kick,
-                    now,
-                    msec,
-                    shock_left_ms: shock.left_ms,
-                    recoil: [gun_kick[0], gun_kick[1], 0.0],
-                };
-                let mut g = self.gun.step(&gps, &keys, &mut self.idle, &input);
+                let recoil = [gun_kick[0], gun_kick[1], 0.0];
+                let mut g = self.gun.step(&inp, &keys, shock.left_ms, recoil);
                 // `CG_AddPlayerWeapon` (Mac 0x1d9c8e) runs the breath off the
                 // view weapon whether or not it draws.
                 let vols = self.breath.volumes(fs);
@@ -736,18 +568,9 @@ mod tests {
         SightDef {
             ads: true,
             overlay: true,
-            reticle: true,
             zoom_fov: 20.0,
             zoom_in_frac: 0.05,
             zoom_out_frac: 0.05,
-            ads_idle_amount: 20.0,
-            hip_idle_amount: 40.0,
-            ads_idle_speed: 1.0,
-            hip_idle_speed: 1.0,
-            idle_crouch: 0.6,
-            idle_prone: 0.3,
-            ads_bob_factor: 1.0,
-            ads_view_bob_mult: 0.0,
         }
     }
 
@@ -821,6 +644,65 @@ mod tests {
         assert_eq!(k.flash(1500), None);
     }
 
+    /// One 16 ms frame of an own body in its `life`, `words` in its playerstate: what the view adds
+    /// to the predicted angles.
+    fn turned(
+        fx: &mut ViewFx,
+        life: i32,
+        words: &[(&str, u32)],
+        kick: &DamageKick,
+        now: i32,
+    ) -> [f32; 3] {
+        use crate::play::cod2_weapons::tests::{cs_weapons, level};
+        use vcod_cod2::net::PlayerState2;
+        use vcod_cod2::net::delta::field_index;
+        use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
+        use vcod_cod2::net::view::{PlayerView, SnapshotView};
+        let weapons = level(&[(
+            "scope_mp",
+            "\\aimDownSight\\1\\adsOverlayReticle\\crosshair\\adsIdleAmount\\20\\hipIdleAmount\\40\\\
+             adsIdleSpeed\\1\\hipIdleSpeed\\1\\idleCrouchFactor\\0.6\\adsBobFactor\\1",
+        )]);
+        let mut raw = PlayerState2::default();
+        for (n, v) in [("weapon", 1)].iter().chain(words) {
+            raw.f[field_index(&PLAYER_STATE_FIELDS, n)] = *v;
+        }
+        raw.stats[5] = life;
+        let snap = SnapshotView {
+            message_num: 0,
+            server_time: vcod_common::net::Msec::from_raw(now),
+            snap_flags: 0,
+            ps: PlayerView::new(&raw, 0),
+            entities: Vec::new(),
+            clients: Vec::new(),
+        };
+        let f = Frame {
+            snap: &snap,
+            prev: None,
+            time_ms: now,
+            frac: 0.0,
+            configstrings: &cs_weapons("scope_mp"),
+        };
+        let view = (Vec3::ZERO, [0.0; 3]);
+        let (fs, bob) = (Pk3Fs::empty(), Bob::default());
+        fx.frame(
+            &f,
+            &fs,
+            &weapons,
+            &[],
+            kick,
+            view,
+            true,
+            80.0,
+            (now, 16),
+            [0.0; 2],
+            true,
+            0.0,
+            bob,
+        )
+        .angles
+    }
+
     #[test]
     fn the_view_kick_rises_and_falls() {
         let kick = DamageKick {
@@ -829,57 +711,36 @@ mod tests {
             roll: 4.0,
             flash_until: 0,
         };
-        let ps = ViewPs::default();
-        let mut idle = IdleState::default();
-        let at =
-            |t: i32, ps: &ViewPs, idle: &mut IdleState| view_angles(ps, None, &kick, idle, t, 16);
-        assert_eq!(at(1000, &ps, &mut idle), [0.0; 3]);
-        let peak = at(1100, &ps, &mut idle);
+        let mut fx = ViewFx::default();
+        let mut at = |t: i32| turned(&mut fx, 1, &[], &kick, t);
+        assert_eq!(at(1000), [0.0; 3]);
+        let peak = at(1100);
         assert!((peak[0] + 10.0).abs() < 1e-5 && (peak[2] - 4.0).abs() < 1e-5);
-        let mid = at(1300, &ps, &mut idle);
         // r = 0.5: 1 - lean(0.5) = 0.25.
+        let mid = at(1300);
         assert!((mid[0] + 2.5).abs() < 1e-5, "{mid:?}");
-        assert_eq!(at(1500, &ps, &mut idle), [0.0; 3]);
-        let sighted = ViewPs {
-            pos_frac: 1.0,
-            ..ps
-        };
-        let half = at(1100, &sighted, &mut idle);
-        assert!((half[0] + 5.0).abs() < 1e-5, "{half:?}");
+        assert_eq!(at(1500), [0.0; 3]);
     }
 
     #[test]
     fn a_scope_sways_while_sighted() {
-        let d = scope();
         let none = DamageKick::default();
-        let mut idle = IdleState::default();
-        let hip = ViewPs {
-            hold_breath_scale: 1.0,
-            ..ViewPs::default()
+        let mut fx = ViewFx::default();
+        let one = 1.0f32.to_bits();
+        let breath = ("holdBreathScale", one);
+        let sighted = [breath, ("fWeaponPosFrac", one)];
+        let mut peak = |life: i32, words: &[(&str, u32)], frames: std::ops::Range<i32>| {
+            frames
+                .map(|t| turned(&mut fx, life, words, &none, t * 16)[0].abs())
+                .fold(0.0, f32::max)
         };
-        let mut moved = 0.0f32;
-        for t in 0..100 {
-            let a = view_angles(&hip, Some(&d), &none, &mut idle, t * 16, 16);
-            moved = moved.max(a[0].abs() + a[1].abs());
-        }
-        assert_eq!(moved, 0.0);
-        let sighted = ViewPs {
-            pos_frac: 1.0,
-            ..hip
-        };
-        let mut peak = 0.0f32;
-        for t in 0..200 {
-            let a = view_angles(&sighted, Some(&d), &none, &mut idle, t * 16, 16);
-            peak = peak.max(a[0].abs());
-        }
+        assert_eq!(peak(1, &[breath], 0..200), 0.0, "at the hip");
         // `adsIdleAmount` 20 * 0.01: at most 0.2 degrees.
-        assert!(peak > 0.1 && peak <= 0.2 + 1e-5, "{peak}");
-        let held = ViewPs {
-            hold_breath_scale: 0.0,
-            ..sighted
-        };
-        let a = view_angles(&held, Some(&d), &none, &mut idle, 5000, 16);
-        assert_eq!(a, [0.0; 3]);
+        let steady = peak(1, &sighted, 200..600);
+        assert!(steady > 0.19 && steady <= 0.2 + 1e-5, "{steady}");
+        assert_eq!(peak(1, &sighted[1..], 600..610), 0.0, "the breath held");
+        let fresh = peak(2, &sighted, 610..1000);
+        assert!(fresh < 0.01, "a new life sways up from 0: {fresh}");
     }
 
     #[test]
@@ -923,7 +784,7 @@ mod tests {
             .unwrap()
             .def;
         let d = SightDef::of(&def);
-        assert!(d.ads && d.overlay && d.reticle);
+        assert!(d.ads && d.overlay);
         assert_eq!(
             (d.zoom_fov, d.zoom_in_frac, d.zoom_out_frac),
             (15.0, 0.42, 0.08)

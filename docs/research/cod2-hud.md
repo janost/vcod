@@ -764,7 +764,7 @@ idle sway. VERIFIED.
 - Amount and speed are `hipIdle*` (an amount of 0 reads 80 at speed 1),
   or on an ADS weapon blended to `adsIdle*` by `fWeaponPosFrac`.
 - The stance factor (`idleCrouchFactor`, `idleProneFactor`, off `eFlags` 4
-  and 8) eases 0.5 a second on a copy of `cg + 0x284a4`.
+  and 8) eases 0.5 a second on a copy of `cg + 0x284a4` (18).
 - `k = amount * factor * pos * holdBreathScale`; the idle clock
   `cg + 0x2beec` advances `speed * holdBreathScale * ms`.
 - Yaw `+= sin(t * 0.0007) * k * 0.01`, pitch `+= sin(t * 0.001) * k *
@@ -801,8 +801,25 @@ zooms to 15 past 0.42 in. VERIFIED (`weapons/mp/kar98k_sniper_mp`).
 ## 18. The view weapon's place
 
 `CG_AddViewWeapon` (0x1da2f8) and `BG_CalculateWeaponAngles` (0x7f226);
-`play::cod2_gun` ports them, the recoil spring aside (another module's,
-in through `GunInput::recoil`).
+`play::cod2_gun` ports the offset and runs the server's port of the sway
+and the angles (`vcod_cod2::pmove::aim`, cod2-combat.md 9.6), the recoil
+spring's angles handed in.
+
+- The state is the gclient's (cod2-combat.md 9.6) under `cg`: the sway's
+  last view, angles and offset at +0x285d4, +0x285e0 and +0x285ec, the
+  movement offset at +0x284a8, the tilt at +0x284b4, the stance factor at
+  +0x284a4. `CG_Respawn` (0x1e3c56) zeroes them all and keeps the idle
+  clock (+0x2beec), so each life's idle drift grows from 0 over 2 s.
+  VERIFIED (the stores, +0x28490..+0x284bf in one loop).
+- The speed is `BG_GetSpeed` of the predicted playerstate at `cg.time`
+  (+0x2bf1c, 0x1d3b28): on a ladder the climb. VERIFIED.
+- The clock's step is `(int)(speed * dt * 1000)`. `CoD2MP_s.exe` works it
+  out on the x87 stack (0x4f606c, the view's 0x4f69d4; the sines 0x4f608f
+  and 0x4f69f6). VERIFIED. `gfx_d3d_mp_x86_s.dll` passes 0x20000 and
+  0x30000, `_controlfp`'s 24-bit precision, to 0x100f6664 once it has a
+  device (0x1001386e). VERIFIED (the operands), INFERRED (the callee). So
+  a 33 ms frame steps the client's clock by 33 and the server's, at full
+  precision, by 32; vcod draws with the server's.
 
 - The turn sway, `BG_CalculateWeaponPosition_Sway` (0x7b5fe), on a frame
   with ms. VERIFIED.
