@@ -22,6 +22,8 @@ pub struct Client {
     pub reliable_sequence: i32,
     /// The server's `reliableAcknowledge` of our commands.
     pub reliable_acknowledge: i32,
+    /// [`Self::add_reliable`] found the ring full: the connection is over.
+    overflowed: bool,
     /// `cl.serverId`: the gamestate's `sv_serverid`, then each systeminfo
     /// update's ([`Self::set_systeminfo`]).
     server_id: u8,
@@ -39,6 +41,7 @@ impl Client {
             reliable_commands: vec![Vec::new(); MAX_RELIABLE_COMMANDS],
             reliable_sequence: 0,
             reliable_acknowledge: 0,
+            overflowed: false,
             server_id: 0,
             recording: None,
         }
@@ -166,8 +169,31 @@ impl Client {
     }
 
     /// Queue a client command (`CL_AddReliableCommand`), in the bytes the
-    /// server's reader keeps: they key its messages.
+    /// server's reader keeps: they key its messages. A full ring takes none and
+    /// [`Self::overflowed`] says so (cod2-protocol.md 2.2).
     pub fn add_reliable(&mut self, text: &str) {
+        let unread = self
+            .reliable_sequence
+            .wrapping_sub(self.reliable_acknowledge);
+        if unread >= MAX_RELIABLE_COMMANDS as i32 {
+            self.overflowed = true;
+            return;
+        }
+        self.push_reliable(text);
+    }
+
+    /// `disconnect` goes past a full ring too: the server frees the slot, for the command it lost
+    /// if not for this one.
+    pub fn add_disconnect(&mut self) {
+        self.push_reliable("disconnect");
+    }
+
+    /// A command found the ring full.
+    pub fn overflowed(&self) -> bool {
+        self.overflowed
+    }
+
+    fn push_reliable(&mut self, text: &str) {
         self.reliable_sequence += 1;
         self.reliable_commands[self.reliable_sequence as usize % MAX_RELIABLE_COMMANDS] =
             vcod_common::text::client_command_bytes(text);

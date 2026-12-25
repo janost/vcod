@@ -13,7 +13,7 @@ pub enum JoinError {
     KeyNotChecked,
     /// `cl_timeout` without a packet.
     TimedOut,
-    /// The server acknowledges no reliable command.
+    /// The ring of reliable commands the server has not acknowledged is full.
     Overflow,
     /// What did not parse, for the log.
     BadData(String),
@@ -21,8 +21,6 @@ pub enum JoinError {
         file: String,
         why: String,
     },
-    /// Each file that landed brought another one to fetch.
-    FilesChanging,
     /// The server's (or the engine's) own text or key.
     Refused(String),
 }
@@ -52,9 +50,7 @@ impl std::fmt::Display for JoinError {
                 "The server could not check your CD key. Try again later or pick another server.",
             ),
             JoinError::TimedOut => f.write_str("EXE_ERR_SERVER_TIMEOUT"),
-            JoinError::Overflow => {
-                f.write_str("Connection lost: the server stopped answering commands.")
-            }
+            JoinError::Overflow => f.write_str("EXE_ERR_CLIENT_CMD_OVERFLOW"),
             JoinError::BadData(_) => f.write_str(
                 "The server sent data vcod cannot read. Please report this with the log.",
             ),
@@ -64,9 +60,6 @@ impl std::fmt::Display for JoinError {
                     "Could not download {file}: {}.",
                     why.trim_end_matches('.')
                 )
-            }
-            JoinError::FilesChanging => {
-                f.write_str("The server's files keep changing; the download never finished.")
             }
             JoinError::Refused(text) => f.write_str(text),
         }

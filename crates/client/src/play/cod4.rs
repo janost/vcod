@@ -422,6 +422,13 @@ impl Cod4Session {
         self.dropped.take()
     }
 
+    /// [`Self::step`] failed, as the next one would: the session is over.
+    pub fn fail(&mut self, e: &anyhow::Error) {
+        log::warn!("cod4: {e:#}");
+        self.dropped
+            .get_or_insert_with(|| JoinError::BadData(format!("{e:#}")).to_string());
+    }
+
     /// Configstring 1 once it differs from the last one taken: the caller sets its dvars as
     /// `CL_SystemInfoChanged` (iw3mp.exe 0x473ab0) does, `sv_cheats` 0 putting every cheat dvar
     /// back first (cod4-client-perf.md 20). A demo sets none.
@@ -741,6 +748,11 @@ impl Cod4Session {
                 }
             }
             Source::Live { conn, last_msg, .. } => {
+                if conn.overflowed() {
+                    self.dropped
+                        .get_or_insert_with(|| JoinError::Overflow.to_string());
+                    return Ok(());
+                }
                 // The step after a gamestate runs once its level is loaded
                 // (`Cod4Client::start_map_load`).
                 conn.cgame_up()?;
