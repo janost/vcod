@@ -25,7 +25,6 @@ mod net_hostile;
 mod part_edges;
 mod phys_ab;
 mod phys_create;
-mod phys_fixtures;
 mod phys_tri_vectors;
 mod ragdoll_ab;
 mod render_pins;
