@@ -4,6 +4,7 @@
 //! on `NetClient`.
 
 use anyhow::{Context, bail};
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -184,7 +185,8 @@ pub fn missing_stock_paks(
 }
 
 /// Referenced paks worth downloading for `map`, those that share a name token with it first, each
-/// with its landing path ([`lacking`]).
+/// with its landing path ([`lacking`]). Of a name listed twice the first counts: the server sends
+/// that file for both.
 pub fn candidates_for_map(
     systeminfo: &str,
     proto: &Cod1Wire,
@@ -201,7 +203,11 @@ pub fn candidates_for_map(
     let map_flat = squash(map.strip_prefix("mp_").unwrap_or(&map));
     let mut like_map = Vec::new();
     let mut rest = Vec::new();
+    let mut seen = HashSet::new();
     for pak in referenced_paks(systeminfo) {
+        if !seen.insert(pak.name.to_lowercase()) {
+            continue;
+        }
         let Some(dest) = lacking(&pak, proto, dirs, &have, &exists) else {
             continue;
         };
@@ -705,6 +711,14 @@ mod tests {
                 ("main/shipment".into(), "main/shipment.00000002.pk3".into()),
             ]
         );
+        // The server's homepath and basepath both hold it, with the basepath's another version.
+        let twice = |have: i32| {
+            let info = "\\sv_referencedPakNames\\main/z main/z MAIN/Z\\sv_referencedPaks\\1 1 2";
+            candidates_for_map(info, &PROTOCOL_V1, "", &["main"], |c| c == have, |_| false)
+        };
+        let z = ("main/z".to_string(), PathBuf::from("main/z.pk3"));
+        assert_eq!(twice(0), [z], "a pak listed twice is one download");
+        assert_eq!(twice(1), [], "the server sends the version it lists first");
     }
 
     #[test]

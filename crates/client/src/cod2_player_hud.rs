@@ -10,7 +10,7 @@ use vcod_cod2::net::{ConfigStrings, Frame, PlayerView};
 use vcod_cod2::pmove::weapon::{WeaponParams, spread_for_weapon};
 use vcod_cod2::weapon::{self, WeaponDef};
 use vcod_cod2::{cs, ps};
-use vcod_common::asset_source::{Asset, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource, PakCache};
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{MenuFile, UiItem};
 
@@ -584,8 +584,8 @@ const STANCE_HINT_KEYS: [&str; 3] = [
 
 #[derive(Default)]
 pub struct PlayerHud {
-    items: Option<Vec<Item>>,
-    weapons: Weapons,
+    items: PakCache<Option<Vec<Item>>>,
+    weapons: PakCache<Weapons>,
     /// `(pm_flags & 3, when it last changed)`.
     stance: Option<(i32, i32)>,
     /// When the weapon was selected is the name's clock.
@@ -786,11 +786,6 @@ fn rgba(rgb: [f32; 4], a: f32) -> [f32; 4] {
 }
 
 impl PlayerHud {
-    /// The search path opened again: `hud.menu` loads again off the new one.
-    pub fn search_path_reopened(&mut self) {
-        self.items = None;
-    }
-
     /// On a `w` x `h` window at cgame time `now`.
     pub fn build(
         &mut self,
@@ -804,7 +799,7 @@ impl PlayerHud {
         out: &mut Vec<HudQuad>,
     ) {
         let ps = &frame.snap.ps;
-        self.weapons.sync(frame.configstrings, fs);
+        self.weapons.of(fs).sync(frame.configstrings, fs);
         self.track(frame, now, input);
         if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
             return;
@@ -813,11 +808,12 @@ impl PlayerHud {
         if ps.pm_type < PM_DEAD {
             self.crosshair(frame, &cx, input, out);
         }
-        let items = self.items.take().unwrap_or_else(|| load_items(fs));
+        let items = self.items.of(fs).take();
+        let items = items.unwrap_or_else(|| load_items(fs));
         for item in &items {
             self.owner_draw(item, frame, &cx, input, out);
         }
-        self.items = Some(items);
+        *self.items.of(fs) = Some(items);
     }
 
     /// `CG_Draw2D`'s line for a free spectator (`pm_type` 4, Mac 0x1d114a), before the hudelems.
@@ -1182,7 +1178,7 @@ impl PlayerHud {
         fs: &dyn AssetSource,
         selected: u8,
     ) -> Option<(i32, i32)> {
-        self.weapons.sync(frame.configstrings, fs);
+        self.weapons.of(fs).sync(frame.configstrings, fs);
         let ps = &frame.snap.ps;
         let input = HudInput {
             selected,
@@ -2032,6 +2028,7 @@ mod tests {
     use vcod_cod2::net::delta::field_index;
     use vcod_cod2::net::fields::CLIENT_STATE_FIELDS;
     use vcod_common::net::Msec;
+    use vcod_common::pk3::Pk3Fs;
 
     #[test]
     fn a_slot_past_the_wire_arrays_reads_zero() {
@@ -2332,7 +2329,7 @@ mod tests {
     #[test]
     fn the_ammo_counter_reddens_what_runs_low() {
         let mut hud = PlayerHud::default();
-        hud.weapons.list = vec![None, Some(Arc::new(rifle("")))];
+        hud.weapons.of(&Pk3Fs::empty()).list = vec![None, Some(Arc::new(rifle("")))];
         let red = |q: &HudQuad| q.rgba[..3] == LOW_AMMO_RGB;
         let shown = |hud: &PlayerHud, clip, ammo, now| {
             let ps = PlayerView::new(&holding(clip, ammo), 0);
@@ -2355,7 +2352,7 @@ mod tests {
             4,
             "the bar and reserve"
         );
-        hud.weapons.list = vec![None, Some(Arc::new(rifle("\\clipOnly\\1")))];
+        hud.weapons.of(&Pk3Fs::empty()).list = vec![None, Some(Arc::new(rifle("\\clipOnly\\1")))];
         // " 25", the clip as the reserve
         assert_eq!(shown(&hud, 25, 90, 200).len(), 3, "the reserve alone");
     }
@@ -2366,7 +2363,12 @@ mod tests {
         let mut hud = PlayerHud::default();
         let text = "\\reticleCenter\\dot\\reticleCenterSize\\8\\adsOverlayShader\\scope\
                     \\adsOverlayWidth\\100\\adsOverlayHeight\\100\\aimDownSight\\1\\adsZoomInFrac\\1\\adsZoomOutFrac\\1";
-        hud.weapons.list = vec![None, Some(Arc::new(rifle(text)))];
+        let lenses = text.replace("\\scope", "\\lenses") + "\\weaponType\\binoculars";
+        hud.weapons.of(&Pk3Fs::empty()).list = vec![
+            None,
+            Some(Arc::new(rifle(text))),
+            Some(Arc::new(rifle(&lenses))),
+        ];
         let mut ps = holding(30, 90);
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
@@ -2389,8 +2391,6 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("scope"))
         );
-        let text = text.replace("\\scope", "\\lenses") + "\\weaponType\\binoculars";
-        hud.weapons.list.push(Some(Arc::new(rifle(&text))));
         set_ps(
             &mut ps,
             "pm_flags",
