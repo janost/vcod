@@ -1,6 +1,7 @@
 //! `App::window_event`'s `RedrawRequested`: one frame.
 
 use super::*;
+use vcod_common::fguard;
 
 impl App {
     /// One frame, then the next frame's request: every early return of
@@ -273,8 +274,8 @@ impl App {
         r.set_soft_particles(self.shell.cvar_f32("vc_softParticles"));
         r.set_shadows(self.shell.cvar_f32("vc_shadows") != 0.0);
         // both maps' casters (0x65ad10), in the dvars' registered ranges
-        let offset_bias = self.shell.cvar_f32("sm_polygonOffsetBias").clamp(0.0, 32.0);
-        let offset_scale = self.shell.cvar_f32("sm_polygonOffsetScale").clamp(0.0, 8.0);
+        let offset_bias = fguard::clamp(self.shell.cvar_f32("sm_polygonOffsetBias"), 0.0, 32.0);
+        let offset_scale = fguard::clamp(self.shell.cvar_f32("sm_polygonOffsetScale"), 0.0, 8.0);
         r.set_sun_shadow(
             self.shell.cvar_f32("sm_enable") != 0.0,
             vcod_cod4::sunshadow::Settings {
@@ -296,10 +297,7 @@ impl App {
             smodels: on("r_spotLightSModelShadows"),
             max_lights: (self.shell.cvar_f32("sm_maxLights").max(0.0) as usize)
                 .min(crate::cod4_spotshadow::MAX_LIGHTS),
-            fade_time: self
-                .shell
-                .cvar_f32("sm_spotShadowFadeTime")
-                .clamp(0.01, 5.0),
+            fade_time: fguard::clamp(self.shell.cvar_f32("sm_spotShadowFadeTime"), 0.01, 5.0),
             eye_project_dist: self.shell.cvar_f32("sm_lightScore_eyeProjectDist"),
             spot_project_frac: self.shell.cvar_f32("sm_lightScore_spotProjectFrac"),
             offset_bias,

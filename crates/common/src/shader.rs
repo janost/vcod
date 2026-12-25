@@ -15,6 +15,7 @@ pub use crate::material::{
 use crate::material::{
     Cull, Material, MaterialLib, Technique, TexSemantic, TextureBinding, norm_key,
 };
+use crate::text::float_prefix;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -159,7 +160,7 @@ pub fn split_blocks(text: &str) -> Vec<(String, Vec<&str>)> {
 /// parse directly and win. CoD 1.1's own enum, not RTCW's: the name table
 /// the shader parser walks at CoDMP.exe 0x4fa5e9..0x4fa85a (shader doc 5).
 pub fn map_sort_token(tok: &str) -> Option<f32> {
-    if let Ok(v) = tok.parse::<f32>() {
+    if let Some(v) = float_prefix(tok) {
         return Some(v);
     }
     match tok.to_ascii_lowercase().as_str() {
@@ -692,9 +693,7 @@ fn until_keyword(args: &[&str]) -> usize {
 }
 
 fn fnum(tok: &str) -> f32 {
-    tok.trim_matches(|c| c == '(' || c == ')')
-        .parse()
-        .unwrap_or(0.0)
+    float_prefix(tok.trim_matches(|c| c == '(' || c == ')')).unwrap_or(0.0)
 }
 
 fn norm_path(p: &str) -> String {
@@ -1216,9 +1215,9 @@ fn tc_gen(sb: &mut StageBuf, args: &[&str], sname: &str, warns: &mut WarnSet) ->
                     k += 1;
                 }
                 match args.get(k) {
-                    Some(t) => match t.trim_matches(|c| c == '(' || c == ')').parse::<f32>() {
-                        Ok(v) => *slot = v,
-                        Err(_) => bad = true,
+                    Some(t) => match float_prefix(t.trim_matches(|c| c == '(' || c == ')')) {
+                        Some(v) => *slot = v,
+                        None => bad = true,
                     },
                     None => bad = true,
                 }
@@ -1407,11 +1406,7 @@ fn top_token(
                 Some(&"-") | None => String::new(),
                 Some(p) => norm_path(p),
             };
-            let cloud = if n > 1 {
-                args[1].parse::<f32>().ok()
-            } else {
-                None
-            };
+            let cloud = if n > 1 { float_prefix(args[1]) } else { None };
             sh.sky = Some(SkyParms {
                 env,
                 cloud_height: cloud.filter(|&h| h > 0.0).unwrap_or(512.0),

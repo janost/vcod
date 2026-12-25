@@ -15,6 +15,7 @@
 //! splits and reads it for a feathered run whatever `vc_softParticles` is.
 
 use crate::renderer::gpu_util;
+use vcod_common::fguard;
 
 /// The copy's target: linear view depth, world units.
 pub(crate) const LINZ_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -129,7 +130,7 @@ impl SoftParticles {
     /// `vc_softParticles`; 0 (or less) turns the copy and the fade off.
     pub fn set_scale(&mut self, queue: &wgpu::Queue, s: f32) {
         let s = if s.is_finite() {
-            s.clamp(0.0, MAX_SCALE)
+            fguard::clamp(s, 0.0, MAX_SCALE)
         } else {
             0.0
         };

@@ -6,6 +6,7 @@
 //! (cod2-hud.md 19).
 
 use std::collections::HashMap;
+use vcod_common::fguard;
 
 use glam::{Mat4, Vec3, Vec4};
 use vcod_cod2::hudelem::HudElem;
@@ -158,7 +159,7 @@ fn waypoints(frame: &Frame, view: &WorldView, now: i32, out: &mut Vec<HudQuad>) 
         let mut height = e.height as f32;
         let since = now - e.scale_start_time;
         if e.scale_time > 0 && since < e.scale_time {
-            let t = (since as f32 / e.scale_time as f32).clamp(0.0, 1.0);
+            let t = fguard::clamp(since as f32 / e.scale_time as f32, 0.0, 1.0);
             height = (height - e.from_height as f32) * t + e.from_height as f32;
         }
         if height == 0.0 {

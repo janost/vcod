@@ -367,7 +367,7 @@ fn is_table(bin: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A table whose code is the low bit: 0 reads `a`, 1 reads `b`.
@@ -377,6 +377,14 @@ mod tests {
                 .map(|i| (if i & 1 == 0 { a } else { b }, 1))
                 .collect(),
         )
+    }
+
+    pub(crate) fn tables() -> WaveletTables {
+        WaveletTables {
+            blue: one_bit(0, 2),
+            red_green: one_bit(0, 1),
+            alpha: one_bit(0, 1),
+        }
     }
 
     #[test]
@@ -416,11 +424,7 @@ mod tests {
 
     #[test]
     fn rgb_level_reads_raw_then_codes() {
-        let tables = WaveletTables {
-            blue: one_bit(0, 2),
-            red_green: one_bit(0, 1),
-            alpha: one_bit(0, 1),
-        };
+        let tables = tables();
         // 2x2 RGB: 1x1 raw (3 bytes), then the coded level: no refine bit,
         // blue (bit, 3 codes), green (bit, 3), red (bit, 3), all zeros
         let mut data = vec![10, 20, 30];
@@ -440,11 +444,7 @@ mod tests {
     /// refused before the level is allocated.
     #[test]
     fn a_level_longer_than_the_stream_is_refused() {
-        let tables = WaveletTables {
-            blue: one_bit(0, 2),
-            red_green: one_bit(0, 1),
-            alpha: one_bit(0, 1),
-        };
+        let tables = tables();
         // 8192 square, 14 levels: 1x1 raw, then 2x2 on up coded
         let data = vec![0u8; 64];
         let Err(e) = decode(&tables, &data, (8192, 8192), 14, 1, 4) else {

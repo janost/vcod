@@ -11,6 +11,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 use std::sync::Arc;
+use vcod_common::fguard;
 
 use glam::Vec3;
 
@@ -876,7 +877,7 @@ fn lanes_of(g: &NavGraph, a: &Anchor, band: &Band) -> Lanes {
     };
     let tree = flood_tree(g, start, OUT_FLOOD);
     let run = flooded(&tree).map(|(_, c)| c.0).fold(0.0f32, f32::max);
-    let far = (run * band.share).clamp(band.far_min, band.far_max);
+    let far = fguard::clamp(run * band.share, band.far_min, band.far_max);
     let near = band.near;
     let centre = Vec3::from(a.centre());
     let entry_at = far + OUT_ENTRY;

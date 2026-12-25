@@ -11,6 +11,7 @@ use std::sync::Arc;
 use vcod_cod2::efx::{attr, spawn};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::collision::{CONTENTS_SOLID, CollisionWorld};
+use vcod_common::fguard;
 use vcod_common::pmove::aim::angles_to_axis_msvc;
 
 pub const MAX_PARTICLES: usize = 2048;
@@ -269,7 +270,7 @@ impl Particle {
 
     /// How far through its life the particle is, 0 to 1.
     fn frac(&self, now: f64) -> f32 {
-        (self.age(now) / self.life).clamp(0.0, 1.0)
+        fguard::clamp(self.age(now) / self.life, 0.0, 1.0)
     }
 }
 
@@ -431,7 +432,7 @@ fn spin_msec(elapsed: f32, life: f32, at_rest: u8) -> f32 {
 /// `atRestFraction` of an element come to rest `elapsed` ms into a
 /// `life` ms life (iw3mp.exe 0x4a3e90 and its caller's truncating store).
 fn at_rest_fraction(elapsed: f32, life: f32) -> u8 {
-    (elapsed * 255.0 / life - 0.25).ceil().clamp(0.0, 255.0) as u8
+    fguard::clamp((elapsed * 255.0 / life - 0.25).ceil(), 0.0, 255.0) as u8
 }
 
 /// 0x55fed0: the unit vector off the axis `v` is shortest along (the
@@ -1295,7 +1296,7 @@ fn emit4_along(e: &mut Emit4, end: Vec3, rng: &mut Rng) -> Vec<(Vec3, Vec3)> {
     .take(MAX_EMITS_PER_STEP)
     .collect();
     let since = len - marks.last().copied().unwrap_or(-owed);
-    e.owed = (since / widest * 256.0).round().clamp(0.0, 255.0) as u8;
+    e.owed = fguard::clamp((since / widest * 256.0).round(), 0.0, 255.0) as u8;
     marks.into_iter().map(|d| (from + dir * d, dir)).collect()
 }
 
@@ -1573,7 +1574,7 @@ fn vertex_colour(p: &Particle, t: f32) -> (Vec3, f32) {
         Some(l) => (l.rgb(t), l.alpha(t)),
         None => (
             p.rgb0.lerp(p.rgb1, t),
-            lerp(p.alpha0, p.alpha1, t).clamp(0.0, 1.0),
+            fguard::clamp(lerp(p.alpha0, p.alpha1, t), 0.0, 1.0),
         ),
     };
     if p.use_alpha {

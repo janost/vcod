@@ -259,7 +259,7 @@ impl GunState {
         let min = k.move_min[stance];
         let mut target = [0.0f32; 3];
         if ps.xyspeed > min && ps.weaponstate != WEAPON_RELOADING {
-            let f = ((ps.xyspeed - min) / (ps.speed - min)).clamp(0.0, 1.0);
+            let f = clamp((ps.xyspeed - min) / (ps.speed - min), 0.0, 1.0);
             target = k.moves[stance].map(|m| f * m);
         }
         let ofs = match ps.view_height_target {
@@ -350,7 +350,7 @@ impl GunState {
         let min = k.rot_min[stance];
         let mut target = [0.0f32; 3];
         if ps.xyspeed > min && ps.weaponstate != WEAPON_RELOADING {
-            let f = ((ps.xyspeed - min) / (ps.speed - min)).clamp(0.0, 1.0);
+            let f = clamp((ps.xyspeed - min) / (ps.speed - min), 0.0, 1.0);
             target = k.rots[stance].map(|r| f * r);
         }
         if ps.pos_frac != 0.0 {

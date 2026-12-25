@@ -194,7 +194,7 @@ pub fn iwi_path(name: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn def(format: u32, w: u16, h: u16, flags: u8, data: Vec<u8>) -> (ImageLoadDef, Vec<u8>) {
@@ -207,6 +207,19 @@ mod tests {
             data: None,
         };
         (d, data)
+    }
+
+    /// Noise's way in: a load def's format, size, flags and faces, then its
+    /// pixels.
+    pub(crate) fn read(b: &[u8]) -> bool {
+        let Some((head, data)) = b.split_at_checked(10) else {
+            return false;
+        };
+        let u16_at = |i| u16::from_le_bytes([head[i], head[i + 1]]);
+        let format = u32::from_le_bytes(head[..4].try_into().unwrap());
+        let (d, data) = def(format, u16_at(4), u16_at(6), head[8], data.to_vec());
+        let faces = usize::from(head[9]);
+        decode_load_def(&d, &data, faces, faces.saturating_sub(1)).is_ok()
     }
 
     #[test]

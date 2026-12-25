@@ -7,6 +7,7 @@
 
 use super::args::{float, string, vector};
 use glam::{Mat3, Vec3};
+use vcod_common::fguard;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
 
 use super::Builtin;
@@ -1193,7 +1194,7 @@ fn begin_location_selection(
                 ));
             }
             let h = crate::game::cod4::compass(host).map_or(0.0, |c| c.world_size[1]);
-            (if h <= 0.0 { r / 1000.0 } else { r / h }).clamp(0.0, 1.0)
+            fguard::clamp(if h <= 0.0 { r / 1000.0 } else { r / h }, 0.0, 1.0)
         }
     };
     let bits = (radius * 63.0).round() as u32;

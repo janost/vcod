@@ -448,10 +448,10 @@ impl PlayerAnims {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    const SAMPLE: &str = r#"
+    pub(crate) const SAMPLE: &str = r#"
 // comment
 main
 {

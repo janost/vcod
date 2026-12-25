@@ -25,6 +25,7 @@ use vcod_cod4::net::conn::Conn;
 use vcod_cod4::net::delta::{ClientState, EntityState, PlayerState};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::parse::{Client, Gamestate, Op, Snapshot};
+use vcod_common::fguard;
 use vcod_common::net::{JoinError, Msec, SilentFrames};
 
 use crate::cod4_fly::EntityAssets;
@@ -603,7 +604,7 @@ impl Cod4Session {
         match &mut self.cmd_delta {
             Some(d) if (target - *d).abs() <= 100.0 => {
                 if came {
-                    *d += (target - *d).clamp(-1.0, 1.0);
+                    *d += fguard::clamp64(target - *d, -1.0, 1.0);
                 }
             }
             d => *d = Some(target),

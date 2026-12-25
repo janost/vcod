@@ -77,6 +77,18 @@ pub fn clamp(v: f32, lo: f32, hi: f32) -> f32 {
     v
 }
 
+/// [`clamp`] for a double.
+pub fn clamp64(v: f64, lo: f64, hi: f64) -> f64 {
+    let mut v = v;
+    if v < lo {
+        v = lo;
+    }
+    if v > hi {
+        v = hi;
+    }
+    v
+}
+
 /// `v`, or 0 when it is NaN or infinite: a wire float no retail server
 /// sends.
 pub fn finite(v: f32) -> f32 {
@@ -140,10 +152,14 @@ mod tests {
     #[test]
     fn clamp_matches_std_and_survives_crossed_bounds() {
         for v in [-5.0f32, -1.0, 0.0, 0.5, 1.0, 7.0] {
-            assert_eq!(clamp(v, -1.0, 1.0), v.clamp(-1.0, 1.0));
+            #[expect(clippy::disallowed_methods)]
+            let std = v.clamp(-1.0, 1.0);
+            assert_eq!(clamp(v, -1.0, 1.0), std);
         }
         assert_eq!(clamp(0.5, 1.0, -1.0), -1.0);
         assert_eq!(clamp(0.5, f32::NAN, f32::NAN), 0.5);
         assert!(clamp(f32::NAN, -1.0, 1.0).is_nan());
+        assert_eq!(clamp64(0.5, 1.0, -1.0), -1.0);
+        assert_eq!(clamp64(0.5, f64::NAN, f64::NAN), 0.5);
     }
 }

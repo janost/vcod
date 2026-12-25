@@ -46,12 +46,10 @@ impl Technique {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    #[test]
-    fn a_technique_gives_each_pass_s_statemap() {
-        let two = r#"
+    pub(crate) const TWO: &str = r#"
 {
 	stateMap "fogged";
 	vertex.texcoord[2] = code.tangent;
@@ -68,9 +66,12 @@ mod tests {
 	pixelShader 1.1 "b.hlsl" { }
 }
 "#;
-        let t = Technique::parse(two).unwrap();
+
+    #[test]
+    fn a_technique_gives_each_pass_s_statemap() {
+        let t = Technique::parse(TWO).unwrap();
         assert_eq!(t.state_maps, ["fogged", "multiply_fog"]);
-        assert!(Technique::parse(&two.repeat(2)).is_ok());
+        assert!(Technique::parse(&TWO.repeat(2)).is_ok());
         let pass = "{ stateMap \"x\"; }";
         assert!(Technique::parse(&pass.repeat(5)).is_err());
         for bad in ["", "{ vertexShader 1.1 \"a\" { } }", "{ stateMap \"x\"; {"] {

@@ -1,6 +1,7 @@
 //! The walk: the wander brain's movement, steering, stalls and unsticking, headings and ladders.
 
 use super::*;
+use vcod_common::fguard;
 
 /// A live grenade this near is run from: a frag's blast is 350 across,
 /// and a bot that followed its enemy after a throw, or stood where the
@@ -870,7 +871,7 @@ impl Bot {
             let slow = if flat < band {
                 0.0
             } else {
-                (flat / LEAP_SLOW).clamp(least, 1.0)
+                fguard::clamp(flat / LEAP_SLOW, least, 1.0)
             };
             if recall_look {
                 forward = (f32::from(forward) * slow) as i8;
@@ -1491,11 +1492,11 @@ impl Bot {
         if d.abs() <= most {
             return (127, 0, want);
         }
-        let look = cur + d.clamp(-most, most);
+        let look = cur + fguard::clamp(d, -most, most);
         let off = yaw_diff(want, look).to_radians();
         let (f, r) = (off.cos(), -off.sin());
         let m = f.abs().max(r.abs());
-        let key = |k: f32| (k / m * 127.0).round().clamp(-127.0, 127.0) as i8;
+        let key = |k: f32| fguard::clamp((k / m * 127.0).round(), -127.0, 127.0) as i8;
         (key(f), key(r), look)
     }
 
@@ -1506,7 +1507,7 @@ impl Bot {
     fn pitch_turn(&self, view: &BotView, want: f32) -> f32 {
         let d = yaw_diff(want, view.view[0]);
         let most = self.skill.walk_turn_deg * PITCH_TURN_SHARE;
-        want - (d - d.clamp(-most, most))
+        want - (d - fguard::clamp(d, -most, most))
     }
 
     /// A new stall window from `at`.
@@ -1847,7 +1848,7 @@ impl Bot {
         let cap = eyes::glance_cap(self.skill.fov_deg);
         let off = yaw_diff(ty, path);
         if !view.whole_keys {
-            return Some(path + off.clamp(-cap, cap));
+            return Some(path + fguard::clamp(off, -cap, cap));
         }
         (cap >= eyes::WHOLE_WATCH_DEG).then(|| path + eyes::WHOLE_WATCH_DEG.copysign(off))
     }
@@ -1928,7 +1929,7 @@ impl Bot {
     fn stand_turn(&self, view: &BotView, want: f32) -> f32 {
         let cur = view.view[1];
         let most = self.skill.walk_turn_deg;
-        (cur + yaw_diff(want, cur).clamp(-most, most)).rem_euclid(360.0)
+        (cur + fguard::clamp(yaw_diff(want, cur), -most, most)).rem_euclid(360.0)
     }
 
     /// A fresh wander heading, and a new stall baseline to measure it by.
@@ -2163,7 +2164,7 @@ pub(crate) fn along_face(yaw: f32, from: [f32; 3], m: [f32; 2]) -> i8 {
     if off.abs() < LADDER_CENTRED {
         0
     } else {
-        (off * 16.0).clamp(-64.0, 64.0) as i8
+        fguard::clamp(off * 16.0, -64.0, 64.0) as i8
     }
 }
 
@@ -2181,7 +2182,7 @@ pub(crate) fn rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
         return (0, 0);
     }
     let s = f.abs().max(r.abs()) / top;
-    let key = |k: f32| (k * s).round().clamp(-127.0, 127.0) as i8;
+    let key = |k: f32| fguard::clamp((k * s).round(), -127.0, 127.0) as i8;
     (key(tf), key(tr))
 }
 

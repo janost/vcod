@@ -2,6 +2,7 @@
 //! plant, defuse, carry and breach.
 
 use super::*;
+use vcod_common::fguard;
 
 mod uo;
 pub(crate) use uo::tank_base;
@@ -1089,7 +1090,7 @@ impl Bot {
                 let (tp, ty) = aim_angles(view, spot);
                 // The view's pitch stops at 80: one right underfoot settles
                 // there.
-                let tp = tp.clamp(-80.0, 80.0);
+                let tp = fguard::clamp(tp, -80.0, 80.0);
                 let aim = self.turn_toward(view, [tp, ty]);
                 let off = yaw_diff(tp, cur[0]).hypot(yaw_diff(ty, cur[1]));
                 self.obj.settled = if off < SETTLE_DEG {
@@ -2618,7 +2619,7 @@ mod tests {
         let from = |v: &mut BotView, x: f32, takes: bool| {
             v.origin = [x, 200.0, 8.0];
             let (pitch, yaw) = aim_angles(v, at);
-            v.view = [pitch.clamp(-80.0, 80.0), yaw, 0.0];
+            v.view = [fguard::clamp(pitch, -80.0, 80.0), yaw, 0.0];
             v.use_takes_weapon = takes;
         };
         let mut bot = Bot::new("allies", false, 1);
@@ -2651,7 +2652,7 @@ mod tests {
         let mut v = bas_view();
         v.origin = [260.0, 200.0, 8.0];
         let (pitch, yaw) = aim_angles(&v, [300.0, 200.0, 8.0]);
-        v.view = [pitch.clamp(-80.0, 80.0), yaw, 0.0];
+        v.view = [fguard::clamp(pitch, -80.0, 80.0), yaw, 0.0];
         v.primaries = [10, 5];
         v.weapons_held |= 1 << 5;
         v.launchers = 1 << 5;

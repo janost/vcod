@@ -37,6 +37,7 @@ pub struct EngineField {
 use FieldType::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use vcod_common::fguard;
 
 pub const ENTITY_FIELDS: &[EngineField] = &[
     EngineField {
@@ -351,7 +352,7 @@ pub const HUD_WHITE: i32 = -1;
 /// 255, plus a half, truncated (0x4b090 with the x87 mode set to round to
 /// zero at 0x4b09a).
 pub fn hud_color_byte(v: f32) -> u32 {
-    ((v.clamp(0.0, 1.0) * 255.0) + 0.5) as u32
+    ((fguard::clamp(v, 0.0, 1.0) * 255.0) + 0.5) as u32
 }
 
 /// CoD4's lane (`HudElem_SetColor`): clamped, times 255 on the
@@ -359,7 +360,7 @@ pub fn hud_color_byte(v: f32) -> u32 {
 /// (0.7, 0.3, 0.2) reads 0xb2, 0x4d, 0x33 in the walk capture, VERIFIED
 /// live; an `f32` product rounds 0.7's up to 179.
 pub fn hud_color_byte_cod4(v: f32) -> u32 {
-    (f64::from(v.clamp(0.0, 1.0)) * 255.0).round_ties_even() as u32
+    (f64::from(fguard::clamp(v, 0.0, 1.0)) * 255.0).round_ties_even() as u32
 }
 
 /// The inverse the two getters take: a lane back to 0..1.

@@ -1,6 +1,7 @@
 //! Merges several xmodel bone hierarchies (hands and gun, body and
 //! attachments) into one skeleton and evaluates anim poses into skin matrices.
 
+use crate::fguard;
 use crate::model::Model;
 use crate::patch::Arith;
 use crate::xanim::XAnim;
@@ -657,7 +658,7 @@ fn quat_multiply(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
 /// A bind rotation's shorts: the xmodel's `x`, `y` and `z` over 32768
 /// (`xmodel::parse_parts`), `w` rebuilt as the engines rebuild a key's.
 fn bind_raw(q: Quat) -> [i16; 4] {
-    let c = |v: f32| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16;
+    let c = |v: f32| fguard::clamp((v * 32768.0).round(), -32768.0, 32767.0) as i16;
     crate::xanim::raw_key(c(q.x), c(q.y), c(q.z))
 }
 

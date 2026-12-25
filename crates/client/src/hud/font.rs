@@ -4,6 +4,7 @@
 
 use super::HudQuad;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 
 /// One 80-byte glyph record (doc section 6).
@@ -298,7 +299,7 @@ pub fn set_team_colours(team_codes: bool, cvar: &dyn Fn(&str) -> Option<String>)
                 }
                 None => c = [1.0; 3],
             }
-            c.map(|v| v.clamp(0.0, 1.0))
+            c.map(|v| fguard::clamp(v, 0.0, 1.0))
         };
         [
             read("g_TeamColor_Allies", last[0]),

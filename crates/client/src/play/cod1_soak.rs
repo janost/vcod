@@ -14,6 +14,7 @@
 //! vcod-server with six shooting bots.
 
 use std::io::Write as _;
+use vcod_common::fguard;
 
 use glam::Vec3;
 
@@ -227,7 +228,7 @@ impl Soak {
                 self.moved = (feet, time);
             }
         }
-        let step = self.turn_left.clamp(-6.0, 6.0);
+        let step = fguard::clamp(self.turn_left, -6.0, 6.0);
         self.turn_left -= step;
         if self.turn_left.abs() < 0.01 {
             self.turn_left = 0.0;

@@ -9,6 +9,7 @@
 
 use crate::renderer::gpu_util;
 use crate::renderer::gpu_util::Readback;
+use vcod_common::fguard;
 
 /// The half-resolution intermediates: linear depth, then (visibility, depth).
 /// Depth stays f32: at half precision a flat floor's steps would occlude it.
@@ -184,7 +185,7 @@ impl SsaoPass {
     /// `vc_ssao`; 0 (or less) turns the passes off.
     pub fn set_strength(&mut self, s: f32) {
         self.strength = if s.is_finite() {
-            s.clamp(0.0, MAX_STRENGTH)
+            fguard::clamp(s, 0.0, MAX_STRENGTH)
         } else {
             0.0
         };

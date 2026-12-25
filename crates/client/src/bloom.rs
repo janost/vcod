@@ -10,6 +10,7 @@
 //! sun), and full screen the overbright part of a surface.
 
 use crate::renderer::gpu_util;
+use vcod_common::fguard;
 
 const CHAIN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// Most levels below the half-resolution one, and the smallest side a
@@ -145,7 +146,12 @@ impl Bloom {
                 1.0,
             ]
         } else {
-            [threshold.clamp(0.0, 0.99), 1.0 / identity_light, scale, 0.0]
+            [
+                fguard::clamp(threshold, 0.0, 0.99),
+                1.0 / identity_light,
+                scale,
+                0.0,
+            ]
         };
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
     }

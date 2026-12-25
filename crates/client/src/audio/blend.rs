@@ -3,6 +3,7 @@
 //! (docs/research/coduo-diff.md 16).
 
 use std::collections::HashMap;
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_common::net::flags::{EF_NODRAW, ET_MISSILE, ET_SOUND_BLEND_V22, PM_INTERMISSION};
@@ -141,7 +142,7 @@ pub fn shell_blend(pos: Vec3, vel: Vec3, view: Vec3) -> f32 {
     } else {
         vel
     };
-    let mut closing = vel.dot(dir).clamp(-SHELL_MAX_SPEED, SHELL_MAX_SPEED);
+    let mut closing = fguard::clamp(vel.dot(dir), -SHELL_MAX_SPEED, SHELL_MAX_SPEED);
     if dist < SHELL_NEAR {
         closing *= dist / SHELL_NEAR;
     }

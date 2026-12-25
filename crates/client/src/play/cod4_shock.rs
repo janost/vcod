@@ -9,6 +9,7 @@
 //! sensitivity, and the sound mix with its tinnitus loop and end.
 
 use vcod_cod4::shock::{ScreenType, ShockParms};
+use vcod_common::fguard;
 
 /// The screen half of a frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -197,7 +198,7 @@ fn ease(p: f32) -> f32 {
 
 /// A 0..1 factor through the vertex colour's byte (`f * 255` rounded).
 fn colour_byte(f: f32) -> f32 {
-    (255.0 * f).round_ties_even().clamp(0.0, 255.0) / 255.0
+    fguard::clamp((255.0 * f).round_ties_even(), 0.0, 255.0) / 255.0
 }
 
 /// The generic abort `iw3mp.exe` 0x44cb30 plays when a shock's sound is

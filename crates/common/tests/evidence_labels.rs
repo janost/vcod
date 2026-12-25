@@ -1,50 +1,11 @@
-//! The evidence labels in `docs/research/*.md` and `docs/protocol-1.1.md`,
-//! checked for the two shapes a grep can see.
+//! The evidence labels in `docs/research/*.md` and `docs/protocol-1.1.md`, for two mistakes
+//! `docs/research/README.md` forbids: one label over a whole section, one clause with both.
 //!
-//! `docs/research/README.md` asks for one label per claim: VERIFIED for what was read out
-//! of a binary, an asset or a capture, a branch condition or instruction order
-//! read at a named address range included; INFERRED for a function's identity,
-//! intent, flow read without addresses, and another game's or engine's source
-//! shape. Five review rounds across four implementers went on enforcing labels
-//! by reading, so the two blunt shapes are enforced here instead:
-//!
-//! - a per-section blanket past the document's header, in the spellings
-//!   `BLANKETS` lists (`VERIFIED throughout`, "every number below is
-//!   VERIFIED") and the escape-clause forms (`VERIFIED unless marked`,
-//!   `all VERIFIED`, "every result ... is VERIFIED"), which the rule forbids
-//!   outright: a section is a mix of
-//!   claims and a blanket covers the ones it should not;
-//! - one clause carrying both labels, which is how a single claim ends up
-//!   opening VERIFIED and closing INFERRED and is really neither. `UNVERIFIED`
-//!   is a third label the docs use and does not count as VERIFIED here: it
-//!   pairs with INFERRED without contradiction, so a clause carrying those two
-//!   is legitimate and is left alone.
-//!
-//! - a label in a section heading (`## 16. ..., VERIFIED`), which covers the
-//!   whole section the same as a blanket;
-//! - a section of 400 bytes or more whose body opens with a bare `VERIFIED`
-//!   and holds no other label: one word over every claim that follows.
-//!
-//! **What it cannot catch**, and a reader still has to:
-//!
-//! - a VERIFIED claim that narrates sequencing ("followed by", "then") or a
-//!   branch condition ("gated on that field being non-null") with no address
-//!   range behind it, or that rests on another game's source shape. A grep
-//!   cannot tell it from the same sentence read at a cited range;
-//! - a claim carrying no label at all;
-//! - a document-level default ("everything here is VERIFIED unless labelled
-//!   otherwise"), the most common blanket left in the corpus. The rule
-//!   sanctions it where the document's provenance is uniform and every
-//!   exception is labelled, which is a judgement no grep makes, so this
-//!   check neither flags it nor vouches for it;
-//! - whether a VERIFIED claim is actually true.
-//!
-//! Passing this proves the docs are free of two mistakes, not that their
-//! labels are right.
-//!
-//! It lives here because the research docs belong to the workspace rather
-//! than to any one crate, and this crate's tests need no game data, so it
-//! runs in CI.
+//! A reader still has to check:
+//! - a VERIFIED order or branch condition without an address range, or from another game's source;
+//! - a claim without a label;
+//! - a document-level default, which holds only where every exception is labelled;
+//! - whether a VERIFIED claim is true.
 
 use std::path::PathBuf;
 
@@ -70,16 +31,24 @@ fn research_docs() -> Vec<(String, String)> {
     docs
 }
 
-/// One-based line of a byte offset.
-fn line_of(text: &str, offset: usize) -> usize {
-    text[..offset].matches('\n').count() + 1
-}
+/// The places a rule finds, as (one-based line, excerpt).
+type Hits = Vec<(usize, String)>;
 
-/// `text` cut into clauses, as (byte offset, clause). A clause ends at `.`,
-/// `;`, `!` or `?` followed by whitespace or end of input, at a table cell
-/// wall, or at a blank line. Sentence-ending punctuation is not enough on its
-/// own: `spawn.rs` and `0.5` would each split mid-sentence and hide a clause
-/// that carries both labels.
+/// What is wrong, and what finds it.
+type Rule = (&'static str, fn(&str) -> Hits);
+
+const RULES: [Rule; 4] = [
+    ("a label over a whole section, label each claim", blankets),
+    ("both labels in one clause, split it", both_labels),
+    ("a label in a heading, label each claim", labelled_headings),
+    (
+        "one VERIFIED opens the section, label each claim",
+        lone_verified_openers,
+    ),
+];
+
+/// `text` cut into (byte offset, clause) at a sentence end, a table cell wall or a blank line.
+/// The dot in `spawn.rs` or `0.5` ends no clause.
 fn clauses(text: &str) -> Vec<(usize, &str)> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
@@ -102,30 +71,19 @@ fn clauses(text: &str) -> Vec<(usize, &str)> {
     out
 }
 
-/// The first `n` characters of `s` on one line, for a readable failure.
-fn excerpt(s: &str, n: usize) -> String {
+/// The start of `s` on one line.
+fn excerpt(s: &str) -> String {
     let flat: Vec<&str> = s.split_whitespace().collect();
-    let joined = flat.join(" ");
-    match joined.char_indices().nth(n) {
-        Some((cut, _)) => format!("{}...", &joined[..cut]),
-        None => joined,
-    }
+    flat.join(" ").chars().take(120).collect()
 }
 
-/// True when `s` carries the VERIFIED label. `UNVERIFIED` is a third label
-/// this repo uses, in five research docs, and it is not this one: an
-/// occurrence preceded by `UN` does not count. "Not established" and "read
-/// off control flow" are compatible readings, so a clause carrying UNVERIFIED
-/// and INFERRED is legitimate prose and must not be reported.
+/// `UNVERIFIED` is a label of its own.
 fn has_verified(s: &str) -> bool {
     s.match_indices("VERIFIED")
         .any(|(i, _)| !s[..i].ends_with("UN"))
 }
 
-/// The spellings of a label that covers more than the one table or list it
-/// leads: `VERIFIED throughout` (so `UNVERIFIED throughout` too), "every
-/// number below is VERIFIED", "everything here". A lead-in that labels the
-/// table or list right under it is allowed (`docs/research/README.md`).
+/// Labels that cover more than the one table or list they lead (`docs/research/README.md`).
 const BLANKETS: [&str; 6] = [
     "VERIFIED throughout",
     "INFERRED throughout",
@@ -135,9 +93,7 @@ const BLANKETS: [&str; 6] = [
     "verything here is INFERRED",
 ];
 
-/// Phrases that turn a label into a default with exceptions: a clause carrying
-/// a label and one of these covers every claim around it, which is the
-/// blanket in other words (`VERIFIED unless marked:`, `all VERIFIED:`).
+/// With a label in the same clause, these make a default with exceptions.
 const ESCAPES: [&str; 5] = [
     "unless marked",
     "unless labelled",
@@ -146,95 +102,45 @@ const ESCAPES: [&str; 5] = [
     "except where",
 ];
 
-/// True when `clause` is a label with an escape clause, `all VERIFIED`, or
-/// "every result/claim ... VERIFIED". The lead-in for one list reads "each
-/// VERIFIED" instead, which stays allowed.
-fn is_escape_blanket(clause: &str) -> bool {
+/// With a label in the same clause, these cover every claim around it.
+const EVERY: [&str; 5] = [
+    "all VERIFIED",
+    "all INFERRED",
+    "Every result",
+    "Every claim",
+    "Each bullet is",
+];
+
+/// A lead-in for one list reads "each VERIFIED", which is allowed.
+fn is_blanket(clause: &str) -> bool {
+    let has = |phrases: &[&str]| phrases.iter().any(|p| clause.contains(p));
     let labelled = has_verified(clause) || clause.contains("INFERRED");
-    let every = ["Every result", "Every claim", "Each bullet is"]
-        .iter()
-        .any(|p| clause.contains(p));
-    labelled
-        && (ESCAPES.iter().any(|e| clause.contains(e))
-            || clause.contains("all VERIFIED")
-            || clause.contains("all INFERRED")
-            || every)
+    has(&BLANKETS) || labelled && (has(&ESCAPES) || has(&EVERY))
 }
 
-/// Byte offset of the first `## ` heading: what sits above it is the
-/// document's header, where a document-level default may stand.
-fn first_h2(text: &str) -> usize {
-    if text.starts_with("## ") {
-        return 0;
-    }
-    text.find("\n## ").map_or(text.len(), |i| i + 1)
+fn clause_hits(text: &str, from: usize, wrong: fn(&str) -> bool) -> Hits {
+    clauses(&text[from..])
+        .into_iter()
+        .filter(|(_, c)| wrong(c))
+        .map(|(i, c)| {
+            let at = from + i + c.len() - c.trim_start().len();
+            (text[..at].matches('\n').count() + 1, excerpt(c))
+        })
+        .collect()
 }
 
-/// The blankets in `text` past its header, as byte offsets.
-fn blankets(text: &str) -> Vec<usize> {
-    let from = first_h2(text);
-    let mut out: Vec<usize> = BLANKETS
-        .iter()
-        .flat_map(|b| text.match_indices(b).map(|(i, _)| i))
-        .chain(
-            clauses(text)
-                .into_iter()
-                .filter(|(_, c)| is_escape_blanket(c))
-                .map(|(i, c)| i + c.len() - c.trim_start().len()),
-        )
-        .filter(|&i| i >= from)
-        .collect();
-    out.sort();
-    out.dedup();
-    out
+/// Past the first `## ` heading: a document-level default may stand above it.
+fn blankets(text: &str) -> Hits {
+    let header = if text.starts_with("## ") {
+        0
+    } else {
+        text.find("\n## ").unwrap_or(text.len())
+    };
+    clause_hits(text, header, is_blanket)
 }
 
-/// A section is a mix of claims, so no label may cover a whole one. Every
-/// claim carries its own, or the table or list it sits in carries one
-/// lead-in label.
-#[test]
-fn no_research_doc_blankets_a_section_as_verified() {
-    let mut hits = Vec::new();
-    for (name, text) in research_docs() {
-        for offset in blankets(&text) {
-            hits.push(format!(
-                "{name}:{}: {}",
-                line_of(&text, offset),
-                excerpt(&text[offset..], 90)
-            ));
-        }
-    }
-    assert!(
-        hits.is_empty(),
-        "a per-section evidence blanket covers claims it should not; \
-         label each claim where it is made:\n{}",
-        hits.join("\n")
-    );
-}
-
-/// One claim, one label. A clause opening VERIFIED and closing INFERRED
-/// leaves a reader unable to tell which half either word covers.
-#[test]
-fn no_claim_carries_both_evidence_labels() {
-    let mut hits = Vec::new();
-    for (name, text) in research_docs() {
-        for (offset, clause) in clauses(&text) {
-            if has_verified(clause) && clause.contains("INFERRED") {
-                hits.push(format!(
-                    "{name}:{}: {}",
-                    line_of(&text, offset),
-                    excerpt(clause, 140)
-                ));
-            }
-        }
-    }
-    assert!(
-        hits.is_empty(),
-        "one clause carries both evidence labels; split it so each label \
-         states what it covers, and put sequencing and branch conditions \
-         under INFERRED:\n{}",
-        hits.join("\n")
-    );
+fn both_labels(text: &str) -> Hits {
+    clause_hits(text, 0, |c| has_verified(c) && c.contains("INFERRED"))
 }
 
 /// The sections of `text` as (heading line, one-based line of the heading,
@@ -256,33 +162,27 @@ fn sections(text: &str) -> Vec<(&str, usize, String)> {
     out
 }
 
-/// A label in a heading covers the whole section.
-fn labelled_headings(text: &str) -> Vec<(usize, String)> {
+fn labelled_headings(text: &str) -> Hits {
     sections(text)
         .into_iter()
         .filter(|(h, ..)| has_verified(h) || h.contains("INFERRED"))
-        .map(|(h, n, _)| (n, excerpt(h, 90)))
+        .map(|(h, n, _)| (n, excerpt(h)))
         .collect()
 }
 
-/// A body this long holds several claims; a shorter one is one claim and one
-/// label.
+/// Bytes. A shorter body is one claim under one label.
 const LONE_LABEL_MIN_BODY: usize = 400;
 
-/// Sections that are one table or one decompiled function under a single
-/// source-naming lead-in (`VERIFIED (the decompilation): ...`), where the one
-/// label is the claim. (file, heading prefix)
-const ONE_SOURCE_SECTIONS: [(&str, &str); 5] = [
-    ("cod11-events-and-fx.md", "### 5a."),
-    ("cod11-gametypes-re-bel.md", "### 7.4 "),
-    ("cod2-combat.md", "### 1.5 "),
-    ("coduo-movement.md", "### While deployed"),
-    ("player-model-anim-system.md", "### 6.9 "),
+/// Sections that are one table or one decompiled function, whose one label names its source.
+const ONE_SOURCE_SECTIONS: [&str; 5] = [
+    "### 5a. Impacts and explosions: `fx/*.csv`",
+    "### 7.4 `objective_position` detaches",
+    "### 1.5 The offhand throw",
+    "### While deployed",
+    "### 6.9 Open: what clears the ads pose",
 ];
 
-/// Sections whose first body line opens with a bare `VERIFIED` and whose body
-/// carries no second label, and is long enough to hold more than one claim.
-fn lone_verified_openers(text: &str) -> Vec<(usize, String)> {
+fn lone_verified_openers(text: &str) -> Hits {
     sections(text)
         .into_iter()
         .filter(|(_, _, body)| {
@@ -292,118 +192,55 @@ fn lone_verified_openers(text: &str) -> Vec<(usize, String)> {
                 - body.matches("UNVERIFIED").count();
             first.starts_with("VERIFIED") && labels <= 1 && body.len() >= LONE_LABEL_MIN_BODY
         })
-        .map(|(h, n, _)| (n, excerpt(h, 90)))
+        .filter(|(h, ..)| !ONE_SOURCE_SECTIONS.contains(h))
+        .map(|(h, n, _)| (n, excerpt(h)))
         .collect()
 }
 
-/// A section carries its labels in its body, one per claim.
 #[test]
-fn no_heading_carries_a_label() {
+fn every_claim_carries_its_own_label() {
     let mut hits = Vec::new();
     for (name, text) in research_docs() {
-        for (line, h) in labelled_headings(&text) {
-            hits.push(format!("{name}:{line}: {h}"));
+        for (wrong, find) in RULES {
+            hits.extend(
+                find(&text)
+                    .iter()
+                    .map(|(n, s)| format!("{name}:{n}: {wrong}: {s}")),
+            );
         }
     }
-    assert!(
-        hits.is_empty(),
-        "a heading label covers the whole section; label each claim in the body:\n{}",
-        hits.join("\n")
-    );
+    assert!(hits.is_empty(), "{}", hits.join("\n"));
 }
 
 #[test]
-fn no_section_opens_with_a_lone_verified() {
-    let mut hits = Vec::new();
-    for (name, text) in research_docs() {
-        for (line, h) in lone_verified_openers(&text) {
-            if ONE_SOURCE_SECTIONS
-                .iter()
-                .any(|(f, p)| *f == name && h.starts_with(p))
-            {
-                continue;
-            }
-            hits.push(format!("{name}:{line}: {h}"));
-        }
+fn each_rule_hits_its_mistake_and_passes_the_allowed_form() {
+    let long = "x".repeat(LONE_LABEL_MIN_BODY);
+    // For each of RULES: the mistakes, how many, the allowed form.
+    let samples: [(&str, usize, &str); 4] = [
+        (
+            "## 1. A\n\nEvery number below is VERIFIED.\n\nStores (VERIFIED unless marked):\n\n\
+             They show, all VERIFIED:\n\nEvery result in this section is VERIFIED.\n",
+            4,
+            "# T\n\nAll here is VERIFIED unless marked.\n\n## 1. A\n\nStores, each VERIFIED:\n",
+        ),
+        (
+            "VERIFIED, read in `spawn.rs`, so INFERRED for the order.",
+            1,
+            "UNVERIFIED, and INFERRED for the link; VERIFIED that the bit is set.",
+        ),
+        (
+            "## 3. Name, VERIFIED\n\ntext\n",
+            1,
+            "## 3. Name\n\nVERIFIED x.\n",
+        ),
+        (
+            &format!("## 1. A\n\n`VERIFIED`. Per-row defaults. {long}\n"),
+            1,
+            &format!("## 1. A\n\nVERIFIED x. INFERRED y. {long}\n"),
+        ),
+    ];
+    for ((wrong, find), (mistakes, n, allowed)) in RULES.into_iter().zip(samples) {
+        assert_eq!(find(mistakes).len(), n, "{wrong}");
+        assert_eq!(find(allowed), [], "{wrong}");
     }
-    assert!(
-        hits.is_empty(),
-        "a section opens with VERIFIED and holds no other label, so one word \
-         covers every claim; label each claim:\n{}",
-        hits.join("\n")
-    );
-}
-
-#[test]
-fn the_check_fires_on_the_shapes_it_claims_to_catch() {
-    // The section 19 sentence that cost this repo a review round: opens
-    // VERIFIED, closes INFERRED, one claim.
-    let both = "VERIFIED, read straight from the binary: right after \
-                `RegisterItem(weaponinfo)` (`0x52d74`), it reads two fields off the \
-                pointer `BG_GetInfoForWeapon` returns and, for each one that is a \
-                non-null, non-empty string, calls `G_SoundAliasIndex` on it — reading \
-                control flow, so INFERRED FROM DECOMPILATION for the mechanism.";
-    assert_eq!(
-        clauses(both)
-            .iter()
-            .filter(|(_, c)| has_verified(c) && c.contains("INFERRED"))
-            .count(),
-        1
-    );
-
-    // A label per clause, correctly split, is what the docs should read like.
-    let split = "INFERRED FROM DECOMPILATION that offset 0x2fc carries the alt-fire \
-                 link (not single-stepped); VERIFIED that every `*_semi_mp` bit in \
-                 both captures sits beside its base weapon's.";
-    assert!(
-        clauses(split)
-            .iter()
-            .all(|(_, c)| !(has_verified(c) && c.contains("INFERRED")))
-    );
-
-    // A file name's dot is not a clause boundary, or the split above would
-    // hide a real double label rather than pass it through.
-    assert_eq!(clauses("a `spawn.rs` b. c").len(), 2);
-
-    // UNVERIFIED is a different label, and pairing it with INFERRED says two
-    // compatible things rather than one claim labelled twice.
-    assert!(!has_verified(
-        "UNVERIFIED, and INFERRED FROM DECOMPILATION."
-    ));
-    assert!(has_verified("UNVERIFIED there, VERIFIED here."));
-
-    // A blanket past the header is caught; a document-level default above
-    // the first section and a lead-in for one list are not.
-    let doc = "# T\n\nEverything here is VERIFIED unless marked.\n\n## 1. A\n\n\
-               Every number below is VERIFIED (the logs).\n\nThe table, VERIFIED:\n";
-    assert_eq!(blankets(doc).len(), 1);
-    assert_eq!(
-        blankets("## 1. A\n\nOne list, VERIFIED throughout.\n").len(),
-        1
-    );
-
-    // An escape clause or "all" makes a lead-in a default; "each" does not.
-    let lead = "## 1. A\n\nThe stores (VERIFIED unless marked):\n\n- a\n\n\
-                They show, all VERIFIED:\n\n- b\n\n\
-                Every result in this section is VERIFIED.\n\n\
-                Each bullet is VERIFIED unless labelled otherwise.\n\n\
-                The stores, each VERIFIED:\n\n- c\n";
-    assert_eq!(blankets(lead).len(), 4);
-
-    // A label in a heading, and a lone VERIFIED opener, are caught; a section
-    // with a second label is not.
-    assert_eq!(labelled_headings("## 3. Name, VERIFIED\n\ntext\n").len(), 1);
-    assert_eq!(labelled_headings("## 3. Name\n\nVERIFIED x.\n").len(), 0);
-    assert_eq!(
-        lone_verified_openers(&format!(
-            "## 1. A\n\n`VERIFIED`. Per-row defaults. {}\n",
-            "x".repeat(400)
-        ))
-        .len(),
-        1
-    );
-    assert_eq!(
-        lone_verified_openers("## 1. A\n\nVERIFIED x. INFERRED y.\n").len(),
-        0
-    );
 }

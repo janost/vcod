@@ -3,6 +3,7 @@
 //! cod4-client-view.md 16).
 
 use glam::Vec3;
+use vcod_common::fguard;
 
 /// `cg_thirdPerson`, `cg_thirdPersonRange` and `cg_thirdPersonAngle`
 /// (iw3mp.exe 0x43ccb1..0x43cdbf), as the console holds them.
@@ -29,8 +30,8 @@ impl Dvars {
     pub fn read(cvar: impl Fn(&str) -> f32) -> Dvars {
         Dvars {
             on: cvar("cg_thirdPerson") != 0.0,
-            range: cvar("cg_thirdPersonRange").clamp(0.0, 1024.0),
-            angle: cvar("cg_thirdPersonAngle").clamp(-180.0, 360.0),
+            range: fguard::clamp(cvar("cg_thirdPersonRange"), 0.0, 1024.0),
+            angle: fguard::clamp(cvar("cg_thirdPersonAngle"), -180.0, 360.0),
         }
     }
 }

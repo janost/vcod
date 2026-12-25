@@ -4,11 +4,11 @@
 //! their statemaps ([`StateMap`], `.sm`) and which technique type a pass runs
 //! ([`TechniqueType::with_fog`]). The dx7 fallback is not read.
 
-mod file;
+pub(crate) mod file;
 mod lex;
-mod statemap;
-mod tech;
-mod techset;
+pub(crate) mod statemap;
+pub(crate) mod tech;
+pub(crate) mod techset;
 
 pub use file::{
     ConstantDef, HEADER_LEN, MaterialFile, SamplerState, StateBits, TextureDef, TextureImage,

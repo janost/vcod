@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::fguard;
 
 use vcod_common::text::atoi;
 
@@ -443,8 +444,8 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
     }
     if vol_mod != 1.0 {
         vol = (
-            (vol.0 * vol_mod).clamp(0.0, 1.0),
-            (vol.1 * vol_mod).clamp(0.0, 1.0),
+            fguard::clamp(vol.0 * vol_mod, 0.0, 1.0),
+            fguard::clamp(vol.1 * vol_mod, 0.0, 1.0),
         );
     }
     let curve = curve.filter(|c| !c.name.is_empty());
@@ -458,9 +459,11 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
         channel,
         streamed,
         looping,
-        probability: (probability * PROBABILITY_SCALE)
-            .round()
-            .clamp(0.0, MAX_PROBABILITY as f32) as u32,
+        probability: fguard::clamp(
+            (probability * PROBABILITY_SCALE).round(),
+            0.0,
+            MAX_PROBABILITY as f32,
+        ) as u32,
         master_slave,
         lod: (-1.0, -1.0),
         loadspec,

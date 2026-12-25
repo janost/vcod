@@ -2,6 +2,7 @@
 //! swaps.
 
 use super::*;
+use vcod_common::fguard;
 
 /// The view's pitch either way of level: past pmove's 16000-short clamp
 /// (87.9) no further, and high enough for a lob that comes down 250 off
@@ -252,7 +253,11 @@ impl Bot {
         let (react, error) = if let Some((_, error, _)) = again {
             (
                 full / 3,
-                (error * REACQUIRE_ERROR).clamp(self.skill.error_floor, self.skill.error_start),
+                fguard::clamp(
+                    error * REACQUIRE_ERROR,
+                    self.skill.error_floor,
+                    self.skill.error_start,
+                ),
             )
         } else if view.hurt.is_some_and(|h| h.slot == e.slot) && self.aware {
             (full / 2, self.skill.error_start * HIT_BY_ERROR)
@@ -311,7 +316,7 @@ impl Bot {
         }
         // Back along the direction the damage travelled.
         let want = [
-            (z.atan2(x.hypot(y)).to_degrees()).clamp(-45.0, 45.0),
+            fguard::clamp(z.atan2(x.hypot(y)).to_degrees(), -45.0, 45.0),
             (-y).atan2(-x).to_degrees(),
         ];
         let look = self.turn_toward(view, want);
@@ -512,7 +517,7 @@ impl Bot {
             1.0
         };
         [
-            (cur[0] + d[0] * k).clamp(-PITCH_MOST, PITCH_MOST),
+            fguard::clamp(cur[0] + d[0] * k, -PITCH_MOST, PITCH_MOST),
             cur[1] + d[1] * k,
         ]
     }
@@ -1072,7 +1077,7 @@ mod tests {
             (0..20).any(|_| {
                 let cmd = bot.think(&v);
                 let a = cmd.angles.map(|a| a as f32 / ANGLE2SHORT);
-                v.view = [a[0].clamp(torso - 45.0, torso + 45.0), a[1], 0.0];
+                v.view = [fguard::clamp(a[0], torso - 45.0, torso + 45.0), a[1], 0.0];
                 cmd.buttons & BUTTON_ATTACK != 0
             })
         };

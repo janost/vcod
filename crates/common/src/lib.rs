@@ -20,6 +20,8 @@ pub mod fguard;
 pub mod files;
 pub mod game;
 pub mod game_dir;
+#[cfg(test)]
+mod hostile_files;
 pub mod iwi;
 pub mod laps;
 pub mod leafwalk;

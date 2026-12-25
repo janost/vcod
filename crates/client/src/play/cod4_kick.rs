@@ -10,6 +10,7 @@
 use vcod_cod4::pmove::PlayerState;
 use vcod_cod4::pmove::aim::{self, AimKeys, AimState};
 use vcod_cod4::pmove::weapon::WeaponDefs;
+use vcod_common::fguard;
 
 use crate::play::recoil::{KickDef, Kicker};
 
@@ -209,7 +210,7 @@ impl DamageKick {
     /// on a view at `view` (pitch, yaw, degrees): `count * 0.2` within
     /// 5..90, along the view's forward as pitch and its left as roll.
     pub fn feedback(&mut self, count: u32, yaw: u32, pitch: u32, view: [f32; 2], time: i32) {
-        let kick = (count as f32 * VIEW_KICK_SCALE).clamp(VIEW_KICK_MIN, VIEW_KICK_MAX);
+        let kick = fguard::clamp(count as f32 * VIEW_KICK_SCALE, VIEW_KICK_MIN, VIEW_KICK_MAX);
         if (yaw, pitch) == (255, 255) {
             (self.pitch, self.roll) = (-kick, 0.0);
         } else {

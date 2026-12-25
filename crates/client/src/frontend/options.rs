@@ -993,8 +993,11 @@ impl Ui {
         let v = self.cvar_value(at.0, cvar, shell);
         let span = range.max - range.min;
         let frac = if span > 0.0 {
-            fguard::finite((fguard::clamp(v, range.min, range.max) - range.min) / span)
-                .clamp(0.0, 1.0)
+            fguard::clamp(
+                fguard::finite((fguard::clamp(v, range.min, range.max) - range.min) / span),
+                0.0,
+                1.0,
+            )
         } else {
             0.0
         };

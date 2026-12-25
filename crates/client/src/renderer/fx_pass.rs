@@ -3,6 +3,7 @@
 //! fx lights uniform.
 
 use super::*;
+use vcod_common::fguard;
 
 /// `fx::sim::MAX_PARTICLES` and room for the head icons.
 pub(super) const MAX_FX_QUADS: usize = 2048 + 256;
@@ -259,16 +260,18 @@ pub(super) fn fx_stage_rgba(
         RgbGen::ConstLighting(c) => c.map(|x| x * il),
         // a table wave clamps after its identityLight scale; the noise
         // glow skips the scale (0x514c00)
-        RgbGen::Wave(w) if w.form == WaveForm::Noise => [rgb_wave_value(w, t).clamp(0.0, 1.0); 3],
-        RgbGen::Wave(w) => [(rgb_wave_value(w, t) * il).clamp(0.0, 1.0); 3],
+        RgbGen::Wave(w) if w.form == WaveForm::Noise => {
+            [fguard::clamp(rgb_wave_value(w, t), 0.0, 1.0); 3]
+        }
+        RgbGen::Wave(w) => [fguard::clamp(rgb_wave_value(w, t) * il, 0.0, 1.0); 3],
     };
     let alpha = match &st.alpha_gen {
         AlphaGen::Vertex | AlphaGen::Entity => a,
         // case 0 keeps what `rgbGen vertex` copied only at identityLight 1
         AlphaGen::Identity if st.rgb_gen == RgbGen::Vertex && il == 1.0 => a,
         AlphaGen::Identity => 1.0,
-        AlphaGen::Const(c) => c.clamp(0.0, 1.0),
-        AlphaGen::Wave(w) => wave_value(w, t).clamp(0.0, 1.0),
+        AlphaGen::Const(c) => fguard::clamp(*c, 0.0, 1.0),
+        AlphaGen::Wave(w) => fguard::clamp(wave_value(w, t), 0.0, 1.0),
     };
     let alpha = if st.blend == Some((BlendFactor::One, BlendFactor::One)) {
         1.0

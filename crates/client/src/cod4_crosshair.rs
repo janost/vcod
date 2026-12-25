@@ -9,6 +9,7 @@ use crate::cod4_viewmodel::ViewPs;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use vcod_cod4::hud::{Reticle, WeaponHud};
+use vcod_common::fguard;
 
 /// The crosshair dvars, 1.7's defaults (cod4-hud.md 17).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -129,8 +130,8 @@ impl Dvars {
         };
         Dvars {
             draw: flag("cg_drawCrosshair", d.draw) && flag("ui_drawCrosshair", true),
-            alpha: num("cg_crosshairAlpha", d.alpha).clamp(0.0, 1.0),
-            alpha_min: num("cg_crosshairAlphaMin", d.alpha_min).clamp(0.0, 1.0),
+            alpha: fguard::clamp(num("cg_crosshairAlpha", d.alpha), 0.0, 1.0),
+            alpha_min: fguard::clamp(num("cg_crosshairAlphaMin", d.alpha_min), 0.0, 1.0),
             dynamic: flag("cg_crosshairDynamic", d.dynamic),
             draw_gun: flag("cg_drawGun", d.draw_gun),
             enemy_colour: flag("cg_crosshairEnemyColor", d.enemy_colour),

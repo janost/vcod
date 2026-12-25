@@ -7,6 +7,7 @@
 //! result, a frame or two old; the fades absorb the lag.
 
 use crate::renderer::gpu_util;
+use vcod_common::fguard;
 
 use bytemuck::Zeroable;
 use vcod_common::sun::{SunFade, SunFile};
@@ -182,7 +183,7 @@ impl FlareSim {
         let scale = f.width / VIRTUAL_WIDTH;
         // A .sun file's size is unchecked: held where the window math
         // cannot overflow (the window is capped at MAX_WINDOW anyway).
-        let radius = (p.sprite_size * scale).round().clamp(-1e6, 1e6) as i32;
+        let radius = fguard::clamp((p.sprite_size * scale).round(), -1e6, 1e6) as i32;
         // 0x4e81e0 adds the flare inside the band
         let added = f
             .window
