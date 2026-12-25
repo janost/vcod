@@ -717,6 +717,19 @@ server's pmove switches to (cod4-combat.md 10.3,
 `the_grenade_launcher_fires_its_grenade`). VERIFIED (the gate
 `play::cod4_input::tests::cod4_input_action_slot_picks`).
 
+### 9.1 The weapon cycle's gates
+
+- `weapnext` (0x4573f0) and `weapprev` (0x4574b0) do nothing without a next
+  snapshot, under `pm_flags` 0xc00 (`PMF_RESPAWNED`, `PMF_FROZEN`), under
+  `weapFlags` 0x80, inside `cg_weaponCycleDelay` ms (record 0x8c62f4) of the
+  stamp 0x79e6a8, or when the snapshot's `otherFlags` lacks 4. Past them they
+  stamp `cg.time` (0x794460) and call the cycle 0x4576d0, which also wants
+  `pm_type` under 7 (0x4576e2). VERIFIED (the instructions).
+- The select 0x458f10 stamps 0x79e6a8 before it compares the weapon, and so
+  does `CG_Respawn` (0x446012). VERIFIED (the stores).
+- vcod: `Cod4Session::key_effect`, off the newest snapshot. `+actionslot`
+  shares the flag tests (`cod4_input::weapon_keys_live`).
+
 ## 10. Out of ammo
 
 - `CG_EntityEvent`'s EV_NOAMMO (0x43633b) plays the weapon's

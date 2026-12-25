@@ -18,10 +18,12 @@ use crate::cod4_loading::{Loader, MapLoaded};
 use crate::cod4_vehicles::Cod4Vehicles;
 use crate::cod4_viewmodel::{Cod4View, tag_to_world};
 use crate::console;
+use crate::console::shell::{Effect, Shell};
 use crate::play::cod4::{
     BodyView, CS_AMBIENT, Cod4Session, Drawn, ET_PLAYER_CORPSE, Fired, Scene, Visual, weapon_list,
 };
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
+use crate::play::input::Action;
 use crate::play::quake::Quakes;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::session::ClientFrame;
@@ -361,8 +363,7 @@ impl Cod4Client {
 
     /// Live, the cmd's keys and weapon picks, `+scores` and the lines that go to the server (an
     /// unknown command as `CL_ForwardCommandToServer` sends it); a capture takes only the board.
-    pub(crate) fn apply(&mut self, effect: &crate::console::shell::Effect) -> bool {
-        use crate::console::shell::Effect;
+    pub(crate) fn apply(&mut self, effect: &Effect, shell: &Shell) -> bool {
         if let Effect::Scores(down) = effect {
             self.set_scores(*down);
             return true;
@@ -388,13 +389,13 @@ impl Cod4Client {
                 });
                 true
             }
-            Effect::Impulse(crate::play::input::Action::UseSlot(n)) => {
+            Effect::Impulse(Action::UseSlot(n)) => {
                 self.session.action_slot(*n);
                 true
             }
             _ => {
-                let primaries = self.session.held_primaries();
-                self.session.input.effect(effect, &primaries)
+                let cycle_delay = shell.cvar_f32("cg_weaponCycleDelay") as i32;
+                self.session.key_effect(effect, cycle_delay)
             }
         }
     }

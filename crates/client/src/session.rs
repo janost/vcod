@@ -614,7 +614,7 @@ impl Session {
         start: std::time::Instant,
     ) -> bool {
         match self {
-            Session::Cod4(c) => c.apply(effect),
+            Session::Cod4(c) => c.apply(effect, shell),
             Session::Cod2(c) => c.apply(effect, shell, start),
             Session::Cod1 | Session::Cod4Menu(_) => false,
         }

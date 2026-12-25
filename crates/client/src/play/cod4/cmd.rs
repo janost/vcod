@@ -17,8 +17,10 @@ use super::{
     Cod4Session, Dry, ET_PLAYER, INVENTORY_ALT_MODE, Source, client_team, ent_f32, ent_u32, ps_f32,
     weapon_list,
 };
-use crate::play::cod4_input::Cod4Input;
+use crate::console::shell::Effect;
+use crate::play::cod4_input::{Cod4Input, weapon_keys_live};
 use crate::play::cod4_predict;
+use crate::play::input::Action;
 
 /// `cg.selectedLocation` (0..1 east and south on the full map) and `locSelInputState`: a confirm or
 /// cancel the next cmd carries.
@@ -217,6 +219,7 @@ impl Cod4Session {
             self.view_jump = true;
         }
         let held = std::array::from_fn(|i| u(&format!("weapons[{i}]")));
+        self.input.keys.time = self.cg_time.unwrap_or(0);
         self.input.sync(
             own,
             ps.stats[4],
@@ -327,6 +330,30 @@ impl Cod4Session {
                 .map_or(0, |d| d.alt_weapon as u8)
         };
         self.input.action_slot(&s, &alt_of, &primaries, now.raw())
+    }
+
+    /// [`Cod4Input::effect`] on the newest playerstate; `cycle_delay_ms` is `cg_weaponCycleDelay`.
+    pub fn key_effect(&mut self, effect: &Effect, cycle_delay_ms: i32) -> bool {
+        let cycles = matches!(
+            effect,
+            Effect::Impulse(Action::NextWeapon | Action::PrevWeapon)
+        );
+        if cycles && !self.may_cycle_weapon(cycle_delay_ms) {
+            return true;
+        }
+        let primaries = self.held_primaries();
+        self.input.effect(effect, &primaries)
+    }
+
+    /// The gates of `weapnext` (0x4573f0), `weapprev` (0x4574b0) and their cycle (0x4576e2).
+    fn may_cycle_weapon(&mut self, delay_ms: i32) -> bool {
+        let Some(ps) = self.level_snapshot().map(|s| &s.ps) else {
+            return false;
+        };
+        let u = |n: &str| ps.get(n).unwrap_or(0);
+        weapon_keys_live(u("pm_flags"), u("weapFlags"), u("otherFlags"))
+            && (u("pm_type") as i32) < pm::pm_type::DEAD
+            && self.input.keys.may_cycle(delay_ms)
     }
 
     /// `CG_OutOfAmmoChange` (`iw3mp.exe` 0x457560) after our own EV_NOAMMO, unless dead or the

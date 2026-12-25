@@ -85,8 +85,15 @@ fn cod4_live_w_drops_with_its_reason() {
 
 #[test]
 fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
+    use crate::console::shell::Effect;
     use crate::play::input::Action;
-    let Some((got, shed, max_len, fired_late, scenes)) = live_join(|s, _, t0| {
+    // A turn of the wheel: whether the selection moved.
+    let wheel = |s: &mut Cod4Session| {
+        let was = s.input.weapons().0;
+        s.key_effect(&Effect::Impulse(Action::NextWeapon), 0);
+        s.input.weapons().0 != was
+    };
+    let Some((got, shed, max_len, fired_late, scenes)) = live_join(move |s, _, t0| {
         // The prematch freezes the weapon (`PMF_FROZEN` 0x800).
         let frozen = |s: &Cod4Session| {
             s.client()
@@ -95,13 +102,18 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
                 .and_then(|x| x.ps.get("pm_flags"))
                 .is_some_and(|f| f & 0x800 != 0)
         };
-        let wait = clk_now();
+        let (wait, mut frozen_turns) = (clk_now(), 0);
         while frozen(s) && since(wait) < Duration::from_secs(30) {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             s.take_commands();
             s.take_fired();
+            if frozen(s) {
+                assert!(!wheel(s), "a frozen player switched");
+                frozen_turns += 1;
+            }
             clk_sleep(Duration::from_millis(16));
         }
+        assert!(frozen_turns > 0, "no prematch freeze");
         s.keep_snapshots = 40;
         let (mut fired_late, mut scenes, mut max_len) = (0, 0, 0);
         let (mut last_time, mut stuck, mut held) = (0, 0, false);
@@ -137,6 +149,7 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
             }
             clk_sleep(Duration::from_millis(16));
         }
+        assert!(wheel(s), "the same turn switches once the freeze is over");
         let c = s.client();
         (
             c.total_snapshots() - start,
