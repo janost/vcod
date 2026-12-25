@@ -378,7 +378,6 @@ its doc comment says what it reads and which env vars drive it.
 | `leaf_order_census` | CoD1 leaf walk order (`LEAF_MAPS`, `LEAF_SAMPLES`) | bsp-ibsp59-format.md |
 | `stock_sun_keep`, `regional_sun_keep` | CoD1 sun keep | cod11-light-grid-and-leaf-lights.md 12 |
 | `client_tools cod2_cull_profile`, `cod2_cell_walks_draw_alike` (lavapipe), `cell_walks_side_by_side` (`vcod-cod2`) | CoD2 cell walk (`VCOD_PROFILE_MAPS`) | cod2-client-perf.md 8, 9 |
-| `a_prone_view_flick_costs` | CoD2 prone view cost | cod2-movement.md 10 |
 | `lit_pipeline_register_census` | CoD4 shader registers on a driver | cod4-client-perf.md 29 |
 | `spawn_wave` | the gsc interpreter | "The gsc interpreter" below |
 

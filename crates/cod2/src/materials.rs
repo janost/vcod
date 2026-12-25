@@ -947,6 +947,13 @@ mod tests {
         assert!(!p.alpha && !p.specular && !p.detail);
         assert_eq!(phong_of(&f, "lmap_add"), None);
         assert_eq!(phong_of(&f, "lprobe_s"), None);
+        let p = probe_of(&f, "lprobe_flag_a_s_dtl_scroll").unwrap();
+        assert!(p.flag && p.alpha && p.specular && p.detail && p.scroll);
+        assert_eq!(probe_of(&f, "lmap"), None);
+        let p = smodel_of(&f, "lprobe_smc_a_s").unwrap();
+        assert!(p.alpha && p.specular && !p.detail);
+        assert_eq!(smodel_of(&f, "lprobe_smc_amb"), None);
+        assert_eq!(smodel_of(&f, "lprobe_smc_s_scroll"), None);
     }
 
     #[test]
@@ -1036,6 +1043,7 @@ mod tests {
         let f = file([0x0812_9965, 0x14], 8, Vec::new());
         let (m, _) = compile(&f, Some(&lit("lmap_a", f.state_bits)), &mut w);
         assert!(!m.vertex_multiply && m.phong.is_some_and(|p| p.alpha));
+        assert_eq!(m.stages[0].alpha_gen, AlphaGen::Vertex);
     }
 
     #[test]

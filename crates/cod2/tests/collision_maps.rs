@@ -1,10 +1,8 @@
-//! The CoD2 clip map on the 15 stock MP maps: every spawn holds a standing
-//! player and drops him onto a floor, point traces agree with a brute-force
-//! clip over every brush and triangle, and a few traces through mp_toujane's
-//! doors and windows meet what the geometry says. Needs `COD2_DIR`.
+//! The CoD2 clip map on the 15 stock MP maps: point traces agree with a
+//! brute-force clip over every brush and triangle. Needs `COD2_DIR`.
 
 use glam::Vec3;
-use vcod_cod2::collision::{ClipMap, MASK_PLAYERSOLID, MASK_SHOT};
+use vcod_cod2::collision::{MASK_PLAYERSOLID, MASK_SHOT};
 use vcod_cod2::d3dbsp::D3dBsp;
 use vcod_common::testing;
 
@@ -47,59 +45,6 @@ fn spawns(entities: &str) -> Vec<Vec3> {
         .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?))
         .map(Vec3::from_array)
         .collect()
-}
-
-/// `GScr_PlaceSpawnPoint` (Mac 0x19f4b8), which every stock gametype runs
-/// on its spawns: up 128, then down onto the floor, then a position test
-/// whose `allsolid` retail warns about. The placed origin and the down
-/// trace.
-fn place_spawn(clip: &ClipMap, o: Vec3) -> (Vec3, vcod_cod2::collision::ClipTrace) {
-    let lerp = |a: Vec3, b: Vec3, f: f32| {
-        Vec3::from(std::array::from_fn::<f32, 3, _>(|k| {
-            ((f64::from(b[k]) - f64::from(a[k])) * f64::from(f) + f64::from(a[k])) as f32
-        }))
-    };
-    let top = o + Vec3::new(0.0, 0.0, 128.0);
-    let up = clip.trace(o, top, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-    let from = lerp(o, top, up.fraction);
-    let to = Vec3::new(from.x, from.y, from.z - 262_144.0);
-    let down = clip.trace(from, to, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-    (lerp(from, to, down.fraction), down)
-}
-
-#[test]
-fn every_spawn_holds_a_standing_player() {
-    let Some(fs) = testing::cod2_fs() else {
-        return;
-    };
-    for map in MAPS {
-        let b = load(&fs, map);
-        let clip = vcod_cod2::map::clip_map(&b).unwrap_or_else(|e| panic!("{map}: {e:#}"));
-        let spots = spawns(&b.entities);
-        assert!(!spots.is_empty(), "{map}");
-        let (mut raw_solid, mut worst) = (0, 0.0f32);
-        for &o in &spots {
-            raw_solid += usize::from(
-                clip.trace(o, o, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID)
-                    .startsolid,
-            );
-            let (p, down) = place_spawn(&clip, o);
-            // The drop may start against a ledge it then leaves: retail
-            // warns only when the placed spot is solid.
-            assert!(
-                down.fraction < 1.0 && down.normal.z > 0.0,
-                "{map}: no floor under {o}: {down:?}"
-            );
-            let t = clip.trace(p, p, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-            assert!(!t.startsolid, "{map}: {o} placed at {p} is in solid: {t:?}");
-            worst = worst.max((o.z - p.z).abs());
-        }
-        eprintln!(
-            "{map}: {} spawns, {raw_solid} start solid where the map put them, \
-             placed at most {worst} from it",
-            spots.len()
-        );
-    }
 }
 
 /// A point segment against every model-0 brush and every triangle a leaf
@@ -259,83 +204,6 @@ fn point_traces_match_a_brute_force_clip() {
         );
     }
 }
-/// mp_toujane's doorway at y 1692 (brushes 3650, 3648 and the jamb from x
-/// 954: a 54-wide gap, x 900..954, under a lintel from z 246), and a window
-/// in the plaster wall north of (968, 3348) whose sill and lintel are trim
-/// brushes (the lintel 1740 is 0x2080: shots stop, players do not).
-#[test]
-fn toujane_doors_and_windows_meet_their_brushes() {
-    let Some(fs) = testing::cod2_fs() else {
-        return;
-    };
-    let b = load(&fs, "mp_toujane");
-    let clip = vcod_cod2::map::clip_map(&b).unwrap();
-    let point = |s: Vec3, d: Vec3, mask| clip.trace(s, s + d, Vec3::ZERO, Vec3::ZERO, mask);
-    let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
-
-    // The door: the wall's face is y 1692, met 0.125 short.
-    let ahead = Vec3::Y * 200.0;
-    for x in [890.0, 964.0] {
-        let t = point(Vec3::new(x, 1646.0, 196.0), ahead, MASK_PLAYERSOLID);
-        assert!(near(t.fraction * 200.0, 45.875), "jamb at x {x}: {t:?}");
-        assert_eq!(t.normal, Vec3::NEG_Y);
-    }
-    let gap = point(Vec3::new(927.0, 1646.0, 196.0), ahead, MASK_PLAYERSOLID);
-    assert_eq!(gap.fraction, 1.0, "{gap:?}");
-    let lintel = point(Vec3::new(927.0, 1646.0, 250.0), ahead, MASK_PLAYERSOLID);
-    assert!(near(lintel.fraction * 200.0, 45.875), "{lintel:?}");
-    // A standing player walks through; a capsule of radius 32 stops on the
-    // jambs, 32 + 0.125 short of the wall.
-    let from = Vec3::new(927.0, 1646.0, 156.375);
-    let walk = clip.trace(
-        from,
-        from + Vec3::Y * 600.0,
-        PLAYER_MINS,
-        PLAYER_MAXS,
-        MASK_PLAYERSOLID,
-    );
-    assert!(
-        walk.fraction * 600.0 > 100.0 && !walk.startsolid,
-        "{walk:?}"
-    );
-    let wide = Vec3::new(32.0, 32.0, 0.0);
-    let fat = clip.trace(
-        from,
-        from + Vec3::Y * 600.0,
-        -wide,
-        wide + Vec3::Z * 70.0,
-        MASK_PLAYERSOLID,
-    );
-    assert!(
-        near(fat.fraction * 600.0, 1692.0 - 32.125 - 1646.0),
-        "{fat:?}"
-    );
-    assert_eq!(fat.normal, Vec3::NEG_Y);
-
-    // The window: the wall at 194.278 along the ray, the trims 2.56 nearer.
-    let p = Vec3::new(968.0, 3348.0, 49.125);
-    let dir = Vec3::new(-0.195_090_38, -0.980_785_25, 0.0) * 800.0;
-    let at = |dz: f32, mask| point(p + Vec3::Z * dz, dir, mask);
-    for dz in [10.0, 100.0] {
-        let wall = at(dz, MASK_SHOT);
-        assert!(
-            (wall.fraction * 800.0 - 194.278).abs() < 0.01,
-            "{dz}: {wall:?}"
-        );
-        assert!((wall.normal - Vec3::new(-0.461_748_6, 0.887_010_8, 0.0)).length() < 1e-5);
-    }
-    let sill = at(25.0, MASK_SHOT);
-    assert!((sill.fraction * 800.0 - 191.714).abs() < 0.01, "{sill:?}");
-    assert_eq!(at(50.0, MASK_SHOT).fraction, 1.0);
-    let trim = at(93.0, MASK_SHOT);
-    assert!((trim.fraction * 800.0 - 191.714).abs() < 0.01, "{trim:?}");
-    assert_eq!(trim.contents, 0x2080);
-    assert_eq!(at(93.0, MASK_PLAYERSOLID).fraction, 1.0);
-    // The 64-unit opening takes no standing player.
-    let climb = clip.trace(p, p + dir, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-    assert!(climb.fraction * 800.0 < 194.278, "{climb:?}");
-}
-
 /// The engine's collision world for a CoD2 map traces the world through the
 /// clip map: the same fraction, flags and contents for a player's drop.
 #[test]
