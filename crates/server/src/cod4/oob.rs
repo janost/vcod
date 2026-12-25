@@ -591,13 +591,10 @@ impl Cod4Server {
                 self.console_common(&args, out);
             }
             "clientkick" => {
-                let n = crate::game::builtins::cvar::atoi(arg(1));
-                match usize::try_from(n)
-                    .ok()
-                    .filter(|&s| self.core.clients.get(s).is_some_and(Option::is_some))
-                {
-                    Some(slot) => self.drop_client(slot, "EXE_PLAYERKICKED"),
-                    None => out.print(&format!("Client {n} is not active\n")),
+                if args.len() != 2 {
+                    out.print(&format!("Usage: {cmd} <client number>\n"));
+                } else if let Some(slot) = self.player_by_num(arg(1), out) {
+                    self.kick_slot(slot, out);
                 }
             }
             "map" | "devmap" => {
@@ -752,13 +749,15 @@ impl Cod4Server {
         let by_number = cmd.eq_ignore_ascii_case("tempbanclient");
         // `SV_KickUser_f`'s helper (0x816ca14): one argument, else the
         // usage; a name no player has but `all` drops every client.
-        if !by_number && args.len() != 2 {
-            out.print(&format!(
-                "Usage: {cmd} <player name>\n{cmd} all = kick everyone\n"
-            ));
+        if args.len() != 2 {
+            out.print(&if by_number {
+                format!("Usage: {cmd} <client number>\n")
+            } else {
+                format!("Usage: {cmd} <player name>\n{cmd} all = kick everyone\n")
+            });
             return;
         }
-        let who = args.get(1).map_or("", String::as_str);
+        let who = args[1].as_str();
         let Some(slot) = self.find_client(!by_number, who, out) else {
             if !by_number && who.eq_ignore_ascii_case("all") {
                 for slot in 0..self.core.clients.len() {
@@ -801,8 +800,8 @@ impl Cod4Server {
     }
 
     /// `SV_GetPlayerByName` (0x816c1b6), a name as sent or cleaned of
-    /// colours, case folded; or by number, a client past `CS_ZOMBIE`. A
-    /// miss prints why.
+    /// colours, case folded, a client past `CS_ZOMBIE`; or
+    /// [`Self::player_by_num`]. A miss prints why.
     pub(super) fn find_client(
         &self,
         by_name: bool,
@@ -819,19 +818,10 @@ impl Cod4Server {
                 })
             })
         } else {
-            let n = crate::game::builtins::cvar::atoi(who);
-            usize::try_from(n).ok().filter(|&s| {
-                self.core
-                    .clients
-                    .get(s)
-                    .is_some_and(|c| c.as_ref().is_some_and(|c| c.state > State::Zombie))
-            })
+            return self.player_by_num(who, out);
         };
         if found.is_none() {
-            match by_name {
-                false => out.print(&format!("Bad client slot: {who}\n")),
-                true => out.print(&format!("Player {who} is not on the server\n")),
-            }
+            out.print(&format!("Player {who} is not on the server\n"));
         }
         found
     }

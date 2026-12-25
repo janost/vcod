@@ -174,10 +174,21 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
     let (mut sv, mut probes, mut now) = bare_joined(2);
     let guid = sv.guid(0).unwrap().to_string();
     assert!(!guid.is_empty());
-    assert_eq!(
-        console(&mut sv, "banUser"),
-        "Usage: banUser <player name>\n"
-    );
+    for (line, want) in [
+        ("banUser", "Usage: banUser <player name>\n"),
+        ("clientkick", "Usage: clientkick <client number>\n"),
+        ("tempBanClient", "Usage: tempBanClient <client number>\n"),
+        ("clientkick John", "Bad slot number: John\n"),
+        ("tempBanClient John", "Bad slot number: John\n"),
+        ("banClient John", "Bad slot number: John\n"),
+        ("clientkick 99", "Bad client slot: 99\n"),
+        ("clientkick 5", "Client 5 is not active\n"),
+    ] {
+        assert_eq!(console(&mut sv, line), want, "{line}");
+        assert_eq!(sv.client_count(), 2, "{line}");
+        assert!(!sv.temp_banned(&guid, None), "{line}");
+        assert!(!sv.core.bans.lists_guid(&guid), "{line}");
+    }
     assert_eq!(
         console(&mut sv, "banUser target"),
         "0:target EXE_PLAYERKICKED\n"
@@ -238,7 +249,7 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
     };
     sv.set_cvar("sv_reconnectlimit", "0");
     let mut p = join(&mut sv, 2, 28990);
-    console(&mut sv, "onlykick far");
+    assert_eq!(console(&mut sv, "clientkick 2"), "2:far EXE_PLAYERKICKED\n");
     let again = connect_again(&mut sv, &mut p, now);
     assert_eq!(again, "connectResponse ", "kicked, not banned");
     assert_eq!(console(&mut sv, "banClient 2"), "2:far EXE_PLAYERKICKED\n");

@@ -612,25 +612,6 @@ impl Cod2Server {
         }
         found
     }
-
-    /// `SV_GetPlayerByNum` (Mac 0x1714f6): digits only, below
-    /// `sv_maxclients`, a slot in use.
-    pub(super) fn player_by_num(&self, arg: &str, out: &mut Redirect) -> Option<usize> {
-        if !arg.bytes().all(|b| b.is_ascii_digit()) {
-            out.print(&format!("Bad slot number: {arg}\n"));
-            return None;
-        }
-        let n = crate::game::builtins::cvar::atoi(arg);
-        if n < 0 || n as usize >= self.core.clients.len() {
-            out.print(&format!("Bad client slot: {n}\n"));
-            return None;
-        }
-        if self.core.clients[n as usize].is_none() {
-            out.print(&format!("Client {n} is not active\n"));
-            return None;
-        }
-        Some(n as usize)
-    }
 }
 
 /// The name the console reads (`cl+0x20c48`): empty for a zombie, whose
