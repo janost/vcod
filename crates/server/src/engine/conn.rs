@@ -112,6 +112,10 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn first_slot(_e: &Engine<Self>, _password: &str) -> usize {
         0
     }
+    /// The ban on `from` or `guid`, the hex CoD4's challenge kept:
+    /// `permanently` or `temporarily`, and the GUID as the log names it.
+    fn ban_on(e: &mut Engine<Self>, from: SocketAddr, guid: &str)
+    -> Option<(&'static str, String)>;
     /// `ClientConnect`'s `g_password` refusal.
     fn password_refused(e: &Engine<Self>, password: &str) -> bool;
     /// `SV_FreeClient`'s game half: `ClientDisconnect` for `slot`.
@@ -356,6 +360,22 @@ impl<G: ConnGame> Engine<G> {
         }
         log::debug!("{from}: refused, its address holds its share of slots");
         self.send_oob(from, link::PER_IP_REFUSAL);
+        true
+    }
+
+    /// The refusal of a banned client (CoD2 0x808da2a, CoD4 0x816f3f8): the
+    /// line, the answer, the open challenge cleared. vcod's asks at the
+    /// connect too: a challenge outlives the ban, and no authorize stands in front.
+    pub(crate) fn refuse_banned(&mut self, from: SocketAddr, guid: &str) -> bool {
+        let Some((kind, guid)) = G::ban_on(self, from, guid) else {
+            return false;
+        };
+        log::info!("rejected connection from {kind} banned GUID {guid}");
+        self.core.challenges.forget(from);
+        self.send_oob(
+            from,
+            &format!("error\n\u{15}You are {kind} banned from this server"),
+        );
         true
     }
 
@@ -881,8 +901,8 @@ impl<G: ConnGame> Engine<G> {
 
     /// `SV_DirectConnect` on a plain-text `connect "<userinfo>"` up to the
     /// game's `ClientConnect` (cod2-protocol.md 17.1, cod4-handshake.md 3):
-    /// the protocol, the reconnect limit, the challenge and its ping off
-    /// the LAN, the slot (a new one within vcod's per-address cap,
+    /// the protocol, the reconnect limit, the challenge, the bans, its ping
+    /// off the LAN, the slot (a new one within vcod's per-address cap,
     /// [`link::PER_IP_CVAR`]), `g_password`. The same client again takes its old
     /// slot, freed first when live (cod4-handshake.md 9, "Reconnects"); a
     /// refused password leaves that slot free.
@@ -917,6 +937,11 @@ impl<G: ConnGame> Engine<G> {
             self.send_oob(from, "error\nEXE_BAD_CHALLENGE");
             return None;
         };
+        let guid = self.core.challenges.guid(ci).to_string();
+        if self.refuse_banned(from, &guid) {
+            self.core.challenges.clear_slot(ci);
+            return None;
+        }
         log::debug!("Client {ci} connecting with {ping} challenge ping from {from}");
         if !link::Lan::Cod2.is_lan(from.ip()) {
             let (min, max) = (self.int("sv_minPing"), self.int("sv_maxPing"));

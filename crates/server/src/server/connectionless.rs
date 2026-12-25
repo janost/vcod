@@ -411,36 +411,7 @@ impl Server {
     /// own refusal at the `accept` (1.5); the guid stands in for an
     /// off-LAN address, and a LAN client has none, as on retail.
     fn svc_get_challenge(&mut self, from: SocketAddr, _now: Instant) {
-        let guid = guid_of(crate::engine::Lan::Cod1, from);
-        if self.core.bans.is_banned(guid) {
-            self.core.challenges.forget(from);
-            if self.v15() {
-                // 1.5's `ban.txt` check at the authorize `accept` (0x80896bc).
-                self.print(&format!(
-                    "rejected connection from permanently banned GUID {guid}\n"
-                ));
-                self.send_oob(
-                    from,
-                    "error\n\u{15}You are permanently banned from this server",
-                );
-            } else {
-                self.send_oob(from, "error\nEXE_ERR_BAD_CDKEY");
-            }
-            return;
-        }
-        if self
-            .core
-            .temp_bans
-            .banned(guid, self.core.sv_time_ms, self.kick_ban_time())
-        {
-            self.core.challenges.forget(from);
-            self.print(&format!(
-                "rejected connection from temporarily banned GUID {guid}\n"
-            ));
-            self.send_oob(
-                from,
-                "error\n\u{15}You are temporarily banned from this server",
-            );
+        if self.refuse_banned(from) {
             return;
         }
         if self.per_ip_full(from, true) {
@@ -457,6 +428,45 @@ impl Server {
             .challenges
             .issue(from, svs, || (rng.rand() << 16) ^ rng.rand() ^ game);
         self.send_oob(from, &format!("challengeResponse {challenge}"));
+    }
+
+    /// Whether `ban.txt` or a temporary ban holds `from` out; if so he is
+    /// told and his open challenge cleared. Asked at `getchallenge` and at
+    /// the connect.
+    fn refuse_banned(&mut self, from: SocketAddr) -> bool {
+        let guid = guid_of(crate::engine::Lan::Cod1, from);
+        if self.core.bans.is_banned(guid) {
+            self.core.challenges.forget(from);
+            if self.v15() {
+                // 1.5's `ban.txt` check at the authorize `accept` (0x80896bc).
+                self.print(&format!(
+                    "rejected connection from permanently banned GUID {guid}\n"
+                ));
+                self.send_oob(
+                    from,
+                    "error\n\u{15}You are permanently banned from this server",
+                );
+            } else {
+                self.send_oob(from, "error\nEXE_ERR_BAD_CDKEY");
+            }
+            return true;
+        }
+        if self
+            .core
+            .temp_bans
+            .banned(guid, self.core.sv_time_ms, self.kick_ban_time())
+        {
+            self.core.challenges.forget(from);
+            self.print(&format!(
+                "rejected connection from temporarily banned GUID {guid}\n"
+            ));
+            self.send_oob(
+                from,
+                "error\n\u{15}You are temporarily banned from this server",
+            );
+            return true;
+        }
+        false
     }
 
     /// `SV_DirectConnect` (sv_client.c:252) with CoD's rejection strings.
@@ -505,6 +515,12 @@ impl Server {
             self.send_oob(from, "error\nEXE_BAD_CHALLENGE");
             return;
         };
+        // vcod's: a challenge outlives the ban, and no authorize server
+        // stands in front.
+        if self.refuse_banned(from) {
+            self.core.challenges.clear_slot(ci);
+            return;
+        }
         log::debug!("Client {ci} connecting with {ping} challenge ping");
         // Off the LAN only, against `->value`; 0 turns each test off
         // (0x80857ee..0x80858a4).

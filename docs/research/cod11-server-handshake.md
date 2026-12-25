@@ -1755,7 +1755,7 @@ resolves `COMPUTERNAME` as retail does.
 - vcod: no authorize detour; its list is 1.5's `ban.txt` (`engine::bans`,
   `--ban-file` to keep it), a line per client of its guid stand-in (off-LAN
   IPv4 as a big-endian `i32`, LAN 0) and cleaned name. A banned guid's
-  `getchallenge` gets `error\nEXE_ERR_BAD_CDKEY`; a LAN client has no guid and
+  `getchallenge` or `connect` gets `error\nEXE_ERR_BAD_CDKEY`; a LAN client has no guid and
   is never refused, as on retail. No `Resolving` lines.
 
 ### Temporary bans on 1.5 (`tempBanUser` 0x8087f2a, `tempBanClient` 0x8088087)
@@ -1849,7 +1849,8 @@ UO. INFERRED (the match).
   (big-endian `i32`) and leave LAN clients alone, as retail does guid 0. The
   file is retail's format and handling (`engine::bans::BanFile`, also CoD2's
   `ban.txt`, `cod2-protocol.md` 17.7, at `--ban-file`), checked at
-  `getchallenge` before the temporary bans with retail's print and refusal;
+  `getchallenge` and at the `connect` before the temporary bans with retail's
+  print and refusal;
   `unbanUser` gives retail's three replies (empty for no file). A ban appended
   to an unterminated last line runs into it, as on retail. Old vcod `<ip>
   <name>` lines are rewritten as guid lines on open.

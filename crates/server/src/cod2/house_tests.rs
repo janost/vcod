@@ -718,6 +718,15 @@ fn challenge_reply(h: &mut Harness, ip: [u8; 4]) -> Vec<String> {
     h.replies(from)
 }
 
+/// `peer`'s `connect` again, on the challenge he joined with.
+fn connect_again(h: &mut Harness, peer: &Peer) -> Vec<String> {
+    let (challenge, qport) = (peer.cl.netchan.challenge, peer.from.port());
+    let ui = format!("\\protocol\\118\\challenge\\{challenge}\\qport\\{qport}");
+    let pkt = oob::packet(&format!("connect \"{ui}\""));
+    h.sv.handle_packet(peer.from, &pkt, h.now);
+    h.replies(peer.from)
+}
+
 /// `banUser`, `ban.txt` and `unbanUser` (17.7): an off-LAN client's guid
 /// is banned, kicked and refused retail's way until unbanned; a LAN one
 /// has guid 0 and cannot be banned.
@@ -725,8 +734,10 @@ fn challenge_reply(h: &mut Harness, ip: [u8; 4]) -> Vec<String> {
 fn ban_txt_refuses_a_banned_guid_until_unbanned() {
     const OFF: [u8; 4] = [198, 51, 100, 2];
     let guid = u32::from_be_bytes(OFF) as i32;
-    let mut h = Harness::new(4, &[]);
-    let _p = h.join(OFF, "\\name\\^1Bad^7Guy");
+    let mut h = Harness::new(4, &[("sv_reconnectlimit", "0")]);
+    // Off svs.time 0, where the next challenge would replace his.
+    h.frames(1);
+    let p = h.join(OFF, "\\name\\^1Bad^7Guy");
     let _q = h.join(LAN, "\\name\\lan");
     assert_eq!(console(&mut h, "banUser"), "Usage: banUser <player name>\n");
     assert_eq!(
@@ -748,6 +759,13 @@ fn ban_txt_refuses_a_banned_guid_until_unbanned() {
         "the ban wrote a file"
     );
     assert!(h.sv.core.bans.is_banned(guid));
+    h.replies(p.from);
+    for want in [
+        "error\n\u{15}You are permanently banned from this server",
+        "error\nEXE_BAD_CHALLENGE",
+    ] {
+        assert_eq!(connect_again(&mut h, &p), [want], "on his old challenge");
+    }
     assert_eq!(
         challenge_reply(&mut h, OFF),
         ["error\n\u{15}You are permanently banned from this server"]
@@ -840,18 +858,29 @@ fn cod2_connect_and_stray_floods_draw_a_burst_of_replies() {
 fn kick_bans_a_guid_for_sv_kick_ban_time() {
     const OFF: [u8; 4] = [198, 51, 100, 3];
     let guid = u32::from_be_bytes(OFF) as i32;
-    let mut h = Harness::new(4, &[("sv_kickBanTime", "1")]);
-    let _p = h.join(OFF, "\\name\\cheat");
+    let sets = [("sv_kickBanTime", "1"), ("sv_reconnectlimit", "0")];
+    let mut h = Harness::new(4, &sets);
+    h.frames(1);
+    let p = h.join(OFF, "\\name\\cheat");
     assert_eq!(
         console(&mut h, "onlykick cheat"),
         "0:cheat EXE_PLAYERKICKED\n"
     );
     assert_eq!(challenge_reply(&mut h, OFF), ["challengeResponse N"]);
+    h.replies(p.from);
+    let again = connect_again(&mut h, &p);
+    assert_eq!(again, ["connectResponse"], "kicked, not banned");
     h.frames(1);
-    let _p = h.join(OFF, "\\name\\cheat");
+    let p = h.join(OFF, "\\name\\cheat");
     assert_eq!(
         console(&mut h, "kick cheat"),
         format!("1:cheat EXE_PLAYERKICKED\ncheat (guid {guid}) was kicked for cheating\n")
+    );
+    h.replies(p.from);
+    assert_eq!(
+        connect_again(&mut h, &p),
+        ["error\n\u{15}You are temporarily banned from this server"],
+        "on his old challenge"
     );
     assert_eq!(
         challenge_reply(&mut h, OFF),

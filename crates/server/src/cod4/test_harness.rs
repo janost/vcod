@@ -66,7 +66,7 @@ pub(super) struct Probe {
     name: &'static str,
     pub(super) addr: SocketAddr,
     pub(super) qport: u16,
-    challenge: i32,
+    pub(super) challenge: i32,
     chan: Netchan,
     parser: Parser,
     /// The newest server command [`apply_configstrings`] took.

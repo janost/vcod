@@ -156,6 +156,15 @@ fn cod4_console_say_tell_and_kick_all() {
     }
 }
 
+/// `p`'s `connect` again, on the challenge it joined with.
+fn connect_again(sv: &mut Cod4Server, p: &mut Probe, now: std::time::Instant) -> String {
+    sv.take_outgoing();
+    let (challenge, qport) = (p.challenge, p.qport);
+    let ui = format!("\\name\\far\\protocol\\6\\challenge\\{challenge}\\qport\\{qport}");
+    let replies = p.oob(sv, format!("connect \"{ui}\"").as_bytes(), now);
+    String::from_utf8_lossy(&replies[0][4..]).into_owned()
+}
+
 /// `banUser` writes the GUID and the cleaned name to `ban.txt` and drops
 /// the client; the second client's same GUID is refused as already
 /// banned; a `getchallenge` from the GUID is refused; `unbanUser` cuts
@@ -183,6 +192,12 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
     assert!(
         seen.iter().any(|c| c == "w \"EXE_PLAYERKICKED\""),
         "{seen:?}"
+    );
+    sv.set_cvar("sv_reconnectlimit", "0");
+    assert_eq!(
+        connect_again(&mut sv, &mut probes[0], now),
+        "error\n\u{15}You are permanently banned from this server",
+        "the banned hex on its old challenge"
     );
     // The refusal answers the `getchallenge` itself (0x816f3f8).
     let challenge = format!("getchallenge 0 \"{}\"", vcod_cod4::net::conn::KEY_HASH);
@@ -221,8 +236,19 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
         let replies = p.oob(sv, format!("getchallenge 0 \"{hex}\"").as_bytes(), now);
         String::from_utf8_lossy(&replies[0][4..]).into_owned()
     };
-    join(&mut sv, 2, 28990);
+    sv.set_cvar("sv_reconnectlimit", "0");
+    let mut p = join(&mut sv, 2, 28990);
+    console(&mut sv, "onlykick far");
+    let again = connect_again(&mut sv, &mut p, now);
+    assert_eq!(again, "connectResponse ", "kicked, not banned");
     assert_eq!(console(&mut sv, "banClient 2"), "2:far EXE_PLAYERKICKED\n");
+    for want in [
+        "error\n\u{15}You are permanently banned from this server",
+        "error\nEXE_BAD_CHALLENGE",
+    ] {
+        let again = connect_again(&mut sv, &mut p, now);
+        assert_eq!(again, want, "the banned address on its old challenge");
+    }
     assert!(sv.core.bans.lists_guid(&addr_guid));
     let mut back = Probe::new("far", 2, 28991, 0, &[]);
     back.addr = std::net::SocketAddr::from((ip, 28991));
@@ -237,10 +263,15 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
         console(&mut sv, "unbanUser far"),
         "unbanned 2 user(s) named far\n"
     );
-    join(&mut sv, 3, 28992);
+    let mut p = join(&mut sv, 3, 28992);
     assert!(sv.core.clients[3].is_some());
     let out = console(&mut sv, "tempBanClient 3");
     assert!(out.contains("was kicked for cheating"), "{out}");
+    assert_eq!(
+        connect_again(&mut sv, &mut p, now),
+        "error\n\u{15}You are temporarily banned from this server",
+        "the held address on its old challenge"
+    );
     assert_eq!(
         challenge(&mut sv, &mut back, ""),
         "error\n\u{15}You are temporarily banned from this server"

@@ -453,34 +453,18 @@ impl Cod4Server {
             .challenges
             .issue(from, svs, || (draw() << 16) ^ draw() ^ svs);
         drop(draw);
-        let addr = address_guid(from);
-        let kind = if self.core.bans.lists_guid(guid)
-            || addr
-                .as_deref()
-                .is_some_and(|a| self.core.bans.lists_guid(a))
-        {
-            "permanently"
-        } else if self.temp_banned(guid, addr.as_deref()) {
-            "temporarily"
-        } else {
-            self.core.challenges.keep_guid(from, guid);
-            self.send_oob(from, &format!("challengeResponse {challenge}"));
+        if self.refuse_banned(from, guid) {
             return;
-        };
-        // 0x816f3f8 and 0x816f4db: the line, the OOB, the slot zeroed.
-        log::info!("rejected connection from {kind} banned GUID \"{guid}\"");
-        self.send_oob(
-            from,
-            &format!("error\n\u{15}You are {kind} banned from this server"),
-        );
-        self.core.challenges.forget(from);
+        }
+        self.core.challenges.keep_guid(from, guid);
+        self.send_oob(from, &format!("challengeResponse {challenge}"));
     }
 
     /// `SV_DirectConnect` on a plain-text `connect "<userinfo>"`: the
     /// engine's checks and slot ([`crate::engine::conn`]; the refusal
     /// `EXE_SERVER_IS_DIFFERENT_VER\x151.7`, VERIFIED live), the GUID the
-    /// challenge kept (the connect reads no ban), `ClientConnect`, then
-    /// `connectResponse ` with `fs_game` after the space (VERIFIED live).
+    /// challenge kept, `ClientConnect`, then `connectResponse ` with
+    /// `fs_game` after the space (VERIFIED live).
     fn direct_connect(&mut self, from: SocketAddr, userinfo: &str) {
         let Some(a) = self.connect_slot(from, userinfo) else {
             return;
@@ -917,7 +901,7 @@ impl Cod4Server {
 /// vcod's stand-in for the authorize server's tie of a GUID to a key: an
 /// off-LAN client's IPv4 address as a signed integer, as CoD1 and CoD2 ban
 /// ([`crate::engine::bans::guid_of`]); `None` on the LAN.
-fn address_guid(addr: SocketAddr) -> Option<String> {
+pub(super) fn address_guid(addr: SocketAddr) -> Option<String> {
     match crate::engine::bans::guid_of(crate::engine::Lan::Cod2, addr) {
         0 => None,
         g => Some(g.to_string()),

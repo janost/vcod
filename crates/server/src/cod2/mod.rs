@@ -490,6 +490,20 @@ impl conn::ConnGame for Cod2Game {
             e.int("sv_privateClients").max(0) as usize
         }
     }
+    /// `SV_AuthorizeIpPacket`'s checks at the `accept` (0x808da2a), on the
+    /// stand-in guid ([`crate::engine::bans::guid_of`]).
+    fn ban_on(e: &mut Cod2Server, from: SocketAddr, _: &str) -> Option<(&'static str, String)> {
+        let guid = crate::engine::bans::guid_of(crate::engine::Lan::Cod2, from);
+        let secs = crate::game::builtins::cvar::atof(e.game.cvars().get("sv_kickBanTime"));
+        let kind = if e.core.bans.is_banned(guid) {
+            "permanently"
+        } else if (e.core.temp_bans).banned(guid, e.core.sv_time_ms, secs) {
+            "temporarily"
+        } else {
+            return None;
+        };
+        Some((kind, guid.to_string()))
+    }
     /// `ClientConnect` (0x80f8e7a): `g_password` unless empty or `none`,
     /// compared case-sensitively.
     fn password_refused(e: &Cod2Server, password: &str) -> bool {

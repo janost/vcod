@@ -524,6 +524,20 @@ impl conn::ConnGame for Cod4Game {
     fn answers(e: &Cod4Server) -> bool {
         !e.game.killed
     }
+    /// `SV_GetChallenge`'s checks of the hex (0x816f13b), vcod's of the
+    /// address beside it ([`oob::address_guid`]).
+    fn ban_on(e: &mut Cod4Server, from: SocketAddr, guid: &str) -> Option<(&'static str, String)> {
+        let addr = oob::address_guid(from);
+        let bans = &mut e.core.bans;
+        let kind = if bans.lists_guid(guid) || addr.as_deref().is_some_and(|a| bans.lists_guid(a)) {
+            "permanently"
+        } else if e.temp_banned(guid, addr.as_deref()) {
+            "temporarily"
+        } else {
+            return None;
+        };
+        Some((kind, format!("\"{guid}\"")))
+    }
     fn password_refused(e: &Cod4Server, password: &str) -> bool {
         let gp = e.game.cvars().get("g_password");
         !gp.is_empty() && gp != password

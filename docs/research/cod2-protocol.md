@@ -4715,7 +4715,8 @@ vcod (`engine::bans`, shared with 1.5 and UO, whose `ban.txt` is this one;
 server, so an off-LAN client's guid is its IPv4 address read as a big-endian
 `i32` (`engine::bans::guid_of`) and a LAN client's is 0, as on retail;
 `status`, the prints and `ban.txt` carry that number. The two checks run at
-`getchallenge`, which vcod answers at once, with retail's prints and refusals.
+`getchallenge`, which vcod answers at once, and again at the `connect`, with
+retail's prints and refusals.
 `ban.txt` is the `--ban-file` path, read and written at every use as retail
 does; without the flag the file lives for the run (retail's is
 `<fs_homepath>/main/ban.txt`). The script's `getGuid` stays 0. Gates:
