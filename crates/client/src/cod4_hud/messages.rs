@@ -1,5 +1,5 @@
-//! The game messages: obituaries and kill lines, the chat, the message windows, the centre print, the say line, the vote and
-//! the killcam's text.
+//! The game messages: obituaries and kill lines, the chat, the message
+//! windows, the centre print, the say line, the vote and the killcam's text.
 
 use vcod_cod4::hud::MessageWindow;
 use vcod_cod4::net::delta::EntityState;
