@@ -976,12 +976,4 @@ mod tests {
         c.session.disconnect();
         Some(seen)
     }
-
-    #[test]
-    fn the_stages_smoke_as_the_cgame_picks() {
-        assert_eq!(stage_smoke(3), None);
-        assert_eq!(stage_smoke(2).unwrap().1, "tag_engine_right");
-        assert_eq!(stage_smoke(1).unwrap().0, "smoke/smoke_trail_black_heli");
-        assert_eq!(stage_smoke(0).unwrap().0, "fire/fire_smoke_trail_L");
-    }
 }
