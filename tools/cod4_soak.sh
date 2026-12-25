@@ -49,6 +49,7 @@ elif [ ${#maps[@]} -eq 0 ]; then
     for f in "$COD2_DIR"/main/iw_*.iwd; do unzip -Z1 "$f"; done |
       sed -n 's|^maps/mp/\(mp_[^/]*\)\.d3dbsp$|\1|p' | sort -u)
 fi
+[ ${#maps[@]} -gt 0 ] || { echo "soak: no stock maps in the $GAME install" >&2; exit 1; }
 export LP_NUM_THREADS=${LP_NUM_THREADS:-4}
 read -r -a wrap <<<"${WRAP:-nice -n 10}"
 # One build, copied out, so the checkout can change under a long run.

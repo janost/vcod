@@ -596,7 +596,8 @@ impl<G: ConnGame> Engine<G> {
     }
 
     /// The clients' half of `SV_Shutdown`: everyone dropped with `reason`,
-    /// his last message in the outbox to its last fragment, every slot free.
+    /// his last message in the outbox to its last fragment, every slot and
+    /// challenge free.
     pub(crate) fn final_messages(&mut self, reason: &str) {
         for slot in 0..self.core.clients.len() {
             G::drop_client(self, slot, reason);
@@ -610,6 +611,7 @@ impl<G: ConnGame> Engine<G> {
                 self.core.outbox.extend(rest);
             }
         }
+        self.core.challenges.clear();
     }
 
     /// A map cycle command's result: after a failure whatever

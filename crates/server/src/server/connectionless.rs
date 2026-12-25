@@ -430,6 +430,7 @@ impl Server {
         }
         if self
             .core
+            .run
             .temp_bans
             .banned(guid, self.core.sv_time_ms, self.kick_ban_time())
         {
