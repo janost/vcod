@@ -1,15 +1,9 @@
-//! The instruction loop: walks `bytecode::Op` over a frame stack until it
-//! suspends, returns, or the caller-supplied budget runs out.
+//! The instruction loop over `bytecode::Op` (docs/research/cod4-server-frame.md 9.7;
+//! `tests/bench.rs` measures it).
 //!
-//! `run_ops` runs the top frame's ops with its ip, stack depth and budget
-//! in locals, over `Prepared::fast` (the fused runs) and a stack sized to
-//! the function's deepest; a call or return leaves it for `step_ops` to
-//! change the frame stack (`Exit`). A call's arguments and a builtin's are
-//! read in place off the caller's stack, and a returned frame's buffers go
-//! back to `Vm::frame_pool`. Two numbers of one type take an inline arm in
-//! the arithmetic and compare ops ahead of the general `eval_*`
-//! (docs/research/cod4-server-frame.md 9.7, and 9.2;
-//! `tests/bench.rs` is the microbench).
+//! `run_ops` runs the top frame over `Prepared::fast` (the fused runs) with its ip, stack depth and
+//! budget in locals; a call or return leaves it for `step_ops` to change the frame stack (`Exit`).
+//! Arguments are read in place off the caller's stack.
 
 use std::rc::Rc;
 
@@ -22,31 +16,18 @@ use super::profile::{NumberEq, SWITCH_INDEX_MAX, SwitchOther};
 use super::sched::ThreadId;
 use super::{ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
 
-/// Interpreter-internal: not part of the public API, since nothing outside
-/// this crate drives `step_frames` directly, and doing so needs the
-/// non-empty-`frames` precondition its doc comment states, one an
-/// embedder has no way to satisfy correctly from outside the scheduler.
 #[derive(Debug)]
 pub(crate) struct Frame {
-    /// The installed function the frame runs, held here so `step_frames`'s
-    /// hot loop reads it straight off the frame instead of hitting
-    /// `Vm::functions` on every single instruction. A suspended frame
-    /// carries it along in `Thread::frames` across the wait.
+    /// The installed function the frame runs, resolved once.
     pub func_rc: Rc<Function>,
     pub ip: u32,
     pub locals: Vec<Value>,
-    /// The operand stack's buffer: its first `sp` values are the stack,
-    /// the rest stale values a returned frame's run left, overwritten as
-    /// the stack grows back over them.
+    /// The first `sp` values are the operand stack, the rest stale ones of a returned frame's run.
     pub stack: Vec<Value>,
     pub sp: u32,
     pub recv: Option<Target>,
-    /// Test-only: what this frame's `stack` length must be once the call
-    /// currently running on top of it returns, per `stack_effect`'s
-    /// declared `(pop, push)` for that `Call`/`CallPtr`. Lives on the frame,
-    /// not a local in `step_frames`, because a call can suspend (`wait`)
-    /// several layers deep and resume in a later `step_frames` invocation.
-    /// This has to survive that.
+    /// Test-only: the stack length the call on top of this frame must return to. On the frame,
+    /// because the call can suspend and resume in a later step.
     #[cfg(test)]
     stack_effect_check: Option<i32>,
 }
@@ -87,11 +68,7 @@ enum Exit {
     Err(ErrorKind),
 }
 
-/// The spawns a builtin queues (`Cx::spawn`), drained by `Op::CallBuiltin`
-/// the moment it returns, and a field hook's queue, asserted empty at each
-/// hook rather than routed anywhere: `Op::CallBuiltin` is the only drain
-/// point, so a spawn from `get_field`/`set_field` has no defined moment to
-/// run at.
+/// What a builtin queued through `Cx::spawn`, run when it returns; a field hook may queue nothing.
 #[derive(Default)]
 struct Spawns {
     pending: Vec<QueuedSpawn>,
@@ -129,12 +106,9 @@ const MAX_WAIT_SECONDS: f32 = 16777.0;
 /// The most returned frames' buffers [`Vm::recycle_frame`] keeps.
 const FRAME_POOL_MAX: usize = 64;
 
-/// The most frames in flight, a thread's and those of every thread under it
-/// on the native stack waiting on a spawn's immediate run. A call or a
-/// thread call past it is `script stack overflow (too many embedded
-/// function calls)`. Retail's CoD2 VM keeps one 32-entry frame stack for
-/// all of them and refuses a call once 31 are in use (cod2-gsc-diff.md
-/// 3.7); stock scripts reach 12, every CoD4 map's load included.
+/// The most frames in flight, those of every thread waiting on a spawn's immediate run included.
+/// Retail's CoD2 VM keeps one 32-entry frame stack for all and refuses a call once 31 are in use
+/// (cod2-gsc-diff.md 3.7); stock scripts reach 12.
 pub(crate) const MAX_FRAMES: usize = 31;
 
 /// Converts an Int or Float value to `f32`; any other value has no numeric
@@ -147,10 +121,7 @@ fn to_f32(v: Value) -> Option<f32> {
     }
 }
 
-/// A value used as an array subscript. A float key truncates toward zero,
-/// matching the `(int)` cast rather than rejecting it outright, since a
-/// loop counter that drifted to a float is more likely than a script that
-/// meant to key by fractional value.
+/// A float key truncates toward zero, as the `(int)` cast does.
 fn array_key(v: Value) -> Option<ArrayKey> {
     match v {
         Value::String(a) => Some(ArrayKey::Str(a)),
@@ -164,10 +135,9 @@ fn array_key(v: Value) -> Option<ArrayKey> {
 /// 0x80d7b88, cod11-gsc-object-model.md 9.3.1).
 const EQ_TOLERANCE: f32 = 1e-6;
 
-/// `|a - b| < 1e-6` as retail tests two floats. Under [`NumberEq::Kept`]
-/// the difference is rounded to 80 bits, as 1.1d's `fsubs` leaves it: that
-/// lands under the tolerance unless the exact difference is within half an
-/// 80-bit ulp (2^-84) of it, the tie rounding up to the tolerance itself.
+/// `|a - b| < 1e-6` as retail tests two floats. [`NumberEq::Kept`] rounds the difference to 80
+/// bits, as 1.1d's `fsubs` leaves it: only within half an 80-bit ulp (2^-84) of the tolerance does
+/// that change the answer, a tie rounding up to it.
 fn floats_equal(rule: NumberEq, a: f32, b: f32) -> bool {
     match rule {
         NumberEq::Stored => (a - b).abs() < EQ_TOLERANCE,
@@ -243,12 +213,9 @@ const EVENT_NOTIFY: ErrorKind =
 const EVENT_ENDON: ErrorKind =
     ErrorKind::BadType("first parameter of endof must evaluate to a string");
 
-/// Numeric equality promotes an Int beside a Float to a float and holds
-/// within [`floats_equal`]'s tolerance; two Ints compare exactly. A number
-/// against a string is rendered and compared textually, and `undefined`
-/// against anything else is an error, all measured
-/// (tests/fixtures/semantics/retail-captures.txt, `# probe_cmp*`,
-/// `# probe_eq_tol`).
+/// A number beside a float compares within [`floats_equal`]'s tolerance, a number against a string
+/// as text, and `undefined` against anything else is an error
+/// (tests/fixtures/semantics/retail-captures.txt, `# probe_cmp*`, `# probe_eq_tol`).
 pub(crate) fn values_equal(
     interner: &Interner,
     rule: NumberEq,
@@ -273,20 +240,14 @@ pub(crate) fn values_equal(
         // types", which two `undefined`s are not (§9 of the research doc).
         (Value::Undefined, Value::Undefined) => Ok(true),
         (Value::Undefined, _) | (_, Value::Undefined) => Err(unmatching(a, b)),
-        // Not measured. `Value`'s derived `PartialEq`, so a mixed pair
-        // (vector against a string) reads false rather than the fatal
-        // "pair has unmatching types" retail's error text suggests, and two
-        // vectors, entities, arrays or function pointers compare by value
-        // and can read true. No probe has driven this arm (§9 of the
-        // research doc).
+        // Not measured (§9 of the research doc): retail's text `pair has unmatching types` suggests
+        // an error for a mixed pair.
         _ => Ok(a == b),
     }
 }
 
-/// Two numbers as the ordering comparisons read them: two ints stay ints,
-/// any other numeric pair compares as floats. Retail casts the pair to one
-/// type, then compares ints with `cmp`/`setl` and floats with `fcomps`
-/// (CoDMP.exe 1.1 0x478b98..0x478cd8, cod2_lnxded 0x807dd52).
+/// Two ints stay ints, any other numeric pair compares as floats: retail's `cmp`/`setl` and
+/// `fcomps` (CoDMP.exe 1.1 0x478b98..0x478cd8, cod2_lnxded 0x807dd52).
 #[derive(Clone, Copy)]
 enum NumPair {
     Int(i32, i32),
@@ -321,32 +282,20 @@ macro_rules! numeric_cmp {
     };
 }
 
-/// The longest string a concatenation may build. No retail limit is on
-/// record; stock scripts build at most 138 bytes and anything sent to a
-/// client stops at 1024, while the interner keeps every string it is given
-/// for the level, so `s = s + s` would otherwise reach gigabytes in about
-/// 30 turns.
+/// vcod's limit; stock scripts build at most 138 bytes. The interner keeps every string for the
+/// level, so `s = s + s` would reach gigabytes in about 30 turns.
 pub(crate) const MAX_STRING_LEN: usize = 8192;
 
-/// vcod's ceiling on a level's script variables: every struct and array
-/// the last sweep kept or allocated since, with their fields and elements
-/// ([`crate::heap::Heap::vars`]), plus the live threads
-/// ([`THREAD_VARIABLES`]), so the garbage of the frames since the sweep
-/// counts too. Past it the allocating thread ends with
-/// `ErrorKind::TooManyVariables`, where retail's fixed pool raises
-/// `exceeded maximum number of script variables` (cod11-gsc-language.md,
-/// "Runtime errors below developer 1"). The fullest stock level measured
-/// reached 278,913 (cod2-gsc-diff.md 3.7).
+/// vcod's limit on a level's script variables ([`crate::heap::Heap::vars`] plus
+/// [`THREAD_VARIABLES`] a live thread), unswept garbage included, for retail's fixed pool. The
+/// fullest stock level reached 278,913 (cod2-gsc-diff.md 3.7).
 pub(crate) const MAX_VARIABLES: u64 = 8_000_000;
 
-/// What a live thread counts as against [`MAX_VARIABLES`]: its frame, its
-/// locals and its place in the scheduler take some 600 bytes, eight small
+/// A live thread's frame, locals and place in the scheduler take some 600 bytes, eight small
 /// variables' worth.
 pub(crate) const THREAD_VARIABLES: u64 = 8;
 
-/// The same ceiling on the interned strings' memory
-/// ([`Interner::memory`]): the permanent ones, the temporary ones the last
-/// sweep kept and those built since.
+/// The same limit on the interned strings' memory ([`Interner::memory`]), unswept ones included.
 pub(crate) const MAX_STRING_BYTES: usize = 256 << 20;
 
 /// `lhs` and `rhs` joined, or a script error past [`MAX_STRING_LEN`].
@@ -378,9 +327,7 @@ fn eval_add(
         (Value::Vector(x), Value::Vector(y)) => {
             Ok(Value::Vector([x[0] + y[0], x[1] + y[1], x[2] + y[2]]))
         }
-        // A string on either side concatenates whatever renders
-        // (`# probe_concat`); by exact text, not folded, so a built
-        // display string keeps its case.
+        // `probe_concat`; by exact text, not folded, so a built display string keeps its case.
         (Value::String(x), other) => {
             let rhs = format_number(other, interner).ok_or_else(|| unmatching(a, b))?;
             let s = concat(interner.resolve(x), &rhs)?;
@@ -425,9 +372,8 @@ fn eval_mul(a: Value, b: Value) -> Result<Value, ErrorKind> {
     }
 }
 
-/// CoD4's `*` (`div` false) and `/`: a vector on either side casts the
-/// other side up to one and the pair goes per component, a zero divisor
-/// component an error; numbers as CoD2's (`MulNumber`, `DivFloat`).
+/// CoD4's `*` and `/`: a vector on either side casts the other side up to one, per component, a
+/// zero divisor component an error; numbers as CoD2's.
 fn eval_vector_op(a: Value, b: Value, div: bool) -> Result<Value, ErrorKind> {
     let as_vec = |v: Value| match v {
         Value::Vector(v) => Some(v),
@@ -511,19 +457,9 @@ fn eval_neg(v: Value) -> Result<Value, ErrorKind> {
     }
 }
 
-/// Retail's unary `!` and a condition both coerce a string numerically:
-/// `!"1"` is false and `!"0"` true, `if ("1")` takes the branch and
-/// `if ("0")` does not, while `""` and `"a"` are the fatal `cannot cast
-/// ... to bool` (`# probe_not_string`, `# probe_not_empty_string`,
-/// `# probe_truthy`, `# probe_truthy_empty`, `# probe_truthy_numstr`,
-/// tests/fixtures/semantics/retail-captures.txt). UO's stock `tdm.gsc`
-/// tests `if (getCvar("scr_teamscorepenalty"))` on every suicide.
-///
-/// `Localized` (a `&"KEY"` literal) folds into the same arm as `String`,
-/// as it does everywhere else in this crate (`Value::as_bool`'s own error
-/// arm, `format_number`): not measured against retail either way (no probe
-/// or stock script negates one), but excluding it would be a gap against
-/// the rest of the file's own convention, not a considered divergence.
+/// `!` and a condition read a string as the number it spells; `""` and `"a"` fail
+/// (`# probe_not_string`, `# probe_truthy*`, tests/fixtures/semantics/retail-captures.txt).
+/// `Localized` goes with `String`: not measured.
 fn not_of(v: Value, interner: &Interner) -> Result<bool, ErrorKind> {
     match v {
         Value::String(s) | Value::Localized(s) => {
@@ -536,13 +472,9 @@ fn not_of(v: Value, interner: &Interner) -> Result<bool, ErrorKind> {
     }
 }
 
-/// A string read as a number by the engine's casts to bool, int and float
-/// (cod_lnxded 1.1d 0x080a3c30, 0x080a3de0, 0x080a3fa0; coduo_lnxded
-/// 0x080aa9a0, 0x080aaae2, 0x080aac34): `strtol(s, 0, 10)` or `strtod`, its longest
-/// numeric prefix ("12abc" is 12, " -7" is -7). A result of 0 stands only
-/// when the first non-blank character, past a sign, is `0` or `.0`;
-/// otherwise the cast fails (`# probe_cast_string`,
-/// tests/fixtures/semantics/retail-captures.txt).
+/// The engine's cast of a string to a number (cod_lnxded 1.1d 0x080a3c30, 0x080a3de0, 0x080a3fa0;
+/// coduo_lnxded 0x080aa9a0, 0x080aaae2, 0x080aac34): `strtol` or `strtod`, but a 0 stands only when
+/// the text, past blanks and a sign, starts `0` or `.0` (`# probe_cast_string`).
 fn string_int(text: &str) -> Option<i32> {
     let (start, len, neg) = numeric_prefix(text, false);
     let digits = text[start..len].trim_start_matches(['+', '-']);
@@ -562,9 +494,8 @@ fn string_float(text: &str) -> Option<f32> {
     (f != 0.0 || zero_spelled(text)).then_some(f)
 }
 
-/// Where `text`'s longest decimal number (an integer, or with `float` a
-/// fraction and an exponent too) starts past the `isspace` blanks and
-/// ends, and its sign; an empty run when there is none.
+/// Start (past the blanks), end and sign of `text`'s longest decimal number, with `float` a
+/// fraction and an exponent too; an empty run when there is none.
 fn numeric_prefix(text: &str, float: bool) -> (usize, usize, bool) {
     let b = text.as_bytes();
     let mut i = 0;
@@ -617,18 +548,12 @@ fn zero_spelled(text: &str) -> bool {
     t.starts_with('0') || t.starts_with(".0")
 }
 
-/// Retail's two texts for a handle whose object was freed
-/// (tests/fixtures/semantics/retail-captures.txt, `# probe_stale_*`): a
-/// field read or write says the first, a method call the second.
+/// A handle whose object was freed (`# probe_stale_*`): a field read or write raises the first, a
+/// method call the second.
 pub(crate) const DEAD_OBJECT: ErrorKind = ErrorKind::BadType("dead entity is not an object");
 pub(crate) const DEAD_ENTITY: ErrorKind = ErrorKind::BadType("dead entity is not an entity");
 
-/// A call's receiver reads as a `Target` when it is an entity or a heap
-/// struct (`level` is one, and a common receiver in the corpus); `game` is
-/// array-typed, not a struct, so it falls through to `None` here like any
-/// other non-entity, non-struct value: no corpus script uses `game` as a
-/// receiver, which is what makes that safe. `undefined` and any other
-/// value leave the callee's `self` unbound rather than erroring.
+/// An entity or a struct; any other receiver leaves the callee's `self` unbound.
 fn as_target(v: Value) -> Option<Target> {
     match v {
         Value::Entity(e) => Some(Target::Entity(e)),
@@ -645,9 +570,7 @@ fn target_to_value(t: Target) -> Value {
 }
 
 impl Vm {
-    /// Every argument array is shared with the caller's copy
-    /// ([`crate::heap::Heap::share`]). The locals and the operand stack reuse
-    /// a returned frame's buffers ([`Vm::recycle_frame`]).
+    /// Every argument array is shared with the caller's copy ([`crate::heap::Heap::share`]).
     pub(crate) fn make_frame(
         &mut self,
         func_rc: Rc<Function>,
@@ -673,9 +596,8 @@ impl Vm {
         }
     }
 
-    /// A returned frame's buffers, emptied, for the next call's
-    /// [`Self::make_frame`]. The pool keeps as many as the deepest
-    /// call stack it has seen unwind, up to [`FRAME_POOL_MAX`].
+    /// The pool keeps as many as the deepest call stack it has seen unwind, up to
+    /// [`FRAME_POOL_MAX`].
     fn recycle_frame(&mut self, f: Frame) {
         if self.frame_pool.len() < FRAME_POOL_MAX {
             let mut locals = f.locals;
@@ -684,33 +606,9 @@ impl Vm {
         }
     }
 
-    /// Runs instructions on the top frame, following calls and returns
-    /// through `frames`, until the outermost frame in `frames` returns,
-    /// execution reaches a `wait`/`waittill`, or `budget` runs out
-    /// (`Step::Running`).
-    ///
-    /// Precondition: `frames` is non-empty. A caller (the scheduler, once
-    /// it resumes a thread from its saved frame stack) must never invoke
-    /// this with an empty stack; it panics rather than doing nothing,
-    /// since there is no frame to attribute a `ScriptError` to.
-    ///
-    /// `budget` is the number of instructions this call may run before
-    /// giving up with `Step::Running`; every instruction counts against it
-    /// uniformly, `Call`/`CallPtr` included, so the caller decides what
-    /// "budget exhausted" means (the scheduler treats it as an error).
-    /// `thread_id`, when this call is running a real scheduled thread
-    /// (not `call_now`'s throwaway one-shot stack), is that thread's own
-    /// id: `Op::EndOn` uses it to write straight into
-    /// `self.threads[..].endons` the instant it executes, so a registration
-    /// earlier in this call is visible to a notify a nested spawn fires
-    /// later in the very same call, not just to notifies that happen after
-    /// this call returns. `Op::Notify` resolves on the spot too, as
-    /// retail's `VM_Notify` does (`probe_endon_late`); `notifies` collects
-    /// the notifies builtins queue through `Cx::notify`, for the caller to
-    /// apply once this call returns. An error in a thread that a threaded
-    /// call spawns and immediately runs during this call (`spawn` recurses
-    /// into `step_thread`, which recurses back into this function on the new
-    /// thread's own frames) ends that thread, not this one.
+    /// Runs the top frame until the outermost returns, suspends, or `budget` instructions are spent
+    /// (`Step::Running`). `frames` must not be empty. `thread_id` is `None` under `call_now`, which
+    /// drops endons; `notifies` takes what builtins queue, for the caller to apply.
     pub(crate) fn step_frames(
         &mut self,
         host: &mut dyn Host,
@@ -725,11 +623,8 @@ impl Vm {
         let r = loop {
             match self.step_ops(host, frames, remaining, thread_id, notifies) {
                 Err(e) if self.recover_errors && e.kind.recoverable() => {
-                    // Retail below `developer 1` (`Scr_Init`'s flag,
-                    // coduo_lnxded 0x80aa818) leaves the failed
-                    // instruction's results undefined, a conditional jump
-                    // not taken, and runs on (cod11-gsc-language.md,
-                    // "Runtime errors below developer 1").
+                    // Retail below `developer 1` (`Scr_Init`'s flag, coduo_lnxded 0x80aa818) runs
+                    // on past it (cod11-gsc-language.md, "Runtime errors below developer 1").
                     self.record_error(e, true);
                     let f = frames.last_mut().expect("an error leaves its frame on top");
                     let at = (f.ip as usize).saturating_sub(1);
@@ -760,8 +655,6 @@ impl Vm {
     }
 
     /// `step_frames` without the recovery: the first error ends the call.
-    /// Runs the top frame's ops in [`Self::run_ops`] and makes the frame
-    /// stack's change a call or return leaves behind.
     fn step_ops(
         &mut self,
         host: &mut dyn Host,
@@ -775,9 +668,6 @@ impl Vm {
         if self.was_killed(thread_id) {
             return Ok(Step::Returned(Value::Undefined));
         }
-        // What a builtin queued through `Cx::spawn`, drained by
-        // `Op::CallBuiltin` the moment the builtin returns, and a field
-        // hook's own queue (see `run_ops`).
         let mut spawns = Spawns::default();
         loop {
             let depth = frames.len();
@@ -825,8 +715,7 @@ impl Vm {
         }
     }
 
-    /// The array an index write goes to: `cur` itself or its copy
-    /// ([`crate::heap::Heap::own`]), a new one for undefined
+    /// `cur` itself or its copy ([`crate::heap::Heap::own`]), a new one for undefined
     /// (`probe_autoviv`). The caller stores it where it read `cur`.
     #[inline]
     fn writable_array(&mut self, cur: Value) -> Result<Value, ErrorKind> {
@@ -843,11 +732,8 @@ impl Vm {
         !self.killed.is_empty() && thread_id.is_some_and(|id| self.killed.contains(&id))
     }
 
-    /// Runs `fr`'s ops until one calls, returns, suspends or fails, or the
-    /// budget runs out. The instruction pointer, the operand stack's depth
-    /// and the budget live in locals here and go back to `fr` and
-    /// `remaining` on the way out. `depth` is the frame stack's depth with
-    /// `fr` on top.
+    /// Runs `fr`'s ops until one calls, returns, suspends or fails, or the budget runs out. `depth`
+    /// is the frame stack's depth with `fr` on top.
     fn run_ops(
         &mut self,
         host: &mut dyn Host,
@@ -1028,9 +914,8 @@ impl Vm {
             }};
         }
 
-        // A fused `LoadLocal`/`Const`, compare and `JumpIfFalse`: two
-        // numbers compare as `numeric_cmp!` does; any other pair runs the
-        // first op alone, so the compare's error comes from it.
+        // Two numbers compare as `numeric_cmp!` does; any other pair runs the first op alone, so
+        // the compare's error comes from it.
         macro_rules! operand_cmp_jump {
             ($b:expr, $to:expr, $cmp:tt) => {{
                 let b = $b;
@@ -1072,11 +957,8 @@ impl Vm {
             #[cfg(test)]
             let mut nested_spent = 0u32;
 
-            // Test-only: `stack_effect`'s table checked against what this
-            // op does to the operand stack. A non-threaded `Call`/`CallPtr`
-            // pushes its value onto this frame only once the callee's
-            // `Return` runs, so that pair is checked through
-            // `Frame::stack_effect_check` instead (`step_ops`).
+            // Test-only: `stack_effect`'s table against what this op does. A plain call pushes its
+            // value once the callee returns, so `Frame::stack_effect_check` covers it.
             #[cfg(test)]
             let (dbg_pop, dbg_push) = crate::bytecode::stack_effect(&code[at]);
             #[cfg(test)]
@@ -1177,11 +1059,8 @@ impl Vm {
                             };
                             self.heap.get_index(id, k)
                         }
-                        // A vector reads its components under 0..2 as
-                        // floats: `_utility::vectorScale` does so on every
-                        // stock S&D plant. What retail does with any other
-                        // key is unmeasured, so it is refused rather than
-                        // guessed.
+                        // `_utility::vectorScale` reads 0..2. What retail does with any other key
+                        // is not measured, so it is refused.
                         Value::Vector(v) => {
                             let Value::Int(i) = key else {
                                 fail!(is_not(key.type_name(), "a vector index"));
@@ -1191,10 +1070,8 @@ impl Vm {
                             };
                             Value::Float(c)
                         }
-                        // A string reads one character under an int key;
-                        // past the end is fatal (`probe_string_index`, 1.1d
-                        // and UO). UO's `_gameobjects::main` splits a name
-                        // this way.
+                        // One character under an int key; past the end is fatal
+                        // (`probe_string_index`, 1.1d and UO).
                         Value::String(a) => {
                             let Value::Int(i) = key else {
                                 fail!(is_not(key.type_name(), "a string index"));
@@ -1208,9 +1085,8 @@ impl Vm {
                             let c = (b as char).to_string();
                             Value::String(self.interner.intern_exact(&c))
                         }
-                        // `level["k"]`, `self["k"]` on `level`, `anim["k"]`
-                        // compile and fail here on 1.1d and UO; 1.5b reads
-                        // undefined (`probe_level_bracket_read`).
+                        // A bracket read on `level`, `self` or `anim` fails here on 1.1d and UO;
+                        // 1.5b reads undefined (`probe_level_bracket_read`).
                         Value::Struct(_) if self.rules.struct_index_reads_undefined => {
                             Value::Undefined
                         }
@@ -1232,9 +1108,8 @@ impl Vm {
                     let Some(k) = array_key(key) else {
                         fail!(is_not(key.type_name(), "an array index"));
                     };
-                    // `a[0] = a`: the value read the array the target then
-                    // owned in place. An array is a value; the element
-                    // takes the array as it stood, not a cycle.
+                    // `a[0] = a`: an array is a value, so the element takes the array as it stood,
+                    // not a cycle.
                     if let Value::Array(a) = v
                         && self.heap.reaches(a, id)
                     {
@@ -1372,10 +1247,8 @@ impl Vm {
                         &stack[base..sp]
                     ));
                     sp = base - usize::from(has_recv);
-                    // Retail's `Scr_ExecEntThread` from inside a builtin:
-                    // each queued thread runs to its first suspend here,
-                    // before the calling thread's next instruction (see
-                    // `Cx::spawn`).
+                    // `Scr_ExecEntThread` from inside a builtin: each queued thread runs to its
+                    // first suspend before the caller's next op.
                     if !pending_spawns.is_empty() {
                         let (pending, field) = (&mut *pending_spawns, &mut *field_spawns);
                         self.outer_frames += depth as u32;
@@ -1574,10 +1447,8 @@ impl Vm {
                     let Some(seconds) = to_f32(s) else {
                         fail!(no_cast(s, "float"));
                     };
-                    // Retail's two refusals, in its order: a negative wait
-                    // (NaN included), then one the 24-bit clock cannot
-                    // hold (docs/research/cod11-gsc-language.md, "The
-                    // script clock").
+                    // Retail's order: a negative wait (NaN included), then one the 24-bit clock
+                    // cannot hold (docs/research/cod11-gsc-language.md, "The script clock").
                     if seconds.is_nan() || seconds < 0.0 {
                         fail!(ErrorKind::Custom(format!(
                             "negative wait of {} is not allowed",
@@ -1616,29 +1487,19 @@ impl Vm {
                         matches,
                     }));
                 }
-                // `notify` and `endon` both resolve where they execute:
-                // neither runs another thread (a woken waiter only turns
-                // runnable), so there is no reentrancy, and an endon
-                // registered earlier in a step must be visible to a notify a
-                // nested spawn fires later in that same step.
+                // `notify` and `endon` take effect where they execute: an endon must be visible to
+                // a notify a nested spawn fires later in the same step.
                 Op::Notify { argc } => {
                     let base = sp - argc as usize;
                     sp = base;
                     let (target, event) = event!(EVENT_NOTIFY);
-                    // Resolved here, as retail's `VM_Notify` is: the endon
-                    // kills land and the waiters turn runnable now, so a
-                    // thread this step spawns after the notify neither
-                    // dies by it nor wakes to it (`probe_endon_late`). A
-                    // waiter only turns runnable; nothing runs here. The
-                    // arguments are read where they lie, above the stack.
+                    // A thread this step spawns after the notify neither dies by it nor wakes to it
+                    // (`probe_endon_late`). A waiter only turns runnable; nothing runs here.
                     let args = &stack[base..base + argc as usize];
                     self.notify_from(thread_id, target, event, args);
                 }
-                // Fused runs (`bytecode::fuse`): each takes its fast path
-                // only when its whole run fits the budget and its values
-                // are ones it answers without failing, and otherwise runs
-                // its run's first op alone, the next op then running from
-                // `fast` at `at + 1`.
+                // Fused runs (`bytecode::fuse`): the fast path only when the whole run fits the
+                // budget and cannot fail; else the first op alone, the rest from `at + 1`.
                 Op::LoadLocal2(a, b) => {
                     push!(locals[a as usize]);
                     if left > 0 {
@@ -1908,9 +1769,7 @@ impl Vm {
                 }
                 Op::EndOn => {
                     let (target, event) = event!(EVENT_ENDON);
-                    // No thread to register against under `call_now`
-                    // (`thread_id` is `None` there); the registration is
-                    // simply dropped.
+                    // Under `call_now` there is no thread to register against.
                     if let Some(id) = thread_id
                         && let Some(idx) = self.thread_index(id)
                     {
@@ -1980,9 +1839,8 @@ impl Vm {
         v
     }
 
-    /// [`Vm::spawn`] from a thread call in a step with `left` instructions
-    /// and `depth` frames: the new thread runs on what the step has left and
-    /// on top of its frames. The instructions it spent.
+    /// The new thread runs on what the step has left and on top of its frames. Returns the
+    /// instructions it spent.
     fn spawn_nested(
         &mut self,
         host: &mut dyn Host,
@@ -1999,10 +1857,8 @@ impl Vm {
         left - self.pool.take().unwrap_or(0)
     }
 
-    /// Runs the threads a builtin just queued (`Cx::spawn`), each to its
-    /// first suspend, as retail's `Scr_ExecEntThread` from inside a builtin
-    /// does, before the calling thread's next op; whether any ran. `func`
-    /// and `at` name the call, for an unknown function's error.
+    /// Runs the threads a builtin queued, each to its first suspend; whether any ran. `func` and
+    /// `at` name the call, for an unknown function's error.
     #[inline(never)]
     fn run_builtin_spawns(
         &mut self,
@@ -2045,9 +1901,8 @@ impl Vm {
             if let Some(token) = queued.then {
                 let mut cx = self.cx(notifies, field_spawns);
                 host.spawn_returned(&mut cx, token);
-                // The engine code after one `Scr_ExecEntThread` may start
-                // the next: those threads go ahead of the rest of the
-                // builtin's queue.
+                // The engine code after one `Scr_ExecEntThread` may start the next: those go ahead
+                // of the rest of the queue.
                 for next in field_spawns.drain(..).rev() {
                     queue.push_front(next);
                 }
@@ -2135,10 +1990,7 @@ sw(v)
         }
     }
 
-    /// A fused run answers as its ops do one at a time, whatever budget
-    /// cuts it, whatever types reach it, and with or without the error
-    /// recovery: every budget up to past the script's end, against the same
-    /// script with `Prepared::fast` left empty.
+    /// Against the same script with `Prepared::fast` left empty.
     #[test]
     fn fused_runs_answer_as_their_ops_at_every_budget() {
         let src = r#"

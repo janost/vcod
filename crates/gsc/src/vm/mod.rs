@@ -1,8 +1,6 @@
-//! The `Host` trait, the heap-backed struct/entity/array data model at
-//! runtime, and the `Vm` handle around them. The instruction loop that walks
-//! `bytecode::Op` lives in `interp`; thread scheduling (`start_thread`,
-//! `notify`, `run_frame`) lives in `sched`. Both are child modules, not
-//! siblings, because they read `Vm`'s private fields directly.
+//! The `Host` trait, the struct, entity and array model at run time, and the `Vm` around them.
+//! `interp` holds the instruction loop, `sched` the threads; both are child modules because they
+//! read `Vm`'s private fields.
 
 use std::rc::Rc;
 
@@ -18,17 +16,8 @@ mod interp;
 pub mod profile;
 pub mod sched;
 
-/// `self`/a call's receiver, once resolved to something field access and
-/// notify/waittill/endon can key on. `level` is a heap struct and a
-/// receiver throughout the corpus (`level notify`, `level waittill`,
-/// `level thread`, `level endon` number in the thousands), so this cannot
-/// be `EntId` alone. `game` is array-typed (measured,
-/// tests/fixtures/semantics/retail-captures.txt `# probe_game`) and never
-/// a receiver in the corpus, so it never reaches `Target` at all. Two
-/// `u32` newtypes rather than `Option
-/// <Value>`: `Value` carries an `f32` and is neither `Eq` nor `Hash`, and
-/// the scheduler uses `Target` as a map key and as `Thread::endons`'s
-/// element type.
+/// A receiver: what a notify, waittill or endon is keyed on. `level` is a struct; `game` is an
+/// array and never one.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Target {
     Entity(EntId),
@@ -42,9 +31,8 @@ enum CarryKey {
     Str(String),
 }
 
-/// `Scr_GetObjectUsage` (0x80a0c4c) over an object's variables: one for
-/// the object, one per defined variable, and an array's own usage over its
-/// holders.
+/// `Scr_GetObjectUsage` (0x80a0c4c): one for the object, one per defined variable, and an array's
+/// own usage over its holders.
 fn object_usage(heap: &Heap, holders: &crate::fxhash::FxHashMap<u32, u32>, vars: &[Value]) -> f64 {
     let mut memo = crate::fxhash::FxHashMap::default();
     usage_of(heap, holders, vars, &mut memo)
@@ -120,10 +108,8 @@ fn array_usage(
     }
 }
 
-/// One value lifted out of a `Vm`'s heap in a form the next one can rebuild:
-/// every atom carried as text, an array or struct as the index of its
-/// [`CarryNode`], because both the interner and the heap ids die with the
-/// old `Vm`.
+/// A value lifted out of a `Vm`'s heap: atoms as text, an array or struct as the index of its
+/// [`CarryNode`], since interner and heap ids die with the `Vm`.
 #[derive(Clone, Debug)]
 enum CarryValue {
     /// `Undefined`, `Int`, `Float` and `Vector`: no heap or interner reach.
@@ -147,11 +133,9 @@ enum CarryNode {
     Struct(Vec<(String, CarryValue)>),
 }
 
-/// The `game[]` table a level hands the next one when `exitLevel(true)` or
-/// `map_restart(true)` asked for it (docs/research/cod11-map-cycle.md,
-/// section 1). Entity handles are dropped to `Undefined` on the way out: the
-/// entity table they named goes with the level, which is what the retail
-/// probe measured (`# probe_persist_restart`, `after_game_ent_defined 0`).
+/// The `game[]` table that `exitLevel(true)` or `map_restart(true)` hands to the next level
+/// (docs/research/cod11-map-cycle.md, section 1). Entity handles become `Undefined`
+/// (`# probe_persist_restart`).
 #[derive(Default, Debug)]
 pub struct GameCarry(ArrayCarry);
 
@@ -263,9 +247,8 @@ impl Lift<'_> {
     }
 }
 
-/// The inverse of `lift_array`, into an array `id` this `Vm` already owns:
-/// node 0 lands in `id`, every other node in a new array or struct, and
-/// each lands once however many places name it.
+/// `lift_array` undone, into an array `id` this `Vm` already owns: node 0 lands in `id`, every
+/// other node once in a new object.
 fn plant_array(heap: &mut Heap, interner: &mut Interner, id: ArrayId, carry: &ArrayCarry) {
     let ids: Vec<Value> = carry
         .nodes
@@ -320,11 +303,8 @@ fn plant_value(interner: &mut Interner, v: &CarryValue, ids: &[Value]) -> Value 
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum ErrorKind {
-    /// The host has no such builtin. Kills the thread that reached it and
-    /// nothing else. The server's `BuiltinSet::unknown_calls` (and, for
-    /// tests, `Loader::missing_builtins`) lists the statically visible ones
-    /// at load time so this is not the first place a host gap
-    /// shows up, but it is still reachable for every one of them.
+    /// The host has no such builtin; the thread dies. `BuiltinSet::unknown_calls` lists the
+    /// statically visible ones at load time.
     MissingBuiltin(Atom),
     BadType(&'static str),
     /// Per-frame instruction cap (`Vm::budget`).
@@ -338,17 +318,13 @@ pub enum ErrorKind {
     /// The host's `G_Error` inside a builtin: the thread dies, the pass
     /// ends there, and the host drops the level.
     GameError(&'static str),
-    /// The level's script variables or interned strings past vcod's
-    /// ceiling (`interp::MAX_VARIABLES`): retail's `exceeded maximum number
-    /// of script variables`. Ends the thread whose op allocated.
+    /// Past `interp::MAX_VARIABLES` or `MAX_STRING_BYTES`: retail's
+    /// `exceeded maximum number of script variables`. Ends the thread whose op allocated.
     TooManyVariables,
-    /// A pass a cap cut short (`Vm::MAX_THREADS_PER_FRAME`,
-    /// `Vm::MAX_PASS_INSTRUCTIONS`). Logged, never raised: the thread it
-    /// names lives on.
+    /// A pass a cap cut short. Logged, never raised: the thread it names lives on.
     PassCap,
-    /// A builtin panicked, with the panic's text, under
-    /// [`contain_builtin_panics`]: the thread dies; what the builtin had
-    /// done before the panic stands.
+    /// A builtin's panic text, under [`contain_builtin_panics`]: the thread dies; what the builtin
+    /// had done stands.
     Panic(String),
 }
 
@@ -362,10 +338,8 @@ pub fn contain_builtin_panics(on: bool) {
     CONTAIN.set(on);
 }
 
-/// `host.builtin`, its panic caught under [`contain_builtin_panics`].
-/// The arguments' strings turn permanent first, the host may keep them,
-/// unless it says this builtin only reads their text
-/// ([`Host::reads_text_only`]).
+/// The host may keep the arguments' strings, so they turn permanent first, unless this builtin only
+/// reads their text ([`Host::reads_text_only`]).
 pub(crate) fn call_builtin(
     host: &mut dyn Host,
     cx: &mut Cx,
@@ -398,9 +372,8 @@ pub(crate) fn call_builtin(
 }
 
 impl ErrorKind {
-    /// Whether retail below `developer 1` runs on past it: every error but
-    /// vcod's own (a builtin it lacks, the instruction cap, the frame cap, a
-    /// wait inside `call_now`), which stand for retail's terminal ones.
+    /// Whether retail below `developer 1` runs on past it: every error but vcod's own, which stand
+    /// for retail's terminal ones.
     pub fn recoverable(&self) -> bool {
         matches!(self, ErrorKind::BadType(_) | ErrorKind::Custom(_))
     }
@@ -423,9 +396,8 @@ impl std::fmt::Display for ErrorKind {
     }
 }
 
-/// One live thread for `Vm::thread_usage`: each frame's position,
-/// innermost first, and its var and endon usage as retail counts them
-/// (cod_lnxded 0x80a0d4c).
+/// One live thread for `Vm::thread_usage`, counted as in cod_lnxded 0x80a0d4c; the innermost frame
+/// first.
 #[derive(Clone, PartialEq, Debug)]
 pub struct ThreadUsage {
     pub stack: Vec<UsagePos>,
@@ -433,19 +405,16 @@ pub struct ThreadUsage {
     pub endons: f32,
 }
 
-/// Where a frame sits, for `Vm::thread_usage`. Ordered by the file's place
-/// in install order, then the source position, so sorting stacks follows
-/// retail's sort by code address (0x80a2218) as far as vcod's compile order
-/// matches retail's.
+/// Where a frame sits. Ordered by install order, then the source position: retail sorts stacks by
+/// code address (0x80a2218), and this follows it as far as vcod's compile order matches.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct UsagePos {
     pub order: u32,
     /// The canonical path, `maps/mp/_load`.
     pub file: String,
     pub at: crate::ast::Pos,
-    /// The instruction's offset in vcod's code, every installed function's
-    /// ops counted in install order: what `@ <offset>` prints, vcod's
-    /// numbering, not retail's bytes.
+    /// What `@ <offset>` prints: vcod's own numbering, every installed function's ops counted in
+    /// install order, not retail's bytes.
     pub offset: u32,
 }
 
@@ -496,9 +465,7 @@ impl std::fmt::Display for InstallError {
     }
 }
 
-/// A thread a builtin queued through `Cx`, and the token
-/// `Host::spawn_returned` is called with once it ran, if it was queued with
-/// one.
+/// `Host::spawn_returned` is called with the token once the thread ran.
 pub(crate) struct QueuedSpawn {
     pub func: FuncRef,
     pub recv: Option<Target>,
@@ -506,15 +473,9 @@ pub(crate) struct QueuedSpawn {
     pub then: Option<u32>,
 }
 
-/// Everything a `Host` callback may reach inside the VM. Borrows disjoint
-/// fields of `Vm`, which is what makes a builtin able to allocate: a single
-/// `&mut Vm` cannot be handed out while `run_frame` holds one.
-///
-/// `notify` and `spawn` both queue rather than acting: no script runs under
-/// a builtin, so a builtin cannot reenter the VM (see `step_thread`). The
-/// two queues differ in when they are applied: a notify waits for the whole
-/// thread step to finish (`step_thread`), while a spawn runs the moment the
-/// builtin returns, before the calling thread's next instruction.
+/// What a `Host` callback may reach: disjoint fields of `Vm`, so a builtin can allocate. Nothing
+/// runs under a builtin: a notify queued here is applied when the thread's step ends, a spawn runs
+/// when the builtin returns.
 pub struct Cx<'a> {
     interner: &'a mut Interner,
     heap: &'a mut Heap,
@@ -540,10 +501,8 @@ impl Cx<'_> {
         self.interner.resolve(a)
     }
 
-    /// The folded spelling, for a host dispatching on a builtin's name.
-    /// `resolve` returns the atom's as-written text (`logPrint`), which is
-    /// what a script built for display needs; a dispatch table needs the
-    /// folded form and should not allocate to get it.
+    /// The folded spelling, for dispatch on a builtin's name; `resolve` returns the text as
+    /// written.
     pub fn resolve_folded(&self, a: Atom) -> &str {
         self.interner.resolve_folded(a)
     }
@@ -578,9 +537,8 @@ impl Cx<'_> {
         self.heap.reach(v);
     }
 
-    /// Gives `s` an undefined `f` if it has none: what reading an unset
-    /// field of an entity leaves on retail's object, which `scriptUsage`
-    /// counts (1.1d `probe_usage_ents`, `read`).
+    /// Gives `s` an undefined `f`: what reading an unset field leaves on retail's object, which
+    /// `scriptUsage` counts (1.1d `probe_usage_ents`, `read`).
     pub fn touch_field(&mut self, s: StructId, f: Atom) {
         self.heap.touch_field(s, f);
     }
@@ -618,23 +576,17 @@ impl Cx<'_> {
         keys
     }
 
-    /// One array's contents, lifted out of this heap for another `Vm`
-    /// (`ArrayCarry`). A host carrying a client's `pers[]` across a level
-    /// boundary takes it here.
+    /// One array's contents for another `Vm`, such as a client's `pers[]` across a level boundary.
     pub fn take_array(&self, a: ArrayId) -> ArrayCarry {
         lift_array(self.heap, self.interner, a)
     }
 
-    /// `take_array`'s inverse, into an array this `Vm` owns. Keys and
-    /// strings re-intern through this interner; existing entries under other
-    /// keys are left alone.
+    /// `take_array` undone, into an array this `Vm` owns; entries under other keys stay.
     pub fn install_array(&mut self, a: ArrayId, carry: &ArrayCarry) {
         plant_array(self.heap, self.interner, a, carry);
     }
 
-    /// The same `%g` rendering string concatenation uses, so a builtin
-    /// formatting a number for a configstring cannot drift from it.
-    /// `None` for a value that has no rendering.
+    /// The `%g` rendering string concatenation uses. `None` for a value that has none.
     pub fn format_number(&self, v: Value) -> Option<String> {
         crate::value::format_number(v, self.interner)
     }
@@ -643,11 +595,7 @@ impl Cx<'_> {
         Target::Struct(self.level)
     }
 
-    /// `game`'s array id. Not a `Target`: `game` is array-typed on retail
-    /// (measured, tests/fixtures/semantics/retail-captures.txt `# probe_game`)
-    /// and, unlike `level`, never appears as a notify/waittill/thread/endon
-    /// receiver anywhere in the corpus, so it has no need for `Target`'s
-    /// entity-or-struct shape.
+    /// `game`'s array id (array-typed on retail, `# probe_game`).
     pub fn game(&self) -> ArrayId {
         self.game
     }
@@ -656,20 +604,9 @@ impl Cx<'_> {
         self.notifies.push((target, event, args));
     }
 
-    /// Queues a thread the interpreter starts, and runs to its first
-    /// suspend, as soon as this builtin returns and before the calling
-    /// thread's next instruction: retail's `Scr_ExecEntThread` from inside a
-    /// builtin, which is how `finishPlayerDamage`'s killing hit gets
-    /// `CodeCallback_PlayerKilled` to have written `self.sessionstate`
-    /// before the line after the builtin reads it. Queued threads start in
-    /// call order. A `func` no installed function answers is an abort
-    /// recorded against the calling thread, which itself carries on.
-    ///
-    /// Only a `Cx` from a builtin or from `Host::spawn_returned` honours
-    /// this. `get_field`/`set_field` and
-    /// `Vm::with_cx` have no point at which running a thread would be
-    /// defined, so a spawn queued through one of those is dropped (and
-    /// `debug_assert`ed against).
+    /// Starts a thread once this builtin returns, before the caller's next op: retail's
+    /// `Scr_ExecEntThread`. An unknown `func` is an abort recorded against the caller. Only for a
+    /// `Cx` from a builtin or `Host::spawn_returned`: any other drops it.
     pub fn spawn(&mut self, func: FuncRef, recv: Option<Target>, args: Vec<Value>) {
         self.spawns.push(QueuedSpawn {
             func,
@@ -679,13 +616,9 @@ impl Cx<'_> {
         });
     }
 
-    /// `spawn`, and then `Host::spawn_returned(token)` once the thread has
-    /// run to its first suspend, or failed to start, before the next queued
-    /// thread starts: the engine code a builtin runs after its own
-    /// `Scr_ExecEntThread` returns. A spawn queued from that hook starts
-    /// next, ahead of the rest of the builtin's queue, which is how a builtin
-    /// whose engine loop starts one thread per pass (`G_RadiusDamage`) runs
-    /// each pass after the previous thread.
+    /// `spawn`, then `Host::spawn_returned(token)` once the thread suspended or failed to start. A
+    /// spawn from that hook goes ahead of the rest of the queue, so a loop of one thread per pass
+    /// (`G_RadiusDamage`) runs each pass after the previous thread.
     pub fn spawn_then(
         &mut self,
         func: FuncRef,
@@ -744,18 +677,14 @@ pub trait Host {
         self.set_field(cx, ent, field, value)
     }
 
-    /// Whether `ent` still names the object it was handed out for. A handle
-    /// that does not is retail's dead entity: `isDefined` reads 0 on it and
-    /// a field access or method call on it is fatal, which the VM raises
-    /// before the host sees either. A host that never frees can keep the
-    /// default.
+    /// Whether `ent` still names the object it was handed out for. If not, the VM reads `isDefined`
+    /// as 0 and raises on a field or method before the host sees it.
     fn is_live(&self, _ent: EntId) -> bool {
         true
     }
 
-    /// [`Host::get_field`] on a live entity, `None` for a dead one
-    /// ([`Host::is_live`]): a script's field read, which a host that looks
-    /// the entity up once for both can answer in one call.
+    /// [`Host::get_field`] on a live entity, `None` for a dead one: one call, so a host can look
+    /// the entity up once.
     fn get_live_field(&mut self, cx: &mut Cx, ent: EntId, field: Atom) -> Option<Value> {
         self.is_live(ent).then(|| self.get_field(cx, ent, field))
     }
@@ -764,21 +693,16 @@ pub trait Host {
     /// here starts before the builtin's remaining queued threads.
     fn spawn_returned(&mut self, _cx: &mut Cx, _token: u32) {}
 
-    /// Whether builtin `name` only reads its arguments' text while it runs
-    /// and keeps no `Atom` of theirs (a print, a log line). The VM leaves
-    /// a string built at run time among them temporary, for a sweep to free
-    /// once nothing names it ([`Vm::collect`]); for any other builtin it
-    /// turns permanent, so whatever the host keeps stays valid.
+    /// Whether builtin `name` keeps no `Atom` of its arguments (a print, a log line). Their
+    /// run-time strings then stay temporary, for [`Vm::collect`] to free; any other builtin's turn
+    /// permanent.
     fn reads_text_only(&mut self, _cx: &Cx, _name: Atom) -> bool {
         false
     }
 
-    /// Pushes every struct and array value the host holds between frames
-    /// (an entity's script struct, an engine field, a queued notify's
-    /// arguments) onto `out`. [`Vm::run_frame`] sweeps the heap at its end
-    /// ([`Vm::collect`]) and frees whatever neither the VM nor this names,
-    /// so a value left out reads as an emptied slot another allocation
-    /// takes.
+    /// Pushes every struct and array value the host holds between frames onto `out`.
+    /// [`Vm::collect`] frees what neither the VM nor this names, so a value left out reads as a
+    /// slot another allocation took.
     fn roots(&self, out: &mut Vec<Value>);
 }
 
@@ -794,10 +718,8 @@ impl From<StructId> for Target {
     }
 }
 
-/// A `Vm`'s compiled closure without any of its run state: the installed
-/// functions and the interner their atoms index. [`Vm::program`] takes one
-/// straight after loading and [`Vm::from_program`] starts a fresh `Vm` on
-/// it, so a level that reloads the same scripts skips the compile.
+/// The installed functions and the interner their atoms index, without run state:
+/// [`Vm::from_program`] starts a level that reloads the same scripts without a compile.
 #[derive(Clone)]
 pub struct Program {
     interner: Interner,
@@ -806,9 +728,8 @@ pub struct Program {
 }
 
 impl Program {
-    /// How many atoms the compile interned: an atom below it names
-    /// something the scripts or their loader spelled, as retail's
-    /// canonical strings do (`scriptUsage`'s radiant keys).
+    /// An atom below it names something the scripts or their loader spelled, as retail's canonical
+    /// strings do (`scriptUsage`'s radiant keys).
     pub fn atom_count(&self) -> u32 {
         self.interner.texts().count() as u32
     }
@@ -822,9 +743,8 @@ pub struct Vm {
     layout: CodeLayout,
     level: StructId,
     game: ArrayId,
-    /// The bare `anim`, a struct of its own like `level`
-    /// (`probe_anim_dot`, cod11-gsc-language.md "Why: the compiler types
-    /// the bare globals").
+    /// The bare `anim`, a struct like `level` (`probe_anim_dot`, cod11-gsc-language.md "Why: the
+    /// compiler types the bare globals").
     anim: StructId,
     /// The game's rules ([`Vm::apply_profile`]).
     rules: VmProfile,
@@ -841,11 +761,8 @@ pub struct Vm {
     /// The order threads were queued in, for the scheduler's last-in,
     /// first-out pick (`Thread::seq`).
     next_seq: u64,
-    /// Instructions a thread may run in one scheduling step before it is
-    /// aborted with `ErrorKind::Budget`. Every instruction counts against
-    /// it, `Call`/`CallPtr` included, and so does every instruction of the
-    /// threads it spawns and runs mid-step (`pool`). The heaviest stock
-    /// step, a CoD4 map's load with the threads it starts, runs 394,000.
+    /// Instructions one step may run before `ErrorKind::Budget`, those of the threads it spawns
+    /// included (`pool`). The heaviest stock step, a CoD4 map's load, runs 394,000.
     budget: u32,
     /// What the step running a thread call or a builtin's spawns has left,
     /// for the spawned thread's immediate run to draw on and hand back.
@@ -853,36 +770,27 @@ pub struct Vm {
     /// Instructions the outermost steps have run, for a pass's ceiling
     /// (`sched::MAX_PASS_INSTRUCTIONS`).
     spent: u64,
-    /// The frames of the threads under the running one on the native
-    /// stack, each waiting on a thread it spawned to suspend. Retail's one
-    /// script call stack holds them all (`interp::MAX_FRAMES`).
+    /// The frames under the running thread on the native stack, each waiting on a thread it
+    /// spawned: retail keeps one stack for all (`interp::MAX_FRAMES`).
     outer_frames: u32,
-    /// The script clock every `wait` counts from (`Vm::time`): the last
-    /// frame's `level.time` between frames, a thread's own due time while
-    /// `run_frame` walks it forward. Only `set_time` and `run_frame` move it.
+    /// The script clock every `wait` counts from ([`Vm::time`]): the last frame's `level.time`
+    /// between frames, a thread's own due time while `run_frame` walks it forward.
     now_ms: i32,
-    /// How many `spawn` calls are currently nested on the native Rust
-    /// stack (a thread whose immediate run itself spawns a thread, whose
-    /// immediate run spawns another, ...); `outer_frames` bounds it.
+    /// `spawn` calls nested on the native stack; `outer_frames` bounds it.
     spawn_depth: u32,
-    /// The threads that have died of an error, in the order they died, up
-    /// to `MAX_RECORDED_ABORTS`; with `recover_errors` on, every runtime
-    /// error, the threads having run on past them. `run_frame` returns the
-    /// part its own pass added; `start_thread` returns none, so read its
-    /// threads' back with `aborts`.
+    /// Every runtime error, in order, up to `MAX_RECORDED_ABORTS`; only without `recover_errors`
+    /// did its thread die.
     aborts: Vec<ScriptError>,
     /// How many threads have died in total, including the ones `aborts`
     /// stopped recording, so a truncated list cannot pass for a whole one.
     aborts_seen: u32,
     /// A thread raised [`ErrorKind::GameError`] since the pass began.
     game_error: bool,
-    /// Each logged error's place and kind, its payload aside: the text it
-    /// was first logged with, when it was last logged and how often it came
-    /// again since ([`Vm::log_repeating`]).
+    /// Each logged error's place and kind, with its first text, when it was last logged and how
+    /// often it came since ([`Vm::log_repeating`]).
     error_log: FxHashMap<ErrorKey, (String, std::time::Instant, u32)>,
-    /// Retail's mode below `developer 1`: a runtime error leaves the failed
-    /// instruction's results undefined and the thread runs on
-    /// (`step_frames`). Off, as at `developer 1`, the thread dies.
+    /// Retail below `developer 1`: a failed instruction's results read undefined and the thread
+    /// runs on. Off, the thread dies.
     recover_errors: bool,
     /// The frame a frame-counted `wait` counts ([`Vm::set_frame_ms`]).
     frame_ms: i32,
@@ -981,11 +889,9 @@ impl Vm {
         self.recover_errors = on;
     }
 
-    /// The server frame's length under [`VmProfile::frame_waits`], 50 ms by
-    /// default (`sv_fps` 20). Retail's script clock counts `G_RunFrame`s,
-    /// so a `wait 5` at `sv_fps` 40 is 100 frames of 25 ms: 2.5 s of
-    /// `level.time` (VERIFIED live, cod4-server-frame.md 8). A wait
-    /// already parked keeps the length it was taken at.
+    /// The server frame's length under [`VmProfile::frame_waits`], 50 ms by default. Retail counts
+    /// `G_RunFrame`s, so a `wait 5` at `sv_fps` 40 is 2.5 s of `level.time`
+    /// (cod4-server-frame.md 8). A parked wait keeps the length it was taken at.
     pub fn set_frame_ms(&mut self, ms: i32) {
         self.frame_ms = ms.max(1);
     }
@@ -1014,9 +920,8 @@ impl Vm {
         self.vars() > self.max_vars / 2 || self.interner.memory() > self.max_string_bytes / 2
     }
 
-    /// Whether the variables or the interned strings are past the level's
-    /// ceiling. The first call that finds them under it logs the count and
-    /// `at`, the op that allocated.
+    /// Whether the level is past its variable or string limit. Half way there it logs the count and
+    /// `at`, the op that allocated, once.
     #[cold]
     pub(crate) fn over_ceiling(&mut self, at: impl FnOnce() -> ScriptError) -> bool {
         let (vars, bytes) = (self.vars(), self.interner.memory());
@@ -1037,11 +942,8 @@ impl Vm {
         false
     }
 
-    /// Frees every struct and array neither the VM nor `host` holds
-    /// ([`Heap::collect`]), and every temporary string none of them names
-    /// ([`Interner::sweep`]). Only between frames: a thread being stepped
-    /// has its frames off the thread list. [`Vm::run_frame`] calls it once
-    /// enough has been allocated since the last sweep.
+    /// Frees every struct, array and temporary string neither the VM nor `host` names. Only between
+    /// frames: a thread being stepped has its frames off the thread list.
     pub fn collect(&mut self, host: &dyn Host) {
         debug_assert!(self.spawn_depth == 0 && self.pool.is_none());
         let target = |t: &Target| match *t {
@@ -1093,9 +995,8 @@ impl Vm {
         self.threads.len()
     }
 
-    /// Every live thread as the `scriptUsage` console command reports it
-    /// (cod_lnxded 0x809d2d0): its call stack innermost first, the locals
-    /// it holds and the endons it registered.
+    /// As `scriptUsage` reports them (cod_lnxded 0x809d2d0): the call stack innermost first, the
+    /// locals held and the endons registered.
     pub fn thread_usage(&self) -> Vec<ThreadUsage> {
         let holders = self.array_holders();
         let usage = |vars: &[Value]| object_usage(&self.heap, &holders, vars);
@@ -1143,9 +1044,8 @@ impl Vm {
             .collect()
     }
 
-    /// How many struct fields, array elements and frame locals hold each
-    /// array: `refCount + 1`, which `scriptUsage` divides an array's usage
-    /// by.
+    /// How many fields, elements and frame locals hold each array: `refCount + 1`, by which
+    /// `scriptUsage` divides an array's usage.
     fn array_holders(&self) -> crate::fxhash::FxHashMap<u32, u32> {
         let mut holders = self.heap.array_holders();
         for v in self
@@ -1161,12 +1061,9 @@ impl Vm {
         holders
     }
 
-    /// `scriptUsage`'s var usage summed over `objects` (an entity's or HUD
-    /// element's struct and the target its notifies go to), as 0x809d6ec
-    /// adds `Scr_GetObjectUsage` per object: one for the object, one per
-    /// field `named` passes (an array its own usage over its holders), and
-    /// with any `waittill` or `endon` on it, two plus per event name two
-    /// plus one per registration (1.1d `probe_usage_ents`).
+    /// `scriptUsage`'s var usage over `objects`, an entity's struct and the target its notifies go
+    /// to (0x809d6ec, 1.1d `probe_usage_ents`): one per object, one per field `named` passes, and
+    /// with any `waittill` or `endon` on it two, plus two per event name and one per registration.
     pub fn objects_usage(
         &self,
         objects: impl Iterator<Item = (StructId, Target)>,
@@ -1210,27 +1107,18 @@ impl Vm {
         })
     }
 
-    /// The length of every string the VM holds, for the `stringUsage`
-    /// console command: the permanent ones, and the temporary ones the last
-    /// sweep kept or built since.
+    /// For the `stringUsage` console command; unswept temporary strings included.
     pub fn string_lengths(&self) -> Vec<usize> {
         self.interner.texts().map(str::len).collect()
     }
 
-    /// How many aborts `aborts` keeps. Invented, not measured: retail has no
-    /// abort log at all. Any number large enough to hold a broken map load
-    /// works; the cap only bounds what a server running for hours with a
-    /// thread dying every frame accumulates. Every abort is logged (a
-    /// repeat as a count, `record_error`) whatever the cap, and
-    /// `abort_count` counts past it.
+    /// vcod's: retail keeps no such log. `abort_count` counts past it.
     const MAX_RECORDED_ABORTS: usize = 256;
 
     /// How often a repeating error's count is logged.
     const REPEAT_LOG: std::time::Duration = std::time::Duration::from_secs(10);
 
-    /// Places [`Self::log_repeating`] tracks before it starts over. vcod's;
-    /// the key is a source position, so only a script with this many
-    /// failing lines reaches it.
+    /// vcod's limit on the places [`Self::log_repeating`] tracks before it starts over.
     const MAX_ERROR_PLACES: usize = 4096;
 
     /// Logs a runtime error, counts it, and keeps it in `aborts` up to the
@@ -1250,12 +1138,9 @@ impl Vm {
         }
     }
 
-    /// Logs `text` of `e` the first time its place and kind come up, then
-    /// their count every [`Self::REPEAT_LOG`], whatever script value the
-    /// text names. Retail prints every error, and only under `developer` or
-    /// `logfile` (cod11-gsc-language.md, "Runtime errors below developer
-    /// 1"); a line a frame buries a dedicated server's log, so this
-    /// divergence is in the log only.
+    /// Logs `text` the first time `e`'s place and kind come up, then their count every
+    /// [`Self::REPEAT_LOG`]. vcod's: retail prints every error, and only under `developer` or
+    /// `logfile` (cod11-gsc-language.md, "Runtime errors below developer 1").
     fn log_repeating(
         &mut self,
         e: &ScriptError,
@@ -1293,11 +1178,8 @@ impl Vm {
         }
     }
 
-    /// The threads that have died of an error since this `Vm` was built, in
-    /// the order they died, up to `MAX_RECORDED_ABORTS` of them. A host that
-    /// starts its level-load threads with `start_thread` reads them back
-    /// here; `describe` renders one. Compare the length against
-    /// `abort_count` to see whether the list is the whole story.
+    /// The first `MAX_RECORDED_ABORTS` errors since this `Vm` was built; `abort_count` tells
+    /// whether there were more.
     pub fn aborts(&self) -> &[ScriptError] {
         &self.aborts
     }
@@ -1338,46 +1220,30 @@ impl Vm {
         &self.interner
     }
 
-    /// The struct/array store, for a host that needs to allocate an array
-    /// or struct (`getentarray`, `spawnstruct`) or read/write a field or
-    /// element from outside the instruction loop. `Heap`'s own methods are
-    /// the API: bounds-checked, so an id the host mishandles reads
-    /// `Undefined` or drops a write rather than panicking. A string read
-    /// here is not pinned (`Interner::pin`): a host that keeps one reads it
-    /// through `Cx` instead.
+    /// For the host's own allocations and reads outside the instruction loop. An id the host
+    /// mishandles reads `Undefined` or drops the write. A string read here is not pinned
+    /// (`Interner::pin`): read one to keep through `Cx`.
     pub fn heap(&self) -> &Heap {
         &self.heap
     }
 
-    /// `level` as a call/notify/waittill/endon target, for a host driving
-    /// e.g. `level notify(...)` or reading `level.callbackStartGameType`
-    /// from outside a script.
+    /// `level` as a call, notify, waittill or endon target.
     pub fn level(&self) -> Target {
         Target::Struct(self.level)
     }
 
-    /// `level`'s struct id. `level()` returns a `Target` for notify and call
-    /// receivers; this is for the host's own heap reads between frames (the
-    /// server's script host). A builtin holds a `Cx`, which has no such
-    /// pair.
+    /// `level`'s struct, for the host's heap reads between frames.
     pub fn level_id(&self) -> StructId {
         self.level
     }
 
-    /// `game`'s array id, the other heap object every `Vm` preallocates.
-    /// `game` is array-typed on retail (measured,
-    /// tests/fixtures/semantics/retail-captures.txt `# probe_game`) and
-    /// never a notify/call receiver in the corpus, so there is no
-    /// `Target`-returning counterpart the way `level()`/`level_id()` split;
-    /// this is the only accessor. Same caveat as `level_id`: unused outside
-    /// this file's tests until a host needs it from inside a builtin.
+    /// `game`, an array on retail (`# probe_game`).
     pub fn game_id(&self) -> ArrayId {
         self.game
     }
 
-    /// `game[]` lifted out for the next level (`GameCarry`). The heap it
-    /// came from dies with this `Vm`, so the copy is deep and every atom in
-    /// it travels as text; an entity handle becomes `Undefined`.
+    /// `game[]` for the next level: a deep copy with every atom as text, an entity handle as
+    /// `Undefined`.
     pub fn take_game(&self) -> GameCarry {
         GameCarry(self.take_array(self.game))
     }
@@ -1411,23 +1277,13 @@ impl Vm {
         self.functions.values().map(Rc::as_ref)
     }
 
-    /// Whether `f` is installed. `start_thread` panics on a miss, so a
-    /// caller holding a `FuncRef` built from a name it did not choose (a
-    /// command-line gametype, say) asks here first.
+    /// `start_thread` panics on a miss, so ask here first about a name you did not choose.
     pub fn has_function(&self, f: FuncRef) -> bool {
         self.functions.contains_key(&f)
     }
 
-    /// Rejects a function that fails `bytecode::stack_depth`'s abstract
-    /// stack walk instead of installing it. That check is the only thing
-    /// standing between a compiler bug and a panic in `step_frames` (which
-    /// trusts the stack discipline it proves), so it has to run here, on
-    /// every function this ever accepts, not just in the compiler's own
-    /// test suite, which is the only place it ran before. Also rejects a
-    /// function whose `FuncRef` collides with one already installed, rather
-    /// than silently overwriting it. Both checks run over the whole batch
-    /// before anything is inserted, so a rejected `install` call changes
-    /// nothing.
+    /// All or nothing. Refuses a function that fails the stack walk (`bytecode::stack_depth`),
+    /// which `run_ops` relies on, and a `FuncRef` already installed.
     pub fn install(&mut self, fns: Vec<Function>) -> Result<(), InstallError> {
         let mut prepared = Vec::with_capacity(fns.len());
         for f in &fns {
@@ -1459,8 +1315,7 @@ impl Vm {
         Ok(())
     }
 
-    /// Removes previously installed functions, for a loader that rolls back
-    /// a partially loaded reference chain after a later file in it fails.
+    /// For a loader that rolls back a partially loaded reference chain.
     pub fn uninstall(&mut self, refs: &[FuncRef]) {
         for r in refs {
             self.functions.remove(r);
@@ -1491,11 +1346,8 @@ impl Vm {
         }
     }
 
-    /// Runs `f` with a `Cx` over this `Vm`'s interner and heap, for a host that
-    /// needs them before any thread exists (building an object table at map
-    /// load). A `Cx::notify` here has no scheduler step to drain it, and a
-    /// `Cx::spawn` has no `Host` to run the new thread against, so both
-    /// queues are discarded on return; load-time code must do neither.
+    /// Runs `f` with a `Cx`, for a host that builds objects before any thread exists. What it
+    /// notifies or spawns is discarded.
     pub fn with_cx<R>(&mut self, f: impl FnOnce(&mut Cx) -> R) -> R {
         let mut notifies = Vec::new();
         let mut spawns = Vec::new();
@@ -1552,10 +1404,7 @@ pub(crate) mod tests {
             _recv: Option<Target>,
             args: &[Value],
         ) -> Result<Value, ErrorKind> {
-            // Builtin dispatch matches against a fixed lowercase literal, so
-            // it goes through `resolve_folded`: `IPrintLn(...)` must still
-            // reach the "iprintln" arm below. This host is the shape an
-            // embedder copies, so it uses the API rather than folding here.
+            // `IPrintLn(...)` must reach the "iprintln" arm below.
             let n = cx.resolve_folded(name).to_string();
             self.calls.push((n.clone(), args.to_vec()));
             match n.as_str() {
@@ -1622,17 +1471,12 @@ pub(crate) mod tests {
         (v, host)
     }
 
-    /// The mirror of `run` for an expression retail treats as fatal.
     fn run_err(src: &str) -> ScriptError {
         let mut vm = vm_from(src, &VmProfile::COD1);
         call(&mut vm, &mut TestHost::default(), vec![]).expect_err("expected a runtime error")
     }
 
-    /// A script that keeps allocating ends at the level's ceiling with
-    /// `TooManyVariables`, in both error modes, instead of growing the heap,
-    /// the thread list or the interner until the host runs out of memory.
-    /// The ceilings are lowered here so each case stays small. Half way
-    /// there one warning, and no more, names the script and its count.
+    /// The limits are lowered here so each case stays small.
     #[test]
     fn a_leaking_script_ends_at_the_variable_ceiling() {
         for src in [
@@ -1687,9 +1531,7 @@ pub(crate) mod tests {
         vm.heap().get_field(vm.level_id(), f)
     }
 
-    /// A thread that builds and drops arrays every frame, through a helper
-    /// that copies at the write as stock `add_to_array` does, leaves the
-    /// heap flat: what its locals drop is freed and the slots reused.
+    /// Through a helper that copies at the write, as stock `add_to_array` does.
     #[test]
     fn arrays_a_thread_drops_are_freed_and_the_heap_stays_flat() {
         let src = "main() { for (;;) { for (i = 0; i < 100; i++) { \
@@ -1706,12 +1548,6 @@ pub(crate) mod tests {
         assert_eq!(got, want);
     }
 
-    /// What a sweep keeps reads as it did, and the slots it frees go to
-    /// new objects: two locals' array stays two arrays, an array a field
-    /// alone holds still copies for a new holder, `a[0] = a` stores the old
-    /// value, an entity field's array (the host's root) and a notify's
-    /// argument survive, and a struct only an endon or a `waittill` names
-    /// is not reused for another struct's notify.
     #[test]
     fn a_sweep_between_frames_keeps_what_a_script_can_still_reach() {
         let src = r#"main() {
@@ -1761,9 +1597,6 @@ pub(crate) mod tests {
         assert!(vm.heap().vars() < 40, "{} vars", vm.heap().vars());
     }
 
-    /// A thread that builds a new string every iteration, as stock CoD4's
-    /// `logPrint` lines do, leaves the interner flat: the strings nothing
-    /// names any more are freed between frames.
     #[test]
     fn strings_a_thread_drops_are_freed_and_the_interner_stays_flat() {
         let src = "main() { level.n = 0; for (;;) { for (i = 0; i < 100; i++) { \
@@ -1824,10 +1657,6 @@ pub(crate) mod tests {
         fn roots(&self, _: &mut Vec<Value>) {}
     }
 
-    /// What a sweep frees is only what nothing can name: a built string
-    /// handed to a builtin that may keep it, one held as an array key, a
-    /// field, a `waittill`'s event or an `endon`'s all survive sweeps under
-    /// a flood of garbage strings, while what `log` only read is freed.
     #[test]
     fn a_sweep_frees_no_string_the_host_or_a_script_can_still_name() {
         let src = r#"main() {
@@ -1865,8 +1694,6 @@ pub(crate) mod tests {
         assert!(garbage <= 20, "{garbage} garbage strings left");
     }
 
-    /// `s = s + s` stops at `MAX_STRING_LEN` with a script error, in both
-    /// error modes, the interner holding kilobytes rather than gigabytes.
     #[test]
     fn a_doubling_string_stops_at_the_length_cap() {
         for recover in [false, true] {
@@ -1945,9 +1772,7 @@ pub(crate) mod tests {
         assert_eq!(e.kind.to_string(), "undefined is not an object");
     }
 
-    /// Two ints order as ints past 2^24, where `f32` rounds 16777217 to
-    /// 16777216: the plain ops, the fused compare-and-jump forms (local,
-    /// const, a loop bound) and a mixed pair still as floats.
+    /// `f32` rounds 16777217 to 16777216.
     #[test]
     fn two_ints_order_as_ints_past_f32_precision() {
         let (v, _) = run("main() {
@@ -1991,10 +1816,7 @@ pub(crate) mod tests {
         assert_eq!(v.unwrap(), Value::Int(5));
     }
 
-    /// A handle the host calls dead is retail's dead entity: a field read, a
-    /// field write and a method call on it raise before the host sees them,
-    /// while `==` still compares it, equal only to its own copies
-    /// (tests/fixtures/semantics/retail-captures.txt, `# probe_stale_*`).
+    /// tests/fixtures/semantics/retail-captures.txt, `# probe_stale_*`.
     #[test]
     fn a_dead_handle_refuses_fields_and_methods_but_still_compares() {
         let stale = EntId(1, 0);
@@ -2044,10 +1866,6 @@ pub(crate) mod tests {
         assert_eq!(e.kind, ErrorKind::SuspendedInImmediateCall);
     }
 
-    /// `Vm::install` now runs `bytecode::stack_depth` over every function
-    /// before accepting it, so a compiler bug that leaks or underflows the
-    /// stack is a rejected install, not a panic the first time
-    /// `step_frames` reaches the bad instruction.
     #[test]
     fn install_rejects_a_function_that_fails_the_stack_walk() {
         let mut vm = Vm::new();
@@ -2067,10 +1885,6 @@ pub(crate) mod tests {
         assert!(vm.install(vec![bad]).is_err());
     }
 
-    /// A second function sharing a `FuncRef` with one already installed is
-    /// rejected rather than silently replacing it, and rejection is
-    /// all-or-nothing: an earlier function in the same batch is not left
-    /// installed either.
     #[test]
     fn install_rejects_a_duplicate_func_ref_and_installs_neither() {
         let mut vm = Vm::new();
@@ -2096,12 +1910,7 @@ pub(crate) mod tests {
         assert_eq!(vm.functions().count(), 1);
     }
 
-    /// `game[]` across a level boundary (docs/research/cod11-map-cycle.md,
-    /// section 1): strings and numbers survive whole, a nested array comes
-    /// with them, and an entity handle reads `undefined` on the far side,
-    /// which is what the retail probes measured. The two `Vm`s share no
-    /// interner and no heap, so this only passes if the copy is deep and
-    /// every atom was re-interned.
+    /// docs/research/cod11-map-cycle.md, section 1. The two `Vm`s share no interner and no heap.
     #[test]
     fn game_carries_its_contents_into_a_fresh_vm_and_drops_entity_handles() {
         let mut a = Vm::new();
@@ -2146,9 +1955,6 @@ pub(crate) mod tests {
         });
     }
 
-    /// A struct two fields hold, itself among them, carries as one struct:
-    /// each object is lifted and planted once, so sharing and the cycle
-    /// survive and the lift stays linear.
     #[test]
     fn a_shared_and_cyclic_struct_carries_as_one_struct() {
         let mut a = Vm::new();
@@ -2177,8 +1983,7 @@ pub(crate) mod tests {
         });
     }
 
-    /// Forty levels of an array held twice by the level above: 2^40 paths,
-    /// 41 arrays. The carry takes each once and keeps the whole depth.
+    /// 2^40 paths, 41 arrays.
     #[test]
     fn a_doubled_deep_array_carries_in_linear_time_and_whole() {
         let mut a = Vm::new();
@@ -2208,9 +2013,7 @@ pub(crate) mod tests {
         assert_eq!(b.heap().get_index(at, ArrayKey::Int(0)), Value::Int(7));
     }
 
-    /// An array stored into itself takes the array as it stood: retail's
-    /// arrays are values, so `a[0][0]` is undefined, and neither a carry
-    /// nor `scriptUsage` meets a cycle.
+    /// Retail's arrays are values, so `a[0][0]` is undefined.
     #[test]
     fn an_array_stored_into_itself_stores_its_old_value() {
         let (v, _) = run("main() { a = []; a[0] = a; return isdefined(a[0][0]); }");
@@ -2224,9 +2027,6 @@ pub(crate) mod tests {
         assert_eq!(v, Value::Int(0));
     }
 
-    /// `scriptUsage`'s walk takes each array once: a cyclic array a host
-    /// built returns, and a doubled deep array costs its size, not its
-    /// paths, with the acyclic arithmetic unchanged.
     #[test]
     fn script_usage_walks_each_array_once() {
         let mut heap = Heap::new();
