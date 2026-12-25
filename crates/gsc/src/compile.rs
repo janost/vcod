@@ -591,20 +591,8 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    // The subject goes into a hidden local rather than staying `Dup`'d on
-    // the operand stack: bodies fall through into each other with no `Pop`
-    // between them, so the stack depth carried into a body can't depend on
-    // which label jumped there, and a body that runs off its end (an
-    // idiomatic final case with no `break`) needs no matching pop either.
-    //
-    // Arms are walked in source order, `default` included among them: a
-    // `case` tests the hidden local and jumps to this arm's landing
-    // address; `default` isn't tested, it's the address the label chain
-    // falls back to when nothing matches. Either way, an arm with an empty
-    // body has no landing address of its own: its jump site (a `case`'s)
-    // or its role as the fallback (`default`'s) is queued and resolved
-    // against whichever body comes next, which is exactly the fallthrough
-    // the corpus's stacked labels rely on.
+    // The subject sits in a hidden local because arms fall through into each
+    // other with no `Pop` between them.
     fn compile_switch(&mut self, subject: &Expr, arms: &[SwitchArm]) -> Result<(), CompileError> {
         self.compile_expr(subject)?;
         let key = self.emit(Op::SwitchKey(0));
@@ -614,20 +602,8 @@ impl<'a> Compiler<'a> {
         self.emit(Op::StoreLocal(tmp));
 
         let mut case_sites = Vec::with_capacity(arms.len());
-        // A repeated label, `default` counting as one, is `duplicate case
-        // expression`; `1` and `"1"` differ, `"a"` and `"A"` too.
-        let mut seen: Vec<&Expr> = Vec::new();
-        let mut seen_default = false;
-        for arm in arms {
-            let repeated = match &arm.label {
-                ArmLabel::Default => std::mem::replace(&mut seen_default, true),
-                ArmLabel::Case(label) => {
-                    let again = seen.contains(&label);
-                    seen.push(label);
-                    again
-                }
-            };
-            if repeated {
+        for (i, arm) in arms.iter().enumerate() {
+            if arms[..i].iter().any(|a| a.label == arm.label) {
                 return Err(self.err("duplicate case expression"));
             }
             if let ArmLabel::Case(label) = &arm.label {
@@ -645,49 +621,21 @@ impl<'a> Compiler<'a> {
         let chain_end = self.emit(Op::Jump(0));
 
         self.break_stack.push(Vec::new());
-        let mut case_site = case_sites.into_iter();
-        let mut pending: Vec<usize> = Vec::new();
-        let mut default_pending = false;
-        let mut default_addr: Option<u32> = None;
-
+        let mut case_sites = case_sites.into_iter();
+        let mut default_addr = None;
+        // An empty arm emits nothing, so its address is the next body's.
         for arm in arms {
-            let is_default = matches!(arm.label, ArmLabel::Default);
-            let case_jidx = if is_default {
-                None
-            } else {
-                Some(case_site.next().expect("one jump site per case arm"))
-            };
-            if arm.body.is_empty() {
-                if let Some(jidx) = case_jidx {
-                    pending.push(jidx);
-                }
-                default_pending |= is_default;
-                continue;
-            }
             let addr = self.code.len() as u32;
-            if let Some(jidx) = case_jidx {
-                self.patch(jidx, addr);
-            }
-            for p in pending.drain(..) {
-                self.patch(p, addr);
-            }
-            if default_pending || is_default {
-                default_addr = Some(addr);
-                default_pending = false;
+            match arm.label {
+                ArmLabel::Case(_) => {
+                    self.patch(case_sites.next().expect("one jump site per case arm"), addr)
+                }
+                ArmLabel::Default => default_addr = Some(addr),
             }
             self.compile_block(&arm.body)?;
         }
-
-        // Whatever's left over (trailing empty cases, a trailing empty
-        // `default`, or no `default` at all) lands at the switch's end.
         let epilogue = self.code.len() as u32;
         self.patch(key, epilogue);
-        for p in pending.drain(..) {
-            self.patch(p, epilogue);
-        }
-        if default_pending {
-            default_addr = Some(epilogue);
-        }
         self.patch(chain_end, default_addr.unwrap_or(epilogue));
 
         for idx in self.break_stack.pop().unwrap() {
