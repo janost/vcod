@@ -259,7 +259,9 @@ INFERRED (decompile):
 runs its prone block for a prone body and for a deployed LMG.
 
 - Yaw cap: `bg_lmg_yawcap` (55, a mirrored cvar) whenever the held weapon
-  is an LMG, prone and undeployed included; `bg_prone_yawcap` otherwise.
+  is an LMG, prone and undeployed included; `bg_prone_yawcap` otherwise,
+  each the cvar's integer (cod11-mantle.md, "The body swing and the yaw
+  cap").
 - The body swings toward the view only for a prone body not deployed.
 - The view is pulled toward the body only for a prone body without an LMG.
 - The cap and pitch clamp then run as in 1.5.

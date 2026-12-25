@@ -258,7 +258,7 @@ stance, so the target and `eFlags` step to the gun's stance on the mount
     body a degree at a time (the full remainder within a degree), each
     turn pushed into `delta_angles[1]` and marked a refusal; the heading
     moves by the new `d` whenever the 45-unit test failed;
-  - cap: 1.1's 85, measured on the last `d`, placing the view off the new
+  - cap: 1.1's `bg_prone_yawcap`, measured on the last `d`, placing the view off the new
     heading;
   - a refusal sets 0x8000. When the final view is within a degree of the
     view before the cmd and on the same side as the cmd's own view, 0.98

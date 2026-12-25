@@ -223,8 +223,8 @@ fn the_entity_scales_the_prone_body_by_the_eye_leg() {
 }
 
 /// Past the soft edge the body turns toward the view at 55 deg/s, and the
-/// view is held inside 85 degrees of the body by a correction the caller
-/// applies to `delta_angles`.
+/// view is held inside `bg_prone_yawcap` of the body by a correction the
+/// caller applies to `delta_angles`.
 #[test]
 fn a_prone_view_swings_the_body_and_is_capped() {
     let w = flat();
@@ -238,6 +238,7 @@ fn a_prone_view_swings_the_body_and_is_capped() {
     tick(&mut ps, &prone, &w, 20);
     assert_eq!(ps.stance, Stance::Prone);
     assert!((ps.prone_direction).abs() < 0.01);
+    let lying = ps.clone();
 
     // Inside the soft edge the body does not move and nothing is clamped.
     ps.yaw = 60f32.to_radians();
@@ -270,6 +271,37 @@ fn a_prone_view_swings_the_body_and_is_capped() {
         ((ps.yaw.to_degrees() - ps.prone_direction).abs() - PRONE_YAWCAP).abs() < 0.01,
         "the view ends exactly on the cap"
     );
+
+    // The body's yaw and the view's after one frame at `view`.
+    let turned = |rules: MoveRules, cvar: (&str, &str), view: f32| {
+        let mut ps = lying.clone();
+        ps.rules = rules;
+        ps.bg = BgCvars::from_cvars(|n| (n == cvar.0).then(|| cvar.1.to_owned()));
+        ps.yaw = view.to_radians();
+        pmove(&mut ps, &prone, &w, 0.05, &[]);
+        (ps.prone_direction, ps.yaw.to_degrees())
+    };
+    for rules in [MoveRules::V1_1, MoveRules::V1_5, MoveRules::Uo] {
+        let cap = ("bg_prone_yawcap", "40.9");
+        let (body, view) = turned(rules, cap, 150.0);
+        assert!(
+            (view - body - 40.0).abs() < 0.01,
+            "{rules:?}: a cap of 40 holds the view {} off",
+            view - body
+        );
+        let (body, _) = turned(rules, cap, 38.0);
+        assert!(
+            (body - swung).abs() < 0.01,
+            "{rules:?}: a cap of 40 has its soft edge at 35, the body at {body}"
+        );
+        // Only 1.1 has the switch.
+        let (body, _) = turned(rules, ("bg_prone_softyawedge", "0"), 84.0);
+        let want = if rules.v15() { swung } else { 0.0 };
+        assert!(
+            (body - want).abs() < 0.01,
+            "{rules:?}: bg_prone_softyawedge 0, the body at {body}"
+        );
+    }
 }
 
 /// A swing the body does not fit in is refused, and announced through
