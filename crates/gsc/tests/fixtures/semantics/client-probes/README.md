@@ -2823,7 +2823,8 @@ apart; the gsc sends each its buttons, lean and stance through
 target standing, crouched and prone, each level and leaning both ways, then
 the shooter leaning both ways. Each phase logs a grid of `bulletTrace`
 cells across the target and the damage of one sighted round. The recipe is
-in the header of `crates/server/tests/fixtures/leanhit/mp_carentan-leanhit.txt`,
+in the header of
+`crates/server/tests/fixtures/leanhit/mp_carentan-leanhit-press.txt`,
 gated by `crates/server/tests/leanhit_ab.rs`.
 
 Two things its first runs taught: the target's torso yaw stays where his
