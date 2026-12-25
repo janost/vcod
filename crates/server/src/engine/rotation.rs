@@ -164,12 +164,24 @@ pub struct Walk {
     /// The words skipped as `Unknown keyword '%s' in sv_mapRotation.`, in
     /// order; they print before the ending's line.
     pub unknown: Vec<String>,
+    /// The maps [`next_map`] went past, each once.
+    pub missing: Vec<String>,
     /// UO's words, in order; always empty under [`Keywords::Base`].
     pub uo: Vec<UoWord>,
     pub end: End,
 }
 
 impl Walk {
+    /// What the walk prints ahead of its ending: retail's line for a word it does not know,
+    /// vcod's for a map it went past.
+    pub fn skipped(&self) -> Vec<String> {
+        let unknown =
+            (self.unknown.iter()).map(|w| format!("Unknown keyword '{w}' in sv_mapRotation."));
+        let missing = (self.missing.iter())
+            .map(|m| format!("sv_mapRotation: no map {m:?} on this server, trying the next entry"));
+        unknown.chain(missing).collect()
+    }
+
     /// UO: an `exec` anywhere in the walk queues its map as `map <m>
     /// noautoexec` (0x8088a73).
     pub fn noautoexec(&self) -> bool {
@@ -192,6 +204,7 @@ pub fn rotate(rotation: &str, current: &mut String, words: Words, keywords: Keyw
     let mut walk = Walk {
         gametype: None,
         unknown: Vec::new(),
+        missing: Vec::new(),
         uo: Vec::new(),
         end: End::NoMap,
     };
@@ -243,19 +256,15 @@ pub fn next_map(
     let maps = |s: &str| entries(s, words, keywords).len();
     let mut left = (maps(current) + maps(rotation)).saturating_sub(1);
     let mut walk = rotate(rotation, current, words, keywords);
-    let mut skipped: Vec<String> = Vec::new();
     loop {
         match &walk.end {
             End::Map(m) if !exists(m) => {
-                if !skipped.contains(m) {
-                    log::warn!(
-                        "sv_mapRotation: no map {m:?} on this server, trying the next entry"
-                    );
-                    skipped.push(m.clone());
+                if !walk.missing.contains(m) {
+                    walk.missing.push(m.clone());
                 }
             }
             End::Map(_) => return walk,
-            _ if skipped.is_empty() => return walk,
+            _ if walk.missing.is_empty() => return walk,
             _ => {}
         }
         if left == 0 {

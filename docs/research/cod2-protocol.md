@@ -181,10 +181,10 @@ game is up), ping, name. VERIFIED. 1.1's shape, with the `mod` key added.
 `rconPassword`. VERIFIED. A second rcon less than 500 ms after the last one
 from anyone gets no answer, good password or bad (the global at 0x849fbf4).
 VERIFIED. Output goes back through `SV_FlushRedirect` (0x8097050) as
-`print\n<text>` packets of at most 1300 bytes. VERIFIED. vcod logs
-`Rcon from %s:\n%s` or `Bad rcon from %s:\n%s` with the third token for every
-request it answers, as 1.1 and CoD4 1.7 do; whether CoD2 1.3 logs them is not
-recorded. Its window is per address with a wrong-password count, vcod's own
+`print\n<text>` packets of at most 1300 bytes. VERIFIED. The binary holds 1.1's
+`Rcon from %s:\n%s` and `Bad rcon from %s:\n%s` (0x814bc61, 0x814bc4b).
+VERIFIED (the strings). vcod logs the whole command
+(cod11-server-handshake.md, rcon). Its window is per address with a wrong-password count, vcod's own
 (cod11-server-handshake.md, rcon). A command starting `pb_sv_` also runs
 `PbServerForceProcess`. VERIFIED.
 
@@ -1069,9 +1069,14 @@ and `tell`. VERIFIED. Live through rcon:
   for `EXE_DISCONNECTED`). VERIFIED.
 - `map <name>` without `maps/mp/<name>.d3dbsp` prints
   `Can't find map maps/mp/<name>.d3dbsp`. VERIFIED. An unknown command prints
-  nothing back to rcon. VERIFIED live (`banana`).
+  nothing back to rcon. VERIFIED live (`banana`). `map` without a name returns
+  at once (0x808bd46). VERIFIED (decompile). `set` prints `USAGE: set <variable>
+  <value>` (0x8140c20), `seta` and `sets` their own (0x8140e00, 0x8140de0).
+  VERIFIED (the strings).
 
-vcod-server answers all of the above. `map` and `devmap` print the missing-map
+vcod-server answers all of the above, and past retail `Unknown command
+"<word>"`, `Usage: map <mapname>`, `Usage: say <text>` and `Usage: tell <client
+number> <text>` where retail is silent. `map` and `devmap` print the missing-map
 reply; `map`, `devmap`, `map_restart`, `fast_restart` and `map_rotate` run the
 map cycle (cod2-map-cycle.md). On the same recipe the cheat, vote, `where`,
 `setviewpos`, follow and console replies read as retail's (a disconnect's

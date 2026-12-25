@@ -684,7 +684,8 @@ fn a_gametype_script_from_disk_runs() {
         game.rt.level_field_str("probe")
     };
     assert_eq!(probe(&mut sv), "mp_toujane");
-    sv.map_command("mp_carentan", false).unwrap();
+    sv.map_command("mp_carentan", false, &mut Default::default())
+        .unwrap();
     assert_eq!(sv.game.cfg.gametype, "probe_disk");
     assert_eq!(probe(&mut sv), "mp_carentan");
 }
@@ -870,7 +871,8 @@ fn a_map_change_resumes_the_gametype_compile_where_a_fresh_one_lands() {
     let mut sv = Cod2Server::new(super::tests::cfg("mp_toujane"), 7, now);
     sv.load(Some(fs.clone())).unwrap();
     let first = compiled(&sv);
-    sv.map_command("mp_carentan", false).unwrap();
+    sv.map_command("mp_carentan", false, &mut Default::default())
+        .unwrap();
     let changed = compiled(&sv);
     assert!(Rc::ptr_eq(first.gametype(), changed.gametype()));
 
@@ -884,7 +886,9 @@ fn a_map_change_resumes_the_gametype_compile_where_a_fresh_one_lands() {
     let mut uncached = Cod2Server::new(super::tests::cfg("mp_toujane"), 7, now);
     uncached.load(Some(fs.clone())).unwrap();
     uncached.game.level.as_mut().unwrap().rt.forget_compiled();
-    uncached.map_command("mp_carentan", false).unwrap();
+    uncached
+        .map_command("mp_carentan", false, &mut Default::default())
+        .unwrap();
     assert!(!Rc::ptr_eq(
         compiled(&uncached).gametype(),
         changed.gametype()
@@ -1000,7 +1004,9 @@ fn a_map_change_sends_loadingnewmap_then_sleeps() {
         }),
         sleep: Box::new(move |d| slept.borrow_mut().push(format!("sleep {}", d.as_millis()))),
     });
-    rig.sv.map_command("mp_carentan", false).unwrap();
+    rig.sv
+        .map_command("mp_carentan", false, &mut Default::default())
+        .unwrap();
     assert_eq!(
         *events.borrow(),
         [
@@ -1142,22 +1148,54 @@ fn a_cod2_rotation_goes_past_bad_entries() {
     sv.set_cvar("fs_homepath", &home.path().display().to_string());
     sv.load(Some(Rc::new(fs))).unwrap();
     super::tests::connect(&mut sv, now);
-    for (rotation, map, gametype) in [
-        ("map nosuch map mp_bad map mp_carentan", "mp_carentan", "dm"),
-        ("map nosuch", "mp_carentan", "dm"),
-        ("map mp_bad", "mp_carentan", "dm"),
+    for (rotation, map, gametype, says) in [
+        (
+            "bogus map nosuch map mp_bad map mp_carentan",
+            "mp_carentan",
+            "dm",
+            [
+                "Unknown keyword 'bogus' in sv_mapRotation.\n",
+                "no map \"nosuch\" on this server",
+                "map mp_bad failed to load",
+            ],
+        ),
+        (
+            "gametype nosuch map nosuch",
+            "mp_carentan",
+            "dm",
+            [
+                "names no map this server has",
+                "g_gametype nosuch is not a valid gametype, defaulting to dm\n",
+                "",
+            ],
+        ),
+        (
+            "map mp_bad",
+            "mp_carentan",
+            "dm",
+            ["map mp_bad failed to load", "restarting the map", ""],
+        ),
         (
             "gametype broken map mp_toujane gametype tdm map mp_toujane",
             "mp_toujane",
             "tdm",
+            ["", "", ""],
         ),
-        ("gametype broken map mp_carentan", "mp_toujane", "tdm"),
+        (
+            "gametype broken map mp_carentan",
+            "mp_toujane",
+            "tdm",
+            ["map mp_carentan failed to load", "", ""],
+        ),
     ] {
         sv.tick_frames(now, 1);
         let id = sv.server_id();
         sv.set_cvar("sv_mapRotation", rotation);
         sv.set_cvar("sv_mapRotationCurrent", "");
-        sv.push_console("map_rotate");
+        let mut out = Default::default();
+        sv.run_line("map_rotate", &mut out);
+        let out = out.finish().concat();
+        assert!(says.iter().all(|s| out.contains(s)), "{rotation}: {out}");
         sv.exec_console(now);
         assert_eq!(sv.core.loads.checked, rotation, "its bad entries named");
         assert!(sv.fatal().is_none(), "{rotation}");

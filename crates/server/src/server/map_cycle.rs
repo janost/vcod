@@ -262,7 +262,7 @@ impl Server {
         }
         // Step 2.
         if self.game.module.script.is_none() {
-            log::info!("Server is not running.");
+            self.print("Server is not running.\n");
             return Ok(());
         }
         let Some(fs) = self.game.fs.clone() else {
@@ -317,7 +317,7 @@ impl Server {
                     .map(|_| "sv_maxclients")
             };
             if let Some(name) = changed {
-                log::info!("{name} variable change -- restarting.");
+                self.print(&format!("{name} variable change -- restarting.\n"));
                 let map = self.game.cfg.map.clone();
                 return self.spawn_server(&map);
             }
@@ -784,8 +784,14 @@ mod tests {
         let id = sv.game.server_id;
         sv.set_cvar("g_gametype", "tdm");
         now += Duration::from_millis(50);
+        sv.game.redirect = Some(Default::default());
         sv.push_console("map_restart");
         sv.tick(now);
+        let out = sv.game.redirect.take().unwrap().finish().concat();
+        assert!(
+            out.starts_with("print\ng_gametype variable change -- restarting.\n"),
+            "{out}"
+        );
         assert_eq!(
             sv.game.server_id,
             console::next_map_id(id),
@@ -1119,26 +1125,63 @@ mod tests {
             let paks = Rc::get_mut(&mut fs).expect("the one handle");
             let mut bad = (paks.resolve_map(&home).and_then(|p| paks.read(&p))).unwrap();
             bad.truncate(100);
-            paks.overlay("maps/mp/mp_bad.bsp", bad);
-            paks.overlay("maps/mp/mp_bad.gsc", b"main() {}".to_vec());
+            // A stock name: `map` does not look into the overlay.
+            paks.overlay("maps/mp/mp_brecourt.bsp", bad);
             sv.overlay_script("maps/mp/gametypes/broken", BROKEN);
             sv.load_scripts(fs).expect("load the scripts");
             let mut now = Instant::now();
             connected(&mut sv, addr(5), now);
+            let id = sv.game.server_id;
+            sv.game.redirect = Some(Default::default());
+            sv.push_console("devmap mp_brecourt");
+            sv.tick(now);
+            let out = sv.game.redirect.take().unwrap().finish().concat();
+            assert!(out.contains("; the level runs on\n"), "{build}: {out}");
+            assert_eq!(sv.game.server_id, id, "{build}");
+            assert!(
+                sv.configstring(1).contains("\\sv_cheats\\0"),
+                "{build}: cheats after a devmap that failed"
+            );
             let good = format!("gametype broken map mp_harbor gametype tdm map {home}");
-            for (rotation, map, gametype) in [
-                ("map nosuch map mp_bad map mp_harbor", "mp_harbor", "dm"),
-                ("map nosuch", "mp_harbor", "dm"),
-                ("map mp_bad", "mp_harbor", "dm"),
-                (&good, &home, "tdm"),
-                ("gametype broken map mp_harbor", &home, "tdm"),
+            for (rotation, map, gametype, says) in [
+                (
+                    "map nosuch map mp_brecourt map mp_harbor",
+                    "mp_harbor",
+                    "dm",
+                    [
+                        "no map \"nosuch\" on this server, trying the next entry",
+                        "map mp_brecourt failed to load",
+                    ],
+                ),
+                (
+                    "map nosuch",
+                    "mp_harbor",
+                    "dm",
+                    ["names no map this server has", ""],
+                ),
+                (
+                    "map mp_brecourt",
+                    "mp_harbor",
+                    "dm",
+                    ["map mp_brecourt failed to load", "restarting the map"],
+                ),
+                (&good, &home, "tdm", ["", ""]),
+                (
+                    "gametype broken map mp_harbor",
+                    &home,
+                    "tdm",
+                    ["map mp_harbor failed to load", ""],
+                ),
             ] {
                 let id = sv.game.server_id;
                 sv.console_set("sv_mapRotation", rotation);
                 sv.console_set("sv_mapRotationCurrent", "");
+                sv.game.redirect = Some(Default::default());
                 sv.push_console("map_rotate");
                 now += Duration::from_millis(50);
                 sv.tick(now);
+                let out = sv.game.redirect.take().unwrap().finish().concat();
+                assert!(says.iter().all(|s| out.contains(s)), "{rotation}: {out}");
                 assert!(sv.fatal().is_none(), "{build} {rotation}");
                 assert!(sv.game.module.script.is_some(), "{build} {rotation}");
                 assert_ne!(sv.game.server_id, id, "{build} {rotation}: it sits on");

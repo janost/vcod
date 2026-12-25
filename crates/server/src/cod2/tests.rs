@@ -534,7 +534,11 @@ fn cod2_console_replies_read_as_retail() {
             "map mp_nonexist",
             "Can't find map maps/mp/mp_nonexist.d3dbsp\n",
         ),
-        ("banana", ""),
+        ("map", "Usage: map <mapname>\n"),
+        ("devmap", "Usage: devmap <mapname>\n"),
+        ("tell 0", "Usage: tell <client number> <text>\n"),
+        ("set sv_hostname", "USAGE: set <variable> <value>\n"),
+        ("seta sv_hostname", "USAGE: seta <variable> <value>\n"),
         ("say \"hi all\"", ""),
         // The registered spelling, live (cod2-protocol.md 15.4.1.2).
         ("set fs_homepath /", "fs_homepath is write protected.\n"),
@@ -1053,7 +1057,8 @@ fn a_cod2_test_client_joins_and_thinks_on_random_cmds() {
         "{row}"
     );
     // `botport` is the engine's: the next level's test client is `bot1`.
-    sv.map_command("mp_toujane", false).unwrap();
+    sv.map_command("mp_toujane", false, &mut Default::default())
+        .unwrap();
     sv.tick_frames(now, 100);
     let mut out = crate::rcon::Redirect::default();
     sv.exec("status", &mut out);

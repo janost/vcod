@@ -10,6 +10,7 @@ use vcod_common::pk3::Pk3Fs;
 
 use super::{Cod2Server, State};
 use crate::game::cod2::{Cod2Init, Cod2Level};
+use crate::rcon::Redirect;
 
 /// `SV_SpawnServer`'s `NET_Sleep(0xfa)` after `loadingnewmap`. VERIFIED.
 pub const SPAWN_SLEEP_MS: u64 = 250;
@@ -35,18 +36,18 @@ impl Cod2Server {
     /// `SV_SpawnServer` over the running server (0x8093520): `loadingnewmap` to every
     /// client with a gamestate, the load, and every client back to `CS_CONNECTED`. The map
     /// is read with the running level still up: one that does not load leaves it serving.
-    pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
+    pub(super) fn spawn_server(&mut self, map: &str, out: &mut Redirect) -> anyhow::Result<()> {
         use anyhow::Context;
-        self.spawn_map(map)
+        self.spawn_map(map, out)
             .with_context(|| format!("map {map} failed to load"))
     }
 
-    fn spawn_map(&mut self, map: &str) -> anyhow::Result<()> {
+    fn spawn_map(&mut self, map: &str, out: &mut Redirect) -> anyhow::Result<()> {
         let carried = self.game.level.as_ref().map(|l| l.carried_parts());
         let read = (self.game.fs.as_ref())
             .map(|fs| Cod2Level::map_parts(fs, map, carried))
             .transpose()?;
-        self.set_gametype();
+        self.set_gametype(out);
         let p = crate::tick_profile::phase("load/carry");
         let (carry, rigs) = match self.game.level.as_ref() {
             Some(level) => (
@@ -108,18 +109,18 @@ impl Cod2Server {
     /// `SV_MapRestart(1)` (0x808be3e; cod2-map-cycle.md 1.2): in place, no gamestate; the
     /// writes as `d`, then `B` (no `savePersist`) or `n`, then the new id as `d 1`. A
     /// changed `sv_maxclients` spawns instead (cod2-protocol.md 15.4.1.3).
-    pub(super) fn fast_restart(&mut self) -> anyhow::Result<()> {
+    pub(super) fn fast_restart(&mut self, out: &mut Redirect) -> anyhow::Result<()> {
         if self.game.level.is_none() {
             let map = self.game.cfg.map.clone();
-            return self.spawn_server(&map);
+            return self.spawn_server(&map, out);
         }
-        self.set_gametype();
+        self.set_gametype(out);
         let resized = self.game.cvars().modified("sv_maxclients");
         let level = self.game.level.as_mut().expect("a level");
         if resized {
             level.rt.host.save_persist = false;
             let map = self.game.cfg.map.clone();
-            return self.spawn_server(&map);
+            return self.spawn_server(&map, out);
         }
         if self.core.restarted_this_frame() {
             return Ok(());
@@ -179,7 +180,7 @@ impl Cod2Server {
     /// `SV_SetGametype` (0x80924fa): `g_gametype` takes a latched value; a
     /// running level with `savePersist` keeps its own; one with no script
     /// prints retail's line and `dm` goes (cod2-protocol.md 15.4.1.3).
-    pub(super) fn set_gametype(&mut self) {
+    pub(super) fn set_gametype(&mut self, out: &mut Redirect) {
         self.game.cvars_mut().apply_latched_of(&["g_gametype"]);
         let persist = self.game.level.as_ref().is_some_and(|l| l.save_persist());
         let mut gametype = if persist {
@@ -191,7 +192,7 @@ impl Cod2Server {
         if !self.gametype_valid(&gametype) {
             use crate::engine::gametype::{DIR, FALLBACK, fall_back, names};
             let files = self.game.fs.as_ref().map(|fs| fs.file_list(DIR, ".gsc"));
-            fall_back(&gametype, &names(&files.unwrap_or_default()));
+            out.print(&fall_back(&gametype, &names(&files.unwrap_or_default())));
             gametype = FALLBACK.into();
         }
         self.set_cvar("g_gametype", &gametype);
@@ -255,15 +256,15 @@ impl Cod2Server {
     /// `map_rotate` (`SV_MapRotate_f` 0x808c132): the rotation's gametype (dropping
     /// `savePersist` when it changes), then its map spawned and `sv_cheats` 0, else a
     /// `fast_restart`. Going past a map this server lacks is vcod's.
-    pub(super) fn map_rotate(&mut self) -> anyhow::Result<()> {
+    pub(super) fn map_rotate(&mut self, out: &mut Redirect) -> anyhow::Result<()> {
         use crate::engine::rotation::{End, Keywords, Words, next_map};
         let rotation = self.game.cvars().get("sv_mapRotation");
         let mut current = self.game.cvars().get("sv_mapRotationCurrent").to_string();
         let exists = |m: &str| self.map_exists(m);
         let walk = next_map(rotation, &mut current, Words::Cod2, Keywords::Base, exists);
         self.set_cvar("sv_mapRotationCurrent", &current);
-        for w in &walk.unknown {
-            log::info!("Unknown keyword '{w}' in sv_mapRotation.");
+        for w in walk.skipped() {
+            out.print(&format!("{w}\n"));
         }
         if let Some(g) = &walk.gametype {
             if !g.eq_ignore_ascii_case(self.game.cvars().get("g_gametype"))
@@ -276,13 +277,13 @@ impl Cod2Server {
         match walk.end {
             End::Map(map) => {
                 self.core.loads.rotating = true;
-                self.spawn_server(&map.to_ascii_lowercase())?;
+                self.spawn_server(&map.to_ascii_lowercase(), out)?;
                 self.set_cvar("sv_cheats", "0");
                 Ok(())
             }
             end => {
-                log::info!("{}", end.warning().unwrap_or_default());
-                self.fast_restart()
+                out.print(&format!("{}\n", end.warning().unwrap_or_default()));
+                self.fast_restart(out)
             }
         }
     }
@@ -297,30 +298,35 @@ impl Cod2Server {
         })
     }
 
-    /// `map` / `devmap` (`SV_Map_f` 0x808bd46): the lowered name's `.d3dbsp`
+    /// `map` / `devmap` (`SV_Map_f` 0x808bd46, Mac 0x172038): the lowered name's `.d3dbsp`
     /// must be there, then `SV_SpawnServer`, then `sv_cheats` 1 for `devmap`, 0
     /// for `map`. vcod asks for the map's script too.
-    pub(super) fn map_command(&mut self, name: &str, devmap: bool) -> anyhow::Result<()> {
+    pub(super) fn map_command(
+        &mut self,
+        name: &str,
+        devmap: bool,
+        out: &mut Redirect,
+    ) -> anyhow::Result<()> {
         let map = name.to_ascii_lowercase();
         if !self.map_exists(&map) {
-            log::info!("Can't find map maps/mp/{map}.d3dbsp");
+            out.print(&format!("Can't find map maps/mp/{map}.d3dbsp\n"));
             return Ok(());
         }
-        self.spawn_server(&map)?;
+        self.spawn_server(&map, out)?;
         self.set_cvar("sv_cheats", if devmap { "1" } else { "0" });
         Ok(())
     }
 
     /// `map_restart` (`SV_MapRestart(0)`): `savePersist` dropped and the
     /// current map spawned again, a full load with a new gamestate.
-    pub(super) fn map_restart(&mut self) -> anyhow::Result<()> {
+    pub(super) fn map_restart(&mut self, out: &mut Redirect) -> anyhow::Result<()> {
         // `SV_MapRestart`'s own `SV_SetGametype` runs before the drop.
-        self.set_gametype();
+        self.set_gametype(out);
         if let Some(level) = self.game.level.as_mut() {
             level.rt.host.save_persist = false;
         }
         let map = self.game.cfg.map.clone();
-        self.spawn_server(&map)
+        self.spawn_server(&map, out)
     }
 
     /// `ClientConnect` for `slot` on the loaded level: the spectator at the

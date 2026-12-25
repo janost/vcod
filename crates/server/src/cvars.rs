@@ -1054,6 +1054,12 @@ pub fn set_args(argv: &[String]) -> Option<(&str, String)> {
     (argv.len() >= 3).then(|| (argv[1].as_str(), argv[2..].join(" ")))
 }
 
+/// CoD2's and CoD4's usage line for `cmd`, one of the `set` family
+/// (cod2_lnxded 0x8140c20, cod4_lnxded 0x822428c).
+pub fn dvar_set_usage(cmd: &str) -> String {
+    format!("USAGE: {} <variable> <value>\n", cmd.to_ascii_lowercase())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

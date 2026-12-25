@@ -1227,10 +1227,11 @@ mod tests {
         assert!(marked(&sv));
         sv.tick_frames(Instant::now(), 1);
         let id = sv.server_id();
-        sv.map_restart(true).unwrap();
+        sv.map_restart(true, &mut Default::default()).unwrap();
         assert_eq!(sv.server_id(), id + 1);
         assert!(marked(&sv), "after fast_restart");
-        sv.spawn_server("mp_crash").unwrap();
+        sv.spawn_server("mp_crash", &mut Default::default())
+            .unwrap();
         assert!(marked(&sv), "after the map change");
         sv.drop_client(slots[0], "EXE_PLAYERKICKED");
         let sent = sv.take_outgoing();

@@ -35,6 +35,15 @@ pub const LOGIN_NOT_LOGGED_IN: &str =
     "You must log in with 'rcon login <password>' before using 'rcon'.\n";
 pub const LOGIN_INVALID: &str = "Invalid password.\n";
 
+/// vcod's usage lines, as [`map_usage`]; retail prints nothing.
+pub const SAY_USAGE: &str = "Usage: say <text>\n";
+pub const TELL_USAGE: &str = "Usage: tell <client number> <text>\n";
+
+/// `map` or `devmap` with no name on CoD2 and CoD4; CoD1 looks for `maps/mp/.bsp`.
+pub fn map_usage(cmd: &str) -> String {
+    format!("Usage: {cmd} <mapname>\n")
+}
+
 /// CoD2's and CoD4's cvar for a `--set` name: vcod's `rconPassword`
 /// (CoD1's, the name docs/usage.md gives every game) is `rcon_password`
 /// there; retail would keep it as a dvar nothing reads.
@@ -64,6 +73,9 @@ pub struct Rcon {
     /// A leaky bucket: one per wrong password, draining one per
     /// [`FAIL_DRAIN`]; at [`FAIL_BURST`] the address gets no answer.
     fails: HashMap<IpAddr, (f32, Instant)>,
+    /// The last [`Self::prune`]: a full table is walked once per
+    /// [`INTERVAL`], not once per packet.
+    pruned: Option<Instant>,
 }
 
 impl Verdict {
@@ -107,12 +119,15 @@ impl Rcon {
         } else {
             Verdict::Run(command_line(args.get(2..).unwrap_or(&[])))
         };
-        if self.last.len() >= MAX_TRACKED || self.fails.len() >= MAX_TRACKED {
+        if self.full()
+            && self
+                .pruned
+                .is_none_or(|t| now.saturating_duration_since(t) >= INTERVAL)
+        {
             self.prune(now);
         }
         let tracked = self.last.contains_key(&from) || self.fails.contains_key(&from);
-        let full = self.last.len() >= MAX_TRACKED || self.fails.len() >= MAX_TRACKED;
-        if full && !tracked && !matches!(verdict, Verdict::Run(_)) {
+        if self.full() && !tracked && !matches!(verdict, Verdict::Run(_)) {
             return Verdict::Limited;
         }
         self.last.insert(from, now);
@@ -121,6 +136,10 @@ impl Rcon {
             self.fails.insert(from, (level + 1.0, now));
         }
         verdict
+    }
+
+    fn full(&self) -> bool {
+        self.last.len() >= MAX_TRACKED || self.fails.len() >= MAX_TRACKED
     }
 
     /// `from`'s wrong passwords, drained to `now`.
@@ -135,6 +154,7 @@ impl Rcon {
     /// Forgets the addresses whose window has passed and whose bucket is
     /// empty.
     fn prune(&mut self, now: Instant) {
+        self.pruned = Some(now);
         self.last
             .retain(|_, t| now.saturating_duration_since(*t) < INTERVAL);
         let drained = |&(n, at): &(f32, Instant)| {
@@ -144,18 +164,39 @@ impl Rcon {
     }
 }
 
-/// The line every game logs before it answers: `Rcon from %s:\n%s` or
-/// `Bad rcon from %s:\n%s` with the third token (1.1d 0x80d5ae3 and
-/// 0x80d5acd, CoD4 1.7 cod4-handshake.md 14.2); none for a dropped request.
+/// The line every game logs before it answers, none for a dropped request: a command that
+/// runs whole, where retail has its first word; that word for a refused one
+/// (cod11-server-handshake.md, "rcon").
 pub fn log_line(verdict: &Verdict, from: std::net::SocketAddr, args: &[String]) -> Option<String> {
-    let shown = args.get(2).map_or("", String::as_str);
-    match verdict {
-        Verdict::Limited => None,
-        Verdict::Run(_) => Some(format!("Rcon from {from}:\n{shown}")),
-        Verdict::NoPassword | Verdict::BadPassword => {
-            Some(format!("Bad rcon from {from}:\n{shown}"))
-        }
+    let word = args.get(2).map_or("", String::as_str);
+    let (who, shown) = match verdict {
+        Verdict::Limited => return None,
+        Verdict::Run(line) => ("Rcon", line.as_deref().unwrap_or(word)),
+        Verdict::NoPassword | Verdict::BadPassword => ("Bad rcon", word),
+    };
+    let shown = hide_passwords(shown.trim_end());
+    Some(format!("{who} from {from}: {shown}"))
+}
+
+/// `line` with `***` for everything behind the first name that contains `password`. All of
+/// it is the value: a console `set` joins its arguments, and rcon does not split at a `;`.
+fn hide_passwords(line: &str) -> String {
+    const WORD: &str = "password";
+    let Some(at) = line.to_ascii_lowercase().find(WORD) else {
+        return line.to_string();
+    };
+    let tail = &line[at + WORD.len()..];
+    let value = tail.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    if value.is_empty() {
+        return line.to_string();
     }
+    format!("{} ***", &line[..line.len() - value.len()])
+}
+
+/// vcod's reply to a line that is no command and no cvar, where retail is silent. The word
+/// can be a whole quoted line, and the console logs what it prints.
+pub fn unknown_command(word: &str) -> String {
+    format!("Unknown command \"{}\"\n", hide_passwords(word))
 }
 
 /// The command line `SVC_RemoteCommand` rebuilds from argv 2 on: each token
@@ -186,14 +227,17 @@ pub struct Redirect {
 }
 
 impl Redirect {
+    /// Line by line, as retail prints its lists.
     pub fn print(&mut self, msg: &str) {
-        if self.buf.chars().count() + msg.chars().count() > OUTPUT_BUF - 1 {
-            self.full.push(std::mem::take(&mut self.buf));
+        for line in msg.split_inclusive('\n') {
+            if self.buf.chars().count() + line.chars().count() > OUTPUT_BUF - 1 {
+                self.full.push(std::mem::take(&mut self.buf));
+            }
+            // `Q_strcat`: what does not fit in an empty buffer is cut.
+            let room = OUTPUT_BUF - 1 - self.buf.chars().count();
+            self.buf
+                .push_str(vcod_common::text::byte_slice(line, 0, room));
         }
-        // `Q_strcat`: what does not fit in an empty buffer is cut.
-        let room = OUTPUT_BUF - 1 - self.buf.chars().count();
-        self.buf
-            .push_str(vcod_common::text::byte_slice(msg, 0, room));
     }
 
     /// The `print\n<text>` payloads, in order.
@@ -234,6 +278,7 @@ mod tests {
 
     const A: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 2));
     const B: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 9));
+    const C: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, 10));
 
     #[test]
     fn a_flood_of_bad_passwords_from_one_address_leaves_another_s_window() {
@@ -285,27 +330,106 @@ mod tests {
             r.check("secret", &bad, ip, t);
         }
         assert!(r.last.len() <= MAX_TRACKED && r.fails.len() <= MAX_TRACKED);
+        // A clean forgets the drained entry: how often it goes is how often one ran.
+        let clean = |r: &mut Rcon, at: Instant| {
+            let gone = !r.fails.contains_key(&B);
+            r.fails.insert(B, (0.0, at));
+            gone
+        };
+        clean(&mut r, t);
+        let mut cleans = 0;
+        for i in 0..10_000u32 {
+            let ip = IpAddr::V4(std::net::Ipv4Addr::from(0x0b00_0000 + i));
+            assert_eq!(r.check("secret", &bad, ip, t), Verdict::Limited);
+            cleans += u32::from(clean(&mut r, t));
+        }
+        assert_eq!(cleans, 0, "cleans in the instant of the last one");
         assert_eq!(
-            r.check("secret", &args(&["rcon", "secret", "status"]), B, t),
-            Verdict::Run(Some("status ".into()))
+            r.check("secret", &bad, IpAddr::from([10, 0, 0, 0]), t),
+            Verdict::Limited,
+            "a tracked address keeps its window"
         );
+        assert_eq!(
+            r.check("secret", &args(&["rcon", "secret", "status"]), C, t),
+            Verdict::Run(Some("status ".into())),
+            "the password from a new address"
+        );
+        let drained = t + FAIL_DRAIN;
+        assert_eq!(
+            r.check("secret", &bad, IpAddr::from([11, 0, 0, 0]), drained),
+            Verdict::BadPassword,
+            "the table takes a new address once the old ones drained"
+        );
+        assert!(r.fails.len() <= 2, "{}", r.fails.len());
     }
 
     #[test]
-    fn every_answered_request_logs_its_verdict_and_third_token() {
+    fn an_answered_request_is_logged_whole_with_no_password() {
+        use vcod_common::{game::Game, text::cmd_tokenize};
         let from: std::net::SocketAddr = "198.51.100.2:28960".parse().unwrap();
-        let a = args(&["rcon", "pw", "status"]);
-        assert_eq!(
-            log_line(&Verdict::Run(None), from, &a).as_deref(),
-            Some("Rcon from 198.51.100.2:28960:\nstatus")
-        );
-        for v in [Verdict::BadPassword, Verdict::NoPassword] {
+        let log = |password: &str, line: &str| {
+            let args = cmd_tokenize(Game::Cod1, &format!("rcon {line}"));
+            let verdict = Rcon::default().check(password, &args, A, Instant::now());
+            log_line(&verdict, from, &args)
+        };
+        for (line, shown) in [
+            ("clientkick 3", "clientkick 3"),
+            ("say \"hi there\" all", "say \"hi there\" all"),
+            ("set rconpassword s3cret", "set rconpassword ***"),
+            ("rconPassword s3cret", "rconPassword ***"),
+            ("set g_password s3cret", "set g_password ***"),
+            (
+                "seta sv_privatePassword s3cret",
+                "seta sv_privatePassword ***",
+            ),
+            ("sets G_PASSWORD s3cret", "sets G_PASSWORD ***"),
+            ("set my_password2 s3cret", "set my_password2 ***"),
+            ("set g_password a s3cret", "set g_password ***"),
+            ("set g_password \"a b;s3cret\"", "set g_password ***"),
+            ("set \"g_password\" \"s3cret\"", "set g_password ***"),
+            ("set g_password a;s3cret; status", "set g_password ***"),
+            ("status; g_password s3cret", "status; g_password ***"),
+            (
+                "set nextcmd \"g_password s3cret; map_restart\"",
+                "set nextcmd \"g_password ***",
+            ),
+            ("\"set g_password s3cret\"", "\"set g_password ***"),
+            ("set g_password=s3cret", "set g_password ***"),
+            ("g_password", "g_password"),
+            ("", ""),
+        ] {
             assert_eq!(
-                log_line(&v, from, &a).as_deref(),
-                Some("Bad rcon from 198.51.100.2:28960:\nstatus")
+                log("pw", &format!("pw {line}")),
+                Some(format!("Rcon from {from}: {shown}")),
+                "{line}"
             );
         }
+        let long = format!("pw say {}", "x".repeat(1100));
+        assert_eq!(
+            log("pw", &long),
+            Some(format!("Rcon from {from}: say")),
+            "a line too long to run"
+        );
+        for password in ["pw", ""] {
+            for (line, shown) in [
+                ("guess status now", "status"),
+                ("guess \"set g_password s3cret\"", "set g_password ***"),
+                ("guess", ""),
+            ] {
+                assert_eq!(
+                    log(password, line),
+                    Some(format!("Bad rcon from {from}: {shown}")),
+                    "{line}"
+                );
+            }
+        }
+        let a = args(&["rcon", "pw", "status"]);
         assert_eq!(log_line(&Verdict::Limited, from, &a), None);
+        assert_eq!(
+            unknown_command("set g_password s3cret"),
+            "Unknown command \"set g_password ***\"\n",
+            "a quoted line is one word"
+        );
     }
 
     #[test]
@@ -341,6 +465,16 @@ mod tests {
             let head = "print\n".len();
             assert_eq!(sizes, [head + 16300, head + 3700], "lines of {letter}");
         }
+        let mut r = Redirect::default();
+        let list: String = (0..300).map(|i| format!("{i:<99}\n")).collect();
+        r.print(&list);
+        let out = r.finish();
+        assert_eq!(out.len(), 2, "one print of 300 lines");
+        assert_eq!(out.concat().replace("print\n", ""), list);
+        let mut r = Redirect::default();
+        r.print(&"x".repeat(20_000));
+        let cut = format!("print\n{}", "x".repeat(OUTPUT_BUF - 1));
+        assert_eq!(r.finish(), ["print\n", &cut], "one line over the buffer");
         assert_eq!(Redirect::default().finish(), ["print\n"]);
     }
 }

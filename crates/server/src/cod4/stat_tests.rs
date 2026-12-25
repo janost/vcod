@@ -136,7 +136,7 @@ fn cod4_fast_restart_keeps_the_scripts_stats() {
         vec![Value::String(cx.intern_exact("kill")), Value::Int(300)]
     });
     run_ms(&mut sv, &mut probes, &mut now, 500);
-    sv.map_restart(true).unwrap();
+    sv.map_restart(true, &mut Default::default()).unwrap();
     run_ms(&mut sv, &mut probes, &mut now, 500);
     let stats = &sv.game.level.as_ref().unwrap().rt.host.cod4().stats[0];
     let at = |i: u16| stats.get(i).unwrap_or(0);

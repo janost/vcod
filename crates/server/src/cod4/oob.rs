@@ -576,18 +576,19 @@ impl Cod4Server {
                     self.kick_slot(slot, out);
                 }
             }
+            "map" | "devmap" if arg(1).is_empty() => out.print(&crate::rcon::map_usage(cmd)),
             "map" | "devmap" => {
                 let devmap = cmd.eq_ignore_ascii_case("devmap");
                 let r = self.map_command(arg(1), devmap, out);
-                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
+                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
             }
             "map_restart" | "fast_restart" => {
-                let r = self.map_restart(cmd.eq_ignore_ascii_case("fast_restart"));
-                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
+                let r = self.map_restart(cmd.eq_ignore_ascii_case("fast_restart"), out);
+                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
             }
             "map_rotate" => {
                 let r = self.map_rotate(out);
-                self.game.fatal = self.go_on("cod4", r).or(self.game.fatal.take());
+                self.game.fatal = self.go_on("cod4", r, out).or(self.game.fatal.take());
             }
             "tempbanclient" | "tempbanuser" | "kick" | "onlykick" => {
                 self.kick_command(cmd, &args, out);
@@ -606,7 +607,7 @@ impl Cod4Server {
                 );
                 self.send_to_all(&line);
             }
-            "say" => {}
+            "say" => out.print(crate::rcon::SAY_USAGE),
             // vcod's bot management (`server/bot_admin.rs`, docs/bots.md).
             "addbot" => crate::server::bot_admin::add_bot_command(self, &args[1..], out),
             "removebot" | "kickbot" => {
@@ -631,10 +632,7 @@ impl Cod4Server {
                             .add_flags(arg(1), crate::cvars::flag::ARCHIVE);
                     }
                 } else {
-                    out.print(&format!(
-                        "USAGE: {} <variable> <value>\n",
-                        cmd.to_ascii_lowercase()
-                    ));
+                    out.print(&crate::cvars::dvar_set_usage(cmd));
                 }
             }
             "toggle" | "togglep" => self.toggle(cmd.eq_ignore_ascii_case("togglep"), &args, out),
@@ -707,7 +705,7 @@ impl Cod4Server {
                         out.print("  Domain is any text\n");
                     }
                 }
-                None => log::info!("cod4: unknown command {line:?}"),
+                None => out.print(&crate::rcon::unknown_command(cmd)),
             },
         }
     }

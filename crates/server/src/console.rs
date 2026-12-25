@@ -279,14 +279,12 @@ impl Rotation {
         use crate::engine::rotation::{End, Words, next_map};
         let mut walk = next_map(full, &mut self.current, Words::Cod1, keywords, exists);
         let noautoexec = walk.noautoexec();
+        let skipped = walk.skipped();
         self.uo.append(&mut walk.uo);
         if let Some(g) = walk.gametype {
             *gametype = g;
         }
-        for w in walk.unknown {
-            self.warnings
-                .push(format!("Unknown keyword '{w}' in sv_mapRotation."));
-        }
+        self.warnings.extend(skipped);
         if let Some(w) = walk.end.warning() {
             self.warnings.push(w.into());
         }
