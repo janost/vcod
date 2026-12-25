@@ -758,8 +758,9 @@ play, they are in no gate.
   planted rounds won, the attackers' steps an enemy bot heard near a
   site before the plant, the defenders' median time in to the bomb), the
   counter lines `sd plant-guard`, `sd push` and `sd step-looks` for the
-  attackers, `sd retake` and `sd planted-alive` for the defenders, and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
-  the example defines each. A respawn match prints one line a team, keyed
+  attackers, `sd retake` and `sd planted-alive` for the defenders, and
+  under `SIGHTS` an `sd bomb-line` share; `SdRoles` in the example defines
+  each. A respawn match prints one line a team, keyed
   by team or, with an arm one-sided, by arm: `tdm` (`tdm`, `war`: the
   playing bot-ticks, those roaming with nothing else to do, the median
   time from a spawn to the first fight), `zone` (`dom`, `hq`, `koth`:
