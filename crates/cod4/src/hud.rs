@@ -41,6 +41,9 @@ pub const PM_INTERMISSION: u32 = 5;
 pub const CS_MINIMAP: u16 = 823;
 /// The compass's north yaw.
 pub const CS_NORTH_YAW: u16 = 822;
+/// What a [`kind::MAPNAME`] and a [`kind::GAMETYPE`] element print.
+pub const CS_MAP_NAME: u16 = 17;
+pub const CS_GAME_TYPE: u16 = 18;
 
 /// The zones the HUD's assets come from, in load order (the server's
 /// `com_startup` order, cod4-handshake.md 1; iw3mp.exe 0x46cd60 names the

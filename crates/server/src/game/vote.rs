@@ -317,7 +317,7 @@ impl GameHost {
     /// `Scr_GetGameTypeNameForScript` for a name `Scr_IsValidGameType` accepts: the first token of
     /// `maps/mp/gametypes/<name>.txt` for a `<name>.gsc` not starting with `_`
     /// (`Scr_ParseGameTypeList` 0x5c21c). `None` for a gametype the paks lack.
-    fn gametype_name(&self, name: &str) -> Option<String> {
+    pub(crate) fn gametype_name(&self, name: &str) -> Option<String> {
         let name = name.to_ascii_lowercase();
         if self.profile.votes.gametype_list {
             return self.listed_gametype_name(&name);
