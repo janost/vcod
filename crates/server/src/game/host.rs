@@ -1525,6 +1525,52 @@ impl GameHost {
         }
     }
 
+    /// `fire_grenade` (UO 0x5f7ad), which a throw and `player_die`'s drop
+    /// both call: the missile, then what UO's reads off the weapon file.
+    #[expect(clippy::too_many_arguments)]
+    pub fn fire_grenade(
+        &mut self,
+        cx: &mut Cx,
+        model: i32,
+        owner: usize,
+        weapon: u8,
+        origin: glam::Vec3,
+        velocity: glam::Vec3,
+        carried: glam::Vec3,
+        fuse_left_ms: i32,
+        now_ms: i32,
+    ) {
+        let spawned = self.missiles.fire_grenade(
+            &mut self.ents,
+            &mut self.holdrand,
+            cx,
+            model,
+            owner,
+            weapon,
+            origin,
+            velocity,
+            carried,
+            fuse_left_ms,
+            now_ms,
+        );
+        let id = match spawned {
+            Ok(id) => id,
+            Err(e) => {
+                log::warn!("the grenade of client {owner} was not spawned: {e:?}");
+                return;
+            }
+        };
+        let (kind, take_damage) = self.weapons.get(weapon as usize).map_or((0, false), |d| {
+            (
+                crate::game::missile::explosion_type(&d.proj_explosion_type),
+                d.take_damage,
+            )
+        });
+        if self.missiles.set_uo_kind(id, kind, take_damage, now_ms) {
+            self.link_shootable(id);
+        }
+    }
+
     /// [`Self::link_entity`] at `pose` (origin, angles) rather than the
     /// fields: a mover's `r.currentOrigin`, which runs a frame ahead of what
     /// script reads (movers doc, section 8). Every link first snaps

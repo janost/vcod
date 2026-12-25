@@ -261,9 +261,7 @@ fn drop_cooking_grenade(host: &mut GameHost, cx: &mut Cx, slot: usize) {
         );
     }
     let now = host.level_time_ms;
-    let spawned = host.missiles.fire_grenade(
-        &mut host.ents,
-        &mut host.holdrand,
+    host.fire_grenade(
         cx,
         model,
         slot,
@@ -274,9 +272,6 @@ fn drop_cooking_grenade(host: &mut GameHost, cx: &mut Cx, slot: usize) {
         fuse,
         now,
     );
-    if let Err(e) = spawned {
-        log::warn!("the grenade client {slot} died holding was not dropped: {e:?}");
-    }
 }
 
 /// `obituary(victim, attacker, weapon, meansOfDeath)` (`.so` 0x5a750): one
@@ -1113,6 +1108,49 @@ mod tests {
             "the callback has to run past the isPlayer call, not abort on it"
         );
         assert!(rt.client_vitals(0).dead, "2000 damage at zero range kills");
+    }
+
+    /// `player_die`'s drop goes through UO's `fire_grenade`, which reads the
+    /// explosion type and `takeDamage` off the weapon (coduo-diff.md 21.1).
+    #[test]
+    fn a_uo_death_drops_the_grenade_its_weapon_file_describes() {
+        use crate::weapons::WeaponTable;
+        use vcod_common::weapon::WeaponDef;
+        let p = &vcod_common::net::protocol::PROTOCOL_V22;
+        for (kind, take_damage, blasts, shootable, scale) in [
+            ("grenade", "0", 1, false, 0),
+            ("smoke", "0", 0, false, 1),
+            ("rocket", "1", 1, true, 2),
+        ] {
+            let mut rt = ScriptRuntime::for_test_as(
+                &crate::game::profile::COD1_UO,
+                CALLBACK_SETUP,
+                "main() {} die() { self suicide(); } \
+                 CodeCallback_PlayerKilled(i, a, damage, mod, weapon, dir, hitloc) {}",
+            );
+            let keys = [("projExplosionType", kind), ("takeDamage", take_damage)];
+            let map = keys.map(|(k, v)| (k.to_string(), v.to_string()));
+            let def = WeaponDef::from_map(&map.into_iter().collect());
+            rt.host.weapons = Rc::new(WeaponTable::from_defs(vec![None, Some(def)]));
+            rt.host.missiles.uo = true;
+            let victim = rt.spawn_client_for_test(0, [0.0; 3]);
+            rt.host.clients[0].weapons.current = 1;
+            rt.host.clients[0].grenade_ms = 4000;
+            rt.start_thread_for_test(victim, "die");
+            assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+
+            let ms = &mut rt.host.missiles;
+            assert_eq!(!ms.shot_targets().is_empty(), shootable, "{kind}");
+            let (n, _) = ms.entities(p).next().expect("a dropped grenade");
+            let gone_off: usize = (50..=4000)
+                .step_by(50)
+                .map(|t| ms.run(None, &[], &[], None, t).exploded.len())
+                .sum();
+            assert_eq!(gone_off, blasts, "{kind}: blasts");
+            let (_, e) = ms.entities(p).find(|(m, _)| *m == n).unwrap();
+            assert_eq!(e.field_i32(p, "_union.scale"), scale, "{kind}: type");
+            assert_eq!(rt.host.area.last_link(n).is_some(), shootable, "{kind}");
+        }
     }
 
     const DEAD_YAW: &str = r#"
