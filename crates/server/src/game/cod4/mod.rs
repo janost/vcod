@@ -8,7 +8,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use anyhow::Context;
 use vcod_cod4::assets::misc::StringTable;
 use vcod_cod4::install::Install;
 use vcod_cod4::source::Cod4Source;
@@ -248,14 +247,10 @@ impl Cod4Zones {
         let mut zones = Vec::new();
         for z in BASE_ZONES {
             let path = install.zone("english", z);
-            let zone = vcod_cod4::zone::Zone::open_path(&path)
-                .with_context(|| path.display().to_string())?;
-            let walked = vcod_cod4::walk::walk(zone, Default::default())
-                .with_context(|| path.display().to_string())?;
-            zones.push(Arc::new(walked.assets));
+            zones.push(vcod_cod4::walk::walk_file(&path, Default::default())?.assets);
         }
         let (m, walked) = vcod_cod4::map::Map::load(install, "english", map)?;
-        zones.push(Arc::new(walked.assets));
+        zones.push(walked.assets);
         Self::from_zones(install, zones, None, m)
     }
 

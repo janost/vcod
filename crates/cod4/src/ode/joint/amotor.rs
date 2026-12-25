@@ -5,8 +5,8 @@
 //! `amotorGetInfo2` 0x5b5750) in Euler mode, the swivel's three limited,
 //! frictioned axes (cod4-player-anims.md 10.4).
 
+use super::Info2;
 use super::limot::LimitMotor;
-use super::{Info1, Info2};
 use crate::ode::body::Body;
 use crate::ode::math::{V3, cross, dot, mul0_331, mul1_331, normalize3};
 use crate::ode::world::Params;
@@ -21,8 +21,6 @@ pub enum Rel {
 
 #[derive(Clone, Debug)]
 pub struct AMotor {
-    pub num: usize,
-    pub rel: [Rel; 3],
     /// Axis 0 in body 1's frame, axis 2 in body 2's (+0x54, +0x74).
     pub axis: [V3; 3],
     pub limot: [LimitMotor; 3],
@@ -37,8 +35,6 @@ impl AMotor {
     /// swivel's creator sets it (0x5a7510). IW keeps no angles field.
     pub fn euler(world: &Params) -> AMotor {
         AMotor {
-            num: 3,
-            rel: [Rel::Global; 3],
             axis: [[0.0; 3]; 3],
             limot: [LimitMotor::new(world); 3],
             reference1: [0.0; 3],
@@ -55,7 +51,6 @@ impl AMotor {
         } else {
             rel
         };
-        self.rel[anum] = rel;
         let v = match rel {
             Rel::Body1 => mul1_331(&b[0].expect("amotor attached").r, a),
             Rel::Body2 => mul1_331(&b[1].expect("amotor body 2").r, a),
@@ -114,10 +109,10 @@ impl AMotor {
 
     /// `amotorGetInfo1` (0x5b5680), its limit test inlined: an angle not
     /// above `lostop` (NaN too) is at the low stop.
-    pub(crate) fn info1(&mut self, b: [Option<&Body>; 2]) -> Info1 {
+    pub(crate) fn info1(&mut self, b: [Option<&Body>; 2]) -> usize {
         let angle = self.euler_angles(b);
         let mut m = 0;
-        for (l, &a) in self.limot.iter_mut().zip(&angle).take(self.num) {
+        for (l, &a) in self.limot.iter_mut().zip(&angle) {
             if l.lostop.partial_cmp(&a) != Some(std::cmp::Ordering::Less) {
                 l.limit = 1;
                 l.limit_err = (a as f64 - l.lostop as f64) as f32;
@@ -133,7 +128,7 @@ impl AMotor {
                 }
             }
         }
-        Info1 { m, nub: 0 }
+        m
     }
 
     /// `amotorGetInfo2` (0x5b5750): Euler mode holds `ax1 x ax2`, `ax1`
@@ -142,7 +137,7 @@ impl AMotor {
         let ax = self.global_axes(b);
         let axes = [cross(ax[1], ax[2]), ax[1], cross(ax[0], ax[1])];
         let mut row = 0;
-        for (l, &a) in self.limot.iter().zip(&axes).take(self.num) {
+        for (l, &a) in self.limot.iter().zip(&axes) {
             if l.add_limot(b, info, row, a) {
                 row += 1;
             }

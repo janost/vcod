@@ -225,6 +225,7 @@ impl App {
                                 self.hud.as_mut(),
                                 &mut self.fx,
                                 &mut self.flame,
+                                &mut self.quick_chat,
                             );
                             cgame_init(
                                 view,

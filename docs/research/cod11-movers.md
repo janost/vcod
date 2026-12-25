@@ -1115,9 +1115,38 @@ INFERRED: a script model linked to a mover goes out `TR_INTERPOLATE` at its
 re-anchored pose every frame and the client lerps it; the ground carry never
 reaches it.
 
+VERIFIED, cgame `0x3001d090`, the snapshot lerp: it evaluates each state at
+its own snapshot's time. `BG_EvaluateTrajectory` (`0x30005470`) runs on
+`currentState.pos` (`cent+0xc`) at `cg.snap->serverTime` (`[0x301e2160]+8`),
+then on `nextState.pos` (`cent+0xfc`) at `cg.nextSnap->serverTime`
+(`[0x301e2164]+8`), and `cent+0x1f8` becomes the first plus the difference
+times `[0x30207140]` (`0x3001d0ae`..`0x3001d107`). `apos` (`cent+0x30`,
+`cent+0x120`) runs the same way, then `LerpAngle` (`0x3003c2a0`) an axis.
+VERIFIED: 1.5's copy is `0x3001e310` and UO's `0x30021bb0` (`nextState` at
+`cent+0xf4` there), instruction for instruction the same two pairs. A player
+travels as `TR_LINEAR_STOP` with `trTime` his last cmd's time, `trDuration` 50
+and `trDelta` his velocity (protocol-1.1.md), so each state is carried from
+his last cmd to its snapshot's time, 50 ms at most.
+
+VERIFIED, the demo captures (`crates/common/tests/fixtures/net`), runners over
+50 units a second whose velocity holds over a snapshot pair: the step between
+the two evaluated origins over the velocity spreads by 0.080 (1.1), 0.095
+(1.5) and 0.088 (UO) around 1.002, that between the two `trBase` by 0.215,
+0.225 and 0.218. The evaluated origin is on average 1.5 units ahead of
+`trBase` there, up to 3.6.
+
+VERIFIED, the reset ahead of it, per entity in `CG_SetNextSnap`
+(`0x300300f0..0x30030127`; 1.5 `0x30031810`, UO `0x3003d0f0`): an entity that
+was not in the last snapshot (`cent+0x1e0`), or whose `eFlags` differ in bit
+`0x8` between the states, goes through `CG_ResetEntity` (`0x3002f840`), which
+copies the whole of `nextState` over `currentState` (`0x3002f857`). Both
+evaluations then read the new state. No distance is compared: any other
+entity lerps however far it went.
+
 vcod: `entities::lerp_pos_angles` makes the same choice on the older
-snapshot's state and carries through `SnapshotMovers::carry`. Section 15
-measures the link itself.
+snapshot's state (`LerpFrom::current`, the reset with it), evaluates both
+states as `0x3001d090` does and carries through `SnapshotMovers::carry`.
+Section 15 measures the link itself.
 
 vcod: `vcod_common::pmove::movers::SnapshotMovers` is that solid list and
 carry. The client unlinks every submodel at map load; each prediction links

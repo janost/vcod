@@ -573,7 +573,8 @@ impl Cod4Level {
                 .shots
                 .push((slot, now, start, start + forward * range, end));
             let origins = self.rewound(now);
-            self.bullet_fire_round(slot, id.0, d, start, end, now, &origins);
+            let by = super::bullet::Shooter::player(slot, id.0);
+            self.bullet_fire_round(by, d, start, end, now, &origins);
         }
         let ev = self.gun_events.entry(id).or_default();
         ev.add(EV_FIRE_WEAPON_MG42 as i32, (slot & 0xff) as i32);

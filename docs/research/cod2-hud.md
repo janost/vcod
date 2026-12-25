@@ -27,9 +27,17 @@ vcod draws it in `crates/client/src/cod2_player_hud.rs`, called from
 A value hudelem (type 2) prints its float at `+0x70` through `va("%g")`:
 `CoD2MP_s.exe` 0x4dd6b8 loads it, widens it to a double and pushes
 `"%g"` (0x5a85f4) before the `va` call at 0x4dd6c6; the timers' arms of the
-same switch call 0x4dcc20 and 0x4dcca0, one of which formats `%i:%02i`
-(0x5b6a50, at 0x4dcc86). VERIFIED (the instructions and the strings). vcod:
-`cod2_hud::elem_body`, `hud::hudelem::format_g`.
+same switch call 0x4dcc20 and 0x4dcca0. VERIFIED (the instructions and the
+strings). vcod: `cod2_hud::elem_body`, `hud::hudelem::format_g`.
+
+A timer's ms come from 0x4dcbb0, which switches on the type less 7 (table
+0x4dcbfc): 7 (`setTimer`) is `time - now + 999`, 9 (`setTenthsTimer`) `time -
+now + 99`, 11 (the down clock) `time - now`, and 8, 10 and 12 `now - time`,
+all no lower than 0. Types 7 and 8 print at 0x4dcc20 in whole seconds
+(`%i:%02i`, 0x5b6a50, or `%i:%02i:%02i`, 0x5b6a58, from an hour on), 9 and 10
+at 0x4dcca0 in tenths (`%i:%02i.%i`, 0x5b6a34, or `%i:%02i:%02i.%i`, 0x5b6a40).
+VERIFIED (the instructions). These are 1.1's rules for its types 4 to 9, so
+vcod reads both games' with `hud::hudelem::timer_ms` and `timer_text`.
 
 `ui_mp/hud.txt` loads `ui_mp/hud.menu` only. VERIFIED (the stock file). Its
 visible menus and their owner draws, numbered by `ui/menudefinition.h`.
@@ -316,7 +324,10 @@ draws.
   `weaponstate` 1, 2, 5, 10 or 11 (raising, dropping, reloading and two
   offhand states), or with `cg_drawCrosshair` 0. The weapon is
   `BG_GetViewmodelWeaponIndex`'s. INFERRED, the tests' flow, no address
-  range.
+  range. On Windows the dvar (0x14b5bf4) and the states are one test
+  (`CoD2MP_s.exe` 0x4c8eb0), called at 0x4c9617 past the scope's overlay
+  (0x4c95b9) and the turret's arm (0x4c957a), so the dvar hides neither.
+  VERIFIED (the code).
 - The colour is white, or (0.25, 1, 0.25) with `pm_flags & 0x100000`. The
   alpha multiplies `cg_crosshairAlpha` (1) by what `CG_DrawWeapReticle`
   (0x1d0320) leaves in `xmm0`: 1 with no overlay drawn (0x1d0365), else
@@ -517,6 +528,10 @@ mirror row leaves the client's dvar as the cgame finds it.
 
 vcod reads `cg_chatHeight`, `cg_chatTime` and both positions each frame
 (`cod2_hud::HudDvars`).
+
+A nonzero `cg_teamChatsOnly` (`CoD2MP_s.exe` 0x4beb2f, default 0) drops a
+public line (`h`, 0x4d1c9f) before it is localized or printed; `i`
+(0x4d1d0b) has no such test. VERIFIED (the code). vcod: `hud::chat::takes`.
 
 `Con_DrawSay` (0x15d074), called last in `CG_Draw2D` with
 `cg_hudSayPosition`'s y plus 24: while the chat field is open, `"%s: "` of

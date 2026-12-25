@@ -283,14 +283,12 @@ impl Install {
         language: &str,
     ) -> Result<std::collections::HashMap<String, String>> {
         let path = self.zone(language, "localized_code_post_gfx_mp");
-        let zone =
-            crate::zone::Zone::open_path(&path).with_context(|| path.display().to_string())?;
-        let walked = crate::walk::walk(zone, crate::walk::WalkOptions::default())?;
+        let walked = crate::walk::walk_file(&path, Default::default())?;
         Ok(walked
             .assets
             .localize
-            .into_iter()
-            .filter_map(|l| Some((l.name, l.value?)))
+            .iter()
+            .filter_map(|l| Some((l.name.clone(), l.value.clone()?)))
             .collect())
     }
 }
