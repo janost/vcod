@@ -2119,6 +2119,31 @@ pub fn chat_command(team: bool, line: &str) -> Option<String> {
     Some(format!("{word} \"{line}\""))
 }
 #[cfg(test)]
+impl Cod2Session {
+    /// A session with no server behind it, joined on `map`.
+    pub(crate) fn joined_on(map: &str) -> Self {
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        s.name_map(map);
+        s.level_gamestates = s.view.gamestates;
+        s.loaded_map = map.into();
+        s
+    }
+
+    /// One more gamestate, which names `map`.
+    pub(crate) fn name_map(&mut self, map: &str) {
+        let gs = vcod_cod2::net::Gamestate2 {
+            server_command_sequence: 0,
+            configstrings: [(0u16, format!("\\mapname\\{map}"))].into_iter().collect(),
+            baselines: Default::default(),
+            client_num: 0,
+            checksum_feed: 0,
+        };
+        self.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs);
+        self.view.gamestates += 1;
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2131,18 +2156,7 @@ mod tests {
             return;
         };
         let bsp = stock.read("maps/mp/mp_toujane.d3dbsp").unwrap();
-        let mut s = Cod2Session::new(None, Client::new(0, 0));
-        let gs = |map: &str| vcod_cod2::net::Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: [(0u16, format!("\\mapname\\{map}"))].into_iter().collect(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
-        };
-        s.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs("mp_x"));
-        s.view.gamestates = 1;
-        s.level_gamestates = 1;
-        s.loaded_map = "mp_x".into();
+        let mut s = Cod2Session::joined_on("mp_x");
         // Not in the search path: the build fails.
         let mut fs = Pk3Fs::empty();
         s.ensure_world(&fs);
@@ -2152,12 +2166,11 @@ mod tests {
         s.ensure_world(&fs);
         assert!(s.world.is_none());
         // A new gamestate for another map waits for the caller's load.
-        s.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs("mp_y"));
-        s.view.gamestates = 2;
+        s.name_map("mp_y");
         s.ensure_world(&fs);
         assert!(s.world.is_none());
         // Back on mp_x, a new gamestate builds it.
-        s.view.configstrings = vcod_cod2::net::ConfigStrings::from_gamestate(&gs("mp_x"));
+        s.name_map("mp_x");
         s.ensure_world(&fs);
         assert!(s.world.as_ref().is_some_and(|(m, _)| m == "mp_x"));
     }

@@ -23,6 +23,17 @@ use crate::renderer::{self, Renderer};
 use crate::session::{ClientFrame, DrawView};
 use crate::{cod2_hud, cod2_scene, cod2_viewmodel, cod2_world_hud, hud, play};
 
+/// A map to load, which one frame announces first: the load holds the main
+/// thread, and the picture under it stands still.
+pub(crate) struct PendingLevel {
+    pub(crate) map: String,
+    /// A join's or a demo's session on its way into its first map; `None`
+    /// when the session that is up changes maps.
+    pub(crate) joined: Option<Box<play::cod2::Cod2Session>>,
+    /// A frame that says `Loading <map>` was drawn.
+    pub(crate) drawn: bool,
+}
+
 pub(crate) struct Cod2Client {
     /// A CoD2 server this fly-mode camera spectates or plays on (`play::cod2`, whose
     /// module doc is the interface for drawing its entities).
@@ -43,6 +54,8 @@ pub(crate) struct Cod2Client {
     pub(crate) hud: cod2_hud::Cod2Hud,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).
     pub(crate) connecting: Option<play::cod2::Connecting>,
+    /// The map the next frames load (`App::cod2_level`).
+    pub(crate) pending_level: Option<PendingLevel>,
     /// The CoD2 session's script menus and server cvars, the player's
     /// side (the session answers `--team`'s itself), and the gamestate
     /// count their menus were loaded under.
@@ -86,6 +99,7 @@ impl Cod2Client {
             turn: Default::default(),
             hud: cod2_hud::Cod2Hud::default(),
             connecting: None,
+            pending_level: None,
             menus: play::join::Join::new(None, None),
             menus_for: 0,
             models_for: 0,
@@ -108,7 +122,8 @@ impl Cod2Client {
         if let Some(p) = self.pump.take() {
             self.session = Some(p.finish());
         }
-        if let Some(mut s) = self.session.take() {
+        let joined = self.pending_level.take().and_then(|p| p.joined);
+        for mut s in self.session.take().into_iter().chain(joined) {
             s.disconnect();
         }
         *self = Self::new(None);
@@ -722,9 +737,10 @@ impl Cod2Client {
         self.session.is_some()
     }
 
-    /// A front-end connect is still running.
+    /// A front-end connect is still running, or its map waits to load.
     pub(crate) fn busy(&self) -> bool {
-        self.connecting.is_some()
+        let joined = |p: &PendingLevel| p.joined.is_some();
+        self.connecting.is_some() || self.pending_level.as_ref().is_some_and(joined)
     }
 
     pub(crate) fn playing_demo(&self) -> bool {
@@ -736,6 +752,9 @@ impl Cod2Client {
     pub(crate) fn shutdown(&mut self) {
         if let Some(c) = self.connecting.take() {
             c.leave(crate::cod4_loading::LEAVE_WAIT);
+        }
+        if let Some(mut s) = self.pending_level.take().and_then(|p| p.joined) {
+            s.disconnect();
         }
         self.finish_pump();
         if let Some(s) = &mut self.session {
@@ -943,6 +962,9 @@ impl Cod2Client {
 
     /// The connect screen's lines (`cod2_front::connect_lines`).
     pub(crate) fn connect_lines(&self, localized: &Localized) -> Vec<String> {
+        if let Some(p) = &self.pending_level {
+            return vec![format!("Loading {}", p.map)];
+        }
         crate::cod2_front::connect_lines(&self.connecting, self.session.as_deref(), localized)
     }
 

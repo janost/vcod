@@ -4665,29 +4665,6 @@ impl App {
         }
     }
 
-    /// A CoD2 session's level change, before the frame: a server drop ends
-    /// the game with its reason (the caller's error popup), and a gamestate for another map loads
-    /// that map with the session on its pump (play::cod2).
-    fn cod2_level(&mut self) -> Result<()> {
-        let Some(map) = self.session.take_level_change()? else {
-            return Ok(());
-        };
-        vcod_common::laps::begin_load(format!("cod2 map change {map}"));
-        self.reopen_cod2_fs()?;
-        let bsp = self.load_cod2_map(&map)?;
-        self.world = Some(World::new(
-            map_base_name(&map),
-            bsp,
-            self.renderer.is_none(),
-            MapSource::Cod2(map.clone()),
-        ));
-        self.fx.clear();
-        self.session.reset_view_fx();
-        self.audio.on_gamestate(&map);
-        self.set_title(format!("{} — {map}", version_tag()));
-        Ok(())
-    }
-
     /// A CoD4 session's map change, before the frame: a gamestate naming
     /// another map starts its load on a worker under the loading screen
     /// (`Cod4Client::start_map_load`, the zones over the gamestate's models
@@ -5804,6 +5781,31 @@ mod tests {
             Some(""),
             "no error for one called off"
         );
+
+        // No pak holds these maps: a load is its error.
+        let loads_once_announced = |app: &mut App, map: &str| {
+            assert!(app.cod2_level().is_ok(), "{map} loads with no frame drawn");
+            let lines = app.session.connect_lines(&app.localized);
+            assert_eq!(lines, [format!("Loading {map}")]);
+            let quads = app.connect_quads((640.0, 480.0));
+            assert_eq!(quads[0].rgba, [0.0, 0.0, 0.0, 1.0], "{map}");
+            app.session.level_drawn();
+            let why = app.cod2_level().expect_err(map).to_string();
+            assert!(why.contains(&format!("maps/mp/{map}.d3dbsp")), "{why}");
+        };
+        let next_map = |app: &mut App, map: &str| {
+            let c = app.session.cod2_mut().unwrap();
+            c.session.as_mut().unwrap().name_map(map);
+        };
+        let joined = play::cod2::Cod2Session::joined_on("mp_x");
+        app.enter_cod2(joined).unwrap();
+        assert!(app.joining() && !app.session.live());
+        loads_once_announced(&mut app, "mp_x");
+        next_map(&mut app, "mp_y");
+        loads_once_announced(&mut app, "mp_y");
+        next_map(&mut app, "mp_y");
+        assert!(app.cod2_level().is_ok());
+        assert!(!app.session.level_pending(), "the same map stays loaded");
     }
 
     /// A setting changed just before a panic is on disk after it, with a game

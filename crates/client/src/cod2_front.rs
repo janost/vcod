@@ -8,12 +8,13 @@
 
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use glam::Vec3;
 use vcod_common::mapworld::MapWorld;
 use vcod_common::{bsp, mesh};
 
 use crate::camera::FlyCamera;
+use crate::cod2_client::PendingLevel;
 use crate::play::cod2::{Cod2Session, ConnectOpts, Join, ServerError};
 use crate::{App, Mode, World, version_tag};
 
@@ -59,8 +60,8 @@ impl App {
         }
     }
 
-    /// Once a loop: a finished front-end connect loads its map and enters
-    /// the game, a failed one shows why over the main menu.
+    /// Once a loop: a finished front-end connect goes into its map
+    /// ([`Self::enter_cod2`]), a failed one shows why over the main menu.
     pub(crate) fn poll_cod2_connect(&mut self) {
         let Some(result) = self
             .session
@@ -82,7 +83,6 @@ impl App {
             // The server's own words go to the popup bare, to localize.
             let why = match e.downcast_ref::<ServerError>() {
                 Some(ServerError(why)) => why.clone(),
-                None if self.session.live() => format!("{e:#}"),
                 None => format!("cannot connect to {addr}: {e:#}"),
             };
             self.disconnect(Some(why));
@@ -110,32 +110,16 @@ impl App {
             game.as_deref().unwrap_or("")
         );
         self.shell.force("fs_game", game.as_deref().unwrap_or(""));
-        self.fs_game = game;
-        let (base, game) = crate::search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
-        crate::reopen_fs(
-            &base,
-            game.as_deref(),
-            None,
-            &mut self.fs,
-            &self.shell,
-            &mut self.localized,
-            &mut self.hud,
-            &mut self.audio,
-            &mut self.fx,
-            &mut self.quick_chat,
-        )?;
-        if let Some(r) = &mut self.renderer {
-            r.reopen(&self.fs);
-        }
+        self.reopen_search_path(game, None)?;
         if let Some(c) = self.session.cod2_mut() {
             c.search_path_reopened();
         }
         Ok(())
     }
 
-    /// The session's map loaded and the camera on its spawn, the session
-    /// handed to `Mode::Cod2`. `--team` / `--weapon` answer the menus as
-    /// at startup; without them the player picks in the script menus.
+    /// `s`, a join's or a demo's session, on its way into its map
+    /// ([`Self::cod2_level`]). `--team` / `--weapon` answer the menus as at
+    /// startup; without them the player picks in the script menus.
     pub(crate) fn enter_cod2(&mut self, s: Cod2Session) -> Result<()> {
         let mut s = Box::new(s);
         if !s.is_demo() {
@@ -144,31 +128,70 @@ impl App {
                 weapon: self.weapon.clone(),
             });
         }
-        let map = s.map_name().map(str::to_string);
-        if let Some(c) = self.session.cod2_mut() {
-            c.session = Some(s);
+        let Some(map) = s.map_name().map(str::to_string) else {
+            s.disconnect();
+            bail!("cod2: no mapname in serverinfo");
+        };
+        self.queue_cod2_level(map, Some(s));
+        Ok(())
+    }
+
+    /// `map` for the next frame to announce and the one after to load: the
+    /// old map and the menus over it go now.
+    fn queue_cod2_level(&mut self, map: String, joined: Option<Box<Cod2Session>>) {
+        self.ui.close_all();
+        self.world = None;
+        if let Some(r) = &mut self.renderer {
+            r.unload_world();
         }
-        let map = map.context("cod2: no mapname in serverinfo")?;
+        if let Some(c) = self.session.cod2_mut() {
+            c.pending_level = Some(PendingLevel {
+                map,
+                joined,
+                drawn: false,
+            });
+        }
+    }
+
+    /// Before the frame: a server drop ends the game with its reason (the
+    /// caller's error popup), and a gamestate for another map queues it. A
+    /// queued map loads once a frame has said so.
+    pub(crate) fn cod2_level(&mut self) -> Result<()> {
+        if let Some(map) = self.session.take_level_change()? {
+            vcod_common::laps::begin_load(format!("cod2 map change {map}"));
+            self.queue_cod2_level(map, None);
+        }
+        let Some(PendingLevel { map, joined, .. }) = self
+            .session
+            .cod2_mut()
+            .and_then(|c| c.pending_level.take_if(|p| p.drawn))
+        else {
+            return Ok(());
+        };
+        let entering = joined.is_some();
+        let demo = joined.as_ref().is_some_and(|s| s.is_demo());
+        if let Some(c) = self.session.cod2_mut().filter(|_| entering) {
+            c.session = joined;
+        }
         self.reopen_cod2_fs()?;
         let bsp = self.load_cod2_map(&map)?;
-        let cam = match bsp::find_spawn(&bsp.entities) {
-            Some((origin, yaw)) => FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw),
-            None => {
-                let (min, max) = mesh::map_bounds(&bsp);
-                FlyCamera::new((Vec3::from(min) + Vec3::from(max)) * 0.5, 0.0)
-            }
-        };
+        if entering {
+            self.mode = Mode::Cod2(spawn_camera(&bsp));
+            self.set_grab(true);
+        }
         self.world = Some(World::new(
             crate::map_base_name(&map),
             bsp,
             self.renderer.is_none(),
             crate::MapSource::Cod2(map.clone()),
         ));
-        self.mode = Mode::Cod2(cam);
         self.fx.clear();
+        self.session.reset_view_fx();
         self.audio.on_gamestate(&map);
-        self.set_title(format!("{} — {map}", version_tag()));
-        self.set_grab(true);
+        // A demo keeps the title that names it.
+        if !demo {
+            self.set_title(format!("{} — {map}", version_tag()));
+        }
         Ok(())
     }
 
@@ -261,6 +284,17 @@ impl App {
     pub(crate) fn leave_cod2(&mut self) {
         if let Some(c) = self.session.cod2_mut() {
             c.leave();
+        }
+    }
+}
+
+/// The camera a game starts with: over a spawn, else in the map's middle.
+fn spawn_camera(bsp: &MapWorld) -> FlyCamera {
+    match bsp::find_spawn(&bsp.entities) {
+        Some((origin, yaw)) => FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw),
+        None => {
+            let (min, max) = mesh::map_bounds(bsp);
+            FlyCamera::new((Vec3::from(min) + Vec3::from(max)) * 0.5, 0.0)
         }
     }
 }
