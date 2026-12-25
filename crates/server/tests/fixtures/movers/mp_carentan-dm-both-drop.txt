@@ -1,4 +1,4 @@
-# Retail CoD 1.1d dedicated server: the both capture again, with a dropItem of the garand
+# Retail CoD 1.1d dedicated server: the frag and colt walk, with a dropItem of the garand
 # every frame.
 # map mp_carentan, gametype dm (served as probe_both), one client joined allies with the
 # m1carbine_mp. Two shells, the gsc probe first, then the client about 6 s later:
@@ -6,7 +6,8 @@
 #       tools/run_probe.sh client-probes/probe_both mp_carentan +set probe_drop 1
 #   cargo run -p vcod -- --net-probe 127.0.0.1:32591 --probe-team allies --save-legs \
 #       --capture-tag both-drop --probe-secs 70
-# The both capture's walk (mp_carentan-dm-both.txt), taken 2026-11-29; its client half is
+# The client throws the frag standing and crouched, runs off a third throw and fires the colt
+# aimed (probe_both.gsc), taken 2026-11-29; its client half is
 # -legs-client-both-drop.txt. After the tags each frame the probe gives the player the
 # m1garand_mp, drops it (its start at tag_weapon_right) and deletes the item.
 # This file is the server half, games_mp.log's PROBE lines, per server frame:

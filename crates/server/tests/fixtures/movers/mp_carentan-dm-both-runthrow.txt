@@ -6,7 +6,7 @@
 #       tools/run_probe.sh client-probes/probe_both mp_carentan
 #   cargo run -p vcod -- --net-probe 127.0.0.1:32583 --probe-team allies --save-legs \
 #       --capture-tag both-r2 --probe-secs 70
-# The both capture's walk (mp_carentan-dm-both.txt), taken 2026-11-28; its client half is
+# The both capture's walk (mp_carentan-dm-both-drop.txt, here without its drops), taken 2026-11-28; its client half is
 # -legs-client-both-runthrow.txt. The third throw lands a cmd into run_off and plays
 # the throw's `torso` line over the run.
 # This file is the server half, games_mp.log's PROBE lines, per server frame:
