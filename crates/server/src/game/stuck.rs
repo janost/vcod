@@ -539,70 +539,9 @@ mod tests {
         ]
     }
 
-    /// Every `(seed, skip)` under `seeds` and `max_skip` whose draws give
-    /// each of `frames`' pushes to the bit, on consecutive draws (four a
-    /// frame): how player-clip doc 13.4's seeds were found.
-    fn seed_search(
-        rules: StuckRules,
-        lo_slot: usize,
-        frames: &[CapturedPush],
-        seeds: std::ops::Range<u32>,
-        max_skip: usize,
-    ) -> Vec<(u32, usize)> {
-        let fits = |draws: &[u32]| {
-            let mut it = draws.iter().copied();
-            frames.iter().all(|f| {
-                let at = |o: [f32; 3], moving: bool| StuckView {
-                    origin: Vec3::from(o),
-                    vel_xy: if moving { Vec2::X } else { Vec2::ZERO },
-                    ..view(0.0, 0.0)
-                };
-                let spec = StuckView {
-                    own_view: false,
-                    ..view(500.0, 0.0)
-                };
-                let mut views = vec![Some(spec); lo_slot];
-                views.push(Some(at(f.lo, f.lo_moving)));
-                views.push(Some(at(f.hi, f.hi_moving)));
-                let mut next = || it.next().unwrap_or(0);
-                stuck_in_client(lo_slot, &views, rules, &mut next);
-                stuck_in_client(lo_slot + 1, &views, rules, &mut next)
-                    .is_some_and(|p| p.self_vel == Vec2::from(f.hi_vel))
-            })
-        };
-        let mut found = Vec::new();
-        for seed in seeds {
-            let mut g = vcod_common::rng::GlibcRand::new(seed);
-            let draws: Vec<u32> = (0..max_skip + 4 * frames.len())
-                .map(|_| g.next_u31())
-                .collect();
-            for skip in 0..max_skip {
-                if fits(&draws[skip..]) {
-                    found.push((seed, skip));
-                }
-            }
-        }
-        found
-    }
-
     #[test]
     fn the_15_overlap_spectator_capture_replays_from_its_seed() {
         replay(StuckRules::V1_5, 1252, 8, 1, &overlap_spectator_15());
-    }
-
-    /// The search behind the seed above: one fit in the first 2^16 seeds
-    /// and 512 draws (player-clip doc 13.4). A few seconds.
-    #[test]
-    #[ignore = "seed search behind the pinned 1.5 seed, a few seconds"]
-    fn the_15_overlap_spectator_seed_is_the_only_fit() {
-        let found = seed_search(
-            StuckRules::V1_5,
-            1,
-            &overlap_spectator_15(),
-            0..1 << 16,
-            512,
-        );
-        assert_eq!(found, [(1252, 8)]);
     }
 
     /// The draw's ends against the binaries' constants: 1.1d's `-1 -

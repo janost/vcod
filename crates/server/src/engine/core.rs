@@ -48,9 +48,6 @@ pub struct EngineCore<C> {
     pub limiter: super::ratelimit::RateLimiter,
     /// `ban.txt` and the stand-ins for the authorize server's list.
     pub bans: super::bans::BanFile,
-    /// The temporary bans, stamped on each game's clock (1.5's `tempBan*`
-    /// table, 0x83ccd84, on the game clock).
-    pub temp_bans: super::bans::TempBans,
     /// The heartbeat's masters; each game starts from its own list.
     pub masters: crate::master::Masters,
     /// `NET_StringToAdr` for the masters; a test swaps in its own.
@@ -61,6 +58,8 @@ pub struct EngineCore<C> {
     /// 1.1 and CoD2 step it one frame a tick; 1.5 advances it by
     /// `timescale` and keeps `svs.time` apart (`Server::svs_time_ms`).
     pub sv_time_ms: i32,
+    /// The other times kept past a level.
+    pub run: Run,
     /// A `quit` ran, or a failure no level survives: the flatline is in the
     /// outbox and the binary exits once it has flushed it.
     pub quit: bool,
@@ -68,6 +67,19 @@ pub struct EngineCore<C> {
     pub loads: super::rotation::Loads,
     /// The panics the boundaries caught (`engine::contain`).
     pub panics: super::contain::Panics,
+}
+
+/// Times on [`EngineCore::sv_time_ms`]' clock that outlive a level, gone
+/// together when it starts again ([`EngineCore::restart_clock`]).
+#[derive(Default)]
+pub struct Run {
+    /// How far 1.5's `svs.time` runs ahead of the game clock: the frames
+    /// a `timescale` under 1 held the game still (cod15-protocol-diff.md,
+    /// section 12). Always 0 on the other games.
+    pub paused_ms: i32,
+    /// The temporary bans, stamped on each game's clock (1.5's `tempBan*`
+    /// table, 0x83ccd84, on the game clock).
+    pub temp_bans: super::bans::TempBans,
 }
 
 /// How many `exec`s and `vstr`s one drain of the console runs, whatever
@@ -89,6 +101,13 @@ impl<C> EngineCore<C> {
             )),
             std::cmp::Ordering::Greater => Some(String::new()),
         }
+    }
+
+    /// `svs.time` back to 0, as `SV_Shutdown`'s cleared `svs` leaves it.
+    pub(super) fn restart_clock(&mut self) {
+        self.sv_time_ms = 0;
+        self.run = Run::default();
+        self.masters.restart_clock();
     }
 
     pub fn new(
@@ -113,11 +132,11 @@ impl<C> EngineCore<C> {
             challenges: Default::default(),
             limiter: Default::default(),
             bans: Default::default(),
-            temp_bans: Default::default(),
             masters,
             resolver: crate::master::resolve,
             rcon: Default::default(),
             sv_time_ms: 0,
+            run: Default::default(),
             quit: false,
             loads: Default::default(),
             panics: Default::default(),

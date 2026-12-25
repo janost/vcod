@@ -724,6 +724,18 @@ fn objectives_without_entnum(o: &str) -> String {
         .join(",")
 }
 
+/// The name parts of the models a gametype's own script shows, empty for
+/// `bel` and `tdm`, which show none.
+fn own_models(gametype: &str) -> &'static [&'static str] {
+    match gametype {
+        "re" => &["bookopen_objective"],
+        g if g.starts_with("hq") => &["objective_german_field_radio"],
+        g if g.starts_with("ctf") || g.starts_with("dom") => &["mp_ctf_flag_"],
+        g if g.starts_with("bas") => &["mp_bomb", "mp_ctf_flag_"],
+        _ => &[],
+    }
+}
+
 /// Every view of one recording, by name. `bel` and `hq` drop the objective
 /// origins (bel's go to `marker`) ([`objectives_without_origin`]); a UO run drops the entity
 /// numbers its unspawned vehicles shift ([`objectives_without_entnum`]).
@@ -744,6 +756,7 @@ fn views(lines: &[String], gametype: &str, uo: bool) -> Vec<(&'static str, Vec<S
                 .collect::<Vec<_>>()
         })
     };
+    let own = |e: &str| own_models(gametype).iter().any(|m| e.contains(m));
     vec![
         (
             "announcements",
@@ -864,12 +877,14 @@ fn views(lines: &[String], gametype: &str, uo: bool) -> Vec<(&'static str, Vec<S
         ("players", dedup(ents("p"))),
         (
             "models",
-            if gametype.starts_with("hq") {
+            if own_models(gametype).is_empty() {
+                Vec::new()
+            } else if gametype.starts_with("hq") {
                 // Which of the seven radios a snapshot holds is the random
                 // pick's PVS; what each one shows as is the script's.
                 first_seen(
                     ents("m")
-                        .filter(|e| e.contains("objective"))
+                        .filter(|e| own(e))
                         .map(|e| e.split_once(':').map_or(e.clone(), |x| x.1.to_string()))
                         .map(|e| e.rsplit_once(':').map_or(e.clone(), |x| x.0.to_string())),
                 )
@@ -879,14 +894,14 @@ fn views(lines: &[String], gametype: &str, uo: bool) -> Vec<(&'static str, Vec<S
                 dedup(traces().map(|l| {
                     let mut v: Vec<String> = split_ents(field(l, "ents").unwrap_or("-"))
                         .into_iter()
-                        .filter(|e| e.split(':').nth(1) == Some("m") && e.contains("objective"))
+                        .filter(|e| e.split(':').nth(1) == Some("m") && own(e))
                         .map(|e| e.split_once(':').map_or(e.clone(), |(_, r)| r.to_string()))
                         .collect();
                     v.sort();
                     v.join(",")
                 }))
             } else {
-                dedup(ents("m").filter(|e| e.contains("objective")))
+                dedup(ents("m").filter(|e| own(e)))
             },
         ),
         // Each body-queue slot once, at its first appearance: a corpse leaves
@@ -1066,6 +1081,13 @@ fn compare(
             views(&ours, gametype, setup.uo),
         );
         for ((name, r), (_, o)) in rv.iter().zip(&ov) {
+            assert!(
+                *name != "models"
+                    || own_models(gametype).is_empty()
+                    || r.iter().any(|m| !m.is_empty()),
+                "{gametype} {role}: the capture shows none of {:?}",
+                own_models(gametype)
+            );
             check(role, name, r, o);
         }
         check(
