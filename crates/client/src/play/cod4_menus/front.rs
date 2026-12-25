@@ -629,22 +629,20 @@ mod tests {
     }
 }
 
-/// As `CL_GetCDKey` copies them: by bytes, so a key with a multi-byte character splits where
-/// retail's does.
+/// As `CL_GetCDKey` copies them: by retail's bytes, one character each.
 fn key_quarters(key: &str) -> Option<[String; 4]> {
-    let b = key.as_bytes();
-    (b.len() == 16).then(|| {
-        std::array::from_fn(|i| String::from_utf8_lossy(&b[i * 4..i * 4 + 4]).into_owned())
-    })
+    let b = vcod_common::text::latin1_bytes(key);
+    (b.len() == 16)
+        .then(|| std::array::from_fn(|i| vcod_common::text::latin1(&b[i * 4..i * 4 + 4])))
 }
 
 #[cfg(test)]
 mod key_tests {
     #[test]
-    fn a_key_with_a_two_byte_character_splits_by_bytes() {
-        let q = super::key_quarters("ABC\u{e9}DEFGHIJKLMN").unwrap();
-        assert_eq!(q[0], "ABC\u{fffd}");
-        assert_eq!(q[3], "KLMN");
+    fn a_key_splits_by_retails_bytes() {
+        let q = super::key_quarters("ABC\u{e9}DEFGHIJKLMNO").unwrap();
+        assert_eq!(q[0], "ABC\u{e9}");
+        assert_eq!(q[3], "LMNO");
         assert_eq!(super::key_quarters("ABCD").map(|_| ()), None);
     }
 }

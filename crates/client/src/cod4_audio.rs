@@ -142,7 +142,7 @@ pub fn weapons_from(
         .iter()
         .flat_map(|a| &a.raw_files)
         .find(|r| r.name.eq_ignore_ascii_case("info/bullet_penetration_mp"))
-        .and_then(|r| penetration_table(&String::from_utf8_lossy(&r.data)))
+        .and_then(|r| penetration_table(&vcod_common::text::latin1(&r.data)))
         .unwrap_or_default();
     let mut out = HashMap::new();
     for a in zones {

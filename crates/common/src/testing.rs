@@ -295,7 +295,7 @@ pub fn bsp_replacing_models(bsp: &[u8], blocks: &str) -> Vec<u8> {
     let dir = 8 + 29 * 8;
     let word = |o: usize| u32::from_le_bytes(bsp[o..o + 4].try_into().unwrap()) as usize;
     let (len, off) = (word(dir), word(dir + 4));
-    let ents = String::from_utf8_lossy(&bsp[off..off + len]);
+    let ents = crate::text::latin1(&bsp[off..off + len]);
     let ents = ents.trim_end_matches('\0');
     // The tool's `\{[^{}]*\}\s*`: a block and the whitespace after it.
     let mut kept = String::new();

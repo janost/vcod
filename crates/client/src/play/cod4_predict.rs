@@ -84,7 +84,7 @@ impl Cod4World {
                     .and_then(|n| n.strip_suffix(".shock"))
                 {
                     shocks.entry(n.to_string()).or_insert_with(|| {
-                        vcod_cod4::shock::ShockParms::from_text(&String::from_utf8_lossy(&r.data))
+                        vcod_cod4::shock::ShockParms::from_text(&vcod_common::text::latin1(&r.data))
                     });
                 }
             }
@@ -146,7 +146,7 @@ impl Cod4World {
     pub fn read_ragdoll(&mut self, fs: &vcod_common::pk3::Pk3Fs) -> bool {
         let def = fs
             .read("ragdoll.cfg")
-            .map(|b| vcod_cod4::ragdoll::parse_cfg(&String::from_utf8_lossy(&b)))
+            .map(|b| vcod_cod4::ragdoll::parse_cfg(&vcod_common::text::latin1(&b)))
             .map(|mut d| std::mem::take(&mut d[vcod_cod4::ragdoll::MP_DEF]))
             .filter(|d| !d.bones.is_empty());
         self.ragdoll = def.map(Arc::new);

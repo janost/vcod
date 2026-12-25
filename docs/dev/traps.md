@@ -156,6 +156,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   Activision's own initial state over the upper-cased (CoD2) or lower-cased
   (CoD4) key, the same hash their `getchallenge` carries
   (cod11-server-handshake.md, "CD key authorization (the clients)").
+- Engine text is Latin-1, one char a byte: read it with `text::latin1`, write
+  it with `text::latin1_bytes`. Clippy refuses `String::from_utf8_lossy`. A
+  file a player edits may be UTF-8 too: `text::utf8_or_latin1`.
 - A float off the wire or out of a file can be NaN, infinite or 1e30. Clippy
   refuses `f32::clamp`, which panics on crossed or NaN bounds:
   `vcod_common::fguard::clamp`. Retail's `while a > 180 { a -= 360 }` folds

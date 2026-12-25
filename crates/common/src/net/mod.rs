@@ -1171,7 +1171,7 @@ impl<T: Transport> NetClient<T> {
         match cmd {
             "challengeResponse" if self.state == NetState::Challenging => {
                 // Only the first field is the challenge; a second may follow.
-                let Some(ch) = String::from_utf8_lossy(rest)
+                let Some(ch) = crate::text::latin1(rest)
                     .split_whitespace()
                     .next()
                     .and_then(|s| s.parse::<i32>().ok())
@@ -3736,7 +3736,7 @@ mod tests {
                 Some(&SVC_SERVER_COMMAND) => {
                     let seq = i32::from_le_bytes(plain[at + 1..at + 5].try_into().unwrap());
                     let end = at + 5 + plain[at + 5..].iter().position(|&b| b == 0).unwrap();
-                    cmds.push((seq, String::from_utf8_lossy(&plain[at + 5..end]).into()));
+                    cmds.push((seq, crate::text::latin1(&plain[at + 5..end])));
                     at = end + 1;
                 }
                 _ => return (plain, cmds, at),

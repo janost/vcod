@@ -574,7 +574,7 @@ impl ServerProcess {
     fn ended(&mut self) -> Option<String> {
         let status = self.exited()?;
         let log = std::fs::read(&self.log).unwrap_or_default();
-        let error = last_error(&String::from_utf8_lossy(&log));
+        let error = last_error(&vcod_common::text::utf8_or_latin1(log));
         Some(error.unwrap_or_else(|| format!("vcod-server {status}")))
     }
 

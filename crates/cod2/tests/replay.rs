@@ -39,7 +39,7 @@ fn retail_session_decodes_to_the_last_bit() {
                     r => panic!("unexpected reply {r:?}"),
                 },
                 Dir::ToServer => {
-                    let text = String::from_utf8_lossy(pl);
+                    let text = vcod_common::text::latin1(pl);
                     let Some(ui) = text.strip_prefix("connect \"") else {
                         continue;
                     };

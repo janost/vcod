@@ -25,7 +25,7 @@ fn parse_dir<T>(
         .filter_map(|p| Some((p[dir.len()..].strip_suffix(ext)?.to_string(), p)))
         .map(|(name, path)| {
             let bytes = fs.read(&path).unwrap();
-            let src = String::from_utf8_lossy(&bytes);
+            let src = vcod_common::text::latin1(&bytes);
             let v = parse(&src).unwrap_or_else(|e| panic!("{path}: {e:#}"));
             (name, v)
         })

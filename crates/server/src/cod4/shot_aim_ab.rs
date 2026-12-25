@@ -119,7 +119,7 @@ fn ours(install: &vcod_cod4::install::Install, run: &Run) -> (Vec<String>, Vec<S
     );
     let rt = side(&retail(&target));
     let rs = side(&retail(&shooter));
-    let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
+    let cs0 = vcod_common::text::latin1(rt.gs.configstring(0));
     let mut sv = Cod4Server::new(test_cfg(run.map, "war"), 7);
     for (k, v) in vcod_common::net::connectionless::info_pairs(&cs0) {
         if !matches!(k, "protocol" | "shortversion" | "fs_game") {

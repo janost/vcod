@@ -742,7 +742,7 @@ fn a_mod_folder_s_iwds_run_on_the_server_and_are_offered() {
     #[cfg(windows)]
     std::os::windows::fs::symlink_dir(&main, root.path().join("main")).unwrap();
     let dm = "maps/mp/gametypes/dm.gsc";
-    let script = String::from_utf8_lossy(&stock.read(dm).unwrap()).replacen(
+    let script = vcod_common::text::latin1(&stock.read(dm).unwrap()).replacen(
         "{",
         "{ logPrint(\"the mod's dm\\n\");",
         1,

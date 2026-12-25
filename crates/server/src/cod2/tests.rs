@@ -6,6 +6,7 @@
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use vcod_common::text::latin1;
 
 use vcod_cod2::net::oob::{self, Reply};
 use vcod_cod2::net::{Client, UserCmd2};
@@ -358,7 +359,7 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
         sv.take_outgoing()
             .into_iter()
             .filter(|(to, _)| *to == master)
-            .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+            .map(|(_, p)| latin1(&p[4..]))
             .collect()
     };
     assert!(beats(&mut sv, 1).is_empty(), "dedicated 1 stays quiet");
@@ -383,7 +384,7 @@ fn a_cod2_server_heartbeats_only_at_dedicated_2() {
         .take_outgoing()
         .into_iter()
         .filter(|(to, _)| *to == master)
-        .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+        .map(|(_, p)| latin1(&p[4..]))
         .collect();
     assert!(
         out.is_empty(),
@@ -888,7 +889,7 @@ fn replay_capture(bytes: &[u8]) -> vcod_cod2::net::Parser {
             match (dir, oob::parse_reply(pl)) {
                 (Dir::FromServer, Reply::Challenge(c)) => challenge = Some(c),
                 (Dir::ToServer, _) => {
-                    let text = String::from_utf8_lossy(pl);
+                    let text = latin1(pl);
                     let qport = text
                         .strip_prefix("connect \"")
                         .and_then(|ui| oob::info_value_for_key(ui.trim_end_matches('"'), "qport"));

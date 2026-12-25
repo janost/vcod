@@ -214,7 +214,7 @@ mod tests {
         sv.handle_packet(from, &pkt, Instant::now());
         sv.take_outgoing()
             .into_iter()
-            .map(|(_, p)| String::from_utf8_lossy(&p).into_owned())
+            .map(|(_, p)| vcod_common::text::latin1(&p))
             .collect()
     }
 

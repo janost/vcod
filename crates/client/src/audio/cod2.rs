@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
+use vcod_common::text::latin1;
 
 use vcod_common::text::atoi;
 
@@ -553,7 +554,7 @@ pub fn load_curves(fs: &dyn AssetSource, errors: &mut Vec<String>) -> Vec<Arc<Vf
             errors.push(format!("Could not load sndcurve file '{path}'"));
             continue;
         };
-        match VfCurve::parse(stem, &String::from_utf8_lossy(&bytes)) {
+        match VfCurve::parse(stem, &latin1(&bytes)) {
             Ok(c) => curves.push(Arc::new(c)),
             Err(e) => errors.push(format!("Failed to load sndcurve file: {e}")),
         }
@@ -565,7 +566,7 @@ pub fn load_curves(fs: &dyn AssetSource, errors: &mut Vec<String>) -> Vec<Arc<Vf
 pub fn load(fs: &dyn AssetSource) -> AliasTable {
     let mut errors = Vec::new();
     let groups = match fs.read("soundaliases/volumemodgroups.def") {
-        Some(b) => parse_volume_mod_groups(&String::from_utf8_lossy(&b)).unwrap_or_else(|e| {
+        Some(b) => parse_volume_mod_groups(&latin1(&b)).unwrap_or_else(|e| {
             errors.push(format!("volumemodgroups.def: {e}"));
             Vec::new()
         }),
@@ -590,7 +591,7 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
             continue;
         };
         let file = path.rsplit('/').next().unwrap_or(&path);
-        table.merge(parse_csv(&vcod_common::text::latin1(&bytes), file, &ctx));
+        table.merge(parse_csv(&latin1(&bytes), file, &ctx));
     }
     for e in &table.errors {
         log::warn!("sound aliases: {e}");
@@ -774,7 +775,7 @@ mod tests {
     fn a_hostile_loadspec_and_map_never_panic() {
         let good = "!éa xé éé all_mp\né";
         vcod_common::testing::fuzz("cod2 loadspec", good.as_bytes(), 3000, |b| {
-            let text = String::from_utf8_lossy(b);
+            let text = latin1(b);
             let (cell, map) = text.split_once('\n').unwrap_or((&text, "é"));
             loadspec_admits(cell, map);
         });

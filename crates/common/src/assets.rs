@@ -70,10 +70,7 @@ pub fn parse_dds(data: &[u8]) -> Result<Image> {
             b"DXT1" => (TextureFormat::Bc1RgbaUnorm, 8),
             b"DXT3" => (TextureFormat::Bc2RgbaUnorm, 16),
             b"DXT5" => (TextureFormat::Bc3RgbaUnorm, 16),
-            _ => bail!(
-                "unsupported DDS fourcc {:?}",
-                String::from_utf8_lossy(fourcc)
-            ),
+            _ => bail!("unsupported DDS fourcc {:?}", crate::text::latin1(fourcc)),
         };
         let mut mips = Vec::new();
         let mut off = 128usize;

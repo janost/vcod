@@ -106,7 +106,7 @@ fn ours(
     gsc: &str,
     seed: u32,
 ) -> (Side, Vec<String>) {
-    let cs0 = String::from_utf8_lossy(r.gs.configstring(0)).into_owned();
+    let cs0 = vcod_common::text::latin1(r.gs.configstring(0));
     let mut sv = Cod4Server::new(test_cfg("mp_crash", "war"), 7);
     for (k, v) in vcod_common::net::connectionless::info_pairs(&cs0) {
         if !matches!(k, "protocol" | "shortversion" | "fs_game") {

@@ -481,7 +481,7 @@ mod tests {
              bg_shock_lookControl_maxyawspeed \"90\"\n\
              bg_shock_lookControl_mousesensitivityscale \"0.5\"";
         vcod_common::testing::fuzz("cod4 shock", good.as_bytes(), 3000, |b| {
-            turns(&ShockParms::from_text(&String::from_utf8_lossy(b)));
+            turns(&ShockParms::from_text(&vcod_common::text::latin1(b)));
         });
     }
 }

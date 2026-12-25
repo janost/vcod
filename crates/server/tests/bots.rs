@@ -1426,7 +1426,7 @@ fn bomb_times(
 /// as ms.
 fn stock_seconds(fs: &vcod_common::pk3::Pk3Fs, lhs: &str) -> i32 {
     let text = vcod_common::testing::stock_file(fs, "maps/mp/gametypes/sd.gsc");
-    let text = String::from_utf8_lossy(&text);
+    let text = vcod_common::text::latin1(&text);
     let at = text
         .find(&format!("{lhs} = "))
         .unwrap_or_else(|| panic!("no `{lhs} = ` in the stock sd.gsc"))

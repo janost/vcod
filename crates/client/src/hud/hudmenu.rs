@@ -24,10 +24,7 @@ pub struct HudMenu {
 
 impl HudMenu {
     pub fn load(fs: &dyn AssetSource) -> HudMenu {
-        let read = |path: &str| {
-            fs.read(path)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-        };
+        let read = |path: &str| fs.read(path).map(|b| vcod_common::text::latin1(&b));
         let files = read(HUD_FILES).map_or_else(Vec::new, |t| menu_files(&t));
         let files = if files.is_empty() {
             vec!["ui_mp/hud.menu".to_string()]

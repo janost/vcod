@@ -355,7 +355,7 @@ fn cod4_a_map_change_sends_loadingnewmap_then_sleeps() {
     let (sent, slept) = (events.clone(), events.clone());
     sv.set_net_now(crate::cod2::NetNow {
         send: Box::new(move |_, pkt| {
-            let text = String::from_utf8_lossy(&pkt[4..]).replace('\n', " ");
+            let text = vcod_common::text::latin1(&pkt[4..]).replace('\n', " ");
             sent.borrow_mut().push(text);
         }),
         sleep: Box::new(move |d| slept.borrow_mut().push(format!("sleep {}", d.as_millis()))),

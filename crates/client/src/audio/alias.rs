@@ -1001,7 +1001,7 @@ mod tests {
             "{HEADER}\nweap_fire,1,weapons/a.wav,1.25,1.35,0.9,1.05,7,7800,weapon,streamed,2,looping,master,mp_x,\nweap_fire,2,weapons/b.wav,1,1,1,1,0,0,body,,,,slave,,\n"
         );
         vcod_common::testing::fuzz("aliases", good.as_bytes(), 3000, |b| {
-            AliasTable::parse_csv(&String::from_utf8_lossy(b), "test");
+            AliasTable::parse_csv(&vcod_common::text::latin1(b), "test");
         });
     }
 }

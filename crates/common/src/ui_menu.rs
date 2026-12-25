@@ -1068,6 +1068,7 @@ fn args_done(cur: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::latin1;
 
     const MENU: &str = r#"
 #define FOCUS .98 .96 .39 1
@@ -1248,7 +1249,7 @@ mod tests {
         let Some(fs) = crate::testing::cod2_fs() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let mut files: Vec<String> = ["ui_mp/menus.txt", "ui_mp/ingame.txt", "ui_mp/hud.txt"]
             .iter()
             .flat_map(|l| menu_list(l, &read(l).unwrap_or_else(|| panic!("{l} missing"))))
@@ -1298,7 +1299,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs_11() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let main = parse_file(&read("ui_mp/main.menu").unwrap(), &read);
         let m = main.iter().find(|m| m.name == "main").unwrap();
         // menu_background.menu's two backdrop halves come first.
@@ -1344,7 +1345,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs_11() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let menus = parse_file(&read("ui_mp/createserver.menu").unwrap(), &read);
         let op = menus.iter().find(|m| m.name == "createserver_op").unwrap();
         let at = |text: &str| op.items.iter().find(|i| i.text == text).unwrap().rect;
@@ -1370,7 +1371,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let find = |file: &str, text: &str| {
             parse_file(&read(file).unwrap(), &read)[0]
                 .items
@@ -1560,7 +1561,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |p: &str| fs.read(p).map(|b| latin1(&b));
         let mut checked = 0;
         for path in fs.list_prefix("ui_mp/scriptmenus/") {
             let Some(name) = path
@@ -1604,7 +1605,7 @@ mod tests {
     #[test]
     fn a_hostile_menu_never_panics() {
         crate::testing::fuzz("menu", MENU.as_bytes(), 1500, |b| {
-            parse(&String::from_utf8_lossy(b));
+            parse(&latin1(b));
         });
     }
 }

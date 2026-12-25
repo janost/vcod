@@ -1183,7 +1183,7 @@ mod tests {
             sv.handle_packet(addr(7), &oob("getinfo x"), now);
             let (_, _, rest) = reply(&mut sv);
             assert_eq!(
-                info_value_for_key(&String::from_utf8_lossy(&rest), "pswrd"),
+                info_value_for_key(&vcod_common::text::latin1(&rest), "pswrd"),
                 Some("1"),
                 "g_password is live, not latched"
             );

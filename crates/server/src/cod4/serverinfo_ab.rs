@@ -159,7 +159,7 @@ fn a_scripts_serverinfo_dvar_reaches_getstatus_and_configstrings_like_retail() {
                 .take_outgoing()
                 .into_iter()
                 .filter(|(to, _)| *to == asker)
-                .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+                .map(|(_, p)| vcod_common::text::latin1(&p[4..]))
                 .collect();
             let ours = got.first().and_then(|g| g.lines().nth(1)).map(bare);
             assert_eq!(ours, reply.lines().nth(1).map(bare), "{cmd}");

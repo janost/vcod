@@ -171,7 +171,7 @@ impl Cod4Level {
                     .assets
                     .as_ref()?
                     .read("info/bullet_penetration_mp")?;
-                let t = parse_pen_table(&String::from_utf8_lossy(&text));
+                let t = parse_pen_table(&vcod_common::text::latin1(&text));
                 if t.is_none() {
                     log::warn!("cod4: info/bullet_penetration_mp is no BULLET_PEN_TABLE");
                 }

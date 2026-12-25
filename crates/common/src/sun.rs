@@ -192,7 +192,7 @@ pub fn load(fs: &dyn AssetSource, sky: &Material, bsp: &MapWorld) -> Option<MapS
         log::debug!("sunfile: {path} not found");
         return None;
     };
-    let file = SunFile::parse(&String::from_utf8_lossy(&bytes), &path)?;
+    let file = SunFile::parse(&crate::text::latin1(&bytes), &path)?;
     let light_dir = sun_light(bsp)?;
     Some(MapSun {
         file,

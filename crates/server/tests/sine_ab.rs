@@ -42,7 +42,7 @@ fn sine_bsp(mut bytes: Vec<u8>) -> Vec<u8> {
     let dir = 8 + 29 * 8;
     let word = |b: &[u8], at: usize| i32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize;
     let (length, offset) = (word(&bytes, dir), word(&bytes, dir + 4));
-    let mut lump = String::from_utf8_lossy(&bytes[offset..offset + length]).into_owned();
+    let mut lump = vcod_common::text::latin1(&bytes[offset..offset + length]);
     let old = |n: u32| {
         format!(
             "\"script_gameobjectname\" \"bombzone\"\n\"classname\" \"script_brushmodel\"\n\"model\" \"*{n}\""
