@@ -2,8 +2,13 @@
 //	(`SV_DirectConnect`'s reconnect arm), and the leaver's own lines: whether
 //	the game hears the old client go, whether a thread on the old player
 //	outlives it, and whether a command the disconnect callback sends the
-//	leaver alone reaches its zombie. See this directory's README.md,
-//	"probe_reconnect".
+//	leaver alone reaches its zombie. Run: PROBE_SECS=40, mp_pavlov (UO:
+//	mp_uo_carentan). 8 s later --probe-edge watch --probe-secs 28, 2 s later
+//	--probe-edge reconnect --probe-secs 20, 2 s later --probe-edge
+//	zombie-active --probe-secs 12, whose `EDGE cmd` lines carry what reached
+//	the zombie. Each connect gets a newClientHudElem at x 100 + its
+//	generation, which the reconnecting client's `EDGE snap` lines list
+//	(hud_x=).
 
 main()
 

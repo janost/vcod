@@ -5,6 +5,11 @@
 //	them. The traces' results are not logged; gdb reads the arm's inputs and
 //	its return. Run by tools/run_probe.sh on mp_carentan with COD_LNXDED at a
 //	gdb wrapper; no client needed.
+//
+//	Run: PROBE_SECS=120, mp_carentan, COD_LNXDED a wrapper that execs `gdb
+//	-batch -x <script> --args <binary> "$@"`. The script breaks at the arm's
+//	entry (1.1d 0x8054d0f, 1.5b 0x8058e29) and at its pass (0x8054e66,
+//	0x8058ff0).
 
 main()
 {

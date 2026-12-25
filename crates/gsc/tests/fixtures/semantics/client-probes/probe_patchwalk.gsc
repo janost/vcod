@@ -4,6 +4,9 @@
 //	pole is patch 4 (yaw 45), pillar patch 11 (yaw 0, terrain floor), kerb
 //	patch 98 (yaw 180, a run of small patches either side).
 //	docs/research/bsp-ibsp59-format.md, "Patch collision on 1.5 and UO".
+//
+//	Run: SECS=52, 12 s later the client the fixture header names,
+//	--probe-secs 34.
 
 main()
 {

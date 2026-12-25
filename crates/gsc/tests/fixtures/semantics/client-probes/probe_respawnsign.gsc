@@ -7,6 +7,8 @@
 //	away between takes, past the longest. Logs `PROBE trigger` per take;
 //	the --probe-items --probe-team allies client's ITEM lines carry the
 //	returns.
+//
+//	Run: PROBE_SECS=230, the rest as in the fixture header.
 
 main()
 {

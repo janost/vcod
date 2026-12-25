@@ -16,6 +16,11 @@
 //	PROBE hit <time> <victim> <attacker> <location> <damage>
 //	PROBE at <time> <entity number> <origin>
 //	PROBE done <time>
+//
+//	Run: SECS=48, mp_carentan. 8 s later --probe-team allies --probe-weapon
+//	m1carbine_mp --probe-uo-weapon direct --probe-secs 38, whose SPAWNED and
+//	CMDS lines go behind the log, prefixed `gunner`. +set probe_nofire 1
+//	sweeps with the trigger up.
 
 main()
 {

@@ -5,9 +5,11 @@
 //	for a fifth of a second per phase; every "trigger" on a minefield and
 //	every "touch" on an item logs a line while the phase is on. Damage is
 //	swallowed, so the mines kill nobody and a health item is never taken.
-//	Between phases item a's origin is written: once within its node, once
-//	far away and back. With probe_mode ammo, three rifles instead, and the
-//	one the walk meets first is the one taken. Recipe: README.md.
+//	Between phases item a's origin is written: once within its node, once far
+//	away and back. With probe_mode ammo, three rifles instead, and the one
+//	the walk meets first is the one taken. Run: PROBE_SECS=60, mp_pavlov
+//	[+set probe_mode ammo]; one client, --probe-team allies --probe-secs 45.
+//	Ours prints each pass's walk under RUST_LOG=info,touch_pass=trace.
 
 main()
 {

@@ -497,42 +497,7 @@ stale player in the scripts.
 
 ### Bots
 
-`--bots N [--bots-peaceful]` adds bots that join through the team and class
-menus and play with vcod's shared bot brain
-([bots.md](../bots.md#cod4)):
-
-- Find their way over a graph of the map's clip map, mantles included,
-  and sprint long level runs with no enemy in view, as UO bots do.
-- Play the `sd` and `sab` bomb (take, carry, plant, defuse), `dom`'s
-  flags (three take each open flag, two guard each held one) and
-  `koth`'s radio, and rejoin each new level.
-- Look at the spots defenders hold on the way into an `sd` or `sab` site.
-- Watch the defenders' ways back while one plants and after, one keeping
-  a line to the bomb from a distance.
-- Retake a planted `sd` or `sab` bomb together over two ways in, the
-  defuser behind the first man in.
-- Man a SAW covering a lane enemies use; throw a live frag at their feet
-  back.
-- See an enemy only past every car that would stop the round.
-- Spot an enemy at the edge of their view by his motion, stance and
-  range, a head over a wall later than a body; in a fight turn on an
-  enemy who walks into view at about their target's range or nearer.
-- Answer a player's "Follow me" (B menu) with a "Yes sir" and one or two
-  escorts that walk behind him and watch his back (`vc_bot_follow`).
-- Yell "Follow me" or "Move in" as an `sd` round starts and "Enemy
-  spotted" through the stock quick messages.
-- Walkers glance into side streets. A bot holding still faces where its
-  side last met the enemy, or where the enemy comes from.
-- In `war` a bot with nothing to do heads toward where its side last saw
-  or heard the enemy.
-- Guards patrol covered posts round an objective and glance at the other
-  ways in. A near miss makes a bot at rest crouch and turn to the shooter.
-- Hear enemies running near them and turn toward them. A walker's view
-  turns only along its path or 45 degrees off it. Walking, crouching and
-  prone are silent. `sd` attackers often crouch the last stretch to a
-  site so the defenders hear no step.
-- `addbot`, `removebot` (`kickbot`), `listbots` and the `vc_bot_*`
-  cvars work as on CoD1.
+Bots play every stock gametype ([bots.md](../bots.md#cod4)).
 
 ### Tools and test gates
 
@@ -602,7 +567,7 @@ Pending human checks: pixel and by-ear comparisons with retail.
 
 ## Beyond retail
 
-- Bots on war, dm, sd, sab, dom and koth.
+- Bots (above). Retail has none.
 - `vc_windowAspect 1` projects at the window's own aspect, Hor+ off the
   4:3 view, with the HUD unstretched: compass, score and weapon info at
   the window's edges, centred pieces in the middle

@@ -828,8 +828,7 @@ the shipped table's `none` multiplier of 1. 8.10 measured all of it.
 
 A retail 1.1d run: `probe_fall` dropped a `--probe-fall` client (16 ms cmds)
 onto the mp_carentan street, a 4-degree grade at (900 1930), from five
-heights (recipe in
-`crates/gsc/tests/fixtures/semantics/client-probes/README.md`). Both halves'
+heights (recipe in the script's header). Both halves'
 lines are `crates/server/tests/fixtures/playerstate/mp_carentan-dm-fall.txt`,
 which no gate reads. VERIFIED, each the first grounded snapshot after the
 drop (fixture line in the first column):
@@ -957,7 +956,7 @@ given: each drop's first snapshot reads 263.000 for `(900, 1930, 262)`.
 
 Retail 1.1d runs with the probe extended: a sixth drop at `maxhealth` 200
 ahead of the fatal one, and the damage and killed callbacks wrapped to log
-their arguments (recipe in `client-probes/README.md`, `probe_fall`). One ran
+their arguments (recipe in `probe_fall`'s header). One ran
 at the stock bounds, one under `+set bg_fallDamageMinHeight 200 +set
 bg_fallDamageMaxHeight 1000`, with the client logging every cmd's
 `serverTime` (8.9): `crates/server/tests/fixtures/playerstate/mp_carentan-dm-fall-damage.txt`
@@ -1227,7 +1226,7 @@ The capture is two committed files from one retail run:
 `crates/server/tests/fixtures/playerstate/mp_carentan-dm-bump-walker.txt`
 (the `--save-bump` walker's side, "walker line N" below) and
 `mp_carentan-dm-bump-script.txt` beside it (the server's `PROBE` lines). The
-recipe is in the header and in `client-probes/README.md`, `probe_bump`.
+recipe is in the header and in `probe_bump`'s.
 Retail names the gametype `probe_bump`; the files are named `dm` because the
 probe runs `dm::main`. Client 0 is the `--probe-bump-target` axis player on a
 flat brush floor at (1132, -376, -151.875); client 1 the walker, placed 200

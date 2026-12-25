@@ -33,7 +33,7 @@
 //	down, and a second on calls the gun's useBy with him (turret_use): the
 //	player is logged each frame from 0.25 s before to 1.5 s after. Run it
 //	with one --probe-ride client. +set probe_turret 2 uses the gun with the
-//	script_origin instead.
+//	script_origin instead, which segfaults all three servers.
 //
 //	PROBE user <num>
 //	PROBE spawned <phase> <num> <classname>

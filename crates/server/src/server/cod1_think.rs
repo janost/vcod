@@ -1520,7 +1520,7 @@ pub(crate) fn step_event(event: i32, sprinting: bool) -> Option<bool> {
 /// Lands one cmd's noises: `client_events` pushed a noise for each shot
 /// and rocket from `heard` on, in order, and `lines` holds each one's line
 /// as fired. The lines pair with them by index, so the cmd's step goes on
-/// after them, never between (docs/dev/traps.md, "Bots").
+/// after them: between them it would take a shot's line.
 fn land_noises(
     noises: &mut Vec<crate::bots::Noise>,
     heard: usize,

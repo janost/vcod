@@ -6,6 +6,12 @@
 //	probe_spot cassino is mp_cassino's axis room, streets the mp_streets
 //	axis room at z 101, low the mp_streets room at z -24.
 //	docs/research/coduo-movement.md 19.
+//
+//	Run: SECS=45, 12 s later --game-dir <UO install> --mod-dir uo
+//	--save-slope --probe-crouchjump=<yaw> --probe-cmd-ms <8 or 50>
+//	--capture-tag crouchjump-<spot> --probe-secs 28, yaw -128 in cassino, 180
+//	in streets, -90 in low. --probe-crouchjump-stand is the same without the
+//	crouch.
 
 main()
 {

@@ -6,7 +6,6 @@
 //	after each is also made notsolid, and after both are undone. No
 //	`_gameobjects` pass, so every gametype's entities stay. Run by
 //	tools/run_probe.sh with COD_VERSION=uo on mp_arnhem; no client needed.
-//	See this directory's README.md, "probe_domprops".
 
 main()
 {
