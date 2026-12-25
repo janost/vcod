@@ -1122,10 +1122,10 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ESCORT=` is off by default,
+/// The arms set only when given, and the brain flag each sets in every
+/// game. `ESCORT=` is off by default,
 /// `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=`,
-/// `ROAM=` and `BASTAKE=` on. CoD1 sets them through its test hooks.
+/// `ROAM=` and `BASTAKE=` on.
 const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
@@ -1137,6 +1137,35 @@ const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("ROAM", |b, on| b.roam_board = on),
     ("DOMTAKE", |b, on| b.dom_take = on),
     ("BASTAKE", |b, on| b.bas_take = on),
+];
+
+/// The other arms, with the brain flag each sets on CoD1.
+const COD1_ARMS: [(&str, SetFlag); 25] = [
+    ("COVER", |b, on| b.cover.enabled = on),
+    ("RETREAT", |b, on| b.set_retreat(on)),
+    ("TEAMPLAY", |b, on| b.team_play = on),
+    ("AWARE", |b, on| b.aware = on),
+    ("FOOTWORK", |b, on| b.footwork = on),
+    ("WARY", |b, on| b.wary = on),
+    ("SQUAD", |b, on| b.squad = on),
+    ("AIM", |b, on| b.human_aim = on),
+    ("TACTICS", |b, on| b.tactics = on),
+    ("CONVERGE", |b, on| b.converge = on),
+    ("LANES", |b, on| b.lanes = on),
+    ("FAR", |b, on| b.far = on),
+    ("CUES", |b, on| b.cues = on),
+    ("TRAVEL", |b, on| b.travel = on),
+    ("CARRY", |b, on| b.ctf_carry = on),
+    ("ROUTE", |b, on| b.ctf_route = on),
+    ("HOLD", |b, on| b.ctf_hold = on),
+    ("SPRINT", |b, on| b.ctf_sprint = on),
+    ("WATCH", |b, on| b.ctf_watch = on),
+    ("CLOSE", |b, on| b.ctf_close = on),
+    ("NEAROUT", |b, on| b.ctf_near = on),
+    ("POSTS", |b, on| b.posts = on),
+    ("DUCK", |b, on| b.duck = on),
+    ("PATROL", |b, on| b.patrol = on),
+    ("STEPS", |b, on| b.steps = on),
 ];
 
 /// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
@@ -4222,6 +4251,13 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let mut clocked: HashSet<u32> = HashSet::new();
     let mut react = React::default();
     let mut stats = TickStats::from_env();
+    // The arms given: an unset one leaves every bot's default.
+    let arms: Vec<(Arm, SetFlag)> = (COD1_ARMS.into_iter().chain(OFF_ARMS))
+        .filter(|(k, _)| knob(k).is_ok())
+        .map(|(k, set)| (Arm::parse(k), set))
+        .collect();
+    let push = push_parts(|k| knob(k).ok());
+    let eyes = eyes_parts(|k| knob(k).ok());
     // `SPIKE_MS=<ms>` and `RESTART=<n>`, as CoD2's.
     let spike_ms: Option<f32> = crate::knob("SPIKE_MS").ok().and_then(|v| v.parse().ok());
     if spike_ms.is_some() {
@@ -4236,174 +4272,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         if restart > 0 && tick > 0 && tick % restart == 0 {
             sv.core.console.push_back("map_restart".into());
         }
-        // A default arm never calls its hook, so an all-on run is the
-        // stock game.
         for slot in sv.bot_slots() {
-            let team = arm_side(&slot.to_string(), team_name(&mut sv, slot, m.dm), m.dm);
-            let [
-                cover,
-                retreat,
-                team_play,
-                aware,
-                footwork,
-                wary,
-                squad,
-                aim,
-                tactics,
-                converge,
-                lanes,
-                far,
-                cues,
-                travel,
-                carry,
-                escort,
-                route,
-                hold,
-                sprint,
-                watch,
-                close,
-                nearout,
-                posts,
-                duck,
-                patrol,
-                steps,
-                eyes,
-                follow,
-                retake,
-                plant,
-                push,
-                quiet,
-                roam,
-                domtake,
-                bastake,
-            ] = o.arms;
-            if cover != Arm::All {
-                sv.test_bot_cover(slot, cover.on(team, seed));
+            let side = arm_side(&slot.to_string(), team_name(&mut sv, slot, m.dm), m.dm);
+            let bot = sv.test_bot(slot);
+            for (arm, set) in &arms {
+                set(bot, arm.on(side, seed));
             }
-            if retreat != Arm::All {
-                sv.test_bot_retreat(slot, retreat.on(team, seed));
-            }
-            if team_play != Arm::All {
-                sv.test_bot_team_play(slot, team_play.on(team, seed));
-            }
-            if aware != Arm::All {
-                sv.test_bot_aware(slot, aware.on(team, seed));
-            }
-            if footwork != Arm::All {
-                sv.test_bot_footwork(slot, footwork.on(team, seed));
-            }
-            if wary != Arm::All {
-                sv.test_bot_wary(slot, wary.on(team, seed));
-            }
-            if squad != Arm::All {
-                sv.test_bot_squad(slot, squad.on(team, seed));
-            }
-            if aim != Arm::All {
-                sv.test_bot_human_aim(slot, aim.on(team, seed));
-            }
-            if tactics != Arm::All {
-                sv.test_bot_tactics(slot, tactics.on(team, seed));
-            }
-            if converge != Arm::All {
-                sv.test_bot_converge(slot, converge.on(team, seed));
-            }
-            if lanes != Arm::All {
-                sv.test_bot_lanes(slot, lanes.on(team, seed));
-            }
-            if far != Arm::All {
-                sv.test_bot_far(slot, far.on(team, seed));
-            }
-            if cues != Arm::All {
-                sv.test_bot_cues(slot, cues.on(team, seed));
-            }
-            if travel != Arm::All {
-                sv.test_bot_travel(slot, travel.on(team, seed));
-            }
-            if carry != Arm::All {
-                sv.test_bot_ctf_carry(slot, carry.on(team, seed));
-            }
-            // The escort, route, hold and sprint rules are off by default: set, the
-            // arm turns them on where it says.
-            let given = |k: &str| crate::knob(k).is_ok();
-            if given("ESCORT") {
-                sv.test_bot_ctf_escort(slot, escort.on(team, seed));
-            }
-            if given("ROUTE") {
-                sv.test_bot_ctf_route(slot, route.on(team, seed));
-            }
-            if given("HOLD") {
-                sv.test_bot_ctf_hold(slot, hold.on(team, seed));
-            }
-            if given("SPRINT") {
-                sv.test_bot_ctf_sprint(slot, sprint.on(team, seed));
-            }
-            // And 14.13's.
-            if given("WATCH") {
-                sv.test_bot_ctf_watch(slot, watch.on(team, seed));
-            }
-            if given("CLOSE") {
-                sv.test_bot_ctf_close(slot, close.on(team, seed));
-            }
-            if given("NEAROUT") {
-                sv.test_bot_ctf_near(slot, nearout.on(team, seed));
-            }
-            // Spotting by angle, size and motion, on unless set.
-            if given("EYES") {
-                sv.test_bot_eyes(slot, eyes.on(team, seed));
-            }
-            // Answering a player's "Follow me", on unless set.
-            if given("FOLLOW") {
-                sv.test_bot_follow(slot, follow.on(team, seed));
-            }
-            // Retaking a planted bomb, on unless set.
-            if given("RETAKE") {
-                sv.test_bot_retake(slot, retake.on(team, seed));
-            }
-            // Planter cover and post-plant guards, on unless set.
-            if given("PLANT") {
-                sv.test_bot_plant_watch(slot, plant.on(team, seed));
-            }
-            // The attackers' push, on unless set; its parts on under it
-            // unless 0, set or not.
-            let (entry, aim) = push_parts(|k| knob(k).ok());
-            if given("PUSH") || (entry, aim) != (true, true) {
-                sv.test_bot_push(slot, push.on(team, seed), entry, aim);
-            }
-            // The quiet last stretch to a site, on unless set.
-            if given("QUIET") {
-                sv.test_bot_quiet(slot, quiet.on(team, seed));
-            }
-            // The roam drawn by the board, on unless set to `none`.
-            if given("ROAM") {
-                sv.test_bot_roam(slot, roam.on(team, seed));
-            }
-            // The takers' deal in `dom`, on unless set to `none`.
-            if given("DOMTAKE") {
-                sv.test_bot_dom_take(slot, domtake.on(team, seed));
-            }
-            // The takers' deal in `bas`, on unless set to `none`.
-            if given("BASTAKE") {
-                sv.test_bot_bas_take(slot, bastake.on(team, seed));
-            }
-            // `EYES=`'s parts, each only where given.
-            let parts = eyes_parts(|k| knob(k).ok());
-            if parts != [None; 6] {
-                sv.test_bot_eyes_parts(slot, parts);
-            }
-            // The cover deal, the near-miss reaction, patrol and hearing
-            // steps: on unless set.
-            if posts != Arm::All {
-                sv.test_bot_posts(slot, posts.on(team, seed));
-            }
-            if duck != Arm::All {
-                sv.test_bot_duck(slot, duck.on(team, seed));
-            }
-            if patrol != Arm::All {
-                sv.test_bot_patrol(slot, patrol.on(team, seed));
-            }
-            if steps != Arm::All {
-                sv.test_bot_steps(slot, steps.on(team, seed));
-            }
+            (bot.push_entry, bot.push_aim) = push;
+            bot.eyes_parts = bot.eyes_parts.with(eyes);
         }
         if let Some(ob) = observer.as_mut() {
             ob.deliver(&mut sv, now);

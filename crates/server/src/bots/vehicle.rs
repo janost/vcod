@@ -646,6 +646,7 @@ impl Bot {
 
     /// In the driver's seat holding for a teammate on his way in: the hull
     /// stands still on purpose.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn waiting_for_crew(&self) -> bool {
         self.rider.seated > 0 && self.rider.crew_wait
     }

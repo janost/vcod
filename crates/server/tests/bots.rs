@@ -450,9 +450,9 @@ fn bots_meeting_head_on_at_a_ladder_take_turns() {
     let (deck, floor) = ([3268.0, -352.0, 352.1], [3391.0, -420.0, 56.1]);
     // Out of the way while the climber starts up.
     sv.place_client(down, [3420.0, -320.0, 352.2], 0.0);
-    sv.test_bot_goal(down, Some([3420.0, -320.0, 352.1]));
+    sv.test_bot(down).force_goal(Some([3420.0, -320.0, 352.1]));
     sv.place_client(up, [3375.0, -380.0, 56.2], 180.0);
-    sv.test_bot_goal(up, Some(deck));
+    sv.test_bot(up).force_goal(Some(deck));
     // High on the rungs, but under the other's feet once it stands at the
     // head: a body placed into the climber's is pushed off it.
     let high = (0..300).any(|_| {
@@ -467,7 +467,7 @@ fn bots_meeting_head_on_at_a_ladder_take_turns() {
     );
     // Where seed 313's bot stood: where the climber steps off.
     sv.place_client(down, [3346.4, -387.9, 352.2], 0.0);
-    sv.test_bot_goal(down, Some(floor));
+    sv.test_bot(down).force_goal(Some(floor));
     let (mut topped, mut landed) = (None, None);
     for tick in 0..400 {
         run(&mut sv, &mut now, 1);
@@ -526,9 +526,9 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
             .expect("both bots play on a built graph");
         let (up, down) = (slots[0], slots[1]);
         sv.place_client(down, [5021.0, 35.0, 1254.2], 0.0);
-        sv.test_bot_goal(down, Some([5021.0, 35.0, 1254.1]));
+        sv.test_bot(down).force_goal(Some([5021.0, 35.0, 1254.1]));
         sv.place_client(up, [4959.0, 64.0, 692.2], 0.0);
-        sv.test_bot_goal(up, Some(head));
+        sv.test_bot(up).force_goal(Some(head));
         let high = (0..400).any(|_| {
             run(&mut sv, &mut now, 1);
             sv.bot_body(up)
@@ -541,7 +541,7 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
         );
         // On the rungs under the head, backing down for the deck.
         sv.place_client(down, [4959.0, y, 1150.0], 0.0);
-        sv.test_bot_goal(down, Some(foot));
+        sv.test_bot(down).force_goal(Some(foot));
         let (mut back, mut topped, mut died) = (None, None, false);
         for tick in 0..400 {
             run(&mut sv, &mut now, 1);
@@ -598,7 +598,7 @@ fn a_bot_climbs_over_mp_ships_hold_ladder_top() {
             })
             .expect("the bot plays on a built graph");
         sv.place_client(slot, [x, -94.0, 56.2], 90.0);
-        sv.test_bot_goal(slot, Some(deck));
+        sv.test_bot(slot).force_goal(Some(deck));
         let top = (0..260).any(|_| {
             run(&mut sv, &mut now, 1);
             sv.bot_body(slot)
@@ -640,7 +640,7 @@ fn a_bot_climbs_down_mp_ships_mast_from_the_spar() {
         })
         .expect("a route down from the spar");
     sv.place_client(slot, head, 0.0);
-    sv.test_bot_goal(slot, Some(foot));
+    sv.test_bot(slot).force_goal(Some(foot));
     let down = (0..200).any(|_| {
         run(&mut sv, &mut now, 1);
         sv.bot_body(slot)
@@ -704,7 +704,7 @@ fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
             let (z, _) = sv.test_floor_under([x, y, 600.0]).expect("the roof");
             assert!(z > 500.0, "({x}, {y}) is on the roof, not at {z}");
             sv.place_client(slot, [x, y, z + 0.2], 180.0);
-            sv.test_bot_goal(slot, Some(ledge));
+            sv.test_bot(slot).force_goal(Some(ledge));
             let mut lowest = f32::MAX;
             let on_ledge = (0..250).any(|_| {
                 run(&mut sv, &mut now, 1);
@@ -767,7 +767,7 @@ fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
                 .expect("the bot plays on a built graph");
             let at = [top[0] + aside, top[1], top[2]];
             sv.place_client(slot, at, 0.0);
-            sv.test_bot_goal(slot, Some(floor));
+            sv.test_bot(slot).force_goal(Some(floor));
             let first = (0..200).find_map(|_| {
                 run(&mut sv, &mut now, 1);
                 let b = sv.bot_body(slot).unwrap();
@@ -835,11 +835,11 @@ fn a_bot_at_a_run_does_not_coast_over_a_lip() {
             .expect("the bot plays on a built graph");
         // Onto the ground there first, then off at the pace.
         sv.place_client(slot, at, 0.0);
-        sv.test_bot_goal(slot, Some(at));
+        sv.test_bot(slot).force_goal(Some(at));
         run(&mut sv, &mut now, 3);
         sv.test_set_client_origin(slot, at);
         sv.test_set_client_velocity(slot, [pace[0], pace[1], 0.0]);
-        sv.test_bot_goal(slot, Some(to));
+        sv.test_bot(slot).force_goal(Some(to));
         let (mut stood, mut fall) = (at[2], 0.0f32);
         for _ in 0..60 {
             run(&mut sv, &mut now, 1);
@@ -892,7 +892,7 @@ fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
         .expect("the bot plays on the built graph");
     for spot in [[4951.7, -1414.5, 280.125], [4943.0, -1418.0, 280.125]] {
         sv.place_client(slot, spot, 180.0);
-        sv.test_bot_goal(slot, Some(goal));
+        sv.test_bot(slot).force_goal(Some(goal));
         let out = (0..300).any(|_| {
             run(&mut sv, &mut now, 1);
             sv.bot_body(slot).is_some_and(|b| {
@@ -1826,7 +1826,7 @@ fn escorts_fall_in_again_after_a_fight() {
                 .find(|s| !st.bots.contains(s) && st.sv.bot_body(*s).is_some_and(|b| b.playing))
         })
         .expect("the axis bot");
-    st.sv.test_bot_shoot(enemy, false);
+    st.sv.test_bot(enemy).set_shoot(false);
     st.sv.place_client(enemy, st.along(96), st.yaw);
     let killed = (0..400).find(|_| {
         st.frame(st.hold);
@@ -1898,7 +1898,7 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
         assert_eq!(sv.bot_team(s), TEAM_AXIS);
         // Off until the bot stands at its start: on, the side would fix its
         // retake at the plant from the spawn.
-        sv.test_bot_retake(s, false);
+        sv.test_bot(s).retake = false;
     }
     let bomb = Vec3::from(sv.test_sd_state().expect("an sd round").sites[0]);
     // The guard ring's ways in, as the bomb planted on A's stand reads them.
@@ -1992,7 +1992,7 @@ fn a_retake_goes_in_by_two_ways_on_carentan() {
         .expect("starts the retake takes by two gathered ways");
     for (slot, at) in bots.iter().zip(&feet) {
         sv.place_client(*slot, *at, 0.0);
-        sv.test_bot_retake(*slot, true);
+        sv.test_bot(*slot).retake = true;
     }
     let near = |sv: &vcod_server::Server, s: usize, reach: f32| {
         sv.bot_body(s).is_some_and(|b| {

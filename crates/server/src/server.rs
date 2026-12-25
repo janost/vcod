@@ -44,6 +44,7 @@ mod map_cycle;
 mod sim_ops;
 mod slots;
 mod snapshots;
+#[cfg(any(test, feature = "testing"))]
 mod test_hooks;
 mod vehicles;
 pub(crate) use breach::cone_clear;
