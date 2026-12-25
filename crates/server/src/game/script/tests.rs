@@ -386,6 +386,80 @@ fn a_builtin_another_version_lists_fails_the_load() {
     }
 }
 
+/// The functions a mod's script calls and no stock one does, through a script on each game that
+/// lists them (cod11-gsc-object-model.md 23.8, cod2-gsc-diff.md 1.5).
+#[test]
+fn what_mods_call_beyond_the_stock_scripts_answers() {
+    use crate::game::profile::{COD1_11, COD1_15, COD2, COD4};
+    const TURRET: &str = "main() {}
+        ask() {
+            t = spawnTurret(\"misc_turret\", (1, 2, 3), \"mg42_bipod_stand_mp\");
+            level.r = t.classname + (distance(t.origin, (1, 2, 3)) == 0);
+        }";
+    const SHARED: &str = "main() {}
+        ask() {
+            self.origin = (100, 0, 8);
+            self.angles = (0, 90, 0);
+            level.r = \"\" + isDefined(getEntByNum(1)) + isDefined(getEntByNum(5))
+                + isDefined(getEntByNum(-1)) + isDefined(getEntByNum(5000)) + \" \"
+                + (getEntByNum(1) == self) + \" \" + worldEntNumber() + \" \"
+                + isPlayerNumber(63) + isPlayerNumber(64) + isPlayerNumber(-1) + \" \"
+                + getTeamPlayersAlive(\"allies\") + getTeamPlayersAlive(\"axis\");
+            eye = self getEye();
+            level.eye = eye[2] - self.origin[2];
+            at = self localToWorldCoords((10, 1, 2));
+            level.at = distance(at, (99, 10, 10)) < 0.01;
+            level.start = getStartTime();
+        }";
+    const COD2_ONLY: &str = "main() {}
+        ask() {
+            t = strTok(\"a b,c\", \" ,\");
+            level.r = \"\" + t.size + t[2] + isSubStr(\"abc\", \"bc\") + isSubStr(\"abc\", \"x\")
+                + getSubStr(\"abcdef\", 2, 4) + toLower(\"AbC\") + isString(\"a\") + isString(1);
+            clientPrint(self, \"a \\\"b\\\"\");
+            allClientsPrint(\"all\");
+            kick(3);
+            ban(4);
+            map(\"mp_nosuch\");
+        }";
+    let run = |profile, src: &str| {
+        let mut rt = ScriptRuntime::for_test_as(profile, "test", src);
+        rt.host.start_time_ms = 700;
+        for (slot, team) in [(0, "allies"), (1, "axis"), (2, "axis")] {
+            rt.spawn_client_for_test(slot, [0.0; 3]);
+            rt.set_client_team_for_test(slot, team);
+            rt.set_client_health_for_test(slot, if slot == 2 { 0 } else { 100 });
+        }
+        rt.host.client_commands.clear();
+        let me = rt.client_entity(1).unwrap();
+        rt.start_script_thread_for_test("test", "ask", Some(me), |_| vec![]);
+        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
+        rt
+    };
+    for profile in [&COD1_11, &COD2, &COD4] {
+        let mut rt = run(profile, SHARED);
+        let game = profile.game;
+        assert_eq!(rt.level_field_str("r"), "1000 1 1022 100 11", "{game:?}");
+        assert_eq!(rt.level_field_str("eye"), "40", "{game:?}");
+        assert_eq!(rt.level_field_str("at"), "1", "{game:?}");
+        assert_eq!(rt.level_field_str("start"), "700", "{game:?}");
+    }
+    let mut rt = run(&COD1_15, TURRET);
+    assert_eq!(rt.level_field_str("r"), "misc_turret1");
+    let mut rt = run(&COD2, COD2_ONLY);
+    assert_eq!(rt.level_field_str("r"), "3c10cdabc10");
+    assert_eq!(rt.host.console, ["tempBanClient 3", "banClient 4"]);
+    let sent: Vec<_> = rt.host.client_commands.iter().cloned().collect();
+    let want = [
+        (crate::game::commands::one(1), "e \"a 'b'\"".to_string()),
+        (
+            crate::game::commands::Recipient::All,
+            "e \"all\"".to_string(),
+        ),
+    ];
+    assert_eq!(sent, want);
+}
+
 /// 1.5's setter floors `g_speed` at 0 and copies it into `speed`; 1.1's end frame stores `g_speed`
 /// itself.
 #[test]

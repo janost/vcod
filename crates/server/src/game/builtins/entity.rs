@@ -24,6 +24,17 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getentarray", get_ent_array),
     ("spawn", spawn),
     ("spawnstruct", spawn_struct),
+    ("getentbynum", get_ent_by_num),
+    ("worldentnumber", |_, _, _, _| {
+        Ok(Value::Int(
+            vcod_common::net::protocol::ENTITYNUM_WORLD as i32,
+        ))
+    }),
+    ("isplayernumber", is_player_number),
+    ("getteamplayersalive", get_team_players_alive),
+    ("getstarttime", |h, _, _, _| Ok(Value::Int(h.start_time_ms))),
+    ("geteye", get_eye),
+    ("localtoworldcoords", local_to_world_coords),
     ("delete", delete),
     ("show", show),
     ("hide", hide),
@@ -61,6 +72,59 @@ pub(crate) fn entity_receiver(recv: Recv) -> Result<EntId, ErrorKind> {
         Some(Target::Entity(id)) => Ok(id),
         _ => Err(ErrorKind::BadType("needs an entity receiver")),
     }
+}
+
+/// `getEntByNum(n)` (0x5d0a0): undefined past 1023 and for a free slot.
+fn get_ent_by_num(host: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = super::args::int(args.first(), "getEntByNum takes a number")?;
+    let id = u32::try_from(n).ok().and_then(|n| host.ents.handle(n));
+    let id = id.filter(|id| id.0 < FIRST_HUD_ELEM);
+    Ok(id.map_or(Value::Undefined, Value::Entity))
+}
+
+/// `isPlayerNumber(n)` (0x5f030): whether `n` is one of the 64 client numbers, taken or not.
+fn is_player_number(_: &mut GameHost, _: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let n = super::args::int(args.first(), "isPlayerNumber takes a number")?;
+    Ok(Value::Int((0..MAX_CLIENTS as i32).contains(&n).into()))
+}
+
+/// `getTeamPlayersAlive(team)` (0x5f258): the clients of `allies` or `axis` with health.
+fn get_team_players_alive(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    let team = super::args::string(cx, args.first(), "getTeamPlayersAlive takes a team")?;
+    if !matches!(team, "allies" | "axis") {
+        return Err(ErrorKind::Custom(format!(
+            "Illegal team string '{team}'. Must be allies, or axis."
+        )));
+    }
+    let team = team.to_string();
+    let mut slots = host.client_slots();
+    slots.retain(|s| {
+        host.clients[s.index()].vitals.health > 0
+            && host.client_field(cx, s.index(), "sessionteam").as_deref() == Some(&team)
+    });
+    Ok(Value::Int(slots.len() as i32))
+}
+
+/// `ent getEye()` (0x5d710, 1.5b 0x5d3b0, UO 0x68635, CoD2 0x8111b18, CoD4 0x80c2eea):
+/// `r.currentOrigin` 40 up, whatever the entity and its stance.
+fn get_eye(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
+    let origin = host.vec_field(cx, entity_receiver(recv)?, "origin");
+    Ok(Value::Vector((origin + Vec3::Z * 40.0).to_array()))
+}
+
+/// `ent localToWorldCoords(point)` (0x5f574): `point` turned by the entity's angles and moved to
+/// its origin.
+fn local_to_world_coords(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let id = entity_receiver(recv)?;
+    let p = super::args::vector(args.first(), "localToWorldCoords takes a vector")?;
+    let (origin, angles) = (
+        host.vec_field(cx, id, "origin"),
+        host.vec_field(cx, id, "angles"),
+    );
+    let [forward, left, up] = vcod_common::x87::angles_to_axis(angles).map(|a| a.as_dvec3());
+    let p = p.as_dvec3();
+    let turned = (forward * p.x + left * p.y + up * p.z).as_vec3();
+    Ok(Value::Vector((origin + turned).to_array()))
 }
 
 /// `trigger setHintString(message [, args...])` (0x5dd58), a `trigger_use` only

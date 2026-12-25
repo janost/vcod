@@ -518,6 +518,7 @@ impl ScriptRuntime {
         host.fs = Some(fs.clone());
         setup(&mut host);
         host.level_time_ms = now_ms;
+        host.start_time_ms = now_ms;
         host.dobj_time_ms = now_ms;
         host.ents.set_clock(now_ms);
         host.pers_carry = carry.pers;

@@ -20,6 +20,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("openmenunomouse", open_menu_no_mouse),
     ("giveweapon", give_weapon),
     ("givemaxammo", give_max_ammo),
+    ("givestartammo", give_start_ammo),
+    ("hasweapon", has_weapon),
+    ("meleebuttonpressed", melee_button_pressed),
+    ("showscoreboard", show_scoreboard),
     ("setspawnweapon", set_spawn_weapon),
     ("switchtoweapon", switch_to_weapon),
     ("takeallweapons", take_all_weapons),
@@ -223,6 +227,21 @@ pub fn use_button_pressed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: 
     let slot = client_receiver(host, recv)?.index();
     let held = host.clients[slot].buttons & vcod_common::net::msg::BUTTON_USE != 0;
     Ok(Value::Int(i32::from(held)))
+}
+
+/// `self meleeButtonPressed()` (0x44f84, CoD2 0x80faba8).
+fn melee_button_pressed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let held = host.clients[slot].buttons & vcod_common::net::msg::BUTTON_MELEE != 0;
+    Ok(Value::Int(i32::from(held)))
+}
+
+/// `self showScoreboard()` (0x45238, CoD2 0x80faf2c): `Cmd_Score_f`, as if the client had asked.
+fn show_scoreboard(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?;
+    let text = host.scoreboard(cx);
+    host.client_commands.push(slot, text);
+    Ok(Value::Undefined)
 }
 
 /// `self setOrigin(origin)`, a player method (0x43480; object model doc 23.2). The script's copy
@@ -583,7 +602,7 @@ pub fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value
                 .map_or(0, i32::from);
             let add = def.max_ammo as i32 - held;
             if add > 0 {
-                cod2_add_ammo(host, slot, def, add, false);
+                add_ammo(host, slot, def, add, false);
             }
         }
         return Ok(Value::Undefined);
@@ -599,6 +618,33 @@ pub fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value
         );
     }
     Ok(Value::Undefined)
+}
+
+/// `self giveStartAmmo(name)` (0x44d14, CoD2 0x80fa3a2): a held weapon's reserve raised to
+/// `startAmmo`.
+fn give_start_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let (_, index) = weapon_argument(host, cx, args)?;
+    let weapons = host.weapons.clone();
+    if let Some(def) = weapons.get(index)
+        && host.clients[slot].weapons.holds(index)
+    {
+        top_up_start_ammo(host, slot, def, false);
+    }
+    Ok(Value::Undefined)
+}
+
+/// `self hasWeapon(name)` (0x44b84, CoD2 0x80fa0f6): 0 for a name that is no weapon, which CoD2
+/// does not register.
+fn has_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
+    let slot = client_receiver(host, recv)?.index();
+    let name = super::args::string(cx, args.first(), "hasWeapon takes a weapon name")?;
+    let held = host.clients[slot].weapons;
+    let has = (1..u64::BITS as usize).filter(|&i| held.holds(i)).any(|i| {
+        host.weapon_name(i)
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+    });
+    Ok(Value::Int(i32::from(has)))
 }
 
 /// `self setSpawnWeapon(name)` (0x452a4): `ps.weapon = index`, for a weapon
@@ -696,15 +742,15 @@ pub fn set_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args
     if host.profile.game == vcod_common::game::Game::Cod2
         && let Some(def) = weapons.get(index)
     {
-        cod2_start_ammo(host, client, def, !held_before);
+        top_up_start_ammo(host, client, def, !held_before);
     }
     Ok(Value::Undefined)
 }
 
-/// CoD2's `PlayerCmd_SetWeaponSlotWeapon` (Mac 0x1c0a08) past the give: `startAmmo` less the
-/// reserve already held. A launcher with `startAmmo` 0 comes out empty and reloads (cod2-combat.md
-/// 9.7).
-fn cod2_start_ammo(
+/// `giveStartAmmo`, and CoD2's `PlayerCmd_SetWeaponSlotWeapon` (Mac 0x1c0a08) past the give:
+/// `startAmmo` less the reserve already held. A launcher with `startAmmo` 0 comes out empty and
+/// reloads (cod2-combat.md 9.7).
+fn top_up_start_ammo(
     host: &mut GameHost,
     client: usize,
     def: &vcod_common::weapon::WeaponDef,
@@ -719,14 +765,14 @@ fn cod2_start_ammo(
         .map_or(0, i32::from);
     let add = def.start_ammo as i32 - held;
     if add > 0 {
-        cod2_add_ammo(host, client, def, add, new);
+        add_ammo(host, client, def, add, new);
     }
 }
 
-/// CoD2's `Add_Ammo` (Mac 0x1b0e30): `add` rounds into the reserve; with `fill`, or for a
-/// `clipOnly` weapon, what the clip lacks moves out of the reserve. The reserve is capped at
+/// `Add_Ammo` (1.1 0x4ca10, CoD2 Mac 0x1b0e30): `add` rounds into the reserve; with `fill`, or for
+/// a `clipOnly` weapon, what the clip lacks moves out of the reserve. The reserve is capped at
 /// `maxAmmo`.
-fn cod2_add_ammo(
+fn add_ammo(
     host: &mut GameHost,
     client: usize,
     def: &vcod_common::weapon::WeaponDef,

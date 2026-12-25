@@ -39,7 +39,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("animhasnotetrack", anim_has_notetrack),
     ("getnotetracktimes", get_notetrack_times),
     ("getcorpseanim", get_corpse_anim),
-    ("geteye", get_eye),
     ("getvelocity", get_velocity),
     ("getammocount", get_ammo_count),
     ("kick", kick),
@@ -307,14 +306,6 @@ fn get_corpse_anim(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) ->
 fn place(host: &mut GameHost, cx: &mut Cx, id: vcod_gsc::EntId) -> (Vec3, Vec3) {
     let mut read = |n: &str| host.vec_field(cx, id, n);
     (read("origin"), read("angles"))
-}
-
-/// `ent getEye()` (0x80c2eea): `r.currentOrigin` 40 up (0x820ded4),
-/// whatever the entity and its stance.
-fn get_eye(host: &mut GameHost, cx: &mut Cx, recv: Recv, _: &[Value]) -> Ret {
-    let id = entity_receiver(recv)?;
-    let (o, _) = place(host, cx, id);
-    Ok(Value::Vector((o + Vec3::Z * 40.0).to_array()))
 }
 
 /// `player getVelocity()`: `ps.velocity` after its last cmd.

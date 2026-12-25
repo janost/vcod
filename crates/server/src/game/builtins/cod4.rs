@@ -30,10 +30,10 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("setexpfog", set_exp_fog),
     ("issplitscreen", is_split_screen),
     ("getarraykeys", get_array_keys),
-    ("tolower", to_lower),
-    ("strtok", str_tok),
-    ("issubstr", is_substr),
-    ("getsubstr", get_substr),
+    ("tolower", super::string::to_lower),
+    ("strtok", super::string::str_tok),
+    ("issubstr", super::string::is_substr),
+    ("getsubstr", super::string::get_substr),
     ("abs", abs),
     ("min", min),
     ("max", max),
@@ -41,7 +41,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("ceil", ceil),
     ("int", super::cod2::cast_int),
     ("setgameendtime", set_game_end_time),
-    ("isstring", is_string),
+    ("isstring", super::string::is_string),
     ("randomint", random_int),
     ("randomfloat", random_float),
     ("randomintrange", random_int_range),
@@ -127,12 +127,6 @@ fn floor(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
 fn ceil(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(Value::Float(
         double(a.first(), "ceil takes a number")?.ceil() as f32,
-    ))
-}
-
-fn is_string(_: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    Ok(Value::Int(
-        matches!(a.first(), Some(Value::String(_))) as i32
     ))
 }
 
@@ -419,47 +413,6 @@ fn get_array_keys(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
         cx.set_index(out, vcod_gsc::ArrayKey::Int(i as i32), v);
     }
     Ok(Value::Array(out))
-}
-
-fn to_lower(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let s = string(cx, a.first(), "toLower takes a string")?.to_ascii_lowercase();
-    Ok(Value::String(cx.intern_exact(&s)))
-}
-
-/// `strTok(s, delimiters)`: the runs between any of the delimiter
-/// characters, empty runs dropped.
-fn str_tok(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let s = string(cx, a.first(), "strTok takes two strings")?.to_string();
-    let d = string(cx, a.get(1), "strTok takes two strings")?.to_string();
-    let out = cx.new_array();
-    for (i, t) in s
-        .split(|c| d.contains(c))
-        .filter(|t| !t.is_empty())
-        .enumerate()
-    {
-        let v = Value::String(cx.intern_exact(t));
-        cx.set_index(out, vcod_gsc::ArrayKey::Int(i as i32), v);
-    }
-    Ok(Value::Array(out))
-}
-
-fn is_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let s = string(cx, a.first(), "isSubStr takes two strings")?;
-    let sub = string(cx, a.get(1), "isSubStr takes two strings")?;
-    Ok(Value::Int(s.contains(sub) as i32))
-}
-
-/// `getSubStr(s, start[, end])`: bytes `start..end`, clamped to the string.
-fn get_substr(_: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let s = string(cx, a.first(), "getSubStr takes a string")?;
-    let idx = |v: Option<&Value>, default: usize| match v {
-        None => Ok(default),
-        Some(&Value::Int(i)) => Ok(i.max(0) as usize),
-        _ => Err(ErrorKind::BadType("getSubStr takes int bounds")),
-    };
-    let (start, end) = (idx(a.get(1), 0)?, idx(a.get(2), usize::MAX)?);
-    let text = vcod_common::text::byte_slice(s, start, end).to_string();
-    Ok(Value::String(cx.intern_exact(&text)))
 }
 
 /// Adds `name` to the weapon list if it is new and writes [`crate::game::cod4::CS_WEAPONFILES`],
@@ -808,6 +761,7 @@ pub(super) mod tests {
 
     #[test]
     fn substrings_and_tokens_slice_by_bytes_and_delimiters() {
+        use super::super::string::{get_substr, str_tok};
         let mut vm = vcod_gsc::Vm::new();
         vm.with_cx(|cx| {
             let (mut host, _) = cod4_host(cx);

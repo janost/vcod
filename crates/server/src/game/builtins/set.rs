@@ -76,6 +76,7 @@ impl BuiltinSet {
                 .iter()
                 .chain(super::cod2_fx::NAMES)
                 .chain(super::cod2_trigger::NAMES)
+                .chain(super::file::NAMES)
             {
                 let e = set
                     .names
@@ -108,6 +109,10 @@ impl BuiltinSet {
                 t::HUDELEM_METHODS,
             ]);
             let mut set = Self::build(Game::Cod4, &[&functions], &[&methods]);
+            // The shared handlers that speak CoD1's and CoD2's scoreboard and weapon numbers.
+            for n in ["showscoreboard", "precacheturret", "spawnturret"] {
+                set.names.get_mut(n).expect("a name CoD4 lists").imp = None;
+            }
             for &(n, imp) in super::cod4::NAMES
                 .iter()
                 .chain(super::cod4_client::NAMES)
@@ -1081,6 +1086,52 @@ mod tests {
         let mut seen = std::collections::HashSet::new();
         for (n, _) in super::super::cod4::NAMES {
             assert!(seen.insert(n), "{n} has two CoD4 handlers");
+        }
+    }
+
+    /// Each page's `Script functions` bullet holds what a mod's scripts miss there; 1.5's and UO's
+    /// add to the list before them.
+    #[test]
+    fn the_feature_pages_list_every_script_function_without_a_handler() {
+        let bullet = |page: &str, head: &str| -> Vec<String> {
+            let path = format!("../../docs/features/{page}.md");
+            let text = std::fs::read_to_string(path).unwrap();
+            let from = text
+                .find(head)
+                .unwrap_or_else(|| panic!("{page}.md has no {head:?}"));
+            let list = &text[from + head.len()..];
+            let ends = ["\n- ", "\n\n"].map(|e| list.find(e).unwrap_or(list.len()));
+            let list = &list[..ends[0].min(ends[1])];
+            list.split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_string)
+                .collect()
+        };
+        let v11 = bullet("cod1", "Script functions a mod may call and vcod lacks:");
+        let v15 = [
+            v11.clone(),
+            bullet("cod1", "Script functions 1.5 adds that vcod lacks:"),
+        ];
+        let uo = [
+            v15.concat(),
+            bullet("uo", "Script functions UO adds that vcod lacks:"),
+        ];
+        let own = |page| bullet(page, "Script functions a mod may call and vcod lacks:");
+        for (set, listed) in [
+            (BuiltinSet::v11(), v11),
+            (BuiltinSet::v15(), v15.concat()),
+            (BuiltinSet::uo(), uo.concat()),
+            (BuiltinSet::cod2(), own("cod2")),
+            (BuiltinSet::cod4(), own("cod4")),
+        ] {
+            let mut missing: Vec<&str> = (set.names.iter())
+                .filter_map(|(&n, e)| e.imp.is_none().then_some(n))
+                .collect();
+            missing.sort_unstable();
+            let mut listed: Vec<String> = listed.iter().map(|n| n.to_lowercase()).collect();
+            listed.sort_unstable();
+            assert_eq!(listed, missing, "{:?}, {} names", set.game, set.names.len());
         }
     }
 

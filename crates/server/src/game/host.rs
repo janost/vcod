@@ -395,6 +395,8 @@ pub enum LevelLatch {
     #[default]
     None,
     MapRestart,
+    /// CoD2's `map`.
+    Map,
     ExitLevel,
 }
 
@@ -926,6 +928,10 @@ pub struct GameHost {
     pub game_log: Vec<(i32, String)>,
     /// `level.time` in ms, set by `ScriptRuntime::load` and by every `run_frame`.
     pub level_time_ms: i32,
+    /// CoD2's one open script file ([`builtins::file`]).
+    pub script_file: Option<builtins::file::ScriptFile>,
+    /// `level.startTime`: the level time `G_InitGame` ran at (1.1 `level+0x1f4`, CoD2 0x864c578).
+    pub start_time_ms: i32,
     /// `level.initializing` (`level+0x1c`): set while the bootstrap's three entry points run to
     /// their first `wait`, cleared after (0x4fc5d, 0x4fe7e). A host no bootstrap has finished on
     /// reads set.
@@ -2283,6 +2289,8 @@ impl GameHost {
             script_log: Vec::new(),
             game_log: Vec::new(),
             level_time_ms: 0,
+            script_file: None,
+            start_time_ms: 0,
             initializing: true,
             dobj_time_ms: 0,
             dobj_posed: vec![Default::default(); MAX_CLIENTS],

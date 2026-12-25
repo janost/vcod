@@ -360,7 +360,7 @@ impl GameHost {
 
     /// 1.5's `trap_MapExists`, which vcod asks on every build: 1.1's and
     /// 1.7's vote take any name (cod11-votes.md 3, cod4-map-cycle.md 4).
-    fn map_exists(&self, name: &str) -> bool {
+    pub(crate) fn map_exists(&self, name: &str) -> bool {
         if let Some(c4) = self.as_cod4() {
             return c4
                 .install

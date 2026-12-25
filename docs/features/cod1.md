@@ -425,6 +425,19 @@ Client:
 
 Server:
 
+- Script functions a mod may call and vcod lacks: `ambientstop`,
+  `animhasnotetrack`, `disablegrenadebounce`, `enablegrenadebounce`,
+  `getangledelta`, `getanimlength`, `getbrushmodelcenter`,
+  `getfractionmaxammo`, `getfractionstartammo`, `getmovedelta`,
+  `getnormalhealth`, `getnumparts`, `getpartname`, `getweaponclassname`,
+  `getweaponmodel`, `isdoorlocked`, `line`, `lockdoor`, `reset`,
+  `setcursorhint`, `setentertime`, `setnormalhealth`, `setreverb`,
+  `setwinningplayer`, `setwinningteam`, `unlockdoor`,
+  `updateclientnames`.
+  The server's log warns about each one a map's scripts call; a script
+  thread that reaches one stops there.
+- Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
+  `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`.
 - rcon is refused until `--set rconPassword=...`.
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
