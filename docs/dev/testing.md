@@ -639,8 +639,8 @@ example and runs its `cod4_soak` (`tools/cod4_sweep.rs`).
 - Each map load logs a `soak rss:` line (resident set and malloc's live
   bytes). A repeated `VCOD_SWEEP_GAMETYPES` list runs a map round more than
   once.
-- About 10 minutes and 2 GB a map at 2 min limits. Method and results:
-  `cod2-client-perf.md`, "The soak".
+- About 10 minutes and 2 GB a map at 2 min limits. What it found:
+  `cod2-client-perf.md` 5 to 7.
 
 ## Performance
 
