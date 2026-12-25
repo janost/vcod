@@ -39,18 +39,16 @@ impl Cod1Module {
         if let Some(rt) = self.script.as_mut() {
             for (slot, c) in clients.iter().enumerate() {
                 if let Some(c) = c {
-                    rt.set_client_buttons(
-                        slot,
-                        moved[slot].last_buttons.unwrap_or(c.last_cmd.buttons),
-                    );
-                    rt.set_client_last_cmd(slot, c.last_cmd);
+                    let mirror = &mut rt.host.clients[slot];
+                    mirror.buttons = moved[slot].last_buttons.unwrap_or(c.last_cmd.buttons);
+                    mirror.last_cmd = c.last_cmd;
                 }
             }
             // `addTestClient` can run on any script entry (a load's settle
             // frames too), so the counter is read back before it goes in.
             let counter = (*test_client_counter).max(rt.host.test_clients.counter);
             rt.host.test_clients.counter = counter;
-            rt.set_network_time(svs_now);
+            rt.host.test_clients.svs_time_ms = svs_now;
             rt.host.test_clients.udp_slots = udp_slots;
             for (slot, port, name) in std::mem::take(&mut rt.host.test_clients.added) {
                 Server::install_test_client(clients, slot, port, name, proto, sv_time_ms);
@@ -95,7 +93,7 @@ impl Cod1Module {
             // the weapon ops' alone, so the loadout survives the reset
             // whichever pass applied it.
             _p = crate::tick_profile::phase("frame/spawns and ops");
-            for s in rt.take_client_spawns() {
+            for s in std::mem::take(&mut rt.host.client_spawns) {
                 crate::tick_trace::step!("ClientSpawn slot {}", s.slot);
                 let Some(c) = clients.get_mut(s.slot).and_then(Option::as_mut) else {
                     continue;
@@ -214,7 +212,7 @@ impl Cod1Module {
             // when a drop ends, and the mirror below would put the old
             // weapon back and start the identical putaway again.
             for (slot, weapon) in self.weapon_changes.drain(..) {
-                rt.set_client_weapon(slot, weapon);
+                rt.host.clients[slot].weapons.current = weapon;
             }
             // What the client holds comes across the same way the
             // configstrings do: re-read every frame, because any thread can
@@ -233,7 +231,7 @@ impl Cod1Module {
             // link made this frame is already pinned on this frame's wire: both
             // retail captures read the new `pm_type` on the next snapshot
             // after the cmd (object-model doc, 23.2).
-            for (slot, op) in rt.take_link_ops() {
+            for (slot, op) in std::mem::take(&mut rt.host.client_link_ops) {
                 let Some(sim) = clients
                     .get_mut(slot)
                     .and_then(Option::as_mut)
@@ -607,7 +605,7 @@ impl Cod1Module {
             }
             // A `G_Error` in the pass ends the frame here, and the engine
             // drops the level (docs/research/cod11-movers.md 18).
-            if let Some(e) = rt.take_game_error() {
+            if let Some(e) = rt.host.game_error.take() {
                 return Err(e);
             }
             // What the blasts' callbacks did to the sims, as above.
@@ -632,7 +630,7 @@ impl Cod1Module {
             // loop, before every `ClientEndFrame`.
             crate::tick_trace::step!("G_VehicleClientThink");
             vehicle_frame(clients, rt);
-            archive.set_on(rt.archive_on());
+            archive.set_on(rt.host.archive_on);
             // `G_RunFrame`'s own slot order (0x50ab0-0x50ad7), not arrival
             // order (docs/research/cod11-player-clip.md 4.2, 6). No link
             // follows a CORPSE write here. The follow half goes first, so a
@@ -648,7 +646,7 @@ impl Cod1Module {
                 let session = rt.client_session(slot);
                 if let Some(session) = session {
                     let playing = session.state == follow::SessionState::Playing;
-                    rt.set_client_takedamage(slot, playing);
+                    rt.host.clients[slot].vitals.takedamage = playing;
                 }
                 let Some(sim) = clients[slot].as_mut().and_then(|c| c.sim.as_mut()) else {
                     continue;
@@ -754,8 +752,8 @@ impl Cod1Module {
             // left, since any of them can stand in another client's aim.
             for (slot, c) in clients.iter().enumerate() {
                 let sim = c.as_ref().and_then(|c| c.sim.as_ref());
-                rt.set_client_body(slot, sim.and_then(|s| s.hit_body(slot)));
-                rt.set_client_dobj(slot, sim.and_then(|s| s.dobj(slot)));
+                rt.host.clients[slot].body = sim.and_then(|s| s.hit_body(slot));
+                rt.host.clients[slot].dobj = sim.and_then(|s| s.dobj(slot));
             }
             // UO's `G_CheckFlameDamage` (game.mp.uo 0x3f4d4), from each
             // slot's `ClientEndFrame` past its cursor hint: a client whose
@@ -840,18 +838,19 @@ impl Cod1Module {
                     .unwrap_or(c.last_cmd.buttons);
                 let Some(sim) = c.sim.as_mut() else { continue };
                 crate::tick_trace::step!("ClientEndFrame aim slot {slot}");
-                rt.set_client_pm_type(slot, sim.wire_pm_type());
+                let mirror = &mut rt.host.clients[slot];
+                mirror.pm_type = sim.wire_pm_type();
                 // The link the script frame made is only on the sim from
                 // here, so the ground reading script sees next frame is
                 // taken again after it.
-                rt.set_client_on_ground(slot, sim.on_ground());
-                rt.set_client_stance(slot, sim.ps.stance);
-                rt.set_client_prone_cone(slot, vcod_common::pmove::ProneCone::of(&sim.ps));
+                mirror.on_ground = sim.on_ground();
+                mirror.stance = sim.ps.stance;
+                mirror.prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
                 let rifle = self
                     .weapon_table
                     .get(sim.ps.weapon as usize)
                     .is_some_and(|d| d.sounds.rifle_bullet);
-                rt.set_client_aim(slot, sim.ps.view().eye.into(), sim.aim_angles(), rifle);
+                mirror.aim = (sim.ps.view().eye.into(), sim.aim_angles(), rifle);
                 rt.aim_lookat(slot, sv_time_ms);
                 let lmg = self
                     .weapon_table
@@ -869,7 +868,7 @@ impl Cod1Module {
                 if let Some(string) = h.string {
                     sim.cursor_hint_string = string;
                 }
-                (sim.head_icon, sim.head_icon_team) = rt.head_icon(slot);
+                (sim.head_icon, sim.head_icon_team) = rt.host.head_icon(slot);
                 // `BG_PlayerAnimation` (0x41486) runs after this slot's
                 // aim trace: a higher slot's trace meets this frame's
                 // pose, a lower one's met the last (combat doc 16.1).
@@ -886,8 +885,8 @@ impl Cod1Module {
                     swing_speed,
                     self.anims.as_deref(),
                 );
-                rt.set_client_body(slot, sim.hit_body(slot));
-                rt.set_client_dobj(slot, sim.dobj(slot));
+                rt.host.clients[slot].body = sim.hit_body(slot);
+                rt.host.clients[slot].dobj = sim.dobj(slot);
                 // A gun freed this frame linked its gunner in the freeing
                 // thread (`GameHost::free_entity`); only the sim half is left.
                 rt.apply_turret_releases(slot, sim);
@@ -900,8 +899,8 @@ impl Cod1Module {
                 // A script trace in a later slot's callback meets the body
                 // the placement just moved (turrets doc 13.10).
                 if sim.gunner_leaves.is_some() {
-                    rt.set_client_body(slot, sim.hit_body(slot));
-                    rt.set_client_dobj(slot, sim.dobj(slot));
+                    rt.host.clients[slot].body = sim.hit_body(slot);
+                    rt.host.clients[slot].dobj = sim.dobj(slot);
                 }
                 sim.end_frame_entity = sim.linked().then(|| {
                     let e = sim.to_entity(proto, slot, c.last_processed_st);
@@ -991,9 +990,9 @@ impl Cod1Module {
             _p = crate::tick_profile::phase("frame/vote");
             vote_lines = rt.check_vote(svs_ms).0;
             timeout_written = rt.host.profile.match_timeout && rt.host.check_match_timeout(svs_ms);
-            console_lines = rt.take_console();
-            client_commands = rt.take_client_commands_stamped();
-            ranks_dirty = rt.take_ranks_dirty();
+            console_lines = std::mem::take(&mut rt.host.console);
+            client_commands = rt.host.client_commands.take_stamped();
+            ranks_dirty = std::mem::take(&mut rt.host.ranks_dirty);
         }
         Ok(FrameOut {
             vote_lines,

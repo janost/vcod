@@ -233,7 +233,7 @@ impl Cod2Level {
         // (`ClientScr_SetHeadIcon` 0x80f81d4 into `s+0x94`, the team into
         // `s+0x98`), which the playerstate copy leaves alone
         // (cod2-protocol.md 15.6).
-        let (icon, team) = self.rt.head_icon(slot);
+        let (icon, team) = self.rt.host.head_icon(slot);
         e.fields[es!("iHeadIcon")] = icon;
         e.fields[es!("iHeadIconTeam")] = team;
         Some(e)
@@ -410,7 +410,7 @@ impl Cod2Level {
         ps: &PlayerState2,
     ) -> (Vec<EntityState2>, Option<std::rc::Rc<Vec<ClientState2>>>) {
         let mut age = self.rt.client_archive_ms(slot);
-        let frame = if self.rt.archive_on() && age > 0 {
+        let frame = if self.rt.host.archive_on && age > 0 {
             let found = self.archive.lookup(&mut age, true);
             if age != self.rt.client_archive_ms(slot) {
                 self.rt.set_client_archive_ms(slot, age);
@@ -512,7 +512,7 @@ impl Cod2Level {
         world: Option<&std::collections::BTreeMap<u32, (EntityState, bool)>>,
         roster: &[vcod_cod2::net::delta::ClientState2],
     ) {
-        if !self.rt.archive_on() {
+        if !self.rt.host.archive_on {
             return;
         }
         use super::cod2_archive::{ArchivedPs, Frame};

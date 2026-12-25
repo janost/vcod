@@ -122,7 +122,7 @@ impl Server {
             // dead by now and has none. One dropped since it died left its
             // sim with its zombie.
             let zombies = &self.game.zombies;
-            rt.bodies_mut().refresh_newborn(
+            rt.host.bodies.refresh_newborn(
                 |slot| {
                     let zombie = zombies.get(slot).and_then(Option::as_ref);
                     let c = clients.get(slot)?.as_ref().or(zombie)?;
@@ -277,7 +277,8 @@ impl Server {
             .script
             .as_ref()
             .map_or_else(BTreeMap::new, |rt| {
-                rt.missiles()
+                rt.host
+                    .missiles
                     .entities(self.game.proto)
                     .map(|(n, e)| (n, entity(e)))
                     .collect()
@@ -574,12 +575,12 @@ impl Server {
                 match follow_frame {
                     None => {
                         ps.arrays.hud_archived = archived;
-                        ps.arrays.objectives = rt.objectives_for(slot, team);
+                        ps.arrays.objectives = rt.host.objectives_for(slot, team);
                     }
                     Some(f) if !f.replay => {
                         let t = client_num;
                         ps.arrays.hud_archived = rt.hud_elems(t, team_of(t)).0;
-                        ps.arrays.objectives = rt.objectives_for(t, team_of(t));
+                        ps.arrays.objectives = rt.host.objectives_for(t, team_of(t));
                     }
                     Some(_) => {}
                 }
@@ -745,7 +746,7 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
                 if let Some(rt) = self.game.module.script.as_mut() {
                     let team = rt.client_team(slot);
                     ps.arrays.hud_archived = rt.hud_elems(slot, team).0;
-                    ps.arrays.objectives = rt.objectives_for(slot, team);
+                    ps.arrays.objectives = rt.host.objectives_for(slot, team);
                 }
                 Some(Rc::new(crate::archive::ArchivedView {
                     ps,

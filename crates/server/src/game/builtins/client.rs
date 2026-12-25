@@ -2346,7 +2346,7 @@ mod tests {
         rt.run_frame(50);
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
         assert_eq!(rt.client_field(0, "seen").as_deref(), Some("90"));
-        let ops = rt.take_sim_ops();
+        let ops = std::mem::take(&mut rt.host.client_sim_ops);
         assert_eq!(
             ops,
             vec![(
@@ -2393,7 +2393,7 @@ mod tests {
             torso_pitch: 0.0,
             rules: MoveRules::default(),
         };
-        rt.set_client_prone_cone(0, Some(cone));
+        rt.host.clients[0].prone_cone = Some(cone);
         let e = rt.client_entity(0).unwrap();
         rt.start_thread_for_test(e, "look");
         rt.run_frame(50);
@@ -2441,14 +2441,11 @@ mod tests {
             name: "p".into(),
         });
         rt.run_frame(0);
-        rt.set_client_prone_cone(
-            0,
-            Some(ProneCone {
-                direction: 10.0,
-                torso_pitch: 0.0,
-                rules: MoveRules::default(),
-            }),
-        );
+        rt.host.clients[0].prone_cone = Some(ProneCone {
+            direction: 10.0,
+            torso_pitch: 0.0,
+            rules: MoveRules::default(),
+        });
         let e = rt.client_entity(0).unwrap();
         rt.start_thread_for_test(e, "look");
         rt.run_frame(50);
@@ -2483,7 +2480,7 @@ mod tests {
         rt.run_frame(50);
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
         assert_eq!(rt.client_field(0, "frozen").as_deref(), Some("1"));
-        assert!(rt.take_sim_ops().is_empty());
+        assert!(rt.host.client_sim_ops.is_empty());
     }
 
     /// 1.5's `allowSpectateTeam` sets a refused team's bit and clears an

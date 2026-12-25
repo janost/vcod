@@ -915,7 +915,7 @@ impl Cod2Level {
         if b & 1 != 0 {
             buttons |= vcod_common::net::msg::BUTTON_ATTACK;
         }
-        self.rt.set_client_buttons(slot, buttons);
+        self.rt.host.clients[slot].buttons = buttons;
     }
 
     /// `Cmd_Score_f`: the `b` scoreboard for the asking client
@@ -1077,9 +1077,10 @@ impl Cod2Level {
         let origin = ps.origin.to_array();
         let eye = [origin[0], origin[1], origin[2] + ps.view_height_current];
         let aim = [ps.view_angles[0], ps.view_angles[1]];
-        self.rt.set_client_pm_type(slot, pm);
-        self.rt.set_client_on_ground(slot, on_ground);
-        self.rt.set_client_aim(slot, eye, aim, false);
+        let c = &mut self.rt.host.clients[slot];
+        c.pm_type = pm;
+        c.on_ground = on_ground;
+        c.aim = (eye, aim, false);
         self.rt.set_client_origin(slot, origin);
         // `ClientThink_real` (lnxded 0x80f5d2e) after `Pmove`: `r.currentAngles`
         // is (0, the view's yaw, 0), what a corpse and a drop take
@@ -1087,7 +1088,7 @@ impl Cod2Level {
         self.rt.set_client_angles(slot, [0.0, aim[1], 0.0]);
         self.set_death_anims(slot);
         let body = self.body_entity(slot);
-        self.rt.set_client_entity_state(slot, body);
+        self.rt.host.clients[slot].entity_state = body;
         for &(e, _) in &events {
             if let Some(n) = binocular_notify(e) {
                 self.rt.notify_client(slot, n, &[]);
@@ -1099,7 +1100,7 @@ impl Cod2Level {
         }
         // `ClientImpacts` (0x80f65c0), which `SpectatorThink`'s move skips.
         if pm != pm_type::SPECTATOR {
-            self.rt.client_impacts(slot, &touched);
+            self.rt.host.client_impacts(slot, &touched);
         }
         self.update_activate(slot, cmd, &oldcmd);
     }
@@ -1173,7 +1174,7 @@ impl Cod2Level {
         _p = crate::tick_profile::phase("frame/corpses");
         self.run_corpses();
         _p = crate::tick_profile::phase("frame/spawns");
-        for s in self.rt.take_client_spawns() {
+        for s in std::mem::take(&mut self.rt.host.client_spawns) {
             crate::tick_trace::step!("ClientSpawn slot {}", s.slot);
             // `ClientSpawn` lets a manned gun go before it places the body,
             // so the release's teleport lands under the spawn's.
@@ -1257,7 +1258,7 @@ impl Cod2Level {
                     &self.combat.weapons,
                     step_hooks(self.anims.as_deref(), &pick),
                 );
-                self.rt.client_impacts(s.slot, &touched);
+                self.rt.host.client_impacts(s.slot, &touched);
             }
             // `ClientSpawn` then runs `ClientEndFrame` (0x80f947b), whose
             // `BG_PlayerAnimation` steps the swings off the spawn's view
@@ -1277,7 +1278,7 @@ impl Cod2Level {
         self.apply_link_ops();
         // The ammo arrays the weapon builtins write are the host's own
         // (`HostClient::ammo`), which the playerstate is built from.
-        self.rt.take_weapon_ops();
+        self.rt.host.client_weapon_ops.clear();
         // CoD1's bots hear the blasts off this list; CoD2's read the level.
         self.rt.take_blast_noises();
         _p = crate::tick_profile::phase("frame/end frames");
@@ -1327,7 +1328,7 @@ impl Cod2Level {
     /// is not carried along with its parent.
     fn apply_link_ops(&mut self) {
         use crate::game::host::LinkOp;
-        for (slot, op) in self.rt.take_link_ops() {
+        for (slot, op) in std::mem::take(&mut self.rt.host.client_link_ops) {
             let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
                 continue;
             };
@@ -1344,7 +1345,7 @@ impl Cod2Level {
 
     /// What the scripts did to each playerstate, in call order.
     fn apply_sim_ops(&mut self) {
-        for (slot, op) in self.rt.take_sim_ops() {
+        for (slot, op) in std::mem::take(&mut self.rt.host.client_sim_ops) {
             let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
                 continue;
             };
@@ -1473,7 +1474,7 @@ impl Cod2Level {
         for slot in 0..self.players.len() {
             if self.players[slot].is_some() {
                 let team = self.rt.client_team(slot);
-                self.rt.objectives_for(slot, team);
+                self.rt.host.objectives_for(slot, team);
             }
         }
         let host = &self.rt.host;
@@ -1622,7 +1623,7 @@ impl Cod2Level {
             if let Some(p) = self.players[slot].as_mut() {
                 p.body_events.copy_from(&p.ps);
                 let body = self.body_entity(slot);
-                self.rt.set_client_entity_state(slot, body);
+                self.rt.host.clients[slot].entity_state = body;
             }
         }
     }
@@ -1688,7 +1689,7 @@ impl Cod2Level {
             &self.combat.weapons,
             step_hooks(self.anims.as_deref(), &pick),
         );
-        self.rt.client_impacts(slot, &touched);
+        self.rt.host.client_impacts(slot, &touched);
         self.rt.host.cod2_mut().clients[slot].spawn_count += 1;
         self.rt.engine_client_spawn(slot, origin.to_array(), yaw);
     }

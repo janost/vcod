@@ -246,7 +246,7 @@ impl ScriptRuntime {
     #[cfg(any(test, feature = "testing"))]
     pub fn set_client_state_for_test(&mut self, slot: usize, state: &str) {
         use vcod_gsc::Host;
-        self.set_client_takedamage(slot, state == "playing");
+        self.host.clients[slot].vitals.takedamage = state == "playing";
         let Some(ent) = self.client_entity(slot) else {
             return;
         };

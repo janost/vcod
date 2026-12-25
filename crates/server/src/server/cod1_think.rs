@@ -58,7 +58,7 @@ impl Cod1Module {
             if stamp_packet != Some(packet) {
                 stamp_packet = Some(packet);
                 if let Some(rt) = self.script.as_mut() {
-                    rt.clear_dobj_stamps();
+                    rt.host.clear_dobj_stamps();
                 }
             }
             if is_cmd {
@@ -483,21 +483,23 @@ impl Cod1Module {
             if let Some(yaw) = t.yaw {
                 rt.set_client_yaw(t.slot, yaw);
             }
-            rt.set_client_pm_type(t.slot, t.pm_type);
-            rt.set_client_on_ground(t.slot, t.on_ground);
-            rt.set_client_stance(t.slot, t.stance);
-            rt.set_client_prone_cone(t.slot, t.prone_cone);
+            let mirror = &mut rt.host.clients[t.slot];
+            mirror.pm_type = t.pm_type;
+            mirror.on_ground = t.on_ground;
+            mirror.stance = t.stance;
+            mirror.prone_cone = t.prone_cone;
             // Ahead of `weapon_changes`, which lands after the script
             // frame: a grab tests `ps.weapon` as this cmd left it.
             if let Some(w) = t.weapon {
-                rt.set_client_weapon(t.slot, w);
+                mirror.weapons.current = w;
             }
+            // A select-fire switch's slots: the next mirror would put the old ones back.
             if let Some(slots) = t.slots {
-                rt.set_client_slots(t.slot, slots);
+                mirror.weapons.slots = slots;
             }
             // Retail takes it inside `PM_Weapon`, ahead of the touch.
             if let Some(w) = t.take {
-                rt.take_client_weapon(t.slot, w);
+                mirror.weapons.take(w as usize);
             }
         }
     }
@@ -539,7 +541,7 @@ impl Cod1Module {
             // item half reads `ps.origin` either way.
             rt.set_client_origin(t.slot, origin);
             // `ClientImpacts` (0x40614), between the two.
-            rt.client_impacts(t.slot, &t.impacts);
+            rt.host.client_impacts(t.slot, &t.impacts);
             rt.item_pass(t.slot, t.buttons, eye, t.view, fall);
             // A vehicle's seat changes land inside the use cmd too.
             apply_seat_ops(eng.clients, rt);
@@ -612,16 +614,18 @@ impl Cod1Module {
                 let sim = c
                     .as_ref()
                     .and_then(|c| Some((c.sim.as_ref()?, c.last_processed_st)));
-                rt.set_client_entity_state(slot, sim.map(|(s, st)| s.to_entity(proto, slot, st)));
+                let mirror = &mut rt.host.clients[slot];
+                mirror.entity_state = sim.map(|(s, st)| s.to_entity(proto, slot, st));
                 // The cook a death drops, off the same state: both kill paths
                 // run later in this tick, so what they read is this frame's
                 // and not the last one's.
-                rt.set_client_grenade_ms(slot, sim.map_or(0, |(s, _)| s.ps.grenade_time_left_ms));
-                rt.set_client_body(slot, sim.and_then(|(s, _)| s.hit_body(slot)));
-                rt.set_client_dobj(slot, sim.and_then(|(s, _)| s.dobj(slot)));
+                mirror.grenade_ms = sim.map_or(0, |(s, _)| s.ps.grenade_time_left_ms);
+                mirror.body = sim.and_then(|(s, _)| s.hit_body(slot));
+                mirror.dobj = sim.and_then(|(s, _)| s.dobj(slot));
                 if let Some((s, _)) = sim {
-                    rt.set_client_box_and_eye(slot, s);
-                    rt.set_client_link_origin(slot, s.link_origin().into());
+                    mirror.height = s.box_height();
+                    mirror.eye_offset = s.eye_offset();
+                    mirror.link_origin = s.link_origin().into();
                 }
             }
         }

@@ -1477,7 +1477,7 @@ Where vcod differs or chooses:
   unmeasured: whether retail's ever differs from the gun's shot for a gunner
   whose own weapon is empty.
 - The turret pass's damage callback (`apply_effects`, one `deliver_hits` per
-  hit, in round order) runs after the tick's one `take_link_ops` drain, so a
+  hit, in round order) runs after the tick's one `client_link_ops` drain, so a
   `linkTo`/`unlink` or client spawn its script queues waits for the next
   tick.
 - `activate_ent` drops an unusable turret before the trace pass, where

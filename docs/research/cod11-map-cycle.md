@@ -113,8 +113,8 @@ both.
 - `crates/server/src/game/builtins/cvar.rs` carries both builtins. The latch
   is `level_latch` and the flag `save_persist`, both on the host struct
   (`crates/server/src/game/host.rs`). The console line each queues lands in
-  the host's `console` vector, which `ScriptRuntime::take_console`
-  (`crates/server/src/game/script/clients.rs`) drains.
+  the host's `console` vector, which the frame
+  (`crates/server/src/server/cod1_frame.rs`) drains.
 - `Vm::take_game` and `Vm::install_game` (`crates/gsc/src/vm/mod.rs`) and
   the host's `pers_carry` are the two halves of what `savePersist` keeps;
   `spawn_client` (`crates/server/src/game/entity.rs`) takes the carried
@@ -1797,8 +1797,8 @@ whole of intermission in the shipped module.
   `ClientSim::become_intermission` zeroes the sim's own health for the bzero
   above, and `mirror_vitals` (`crates/server/src/server/sim_ops.rs`) skips an
   intermission sim so nothing writes it back.
-- 6.3's drain runs off `ScriptRuntime::take_ranks_dirty` (the host's
-  `ranks_dirty`, `level+0x20c`) in `crates/server/src/server/cod1_frame.rs`;
+- 6.3's drain runs off the host's `ranks_dirty` (`level+0x20c`) in
+  `crates/server/src/server/cod1_frame.rs`;
   the rows come from `GameHost::scoreboard`
   (`crates/server/src/game/scoreboard.rs`), the team scores from the host's
   `team_scores`, axis first.

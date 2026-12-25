@@ -5662,7 +5662,7 @@ thompson_semi_mp ... current thompson_semi_mp`. `weapon colt_mp` then runs
 the ordinary putaway (156, parm 0) and raise (155), and a `weapalt` on the
 colt prints the no-alternate message and sends nothing. vcod:
 `pmove::weapon::putaway`, `alt_slot_swap` and `pickup`, with the moved slots
-written back to the script host (`ScriptRuntime::set_client_slots`).
+written back to the script host (`HostClient::weapons`).
 `weapsel_ab` replays the capture's cmds verbatim and matches every
 transition.
 

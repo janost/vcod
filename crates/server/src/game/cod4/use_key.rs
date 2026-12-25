@@ -835,7 +835,7 @@ impl Cod4Level {
     pub(super) fn apply_link_ops(&mut self) {
         use crate::game::host::LinkOp;
         use vcod_cod4::pmove::pm_type::{DEAD, DEAD_LINKED, NORMAL, NORMAL_LINKED};
-        for (slot, op) in self.rt.take_link_ops() {
+        for (slot, op) in std::mem::take(&mut self.rt.host.client_link_ops) {
             let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
                 continue;
             };

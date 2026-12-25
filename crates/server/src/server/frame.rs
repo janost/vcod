@@ -560,7 +560,7 @@ mod tests {
             sv.core.sv_time_ms = cmd.server_time;
             sv.replay_moves();
             let rt = sv.game.module.script.as_ref().unwrap();
-            let thrown = rt.missiles().entities(sv.game.proto).next().is_some();
+            let thrown = rt.host.missiles.entities(sv.game.proto).next().is_some();
             if thrown {
                 assert!(
                     !rt.host.clients[0].weapons.holds(frag),
@@ -620,7 +620,8 @@ mod tests {
         );
         let rt = sv.game.module.script.as_ref().unwrap();
         let (_, e) = rt
-            .missiles()
+            .host
+            .missiles
             .entities(sv.game.proto)
             .next()
             .expect("the release threw nothing");
@@ -698,7 +699,8 @@ mod tests {
         assert_eq!(snapped.truncate(), glam::Vec2::new(10.0, -20.0));
         let rt = sv.game.module.script.as_mut().unwrap();
         let (_, e) = rt
-            .missiles()
+            .host
+            .missiles
             .entities(sv.game.proto)
             .next()
             .expect("the death dropped no grenade");
@@ -823,7 +825,7 @@ mod tests {
         rt.register_hurt_for_test(hurt, shape, 1000);
         hold(&mut sv, pin + 1);
         let rt = sv.game.module.script.as_ref().unwrap();
-        assert_eq!(rt.missiles().armed().count(), 1, "the death dropped it");
+        assert_eq!(rt.host.missiles.armed().count(), 1, "the death dropped it");
         // The looker is another client: the thrower's, moved to slot 1.
         sv.core.clients.swap(0, 1);
         let mut frags = |yaw: f32| {

@@ -691,7 +691,7 @@ impl Cod2Level {
         mut age: i32,
     ) -> Option<(Option<Box<vcod_cod2::net::PlayerState2>>, i32)> {
         use crate::game::cod2_archive::ClientInfo;
-        let on = self.rt.archive_on();
+        let on = self.rt.host.archive_on;
         let now = self.level_time();
         let reader = self.readers >> slot & 1 != 0;
         match self.archive.client_info(on, target, &mut age, now, reader) {

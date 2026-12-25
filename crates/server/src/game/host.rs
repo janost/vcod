@@ -1033,8 +1033,8 @@ pub struct GameHost {
     /// it goes in. Empty on a boundary that kept nothing.
     pub pers_carry: Vec<Option<vcod_gsc::ArrayCarry>>,
     /// The console lines those two builtins queued
-    /// (`trap_SendConsoleCommand`), drained by
-    /// `ScriptRuntime::take_console` into the server's own buffer.
+    /// (`trap_SendConsoleCommand`). `Server` drains them after the script
+    /// frame and runs them at the top of its next tick (`EXEC_APPEND`).
     pub console: Vec<String>,
     /// Who owns a client's name, from `setClientNameMode`. Only CoD4's
     /// userinfo change reads it.
@@ -1154,11 +1154,9 @@ pub struct GameHost {
     /// configstrings 5 and 6, and what the scoreboard's tokens 2 and 3
     /// carry.
     pub team_scores: [i32; 2],
-    /// `level+0x20c`: set where a score changes and read by the drain that
-    /// pushes the scoreboard to every client in intermission (map-cycle doc,
-    /// 6.3). Retail sets it in `CalculateRanks` and in `setTeamScore`; here
-    /// the `score` client field's own setter stands in for the first, since
-    /// no other write moves a rank.
+    /// `level+0x20c`: a score moved (map-cycle doc, 6.3). The `score` field's
+    /// setter stands in for `CalculateRanks`. The scoreboard drain clears it
+    /// whether or not a client is in intermission.
     pub ranks_dirty: bool,
     /// `level+0x20`, the 16 objective records
     /// (docs/research/cod11-gsc-object-model.md 23.3). A slot no

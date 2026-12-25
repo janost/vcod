@@ -450,7 +450,7 @@ impl Server {
             .module
             .script
             .as_mut()
-            .map(|rt| rt.bodies_mut().push(state, None, now, collision, proto))
+            .map(|rt| rt.host.bodies.push(state, None, now, collision, proto))
     }
 
     /// Raises one event for the next snapshot build. Test-facing, like
@@ -702,7 +702,7 @@ plant(zone, origin)
         // What a spawn into play leaves; the next end frame rewrites it off
         // the script's `sessionstate`.
         if let Some(rt) = self.game.module.script.as_mut() {
-            rt.set_client_takedamage(slot, true);
+            rt.host.clients[slot].vitals.takedamage = true;
         }
     }
 

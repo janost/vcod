@@ -848,7 +848,7 @@ impl Cod4Server {
         }
         level.restart_archive();
         level.rt.host.configstrings.take_writes();
-        level.rt.take_client_commands_stamped();
+        level.rt.host.client_commands.take_stamped();
         // `SV_CreateBaseline`.
         self.game.baselines = level
             .baselines()
@@ -1376,7 +1376,7 @@ impl Cod4Server {
                     self.send_gamestate(slot);
                 }
             }
-            "retransdl" => c.extra.download.retransmit(atoi(arg)),
+            "retransdl" => c.extra.download.transfer.retransmit(atoi(arg)),
             _ => match c.extra.download.wwwdl(arg, &c.name) {
                 download::Www::None => {}
                 download::Www::Gamestate if conn::gamestate_last(c) => {}
@@ -1483,7 +1483,7 @@ impl Cod4Server {
         let fps = crate::game::cod4::sv_fps(self.game.cvars());
         if let Some(level) = self.game.level.as_mut() {
             level.set_sv_fps(fps);
-            level.rt.set_network_time(now);
+            level.rt.host.test_clients.svs_time_ms = now;
             level.run_frame(now);
         }
         let _p = crate::tick_profile::phase("frame/flush");

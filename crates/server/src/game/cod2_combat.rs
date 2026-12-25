@@ -668,7 +668,7 @@ impl Cod2Level {
     /// (`GetFollowPlayerState`).
     pub(super) fn rewound_origin(&self, slot: usize, time: i32) -> Option<Rewind> {
         use super::cod2_archive::{ClientInfo, position_at_time};
-        let (on, now) = (self.rt.archive_on(), self.level_time());
+        let (on, now) = (self.rt.host.archive_on, self.level_time());
         position_at_time(now, time, crate::cod2::FRAME_MS, |age| {
             match self.archive.client_origin(on, slot, age) {
                 Ok(o) => Some(o),
@@ -2602,7 +2602,7 @@ impl Cod2Level {
     /// knockback, the damage timer and the flinch, and `player_die`'s
     /// playerstate half on a fatal one.
     pub fn apply_damage_ops(&mut self) {
-        let ops = self.rt.take_sim_ops();
+        let ops = std::mem::take(&mut self.rt.host.client_sim_ops);
         let mut rest = Vec::new();
         for (slot, op) in ops {
             match op {

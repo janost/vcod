@@ -510,7 +510,7 @@ fn a_shot_moves_its_victim_back_until_the_rounds_are_done() {
         let roster: Vec<_> = (0..2).map(|s| f.level.client_state(s)).collect();
         f.level.archive_frame(Some(&world), &roster);
     }
-    assert!(f.level.rt.archive_on());
+    assert!(f.level.rt.host.archive_on);
     let lag = f.now - 200;
     let live = f.level.players[1].as_ref().unwrap().ps.origin;
     let back = f
@@ -549,7 +549,7 @@ fn a_shot_past_the_archive_start_strikes_no_rewound_body() {
     let ent = f.level.rt.client_entity(0).unwrap();
     f.level.rt.start_thread_for_test(ent, "probe_hook");
     f.frame();
-    assert!(f.level.rt.archive_on());
+    assert!(f.level.rt.host.archive_on);
     let live = f.level.players[1].as_ref().unwrap().ps.origin;
     let lag = f.now - 200;
     assert_eq!(

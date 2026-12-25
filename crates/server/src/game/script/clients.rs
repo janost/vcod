@@ -5,13 +5,6 @@ use super::*;
 use crate::game::commands::Recipient;
 
 impl ScriptRuntime {
-    /// `ClientEndFrame`'s `takedamage` write.
-    pub fn set_client_takedamage(&mut self, slot: usize, on: bool) {
-        if let Some(v) = self.host.clients.get_mut(slot).map(|c| &mut c.vitals) {
-            v.takedamage = on;
-        }
-    }
-
     /// One client's health as the script left it, read every frame the way
     /// `HostClient::weapons` is.
     pub fn client_vitals(&self, slot: usize) -> crate::game::host::Vitals {
@@ -21,83 +14,6 @@ impl ScriptRuntime {
             .map(|c| &c.vitals)
             .copied()
             .unwrap_or_default()
-    }
-
-    /// The buttons of a client's last usercmd, for `useButtonPressed`.
-    pub fn set_client_buttons(&mut self, slot: usize, buttons: u8) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.buttons = buttons;
-        }
-    }
-
-    /// A client's last usercmd, for the `spawn` builtin's think.
-    pub fn set_client_last_cmd(&mut self, slot: usize, cmd: vcod_common::net::msg::UserCmd) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.last_cmd = cmd;
-        }
-    }
-
-    /// A client's wire `ps.pm_type` as the tick's moves left it, for the
-    /// touch pass's gate.
-    pub fn set_client_pm_type(&mut self, slot: usize, pm_type: i32) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.pm_type = pm_type;
-        }
-    }
-
-    /// A client's `ps.on_ground` as the tick's moves left it, for
-    /// `isOnGround` (docs/research/cod11-gsc-object-model.md, 23.5).
-    pub fn set_client_on_ground(&mut self, slot: usize, on_ground: bool) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.on_ground = on_ground;
-        }
-    }
-
-    /// A client's stance as the tick's moves left it, for `getStance`.
-    pub fn set_client_stance(&mut self, slot: usize, stance: vcod_common::pmove::Stance) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.stance = stance;
-        }
-    }
-
-    /// A client's prone cone as the tick's moves left it, for
-    /// `setPlayerAngles`.
-    pub fn set_client_prone_cone(
-        &mut self,
-        slot: usize,
-        cone: Option<vcod_common::pmove::ProneCone>,
-    ) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.prone_cone = cone;
-        }
-    }
-
-    /// A client's eye (lean included) and `[pitch, yaw]` aim as the tick left
-    /// them, for `aim_lookat`, and whether the held weapon is a `rifleBullet`
-    /// one, which picks the priority map the trace ranks bones with.
-    pub fn set_client_aim(&mut self, slot: usize, eye: [f32; 3], aim: [f32; 2], rifle: bool) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.aim = (eye, aim, rifle);
-        }
-    }
-
-    /// A client's entity state as the tick's moves left it, for
-    /// `cloneplayer`. `None` for a slot with no sim.
-    pub fn set_client_entity_state(
-        &mut self,
-        slot: usize,
-        state: Option<vcod_common::net::msg::EntityState>,
-    ) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.entity_state = state;
-        }
-    }
-
-    /// A client's body as the tick's moves left it, for a scripted blast.
-    pub fn set_client_body(&mut self, slot: usize, body: Option<crate::game::combat::HitBody>) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.body = body;
-        }
     }
 
     /// [`crate::spectate::ClientSim::land_gunner_goals`] on the host's
@@ -112,52 +28,10 @@ impl ScriptRuntime {
         }
     }
 
-    /// A client's posed model, live or dead, for `dropItem`'s tag.
-    pub fn set_client_dobj(&mut self, slot: usize, body: Option<crate::game::combat::HitBody>) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.dobj = body;
-        }
-    }
-
     /// The controls the slot's last skeleton build eased to
     /// (`GameHost::dobj_posed`).
     pub fn dobj_record(&self, slot: usize) -> Option<vcod_common::playerpose::Controllers> {
         self.host.dobj_posed.get(slot)?.record()
-    }
-
-    /// Starts a new skeleton stamp, as each client packet does.
-    pub fn clear_dobj_stamps(&mut self) {
-        self.host.clear_dobj_stamps();
-    }
-
-    /// The animtree a builtin poses a body with.
-    pub fn set_player_anims(&mut self, anims: Option<Rc<vcod_common::animtree::PlayerAnims>>) {
-        self.host.anims = anims;
-    }
-
-    /// A client's `ps.grenadeTimeLeft` as the tick's moves left it, for the
-    /// death drop (`docs/research/cod11-combat.md` 5.1 step 5). 0 for a slot
-    /// with no sim.
-    pub fn set_client_grenade_ms(&mut self, slot: usize, ms: i32) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.grenade_ms = ms;
-        }
-    }
-
-    /// A client's box height and eye as the tick's moves left them, for
-    /// `dropItem` and the `radiusDamage` walk.
-    pub fn set_client_box_and_eye(&mut self, slot: usize, sim: &crate::spectate::ClientSim) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.height = sim.box_height();
-            c.eye_offset = sim.eye_offset();
-        }
-    }
-
-    /// A client's origin at its last link, for the `radiusDamage` walk.
-    pub fn set_client_link_origin(&mut self, slot: usize, origin: [f32; 3]) {
-        if let Some(c) = self.host.clients.get_mut(slot) {
-            c.link_origin = origin;
-        }
     }
 
     /// A client's ammo arrays as the tick's moves left them, for the item
@@ -270,18 +144,6 @@ impl ScriptRuntime {
         let event = self.vm.with_cx(|cx| cx.intern_folded(event));
         let args: Vec<Value> = arg.into_iter().collect();
         self.vm.notify(id, event, &args);
-    }
-
-    /// The per-client server commands the script queued this frame, in call
-    /// order. `Server` sends them; nothing here can reach a netchan.
-    pub fn take_client_commands(&mut self) -> Vec<(Recipient, String)> {
-        self.host.client_commands.take()
-    }
-
-    /// [`Self::take_client_commands`] with each command's write stamp, the
-    /// order CoD2's engine sends them in among the configstrings.
-    pub fn take_client_commands_stamped(&mut self) -> Vec<(u64, Recipient, String)> {
-        self.host.client_commands.take_stamped()
     }
 
     /// `GameHost::scoreboard` over the roster last mirrored in.
@@ -406,61 +268,6 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.check_vote(cx, svs_ms))
     }
 
-    /// The spawns the script performed this frame, in call order. `Server`
-    /// applies them to the client sims; nothing here can reach one.
-    pub fn take_client_spawns(&mut self) -> Vec<SpawnRequest> {
-        std::mem::take(&mut self.host.client_spawns)
-    }
-
-    /// One client's weapons as the script left them. Read every frame for the
-    /// same reason the configstrings are: any thread can have changed them.
-    pub fn client_weapons(&self, slot: usize) -> crate::weapons::PlayerWeapons {
-        self.host
-            .clients
-            .get(slot)
-            .map(|c| &c.weapons)
-            .copied()
-            .unwrap_or_default()
-    }
-
-    /// Writes back the weapon the sim's own machine switched to. The script
-    /// host's copy is what `Server` mirrors into `ps.weapon` every frame, so
-    /// a switch the usercmd's weapon byte asked for has to move it: without
-    /// this the mirror puts the old weapon back the next frame and
-    /// `PM_Weapon` starts the identical putaway again, once every
-    /// `dropTime`, for as long as the client keeps asking.
-    pub fn set_client_weapon(&mut self, slot: usize, weapon: u8) {
-        if let Some(w) = self.host.clients.get_mut(slot).map(|c| &mut c.weapons) {
-            w.current = weapon;
-        }
-    }
-
-    /// Writes back the slots a select-fire switch moved (the putaway's alt
-    /// arm, `docs/research/cod11-combat.md` 1.8), which the mirror would
-    /// otherwise put back the next frame.
-    pub fn set_client_slots(&mut self, slot: usize, slots: [u8; crate::weapons::NUM_SLOTS]) {
-        if let Some(w) = self.host.clients.get_mut(slot).map(|c| &mut c.weapons) {
-            w.slots = slots;
-        }
-    }
-
-    /// `BG_TakePlayerWeapon`, which the last round of a `clipOnly` weapon
-    /// with no reserve runs (`docs/research/cod11-combat.md` 1.5 step 9).
-    /// `ps.weapon` is left alone: the switch path takes it to 0 on its own
-    /// once the player no longer holds it (1.8).
-    pub fn take_client_weapon(&mut self, slot: usize, weapon: u8) {
-        if let Some(w) = self.host.clients.get_mut(slot).map(|c| &mut c.weapons) {
-            w.take(weapon as usize);
-        }
-    }
-
-    /// The ammo and current-weapon edges the weapon builtins made this frame,
-    /// in call order. Drained rather than read, unlike `HostClient::weapons`: they
-    /// are edges, and applying one twice would refill a spent clip.
-    pub fn take_weapon_ops(&mut self) -> Vec<(usize, crate::game::host::WeaponOp)> {
-        std::mem::take(&mut self.host.client_weapon_ops)
-    }
-
     /// What UO's `G_DObjUpdate`s saw `slot` wear since the last call, in
     /// order (`GameHost::dobj_updates`).
     pub fn take_dobj_updates_of(&mut self, slot: usize) -> Vec<crate::game::hitrig::Assembly> {
@@ -471,20 +278,14 @@ impl ScriptRuntime {
         mine.into_iter().map(|(_, a)| a).collect::<Vec<_>>()
     }
 
-    /// Drops the queue's entries for clients without a sim.
-    pub fn clear_dobj_updates(&mut self) {
-        self.host.dobj_updates.clear();
-    }
-
     /// Whether [`Self::take_ops_of`] would hand anything back for `slot`.
     pub fn has_ops_of(&self, slot: usize) -> bool {
         self.host.client_weapon_ops.iter().any(|(s, _)| *s == slot)
             || self.host.client_sim_ops.iter().any(|(s, _)| *s == slot)
     }
 
-    /// `slot`'s share of [`Self::take_weapon_ops`] and
-    /// [`Self::take_sim_ops`], for what the move pass lands before the
-    /// client's next cmd; every other client's stay queued.
+    /// `slot`'s share of the weapon and sim ops, for what the move pass
+    /// lands before the client's next cmd; every other client's stay queued.
     pub fn take_ops_of(
         &mut self,
         slot: usize,
@@ -505,26 +306,6 @@ impl ScriptRuntime {
         )
     }
 
-    /// One client's viewmodel index, read every frame for the same reason
-    /// `HostClient::weapons` is.
-    pub fn client_viewmodel(&self, slot: usize) -> i32 {
-        self.host
-            .clients
-            .get(slot)
-            .map(|c| c.viewmodel)
-            .unwrap_or(0)
-    }
-
-    /// The slot's shellshock fields: index, start ms, duration ms.
-    pub fn client_shellshock(&self, slot: usize) -> [i32; 3] {
-        self.host
-            .clients
-            .get(slot)
-            .map(|c| &c.life.shellshock)
-            .copied()
-            .unwrap_or([0; 3])
-    }
-
     /// Reads a field off an entity through the same routing script uses,
     /// rendered as text by `render`.
     pub fn field_str(&mut self, ent: EntId, name: &str) -> String {
@@ -542,11 +323,6 @@ impl ScriptRuntime {
     pub fn client_field(&mut self, slot: usize, name: &str) -> Option<String> {
         let ent = self.client_entity(slot)?;
         Some(self.field_str(ent, name))
-    }
-
-    /// A client's `(iHeadIcon, iHeadIconTeam)` (`GameHost::head_icon`).
-    pub fn head_icon(&self, slot: usize) -> (i32, i32) {
-        self.host.head_icon(slot)
     }
 
     /// One key out of a client's `.pers`, rendered the same way. Array keys
@@ -802,11 +578,6 @@ impl ScriptRuntime {
         self.set_vec_field(ent, "angles", [0.0, yaw_deg, 0.0]);
     }
 
-    /// Whether script has turned the frame archive on (`setarchive`).
-    pub fn archive_on(&self) -> bool {
-        self.host.archive_on
-    }
-
     /// The engine's own write to `spectatorclient`: `SpectatorClientEndFrame`
     /// and `StopFollowing` put -1 there without going through script.
     pub fn set_client_spectator_client(&mut self, slot: usize, v: i32) {
@@ -1018,21 +789,6 @@ impl ScriptRuntime {
             Value::Array(a) => Some(*a),
             _ => None,
         }
-    }
-
-    /// The console lines the level's builtins queued
-    /// (`trap_SendConsoleCommand`), drained in call order. `Server` runs
-    /// them at the top of its next tick, which is retail's `EXEC_APPEND`.
-    pub fn take_console(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.host.console)
-    }
-
-    /// `level+0x20c`, taken and cleared: whether a score moved this frame,
-    /// which is what arms the intermission scoreboard drain (map-cycle doc,
-    /// 6.3). Retail's drain clears the flag whether or not any client was in
-    /// intermission to receive one, so this takes rather than reads.
-    pub fn take_ranks_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.host.ranks_dirty)
     }
 
     /// One queued client event. A callback the closure does not define is

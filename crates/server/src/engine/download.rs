@@ -353,11 +353,6 @@ impl<G: DownloadWire> Download<G> {
         true
     }
 
-    /// `retransdl <n>`: start over from the block due.
-    pub fn retransmit(&mut self, block: i32) {
-        self.transfer.retransmit(block);
-    }
-
     /// `wwwdl <sub>` from the client named `client`.
     pub fn wwwdl(&mut self, sub: &str, client: &str) -> Www {
         match wwwdl::<G>(&mut self.www, sub, client, &self.name) {

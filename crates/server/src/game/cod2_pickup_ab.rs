@@ -228,7 +228,7 @@ fn replay() -> Option<Replayed> {
         }
         now = snap.time;
         level.run_frame(now);
-        for (_, text) in level.rt.take_client_commands() {
+        for (_, text) in level.rt.host.client_commands.take() {
             sent.push((now, text));
         }
         let ours = level.wire_playerstate(0, 0).unwrap();
